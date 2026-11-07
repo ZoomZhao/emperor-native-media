@@ -466,7 +466,7 @@ def GetStringTypeW(m, a):
 # ---------------------------------------------------------------- time
 @api("kernel32", "GetTickCount", 0)
 def GetTickCount(m, a):
-    return int((time.time() - m.start_tick) * 1000) & 0xFFFFFFFF
+    return m.now_ms() & 0xFFFFFFFF
 
 
 @api("kernel32", "QueryPerformanceFrequency", 1)
@@ -477,24 +477,26 @@ def QueryPerformanceFrequency(m, a):
 
 @api("kernel32", "QueryPerformanceCounter", 1)
 def QueryPerformanceCounter(m, a):
-    m.write_u32(a[0], int(time.perf_counter() * 1000000) & 0xFFFFFFFF)
+    # Microseconds on the same emulated clock as GetTickCount: fixed mode is
+    # reproducible, wall mode tracks elapsed host time.
+    m.write_u32(a[0], (m.now_ms() * 1000) & 0xFFFFFFFF)
     return 1
 
 
 @api("kernel32", "GetSystemTime", 1)
 def GetSystemTime(m, a):
-    t = time.gmtime()
+    t = time.gmtime(m.epoch + m.now_ms() / 1000.0 if m.fixed_clock else time.time())
     st = (t.tm_year, t.tm_mon, t.tm_wday, t.tm_mday, t.tm_hour, t.tm_min,
-          t.tm_sec, int((time.time() % 1) * 1000))
+          t.tm_sec, 0)
     hostfs.write_systemtime(m, a[0], st)
     return 0
 
 
 @api("kernel32", "GetLocalTime", 1)
 def GetLocalTime(m, a):
-    t = time.localtime()
+    t = time.gmtime(m.epoch + m.now_ms() / 1000.0 if m.fixed_clock else time.time())
     st = (t.tm_year, t.tm_mon, t.tm_wday, t.tm_mday, t.tm_hour, t.tm_min,
-          t.tm_sec, int((time.time() % 1) * 1000))
+          t.tm_sec, 0)
     hostfs.write_systemtime(m, a[0], st)
     return 0
 
@@ -510,7 +512,8 @@ def GetTimeZoneInformation(m, a):
 
 @api("kernel32", "GetSystemTimeAsFileTime", 1)
 def GetSystemTimeAsFileTime(m, a):
-    ft = hostfs.filetime_now()
+    ft = hostfs.filetime_now(m.epoch if m.fixed_clock else None,
+                             m.now_ms() if m.fixed_clock else 0)
     m.write(a[0], struct.pack("<II", ft & 0xFFFFFFFF, ft >> 32))
     return 0
 
@@ -565,7 +568,7 @@ def Sleep(m, a):
     if ms == 0 or th is None:
         return 0
     if th.blocked and th.block_handle == _machine.Machine.SLEEP_HANDLE:
-        if th.block_deadline is not None and time.time() < th.block_deadline:
+        if th.block_deadline is not None and m.now_ms() < th.block_deadline:
             raise _machine.BlockThread()
         th.blocked = False
         th.block_handle = 0
@@ -814,7 +817,7 @@ def _wait_one(m, h, ms):
         return 0
     th = getattr(m, "cur_thread", None)
     if th is not None and th.blocked and th.block_handle == h:
-        if th.block_deadline is None or time.time() < th.block_deadline:
+        if th.block_deadline is None or m.now_ms() < th.block_deadline:
             raise _machine.BlockThread()
         th.blocked = False
         th.block_handle = 0
@@ -1421,7 +1424,7 @@ def _fill_find(m, data, path, name):
     m.write(data + 28, struct.pack("<II", size >> 32, size & 0xFFFFFFFF))
     m.write(data + 36, b"\x00" * 8)
     m.write(data + 44, b"\x00" * 260)
-    m.write(data + 44, name.encode("latin1", "replace")[:259] + b"\x00")
+    m.write(data + 44, hostfs.encode_win(name)[:259] + b"\x00")
     m.write(data + 304, b"\x00" * 14)
 
 
@@ -1548,7 +1551,8 @@ def WritePrivateProfileStringA(m, a):
 # ---------------------------------------------------------------- profile / names
 @api("kernel32", "GetSystemTimeAsFileTime", 1)
 def _dup_get_system_time_as_file_time(m, a):
-    ft = hostfs.filetime_now()
+    ft = hostfs.filetime_now(m.epoch if m.fixed_clock else None,
+                             m.now_ms() if m.fixed_clock else 0)
     m.write(a[0], struct.pack("<II", ft & 0xFFFFFFFF, ft >> 32))
     return 0
 

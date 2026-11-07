@@ -13,6 +13,9 @@ WM_CLOSE = 0x0010
 WM_QUIT = 0x0012
 WM_ERASEBKGND = 0x0014
 WM_SHOWWINDOW = 0x0018
+WM_KEYDOWN = 0x0100
+WM_KEYUP = 0x0101
+WM_CHAR = 0x0102
 WM_NCCREATE = 0x0081
 WM_NCDESTROY = 0x0082
 
@@ -35,6 +38,7 @@ def _init_state(m):
     m.next_timer = 1
     m.cursor_show = 0
     m.capture = 0
+    m.last_message_pos = 0
 
 
 def _win(m, hwnd):
@@ -54,6 +58,8 @@ def _post(m, hwnd, msg, wp=0, lp=0):
 
 def _write_msg(m, p, hwnd, msg, wp, lp):
     m.write(p, struct.pack("<IIIIIII", hwnd, msg, wp, lp, 0, 0, 0))
+    if 0x200 <= msg <= 0x20F:
+        m.last_message_pos = lp
 
 
 # ---------------------------------------------------------------- classes
@@ -406,6 +412,11 @@ def CharUpperA(m, a):
 # ---------------------------------------------------------------- messages
 @api("user32", "PeekMessageA", 5)
 def PeekMessageA(m, a):
+    if not getattr(m, "_peek_logged", False):
+        m._peek_logged = True
+        m.log("PEEK first call input=%r" % (m.input,))
+    if m.input is not None:
+        m.input.poll(m)
     pmsg, hwnd, mn, mx, remove = a
     for i, (h, msg, wp, lp) in enumerate(m.msg_queue):
         if hwnd and h != hwnd:
@@ -423,6 +434,8 @@ def PeekMessageA(m, a):
 
 @api("user32", "GetMessageA", 4)
 def GetMessageA(m, a):
+    if m.input is not None:
+        m.input.poll(m)
     pmsg, hwnd, mn, mx = a
     for i, (h, msg, wp, lp) in enumerate(m.msg_queue):
         if hwnd and h != hwnd:
@@ -449,6 +462,9 @@ def DispatchMessageA(m, a):
     pmsg = a[0]
     hwnd, msg, wp, lp = struct.unpack("<IIII", m.read(pmsg, 16))
     proc = _wndproc(m, hwnd)
+    if 0x200 <= msg <= 0x20F:
+        m.log("  DISPATCH hwnd=0x%x msg=0x%x wp=0x%x lp=0x%x proc=0x%08x" % (
+            hwnd, msg, wp, lp, proc))
     if proc:
         return m.defer(proc, [hwnd, msg, wp, lp], 1)
     return 0
@@ -456,7 +472,12 @@ def DispatchMessageA(m, a):
 
 @api("user32", "TranslateMessage", 1)
 def TranslateMessage(m, a):
-    return 1
+    pmsg = a[0]
+    hwnd, msg, wp, lp = struct.unpack("<IIII", m.read(pmsg, 16))
+    if msg == WM_KEYDOWN and 0x20 <= (wp & 0xFF) < 0x7F:
+        _post(m, hwnd, 0x0102, wp & 0xFF, lp)
+        return 1
+    return 0
 
 
 @api("user32", "PostQuitMessage", 1)
@@ -496,12 +517,12 @@ def WaitMessage(m, a):
 
 @api("user32", "GetMessagePos", 0)
 def GetMessagePos(m, a):
-    return 0
+    return getattr(m, "last_message_pos", 0)
 
 
 @api("user32", "GetMessageTime", 0)
 def GetMessageTime(m, a):
-    return 0
+    return m.now_ms() & 0xFFFFFFFF
 
 
 @api("user32", "MessageBoxA", 4)
@@ -551,6 +572,11 @@ def ScreenToClient(m, a):
 
 @api("user32", "ClientToScreen", 2)
 def ClientToScreen(m, a):
+    hwnd, p = a
+    w = m.windows.get(hwnd)
+    if w:
+        x, y = struct.unpack("<ii", m.read(p, 8))
+        m.write(p, struct.pack("<ii", x + w["x"], y + w["y"]))
     return 1
 
 
@@ -581,8 +607,13 @@ def PtInRect(m, a):
 
 @api("user32", "GetCursorPos", 1)
 def GetCursorPos(m, a):
-    # HYPOTHESIS(input): no pointer device; report the client origin.
-    m.write(a[0], b"\x00" * 8)
+    # The scripted source drives the real cursor; without one the pointer
+    # sits at the client origin.
+    if m.input is not None:
+        x, y = m.input.cursor
+    else:
+        x, y = 0, 0
+    m.write(a[0], struct.pack("<ii", x, y))
     return 1
 
 
@@ -739,12 +770,15 @@ def KillTimer(m, a):
 
 @api("user32", "GetAsyncKeyState", 1)
 def GetAsyncKeyState(m, a):
-    # HYPOTHESIS(input): no keyboard state is ever set.
+    if m.input is not None:
+        return m.input.async_key_state(a[0])
     return 0
 
 
 @api("user32", "GetKeyState", 1)
 def GetKeyState(m, a):
+    if m.input is not None:
+        return m.input.key_state(a[0])
     return 0
 
 

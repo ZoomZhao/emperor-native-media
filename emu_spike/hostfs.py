@@ -4,8 +4,36 @@ import os
 import struct
 
 
+def win_bytes(s):
+    """Guest path string (latin-1 decoded) -> original bytes."""
+    return s.encode("latin1", "replace")
+
+
+def decode_win(s):
+    """Decode a guest ANSI path string.
+
+    HYPOTHESIS(cnt-ansi-cp936): the Chinese retail build uses code page 936
+    (the ACP of a zh-CN executable) for file names; verified by the save list
+    round-tripping a Chinese file name into a successful open.
+    """
+    if not s or all(ord(c) < 0x80 for c in s):
+        return s
+    try:
+        return win_bytes(s).decode("cp936")
+    except (UnicodeDecodeError, UnicodeEncodeError):
+        return s
+
+
+def encode_win(name):
+    """Host file name -> guest ANSI bytes (cp936 for the Chinese build)."""
+    try:
+        return name.encode("cp936")
+    except UnicodeEncodeError:
+        return name.encode("latin1", "replace")
+
+
 def split_win_path(path):
-    p = path.replace("/", "\\")
+    p = decode_win(path).replace("/", "\\")
     if len(p) >= 2 and p[1] == ":":
         p = p[2:]
     parts = [x for x in p.split("\\") if x not in ("", ".")]
@@ -64,9 +92,11 @@ def is_write_access(access):
     return bool(access & (0x40000000 | 0x00000002 | 0x00000004 | 0x10000000))
 
 
-def filetime_now():
+def filetime_now(epoch=None, ms=0):
+    """Windows FILETIME now.  `epoch`+`ms` gives a deterministic clock."""
     import time
-    return int((time.time() + 11644473600) * 10000000)
+    secs = (time.time() if epoch is None else epoch + ms / 1000.0)
+    return int((secs + 11644473600) * 10000000)
 
 
 def systemtime_to_filetime(st):

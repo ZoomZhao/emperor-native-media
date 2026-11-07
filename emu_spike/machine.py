@@ -152,8 +152,25 @@ class Machine:
         self.sample_period = 5.0
         self.chunks = 0
         self.watch_stack = False
+        self.chunk_size = 50000
         self._watchdog_fired = False
         self._emu_stopped = False
+        # Deterministic clock: when enabled, all guest time comes from the
+        # executed-instruction count plus a bias that is only advanced when
+        # every thread is sleeping.  See --fixed-clock in run.py.
+        # HYPOTHESIS(fixed-clock-rate): 20,000 instructions per emulated
+        # millisecond.  The rate is arbitrary; determinism only needs it to
+        # be constant.
+        self.fixed_clock = False
+        self.instr_per_ms = 20000
+        self.instr = 0
+        self.clock_bias_ms = 0
+        self.input = None
+        self.screen_updates = 0
+        self.stop_after_screen = 0
+        self.update_count = 0
+        self.update_times = []
+        self.epoch = 946684800  # 2000-01-01T00:00:00Z, deterministic mode
         self._map_fixed()
 
     # ---------------------------------------------------------------- memory
@@ -323,6 +340,73 @@ class Machine:
     def set_reg(self, r, v):
         self.uc.reg_write(r, v & 0xFFFFFFFF)
 
+    # ---------------------------------------------------------------- clock
+    def now_ms(self):
+        """Guest millisecond clock used by GetTickCount/timeGetTime/input."""
+        if self.fixed_clock:
+            return int(self.instr // self.instr_per_ms) + self.clock_bias_ms
+        return int((time.time() - self.wall_start) * 1000)
+
+    def now_seconds(self):
+        return self.now_ms() // 1000
+
+    def advance_clock_to(self, ms):
+        """Fixed-clock mode: move virtual time forward to a sleeping deadline."""
+        if not self.fixed_clock:
+            return
+        cur = int(self.instr // self.instr_per_ms) + self.clock_bias_ms
+        if ms > cur:
+            self.clock_bias_ms += int(ms) - cur
+
+    # ------------------------------------------------------- guest call
+    def call_guest(self, fn, args=(), this=0, count=400000000, tag="call"):
+        """Call one guest function from a scratch stack and return EAX.
+
+        HYPOTHESIS(host-guest-call): the cooperative scheduler is not running
+        while this executes, so a routine that only uses the guest heap and the
+        Win32 stubs (e.g. the original SAV writer 0x4fd2a0) behaves as it does
+        when the game itself calls it.  Only used to trigger an original
+        routine after the run loop has stopped.
+        """
+        if getattr(self, "_in_guest_call", False):
+            raise RuntimeError("call_guest nested")
+        self._in_guest_call = True
+        try:
+            scratch = getattr(self, "_scratch_stack", None)
+            if scratch is None:
+                scratch = self.alloc_pages(0x40000)
+                self._scratch_stack = scratch
+                self._scratch_trap = scratch + 0x3FF00
+                self.write(self._scratch_trap, b"\xc3")  # ret: emu_start target
+            ctx = self.uc.context_save()
+            esp = self._scratch_trap - 0x100
+            for arg in reversed(list(args)):
+                esp -= 4
+                self.write_u32(esp, arg)
+            esp -= 4
+            self.write_u32(esp, self._scratch_trap)
+            self.set_reg(UC_X86_REG_ESP, esp)
+            self.set_reg(UC_X86_REG_ECX, this)
+            self.set_reg(UC_X86_REG_EAX, 0)
+            self.write_u32(self._scratch_trap - 8, 0)
+            self.log("GUEST-CALL %s fn=0x%08x this=0x%x args=%s" % (
+                tag, fn, this, " ".join("0x%x" % a for a in args)))
+            t0 = time.time()
+            try:
+                self.uc.emu_start(fn, self._scratch_trap, count=count)
+                err = None
+            except Exception as exc:  # BlockThread / ThreadExit / UcError
+                err = exc
+            eax = self.get_reg(UC_X86_REG_EAX)
+            eip = self.get_reg(UC_X86_REG_EIP)
+            self.log("GUEST-CALL %s done eax=0x%x eip=0x%x wall=%.2fs%s" % (
+                tag, eax, eip, time.time() - t0,
+                "" if err is None else " err=%r" % (err,)))
+            self.uc.context_restore(ctx)
+            return eax
+        finally:
+            self._in_guest_call = False
+
     def push32(self, val):
         esp = (self.get_reg(UC_X86_REG_ESP) - 4) & 0xFFFFFFFF
         self.write_u32(esp, val)
@@ -448,7 +532,7 @@ class Machine:
         th.blocked = True
         th.block_handle = handle
         th.block_deadline = (None if timeout_ms == 0xFFFFFFFF
-                             else time.time() + max(0, timeout_ms) / 1000.0)
+                             else self.now_ms() + max(0, timeout_ms))
         raise BlockThread()
 
     def wake_handle(self, handle):
@@ -666,6 +750,16 @@ class Machine:
     def start(self):
         self.setup_cpu()
         self.install_iat()
+        self._install_hooks()
+        self.log("entry=0x%08x image=0x%08x-0x%08x" % (
+            self.image.entry, self.image.base,
+            self.image.base + self.image.size_of_image))
+        self.main_thread.ctx = self.uc.context_save()
+        self.cur_thread = self.main_thread
+        self.deferred = self.main_thread.deferred
+        self._run_loop()
+
+    def _install_hooks(self):
         u = self.uc
         u.hook_add(UC_HOOK_CODE, self._stub_hook, None, STUB_BASE, STUB_BASE + STUB_SIZE - 1)
         for addr in self.natives:
@@ -681,14 +775,25 @@ class Machine:
                         address, size, value, self.get_reg(UC_X86_REG_EIP)))
                 return True
             u.hook_add(UC_HOOK_MEM_WRITE, stack_write, None, 0x1FFC00, 0x1FFCFF)
-        self.log("entry=0x%08x image=0x%08x-0x%08x" % (
-            self.image.entry, self.image.base,
-            self.image.base + self.image.size_of_image))
+
+    def resume(self, seconds):
+        """Continue from the current saved thread contexts (used after fork)."""
+        self.finished = False
+        self.stop_reason = None
+        self._watchdog_fired = False
+        self._emu_stopped = False
+        self.deadline = time.time() + seconds
+        self.cur_thread = self.main_thread
+        self.deferred = self.main_thread.deferred
+        self._run_loop()
+
+    def _run_loop(self):
+        u = self.uc
         t0 = time.time()
         # Small round-robin slices: worker threads can spend thousands of
         # instructions inside API hooks, and the main thread must get a turn
         # to see the flags they set.
-        chunk = self.bench_count or 50000
+        chunk = self.bench_count or self.chunk_size
         total = 0
         if self.deadline is not None:
             def watchdog():
@@ -701,9 +806,6 @@ class Machine:
                     pass
             threading.Thread(target=watchdog, daemon=True).start()
         try:
-            self.main_thread.ctx = u.context_save()
-            self.cur_thread = self.main_thread
-            self.deferred = self.main_thread.deferred
             while True:
                 if self._watchdog_fired:
                     self.stop_reason = "wall clock limit"
@@ -718,7 +820,7 @@ class Machine:
                         continue
                     if th.blocked:
                         if (th.block_deadline is not None and
-                                time.time() >= th.block_deadline):
+                                self.now_ms() >= th.block_deadline):
                             # Resume the thread but keep it marked blocked:
                             # the API handler that blocked it must see
                             # th.blocked to return its timeout result and
@@ -742,6 +844,7 @@ class Machine:
                     th.ctx = u.context_save()
                     th.last_eip = self.get_reg(UC_X86_REG_EIP)
                     total += chunk
+                    self.instr += chunk
                     self.chunks += 1
                     if self.stop_reason or self._watchdog_fired:
                         break
@@ -756,7 +859,12 @@ class Machine:
                                if not t.done and t.blocked and
                                t.block_deadline is not None]
                     if wake_at:
-                        dt = min(wake_at) - time.time()
+                        if self.fixed_clock:
+                            # No thread can execute, so no instruction time
+                            # passes; move virtual time to the next deadline.
+                            self.advance_clock_to(min(wake_at))
+                            continue
+                        dt = (min(wake_at) - self.now_ms()) / 1000.0
                         if dt > 0:
                             time.sleep(min(dt, 0.005))
                         continue

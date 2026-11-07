@@ -1,0 +1,14 @@
+{"events": [
+ {"screen": 2, "move": [363, 332]},
+ {"screen": 4, "click": [363, 332]},
+ {"screen": 12, "move": [310, 290]},
+ {"screen": 14, "click": [310, 290]},
+ {"screen": 20, "move": [650, 516]},
+ {"screen": 22, "click": [650, 516]},
+ {"screen": 28, "move": [511, 438]},
+ {"screen": 30, "click": [511, 438]},
+ {"screen": 36, "move": [400, 361]},
+ {"screen": 38, "click": [400, 361]},
+ {"screen": 44, "move": [660, 516]},
+ {"screen": 46, "click": [660, 516]}
+]}

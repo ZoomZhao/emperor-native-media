@@ -1,0 +1,204 @@
+"""Scripted mouse/keyboard input delivered through the existing message pump.
+
+The original game polls GetCursorPos/GetAsyncKeyState and processes
+WM_MOUSEMOVE/WM_LBUTTONDOWN/WM_LBUTTONUP through its normal window procedure,
+so the script only feeds those two channels; no UI state is written directly.
+
+Script format (JSON):
+
+  {"events": [
+     {"screen": 3, "move": [363, 332]},
+     {"screen": 3, "click": [363, 332]},
+     {"t_ms": 130000, "key": 27},
+     {"t_ms": 140000, "text": "hello"}
+  ]}
+
+`screen` counts completed primary-surface presents (every Blt/Flip into the
+primary surface, whether or not a PNG is dumped).  `t_ms` is the emulated
+millisecond clock used by GetTickCount/timeGetTime.  Both may be given; the
+event fires when both conditions hold.
+"""
+
+import json
+
+WM_MOUSEMOVE = 0x0200
+WM_LBUTTONDOWN = 0x0201
+WM_LBUTTONUP = 0x0202
+WM_RBUTTONDOWN = 0x0204
+WM_RBUTTONUP = 0x0205
+WM_KEYDOWN = 0x0100
+WM_KEYUP = 0x0101
+WM_CHAR = 0x0102
+
+MK_LBUTTON = 0x0001
+MK_RBUTTON = 0x0002
+
+
+def _make_event(spec):
+    ev = {
+        "screen": spec.get("screen"),
+        "t_ms": spec.get("t_ms"),
+        "move": spec.get("move"),
+        "click": spec.get("click"),
+        "rclick": spec.get("rclick"),
+        "key_down": spec.get("key_down"),
+        "key_up": spec.get("key_up"),
+        "key": spec.get("key"),
+        "text": spec.get("text"),
+        "done": False,
+        "desc": json.dumps(spec, ensure_ascii=False),
+    }
+    return ev
+
+
+class InputScript:
+    def __init__(self, path=None, events=None):
+        self.events = []
+        if path:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            for spec in data.get("events", []):
+                self.events.append(_make_event(spec))
+        elif events:
+            for spec in events:
+                self.events.append(_make_event(spec))
+        self.cursor = [0, 0]
+        self.keys_down = set()
+        self.keys_pressed = set()
+        self.mouse_buttons = 0
+        self.pending = []  # (guest_ms, callable)
+        self.fired = 0
+
+    # ------------------------------------------------------------ delivery
+    def shift(self, screen=0, ms=0):
+        """Offset every trigger by the current screen/clock (for phase 2)."""
+        for ev in self.events:
+            if ev["screen"] is not None:
+                ev["screen"] += screen
+            if ev["t_ms"] is not None:
+                ev["t_ms"] += ms
+
+    def _post(self, m, msg, wp, lp):
+        from handlers_user32 import _post
+        _post(m, m.main_hwnd, msg, wp, lp)
+
+    def _lp(self, x, y):
+        return ((y & 0xFFFF) << 16) | (x & 0xFFFF)
+
+    def _move_to(self, m, x, y, buttons=0):
+        self.cursor = [int(x), int(y)]
+        self._post(m, WM_MOUSEMOVE, buttons, self._lp(x, y))
+
+    def _click(self, m, x, y, button="left"):
+        self._move_to(m, x, y)
+        if button == "left":
+            self.mouse_buttons |= MK_LBUTTON
+            self.keys_pressed.add(1)
+            self._post(m, WM_LBUTTONDOWN, MK_LBUTTON, self._lp(x, y))
+            self.pending.append((m.now_ms() + 150,
+                                 lambda m=m, x=x, y=y: self._release(m, x, y, "left")))
+        else:
+            self.mouse_buttons |= MK_RBUTTON
+            self.keys_pressed.add(2)
+            self._post(m, WM_RBUTTONDOWN, MK_RBUTTON, self._lp(x, y))
+            self.pending.append((m.now_ms() + 150,
+                                 lambda m=m, x=x, y=y: self._release(m, x, y, "right")))
+        m.log("INPUT click %s at (%d,%d)" % (button, x, y))
+
+    def _release(self, m, x, y, button):
+        if button == "left":
+            self.mouse_buttons &= ~MK_LBUTTON
+            self._post(m, WM_LBUTTONUP, 0, self._lp(x, y))
+        else:
+            self.mouse_buttons &= ~MK_RBUTTON
+            self._post(m, WM_RBUTTONUP, 0, self._lp(x, y))
+        m.log("INPUT release %s at (%d,%d)" % (button, x, y))
+
+    def _key_down(self, m, vk):
+        vk = int(vk)
+        if vk not in self.keys_down:
+            self.keys_down.add(vk)
+            self.keys_pressed.add(vk)
+        self._post(m, WM_KEYDOWN, vk, 1 | ((vk & 0xFF) << 16))
+        m.log("INPUT key_down %d" % vk)
+
+    def _key_up(self, m, vk):
+        vk = int(vk)
+        self.keys_down.discard(vk)
+        self._post(m, WM_KEYUP, vk, 0xC0000001 | ((vk & 0xFF) << 16))
+        m.log("INPUT key_up %d" % vk)
+
+    def _text(self, m, s):
+        for ch in s:
+            if ch in "\r\n":
+                self._key_down(m, 13)
+                self._key_up(m, 13)
+            else:
+                self._post(m, WM_CHAR, ord(ch), 1)
+        m.log("INPUT text %r" % s)
+
+    def apply(self, m, ev):
+        if ev["move"]:
+            self._move_to(m, ev["move"][0], ev["move"][1])
+        if ev["click"]:
+            self._click(m, ev["click"][0], ev["click"][1])
+        if ev["rclick"]:
+            self._click(m, ev["rclick"][0], ev["rclick"][1], "right")
+        if ev["key_down"] is not None:
+            self._key_down(m, ev["key_down"])
+        if ev["key_up"] is not None:
+            self._key_up(m, ev["key_up"])
+        if ev["key"] is not None:
+            self._key_down(m, ev["key"])
+            self._key_up(m, ev["key"])
+        if ev["text"]:
+            self._text(m, ev["text"])
+        ev["done"] = True
+
+    # ---------------------------------------------------------------- poll
+    def poll(self, m):
+        if not getattr(self, "_poll_logged", False):
+            self._poll_logged = True
+            m.log("INPUT poll started (%d events)" % len(self.events))
+        now = m.now_ms()
+        if self.pending:
+            due = [p for p in self.pending if p[0] <= now]
+            if due:
+                self.pending = [p for p in self.pending if p[0] > now]
+                for _, fn in due:
+                    fn()
+        if not self.events:
+            return
+        screen = getattr(m, "screen_updates", 0)
+        for ev in self.events:
+            if ev["done"]:
+                continue
+            if ev["t_ms"] is not None and now < ev["t_ms"]:
+                continue
+            if ev["screen"] is not None and screen < ev["screen"]:
+                continue
+            m.log("INPUT fire at t=%dms screen=%d: %s" % (now, screen, ev["desc"]))
+            self.apply(m, ev)
+
+    def async_key_state(self, vk):
+        vk = int(vk) & 0xFF
+        state = 0
+        down = vk in self.keys_down
+        if vk == 1:
+            down = bool(self.mouse_buttons & MK_LBUTTON)
+        elif vk == 2:
+            down = bool(self.mouse_buttons & MK_RBUTTON)
+        if down:
+            state |= 0x8000
+        if vk in self.keys_pressed:
+            self.keys_pressed.discard(vk)
+            state |= 0x0001
+        return state
+
+    def key_state(self, vk):
+        vk = int(vk) & 0xFF
+        if vk == 1:
+            return 0x8000 if self.mouse_buttons & MK_LBUTTON else 0
+        if vk == 2:
+            return 0x8000 if self.mouse_buttons & MK_RBUTTON else 0
+        return 0x8000 if vk in self.keys_down else 0

@@ -75,6 +75,8 @@ def _init_state(m):
     m.primary = 0
     m.frame_count = 0
     m.max_frames = 12
+    m.dump_interval_ms = 0
+    m.last_dump_ms = -10 ** 9
     m.frames_dir = os.path.join(m.out_dir, "frames")
     os.makedirs(m.frames_dir, exist_ok=True)
 
@@ -191,6 +193,11 @@ def _maybe_dump(m, s, why):
     """Dump the primary surface after a draw, up to --frames, then stop."""
     if not (s["caps"] & DDSCAPS_PRIMARYSURFACE):
         return
+    m.screen_updates += 1
+    if getattr(m, "stop_after_screen", 0) and m.screen_updates >= m.stop_after_screen:
+        m.stop_reason = "screen target %d" % m.stop_after_screen
+        m.uc.emu_stop()
+        return
     if m.frame_count >= m.max_frames:
         return
     _dump(m, s, why)
@@ -202,6 +209,10 @@ def _maybe_dump(m, s, why):
 def _dump(m, s, why):
     if m.frame_count >= m.max_frames:
         return
+    now = m.now_ms()
+    if m.dump_interval_ms and now - m.last_dump_ms < m.dump_interval_ms:
+        return
+    m.last_dump_ms = now
     m.frame_count += 1
     w, h = s["w"], abs(s["h"])
     pitch = s["pitch"]
@@ -273,6 +284,13 @@ def _dd_method(m, o, name, a):
         return 0
     if name == "SetCooperativeLevel":
         m.log("  DD SetCooperativeLevel(hwnd=0x%x, flags=0x%x)" % (a[1], a[2]))
+        m.coop_hwnd = a[1]
+        m.coop_flags = a[2]
+        # DDSCL_FULLSCREEN: the fake display is the whole window, so the
+        # window's client area follows the display mode.  The guest learns
+        # that from WM_SIZE (see SetDisplayMode below), exactly like a real
+        # fullscreen DirectDraw handoff.
+        m.fullscreen_hwnd = a[1] if (a[2] & 0x1) else 0
         return 0
     if name == "SetDisplayMode":
         w, h, bpp = a[1], a[2], a[3]
@@ -280,6 +298,12 @@ def _dd_method(m, o, name, a):
         # a shadow framebuffer; the guest's own mode choice is not corrected.
         m.display.update(w=w, h=h, bpp=bpp)
         m.log("  DD SetDisplayMode(%dx%d, %dbpp)" % (w, h, bpp))
+        hwnd = getattr(m, "fullscreen_hwnd", 0)
+        win = m.windows.get(hwnd) if hwnd else None
+        if win and (win["w"] != w or win["h"] != h):
+            win["w"], win["h"] = w, h
+            from handlers_user32 import _post, WM_SIZE
+            _post(m, hwnd, WM_SIZE, 0, ((h & 0xFFFF) << 16) | (w & 0xFFFF))
         return 0
     if name == "RestoreDisplayMode":
         return 0
@@ -430,6 +454,7 @@ def _surf_method(m, o, name, a):
                 bs = m.dd_objects[back]
                 _copy_rect(m, front, bs, 0, 0, 0, 0, min(front["w"], bs["w"]),
                            min(abs(front["h"]), abs(bs["h"])))
+            m.screen_updates += 1
             _dump(m, front, "flip")
         return 0
     if name == "Blt":

@@ -169,7 +169,7 @@ def DocumentPropertiesA(m, a):
 # ---------------------------------------------------------------- winmm
 @api("winmm", "timeGetTime", 0)
 def timeGetTime(m, a):
-    return int((time.time() - m.start_tick) * 1000) & 0xFFFFFFFF
+    return m.now_ms() & 0xFFFFFFFF
 
 
 # ---------------------------------------------------------------- ijl10
