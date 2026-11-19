@@ -1,14 +1,15 @@
 # Mission and working rules
 
-Make users’ legally owned ORIGINAL Emperor data load and render natively on macOS, then port logic. Current phase: **ORIGINAL CITY RUNS**.
+Make users’ legally owned ORIGINAL Emperor data load and render natively on macOS, then port logic. Current phase: **ORIGINAL CITY FIDELITY** (the previous phase, ORIGINAL CITY RUNS, reached 6/6 for a full in-game year on 2026-11-03; `make primary-metric` stays as a regression gate).
 
 ## North-star metric
 
-- **Primary: original SAVs that run ≥100 consecutive updates in the normal App Play path, X/6** (current corpus). Baseline 2026-10-31: **0/6**, all stop at update 1 with `event_ui_5eff20_not_closed`. Stage 2 raises the bar to ≥1000 updates, then a full in-game year.
+- **Primary: original SAVs whose port state equals the original EXE (run under `emu_spike/`) on every scored `fidelity.py` field after N city updates, X/6** (current corpus). Stage 1: N = 5. Stage 2: N = 100. Stage 3: N = 1000. Baseline 2026-11-19: not yet measurable, because the emulator reference is not deterministic (wall-time city clock; fixed-clock runs stall after 24 updates).
+- The emulator reference must be reproducible: two runs from the same SAV produce identical output. Until it is, making it so is the first blocker.
 - Every change must either advance the primary metric or remove the blocker currently stopping it. Raising any other count (checks, fields, records, pixels) is not progress on its own.
-- Always work on the **first** blocker the primary path hits. When it is removed, run the path again, record the next blocker in STATUS.md and continue there.
-- The refusal census (all refusals over one in-game year, kept in STATUS.md as the work queue) may be used to batch related functions with the first blocker. Census output is never reported as the primary metric.
-- A divergence from an original SAV pair that points to a wrong existing port is a blocker too: fix it before porting new functions.
+- Always work on the **first** divergence: the earliest update, and within it the earliest field the original writes, at which port and original differ. When it is fixed, run again, record the next divergence in STATUS.md and continue there.
+- `make primary-metric UPDATES=9792` (6/6 full-year runs without refusal) must not regress. A fidelity fix that breaks it is not done.
+- Original SAV pairs remain secondary evidence; a pair divergence that points to a wrong existing port is a blocker once the emulator path does not cover it.
 
 ## Unknowns and hypotheses
 
@@ -24,7 +25,7 @@ Make users’ legally owned ORIGINAL Emperor data load and render natively on ma
 
 ## Frozen side tracks
 
-Until the primary metric reaches 6/6 for a full in-game year, do not extend: CitySimulation, EMP1, native v6/v8 gameplay, `.emworld` checkpoints, CPU/Metal pixel parity, path/filesystem hardening, Market/House atomicity beyond what the primary path needs, and the `*_lab` components. Keep them building and their existing tests passing; fix them only when they break.
+Until the primary metric reaches 6/6 at Stage 3, do not extend: CitySimulation, EMP1, native v6/v8 gameplay, `.emworld` checkpoints, CPU/Metal pixel parity, path/filesystem hardening, Market/House atomicity beyond what the primary path needs, and the `*_lab` components. Keep them building and their existing tests passing; fix them only when they break. `emu_spike/` is not frozen: it is the reference for the primary metric.
 
 ## Verification tiers
 
