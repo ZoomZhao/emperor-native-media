@@ -13,13 +13,15 @@ Stage 1 (N = 5): **6/6** match all scored `fidelity.py` fields, under load and c
 | `项羽/历史战役自动保存_1.sav` | match |
 | `项羽/历史战役自动存档_2.sav` | match |
 
+Stage 2 (N = 100): **3/6**. All six match at N = 10. First mismatch: `zoom/载入旧存档自动保存.sav` at 24, `zoom/历史战役自动存档_2.sav` at 32, `项羽/.sav` at 77; the other three match at 100. References and reproduction manifest: `.local/stage2/`.
+
 Regression gate: `make primary-metric UPDATES=1000` and `UPDATES=9792` are **6/6 in Release** with the current hypotheses.
 
 ## Current blocker
 
-All six saves match their scored N = 5 fields under the load hypotheses. The last terrain divergence was the load prepass `0x53EB18` clearing `0x200`; vacant houses were normalized by the `0x519F30` → `0x519060` redraw. The first `zoom` save now matches at N = 1 and N = 5 after the load-ground hypothesis and the `0x59EB33..4A` pheasant alias fix.
+`labor.growthCursor` at update 24 on `zoom/载入旧存档自动保存.sav` (N = 23 matches every field): original 20, port 21. The original `0x590E1E → 0x4ADFB0` stores the cursor at `0x4AE08F` (`0x1311FA8`) over a zero-based 26-entry house vector whose index 0 is a real house; the port prepends a synthetic entry (`original_building_update.hpp:3079`).
 
-The camera cell sets match all six traces on N = 1..5; first-occurrence draw order differs on four saves. Its effect on other states and cameras is unknown.
+The camera cell sets match all six traces at N = 1..5 and N = 100; first-occurrence draw order differs on four saves.
 
 ## Open hypotheses
 
