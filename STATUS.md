@@ -6,20 +6,20 @@ Stage 1 (N = 5): **6/6** match all scored `fidelity.py` fields, under load and c
 
 | Save | N = 5 result |
 |---|---|
-| `zoom/历史战役自动保存_1.sav` | match (extra draw visit not yet modeled) |
+| `zoom/历史战役自动保存_1.sav` | match |
 | `zoom/历史战役自动存档_2.sav` | match |
 | `zoom/载入旧存档自动保存.sav` | match |
 | `项羽/.sav` | match |
 | `项羽/历史战役自动保存_1.sav` | match |
 | `项羽/历史战役自动存档_2.sav` | match |
 
-Regression gate: `make primary-metric UPDATES=1000` is **6/6 in Release** with the ground hypothesis. The full-year gate was 6/6 before that change and must be rerun.
+Regression gate: `make primary-metric UPDATES=1000` and `UPDATES=9792` are **6/6 in Release** with the current hypotheses.
 
 ## Current blocker
 
 All six saves match their scored N = 5 fields under the load hypotheses. The last terrain divergence was the load prepass `0x53EB18` clearing `0x200`; vacant houses were normalized by the `0x519F30` → `0x519060` redraw. The first `zoom` save now matches at N = 1 and N = 5 after the load-ground hypothesis and the `0x59EB33..4A` pheasant alias fix.
 
-The corrected camera cell sets match all six traces on N = 1..5. First-occurrence draw order still differs on four saves; its effect on other states and cameras is unknown.
+The camera cell sets match all six traces on N = 1..5; first-occurrence draw order differs on four saves. Its effect on other states and cameras is unknown.
 
 ## Open hypotheses
 
@@ -36,6 +36,6 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Recover draw order and the `0x470E1D` visited-mask gate; rerun the full-year regression gate.
+Recover draw order and the `0x470E1D` visited-mask gate, then measure Stage 2 at N = 100.
 
 Known pre-existing failures: real-data `figure-scene-test` N83 placed/components (also baseline `2f0c2ab`); selected-source `app-playback-test` non-admitted process-state assertion (also baseline `188889b`).
