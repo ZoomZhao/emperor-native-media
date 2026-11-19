@@ -1212,6 +1212,48 @@ std::vector<GroundMapCell> groundMap(const OriginalTerrainState& state,uint32_t 
     return result;
 }
 }
+std::vector<uint32_t> originalLoadGroundTerrainHypothesis(const OriginalTerrainState& saved,uint32_t side,
+        const std::vector<uint8_t>& material) {
+    if(!saved.valid()||!side||side>228||material.size()!=OriginalTerrainState::cells)return {};
+    auto state=saved;const GroundMapBounds bounds(side);
+    // HYPOTHESIS(load-ground-derived-flags): two row-ordered prepasses, with
+    // 0x4740D0's default-mode height repair, produce the directly selected
+    // elevation bits. Preserve 0x200 and paired-cliff bits: other ground
+    // writers also own them and are not reconstructed here. Trace the number
+    // of passes and paired writes on more saves before treating this as proven.
+    for(int pass=0;pass<2;++pass)for(int y=0;y<bounds.side;++y){
+        const int storageY=bounds.first+y;
+        const int start=storageY<=bounds.middle?bounds.middle-y:bounds.first-bounds.middle-1+storageY;
+        const int end=2*bounds.middle-start+2-bounds.first;
+        for(int x=start-bounds.first;x<end;++x){
+            if(x<0||x>=bounds.side)continue;
+            const size_t cell=bounds.cell(x,y);auto& terrain=state.terrain[cell];
+            if(terrain&0x8c008u)continue; // 0x53EAA0
+            terrain&=0xdfbffdffu; // 0x53EAFA
+            const auto descriptor=elevationDescriptor(state,cell,&material);
+            if(!(terrain&0xc008u)){
+                int height=int8_t(state.gBEBF3A[cell]);
+                if(descriptor.code==1||descriptor.code==2)height+=descriptor.code;
+                else {
+                    int low=16,high=0;
+                    for(int offset:elevationOffsets){const int64_t n=int64_t(cell)+offset;
+                        const int h=n>=0&&n<int64_t(OriginalTerrainState::cells)?int(int8_t(state.gBEBF3A[size_t(n)])):0;
+                        low=std::min(low,h);high=std::max(high,h);}
+                    height=std::min(height,low+2);height=std::max(height,high-2);
+                }
+                state.gBEBF3A[cell]=uint8_t(height);
+            }
+            if(descriptor.code>2&&!elevationBlockCandidate(descriptor.code)&&!descriptor.unknown)
+                terrain|=descriptor.flags|0x200u; // 0x53EBEE..53EBF7
+        }
+    }
+    for(size_t cell=0;cell<state.terrain.size();++cell){
+        constexpr uint32_t mask=0x20400000u;
+        const auto derived=(saved.terrain[cell]&0x800000u)?saved.terrain[cell]:state.terrain[cell];
+        state.terrain[cell]=(saved.terrain[cell]&~mask)|(derived&mask);
+    }
+    return state.terrain;
+}
 std::vector<GroundMapCell> selectGroundMap(const OriginalTerrainState& state,uint32_t activeSide) {
     return groundMap(state,activeSide);
 }

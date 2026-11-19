@@ -91,6 +91,9 @@ struct GroundMapRebuild {
 };
 GroundMapRebuild selectGroundMapSeeded(const OriginalTerrainState&,uint32_t activeSide,
     const std::vector<uint8_t>& material,const std::vector<uint16_t>& owner);
+// Partial load-time terrain reconstruction for the normal playback hypothesis.
+std::vector<uint32_t> originalLoadGroundTerrainHypothesis(const OriginalTerrainState&,uint32_t activeSide,
+    const std::vector<uint8_t>& material);
 // FUN_004B7E80 @0x004B7E80: read-only farm rectangle predicate, in crop-local
 // coordinates. Exposed so margin/terrain/neighbour refusals can be tested directly.
 bool acceptsFarmGroundBlock(const OriginalTerrainState&,uint32_t activeSide,

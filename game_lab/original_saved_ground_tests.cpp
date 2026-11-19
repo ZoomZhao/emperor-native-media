@@ -20,6 +20,19 @@ OriginalTerrainState state(){
 void authored(){
     auto s=state();const size_t cell=114*228+114;
     std::vector<uint8_t> material(s.cells,0);std::vector<uint16_t> owner(s.cells,0);
+    // 0x473210's descriptor 0x204D carries the two elevation flags after
+    // 0x4740D0 repairs heights. Other terrain bits and paired cliffs are kept.
+    auto heightState=state();heightState.terrain.assign(s.cells,0x80000u);
+    heightState.terrain[cell]=0x400200u;heightState.gBEBF3A[cell]=2;
+    const std::array<int,8> offsets{{-228,-227,1,229,228,227,-1,-229}};
+    const std::array<uint8_t,8> heights{{0,1,1,3,3,3,3,0}};
+    for(size_t i=0;i<offsets.size();++i)heightState.gBEBF3A[size_t(int(cell)+offsets[i])]=heights[i];
+    auto derived=originalLoadGroundTerrainHypothesis(heightState,112,material);
+    need(derived.size()==s.cells&&derived[cell]==0x20400200u,"post-load elevation descriptor publishes its derived flags");
+    heightState.terrain[cell]=0x00c00200u;
+    derived=originalLoadGroundTerrainHypothesis(heightState,112,material);
+    need(derived[cell]==heightState.terrain[cell],"paired-cliff terrain is retained by the partial hypothesis");
+    need(originalLoadGroundTerrainHypothesis(heightState,112,{}).empty(),"missing material refuses the terrain hypothesis");
     s.image[cell]=(2u<<14);s.draw[cell]=9;s.subTile[cell]=1;
     auto seeded=selectGroundMapSeeded(s,112,material,owner);
     need(seeded.cells.size()==s.cells&&seeded.surface.image[cell]==s.image[cell]&&!seeded.cells[cell].selection.known,"pre-ground building occupies image and suppresses plain dispatch");

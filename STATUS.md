@@ -6,18 +6,18 @@ Stage 1 (N = 5): **3/6** match all scored `fidelity.py` fields, under load and c
 
 | Save | N = 5 result |
 |---|---|
-| `zoom/历史战役自动保存_1.sav` | 1 terrain cell and 21 figure fields differ |
+| `zoom/历史战役自动保存_1.sav` | 21 figure fields differ |
 | `zoom/历史战役自动存档_2.sav` | match |
 | `zoom/载入旧存档自动保存.sav` | match |
-| `项羽/.sav` | 4 terrain cells and 10 building identity fields differ |
+| `项羽/.sav` | 1 terrain cell and 10 building identity fields differ |
 | `项羽/历史战役自动保存_1.sav` | match |
-| `项羽/历史战役自动存档_2.sav` | 4 terrain cells differ |
+| `项羽/历史战役自动存档_2.sav` | 1 terrain cell differs |
 
-Regression gate: `make primary-metric UPDATES=9792` and `UPDATES=1000` were **6/6 in Release** on 2026-11-19 before this investigation.
+Regression gate: `make primary-metric UPDATES=1000` is **6/6 in Release** with the ground hypothesis. The full-year gate was 6/6 before that change and must be rerun.
 
 ## Current blocker
 
-First failing save differs at N = 1. During load, `0x53EAE0` clears and rebuilds terrain cell 17196; `0x53EBEE` adds `0x20000000` before the first update. The existing ground snapshot projection omits height repair and cannot safely be copied wholesale. The update then changes overlapping pheasant fields at `0x59EB33..4A` without updating their projectile aliases.
+First failing save differs at N = 1: `0x59EB33..4A` changes overlapping pheasant fields without updating their projectile aliases. The earlier terrain divergence is covered by the partial load-ground hypothesis below.
 
 The camera rectangle is contradicted for the first save: 826 predicted cells plus one additional draw visit through `0x470E1D` on each of five updates. The other five references each match their predicted rectangle. Investigate the extra draw path and load terrain repair before claiming general fidelity.
 
@@ -26,6 +26,7 @@ The camera rectangle is contradicted for the first save: 826 predicted cells plu
 Evidence and verification steps, including strict-refusal alternatives, are in [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses). These remain unverified.
 
 - Load defaults: `event-ui-gates-closed-at-load`, `scenario-slots-empty-at-load`, `manager-gate-closed-at-load`, `migrant-spacing-zero-at-load`, `notice-history-at-file-initial`, `service-coverage-zero-at-load`, `highest-building-slot-zero-at-load`, `religion-bonus-off-at-load`, `religion-scratch-at-file-initial`, `producer-tails-zero-at-load`, `effect-scratch-zero-at-load`, `force-evolution-off-at-load`, `previous-health-zero-at-load`, `fire-wind-zero-at-load`.
+- Ground: `load-ground-derived-flags` models two load prepasses with default-mode `0x4740D0` height repair and applies direct elevation bits; it preserves `0x200` and paired-cliff bits. All six N = 5 references support the bounded bits, but two retain a `0x200` difference. Trace pass count, other modes and paired writers; strict premises withhold it.
 - View: `saved-camera-draw-rectangle` assumes a stationary 1024-wide view from saved camera coordinates. Five saves match; one has an extra draw visit at `0x470E1D`. The assumption is contradicted there and needs correction. Strict premises withhold it.
 - Figures and buildings: `animal-spawn-missed-candidates`, `single-mill-food-qualifies`, `saved-flame-animation-from-cell`, `saved-ruin-road-identity`.
 - Trade and sentiment: `stall-food-pickup-empty`, `station-cargo-permission-denied`, `trader-station-offers-goods`, `trader-god-price-neutral`, `sentiment-tax-table`, `sentiment-monuments`, `sentiment-notice-state`, `sentiment-reason-multiplier`.
@@ -35,6 +36,6 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Fix the first load-time terrain divergence and the extra draw path, then the pheasant field alias; rescore in order and preserve the full-year regression gate.
+Fix the pheasant field alias, then the first remaining divergence; correct the extra draw path and preserve the full-year regression gate.
 
 Known pre-existing failures: real-data `figure-scene-test` N83 placed/components (also baseline `2f0c2ab`); selected-source `app-playback-test` non-admitted process-state assertion (also baseline `188889b`).

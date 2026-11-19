@@ -79,14 +79,14 @@ public:
     // Complete frame history is opt-in for bounded replay checks; normal
     // continuous playback must not retain per-frame draw-cell arrays.
     bool prepareCityPlayback(const OriginalSaveResult&,const std::vector<uint8_t>& decodedPayload,
-        const OriginalCombinedProcessInputs&,const AppCitySessionState* session=nullptr,bool recordReplay=false);
+        const OriginalCombinedProcessInputs&,const AppCitySessionState* session=nullptr,bool recordReplay=false,bool loadGroundHypothesis=false);
     AppCityTimelineStep advanceCityPlayback(const OriginalSceneTimelineFrame&);
     // `recorded` is what a later world snapshot reports. `played`, when set,
     // is the process state the first update actually runs; it exists so a
     // normal-mode load hypothesis can run without being recorded as recovered
     // original input (a present event gate in a non-experimental snapshot is a
     // policy promotion).
-    bool prepareBoundCityPlayback(const OriginalWorldBoundSource&,const OriginalWorldPolicy& recorded,const AppCitySessionState&,bool replay=false,const OriginalCombinedProcessInputs* played=nullptr);
+    bool prepareBoundCityPlayback(const OriginalWorldBoundSource&,const OriginalWorldPolicy& recorded,const AppCitySessionState&,bool replay=false,const OriginalCombinedProcessInputs* played=nullptr,bool loadGroundHypothesis=false);
     std::optional<OriginalWorldSnapshot> worldSnapshot(std::string& error)const;
     bool restoreWorldSnapshot(const OriginalWorldSnapshot&,std::string& error);
     uint64_t worldRevision()const;
@@ -127,7 +127,7 @@ public:
     AppSurfacePreviewResult renderPreview(const OriginalMapCamera&) const;
     AppSurfaceDiagnostics diagnostics(const MapImageGridStats&) const;
 private:
-    bool prepareCityPlaybackCandidate(const OriginalSaveResult&,const std::vector<uint8_t>&,const OriginalCombinedProcessInputs&,const AppCitySessionState*,bool);
+    bool prepareCityPlaybackCandidate(const OriginalSaveResult&,const std::vector<uint8_t>&,const OriginalCombinedProcessInputs&,const AppCitySessionState*,bool,bool);
     AppCityTimelineStep advanceCityPlaybackCandidate(const OriginalSceneTimelineFrame&);
     void swapPrepared(AppMapSurface&) noexcept;
     bool adoptState(const OriginalMapTerrain&,std::optional<OriginalTerrainState>);
@@ -138,7 +138,7 @@ private:
     // fresh-process values already declared by selectPostLoadTimeline.
     bool preparePostLoadInputs(const OriginalSaveResult&,const std::vector<uint8_t>&,
         std::map<uint32_t,SG3Archive>&,std::map<uint32_t,const SG3Archive*>&,
-        OriginalFigureUpdateContext&,OriginalBuildingEmployment&,std::string&);
+        OriginalFigureUpdateContext&,OriginalBuildingEmployment&,std::string&,bool loadGroundHypothesis=false);
     ResourceRoot root_;
     std::shared_ptr<SG3SpriteCache> spriteCache_;
     OriginalMapTerrain terrain_;

@@ -302,7 +302,8 @@ AppCityPlayback::AppCityPlayback(AppMapSurface& surface, const OriginalSaveResul
     if (!experiment && !strictPremises) applyLoadHypotheses(premises);
     // `policy` stays the documented record. The played premises may also carry
     // a load hypothesis, which must not be written back into that record.
-    if (!matches||!(boundSource?surface_.prepareBoundCityPlayback(*boundSource,policy,initial,recordReplay,&premises):surface_.prepareCityPlayback(save, payload, premises, &initial, recordReplay))) {
+    const bool loadGroundHypothesis=!experiment&&!strictPremises;
+    if (!matches||!(boundSource?surface_.prepareBoundCityPlayback(*boundSource,policy,initial,recordReplay,&premises,loadGroundHypothesis):surface_.prepareCityPlayback(save, payload, premises, &initial, recordReplay,loadGroundHypothesis))) {
         status_.state = AppCityPlaybackState::Refused;
         status_.error = surface_.cityPlaybackError();
         return;

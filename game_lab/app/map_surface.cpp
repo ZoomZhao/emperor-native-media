@@ -90,7 +90,7 @@ bool AppMapSurface::selectPostLoadK1(const OriginalSaveResult& save,const std::v
 }
 bool AppMapSurface::preparePostLoadInputs(const OriginalSaveResult& save,const std::vector<uint8_t>& payload,
     std::map<uint32_t,SG3Archive>& owned,std::map<uint32_t,const SG3Archive*>& refs,
-    OriginalFigureUpdateContext& initial,OriginalBuildingEmployment& employment,std::string& buildingText){
+    OriginalFigureUpdateContext& initial,OriginalBuildingEmployment& employment,std::string& buildingText,bool loadGroundHypothesis){
     if(save.status!=OriginalSaveStatus::LoadedSnapshot||!save.layers.figures||!save.layers.ground||!save.layers.ground->valid())return false;
     const auto& figures=*save.layers.figures;const auto& ground=*save.layers.ground;
     std::vector<uint8_t> bytes;
@@ -130,9 +130,15 @@ bool AppMapSurface::preparePostLoadInputs(const OriginalSaveResult& save,const s
     const auto passability=originalFigurePheasantPassability(save.terrain,save.layers.mapperStone,save.buildings,*spawn);
     for(unsigned slot:{14u,17u,38u,39u,40u}){owned.emplace(slot,loadSG3(root_.resolve(std::string("DATA/")+originalFigureArchiveName(slot))));refs[slot]=&owned.at(slot);}
     if(!selectSavedBuildings(save.terrain,save.buildings,&ground,0,&figures))return false;
+    auto terrain=save.terrain.flags;
+    if(loadGroundHypothesis){
+        terrain=originalLoadGroundTerrainHypothesis(ground.state,save.terrain.activeSide,ground.material);
+        if(terrain.empty())return false;
+        savedBuildings_->surface.terrain=terrain;
+    }
     const auto fullPassability=originalSceneMovementPassability(*savedBuildings_,save.buildings,ground,*spawn);
     const auto* timelinePassability=fullPassability?&*fullPassability:passability?&*passability:nullptr;
-    const auto loaded=originalFigurePostLoadContext(figures,refs,save.terrain.flags,*modelSpeeds,&*services,timelinePassability,
+    const auto loaded=originalFigurePostLoadContext(figures,refs,terrain,*modelSpeeds,&*services,timelinePassability,
         &*hunters,&*buildings,*models,spawn->cropBase,fullPassability?fullPassability->cells:masks?*masks:std::vector<uint16_t>{},&context);
     if(!loaded.context)return false;
     employment=*buildingEmployment;initial=*loaded.context;
@@ -260,11 +266,11 @@ bool AppMapSurface::restoreCityCheckpoint(const CityCheckpoint& checkpoint,uint6
     }catch(const std::exception&){return false;}
 }
 
-bool AppMapSurface::prepareBoundCityPlayback(const OriginalWorldBoundSource& source,const OriginalWorldPolicy& policy,const AppCitySessionState& session,bool replay,const OriginalCombinedProcessInputs* played){
+bool AppMapSurface::prepareBoundCityPlayback(const OriginalWorldBoundSource& source,const OriginalWorldPolicy& policy,const AppCitySessionState& session,bool replay,const OriginalCombinedProcessInputs* played,bool loadGroundHypothesis){
     try{
         std::string error;if(source.binding.legacyRevision!=source.save.snapshotRevision||source.binding.payloadDigest!=originalWorldDigest(source.payload.data(),source.payload.size())||!verifyOriginalWorldBinding(root_,source.binding,error)){error_=error.empty()?"world_source_context_mismatch":error;return false;}
         AppMapSurface candidate(root_,spriteCache_);candidate.publicationProbe_=publicationProbe_;
-        if(!candidate.prepareCityPlaybackCandidate(source.save,source.payload,played?*played:policy.initial,&session,replay)){error_=candidate.error_;return false;}
+        if(!candidate.prepareCityPlaybackCandidate(source.save,source.payload,played?*played:policy.initial,&session,replay,loadGroundHypothesis)){error_=candidate.error_;return false;}
         if(!verifyOriginalWorldBinding(root_,source.binding,error)){error_=error;return false;}
         candidate.playback_->worldSource=source.binding;candidate.playback_->worldPolicy=policy;
         if(publicationProbe_)publicationProbe_("bound_source_prepared");swapPrepared(candidate);error_.clear();return true;
@@ -328,19 +334,19 @@ void AppMapSurface::swapPrepared(AppMapSurface& other) noexcept {
     using std::swap;swap(terrain_,other.terrain_);state_.swap(other.state_);savedBuildings_.swap(other.savedBuildings_);archives_.swap(other.archives_);playback_.swap(other.playback_);lastPlaybackCamera_.swap(other.lastPlaybackCamera_);
 }
 bool AppMapSurface::prepareCityPlayback(const OriginalSaveResult& save,const std::vector<uint8_t>& payload,
-    const OriginalCombinedProcessInputs& process,const AppCitySessionState* session,bool replay){
+    const OriginalCombinedProcessInputs& process,const AppCitySessionState* session,bool replay,bool loadGroundHypothesis){
     try {AppMapSurface candidate(root_,spriteCache_);candidate.publicationProbe_=publicationProbe_;
-        if(!candidate.prepareCityPlaybackCandidate(save,payload,process,session,replay)){error_=candidate.error_;return false;}
+        if(!candidate.prepareCityPlaybackCandidate(save,payload,process,session,replay,loadGroundHypothesis)){error_=candidate.error_;return false;}
         if(publicationProbe_)publicationProbe_("load_prepared");swapPrepared(candidate);error_.clear();return true;
     }catch(const std::exception&){return false;}
 }
 bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,const std::vector<uint8_t>& payload,
-    const OriginalCombinedProcessInputs& process,const AppCitySessionState* session,bool recordReplay){
+    const OriginalCombinedProcessInputs& process,const AppCitySessionState* session,bool recordReplay,bool loadGroundHypothesis){
     clear();
     auto playback=std::make_unique<Playback>();
     playback->recordReplay=recordReplay;
     std::string buildingText;
-    if(!preparePostLoadInputs(save,payload,playback->archives,playback->refs,playback->initial,playback->employment,buildingText)){
+    if(!preparePostLoadInputs(save,payload,playback->archives,playback->refs,playback->initial,playback->employment,buildingText,loadGroundHypothesis)){
         error_="SAV 城市时序输入不完整；播放未准备";return false;}
     if(!savedBuildings_||save.status!=OriginalSaveStatus::LoadedSnapshot){error_="SAV 快照场景不可用";return false;}
     const auto& figures=*save.layers.figures;const auto& ground=*save.layers.ground;
