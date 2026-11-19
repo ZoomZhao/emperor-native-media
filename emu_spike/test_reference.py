@@ -3,6 +3,9 @@
 import time
 import tempfile
 import unittest
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -11,10 +14,37 @@ import run
 import handlers_kernel32
 import input as scripted_input
 import instruction_counter
+import videomode
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
 
 
 class ReferenceRunTests(unittest.TestCase):
+    def test_reference_recipe_rejects_a_different_executable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            exe = root / "wrong.exe"
+            exe.write_bytes(b"not the documented executable")
+            out = root / "out"
+            script = Path(__file__).with_name("scripts") / "reference.py"
+            result = subprocess.run([sys.executable, str(script), "--exe", str(exe),
+                                     "--data-root", str(root), "--out", str(out)],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("SHA-256 mismatch", result.stderr)
+            self.assertFalse(out.exists())
+
+    def test_native_display_constants_need_no_write(self):
+        for native in (True, False):
+            memory = {addr: (new if native else old)
+                      for addr, old, new in videomode.MODE3_PATCHES}
+            writes = []
+            m = SimpleNamespace(read=lambda addr, size: memory[addr],
+                                write=lambda addr, data: writes.append((addr, data)),
+                                log=lambda msg: None)
+            self.assertTrue(videomode.force_native_1024(m))
+            self.assertTrue(m.native_1024)
+            self.assertEqual(len(writes), 0 if native else 4)
+
     def test_instruction_counter_tracks_early_stop_with_probe(self):
         counts = []
         with tempfile.TemporaryDirectory() as folder:
