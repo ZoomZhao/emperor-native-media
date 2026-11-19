@@ -16,6 +16,29 @@ void bindSentimentTaxTable(const ResourceRoot& root,OriginalCombinedState& city)
     if(city.buildingContext&&detail::readFile(root.resolve("Model/EmperorTaxSentimentModel.txt"),100000,bytes))
         city.buildingContext->sentimentTaxTable=originalBuildingSentimentTaxTable(std::string(bytes.begin(),bytes.end()));
 }
+bool normalizeVacantHouses(OriginalCombinedState& combined,OriginalFigureUpdateContext& initial,
+    OriginalBuildingScene& scene,std::vector<size_t>& slots){
+    for(auto& entry:combined.buildings){
+        if(!originalBuildingLoadVacantHouse(entry.second.state))continue;
+        const auto slot=entry.first;
+        if(!initial.buildings||!initial.buildings->count(slot)||
+           !combined.figures.buildings||!combined.figures.buildings->count(slot))return false;
+        for(auto* links:{&*initial.buildings,&*combined.figures.buildings}){
+            links->at(slot).type=3;links->at(slot).houseModel=0;
+        }
+        for(auto& placement:scene.placed)if(placement.footprint.slot==slot)placement.footprint.type=3;
+        slots.push_back(slot);
+    }
+    return true;
+}
+void normalizeVacantHouseServices(OriginalCombinedState& combined,const std::vector<size_t>& slots){
+    for(const auto slot:slots){
+        if(slot<combined.postFigureRegistry.size())combined.postFigureRegistry[slot].type0x14=3;
+        if(combined.buildingContext&&combined.buildingContext->irrigation)
+            combined.buildingContext->irrigation->ownerTypes.at(slot)=3;
+    }
+}
+
 }
 void AppMapSurface::clear() {
     playback_.reset();
@@ -156,11 +179,14 @@ bool AppMapSurface::selectPostLoadTimeline(const OriginalSaveResult& save,const 
         if(n){clear();error_="combined process inputs belong to the first frame";return false;}
         combined=originalCombinedSavedState(initial,save.buildings,payload,save.terrainOffset,save.sizeOffset,*suppliedFrames[n].combinedProcess);
         if(!combined){clear();error_="combined saved building inputs";return false;}
+        std::vector<size_t> vacantHouses;
+        if(!normalizeVacantHouses(*combined,initial,*savedBuildings_,vacantHouses)){clear();error_="vacant house links";return false;}
         std::vector<uint8_t> speechBytes;
         if(!detail::readFile(root_.resolve("EmperorText.eng"),8u*1024u*1024u,speechBytes)){clear();error_="combined speech groups";return false;}
         if(!originalCombinedBindBuildingServices(*combined,save.buildings,figures,payload,save.terrainOffset,save.sizeOffset,
             ground,*savedBuildings_,archives_.at(2).index,archives_.at(3).index,buildingText,originalBuildingSpeechCounts(speechBytes))){
             clear();error_="combined saved city services";return false;}
+        normalizeVacantHouseServices(*combined,vacantHouses);
         bindSentimentTaxTable(root_,*combined);}
     const auto timeline=originalSceneTimeline(initial,refs,*savedBuildings_,archives_.at(2).index,&employment,previousAdmission,clocks,suppliedFrames,combined?&*combined:nullptr);
     if(!timeline.complete||!installOriginalSceneTimeline(*savedBuildings_,save.terrain,figures,refs,save.buildings,archives_.at(2).index,timeline,&archives_.at(3).index)){
@@ -360,27 +386,13 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
     auto combined=originalCombinedSavedState(playback->initial,save.buildings,payload,save.terrainOffset,save.sizeOffset,process);
     if(!combined){error_="combined saved building inputs";return false;}
     std::vector<size_t> vacantHouses;
-    for(auto& entry:combined->buildings){
-        if(!originalBuildingLoadVacantHouse(entry.second.state))continue;
-        const auto slot=entry.first;
-        if(!playback->initial.buildings||!playback->initial.buildings->count(slot)||
-           !combined->figures.buildings||!combined->figures.buildings->count(slot))return false;
-        for(auto* links:{&*playback->initial.buildings,&*combined->figures.buildings}){
-            links->at(slot).type=3;links->at(slot).houseModel=0;
-        }
-        for(auto& placement:savedBuildings_->placed)if(placement.footprint.slot==slot)placement.footprint.type=3;
-        vacantHouses.push_back(slot);
-    }
+    if(!normalizeVacantHouses(*combined,playback->initial,*savedBuildings_,vacantHouses)){error_="vacant house links";return false;}
     std::vector<uint8_t> speechBytes;
     if(!detail::readFile(root_.resolve("EmperorText.eng"),8u*1024u*1024u,speechBytes)){error_="combined speech groups";return false;}
     if(!originalCombinedBindBuildingServices(*combined,save.buildings,figures,payload,save.terrainOffset,save.sizeOffset,
         ground,*savedBuildings_,archives_.at(2).index,archives_.at(3).index,buildingText,originalBuildingSpeechCounts(speechBytes))){
         error_="combined saved city services";return false;}
-    for(const auto slot:vacantHouses){
-        if(slot<combined->postFigureRegistry.size())combined->postFigureRegistry[slot].type0x14=3;
-        if(combined->buildingContext&&combined->buildingContext->irrigation)
-            combined->buildingContext->irrigation->ownerTypes.at(slot)=3;
-    }
+    normalizeVacantHouseServices(*combined,vacantHouses);
     bindSentimentTaxTable(root_,*combined);
     if(!combined->scenarioMessages){error_="app_scenario_messages_required";return false;}
     const auto notifications=AppCityNotifications::fromSaved(*combined->scenarioMessages);

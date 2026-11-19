@@ -38,4 +38,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 Recover draw order and the `0x470E1D` visited-mask gate, then measure Stage 2 at N = 100.
 
-Known pre-existing failures: real-data `figure-scene-test` N83 placed/components (also baseline `2f0c2ab`); selected-source `app-playback-test` non-admitted process-state assertion (also baseline `188889b`).
+Known failures: real-data `figure-scene-test` now reaches N500 in source 3 where the test expects a CRT refusal at N314; the corrected pheasant herd-link branch moves that boundary, but the later original sequence is not verified. Its N83 placed/components assertion also failed at baseline `2f0c2ab`. Selected-source `app-playback-test` has a separate non-admitted process-state assertion, also present at baseline `188889b`.
