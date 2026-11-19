@@ -395,6 +395,17 @@ void playback(const std::string& path,const std::vector<std::string>& selected={
             need(observedPlayback.step(0)&&observedPlayback.replayFrames().at(0).figureDrawCells==cells,
                 "observed draw cells reach the committed ordered frame");
             need(!observed.setCityObservedFigureDrawCells(cells),"draw observations cannot replace a running replay");}
+        if(observedOnly&&source.relativePath=="Save/zoom/载入旧存档自动保存.sav"){
+            AppMapSurface normal(root);AppCitySessionState normalSession;normalSession.crtRandom=crtSeed;
+            AppCityPlayback normalPlayback(normal,save,payload,preferences,crtSeed,farmerMs,false,&normalSession,true);
+            need(normalPlayback.prepared()&&normalPlayback.step(0),"saved-camera playback admits the first update");
+            const auto frames=normalPlayback.replayFrames();const auto& visited=frames.at(0).figureDrawCells;
+            std::set<uint32_t> actual(visited.begin(),visited.end());
+            std::set<uint32_t> expected;const int side=int(save.terrain.activeSide),origin=(228-side)/2;
+            for(int y=0;y<side;++y)for(int x=0;x<side;++x)
+                if(x+y>=69&&x+y<=127&&x-y>=-50&&x-y<=-23)expected.insert(uint32_t((origin+y)*228+origin+x));
+            need(actual==expected&&actual.size()==826,"saved camera visits the independently traced original draw region");
+        }
         if(observedOnly){std::cout<<"observed draw playback passed\n";return;}
         // Labelled experiment: the same App code path plays the city.
         AppMapSurface surface(root);
