@@ -15,7 +15,7 @@ Stage 1 (N = 5): **6/6** match all scored fields. Stage 2 (N = 100): **3/6**, un
 
 ## Current blocker
 
-The `zoom/载入旧存档自动保存.sav` growth cursor at update 24 now matches: `0x590E1E → 0x4ADFB0` uses a zero-based house vector, stores at `0x4AE08F`, and wraps to 1 at `0x4AE015`. N = 23–25 match; its next divergence is between 26 and 50. `zoom/历史战役自动存档_2.sav` first diverges at 32 (farmer links and figure state), and `项羽/.sav` at 77. Re-bisect and trace the earliest before changing the port.
+The `zoom/载入旧存档自动保存.sav` growth cursor at update 24 now matches: `0x590E1E → 0x4ADFB0` uses a zero-based house vector, stores at `0x4AE08F`, and wraps to 1 at `0x4AE015`. Against existing references N = 23–25 match; its next divergence is between 26 and 50. A clean rerun with the existing center click stalls at 24; the visible bottom-right OK advances and produces two byte-identical N = 25 runs, but swaps `figure.next` on slots 302 and 371 versus the existing N = 25 reference. The original and rerun parent logs also differ in thread call order. Reconcile the acknowledgement and scheduler before accepting new checkpoints. `zoom/历史战役自动存档_2.sav` diverges at 32 (original writes building 202's farmer link via `0x4C3AFE`); `项羽/.sav` diverges at 77.
 
 ## Open hypotheses
 
@@ -32,4 +32,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Locate the earliest remaining divergence, trace original writes and fix it; rescore both stages. Run the Release 1,000-update inner-loop and the full-year and app-playback gates. The known `figure-scene-test` refusal expectation awaits a user decision.
+Reproduce the existing reference trajectory or establish the intended acknowledgement and draw order, then trace the earliest remaining divergence. Release gates: 1,000 and 9,792 updates **6/6**, `app-playback-test` passed. The known `figure-scene-test` refusal expectation awaits a user decision.
