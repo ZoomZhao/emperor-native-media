@@ -758,6 +758,8 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 const auto otherModel=context.models.find(other.type);
                 if(next.type==11&&other.type==76&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     model->second[0]==1&&otherModel->second[0]==6)continue; //4E5340 relation(1,6)=0;4E5958 has no special pair callback.
+                if(next.type==76&&other.type==11&&model!=context.models.end()&&otherModel!=context.models.end()&&
+                    model->second[0]==6&&otherModel->second[0]==1)continue; //4E5340 relation(6,1)=0;4E5958 has no special pair callback.
                 if(next.type==40&&other.type==76&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     model->second[0]>=0&&model->second[0]<=2&&otherModel->second[0]==6)continue; //84E578 rows0..2,col6=0 after Hunter attack qualification.
                 if(next.type==76&&other.type==40&&model!=context.models.end()&&otherModel!=context.models.end()&&

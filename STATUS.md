@@ -4,7 +4,7 @@
 
 Stage 1 (N = 5): original SAVs matching the original EXE on every scored `fidelity.py` field after five city updates. **0/6**; only `Save/zoom/载入旧存档自动保存.sav` has an emulator script so far, and it diverges. The other five are unmeasured.
 
-Regression gate: `make primary-metric UPDATES=9792` was 6/6 in Release and UBSan on 2026-11-03; rechecked 6/6 at 1000 updates on 2026-11-19.
+Regression gate: `make primary-metric UPDATES=9792` was 6/6 in Release and UBSan on 2026-11-03; rechecked 6/6 at 1000 updates on 2026-11-19. The pheasant fix exposed later cell-sharing refusals; full-year recheck is in progress.
 
 Emulator reference (`--fixed-clock`, `emu_spike/scripts/load_first_save_ack.json`, `cd9a3a4`): two N = 5 runs are byte-identical; N = 100 reaches its target and saves (about 7 min end to end). After correcting the pheasant herd predicate, N = 1..5 RNG and type-76 fields agree. At N = 5: buildings 23659/23659, labor 20/20, figure state 7036/7040, images 128/128, type-76 10/10, formation 60/60, RNG 2/2.
 

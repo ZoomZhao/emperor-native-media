@@ -967,6 +967,12 @@ void authored(){
             const auto share=originalFigureFollowRoute(walker,6,0xc0,&peaceful);
             need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2&&peaceful.figures.at(3).damage==0,
                 "worker category1 enters a pheasant category6 cell through the zero relation");}
+        {auto peaceful=context;auto pheasant=walker;pheasant.type=76;pheasant.runtimeClass=OriginalFigureClass::Pheasant;
+            peaceful.figures[2]=pheasant;peaceful.figures[3].type=11;peaceful.models[11][0]=1;
+            peaceful.models[76]={};peaceful.models[76][0]=6;
+            const auto share=originalFigureFollowRoute(pheasant,6,0xc0,&peaceful);
+            need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2&&peaceful.figures.at(3).damage==0,
+                "pheasant category6 enters a worker category1 cell through the zero relation");}
         {auto hunt=context;auto hunter=walker;hunter.type=40;hunt.figures[2]=hunter;hunt.figures[3].type=76;
             hunt.figures[3].runtimeClass=OriginalFigureClass::Pheasant;hunt.models[40]={};hunt.models[40][0]=2;
             hunt.models[76]={};hunt.models[76][0]=6;
