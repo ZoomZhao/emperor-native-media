@@ -821,6 +821,7 @@ void authored(){
         auto bird=one;bird.type=76;bird.runtimeClass=OriginalFigureClass::Pheasant;bird.action=31;
         bird.frame=19;bird.direction=6;bird.idleCounter=198;bird.hidden=1;bird.freeMovement=1;
         bird.herdTarget=4;bird.herdDistance=99;bird.cooldowns={2,1,-1};bird.threat=80;bird.threatDistance=2;
+        bird.projectileDistance=80;bird.projectileStartHeight=0;bird.projectileTargetHeight=2;bird.projectileEndHeight=0;
         auto profile=figures;profile.declared=profile.parsed=2000;profile.live={bird};
         profile.slots.resize(2000);for(size_t n=0;n<2000;++n)profile.slots[n].slot=n;profile.slots[bird.slot]=bird;
         auto context=originalFigureUpdateContext(profile);need(bool(context),"complete saved pool supplies explicit Pheasant context");
@@ -828,7 +829,9 @@ void authored(){
         need(result.state&&result.state->action==31&&result.state->frame==0&&result.state->idleCounter==199&&
             result.state->cooldowns==std::array<int32_t,3>{1,0,-1}&&result.state->hidden==0&&result.state->freeMovement==0&&
             result.state->movementMode==5&&result.state->herdTarget==4&&result.state->herdDistance==99&&
-            result.state->threat==0&&result.state->threatDistance==100&&result.state->image==((38u<<14)+6),
+            result.state->threat==0&&result.state->threatDistance==100&&result.state->projectileDistance==0&&
+            result.state->projectileStartHeight==0&&result.state->projectileTargetHeight==100&&result.state->projectileEndHeight==0&&
+            result.state->image==((38u<<14)+6),
             "Pheasant action31 preserves valid self target, decrements positive cooldowns and advances after idle increment");
         bird.cooldowns={0,INT32_MIN,INT32_MAX};
         need(originalFigureFirstUpdate(bird,supplied,&*context).state->cooldowns==std::array<int32_t,3>{0,INT32_MIN,INT32_MAX-1},

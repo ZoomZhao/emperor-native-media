@@ -2,11 +2,11 @@
 
 ## Primary metric
 
-Stage 1 (N = 5): **3/6** match all scored `fidelity.py` fields, under load and camera hypotheses. Fixed-clock EXE references exist for all six corpus saves; the first new save's two outputs are byte-identical.
+Stage 1 (N = 5): **4/6** match all scored `fidelity.py` fields, under load and camera hypotheses. Fixed-clock EXE references exist for all six corpus saves; the first new save's two outputs are byte-identical.
 
 | Save | N = 5 result |
 |---|---|
-| `zoom/历史战役自动保存_1.sav` | 21 figure fields differ |
+| `zoom/历史战役自动保存_1.sav` | match (extra draw visit not yet modeled) |
 | `zoom/历史战役自动存档_2.sav` | match |
 | `zoom/载入旧存档自动保存.sav` | match |
 | `项羽/.sav` | 1 terrain cell and 10 building identity fields differ |
@@ -17,7 +17,7 @@ Regression gate: `make primary-metric UPDATES=1000` is **6/6 in Release** with t
 
 ## Current blocker
 
-First failing save differs at N = 1: `0x59EB33..4A` changes overlapping pheasant fields without updating their projectile aliases. The earlier terrain divergence is covered by the partial load-ground hypothesis below.
+First remaining failing save is `项羽/.sav`; its earliest failing update is under investigation. The first `zoom` save now matches at N = 1 and N = 5 after the load-ground hypothesis and the `0x59EB33..4A` pheasant alias fix.
 
 The camera rectangle is contradicted for the first save: 826 predicted cells plus one additional draw visit through `0x470E1D` on each of five updates. The other five references each match their predicted rectangle. Investigate the extra draw path and load terrain repair before claiming general fidelity.
 
@@ -36,6 +36,6 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Fix the pheasant field alias, then the first remaining divergence; correct the extra draw path and preserve the full-year regression gate.
+Find the first divergence for `项羽/.sav`; correct the extra draw path and preserve the full-year regression gate.
 
 Known pre-existing failures: real-data `figure-scene-test` N83 placed/components (also baseline `2f0c2ab`); selected-source `app-playback-test` non-admitted process-state assertion (also baseline `188889b`).

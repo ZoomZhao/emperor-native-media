@@ -86,7 +86,7 @@ public:
     // normal-mode load hypothesis can run without being recorded as recovered
     // original input (a present event gate in a non-experimental snapshot is a
     // policy promotion).
-    bool prepareBoundCityPlayback(const OriginalWorldBoundSource&,const OriginalWorldPolicy& recorded,const AppCitySessionState&,bool replay=false,const OriginalCombinedProcessInputs* played=nullptr,bool loadGroundHypothesis=false);
+    bool prepareBoundCityPlayback(const OriginalWorldBoundSource&,const OriginalWorldPolicy& recorded,const AppCitySessionState&,bool replay=false,const OriginalCombinedProcessInputs* played=nullptr);
     std::optional<OriginalWorldSnapshot> worldSnapshot(std::string& error)const;
     bool restoreWorldSnapshot(const OriginalWorldSnapshot&,std::string& error);
     uint64_t worldRevision()const;

@@ -2633,6 +2633,10 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
     std::optional<OriginalFigureSavedServices> updatedServices;
     f.linkedBuilding=linkedBuilding;
     f.threat=0;f.threatDistance=100; //0x59EB33..4A: no qualified threat in this domain.
+    // The two dwords at +AC/+B0 are also the projectile's four signed words.
+    // The original setters write the shared bytes, not separate properties.
+    f.projectileDistance=0;f.projectileStartHeight=0;
+    f.projectileTargetHeight=100;f.projectileEndHeight=0;
     //0x59E670 preserves a valid target INCLUDING self. Search0x59DBD0 excludes
     // self, visits the saved/load animal vector ascending, and returns the
     // first<=12 (early threshold16). Its output is the VECTOR ORDINAL, which
