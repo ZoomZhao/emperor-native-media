@@ -2,26 +2,20 @@
 
 ## Primary metric
 
-Stage 1 (N = 5): **6/6** match all scored `fidelity.py` fields, under load and camera hypotheses. Fixed-clock EXE references exist for all six corpus saves; the first new save's two outputs are byte-identical.
+Stage 1 (N = 5): **6/6** match all scored fields. Stage 2 (N = 100): **3/6**, under the load and camera hypotheses. Fixed-clock references and checkpoints: `.local/stage2/`.
 
-| Save | N = 5 result |
+| Save | Stage 2 |
 |---|---|
 | `zoom/历史战役自动保存_1.sav` | match |
-| `zoom/历史战役自动存档_2.sav` | match |
-| `zoom/载入旧存档自动保存.sav` | match |
-| `项羽/.sav` | match |
+| `zoom/历史战役自动存档_2.sav` | mismatch: building links and figures |
+| `zoom/载入旧存档自动保存.sav` | mismatch: figures |
+| `项羽/.sav` | mismatch: buildings, figures and RNG |
 | `项羽/历史战役自动保存_1.sav` | match |
 | `项羽/历史战役自动存档_2.sav` | match |
 
-Stage 2 (N = 100): **3/6**. All six match at N = 10. First mismatch: `zoom/载入旧存档自动保存.sav` at 24, `zoom/历史战役自动存档_2.sav` at 32, `项羽/.sav` at 77; the other three match at 100. References and reproduction manifest: `.local/stage2/`.
-
-Regression gate: `make primary-metric UPDATES=1000` and `UPDATES=9792` are **6/6 in Release** with the current hypotheses.
-
 ## Current blocker
 
-`labor.growthCursor` at update 24 on `zoom/载入旧存档自动保存.sav` (N = 23 matches every field): original 20, port 21. The original `0x590E1E → 0x4ADFB0` stores the cursor at `0x4AE08F` (`0x1311FA8`) over a zero-based 26-entry house vector whose index 0 is a real house; the port prepends a synthetic entry (`original_building_update.hpp:3079`).
-
-The camera cell sets match all six traces at N = 1..5 and N = 100; first-occurrence draw order differs on four saves.
+The `zoom/载入旧存档自动保存.sav` growth cursor at update 24 now matches: `0x590E1E → 0x4ADFB0` uses a zero-based house vector, stores at `0x4AE08F`, and wraps to 1 at `0x4AE015`. N = 23–25 match; its next divergence is between 26 and 50. `zoom/历史战役自动存档_2.sav` first diverges at 32 (farmer links and figure state), and `项羽/.sav` at 77. Re-bisect and trace the earliest before changing the port.
 
 ## Open hypotheses
 
@@ -38,6 +32,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Recover draw order and the `0x470E1D` visited-mask gate, then measure Stage 2 at N = 100.
-
-Known failures: real-data `figure-scene-test` now reaches N500 in source 3 where the test expects a CRT refusal at N314; the corrected pheasant herd-link branch moves that boundary, but the later original sequence is not verified. Its N83 placed/components assertion also failed at baseline `2f0c2ab`. Selected-source `app-playback-test` has a separate non-admitted process-state assertion, also present at baseline `188889b`.
+Locate the earliest remaining divergence, trace original writes and fix it; rescore both stages. Run the Release 1,000-update inner-loop and the full-year and app-playback gates. The known `figure-scene-test` refusal expectation awaits a user decision.

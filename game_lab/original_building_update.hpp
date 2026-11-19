@@ -3076,15 +3076,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingCityLaborStep(OriginalBuild
         if(outgoing&&!originalBuildingEmigration(c,outgoing))return OriginalBuildingUpdateBlocker::CityLabor;}
     l.incoming=l.outgoing=0;
     if(l.statisticsPending){
-        //590E00 positive band->4ADFB0:ordered housing registry contains
-        //sentinel0,then every framed house in ascending registered order.
+        //590E00 positive band->4ADFB0: the ordered housing registry starts
+        //with a real house at index 0; 4AE00B increments and wraps to 1.
         if(l.health>=51){if(!c.houseModelCapacity)return OriginalBuildingUpdateBlocker::CityLabor;
             const int rate=l.health>=91?6:l.health>=81?4:l.health>=71?3:l.health>=61?2:1;
             int left=originalBuildingPercent(*c.populationTotal,rate),added=0;
-            std::vector<size_t> pool{0};for(const auto& e:*c.buildingInputs)if(e.second.house)pool.push_back(e.first);
-            if(l.growthCursor<0)l.growthCursor=0;if(size_t(l.growthCursor)>=pool.size())l.growthCursor=int32_t(pool.size()-1);
+            std::vector<size_t> pool;for(const auto& e:*c.buildingInputs)if(e.second.house)pool.push_back(e.first);
+            if(!pool.empty()){if(l.growthCursor<0)l.growthCursor=0;if(size_t(l.growthCursor)>=pool.size())l.growthCursor=int32_t(pool.size()-1);}
             size_t position=size_t(l.growthCursor);
-            for(size_t k=0;k<pool.size()&&left;++k){if(++position>=pool.size())position=1;if(position>=pool.size())break;
+            for(size_t k=0;k<pool.size()&&left;++k){if(++position>=pool.size())position=1;if(position>=pool.size())return OriginalBuildingUpdateBlocker::CityLabor;
                 auto& h=c.buildingInputs->at(pool[position]);const auto& b=c.buildings->at(pool[position]);
                 if((h.alive!=1&&h.alive!=3)||h.distance<=0||h.residents<=0||b.type>10)continue;
                 const auto model=c.houseModelCapacity->find(h.model);if(model==c.houseModelCapacity->end())return OriginalBuildingUpdateBlocker::CityLabor;
