@@ -406,6 +406,20 @@ void playback(const std::string& path,const std::vector<std::string>& selected={
                 if(x+y>=69&&x+y<=127&&x-y>=-50&&x-y<=-23)expected.insert(uint32_t((origin+y)*228+origin+x));
             need(actual==expected&&actual.size()==826,"saved camera visits the independently traced original draw region");
         }
+        if(observedOnly&&source.relativePath=="Save/zoom/历史战役自动保存_1.sav"){
+            AppMapSurface normal(root);AppCitySessionState normalSession;normalSession.crtRandom=crtSeed;
+            AppCityPlayback normalPlayback(normal,save,payload,preferences,crtSeed,farmerMs,false,&normalSession,true);
+            need(normalPlayback.prepared()&&normalPlayback.step(0),"edge-camera playback admits the first update");
+            const auto frames=normalPlayback.replayFrames();const auto& visited=frames.at(0).figureDrawCells;
+            const std::set<uint32_t> actual(visited.begin(),visited.end());
+            std::set<uint32_t> expected;const int side=int(save.terrain.activeSide),origin=(228-side)/2;
+            for(int y=0;y<side;++y)for(int x=0;x<side;++x){const int row=x+y+2*origin+1,col=(230+x-y)/2;
+                if(row>=202&&row<=260&&col>=104&&col<=117)expected.insert(uint32_t((origin+y)*228+origin+x));}
+            expected.insert(32267);
+            const auto extra=std::find(visited.begin(),visited.end(),32267);
+            need(actual==expected&&actual.size()==827&&extra!=visited.begin()&&extra!=visited.end()&&*(extra-1)==32038,
+                "edge camera includes the traced elevation visit after its neighbour");
+        }
         if(observedOnly){std::cout<<"observed draw playback passed\n";return;}
         // Labelled experiment: the same App code path plays the city.
         AppMapSurface surface(root);

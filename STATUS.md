@@ -19,7 +19,7 @@ Regression gate: `make primary-metric UPDATES=1000` is **6/6 in Release** with t
 
 All six saves match their scored N = 5 fields under the load hypotheses. The last terrain divergence was the load prepass `0x53EB18` clearing `0x200`; vacant houses were normalized by the `0x519F30` → `0x519060` redraw. The first `zoom` save now matches at N = 1 and N = 5 after the load-ground hypothesis and the `0x59EB33..4A` pheasant alias fix.
 
-The camera rectangle is contradicted for the first save: 826 predicted cells plus one additional draw visit through `0x470E1D` on each of five updates. The other five references each match their predicted rectangle. Investigate the extra draw path and load terrain repair before claiming general fidelity.
+The corrected camera cell sets match all six traces on N = 1..5. First-occurrence draw order still differs on four saves; its effect on other states and cameras is unknown.
 
 ## Open hypotheses
 
@@ -27,7 +27,7 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 - Load defaults: `event-ui-gates-closed-at-load`, `scenario-slots-empty-at-load`, `manager-gate-closed-at-load`, `migrant-spacing-zero-at-load`, `notice-history-at-file-initial`, `service-coverage-zero-at-load`, `highest-building-slot-zero-at-load`, `religion-bonus-off-at-load`, `religion-scratch-at-file-initial`, `producer-tails-zero-at-load`, `effect-scratch-zero-at-load`, `force-evolution-off-at-load`, `previous-health-zero-at-load`, `fire-wind-zero-at-load`.
 - Ground: `load-ground-derived-flags` models two load prepasses with default-mode `0x4740D0` height repair and applies direct elevation bits; it preserves paired-cliff bits and clears `0x200` only for a bare former elevation cell with no higher neighbour. All six N = 5 references support the bounded bits. Trace pass count, other modes and paired writers; strict premises withhold it.
-- View: `saved-camera-draw-rectangle` assumes a stationary 1024-wide view from saved camera coordinates. Five saves match; one has an extra draw visit at `0x470E1D`. The assumption is contradicted there and needs correction. Strict premises withhold it.
+- View: `saved-camera-draw-rectangle` assumes a stationary 1024-wide view. `saved-camera-draw-edge` adds the observed elevation visit via `0x470E1D` at the lower-left boundary. All six N = 1..5 cell sets match; order differs on four, and the visited-mask gate needs tracing. Strict premises withhold both.
 - Figures and buildings: `animal-spawn-missed-candidates`, `single-mill-food-qualifies`, `saved-flame-animation-from-cell`, `saved-ruin-road-identity`.
 - Trade and sentiment: `stall-food-pickup-empty`, `station-cargo-permission-denied`, `trader-station-offers-goods`, `trader-god-price-neutral`, `sentiment-tax-table`, `sentiment-monuments`, `sentiment-notice-state`, `sentiment-reason-multiplier`.
 - Monthly events: `monthly-partner-4936d0-empty`, `monthly-partner-495a50-empty`, `monthly-part12-candidates-empty`, `monthly-part12-relation-default`, `census-skip-phase` (diagnostic only).
@@ -36,6 +36,6 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Correct the extra draw path and rerun the full-year regression gate.
+Recover draw order and the `0x470E1D` visited-mask gate; rerun the full-year regression gate.
 
 Known pre-existing failures: real-data `figure-scene-test` N83 placed/components (also baseline `2f0c2ab`); selected-source `app-playback-test` non-admitted process-state assertion (also baseline `188889b`).
