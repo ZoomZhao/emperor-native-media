@@ -865,6 +865,11 @@ void authored(){
         need(walking.state&&walking.state->action==32&&walking.state->progress==8&&walking.state->subX==91&&walking.state->subY==40&&
             walking.state->routePhase==3&&walking.state->route==2&&walking.state->routeCursor==3&&walking.state->idleCounter==37&&
             walking.state->frame==5,"Pheasant action32 halves model11 to schedule5 before route step then frame advance;idle is retained");
+        bird.herdTarget=0;context->figures[bird.slot]=bird;
+        const auto solitary=originalFigureFirstUpdate(bird,supplied,&*context);
+        need(solitary.state&&solitary.state->herdTarget==0&&solitary.state->action==32&&solitary.state->progress==8,
+            "Pheasant with no herd target continues along its route");
+        bird.herdTarget=bird.slot;context->figures[bird.slot]=bird;
         bird.routePhase=3;const auto pausedWalk=originalFigureFirstUpdate(bird,supplied,&*context);
         need(pausedWalk.state&&pausedWalk.state->progress==7&&pausedWalk.state->subX==90&&pausedWalk.state->routePhase==0&&pausedWalk.state->frame==5,
             "fractional Pheasant pause still advances animation exactly once");
@@ -948,6 +953,11 @@ void authored(){
             const auto share=originalFigureFollowRoute(walker,6,0xc0,&peaceful);
             need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2,
                 "ordinary categories1 and2 share destination after zero combat relation without target writes");}
+        {auto peaceful=context;peaceful.figures[3].type=76;peaceful.figures[3].runtimeClass=OriginalFigureClass::Pheasant;
+            peaceful.models[11][0]=1;peaceful.models[76]={};peaceful.models[76][0]=6;
+            const auto share=originalFigureFollowRoute(walker,6,0xc0,&peaceful);
+            need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2&&peaceful.figures.at(3).damage==0,
+                "worker category1 enters a pheasant category6 cell through the zero relation");}
         {auto hunt=context;auto hunter=walker;hunter.type=40;hunt.figures[2]=hunter;hunt.figures[3].type=76;
             hunt.figures[3].runtimeClass=OriginalFigureClass::Pheasant;hunt.models[40]={};hunt.models[40][0]=2;
             hunt.models[76]={};hunt.models[76][0]=6;

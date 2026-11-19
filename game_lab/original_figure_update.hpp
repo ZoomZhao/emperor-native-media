@@ -756,6 +756,8 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 // model attack columns5/2 zero return before relation lookup.
                 if(next.type==76&&other.type==76&&model!=context.models.end()&&model->second[2]==0&&model->second[5]==0)continue;
                 const auto otherModel=context.models.find(other.type);
+                if(next.type==11&&other.type==76&&model!=context.models.end()&&otherModel!=context.models.end()&&
+                    model->second[0]==1&&otherModel->second[0]==6)continue; //4E5340 relation(1,6)=0;4E5958 has no special pair callback.
                 if(next.type==40&&other.type==76&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     model->second[0]>=0&&model->second[0]<=2&&otherModel->second[0]==6)continue; //84E578 rows0..2,col6=0 after Hunter attack qualification.
                 if(next.type==76&&other.type==40&&model!=context.models.end()&&otherModel!=context.models.end()&&
@@ -2726,7 +2728,7 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
         f.idleCounter+=1; //0x4C9750 increments modulo32 before signed >=200.
         const int64_t idle=f.idleCounter>INT32_MAX?int64_t(f.idleCounter)-4294967296LL:f.idleCounter;
         if(idle>=200)f.action=30;
-    }else if(!herdQualified&&!f.herdTarget){f.action=30;} //0x59F48D..496;the predicate result is distinct from vector ordinal0.
+    }else if(!herdQualified&&f.herdTarget){f.action=30;} //59F48D..496: nonzero +BC enters30; zero continues walking.
     else {
         const auto speed=context->modelSpeeds.find(76);
         if(speed==context->modelSpeeds.end()||speed->second<0||speed->second>255){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
