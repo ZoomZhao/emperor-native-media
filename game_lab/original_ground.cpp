@@ -1251,6 +1251,16 @@ std::vector<uint32_t> originalLoadGroundTerrainHypothesis(const OriginalTerrainS
         constexpr uint32_t mask=0x20400000u;
         const auto derived=(saved.terrain[cell]&0x800000u)?saved.terrain[cell]:state.terrain[cell];
         state.terrain[cell]=(saved.terrain[cell]&~mask)|(derived&mask);
+        // HYPOTHESIS(load-ground-derived-flags): for a bare former elevation
+        // cell, 0x53EB18 clears 0x200 and the 0x53EBFE placeholder cannot
+        // restore it when no neighbour is higher. Other 0x200 writers remain
+        // outside this bounded case.
+        if((saved.terrain[cell]&~0x20400200u)==0&&(saved.terrain[cell]&0x400000u)&&!(derived&mask)){
+            const int center=int8_t(state.gBEBF3A[cell]);bool higher=false;
+            for(int offset:elevationOffsets){const int64_t n=int64_t(cell)+offset;
+                if(n>=0&&n<int64_t(OriginalTerrainState::cells)&&int8_t(state.gBEBF3A[size_t(n)])>center)higher=true;}
+            if(!higher)state.terrain[cell]&=~0x200u;
+        }
     }
     return state.terrain;
 }

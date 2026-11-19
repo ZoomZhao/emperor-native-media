@@ -32,6 +32,12 @@ void authored(){
     heightState.terrain[cell]=0x00c00200u;
     derived=originalLoadGroundTerrainHypothesis(heightState,112,material);
     need(derived[cell]==heightState.terrain[cell],"paired-cliff terrain is retained by the partial hypothesis");
+    auto flatState=state();flatState.terrain.assign(s.cells,0x80000u);flatState.terrain[cell]=0x400200u;
+    derived=originalLoadGroundTerrainHypothesis(flatState,112,material);
+    need(derived[cell]==0,"bare former elevation clears its derived marker when no neighbour is higher");
+    flatState.gBEBF3A[cell+1]=1;
+    derived=originalLoadGroundTerrainHypothesis(flatState,112,material);
+    need((derived[cell]&0x200u)!=0,"higher neighbour preserves the placeholder marker");
     need(originalLoadGroundTerrainHypothesis(heightState,112,{}).empty(),"missing material refuses the terrain hypothesis");
     s.image[cell]=(2u<<14);s.draw[cell]=9;s.subTile[cell]=1;
     auto seeded=selectGroundMapSeeded(s,112,material,owner);
