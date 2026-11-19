@@ -523,6 +523,11 @@ AppCityTributeResult AppMapSurface::respondCityNotification(AppCityTributeId id,
     const auto result=p.notifications.respond(id,decision,*p.chainCombined.buildingContext);if(result==AppCityTributeResult::Applied)++p.worldRevision;return result;
 }
 unsigned AppMapSurface::cityPlaybackUpdates()const{return playback_?playback_->updates:0;}
+bool AppMapSurface::setCityObservedFigureDrawCells(const std::vector<uint32_t>& cells){
+    if(!playback_||playback_->updates||playback_->chained||playback_->worldRevision==UINT64_MAX||cells.size()>4*51984||
+        std::any_of(cells.begin(),cells.end(),[](uint32_t cell){return cell>=51984;}))return false;
+    playback_->figureDrawCells=cells;++playback_->worldRevision;return true;
+}
 const OriginalCombinedState* AppMapSurface::cityPlaybackState()const{
     if(!playback_)return nullptr;const auto& p=*playback_;return p.chained?&p.chainCombined:&p.combined;
 }

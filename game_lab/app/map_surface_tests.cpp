@@ -328,7 +328,7 @@ void primaryMetric(const std::string& path,unsigned updates,bool census=false,in
 // the labelled experiment premises must complete 100 admitted updates, keep
 // pause/resume/step exact and redraw every admitted frame without decode
 // failures. Host-clock values come from this process, never from the user.
-void playback(const std::string& path,const std::vector<std::string>& selected={}){
+void playback(const std::string& path,const std::vector<std::string>& selected={},bool observedOnly=false){
     using namespace game_lab;
     const auto root=ResourceRoot::fromAbsolute(path);
     if(!root.configured())throw std::runtime_error("explicit existing data root required");
@@ -384,6 +384,18 @@ void playback(const std::string& path,const std::vector<std::string>& selected={
         need(strictSession.admissionClock==1234&&strictSession.cityClocks.value[0]==2&&strictSession.wildlifeCounter==19&&
             strictSession.randomHistory.cursor==7&&strictSession.crtRandom==crtSeed,"refused tick cannot commit partial process state");
         ++strictRefusals;
+        if(sessions==1){AppMapSurface observed(root);AppCitySessionState observedSession;observedSession.crtRandom=crtSeed;
+            AppCityPlayback observedPlayback(observed,save,payload,preferences,crtSeed,farmerMs,true,&observedSession,true);
+            need(observedPlayback.prepared(),"observed draw playback prepared");const auto revision=observed.worldRevision();
+            need(!observed.setCityObservedFigureDrawCells({51984})&&observed.worldRevision()==revision,
+                "out-of-range draw cell is rejected without changing playback");
+            const std::vector<uint32_t> cells{0,1};
+            need(observed.setCityObservedFigureDrawCells(cells)&&observed.worldRevision()==revision+1,
+                "observed draw cells advance the prepared playback revision");
+            need(observedPlayback.step(0)&&observedPlayback.replayFrames().at(0).figureDrawCells==cells,
+                "observed draw cells reach the committed ordered frame");
+            need(!observed.setCityObservedFigureDrawCells(cells),"draw observations cannot replace a running replay");}
+        if(observedOnly){std::cout<<"observed draw playback passed\n";return;}
         // Labelled experiment: the same App code path plays the city.
         AppMapSurface surface(root);
         AppCitySessionState session;session.crtRandom=crtSeed;
@@ -744,7 +756,7 @@ void metrics(const std::string& path){
 }
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--metrics"){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"{\"skipped\":true}\n";return 0;}metrics(root);}
-    else if(argc>=2&&std::string(argv[1])=="--playback"){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"{\"skipped\":true,\"reason\":\"EMPEROR_GAMEDATA_ROOT unset or empty\"}\n";return 0;}playback(root,std::vector<std::string>(argv+2,argv+argc));}
+    else if(argc>=2&&(std::string(argv[1])=="--playback"||std::string(argv[1])=="--observed-draw-test")){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"{\"skipped\":true,\"reason\":\"EMPEROR_GAMEDATA_ROOT unset or empty\"}\n";return 0;}playback(root,std::vector<std::string>(argv+2,argv+argc),std::string(argv[1])=="--observed-draw-test");}
     else if(argc>=2&&(std::string(argv[1])=="--primary-metric"||std::string(argv[1])=="--refusal-census"||std::string(argv[1])=="--primary-one")){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
         const bool one=std::string(argv[1])=="--primary-one";int selected=-1;
         const bool stateHash=one&&argc==7&&std::string(argv[6])=="--state-hash";

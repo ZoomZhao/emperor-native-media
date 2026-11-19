@@ -2,15 +2,15 @@
 
 ## Primary metric
 
-Stage 1 (N = 5): original SAVs matching the original EXE on every scored `fidelity.py` field after five city updates. **0/6**; only `Save/zoom/载入旧存档自动保存.sav` has an emulator script so far, and it diverges. The other five are unmeasured.
+Stage 1 (N = 5): original SAVs matching the original EXE on every scored `fidelity.py` field after five city updates. **1/6 with the original observed draw region**; the other five are unmeasured. Default playback still sorts offscreen cells and scores 0/6.
 
-Regression gate: `make primary-metric UPDATES=9792` was 6/6 in Release and UBSan on 2026-11-03; rechecked 6/6 at 1000 updates on 2026-11-19. The pheasant fix exposed later cell-sharing refusals; full-year recheck is in progress.
+Regression gate: `make primary-metric UPDATES=9792` was rechecked **6/6 in Release** on 2026-11-19 after the pheasant and cell-sharing fixes; 1000 updates is also 6/6.
 
-Emulator reference (`--fixed-clock`, `emu_spike/scripts/load_first_save_ack.json`, `cd9a3a4`): two N = 5 runs are byte-identical; N = 100 reaches its target and saves (about 7 min end to end). After correcting the pheasant herd predicate, N = 1..5 RNG and type-76 fields agree. At N = 5: buildings 23659/23659, labor 20/20, figure state 7036/7040, images 128/128, type-76 10/10, formation 60/60, RNG 2/2.
+Emulator reference (`--fixed-clock`, `emu_spike/scripts/load_first_save_ack.json`, `cd9a3a4`): two N = 5 runs are byte-identical; N = 100 reaches its target and saves (about 7 min end to end). The original visited the same 826 draw cells after each of N = 1..5. With that observed region supplied, every scored field agrees: at N = 5 buildings 23659/23659, labor 20/20, figure state 7040/7040, images 128/128, type-76 10/10, formation 60/60, RNG 2/2.
 
 ## Current blocker
 
-At N = 1, figure cell links 237/238 differ after drawing; N = 2..5 also differ for links 310/319. All other scored fields agree through N = 5. The port sorts every active map cell; the original may sort only visible cells.
+Default playback sorts every active map cell, but `0x4711A0→0x469580` visits only the viewport. At N = 1 this changes figure links 237/238; N = 2..5 also differ for links 310/319. An explicit observed draw region makes the scored pair match.
 
 ## Open hypotheses
 
@@ -25,6 +25,6 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Trace the original draw-cell visits and reproduce their viewport-dependent link writes; rescore N = 1..5. Preserve the full-year regression gate.
+Derive the native camera-to-draw-cell mapping for default playback, then script the other five SAVs. Preserve the full-year regression gate.
 
-Known pre-existing failure: real-data `figure-scene-test` fails N83 placed/components on baseline `2f0c2ab` too (170/183 actual vs 169/182 expected).
+Known pre-existing failures: real-data `figure-scene-test` N83 placed/components (also baseline `2f0c2ab`); selected-source `app-playback-test` non-admitted process-state assertion (also baseline `188889b`).

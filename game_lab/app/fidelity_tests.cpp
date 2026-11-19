@@ -306,9 +306,15 @@ int selfTest(){
 
 int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlaybackPreferences& preferences,int argc,char** argv){
     using namespace game_lab;
-    if((argc-1)%3)throw std::runtime_error("pairs require --pair EARLY LATE or --event-pair EARLY LATE");
+    int first=1;std::optional<std::array<int,4>> drawRegion;
+    if(argc>1&&std::string(argv[1])=="--draw-region"){
+        if(argc<6)throw std::runtime_error("draw region requires four bounds");
+        drawRegion=std::array<int,4>{std::stoi(argv[2]),std::stoi(argv[3]),std::stoi(argv[4]),std::stoi(argv[5])};first=6;
+        if(drawRegion->at(0)>drawRegion->at(1)||drawRegion->at(2)>drawRegion->at(3))throw std::runtime_error("invalid draw region bounds");
+    }
+    if((argc-first)%3||argc==first)throw std::runtime_error("pairs require --pair EARLY LATE or --event-pair EARLY LATE");
     unsigned reachedPairs=0,blockedPairs=0;
-    for(int arg=1;arg<argc;arg+=3){const std::string kind=argv[arg];
+    for(int arg=first;arg<argc;arg+=3){const std::string kind=argv[arg];
         if(kind!="--pair"&&kind!="--event-pair")throw std::runtime_error("unknown pair option");
         const auto early=explicitSave(root,argv[arg+1]),late=explicitSave(root,argv[arg+2]);
         const auto distance=early.clockOk&&late.clockOk?forwardDistance(early.clock,late.clock):std::nullopt;
@@ -319,6 +325,13 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
         AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=1;
         AppCityPlayback playback(surface,early.save,early.payload,preferences,1,0,false,&session);
         if(!playback.prepared()){++blockedPairs;std::cout<<" blocked=not_prepared detail="<<playback.status().error<<'\n';continue;}
+        // The caller supplies a region observed for every replayed update.
+        if(drawRegion){std::vector<uint32_t> cells;const int side=int(early.save.terrain.activeSide),origin=(228-side)/2;
+            for(int diagonal=0;diagonal<2*side-1;++diagonal)for(int x=0;x<side;++x){const int y=diagonal-x;
+                if(y>=0&&y<side&&diagonal>=drawRegion->at(0)&&diagonal<=drawRegion->at(1)&&
+                    x-y>=drawRegion->at(2)&&x-y<=drawRegion->at(3))cells.push_back(uint32_t((origin+y)*228+origin+x));}
+            if(!surface.setCityObservedFigureDrawCells(cells))throw std::runtime_error("draw region not accepted by playback");
+            std::cout<<" draw_cells="<<cells.size()<<" draw_region=observed";}
         const unsigned interval=std::max(1u,playback.status().intervalMs);
         for(unsigned n=1;n<=*distance;++n)if(!playback.step(uint64_t(n)*interval))break;
         std::cout<<" updates="<<playback.status().updates<<'/'<<*distance;

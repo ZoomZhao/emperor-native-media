@@ -28,6 +28,8 @@ def main():
     parser.add_argument('--mode', choices=['release', 'undefined'], default='release')
     parser.add_argument('--build-dir', type=Path)
     parser.add_argument('--self-test', action='store_true', help='run synthetic calendar and agreement checks')
+    parser.add_argument('--draw-region', nargs=4, type=int, metavar=('MIN_SUM','MAX_SUM','MIN_DIFF','MAX_DIFF'),
+                        help='observed draw region in active-grid x+y and x-y coordinates, repeated each update')
     parser.add_argument('--pair', nargs=2, action='append', default=[], metavar=('EARLY', 'LATE'))
     parser.add_argument('--event-pair', nargs=2, action='append', default=[], metavar=('EARLY', 'LATE'),
                         help='pair containing the recorded unmet request and rating notice')
@@ -46,8 +48,11 @@ def main():
                     '-lz', '-o', str(binary)], check=True)
     command=[str(binary)]
     if args.self_test:
-        if args.pair or args.event_pair: parser.error('--self-test cannot be combined with pairs')
+        if args.pair or args.event_pair or args.draw_region: parser.error('--self-test cannot be combined with pairs or draw region')
         command+=['--self-test']
+    if args.draw_region:
+        if not args.pair and not args.event_pair: parser.error('--draw-region requires an explicit pair')
+        command+=['--draw-region', *map(str,args.draw_region)]
     for pair in args.pair: command+=['--pair',*pair]
     for pair in args.event_pair: command+=['--event-pair',*pair]
     result = subprocess.run(command, check=False)
