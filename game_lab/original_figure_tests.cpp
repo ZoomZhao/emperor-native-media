@@ -979,6 +979,11 @@ void authored(){
             const auto entered=originalFigureFollowRoute(hunter,6,0xc0,&hunt);
              need(entered.state&&entered.state->cell==10001&&hunt.figures.at(3).next==2&&hunt.figures.at(3).damage==0,
                  "Hunter category2 enters prey category6 cell through zero relation without collision damage or target mutation");}
+        {auto hunt=context;auto hunter=walker;hunter.type=40;hunt.figures[2]=hunter;hunt.figures[3].type=54;
+            hunt.models[40]={};hunt.models[40][0]=2;hunt.models[54]={};hunt.models[54][0]=0;
+            const auto entered=originalFigureFollowRoute(hunter,6,0xc0,&hunt);
+            need(entered.state&&entered.state->cell==10001&&hunt.figures.at(3).next==2&&hunt.figures.at(3).damage==0,
+                "hunter category2 enters projectile category0 cell through the zero relation");}
         {auto hunt=context;auto pheasant=walker;pheasant.type=76;pheasant.runtimeClass=OriginalFigureClass::Pheasant;
             hunt.figures[2]=pheasant;hunt.figures[3].type=40;hunt.models[40]={};hunt.models[40][0]=2;
             hunt.models[76]={};hunt.models[76][0]=6;
