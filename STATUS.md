@@ -2,13 +2,13 @@
 
 ## Primary metric
 
-Stage 1 (N = 5): **5/6**; all six reference SAVs matched a second run with the extra probe and CPU load. Stage 2 (N = 100): **3/6 provisional**; `zoom1`, `xiang2` and `xiang3` match; `zoom2` (first observed N = 32), `zoom3` (N = 2) and `xiang1` (first observed N = 77) mismatch. The N = 100 repeat remains in progress. Save IDs are defined by `emu_spike/scripts/reference.py`. Previous 6/6 and 3/6 figures are superseded: their reference trajectory cannot be regenerated and the clock and filesystem model have changed. References and scoring data are under `.local/refs/`.
+Stage 1 requires every N = 1–5 to match; the full result is **pending**. At N = 5 alone, 5/6 match and all six SAVs repeat with probe and load. Stage 2 requires all N = 10, 25, 50 and 100 checkpoints to match; the full result is **pending**. At N = 100 alone, 3/6 match on the first pass: `zoom1`, `xiang2`, `xiang3`; `zoom2` (first observed N = 32), `zoom3` (N = 2) and `xiang1` (first observed N = 77) mismatch. Save IDs are in `emu_spike/scripts/reference.py`. Old 6/6 and 3/6 figures are superseded; fresh references and scores are under `.local/refs/`.
 
 Canonical EXE: `DATA1024/Emperor[CH].exe`, SHA-256 `0ca8fc07199ea319bc7e83b9f603a2f7b1225fcfd9b609e4e73c1a86cdc3c658`. Its mode-3 constants are already 1024×768; the emulator writes no display patches.
 
 ## Current blocker
 
-A reported Stage 2 reference command used `extracted/Emperor[CH].exe`, identical to DATA1920. It differs from DATA1024 in 314 executable-section bytes, including resolution constants and changed branches/jumps; patching four mode constants does not establish equivalence. The later replay's command is unavailable, so the historical drift's cause is unproven and old references are invalid. Two parents with two children each matched without/with the `0x469580` probe and under load; extra saves change row selection, while the filtered clean and extra-save roots agree. The former clock charged a full slice on early return; the new counter and filtered recipe reproduce all six N = 5 SAVs under probe and load. The first observed new divergence is `zoom/载入旧存档自动保存.sav` at update 2: figure type 11 slots 310 and 319 have swapped `next` links (N = 1 matches); both boundary references repeat with probe and load. The original write order remains to be checked.
+A reported Stage 2 reference command used `extracted/Emperor[CH].exe`, identical to DATA1920. It differs from DATA1024 in 314 executable-section bytes, including resolution constants and changed branches/jumps; patching four mode constants does not establish equivalence. The later replay's command is unavailable, so the historical drift's cause is unproven and old references are invalid. Two parents with two children each matched without/with the `0x469580` probe and under load; extra saves change row selection, while the filtered clean and extra-save roots agree. The former clock charged a full slice on early return; the new counter and filtered recipe reproduce all six N = 5 SAVs under probe and load. The first observed new divergence is `zoom/载入旧存档自动保存.sav` at update 2: figure type 11 slots 310 and 319 have swapped `next` links (N = 1 matches); both boundary references repeat with probe and load. N = 10 matches again, so mismatch is not monotonic and other bisection results are only first observed boundaries. The original write order remains to be checked.
 
 ## Open hypotheses
 
@@ -25,4 +25,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Finish the counted-clock reproducibility check and regenerate and score all six Stage 1/2 references; bisect and trace the earliest divergence. The known `figure-scene-test` refusal expectation awaits a user decision.
+Finish and score every N = 1–5 reference and all Stage 2 checkpoints; repeat references with probe and load. Bisect later mismatches only for saves matching N = 1–5, and label boundaries first observed. Trace the update-2 divergence next. The known `figure-scene-test` refusal expectation awaits a user decision.
