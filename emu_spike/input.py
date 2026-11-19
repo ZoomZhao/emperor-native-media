@@ -15,8 +15,14 @@ Script format (JSON):
 
 `screen` counts completed primary-surface presents (every Blt/Flip into the
 primary surface, whether or not a PNG is dumped).  `t_ms` is the emulated
-millisecond clock used by GetTickCount/timeGetTime.  Both may be given; the
-event fires when both conditions hold.
+millisecond clock used by GetTickCount/timeGetTime. `mode` is the original
+Chinese EXE's UI mode byte at 0x10de045. When several are given, an event
+fires only when all conditions hold.
+
+HYPOTHESIS(message-ok-ack): load_first_save_ack.json acknowledges the observed
+mode-5 notification with its OK button. That input is appropriate for this
+save's reference trajectory; verify other notifications before reusing it.
+The original load_first_save.json leaves the message open for diagnosis.
 """
 
 import json
@@ -38,6 +44,7 @@ def _make_event(spec):
     ev = {
         "screen": spec.get("screen"),
         "t_ms": spec.get("t_ms"),
+        "mode": spec.get("mode"),
         "move": spec.get("move"),
         "click": spec.get("click"),
         "rclick": spec.get("rclick"),
@@ -176,6 +183,8 @@ class InputScript:
             if ev["t_ms"] is not None and now < ev["t_ms"]:
                 continue
             if ev["screen"] is not None and screen < ev["screen"]:
+                continue
+            if ev["mode"] is not None and m.read_u8(0x10DE045) != ev["mode"]:
                 continue
             m.log("INPUT fire at t=%dms screen=%d: %s" % (now, screen, ev["desc"]))
             self.apply(m, ev)

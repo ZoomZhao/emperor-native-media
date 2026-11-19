@@ -19,6 +19,7 @@ def _init_state(m):
         return
     m.k32_ready = True
     m.files = {}
+    m.virtual_file_times = {}
     m.finds = {}
     m.profile = {}
     m.modules = {}
@@ -29,7 +30,6 @@ def _init_state(m):
     m.next_atom = 0xC000
     m.cwd = WIN_DIR
     m.proc_heap = 0x00A00000
-    m.start_tick = time.time()
     m.perf_freq = 1000000
     m.last_error = 0
     m.sync = {}
@@ -1198,6 +1198,11 @@ def CreateFileA(m, a):
             f = open(path, "rb")
         except OSError:
             return 0xFFFFFFFF
+    if write and m.fixed_clock and path not in m.virtual_file_times:
+        # HYPOTHESIS(virtual-filetime): redirected files share one timestamp
+        # for creation, access and modification, as the existing stubs do.
+        # Their timestamp must come from the guest clock, not the host's mtime.
+        m.virtual_file_times[path] = hostfs.filetime_now(m.epoch, m.now_ms())
     h = _new_handle(m, {"kind": "file", "fp": f, "path": path, "name": win,
                         "writable": write})
     size = os.path.getsize(path)
@@ -1248,6 +1253,8 @@ def WriteFile(m, a):
         o["fp"].flush()
     except OSError:
         return 0
+    if m.fixed_clock and o.get("writable"):
+        m.virtual_file_times[o["path"]] = hostfs.filetime_now(m.epoch, m.now_ms())
     if writp:
         m.write_u32(writp, n)
     return 1
@@ -1408,12 +1415,17 @@ def FindFirstFileA(m, a):
     return h
 
 
+def _file_time(m, path, st):
+    if m.fixed_clock and path in m.virtual_file_times:
+        return m.virtual_file_times[path]
+    return int((st.st_mtime + 11644473600) * 10000000)
+
+
 def _fill_find(m, data, path, name):
     try:
         st = os.stat(path)
         size = st.st_size
-        import datetime
-        ft = int((st.st_mtime + 11644473600) * 10000000)
+        ft = _file_time(m, path, st)
     except OSError:
         size = 0
         ft = 0
@@ -1457,7 +1469,7 @@ def GetFileInformationByHandle(m, a):
     try:
         st = os.fstat(o["fp"].fileno())
         size = st.st_size
-        ft = int((st.st_mtime + 11644473600) * 10000000)
+        ft = _file_time(m, o["path"], st)
     except OSError:
         size = 0
         ft = 0
@@ -1479,7 +1491,7 @@ def GetFileTime(m, a):
     ft = 0
     if o and o.get("kind") == "file":
         st = os.fstat(o["fp"].fileno())
-        ft = int((st.st_mtime + 11644473600) * 10000000)
+        ft = _file_time(m, o["path"], st)
     for p in (c, ac, wr):
         if p:
             m.write(p, struct.pack("<II", ft & 0xFFFFFFFF, ft >> 32))

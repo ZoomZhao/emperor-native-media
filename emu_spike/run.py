@@ -4,14 +4,16 @@
 Reference run (original code loads a SAV, runs N city updates, saves):
 the parent idles to the main menu, then a forked child drives the UI.
 
-  exps.json: [{"name":"save","script":"emu_spike/scripts/load_first_save.json","seconds":300,
+  exps.json: [{"name":"save","script":"emu_spike/scripts/load_first_save_ack.json","seconds":1800,
                "frames":0,"updates":5,"save":"emu02"}]
-  run.py --seconds 600 --quiet --frames 0 --until-screen 60 \\
+  run.py --seconds 1800 --quiet --frames 0 --until-screen 60 --fixed-clock \\
       --fork-experiments exps.json --out .local/<dir>
 
 The SAV lands in <out>/exp_save/fs/save/<player>/.  A single run with
 --script/--updates/--save-name does not reach the city (the script's screen
 counts assume the fork), and --frames defaults to 12, which stops early.
+The acknowledgement script uses the original OK button for an observed
+in-game message; use load_first_save.json to leave that message open.
 """
 
 import argparse
@@ -263,6 +265,7 @@ def trigger_save(m, name, log):
     except Exception as exc:
         err = exc
     ret = m.get_reg(UC_X86_REG_EAX)
+    finished = err is None and m.get_reg(UC_X86_REG_EIP) == trap and ret == 1
     m.log("SAVE serializer eax=0x%x eip=0x%x wall=%.2fs%s" % (
         ret, m.get_reg(UC_X86_REG_EIP), time.time() - t0,
         "" if err is None else " err=%r" % (err,)))
@@ -274,7 +277,15 @@ def trigger_save(m, name, log):
             if fn.lower().endswith(".sav"):
                 full = os.path.join(root, fn)
                 log("SAVE file %s (%d bytes)" % (full, os.path.getsize(full)))
-    return ret
+    return finished
+
+
+def save_after_target(m, name, log):
+    """Never present a timeout or partial serializer run as a reference SAV."""
+    if m.updates_target and m.stop_reason != "reached %d city updates" % m.updates_target:
+        log("SAVE skipped: update target not reached (%s)" % m.stop_reason)
+        return False
+    return trigger_save(m, name, log)
 
 
 def probe_wndproc(m, addr):
@@ -459,8 +470,7 @@ def main():
         t0 = time.time()
         m.start()
         wall = time.time() - t0
-        if args.save_name:
-            trigger_save(m, args.save_name, log)
+        save_failed = bool(args.save_name and not save_after_target(m, args.save_name, log))
         for spec in args.dump_mem:
             try:
                 base_s, size_s = spec.split(":")
@@ -582,8 +592,8 @@ def main():
                             m.stop_after_screen = 0
                             m.updates_target = int(exp.get("updates2", 0))
                             m.resume(float(exp.get("seconds2", 40)))
-                        if exp.get("save"):
-                            trigger_save(m, exp["save"], m.log)
+                        if exp.get("save") and not save_after_target(m, exp["save"], m.log):
+                            code = 1
                         for spec in exp.get("dump_mem", []):
                             base_s, size_s = spec.split(":")
                             base, size = int(base_s, 0), int(size_s, 0)
@@ -619,7 +629,9 @@ def main():
                     _, status = os.waitpid(pid, 0)
                     log("FORK experiment %s -> status %d (out=%s)" % (
                         name, status, os.path.join(args.out, "exp_" + name)))
-        if m.stop_reason and "unimplemented" in m.stop_reason:
+                    if status:
+                        save_failed = True
+        if save_failed or (m.stop_reason and "unimplemented" in m.stop_reason):
             return 2
         return 0
     except Exception:

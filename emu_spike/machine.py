@@ -795,16 +795,20 @@ class Machine:
         # to see the flags they set.
         chunk = self.bench_count or self.chunk_size
         total = 0
+        watchdog_done = threading.Event()
+        watchdog_thread = None
         if self.deadline is not None:
+            deadline = self.deadline
             def watchdog():
-                while time.time() < self.deadline:
-                    time.sleep(0.1)
+                if watchdog_done.wait(max(0, deadline - time.time())):
+                    return
                 self._watchdog_fired = True
                 try:
                     self.uc.emu_stop()
                 except Exception:
                     pass
-            threading.Thread(target=watchdog, daemon=True).start()
+            watchdog_thread = threading.Thread(target=watchdog, daemon=True)
+            watchdog_thread.start()
         try:
             while True:
                 if self._watchdog_fired:
@@ -920,6 +924,14 @@ class Machine:
             self.stop_reason = "uc error %s at eip=0x%08x esp=0x%08x" % (e, eip, esp)
             self.log("UC ERROR %s eip=0x%08x" % (e, eip))
             self.dump_context(eip, esp)
+        finally:
+            # A watchdog belongs to this run, not to the subsequent serializer
+            # or a later resume.  An old deadline must not stop guest code in
+            # either of those phases at a host-time-dependent point.
+            watchdog_done.set()
+            if watchdog_thread is not None:
+                watchdog_thread.join()
+            self.deadline = None
         self.executed = total
         if not self.stop_reason:
             self.stop_reason = ("instruction count reached" if self.bench_count
