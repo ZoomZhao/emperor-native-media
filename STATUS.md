@@ -6,11 +6,11 @@ Stage 1 (N = 5): original SAVs matching the original EXE on every scored `fideli
 
 Regression gate: `make primary-metric UPDATES=9792` was 6/6 in Release and UBSan on 2026-11-03; rechecked 6/6 at 1000 updates on 2026-11-19.
 
-Emulator reference (`--fixed-clock`, `emu_spike/scripts/load_first_save_ack.json`, `cd9a3a4`): two N = 5 runs are byte-identical; N = 100 reaches its target and saves (about 7 min end to end). After correcting the pheasant herd predicate, N = 1..5 RNG and type-76 fields agree. At N = 5: buildings 23659/23659, labor 19/20, figure state 7035/7040, images 128/128, type-76 10/10, formation 60/60, RNG 2/2.
+Emulator reference (`--fixed-clock`, `emu_spike/scripts/load_first_save_ack.json`, `cd9a3a4`): two N = 5 runs are byte-identical; N = 100 reaches its target and saves (about 7 min end to end). After correcting the pheasant herd predicate, N = 1..5 RNG and type-76 fields agree. At N = 5: buildings 23659/23659, labor 20/20, figure state 7035/7040, images 128/128, type-76 10/10, formation 60/60, RNG 2/2.
 
 ## Current blocker
 
-At N = 1, worker arrival `0x4CA27E→0x591900` changes the original last-population delta from 4 to 10, but the combined port leaves 4. Later in that update worker slot 326 has an incorrect free-movement error; figure cell links also differ after drawing.
+At N = 1, worker slot 326 enters free movement with equal X/Y distances. The original sets its error to 0; the port sets 20. Figure cell links also differ after drawing.
 
 ## Open hypotheses
 
@@ -25,6 +25,6 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Propagate the ordered worker-arrival labor write, then fix the next N = 1 divergence and rescore N = 1..5. Preserve the full-year regression gate.
+Fix the worker free-movement initialization, then investigate the figure draw order and rescore N = 1..5. Preserve the full-year regression gate.
 
 Known pre-existing failure: real-data `figure-scene-test` fails N83 placed/components on baseline `2f0c2ab` too (170/183 actual vs 169/182 expected).

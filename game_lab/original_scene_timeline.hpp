@@ -640,6 +640,18 @@ inline std::string originalCombinedBeforeFigures(OriginalCombinedState& city,std
     order.push_back(0x466e90);
     return originalCombinedScenarioEvents(city);
 }
+// A figure arrival writes 1311F90 through 4CA27E->591900. lastArrival is
+// retained diagnostic state, so clear it for one pass to detect a new write.
+inline std::optional<uint32_t> originalCombinedBeginFigureArrivals(OriginalFigureUpdateContext& figures){
+    if(!figures.services||!figures.services->population)return {};
+    auto& last=figures.services->population->lastArrival;const auto previous=last;last.reset();return previous;
+}
+inline void originalCombinedCommitFigureArrivals(OriginalCombinedState& city,std::optional<uint32_t> previous){
+    if(!city.figures.services||!city.figures.services->population)return;
+    auto& last=city.figures.services->population->lastArrival;
+    if(last){if(city.buildingContext&&city.buildingContext->labor)city.buildingContext->labor->lastPopulationDelta=int32_t(*last);}
+    else last=previous;
+}
 inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std::vector<uint32_t>& order){
     auto& p=city.process;p.randomHistory=city.figures.services->randomHistory;
     order.push_back(0x564b50);
@@ -800,6 +812,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                         }}
                     out.buildingSelections[p.footprint.slot]=footprint;}
                 originalCombinedPrepareTrader(*city);context=city->figures;out.lastUpdateOrder.push_back(0x4e27e0);}
+            const auto priorArrival=city?originalCombinedBeginFigureArrivals(context):std::optional<uint32_t>{};
             context.animationFlags=out.animationClock.flags;
             out.lastPass=originalFigureOrderedNextPass(context,archives);
             if(city){out.figureAllocations=out.lastPass.allocationCount;out.buildingFigureAllocations=out.lastPass.buildingAllocationCount;}
@@ -833,6 +846,9 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
             if(city&&out.lastPass.context->buildings)for(const auto& e:*out.lastPass.context->buildings){
                 if(e.second.storage)out.buildingStorage[e.first]=*e.second.storage;}
             if(city){city->figures=*out.lastPass.context;
+                originalCombinedCommitFigureArrivals(*city,priorArrival);
+                if(city->figures.services&&city->figures.services->population)
+                    out.lastPass.context->services->population->lastArrival=city->figures.services->population->lastArrival;
                 if(!originalCombinedCommitTrader(*city))out.refusal="trader_accounting_commit_required";
                 if(out.refusal.empty())out.refusal=originalCombinedSyncBuildings(*city);
                 if(out.refusal.empty())out.refusal=originalKernelAuthorityIssue(*city);

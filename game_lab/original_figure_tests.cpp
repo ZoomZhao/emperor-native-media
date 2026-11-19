@@ -37,6 +37,15 @@ OriginalCombinedProcessInputs combinedTestProcess(){
     p.cropDispatchModel=std::array<int32_t,14>{5,3,4,2,3,2,10,6,8,4,3,4,50,8};p.cropDispatchRadius=std::array<int32_t,2>{3,3};return p;
 }
 void combinedAuthored(){
+    {OriginalCombinedState c;c.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);c.buildingContext->labor.emplace();
+        c.figures.services.emplace();c.figures.services->population.emplace();c.figures.services->population->lastArrival=10;
+        c.buildingContext->labor->lastPopulationDelta=-3;
+        auto previous=originalCombinedBeginFigureArrivals(c.figures);originalCombinedCommitFigureArrivals(c,previous);
+        need(c.buildingContext->labor->lastPopulationDelta==-3&&c.figures.services->population->lastArrival==10,
+            "no figure arrival preserves a later building population write");
+        previous=originalCombinedBeginFigureArrivals(c.figures);c.figures.services->population->lastArrival=10;
+        originalCombinedCommitFigureArrivals(c,previous);
+        need(c.buildingContext->labor->lastPopulationDelta==10,"repeated equal figure arrival publishes its population write");}
     {OriginalFigureUpdateContext base;base.figures[1].slot=1;base.figures[1].counter=7;base.services.emplace();base.services->randomFirst=9;
         {OriginalFigureCandidate outer(base);outer.get().figures.at(1).counter=11;
             {OriginalFigureCandidate inner(outer.get());inner.get().figures.at(1).counter=13;inner.get().services->randomFirst=15;}
