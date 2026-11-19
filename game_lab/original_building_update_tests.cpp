@@ -791,6 +791,13 @@ void authored(){
     need(originalBuildingCropDispatch(multi,cropBayContext,100)==OriginalBuildingUpdateBlocker::None,"all five crop bays below100 close without cart allocation");
     multi.inputs.cropBays->at(4).amount=100;need(originalBuildingCropDispatch(multi,cropBayContext,100)==OriginalBuildingUpdateBlocker::BuildingVirtual20,"fifth crop bay at100 reaches named positive cart boundary");
     //Ordinary house failure delays,goods consumption,and supported conversion.
+    {auto vacant=house;vacant.building.type=2;vacant.inputs.alive=1;vacant.inputs.model=7;vacant.inputs.residents=0;vacant.inputs.house->fill(0);
+        need(originalBuildingLoadVacantHouse(vacant)&&vacant.building.type==3&&vacant.inputs.model==0,
+            "load redraw converts an empty small house to type3 and model0");
+        vacant.building.type=2;vacant.inputs.residents=1;
+        need(!originalBuildingLoadVacantHouse(vacant)&&vacant.building.type==2,"occupied house skips vacant load redraw");
+        vacant.inputs.residents=0;vacant.inputs.house->at(55)=1;
+        need(!originalBuildingLoadVacantHouse(vacant)&&vacant.building.type==2,"house data gate skips vacant load redraw");}
     auto heap_evolution=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& evolution=*heap_evolution;evolution.cropBase=229;evolution.activeSide=20;evolution.terrainOwners=std::vector<uint16_t>(51984);evolution.terrainOwners->at(1144)=7;
     evolution.evolutionDisabled=false;evolution.forceHouseEvolution=false;evolution.houseModels.emplace();for(unsigned n=0;n<15;++n)evolution.houseModels->operator[](n)={};
     auto evolving=house;evolving.building.size=2;evolving.building.x=3;evolving.building.y=4;evolving.building.imageInputs->gridIndex=1144;evolving.inputs.model=2;evolving.inputs.modelDesirability=0;evolving.inputs.house->fill(0);evolving.inputs.residents=10;

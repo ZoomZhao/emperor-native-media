@@ -359,11 +359,28 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
     }
     auto combined=originalCombinedSavedState(playback->initial,save.buildings,payload,save.terrainOffset,save.sizeOffset,process);
     if(!combined){error_="combined saved building inputs";return false;}
+    std::vector<size_t> vacantHouses;
+    for(auto& entry:combined->buildings){
+        if(!originalBuildingLoadVacantHouse(entry.second.state))continue;
+        const auto slot=entry.first;
+        if(!playback->initial.buildings||!playback->initial.buildings->count(slot)||
+           !combined->figures.buildings||!combined->figures.buildings->count(slot))return false;
+        for(auto* links:{&*playback->initial.buildings,&*combined->figures.buildings}){
+            links->at(slot).type=3;links->at(slot).houseModel=0;
+        }
+        for(auto& placement:savedBuildings_->placed)if(placement.footprint.slot==slot)placement.footprint.type=3;
+        vacantHouses.push_back(slot);
+    }
     std::vector<uint8_t> speechBytes;
     if(!detail::readFile(root_.resolve("EmperorText.eng"),8u*1024u*1024u,speechBytes)){error_="combined speech groups";return false;}
     if(!originalCombinedBindBuildingServices(*combined,save.buildings,figures,payload,save.terrainOffset,save.sizeOffset,
         ground,*savedBuildings_,archives_.at(2).index,archives_.at(3).index,buildingText,originalBuildingSpeechCounts(speechBytes))){
         error_="combined saved city services";return false;}
+    for(const auto slot:vacantHouses){
+        if(slot<combined->postFigureRegistry.size())combined->postFigureRegistry[slot].type0x14=3;
+        if(combined->buildingContext&&combined->buildingContext->irrigation)
+            combined->buildingContext->irrigation->ownerTypes.at(slot)=3;
+    }
     bindSentimentTaxTable(root_,*combined);
     if(!combined->scenarioMessages){error_="app_scenario_messages_required";return false;}
     const auto notifications=AppCityNotifications::fromSaved(*combined->scenarioMessages);

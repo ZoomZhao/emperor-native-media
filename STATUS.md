@@ -9,7 +9,7 @@ Stage 1 (N = 5): **4/6** match all scored `fidelity.py` fields, under load and c
 | `zoom/历史战役自动保存_1.sav` | match (extra draw visit not yet modeled) |
 | `zoom/历史战役自动存档_2.sav` | match |
 | `zoom/载入旧存档自动保存.sav` | match |
-| `项羽/.sav` | 1 terrain cell and 10 building identity fields differ |
+| `项羽/.sav` | 1 terrain cell differs |
 | `项羽/历史战役自动保存_1.sav` | match |
 | `项羽/历史战役自动存档_2.sav` | 1 terrain cell differs |
 
@@ -17,7 +17,7 @@ Regression gate: `make primary-metric UPDATES=1000` is **6/6 in Release** with t
 
 ## Current blocker
 
-First remaining failing save is `项羽/.sav`; its earliest failing update is under investigation. The first `zoom` save now matches at N = 1 and N = 5 after the load-ground hypothesis and the `0x59EB33..4A` pheasant alias fix.
+First remaining failing save is `项羽/.sav` at N = 1: terrain cell 16970 retains `0x200` in the port, while load prepass `0x53EB18` clears it in the EXE. The earlier vacant-house type mismatch was fixed at the `0x519F30` → `0x519060` redraw. The first `zoom` save now matches at N = 1 and N = 5 after the load-ground hypothesis and the `0x59EB33..4A` pheasant alias fix.
 
 The camera rectangle is contradicted for the first save: 826 predicted cells plus one additional draw visit through `0x470E1D` on each of five updates. The other five references each match their predicted rectangle. Investigate the extra draw path and load terrain repair before claiming general fidelity.
 
@@ -36,6 +36,6 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Find the first divergence for `项羽/.sav`; correct the extra draw path and preserve the full-year regression gate.
+Correct the load-time `0x200` write for `项羽/.sav` and the extra draw path, then preserve the full-year regression gate.
 
 Known pre-existing failures: real-data `figure-scene-test` N83 placed/components (also baseline `2f0c2ab`); selected-source `app-playback-test` non-admitted process-state assertion (also baseline `188889b`).

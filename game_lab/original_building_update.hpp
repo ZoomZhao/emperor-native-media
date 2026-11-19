@@ -1805,6 +1805,13 @@ inline std::optional<bool> originalBuildingHouseRequirements(const OriginalBuild
     if(word(0x16)<m[10]||word(0x14)<m[9]||word(0x1e)<m[11]||word(0x18)<m[12])return false;
     if(word(0x1a)<m[13]&&word(0x1c)<m[13])return false;return true;
 }
+// 0x4BC220 invokes the house redraw at load; 0x519F30 sends a vacant
+// small house to 0x519060, which writes type 3 and model 0 at 0x519084.
+inline bool originalBuildingLoadVacantHouse(OriginalBuildingUpdateState& state){
+    auto& b=state.building;auto& i=state.inputs;
+    if((i.alive!=1&&i.alive!=3)||b.type<2||b.type>10||!i.house||i.house->at(55)||i.residents!=0)return false;
+    b.type=3;i.model=0;return true;
+}
 //519120/518EF0,typed8541BC dispatch. Port ordinary2..8; larger
 //house geometry is a separate allocation/merge path and remains refused.
 inline OriginalBuildingUpdateBlocker originalBuildingHouseEvolutionStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c){
