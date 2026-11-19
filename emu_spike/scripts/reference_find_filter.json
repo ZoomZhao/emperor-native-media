@@ -1,0 +1,49 @@
+{
+  "save/*.dat": [
+    "zoom.dat",
+    "项羽.dat"
+  ],
+  "save/zoom/*.sav": [
+    "历史战役自动保存_1.sav",
+    "历史战役自动存档_2.sav",
+    "载入旧存档自动保存.sav"
+  ],
+  "save/项羽/*.sav": [
+    ".sav",
+    "历史战役自动保存_1.sav",
+    "历史战役自动存档_2.sav"
+  ],
+  "campaigns/*": [
+    "1 Eight Kingdoms.pak",
+    "1 Xia Dynasty - Tutorials.pak",
+    "2 Shang Dynasty.pak",
+    "2 Warring States.pak",
+    "3 Wall of 10000 Li.pak",
+    "3 Zhou Dynasty.pak",
+    "4 Qin Dynasty.pak",
+    "4 Three Kingdoms.pak",
+    "5 Grand Canal.pak",
+    "5 Han Dynasty.pak",
+    "6 Magnificent Tang.pak",
+    "6 Sui - Tang Dynasties.pak",
+    "7 Five Dynasties.pak",
+    "7 Song - Jin  Dynasties.pak",
+    "8 Jin Great Wall.pak",
+    "A Tale of Two Cities.pak",
+    "Bronze Age.pak",
+    "Chenghuang.pak",
+    "Eight Elite Kingdoms.pak",
+    "Eight Prosperous Kingdoms.pak",
+    "Hexi Corridor.pak",
+    "Iron Age.pak",
+    "Naval Trade.pak",
+    "Securing the Silk Road.pak",
+    "Spring and Autumn.pak",
+    "Steel Age.pak",
+    "Strength Against Oppression.pak",
+    "Supporting the Great Wall.pak",
+    "The Strongest Dynasty.pak",
+    "The Usurper.pak",
+    "X Emperor Jin Wudi.pak"
+  ]
+}

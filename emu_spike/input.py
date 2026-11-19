@@ -19,9 +19,10 @@ millisecond clock used by GetTickCount/timeGetTime. `mode` is the original
 Chinese EXE's UI mode byte at 0x10de045. When several are given, an event
 fires only when all conditions hold.
 
-HYPOTHESIS(message-ok-ack): load_first_save_ack.json acknowledges the observed
-mode-5 notification with its OK button. That input is appropriate for this
-save's reference trajectory; verify other notifications before reusing it.
+HYPOTHESIS(message-ok-ack): load_first_save_ack.json clicks the visible
+bottom-right OK button on the observed mode-5 notification. That input is
+appropriate for this save's reference trajectory; verify other notifications
+before reusing it.
 The original load_first_save.json leaves the message open for diagnosis.
 """
 

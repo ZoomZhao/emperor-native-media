@@ -164,6 +164,8 @@ class Machine:
         self.fixed_clock = False
         self.instr_per_ms = 20000
         self.instr = 0
+        self._instruction_counter = None
+        self._rdtsc_addresses = set()
         self.clock_bias_ms = 0
         self.input = None
         self.screen_updates = 0
@@ -344,7 +346,9 @@ class Machine:
     def now_ms(self):
         """Guest millisecond clock used by GetTickCount/timeGetTime/input."""
         if self.fixed_clock:
-            return int(self.instr // self.instr_per_ms) + self.clock_bias_ms
+            counter = getattr(self, "_instruction_counter", None)
+            instr = counter.value.value if counter is not None else self.instr
+            return int(instr // self.instr_per_ms) + self.clock_bias_ms
         return int((time.time() - self.wall_start) * 1000)
 
     def now_seconds(self):
@@ -354,7 +358,7 @@ class Machine:
         """Fixed-clock mode: move virtual time forward to a sleeping deadline."""
         if not self.fixed_clock:
             return
-        cur = int(self.instr // self.instr_per_ms) + self.clock_bias_ms
+        cur = self.now_ms()
         if ms > cur:
             self.clock_bias_ms += int(ms) - cur
 
@@ -677,6 +681,18 @@ class Machine:
         probe = self.probes.get(address)
         if probe is not None:
             probe(self, address)
+            if address not in self._rdtsc_addresses:
+                return
+        if address in self._rdtsc_addresses:
+            if self.fixed_clock:
+                # HYPOTHESIS(fixed-rdtsc-rate): a tick per instruction visit
+                # and the same rate during virtual sleeps stand in for the
+                # original machine's unrecorded hardware counter rate.
+                ticks = (self._instruction_counter.value.value +
+                         self.clock_bias_ms * self.instr_per_ms)
+                self.set_reg(UC_X86_REG_EAX, ticks)
+                self.set_reg(UC_X86_REG_EDX, ticks >> 32)
+                self.set_reg(UC_X86_REG_EIP, address + 2)
             return
         nat = self.natives.get(address)
         if nat is not None:
@@ -761,10 +777,25 @@ class Machine:
 
     def _install_hooks(self):
         u = self.uc
+        if self.fixed_clock:
+            from instruction_counter import InstructionCounter
+            self._instruction_counter = InstructionCounter(u, self.out_dir)
+            # A code hook only fires at an instruction boundary, so scanning
+            # executable sections for the opcode also safely includes byte
+            # pairs that happen to occur inside a different instruction.
+            for section, pe_section in zip(self.image.sections, self.image.pe.sections):
+                _, va, virtual_size, raw_size, _ = section
+                if not (pe_section.Characteristics & 0x20000000):
+                    continue
+                data = bytes(self.read(va, min(virtual_size, raw_size)))
+                pos = data.find(b"\x0f\x31")
+                while pos >= 0:
+                    self._rdtsc_addresses.add(va + pos)
+                    pos = data.find(b"\x0f\x31", pos + 1)
         u.hook_add(UC_HOOK_CODE, self._stub_hook, None, STUB_BASE, STUB_BASE + STUB_SIZE - 1)
         for addr in self.natives:
             u.hook_add(UC_HOOK_CODE, self._stub_hook, None, addr, addr)
-        for addr in self.probes:
+        for addr in sorted(self.probes.keys() | self._rdtsc_addresses):
             u.hook_add(UC_HOOK_CODE, self._stub_hook, None, addr, addr)
         u.hook_add(UC_HOOK_MEM_UNMAPPED, self._unmapped_hook)
         u.hook_add(UC_HOOK_INTR, self._intr_hook)
@@ -847,8 +878,14 @@ class Machine:
                     th.deferred = self.deferred
                     th.ctx = u.context_save()
                     th.last_eip = self.get_reg(UC_X86_REG_EIP)
-                    total += chunk
-                    self.instr += chunk
+                    counter = getattr(self, "_instruction_counter", None)
+                    if counter is not None:
+                        current_instr = counter.value.value
+                        total += current_instr - self.instr
+                        self.instr = current_instr
+                    else:
+                        total += chunk
+                        self.instr += chunk
                     self.chunks += 1
                     if self.stop_reason or self._watchdog_fired:
                         break

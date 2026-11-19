@@ -2,20 +2,11 @@
 
 ## Primary metric
 
-Stage 1 (N = 5): **6/6** match all scored fields. Stage 2 (N = 100): **3/6**, under the load and camera hypotheses. Fixed-clock references and checkpoints: `.local/stage2/`.
-
-| Save | Stage 2 |
-|---|---|
-| `zoom/历史战役自动保存_1.sav` | match |
-| `zoom/历史战役自动存档_2.sav` | mismatch: building links and figures |
-| `zoom/载入旧存档自动保存.sav` | mismatch: figures |
-| `项羽/.sav` | mismatch: buildings, figures and RNG |
-| `项羽/历史战役自动保存_1.sav` | match |
-| `项羽/历史战役自动存档_2.sav` | match |
+Stage 1 (N = 5): **5/6 provisional** on the first counted-clock pass; the independent probe/load repeat is pending. Stage 2 (N = 100): **remeasurement pending**. Previous 6/6 and 3/6 figures are superseded: their reference trajectory cannot be regenerated and the clock and filesystem model have changed. Fresh references and the scoring copy belong under `.local/refs/`.
 
 ## Current blocker
 
-The `zoom/载入旧存档自动保存.sav` growth cursor at update 24 now matches: `0x590E1E → 0x4ADFB0` uses a zero-based house vector, stores at `0x4AE08F`, and wraps to 1 at `0x4AE015`. Against existing references N = 23–25 match; its next divergence is between 26 and 50. A clean rerun with the existing center click stalls at 24; the visible bottom-right OK advances and produces two byte-identical N = 25 runs, but swaps `figure.next` on slots 302 and 371 versus the existing N = 25 reference. The original and rerun parent logs also differ in thread call order. Reconcile the acknowledgement and scheduler before accepting new checkpoints. `zoom/历史战役自动存档_2.sav` diverges at 32 (original writes building 202's farmer link via `0x4C3AFE`); `项羽/.sav` diverges at 77.
+The exact cause of the old batch trajectory remains unproven. Two parents with two children each reproduced the newer N = 25 bytes with and without the `0x469580` probe, and two loaded parents did likewise. Extra saves change the row selected; filtering the enumeration made clean and extra-save roots agree. The former clock charged a full slice on early return; a native instruction-visit counter, stable input timestamps and ordered, filtered enumeration now require end-to-end validation. In the first new N = 5 pass, only `zoom/载入旧存档自动保存.sav` differs, in two `figure.next` entries. Earlier updates and repeat runs remain pending.
 
 ## Open hypotheses
 
@@ -28,8 +19,8 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 - Trade and sentiment: `stall-food-pickup-empty`, `station-cargo-permission-denied`, `trader-station-offers-goods`, `trader-god-price-neutral`, `sentiment-tax-table`, `sentiment-monuments`, `sentiment-notice-state`, `sentiment-reason-multiplier`.
 - Monthly events: `monthly-partner-4936d0-empty`, `monthly-partner-495a50-empty`, `monthly-part12-candidates-empty`, `monthly-part12-relation-default`, `census-skip-phase` (diagnostic only).
 - Rollover: `rollover-manager-empty`, `rollover-primary-building-inactive`, `rollover-tax-recount-stable`, `rollover-normal-finance-mode`, `rollover-food-prelude-neutral`, `rollover-monument-timer-inactive`, `rollover-religion-monthly-neutral`, `rollover-other-notice-counters-zero`, `rollover-road-refresh-stable`, `rollover-notice-sort-neutral`, `rollover-incoming-cargo-stable`, `rollover-monthly-events-empty`, `rollover-scenario-events-empty`.
-- Emulator: `save-fn-direct` (see historical reference in SAV.md), `fixed-clock-rate`, `threads`, `message-ok-ack` (OK acknowledgement of the update-24 city notification, observed on this save only), `virtual-filetime`.
+- Emulator: `save-fn-direct` (see SAV.md), `fixed-clock-rate`, `threads`, `message-ok-ack` (visible bottom-right OK, observed on one save), `virtual-filetime`. `fixed-input-filetime` uses the fixed epoch because original Windows input timestamps are unavailable; compare with a known installation. `fixed-find-order` uses case-insensitive ordering; compare with Windows enumeration. `fixed-rdtsc-rate` advances static executable RDTSC sites at the instruction-clock rate; trace calibration and check dynamically generated code.
 
 ## Next step
 
-Reproduce the existing reference trajectory or establish the intended acknowledgement and draw order, then trace the earliest remaining divergence. Release gates: 1,000 and 9,792 updates **6/6**, `app-playback-test` passed. The known `figure-scene-test` refusal expectation awaits a user decision.
+Finish the counted-clock reproducibility check and regenerate and score all six Stage 1/2 references; bisect and trace the earliest divergence. The known `figure-scene-test` refusal expectation awaits a user decision.

@@ -1,6 +1,7 @@
 """Tests for the reference run's timeout and save boundaries."""
 
 import time
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -9,9 +10,27 @@ import machine
 import run
 import handlers_kernel32
 import input as scripted_input
+import instruction_counter
+from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
 
 
 class ReferenceRunTests(unittest.TestCase):
+    def test_instruction_counter_tracks_early_stop_with_probe(self):
+        counts = []
+        with tempfile.TemporaryDirectory() as folder:
+            for probe in (False, True):
+                cpu = Uc(UC_ARCH_X86, UC_MODE_32)
+                cpu.mem_map(0x1000, 0x1000)
+                cpu.mem_write(0x1000, b"\x90" * 16)
+                counter = instruction_counter.InstructionCounter(cpu, folder)
+                if probe:
+                    cpu.hook_add(UC_HOOK_CODE, lambda *args: None, None, 0x1001, 0x1001)
+                cpu.hook_add(UC_HOOK_CODE, lambda uc, *args: uc.emu_stop(),
+                             None, 0x1003, 0x1003)
+                cpu.emu_start(0x1000, 0x1010, count=100)
+                counts.append(counter.value.value)
+        self.assertEqual(counts, [4, 4])
+
     def test_watchdog_does_not_stop_later_guest_calls(self):
         m = machine.Machine.__new__(machine.Machine)
         m.bench_count = 0
@@ -58,13 +77,46 @@ class ReferenceRunTests(unittest.TestCase):
             self.assertTrue(run.save_after_target(m, "ref", lambda msg: None))
             save.assert_called_once()
 
-    def test_redirected_file_time_uses_guest_clock_metadata(self):
-        m = SimpleNamespace(fixed_clock=True, virtual_file_times={"output": 42})
+    def test_fixed_file_times_do_not_depend_on_host_mtime(self):
+        m = SimpleNamespace(fixed_clock=True, epoch=946684800,
+                            virtual_file_times={"output": 42})
         stat = SimpleNamespace(st_mtime=123456789)
         self.assertEqual(handlers_kernel32._file_time(m, "output", stat), 42)
-        # Input-file timestamps are stable properties of the supplied data.
+        first = handlers_kernel32._file_time(m, "input", stat)
+        stat.st_mtime += 86400
+        self.assertEqual(handlers_kernel32._file_time(m, "input", stat), first)
+        self.assertEqual(first, (m.epoch + 11644473600) * 10000000)
+        m.fixed_clock = False
         self.assertEqual(handlers_kernel32._file_time(m, "input", stat),
                          int((stat.st_mtime + 11644473600) * 10000000))
+
+    def test_fixed_find_order_is_independent_of_host_enumeration(self):
+        def enumerate_names(names):
+            m = SimpleNamespace(fixed_clock=True, data_root="root", handles={},
+                                finds={}, next_handle=4, read_cstr=lambda _: "*.sav",
+                                log=lambda _: None)
+            with patch.object(handlers_kernel32.hostfs, "resolve_ci", return_value="root"), \
+                 patch.object(handlers_kernel32.os.path, "isdir", return_value=True), \
+                 patch.object(handlers_kernel32.os, "listdir", return_value=names), \
+                 patch.object(handlers_kernel32, "_fill_find"):
+                handle = handlers_kernel32.FindFirstFileA(m, [0, 0])
+            return m.handles[handle]["names"]
+
+        names = ["z.sav", "A.sav", "b.sav"]
+        self.assertEqual(enumerate_names(names), ["A.sav", "b.sav", "z.sav"])
+        self.assertEqual(enumerate_names(list(reversed(names))), enumerate_names(names))
+
+    def test_find_filter_hides_unlisted_saves(self):
+        m = SimpleNamespace(fixed_clock=True, data_root="root", handles={}, finds={},
+                            next_handle=4, read_cstr=lambda _: r"save\zoom\*.sav",
+                            find_filter={"save/zoom/*.sav": {"wanted.sav"}},
+                            log=lambda _: None)
+        with patch.object(handlers_kernel32.hostfs, "resolve_ci", return_value="root"), \
+             patch.object(handlers_kernel32.os.path, "isdir", return_value=True), \
+             patch.object(handlers_kernel32.os, "listdir", return_value=["other.sav", "wanted.sav"]), \
+             patch.object(handlers_kernel32, "_fill_find"):
+            handle = handlers_kernel32.FindFirstFileA(m, [0, 0])
+        self.assertEqual(m.handles[handle]["names"], ["wanted.sav"])
 
     def test_script_waits_for_message_mode_and_screen(self):
         script = scripted_input.InputScript(events=[{"screen": 80, "mode": 5}])

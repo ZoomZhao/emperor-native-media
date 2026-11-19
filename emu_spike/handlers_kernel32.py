@@ -1405,6 +1405,15 @@ def FindFirstFileA(m, a):
     except OSError:
         return 0xFFFFFFFF
     names = [n for n in names if fnmatch.fnmatch(n.lower(), pattern.lower())]
+    find_filter = getattr(m, "find_filter", None)
+    key = "/".join(parts).casefold()
+    if find_filter is not None and key in find_filter:
+        allowed = find_filter[key]
+        names = [name for name in names if name.casefold() in allowed]
+    if m.fixed_clock:
+        # HYPOTHESIS(fixed-find-order): a stable case-insensitive order is a
+        # reproducible substitute for the original Windows enumeration order.
+        names.sort(key=lambda name: (name.casefold(), name))
     if not names:
         m.last_error = 2
         return 0xFFFFFFFF
@@ -1416,8 +1425,13 @@ def FindFirstFileA(m, a):
 
 
 def _file_time(m, path, st):
-    if m.fixed_clock and path in m.virtual_file_times:
-        return m.virtual_file_times[path]
+    if m.fixed_clock:
+        if path in m.virtual_file_times:
+            return m.virtual_file_times[path]
+        # HYPOTHESIS(fixed-input-filetime): input timestamps are represented by
+        # the fixed epoch. The original files do not encode their Windows
+        # timestamps, and host mtimes are not a reproducible game input.
+        return hostfs.filetime_now(m.epoch)
     return int((st.st_mtime + 11644473600) * 10000000)
 
 

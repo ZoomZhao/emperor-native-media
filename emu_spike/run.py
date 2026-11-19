@@ -371,12 +371,17 @@ def main():
                     help="replace guest stricmp (0x766520) with a Python hook")
     ap.add_argument("--probe", action="store_true",
                     help="install diagnostic guest-address probes")
+    ap.add_argument("--extra-probe", type=lambda value: int(value, 0), default=None,
+                    help="install an additional no-op code probe at ADDRESS")
     ap.add_argument("--screen", choices=["native", "config"], default="native",
                     help="native: force the retail 1024x768 display mode")
     ap.add_argument("--script", default=None,
                     help="JSON script of timed mouse/keyboard events")
     ap.add_argument("--fixed-clock", action="store_true",
                     help="derive guest time from instruction count; fixed epoch")
+    ap.add_argument("--find-filter", default=None,
+                    help="JSON mapping enumerated Windows wildcard paths to "
+                         "the allowed entry names")
     ap.add_argument("--dump-every-ms", type=int, default=0,
                     help="dump at most one primary frame per N guest ms")
     ap.add_argument("--updates", type=int, default=0,
@@ -411,6 +416,13 @@ def main():
         handlers_ddraw._init_state(m)
         handlers_media._init_state(m)
         m.fixed_clock = args.fixed_clock
+        if args.find_filter:
+            import json
+            with open(args.find_filter, encoding="utf-8") as f:
+                filters = json.load(f)
+            m.find_filter = {key.replace("\\", "/").casefold():
+                             {name.casefold() for name in names}
+                             for key, names in filters.items()}
         m.input = scripted_input.InputScript(args.script) if args.script else None
         m.updates_target = args.updates
         m.dump_interval_ms = args.dump_every_ms
@@ -436,6 +448,10 @@ def main():
             m.add_probe(0x41FD60, _named_probe("FD60"))
             m.add_probe(0x52B1C8, _named_probe("LEFT-EDGE"))
             m.add_probe(0x52B1EB, _named_probe("RIGHT-EDGE"))
+        if args.extra_probe is not None:
+            if args.extra_probe in m.probes or args.extra_probe == 0x5371A0:
+                ap.error("--extra-probe overlaps an existing probe")
+            m.add_probe(args.extra_probe, lambda machine, address: None)
         m.add_probe(0x5371A0, probe_city_update)
         m.max_frames = args.frames
         m.deadline = time.time() + args.seconds
@@ -565,6 +581,8 @@ def main():
                         m.dump_interval_ms = int(exp.get("dump_every_ms", 0))
                         m.updates_target = int(exp.get("updates", 0))
                         if "fixed_clock" in exp:
+                            if exp["fixed_clock"] and m._instruction_counter is None:
+                                raise ValueError("fixed clock must be enabled before the parent starts")
                             m.fixed_clock = bool(exp["fixed_clock"])
                         if m.fixed_clock:
                             # now_ms() already includes instr/instr_per_ms;
