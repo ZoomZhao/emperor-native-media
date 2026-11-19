@@ -2,11 +2,11 @@
 
 ## Primary metric
 
-Stage 1 (N = 5): **5/6 provisional** on the first counted-clock pass; the independent probe/load repeat is pending. Stage 2 (N = 100): **remeasurement pending**. Previous 6/6 and 3/6 figures are superseded: their reference trajectory cannot be regenerated and the clock and filesystem model have changed. Fresh references and the scoring copy belong under `.local/refs/`.
+Stage 1 (N = 5): **5/6**; all six reference SAVs matched a second run with the extra probe and CPU load. Stage 2 (N = 100): **remeasurement pending**. Previous 6/6 and 3/6 figures are superseded: their reference trajectory cannot be regenerated and the clock and filesystem model have changed. Fresh references and the scoring copy belong under `.local/refs/`.
 
 ## Current blocker
 
-The exact cause of the old batch trajectory remains unproven. Two parents with two children each reproduced the newer N = 25 bytes with and without the `0x469580` probe, and two loaded parents did likewise. Extra saves change the row selected; filtering the enumeration made clean and extra-save roots agree. The former clock charged a full slice on early return; a native instruction-visit counter, stable input timestamps and ordered, filtered enumeration now require end-to-end validation. In the first new N = 5 pass, only `zoom/载入旧存档自动保存.sav` differs, in two `figure.next` entries. Earlier updates and repeat runs remain pending.
+The exact cause of the old batch trajectory remains unproven. Two parents with two children each reproduced the newer N = 25 bytes with and without the `0x469580` probe, and two loaded parents did likewise. Extra saves change the row selected; filtering the enumeration made clean and extra-save roots agree. The former clock charged a full slice on early return; the new counter and filtered recipe reproduce all six N = 5 SAVs under probe and load. The first observed new divergence is `zoom/载入旧存档自动保存.sav` at update 2: figure type 11 slots 310 and 319 have swapped `next` links (N = 1 matches); both boundary references repeat with probe and load. The original write order remains to be checked.
 
 ## Open hypotheses
 
