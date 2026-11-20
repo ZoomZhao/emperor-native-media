@@ -39,7 +39,44 @@ SAVES = (
 STAGES = json.loads((SCRIPTS / "reference_experiments.json").read_text(encoding="utf-8"))
 
 
-def validate_results(out, experiments):
+def add_dialog_policy(script, save):
+    """Add fixed inputs for the observed corpus dialogs.
+
+    HYPOTHESIS(dialog-choice-policy): accept cash gifts and admit the visiting
+    emissary to avoid the adverse response described by the game text; OK
+    notices are acknowledged. Compare the choices with a Windows playthrough.
+    The minimum update and active mode constrain these known corpus events;
+    the run log also records the guest message index and message record.
+    """
+    data = json.loads(script.read_text(encoding="utf-8"))
+    # The template's generic OK click can otherwise land on a choice dialog.
+    data["events"] = [event for event in data["events"] if event.get("mode") != 5]
+    def choice(update, label, x, message=None, record=None):
+        event = {"mode": 5, "updates": update, "stable_ms": 1000,
+                 "click": [x, 738], "choice": label}
+        if message is not None:
+            event["message"] = message
+        if record is not None:
+            event["record"] = record
+        return event
+    if save in ("xiang1", "zoom3"):
+        data["events"].append({"screen": 80, "mode": 5, "stable_ms": 1000,
+                               "click": [763, 738], "choice": "ok"})
+    later = {
+        "xiang1": [(638, "ok", 763)],
+        "xiang2": [(102, "accept-cash-gift", 140, 225, 1),
+                   (108, "accept-cash-gift", 140, 225, 0)],
+        # The original pauses at 963; the reloaded N=800 checkpoint encounters
+        # message 220, slot 0 after 163 more updates.
+        "xiang3": [(960, "ok", 763, 220, 0)],
+        "zoom2": [(816, "permit-emissary", 140), (816, "accept-cash-gift", 140, 225)],
+        "zoom3": [(816, "ok", 763)],
+    }
+    data["events"].extend(choice(*event) for event in later.get(save, ()))
+    script.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def validate_results(out, experiments, check_dialogs=True):
     sys.path.insert(0, str(ROOT / "emu_spike"))
     import hostfs
     outputs = {}
@@ -68,6 +105,40 @@ def validate_results(out, experiments):
         path = folder / "fs" / "save" / exp["player"] / (exp["save"] + ".sav")
         if not path.is_file():
             raise RuntimeError("missing output SAV: %s" % path)
+        if check_dialogs and exp["updates"] >= 200:
+            save = exp["name"].rsplit("_n", 1)[0]
+            expected = {
+                "xiang1": ["ok"] + (["ok"] if exp["updates"] >= 638 else []),
+                "xiang2": ["accept-cash-gift", "accept-cash-gift"],
+                "xiang3": ["ok"] if exp["updates"] >= 963 else [],
+                "zoom2": (["permit-emissary", "accept-cash-gift"]
+                          if exp["updates"] >= 816 else []),
+                "zoom3": ["ok"] + (["ok"] if exp["updates"] >= 816 else []),
+            }.get(save, [])
+            observed = re.findall(r"^DIALOG_CHOICE .* choice=(\S+)$", log, re.M)
+            if observed != expected:
+                raise RuntimeError("%s dialog choices %r, expected %r" % (
+                    exp["name"], observed, expected))
+            identities = re.findall(
+                r"^DIALOG_CHOICE update=(\d+) message=(\d+) record=(\d+) choice=(\S+)$",
+                log, re.M)
+            signatures = {
+                "xiang1": ([("77", "220", "0", "ok")] +
+                           ([("638", "220", "1", "ok")]
+                            if exp["updates"] >= 638 else [])),
+                "xiang2": [("102", "225", "1", "accept-cash-gift"),
+                           ("108", "225", "0", "accept-cash-gift")],
+                "xiang3": ([("963", "220", "0", "ok")]
+                           if exp["updates"] >= 963 else []),
+                "zoom2": ([("816", "224", "0", "permit-emissary"),
+                           ("816", "225", "0", "accept-cash-gift")]
+                          if exp["updates"] >= 816 else []),
+                "zoom3": ([("24", "224", "0", "ok")] +
+                          ([("816", "224", "0", "ok")]
+                           if exp["updates"] >= 816 else [])),
+            }.get(save, [])
+            if identities[:len(signatures)] != signatures:
+                raise RuntimeError("%s unexpected dialog identity %r" % (exp["name"], identities))
         outputs[exp["name"]] = path
     return outputs
 
@@ -82,6 +153,11 @@ def farmer_clocks(save_path):
     return re.findall(r"^FARM_CLOCK update=\d+ address=[0-9a-f]+ value=\d+$", log, re.M)
 
 
+def dialog_choices(save_path):
+    log = (save_path.parents[3] / "run.log").read_text(encoding="utf-8", errors="replace")
+    return re.findall(r"^DIALOG_CHOICE .+$", log, re.M)
+
+
 def compare_results(baseline, current, variant):
     if baseline.keys() != current.keys():
         raise RuntimeError("experiment set mismatch in %s" % variant)
@@ -92,6 +168,8 @@ def compare_results(baseline, current, variant):
             raise RuntimeError("update-clock mismatch in %s: %s" % (variant, experiment))
         if farmer_clocks(path) != farmer_clocks(current[experiment]):
             raise RuntimeError("farmer-clock mismatch in %s: %s" % (variant, experiment))
+        if dialog_choices(path) != dialog_choices(current[experiment]):
+            raise RuntimeError("dialog-choice mismatch in %s: %s" % (variant, experiment))
 
 
 def main():
@@ -112,6 +190,8 @@ def main():
                         help="maximum concurrent per-save parents (default: up to 6)")
     parser.add_argument("--strict-find-filter", action="store_true",
                         help="refuse wildcard searches not listed in the pinned filter")
+    parser.add_argument("--no-dialog-policy", action="store_true",
+                        help="leave in-game dialogs open instead of choosing")
     parser.add_argument("--seconds", type=int, default=3600,
                         help="wall-clock timeout per parent or child")
     args = parser.parse_args()
@@ -163,6 +243,13 @@ def main():
         with script.open("w", encoding="utf-8") as f:
             subprocess.run([sys.executable, str(SCRIPTS / "load_save.py"),
                             str(player_row), str(save_row)], stdout=f, check=True)
+        if args.no_dialog_policy:
+            data_script = json.loads(script.read_text(encoding="utf-8"))
+            data_script["events"] = [e for e in data_script["events"] if e.get("mode") != 5]
+            script.write_text(json.dumps(data_script, ensure_ascii=False, indent=2) + "\n",
+                              encoding="utf-8")
+        else:
+            add_dialog_policy(script, name)
         points = set(updates or ())
         if updates is None:
             if args.stage in ("all", "stage1"):
@@ -244,12 +331,12 @@ def main():
             if hog:
                 hog.terminate()
                 hog.wait()
-        current = validate_results(destination, experiments)
+        current = validate_results(destination, experiments, not args.no_dialog_policy)
         if outputs:
             compare_results(outputs[0], current, name)
         outputs.append(current)
     if args.check:
-        print("Reproducible: %d SAVs and update clocks identical across two normal runs, probe, and load" %
+        print("Reproducible: %d SAVs, clocks and dialog choices identical across two normal runs, probe, and load" %
               len(outputs[0]))
     print("References: %s" % (out / "reference"))
 

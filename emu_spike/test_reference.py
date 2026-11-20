@@ -61,6 +61,31 @@ class ReferenceRunTests(unittest.TestCase):
             self.assertIn("SHA-256 mismatch", result.stderr)
             self.assertFalse(out.exists())
 
+    def test_reference_validation_rejects_missing_recorded_choices(self):
+        script = Path(__file__).with_name("scripts") / "reference.py"
+        spec = importlib.util.spec_from_file_location("reference_recipe_choices", script)
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        exp = {"name": "xiang2_n200", "updates": 200, "player": "test",
+               "original": "source.sav", "save": "n200"}
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            run_dir = out / "exp_xiang2_n200"
+            save = run_dir / "fs" / "save" / "test" / "n200.sav"
+            save.parent.mkdir(parents=True)
+            save.write_bytes(b"save")
+            numbers = [1, 2, 3] + list(range(10, 201, 10))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n" +
+                   "".join("UPDATE %d wall=0 guest_ms=0\n" % n for n in numbers) +
+                   "EXP xiang2_n200 stop=reached 200 city updates\n")
+            (run_dir / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (run_dir / "run.log").write_text(log +
+                "DIALOG_CHOICE update=102 message=225 record=1 choice=accept-cash-gift\n"
+                "DIALOG_CHOICE update=108 message=225 record=0 choice=accept-cash-gift\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
+
     def test_reference_comparison_checks_guest_time_as_well_as_bytes(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
         spec = importlib.util.spec_from_file_location("reference_recipe_compare", script)
@@ -84,6 +109,12 @@ class ReferenceRunTests(unittest.TestCase):
             (saves[1].parents[3] / "run.log").write_text(
                 "UPDATE 1 wall=2 guest_ms=42\nFARM_CLOCK update=1 address=4c3b8c value=101\n")
             with self.assertRaisesRegex(RuntimeError, "farmer-clock mismatch"):
+                recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")
+            (saves[0].parents[3] / "run.log").write_text(
+                "UPDATE 1 wall=1 guest_ms=42\nDIALOG_CHOICE update=1 message=12 record=3 choice=decline\n")
+            (saves[1].parents[3] / "run.log").write_text(
+                "UPDATE 1 wall=2 guest_ms=42\nDIALOG_CHOICE update=1 message=12 record=3 choice=accept\n")
+            with self.assertRaisesRegex(RuntimeError, "dialog-choice mismatch"):
                 recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")
             saves[1].write_bytes(b"different")
             with self.assertRaisesRegex(RuntimeError, "SAV mismatch"):
@@ -116,6 +147,27 @@ class ReferenceRunTests(unittest.TestCase):
                 cpu.emu_start(0x1000, 0x1010, count=100)
                 counts.append(counter.value.value)
         self.assertEqual(counts, [4, 4])
+
+    def test_new_thread_floating_point_state_masks_exceptions(self):
+        import struct
+        from unicorn.x86_const import (UC_X86_REG_FPCW, UC_X86_REG_FPSW,
+                                       UC_X86_REG_FPTAG, UC_X86_REG_MXCSR)
+        m = machine.Machine.__new__(machine.Machine)
+        m.uc = Uc(UC_ARCH_X86, UC_MODE_32)
+        m.uc.mem_map(0x1000, 0x1000)
+        for reg, value in ((UC_X86_REG_FPCW, 0), (UC_X86_REG_FPSW, 0x3f),
+                           (UC_X86_REG_FPTAG, 0), (UC_X86_REG_MXCSR, 0)):
+            m.uc.reg_write(reg, value)
+        m._reset_floating_point()
+        # Guest FNSTCW, STMXCSR, FLD1, FSTP double; an inherited busy FPU
+        # must not change the newly created thread's initial calculation.
+        code = bytes.fromhex("d93d00110000 0fae1d04110000 d9e8 dd1d08110000 f4")
+        m.uc.mem_write(0x1000, code)
+        m.uc.emu_start(0x1000, 0x1000 + len(code))
+        control, = struct.unpack("<H", m.uc.mem_read(0x1100, 2))
+        mxcsr, = struct.unpack("<I", m.uc.mem_read(0x1104, 4))
+        value, = struct.unpack("<d", m.uc.mem_read(0x1108, 8))
+        self.assertEqual((control, mxcsr, value), (0x27f, 0x1f80, 1.0))
 
     def test_watchdog_does_not_stop_later_guest_calls(self):
         m = machine.Machine.__new__(machine.Machine)
@@ -227,6 +279,68 @@ class ReferenceRunTests(unittest.TestCase):
         m.mode = 5
         script.poll(m)
         self.assertTrue(script.events[0]["done"])
+
+    def test_choice_requires_the_message_and_update_and_is_recorded(self):
+        script = scripted_input.InputScript(events=[{"mode": 5, "updates": 102,
+                                                    "message": 12, "choice": "decline"}])
+        messages = []
+        m = SimpleNamespace(screen_updates=100, update_count=101, message=12,
+                            now_ms=lambda: 100, log=messages.append,
+                            read_u8=lambda addr: 5)
+        m.read_u32 = lambda addr: m.message if addr == 0x10BF504 else 3
+        script.poll(m)
+        self.assertFalse(script.events[0]["done"])
+        m.update_count, m.message = 102, 13
+        script.poll(m)
+        self.assertFalse(script.events[0]["done"])
+        m.message = 12
+        script.poll(m)
+        self.assertTrue(script.events[0]["done"])
+        self.assertFalse(any(line.startswith("DIALOG_CHOICE ") for line in messages))
+        m.message = 13
+        script.poll(m)
+        self.assertIn("DIALOG_CHOICE update=102 message=12 record=3 choice=decline", messages)
+
+    def test_choice_waits_for_current_dialog_to_settle(self):
+        script = scripted_input.InputScript(events=[{"mode": 5, "choice": "accept",
+                                                    "stable_ms": 1000}])
+        m = SimpleNamespace(screen_updates=1, update_count=102, message=12, clock=0,
+                            now_ms=lambda: m.clock, log=lambda _: None,
+                            read_u8=lambda _: 5)
+        m.read_u32 = lambda addr: m.message if addr == 0x10BF504 else 3
+        script.poll(m)
+        m.clock = 999
+        script.poll(m)
+        self.assertFalse(script.events[0]["done"])
+        m.clock, m.message = 1000, 13
+        script.poll(m)
+        m.clock = 1999
+        script.poll(m)
+        self.assertFalse(script.events[0]["done"])
+        m.clock = 2000
+        script.poll(m)
+        self.assertTrue(script.events[0]["done"])
+
+    def test_two_decisions_wait_for_distinct_active_dialogs(self):
+        events = [{"mode": 5, "updates": 816, "stable_ms": 1000, "choice": label}
+                  for label in ("permit-emissary", "accept-cash-gift")]
+        script = scripted_input.InputScript(events=events)
+        log = []
+        m = SimpleNamespace(screen_updates=1, update_count=816, message=1, clock=0,
+                            now_ms=lambda: m.clock, log=log.append, read_u8=lambda _: 5)
+        m.read_u32 = lambda addr: m.message if addr == 0x10BF504 else 3
+        script.poll(m)
+        m.clock = 1000
+        script.poll(m)
+        self.assertTrue(script.events[0]["done"])
+        self.assertFalse(script.events[1]["done"])
+        m.message, m.clock = 2, 1100
+        script.poll(m)
+        self.assertFalse(script.events[1]["done"])
+        m.clock = 2100
+        script.poll(m)
+        self.assertTrue(script.events[1]["done"])
+        self.assertEqual(sum(line.startswith("DIALOG_CHOICE ") for line in log), 1)
 
 
 if __name__ == "__main__":

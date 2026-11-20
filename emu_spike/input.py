@@ -18,6 +18,9 @@ primary surface, whether or not a PNG is dumped).  `t_ms` is the emulated
 millisecond clock used by GetTickCount/timeGetTime. `mode` is the original
 Chinese EXE's UI mode byte at 0x10de045. When several are given, an event
 fires only when all conditions hold.
+`updates` is a minimum admitted city-update count and `message` matches the
+active DATA1024 message index at 0x10bf504. A `choice` labels the input;
+the run log records it after the active dialog changes or closes.
 
 HYPOTHESIS(message-ok-ack): load_first_save_ack.json clicks the visible
 bottom-right OK button on the observed mode-5 notification. That input is
@@ -46,6 +49,13 @@ def _make_event(spec):
         "screen": spec.get("screen"),
         "t_ms": spec.get("t_ms"),
         "mode": spec.get("mode"),
+        "updates": spec.get("updates"),
+        "message": spec.get("message"),
+        "record": spec.get("record"),
+        "choice": spec.get("choice"),
+        "stable_ms": spec.get("stable_ms", 0),
+        "stable_since": None,
+        "stable_dialog": None,
         "move": spec.get("move"),
         "click": spec.get("click"),
         "rclick": spec.get("rclick"),
@@ -75,6 +85,7 @@ class InputScript:
         self.keys_pressed = set()
         self.mouse_buttons = 0
         self.pending = []  # (guest_ms, callable)
+        self.dialog_pending = None
         self.fired = 0
 
     # ------------------------------------------------------------ delivery
@@ -169,6 +180,13 @@ class InputScript:
             self._poll_logged = True
             m.log("INPUT poll started (%d events)" % len(self.events))
         now = m.now_ms()
+        if self.dialog_pending is not None:
+            update, message, record, choice = self.dialog_pending
+            if (m.read_u8(0x10DE045) != 5 or m.read_u32(0x10BF504) != message or
+                    m.read_u32(0x1192B24) != record):
+                m.log("DIALOG_CHOICE update=%d message=%d record=%d choice=%s" % (
+                    update, message, record, choice))
+                self.dialog_pending = None
         if self.pending:
             due = [p for p in self.pending if p[0] <= now]
             if due:
@@ -181,13 +199,35 @@ class InputScript:
         for ev in self.events:
             if ev["done"]:
                 continue
+            if ev["stable_ms"] and m.read_u8(0x10DE045) != 5:
+                ev["stable_dialog"] = ev["stable_since"] = None
             if ev["t_ms"] is not None and now < ev["t_ms"]:
                 continue
             if ev["screen"] is not None and screen < ev["screen"]:
                 continue
             if ev["mode"] is not None and m.read_u8(0x10DE045) != ev["mode"]:
                 continue
+            if ev["updates"] is not None and getattr(m, "update_count", 0) < ev["updates"]:
+                continue
+            if ev["message"] is not None and (m.read_u8(0x10DE045) != 5 or
+                                                  m.read_u32(0x10BF504) != ev["message"]):
+                continue
+            if ev["record"] is not None and m.read_u32(0x1192B24) != ev["record"]:
+                continue
+            if ev["choice"] is not None and self.dialog_pending is not None:
+                continue
+            if ev["stable_ms"]:
+                dialog = (m.read_u32(0x10BF504), m.read_u32(0x1192B24))
+                if ev["stable_dialog"] != dialog:
+                    ev["stable_dialog"] = dialog
+                    ev["stable_since"] = now
+                if now - ev["stable_since"] < ev["stable_ms"]:
+                    continue
             m.log("INPUT fire at t=%dms screen=%d: %s" % (now, screen, ev["desc"]))
+            if ev["choice"] is not None:
+                self.dialog_pending = (getattr(m, "update_count", 0),
+                                       m.read_u32(0x10BF504), m.read_u32(0x1192B24),
+                                       ev["choice"])
             self.apply(m, ev)
 
     def async_key_state(self, vk):

@@ -424,6 +424,7 @@ class Machine:
 
     def setup_cpu(self):
         u = self.uc
+        self._reset_floating_point()
         gdt = bytearray(256)
 
         def desc(base, limit, access, flags):
@@ -473,6 +474,18 @@ class Machine:
                                          STACK_BASE, STACK_TOP, "main")
         self.threads.append(self.main_thread)
 
+    def _reset_floating_point(self):
+        # HYPOTHESIS(windows-x86-fp-initial-state): Windows/MSVC starts each
+        # thread masked, round-to-nearest, with double x87 precision. Unicorn's
+        # new Uc instead starts with zero control words and nonempty x87 tags.
+        # The DATA1024 CRT tests for its expected 0x27f at 0x7734e6.
+        # Confirm against the specific Windows version used for the original.
+        from unicorn.x86_const import (UC_X86_REG_FPCW, UC_X86_REG_FPSW,
+                                       UC_X86_REG_FPTAG, UC_X86_REG_MXCSR)
+        for reg, value in ((UC_X86_REG_FPCW, 0x27f), (UC_X86_REG_FPSW, 0),
+                           (UC_X86_REG_FPTAG, 0xffff), (UC_X86_REG_MXCSR, 0x1f80)):
+            self.uc.reg_write(reg, value)
+
     def _fill_teb(self, teb, tid, stack_base, stack_top):
         self.write_u32(teb + 0x00, 0xFFFFFFFF)
         self.write_u32(teb + 0x04, stack_top)
@@ -507,6 +520,7 @@ class Machine:
         self._fill_teb(teb, tid, base, top - 0x100)
         saved = self.uc.context_save()
         self.uc.context_restore(self.main_thread.ctx)
+        self._reset_floating_point()
         entry = top - 8
         self.write_u32(entry, THREAD_TRAP)
         self.write_u32(entry + 4, param)
