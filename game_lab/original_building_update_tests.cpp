@@ -443,6 +443,16 @@ void authored(){
          assumedMiss.formations->at(35).spawnTimer==0&&assumedMiss.figureServices->randomHistory->cursor==1&&
          assumedMiss.figures->at(9).alive==1&&assumedMiss.allocatedFigures.empty(),
          "hypothetical missed animal spawn resets the timer and consumes one engine random value");
+    auto heap_spawn=std::make_unique<OriginalBuildingUpdateContext>(formContext);auto& spawn=*heap_spawn;
+    spawn.formations->at(35).animalCenter=std::array<int16_t,2>{45,21};spawn.cropBase=0;
+    spawn.terrain=std::vector<uint32_t>(51984);spawn.terrainOwners=std::vector<uint16_t>(51984);
+    spawn.terrainOwners->at(43+22*228)=1;spawn.figureCellHeads=std::vector<uint16_t>(51984);
+    spawn.figureServices->allocationSerial=100;spawn.scenarioFigurePlacementCheck=false;spawn.freshFigureHeapZero=true;spawn.freeFigureSlots={1994};
+    need(originalBuildingFormationPhase(spawn,true)==OriginalBuildingUpdateBlocker::None&&spawn.allocatedFigures.size()==1&&
+         spawn.figures->at(1994).x==43&&spawn.figures->at(1994).y==21&&spawn.figures->at(1994).formation==35&&
+         spawn.figures->at(1994).runtimeClass==OriginalFigureClass::Pheasant&&spawn.figures->at(1994).action==19&&
+         spawn.figures->at(1994).home==1800&&spawn.figureServices->randomHistory->cursor==2,
+         "animal spawn searches past an occupied candidate and initializes a pheasant with two random draws");
     auto heap_military=std::make_unique<OriginalBuildingUpdateContext>(formContext); auto& military=*heap_military;military.phase=5;military.formations->at(35).skipLifecycle=3;military.figures->at(8).alive=1;military.figures->at(8).type=64;military.figures->at(8).damage=2;
     auto militaryResult=originalBuildingStateAfterUpdates(field(),military,1);
     need(!militaryResult.state&&militaryResult.refusedPhase==5,"formation phase refuses independent military damage writes outside animal domain");

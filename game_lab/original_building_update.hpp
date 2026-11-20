@@ -111,6 +111,7 @@ struct OriginalBuildingFormation {
     std::array<int16_t,16> members{};
     uint8_t spawnTimer=0;
     uint32_t lifecycleOwner=0; //runtime+98,wire150;positive branch is not an animal no-op.
+    std::optional<std::array<int16_t,2>> animalCenter; // wire56/58; absent for non-SAV contexts
 };
 inline std::optional<std::array<OriginalBuildingFormation,100>> originalBuildingSavedFormations(
     const std::vector<uint8_t>& data,size_t terrain){
@@ -120,7 +121,7 @@ inline std::optional<std::array<OriginalBuildingFormation,100>> originalBuilding
         if(detail::u16(r)!=6)return std::nullopt;auto& f=out[n];f.alive=r[2];f.allStationary=r[5];
         f.kind=detail::i16(r+6);f.owner=detail::i16(r+8);f.count=r[42];f.limit=r[43];f.special=r[68];f.skipLifecycle=r[107];
         f.damage=detail::i16(r+76);f.strength=detail::i16(r+78);
-        f.spawnTimer=r[119];f.lifecycleOwner=detail::u32(r+150);
+        f.spawnTimer=r[119];f.lifecycleOwner=detail::u32(r+150);f.animalCenter=std::array<int16_t,2>{detail::i16(r+56),detail::i16(r+58)};
         for(unsigned k=0;k<16;++k)f.members[k]=detail::i16(r+10+2*k);}
     return out;
 }
@@ -811,11 +812,12 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     if(!slot)return size_t(0);
     //4C9250 reads84E798+40*type. These group IDs are executable metadata.
     const bool fireEffect=(type==1||type==2)&&c.disasters.has_value(); //4C92D0 skips speech for1/2.
+    const bool animal=type==76; //84E798 metadata selects speech group -1.
     const bool additional=c.additionalWalkers&&*c.additionalWalkers;
     const int speech=(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==30?263:additional&&type==34?276:
         (type==26||type==40||(type==24&&c.stallSuppliers&&*c.stallSuppliers)||(type==19&&c.industryCarts&&*c.industryCarts)||(additional&&(type==35||type==36)))?254:-1;
-    if(!fireEffect&&(speech<0||!c.figureSpeechCounters||!c.figureSpeechCounts))return std::nullopt;
-    const uint32_t divisor=fireEffect?1:c.figureSpeechCounts->at(unsigned(speech));if(!divisor||divisor>INT32_MAX)return std::nullopt;
+    if(!fireEffect&&!animal&&(speech<0||!c.figureSpeechCounters||!c.figureSpeechCounts))return std::nullopt;
+    const uint32_t divisor=(fireEffect||animal)?1:c.figureSpeechCounts->at(unsigned(speech));if(!divisor||divisor>INT32_MAX)return std::nullopt;
     const int64_t cell=int64_t(*c.cropBase)+x+228LL*y;if(cell<0||cell>=51984)return std::nullopt;
     //4C9160+17 receives caller faction;represented faction+7A remains
     //the constructor0. The +15 constructor byte is not freeMovement+14.
@@ -830,12 +832,12 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
         if(!*c.freshFigureHeapZero){f.effectKind=prior.effectKind;f.effectVariant=prior.effectVariant;f.effectFlags=prior.effectFlags;
             f.effectX=prior.effectX;f.effectY=prior.effectY;f.effectHeight=prior.effectHeight;
             f.effectVelocityX=prior.effectVelocityX;f.effectVelocityY=prior.effectVelocityY;f.effectVelocityZ=prior.effectVelocityZ;}}
-    f.slot=slot;f.type=type;f.alive=1;f.direction=direction;f.progress=20;
+    f.slot=slot;f.type=type;f.alive=1;f.direction=direction;f.progress=20;if(animal)f.runtimeClass=OriginalFigureClass::Pheasant;
     (void)faction;
     f.x=f.priorX=f.homeX=f.destinationX=x;f.y=f.priorY=f.homeY=f.destinationY=y;f.cell=uint32_t(cell);
     f.subX=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(x))*20));f.subY=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(y))*20));
     f.allocationSerial=uint16_t((*c.figureServices->allocationSerial)++);c.allocationEvents.push_back({slot,f.allocationSerial});f.allocationPhase=f.allocationPhaseCopy=uint8_t(originalFigureRandomNext(*c.figureServices)&3);
-    if(!fireEffect){auto& counter=c.figureSpeechCounters->at(unsigned(speech));c.figureSpeechChoices[slot]=originalBuildingSignedWord(uint16_t(counter%int32_t(divisor)));
+    if(!fireEffect&&!animal){auto& counter=c.figureSpeechCounters->at(unsigned(speech));c.figureSpeechChoices[slot]=originalBuildingSignedWord(uint16_t(counter%int32_t(divisor)));
         counter=originalBuildingAdd32(counter,1);}
     auto& head=c.figureCellHeads->at(size_t(cell));if(!head)head=uint16_t(slot);else{size_t tail=head;std::set<size_t> seen;
         for(;;){if(tail>=2000||!seen.insert(tail).second)return std::nullopt;auto& prior=c.figures->at(tail);if(prior.cell!=uint32_t(cell))return std::nullopt;
@@ -2980,13 +2982,25 @@ inline OriginalBuildingUpdateBlocker originalBuildingFormationPhase(OriginalBuil
         if(!c.engineRegion)return OriginalBuildingUpdateBlocker::CityPhase;
         g.kind=int16_t(*c.engineRegion==0?77:*c.engineRegion==1?76:75);g.limit=7;
         if(g.count<g.limit){++g.spawnTimer;if(g.spawnTimer>26){
-            // HYPOTHESIS(animal-spawn-missed-candidates): the 16 candidate
-            // locations are all unusable. 4EA986 resets the timer and 4EA98A
+            // HYPOTHESIS(animal-spawn-missed-candidates): without a saved center,
+            // assume all locations are unusable. 4EA986 resets the timer and 4EA98A
             // consumes one engine random value before the search. A successful
             // birth would additionally allocate and initialize a figure.
-            if(!animalSpawnMissHypothesis||!c.figureServices||!c.figureServices->randomHistory||
-               c.figureServices->randomHistory->cursor>=100)return OriginalBuildingUpdateBlocker::CityPhase;
-            g.spawnTimer=0;originalFigureRandomNext(*c.figureServices);}}}
+            if(!c.figureServices||!c.figureServices->randomHistory||c.figureServices->randomHistory->cursor>=100)return OriginalBuildingUpdateBlocker::CityPhase;
+            if(!g.animalCenter){if(!animalSpawnMissHypothesis)return OriginalBuildingUpdateBlocker::CityPhase;
+                g.spawnTimer=0;originalFigureRandomNext(*c.figureServices);continue;}
+            if(!c.terrain||!c.terrainOwners||!c.cropBase||c.terrain->size()!=51984||c.terrainOwners->size()!=51984)return OriginalBuildingUpdateBlocker::CityPhase;
+            static constexpr int8_t offsets[16][2]={{-2,1},{-2,0},{-1,1},{-1,2},{-1,-1},{-2,2},{-1,2},{-2,1},{-2,1},{-2,0},{-1,1},{-1,2},{-1,-1},{-2,2},{-1,2},{-2,1}};
+            g.spawnTimer=0;const unsigned start=originalFigureRandomNext(*c.figureServices)&15;
+            for(unsigned attempt=0;attempt<16;++attempt){const auto& d=offsets[(start+attempt)&15];const int x=(*g.animalCenter)[0]+d[0],y=(*g.animalCenter)[1]+d[1];
+                const int64_t cell=int64_t(*c.cropBase)+x+228LL*y;if(cell<0||cell>=51984)return OriginalBuildingUpdateBlocker::CityPhase;
+                // 59C780 region animal metadata mask is zero in all three regions.
+                if(c.terrainOwners->at(size_t(cell))||(c.terrain->at(size_t(cell))&0x103ed02e))continue;
+                if(g.kind!=76)return OriginalBuildingUpdateBlocker::CityPhase;
+                const auto slot=originalBuildingAllocateService(c,uint8_t(g.kind),0,int16_t(x),int16_t(y),0);
+                if(!slot)return OriginalBuildingUpdateBlocker::CityPhase;
+                if(*slot){auto& f=c.figures->at(*slot);f.action=19;f.formation=int16_t(n);f.counter=10;f.home=1800;}
+                break;}}}}
     return OriginalBuildingUpdateBlocker::None;
 }
 inline std::optional<size_t> originalBuildingAllocateMigrant(OriginalBuildingUpdateContext& c,uint8_t type,int16_t x,int16_t y){
