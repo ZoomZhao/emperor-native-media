@@ -35,6 +35,7 @@ struct OriginalCombinedProcessInputs {
     std::optional<uint32_t> crtRandom; //explicit7665FD state,independent of766DA0
     std::optional<bool> soundEffectsEnabled,buildingEditMode; //10DE0D3/D62408 caller inputs
     std::optional<uint8_t> annualDemandResponseMode; //C7EDD0->10DE164,4A3A9A..AC caller preference
+    std::optional<bool> freshFigureHeapZero; //new figure object heap payload; strict callers may withhold
     std::optional<bool> animalSpawnMissHypothesis; //normal-play hypothesis, never an observed SAV field
     std::optional<bool> singleMillFoodHypothesis; //normal-play hypothesis; strict callers withhold it
     std::optional<bool> stationCargoDeniedHypothesis; //normal-play fallback; strict callers withhold it
@@ -225,6 +226,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     c.cycleTail->alternateMode=city.process.alternateMode;c.cycleTail->cropQuality=ground.state.gEAC3F0;c.cycleTail->waterMode=ground.waterMode;
     c.effectDecayCounter=city.process.effectDecayCounter;c.effectGrid=city.figures.services->serviceGrid;
     c.wallClock=city.process.wallClock;c.cropDispatchModel=city.process.cropDispatchModel;c.cropDispatchRadius=city.process.cropDispatchRadius;
+    if(city.process.freshFigureHeapZero)c.freshFigureHeapZero=city.process.freshFigureHeapZero;
     c.stallSuppliers=true;c.monthlyServices=true;c.additionalWalkers=true;c.industryCarts=true;
     c.disasters.emplace();c.disasters->freeBuildingSlots=originalBuildingSavedInactiveSlots(payload,profile);
     if(!c.disasters->freeBuildingSlots||!originalBuildingSavedDisasterContext(payload,terrain,c))return false;

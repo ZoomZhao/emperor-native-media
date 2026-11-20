@@ -422,6 +422,7 @@ struct OriginalBuildingUpdateContext {
     //54CC60 requires the entire ordered figure pool and source6 groups.
     std::optional<std::array<OriginalBuildingFormation,100>> formations;
     std::optional<std::vector<OriginalFigure>> figures;
+    std::optional<bool> freshFigureHeapZero=false; //explicit heap policy; unset refuses allocation
     std::vector<OriginalKernelAllocation> allocationEvents; // host identity events, not original gameplay inputs
     std::optional<std::map<unsigned,std::array<int32_t,18>>> figureModels;
     std::optional<std::map<size_t,uint8_t>> figureStationary;
@@ -814,11 +815,16 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     //4C9160+17 receives caller faction;represented faction+7A remains
     //the constructor0. The +15 constructor byte is not freeMovement+14.
     OriginalFigure f;const auto& prior=c.figures->at(slot);
-    //4C9160 does not clear the saved effect payload on an ordinary reused
-    //figure slot. The original pair retains these bytes across allocation.
-    if(!fireEffect){f.effectKind=prior.effectKind;f.effectVariant=prior.effectVariant;f.effectFlags=prior.effectFlags;
-        f.effectX=prior.effectX;f.effectY=prior.effectY;f.effectHeight=prior.effectHeight;
-        f.effectVelocityX=prior.effectVelocityX;f.effectVelocityY=prior.effectVelocityY;f.effectVelocityZ=prior.effectVelocityZ;}
+    // 4E149E destroys the previous object and 4E18AF constructs a new one.
+    // HYPOTHESIS(fresh-figure-heap-zero): the uninitialized effect payload in
+    // that new allocation is zero. DATA1024 under the reference allocator
+    // exhibited zero for all three zoom2 N32 allocations; real heap reuse is
+    // unproved. An unset policy refuses, and false retains the older explicit
+    // slot-payload fallback for callers testing that alternative.
+    if(!fireEffect){if(!c.freshFigureHeapZero)return std::nullopt;
+        if(!*c.freshFigureHeapZero){f.effectKind=prior.effectKind;f.effectVariant=prior.effectVariant;f.effectFlags=prior.effectFlags;
+            f.effectX=prior.effectX;f.effectY=prior.effectY;f.effectHeight=prior.effectHeight;
+            f.effectVelocityX=prior.effectVelocityX;f.effectVelocityY=prior.effectVelocityY;f.effectVelocityZ=prior.effectVelocityZ;}}
     f.slot=slot;f.type=type;f.alive=1;f.direction=direction;f.progress=20;
     (void)faction;
     f.x=f.priorX=f.homeX=f.destinationX=x;f.y=f.priorY=f.homeY=f.destinationY=y;f.cell=uint32_t(cell);

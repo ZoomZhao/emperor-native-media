@@ -30,8 +30,8 @@ UNCOVERED = {
     'OriginalBuildingUpdateContext::Trade::Partner::Relation': 'price previousPrice',
     'OriginalBuildingUpdateContext::Trade::Partner': 'quotaUsed basePrice',
     'OriginalBuildingUpdateContext::CycleTail': 'populationHistory healthHighPopulation healthHerbalistPopulation healthScratch11392 healthScratch12067 monthlyProduction previousMonthArrivals monthlyStatistics annualUiFlag annualManagerFlag annualHouseRegistryFlag annualHousePopulation annualElitePopulation',
-    'OriginalBuildingUpdateContext': 'serviceCombinedRating monthlyRolloverHypotheses partnerEventHypotheses landTraderDispatch scenarioPartnerConflict previousYearProduction sentimentHypotheses sentimentTaxTable scenarioMonthCounter',
-    'OriginalCombinedProcessInputs': 'animalSpawnMissHypothesis singleMillFoodHypothesis stationCargoDeniedHypothesis stallFoodPickupEmptyHypothesis wellRankedReturn sentimentHypotheses partnerEventHypotheses landTraderDispatch monthlyRolloverHypotheses savedFlameAnimationFromCell savedRuinRoadIdentity',
+    'OriginalBuildingUpdateContext': 'freshFigureHeapZero serviceCombinedRating monthlyRolloverHypotheses partnerEventHypotheses landTraderDispatch scenarioPartnerConflict previousYearProduction sentimentHypotheses sentimentTaxTable scenarioMonthCounter',
+    'OriginalCombinedProcessInputs': 'freshFigureHeapZero animalSpawnMissHypothesis singleMillFoodHypothesis stationCargoDeniedHypothesis stallFoodPickupEmptyHypothesis wellRankedReturn sentimentHypotheses partnerEventHypotheses landTraderDispatch monthlyRolloverHypotheses savedFlameAnimationFromCell savedRuinRoadIdentity',
 }
 
 UNCOVERED_ANNUAL_FINANCE = (

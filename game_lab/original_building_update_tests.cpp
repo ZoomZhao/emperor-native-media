@@ -772,6 +772,11 @@ void authored(){
     const std::vector<std::pair<int32_t,size_t>> rankedInput{{5,1},{6,2},{5,3},{6,4}};
     need(originalBuildingRankCropCandidates(rankedInput)==std::vector<std::pair<int32_t,size_t>>{{5,1},{5,3},{6,4},{6,2}},
         "crop ranking inserts before an equal candidate when approached from below");
+    {auto zeroHeap=cropContext;zeroHeap.freshFigureHeapZero=true;const auto zeroed=originalBuildingStateAfterUpdates(hold,zeroHeap,1);
+        need(zeroed.state&&zeroed.context->figures->at(19).effectKind==0&&zeroed.context->figures->at(19).effectHeight==0,
+            "fresh zeroed figure heap does not inherit the replaced slot payload");
+        zeroHeap.freshFigureHeapZero.reset();const auto unknownHeap=originalBuildingStateAfterUpdates(hold,zeroHeap,1);
+        need(!unknownHeap.state&&!unknownHeap.context,"missing figure heap policy refuses allocation");}
     auto farmers=originalBuildingStateAfterUpdates(hold,cropContext,1);
     need(farmers.state&&farmers.state->inputs.cropWorkers->at(0)==4&&farmers.context->allocatedFigures==std::vector<size_t>{19}&&farmers.context->figures->at(19).action==10&&farmers.context->figures->at(19).stationary==2&&farmers.context->farmerTasks.at(19)==2,"harvest staffing allocates one missing farmer and writes its saved task byte");
     need(farmers.context->buildingInputs->at(8).primaryFigure==19&&farmers.context->buildingInputs->at(9).primaryFigure==19&&farmers.context->buildingInputs->at(10).primaryFigure==19&&farmers.context->buildingInputs->at(11).primaryFigure==19,"farmer grouping assigns skipped candidates to the latest allocated farmer");
