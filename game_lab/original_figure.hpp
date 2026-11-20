@@ -104,7 +104,9 @@ inline std::optional<OriginalFigureCropServices> originalFigureSavedCropServices
     std::copy_n(data.begin()+terrain+original_save19::buildingDisabled,269,out.disabled.begin());
     return out;
 }
-struct OriginalFigurePopulation {int32_t total=0,peak=0;std::optional<uint32_t> lastArrival;};
+struct OriginalFigurePopulation {int32_t total=0,peak=0;std::optional<uint32_t> lastArrival;
+    uint32_t rehousedExcess=0; // transient 591930 writes accumulated for the current figure pass
+};
 struct OriginalFigureStoragePolicy {
     std::array<uint8_t,36> accept{},trade{};
     std::array<int16_t,36> limit{};

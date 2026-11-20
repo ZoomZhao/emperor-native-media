@@ -45,7 +45,12 @@ void combinedAuthored(){
             "no figure arrival preserves a later building population write");
         previous=originalCombinedBeginFigureArrivals(c.figures);c.figures.services->population->lastArrival=10;
         originalCombinedCommitFigureArrivals(c,previous);
-        need(c.buildingContext->labor->lastPopulationDelta==10,"repeated equal figure arrival publishes its population write");}
+        need(c.buildingContext->labor->lastPopulationDelta==10,"repeated equal figure arrival publishes its population write");
+        c.buildingContext->labor->excessDepartureTotal=44;
+        previous=originalCombinedBeginFigureArrivals(c.figures);c.figures.services->population->rehousedExcess=8;
+        originalCombinedCommitFigureArrivals(c,previous);
+        need(c.buildingContext->labor->excessDepartureTotal==36&&c.buildingContext->labor->lastPopulationDelta==10&&
+            c.figures.services->population->rehousedExcess==0,"rehousing subtracts excess departures without writing the last-arrival field");}
     {OriginalFigureUpdateContext base;base.figures[1].slot=1;base.figures[1].counter=7;base.services.emplace();base.services->randomFirst=9;
         {OriginalFigureCandidate outer(base);outer.get().figures.at(1).counter=11;
             {OriginalFigureCandidate inner(outer.get());inner.get().figures.at(1).counter=13;inner.get().services->randomFirst=15;}
@@ -301,7 +306,8 @@ void combinedAuthored(){
     const auto arrived=originalFigureFirstUpdate(arriving,walkingRefs,&arrivingContext);
     need(arrived.state&&arrived.state->alive==2&&arrived.state->employmentAmount==2&&arrived.state->home==12&&
         arrived.buildings->at(12).residents==8&&arrived.buildings->at(12).freeSlots==0&&arrived.buildings->at(12).worker==0&&
-        arrived.services->population->total==12&&arrived.services->population->peak==12&&arrived.services->population->lastArrival==2,
+        arrived.services->population->total==12&&arrived.services->population->peak==12&&
+        !arrived.services->population->lastArrival&&arrived.services->population->rehousedExcess==2,
         "combined emigrant free arrival clamps vacancy and publishes exact house and population writes");
     auto cleanupContext=arrivingContext;cleanupContext.buildings=arrived.buildings;
     auto cleaned=*arrived.state;cleanupContext.figures[2]=cleaned;cleanupContext.buildings->at(8).worker=77;

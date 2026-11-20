@@ -661,13 +661,17 @@ inline std::string originalCombinedBeforeFigures(OriginalCombinedState& city,std
 // retained diagnostic state, so clear it for one pass to detect a new write.
 inline std::optional<uint32_t> originalCombinedBeginFigureArrivals(OriginalFigureUpdateContext& figures){
     if(!figures.services||!figures.services->population)return {};
-    auto& last=figures.services->population->lastArrival;const auto previous=last;last.reset();return previous;
+    auto& population=*figures.services->population;auto& last=population.lastArrival;const auto previous=last;
+    last.reset();population.rehousedExcess=0;return previous;
 }
 inline void originalCombinedCommitFigureArrivals(OriginalCombinedState& city,std::optional<uint32_t> previous){
     if(!city.figures.services||!city.figures.services->population)return;
-    auto& last=city.figures.services->population->lastArrival;
-    if(last){if(city.buildingContext&&city.buildingContext->labor)city.buildingContext->labor->lastPopulationDelta=int32_t(*last);}
-    else last=previous;
+    auto& population=*city.figures.services->population;auto& last=population.lastArrival;
+    if(city.buildingContext&&city.buildingContext->labor){auto& labor=*city.buildingContext->labor;
+        labor.excessDepartureTotal=originalBuildingI32(uint32_t(labor.excessDepartureTotal)-population.rehousedExcess);
+        if(last)labor.lastPopulationDelta=int32_t(*last);}
+    population.rehousedExcess=0;
+    if(!last)last=previous;
 }
 inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std::vector<uint32_t>& order){
     auto& p=city.process;p.randomHistory=city.figures.services->randomHistory;
@@ -875,7 +879,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
             if(city){city->figures=*out.lastPass.context;
                 originalCombinedCommitFigureArrivals(*city,priorArrival);
                 if(city->figures.services&&city->figures.services->population)
-                    out.lastPass.context->services->population->lastArrival=city->figures.services->population->lastArrival;
+                    *out.lastPass.context->services->population=*city->figures.services->population;
                 if(!originalCombinedCommitTrader(*city))out.refusal="trader_accounting_commit_required";
                 if(out.refusal.empty())out.refusal=originalCombinedSyncBuildings(*city);
                 if(out.refusal.empty())out.refusal=originalKernelAuthorityIssue(*city);

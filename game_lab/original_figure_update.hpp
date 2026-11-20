@@ -2568,7 +2568,8 @@ inline OriginalFigureFirstUpdate originalMigratingFirstUpdate(const OriginalFigu
                 f.employmentAmount=uint8_t(std::min<int>(f.employmentAmount,std::max(0,capacity->second-house.residents)));
                 if(!house.residents)return out; //4CB18A->5188F0->virtual230 empty-house conversion is not closed.
                 house.residents=originalFigureWord(int(house.residents)+f.employmentAmount);house.freeSlots=originalFigureWord(capacity->second-house.residents);
-                auto& population=*local.services->population;population.lastArrival=f.employmentAmount;
+                auto& population=*local.services->population;
+                population.rehousedExcess+=f.employmentAmount; //4CB1F4->591930; this is not the 591900 last-arrival write.
                 const uint32_t total=uint32_t(population.total)+f.employmentAmount;population.total=total>INT32_MAX?0:int32_t(total);population.peak=std::max(population.peak,population.total);house.worker=0;}}}}
         if(!originalFigureWriteWalkingImage(f,0x4c0f,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;}
