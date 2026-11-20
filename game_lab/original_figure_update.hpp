@@ -1516,12 +1516,14 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(initializedCarrier){if(owner->second.primaryFigure!=int(f.slot)||f.counter!=30)return out;}
         else if(owner->second.type!=54||owner->second.secondaryFigures[0]!=int(f.slot)||f.counter>1)return out;
         if(!local.services||!local.services->allocationSerial)return out;
+        const bool bulk=f.action==10||f.action==17;
         const auto allocate=[&](uint8_t action,int16_t leader,uint8_t subtype)->std::optional<size_t>{
             size_t slot=0;for(unsigned attempt=0;attempt<6&&!local.freeSlots.empty();++attempt){const auto candidate=local.freeSlots.front();local.freeSlots.erase(local.freeSlots.begin());
                 if(attempt==5)break;if(candidate&&candidate<2000&&!local.figures.at(candidate).alive){slot=candidate;break;}}
             if(!slot)return size_t(0);auto cart=OriginalFigure{};cart.slot=slot;cart.type=20;cart.alive=1;cart.progress=20;cart.action=action;cart.leaderLink=leader;cart.subtype=subtype;
             cart.x=cart.priorX=cart.homeX=cart.destinationX=f.x;cart.y=cart.priorY=cart.homeY=cart.destinationY=f.y;cart.cell=f.cell;
-            cart.subX=originalFigureWord(20*f.x);cart.subY=originalFigureWord(20*f.y);cart.direction=f.direction;
+            cart.subX=originalFigureWord(20*f.x);cart.subY=originalFigureWord(20*f.y);
+            if(bulk)cart.direction=f.direction; //4CBD65/4CBE77;4CBA70 leaves the non-bulk constructor default.
             cart.allocationSerial=uint16_t((*local.services->allocationSerial)++);local.allocationEvents.push_back({slot,cart.allocationSerial});cart.allocationPhase=cart.allocationPhaseCopy=uint8_t(originalFigureRandomNext(*local.services)&3);
             //84E798+40*20=-1;4C92F6..FE skips the speech callback.
             local.figures.at(slot)=cart;
@@ -1530,7 +1532,6 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
                 while(local.figures.at(tail).next){if(!seen.insert(tail).second)return std::nullopt;tail=local.figures.at(tail).next;}
                 local.figures.at(tail).next=uint16_t(slot);if(tail==f.slot)f.next=uint16_t(slot);}
             local.allocatedSlots.insert(slot);++local.allocationCount;local.highestLiveSlot=std::max(local.highestLiveSlot,slot);return slot;};
-        const bool bulk=f.action==10||f.action==17;
         if(initializedCarrier){f.counter=originalFigureWord(int(f.counter)+1);f.movementMode=1;
             const auto selected=originalFigureGoodsSupplier(f,local);if(!selected)return out;
             if(*selected){f.action=local.buildings->at(*selected).type==0x35?8:local.buildings->at(*selected).type==0x36?7:9;f.stationary=0;}

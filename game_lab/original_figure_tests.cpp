@@ -502,8 +502,9 @@ void combinedAuthored(){
     const std::map<uint32_t,const SG3Archive*> producerRefs{{38,&walking},{39,&walking}};
     const auto producerChain=originalFigureFirstUpdate(producer,producerRefs,&normal);
     need(producerChain.state&&producerChain.state->action==6&&producerChain.state->counter==30&&producerChain.state->stationary==1&&
-        producerChain.allocationCount==2&&producerChain.linkedWrites.at(7).action==7&&producerChain.linkedWrites.at(6).action==9,
-        "combined industrial carrier21 queries before two FIFO followers then restores action6 and wait30");
+        producerChain.allocationCount==2&&producerChain.linkedWrites.at(7).action==7&&producerChain.linkedWrites.at(6).action==9&&
+        producerChain.linkedWrites.at(7).direction==0&&producerChain.linkedWrites.at(6).direction==0,
+        "non-bulk carrier creates two followers with default direction before restoring action6 and wait30");
     auto noIndustry=carts;noIndustry.services->directions.assign(500000,0);noIndustry.goods=normal.goods;noIndustry.crops.emplace();noIndustry.roadNetworks.assign(51984,1);
     noIndustry.passability.emplace();noIndustry.passability->fullMovementMasks=true;noIndustry.passability->cells.assign(51984,4);
     OriginalFigureBuildingLink storage;storage.type=54;storage.alive=storage.roadAccess=1;storage.roadDistance=1;storage.workers=1;
