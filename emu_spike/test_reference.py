@@ -5,6 +5,7 @@ import tempfile
 import unittest
 import subprocess
 import sys
+import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -19,6 +20,28 @@ from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
 
 
 class ReferenceRunTests(unittest.TestCase):
+    def test_reference_validation_accepts_per_save_parent_output(self):
+        script = Path(__file__).with_name("scripts") / "reference.py"
+        spec = importlib.util.spec_from_file_location("reference_recipe", script)
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        exp = {"name": "zoom1_n1", "updates": 1, "player": "zoom",
+               "original": "source.sav", "save": "n1"}
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            for nested in (False, True):
+                out = base / ("nested" if nested else "flat")
+                parent = out / "zoom1" if nested else out
+                path = parent / "exp_zoom1_n1"
+                (path / "fs" / "save" / "zoom").mkdir(parents=True)
+                (path / "run.log").write_text(
+                    "CreateFileA(save\\zoom\\source.sav) access=0x80000000\n"
+                    "UPDATE 1 wall=0 guest_ms=0\nstop=reached 1 city updates\n")
+                expected = path / "fs" / "save" / "zoom" / "n1.sav"
+                expected.write_bytes(b"save")
+                self.assertEqual(recipe.validate_results(out, [exp])["zoom1_n1"], expected)
+                self.assertEqual(recipe.update_clocks(expected), [("1", "0")])
+
     def test_reference_recipe_rejects_a_different_executable(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

@@ -5,13 +5,13 @@ Example from the repository root (use the legally owned executable):
   .local/emu-venv/bin/python emu_spike/scripts/reference.py \\
     --exe /path/to/Emperor.exe --data-root ./GameData --out .local/refs/run --check
 
-The normal run and the check use the same manifest. The check adds the no-op
-0x469580 probe and a CPU-load process, then compares every output SAV byte for
-byte. The executable must match the documented DATA1024 SHA-256; the script
+The check runs the same manifest twice normally, once with the no-op 0x469580
+probe, and once under CPU load, then compares every output SAV byte for byte.
+Each save uses one fork parent per pass, with up to six parents running in
+parallel. The executable must match the documented DATA1024 SHA-256; the script
 records its hash and invocation under --out. Outputs and generated input
-scripts are placed only under --out. The
-find filter pins the corpus save list and campaign entries; extend it deliberately
-if the legally supplied game data has a different campaign set.
+scripts are placed only under --out. The find filter pins the corpus save list
+and campaign entries; extend it deliberately if the supplied data differs.
 """
 
 import argparse
@@ -20,6 +20,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 
@@ -44,6 +45,8 @@ def validate_results(out, experiments):
     outputs = {}
     for exp in experiments:
         folder = out / ("exp_" + exp["name"])
+        if not folder.is_dir():
+            folder = out / exp["name"].rsplit("_n", 1)[0] / ("exp_" + exp["name"])
         log = (folder / "run.log").read_text(encoding="utf-8", errors="replace")
         target = "stop=reached %d city updates" % exp["updates"]
         if target not in log:
@@ -65,6 +68,11 @@ def validate_results(out, experiments):
     return outputs
 
 
+def update_clocks(save_path):
+    log = (save_path.parents[3] / "run.log").read_text(encoding="utf-8", errors="replace")
+    return re.findall(r"^UPDATE (\d+) wall=[\d.]+ guest_ms=(\d+)$", log, re.M)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -78,10 +86,14 @@ def main():
     parser.add_argument("--saves", default=",".join(save[0] for save in SAVES),
                         help="comma-separated corpus save IDs; useful for bisection")
     parser.add_argument("--check", action="store_true",
-                        help="repeat with a probe and CPU load; compare all output SAVs")
+                        help="repeat normally, with a probe, and under load; compare all SAVs")
+    parser.add_argument("--jobs", type=int, default=min(6, os.cpu_count() or 1),
+                        help="maximum concurrent per-save parents (default: up to 6)")
     parser.add_argument("--seconds", type=int, default=3600,
                         help="wall-clock timeout per parent or child")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     updates = None
     if args.updates is not None:
         try:
@@ -141,35 +153,82 @@ def main():
                                 "save": "n%d" % count, "player": player, "original": original})
     manifest = out / "experiments.json"
     manifest.write_text(json.dumps(experiments, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    manifest_dir = out / "manifests"
+    manifest_dir.mkdir()
+    groups = {}
+    for name, *_ in saves:
+        group = [e for e in experiments if e["name"].rsplit("_n", 1)[0] == name]
+        path = manifest_dir / (name + ".json")
+        path.write_text(json.dumps(group, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        groups[name] = path
     find_filter = out / "find_filter.json"
     find_filter.write_bytes((SCRIPTS / "reference_find_filter.json").read_bytes())
     base = [sys.executable, str(ROOT / "emu_spike" / "run.py"), "--exe", str(exe),
             "--data-root", str(data), "--seconds", str(args.seconds), "--quiet", "--frames", "0",
             "--until-screen", "60", "--fixed-clock", "--find-filter",
-            str(find_filter), "--fork-experiments", str(manifest)]
+            str(find_filter)]
     outputs = []
-    for name in (["reference", "probe-load"] if args.check else ["reference"]):
+    for name in (["reference", "repeat", "probe", "load"] if args.check else ["reference"]):
         destination = out / name
-        command = base + ["--out", str(destination)]
         hog = None
-        if name == "probe-load":
-            command += ["--extra-probe", "0x469580"]
+        extra = ["--extra-probe", "0x469580"] if name == "probe" else []
+        if name == "load":
             hog = subprocess.Popen([sys.executable, "-c", "while True: pass"],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            print("Running %s (%d experiments)" % (name, len(experiments)), flush=True)
-            with (out / (name + ".out")).open("w", encoding="utf-8") as log:
-                subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
+            print("Running %s (%d experiments, up to %d parents)" %
+                  (name, len(experiments), args.jobs), flush=True)
+            pending = []
+            try:
+                for save, group_manifest in groups.items():
+                    log = (out / (name + "_" + save + ".out")).open("w", encoding="utf-8")
+                    command = base + ["--fork-experiments", str(group_manifest),
+                                      "--out", str(destination / save)] + extra
+                    try:
+                        proc = subprocess.Popen(command, cwd=ROOT, stdout=log,
+                                                stderr=subprocess.STDOUT,
+                                                start_new_session=True)
+                    except BaseException:
+                        log.close()
+                        raise
+                    pending.append((proc, log, command))
+                    if len(pending) >= args.jobs:
+                        proc, log, command = pending[0]
+                        code = proc.wait()
+                        pending.pop(0)
+                        log.close()
+                        if code:
+                            raise subprocess.CalledProcessError(code, command)
+                while pending:
+                    proc, log, command = pending[0]
+                    code = proc.wait()
+                    pending.pop(0)
+                    log.close()
+                    if code:
+                        raise subprocess.CalledProcessError(code, command)
+            finally:
+                for proc, log, _ in pending:
+                    if proc.poll() is None:
+                        try:
+                            os.killpg(proc.pid, signal.SIGTERM)
+                        except ProcessLookupError:
+                            pass
+                    proc.wait()
+                    log.close()
         finally:
             if hog:
                 hog.terminate()
                 hog.wait()
         outputs.append(validate_results(destination, experiments))
     if args.check:
-        for name, path in outputs[0].items():
-            if path.read_bytes() != outputs[1][name].read_bytes():
-                raise RuntimeError("SAV mismatch: %s" % name)
-        print("Reproducible: %d SAVs identical with probe and CPU load" % len(outputs[0]))
+        for variant, output in zip(("repeat", "probe", "load"), outputs[1:]):
+            for name, path in outputs[0].items():
+                if path.read_bytes() != output[name].read_bytes():
+                    raise RuntimeError("SAV mismatch in %s: %s" % (variant, name))
+                if update_clocks(path) != update_clocks(output[name]):
+                    raise RuntimeError("update-clock mismatch in %s: %s" % (variant, name))
+        print("Reproducible: %d SAVs and update clocks identical across two normal runs, probe, and load" %
+              len(outputs[0]))
     print("References: %s" % (out / "reference"))
 
 
