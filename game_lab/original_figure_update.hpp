@@ -1034,7 +1034,7 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
     else if(inspector)context.services->serviceGrid[f.cell]|=7u<<3;
     else if(market)context.services->serviceGrid[f.cell]|=7u<<21;
     else if(shrine)context.services->serviceGrid[f.cell]|=7u<<15;
-    else if(!school)context.services->serviceGrid[f.cell]|=7u<<9; //School metadata category-1;venue category3.
+    else context.services->serviceGrid[f.cell]|=7u<<9; //84E78C: school and venue walkers both use category3.
     return true;
 }
 // A Market visit can touch several houses, then refuse on a later one or on

@@ -2754,6 +2754,11 @@ void authored(){
             const auto screened=originalFigureRoam(covered,6,0x80,shadow);
             need(screened.state&&shadow.buildings->at(8).watchRisk==83&&shadow.buildings->at(9).serviceCount==17,
                 "radius1 residential wall shadows a distinct house two cells behind it across the repeated radius2 box");}
+        {auto heap_schoolGrid=std::make_unique<OriginalFigureUpdateContext>(context);auto& schoolGrid=*heap_schoolGrid;
+            auto schoolSegment=entertainer;schoolSegment.type=34;schoolGrid.buildings->at(9).type=211;
+            schoolGrid.services->serviceGrid[10000]=0x80000001;
+            need(originalFigureEntertainmentSegment(schoolSegment,schoolGrid)&&schoolGrid.services->serviceGrid[10000]==0x80000e01,
+                "school service segment marks entertainment category3 while preserving other grid bits");}
         context.feature[9999]=0;context.buildings->at(8).type=3;context.buildings->at(8).houseModel=2;context.buildings->at(8).watchRisk=83;
         context.houseWatchFloors={{2,5}};context.watchtowerReduction=11;context.watchMaximum=0;context.buildings->at(9).type=0x7f;
         auto watch=entertainer;watch.type=29;watch.watchCoverage=7;
