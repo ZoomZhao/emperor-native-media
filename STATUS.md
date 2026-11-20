@@ -3,7 +3,7 @@
 | Save | Stage 1/2, recorded | Stage 3 observations |
 |---|---|---|
 | zoom1 | pass | matches through N = 800 |
-| zoom2 | pass | matches N = 550; N = 575 differs |
+| zoom2 | pass | matches N = 562; N = 575 differs |
 | zoom3 | pass | matches N = 550*; N = 575 differs* |
 | xiang1 | pass | N = 637 matches; N = 638 differs |
 | xiang2 | pass | N = 102 differs after unmodeled Accept |
@@ -21,8 +21,9 @@ before the latest fix.
 Both zoom saves match N = 439; the N = 440 Watchtower action-7 frame reset
 was removed to follow `0x4D3BC5`–`0x4D3CC2`, and N = 440 now matches.
 Both zoom saves match N = 550 and differ at N = 575 in Watchtower state
-and RNG. N = 562 references and a road-query probe are running; the port
-chooses Watchtower road `(29,37)` at N = 571.
+and RNG; zoom2 also matches N = 562. At N = 571 its original Watchtower
+chooses its current road cell while the port chooses `(29,37)`. N = 570/571
+references and a road-query probe are running.
 Rehousing subtracts excess departures at `0x4CB1F4→0x591930` (confirmed N = 503). Inspector
 stall visits now redirect at `0x4B38C0→0x490700` (N = 549 trace); earlier
 N = 502/503 and N = 548/549 references are being scored.
