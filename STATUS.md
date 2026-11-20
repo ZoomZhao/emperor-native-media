@@ -17,7 +17,7 @@ Stage 1 **6/6**; Stage 2 **5/6 with recorded farmer clocks** (default single-fra
 
 ## Current blocker
 
-`xiang1` first diverges at N = 77 (76 matches): a building destruction and its figure/terrain effects. The N = 77 original has 108 live type-1 effects versus 81 in the port; trace the earliest original write. Zoom2 N = 32 matches with the original two `0x766DA0` observations (131253 and 131341 ms) passed explicitly; a missing, extra or wrong-kind clock observation refuses. The known `figure-scene-test` refusal expectation awaits a user decision.
+`xiang1` first diverges at N = 77 (76 matches): a building destruction and its figure effects. New ruins' common fields now match: constructor `0x426E6E` clears category and supplier status; `0x4271EA` assigns the model category later. Original has 108 live type-1 effects versus 81 in the port; `0x4175E6→0x4E9620` passes figure speed as the movement count and ignores the arrival result. Trace and fix that path. Zoom2 N = 32 matches with the original two `0x766DA0` observations (131253 and 131341 ms) passed explicitly; a missing, extra or wrong-kind clock observation refuses. The known `figure-scene-test` refusal expectation awaits a user decision.
 
 ## Open hypotheses
 
@@ -34,4 +34,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Trace xiang1 N = 77 building destruction and the first resulting mismatch; continue scoring with explicitly recorded farmer-clock inputs.
+Trace and correct xiang1 N = 77 debris movement and lifetime, then rescore with explicitly recorded farmer-clock inputs.

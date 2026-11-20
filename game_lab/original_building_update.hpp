@@ -1965,7 +1965,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingDestroy(OriginalBuildingUpd
         ruin.imageInputs.emplace();ruin.imageInputs->gridIndex=uint32_t(cell);ruin.imageInputs->randomByte=c.terrainRandom->at(size_t(cell));
         OriginalBuildingUpdateInputs ri;ri.identity=uint32_t(next);ri.alive=3;ri.faction=1;ri.enabled=1;ri.fireDirection=c.terrainRandom->at(size_t(cell))&127;
         ri.random=ri.fireDirection;ri.direction=c.terrainRandom->at(size_t(cell))&6;ri.modelDesirability=0;ri.modelDesirabilityBonus=0;ri.modelUpgrade=0;ri.fireproof=1;
-        ri.employmentCategory=255; //8235A8 type161 category-1
+        // 426E60/426E6E clears common +4..+B7, including category +46
+        // and supplier status +78. 4271EA writes the model category only
+        // when a later labor pass visits the object.
+        ri.employmentCategory=0;ri.supplierStatus=0;
         ri.burning=fire?int16_t((ri.fireDirection&7)+1):0;ri.hookIndustry.emplace();ri.nextPart=0;++*d.buildingSerial;
         c.buildings->emplace(next,ruin);c.buildingInputs->emplace(next,ri);d.createdBuildings.push_back(ruin);
         if(c.buildingLinks){OriginalFigureBuildingLink link;link.type=161;link.alive=3;link.x=int16_t(ruin.x);link.y=int16_t(ruin.y);link.cell=uint32_t(cell);link.size=1;c.buildingLinks->emplace(next,link);}
