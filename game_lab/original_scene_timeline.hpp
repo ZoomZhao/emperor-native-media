@@ -37,6 +37,7 @@ struct OriginalCombinedProcessInputs {
     std::optional<uint8_t> annualDemandResponseMode; //C7EDD0->10DE164,4A3A9A..AC caller preference
     std::optional<bool> freshFigureHeapZero; //new figure object heap payload; strict callers may withhold
     std::optional<bool> animalSpawnMissHypothesis; //normal-play hypothesis, never an observed SAV field
+    std::optional<bool> animalRegistryOrderHypothesis;
     std::optional<bool> singleMillFoodHypothesis; //normal-play hypothesis; strict callers withhold it
     std::optional<bool> stationCargoDeniedHypothesis; //normal-play fallback; strict callers withhold it
     std::optional<bool> stallFoodPickupEmptyHypothesis;
@@ -164,6 +165,7 @@ inline std::optional<OriginalCombinedState> originalCombinedSavedState(const Ori
     const auto inputs=originalBuildingUpdateInputs(payload,profile);
     const auto production=originalBuildingProductionInputs(payload,profile);if(!inputs||!production)return std::nullopt;
     OriginalCombinedState out;out.figures=figures;out.process=process;
+    if(process.animalRegistryOrderHypothesis==true)out.figures.animalRegistry=originalFigureAnimalSlots(out.figures);
     originalCombinedBindSavedFlames(out.figures,process.savedFlameAnimationFromCell==true);
     if(process.crtRandom)out.figures.crtRandom=process.crtRandom;
     if(process.soundEffectsEnabled)out.figures.soundEffectsEnabled=process.soundEffectsEnabled;
@@ -550,6 +552,9 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
             f.figures.at(tail).next=uint16_t(effect.slot);}}
     for(const auto& e:c.figureOrdinals)f.figures.at(e.first).formationOrdinal=e.second;
     for(size_t slot:c.allocatedFigures)f.allocatedSlots.insert(slot);
+    if(f.animalRegistry){auto& registry=*f.animalRegistry;
+        for(const auto& record:c.removedFigureRecords)registry.erase(std::remove(registry.begin(),registry.end(),record.slot),registry.end());
+        for(const auto& record:c.createdFigureRecords)if(record.type>=69&&record.type<=77)registry.push_back(record.slot);}
     f.allocationCount+=c.createdFigureRecords.size();f.buildingAllocationCount+=c.createdFigureRecords.size();
     f.farmerTasks=c.farmerTasks;
     for(const auto& e:*c.buildingInputs)f.buildingBurning[e.first]=e.second.burning;
@@ -765,6 +770,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
     auto context=initial;std::vector<OriginalKernelAllocation> committedAllocations;std::optional<OriginalCombinedState> city;
     if(combined){city=*combined;context.workerRoadExits=combined->figures.workerRoadExits;
         context.buildingBurning=combined->figures.buildingBurning;
+        context.animalRegistry=combined->figures.animalRegistry;
         for(auto& entry:context.figures){auto& f=entry.second;const auto found=combined->figures.figures.find(entry.first);
             if(f.type==2&&!f.effectAnimation&&found!=combined->figures.figures.end())f.effectAnimation=found->second.effectAnimation;}
         context.migrationRoadEndpoints=combined->figures.migrationRoadEndpoints;

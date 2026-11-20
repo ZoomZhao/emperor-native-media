@@ -56,6 +56,10 @@ void applyLoadHypotheses(OriginalCombinedProcessInputs& p) {
     // 4EA8E0 search finds no usable animal spawn location. Strict premises
     // withhold this fallback and retain the original refusal.
     p.animalSpawnMissHypothesis = true;
+    // HYPOTHESIS(animal-registry-creation-order): 59A330 rebuilds the
+    // animal vector from saved slot order, then new animals append in creation
+    // order. Strict premises withhold this process-local order.
+    p.animalRegistryOrderHypothesis = true;
     // HYPOTHESIS(fresh-figure-heap-zero): new figure allocations have zero
     // inline effect bytes, as in the deterministic reference allocator.
     p.freshFigureHeapZero = true;

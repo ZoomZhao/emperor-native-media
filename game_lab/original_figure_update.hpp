@@ -305,6 +305,8 @@ struct OriginalFigureUpdateFields {
     std::vector<OriginalKernelAllocation> allocationEvents;
     std::set<size_t> allocatedSlots;
     size_t allocationCount=0,buildingAllocationCount=0;
+    // Process-local 59A330 animal pointer order, absent for strict callers.
+    std::optional<std::vector<size_t>> animalRegistry;
     // Inputs at each primary image write. A later Hunter can turn an earlier
     // prey without selecting its image again (4D31DE..4D321C).
     std::map<size_t,OriginalFigureImageInputs> primaryImageInputs;
@@ -457,6 +459,17 @@ inline std::optional<OriginalFigureUpdateContext> originalFigureUpdateContext(co
     }
     for(size_t slot=1999;slot>0;--slot)if(!out.figures.at(slot).alive)out.freeSlots.push_back(slot);
     return out;
+}
+inline std::vector<size_t> originalFigureAnimalSlots(const OriginalFigureUpdateContext& context){
+    if(context.animalRegistry)return *context.animalRegistry;
+    std::vector<size_t> out;for(const auto& e:context.figures){const auto& f=e.second;
+        if(f.slot&&f.alive&&f.type>=69&&f.type<=77)out.push_back(f.slot);}return out;
+}
+inline bool originalFigureAnimalRegistryBound(const OriginalFigureUpdateContext& context){
+    if(context.animalRegistry)return true;
+    for(size_t slot:context.allocatedSlots){const auto it=context.figures.find(slot);
+        if(it!=context.figures.end()&&it->second.alive&&it->second.type>=69&&it->second.type<=77)return false;}
+    return true;
 }
 //0x5D2030 reads eighteen numbers per row;0x4C9310(type,8) reads speed.
 // Flagged fields remain unknown until the caller supplies the saved difficulty.
@@ -1777,13 +1790,13 @@ inline OriginalFigureUpdateStatus originalFigureHunterProjectile(const OriginalF
         context.figures.at(tail).next=uint16_t(slot);}
     context.figures.at(slot)=p;context.allocatedSlots.insert(slot);++context.allocationCount;context.highestLiveSlot=std::max(context.highestLiveSlot,slot);return OriginalFigureUpdateStatus::Computed;
 }
-//59CC00(1000,0,0): load-reconstructed animal vector is ascending; collect
+//59CC00(1000,0,0): traverse the process animal vector; collect
 //at most30 qualifying prey,5AE970 floods B1D in N,E,S,W order and checks
 //candidate indices in reverse at each dequeued cell. Distance includes start1.
 inline std::optional<size_t> originalFigureHunterPrey(const OriginalFigure& hunter,const OriginalFigureUpdateContext& context,unsigned maximum=1000){
-    if(!context.passability||!context.passability->fullMovementMasks||context.passability->cells.size()!=51984||!context.cropBase)return std::nullopt;
+    if(!context.passability||!context.passability->fullMovementMasks||context.passability->cells.size()!=51984||!context.cropBase||!originalFigureAnimalRegistryBound(context))return std::nullopt;
     std::vector<const OriginalFigure*> candidates;
-    for(const auto& e:context.figures){const auto& p=e.second;
+    for(size_t slot:originalFigureAnimalSlots(context)){const auto it=context.figures.find(slot);if(it==context.figures.end())return std::nullopt;const auto& p=it->second;
         if(p.type<75||p.type>77||p.alive!=1||p.hidden||p.action==4||p.action==10||
             (p.linkedBuilding&&p.linkedBuilding!=unsigned(hunter.owner)))continue;
         if(p.type!=76)return std::nullopt; //Pheasant virtual+3C=416A50;other prey predicates withheld.
@@ -2629,7 +2642,7 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
     if(saved.action!=4&&saved.action!=10&&saved.action!=18&&saved.action!=19&&saved.action!=30&&saved.action!=31&&saved.action!=32)return out;
     if((saved.action==18||saved.action==19||saved.action==30)&&(!context||!context->services||!context->passability)){
         out.status=OriginalFigureUpdateStatus::PheasantDestination;return out;}
-    if(!context||context->view>6||(context->view&1)||!context->figures.count(saved.slot)){
+    if(!context||context->view>6||(context->view&1)||!context->figures.count(saved.slot)||!originalFigureAnimalRegistryBound(*context)){
         out.status=OriginalFigureUpdateStatus::PheasantContext;return out;}
     uint32_t linkedBuilding=saved.linkedBuilding;
     if(linkedBuilding){
@@ -2665,16 +2678,15 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
     f.projectileDistance=0;f.projectileStartHeight=0;
     f.projectileTargetHeight=100;f.projectileEndHeight=0;
     //0x59E670 preserves a valid target INCLUDING self. Search0x59DBD0 excludes
-    // self, visits the saved/load animal vector ascending, and returns the
+    // self, visits the process animal vector, and returns the
     // first<=12 (early threshold16). Its output is the VECTOR ORDINAL, which
     //0x59E773 then uses as a pool slot, even0. Preserve that original quirk.
     const auto* target=linked(f.herdTarget);bool herdQualified=true;
     if(!f.herdTarget||!target||!target->alive||target->action==4||target->type!=76||distance(*target)>12){
         f.herdTarget=0;f.herdDistance=100;herdQualified=false;
         uint32_t ordinal=0;
-        for(const auto& entry:context->figures){const auto& candidate=entry.second;
-            if(!candidate.slot||!candidate.alive||candidate.type<69||candidate.type>77)continue;
-            if(candidate.slot!=f.slot&&candidate.type==76&&candidate.action!=4&&distance(candidate)<=12){
+        for(size_t slot:originalFigureAnimalSlots(*context)){const auto entry=context->figures.find(slot);if(entry==context->figures.end()){out.status=OriginalFigureUpdateStatus::PheasantContext;return out;}const auto& candidate=entry->second;
+            if(candidate.slot!=f.slot&&candidate.alive&&candidate.type==76&&candidate.action!=4&&distance(candidate)<=12){
                 const auto* reread=linked(ordinal);
                 if(!reread){out.status=OriginalFigureUpdateStatus::PheasantContext;return out;}
                 f.herdTarget=ordinal;f.herdDistance=uint32_t(distance(*reread));herdQualified=true;break;}
@@ -2708,9 +2720,8 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
             // returns an animal-vector ordinal, then pool-rereads that ordinal.
             // EBX/EDI stay -1 on this search branch (59E860..59E8D7).
             uint32_t ordinal=0,chosen=0;int nearest=100;bool found=false;
-            for(const auto& e:context->figures){const auto& candidate=e.second;
-                if(!candidate.slot||!candidate.alive||candidate.type<69||candidate.type>77)continue;
-                if(candidate.slot!=f.slot&&candidate.type==76&&candidate.action!=4&&distance(candidate)<=nearest){
+            for(size_t slot:originalFigureAnimalSlots(*context)){const auto entry=context->figures.find(slot);if(entry==context->figures.end())return out;const auto& candidate=entry->second;
+                if(candidate.slot!=f.slot&&candidate.alive&&candidate.type==76&&candidate.action!=4&&distance(candidate)<=nearest){
                     nearest=distance(candidate);chosen=ordinal;if(nearest<=12){found=true;break;}}
                 ++ordinal;}
             found|=chosen!=0;
@@ -2963,6 +2974,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
     if(!found)return false;
     if(f.type==1){if(!context.visualEffectCount||!*context.visualEffectCount)return false;--*context.visualEffectCount;}
     if(f.flags120&2)for(auto& entry:context.figures)if(entry.second.target==int(f.slot))entry.second.target=0;
+    if(context.animalRegistry){auto& v=*context.animalRegistry;v.erase(std::remove(v.begin(),v.end(),f.slot),v.end());}
     auto reset=OriginalFigure{};reset.slot=f.slot;reset.recordOffset=f.recordOffset;reset.runtimeClass=f.runtimeClass;reset.priorProgress=f.priorProgress;
     reset.effectKind=f.effectKind;reset.effectVariant=f.effectVariant;reset.effectFlags=f.effectFlags;reset.effectX=f.effectX;reset.effectY=f.effectY;
     reset.effectHeight=f.effectHeight;reset.effectVelocityX=f.effectVelocityX;reset.effectVelocityY=f.effectVelocityY;reset.effectVelocityZ=f.effectVelocityZ;
@@ -3009,6 +3021,10 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
     const auto& terrainFlags=context->terrain;
     out.accepted=true;bool priorBlocked=false;
     for(size_t slot=1;slot<2000;++slot){auto f=context->figures.at(slot);if(!f.alive)continue;
+        if(f.type==76&&context->animalRegistry&&context->animalRegistry->empty()){
+            // 59A3D0 rebuilds an empty animal vector before the herd search.
+            auto& registry=*context->animalRegistry;for(const auto& e:context->figures){const auto& a=e.second;
+                if(a.slot&&a.alive&&a.type>=69&&a.type<=77)registry.push_back(a.slot);}}
         OriginalFigureFirstUpdate result;
         if(priorBlocked){result.status=OriginalFigureUpdateStatus::EarlierSlot;}
         else if(f.cell>=terrainFlags.size()){result.status=OriginalFigureUpdateStatus::DispatchGate;}

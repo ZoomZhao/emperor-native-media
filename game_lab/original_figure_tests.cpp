@@ -870,6 +870,12 @@ void authored(){
         need(originalFigureFirstUpdate(bird,supplied,&*context).state->herdTarget==2&&
             originalFigureFirstUpdate(bird,supplied,&*context).state->herdDistance==13,
             "Pheasant herd range13 fails and next vector ordinal2 rereads pool2 rather than candidate slot6");
+        context->figures[1]=inactive;context->allocatedSlots.insert(6);context->animalRegistry=std::vector<size_t>{4,6,2};
+        const auto creationOrder=originalFigureFirstUpdate(bird,supplied,&*context);
+        need(creationOrder.state&&creationOrder.state->herdTarget==1&&creationOrder.state->herdDistance==25,
+            "herd search returns the recorded animal-vector ordinal rather than sorted pool order");
+        context->animalRegistry.reset();need(originalFigureFirstUpdate(bird,supplied,&*context).status==OriginalFigureUpdateStatus::PheasantContext,
+            "an unbound animal registry refuses once a new animal exists");context->allocatedSlots.clear();context->figures.erase(1);
         context->figures.at(6).action=4;
         need(originalFigureFirstUpdate(bird,supplied,&*context).state->herdTarget==0&&
             originalFigureFirstUpdate(bird,supplied,&*context).state->herdDistance==100,"dead-action herd member and self cannot satisfy new-target search");
