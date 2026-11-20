@@ -2354,12 +2354,16 @@ void authored(){
         auto distant=bird;distant.slot=9;distant.action=30;distant.x=distant.y=0;distant.herdTarget=0;
         auto remote=distant;remote.slot=10;remote.x=20;remote.route=0;
         auto herdContext=context;herdContext.cropBase=base;herdContext.figures={{1,OriginalFigure{}},{9,distant},{10,remote}};
-        herdContext.passability->spawn.spawns.fill({19,19});herdContext.services->routeOwners[3]=9;
+        herdContext.passability->spawn.spawns.fill({0,0});herdContext.services->routeOwners[3]=9;
         const auto herdDestination=originalFigureFirstUpdate(distant,refs,&herdContext);
         need(herdDestination.state&&herdDestination.state->herdTarget==1&&herdDestination.state->herdDistance==0&&
             herdDestination.state->destinationX==10&&herdDestination.state->destinationY==10&&herdDestination.state->action==32&&
             herdDestination.services->randomFirst==0x800001&&herdDestination.services->routeOwners[3]==0,
-            "extended herd search rereads ordinal1 yet retains minus1 destination origin and consumes exactly two persisted random draws");
+            "near spawn, extended herd search rereads ordinal1, retains minus1 destination origin and consumes two random draws");
+        herdContext.passability->spawn.spawns.fill({19,19});
+        const auto outside=originalFigureFirstUpdate(distant,refs,&herdContext);
+        need(outside.state&&outside.state->herdTarget==0&&outside.state->action==32,
+            "outside spawn proximity, destination selection precedes the extended herd search");
         choosing.action=32;choosing.routeCursor=choosing.routeLength=1;choosing.progress=19;choosing.route=3;
         auto arrivalContext=context;arrivalContext.services->directions.assign(500000,0);arrivalContext.modelSpeeds[76]=11;
         const auto arrival=originalFigureFirstUpdate(choosing,refs,&arrivalContext);

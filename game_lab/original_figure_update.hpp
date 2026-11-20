@@ -2696,13 +2696,14 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
     if(saved.action==18||saved.action==19||saved.action==30){
         // 59F7EC maps action18 to the default predicate chain at 59F5DE,
         // just like action30. It does not enter action31 before that chain.
-        // No threat/mate; successful herd predicate bypasses0x59E7B0. Whether
-        // proximity0x59EBD0 is true or false, the first successful destination
-        // call0x59EDE0 ends the ordered predicate chain. No movement follows.
+        // No threat/mate. When outside spawn proximity, 59EDD0 invokes
+        // 59EDE0 first; its successful destination ends the chain. When near
+        // a spawn, 59F624 skips that call and an unsuccessful herd predicate
+        // admits 59E7B0 before the final destination call. No movement follows.
         out.status=OriginalFigureUpdateStatus::PheasantDestination;
         const bool nearSpawn=std::any_of(context->passability->spawn.spawns.begin(),context->passability->spawn.spawns.end(),[&](const auto& p){
             return std::max(std::abs(int(f.x)-p.first),std::abs(int(f.y)-p.second))<=14;});
-        if(!herdQualified&&!nearSpawn){
+        if(!herdQualified&&nearSpawn){
             //59E7B0 retries herd search with maximum100/early12. Its search
             // returns an animal-vector ordinal, then pool-rereads that ordinal.
             // EBX/EDI stay -1 on this search branch (59E860..59E8D7).
