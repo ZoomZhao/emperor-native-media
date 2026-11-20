@@ -413,9 +413,12 @@ void combinedAuthored(){
     debris.speed=2;debris.effectAnimation=4;originalFigureFreeTarget(debris);effectContext.figures[2]=debris;
     effectContext.cellHeads.assign(51984,0);effectContext.cellHeads[10687]=2;
     const auto movedDebris=originalFigureFirstUpdate(debris,effects,&effectContext);
-    need(movedDebris.state&&movedDebris.state->subX==41&&movedDebris.state->subY==40&&movedDebris.state->frame==1&&
-        movedDebris.state->raise==30&&movedDebris.state->image==(17u<<14)&&originalFigureDrawCell(*movedDebris.state)==10687,
-        "combined debris uses free movement draw-cell shift and independent16C animation");
+    need(movedDebris.state&&movedDebris.state->subX==42&&movedDebris.state->subY==40&&movedDebris.state->frame==1&&
+        movedDebris.state->raise==30&&movedDebris.state->effectDraw==0&&movedDebris.state->image==(17u<<14)&&originalFigureDrawCell(*movedDebris.state)==10687,
+        "combined debris moves by speed without changing effectDraw and selects independent16C animation");
+    auto stationaryDebris=debris;stationaryDebris.freeRemainingX=stationaryDebris.freeRemainingY=0;effectContext.figures[2]=stationaryDebris;
+    const auto stationaryResult=originalFigureFirstUpdate(stationaryDebris,effects,&effectContext);
+    need(stationaryResult.state&&stationaryResult.state->alive==1,"debris ignores free-movement arrival until animation expires");
     debris.frame=17;effectContext.figures[2]=debris;const auto expiredDebris=originalFigureFirstUpdate(debris,effects,&effectContext);
     need(expiredDebris.state&&expiredDebris.state->alive==2,"combined debris expires at nine times explicit speed");
     auto removedDebris=*expiredDebris.state;effectContext.figures[2]=removedDebris;

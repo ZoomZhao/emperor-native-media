@@ -9,7 +9,7 @@ Stage 1 requires all N = 1–5; Stage 2 requires N = 10, 25, 50, 100. Canonical 
 | zoom1 | pass | pass | — |
 | zoom2 | pass | pass* | clock-controlled N = 32, 50, 100 match |
 | zoom3 | pass | pass | — |
-| xiang1 | pass | fail | N = 77 (76 matches) |
+| xiang1 | pass | fail | first observed N = 100 (77 matches; 78–99 unscored) |
 | xiang2 | pass | pass | — |
 | xiang3 | pass | pass | — |
 
@@ -17,7 +17,7 @@ Stage 1 **6/6**; Stage 2 **5/6 with recorded farmer clocks** (default single-fra
 
 ## Current blocker
 
-`xiang1` first diverges at N = 77 (76 matches): a building destruction and its figure effects. New ruins' common fields now match: constructor `0x426E6E` clears category and supplier status; `0x4271EA` assigns the model category later. Original has 108 live type-1 effects versus 81 in the port; `0x4175E6→0x4E9620` passes figure speed as the movement count and ignores the arrival result. Trace and fix that path. Zoom2 N = 32 matches with the original two `0x766DA0` observations (131253 and 131341 ms) passed explicitly; a missing, extra or wrong-kind clock observation refuses. The known `figure-scene-test` refusal expectation awaits a user decision.
+`xiang1` now matches N = 77; N = 100 first observes a new figure/RNG mismatch (78–99 unscored). The N = 77 reference trace confirms debris remains alive when `0x4E9620` returns arrival; `0x4175E6` passes speed substeps and ignores that result. Its probed SAV is byte-identical to canonical. Zoom2 N = 32 matches with its two `0x766DA0` observations passed explicitly; a missing, extra or wrong-kind clock observation refuses. The known `figure-scene-test` refusal expectation awaits a user decision.
 
 ## Open hypotheses
 
@@ -34,4 +34,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Trace and correct xiang1 N = 77 debris movement and lifetime, then rescore with explicitly recorded farmer-clock inputs.
+Find the first xiang1 divergence after N = 77, trace its earliest original write, and rescore with recorded farmer-clock inputs.

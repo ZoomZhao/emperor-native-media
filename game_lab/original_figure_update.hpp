@@ -1142,18 +1142,19 @@ inline OriginalFigureMovement originalFigureRoam(const OriginalFigure& saved,uns
     auto candidate=context;auto result=originalFigureRoamCandidate(saved,speed,terrainFlags,candidate);
     if(result.state)context=std::move(candidate);return result;
 }
-//0x4E9620 single free step; exhaustion is tested BEFORE movement. The caller
-// handles arrival writes. Unlink/append happens even without a cell change.
+// 4E9620 unlinks once, performs up to `steps` substeps, then relinks once.
+// Exhaustion is tested before each substep and returned to the caller.
 inline std::optional<std::pair<OriginalFigure,bool>> originalFigureFreeStepCandidate(const OriginalFigure& saved,
-    OriginalFigureUpdateContext& context){
-    if(!context.cropBase)return std::nullopt;auto& local=context;auto f=saved;
-    if(f.raise)--f.raise;const bool arrived=int(f.freeRemainingX)+f.freeRemainingY<1;
-    if(!arrived){
+    OriginalFigureUpdateContext& context,unsigned steps=1){
+    if(!context.cropBase)return std::nullopt;auto& local=context;auto f=saved;bool arrived=false;
+    const auto approach=[](int16_t& value,int16_t target){if(value<target)++value;else if(value>target)--value;};
+    for(unsigned n=0;n<steps;++n){
+        if(f.raise)--f.raise;
+        if(int(f.freeRemainingX)+f.freeRemainingY<1){arrived=true;break;}
         if(f.freeAxis==1){f.freeError=originalFigureWord(int(f.freeError)+2*(f.freeError<0?int(f.freeRemainingY):int(f.freeRemainingY)-f.freeRemainingX));
             f.freeRemainingX=originalFigureWord(int(f.freeRemainingX)-1);}
         else {f.freeError=originalFigureWord(int(f.freeError)+2*(f.freeError<0?int(f.freeRemainingX):int(f.freeRemainingX)-f.freeRemainingY));
             f.freeRemainingY=originalFigureWord(int(f.freeRemainingY)-1);}
-        const auto approach=[](int16_t& value,int16_t target){if(value<target)++value;else if(value>target)--value;};
         if(f.freeAxis==2){approach(f.subY,f.freeTargetY);if(f.freeError>=0){f.freeRemainingX=originalFigureWord(int(f.freeRemainingX)-1);approach(f.subX,f.freeTargetX);}}
         else {approach(f.subX,f.freeTargetX);if(f.freeError>=0){f.freeRemainingY=originalFigureWord(int(f.freeRemainingY)-1);approach(f.subY,f.freeTargetY);}}
     }
@@ -2799,14 +2800,16 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     if(saved.type==1&&saved.effectKind==0){out.updaterVA=0x417550;out.status=OriginalFigureUpdateStatus::EffectState;
         if(!context||!saved.effectAnimation||*saved.effectAnimation<0||*saved.effectAnimation>4||
             saved.effectFlags!=2||!saved.speed||!context->visualEffectCount)return out;
-        OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;const auto moved=originalFigureFreeStepCandidate(f,local);if(!moved)return out;
-        f=moved->first;if(moved->second)f.alive=2;
+        OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+        // 4175E6 passes speed to 4E9620 and ignores its arrival result.
+        const auto moved=originalFigureFreeStepCandidate(f,local,f.speed);if(!moved)return out;
+        f=moved->first;
         const uint32_t code=*f.effectAnimation?0x2200+uint32_t(*f.effectAnimation):0x220a;
         const auto group=originalFigureImageGroup(code,archives);if(!group)return out;
-        f.frame=uint8_t(f.frame+1);f.hidden=0;f.effectDraw=1;f.raise=30;
+        f.frame=uint8_t(f.frame+1);f.raise=30;
         if(unsigned(f.frame)>=9u*f.speed)f.alive=2;
         if(f.alive==1)f.image=group->first+f.frame/f.speed;
-        f.secondaryImage=0;originalFigurePublishWrites(out,f,*context,local);return out;}
+        originalFigurePublishWrites(out,f,*context,local);return out;}
     switch(saved.type){
     case 1:break;
     case 20:return originalCartFirstUpdate(saved,archives,context,terrainFlags);
