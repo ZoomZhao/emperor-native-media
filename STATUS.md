@@ -3,8 +3,8 @@
 | Save | Stage 1/2, recorded | Stage 3 observations |
 |---|---|---|
 | zoom1 | pass | matches through N = 800 |
-| zoom2 | pass | matches N = 440; N = 450 being scored |
-| zoom3 | pass | matches N = 440*; N = 450/500 being scored |
+| zoom2 | pass | matches N = 550; N = 600 differs |
+| zoom3 | pass | matches N = 500* |
 | xiang1 | pass | N = 637 matches; N = 638 differs |
 | xiang2 | pass | N = 102 differs after unmodeled Accept |
 | xiang3 | pass | matches through N = 800 |
@@ -12,14 +12,15 @@
 Recorded Stage 1/2: **59/59** references. Default clocks: **56/59** in the
 latest run; zoom2 N = 32, 50 and 100 differ (N = 100 can vary by run).
 Stage 3 baseline at N = 1000 was **0/6**. *Zoom3 uses four observed Market
-clocks. Release 1,000-update gate is **6/6**; the last full-year gate and playback
-passed before the frame fix. Both are being rerun.
+clocks. Release 1,000- and 9,792-update gates are **6/6**; Release playback passed.
 
 ## Current blocker
 
 Both zoom saves match N = 439; the N = 440 Watchtower action-7 frame reset
 was removed to follow `0x4D3BC5`–`0x4D3CC2`, and N = 440 now matches.
-N = 450/500 checkpoints are being rescored to find the next divergence.
+Zoom2 matches N = 550 and differs at N = 600; its N = 575 reference is
+running. Zoom3 matches N = 500; its N = 550 reference and Market-clock
+probe are running to find the next boundary.
 Xiang2's treasury/accounting change follows an unmodeled player choice. The
 known figure-scene refusal expectation awaits a user decision.
 
@@ -44,4 +45,4 @@ known figure-scene refusal expectation awaits a user decision.
   recorded `0x546A45` values match through N = 500.
 - Other assumptions remain in [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).
 
-Find the next recorded divergence after N = 440; finish both gates.
+Find the earliest recorded divergence after N = 500 across both zoom saves.
