@@ -523,6 +523,12 @@ void combinedAuthored(){
     need(supplierDelivery.state&&supplierDelivery.state->action==9&&supplierDelivery.state->amount==0&&supplierDelivery.state->destinationX==4&&
         supplierDelivery.buildings->at(9).industryInput==400&&supplierDelivery.buildings->at(9).incomingFigures==0,
         "combined supplier action8 credits stock debits reservation and returns empty");
+    auto partialDelivery=carts;partialDelivery.buildings->at(9).industryInput=300;
+    delivering.routePhase=1;delivering.watchCoverage=0;partialDelivery.figures[2]=delivering;
+    const auto supplierPartial=originalFigureFirstUpdate(delivering,walkingRefs,&partialDelivery);
+    need(supplierPartial.state&&supplierPartial.state->action==6&&supplierPartial.state->amount==200&&
+        supplierPartial.state->watchCoverage==3&&supplierPartial.state->routePhase==1,
+        "partial supplier delivery writes Figure+70 and preserves the movement phase");
     auto harvest=carts;harvest.crops.emplace();harvest.buildings->at(8).type=193;harvest.buildings->at(8).cropSearchComplete=true;
     harvest.buildings->at(8).suppliers=0;harvest.buildings->at(8).harvestFarmers=1;harvest.buildings->at(8).roadX=4;
     auto& field=harvest.buildings->at(9);field.type=196;field.alive=1;field.primaryFigure=2;field.destinationEnabled=1;field.x=3;field.y=2;
@@ -2025,7 +2031,7 @@ void authored(){
             need(originalFigureRemoveArrivedWorker(cleared,context)&&!cleared.alive&&context.freeSlots.back()==cart.slot,
                 "orphan cart removal unlinks and appends its original slot to the allocator FIFO");
             auto returned=delivery;returned.type=22;returned.action=9;returned.owner=8;returned.amount=3;returned.subtype=18;
-            returned.route=0;returned.destinationX=returned.x;returned.destinationY=returned.y;
+            returned.route=0;returned.routePhase=1;returned.destinationX=returned.x;returned.destinationY=returned.y;
             context.passability->spawn.cropBase=*context.cropBase;context.buildings->at(8).primaryFigure=int16_t(returned.slot);
             context.figures[returned.slot]=returned;context.modelSpeeds[22]=6;
             auto partialReturn=context;partialReturn.buildings->at(8).storage=
@@ -2033,7 +2039,7 @@ void authored(){
             partialReturn.goods->warehouse[18]=399;
             const auto partialAccepted=originalFigureFirstUpdate(returned,refs,&partialReturn,0xc0);
             need(partialAccepted.state&&partialAccepted.state->alive==1&&partialAccepted.state->action==6&&
-                partialAccepted.state->amount==2&&partialAccepted.state->routePhase==3&&partialAccepted.state->counter==0&&
+                partialAccepted.state->amount==2&&partialAccepted.state->watchCoverage==3&&partialAccepted.state->routePhase==1&&partialAccepted.state->counter==0&&
                 partialAccepted.buildings->at(8).storage->back().amount==400&&partialAccepted.goods->warehouse[18]==400&&
                 partialReturn.buildings->at(8).storage->back().amount==399&&partialReturn.figures.at(returned.slot).amount==3,
                 "type22 partial home acceptance keeps the remainder and returns to search on a private candidate");

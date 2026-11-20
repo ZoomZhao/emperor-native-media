@@ -1569,7 +1569,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             b.incomingFigures=originalFigureWord(int(b.incomingFigures)-1);
             f.amount=originalFigureWord(int(f.amount)-accepted);f.counter=0;
             if(!f.amount){f.action=9;f.destinationX=f.homeX;f.destinationY=f.homeY;}
-            else {f.action=6;f.routePhase=3;}}
+            else {f.action=6;f.watchCoverage=3;}} //4D16FC writes Figure+70.
     }else if(f.type==19&&f.action==6){if(!context->buildings)return out;const auto owner=context->buildings->find(size_t(f.owner));
         if(owner==context->buildings->end()||owner->second.alive!=1||!(terrainFlags&0x40)||
             (terrainFlags&(0x100|0x800|0x80000|0x10004)))return out;
@@ -1668,7 +1668,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             if(owner==local.buildings->end())return out;
             if(f.amount){const auto delivered=originalFigureWarehouseDeliver(owner->second,f.subtype,unsigned(uint16_t(f.amount)),*local.goods);
                 if(!delivered)return out;
-                if(*delivered!=unsigned(uint16_t(f.amount))){f.amount=originalFigureWord(int(f.amount)-int(*delivered));f.action=6;f.routePhase=3;f.counter=0;}
+                if(*delivered!=unsigned(uint16_t(f.amount))){f.amount=originalFigureWord(int(f.amount)-int(*delivered));f.action=6;f.watchCoverage=3;f.counter=0;} //4D1782 writes Figure+70.
                 else {f.amount=0;f.alive=2;}}
             else f.alive=2;}
         else if(f.type==22&&f.action==9&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
