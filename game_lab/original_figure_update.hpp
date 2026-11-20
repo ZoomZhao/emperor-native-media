@@ -2087,9 +2087,6 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
             for(unsigned attempt=0;attempt<6&&!c.freeSlots.empty();++attempt){const auto candidate=c.freeSlots.front();c.freeSlots.erase(c.freeSlots.begin());
                 if(attempt==5)break;if(candidate&&candidate<2000&&!c.figures.at(candidate).alive){slot=candidate;break;}}
             if(!slot)return OriginalMarketPickup::Unsupported;
-            uint32_t clock=0;if(c.marketClockReads){if(c.marketClockCursor>=c.marketClockReads->size())return OriginalMarketPickup::ClockMismatch;
-                clock=c.marketClockReads->at(c.marketClockCursor++);}
-            else if(c.marketClockSample)clock=c.marketClockSample();else return OriginalMarketPickup::ClockMismatch;
             OriginalFigure companion;companion.slot=slot;companion.type=25;companion.alive=1;companion.progress=20;
             companion.x=companion.priorX=companion.homeX=companion.destinationX=f.x;
             companion.y=companion.priorY=companion.homeY=companion.destinationY=f.y;companion.cell=f.cell;
@@ -2097,6 +2094,10 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
             companion.owner=f.owner;companion.leaderLink=int16_t(leader);companion.resource=28;companion.subtype=2;
             companion.allocationSerial=uint16_t((*c.services->allocationSerial)++);
             companion.allocationPhase=companion.allocationPhaseCopy=uint8_t(originalFigureRandomNext(*c.services)&3);
+            //546A40 samples after the allocation and its constructor RNG.
+            uint32_t clock=0;if(c.marketClockReads){if(c.marketClockCursor>=c.marketClockReads->size())return OriginalMarketPickup::ClockMismatch;
+                clock=c.marketClockReads->at(c.marketClockCursor++);}
+            else if(c.marketClockSample)clock=c.marketClockSample();else return OriginalMarketPickup::ClockMismatch;
             const uint32_t seed=clock+uint32_t(leader+slot)*16u;
             companion.variant=int16_t(((seed*1664525u+1013904223u)>>4)%5);
             auto& speech=c.speechCounters->at(260);const uint32_t next=uint32_t(speech)+1u;
@@ -3059,10 +3060,12 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
     }else if(f.type==19||f.type==22){ //4C8D4C primary cleanup;zero cargo bypasses delivery counts.
         if(f.amount||!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end()||
-            (f.type==22?owner->second.type!=0x36:(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b)))return false;
-        if(f.type==19&&owner->second.primaryFigure!=int(f.slot))return false; //uncited industrial secondary cleanup remains refused.
+            (f.type==22?owner->second.type!=0x36:(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&
+                owner->second.type!=0xc0&&owner->second.type!=0xc1)))return false;
+        const bool farm=owner->second.type==0xc0||owner->second.type==0xc1;
+        if(f.type==19&&!farm&&owner->second.primaryFigure!=int(f.slot))return false; //uncited industrial secondary cleanup remains refused.
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
-        else if(f.type==22&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
+        else if((f.type==22||farm)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
         //4C8DB4..DF8 does not clear embedded6A.5D63FA/5D6401 validates
         //that supplier link on the next phase31 hook before allocating again.
     }else if(f.type==24){ //4C8DFA: stall has no embedded industrial link.
