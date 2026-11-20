@@ -770,6 +770,12 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                     model->second[0]==6&&otherModel->second[0]>=0&&otherModel->second[0]<=2)continue; //4E53DE/4E54D0: row6,columns0..2=0.
                 const auto ordinary=[](unsigned type){switch(type){case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 26:
                     case 28:case 29:case 30:case 34:case 35:case 36:case 39:case 40:case 45:case 47:return true;default:return false;}};
+                // The same zero relation applies to every ordinary type in
+                // these categories, not only worker11 and Hunter40. Neither
+                // side has a special-pair callback at 4E5958.
+                if(model!=context.models.end()&&otherModel!=context.models.end()&&
+                    ((next.type==76&&ordinary(other.type)&&model->second[0]==6&&otherModel->second[0]>=0&&otherModel->second[0]<=2)||
+                     (ordinary(next.type)&&other.type==76&&model->second[0]>=1&&model->second[0]<=2&&otherModel->second[0]==6)))continue;
                 //84E578+12*category+other: rows1/2 columns0/1/2 are0.
                 // These types have none of4E57A0's special-pair callbacks or
                 //4E5340's animal qualifications; zero relation has no writes.
