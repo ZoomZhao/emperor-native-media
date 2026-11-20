@@ -2268,7 +2268,8 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
             if(*context->services->fireCount>0){f.searchCounter=uint8_t(f.searchCounter+1);
                 if(f.searchCounter>=20){out.status=OriginalFigureUpdateStatus::InspectorFireSearch;return out;}}
             if(f.roamSteps>=f.roamLimit){ //4CD41A..48D still performs this call's roam step after choosing the owner road.
-                if(!owner->second.roadAccess)f.alive=2;
+                const auto road=originalFigureMusicRoad(owner->second,local);if(!road)return out;
+                if(!*road)f.alive=2;
                 else {f.action=9;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;
                     if(f.route>0){if(f.route>=1000||!local.services)return out;
                         if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}}

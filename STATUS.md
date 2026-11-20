@@ -17,7 +17,7 @@ Stage 1 **6/6**; Stage 2 **6/6 with recorded farmer clocks** (default single-fra
 
 ## Current blocker
 
-With default single-frame clock inputs, `zoom2` first observes a mismatch at N = 32 (`variant`, images and state); original farmer allocations use separately sampled `0x766DA0` values. Its recorded-clock N = 32, 50 and 100 match. Stage 3 (N = 1000 fidelity) is not yet scored. For `xiang1`, action-18 dispatch goes through `0x59F5DE` in update 86 rather than entering action 31. Later, `0x5E3400→0x4E5BEA` permits a second projectile to hit an action-10 pheasant, `0x4E542E` rejects combat with a zero-attack projectile, and `0x5E6326` skips impact when a hunter is its own projectile’s first candidate. The 1,000- and 9,792-update run gates are both 6/6; Release playback passes. A prior zoom2 run refused at N = 1123 before the self-candidate correction. The known `figure-scene-test` refusal expectation awaits a user decision.
+With default single-frame clock inputs, `zoom2` first observes a mismatch at N = 32 (`variant`, images and state); original farmer allocations use separately sampled `0x766DA0` values. Its recorded-clock N = 32, 50 and 100 match. Stage 3 checkpoint scoring is in progress. Zoom3 N = 135 now matches: inspector action 8 queries live roads at `0x4BA580`/`0x4CD466` and enters action 9 at `0x4CD479`; the `0x46965E` cell link also matches. Xiang2 N = 102 accounting and treasury differ after a scratch Accept choice that the port does not model. For `xiang1`, action-18 dispatch goes through `0x59F5DE` in update 86 rather than entering action 31. Later, `0x5E3400→0x4E5BEA` permits a second projectile to hit an action-10 pheasant, `0x4E542E` rejects combat with a zero-attack projectile, and `0x5E6326` skips impact when a hunter is its own projectile’s first candidate. The 1,000- and 9,792-update run gates are both 6/6; Release playback passes. A prior zoom2 run refused at N = 1123 before the self-candidate correction. The known `figure-scene-test` refusal expectation awaits a user decision.
 
 ## Open hypotheses
 
@@ -34,4 +34,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Resolve default-clock zoom2 or establish the next Stage 3 divergence using canonical recorded inputs.
+Resolve default-clock zoom2 per-allocation clock sampling, then continue at the next recorded-clock Stage 3 divergence.

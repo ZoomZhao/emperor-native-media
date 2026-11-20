@@ -1378,12 +1378,15 @@ void authored(){
         inspector.searchCounter=19;context.services->fireCount=-1;
         need(originalFigureFirstUpdate(inspector,refs,&context,0xc0).state->searchCounter==19,
             "negative serialized fire count uses the signed less-than-one early return");
-        context.buildings->at(8).roadAccess=1;context.buildings->at(8).roadX=9;context.buildings->at(8).roadY=6;
+        context.buildings->at(8).roadAccess=0;context.buildings->at(8).roadX=9;context.buildings->at(8).roadY=6;
+        context.buildings->at(8).x=2;context.buildings->at(8).y=3;context.buildings->at(8).size=1;
+        context.cropBase=8627;context.activeSide=84;context.terrain.assign(51984,0);
+        context.buildingOwners.assign(51984,0);context.terrain[8627+3*228+2]=0x40;
         inspector.route=3;inspector.roamSteps=3840;context.services->routeOwners[3]=int16_t(inspector.slot);
         const auto expiredRoam=originalFigureFirstUpdate(inspector,refs,&context,0xc0);
         need(expiredRoam.state&&expiredRoam.state->action==9&&expiredRoam.state->roamSteps==3848&&expiredRoam.state->progress==8&&
             expiredRoam.state->destinationX==9&&expiredRoam.state->route==0&&expiredRoam.services->routeOwners[3]==0,
-            "Inspector exact roam limit chooses owner road then performs final same-call roam step and reciprocal route release");
+            "Inspector queries current road despite stale cached access, then roams and releases its route");
         auto marketWalker=inspector;marketWalker.type=23;marketWalker.action=1;marketWalker.roamSteps=3840;marketWalker.route=3;
         context.models[23]={};context.models[23][15]=40;context.modelSpeeds[23]=6;
         auto& marketOwner=context.buildings->at(8);marketOwner.type=0x3b;marketOwner.size=1;marketOwner.x=2;marketOwner.y=3;marketOwner.marketGoods=10;
