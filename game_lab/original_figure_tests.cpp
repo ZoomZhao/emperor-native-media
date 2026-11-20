@@ -874,6 +874,13 @@ void authored(){
         const auto creationOrder=originalFigureFirstUpdate(bird,supplied,&*context);
         need(creationOrder.state&&creationOrder.state->herdTarget==1&&creationOrder.state->herdDistance==25,
             "herd search returns the recorded animal-vector ordinal rather than sorted pool order");
+        context->animalRegistry=std::vector<size_t>{4,2};
+        const auto farther=originalFigureFirstUpdate(bird,supplied,&*context);
+        need(farther.state&&farther.state->herdTarget==1&&farther.state->herdDistance==25,
+            "herd search retains a nonzero nearest ordinal at distance13 through the full scan");
+        context->figures.at(2).x=17;
+        need(originalFigureFirstUpdate(bird,supplied,&*context).state->herdDistance==100,
+            "herd search excludes candidates beyond distance16");
         context->animalRegistry.reset();need(originalFigureFirstUpdate(bird,supplied,&*context).status==OriginalFigureUpdateStatus::PheasantContext,
             "an unbound animal registry refuses once a new animal exists");context->allocatedSlots.clear();context->figures.erase(1);
         context->figures.at(6).action=4;

@@ -2821,19 +2821,20 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
     f.projectileTargetHeight=100;f.projectileEndHeight=0;
     //0x59E670 preserves a valid target INCLUDING self. Search0x59DBD0 excludes
     // self, visits the process animal vector, and returns the
-    // first<=12 (early threshold16). Its output is the VECTOR ORDINAL, which
+    // nearest<=16, stopping early at <=12. Its output is the VECTOR ORDINAL, which
     //0x59E773 then uses as a pool slot, even0. Preserve that original quirk.
     const auto* target=linked(f.herdTarget);bool herdQualified=true;
     if(!f.herdTarget||!target||!target->alive||target->action==4||target->type!=76||distance(*target)>12){
         f.herdTarget=0;f.herdDistance=100;herdQualified=false;
-        uint32_t ordinal=0;
+        uint32_t ordinal=0,chosen=0;int nearest=16;bool found=false;
         for(size_t slot:originalFigureAnimalSlots(*context)){const auto entry=context->figures.find(slot);if(entry==context->figures.end()){out.status=OriginalFigureUpdateStatus::PheasantContext;return out;}const auto& candidate=entry->second;
-            if(candidate.slot!=f.slot&&candidate.alive&&candidate.type==76&&candidate.action!=4&&distance(candidate)<=12){
-                const auto* reread=linked(ordinal);
-                if(!reread){out.status=OriginalFigureUpdateStatus::PheasantContext;return out;}
-                f.herdTarget=ordinal;f.herdDistance=uint32_t(distance(*reread));herdQualified=true;break;}
+            if(candidate.slot!=f.slot&&candidate.alive&&candidate.type==76&&candidate.action!=4&&distance(candidate)<=nearest){
+                nearest=distance(candidate);chosen=ordinal;if(nearest<=12){found=true;break;}}
             ++ordinal;
         }
+        found|=chosen!=0; //59DCB9 reports a nonzero ordinal after the full scan.
+        if(found){const auto* reread=linked(chosen);if(!reread){out.status=OriginalFigureUpdateStatus::PheasantContext;return out;}
+            f.herdTarget=chosen;f.herdDistance=uint32_t(distance(*reread));herdQualified=true;}
     }
     //0x59E350 is side-effect-free false for this class:virtual+1AC=0x413A00.
     //0x59EBD0's read-only spawn proximity result is unused by actions31/32.
