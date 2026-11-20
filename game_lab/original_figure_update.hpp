@@ -986,6 +986,10 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
             if(sector>=0&&shadows[size_t(sector)]&&std::abs(dx)+std::abs(dy)>shadows[size_t(sector)])continue;
             if(inspector){auto* target=&h;size_t targetSlot=slot;unsigned hops=0;
                 while(target->parent>0){auto parent=context.buildings->find(size_t(target->parent));if(parent==context.buildings->end()||++hops>=500)return false;targetSlot=parent->first;target=&parent->second;}
+                if(target->type==0x3e||target->type==0x42||target->type==0x43){ //4B38C0->490700 redirects a stall to its Market.
+                    const auto link=context.stallParents.find(targetSlot);if(link==context.stallParents.end())return false;
+                    auto parent=context.buildings->find(link->second);if(parent==context.buildings->end()||parent->second.type!=0x3b)return false;
+                    targetSlot=parent->first;target=&parent->second;}
                 if(target->type==0x47){if(!target->inspectorParent)return false;auto parent=context.buildings->find(*target->inspectorParent);
                     if(parent==context.buildings->end())return false;targetSlot=parent->first;target=&parent->second;}
                 //4B3930's ordinary identity branch; unported monument parent chains refuse.

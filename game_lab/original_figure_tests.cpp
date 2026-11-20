@@ -2801,6 +2801,14 @@ void authored(){
         inspector.watchCoverage=60;const auto inspectedAgain=originalFigureRoam(inspector,6,0x80,context);
         need(inspectedAgain.state&&inspectedAgain.state->watchCoverage==50&&context.inspectorMaximum==std::array<int32_t,2>{25,40}&&
             context.buildings->at(8).damageRisk==0,"Inspector maxima persist while figure coverage decays by10");
+        {auto stall=context;stall.buildings->at(8).type=66;stall.buildings->at(8).fireRisk=90;
+            auto& market=(*stall.buildings)[12];market.type=59;market.fireRisk=25;market.damageRisk=40;
+            stall.stallParents[8]=12;stall.inspectorMaximum=std::array<int32_t,2>{0,0};
+            need(originalFigureEntertainmentSegment(inspector,stall)&&stall.buildings->at(12).fireRisk==0&&
+                stall.buildings->at(12).damageRisk==7&&stall.buildings->at(8).fireRisk==90,
+                "inspector redirects each stall-cell visit to its parent Market before reducing risk");
+            auto missing=stall;missing.stallParents.clear();
+            need(!originalFigureEntertainmentSegment(inspector,missing),"inspector withholds a stall visit when its parent is missing");}
         context.buildings->at(9).type=0xd6;context.buildings->at(9).shrineReligion=2;context.buildings->at(9).shrineElite=0;
         context.buildings->at(8).religion=std::array<uint8_t,4>{1,2,3,4};auto priest=entertainer;priest.type=35;
         const auto blessed=originalFigureRoam(priest,6,0x80,context);
