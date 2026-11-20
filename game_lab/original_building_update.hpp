@@ -514,7 +514,7 @@ struct OriginalBuildingUpdateContext {
         std::optional<int32_t> previousSentiment;
         int32_t monthlyFoodConsumed=0; //Population7+2BCC, wire11193; 5187ED
         int32_t debtMonths=0,monthlyTimerActive=0,monthlyTimerRemaining=0; //Population7 wire11444/11149/11153
-        int32_t sentimentTaxable=0,sentimentShortages=0,sentimentReason=0;
+        int32_t sentimentTaxable=0,sentimentShortages=0,sentimentReason=0,sentimentEventAdjustment=0;
         std::optional<int32_t> sentimentHouseRating;
         std::optional<int32_t> sentimentBuildingPercent;
         bool sentimentNoticeDirty=false;
@@ -2253,10 +2253,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingSentimentStep(OriginalBuild
     if(old<41&&score<0)score=std::min(0,originalBuildingAdd32(score,drift));
     else if(old>=61&&score>=0)score=std::max(0,originalBuildingAdd32(score,drift));
     l.sentiment=std::clamp(originalBuildingAdd32(old,score),0,100);
-    // HYPOTHESIS(sentiment-reason-multiplier): the 5913E0 floating-point
-    // contribution does not become the worst notice reason. This changes the
-    // notice attribution only; it is not part of the sentiment sum.
-    int worst=0;for(const auto& row:std::array<std::pair<int,int>,7>{{{house,1},{unemployment,2},{tax,3},{*wage,4},{shortage,5},{building,7},{well,8}}})
+    // 5913E0 rounds the saved event adjustment divided by12 upward, then
+    // compares it before building/well; ties retain the earlier reason.
+    const int eventReason=int(std::ceil(double(l.sentimentEventAdjustment)*(1.0/12.0)));
+    int worst=0;for(const auto& row:std::array<std::pair<int,int>,8>{{{house,1},{unemployment,2},{tax,3},{*wage,4},{shortage,5},{eventReason,6},{building,7},{well,8}}})
         if(row.first<worst){worst=row.first;l.sentimentReason=row.second;}
     // Both names refer to Population7+2BB4 (wire11177).
     if(c.accounting)c.accounting->festivalCount=l.sentimentReason;
@@ -2955,7 +2955,7 @@ inline bool originalBuildingSavedCityContext(const std::vector<uint8_t>& data,si
     l.sentimentReached350=data[p+11266];l.previousSentiment=value(11173);
     l.monthlyFoodConsumed=value(11193);
     l.debtMonths=value(11444);l.monthlyTimerActive=value(11149);l.monthlyTimerRemaining=value(11153);
-    l.sentimentTaxable=value(10454);l.sentimentShortages=value(11448);l.sentimentReason=value(11177);
+    l.sentimentTaxable=value(10454);l.sentimentShortages=value(11448);l.sentimentReason=value(11177);l.sentimentEventAdjustment=value(11157);
     l.outRemainder=value(9762);l.inRemainder=value(9766);l.averagePopulation=value(9778);l.populationSum=value(9782);l.sampleCount=value(9790);
     l.statisticsPending=value(9794);l.growthCursor=value(9798);l.deathCursor=detail::i16(data.data()+p+9802);l.lastPopulationDelta=value(9774);l.excessDepartureTotal=value(9770);
     l.arrivals=value(9806);l.departures=value(9810);

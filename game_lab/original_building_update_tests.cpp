@@ -1038,6 +1038,11 @@ void authored(){
     taxSentiment.labor->sentimentReached350=1;
     need(taxTable&&originalBuildingSentimentStep(taxSentiment)==OriginalBuildingUpdateBlocker::None&&taxSentiment.labor->sentiment==61,
          "saved tax model selects nearest rate and difficulty contribution before applying sentiment");
+    auto eventSentiment=strictSentiment;eventSentiment.sentimentHypotheses=true;eventSentiment.accounting.emplace();
+    eventSentiment.labor->sentimentEventAdjustment=-120;
+    need(originalBuildingSentimentStep(eventSentiment)==OriginalBuildingUpdateBlocker::None&&
+        eventSentiment.labor->sentimentReason==6&&eventSentiment.accounting->festivalCount==6,
+        "saved event adjustment participates in worst sentiment reason before buildings");
     need(!originalBuildingSentimentTaxTable("{0,0,0,0,0,0}"),"incomplete tax model is unavailable rather than padded");
     need(originalBuildingCycleTailStep(part3)==OriginalBuildingUpdateBlocker::None&&part3.notificationEffects.back()==0xd6,"part3 rating147 needs no unused previous-rating premise");
     part3=tailContext;part3.monthPart=2;part3.cycleTail->currentHealthRating=151;
