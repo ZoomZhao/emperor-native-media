@@ -5,8 +5,8 @@
 | Save | Stage 1 | Stage 2, recorded | Recorded Stage 3 observations |
 |---|---|---|---|
 | zoom1 | pass | pass | matches through N = 800 |
-| zoom2 | pass | pass | matches N = 400; N = 450 differs |
-| zoom3 | pass | pass | matches N = 400*; N = 450 differs |
+| zoom2 | pass | pass | matches N = 425; N = 450 differs |
+| zoom3 | pass | pass | matches N = 400*; N = 425 differs |
 | xiang1 | pass | pass | matches N = 637; N = 638 differs |
 | xiang2 | pass | pass | N = 102 differs after unmodeled Accept |
 | xiang3 | pass | pass | matches through N = 800 |
@@ -22,8 +22,8 @@ Zoom2 N = 358 herd search admits the nearest bird within 16 and stops
 early at 12 (`0x59DBD0`–`0x59DCC5`); N = 400 matches. Zoom3 update-389
 walker allocation uses `0x48B980→0x4189A0` for a 200–249 countdown;
 N = 400 matches with four recorded Market clocks. Both saves differ by
-N = 450 for both saves, including four observed zoom3 Market clocks.
-Further references are needed to find the first divergence in updates 401–450.
+N = 425 for zoom3 (sentiment reason 7 vs 6) with four observed Market
+clocks; zoom2 matches N = 425 and diverges by N = 450. Trace zoom3 first.
 The N = 8701 crop-bay refusal was fixed (`0x4C4C65`–`0x4C4DBA`).
 The N = 1108 farm-carrier refusal was fixed: `0x4C8DB4`/`0x4C8DC8`
 leave unrelated owner links intact; a full-year run then passed.
@@ -52,4 +52,4 @@ The known figure-scene refusal expectation awaits a user decision.
   time; four recorded `0x546A45` values matched the N = 350 reference.
 - Other open assumptions and verification steps remain in [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).
 
-Locate the earliest recorded divergence in updates 401–450.
+Trace the zoom3 sentiment reason after N = 400; verify the first write.
