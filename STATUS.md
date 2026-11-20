@@ -3,24 +3,26 @@
 | Save | Stage 1/2, recorded | Stage 3 observations |
 |---|---|---|
 | zoom1 | pass | matches through N = 800 |
-| zoom2 | pass | matches N = 550; N = 600 differs |
-| zoom3 | pass | matches N = 550*; N = 600 differs |
+| zoom2 | pass | matches N = 550; N = 575 differs |
+| zoom3 | pass | matches N = 550*; N = 575 differs* |
 | xiang1 | pass | N = 637 matches; N = 638 differs |
 | xiang2 | pass | N = 102 differs after unmodeled Accept |
 | xiang3 | pass | matches through N = 800 |
 
 Recorded Stage 1/2: **59/59** references. Default clocks: **56/59** in the
 latest run; zoom2 N = 32, 50 and 100 differ (results vary by run).
-Stage 3 baseline at N = 1000 was **0/6**. *Zoom3 uses four observed Market
-clocks. Release 1,000-update gate is **6/6**; full-year and playback passed
+Stage 3 baseline at N = 1000 was **0/6**. *Zoom3 uses four Market clocks
+observed through N = 550; the N = 575 observation is provisional. Release
+1,000-update gate is **6/6**; full-year and playback passed
 before the latest fix.
 
 ## Current blocker
 
 Both zoom saves match N = 439; the N = 440 Watchtower action-7 frame reset
 was removed to follow `0x4D3BC5`–`0x4D3CC2`, and N = 440 now matches.
-Both zoom saves match N = 550 and differ at N = 600. Rehousing subtracts
-excess departures at `0x4CB1F4→0x591930` (confirmed N = 503). Inspector
+Both zoom saves match N = 550 and differ at N = 575 in Watchtower state
+and RNG. N = 562 references are running to find the first divergence.
+Rehousing subtracts excess departures at `0x4CB1F4→0x591930` (confirmed N = 503). Inspector
 stall visits now redirect at `0x4B38C0→0x490700` (N = 549 trace); earlier
 N = 502/503 and N = 548/549 references are being scored.
 Xiang2's treasury/accounting change follows an unmodeled player choice. The
