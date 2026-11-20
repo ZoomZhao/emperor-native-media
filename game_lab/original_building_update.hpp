@@ -1143,9 +1143,22 @@ inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildi
     //4C4B90 iterates saved bays after both farmer passes. A live cart
     //returns at the first bay below400;stocked bays require cart creation.
     if(type==193){if(!i.cropBays)return OriginalBuildingUpdateBlocker::MissingContext;
-        for(const auto& bay:*i.cropBays){const auto present=originalBuildingHookFigure(i.primaryFigure,19,s.building.slot,c);if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
+        for(auto& bay:*i.cropBays){const auto present=originalBuildingHookFigure(i.primaryFigure,19,s.building.slot,c);if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
             if(*present&&bay.amount<400)break;
-            if(bay.resource&&bay.amount>=100)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}
+            if(!bay.resource||bay.amount<100)continue;
+            if(!c.industryCarts||!*c.industryCarts)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+            if(!c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot)||bay.resource>=36)return OriginalBuildingUpdateBlocker::MissingContext;
+            const uint32_t debit=bay.amount>=400?400:100;const uint32_t amount=i.upgrade?std::max(400u,debit*4):debit;
+            i.upgrade=0; //4C4CA9..CC clears before attempting allocation.
+            const auto& road=c.poolHookRoadAccess->at(s.building.slot);
+            const auto allocated=originalBuildingAllocateService(c,19,i.faction,road.x,road.y,4);
+            if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;if(!*allocated)continue;
+            auto& f=c.figures->at(*allocated);f.action=6;f.subtype=uint8_t(bay.resource);bay.amount-=debit;
+            if(!bay.amount)bay.resource=0;f.owner=int16_t(s.building.slot);i.primaryFigure=int16_t(*allocated);
+            f.counter=30;f.amount=int16_t(amount);
+            if(f.subtype==10||f.subtype==18||f.subtype==20)f.action=17;
+            else if(f.subtype==11||(f.subtype>=14&&f.subtype<=17)||f.subtype==21||f.subtype==23||(f.subtype>=25&&f.subtype<=27))f.action=21;
+        }
         ++c.cropDispatchCalls;return OriginalBuildingUpdateBlocker::None;}
     {const auto present=originalBuildingHookFigure(i.primaryFigure,19,s.building.slot,c);if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
         if((!*present&&i.stock>99)||i.stock>399)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}

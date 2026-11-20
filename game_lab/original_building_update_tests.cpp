@@ -852,6 +852,12 @@ void authored(){
     for(auto& bay:*multi.inputs.cropBays)bay={1,99,400};cropBayContext.buildings->emplace(7,multi.building);cropBayContext.buildingInputs->emplace(7,multi.inputs);cropBayContext.employmentModel=OriginalBuildingEmployment{{193,8}};
     need(originalBuildingCropDispatch(multi,cropBayContext,100)==OriginalBuildingUpdateBlocker::None,"all five crop bays below100 close without cart allocation");
     multi.inputs.cropBays->at(4).amount=100;need(originalBuildingCropDispatch(multi,cropBayContext,100)==OriginalBuildingUpdateBlocker::BuildingVirtual20,"fifth crop bay at100 reaches named positive cart boundary");
+    cropBayContext.industryCarts=true;cropBayContext.figureSpeechCounts->at(254)=3;cropBayContext.freeFigureSlots={19};
+    need(originalBuildingCropDispatch(multi,cropBayContext,100)==OriginalBuildingUpdateBlocker::None&&
+        multi.inputs.primaryFigure==19&&multi.inputs.cropBays->at(4).amount==0&&multi.inputs.cropBays->at(4).resource==0&&
+        cropBayContext.figures->at(19).type==19&&cropBayContext.figures->at(19).owner==7&&
+        cropBayContext.figures->at(19).subtype==1&&cropBayContext.figures->at(19).amount==100,
+        "stocked multi-crop bay dispatches a carrier and consumes its selected 100 units");
     //Ordinary house failure delays,goods consumption,and supported conversion.
     {auto vacant=house;vacant.building.type=2;vacant.inputs.alive=1;vacant.inputs.model=7;vacant.inputs.residents=0;vacant.inputs.house->fill(0);
         need(originalBuildingLoadVacantHouse(vacant)&&vacant.building.type==3&&vacant.inputs.model==0,
