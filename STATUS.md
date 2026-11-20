@@ -4,7 +4,7 @@
 |---|---|---|
 | zoom1 | pass | matches through N = 800 |
 | zoom2 | pass | matches N = 550; N = 600 differs |
-| zoom3 | pass | matches N = 500* |
+| zoom3 | pass | matches N = 500*; N = 550 differs* |
 | xiang1 | pass | N = 637 matches; N = 638 differs |
 | xiang2 | pass | N = 102 differs after unmodeled Accept |
 | xiang3 | pass | matches through N = 800 |
@@ -18,9 +18,9 @@ clocks. Release 1,000- and 9,792-update gates are **6/6**; Release playback pass
 
 Both zoom saves match N = 439; the N = 440 Watchtower action-7 frame reset
 was removed to follow `0x4D3BC5`–`0x4D3CC2`, and N = 440 now matches.
-Zoom2 matches N = 550 and differs at N = 600; its N = 575 reference is
-running. Zoom3 matches N = 500; its N = 550 reference and Market-clock
-probe are running to find the next boundary.
+Zoom2 matches N = 550 and differs at N = 600. Zoom3 matches N = 500;
+N = 550 differs in building state and excess departures, with a matching
+RNG and figures. Its N = 525 reference is running to find the boundary.
 Xiang2's treasury/accounting change follows an unmodeled player choice. The
 known figure-scene refusal expectation awaits a user decision.
 
@@ -45,4 +45,4 @@ known figure-scene refusal expectation awaits a user decision.
   recorded `0x546A45` values match through N = 500.
 - Other assumptions remain in [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).
 
-Find the earliest recorded divergence after N = 500 across both zoom saves.
+Find zoom3’s first recorded divergence after N = 500 and trace its writes.
