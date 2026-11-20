@@ -777,6 +777,15 @@ void authored(){
             "fresh zeroed figure heap does not inherit the replaced slot payload");
         zeroHeap.freshFigureHeapZero.reset();const auto unknownHeap=originalBuildingStateAfterUpdates(hold,zeroHeap,1);
         need(!unknownHeap.state&&!unknownHeap.context,"missing figure heap policy refuses allocation");}
+    {auto observedClock=cropContext;observedClock.wallClock=0;
+        observedClock.farmerClockReads=std::vector<std::pair<uint8_t,uint32_t>>{{2,1000}};
+        const auto observed=originalBuildingStateAfterUpdates(hold,observedClock,1);
+        need(observed.state&&observed.context->figures->at(19).variant==1&&observed.context->farmerClockCursor==1,
+            "harvest farmer consumes its own observed clock instead of the frame time");
+        observedClock.farmerClockReads->at(0).first=1;
+        const auto wrongTask=originalBuildingStateAfterUpdates(hold,observedClock,1);
+        need(!wrongTask.state&&wrongTask.blocker==OriginalBuildingUpdateBlocker::FarmerWallClock,
+            "farmer clock observation for another task refuses");}
     auto farmers=originalBuildingStateAfterUpdates(hold,cropContext,1);
     need(farmers.state&&farmers.state->inputs.cropWorkers->at(0)==4&&farmers.context->allocatedFigures==std::vector<size_t>{19}&&farmers.context->figures->at(19).action==10&&farmers.context->figures->at(19).stationary==2&&farmers.context->farmerTasks.at(19)==2,"harvest staffing allocates one missing farmer and writes its saved task byte");
     need(farmers.context->buildingInputs->at(8).primaryFigure==19&&farmers.context->buildingInputs->at(9).primaryFigure==19&&farmers.context->buildingInputs->at(10).primaryFigure==19&&farmers.context->buildingInputs->at(11).primaryFigure==19,"farmer grouping assigns skipped candidates to the latest allocated farmer");

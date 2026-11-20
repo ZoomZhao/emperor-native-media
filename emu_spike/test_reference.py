@@ -79,6 +79,12 @@ class ReferenceRunTests(unittest.TestCase):
             (saves[1].parents[3] / "run.log").write_text("UPDATE 1 wall=2 guest_ms=43\n")
             with self.assertRaisesRegex(RuntimeError, "update-clock mismatch"):
                 recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")
+            (saves[0].parents[3] / "run.log").write_text(
+                "UPDATE 1 wall=1 guest_ms=42\nFARM_CLOCK update=1 address=4c3b8c value=100\n")
+            (saves[1].parents[3] / "run.log").write_text(
+                "UPDATE 1 wall=2 guest_ms=42\nFARM_CLOCK update=1 address=4c3b8c value=101\n")
+            with self.assertRaisesRegex(RuntimeError, "farmer-clock mismatch"):
+                recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")
             saves[1].write_bytes(b"different")
             with self.assertRaisesRegex(RuntimeError, "SAV mismatch"):
                 recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")

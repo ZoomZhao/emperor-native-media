@@ -423,6 +423,9 @@ struct OriginalBuildingUpdateContext {
     std::optional<std::array<OriginalBuildingFormation,100>> formations;
     std::optional<std::vector<OriginalFigure>> figures;
     std::optional<bool> freshFigureHeapZero=false; //explicit heap policy; unset refuses allocation
+    // Per-call 766DA0 observations for one replay frame; cleared before commit.
+    std::optional<std::vector<std::pair<uint8_t,uint32_t>>> farmerClockReads;
+    size_t farmerClockCursor=0;
     std::vector<OriginalKernelAllocation> allocationEvents; // host identity events, not original gameplay inputs
     std::optional<std::map<unsigned,std::array<int32_t,18>>> figureModels;
     std::optional<std::map<size_t,uint8_t>> figureStationary;
@@ -1097,11 +1100,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildi
             const auto allocated=originalBuildingAllocateService(c,26,i.faction,i.roadX,i.roadY,0);if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;if(!*allocated)continue;
             //766DA0 follows successful allocation;an exhausted FIFO consumes
             //no wall time. The public copied-context API keeps refusal atomic.
-            if(!c.wallClock)return OriginalBuildingUpdateBlocker::FarmerWallClock;
+            std::optional<uint32_t> farmerClock=c.wallClock;
+            if(c.farmerClockReads){if(c.farmerClockCursor>=c.farmerClockReads->size()||
+                    c.farmerClockReads->at(c.farmerClockCursor).first!=uint8_t(pass?1:2))return OriginalBuildingUpdateBlocker::FarmerWallClock;
+                farmerClock=c.farmerClockReads->at(c.farmerClockCursor++).second;}
+            if(!farmerClock)return OriginalBuildingUpdateBlocker::FarmerWallClock;
             const size_t farmer=*allocated;previousFarmer=farmer;auto& f=c.figures->at(farmer);f.action=pass?6:10;f.owner=int16_t(s.building.slot);f.counter=originalBuildingSignedWord(uint16_t(group*10));
             f.stationary=uint8_t(pass?1:2); //4C38A9/4C3B73 write Figure+89.
             c.farmerTasks[farmer]=uint8_t(pass?1:2);
-            const uint32_t seed=*c.wallClock+(uint32_t(i.fireDirection)+uint32_t(farmer))*16u;
+            const uint32_t seed=*farmerClock+(uint32_t(i.fireDirection)+uint32_t(farmer))*16u;
             f.variant=int16_t(((seed*1664525u+1013904223u)>>4)%4);++group;++i.cropWorkers->at(pass);
             skip=std::min(multiplier-1,remaining==1?multiplier-1:stride);--remaining;target.primaryFigure=int16_t(farmer);}
     }

@@ -7,17 +7,17 @@ Stage 1 requires all N = 1–5; Stage 2 requires N = 10, 25, 50, 100. Canonical 
 | Save | Stage 1 | Stage 2 | First observed remaining mismatch |
 |---|---|---|---|
 | zoom1 | pass | pass | — |
-| zoom2 | pass | fail | N = 32 (31 matches) |
+| zoom2 | pass | pass* | clock-controlled N = 32, 50, 100 match |
 | zoom3 | pass | pass | — |
 | xiang1 | pass | fail | N = 77 (76 matches) |
 | xiang2 | pass | pass | — |
 | xiang3 | pass | pass | — |
 
-Stage 1 **6/6**; Stage 2 **4/6**. All 59 canonical references rescored without regression from the previous baseline. The prior 800-wide draw rectangle missed zoom3 cell 25172; DATA1024 `0x53CA80` selects a 1024-wide scan. At update 2 movement appends slot 310 after 319 (`0x4EA68F`, `0x4EA501`); ordinary draw `0x470E1D→0x469580` reverses them (`0x46965E`, `0x469675`), then elevated draw `0x470D09` visits again. Both write-probed SAVs are byte-identical to canonical N = 2.
+Stage 1 **6/6**; Stage 2 **5/6 with recorded farmer clocks** (default single-frame-clock scoring remains **4/6**). All 59 canonical references were rescored with the recorded inputs without regressions; six N = 100 clock probes produced byte-identical canonical SAVs. The prior 800-wide draw rectangle missed zoom3 cell 25172; DATA1024 `0x53CA80` selects a 1024-wide scan. At update 2 movement appends slot 310 after 319 (`0x4EA68F`, `0x4EA501`); ordinary draw `0x470E1D→0x469580` reverses them (`0x46965E`, `0x469675`), then elevated draw `0x470D09` visits again. Both write-probed SAVs are byte-identical to canonical N = 2.
 
 ## Current blocker
 
-Zoom2 N = 32: crop ranking `0x4C5780` uses a last-insert cursor and direction-dependent ties; correcting it matches building assignments at `0x4C3AFE`. The traced SAV is byte-identical to canonical. At `0x4E18D6` three new figure objects have zero effect payloads; the old slot payload is not the new object. The remaining N = 32 mismatches are farmer variants: `0x766DA0` returned 131253 and 131341 ms within the same update, while the port supplies one frame time. The allocation probe SAV matches canonical byte-for-byte. The known `figure-scene-test` refusal expectation awaits a user decision.
+`xiang1` first diverges at N = 77 (76 matches): a building destruction and its figure/terrain effects. The N = 77 original has 108 live type-1 effects versus 81 in the port; trace the earliest original write. Zoom2 N = 32 matches with the original two `0x766DA0` observations (131253 and 131341 ms) passed explicitly; a missing, extra or wrong-kind clock observation refuses. The known `figure-scene-test` refusal expectation awaits a user decision.
 
 ## Open hypotheses
 
@@ -34,4 +34,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Make the per-allocation farmer clock an explicit, reproducible input shared with the reference, then rescore zoom2 and the canonical corpus.
+Trace xiang1 N = 77 building destruction and the first resulting mismatch; continue scoring with explicitly recorded farmer-clock inputs.

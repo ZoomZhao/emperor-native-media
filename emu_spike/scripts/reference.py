@@ -77,6 +77,11 @@ def update_clocks(save_path):
     return re.findall(r"^UPDATE (\d+) wall=[\d.]+ guest_ms=(\d+)$", log, re.M)
 
 
+def farmer_clocks(save_path):
+    log = (save_path.parents[3] / "run.log").read_text(encoding="utf-8", errors="replace")
+    return re.findall(r"^FARM_CLOCK update=\d+ address=[0-9a-f]+ value=\d+$", log, re.M)
+
+
 def compare_results(baseline, current, variant):
     if baseline.keys() != current.keys():
         raise RuntimeError("experiment set mismatch in %s" % variant)
@@ -85,6 +90,8 @@ def compare_results(baseline, current, variant):
             raise RuntimeError("SAV mismatch in %s: %s" % (variant, experiment))
         if update_clocks(path) != update_clocks(current[experiment]):
             raise RuntimeError("update-clock mismatch in %s: %s" % (variant, experiment))
+        if farmer_clocks(path) != farmer_clocks(current[experiment]):
+            raise RuntimeError("farmer-clock mismatch in %s: %s" % (variant, experiment))
 
 
 def main():

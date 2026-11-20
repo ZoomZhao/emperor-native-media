@@ -376,7 +376,7 @@ bool AppCityPlayback::tick(uint64_t nowMs) {
     return advance(now);
 }
 
-bool AppCityPlayback::step(uint64_t nowMs) {
+bool AppCityPlayback::step(uint64_t nowMs, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks) {
     if (!prepared_ || status_.state == AppCityPlaybackState::Refused) return false;
     status_.continuous = false;
     status_.state = AppCityPlaybackState::Paused;
@@ -385,7 +385,7 @@ bool AppCityPlayback::step(uint64_t nowMs) {
     // has not reached it yet; it never moves the clock backwards.
     const uint32_t due = lastAdmission_ + intervalMs_;
     if (int32_t(now - due) < 0) now = due;
-    const bool stepped = advance(now);
+    const bool stepped = advance(now, farmerClocks);
     // advance() also serves timer playback and may mark an unfinished target
     // Playing. A manual step always finishes paused; retain a real refusal.
     if (status_.state != AppCityPlaybackState::Refused)
@@ -395,7 +395,7 @@ bool AppCityPlayback::step(uint64_t nowMs) {
     return stepped;
 }
 
-bool AppCityPlayback::advance(uint32_t now) {
+bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks) {
     if (status_.updates == std::numeric_limits<unsigned>::max()) {
         status_.state = AppCityPlaybackState::Refused;
         status_.refusal = "city_playback_update_counter_exhausted";
@@ -410,6 +410,7 @@ bool AppCityPlayback::advance(uint32_t now) {
     frame.continueAfterPass = {false};
     frame.animationClock = now;
     frame.farmerWallClock = now;
+    if(farmerClocks)frame.farmerClockReads=*farmerClocks;
     const auto step = surface_.advanceCityPlayback(frame);
     if (!step.complete) {
         status_.state = AppCityPlaybackState::Refused;

@@ -30,7 +30,7 @@ UNCOVERED = {
     'OriginalBuildingUpdateContext::Trade::Partner::Relation': 'price previousPrice',
     'OriginalBuildingUpdateContext::Trade::Partner': 'quotaUsed basePrice',
     'OriginalBuildingUpdateContext::CycleTail': 'populationHistory healthHighPopulation healthHerbalistPopulation healthScratch11392 healthScratch12067 monthlyProduction previousMonthArrivals monthlyStatistics annualUiFlag annualManagerFlag annualHouseRegistryFlag annualHousePopulation annualElitePopulation',
-    'OriginalBuildingUpdateContext': 'freshFigureHeapZero serviceCombinedRating monthlyRolloverHypotheses partnerEventHypotheses landTraderDispatch scenarioPartnerConflict previousYearProduction sentimentHypotheses sentimentTaxTable scenarioMonthCounter',
+    'OriginalBuildingUpdateContext': 'freshFigureHeapZero farmerClockReads farmerClockCursor serviceCombinedRating monthlyRolloverHypotheses partnerEventHypotheses landTraderDispatch scenarioPartnerConflict previousYearProduction sentimentHypotheses sentimentTaxTable scenarioMonthCounter',
     'OriginalCombinedProcessInputs': 'freshFigureHeapZero animalSpawnMissHypothesis singleMillFoodHypothesis stationCargoDeniedHypothesis stallFoodPickupEmptyHypothesis wellRankedReturn sentimentHypotheses partnerEventHypotheses landTraderDispatch monthlyRolloverHypotheses savedFlameAnimationFromCell savedRuinRoadIdentity',
 }
 

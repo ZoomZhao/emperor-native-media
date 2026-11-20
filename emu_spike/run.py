@@ -161,6 +161,13 @@ def probe_city_update(m, addr):
             m.update_count, now - m.wall_start, m.now_ms()))
 
 
+def probe_farmer_clock(m, addr):
+    """Record the original's time input, not a value inferred from the save."""
+    if m.update_count:
+        m.log("FARM_CLOCK update=%d address=%x value=%d" % (
+            m.update_count, addr, m.get_reg(UC_X86_REG_EAX)))
+
+
 def trigger_save(m, name, log):
     """Write a SAV by replaying the city save-screen's own write sequence.
 
@@ -457,6 +464,8 @@ def main():
             if args.extra_probe in m.probes or args.extra_probe == 0x5371A0:
                 ap.error("--extra-probe overlaps an existing probe")
             m.add_probe(args.extra_probe, lambda machine, address: None)
+        for addr in (0x4C38C2, 0x4C3B8C):
+            m.add_probe(addr, probe_farmer_clock)
         m.add_probe(0x5371A0, probe_city_update)
         m.max_frames = args.frames
         m.deadline = time.time() + args.seconds

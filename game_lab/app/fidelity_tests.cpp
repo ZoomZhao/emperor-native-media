@@ -15,6 +15,8 @@
 #include "../asset_bytes.hpp"
 #include <algorithm>
 #include <iostream>
+#include <fstream>
+#include <cstdio>
 #include <limits>
 #include <map>
 #include <set>
@@ -307,10 +309,30 @@ int selfTest(){
 int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlaybackPreferences& preferences,int argc,char** argv){
     using namespace game_lab;
     int first=1;std::optional<std::array<int,4>> drawRegion;
-    if(argc>1&&std::string(argv[1])=="--draw-region"){
-        if(argc<6)throw std::runtime_error("draw region requires four bounds");
-        drawRegion=std::array<int,4>{std::stoi(argv[2]),std::stoi(argv[3]),std::stoi(argv[4]),std::stoi(argv[5])};first=6;
-        if(drawRegion->at(0)>drawRegion->at(1)||drawRegion->at(2)>drawRegion->at(3))throw std::runtime_error("invalid draw region bounds");
+    std::optional<std::map<unsigned,std::vector<std::pair<uint8_t,uint32_t>>>> farmerClocks;
+    unsigned clockLogUpdates=0;
+    while(first<argc){const std::string option=argv[first];
+        if(option=="--draw-region"){
+            if(first+4>=argc||drawRegion)throw std::runtime_error("draw region requires four bounds");
+            drawRegion=std::array<int,4>{std::stoi(argv[first+1]),std::stoi(argv[first+2]),std::stoi(argv[first+3]),std::stoi(argv[first+4])};first+=5;
+            if(drawRegion->at(0)>drawRegion->at(1)||drawRegion->at(2)>drawRegion->at(3))throw std::runtime_error("invalid draw region bounds");
+        }else if(option=="--farmer-clock-log"){
+            if(first+1>=argc||farmerClocks)throw std::runtime_error("one farmer clock log required");
+            std::ifstream log(argv[first+1]);if(!log)throw std::runtime_error("cannot open farmer clock log");
+            farmerClocks.emplace();std::string line;unsigned last=0;
+            while(std::getline(log,line)){unsigned update=0,address=0,value=0;
+                if(line.rfind("FARM_CLOCK ",0)==0){
+                    if(std::sscanf(line.c_str(),"FARM_CLOCK update=%u address=%x value=%u",&update,&address,&value)!=3||
+                        !update||update<last||update>1000000||(address!=0x4c38c2&&address!=0x4c3b8c))
+                        throw std::runtime_error("invalid farmer clock observation");
+                    farmerClocks->operator[](update).emplace_back(address==0x4c38c2?2:1,value);last=update;
+                }
+                const auto marker=line.find("stop=reached ");
+                if(line.rfind("EXP ",0)==0&&marker!=std::string::npos)
+                    std::sscanf(line.c_str()+marker,"stop=reached %u city updates",&clockLogUpdates);
+            }
+            if(!clockLogUpdates||last>clockLogUpdates)throw std::runtime_error("farmer clock log is incomplete");first+=2;
+        }else break;
     }
     if((argc-first)%3||argc==first)throw std::runtime_error("pairs require --pair EARLY LATE or --event-pair EARLY LATE");
     unsigned reachedPairs=0,blockedPairs=0;
@@ -333,7 +355,9 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
             if(!surface.setCityObservedFigureDrawCells(cells))throw std::runtime_error("draw region not accepted by playback");
             std::cout<<" draw_cells="<<cells.size()<<" draw_region=observed";}
         const unsigned interval=std::max(1u,playback.status().intervalMs);
-        for(unsigned n=1;n<=*distance;++n)if(!playback.step(uint64_t(n)*interval))break;
+        if(farmerClocks&&clockLogUpdates<*distance)throw std::runtime_error("farmer clock log does not cover pair");
+        for(unsigned n=1;n<=*distance;++n){const auto* clocks=farmerClocks?&farmerClocks->operator[](n):nullptr;
+            if(!playback.step(uint64_t(n)*interval,clocks))break;}
         std::cout<<" updates="<<playback.status().updates<<'/'<<*distance;
         if(playback.status().updates!=*distance||!playback.status().refusal.empty()){
             ++blockedPairs;std::cout<<" blocked="<<(playback.status().refusal.empty()?"not_admitted":playback.status().refusal);
