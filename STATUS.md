@@ -12,8 +12,8 @@
 Recorded Stage 1/2: **59/59** references. Default clocks: **56/59** in the
 latest run; zoom2 N = 32, 50 and 100 differ (results vary by run).
 Stage 3 baseline at N = 1000 was **0/6**. *Zoom3 uses four Market clocks
-observed through N = 550; the N = 575 observation is provisional. Release
-1,000-update gate is **6/6**; full-year and playback passed
+observed through N = 600; the probed N = 600 save matches the reference.
+Release 1,000-update gate is **6/6**; full-year and playback passed
 before the latest fix.
 
 ## Current blocker
@@ -21,7 +21,8 @@ before the latest fix.
 Both zoom saves match N = 439; the N = 440 Watchtower action-7 frame reset
 was removed to follow `0x4D3BC5`–`0x4D3CC2`, and N = 440 now matches.
 Both zoom saves match N = 550 and differ at N = 575 in Watchtower state
-and RNG. N = 562 references are running to find the first divergence.
+and RNG. N = 562 references and a road-query probe are running; the port
+chooses Watchtower road `(29,37)` at N = 571.
 Rehousing subtracts excess departures at `0x4CB1F4→0x591930` (confirmed N = 503). Inspector
 stall visits now redirect at `0x4B38C0→0x490700` (N = 549 trace); earlier
 N = 502/503 and N = 548/549 references are being scored.
