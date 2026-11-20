@@ -987,6 +987,11 @@ void authored(){
             const auto share=originalFigureFollowRoute(walker,6,0xc0,&peaceful);
             need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2,
                 "ordinary categories1 and2 share destination after zero combat relation without target writes");}
+        {auto peaceful=context;auto peddler=walker;peddler.type=23;peaceful.figures[2]=peddler;
+            peaceful.figures[3].type=25;peaceful.models[23]={};peaceful.models[23][0]=1;peaceful.models[25]={};
+            const auto share=originalFigureFollowRoute(peddler,6,0xc0,&peaceful);
+            need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2,
+                "Market peddler and companion share a cell through the category1-to-0 zero relation");}
         {auto peaceful=context;peaceful.figures[3].type=76;peaceful.figures[3].runtimeClass=OriginalFigureClass::Pheasant;
             peaceful.models[11][0]=1;peaceful.models[76]={};peaceful.models[76][0]=6;
             const auto share=originalFigureFollowRoute(walker,6,0xc0,&peaceful);

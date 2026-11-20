@@ -72,7 +72,8 @@ public:
     void pause();
     // Exactly one admitted update, never earlier than the cadence allows;
     // `nowMs` is monotonic milliseconds since App start.
-    bool step(uint64_t nowMs, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks = nullptr);
+    bool step(uint64_t nowMs, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks = nullptr,
+              const std::vector<uint32_t>* marketClocks = nullptr);
     // At most one admitted update, only when the host cadence elapsed.
     bool tick(uint64_t nowMs);
     OriginalBuildingSceneView render(const OriginalMapCamera&, int bit = -1);
@@ -81,7 +82,8 @@ private:
     explicit AppCityPlayback(AppMapSurface& surface):surface_(surface){}
     uint32_t logicalNow(uint64_t now){if(!virtualClock_)return uint32_t(now);if(reanchor_){hostAnchor_=now;logicalAnchor_=lastAdmission_;reanchor_=false;}return logicalAnchor_+uint32_t(now-hostAnchor_);}
     bool virtualClock_=false,reanchor_=true;uint64_t hostAnchor_=0;uint32_t logicalAnchor_=0;
-    bool advance(uint32_t nowMs, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks = nullptr);
+    bool advance(uint32_t nowMs, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks = nullptr,
+                 const std::vector<uint32_t>* marketClocks = nullptr);
     AppMapSurface& surface_;
     AppCityPlaybackPreferences preferences_;
     AppCitySessionState* session_=nullptr;

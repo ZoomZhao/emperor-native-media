@@ -36,6 +36,8 @@ struct OriginalFigure {
     // Pheasant virtual predicates/cooldowns, Figure7's cited dword requests.
     uint32_t threat=0,threatDistance=0,herdTarget=0,herdDistance=0,idleCounter=0;
     std::array<int32_t,3> cooldowns{}; //+D0/+D4/+D8; positive values decrement.
+    uint8_t marketPickupCount=0; //+A1, 4E3D44.
+    std::array<uint32_t,7> marketPickupSources{},marketPickupAmounts{}; //+C8/+E4.
     uint32_t linkedBuilding=0;
     uint8_t movementMode=0,attackerCount=0;
     int16_t route=0,routeCursor=0,routeLength=0,destinationX=0,destinationY=0;
@@ -319,6 +321,7 @@ struct OriginalFigureBuildingLink {
     std::optional<std::vector<OriginalStorageCompartment>> marketStorage;
     std::optional<std::array<int16_t,7>> marketDemand;
     std::optional<int32_t> marketQuality;
+    std::optional<int32_t> marketFoodPolicy,marketFoodGrade; //+184/+188, 515780/546C60.
     int16_t x=0,y=0;uint32_t cell=0;
     bool inspectorSecondary=false;
     int16_t residents=0,freeSlots=0,houseModel=0;uint8_t size=0;
@@ -445,7 +448,8 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
                     sum+=amount>INT32_MAX?int64_t(amount)-4294967296LL:amount;}
                 if(framed&&sum>=INT32_MIN&&sum<=INT32_MAX){link.marketGoods=int32_t(sum);link.marketStorage=std::move(storage);
                     link.marketDemand.emplace();for(unsigned n=0;n<7;++n)link.marketDemand->at(n)=detail::i16(data.data()+tail+78+2*n);
-                    const auto quality=detail::u32(data.data()+tail+242);link.marketQuality=int32_t(quality>INT32_MAX?int64_t(quality)-4294967296LL:quality);}
+                    const auto signedField=[&](size_t off){const auto v=detail::u32(data.data()+tail+off);return int32_t(v>INT32_MAX?int64_t(v)-4294967296LL:v);};
+                    link.marketQuality=signedField(242);link.marketFoodPolicy=signedField(246);link.marketFoodGrade=signedField(262);}
             }
         }
         out.emplace(b.first,link);
@@ -616,6 +620,7 @@ inline OriginalFigureProfile parseOriginalSavedFigures(const std::vector<uint8_t
         f.updateOwner=detail::u32(r+316);
         f.traderTransactionMode=detail::u32(r+352);f.traderTransactionTimer=detail::u32(r+360);
         f.traderSold=detail::i16(r+124);f.traderLedgerIndex=r[141];
+        f.marketPickupCount=r[161];for(size_t k=0;k<7;++k){f.marketPickupSources[k]=detail::u32(r+200+4*k);f.marketPickupAmounts[k]=detail::u32(r+228+4*k);}
         f.threat=detail::u32(r+172);f.threatDistance=detail::u32(r+176);
         f.herdTarget=detail::u32(r+188);f.herdDistance=detail::u32(r+192);f.idleCounter=detail::u32(r+204);
         for(size_t k=0;k<3;++k){const auto bits=detail::u32(r+208+4*k);

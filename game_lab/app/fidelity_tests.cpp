@@ -310,6 +310,7 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
     using namespace game_lab;
     int first=1;std::optional<std::array<int,4>> drawRegion;
     std::optional<std::map<unsigned,std::vector<std::pair<uint8_t,uint32_t>>>> farmerClocks;
+    std::optional<std::map<unsigned,std::vector<uint32_t>>> marketClocks;
     unsigned clockLogUpdates=0;
     while(first<argc){const std::string option=argv[first];
         if(option=="--draw-region"){
@@ -319,7 +320,7 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
         }else if(option=="--farmer-clock-log"){
             if(first+1>=argc||farmerClocks)throw std::runtime_error("one farmer clock log required");
             std::ifstream log(argv[first+1]);if(!log)throw std::runtime_error("cannot open farmer clock log");
-            farmerClocks.emplace();std::string line;unsigned last=0;
+            farmerClocks.emplace();std::map<unsigned,std::vector<uint32_t>> marketObservations;std::string line;unsigned last=0,lastMarket=0;bool marketComplete=false;
             while(std::getline(log,line)){unsigned update=0,address=0,value=0;
                 if(line.rfind("FARM_CLOCK ",0)==0){
                     if(std::sscanf(line.c_str(),"FARM_CLOCK update=%u address=%x value=%u",&update,&address,&value)!=3||
@@ -327,11 +328,19 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
                         throw std::runtime_error("invalid farmer clock observation");
                     farmerClocks->operator[](update).emplace_back(address==0x4c38c2?2:1,value);last=update;
                 }
+                if(line=="MARKET_CLOCK_LOG complete=1"){if(marketComplete)throw std::runtime_error("duplicate market clock marker");marketComplete=true;}
+                if(line.rfind("MARKET_CLOCK ",0)==0){
+                    if(std::sscanf(line.c_str(),"MARKET_CLOCK update=%u address=%x value=%u",&update,&address,&value)!=3||
+                        !update||update<lastMarket||update>1000000||address!=0x546a45)throw std::runtime_error("invalid market clock observation");
+                    marketObservations[update].push_back(value);lastMarket=update;
+                }
                 const auto marker=line.find("stop=reached ");
                 if(line.rfind("EXP ",0)==0&&marker!=std::string::npos)
                     std::sscanf(line.c_str()+marker,"stop=reached %u city updates",&clockLogUpdates);
             }
-            if(!clockLogUpdates||last>clockLogUpdates)throw std::runtime_error("farmer clock log is incomplete");first+=2;
+            if(!clockLogUpdates||last>clockLogUpdates||lastMarket>clockLogUpdates||(!marketComplete&&lastMarket))
+                throw std::runtime_error("clock log is incomplete");
+            if(marketComplete)marketClocks=std::move(marketObservations);first+=2;
         }else break;
     }
     if((argc-first)%3||argc==first)throw std::runtime_error("pairs require --pair EARLY LATE or --event-pair EARLY LATE");
@@ -357,7 +366,8 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
         const unsigned interval=std::max(1u,playback.status().intervalMs);
         if(farmerClocks&&clockLogUpdates<*distance)throw std::runtime_error("farmer clock log does not cover pair");
         for(unsigned n=1;n<=*distance;++n){const auto* clocks=farmerClocks?&farmerClocks->operator[](n):nullptr;
-            if(!playback.step(uint64_t(n)*interval,clocks))break;}
+            const auto* market=marketClocks?&marketClocks->operator[](n):nullptr;
+            if(!playback.step(uint64_t(n)*interval,clocks,market))break;}
         std::cout<<" updates="<<playback.status().updates<<'/'<<*distance;
         if(playback.status().updates!=*distance||!playback.status().refusal.empty()){
             ++blockedPairs;std::cout<<" blocked="<<(playback.status().refusal.empty()?"not_admitted":playback.status().refusal);

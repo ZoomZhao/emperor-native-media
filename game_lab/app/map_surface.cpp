@@ -497,7 +497,8 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
     auto nextPhases=merged.buildingPhases;auto nextTerrain=merged.context->terrain;
     auto nextFrames=p.frames;if(p.recordReplay){
         if(frame.farmerClockCaptured)frame.farmerClockReads=*frame.farmerClockCaptured;
-        frame.farmerClockSample={};frame.farmerClockCaptured.reset();nextFrames.push_back(std::move(frame));}
+        if(frame.marketClockCaptured)frame.marketClockReads=*frame.marketClockCaptured;
+        frame.farmerClockSample={};frame.farmerClockCaptured.reset();frame.marketClockSample={};frame.marketClockCaptured.reset();nextFrames.push_back(std::move(frame));}
     std::string identityError;const auto nextIdentities=p.identities.advanced(nextInitial.figures,nextInitial.allocationEvents,identityError);
     if(!nextIdentities){out.updates=p.updates;out.refusedUpdate=p.updates+1;out.refusal=identityError;return out;}
     auto identities=*nextIdentities;

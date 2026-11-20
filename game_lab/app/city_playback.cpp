@@ -381,7 +381,8 @@ bool AppCityPlayback::tick(uint64_t nowMs) {
     return advance(now);
 }
 
-bool AppCityPlayback::step(uint64_t nowMs, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks) {
+bool AppCityPlayback::step(uint64_t nowMs, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks,
+                           const std::vector<uint32_t>* marketClocks) {
     if (!prepared_ || status_.state == AppCityPlaybackState::Refused) return false;
     status_.continuous = false;
     status_.state = AppCityPlaybackState::Paused;
@@ -390,7 +391,7 @@ bool AppCityPlayback::step(uint64_t nowMs, const std::vector<std::pair<uint8_t,u
     // has not reached it yet; it never moves the clock backwards.
     const uint32_t due = lastAdmission_ + intervalMs_;
     if (int32_t(now - due) < 0) now = due;
-    const bool stepped = advance(now, farmerClocks);
+    const bool stepped = advance(now, farmerClocks, marketClocks);
     // advance() also serves timer playback and may mark an unfinished target
     // Playing. A manual step always finishes paused; retain a real refusal.
     if (status_.state != AppCityPlaybackState::Refused)
@@ -400,7 +401,8 @@ bool AppCityPlayback::step(uint64_t nowMs, const std::vector<std::pair<uint8_t,u
     return stepped;
 }
 
-bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks) {
+bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks,
+                              const std::vector<uint32_t>* marketClocks) {
     if (status_.updates == std::numeric_limits<unsigned>::max()) {
         status_.state = AppCityPlaybackState::Refused;
         status_.refusal = "city_playback_update_counter_exhausted";
@@ -415,6 +417,15 @@ bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,
     frame.continueAfterPass = {false};
     frame.animationClock = now;
     frame.farmerWallClock = now;
+    if(marketClocks)frame.marketClockReads=*marketClocks;
+    else if(!status_.strictPremises){
+        // HYPOTHESIS(market-host-clock-elapsed): the same monotonic host clock
+        // advances during a Market pickup. Original observations take priority.
+        const auto started=std::chrono::steady_clock::now();
+        frame.marketClockCaptured=std::make_shared<std::vector<uint32_t>>();const auto captured=frame.marketClockCaptured;
+        frame.marketClockSample=[started,now,captured](){const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
+            const uint32_t value=now+uint32_t(elapsed);captured->push_back(value);return value;};
+    }
     if(farmerClocks)frame.farmerClockReads=*farmerClocks;
     else if(!status_.strictPremises){
         // HYPOTHESIS(farmer-host-clock-elapsed): 766DA0 advances with host

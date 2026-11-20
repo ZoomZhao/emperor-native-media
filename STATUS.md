@@ -6,24 +6,25 @@
 |---|---|---|---|
 | zoom1 | pass | pass | matches through N = 800 |
 | zoom2 | pass | pass | matches N = 350; N = 400 differs |
-| zoom3 | pass | pass | matches N = 346; N = 350 differs |
+| zoom3 | pass | pass | matches N = 350*; N = 400 differs |
 | xiang1 | pass | pass | matches N = 637; N = 638 differs |
 | xiang2 | pass | pass | N = 102 differs after unmodeled Accept |
 | xiang3 | pass | pass | matches through N = 800 |
 
 Stage 1 and 2: **6/6** with recorded farmer clocks; all 59 canonical
 references pass. Default clocks: **56/59**, with zoom2 N = 32, 50, 100
-failing. Stage 3 baseline at N = 1000 was **0/6**. Release primary-path
-runs: **6/6 at 1,000 and 9,792 updates**; app playback passed.
+failing. Stage 3 baseline at N = 1000 was **0/6**. *N = 350 uses four extra
+recorded Market clocks. Release 1,000-update gate is **6/6**; the 9,792
+gate and playback test are running.
 
 ## Current blocker
 
-Zoom3 N = 346 now matches: station 458 imports resource 25 after the
-single-player `0x443BA0` permission check; `0x5DE130` selects Warehouse 472,
-and `0x4EA050`/`0x4CBA70` allocate its carrier and two carts at update 338.
-N = 350 still differs: at update 347 Market pickup `0x4E3C70`/`0x5464E0`
-withdraws food and `0x546960` creates four companions. The original
-instrumented N = 346 and N = 350 saves match uninstrumented references.
+Zoom3 N = 350 now matches with the four recorded companion clocks. Station
+458's carrier/carts allocate at update 338 (`0x5DE130`, `0x443BA0`,
+`0x4EA050`, `0x4CBA70`); at update 347 Market pickup (`0x4E3C70`,
+`0x5464E0`, `0x546960`) creates four companions. Both probe SAVs match the
+unprobed originals. Zoom3 N = 400 differs; locate the first difference after
+N = 350 and compare it with zoom2's next divergence.
 Xiang2's N = 102 treasury/accounting difference follows an unmodeled choice.
 The known figure-scene refusal expectation awaits a user decision.
 
@@ -38,8 +39,14 @@ The known figure-scene refusal expectation awaits a user decision.
 - `station-import-unique-warehouse`: the N = 338 search has one eligible,
   reachable warehouse; verify registry and route tie order with multiple sources.
   Other station dispatches retain `station-cargo-permission-denied`.
-- `stall-food-pickup-empty` is contradicted by the N = 347 trace; replace it.
+- `stall-food-two-category-split`: N = 347 takes two loads of each of two
+  foods; trace other grades and imbalanced stock. Other cases retain the
+  `stall-food-pickup-empty` fallback.
+- `stall-companion-credit`: 100 units return to a same-quality Market bay;
+  trace `0x4D2AF9` and Market+260 for mixed grades and partial capacity.
+- `market-host-clock-elapsed`: unrecorded companion clocks use host elapsed
+  time; four recorded `0x546A45` values matched the N = 350 reference.
 - Other open assumptions and verification steps remain in [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).
 
-Finish the N = 337/338 scores, rescore Stage 3 and implement the N = 347
-Market pickup, preserving per-allocation clock observations.
+Finish the full-year gate and Stage 3 rescore; bisect both next recorded-clock
+differences and continue at the earliest update.

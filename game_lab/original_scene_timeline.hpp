@@ -527,6 +527,8 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
                 for(unsigned n=0;n<2;++n)link.secondaryFigures[n]=detail::i16(data.data()+0x6a-4+2*n);}}
     f.allocationEvents.insert(f.allocationEvents.end(),c.allocationEvents.begin(),c.allocationEvents.end());
     f.services=c.figureServices;f.buildings=c.buildingLinks;f.goods=c.goods;f.crtRandom=c.crtRandom;f.crtRandomCalls=c.crtRandomCalls;
+    f.stallParents.clear();for(const auto& e:*c.buildingInputs)if(e.second.parentSlot&&
+        (c.buildings->at(e.first).type==66||c.buildings->at(e.first).type==67))f.stallParents[e.first]=*e.second.parentSlot;
     if(c.trade&&f.empireTraders)for(size_t n=0;n<c.trade->partners.size();++n)f.empireTraders->at(n).figures=c.trade->partners[n].traders;
     f.speechCounters=c.figureSpeechCounters;f.speechCounts=c.figureSpeechCounts;
     if(city.phase==43)f.services->fireCount=c.fireTotals[2]; //4AF9CE writes C82F28 before Inspector4E2E90.
@@ -707,6 +709,9 @@ struct OriginalSceneTimelineFrame {
     std::optional<std::vector<std::pair<uint8_t,uint32_t>>> farmerClockReads; //task and 766DA0 time per allocation
     std::function<uint32_t(uint8_t)> farmerClockSample; // transient, never persisted in a replay
     std::shared_ptr<std::vector<std::pair<uint8_t,uint32_t>>> farmerClockCaptured;
+    std::optional<std::vector<uint32_t>> marketClockReads; // 546A45 reads, in allocation order
+    std::function<uint32_t()> marketClockSample;
+    std::shared_ptr<std::vector<uint32_t>> marketClockCaptured;
 };
 struct OriginalSceneTimeline {
     bool complete=false;
@@ -833,6 +838,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                         }}
                     out.buildingSelections[p.footprint.slot]=footprint;}
                 originalCombinedPrepareTrader(*city);context=city->figures;out.lastUpdateOrder.push_back(0x4e27e0);}
+            if(step==0){context.marketClockReads=frame.marketClockReads;context.marketClockCursor=0;context.marketClockSample=frame.marketClockSample;}
             const auto priorArrival=city?originalCombinedBeginFigureArrivals(context):std::optional<uint32_t>{};
             context.animationFlags=out.animationClock.flags;
             out.lastPass=originalFigureOrderedNextPass(context,archives);
@@ -879,6 +885,10 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                     if(b.inputs.alive==1||b.inputs.alive==3)out.buildingSelections[p.footprint.slot]=b.building;}}
             context=*out.lastPass.context;committedAllocations.insert(committedAllocations.end(),context.allocationEvents.begin(),context.allocationEvents.end());++out.updates;
         }
+        if(frame.marketClockReads&&context.marketClockCursor!=frame.marketClockReads->size()){
+            out.refusal="market_clock_observation_count";return out;}
+        context.marketClockReads.reset();context.marketClockCursor=0;context.marketClockSample={};
+        if(city){city->figures.marketClockReads.reset();city->figures.marketClockCursor=0;city->figures.marketClockSample={};}
         if(city&&city->buildingContext&&city->buildingContext->farmerClockReads){auto& c=*city->buildingContext;
             if(c.farmerClockCursor!=c.farmerClockReads->size()){out.refusal="farmer_clock_observation_count";return out;}
             c.farmerClockReads.reset();c.farmerClockCursor=0;}

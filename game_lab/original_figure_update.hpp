@@ -4,6 +4,7 @@
 #include <set>
 #include <memory>
 #include <type_traits>
+#include <functional>
 
 namespace game_lab {
 // Load0x534C78..91 restores the personal speed unless network play is active.
@@ -143,6 +144,7 @@ struct OriginalFigureFirstUpdate {
     std::set<size_t> allocatedSlots;
     size_t allocationCount=0,buildingAllocationCount=0;
     std::optional<std::array<int32_t,359>> speechCounters;
+    std::optional<size_t> marketClockCursor;
     size_t highestLiveSlot=0;
 };
 struct OriginalFigurePassability {
@@ -326,6 +328,10 @@ struct OriginalFigureUpdateFields {
     std::optional<std::array<int16_t,4>> migrationRoadEndpoints; //C5CDFC..CE02,serialized Scenario6
     std::optional<bool> traderStationGoodsHypothesis;
     std::optional<bool> stallFoodPickupEmptyHypothesis;
+    std::map<size_t,size_t> stallParents; // Stall's serialized parent slot.
+    std::optional<std::vector<uint32_t>> marketClockReads;
+    size_t marketClockCursor=0;
+    std::function<uint32_t()> marketClockSample; // transient per-allocation 766DA0 observation
     std::optional<int32_t> traderScenarioNetworkMode; //408AC0->4FAE50
 };
 struct OriginalFigureUpdateContext : OriginalFigureUpdateFields {
@@ -781,7 +787,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                     model->second[0]>=0&&model->second[0]<=2&&otherModel->second[0]==6)continue; //84E578 rows0..2,col6=0 after Hunter attack qualification.
                 if(next.type==76&&other.type==40&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     model->second[0]==6&&otherModel->second[0]>=0&&otherModel->second[0]<=2)continue; //4E53DE/4E54D0: row6,columns0..2=0.
-                const auto ordinary=[](unsigned type){switch(type){case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 26:
+                const auto ordinary=[](unsigned type){switch(type){case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
                     case 28:case 29:case 30:case 34:case 35:case 36:case 39:case 40:case 45:case 47:return true;default:return false;}};
                 // The same zero relation applies to every ordinary type in
                 // these categories, not only worker11 and Hunter40. Neither
@@ -1276,6 +1282,7 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
     out.allocationEvents=after.allocationEvents;
     out.allocationCount=after.allocationCount;out.buildingAllocationCount=after.buildingAllocationCount;
     out.speechCounters=after.speechCounters;
+    out.marketClockCursor=after.marketClockCursor;
     out.roadblockGate=after.roadblockGate;
     out.services=after.services;out.buildings=after.buildings;out.state=f;out.status=OriginalFigureUpdateStatus::Computed;
 }
@@ -1285,6 +1292,7 @@ inline void originalFigurePublishUnchanged(OriginalFigureFirstUpdate& out,const 
     out.goods=c.goods;out.tradeBridge=c.tradeBridge;out.freeSlots=c.freeSlots;out.crtRandom=c.crtRandom;out.crtRandomCalls=c.crtRandomCalls;
     out.allocatedSlots=c.allocatedSlots;out.highestLiveSlot=c.highestLiveSlot;out.allocationEvents=c.allocationEvents;
     out.allocationCount=c.allocationCount;out.buildingAllocationCount=c.buildingAllocationCount;out.speechCounters=c.speechCounters;
+    out.marketClockCursor=c.marketClockCursor;
     out.roadblockGate=c.roadblockGate;out.services=c.services;out.buildings=c.buildings;out.state=f;out.status=OriginalFigureUpdateStatus::Computed;
 }
 inline bool originalFigureBulkGoods(const OriginalFigure& f){const unsigned r=f.subtype?f.subtype:f.resource;return r==10||r==18||r==20;}
@@ -1318,7 +1326,7 @@ inline std::optional<size_t> originalFigureStationImportSource(
 //first tie, then repeat. 5D2760 clears identity only when clear is true.
 inline std::optional<unsigned> originalFigureStorageWithdraw(OriginalFigureBuildingLink& b,unsigned resource,
     unsigned wanted,bool clear,OriginalFigureGoodsServices& goods){
-    if((b.type!=0x36&&b.type!=0x3a)||!b.storage||!b.storagePolicy||*b.storagePolicy>=goods.policies.size()||resource>28||(!resource&&wanted))return std::nullopt;
+    if((b.type!=0x35&&b.type!=0x36&&b.type!=0x3a)||!b.storage||!b.storagePolicy||*b.storagePolicy>=goods.policies.size()||resource>28||(!resource&&wanted))return std::nullopt;
     for(const auto& c:*b.storage)if(c.capacity!=400||c.amount>400||c.resource>28||(!c.resource&&c.amount))return std::nullopt;
     while(wanted){size_t selected=b.storage->size();uint32_t minimum=10000;
         for(size_t k=0;k<b.storage->size();++k){const auto& c=b.storage->at(k);
@@ -1326,7 +1334,7 @@ inline std::optional<unsigned> originalFigureStorageWithdraw(OriginalFigureBuild
         if(selected==b.storage->size())break;
         auto& c=b.storage->at(selected);const unsigned take=std::min(wanted,c.amount);c.amount-=take;wanted-=take;
         if(!c.amount&&clear)c.resource=0;
-        if(b.type==0x36)goods.warehouse[resource]-=take; //vtable7BE1BC+288=5D50A0.
+        if(b.type==0x35||b.type==0x36)goods.warehouse[resource]-=take; //Mill/Warehouse common 5D50A0.
         else {const auto mode=goods.policies[*b.storagePolicy].trade[resource];
             if(mode==7)goods.trade7[resource]-=take;else if(mode==5)goods.trade5[resource]-=take;}
     }
@@ -2051,6 +2059,100 @@ inline std::optional<size_t> originalFigureSupplierCrop(const OriginalFigure& f,
     }
     return size_t(0);
 }
+enum class OriginalMarketPickup {Unsupported,Completed,ClockMismatch};
+// HYPOTHESIS(stall-food-two-category-split): the observed grade-1 Market
+// requests four loads split evenly between its two eligible foods. 5464E0
+// returned two 200-unit entries at zoom3 update347; trace other grades and
+// imbalanced stocks before treating this as the general 2E4 selector.
+inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,OriginalFigureUpdateContext& c){
+    if(!c.buildings||!c.goods||!c.services||!c.services->allocationSerial||!c.speechCounters||!c.speechCounts||
+        !c.stallParents.count(size_t(f.owner))||f.marketPickupCount||f.marketPickupAmounts[0]||f.threat!=0||
+        f.threatDistance!=UINT32_MAX||f.herdTarget!=UINT32_MAX||f.herdDistance!=UINT32_MAX)return OriginalMarketPickup::Unsupported;
+    auto market=c.buildings->find(c.stallParents.at(size_t(f.owner)));auto source=c.buildings->find(size_t(f.delivery));
+    if(market==c.buildings->end()||source==c.buildings->end()||market->second.type!=59||source->second.type!=53||
+        market->second.marketFoodPolicy!=3||market->second.marketFoodGrade!=1||!market->second.marketStorage||
+        !source->second.storage||!market->second.storagePolicy||*market->second.storagePolicy>=c.goods->policies.size())return OriginalMarketPickup::Unsupported;
+    int stock=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==28)stock+=int(bay.amount);
+    const int room=std::min(1000,int(c.goods->policies[*market->second.storagePolicy].limit[28])-stock);
+    if(room/100!=4)return OriginalMarketPickup::Unsupported;
+    std::vector<unsigned> foods;for(unsigned resource=1;resource<=7;++resource){int amount=0;
+        for(const auto& bay:*source->second.storage)if(bay.resource==resource)amount+=int(bay.amount);
+        if(amount>=200&&!c.goods->unavailable[resource])foods.push_back(resource);}
+    if(foods.size()!=2)return OriginalMarketPickup::Unsupported;
+    const auto count=c.speechCounts->at(260);if(!count||count>INT32_MAX)return OriginalMarketPickup::Unsupported;
+    size_t leader=f.slot;
+    for(unsigned resource:foods){const auto remaining=originalFigureStorageWithdraw(source->second,resource,200,true,*c.goods);
+        if(!remaining||*remaining)return OriginalMarketPickup::Unsupported;
+        for(unsigned n=0;n<2;++n){size_t slot=0;
+            for(unsigned attempt=0;attempt<6&&!c.freeSlots.empty();++attempt){const auto candidate=c.freeSlots.front();c.freeSlots.erase(c.freeSlots.begin());
+                if(attempt==5)break;if(candidate&&candidate<2000&&!c.figures.at(candidate).alive){slot=candidate;break;}}
+            if(!slot)return OriginalMarketPickup::Unsupported;
+            uint32_t clock=0;if(c.marketClockReads){if(c.marketClockCursor>=c.marketClockReads->size())return OriginalMarketPickup::ClockMismatch;
+                clock=c.marketClockReads->at(c.marketClockCursor++);}
+            else if(c.marketClockSample)clock=c.marketClockSample();else return OriginalMarketPickup::ClockMismatch;
+            OriginalFigure companion;companion.slot=slot;companion.type=25;companion.alive=1;companion.progress=20;
+            companion.x=companion.priorX=companion.homeX=companion.destinationX=f.x;
+            companion.y=companion.priorY=companion.homeY=companion.destinationY=f.y;companion.cell=f.cell;
+            companion.subX=originalFigureWord(20*f.x);companion.subY=originalFigureWord(20*f.y);
+            companion.owner=f.owner;companion.leaderLink=int16_t(leader);companion.resource=28;companion.subtype=2;
+            companion.allocationSerial=uint16_t((*c.services->allocationSerial)++);
+            companion.allocationPhase=companion.allocationPhaseCopy=uint8_t(originalFigureRandomNext(*c.services)&3);
+            const uint32_t seed=clock+uint32_t(leader+slot)*16u;
+            companion.variant=int16_t(((seed*1664525u+1013904223u)>>4)%5);
+            auto& speech=c.speechCounters->at(260);const uint32_t next=uint32_t(speech)+1u;
+            speech=next>INT32_MAX?int32_t(int64_t(next)-4294967296LL):int32_t(next);
+            c.figures.at(slot)=companion;c.primaryImageInputs.erase(slot);
+            size_t tail=c.cellHeads.at(f.cell);if(!tail)c.cellHeads.at(f.cell)=uint16_t(slot);else{std::set<size_t> seen;
+                while(c.figures.at(tail).next){if(!seen.insert(tail).second)return OriginalMarketPickup::Unsupported;tail=c.figures.at(tail).next;}
+                c.figures.at(tail).next=uint16_t(slot);if(tail==f.slot)f.next=uint16_t(slot);}
+            c.allocatedSlots.insert(slot);c.allocationEvents.push_back({slot,companion.allocationSerial});++c.allocationCount;
+            c.highestLiveSlot=std::max(c.highestLiveSlot,slot);leader=slot;
+        }}
+    f.marketPickupAmounts[0]=400;f.marketPickupSources[0]=uint32_t(f.delivery);f.marketPickupCount=1;
+    return OriginalMarketPickup::Completed;
+}
+//4D2970 ->4E7520 follows the preceding Market companion at distance15.
+inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4d2970;out.status=OriginalFigureUpdateStatus::CartLeaderMovement;
+    if(!context||saved.leaderLink<=0||!context->figures.count(size_t(saved.leaderLink))||!context->buildings)return out;
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+    const auto lead=local.figures.at(size_t(f.leaderLink));f.hidden=0;f.movementMode=1;f.secondaryImage=0;
+    f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
+    if(lead.alive==1&&(lead.type==24||lead.type==25)&&lead.action!=4){
+        const bool home=f.x==f.homeX&&f.y==f.homeY;bool copyFrame=true;if(home)f.hidden=1;
+        if(f.progress==20&&home&&(lead.progress<15||lead.progress==20))copyFrame=false;
+        else {int progress=int(lead.progress)-15;if(progress<0)progress+=20;f.progress=uint8_t(progress);}
+        if((f.progress==10||f.progress==11)&&(f.x!=lead.x||f.y!=lead.y)){
+            if(!local.cropBase||local.terrain.size()!=51984||lead.cell>=51984||
+                int64_t(*local.cropBase)+f.x+228LL*f.y!=f.cell||int64_t(*local.cropBase)+lead.x+228LL*lead.y!=lead.cell)return out;
+            terrainFlags=local.terrain[lead.cell];if(terrainFlags&(0x800000|0x10000400|0x1000000|4))return out;
+            f.priorX=f.x;f.priorY=f.y;f.priorCell=f.cell;f.x=lead.x;f.y=lead.y;
+            if(!originalFigureRelink(f,lead.cell,local))return out;
+            f.water=bool(terrainFlags&0x40);if(f.state85==100||f.state85==101)f.drawClass=0;f.state85=f.height=0;}
+        if(f.progress<2){f.previousDirection=f.direction;
+            f.direction=lead.direction<8?lead.direction:lead.previousDirection<8?lead.previousDirection:f.direction;}
+        if(!f.state85){if(f.height)--f.height;else f.hidden=0;}
+        else if(f.state85==100||f.state85==101)return out;
+        else {--f.state85;if(!f.state85)f.hidden=f.drawClass=0;
+            else {const auto approach=[&](){if(f.height<f.cartStyle)++f.height;else if(f.height>f.cartStyle)--f.height;};approach();if(!(terrainFlags&0x800000))approach();}}
+        if(copyFrame)f.frame=lead.frame;
+    }else {
+        // HYPOTHESIS(stall-companion-credit): the observed grade-2 food
+        // companion returns 100 units to an existing same-quality Market bay.
+        // Trace 4D2AF9->Market+260 for mixed grades and partial capacity.
+        if(context->stallFoodPickupEmptyHypothesis!=true||!local.stallParents.count(size_t(f.owner))||f.resource!=28||f.subtype!=2)return out;
+        auto market=local.buildings->find(local.stallParents.at(size_t(f.owner)));
+        if(market==local.buildings->end()||market->second.type!=59||market->second.marketQuality!=40||
+            !market->second.marketStorage||!market->second.marketGoods)return out;
+        bool credited=false;for(auto& bay:*market->second.marketStorage)if(bay.resource==28&&bay.amount+100<=bay.capacity){bay.amount+=100;credited=true;break;}
+        if(!credited)return out;*market->second.marketGoods+=100;f.alive=2;
+    }
+    if(lead.hidden||f.direction>=8)f.hidden=1; //4D2B1F reads leader+6F.
+    if(f.variant<0||f.variant>4||!originalFigureWriteWalkingImage(f,0x4e2e + 2u*unsigned(f.variant),archives,context->view)){
+        out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    originalFigurePublishWrites(out,f,*context,local);return out;
+}
 //4D1810: stall supplier's outward and homeward road journeys. The transfer
 //at 4E3C70 remains an atomic refusal until its market writes are bound.
 inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const OriginalFigure& saved,
@@ -2071,10 +2173,13 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
     const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
     if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
     if(f.action==6&&f.direction==8){
-        // HYPOTHESIS(stall-food-pickup-empty): 5464E0 finds no transferable
-        // food and creates no servants; request bookkeeping is not yet bound.
         if(context->stallFoodPickupEmptyHypothesis!=true||owner->second.type!=66||
            local.buildings->at(size_t(f.delivery)).type!=53||!local.services||f.route<0||f.route>=1000)return out;
+        OriginalFigureCandidate pickup(local);auto loaded=f;const auto picked=originalFigureMarketFoodPickup(loaded,pickup.get());
+        if(picked==OriginalMarketPickup::ClockMismatch)return out;
+        if(picked==OriginalMarketPickup::Completed){local=std::move(pickup.get());f=loaded;}
+        // HYPOTHESIS(stall-food-pickup-empty): unbound food selections find
+        // nothing; strict callers retain refusal instead of this fallback.
         f.action=7;f.destinationX=f.homeX;f.destinationY=f.homeY;
         if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}
     }else if(f.action==6&&(f.direction==9||f.direction==10))return out;
@@ -2891,6 +2996,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 54:return originalProjectileFirstUpdate(saved,archives,context);
     case 26:return originalSupplierFirstUpdate(saved,archives,context,terrainFlags);
     case 24:return originalStallSupplierFirstUpdate(saved,archives,context,terrainFlags);
+    case 25:return originalMarketCompanionFirstUpdate(saved,archives,context,terrainFlags);
     case 13:return originalMigratingFirstUpdate(saved,archives,context,terrainFlags);
     case 30:case 34:case 35:case 36:return originalDelegatedFirstUpdate(saved,archives,context,terrainFlags);
     case 23:case 28:case 29:case 39:return originalServiceFirstUpdate(saved,archives,context,terrainFlags);
@@ -2936,7 +3042,7 @@ struct OriginalFigureOrderedPass {
 // releases the route, unlinks and clears target references, then+E8=4C72B0
 // resets represented fields. The inline17C state and priorProgress190 survive.
 inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.type!=1&&f.type!=2&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76)||f.alive!=2||
+    if((f.type!=1&&f.type!=2&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76)||f.alive!=2||
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant))||f.updateOwner||(f.linkedBuilding&&f.type!=76)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
     if(f.type==34||f.type==40){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
@@ -2964,6 +3070,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(owner==context.buildings->end()||(owner->second.type!=66&&owner->second.type!=67))return false;
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
         else if(owner->second.stallSupplier==int(f.slot))owner->second.stallSupplier=0;
+    }else if(f.type==25){if(!context.buildings||!context.buildings->count(size_t(f.owner)))return false;
     }else if(f.type==26){ //4CC9CF/4CCA07 then4C8BFA->4BFDC0.
         if(!context.buildings)return false;
         for(auto& e:*context.buildings)if(e.second.alive==1&&(e.second.type>=0xc2&&e.second.type<=0xc7)&&e.second.primaryFigure==int(f.slot))e.second.primaryFigure=0;
@@ -3112,6 +3219,7 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                             context->allocatedSlots=result.allocatedSlots;context->highestLiveSlot=result.highestLiveSlot;
                             context->allocationEvents=result.allocationEvents;context->allocationCount=result.allocationCount;context->buildingAllocationCount=result.buildingAllocationCount;}
                         if(result.speechCounters)context->speechCounters=result.speechCounters;
+                        if(result.marketClockCursor)context->marketClockCursor=*result.marketClockCursor;
                          if(result.state->alive==2){if(!originalFigureRemoveArrivedWorker(*result.state,*context)){
                                  result.state.reset();result.services.reset();result.buildings.reset();result.goods.reset();result.cellHeads.reset();result.linkedWrites.clear();
                                  result.freeSlots.reset();result.crtRandom.reset();result.roadblockGate.reset();result.allocatedSlots.clear();result.allocationEvents.clear();result.highestLiveSlot=0;
