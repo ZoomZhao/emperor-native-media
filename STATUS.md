@@ -5,7 +5,7 @@
 | Save | Stage 1 | Stage 2, recorded | Recorded Stage 3 observations |
 |---|---|---|---|
 | zoom1 | pass | pass | matches through N = 800 |
-| zoom2 | pass | pass | matches N = 432; N = 438 differs |
+| zoom2 | pass | pass | matches N = 435; N = 436 differs |
 | zoom3 | pass | pass | N = 450 differs; N = 500* matches |
 | xiang1 | pass | pass | matches N = 637; N = 638 differs |
 | xiang2 | pass | pass | N = 102 differs after unmodeled Accept |
@@ -24,7 +24,7 @@ walker allocation uses `0x48B980→0x4189A0` for a 200–249 countdown;
 N = 400 matches with four recorded Market clocks. Both saves differ by
 N = 407 matches; N = 408 sentiment reason now follows the saved event
 adjustment and `0x5913E0`–`0x591405`. Both zoom saves match N = 425
-with recorded clocks; zoom2 matches N = 432 and differs by N = 438; zoom3 matches N = 438.
+with recorded clocks; zoom2 matches N = 435 and differs at N = 436; zoom3 matches N = 438.
 The N = 8701 crop-bay refusal was fixed (`0x4C4C65`–`0x4C4DBA`).
 The N = 1108 farm-carrier refusal was fixed: `0x4C8DB4`/`0x4C8DC8`
 leave unrelated owner links intact; a full-year run then passed.
@@ -53,4 +53,5 @@ The known figure-scene refusal expectation awaits a user decision.
   time; four recorded `0x546A45` values matched the N = 350 reference.
 - Other open assumptions and verification steps remain in [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).
 
-Trace zoom2 walker 1636 at the junction in updates 433–438.
+Trace the missed west-road service-grid increase at zoom2 update 210; it
+changes walker 1636’s N = 436 junction direction.
