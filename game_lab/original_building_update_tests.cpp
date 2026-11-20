@@ -742,6 +742,14 @@ void authored(){
     venue.inputs.hookIndustry->at(0x5e - 4)=0;
     need(originalBuildingHookStep(venue,venueContext)==OriginalBuildingUpdateBlocker::None&&venue.inputs.spawnCounter==1,
          "an entertainment stall without active descriptors does not advance its counter");
+    venue.inputs.hookIndustry->at(0x5e - 4)=15;venue.inputs.spawnCounter=3;
+    venueContext.additionalWalkers=true;venueContext.figureSpeechCounts->at(254)=3;
+    venueContext.buildingLinks->at(7).type=71;venueContext.freeFigureSlots={19};
+    auto expectedVenueRandom=*venueContext.figureServices;originalFigureRandomNext(expectedVenueRandom); // allocator
+    const int expectedVenueDelay=200+originalFigureRandomNext(expectedVenueRandom)%50;
+    need(originalBuildingHookStep(venue,venueContext)==OriginalBuildingUpdateBlocker::None&&
+        venue.inputs.primaryFigure==19&&venueContext.figures->at(19).counter==expectedVenueDelay,
+        "entertainment allocation draws its 200..249 delay after constructor RNG");
     auto heap_harvesting=std::make_unique<OriginalBuildingUpdateContext>(service); auto& harvesting=*heap_harvesting;auto allocatingHunter=hunter;allocatingHunter.inputs.hookIndustry.emplace();allocatingHunter.production.emplace();allocatingHunter.production->secondaryStock=0;
     harvesting.employmentModel=OriginalBuildingEmployment{{33,8}};harvesting.figureSpeechCounts->at(254)=3;harvesting.figureSpeechCounters->at(254)=0;harvesting.freeFigureSlots={19,18,17};
     harvesting.buildings->at(7)=allocatingHunter.building;harvesting.buildingInputs->at(7)=allocatingHunter.inputs;

@@ -1206,6 +1206,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             if(i.primaryFigure>0){if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;
                 i.hookIndustry->at(secondaryOffset)=uint8_t(*slot);i.hookIndustry->at(secondaryOffset+1)=uint8_t(*slot>>8);}else i.primaryFigure=int16_t(*slot);
             auto& f=c.figures->at(*slot);f.owner=int16_t(s.building.slot);f.action=6;f.counter=30;
+            if(type==71)f.counter=int16_t(200+originalFigureRandomNext(*c.figureServices)%50); //48B980..A4 after 51D0A0.
             i.direction=uint8_t((i.direction+4)&7);f.previousDirection=i.direction;
             if(!originalBuildingBeginServiceRoam(f,i,c))return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         }
