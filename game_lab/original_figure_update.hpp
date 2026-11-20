@@ -2470,7 +2470,8 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
             if(!local.services||!local.services->criminalCount||*local.services->criminalCount>0)return out;}
         if(f.action==6){ //4D3C20 waits hidden; its final call selects a ranked road cell.
             f.counter=originalFigureWord(int(f.counter)-1);f.hidden=1;f.frame=0;
-            if(f.counter<=0){const auto road=originalFigureRankedRoadTarget(owner->second,local);if(!road)return out;
+            if(f.counter<=0){auto origin=owner->second;origin.x=origin.roadX;origin.y=origin.roadY; //4D3C58..6F uses owner+2A/+2C.
+                const auto road=originalFigureRankedRoadTarget(origin,local);if(!road)return out;
                 if(!*road)f.alive=2;else {f.action=7;f.destinationX=(*road)->first;f.destinationY=(*road)->second;originalFigureFreeTarget(f);}}
         }else if(f.action==8){const auto road=originalFigureMusicRoad(owner->second,local);if(!road)return out;
             if(!*road)f.alive=2;else {f.action=9;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;

@@ -3,8 +3,8 @@
 | Save | Stage 1/2, recorded | Stage 3 observations |
 |---|---|---|
 | zoom1 | pass | matches through N = 800 |
-| zoom2 | pass | matches N = 562; N = 575 differs |
-| zoom3 | pass | matches N = 562*; N = 575 differs* |
+| zoom2 | pass | matches N = 575; N = 600 being scored |
+| zoom3 | pass | matches N = 575*; N = 600 being scored |
 | xiang1 | pass | N = 637 matches; N = 638 differs |
 | xiang2 | pass | N = 102 differs after unmodeled Accept |
 | xiang3 | pass | matches through N = 800 |
@@ -20,10 +20,9 @@ before the latest fix.
 
 Both zoom saves match N = 439; the N = 440 Watchtower action-7 frame reset
 was removed to follow `0x4D3BC5`–`0x4D3CC2`, and N = 440 now matches.
-Both zoom saves match N = 562 and differ at N = 575 in Watchtower state
-and RNG. At N = 571 the zoom2 original Watchtower
-chooses its current road cell while the port chooses `(29,37)`. N = 570/571
-references and a road-query probe are running.
+Both zoom saves match N = 575 after the Watchtower road search was based on
+saved road coordinates (`0x4D3C36`–`0x4D3C6F`). N = 600 scores and zoom2
+N = 570/571 references are running to find the next boundary.
 Rehousing subtracts excess departures at `0x4CB1F4→0x591930` (confirmed N = 503). Inspector
 stall visits now redirect at `0x4B38C0→0x490700` (N = 549 trace); earlier
 N = 502/503 and N = 548/549 references are being scored.
@@ -51,4 +50,4 @@ known figure-scene refusal expectation awaits a user decision.
   recorded `0x546A45` values match through N = 500.
 - Other assumptions remain in [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).
 
-Find the earliest recorded divergence after N = 550 in the zoom saves.
+Find the earliest recorded divergence after N = 575 in the zoom saves.
