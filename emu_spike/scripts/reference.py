@@ -73,6 +73,16 @@ def update_clocks(save_path):
     return re.findall(r"^UPDATE (\d+) wall=[\d.]+ guest_ms=(\d+)$", log, re.M)
 
 
+def compare_results(baseline, current, variant):
+    if baseline.keys() != current.keys():
+        raise RuntimeError("experiment set mismatch in %s" % variant)
+    for experiment, path in baseline.items():
+        if path.read_bytes() != current[experiment].read_bytes():
+            raise RuntimeError("SAV mismatch in %s: %s" % (variant, experiment))
+        if update_clocks(path) != update_clocks(current[experiment]):
+            raise RuntimeError("update-clock mismatch in %s: %s" % (variant, experiment))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -219,14 +229,11 @@ def main():
             if hog:
                 hog.terminate()
                 hog.wait()
-        outputs.append(validate_results(destination, experiments))
+        current = validate_results(destination, experiments)
+        if outputs:
+            compare_results(outputs[0], current, name)
+        outputs.append(current)
     if args.check:
-        for variant, output in zip(("repeat", "probe", "load"), outputs[1:]):
-            for name, path in outputs[0].items():
-                if path.read_bytes() != output[name].read_bytes():
-                    raise RuntimeError("SAV mismatch in %s: %s" % (variant, name))
-                if update_clocks(path) != update_clocks(output[name]):
-                    raise RuntimeError("update-clock mismatch in %s: %s" % (variant, name))
         print("Reproducible: %d SAVs and update clocks identical across two normal runs, probe, and load" %
               len(outputs[0]))
     print("References: %s" % (out / "reference"))

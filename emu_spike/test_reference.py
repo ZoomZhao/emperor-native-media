@@ -56,6 +56,28 @@ class ReferenceRunTests(unittest.TestCase):
             self.assertIn("SHA-256 mismatch", result.stderr)
             self.assertFalse(out.exists())
 
+    def test_reference_comparison_checks_guest_time_as_well_as_bytes(self):
+        script = Path(__file__).with_name("scripts") / "reference.py"
+        spec = importlib.util.spec_from_file_location("reference_recipe_compare", script)
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        with tempfile.TemporaryDirectory() as folder:
+            saves = []
+            for name, wall in (("first", 1), ("second", 2)):
+                exp = Path(folder) / name / "exp_zoom1_n1"
+                path = exp / "fs" / "save" / "zoom" / "n1.sav"
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"same")
+                (exp / "run.log").write_text("UPDATE 1 wall=%d guest_ms=42\n" % wall)
+                saves.append(path)
+            recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")
+            (saves[1].parents[3] / "run.log").write_text("UPDATE 1 wall=2 guest_ms=43\n")
+            with self.assertRaisesRegex(RuntimeError, "update-clock mismatch"):
+                recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")
+            saves[1].write_bytes(b"different")
+            with self.assertRaisesRegex(RuntimeError, "SAV mismatch"):
+                recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")
+
     def test_native_display_constants_need_no_write(self):
         for native in (True, False):
             memory = {addr: (new if native else old)
