@@ -5,8 +5,8 @@
 | Save | Stage 1 | Stage 2, recorded | Recorded Stage 3 observations |
 |---|---|---|---|
 | zoom1 | pass | pass | matches through N = 800 |
-| zoom2 | pass | pass | matches N = 350; N = 400 differs |
-| zoom3 | pass | pass | matches N = 350*; N = 400 differs |
+| zoom2 | pass | pass | matches N = 350; N = 375 differs |
+| zoom3 | pass | pass | matches N = 375*; N = 400 differs |
 | xiang1 | pass | pass | matches N = 637; N = 638 differs |
 | xiang2 | pass | pass | N = 102 differs after unmodeled Accept |
 | xiang3 | pass | pass | matches through N = 800 |
@@ -14,17 +14,16 @@
 Stage 1 and 2: **6/6** with recorded farmer clocks; all 59 canonical
 references pass. Default clocks: **56/59**, with zoom2 N = 32, 50, 100
 failing. Stage 3 baseline at N = 1000 was **0/6**. *N = 350 uses four extra
-recorded Market clocks. Release 1,000-update gate is **6/6**; the 9,792
-gate and playback test are running.
+recorded Market clocks. Release 1,000- and 9,792-update gates are **6/6**; Release playback passed.
 
 ## Current blocker
 
-Zoom3 N = 350 now matches with the four recorded companion clocks. Station
-458's carrier/carts allocate at update 338 (`0x5DE130`, `0x443BA0`,
-`0x4EA050`, `0x4CBA70`); at update 347 Market pickup (`0x4E3C70`,
-`0x5464E0`, `0x546960`) creates four companions. Both probe SAVs match the
-unprobed originals. Zoom3 N = 400 differs; locate the first difference after
-N = 350 and compare it with zoom2's next divergence.
+Zoom2 matches N = 350 but differs at N = 375 in two pheasant herd targets;
+its earliest mismatch is in updates 351–375. Zoom3 matches N = 375 with four
+recorded Market clocks; N = 400 differs. Its walker allocated at update 389
+uses `0x48B980→0x4189A0` for a 200–249 countdown, currently missing in port.
+The N = 1108 farm-carrier refusal was fixed: `0x4C8DB4`/`0x4C8DC8`
+leave unrelated owner links intact, and the full-year gate passes.
 Xiang2's N = 102 treasury/accounting difference follows an unmodeled choice.
 The known figure-scene refusal expectation awaits a user decision.
 
@@ -48,5 +47,5 @@ The known figure-scene refusal expectation awaits a user decision.
   time; four recorded `0x546A45` values matched the N = 350 reference.
 - Other open assumptions and verification steps remain in [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).
 
-Finish the full-year gate and Stage 3 rescore; bisect both next recorded-clock
-differences and continue at the earliest update.
+Finish the full-year gate and bisect zoom2 N = 351–375; repair its first
+herd-target divergence, then resume zoom3 at update 389.

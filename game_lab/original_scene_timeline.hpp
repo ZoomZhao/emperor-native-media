@@ -340,7 +340,7 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
         if(s.inputs.hookIndustry){auto& data=*s.inputs.hookIndustry;
             if(link.delegatedCount)data.at(0x5c-4)=*link.delegatedCount;
             if(link.type==71&&link.entertainment)for(unsigned n=0;n<3;++n)data.at(0x5d-4+n)=link.entertainment->at(n);
-            if(link.type==54||link.type==58||link.type==59||link.type==71||link.type==124)
+            if(link.type==54||link.type==58||link.type==59||link.type==71||link.type==124||link.type==192||link.type==193)
                 for(unsigned n=0;n<2;++n){const uint16_t id=uint16_t(link.secondaryFigures[n]);data.at(0x6a-4+2*n)=uint8_t(id);data.at(0x6b-4+2*n)=uint8_t(id>>8);}}
         if(!s.inputs.house)continue;
         if(!link.religion||!link.entertainment||!link.herbalist||!link.waterService||!link.houseGoods||!link.foodQuality)
@@ -523,7 +523,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
         if(i.hookIndustry){const auto& data=*i.hookIndustry;
             if(link.delegatedCount)link.delegatedCount=data.at(0x5c-4);
             if(link.type==71&&link.entertainment)for(unsigned n=0;n<3;++n)link.entertainment->at(n)=data.at(0x5d-4+n);
-            if(link.type==54||link.type==58||link.type==59||link.type==71||link.type==124)
+            if(link.type==54||link.type==58||link.type==59||link.type==71||link.type==124||link.type==192||link.type==193)
                 for(unsigned n=0;n<2;++n)link.secondaryFigures[n]=detail::i16(data.data()+0x6a-4+2*n);}}
     f.allocationEvents.insert(f.allocationEvents.end(),c.allocationEvents.begin(),c.allocationEvents.end());
     f.services=c.figureServices;f.buildings=c.buildingLinks;f.goods=c.goods;f.crtRandom=c.crtRandom;f.crtRandomCalls=c.crtRandomCalls;

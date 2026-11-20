@@ -2069,6 +2069,18 @@ void authored(){
             auto cleared=*home.state;context.figures[cleared.slot]=cleared;context.cellHeads[cleared.cell]=uint16_t(cleared.slot);
             need(originalFigureRemoveArrivedWorker(cleared,context)&&context.buildings->at(9).primaryFigure==0,
                 "zero-cargo delivery removal clears the original production building primary");
+            {auto farm=context;auto farmReturn=*home.state;farm.buildings->at(9).type=193;
+                farm.buildings->at(9).primaryFigure=int16_t(farmReturn.slot);farm.figures.at(farmReturn.slot)=farmReturn;
+                farm.cellHeads.at(farmReturn.cell)=uint16_t(farmReturn.slot);
+                need(originalFigureRemoveArrivedWorker(farmReturn,farm)&&!farmReturn.alive&&farm.buildings->at(9).primaryFigure==0,
+                    "empty farm goods carrier clears its matching primary link on removal");
+                farmReturn=*home.state;farm.buildings->at(9).primaryFigure=777;farm.buildings->at(9).secondaryFigures[1]=int16_t(farmReturn.slot);
+                farm.figures.at(farmReturn.slot)=farmReturn;farm.cellHeads.at(farmReturn.cell)=uint16_t(farmReturn.slot);
+                need(originalFigureRemoveArrivedWorker(farmReturn,farm)&&farm.buildings->at(9).primaryFigure==777&&
+                    farm.buildings->at(9).secondaryFigures[1]==0,"farm carrier clears only its matching embedded secondary link");
+                farmReturn=*home.state;farm.figures.at(farmReturn.slot)=farmReturn;farm.cellHeads.at(farmReturn.cell)=uint16_t(farmReturn.slot);
+                need(originalFigureRemoveArrivedWorker(farmReturn,farm)&&farm.buildings->at(9).primaryFigure==777,
+                    "farm carrier without a matching owner link leaves the other primary untouched");}
             auto cart=delivery;cart.type=20;cart.action=9;cart.owner=cart.home=0;cart.leaderLink=int16_t(delivery.slot+1);
             context.figures[cart.slot]=cart;OriginalFigure gone;gone.slot=size_t(cart.leaderLink);context.figures[gone.slot]=gone;
             const auto orphan=originalFigureFirstUpdate(cart,refs,&context,0xc0);
