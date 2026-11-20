@@ -2165,10 +2165,11 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         const auto moved=originalFigureFreeStepCandidate(f,local);if(!moved)return out;f=moved->first;f.hidden=1;
         if(moved->second){if(!local.buildings)return out;
             if(type!=0xd3){
-                if(type==0xcf||type==0xd6||type==0x47){if(local.buildingOwners.size()!=51984||f.cell>=51984)return out;
+                if(type==0xcf||type==0xd6){if(local.buildingOwners.size()!=51984||f.cell>=51984)return out;
                     if(local.buildingOwners[f.cell]==f.owner)f.alive=2;
                     else {f.action=8;if(!originalFigureBeginRoam(f,local))return out;f.roamSteps=0;}}
-                else {f.action=8;if(!originalFigureBeginRoam(f,local))return out;f.roamSteps=0;}}
+                else {f.action=8;if(!originalFigureBeginRoam(f,local))return out;f.roamSteps=0;}} //47 +238=428F00 false.
+
             else {
             const auto venue=originalFigureMusicVenue(f,local);if(!venue)return out;
             if(!*venue)f.alive=2;else {f.action=8;f.delivery=int16_t(*venue);f.roamSteps=0;}}}
@@ -2192,9 +2193,12 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         const auto movement=originalFigureRoamCandidate(f,6,terrainFlags,local);if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
     }else if(type!=0xd3&&f.action==9){const auto movement=originalFigureFollowRouteCandidate(f,6,terrainFlags,local);
         if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
-        if(f.direction==8&&(type==0xcf||type==0xd6||type==0x47)){ //+23C=66EFA0 false: return from road to occupied cell.
-            f.action=7;f.destinationX=owner->second.x;f.destinationY=owner->second.y;originalFigureFreeTarget(f);f.roamSteps=0;}
-        else if(f.direction>=8)return out;
+        if(f.direction==8&&(type==0xcf||type==0xd6||type==0x47)){
+            //47 +23C=48B9B0 returns true for type36;51D31B removes on road arrival.
+            if(type==0x47&&f.type==36)f.alive=2;
+            else {f.action=7;f.destinationX=owner->second.x;f.destinationY=owner->second.y;originalFigureFreeTarget(f);f.roamSteps=0;}}
+        else if(f.direction==9||f.direction==10)f.alive=2;
+        else if(f.direction>10)return out;
     }else return out;
     if(f.frame>11)f.frame=0;
     if(!originalFigureWriteWalkingImage(f,code,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}

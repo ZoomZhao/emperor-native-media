@@ -1954,6 +1954,12 @@ void authored(){
             need(atRoad.state&&atRoad.state->action==7&&atRoad.state->roamSteps==0&&
                 atRoad.state->destinationX==5&&atRoad.state->destinationY==6,
                 "delegated return arrival initializes free movement from the road to the owner's occupied cell");
+            auto entertainerReturn=returning;entertainerReturn.type=36;context.models[36]={};context.models[36][15]=30;
+            context.buildings->at(9).type=0x47;context.figures[entertainerReturn.slot]=entertainerReturn;
+            const auto venueArrival=originalFigureFirstUpdate(entertainerReturn,refs,&context,0xc0);
+            need(venueArrival.state&&venueArrival.state->alive==2&&venueArrival.state->action==9,
+                "entertainer owner predicate removes type36 on road arrival");
+            context.buildings->at(9).type=0xd6;
             returning=*atRoad.state;returning.subX=100;returning.subY=120;returning.freeRemainingX=returning.freeRemainingY=0;
             context.figures[returning.slot]=returning;context.cellHeads[returning.cell]=uint16_t(returning.slot);
             const auto home=originalFigureFirstUpdate(returning,refs,&context,0xc0);
