@@ -51,6 +51,10 @@ def validate_results(out, experiments):
         target = "stop=reached %d city updates" % exp["updates"]
         if target not in log:
             raise RuntimeError("%s did not reach its update target" % exp["name"])
+        clocks = re.findall(r"^UPDATE (\d+) wall=[\d.]+ guest_ms=(\d+)$", log, re.M)
+        expected_clocks = [n for n in range(1, exp["updates"] + 1) if n <= 3 or n % 10 == 0]
+        if [int(number) for number, _ in clocks] != expected_clocks:
+            raise RuntimeError("%s has missing or out-of-order update clocks" % exp["name"])
         before_update = log.split("UPDATE 1 ", 1)[0]
         read_paths = []
         for match in re.finditer(r"CreateFileA\((.*?)\) access=0x80000000", before_update):
@@ -99,6 +103,8 @@ def main():
                         help="repeat normally, with a probe, and under load; compare all SAVs")
     parser.add_argument("--jobs", type=int, default=min(6, os.cpu_count() or 1),
                         help="maximum concurrent per-save parents (default: up to 6)")
+    parser.add_argument("--strict-find-filter", action="store_true",
+                        help="refuse wildcard searches not listed in the pinned filter")
     parser.add_argument("--seconds", type=int, default=3600,
                         help="wall-clock timeout per parent or child")
     args = parser.parse_args()
@@ -177,6 +183,8 @@ def main():
             "--data-root", str(data), "--seconds", str(args.seconds), "--quiet", "--frames", "0",
             "--until-screen", "60", "--fixed-clock", "--find-filter",
             str(find_filter)]
+    if args.strict_find_filter:
+        base.append("--strict-find-filter")
     outputs = []
     for name in (["reference", "repeat", "probe", "load"] if args.check else ["reference"]):
         destination = out / name

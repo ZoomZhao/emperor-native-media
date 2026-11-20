@@ -382,6 +382,8 @@ def main():
     ap.add_argument("--find-filter", default=None,
                     help="JSON mapping enumerated Windows wildcard paths to "
                          "the allowed entry names")
+    ap.add_argument("--strict-find-filter", action="store_true",
+                    help="refuse unlisted wildcard enumerations instead of treating them as empty")
     ap.add_argument("--dump-every-ms", type=int, default=0,
                     help="dump at most one primary frame per N guest ms")
     ap.add_argument("--updates", type=int, default=0,
@@ -403,6 +405,8 @@ def main():
     args = ap.parse_args()
     if not args.exe or not args.data_root:
         ap.error("pass --exe and --data-root (or set EMPEROR_EXE and EMPEROR_GAMEDATA_ROOT)")
+    if args.strict_find_filter and not args.find_filter:
+        ap.error("--strict-find-filter requires --find-filter")
 
     os.makedirs(args.out, exist_ok=True)
     log = Logger(os.path.join(args.out, "run.log"))
@@ -416,6 +420,7 @@ def main():
         handlers_ddraw._init_state(m)
         handlers_media._init_state(m)
         m.fixed_clock = args.fixed_clock
+        m.strict_find_filter = args.strict_find_filter
         if args.find_filter:
             import json
             with open(args.find_filter, encoding="utf-8") as f:

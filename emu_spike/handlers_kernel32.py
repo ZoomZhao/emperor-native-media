@@ -1392,6 +1392,22 @@ def FindFirstFileA(m, a):
         return 0xFFFFFFFF
     pattern = parts[-1]
     base_parts = parts[:-1]
+    find_filter = getattr(m, "find_filter", None)
+    allowed = None
+    if find_filter is not None:
+        keys = ["/".join(parts[i:]).casefold() for i in range(len(parts))]
+        key = next((candidate for candidate in keys if candidate in find_filter), None)
+        if key is not None:
+            allowed = find_filter[key]
+        elif "*" in pattern or "?" in pattern:
+            # HYPOTHESIS(unlisted-find-empty): a wildcard outside the pinned
+            # reference inputs has no relevant entries. Strict mode refuses
+            # instead, so an unobserved enumeration can be investigated.
+            if getattr(m, "strict_find_filter", False):
+                m.log("FIND-FILTER: refusing unlisted wildcard %s" % win)
+                raise __import__("machine").StopRun("unlisted wildcard")
+            m.last_error = 2
+            return 0xFFFFFFFF
     for i in range(len(base_parts) + 1):
         cand = hostfs.resolve_ci(m.data_root, base_parts[i:])
         if cand and os.path.isdir(cand):
@@ -1405,10 +1421,7 @@ def FindFirstFileA(m, a):
     except OSError:
         return 0xFFFFFFFF
     names = [n for n in names if fnmatch.fnmatch(n.lower(), pattern.lower())]
-    find_filter = getattr(m, "find_filter", None)
-    key = "/".join(parts).casefold()
-    if find_filter is not None and key in find_filter:
-        allowed = find_filter[key]
+    if allowed is not None:
         names = [name for name in names if name.casefold() in allowed]
     if m.fixed_clock:
         # HYPOTHESIS(fixed-find-order): a stable case-insensitive order is a

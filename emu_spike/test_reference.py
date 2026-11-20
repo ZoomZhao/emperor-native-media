@@ -41,6 +41,11 @@ class ReferenceRunTests(unittest.TestCase):
                 expected.write_bytes(b"save")
                 self.assertEqual(recipe.validate_results(out, [exp])["zoom1_n1"], expected)
                 self.assertEqual(recipe.update_clocks(expected), [("1", "0")])
+                (path / "run.log").write_text(
+                    "CreateFileA(save\\zoom\\source.sav) access=0x80000000\n"
+                    "stop=reached 1 city updates\n")
+                with self.assertRaisesRegex(RuntimeError, "update clocks"):
+                    recipe.validate_results(out, [exp])
 
     def test_reference_recipe_rejects_a_different_executable(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -192,6 +197,16 @@ class ReferenceRunTests(unittest.TestCase):
              patch.object(handlers_kernel32, "_fill_find"):
             handle = handlers_kernel32.FindFirstFileA(m, [0, 0])
         self.assertEqual(m.handles[handle]["names"], ["wanted.sav"])
+
+    def test_unlisted_wildcard_is_empty_or_refused(self):
+        m = SimpleNamespace(fixed_clock=True, read_cstr=lambda _: r"unknown\*.sav",
+                            find_filter={"save/zoom/*.sav": {"wanted.sav"}},
+                            strict_find_filter=False, last_error=0, log=lambda _: None)
+        self.assertEqual(handlers_kernel32.FindFirstFileA(m, [0, 0]), 0xFFFFFFFF)
+        self.assertEqual(m.last_error, 2)
+        m.strict_find_filter = True
+        with self.assertRaises(machine.StopRun):
+            handlers_kernel32.FindFirstFileA(m, [0, 0])
 
     def test_script_waits_for_message_mode_and_screen(self):
         script = scripted_input.InputScript(events=[{"screen": 80, "mode": 5}])
