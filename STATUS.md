@@ -3,29 +3,25 @@
 | Save | Stage 1/2, recorded | Stage 3 observations |
 |---|---|---|
 | zoom1 | pass | matches through N = 800 |
-| zoom2 | pass | N = 436 matches; N = 450 has a frame mismatch |
-| zoom3 | pass | N = 450 has a frame mismatch; N = 500* matches |
+| zoom2 | pass | matches N = 440; N = 450 being scored |
+| zoom3 | pass | matches N = 440*; N = 450/500 being scored |
 | xiang1 | pass | N = 637 matches; N = 638 differs |
 | xiang2 | pass | N = 102 differs after unmodeled Accept |
 | xiang3 | pass | matches through N = 800 |
 
-Recorded Stage 1/2: **59/59** references. Default clocks: **57/59** in the
-latest run; zoom2 N = 32 and 50 differ, and N = 100 failed in prior runs.
+Recorded Stage 1/2: **59/59** references. Default clocks: **56/59** in the
+latest run; zoom2 N = 32, 50 and 100 differ (N = 100 can vary by run).
 Stage 3 baseline at N = 1000 was **0/6**. *Zoom3 uses four observed Market
-clocks. Release 1,000-update gate is **6/6** and playback passed; the full-year
-gate was **5/6** after a zoom3 projectile refusal at N = 5852; a fix is
-under test.
+clocks. Release 1,000-update gate is **6/6**; the last full-year gate and playback
+passed before the frame fix. Both are being rerun.
 
 ## Current blocker
 
-School walker 1996 wrote category 3 at update 210 (`0x4EACD0→0x4B9491`),
-but the port skipped it. This made walker 1636 turn incorrectly at update 436;
-N = 436 now matches. The N = 5852 projectile refused another Hunter in its target cell.
-`0x5E6326` selects the first figure, then the zero Hunter relation skips
-impact; the port fix and full-year rerun are under test.
-Both zoom saves have a type-29 frame mismatch at N = 450. Xiang2's treasury/accounting change
-follows an unmodeled player choice. The known figure-scene refusal expectation
-awaits a user decision.
+Both zoom saves match N = 439; the N = 440 Watchtower action-7 frame reset
+was removed to follow `0x4D3BC5`–`0x4D3CC2`, and N = 440 now matches.
+N = 450/500 checkpoints are being rescored to find the next divergence.
+Xiang2's treasury/accounting change follows an unmodeled player choice. The
+known figure-scene refusal expectation awaits a user decision.
 
 ## Open hypotheses and next step
 
@@ -48,5 +44,4 @@ awaits a user decision.
   recorded `0x546A45` values match through N = 500.
 - Other assumptions remain in [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).
 
-Clear the N = 5852 projectile refusal and rerun the full-year gate, then
-locate the first type-29 frame divergence.
+Find the next recorded divergence after N = 440; finish both gates.

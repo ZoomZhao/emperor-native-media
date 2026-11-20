@@ -1943,7 +1943,11 @@ void authored(){
             entering.home=0;returned.figures[entering.slot]=entering;returned.cellHeads.assign(51984,0);returned.cellHeads[watch.cell]=uint16_t(watch.slot);
             const auto home=originalFigureFirstUpdate(entering,refs,&returned,0xc0);
             need(home.state&&home.state->alive==2&&home.state->frame==1&&home.state->hidden==1,
-                "Watchtower return free arrival reaches occupied owner cell and removes with its literal frame1");}
+                "Watchtower return free arrival reaches occupied owner cell and removes with its incremented frame");
+            entering.frame=7;returned.figures[entering.slot]=entering;
+            const auto advancing=originalFigureFirstUpdate(entering,refs,&returned,0xc0);
+            need(advancing.state&&advancing.state->frame==8,
+                "Watchtower action7 retains the incremented frame during free movement");}
         auto school=watch;school.type=34;school.action=6;school.counter=1;school.owner=9;school.subX=100;school.subY=120;
         context.models[34]={};context.models[34][15]=30;context.buildings->at(9).type=0xd3;
         context.buildings->at(9).x=5;context.buildings->at(9).y=6;context.buildings->at(9).size=1;

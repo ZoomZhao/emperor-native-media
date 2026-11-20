@@ -2476,7 +2476,7 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
             if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
             if(f.direction==8){f.action=7;f.destinationX=owner->second.x;f.destinationY=owner->second.y;originalFigureFreeTarget(f);f.roamSteps=0;}
             else if(f.direction==9||f.direction==10)f.alive=2;else if(f.direction>7)return out;
-        }else {f.frame=1;f.freeMovement=f.hidden=1;const auto moved=originalFigureFreeStepCandidate(f,local);if(!moved)return out;f=moved->first;
+        }else {f.freeMovement=f.hidden=1;const auto moved=originalFigureFreeStepCandidate(f,local);if(!moved)return out;f=moved->first; //4D3CAB preserves the incremented frame.
             if(moved->second){if(local.buildingOwners.size()!=51984)return out;
                 if(local.buildingOwners[f.cell]==f.owner)f.alive=2;else {f.action=8;if(!originalFigureBeginRoam(f,local))return out;f.roamSteps=0;}}}
         if(!originalFigureWriteWalkingImage(f,0x4c1b,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
