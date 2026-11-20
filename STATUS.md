@@ -2,7 +2,7 @@
 
 ## Primary metric
 
-Stage 1 requires every N = 1–5 to match; first-pass result **5/6 provisional** (`zoom3` fails at N = 2). Stage 2 requires all N = 10, 25, 50 and 100 checkpoints to match; first-pass result **3/6 provisional**: `zoom1`, `xiang2`, `xiang3` match; `zoom2` (first observed N = 32), `zoom3` (N = 2) and `xiang1` (first observed N = 77) mismatch. Release `fidelity.py` scored all 59 required and bisection pairs without blocking. All six ordinary repeats match the reference SAVs and logged clocks; separate probe-only and load-only checks remain in progress. Two-save N = 1 checks pass all four modes. Save IDs are in `emu_spike/scripts/reference.py`. Old 6/6 and 3/6 figures are superseded; fresh references and scores are under `.local/refs/`.
+Stage 1 requires every N = 1–5 to match: **5/6** (`zoom3` fails at N = 2). Stage 2 requires all N = 10, 25, 50 and 100 checkpoints to match: **3/6**: `zoom1`, `xiang2`, `xiang3` match; `zoom2` (first observed N = 32), `zoom3` (N = 2) and `xiang1` (first observed N = 77) mismatch. Release `fidelity.py` scored all 59 required and bisection pairs without blocking. All 59 SAVs and sampled clocks match two ordinary runs and separate probe and load runs. Some runs started as the unlisted-wildcard filter changed; a strict-filter `zoom3` N = 100 run also matches. Save IDs are in `emu_spike/scripts/reference.py`. Old 6/6 and 3/6 figures are superseded; fresh references and scores are under `.local/refs/`.
 
 Canonical EXE: `DATA1024/Emperor[CH].exe`, SHA-256 `0ca8fc07199ea319bc7e83b9f603a2f7b1225fcfd9b609e4e73c1a86cdc3c658`. Its mode-3 constants are already 1024×768; the emulator writes no display patches.
 
@@ -25,4 +25,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Finish the same-manifest ordinary repeats and separate probe-only and load-only comparisons for all checkpoints. Trace the update-2 divergence next. The known `figure-scene-test` refusal expectation awaits a user decision.
+Trace the update-2 figure-link divergence. The known `figure-scene-test` refusal expectation awaits a user decision.
