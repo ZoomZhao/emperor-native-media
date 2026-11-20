@@ -1553,6 +1553,24 @@ void authored(){
         OriginalFigureUpdateContext context;context.cropBase=0;context.goods=goods;context.goods->storageSearch=std::array<uint8_t,36>{};
         context.goods->industrySearch=std::array<uint8_t,36>{};context.goods->godGate=0;context.buildings.emplace();
         context.services.emplace();context.services->directions.assign(500000,0);
+        { // The station may dispatch only after its stocked source is reachable.
+            OriginalFigurePassability roads;roads.fullMovementMasks=true;roads.spawn.cropBase=0;roads.cells.assign(51984,0);
+            for(unsigned x=5;x<=7;++x)roads.cells[x+228*6]=4;
+            std::vector<uint8_t> networks(51984,3);OriginalFigureBuildingLink station,source;
+            station.type=58;station.roadX=5;station.roadY=6;
+            source.type=54;source.alive=1;source.roadAccess=1;source.roadDistance=1;source.category=3;
+            source.roadX=7;source.roadY=6;source.storagePolicy=0;source.storage=std::vector<OriginalStorageCompartment>{{25,100,400}};
+            std::map<size_t,OriginalFigureBuildingLink> links{{7,station},{8,source}};
+            OriginalFigureGoodsServices importGoods;importGoods.policies.resize(1);
+            need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25)==8,
+                "station import finds a stocked warehouse on the same reachable road network");
+            roads.cells[6+228*6]=0;
+            need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25)==0,
+                "station import does not dispatch across a disconnected road");
+            roads.cells[6+228*6]=4;links.emplace(9,source);
+            need(!originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25),
+                "station import withholds an unverified choice between multiple sources");
+        }
         auto carrier=one;carrier.type=19;carrier.subtype=25;carrier.movementMode=1;carrier.routeCursor=8;carrier.routeLength=20;
         context.figures[carrier.slot]=carrier;context.services->routeOwners[1]=99;
         const auto missing=originalFigureGoodsSupplier(carrier,context);

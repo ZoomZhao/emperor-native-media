@@ -485,6 +485,7 @@ struct OriginalBuildingUpdateContext {
     std::optional<OriginalFigureGoodsServices> goods;
     std::optional<std::map<size_t,uint8_t>> storageRoadStatus;
     std::optional<std::vector<OriginalBuildingGoodsRecord>> goodsRecords;
+    std::optional<int32_t> stationNetworkMode; //408AC0->4FAE50; zero admits 443BA0/443C00.
     std::array<int32_t,36> millAvailable{};std::array<int16_t,100> millCandidates{};size_t millCandidateCount=0;
     std::optional<OriginalFigurePassability> movement;
     std::optional<uint32_t> activeSide;
@@ -823,7 +824,8 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     const bool animal=type==76; //84E798 metadata selects speech group -1.
     const bool additional=c.additionalWalkers&&*c.additionalWalkers;
     const int speech=(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==30?263:additional&&type==34?276:
-        (type==26||type==40||(type==24&&c.stallSuppliers&&*c.stallSuppliers)||(type==19&&c.industryCarts&&*c.industryCarts)||(additional&&(type==35||type==36)))?254:-1;
+        (type==26||type==40||(type==24&&c.stallSuppliers&&*c.stallSuppliers)||(type==19&&c.industryCarts&&*c.industryCarts)||
+         (type==21&&c.stationNetworkMode&&!*c.stationNetworkMode)||(additional&&(type==35||type==36)))?254:-1;
     if(!fireEffect&&!animal&&(speech<0||!c.figureSpeechCounters||!c.figureSpeechCounts))return std::nullopt;
     const uint32_t divisor=(fireEffect||animal)?1:c.figureSpeechCounts->at(unsigned(speech));if(!divisor||divisor>INT32_MAX)return std::nullopt;
     const int64_t cell=int64_t(*c.cropBase)+x+228LL*y;if(cell<0||cell>=51984)return std::nullopt;
@@ -929,7 +931,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
             // HYPOTHESIS(station-cargo-permission-denied): unbound partner
             // permission 443BA0/443C00 rejects otherwise eligible dispatches.
             if(policy.trade[r]==5||policy.trade[r]==6){if(stock>0&&!c.goods->unavailable[r]&&!stationCargoDeniedHypothesis)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}
-            if(policy.trade[r]==7&&stock<policy.limit[r]){for(const auto& e:*c.buildingLinks)if(e.first!=slot&&e.second.storage)for(const auto& bay:*e.second.storage)if(bay.resource==r&&bay.amount&&!stationCargoDeniedHypothesis)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}}
+            if(policy.trade[r]==7&&stock<policy.limit[r]){
+                if(r==25&&c.stationNetworkMode&&!*c.stationNetworkMode&&c.movement&&c.cropBase){
+                    const auto source=originalFigureStationImportSource(*c.buildingLinks,*c.goods,*c.movement,c.roadNetworks,*c.cropBase,slot,r);
+                    if(source&&*source){const auto allocated=originalBuildingAllocateService(c,21,i.faction,b.roadX,b.roadY,4);
+                        if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;if(!*allocated)continue;
+                        auto& f=c.figures->at(*allocated);f.owner=int16_t(slot);f.resource=uint8_t(r);f.action=14;
+                        const unsigned offset=0x70+2*(ordinal-1)-4;i.hookIndustry->at(offset)=uint8_t(*allocated);
+                        i.hookIndustry->at(offset+1)=uint8_t(*allocated>>8);b.cargoFigures[ordinal-1]=int16_t(*allocated);continue;}}
+                for(const auto& e:*c.buildingLinks)if(e.first!=slot&&e.second.storage)for(const auto& bay:*e.second.storage)if(bay.resource==r&&bay.amount&&!stationCargoDeniedHypothesis)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}}
         return OriginalBuildingUpdateBlocker::None;
     }
     return OriginalBuildingUpdateBlocker::BuildingVirtual20;

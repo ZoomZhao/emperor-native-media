@@ -6,7 +6,7 @@
 |---|---|---|---|
 | zoom1 | pass | pass | matches through N = 800 |
 | zoom2 | pass | pass | matches N = 350; N = 400 differs |
-| zoom3 | pass | pass | matches N = 325; N = 346 differs |
+| zoom3 | pass | pass | matches N = 346; N = 350 differs |
 | xiang1 | pass | pass | matches N = 637; N = 638 differs |
 | xiang2 | pass | pass | N = 102 differs after unmodeled Accept |
 | xiang3 | pass | pass | matches through N = 800 |
@@ -18,14 +18,12 @@ runs: **6/6 at 1,000 and 9,792 updates**; app playback passed.
 
 ## Current blocker
 
-The next recorded-clock divergence is zoom3 between N = 326 and 346.
-By N = 346 the EXE has dispatched station 458's resource-25 carrier and two
-carts, while `station-cargo-permission-denied` suppresses them; the resulting
-three RNG draws also alter a pheasant destination. Trace `0x5DDD30`, supplier
-search `0x5DE130`, permission `0x443BA0`, and allocation `0x4EA050` to locate
-the first write. At N = 347 a separate later divergence is confirmed: Market
-pickup `0x4E3C70`/`0x5464E0` withdraws food and `0x546960` creates four
-companions; the instrumented N = 350 save matches the uninstrumented one.
+Zoom3 N = 346 now matches: station 458 imports resource 25 after the
+single-player `0x443BA0` permission check; `0x5DE130` selects Warehouse 472,
+and `0x4EA050`/`0x4CBA70` allocate its carrier and two carts at update 338.
+N = 350 still differs: at update 347 Market pickup `0x4E3C70`/`0x5464E0`
+withdraws food and `0x546960` creates four companions. The original
+instrumented N = 346 and N = 350 saves match uninstrumented references.
 Xiang2's N = 102 treasury/accounting difference follows an unmodeled choice.
 The known figure-scene refusal expectation awaits a user decision.
 
@@ -37,9 +35,11 @@ The known figure-scene refusal expectation awaits a user decision.
   zoom2 N = 261; trace removals and empty-vector rebuild.
 - `fresh-figure-heap-zero`: the reference allocator zeroed observed new
   figures; trace heap reuse and compare Windows.
-- `station-cargo-permission-denied` and `stall-food-pickup-empty` are
-  contradicted by the Stage 3 observations above; replace their affected paths.
+- `station-import-unique-warehouse`: the N = 338 search has one eligible,
+  reachable warehouse; verify registry and route tie order with multiple sources.
+  Other station dispatches retain `station-cargo-permission-denied`.
+- `stall-food-pickup-empty` is contradicted by the N = 347 trace; replace it.
 - Other open assumptions and verification steps remain in [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).
 
-Finish the station trace and first-divergence bisection, implement that path,
-then rescore the corpus and proceed to the next recorded-clock divergence.
+Finish the N = 337/338 scores, rescore Stage 3 and implement the N = 347
+Market pickup, preserving per-allocation clock observations.

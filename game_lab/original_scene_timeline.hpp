@@ -225,6 +225,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     city.figures.stallFoodPickupEmptyHypothesis=city.process.stallFoodPickupEmptyHypothesis;
     city.figures.wellRankedReturn=city.process.wellRankedReturn;
     city.figures.traderScenarioNetworkMode=city.process.schedulerGate16;
+    c.stationNetworkMode=city.process.schedulerGate16;
     c.cycleTail->alternateMode=city.process.alternateMode;c.cycleTail->cropQuality=ground.state.gEAC3F0;c.cycleTail->waterMode=ground.waterMode;
     c.effectDecayCounter=city.process.effectDecayCounter;c.effectGrid=city.figures.services->serviceGrid;
     c.wallClock=city.process.wallClock;c.cropDispatchModel=city.process.cropDispatchModel;c.cropDispatchRadius=city.process.cropDispatchRadius;
