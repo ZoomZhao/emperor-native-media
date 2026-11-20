@@ -769,6 +769,9 @@ void authored(){
     cropContext.buildingInputs->at(9).industry->at(0)=0x50;cropContext.buildingInputs->at(9).industry->at(1)=0x14; //5200:score24+distance2 ties field8's25+1.
     cropContext.buildings->emplace(7,hold.building);cropContext.buildingInputs->emplace(7,hold.inputs);cropContext.wallClock=1000;cropContext.freeFigureSlots={19,18};
     cropContext.figures->at(19).effectKind=9;cropContext.figures->at(19).effectHeight=-123;cropContext.figures->at(19).effectVelocityZ=234;
+    const std::vector<std::pair<int32_t,size_t>> rankedInput{{5,1},{6,2},{5,3},{6,4}};
+    need(originalBuildingRankCropCandidates(rankedInput)==std::vector<std::pair<int32_t,size_t>>{{5,1},{5,3},{6,4},{6,2}},
+        "crop ranking inserts before an equal candidate when approached from below");
     auto farmers=originalBuildingStateAfterUpdates(hold,cropContext,1);
     need(farmers.state&&farmers.state->inputs.cropWorkers->at(0)==4&&farmers.context->allocatedFigures==std::vector<size_t>{19}&&farmers.context->figures->at(19).action==10&&farmers.context->figures->at(19).stationary==2&&farmers.context->farmerTasks.at(19)==2,"harvest staffing allocates one missing farmer and writes its saved task byte");
     need(farmers.context->buildingInputs->at(8).primaryFigure==19&&farmers.context->buildingInputs->at(9).primaryFigure==19&&farmers.context->buildingInputs->at(10).primaryFigure==19&&farmers.context->buildingInputs->at(11).primaryFigure==19,"farmer grouping assigns skipped candidates to the latest allocated farmer");

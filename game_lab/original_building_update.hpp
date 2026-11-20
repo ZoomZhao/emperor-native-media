@@ -1034,6 +1034,19 @@ inline std::optional<std::vector<uint32_t>> originalBuildingCropDistances(const 
         distance[at]=distance[cell]+1;queue.push_back(uint32_t(at));}}
     return distance;
 }
+// 4C5780 keeps a cursor at the last insertion. Walking backward stops at
+// an equal score and inserts after it; walking forward stops at an equal
+// score and inserts before it. Thus ties do not have a stable global order.
+inline std::vector<std::pair<int32_t,size_t>> originalBuildingRankCropCandidates(
+    const std::vector<std::pair<int32_t,size_t>>& input){
+    std::vector<std::pair<int32_t,size_t>> ranked;size_t cursor=0;
+    for(const auto& item:input){size_t at=0;
+        if(!ranked.empty()){
+            if(item.first<=ranked[cursor].first){at=cursor+1;while(at&&item.first<ranked[at-1].first)--at;}
+            else{at=cursor;while(at<ranked.size()&&item.first>ranked[at].first)++at;}}
+        ranked.insert(ranked.begin()+at,item);cursor=at;}
+    return ranked;
+}
 //4C3550->4C36A0/4C3980. Exact saved counter limits and ordered
 //field ranking;positive constructor766DA0 explicitly requires wallClock.
 inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,int percent){
@@ -1063,9 +1076,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildi
                 if(ready||!*season||field.primaryFigure)continue;if(!c.cropFestival||!c.cycleTail||c.cycleTail->cropQuality.size()!=51984)return OriginalBuildingUpdateBlocker::MissingContext;
                 const int quality=*c.cropFestival?100:std::min(100,int(c.cycleTail->cropQuality[cell]));
                 candidates.emplace_back(originalBuildingAdd32((originalBuildingCropFlags(field)&255)/2+100-quality,int32_t(distance->at(cell))),e.first);}}
-        //4C5780 stops its backward scan at an equal score and inserts
-        //after that node;ascending registration order survives ties.
-        std::stable_sort(candidates.begin(),candidates.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+        candidates=originalBuildingRankCropCandidates(candidates);
         const int multiplier=model[type==192?(pass?8:11):(pass?6:9)];if(multiplier<0||multiplier>100)return OriginalBuildingUpdateBlocker::InvalidState;
         const int candidateLimit=pass?std::min(wanted*multiplier,model[12]):wanted*multiplier;
         if(candidateLimit<0)return OriginalBuildingUpdateBlocker::InvalidState;

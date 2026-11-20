@@ -17,7 +17,7 @@ Stage 1 **6/6**; Stage 2 **3/6**. All 59 canonical references rescored without r
 
 ## Current blocker
 
-Trace zoom2 N = 32's earliest write: farmer assignment differs on buildings 188 and 202; prior `0x4C3AFE` trace used a noncanonical output and must be repeated against DATA1024 with byte comparison. Figure allocation effect fields and variants also differ. The known `figure-scene-test` refusal expectation awaits a user decision.
+Zoom2 N = 32: crop ranking `0x4C5780` uses a last-insert cursor and direction-dependent ties; correcting it matches building assignments at `0x4C3AFE`. The traced SAV is byte-identical to canonical. Newly allocated figure effect payloads and time-dependent variants still differ; trace `0x4E1420` construction and `0x766DA0`. The known `figure-scene-test` refusal expectation awaits a user decision.
 
 ## Open hypotheses
 
@@ -34,4 +34,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Trace the zoom2 update-32 farmer assignment and fix its earliest divergence; then rescore the canonical corpus.
+Trace zoom2 update-32 allocation payload and farmer clock, then fix the earliest remaining write and rescore the canonical corpus.
