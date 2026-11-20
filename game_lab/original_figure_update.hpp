@@ -2173,7 +2173,10 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
             if(!*venue)f.alive=2;else {f.action=8;f.delivery=int16_t(*venue);f.roamSteps=0;}}}
     }else if(type==0xd3&&f.action==8){f.movementMode=1;f.hidden=0;f.roamSteps=originalFigureWord(int(f.roamSteps)+1);
         if(f.roamSteps>=3200)f.alive=2;
-        const auto movement=originalFigureFollowRouteCandidate(f,6,terrainFlags,local);if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
+        const auto speed=context->modelSpeeds.find(saved.type);
+        if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+        // 48A9AE obtains model field8; 48AB7A passes it to 4E47A0.
+        const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
         if(f.direction==8){const auto venue=local.buildings->find(size_t(f.delivery));if(venue==local.buildings->end()||venue->second.type!=71||!venue->second.entertainment)return out;
             venue->second.entertainment->at(1)=96;f.alive=2;}
         else if(f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}

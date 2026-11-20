@@ -17,7 +17,7 @@ Stage 1 **6/6**; Stage 2 **6/6 with recorded farmer clocks** (default-clock scor
 
 ## Current blocker
 
-Default-clock zoom2 first differs at N = 32: farmer variants use separately sampled `0x766DA0` times. Recorded clocks match through N = 164; at N = 165 school walker 1996 `routePhase` differs (0 versus 1). Zoom3 N = 135 now matches after replacing cached road access with the live `0x4BA580` query (`0x4CD466`, `0x4CD479`), including the `0x46965E` cell link; N = 150 matches and N = 175 differs. Xiang2 N = 102 treasury/accounting differs after an unmodeled scratch Accept choice. The last completed 1,000- and 9,792-update gates were 6/6; Release playback passed. The known `figure-scene-test` refusal expectation awaits a user decision.
+Default-clock zoom2 first differs at N = 32: farmer variants use separately sampled `0x766DA0` times. Recorded zoom2 clocks now match through N = 168: school walker 1996 uses its model speed at `0x48A9AE`/`0x48AB7A`, fixing the N = 165 phase mismatch. Zoom3 N = 135 now matches after replacing cached road access with the live `0x4BA580` query (`0x4CD466`, `0x4CD479`), including the `0x46965E` cell link; N = 150 matches and N = 175 differs. Xiang2 N = 102 treasury/accounting differs after an unmodeled scratch Accept choice. The last completed 1,000- and 9,792-update gates were 6/6; Release playback passed. The known `figure-scene-test` refusal expectation awaits a user decision.
 
 ## Open hypotheses
 
@@ -35,4 +35,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Calibrate default-clock zoom2 against original per-allocation time; then trace zoom2 walker 1996 at update 165 and continue at the next recorded-clock Stage 3 divergence.
+Calibrate default-clock zoom2 against original per-allocation time; locate the first recorded-clock zoom3 mismatch between N = 150 and 175 and continue there.

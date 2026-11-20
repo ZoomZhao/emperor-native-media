@@ -1902,6 +1902,12 @@ void authored(){
         context.buildings->at(10).entertainment->at(1)=16;
         need(!originalFigureFirstUpdate(school,refs,&context,0xc0).state,
             "qualifying venue music16 refuses positive weighted routing without publishing free-step writes");
+        auto schoolWalker=school;schoolWalker.action=8;schoolWalker.route=3;schoolWalker.routePhase=0;
+        schoolWalker.direction=2;schoolWalker.progress=7;schoolWalker.subX=100;schoolWalker.alive=1;
+        context.figures[schoolWalker.slot]=schoolWalker;context.modelSpeeds[34]=5;
+        const auto schoolMoved=originalFigureFirstUpdate(schoolWalker,refs,&context,0xc0);
+        need(schoolMoved.state&&schoolMoved.state->routePhase==1&&schoolMoved.state->progress==8&&schoolMoved.state->subX==101,
+            "MusicSchool action8 uses model speed5 and advances its fractional phase");
         auto removed=*finished.state;context.figures[school.slot]=removed;
         need(originalFigureRemoveArrivedWorker(removed,context)&&!removed.alive&&*context.buildings->at(9).delegatedCount==0,
             "MusicSchool removal decrements its owner count and unlinks before resetting the figure");
