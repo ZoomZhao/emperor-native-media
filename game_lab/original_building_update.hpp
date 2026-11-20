@@ -992,6 +992,11 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
     auto& speech=c.figureSpeechCounters->at(266);
     c.figureSpeechChoices[*allocated]=originalBuildingSignedWord(uint16_t(speech%int32_t(c.figureSpeechCounts->at(266))));speech=originalBuildingAdd32(speech,1);
     c.supplierRequests[*allocated]={resource==28?0:1,-1,-1,-1,-1,-1,-1}; //544390 first eligible category,not array[category].
+    // 540D24..3D copies these dwords to Figure+AC..C4. The same bytes
+    // are exposed by Figure7 as threat/herd fields and projectile words.
+    f.threat=uint32_t(c.supplierRequests[*allocated][0]);f.projectileDistance=int16_t(f.threat);f.projectileStartHeight=0;
+    f.threatDistance=UINT32_MAX;f.projectileTargetHeight=f.projectileEndHeight=-1;
+    f.herdTarget=f.herdDistance=UINT32_MAX;
     if(!c.poolHookRoadAccess||!c.poolHookRoadAccess->count(selected))return OriginalBuildingUpdateBlocker::MissingContext;
     const auto& destination=c.poolHookRoadAccess->at(selected);if(destination.selected){f.destinationX=destination.x;f.destinationY=destination.y;}
     else{f.action=7;f.destinationX=f.x;f.destinationY=f.y;}

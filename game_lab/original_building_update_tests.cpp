@@ -1148,6 +1148,10 @@ void authored(){
     need(originalBuildingSynchronizePool(foodSupplier)&&foodSupplier.buildingLinks->at(7).stallSupplier==19,
          "stall supplier link is visible to the figure pool after allocation");
     need(originalBuildingStallSupplier(hempStall,supplier,19)==OriginalBuildingUpdateBlocker::None&&hempStall.inputs.word30==19&&supplier.figures->at(19).delivery==8&&supplier.figures->at(19).destinationX==4&&supplier.figures->at(19).action==6&&supplier.supplierRequests.at(19)==std::array<int32_t,7>{1,-1,-1,-1,-1,-1,-1},"positive supplier flood chooses stocked Warehouse and publishes type24 delivery request category1");
+    need(supplier.figures->at(19).threat==1&&supplier.figures->at(19).projectileDistance==1&&
+         supplier.figures->at(19).threatDistance==UINT32_MAX&&supplier.figures->at(19).projectileTargetHeight==-1&&
+         supplier.figures->at(19).projectileEndHeight==-1&&supplier.figures->at(19).herdTarget==UINT32_MAX&&
+         supplier.figures->at(19).herdDistance==UINT32_MAX,"supplier requests update the shared Figure7 dwords and signed word views");
     need(supplier.figureSpeechCounters->at(254)==1&&supplier.figureSpeechCounters->at(266)==8&&supplier.figureSpeechChoices.at(19)==2,"Stall supplier applies constructor254 then descriptor266 speech rotation");
     auto heap_burning=std::make_unique<OriginalBuildingUpdateContext>(positiveRisk); auto& burning=*heap_burning;burning.phase=43;burning.buildingInputs->at(7)=ignited.state->inputs;burning.buildingInputs->at(7).burning=3;burning.buildingInputs->at(7).fireDirection=0;
     auto spreading=*ignited.state;spreading.inputs=burning.buildingInputs->at(7);
