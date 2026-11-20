@@ -1030,7 +1030,7 @@ void authored(){
     need(originalBuildingStorageHook(hookStation,stationContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20&&
          originalBuildingStorageHook(hookStation,stationContext,true)==OriginalBuildingUpdateBlocker::None,
          "station cargo permission hypothesis remains opt-in and strict calls refuse");
-    auto marketHook=well;marketHook.building.type=59;marketHook.inputs.primaryFigure=0;marketHook.inputs.spawnCounter=2;
+    auto marketHook=well;marketHook.building.type=59;marketHook.inputs.hookIndustry.emplace();marketHook.inputs.hookIndustry->fill(0);marketHook.inputs.primaryFigure=0;marketHook.inputs.spawnCounter=2;
     stationContext.buildingLinks->at(7).marketStorage=std::vector<OriginalStorageCompartment>(6);
     need(originalBuildingHookStep(marketHook,stationContext)==OriginalBuildingUpdateBlocker::None&&marketHook.inputs.spawnCounter==2,
          "empty Market leaves peddler dispatch timer unchanged");
@@ -1043,6 +1043,14 @@ void authored(){
     marketHook.inputs.spawnCounter=2;stationContext.buildingInputs->at(8).alive=0;
     need(originalBuildingHookStep(marketHook,stationContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
          "Market staffing counts the linked nonempty Stall regardless of its live byte");
+    {auto twoSlot=marketHook;twoSlot.inputs.hookIndustry.emplace();twoSlot.inputs.hookIndustry->fill(0);
+        twoSlot.inputs.spawnCounter=0;twoSlot.inputs.primaryFigure=19;
+        auto slots=stationContext;slots.figures->at(19).alive=1;slots.figures->at(19).type=23;slots.figures->at(19).owner=7;
+        need(originalBuildingHookStep(twoSlot,slots)==OriginalBuildingUpdateBlocker::None&&twoSlot.inputs.spawnCounter==1,
+            "Market with occupied primary and empty secondary advances its dispatch timer");
+        twoSlot.inputs.hookIndustry->at(0x6a-4)=18;slots.figures->at(18).alive=1;slots.figures->at(18).type=23;slots.figures->at(18).owner=7;
+        need(originalBuildingHookStep(twoSlot,slots)==OriginalBuildingUpdateBlocker::None&&twoSlot.inputs.spawnCounter==1,
+            "Market with both walker slots occupied stops its dispatch timer");}
     std::string houseFixture="HOUSE MODS\n";
     for(unsigned row=0;row<5;++row){houseFixture+="{,";for(unsigned col=0;col<24;++col)houseFixture+=std::to_string(row==2?5:0)+",";houseFixture+="}\n";}
     houseFixture+="ALL HOUSES\n";for(unsigned row=0;row<15;++row){houseFixture+="{,";for(unsigned col=0;col<24;++col)houseFixture+=std::to_string(col==0?-110:col==1?110:10)+",";houseFixture+="}\n";}

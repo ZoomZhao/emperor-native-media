@@ -1262,7 +1262,14 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         if(*c.walkersDisabled)return OriginalBuildingUpdateBlocker::None;
         if(type==59){if(i.operational<=0)i.roadFailure=2;
             const auto present=originalBuildingHookFigure(i.primaryFigure,23,s.building.slot,c);
-            if(!present)return OriginalBuildingUpdateBlocker::MissingContext;if(*present)return OriginalBuildingUpdateBlocker::None;
+            if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
+            //543EE6 ->429670 checks both category-2 walker slots, primary first.
+            if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;
+            constexpr size_t secondary=0x6a-4;
+            if(*present){int16_t id=detail::i16(i.hookIndustry->data()+secondary);
+                const auto second=originalBuildingHookFigure(id,23,s.building.slot,c);if(!second)return OriginalBuildingUpdateBlocker::MissingContext;
+                i.hookIndustry->at(secondary)=uint8_t(id);i.hookIndustry->at(secondary+1)=uint8_t(uint16_t(id)>>8);
+                if(*second)return OriginalBuildingUpdateBlocker::None;}
             //543ED5/543F4B: an empty Market cannot advance its dispatch timer.
             if(!c.buildingLinks||!c.buildingLinks->count(s.building.slot)||!c.buildingLinks->at(s.building.slot).marketStorage)return OriginalBuildingUpdateBlocker::MissingContext;
             const auto& bays=*c.buildingLinks->at(s.building.slot).marketStorage;
@@ -1283,7 +1290,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             if(x>=int(*c.activeSide)||y>=int(*c.activeSide))return OriginalBuildingUpdateBlocker::InvalidState;
             const auto allocated=originalBuildingAllocateService(c,23,i.faction,int16_t(x),int16_t(y),i.direction);
             if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;if(!*allocated)return OriginalBuildingUpdateBlocker::None;
-            auto& f=c.figures->at(*allocated);f.action=1;f.owner=int16_t(s.building.slot);i.primaryFigure=int16_t(*allocated);
+            auto& f=c.figures->at(*allocated);f.action=1;f.owner=int16_t(s.building.slot);
+            if(!*present)i.primaryFigure=int16_t(*allocated);
+            else {i.hookIndustry->at(secondary)=uint8_t(*allocated);i.hookIndustry->at(secondary+1)=uint8_t(*allocated>>8);}
             i.direction=uint8_t((unsigned(i.direction)+4)&7);f.previousDirection=i.direction;
             if(!originalBuildingBeginServiceRoam(f,i,c))return OriginalBuildingUpdateBlocker::MissingContext;
             return OriginalBuildingUpdateBlocker::None;}
