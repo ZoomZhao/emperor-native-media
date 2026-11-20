@@ -310,9 +310,10 @@ AppCityPlayback::AppCityPlayback(AppMapSurface& surface, const OriginalSaveResul
     }
     if(!experiment&&!strictPremises&&save.layers.ground&&save.layers.ground->savedView==0){
         // HYPOTHESIS(saved-camera-draw-rectangle): at ordinary load the saved
-        // camera is stationary and uses the 1024-wide viewport. 53CA80 sets
-        // the scan size; 4699D0 maps view0 cells; 4702C9/4711A0 visit them.
-        // The base rectangle is observed across five updates on all six saves.
+        // camera is stationary and uses the 1024-wide viewport. 53CA80 selects
+        // 10 columns/37 rows, rather than the 800-wide 7/29; 469820 and
+        // 4702C9..470F69 expand the scan and 4699D0 maps view0 cells.
+        // Elevated-neighbour and visited-mask ordering remain unverified.
         // Strict premises retain the existing refusal instead of this input.
         const auto& ground=*save.layers.ground;const int side=int(save.terrain.activeSide),origin=(228-side)/2;
         const int64_t col=ground.state.g101D0AC,row=ground.state.g101D0B0;
@@ -320,18 +321,8 @@ AppCityPlayback::AppCityPlayback(AppMapSurface& surface, const OriginalSaveResul
         for(int diagonal=0;diagonal<2*side-1;++diagonal)for(int x=0;x<side;++x){const int y=diagonal-x;
             if(y<0||y>=side)continue;const int64_t gridRow=int64_t(diagonal)+2*origin+1;
             const int64_t gridCol=(230+x-y)/2;
-            if(gridRow>=row-10&&gridRow<=row+48&&gridCol>=col-4&&gridCol<=col+9){
-                const auto cell=uint32_t((origin+y)*228+origin+x);cells.push_back(cell);
-                // HYPOTHESIS(saved-camera-draw-edge): 0x470E1D visits an
-                // unvisited elevation cell beyond the lower-left scan edge.
-                // One corpus camera exhibits this after the adjacent cell;
-                // the other five do not. The complete visited-mask and terrain
-                // gates remain to be recovered for other cameras.
-                if(gridRow==row+47&&gridCol==col-4&&x+1<side&&y+1<side){
-                    const auto extra=cell+229;
-                    if((ground.state.terrain[extra]&0x20400000u)==0x20400000u)cells.push_back(extra);
-                }
-            }}
+            if(gridRow>=row-10&&gridRow<=row+56&&gridCol>=col-4&&gridCol<=col+12)
+                cells.push_back(uint32_t((origin+y)*228+origin+x));}
         if(!surface_.setCityObservedFigureDrawCells(cells)){
             status_.state=AppCityPlaybackState::Refused;status_.error="saved_camera_draw_region";return;}
     }

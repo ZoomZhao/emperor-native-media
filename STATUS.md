@@ -2,13 +2,22 @@
 
 ## Primary metric
 
-Stage 1 requires every N = 1–5 to match: **5/6** (`zoom3` fails at N = 2). Stage 2 requires all N = 10, 25, 50 and 100 checkpoints to match: **3/6**: `zoom1`, `xiang2`, `xiang3` match; `zoom2` (first observed N = 32), `zoom3` (N = 2) and `xiang1` (first observed N = 77) mismatch. Release `fidelity.py` scored all 59 required and bisection pairs without blocking. All 59 SAVs and sampled clocks match two ordinary runs and separate probe and load runs. Some runs started as the unlisted-wildcard filter changed; a strict-filter `zoom3` N = 100 run also matches. Save IDs are in `emu_spike/scripts/reference.py`. Old 6/6 and 3/6 figures are superseded; fresh references and scores are under `.local/refs/`.
+Stage 1 requires all N = 1–5; Stage 2 requires N = 10, 25, 50, 100. Canonical DATA1024 EXE SHA-256 `0ca8fc07199ea319bc7e83b9f603a2f7b1225fcfd9b609e4e73c1a86cdc3c658`.
 
-Canonical EXE: `DATA1024/Emperor[CH].exe`, SHA-256 `0ca8fc07199ea319bc7e83b9f603a2f7b1225fcfd9b609e4e73c1a86cdc3c658`. Its mode-3 constants are already 1024×768; the emulator writes no display patches.
+| Save | Stage 1 | Stage 2 | First observed remaining mismatch |
+|---|---|---|---|
+| zoom1 | pass | pass | — |
+| zoom2 | pass | fail | N = 32 (31 matches) |
+| zoom3 | pass | fail | N = 50 (25 matches; 26–49 unscored) |
+| xiang1 | pass | fail | N = 77 (76 matches) |
+| xiang2 | pass | pass | — |
+| xiang3 | pass | pass | — |
+
+Stage 1 **6/6**; Stage 2 **3/6**. All 59 canonical references rescored without regression from the previous baseline. The prior 800-wide draw rectangle missed zoom3 cell 25172; DATA1024 `0x53CA80` selects a 1024-wide scan. At update 2 movement appends slot 310 after 319 (`0x4EA68F`, `0x4EA501`); ordinary draw `0x470E1D→0x469580` reverses them (`0x46965E`, `0x469675`), then elevated draw `0x470D09` visits again. Both write-probed SAVs are byte-identical to canonical N = 2.
 
 ## Current blocker
 
-A reported Stage 2 reference command used `extracted/Emperor[CH].exe`, identical to DATA1920. It differs from DATA1024 in 314 executable-section bytes, including resolution constants and changed branches/jumps; patching four mode constants does not establish equivalence. The later replay's command is unavailable, so the historical drift's cause is unproven and old references are invalid. Two parents with two children each matched without/with the `0x469580` probe and under load; extra saves change row selection, while the filtered clean and extra-save roots agree. A strict-filter `zoom3` N = 100 run passed and matched its SAV and logged clocks. The former clock charged a full slice on early return; the new counter and filtered recipe reproduce all six N = 5 SAVs under probe and load. All six first-pass N = 1 scores match. The first observed new divergence is `zoom/载入旧存档自动保存.sav` at update 2: figure type 11 slots 310 and 319 have swapped `next` links; both boundary references repeat with probe and load. N = 10 matches again, so mismatch is not monotonic and other bisection results are only first observed boundaries. The original write order remains to be checked.
+Trace zoom2 N = 32's earliest write: farmer assignment differs on buildings 188 and 202; prior `0x4C3AFE` trace used a noncanonical output and must be repeated against DATA1024 with byte comparison. Figure allocation effect fields and variants also differ. The known `figure-scene-test` refusal expectation awaits a user decision.
 
 ## Open hypotheses
 
@@ -16,7 +25,7 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 - Load defaults: `event-ui-gates-closed-at-load`, `scenario-slots-empty-at-load`, `manager-gate-closed-at-load`, `migrant-spacing-zero-at-load`, `notice-history-at-file-initial`, `service-coverage-zero-at-load`, `highest-building-slot-zero-at-load`, `religion-bonus-off-at-load`, `religion-scratch-at-file-initial`, `producer-tails-zero-at-load`, `effect-scratch-zero-at-load`, `force-evolution-off-at-load`, `previous-health-zero-at-load`, `fire-wind-zero-at-load`.
 - Ground: `load-ground-derived-flags` models two load prepasses with default-mode `0x4740D0` height repair and applies direct elevation bits; it preserves paired-cliff bits and clears `0x200` only for a bare former elevation cell with no higher neighbour. All six N = 5 references support the bounded bits. Trace pass count, other modes and paired writers; strict premises withhold it.
-- View: `saved-camera-draw-rectangle` assumes a stationary 1024-wide view. `saved-camera-draw-edge` adds the observed elevation visit via `0x470E1D` at the lower-left boundary. All six N = 1..5 cell sets match; order differs on four, and the visited-mask gate needs tracing. Strict premises withhold both.
+- View: `saved-camera-draw-rectangle` assumes a stationary 1024-wide view. DATA1024 selects 10/37 scan dimensions at `0x53CA80`; update-2 zoom3 confirms cell 25172's ordinary and elevated visits. Trace all visit order, mask and camera motion to verify; strict premises withhold it. Retired `saved-camera-draw-edge`, derived from the invalid 800-wide reference.
 - Figures and buildings: `animal-spawn-missed-candidates`, `single-mill-food-qualifies`, `saved-flame-animation-from-cell`, `saved-ruin-road-identity`.
 - Trade and sentiment: `stall-food-pickup-empty`, `station-cargo-permission-denied`, `trader-station-offers-goods`, `trader-god-price-neutral`, `sentiment-tax-table`, `sentiment-monuments`, `sentiment-notice-state`, `sentiment-reason-multiplier`.
 - Monthly events: `monthly-partner-4936d0-empty`, `monthly-partner-495a50-empty`, `monthly-part12-candidates-empty`, `monthly-part12-relation-default`, `census-skip-phase` (diagnostic only).
@@ -25,4 +34,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Trace the update-2 figure-link divergence. The known `figure-scene-test` refusal expectation awaits a user decision.
+Trace the zoom2 update-32 farmer assignment and fix its earliest divergence; then rescore the canonical corpus.
