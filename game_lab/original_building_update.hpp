@@ -9,6 +9,7 @@
 #include <set>
 #include <cmath>
 #include <type_traits>
+#include <functional>
 
 namespace game_lab {
 inline int16_t originalBuildingSignedWord(uint16_t v);
@@ -426,6 +427,7 @@ struct OriginalBuildingUpdateContext {
     // Per-call 766DA0 observations for one replay frame; cleared before commit.
     std::optional<std::vector<std::pair<uint8_t,uint32_t>>> farmerClockReads;
     size_t farmerClockCursor=0;
+    std::function<uint32_t(uint8_t)> farmerClockSample; // transient caller-provided per-allocation clock
     std::vector<OriginalKernelAllocation> allocationEvents; // host identity events, not original gameplay inputs
     std::optional<std::map<unsigned,std::array<int32_t,18>>> figureModels;
     std::optional<std::map<size_t,uint8_t>> figureStationary;
@@ -1104,6 +1106,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildi
             if(c.farmerClockReads){if(c.farmerClockCursor>=c.farmerClockReads->size()||
                     c.farmerClockReads->at(c.farmerClockCursor).first!=uint8_t(pass?1:2))return OriginalBuildingUpdateBlocker::FarmerWallClock;
                 farmerClock=c.farmerClockReads->at(c.farmerClockCursor++).second;}
+            else if(c.farmerClockSample)farmerClock=c.farmerClockSample(uint8_t(pass?1:2));
             if(!farmerClock)return OriginalBuildingUpdateBlocker::FarmerWallClock;
             const size_t farmer=*allocated;previousFarmer=farmer;auto& f=c.figures->at(farmer);f.action=pass?6:10;f.owner=int16_t(s.building.slot);f.counter=originalBuildingSignedWord(uint16_t(group*10));
             f.stationary=uint8_t(pass?1:2); //4C38A9/4C3B73 write Figure+89.

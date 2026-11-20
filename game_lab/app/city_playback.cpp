@@ -3,6 +3,7 @@
 #include "../asset_bytes.hpp"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <limits>
 
 namespace game_lab {
@@ -411,6 +412,17 @@ bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,
     frame.animationClock = now;
     frame.farmerWallClock = now;
     if(farmerClocks)frame.farmerClockReads=*farmerClocks;
+    else if(!status_.strictPremises){
+        // HYPOTHESIS(farmer-host-clock-elapsed): 766DA0 advances with host
+        // monotonic time while an update runs. The emulator's instruction clock
+        // and its process-start epoch may differ; recorded observations win.
+        const auto started=std::chrono::steady_clock::now();
+        frame.farmerClockCaptured=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>();
+        const auto captured=frame.farmerClockCaptured;
+        frame.farmerClockSample=[started,now,captured](uint8_t task){
+            const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
+            const uint32_t value=now+uint32_t(elapsed);captured->emplace_back(task,value);return value;};
+    }
     const auto step = surface_.advanceCityPlayback(frame);
     if (!step.complete) {
         status_.state = AppCityPlaybackState::Refused;

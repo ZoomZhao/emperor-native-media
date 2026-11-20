@@ -692,6 +692,8 @@ struct OriginalSceneTimelineFrame {
     std::optional<OriginalCombinedProcessInputs> combinedProcess;
     std::optional<uint32_t> farmerWallClock; //766DA0 caller observation for this frame;absent retains explicit process input
     std::optional<std::vector<std::pair<uint8_t,uint32_t>>> farmerClockReads; //task and 766DA0 time per allocation
+    std::function<uint32_t(uint8_t)> farmerClockSample; // transient, never persisted in a replay
+    std::shared_ptr<std::vector<std::pair<uint8_t,uint32_t>>> farmerClockCaptured;
 };
 struct OriginalSceneTimeline {
     bool complete=false;
@@ -771,7 +773,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
         if(city&&frame.farmerWallClock){city->process.wallClock=frame.farmerWallClock;
             if(city->buildingContext)city->buildingContext->wallClock=frame.farmerWallClock;}
         if(city&&city->buildingContext){city->buildingContext->farmerClockReads=frame.farmerClockReads;
-            city->buildingContext->farmerClockCursor=0;}
+            city->buildingContext->farmerClockCursor=0;city->buildingContext->farmerClockSample=frame.farmerClockSample;}
         if(frame.buildingDraws.size()>40000||frame.figureDrawCells.size()>4*51984){out.refusal="draw_budget";return out;}
         out.animationClock=originalAnimationClockFrame(out.animationClock,frame.animationClock);
         auto input=frame.admission;input.last=out.admissionClock;
@@ -866,6 +868,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
         if(city&&city->buildingContext&&city->buildingContext->farmerClockReads){auto& c=*city->buildingContext;
             if(c.farmerClockCursor!=c.farmerClockReads->size()){out.refusal="farmer_clock_observation_count";return out;}
             c.farmerClockReads.reset();c.farmerClockCursor=0;}
+        if(city&&city->buildingContext)city->buildingContext->farmerClockSample={};
         // One supplied slot means one actual draw, repetitions are meaningful.
         for(size_t slot:frame.buildingDraws){const auto base=bases.find(slot);
             if(city&&city->buildings.count(slot)&&city->buildings.at(slot).state.inputs.alive!=1&&city->buildings.at(slot).state.inputs.alive!=3)continue;

@@ -495,7 +495,9 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
     std::map<size_t,OriginalBuildingPlacement> nextSelections;
     for(const auto& q:shown.placed)nextSelections.emplace(q.footprint.slot,q);
     auto nextPhases=merged.buildingPhases;auto nextTerrain=merged.context->terrain;
-    auto nextFrames=p.frames;if(p.recordReplay)nextFrames.push_back(std::move(frame));
+    auto nextFrames=p.frames;if(p.recordReplay){
+        if(frame.farmerClockCaptured)frame.farmerClockReads=*frame.farmerClockCaptured;
+        frame.farmerClockSample={};frame.farmerClockCaptured.reset();nextFrames.push_back(std::move(frame));}
     std::string identityError;const auto nextIdentities=p.identities.advanced(nextInitial.figures,nextInitial.allocationEvents,identityError);
     if(!nextIdentities){out.updates=p.updates;out.refusedUpdate=p.updates+1;out.refusal=identityError;return out;}
     auto identities=*nextIdentities;

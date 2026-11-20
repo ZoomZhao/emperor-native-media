@@ -786,6 +786,15 @@ void authored(){
         const auto wrongTask=originalBuildingStateAfterUpdates(hold,observedClock,1);
         need(!wrongTask.state&&wrongTask.blocker==OriginalBuildingUpdateBlocker::FarmerWallClock,
             "farmer clock observation for another task refuses");}
+    {auto sampledClock=cropContext;unsigned calls=0;uint8_t task=0;
+        sampledClock.farmerClockSample=[&](uint8_t kind){++calls;task=kind;return 1000u;};
+        const auto sampled=originalBuildingStateAfterUpdates(hold,sampledClock,1);
+        need(sampled.state&&calls==1&&task==2&&sampled.context->figures->at(19).variant==1,
+            "successful farmer allocation samples the caller clock once with its task kind");
+        calls=0;sampledClock.farmerClockReads=std::vector<std::pair<uint8_t,uint32_t>>{{2,1000}};
+        const auto replay=originalBuildingStateAfterUpdates(hold,sampledClock,1);
+        need(replay.state&&calls==0&&replay.context->farmerClockCursor==1,
+            "recorded farmer clocks take precedence over the live clock sampler");}
     auto farmers=originalBuildingStateAfterUpdates(hold,cropContext,1);
     need(farmers.state&&farmers.state->inputs.cropWorkers->at(0)==4&&farmers.context->allocatedFigures==std::vector<size_t>{19}&&farmers.context->figures->at(19).action==10&&farmers.context->figures->at(19).stationary==2&&farmers.context->farmerTasks.at(19)==2,"harvest staffing allocates one missing farmer and writes its saved task byte");
     need(farmers.context->buildingInputs->at(8).primaryFigure==19&&farmers.context->buildingInputs->at(9).primaryFigure==19&&farmers.context->buildingInputs->at(10).primaryFigure==19&&farmers.context->buildingInputs->at(11).primaryFigure==19,"farmer grouping assigns skipped candidates to the latest allocated farmer");
