@@ -252,6 +252,8 @@ struct OriginalBuildingRoadInputs {
     std::vector<uint8_t> networks;
     std::array<uint32_t,10> rankedNetworks{};
     std::optional<std::array<uint16_t,4000>> ownerTypes;
+    // 48D910 delegates a market stall's road substitution to its parent.
+    std::map<size_t,std::array<uint32_t,2>> stallMarketEntrances;
     bool savedRuinRoadIdentity=false;
     //4BAF40 calls owner+D0 with(incoming origin,&relative candidate).
     //Unresolved owner handling refuses; explicit complete outcomes are a
@@ -335,13 +337,19 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
     for(unsigned n=f.size;n>0;--n)offsets.push_back(int(f.size)*228+int(n)-1);
     for(unsigned n=f.size;n>0;--n)offsets.push_back((int(n)-1)*228-1);
     int best=12,chosen=-1;
-    for(int delta:offsets){const int64_t cell=int64_t(origin)+delta;if(cell<0||cell>=51984)return std::nullopt;
+    for(int delta:offsets){int64_t cell=int64_t(origin)+delta;if(cell<0||cell>=51984)return std::nullopt;
         if(c.terrain[size_t(cell)]&8){
             if(!c.ownerTypes||c.owners.size()!=51984||c.owners[size_t(cell)]>=4000)return std::nullopt;
             const auto type=c.ownerTypes->at(c.owners[size_t(cell)]);
             //Individually verified E4=416A60(false),190=426D30(false)
             //for these types;562F70's76..268 table is false for this domain.
-            switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 53:case 54:case 58:
+            if(type==71){ // 48D910 -> parent 544EA0 -> 542350, nearest entrance.
+                if(!(c.terrain[size_t(cell)]&0x40)){const auto it=c.stallMarketEntrances.find(c.owners[size_t(cell)]);
+                    if(it==c.stallMarketEntrances.end())return std::nullopt;const auto& entrances=it->second;
+                    const auto distance=[&](uint32_t at){const int a=int(cell)-int(c.cropBase),b=int(at)-int(c.cropBase);
+                        return std::abs(a%228-b%228)+std::abs(a/228-b/228);};
+                    cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
+            }else switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 53:case 54:case 58:
             case 62:case 66:case 67:case 72:case 124:case 126:case 127:case 192:case 193:case 194:case 196:
             case 207:case 211:case 214:case 231:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
@@ -1159,26 +1167,20 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             i.hookIndustry->at(secondaryOffset)=uint8_t(second);i.hookIndustry->at(secondaryOffset+1)=uint8_t(uint16_t(second)>>8);full=*next;}
         if(full)return OriginalBuildingUpdateBlocker::None;
         if(!c.walkersDisabled)return OriginalBuildingUpdateBlocker::MissingContext;if(*c.walkersDisabled)return OriginalBuildingUpdateBlocker::None;
-        //Type71 +54=4295C0 compares the requested figure against +2E and never
-        //consults the shared road map. Its +1B4=48B950 reads the saved
-        //entertainment byte +69, so a stall with no poolRoadSelected entry is
-        //gated by that byte rather than refused as a missing road.
+        // +58=42AA80 queries 4BA6F0, including for entertainment stalls.
+        if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
+        if(!c.poolRoadSelected->at(s.building.slot))return OriginalBuildingUpdateBlocker::None;
+        int percent=0;
         if(type==71){if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;
-            if(!i.hookIndustry->at(0x69-4))return OriginalBuildingUpdateBlocker::None;}
-        else{if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
-            if(!c.poolRoadSelected->at(s.building.slot))return OriginalBuildingUpdateBlocker::None;}
-        //48B780 asks +25C for figure types 33,32,34 and falls through to
-        //416B60->+1B4 whenever any one is present. 51CB50 then releases the
-        //recorded primary figure (428E10->506240) and writes it back to zero.
-        if(type==71){int16_t present=i.primaryFigure;
-            const auto live=originalBuildingHookFigure(present,36,s.building.slot,c);if(!live)return OriginalBuildingUpdateBlocker::MissingContext;
-            if(*live)i.primaryFigure=0;return OriginalBuildingUpdateBlocker::None;}
-        if(!c.employmentModel||!c.employmentModel->count(type))return OriginalBuildingUpdateBlocker::MissingContext;
-        const int required=i.laborDisabled?0:c.employmentModel->at(type);
-        int percent=required>0?int(i.workers)*100/required:0;if(percent<1)return OriginalBuildingUpdateBlocker::None;
+            // 48B780 checks the three 48A950 descriptor bytes; with any
+            // active, +1B4=4F1540 returns 100 (not 48B950's road byte).
+            for(unsigned off:{0x5du,0x5eu,0x5fu})if(i.hookIndustry->at(off-4))percent=100;
+        }else {if(!c.employmentModel||!c.employmentModel->count(type))return OriginalBuildingUpdateBlocker::MissingContext;
+            const int required=i.laborDisabled?0:c.employmentModel->at(type);percent=required>0?int(i.workers)*100/required:0;}
+        if(percent<1)return OriginalBuildingUpdateBlocker::None;
         if(type==72&&(i.model>0||i.upgrade))percent*=2;
         if(extra)percent=percent*120/100;
-        const int limit=type==211||type==214?(percent>=100?3:percent>=75?6:percent>=50?12:percent>=25?24:32):
+        const int limit=type==71||type==211||type==214?(percent>=100?3:percent>=75?6:percent>=50?12:percent>=25?24:32):
             percent>=100?1:percent>=75?3:percent>=50?5:percent>=25?10:15;
         ++i.spawnCounter;if(i.spawnCounter>limit){
             if(type!=72&&type!=124&&(!c.additionalWalkers||!*c.additionalWalkers))return OriginalBuildingUpdateBlocker::BuildingVirtual20;

@@ -263,6 +263,13 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
         if(distance&&ranked){roads.emplace();roads->cropBase=*c.cropBase;roads->terrain=scene.rebuiltMovementTerrain;
             roads->savedRuinRoadIdentity=city.process.savedRuinRoadIdentity==true;
             roads->distance=*distance;roads->owners=ground.owner;roads->networks=c.roadNetworks;roads->rankedNetworks=*ranked;roads->ownerTypes=profile.slotTypes;
+            for(const auto& e:city.buildings){const auto& stall=e.second.state;
+                if(stall.building.type!=71||!stall.inputs.parentSlot)continue;
+                const auto parent=city.buildings.find(*stall.inputs.parentSlot);if(parent==city.buildings.end())continue;
+                const auto& market=parent->second.state.building;
+                if(market.type!=59||!market.imageInputs||!market.imageInputs->marketOrientation||*market.imageInputs->marketOrientation>1)continue;
+                const uint32_t origin=*c.cropBase+market.x+228u*market.y;
+                roads->stallMarketEntrances[e.first]={origin+(*market.imageInputs->marketOrientation?3u:684u),origin+687u};}
             const int exit=int(*c.cropBase)+c.roadEndpoints->at(2)+228*c.roadEndpoints->at(3);
             c.roadRefreshOrdinaryExit=exit>=0&&exit<51984&&distance->at(size_t(exit))!=0;}}
     for(auto& e:city.buildings){auto& b=e.second;const auto& f=b.state.building;

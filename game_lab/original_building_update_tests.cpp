@@ -352,6 +352,12 @@ void authored(){
     need(access&&access->distance==1,"cited wall owner rejects ranked candidate while fallback remains independent");
     road.ownerTypes->at(7)=161;need(!originalBuildingRoadAccess(rf,road),"strict road probe refuses an unbound saved ruin");
     road.savedRuinRoadIdentity=true;need(bool(originalBuildingRoadAccess(rf,road)),"normal road probe admits the labelled saved ruin hypothesis");
+    {auto stallRoad=road;stallRoad.terrain.assign(51984,0);stallRoad.owners.assign(51984,0);stallRoad.ownerTypes->at(7)=71;
+        stallRoad.terrain[4352]=8;stallRoad.owners[4352]=7;stallRoad.terrain[4353]=stallRoad.terrain[4354]=0x40;
+        stallRoad.stallMarketEntrances[7]={4353,4354};
+        const auto selected=originalBuildingHouseRoadAccess(rf,stallRoad,false);
+        need(selected&&selected->selected&&selected->x==21&&selected->y==19,
+             "adjacent road lookup redirects a market stall to its nearest parent entrance");}
     road.networks.assign(51984,0);road.networks[0]=2;road.networks[1]=1;
     auto ranks=originalBuildingRankedRoadNetworks(road.networks);need(ranks&&ranks->at(0)==1&&ranks->at(1)==2,"equal network sizes retain ascending label order");
     std::vector<uint16_t> movement(51984);movement[10000]=movement[10001]=4;movement[10002]=0x40;movement[10229]=0x1000;
@@ -727,6 +733,15 @@ void authored(){
     auto created=originalBuildingStateAfterUpdates(allocatingWell,service,1);
     need(created.state&&created.state->inputs.primaryFigure==19&&created.state->inputs.spawnCounter==0&&created.context->allocatedFigures==std::vector<size_t>{19}&&created.context->figures->at(19).type==28&&created.context->figures->at(19).action==6&&created.context->figures->at(19).owner==7&&created.context->figures->at(19).counter==30,"Well positive allocation publishes reciprocal identity action and delay after strict counter gate");
     need(created.context->figures->at(19).cell==1144&&created.context->figureCellHeads->at(1144)==19&&created.context->figures->at(19).roamState==1&&created.context->figureSpeechChoices.at(19)==1&&created.context->figureSpeechCounters->at(271)==8&&created.context->crtRandomCalls==0,"service allocation registers cell and speech and starts cited roam without CRT or clock input");
+    auto venue=field();venue.building.type=71;venue.inputs.parentSlot=50;venue.inputs.hookIndustry.emplace();venue.inputs.primaryFigure=0;
+    auto heap_venueContext=std::make_unique<OriginalBuildingUpdateContext>(service);auto& venueContext=*heap_venueContext;
+    venueContext.buildings->operator[](50)=field().building;venueContext.buildings->at(50).type=59;
+    venue.inputs.hookIndustry->at(0x5e - 4)=15;
+    need(originalBuildingHookStep(venue,venueContext)==OriginalBuildingUpdateBlocker::None&&venue.inputs.spawnCounter==1,
+         "active entertainment descriptor increments the counter with a selected adjacent road");
+    venue.inputs.hookIndustry->at(0x5e - 4)=0;
+    need(originalBuildingHookStep(venue,venueContext)==OriginalBuildingUpdateBlocker::None&&venue.inputs.spawnCounter==1,
+         "an entertainment stall without active descriptors does not advance its counter");
     auto heap_harvesting=std::make_unique<OriginalBuildingUpdateContext>(service); auto& harvesting=*heap_harvesting;auto allocatingHunter=hunter;allocatingHunter.inputs.hookIndustry.emplace();allocatingHunter.production.emplace();allocatingHunter.production->secondaryStock=0;
     harvesting.employmentModel=OriginalBuildingEmployment{{33,8}};harvesting.figureSpeechCounts->at(254)=3;harvesting.figureSpeechCounters->at(254)=0;harvesting.freeFigureSlots={19,18,17};
     harvesting.buildings->at(7)=allocatingHunter.building;harvesting.buildingInputs->at(7)=allocatingHunter.inputs;
