@@ -1999,10 +1999,10 @@ inline OriginalFigureFirstUpdate originalProjectileFirstUpdate(const OriginalFig
             if(it==local.figures.end()||!seen.insert(slot).second)return out;
             const auto& other=it->second;
             if(other.action!=4&&other.type!=0&&other.type!=1&&other.type!=2&&other.type!=4&&other.type!=5&&other.type!=9&&other.type!=52&&other.type!=54){
-                // 5E6326 checks the first selected figure even if it is the
-                // shooter. Relation(2,2)=0 and Hunter is not an animal, so
-                // 5E6330..346 skips impact and does not search farther.
-                if(slot==size_t(f.owner)&&other.type==40&&local.models.at(40)[0]==2)break;
+                // 5E6326 checks the first selected figure. Relation(2,2)=0
+                // for any two Hunters, and a Hunter is not an animal; 5E6330
+                // skips impact and does not search farther, even for another Hunter.
+                if(other.type==40&&local.models.at(40)[0]==2)break;
                 if(other.type!=76||other.hidden||!originalFigureHunterImpact(local.figures.at(size_t(f.owner)),local.figures.at(slot),local))return out;
                 auto& prey=local.figures.at(slot);
                 if(!prey.attackerCount){prey.attackerCount=1;prey.attackers[0]=f.owner;}

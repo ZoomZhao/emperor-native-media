@@ -1801,6 +1801,12 @@ void authored(){
             need(selfArrival.state&&selfArrival.state->alive==1&&selfArrival.state->secondaryImage==0&&
                 !selfArrival.linkedWrites.count(victim.slot),
                 "shooter selected first has zero self relation and prevents searching later cell figures");
+            auto friendlyCell=selfCell;auto friendly=friendlyCell.figures.at(2);friendly.slot=1998;friendly.next=uint16_t(victim.slot);
+            friendlyCell.figures[1998]=friendly;friendlyCell.cellHeads[arrived.cell]=1998;
+            const auto friendlyArrival=originalFigureFirstUpdate(struck,shotRefs,&friendlyCell,0);
+            need(friendlyArrival.state&&friendlyArrival.state->alive==1&&friendlyArrival.state->secondaryImage==0&&
+                !friendlyArrival.linkedWrites.count(victim.slot),
+                "another Hunter selected first has zero relation and prevents searching later cell figures");
             auto soldierCell=landing;auto soldier=victim;soldier.slot=1998;soldier.type=58;soldier.hidden=0;soldier.next=0;
             soldierCell.figures[1998]=soldier;soldierCell.figures.at(arrived.slot).next=1998;
             need(!originalFigureFirstUpdate(struck,shotRefs,&soldierCell,0).state,

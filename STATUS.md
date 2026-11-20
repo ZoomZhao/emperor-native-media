@@ -12,15 +12,18 @@
 Recorded Stage 1/2: **59/59** references. Default clocks: **57/59** in the
 latest run; zoom2 N = 32 and 50 differ, and N = 100 failed in prior runs.
 Stage 3 baseline at N = 1000 was **0/6**. *Zoom3 uses four observed Market
-clocks. Release 1,000-update gate is **6/6**; the last full-year gate and
-playback passed before the school-grid fix and must be rerun.
+clocks. Release 1,000-update gate is **6/6** and playback passed; the full-year
+gate was **5/6** after a zoom3 projectile refusal at N = 5852; a fix is
+under test.
 
 ## Current blocker
 
 School walker 1996 wrote category 3 at update 210 (`0x4EACD0→0x4B9491`),
 but the port skipped it. This made walker 1636 turn incorrectly at update 436;
-N = 436 now matches. Both zoom saves have a type-29 frame mismatch at N = 450;
-locate the earliest remaining divergence. Xiang2's treasury/accounting change
+N = 436 now matches. The N = 5852 projectile refused another Hunter in its target cell.
+`0x5E6326` selects the first figure, then the zero Hunter relation skips
+impact; the port fix and full-year rerun are under test.
+Both zoom saves have a type-29 frame mismatch at N = 450. Xiang2's treasury/accounting change
 follows an unmodeled player choice. The known figure-scene refusal expectation
 awaits a user decision.
 
@@ -45,5 +48,5 @@ awaits a user decision.
   recorded `0x546A45` values match through N = 500.
 - Other assumptions remain in [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).
 
-Rescore zoom3 with observed clocks, locate the first frame divergence, and rerun
-the full-year and playback gates.
+Clear the N = 5852 projectile refusal and rerun the full-year gate, then
+locate the first type-29 frame divergence.
