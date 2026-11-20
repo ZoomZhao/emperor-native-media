@@ -1645,6 +1645,9 @@ void authored(){
                 p.allocationSerial==17&&pass.context->services->allocationSerial==18&&pass.context->crtRandom==2745024&&pass.context->crtRandomCalls==1&&
                 h.action==13&&h.counter==30&&h.frame==1&&t.action==18&&t.previousAction==32&&t.counter==100&&t.direction==1,
                 "shot carries allocation serial, CRT state, seven free steps, both frame flags and earlier-prey writes atomically");
+            need(p.threat==(uint32_t(uint16_t(p.projectileDistance))|(uint32_t(uint16_t(p.projectileStartHeight))<<16))&&
+                p.threatDistance==(uint32_t(uint16_t(p.projectileTargetHeight))|(uint32_t(uint16_t(p.projectileEndHeight))<<16)),
+                "projectile construction keeps the serialized threat words aliased to its range and height fields");
             // A real CRT consumer (Hunter projectile allocation) must publish
             // its state so splitting two frames into calls cannot reseed it.
             OriginalCombinedState shooting;shooting.figures=shot;shooting.process=combinedTestProcess();

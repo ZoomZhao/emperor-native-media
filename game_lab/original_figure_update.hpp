@@ -1755,6 +1755,10 @@ inline OriginalFigureUpdateStatus originalFigureHunterProjectile(const OriginalF
     p.raise=10;p.owner=int16_t(hunter.slot);p.freeMovement=1;p.height=uint8_t(hunter.height+18);p.projectile=true;
     p.projectileDistance=int16_t(std::max(std::abs(x-int(hunter.x)),std::abs(y-int(hunter.y))));
     p.projectileStartHeight=-int16_t(hunter.height);p.projectileEndHeight=hunter.variant; //virtual+14=4C9970,-height.
+    // 5EA638/648/656/67D write the same +AC..+B3 bytes exposed by the
+    // serialized threat words; keep both typed views coherent.
+    p.threat=uint32_t(uint16_t(p.projectileDistance))|(uint32_t(uint16_t(p.projectileStartHeight))<<16);
+    p.threatDistance=uint32_t(uint16_t(p.projectileTargetHeight))|(uint32_t(uint16_t(p.projectileEndHeight))<<16);
     originalFigureFreeTarget(p);p.direction=originalFigureProjectileDirection(hunter.x,hunter.y,x,y);
     p.next=0;size_t tail=context.cellHeads[p.cell];std::set<size_t> seen;
     if(!tail)context.cellHeads[p.cell]=uint16_t(slot);

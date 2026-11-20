@@ -9,7 +9,7 @@ Stage 1 requires all N = 1–5; Stage 2 requires N = 10, 25, 50, 100. Canonical 
 | zoom1 | pass | pass | — |
 | zoom2 | pass | pass* | clock-controlled N = 32, 50, 100 match |
 | zoom3 | pass | pass | — |
-| xiang1 | pass | fail | first observed N = 100 (77 matches; 78–99 unscored) |
+| xiang1 | pass | fail | first observed N = 86 (85 matches; 81–84 unscored) |
 | xiang2 | pass | pass | — |
 | xiang3 | pass | pass | — |
 
@@ -17,7 +17,7 @@ Stage 1 **6/6**; Stage 2 **5/6 with recorded farmer clocks** (default single-fra
 
 ## Current blocker
 
-`xiang1` now matches N = 77; N = 100 first observes a new figure/RNG mismatch (78–99 unscored). The N = 77 reference trace confirms debris remains alive when `0x4E9620` returns arrival; `0x4175E6` passes speed substeps and ignores that result. Its probed SAV is byte-identical to canonical. Zoom2 N = 32 matches with its two `0x766DA0` observations passed explicitly; a missing, extra or wrong-kind clock observation refuses. The known `figure-scene-test` refusal expectation awaits a user decision.
+`xiang1` matches provisional N = 78–80 and 85; N = 86 first observes a pheasant action/RNG mismatch (81–84 unscored). At N = 85 the Hunter projectile's range and height writes `0x5EA638/648/656/67D` alias the scored threat words; both views now match. The original action-18 dispatch reaches `0x59F5DE` and the destination search in update 86, while the port delays it. N = 100 RNG trace and N = 77 debris trace produce byte-identical canonical SAVs. Zoom2 matches only when its `0x766DA0` observations are supplied; the known `figure-scene-test` refusal expectation awaits a user decision.
 
 ## Open hypotheses
 
@@ -34,4 +34,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Find the first xiang1 divergence after N = 77, trace its earliest original write, and rescore with recorded farmer-clock inputs.
+Correct the xiang1 action-18 dispatch at update 86, then rescore with recorded farmer-clock inputs.
