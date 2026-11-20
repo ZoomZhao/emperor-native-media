@@ -7,17 +7,17 @@ Stage 1 requires all N = 1–5; Stage 2 requires N = 10, 25, 50, 100. Canonical 
 | Save | Stage 1 | Stage 2 | First observed remaining mismatch |
 |---|---|---|---|
 | zoom1 | pass | pass | — |
-| zoom2 | pass | pass* | clock-controlled N = 32, 50, 100 match |
+| zoom2 | pass | pass* | default clock first observed N = 32; recorded clocks match |
 | zoom3 | pass | pass | — |
-| xiang1 | pass | fail | first observed N = 86 (85 matches; 81–84 unscored) |
+| xiang1 | pass | pass | — |
 | xiang2 | pass | pass | — |
 | xiang3 | pass | pass | — |
 
-Stage 1 **6/6**; Stage 2 **5/6 with recorded farmer clocks** (default single-frame-clock scoring remains **4/6**). All 59 canonical references were rescored with the recorded inputs without regressions; six N = 100 clock probes produced byte-identical canonical SAVs. The prior 800-wide draw rectangle missed zoom3 cell 25172; DATA1024 `0x53CA80` selects a 1024-wide scan. At update 2 movement appends slot 310 after 319 (`0x4EA68F`, `0x4EA501`); ordinary draw `0x470E1D→0x469580` reverses them (`0x46965E`, `0x469675`), then elevated draw `0x470D09` visits again. Both write-probed SAVs are byte-identical to canonical N = 2.
+Stage 1 **6/6**; Stage 2 **6/6 with recorded farmer clocks** (default single-frame-clock scoring is **5/6**). All 59 canonical references match with recorded inputs. The prior 800-wide rectangle missed zoom3 cell 25172; DATA1024 `0x53CA80` selects a 1024-wide scan. At update 2 movement appends slot 310 after 319 (`0x4EA68F`, `0x4EA501`); ordinary draw `0x470E1D→0x469580` reverses them (`0x46965E`, `0x469675`). Both write-probed SAVs are byte-identical to canonical N = 2.
 
 ## Current blocker
 
-`xiang1` matches provisional N = 78–80 and 85; N = 86 first observes a pheasant action/RNG mismatch (81–84 unscored). At N = 85 the Hunter projectile's range and height writes `0x5EA638/648/656/67D` alias the scored threat words; both views now match. The original action-18 dispatch reaches `0x59F5DE` and the destination search in update 86, while the port delays it. N = 100 RNG trace and N = 77 debris trace produce byte-identical canonical SAVs. Zoom2 matches only when its `0x766DA0` observations are supplied; the known `figure-scene-test` refusal expectation awaits a user decision.
+With default single-frame clock inputs, `zoom2` first observes a mismatch at N = 32 (`variant`, images and state); original farmer allocations use separately sampled `0x766DA0` values. Its recorded-clock N = 32, 50 and 100 match. Stage 3 (N = 1000 fidelity) is not yet scored. For `xiang1`, action-18 dispatch goes through `0x59F5DE` in update 86 rather than entering action 31. Later, `0x5E3400→0x4E5BEA` permits a second projectile to hit an action-10 pheasant, `0x4E542E` rejects combat with a zero-attack projectile, and `0x5E6326` skips impact when a hunter is its own projectile’s first candidate. The 1,000- and 9,792-update run gates are both 6/6; Release playback passes. A prior zoom2 run refused at N = 1123 before the self-candidate correction. The known `figure-scene-test` refusal expectation awaits a user decision.
 
 ## Open hypotheses
 
@@ -34,4 +34,4 @@ Evidence and verification steps, including strict-refusal alternatives, are in [
 
 ## Next step
 
-Correct the xiang1 action-18 dispatch at update 86, then rescore with recorded farmer-clock inputs.
+Resolve default-clock zoom2 or establish the next Stage 3 divergence using canonical recorded inputs.

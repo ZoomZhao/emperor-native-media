@@ -963,6 +963,12 @@ void authored(){
         const auto blocked=originalFigureFollowRoute(walker,6,0xc0,&context);
         need(!blocked.state&&blocked.status==OriginalFigureUpdateStatus::CellCombat&&context.figures.at(1).next==2&&
             context.cellHeads[10000]==1&&context.figures.at(2).cell==10000,"neighbour combat refusal rolls back unlink, position and bridge writes");
+        {auto peaceful=context;auto pheasant=walker;pheasant.type=76;pheasant.runtimeClass=OriginalFigureClass::Pheasant;
+            peaceful.figures[2]=pheasant;peaceful.figures[3].type=54;peaceful.figures[3].runtimeClass=OriginalFigureClass::Figure;
+            peaceful.models[76]={};peaceful.models[76][0]=6;peaceful.models[54]={};
+            const auto share=originalFigureFollowRoute(pheasant,6,0xc0,&peaceful);
+            need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2,
+                "pheasant enters a projectile cell when both projectile attack columns are zero");}
         context.models[11][0]=0;
         {auto peaceful=context;peaceful.models[11][0]=1;peaceful.models[13]={};peaceful.models[13][0]=2;
             const auto share=originalFigureFollowRoute(walker,6,0xc0,&peaceful);
@@ -1732,6 +1738,12 @@ void authored(){
                 hit.linkedWrites.at(1).damage==3&&hit.linkedWrites.at(1).action==32&&hit.linkedWrites.at(1).attackerCount==1&&
                 hit.linkedWrites.at(1).attackers[0]==2&&hit.crtRandomCalls==landing.crtRandomCalls,
                 "positive live Pheasant impact adds model damage, wraps hit byte, links attacker and removes projectile without CRT consumption");
+            auto selfCell=landing;selfCell.figures.at(2).cell=arrived.cell;selfCell.figures.at(2).next=uint16_t(victim.slot);
+            selfCell.cellHeads[arrived.cell]=2;selfCell.models[40][0]=2;
+            const auto selfArrival=originalFigureFirstUpdate(struck,shotRefs,&selfCell,0);
+            need(selfArrival.state&&selfArrival.state->alive==1&&selfArrival.state->secondaryImage==0&&
+                !selfArrival.linkedWrites.count(victim.slot),
+                "shooter selected first has zero self relation and prevents searching later cell figures");
             auto soldierCell=landing;auto soldier=victim;soldier.slot=1998;soldier.type=58;soldier.hidden=0;soldier.next=0;
             soldierCell.figures[1998]=soldier;soldierCell.figures.at(arrived.slot).next=1998;
             need(!originalFigureFirstUpdate(struck,shotRefs,&soldierCell,0).state,
@@ -1747,6 +1759,11 @@ void authored(){
                 killed.linkedWrites.at(2).action==9&&killed.linkedWrites.at(2).destinationX==wounded.x&&
                 killed.linkedWrites.at(2).destinationY==wounded.y&&killed.linkedWrites.at(2).route==0&&killed.services->routeOwners[4]==0,
                 "damage strictly above health kills prey and redirects linked Hunter with reciprocal route release");
+            auto alreadyDead=landing;alreadyDead.figures.at(1).action=10;
+            const auto corpseHit=originalFigureFirstUpdate(struck,shotRefs,&alreadyDead,0);
+            need(corpseHit.state&&corpseHit.state->alive==2&&corpseHit.linkedWrites.at(1).damage==6&&
+                corpseHit.linkedWrites.at(1).action==10&&corpseHit.linkedWrites.at(2).action==9,
+                "a second projectile damages an action10 Pheasant and redirects its Hunter");
             auto unknownAudio=landing;unknownAudio.soundEffectsEnabled.reset();
             need(!originalFigureFirstUpdate(struck,shotRefs,&unknownAudio,0).state,
                 "impact cannot infer a disabled original sound service from absent process input");
@@ -2298,8 +2315,9 @@ void authored(){
              repeatedDestination.services->randomFirst==0x800001,"action30 runs the same ordered destination predicate as initial19");
         choosing.action=18;choosing.counter=100;choosing.idleCounter=47;
         const auto startled=originalFigureFirstUpdate(choosing,refs,&context);
-        need(startled.state&&startled.state->action==31&&startled.state->counter==100&&startled.state->idleCounter==47,
-            "Pheasant action18 returns to31 without incrementing its idle counter or moving in that call");
+        need(startled.state&&startled.services&&startled.state->action==32&&startled.state->counter==100&&startled.state->idleCounter==47&&
+            startled.state->destinationX==11&&startled.state->destinationY==11&&startled.services->randomFirst==0x800001,
+            "Pheasant action18 enters the default destination predicates and consumes the observed RNG draws");
         auto distant=bird;distant.slot=9;distant.action=30;distant.x=distant.y=0;distant.herdTarget=0;
         auto remote=distant;remote.slot=10;remote.x=20;remote.route=0;
         auto herdContext=context;herdContext.cropBase=base;herdContext.figures={{1,OriginalFigure{}},{9,distant},{10,remote}};

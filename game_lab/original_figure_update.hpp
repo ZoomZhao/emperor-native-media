@@ -760,6 +760,8 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                     model->second[0]==1&&otherModel->second[0]==6)continue; //4E5340 relation(1,6)=0;4E5958 has no special pair callback.
                 if(next.type==76&&other.type==11&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     model->second[0]==6&&otherModel->second[0]==1)continue; //4E5340 relation(6,1)=0;4E5958 has no special pair callback.
+                if(next.type==76&&other.type==54&&otherModel!=context.models.end()&&
+                    otherModel->second[2]==0&&otherModel->second[5]==0)continue; //4E542E: zero attacks; no special callback.
                 if(next.type==40&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     model->second[0]==2&&otherModel->second[0]==0)continue; //4E5340 relation(2,0)=0;no special pair callback.
                 if(next.type==40&&other.type==76&&model!=context.models.end()&&otherModel!=context.models.end()&&
@@ -1882,13 +1884,14 @@ inline OriginalFigureFirstUpdate originalHunterFirstUpdate(const OriginalFigure&
     }else return out;
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
-//4E5A60 Hunter->Pheasant only.54B930 is an executable stub returning-1,
+//4E5A60 Hunter->Pheasant only;5E3400 admits action10 and4E5BEA
+//does not filter it.54B930 is an executable stub returning-1,
 //so neither formation relation modifier applies.4EA090/4EA1D0 reach5C4D00 with
 //categories6/5.5C4D00..5C4EA1 reads existing10C7138 for playback variation,
 //writes only audio request1156D78..88 and calls762884 (Miles sample state).
 //Neither gate value advances saved/CRT RNG or writes figure/building state.
 inline bool originalFigureHunterImpact(OriginalFigure& hunter,OriginalFigure& prey,OriginalFigureUpdateContext& context){
-    if(hunter.type!=40||prey.type!=76||prey.alive!=1||prey.action==4||prey.action==10||
+    if(hunter.type!=40||prey.type!=76||prey.alive!=1||prey.action==4||
         !context.soundEffectsEnabled||!context.services)return false;
     const auto attack=context.models.find(40),defense=context.models.find(76);
     if(attack==context.models.end()||defense==context.models.end()||attack->second[2]==INT32_MIN||
@@ -1932,6 +1935,10 @@ inline OriginalFigureFirstUpdate originalProjectileFirstUpdate(const OriginalFig
             if(it==local.figures.end()||!seen.insert(slot).second)return out;
             const auto& other=it->second;
             if(other.action!=4&&other.type!=0&&other.type!=1&&other.type!=2&&other.type!=4&&other.type!=5&&other.type!=9&&other.type!=52&&other.type!=54){
+                // 5E6326 checks the first selected figure even if it is the
+                // shooter. Relation(2,2)=0 and Hunter is not an animal, so
+                // 5E6330..346 skips impact and does not search farther.
+                if(slot==size_t(f.owner)&&other.type==40&&local.models.at(40)[0]==2)break;
                 if(other.type!=76||other.hidden||!originalFigureHunterImpact(local.figures.at(size_t(f.owner)),local.figures.at(slot),local))return out;
                 auto& prey=local.figures.at(slot);
                 if(!prey.attackerCount){prey.attackerCount=1;prey.attackers[0]=f.owner;}
@@ -2605,7 +2612,7 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
     OriginalFigureFirstUpdate out;out.updaterVA=0x59f310;out.status=OriginalFigureUpdateStatus::PheasantPredicates;
     if(saved.type!=76)return out;
     if(saved.action!=4&&saved.action!=10&&saved.action!=18&&saved.action!=19&&saved.action!=30&&saved.action!=31&&saved.action!=32)return out;
-    if((saved.action==19||saved.action==30)&&(!context||!context->services||!context->passability)){
+    if((saved.action==18||saved.action==19||saved.action==30)&&(!context||!context->services||!context->passability)){
         out.status=OriginalFigureUpdateStatus::PheasantDestination;return out;}
     if(!context||context->view>6||(context->view&1)||!context->figures.count(saved.slot)){
         out.status=OriginalFigureUpdateStatus::PheasantContext;return out;}
@@ -2671,7 +2678,9 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
         const auto group=originalFigureImageGroup(0x4c2d,archives);if(!group||f.counter<0)return out;
         f.image=group->first+unsigned(std::min<int>(f.counter,7));originalFigurePublishUnchanged(out,f,*context);return out;
     }
-    if(saved.action==19||saved.action==30){
+    if(saved.action==18||saved.action==19||saved.action==30){
+        // 59F7EC maps action18 to the default predicate chain at 59F5DE,
+        // just like action30. It does not enter action31 before that chain.
         // No threat/mate; successful herd predicate bypasses0x59E7B0. Whether
         // proximity0x59EBD0 is true or false, the first successful destination
         // call0x59EDE0 ends the ordered predicate chain. No movement follows.
@@ -2727,10 +2736,6 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
                 if(services.routeOwners[f.route]==int(f.slot))services.routeOwners[f.route]=0;f.route=0;}
             f.action=32;updatedServices=std::move(services);
         }
-    }else if(saved.action==18){
-        //59F7EC[action-4]=3 ->59F445: enter31, then the already
-        //qualified false threat and false+E0=59E550 leave it there.
-        f.action=31;
     }else if(saved.action==31){
         f.idleCounter+=1; //0x4C9750 increments modulo32 before signed >=200.
         const int64_t idle=f.idleCounter>INT32_MAX?int64_t(f.idleCounter)-4294967296LL:f.idleCounter;
