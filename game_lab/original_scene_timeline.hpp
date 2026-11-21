@@ -44,6 +44,7 @@ struct OriginalCombinedProcessInputs {
     std::optional<bool> wellRankedReturn;
     std::optional<bool> house6RoadVirtualHypothesis;
     std::optional<bool> traderExportLimitHypothesis;
+    std::optional<bool> destroyedSlotUnreservedHypothesis;
     std::optional<bool> sentimentHypotheses; //591200 unbound subcalls; strict callers withhold
     std::optional<bool> partnerEventHypotheses; //4A8ED0 unbound event mutations
     std::optional<bool> landTraderDispatch; //explicit 5DC0AC land-caravan opt-in
@@ -237,6 +238,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     c.stallSuppliers=true;c.monthlyServices=true;c.additionalWalkers=true;c.industryCarts=true;
     c.disasters.emplace();c.disasters->freeBuildingSlots=originalBuildingSavedInactiveSlots(payload,profile);
     if(!c.disasters->freeBuildingSlots||!originalBuildingSavedDisasterContext(payload,terrain,c))return false;
+    c.disasters->destroyedSlotUnreservedHypothesis=city.process.destroyedSlotUnreservedHypothesis;
     c.disasters->effectPlacementCulled=city.process.effectPlacementCulled;
     c.disasters->visualEffectCount=city.process.visualEffectCount;c.disasters->windDirection=city.process.windDirection;
     c.cycleTail->previousHealthRating=city.process.previousHealthRating;
@@ -499,12 +501,16 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     for(const auto& e:*c.buildingInputs)if(e.second.alive!=1&&e.second.alive!=3&&
         (!c.disasters||std::find(c.disasters->destroyedBuildings.begin(),c.disasters->destroyedBuildings.end(),e.first)==c.disasters->destroyedBuildings.end()))
         return "combined_building_removal_4b7660_not_closed";
-    for(const auto& e:*c.buildingInputs)if(!city.buildings.count(e.first)){
+    for(const auto& e:*c.buildingInputs){const auto existing=city.buildings.find(e.first);
+        const bool reused=existing!=city.buildings.end()&&existing->second.state.inputs.alive==0&&
+            e.second.alive==3&&c.buildings->at(e.first).type==161;
+        if(existing==city.buildings.end()||reused){
         if(!c.disasters||c.buildings->at(e.first).type!=161)return "combined_created_building_kind_required";
         auto local=OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true);
         local.phase=city.phase;local.month=c.month;local.monthPart=c.monthPart;local.cycle=c.cycle;
         local.disasters=c.disasters;
-        city.buildings.emplace(e.first,OriginalCombinedBuilding{{c.buildings->at(e.first),e.second,std::nullopt},std::move(local)});}
+        OriginalCombinedBuilding created{{c.buildings->at(e.first),e.second,std::nullopt},std::move(local)};
+        if(reused)existing->second=std::move(created);else city.buildings.emplace(e.first,std::move(created));}}
     for(size_t n=allocatedBefore;n<c.allocatedFigures.size();++n)c.createdFigureRecords.push_back(c.figures->at(c.allocatedFigures[n]));
     if(!originalBuildingSynchronizePool(c))return "combined_building_pool_bridge_required";
     //427DE6/427D93: road network is common wire20; employment category
@@ -771,7 +777,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
     // Market/service/crop-link writes do not feed a cited image selector.
     // Warehouse/station resource+amount DO: rebind their existing components
     // after every successful pass changing those inputs, then install atomically.
-    for(const auto& p:scene.placed){if(p.components.size()!=1)continue;
+    for(const auto& p:scene.placed){if(p.footprint.type==161||p.components.size()!=1)continue;
         if(!p.binding.physicalId||p.binding.physicalId>general.sprites.size()){out.refusal="building_base";return out;}
         const auto& base=general.sprites[p.binding.physicalId-1];if(!base.animationSpriteCount)continue;
         const auto enabled=originalBuildingAnimationEnabled(p.footprint,employment);
@@ -828,7 +834,8 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 for(const auto& e:city->buildings)selectionProfile.footprints.push_back(e.second.state.building);
                 for(const auto& p:scene.placed){const auto& footprint=city->buildings.at(p.footprint.slot).state.building;
                     const auto alive=city->buildings.at(p.footprint.slot).state.inputs.alive;
-                    if(alive!=1&&alive!=3){bases.erase(p.footprint.slot);out.buildingPhases.erase(p.footprint.slot);
+                    if((alive!=1&&alive!=3)||footprint.type==161){
+                        bases.erase(p.footprint.slot);out.buildingPhases.erase(p.footprint.slot);
                         out.buildingSelections.erase(p.footprint.slot);continue;}
                     const auto previous=out.buildingSelections.find(p.footprint.slot);
                     const auto before=bindOriginalBuildingComponents(previous==out.buildingSelections.end()?p.footprint:previous->second,"DATA/China_General.sg3",general,&selectionProfile);
@@ -894,7 +901,8 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 if(out.refusal.empty())out.refusal=originalCombinedAfterFigures(*city,out.lastUpdateOrder);
                 if(!out.refusal.empty()){out.refusedUpdate=out.updates+1;out.lastPass={};return out;}
                 for(const auto& p:scene.placed){const auto& b=city->buildings.at(p.footprint.slot).state;
-                    if(b.inputs.alive==1||b.inputs.alive==3)out.buildingSelections[p.footprint.slot]=b.building;}}
+                    if((b.inputs.alive==1||b.inputs.alive==3)&&b.building.type!=161)
+                        out.buildingSelections[p.footprint.slot]=b.building;}}
             context=*out.lastPass.context;committedAllocations.insert(committedAllocations.end(),context.allocationEvents.begin(),context.allocationEvents.end());++out.updates;
         }
         if(frame.marketClockReads&&context.marketClockCursor!=frame.marketClockReads->size()){
@@ -912,6 +920,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 // App draw requests originate at load; a later staffing or
                 // suppression change may disable an initially animated building.
                 const auto placed=std::find_if(scene.placed.begin(),scene.placed.end(),[&](const auto& p){return p.footprint.slot==slot;});
+                if(city&&city->buildings.count(slot)&&city->buildings.at(slot).state.building.type==161)continue;
                 if(placed!=scene.placed.end()){const auto enabled=originalBuildingAnimationEnabled(placed->footprint,employment);
                     if(enabled&&!*enabled)continue;}
                 out.refusal="unbound_building_draw_slot_"+std::to_string(slot);return out;}
@@ -959,7 +968,8 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
     if(timeline.combinedState&&timeline.combinedState->buildingContext){const auto& c=*timeline.combinedState->buildingContext;
         if(c.disasters&&!c.disasters->destroyedBuildings.empty()){
             next.placed.erase(std::remove_if(next.placed.begin(),next.placed.end(),[&](const auto& p){
-                const auto alive=timeline.combinedState->buildings.at(p.footprint.slot).state.inputs.alive;return alive!=1&&alive!=3;}),next.placed.end());
+                const auto& state=timeline.combinedState->buildings.at(p.footprint.slot).state;
+                return (state.inputs.alive!=1&&state.inputs.alive!=3)||state.building.type!=p.footprint.type;}),next.placed.end());
             next.overlays.erase(std::remove_if(next.overlays.begin(),next.overlays.end(),[&](const auto& p){
                 return p.mode!=4&&std::find(c.disasters->destroyedBuildings.begin(),c.disasters->destroyedBuildings.end(),p.sourceSlot)!=c.disasters->destroyedBuildings.end();}),next.overlays.end());
             next.surface=c.resourceGrowth->surface;next.surface.terrain=timeline.context->terrain;
@@ -968,7 +978,8 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
         if(c.resourceGrowth&&(c.resourceGrowth->calls||c.desirabilityCalls)){const auto& s=c.resourceGrowth->surface;
             if(s.image.size()!=51984||s.subTile.size()!=51984)return false;next.surface.image=s.image;next.surface.subTile=s.subTile;}
         if(c.irrigation&&c.irrigationCalls){if(c.irrigation->image.size()!=51984)return false;next.surface.image=c.irrigation->image;}
-        for(auto& p:next.placed){const auto selected=timeline.buildingSelections.find(p.footprint.slot);if(selected==timeline.buildingSelections.end())return false;
+        for(auto& p:next.placed){if(p.footprint.type==161)continue;
+            const auto selected=timeline.buildingSelections.find(p.footprint.slot);if(selected==timeline.buildingSelections.end())return false;
             const auto components=bindOriginalBuildingComponents(selected->second,"DATA/China_General.sg3",general,&buildings);if(!components)return false;
             p.footprint=selected->second;p.components=*components;p.binding=components->front().binding;
             for(const auto& component:p.components){if(!timeline.context->cropBase||component.binding.physicalId<201)return false;
@@ -997,6 +1008,7 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
         const auto& c=*timeline.combinedState->buildingContext;
         for(const auto& ruin:c.disasters->createdBuildings){if(!terrainArchive||!ruin.imageInputs||ruin.type!=161||ruin.size!=1)return false;
             const auto& state=timeline.combinedState->buildings.at(ruin.slot).state;if(state.inputs.alive!=1&&state.inputs.alive!=3)continue;
+            if(std::any_of(next.placed.begin(),next.placed.end(),[&](const auto& p){return p.footprint.slot==ruin.slot;}))continue;
             const uint32_t word=next.surface.image.at(ruin.imageInputs->gridIndex),id=(word&0x3fff)+201;
             if(word>>14!=3||id>terrainArchive->sprites.size())return false;
             const auto& sprite=terrainArchive->sprites[id-1];if(sprite.type!=30||sprite.width!=78||sprite.uncompressedLength!=3200)return false;

@@ -700,6 +700,7 @@ struct OriginalBuildingUpdateContext {
         struct FigureEffect {size_t slot=0;int32_t animation=0;uint8_t sourceType=0;};
         std::vector<FigureEffect> figureEffects; //42A980 runtime+16C,not Figure7's ambient block.
         std::optional<std::vector<size_t>> freeBuildingSlots; //ascending saved alive0;42D540
+        std::optional<bool> destroyedSlotUnreservedHypothesis;
         std::optional<uint32_t> buildingSerial; //C82EE4,53167D saved
         std::optional<bool> effectPlacementCulled; //417460 viewport test;false=visible
         std::vector<OriginalBuildingFootprint> createdBuildings;
@@ -2006,8 +2007,22 @@ inline OriginalBuildingUpdateBlocker originalBuildingDestroy(OriginalBuildingUpd
         //4B7870 has special water/river/tree restoration branches. Keep
         //this allocation service within its independently traced dry domain.
         if(flags&(0x100u|0x4000000u|0x10000u))return OriginalBuildingUpdateBlocker::RiskAndFire;
-        if(d.freeBuildingSlots->empty())return OriginalBuildingUpdateBlocker::RiskAndFire;
-        const auto next=d.freeBuildingSlots->front();d.freeBuildingSlots->erase(d.freeBuildingSlots->begin());if(!next||next>=4000||c.buildingInputs->count(next))return OriginalBuildingUpdateBlocker::InvalidState;
+        size_t next=d.freeBuildingSlots->empty()?4000:d.freeBuildingSlots->front();bool reuse=false;
+        // 42D606 scans current alive bytes, including tombstones removed since
+        // load. HYPOTHESIS(destroyed-building-slot-unreserved): 5EF4F0 does
+        // not reserve these destroyed slots in normal play; strict callers
+        // refuse when that unobserved reservation can change the selection.
+        for(const auto& entry:*c.buildingInputs){if(entry.first>=next)break;
+            if(entry.first&&entry.second.alive==0&&std::find(d.destroyedBuildings.begin(),d.destroyedBuildings.end(),entry.first)!=d.destroyedBuildings.end()){
+                if(d.destroyedSlotUnreservedHypothesis!=true)return OriginalBuildingUpdateBlocker::RiskAndFire;
+                next=entry.first;reuse=true;break;}}
+        if(next>=4000)return OriginalBuildingUpdateBlocker::RiskAndFire;
+        if(reuse){c.buildingInputs->erase(next);c.buildings->erase(next);if(c.buildingLinks)c.buildingLinks->erase(next);
+            if(c.productionInputs)c.productionInputs->erase(next);
+            // HYPOTHESIS(reused-house-registry-removal): 42D70E destroys the
+            // old object before replacing its slot, removing any house entry.
+            if(c.houses)c.houses->erase(next);}
+        else {d.freeBuildingSlots->erase(d.freeBuildingSlots->begin());if(!next||c.buildingInputs->count(next))return OriginalBuildingUpdateBlocker::InvalidState;}
         OriginalBuildingFootprint ruin;ruin.slot=next;ruin.type=161;ruin.x=uint16_t(b.x+x);ruin.y=uint16_t(b.y+y);ruin.size=1;
         ruin.imageInputs.emplace();ruin.imageInputs->gridIndex=uint32_t(cell);ruin.imageInputs->randomByte=c.terrainRandom->at(size_t(cell));
         OriginalBuildingUpdateInputs ri;ri.identity=uint32_t(next);ri.alive=3;ri.faction=1;ri.enabled=1;ri.fireDirection=c.terrainRandom->at(size_t(cell))&127;

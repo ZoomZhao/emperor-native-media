@@ -1187,6 +1187,18 @@ void authored(){
     need(ruins.context->buildingInputs->at(8).employmentCategory==0&&ruins.context->buildingInputs->at(8).supplierStatus==0,
         "new ruin retains zero-initialized category and serialized supplier status until later passes");
     need(ruins.context->terrainOwners->at(1144)==8&&ruins.context->terrain->at(1144)==0x1008&&ruins.context->resourceGrowth->surface.image[1144]==101&&ruins.context->createdFigureRecords.empty(),"ruin terrain612 image and owner use threshold argument0 without flames while viewport culling skips debris");
+    {auto reuse=std::make_unique<OriginalBuildingUpdateContext>(collapse);auto old=destroyed.building;old.slot=4;
+        reuse->buildings->emplace(4,old);auto dead=destroyed.inputs;dead.alive=0;reuse->buildingInputs->emplace(4,dead);
+        reuse->houses.emplace();reuse->houses->emplace(4,OriginalBuildingHouseCapacityInputs{});
+        reuse->disasters->destroyedBuildings.push_back(4);
+        auto strict=std::make_unique<OriginalBuildingUpdateContext>(*reuse);
+        need(originalBuildingDestroy(*strict,7,false)==OriginalBuildingUpdateBlocker::RiskAndFire,
+            "a newly inactive slot with unknown reservation retains strict disaster refusal");
+        reuse->disasters->destroyedSlotUnreservedHypothesis=true;
+        need(originalBuildingDestroy(*reuse,7,false)==OriginalBuildingUpdateBlocker::None&&
+            reuse->buildingInputs->at(4).alive==3&&reuse->buildings->at(4).type==161&&
+            reuse->terrainOwners->at(1144)==4&&reuse->disasters->freeBuildingSlots->front()==8&&!reuse->houses->count(4),
+            "ruin allocation reuses the earlier destroyed inactive slot before the saved free slots");}
     auto heap_burningRuin=std::make_unique<OriginalBuildingUpdateContext>(collapse); auto& burningRuin=*heap_burningRuin;need(originalBuildingDestroy(burningRuin,7,true)==OriginalBuildingUpdateBlocker::None&&burningRuin.buildingInputs->at(8).burning==2&&burningRuin.figures->at(19).delivery==8&&burningRuin.figures->at(19).subtype==161,"active fire destruction argument1 independently creates burning ruins and flame2");
     need(burningRuin.buildingInputs->at(8).suppression==2&&burningRuin.figures->at(19).progress==20&&
         burningRuin.figures->at(19).effectFrame==20,"new burning ruin and flame retain both aliases of their serialized fields");
