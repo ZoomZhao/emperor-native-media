@@ -4,7 +4,7 @@ Stage 1/2: **59/59 recorded**, **56/59 default** in the latest run; zoom2
 N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 
 - zoom1, zoom2, zoom3, xiang3: match through N = 800.
-- xiang1: N = 800 matches with flame and slot-reservation hypotheses;
+- xiang1: N = 812 matches with flame and slot-reservation hypotheses;
   N = 825 differs after the stale-house refusal was closed.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
@@ -13,8 +13,8 @@ gates: **6/6**. Playback passes; figure-scene awaits a decision.
 
 ## Current blocker and next step
 
-Xiang1 matches N = 800 and differs at N = 825: arrivals 0/6, unplaced
-12/0 (port/original), random delta 1. Score N = 812 and trace first write.
+Xiang1 matches N = 812 and differs at N = 825: arrivals 0/6, unplaced
+12/0 (port/original), random delta 1. Trace the first write in N = 813–825.
 
 ## Open hypotheses
 
