@@ -9,15 +9,12 @@ N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
 Zoom3 uses four Market clocks observed through N = 638. Release 1,000-update
-gate: **6/6**; full-year gate: **4/6** (zoom2 N = 9552, zoom3 N = 3579
-refuse). Playback passes. The figure-scene refusal expectation awaits a user
-decision.
+and full-year gates: **6/6**. Playback passes. The figure-scene refusal
+expectation awaits a user decision.
 
 ## Current blocker and next step
 
-Both gate refusals reproduce before the flame fix. The type-6 road hypothesis
-gets zoom3 through N = 9792. Zoom2's export-limit hypothesis and the full
-six-save gate are under test.
+Both earlier full-year refusals are closed by the hypotheses below.
 The next recorded mismatch is zoom2 N = 670–700 or zoom3 N = 639–700: the
 original has an extra trader and two followers. Xiang1 N = 800 differs in
 ruin slots and links.
