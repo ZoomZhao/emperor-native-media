@@ -4,7 +4,7 @@ Stage 1/2: **59/59 recorded**, **56/59 default**; zoom2 N = 32, 50 and 100
 vary with the unrecorded clock. Stage 3 baseline N = 1000: **0/6**.
 
 - zoom1, xiang3: match through N = 800.
-- zoom2: N = 638 matches, N = 700 differs; zoom3: N = 638 matches, N = 800 differs.
+- zoom2, zoom3: N = 638 matches, N = 700 differs.
 - xiang1: N = 700 matches with a flame clock hypothesis; N = 800 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
@@ -17,8 +17,8 @@ decision.
 
 Both gate refusals reproduce before the flame fix. Zoom3 refuses an unbound
 ranked-road premise from `(31,37)`; diagnose it and the zoom2 trader branch.
-The next recorded mismatch is zoom2 N = 639–700 or zoom3
-N = 639–800. Xiang1 N = 800 differs in ruin slots and flame links.
+The next recorded mismatch is zoom2/zoom3 N = 639–700: the original has an
+extra trader and two followers. Xiang1 N = 800 differs in ruin slots and links.
 
 ## Open hypotheses
 
