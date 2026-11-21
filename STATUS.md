@@ -5,7 +5,7 @@ N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 
 - zoom1, zoom2, zoom3, xiang3: match through N = 800.
 - xiang1: N = 800 matches with flame and slot-reservation hypotheses;
-  N = 900 differs after the stale-house refusal was closed.
+  N = 850 differs after the stale-house refusal was closed.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
 Zoom3 uses four observed Market clocks. Release 1,000-update and full-year
@@ -13,8 +13,8 @@ gates: **6/6**. Playback passes; figure-scene awaits a decision.
 
 ## Current blocker and next step
 
-Xiang1 matches N = 800 and differs at N = 900; an N = 850 reference is
-running to narrow the first recorded-clock divergence.
+Xiang1 matches N = 800 and differs at N = 850 in debris, labor and random
+state. Bisect N = 801–850 and trace the earliest original write.
 
 ## Open hypotheses
 
