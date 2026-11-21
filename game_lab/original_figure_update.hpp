@@ -3322,6 +3322,7 @@ inline OriginalFigureOrderedPass originalFigurePostLoadContext(const OriginalFig
          context->houseWatchFloors=additional->houseWatchFloors;context->watchtowerReduction=additional->watchtowerReduction;
          context->houseMarketModels=additional->houseMarketModels;
          context->inspectorReduction=additional->inspectorReduction;context->inspectorMaximum=additional->inspectorMaximum;
+         context->stallParents=additional->stallParents;
           context->watchMaximum=additional->watchMaximum;context->crops=additional->crops;
            context->goods=additional->goods;context->buildingEmployment=additional->buildingEmployment;}
     if(additional){context->crtRandom=additional->crtRandom;context->animationFlags=additional->animationFlags;
