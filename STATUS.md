@@ -15,7 +15,7 @@ Stage 3 **5/6 recorded, 4/6 default** (29/30, 24/30 checkpoints); Stage 1 **6/6,
 
 ## Current blocker and next step
 
-Zoom2's permit/accept at N=816 is replayed with its event state and distinct cash-income bucket. At N=899 the original clears reachable empty crop flags before the radius check; the port now follows that order and matches zoom2 at N=900. Zoom2 still differs in farmer and crop state at N=1000; bisect N=901–1000. All 89 references were rescored without regression; N=898/899 boundary checks are in progress. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
+Zoom2's permit/accept at N=816 is replayed with its event state and distinct cash-income bucket. The pre-fix port matches N=898 and differs at N=899, where the original clears reachable empty crop flags before the radius check; the fix matches N=899 and N=900. A timed harvest arrival matches N=925; the next observed mismatch is the unbound N=949 harvest callback, seen at N=950. Bind yield, crop state and farmer cargo; N=923/924 and N=948/949 checks are in progress. The arrival fix's 89-reference sweep has no regressions. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
 
 ## Open hypotheses
 

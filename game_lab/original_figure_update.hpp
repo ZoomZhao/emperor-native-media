@@ -2233,10 +2233,12 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
             //their terrain has bit100 (4CC936).
             f.action=8;f.counter=field->second.primaryFigure&&!(local.terrain[field->second.cell]&0x100)?51:0;
         }else if(f.action==7&&f.direction>=8)return out;
-        if(f.action==11&&f.direction==8){ //4CCB70..BD9:dry CropField194/196 +C8(-4) false.
+        if(f.action==11&&f.direction==8){ //4CCB70..BD9:CropField +C8(-4) accepts harvesting.
             const auto field=local.buildings->find(size_t(f.delivery));if(field==local.buildings->end()||
-                (field->second.type!=194&&field->second.type!=196)){out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}
-            f.action=12;f.counter=0;}
+                (field->second.type!=194&&field->second.type!=196)||field->second.cell>=local.terrain.size()){out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}
+            // 4CCB87..BC0: non-orchard 0.5 * 51 truncates to 25;
+            // absent assignment or terrain bit100 cancels the wait.
+            f.action=12;f.counter=field->second.primaryFigure&&!(local.terrain[field->second.cell]&0x100)?25:0;}
         else if(f.action==11&&f.direction>=8)return out;
     }else if(f.action==6||f.action==10){f.hidden=1;f.counter=originalFigureWord(int(f.counter)-1);
         if(f.counter<1){f.counter=0;
@@ -2264,7 +2266,7 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
                 auto& count=*local.buildings->at(size_t(f.owner)).suppliers;
                 const uint32_t bits=uint32_t(count)-1;count=bits>INT32_MAX?0:int32_t(bits);}}
         }
-    }else if(f.action==12){ //4CCC10->4C2FD0;194/196 +C8(-4) false,then retry harvest10.
+    }else if(f.action==12){ //4CCC10->4C2FD0; the +268 harvest callback remains to be bound.
         f.counter=originalFigureWord(int(f.counter)-1);if(f.counter<1){const auto field=local.buildings->find(size_t(f.delivery));
             if(field==local.buildings->end()||(field->second.type!=194&&field->second.type!=196)){out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}f.action=10;}
     }else if(f.action==8){f.counter=originalFigureWord(int(f.counter)-1);
