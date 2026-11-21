@@ -4,7 +4,7 @@ Stage 1/2: **59/59 recorded**, **56/59 default** in the latest run; zoom2
 N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 
 - zoom1, xiang3: match through N = 800.
-- zoom2, zoom3: N = 685 matches, N = 700 differs.
+- zoom2, zoom3: N = 700 matches with recorded clocks.
 - xiang1: N = 700 matches with a flame clock hypothesis; N = 800 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
@@ -15,9 +15,9 @@ awaits a user decision.
 ## Current blocker and next step
 
 Both earlier full-year refusals are closed by the hypotheses below.
-Type 35 dispatches to `0x4C8BD1`, which decrements shrine data+5C and leaves
-its primary link; zoom2 N = 685 now matches. The original's extra trader
-appears at N = 696. Score zoom3 N = 685 and find the first remaining write.
+Both zoom saves match N = 700 after correcting `0x5DBF53 → 0x5DBC60` land
+delay from 34 to 4. Rescore N = 800 and locate the next earliest divergence;
+xiang1 matches N = 700 and differs at N = 800.
 
 ## Open hypotheses
 

@@ -662,7 +662,7 @@ void authored(){
     partner.traders[0]=0;partner.timer=0;trading.trade->dispatchDelay=std::array<int32_t,2>{11,19};
     need(originalBuildingTradeStep(trading)==OriginalBuildingUpdateBlocker::None&&partner.timer==19,"land trade expired timer reads explicit process service delay before searching building registry");
     trading.trade->dispatchDelay.reset();partner.timer=0;
-    need(originalBuildingTradeStep(trading)==OriginalBuildingUpdateBlocker::None&&partner.timer==0x22,"trade timer expiry uses the 5DC4A0 land delay when no service value was supplied");
+    need(originalBuildingTradeStep(trading)==OriginalBuildingUpdateBlocker::None&&partner.timer==4,"trade timer expiry uses the 5DBC60 land delay when no service value was supplied");
     std::vector<uint8_t> tradeBytes(13000);tradeBytes[0]=7;tradeBytes[11091]=9;tradeBytes[11093]=8;tradeBytes[11095]=7;tradeBytes[11097]=6;tradeBytes[11090]=99;
     need(originalBuildingSavedTradeContext(tradeBytes,12287,trading)&&trading.trade->counters==std::array<int16_t,4>{9,8,7,6},"nested Population7 trade shorts use four literal offsets and skip neighboring byte");
     tradeBytes[0]=6;need(!originalBuildingSavedTradeContext(tradeBytes,12287,trading),"trade globals reject wrong nested Population version");

@@ -1679,9 +1679,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingTradeStep(OriginalBuildingU
             if(!id||!c.figures->at(size_t(id)).alive||c.figures->at(size_t(id)).action==4){vacancy=int(k);break;}}
         if(vacancy<0)continue;
         if(p.timer>0){--p.timer;++t.timersChanged;continue;}
-        //5DC4A0 constructs the trade service with land delay 0x22 at +8 and
-        //sea delay 4 at +C. The saved timer reset matches the land literal.
-        if(!t.dispatchDelay)t.dispatchDelay=std::array<int32_t,2>{4,0x22};
+        //5DBF53 passes (sea!=1) to 5DBC60: true selects +C (4) for
+        //land, false selects +8 (0x22) for sea, initialized by 5DC4A0.
+        if(!t.dispatchDelay)t.dispatchDelay=std::array<int32_t,2>{0x22,4};
         if(!c.statistics->religionBonusEnabled)return OriginalBuildingUpdateBlocker::MissingContext;
         int32_t delay=t.dispatchDelay->at(p.sea==1?0:1);
         if(p.faction!=faction&&*c.statistics->religionBonusEnabled){if(!c.statistics->religionBonus)return OriginalBuildingUpdateBlocker::MissingContext;
