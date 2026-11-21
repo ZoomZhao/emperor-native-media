@@ -15,7 +15,7 @@ Stage 3 **6/6 recorded, 4/6 default** (30/30, 24/30 checkpoints); Stage 1 **6/6,
 
 ## Current blocker and next step
 
-All recorded Stage 1–3 checkpoints pass; no recorded divergence remains observed in this corpus. Default-clock zoom2 first differs at N=32 and zoom3 fails N=400. The N=949 harvest callback matches through N=1000. The 1,000- and 9,792-update gates are 6/6 and Release playback passes. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
+All recorded Stage 1–3 checkpoints pass; no recorded divergence remains observed in this corpus. Default-clock zoom2 first differs at N=32 and zoom3 fails N=400. The N=949 harvest callback matches through N=1000; later loaded-farmer cargo return remains unmodeled. The 1,000- and 9,792-update gates are 6/6 and Release playback passes. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
 
 ## Open hypotheses
 

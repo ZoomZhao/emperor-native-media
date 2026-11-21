@@ -1738,6 +1738,8 @@ The zoom2 N=900 probe reproduced its reference SAV byte for byte and logged iden
 
 The byte-identical zoom2 N=1000 arrival probe logs the same update, farmer-clock and dialog inputs. Farmer 1950 arrives at field 489 at N=924; `4CCB7C` observes the crop virtual accepting `-4`, and `4CCBC0` writes the 25-update wait. The pre-fix port matches at N=923 and differs at N=924; the fixed port matches at N=924 and N=925. At N=949 `4C2FD0 → 4C1DD0` executes the harvest callback; `4C1F1A` records a 13-unit yield and `4C1F29` clears the field assignment. Later traced yields include 15 and 35. The arrival-only port matches at N=948 and differs at N=949; the callback fix matches N=949, N=950 and N=1000. Yield, crop progress and monthly ledger are mirrored through the building/figure bridge.
 
+Beyond the scored checkpoints, a loaded harvest farmer's return is still incomplete: `4C2BBA/4C2BC8` select action 13 when Figure+7C has cargo, and `4CCC24 → 4C2E50` deposits it at a single crop hold. The port's no-target branch has not yet modeled this cargo return. The 9,792-update gate checks progress without refusal, not fidelity of that later transaction.
+
 ### Open primary-path hypotheses
 
 - `seasonal-health-no-outbreak`: after the calendar increment, `4AC650 → 468210` draws at `468312` through `4189A0/4189B0` (RNG writes `418A30/418A48`) on part 1 of months 2 and 8. Byte-identical zoom1 and xiang2 N=900 probes returned false at N=867 with health 81, cached metric 70, threshold 6, and random remainders 62 and 36. Replay consumes the draw and assumes no outbreak; bind cached metric `13128C4` and trace the true branches `468350/4684A0` to verify other outcomes. Strict mode refuses this hypothesis.
