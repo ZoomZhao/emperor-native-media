@@ -541,6 +541,15 @@ void authored(){
         need(originalBuildingImmigration(*retained,6)&&retained->labor->arrivals==6&&retained->labor->unplaced==0&&
             retained->allocatedFigures==std::vector<size_t>{19}&&h.migrant==19,
             "registered inactive house receives an attempted immigrant under the labeled hypothesis");}
+    {auto cleanup=std::make_unique<OriginalBuildingUpdateContext>(lc);cleanup->houses.emplace();
+        cleanup->houses->emplace(7,OriginalBuildingHouseCapacityInputs{});cleanup->disasters.emplace();
+        auto tombstone=migrantHouse;tombstone.inputs.alive=4;
+        need(originalBuildingLifecycleStep(tombstone,*cleanup)==OriginalBuildingUpdateBlocker::UnclosedPhase&&tombstone.inputs.alive==4,
+            "strict lifecycle refuses unobserved house registry removal");
+        cleanup->inactiveHouseRegistryHypothesis=true;
+        need(originalBuildingLifecycleStep(tombstone,*cleanup)==OriginalBuildingUpdateBlocker::None&&
+            tombstone.inputs.alive==0&&!cleanup->houses->count(7),
+            "house lifecycle removes its registry entry when the tombstone becomes inactive");}
     need(migrated.context->figureSpeechChoices.at(19)==1&&migrated.context->figureSpeechCounters->at(265)==8&&migrated.context->crtRandom==123&&migrated.context->crtRandomCalls==0,"migrant speech rotation advances saved counter without separate CRT sound call");
     auto heap_chain=std::make_unique<OriginalBuildingUpdateContext>(lc); auto& chain=*heap_chain;chain.figures->at(5).alive=1;chain.figures->at(5).type=11;chain.figures->at(5).cell=1144;chain.figureCellHeads->at(1144)=5;
     auto chained=originalBuildingStateAfterUpdates(migrantHouse,chain,1);
@@ -1129,6 +1138,12 @@ void authored(){
     const auto ignited=originalBuildingStateAfterUpdates(riskBuilding,positiveRisk,1);
     need(ignited.state&&ignited.state->inputs.damageRisk==0&&ignited.state->inputs.fireRisk==0&&ignited.state->inputs.distance==0&&ignited.state->inputs.burning==6&&ignited.state->inputs.workers==0&&ignited.state->inputs.fireproof==1,"ignition counter threshold calls42A700 and initializes burning from saved direction low bits");
     need(ignited.context->createdFigureRecords.size()==1&&ignited.context->createdFigureRecords[0].slot==19&&ignited.context->createdFigureRecords[0].type==2&&ignited.context->createdFigureRecords[0].delivery==7&&ignited.context->createdFigureRecords[0].subtype==33&&ignited.context->createdFigureRecords[0].speed==1&&ignited.context->disasters->figureEffects[0].animation==1,"ignition publishes finalized type2 figure and separate16C animation without speech or CRT draws");
+    {auto shared=std::make_unique<OriginalBuildingUpdateContext>(positiveRisk);auto& debris=shared->figures->at(18);
+        debris.slot=18;debris.alive=1;debris.type=1;debris.effectKind=0;debris.cell=0;
+        shared->figureCellHeads->at(229)=18;
+        const auto flame=originalBuildingStateAfterUpdates(riskBuilding,*shared,1);
+        need(flame.state&&flame.context->figures->at(18).next==19&&flame.context->figures->at(19).cell==229,
+            "ignition appends a flame after debris occupying the same drawing cell");}
     auto heap_exhaustedFire=std::make_unique<OriginalBuildingUpdateContext>(positiveRisk); auto& exhaustedFire=*heap_exhaustedFire;exhaustedFire.freeFigureSlots.clear();exhaustedFire.figureSpeechCounters.reset();exhaustedFire.figureSpeechCounts.reset();
     const auto noFlame=originalBuildingStateAfterUpdates(riskBuilding,exhaustedFire,1);
     need(noFlame.state&&noFlame.state->inputs.burning==6&&noFlame.context->createdFigureRecords.empty(),"fire allocation exhaustion preserves ignition and requires no unused speech inputs");
@@ -1238,6 +1253,10 @@ void authored(){
     need(originalBuildingCycleTailStep(fortification)==OriginalBuildingUpdateBlocker::None&&fortification.trade->partners[0].fortified==1,"part4 inclusive100 terrain wall cells sets fortified using full228 row scan");
     auto heap_debrisContext=std::make_unique<OriginalBuildingUpdateContext>(positiveRisk); auto& debrisContext=*heap_debrisContext;debrisContext.disasters->effectPlacementCulled=false;debrisContext.disasters->visualEffectCount=2999;debrisContext.freeFigureSlots={19,18};
     need(originalBuildingDebris(debrisContext,3,4,1)==OriginalBuildingUpdateBlocker::None&&debrisContext.disasters->visualEffectCount==3000&&debrisContext.allocatedFigures==std::vector<size_t>{19}&&debrisContext.figures->at(19).effectFlags==2&&debrisContext.figures->at(19).freeMovement==1,"debris respects actual3000 process effect limit between individual allocations");
+    auto heap_twoDebris=std::make_unique<OriginalBuildingUpdateContext>(positiveRisk);auto& twoDebris=*heap_twoDebris;
+    twoDebris.disasters->effectPlacementCulled=false;twoDebris.disasters->visualEffectCount=2998;twoDebris.freeFigureSlots={19,18};
+    need(originalBuildingDebris(twoDebris,3,4,1)==OriginalBuildingUpdateBlocker::None&&twoDebris.figures->at(19).next==18,
+        "new debris shares its initial saved-cell list before its first movement");
     auto heap_missingDebrisCount=std::make_unique<OriginalBuildingUpdateContext>(positiveRisk); auto& missingDebrisCount=*heap_missingDebrisCount;missingDebrisCount.disasters->effectPlacementCulled=false;
     need(originalBuildingDebris(missingDebrisCount,3,4,1)==OriginalBuildingUpdateBlocker::MissingContext,"visible debris requires consumed process effect count rather than defaulting it to zero");
 }

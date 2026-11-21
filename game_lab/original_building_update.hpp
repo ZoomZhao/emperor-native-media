@@ -854,7 +854,9 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     if(!fireEffect&&!animal){auto& counter=c.figureSpeechCounters->at(unsigned(speech));c.figureSpeechChoices[slot]=originalBuildingSignedWord(uint16_t(counter%int32_t(divisor)));
         counter=originalBuildingAdd32(counter,1);}
     auto& head=c.figureCellHeads->at(size_t(cell));if(!head)head=uint16_t(slot);else{size_t tail=head;std::set<size_t> seen;
-        for(;;){if(tail>=2000||!seen.insert(tail).second)return std::nullopt;auto& prior=c.figures->at(tail);if(prior.cell!=uint32_t(cell))return std::nullopt;
+        // Newly allocated debris is linked at its saved cell; after movement
+        // it can be linked at its offset drawing cell instead.
+        for(;;){if(tail>=2000||!seen.insert(tail).second)return std::nullopt;auto& prior=c.figures->at(tail);if(prior.cell!=uint32_t(cell)&&originalFigureDrawCell(prior)!=uint32_t(cell))return std::nullopt;
             if(!prior.next){prior.next=uint16_t(slot);break;}tail=prior.next;}}
     c.figures->at(slot)=f;c.figureStationary->operator[](slot)=0;c.allocatedFigures.push_back(slot);
     c.highestFigureSlot=std::max(c.highestFigureSlot,slot);c.highestEverFigureSlot=std::max(c.highestEverFigureSlot,slot);return slot;
@@ -1932,7 +1934,13 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
     if(i.alive!=1){if(i.alive==0)return OriginalBuildingUpdateBlocker::None;
         //428C40 removes alive4/5. This retained-record service publishes
         //the tombstone;fresh allocation still uses its explicit saved FIFO.
-        if(c.disasters&&(i.alive==4||i.alive==5)){i.alive=0;return OriginalBuildingUpdateBlocker::None;}
+        if(c.disasters&&(i.alive==4||i.alive==5)){
+            if(originalBuildingIsHouse(type)&&c.houses&&c.houses->count(s.building.slot)){
+                // HYPOTHESIS(house-registry-lifecycle-removal): the 428C40
+                // lifecycle removes the house from 5177B0 as it becomes inactive.
+                if(c.inactiveHouseRegistryHypothesis!=true)return OriginalBuildingUpdateBlocker::UnclosedPhase;
+                c.houses->erase(s.building.slot);}
+            i.alive=0;return OriginalBuildingUpdateBlocker::None;}
         return OriginalBuildingUpdateBlocker::UnclosedPhase;}
     if(type==161&&c.disasters){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;} //4E1C20
     if(originalBuildingIsHouse(type)&&i.houseInUse){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}

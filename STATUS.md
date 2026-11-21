@@ -1,23 +1,29 @@
 # Status — ORIGINAL CITY FIDELITY
 
 Stage 1/2: **59/59 recorded**, **56/59 default** in the latest run; zoom2
-N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
+N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 score is pending:
+xiang1 matches N = 1000 with scratch acknowledgment; five N = 1000 references
+are unmeasured in this corpus.
 
 - zoom1, zoom2, zoom3, xiang3: match through N = 800.
-- xiang1: N = 900 matches with flame, slot and house-registry hypotheses;
-  N = 950 differs.
+- xiang1: N = 1000 matches with flame, slot and house-registry hypotheses.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
-Zoom3 uses four observed Market clocks. Release 1,000-update and full-year
-gates: **6/6**. Playback passes; figure-scene awaits a decision.
+Zoom3 uses four observed Market clocks. Release build, focused tests, both
+1000- and 9792-update gates (6/6), and playback pass.
+Figure-scene awaits a decision.
 
 ## Current blocker and next step
 
-Xiang1 N = 820 matched; retained-house admission fixes N = 821 and matches
-through N = 900. N = 950 differs; the N = 925 reference is running.
+Xiang1 first differed at N = 923; registry removal matches through N = 1000.
+The full-year run exposed a flame allocation beside offset debris; its cell
+validation is corrected. Finish the checkpoint rescore, then trace original
+registry removal timing.
 
 ## Open hypotheses
 
+- `house-registry-lifecycle-removal`: 428C40 removes a house from 5177B0
+  when alive4/5 becomes 0. House 2 is absent at N = 923; trace removal timing.
 - `immigration-inactive-registered-house`: 4ADAB0 sees house 1 alive4 and
   4ADE10 admits six at N = 821. Trace registry retention for other removals.
 - `reused-house-registry-removal`: 42D70E removes a replaced house from the
