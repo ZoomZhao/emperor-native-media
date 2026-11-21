@@ -4,8 +4,7 @@ Stage 1/2: **59/59 recorded**, **56/59 default**; zoom2 N = 32, 50 and 100
 vary with the unrecorded clock. Stage 3 baseline N = 1000: **0/6**.
 
 - zoom1, xiang3: match through N = 800.
-- zoom2: matches N = 625, differs N = 631; N = 627/628 running.
-- zoom3: matches N = 625, differs N = 637; N = 631 running.
+- zoom2, zoom3: match N = 625, differ N = 631; N = 627/628 running.
 - xiang1: N = 637 matches; N = 638 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
