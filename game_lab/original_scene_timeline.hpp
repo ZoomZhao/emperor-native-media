@@ -43,6 +43,7 @@ struct OriginalCombinedProcessInputs {
     std::optional<bool> stallFoodPickupEmptyHypothesis;
     std::optional<bool> wellRankedReturn;
     std::optional<bool> house6RoadVirtualHypothesis;
+    std::optional<bool> traderExportLimitHypothesis;
     std::optional<bool> sentimentHypotheses; //591200 unbound subcalls; strict callers withhold
     std::optional<bool> partnerEventHypotheses; //4A8ED0 unbound event mutations
     std::optional<bool> landTraderDispatch; //explicit 5DC0AC land-caravan opt-in
@@ -223,6 +224,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     c.monthlyRolloverHypotheses=city.process.monthlyRolloverHypotheses;
     c.landTraderDispatch=city.process.landTraderDispatch;
     city.figures.traderStationGoodsHypothesis=city.process.landTraderDispatch;
+    city.figures.traderExportLimitHypothesis=city.process.traderExportLimitHypothesis;
     city.figures.stallFoodPickupEmptyHypothesis=city.process.stallFoodPickupEmptyHypothesis;
     city.figures.wellRankedReturn=city.process.wellRankedReturn;
     city.figures.house6RoadVirtualHypothesis=city.process.house6RoadVirtualHypothesis;
@@ -788,6 +790,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
             if(f.type==2&&!f.effectAnimation&&found!=combined->figures.figures.end())f.effectAnimation=found->second.effectAnimation;}
         context.migrationRoadEndpoints=combined->figures.migrationRoadEndpoints;
         context.traderStationGoodsHypothesis=combined->figures.traderStationGoodsHypothesis;
+        context.traderExportLimitHypothesis=combined->figures.traderExportLimitHypothesis;
         context.stallFoodPickupEmptyHypothesis=combined->figures.stallFoodPickupEmptyHypothesis;
         context.wellRankedReturn=combined->figures.wellRankedReturn;
         context.house6RoadVirtualHypothesis=combined->figures.house6RoadVirtualHypothesis;

@@ -329,6 +329,7 @@ struct OriginalFigureUpdateFields {
     std::map<size_t,std::optional<std::pair<int16_t,int16_t>>> workerRoadExits;
     std::optional<std::array<int16_t,4>> migrationRoadEndpoints; //C5CDFC..CE02,serialized Scenario6
     std::optional<bool> traderStationGoodsHypothesis;
+    std::optional<bool> traderExportLimitHypothesis;
     std::optional<bool> stallFoodPickupEmptyHypothesis;
     std::map<size_t,size_t> stallParents; // Stall's serialized parent slot.
     std::optional<std::vector<uint32_t>> marketClockReads;
@@ -2655,7 +2656,14 @@ inline std::optional<bool> originalTraderExportCandidates(const OriginalFigure& 
     if(f.traderSold>=8)return false;const auto& p=c.tradeBridge->partners[f.faction];
     for(unsigned r=1;r<29;++r){if(c.goods->unavailable[r]||std::find(p.buys.begin(),p.buys.end(),r)==p.buys.end())continue;
         const unsigned quota=p.quotaBonus[r]?(p.quota[r]?(p.quota[r]==12?24:36):0):p.quota[r];
-        if(p.quotaUsed[r]>=quota)continue;uint64_t stock=0;for(const auto& bay:*b.storage)if(bay.resource==r)stock+=bay.amount;
+        if(p.quotaUsed[r]>=quota)continue;
+        // HYPOTHESIS(trader-export-limit-no-candidate): use the same
+        // per-trader limit gate as the implemented sale availability check.
+        // Strict callers retain the conservative candidate and refusal.
+        if(c.traderExportLimitHypothesis==true){if(!c.services||!c.services->traderLedgers||f.traderLedgerIndex>=100||
+                !b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return std::nullopt;
+            if(c.goods->policies[*b.storagePolicy].limit[r]<=int(c.services->traderLedgers->at(f.traderLedgerIndex).soldGoods[r])*100)continue;}
+        uint64_t stock=0;for(const auto& bay:*b.storage)if(bay.resource==r)stock+=bay.amount;
         if(stock>=100)return true;}
     return false;
 }

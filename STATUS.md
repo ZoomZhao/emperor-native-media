@@ -1,7 +1,7 @@
 # Status — ORIGINAL CITY FIDELITY
 
-Stage 1/2: **59/59 recorded**, **56/59 default**; zoom2 N = 32, 50 and 100
-vary with the unrecorded clock. Stage 3 baseline N = 1000: **0/6**.
+Stage 1/2: **59/59 recorded**, **57/59 default** in the latest run; zoom2
+N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 
 - zoom1, xiang3: match through N = 800.
 - zoom2: N = 669 matches, N = 700 differs; zoom3: N = 638 matches, N = 700 differs.
@@ -16,8 +16,8 @@ decision.
 ## Current blocker and next step
 
 Both gate refusals reproduce before the flame fix. The type-6 road hypothesis
-gets zoom3 through N = 3580; full-year retest running. Zoom2's trader has
-an export candidate that the sale path declines; inspect policy and prices.
+gets zoom3 through N = 9792. Zoom2's export-limit hypothesis and the full
+six-save gate are under test.
 The next recorded mismatch is zoom2 N = 670–700 or zoom3 N = 639–700: the
 original has an extra trader and two followers. Xiang1 N = 800 differs in
 ruin slots and links.
@@ -26,6 +26,8 @@ ruin slots and links.
 
 - `house6-road-virtual`: type 6 shares type 7's road virtual; the house at
   `(32,38)` downgraded in place. Trace `0x4BA580`/`0x4BA370` to verify.
+- `trader-export-limit-no-candidate`: a trader at its per-resource sale limit
+  has no export candidate. Trace `0x5DE6A0` at the N = 9553 refusal.
 - `flame-speed3-clock-eligible`: speed-3 flames advance on each update;
   original flag was set at N = 638–643. Trace flag timing over longer runs.
 - `farmer-host-clock-elapsed`: per-allocation host clock; verify rate/epoch.

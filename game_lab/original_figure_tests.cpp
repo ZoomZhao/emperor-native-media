@@ -1209,6 +1209,12 @@ void authored(){
             auto& b=tc.buildings->at(7);b.type=58;b.alive=1;b.workers=10;b.traderFaction=1;b.storagePolicy=0;
             b.storage=std::vector<OriginalStorageCompartment>{{25,200,400}};
             auto sale=trading;sale.faction=1;sale.delivery=7;sale.traderLedgerIndex=3;tc.figures[3]=sale;
+            {auto limited=tc;limited.services->traderLedgers->at(3).soldGoods[25]=4;
+                const auto strict=originalTraderExportCandidates(sale,limited);
+                need(strict&&*strict,"strict export search retains the conservative candidate at the trader limit");
+                limited.traderExportLimitHypothesis=true;
+                const auto assumed=originalTraderExportCandidates(sale,limited);
+                need(assumed&&!*assumed,"labelled export hypothesis excludes stock at the trader limit");}
             auto candidate=tc;auto sold=sale;
             need(originalTraderStationSale(sold,candidate)&&candidate.buildings->at(7).storage->at(0).amount==100&&
                 candidate.goods->trade7[25]==100&&candidate.tradeBridge->partners[1].quotaUsed[25]==1&&
