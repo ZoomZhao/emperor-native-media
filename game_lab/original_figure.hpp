@@ -341,7 +341,13 @@ struct OriginalFigureBuildingLink {
     // raw values in all bidirectional mirrors; Common5 wire68/70, signed16.
     int16_t fireRisk=0,damageRisk=0;
     std::optional<size_t> inspectorParent;int16_t parent=0; //common+3C,wire54;4B3930.
-    struct CropDelivery {uint16_t flags=0;uint32_t pending=0;};
+    struct CropDelivery {
+        uint16_t flags=0;uint32_t pending=0;
+        // Rebuilt from the building payload before each combined figure pass.
+        std::optional<int16_t> progress{};
+        std::optional<std::array<int16_t,12>> monthly{};
+        std::optional<int16_t> harvestYield{};
+    };
     std::optional<CropDelivery> cropDelivery; //embedded+6A and outer+150.
     int16_t roadX=0,roadY=0;uint8_t roamDirection=0; //common+38,427E2C wire51;4E6A70 writes.
     std::optional<int32_t> suppliers;
@@ -424,7 +430,9 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
         if((type==0xc2||type==0xc4)&&data.size()-tail>=140&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1&&
             (detail::u16(data.data()+tail+130)==1||detail::u16(data.data()+tail+130)==2)&&
             detail::u16(data.data()+tail+132)==1&&detail::u16(data.data()+tail+138)==1)
-            link.cropDelivery=OriginalFigureBuildingLink::CropDelivery{detail::u16(data.data()+tail+106),detail::u32(data.data()+tail+134)};
+            {link.cropDelivery=OriginalFigureBuildingLink::CropDelivery{detail::u16(data.data()+tail+106),detail::u32(data.data()+tail+134)};
+             link.cropDelivery->progress=detail::i16(data.data()+tail+4);link.cropDelivery->monthly.emplace();
+             for(unsigned n=0;n<12;++n)link.cropDelivery->monthly->at(n)=detail::i16(data.data()+tail+6+2*n);}
         if((type==0xc0||type==0xc1)&&data.size()-tail>=142&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1&&
             detail::u16(data.data()+tail+130)==1&&detail::u16(data.data()+tail+140)==1){
             const auto n=detail::u32(data.data()+tail+136);link.suppliers=int32_t(n>INT32_MAX?int64_t(n)-4294967296LL:n);}

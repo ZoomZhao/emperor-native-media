@@ -2266,9 +2266,15 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
                 auto& count=*local.buildings->at(size_t(f.owner)).suppliers;
                 const uint32_t bits=uint32_t(count)-1;count=bits>INT32_MAX?0:int32_t(bits);}}
         }
-    }else if(f.action==12){ //4CCC10->4C2FD0; the +268 harvest callback remains to be bound.
+    }else if(f.action==12){ //4CCC10->4C2FD0->4C1DD0 crop harvest.
         f.counter=originalFigureWord(int(f.counter)-1);if(f.counter<1){const auto field=local.buildings->find(size_t(f.delivery));
-            if(field==local.buildings->end()||(field->second.type!=194&&field->second.type!=196)){out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}f.action=10;}
+            if(field==local.buildings->end()||(field->second.type!=194&&field->second.type!=196)||!field->second.cropDelivery||!local.crops||
+               local.crops->month<0||local.crops->month>=12){out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}
+            auto& crop=*field->second.cropDelivery;crop.flags|=0x4000;crop.pending=0;
+            if(crop.flags&0x8000){if(!crop.progress||!crop.monthly||!crop.harvestYield){out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}
+                crop.flags&=0x7fff;crop.monthly->at(unsigned(local.crops->month))=*crop.harvestYield;
+                f.traderSold=originalFigureWord(int(f.traderSold)+int(*crop.harvestYield));crop.progress=0;field->second.primaryFigure=0;}
+            f.action=10;}
     }else if(f.action==8){f.counter=originalFigureWord(int(f.counter)-1);
         if(f.counter<1){auto delivery=local.buildings->find(size_t(f.delivery));
             if(delivery==local.buildings->end()||(delivery->second.type!=0xc2&&delivery->second.type!=0xc4)||!delivery->second.cropDelivery){

@@ -273,6 +273,10 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     size_t ruinIndex=0;if(!resolveGroundTileCode(terrainArchive,0x612,ruinIndex))return false;
     c.disasters->ruinImageBase=(3u<<14)|uint32_t(ruinIndex);
     c.cropServices=city.figures.crops;c.cropFestival=originalBuildingSavedCropFestival(payload);
+    // HYPOTHESIS(harvest-festival-static): Festival4's saved harvest mode
+    // stays unchanged during replay; strict callers can withhold it.
+    c.harvestFestivalDeity=originalBuildingSavedHarvestFestival(payload);
+    c.harvestYieldHostRounding=true;
     if(!originalBuildingSavedTradeContext(payload,side,c))return false;
     c.terrainOwners=ground.owner;c.terrainRandom=ground.state.randomByte;
     c.statistics->empireState=*empire;c.statistics->religionBonusEnabled=city.process.religionBonusEnabled;
@@ -368,7 +372,11 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
         if(s.production){s.production->workers=link.workers;s.production->primaryStock=link.industryInput;
             s.production->secondaryStock=link.hunterReturnGoods;s.production->operational=link.serviceCount;
             s.production->enabled=link.destinationEnabled;}
-        if(s.inputs.industry&&link.cropDelivery)originalBuildingSetCropFlags(s.inputs,link.cropDelivery->flags);
+        if(s.inputs.industry&&link.cropDelivery){originalBuildingSetCropFlags(s.inputs,link.cropDelivery->flags);
+            if(link.cropDelivery->progress){const auto value=uint16_t(*link.cropDelivery->progress);s.inputs.industry->at(0)=uint8_t(value);s.inputs.industry->at(1)=uint8_t(value>>8);
+                if(s.building.imageInputs)s.building.imageInputs->cropWord4=*link.cropDelivery->progress;}
+            if(link.cropDelivery->monthly)for(unsigned n=0;n<12;++n){const auto value=uint16_t(link.cropDelivery->monthly->at(n));
+                s.inputs.industry->at(2+2*n)=uint8_t(value);s.inputs.industry->at(3+2*n)=uint8_t(value>>8);}}
         if(s.inputs.cropWorkers){if(link.harvestFarmers)s.inputs.cropWorkers->at(0)=*link.harvestFarmers;
             if(link.suppliers)s.inputs.cropWorkers->at(1)=*link.suppliers;}
         if(s.inputs.hookIndustry){auto& data=*s.inputs.hookIndustry;
@@ -557,12 +565,26 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
         if(i.house){if(!link.houseGoods||!link.foodQuality)return "combined_house_goods_bridge_required";
             link.houseGoods=originalHouseGoodsFromPayload(*i.house);
             link.foodQuality=i.house->at(53-4);}
-        if(i.industry&&link.cropDelivery)link.cropDelivery->flags=originalBuildingCropFlags(i);
+        if(i.industry&&link.cropDelivery){link.cropDelivery->flags=originalBuildingCropFlags(i);
+            link.cropDelivery->progress=originalBuildingCropProgress(i);link.cropDelivery->monthly.emplace();
+            for(unsigned n=0;n<12;++n)link.cropDelivery->monthly->at(n)=detail::i16(i.industry->data()+2+2*n);
+            link.cropDelivery->harvestYield.reset();}
         if(i.hookIndustry){const auto& data=*i.hookIndustry;
             if(link.delegatedCount)link.delegatedCount=data.at(0x5c-4);
             if(link.type==71&&link.entertainment)for(unsigned n=0;n<3;++n)link.entertainment->at(n)=data.at(0x5d-4+n);
             if(link.type==54||link.type==58||link.type==59||link.type==71||link.type==124||link.type==192||link.type==193)
                 for(unsigned n=0;n<2;++n)link.secondaryFigures[n]=detail::i16(data.data()+0x6a-4+2*n);}}
+    // Prepare only the crop fields whose harvest countdown expires in the
+    // following figure pass; their inputs are owned by the building context.
+    if(c.buildingLinks&&c.figures)for(const auto& farmer:*c.figures){
+        if(!farmer.alive||farmer.type!=26||farmer.action!=12||farmer.counter>1||farmer.delivery<=0)continue;
+        const size_t slot=size_t(farmer.delivery);const auto link=c.buildingLinks->find(slot);
+        if(link==c.buildingLinks->end()||!link->second.cropDelivery||!(link->second.cropDelivery->flags&0x8000))continue;
+        const auto b=c.buildings->find(slot);const auto i=c.buildingInputs->find(slot);
+        if(b==c.buildings->end()||i==c.buildingInputs->end())return "crop_harvest_field_required";
+        const auto amount=originalBuildingHarvestYield(b->second,i->second,c);if(!amount)return "crop_harvest_yield_inputs_required";
+        link->second.cropDelivery->harvestYield=*amount;
+    }
     f.allocationEvents.insert(f.allocationEvents.end(),c.allocationEvents.begin(),c.allocationEvents.end());
     f.services=c.figureServices;f.buildings=c.buildingLinks;f.goods=c.goods;f.crtRandom=c.crtRandom;f.crtRandomCalls=c.crtRandomCalls;
     f.stallParents.clear();for(const auto& e:*c.buildingInputs)if(e.second.parentSlot&&

@@ -690,6 +690,8 @@ struct OriginalBuildingUpdateContext {
     std::optional<int32_t> scenarioMonths; //Scenario6+5B4,52D5B4
     std::optional<int16_t> scenarioMonthCounter; //Scenario6+0A,52D242
     std::optional<bool> cropFestival; //48E110 reads saved Festival4+50/+54/+58.
+    std::optional<int32_t> harvestFestivalDeity; // -1 inactive; rebuilt from Festival4.
+    std::optional<bool> harvestYieldHostRounding;
     std::optional<std::array<int32_t,2>> cropDispatchRadius; //84C558/84C554,process table defaults3/3.
     std::map<size_t,uint8_t> farmerTasks; //figure+89,1=grow,2=harvest
     unsigned cropDispatchCalls=0;
@@ -2153,6 +2155,37 @@ inline std::optional<int32_t> originalBuildingCropForecast(const OriginalBuildin
     if(irrigated)quality=float(quality+.4f);
     return int32_t(static_cast<long double>(100)*rate[b.type-195][unsigned(*c.engineRegion)]*quality);
 }
+// 4C1DD0..4C1F29: saved crop progress, Festival4, quality, irrigation,
+// region and year determine the harvested quantity before the field is reset.
+inline std::optional<int16_t> originalBuildingHarvestYield(const OriginalBuildingFootprint& b,const OriginalBuildingUpdateInputs& i,const OriginalBuildingUpdateContext& c){
+    if((b.type!=194&&b.type!=196)||!i.industry||!b.imageInputs||!c.cycleTail||!c.terrain||!c.activeSide||!c.cropBase||!c.engineRegion||
+       !c.elapsedYears||!c.harvestFestivalDeity||c.harvestYieldHostRounding!=true||c.terrain->size()!=51984||c.cycleTail->cropQuality.size()!=51984||
+       *c.engineRegion<0||*c.engineRegion>2||b.imageInputs->gridIndex>=51984)return std::nullopt;
+    const int progress=detail::i16(i.industry->data());const bool boost=b.type==194?*c.harvestFestivalDeity==3:
+        (*c.harvestFestivalDeity==2||*c.harvestFestivalDeity==4);
+    const int base=int((int64_t(progress)*(boost?200:100))/10000);
+    float quality=float(c.cycleTail->cropQuality[b.imageInputs->gridIndex])*.01f;bool irrigated=false;
+    for(int radius=1;radius<=5&&!irrigated;++radius){int x=-radius,y=-radius;
+        for(int n=0;n<8*radius;++n){switch(n/(2*radius)){case 0:++x;break;case 1:++y;break;case 2:--x;break;case 3:--y;break;}
+            const int xx=int(b.x)+x,yy=int(b.y)+y;if(xx<0||yy<0||xx>int(*c.activeSide)||yy>int(*c.activeSide))continue;
+            const uint64_t cell=uint64_t(*c.cropBase)+xx+228u*yy;if(cell>=51984)return std::nullopt;const auto flags=c.terrain->at(size_t(cell));
+            if(!(flags&0x800)||(flags&0x80000))continue;
+            if(!c.cycleTail->waterMode)return std::nullopt;if(*c.cycleTail->waterMode)continue;
+            if(!c.irrigation||!c.terrainOwners||c.terrainOwners->size()!=51984||c.irrigation->image.size()!=51984)return std::nullopt;
+            const unsigned owner=c.terrainOwners->at(size_t(cell));
+            if(owner){if(!c.buildings||!c.buildings->count(owner))return std::nullopt;if(c.buildings->at(owner).type!=126)continue;
+                for(int delta:{-228,1,228,-1}){const int64_t at=int64_t(cell)+delta;if(at<0||at>=51984)return std::nullopt;
+                    if(originalBuildingSub32(originalBuildingI32(c.irrigation->image[size_t(at)]),originalBuildingI32(c.irrigation->baseImage))<18)irrigated=true;}}
+            else{const auto image=c.irrigation->image[size_t(cell)];irrigated=!image||originalBuildingSub32(originalBuildingI32(image),originalBuildingI32(c.irrigation->baseImage))<18;}
+            if(irrigated)break;}}
+    if(irrigated)quality=float(quality+.35f);
+    constexpr float rate[2][3]={{.35f,.55f,.4f},{.7f,.8f,.65f}};
+    // HYPOTHESIS(harvest-yield-host-rounding): host long double reproduces
+    // x87 truncation for these products; strict callers can withhold it.
+    int32_t yield=int32_t(static_cast<long double>(base)*rate[b.type==194?0:1][unsigned(*c.engineRegion)]*quality);
+    if(*c.elapsedYears> -300)yield=int32_t(static_cast<long double>(yield)*1.15f);
+    const uint16_t wire=uint16_t(yield);return int16_t(wire>32767?int(wire)-65536:int(wire));
+}
 //593090 ->40E640/40E6A0. The forecasts use production, not available
 //Mill stock. Positive food-import policies retain refusal pending441590.
 inline OriginalBuildingUpdateBlocker originalBuildingFoodForecastStep(OriginalBuildingUpdateContext& c){
@@ -3290,6 +3323,13 @@ inline std::optional<bool> originalBuildingSavedCropFestival(const std::vector<u
     size_t end=0;if(!originalBuildingSavedProductionBoost(data,35,&end)||end<83)return std::nullopt;
     const size_t festival=end-83;
     return data[festival+66]&&detail::u32(data.data()+festival+67)==3&&detail::u32(data.data()+festival+71)==4;
+}
+// 4C1E1F checks the same active Festival4 mode, then 48E680 tests
+// its deity against the harvested crop type.
+inline std::optional<int32_t> originalBuildingSavedHarvestFestival(const std::vector<uint8_t>& data){
+    size_t end=0;if(!originalBuildingSavedProductionBoost(data,35,&end)||end<83)return std::nullopt;
+    const size_t festival=end-83;if(!data[festival+66]||detail::u32(data.data()+festival+67)!=3)return -1;
+    const auto deity=detail::u32(data.data()+festival+71);if(deity>4)return std::nullopt;return int32_t(deity);
 }
 //5A7B90 child3/embedded2 follows Festival4;only the three5-dword
 //entries are serialized. Enabled+14 is rebuilt from Scenario6 by5A7DE0.

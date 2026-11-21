@@ -546,10 +546,16 @@ void combinedAuthored(){
     need(harvestTarget.state&&harvestTarget.state->action==11&&harvestTarget.state->delivery==9&&harvestTarget.state->destinationX==3&&
         harvestTarget.state->destinationY==2&&harvestTarget.state->hidden==1,
         "combined farmer harvest wait selects the first enabled reciprocal field without moving");
+    field.cropDelivery=OriginalFigureBuildingLink::CropDelivery{0x8000,9};field.cropDelivery->progress=3750;
+    field.cropDelivery->monthly.emplace();field.cropDelivery->harvestYield=13;
     farmer.action=12;farmer.counter=0;farmer.delivery=9;harvest.figures[2]=farmer;
     const auto harvestRetry=originalFigureFirstUpdate(farmer,harvestRefs,&harvest);
-    need(harvestRetry.state&&harvestRetry.state->action==10&&harvestRetry.state->counter==-1,
-        "combined dry harvest action12 decrements signed wait then retries action10");
+    need(harvestRetry.state&&harvestRetry.state->action==10&&harvestRetry.state->counter==-1&&harvestRetry.state->traderSold==13&&
+         harvestRetry.buildings->at(9).primaryFigure==0&&harvestRetry.buildings->at(9).cropDelivery->flags==0x4000&&
+         *harvestRetry.buildings->at(9).cropDelivery->progress==0&&harvestRetry.buildings->at(9).cropDelivery->monthly->at(0)==13,
+        "completed harvest credits the farmer and resets the assigned field");
+    field.cropDelivery->harvestYield.reset();need(!originalFigureFirstUpdate(farmer,harvestRefs,&harvest).state,
+        "harvest refuses an unbound yield before publishing the callback");
     farmer.action=10;farmer.counter=1;field.primaryFigure=0;harvest.figures[2]=farmer;
     const auto harvestHome=originalFigureFirstUpdate(farmer,harvestRefs,&harvest);
     need(harvestHome.state&&harvestHome.state->action==9&&harvestHome.state->destinationX==4&&harvestHome.buildings->at(8).harvestFarmers==0,

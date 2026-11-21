@@ -417,10 +417,12 @@ void authored(){
     need(originalBuildingSavedProductionBoost(festival,35)==true&&originalBuildingSavedProductionBoost(festival,43)==true&&originalBuildingSavedProductionBoost(festival,33)==false,"festival production deity2 accepts clay and kiln but never Hunter");
     festival[festivalAt+71]=4;need(originalBuildingSavedProductionBoost(festival,35)==false,"Well water override deity4 cannot be substituted for production deity2");
     need(originalBuildingSavedCropFestival(festival)==true,"crop festival restores saved enabled mode3 deity4 rather than production deity2");
+    need(originalBuildingSavedHarvestFestival(festival)==4,"harvest festival preserves the saved active deity");
     festival[festivalAt+66]=0;need(originalBuildingSavedCropFestival(festival)==false,"disabled saved Festival4 gates crop ranking bonus");festival[festivalAt+66]=1;
     festival[festivalAt+67]=2;need(originalBuildingSavedCropFestival(festival)==false,"saved Festival4 mode2 does not enable crop ranking bonus");festival[festivalAt+67]=3;
     festival.resize(festivalAt+70);need(!originalBuildingSavedProductionBoost(festival,35),"truncated Festival4 does not invent false boost");
     need(!originalBuildingSavedCropFestival(festival),"truncated Festival4 does not invent false crop ranking bonus");
+    need(!originalBuildingSavedHarvestFestival(festival),"truncated Festival4 refuses harvest deity binding");
     //Source6 version6 omits8A..8B and96..97; poison wire148/149.
     std::vector<uint8_t> formationBytes(original_save19::recordsEnd+8);for(unsigned n=0;n<100;++n)formationBytes[original_save19::records+175*n]=6;
     const size_t group=original_save19::records+175*35;formationBytes[group+148]=0xa5;formationBytes[group+149]=0x5a;
@@ -1087,6 +1089,20 @@ void authored(){
     auto heap_forecast=std::make_unique<OriginalBuildingUpdateContext>(tailContext); auto& forecast=*heap_forecast;forecast.engineRegion=0;forecast.activeSide=20;forecast.cropBase=229;forecast.terrain=std::vector<uint32_t>(51984);forecast.cycleTail->cropQuality=std::vector<uint8_t>(51984,100);
     auto cropForecast=field(196).building;cropForecast.x=3;cropForecast.y=4;cropForecast.imageInputs->gridIndex=1144;
     need(originalBuildingCropForecast(cropForecast,forecast)==69,"forecast preserves single precision .01 rounding before extended rate multiplication");
+    {auto hemp=field(194,3750,0x8000);hemp.building.x=3;hemp.building.y=4;hemp.building.imageInputs->gridIndex=1144;
+        auto harvest=forecast;harvest.engineRegion=1;harvest.elapsedYears=-1603;harvest.harvestFestivalDeity=-1;
+        harvest.harvestYieldHostRounding=true;harvest.cycleTail->cropQuality.assign(51984,65);
+        need(originalBuildingHarvestYield(hemp.building,hemp.inputs,harvest)==13,"harvest yield uses traced progress, region and field quality");
+        hemp.inputs.industry->at(0)=uint8_t(4252);hemp.inputs.industry->at(1)=uint8_t(4252>>8);
+        need(originalBuildingHarvestYield(hemp.building,hemp.inputs,harvest)==15,"harvest yield truncates the second observed progress");
+        hemp.inputs.industry->at(0)=uint8_t(9875);hemp.inputs.industry->at(1)=uint8_t(9875>>8);
+        need(originalBuildingHarvestYield(hemp.building,hemp.inputs,harvest)==35,"harvest yield reproduces the observed mature field");
+        hemp.inputs.industry->at(0)=uint8_t(4190);hemp.inputs.industry->at(1)=uint8_t(4190>>8);
+        need(originalBuildingHarvestYield(hemp.building,hemp.inputs,harvest)==14,"harvest yield reproduces the observed fourth field");
+        harvest.harvestFestivalDeity.reset();need(!originalBuildingHarvestYield(hemp.building,hemp.inputs,harvest),
+            "strict harvest refuses an unbound festival mode");harvest.harvestFestivalDeity=-1;
+        harvest.harvestYieldHostRounding.reset();need(!originalBuildingHarvestYield(hemp.building,hemp.inputs,harvest),
+            "strict harvest refuses the unverified host rounding premise");}
     //Stall road query walks parent-owned pavement;bay ordinal is a saved
     //index,not the requested resource number or the parent's total stock.
     auto heap_stallContext=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& stallContext=*heap_stallContext;stallContext.cropBase=229;stallContext.terrain=std::vector<uint32_t>(51984);stallContext.terrainOwners=std::vector<uint16_t>(51984);stallContext.roadNetworks.resize(51984);stallContext.rankedNetworks[0]=2;
