@@ -1734,6 +1734,8 @@ The byte-identical zoom2 N=1000 probe records Permit and Accept at update 816. O
 
 The byte-identical zoom3 N=1000 Market probe observed four reads at N=347: 277223, 277223, 277225, 277225. Farmer-clock and dialog logs match all canonical checkpoint prefixes. Replay of these values is evidence from a separate probe, not data present in the original canonical logs. The old Stage 1/2 acknowledgment scripts lacked choice labels; adding labels without changing timing reproduced the affected SAVs byte for byte. The current stable-delay policy did not reproduce the older zoom3 N=25 SAV and its input cannot substitute for that older reference.
 
+The zoom2 N=900 probe reproduced its reference SAV byte for byte and logged identical update, farmer-clock and dialog inputs. At N=899, the harvest search cleared 61 reachable empty field flags at `4C022F`, before the farm-radius check at `4C0243`. Applying that order removes the 37 excess hemp flags and the remaining crop/industry mismatch at N=900. N=883 matches; N=898/899 references are being checked for the first observed divergence.
+
 ### Open primary-path hypotheses
 
 - `seasonal-health-no-outbreak`: after the calendar increment, `4AC650 → 468210` draws at `468312` through `4189A0/4189B0` (RNG writes `418A30/418A48`) on part 1 of months 2 and 8. Byte-identical zoom1 and xiang2 N=900 probes returned false at N=867 with health 81, cached metric 70, threshold 6, and random remainders 62 and 36. Replay consumes the draw and assumes no outbreak; bind cached metric `13128C4` and trace the true branches `468350/4684A0` to verify other outcomes. Strict mode refuses this hypothesis.

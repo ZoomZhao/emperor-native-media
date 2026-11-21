@@ -829,6 +829,13 @@ void authored(){
         cropContext.buildings->emplace(8+n,target.building);cropContext.buildingInputs->emplace(8+n,target.inputs);cropContext.movement->cells[1144+n]=1;}
     cropContext.buildingInputs->at(9).industry->at(0)=0x50;cropContext.buildingInputs->at(9).industry->at(1)=0x14; //5200:score24+distance2 ties field8's25+1.
     cropContext.buildings->emplace(7,hold.building);cropContext.buildingInputs->emplace(7,hold.inputs);cropContext.wallClock=1000;cropContext.freeFigureSlots={19,18};
+    {auto outside=cropContext;auto farm=hold;
+        outside.buildingInputs->at(8).industry->at(0)=0;outside.buildingInputs->at(8).industry->at(1)=0;
+        outside.buildings->at(8).x=10;outside.buildings->at(9).x=10;
+        need(originalBuildingCropDispatch(farm,outside,100)==OriginalBuildingUpdateBlocker::None&&
+             (originalBuildingCropFlags(outside.buildingInputs->at(8))&0x8000)==0&&
+             (originalBuildingCropFlags(outside.buildingInputs->at(9))&0x8000)!=0,
+             "reachable empty harvest field clears before radius rejects nonempty fields");}
     cropContext.figures->at(19).effectKind=9;cropContext.figures->at(19).effectHeight=-123;cropContext.figures->at(19).effectVelocityZ=234;
     const std::vector<std::pair<int32_t,size_t>> rankedInput{{5,1},{6,2},{5,3},{6,4}};
     need(originalBuildingRankCropCandidates(rankedInput)==std::vector<std::pair<int32_t,size_t>>{{5,1},{5,3},{6,4},{6,2}},

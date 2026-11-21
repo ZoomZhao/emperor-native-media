@@ -15,7 +15,7 @@ Stage 3 **5/6 recorded, 4/6 default** (29/30, 24/30 checkpoints); Stage 1 **6/6,
 
 ## Current blocker and next step
 
-Zoom2's permit/accept at N=816 is replayed with its event state and distinct cash-income bucket. The seasonal health RNG draw at N=867 is modeled; all six saves match there and five match at N=900 with recorded inputs. Zoom2 differs in crop/industry at N=900; bisect N=868–900 and trace the first original write. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
+Zoom2's permit/accept at N=816 is replayed with its event state and distinct cash-income bucket. At N=899 the original clears reachable empty crop flags before the radius check; the port now follows that order and matches zoom2 at N=900. Zoom2 still differs in farmer and crop state at N=1000; bisect N=901–1000. All 89 references were rescored without regression; N=898/899 boundary checks are in progress. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
 
 ## Open hypotheses
 

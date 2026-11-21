@@ -1108,11 +1108,14 @@ inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildi
         for(auto& e:*c.buildingInputs){auto& field=e.second;const auto& b=c.buildings->at(e.first);if(field.alive!=1||!compatible(b.type)||!field.industry||!field.enabled||!b.imageInputs)continue;
             const unsigned resource=b.type==194?19:resources[b.type-195];if(c.unavailableResources->at(resource))continue;
             const auto cell=b.imageInputs->gridIndex;if(cell>=51984)return OriginalBuildingUpdateBlocker::InvalidState;
-            if(!distance->at(cell))continue;const int dx=int(b.x)-int(s.building.x),dy=int(b.y)-int(s.building.y);
-            if((std::abs(dx)>radius&&std::abs(dx-int(s.building.size)+1)>radius)||(std::abs(dy)>radius&&std::abs(dy-int(s.building.size)+1)>radius))continue;
+            if(!distance->at(cell))continue;
             const bool ready=(originalBuildingCropFlags(field)&0x8000)!=0;
-            if(!pass){if(!ready)continue;const int progress=detail::i16(field.industry->data());if(!progress){originalBuildingSetCropFlags(field,uint16_t(originalBuildingCropFlags(field)&0x7fff));continue;}
-                if(field.primaryFigure)continue;const auto ratio=originalBuildingRatio(progress,10000);if(!ratio)return OriginalBuildingUpdateBlocker::InvalidState;
+            // 4C022F clears empty reachable harvest fields before 4C0243
+            // checks the farm radius for nonempty candidates.
+            if(!pass){if(!ready)continue;const int progress=detail::i16(field.industry->data());if(!progress){originalBuildingSetCropFlags(field,uint16_t(originalBuildingCropFlags(field)&0x7fff));continue;}}
+            const int dx=int(b.x)-int(s.building.x),dy=int(b.y)-int(s.building.y);
+            if((std::abs(dx)>radius&&std::abs(dx-int(s.building.size)+1)>radius)||(std::abs(dy)>radius&&std::abs(dy-int(s.building.size)+1)>radius))continue;
+            if(!pass){const int progress=detail::i16(field.industry->data());if(field.primaryFigure)continue;const auto ratio=originalBuildingRatio(progress,10000);if(!ratio)return OriginalBuildingUpdateBlocker::InvalidState;
                 candidates.emplace_back(originalBuildingAdd32((100-*ratio)>>1,int32_t(distance->at(cell))),e.first);}
             else{const auto season=originalFigureCropInSeason(b.type,int32_t(*c.month));if(!season)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
                 if(ready||!*season||field.primaryFigure)continue;if(!c.cropFestival||!c.cycleTail||c.cycleTail->cropQuality.size()!=51984)return OriginalBuildingUpdateBlocker::MissingContext;
