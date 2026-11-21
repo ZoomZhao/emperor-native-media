@@ -2442,6 +2442,20 @@ inline OriginalBuildingUpdateBlocker originalBuildingAnnualQuotaAndWind(Original
     c.disasters->windDirection=originalFigureRandomNext(*c.figureServices)&7u;
     return OriginalBuildingUpdateBlocker::None;
 }
+// 4AC686->468210 constructs the updated date; at part 1 in month 2 or 8,
+// 468312 consumes the saved RNG before the optional outbreak branch.
+inline OriginalBuildingUpdateBlocker originalBuildingSeasonalHealthCheck(OriginalBuildingUpdateContext& c){
+    if(!c.month||!c.monthPart)return OriginalBuildingUpdateBlocker::MonthlyCity;
+    if(*c.monthPart!=1||(*c.month!=2&&*c.month!=8))return OriginalBuildingUpdateBlocker::None;
+    if(c.monthlyRolloverHypotheses!=true||!c.figureServices||!c.figureServices->randomHistory||
+       c.figureServices->randomHistory->cursor>=100)return OriginalBuildingUpdateBlocker::MonthlyCity;
+    originalFigureRandomNext(*c.figureServices);
+    // HYPOTHESIS(seasonal-health-no-outbreak): 468210 returned false in the
+    // byte-identical zoom1/xiang2 probes. Until cached 13128C4 and the true
+    // 468350/4684A0 branch are bound, normal replay takes that observed
+    // no-outbreak result; strict callers can withhold the hypothesis.
+    return OriginalBuildingUpdateBlocker::None;
+}
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c){
     if(!c.cycleTail||!c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.monthPart||!c.month||!c.cycle)return OriginalBuildingUpdateBlocker::MonthlyCity;
     //Alternate UI mode takes the early return at 4AC9D3 before any part work.
@@ -2452,6 +2466,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
     if(old!=value){if(old<value){if(old/10!=value/10&&*c.populationTotal>=301&&value>=10)c.notificationEffects.push_back(0xca+(value-1)/10);}
         else if(!((old/10==value/10||*c.populationTotal<301)&&value>19))c.notificationEffects.push_back(value?0xc0+(value-1)/10:0xc0);}
     tail.smoothedHealth=std::clamp(value,0,100);c.labor->health=tail.smoothedHealth;++*c.cycle;++*c.monthPart;
+    const auto seasonal=originalBuildingSeasonalHealthCheck(c);if(seasonal!=OriginalBuildingUpdateBlocker::None)return seasonal;
     //4AC6C4..4AC799. Crossing 15 closes the month: the part is pinned at
     //15, harvested crops of that month are reset, then the part becomes 0
     //and the month advances, wrapping 11 to 0.

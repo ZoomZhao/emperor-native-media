@@ -60,6 +60,17 @@ void refusedTail(OriginalBuildingUpdateContext c,OriginalBuildingUpdateBlocker e
     need(originalBuildingCycleTailStep(c)==expected&&tailSnapshot(c)==before,"retry of refused tail has no cumulative health/date/expiry effects");
 }
 void cycleTailTransactions(){
+    {auto c=tailFixture();c.month=2;c.monthPart=1;c.monthlyRolloverHypotheses=true;
+        c.figureServices.emplace();c.figureServices->randomHistory.emplace();c.figureServices->randomFirst=123;c.figureServices->randomSecond=456;
+        auto expected=*c.figureServices;originalFigureRandomNext(expected);
+        need(originalBuildingSeasonalHealthCheck(c)==OriginalBuildingUpdateBlocker::None&&
+             c.figureServices->randomFirst==expected.randomFirst&&c.figureServices->randomSecond==expected.randomSecond&&
+             c.figureServices->randomHistory->cursor==1,"seasonal health consumes the original saved RNG draw");
+        c.month=8;c.monthPart=1;c.monthlyRolloverHypotheses=false;const auto first=c.figureServices->randomFirst;
+        need(originalBuildingSeasonalHealthCheck(c)==OriginalBuildingUpdateBlocker::MonthlyCity&&c.figureServices->randomFirst==first,
+             "unbound outbreak refuses before consuming RNG in strict mode");
+        c.month=3;need(originalBuildingSeasonalHealthCheck(c)==OriginalBuildingUpdateBlocker::None&&c.figureServices->randomFirst==first,
+             "other months do not draw");}
     need(originalBuildingUnemploymentSentiment(4,0,false)==1&&originalBuildingUnemploymentSentiment(5,0,false)==0&&
          originalBuildingUnemploymentSentiment(11,349,false)==0&&originalBuildingUnemploymentSentiment(11,350,false)==-1&&
          originalBuildingUnemploymentSentiment(18,0,true)==-2&&originalBuildingUnemploymentSentiment(26,350,false)==-3,

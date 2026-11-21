@@ -1736,6 +1736,7 @@ The byte-identical zoom3 N=1000 Market probe observed four reads at N=347: 27722
 
 ### Open primary-path hypotheses
 
+- `seasonal-health-no-outbreak`: after the calendar increment, `4AC650 → 468210` draws at `468312` through `4189A0/4189B0` (RNG writes `418A30/418A48`) on part 1 of months 2 and 8. Byte-identical zoom1 and xiang2 N=900 probes returned false at N=867 with health 81, cached metric 70, threshold 6, and random remainders 62 and 36. Replay consumes the draw and assumes no outbreak; bind cached metric `13128C4` and trace the true branches `468350/4684A0` to verify other outcomes. Strict mode refuses this hypothesis.
 - `dialog-ok-no-state-effect`: byte-identical xiang1 N=77 and zoom3 N=24 probes show no message-record, event-slot or financial-block changes during OK; trace later notices and other runtime state.
 - `dialog-tribute-queue-index`: the observed pending annual-gift queue maps dialog records 1 then 0 to scenario slots 9 then 10; trace the dialog manager under other queue shapes. Unsupported shapes refuse.
 - `gift-emissary-ui-manager`: the observed type-26 cash branch matches the event record and finances; replay omits unbound UI-manager state and refuses relation-penalty and other gift branches. Trace those services and compare other events.
