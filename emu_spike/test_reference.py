@@ -36,14 +36,14 @@ class ReferenceRunTests(unittest.TestCase):
                 (path / "fs" / "save" / "zoom").mkdir(parents=True)
                 (path / "run.log").write_text(
                     "CreateFileA(save\\zoom\\source.sav) access=0x80000000\n"
-                    "UPDATE 1 wall=0 guest_ms=0\nstop=reached 1 city updates\n")
+                    "MARKET_CLOCK_LOG complete=1\nUPDATE 1 wall=0 guest_ms=0\nstop=reached 1 city updates\n")
                 expected = path / "fs" / "save" / "zoom" / "n1.sav"
                 expected.write_bytes(b"save")
                 self.assertEqual(recipe.validate_results(out, [exp])["zoom1_n1"], expected)
                 self.assertEqual(recipe.update_clocks(expected), [("1", "0")])
                 (path / "run.log").write_text(
                     "CreateFileA(save\\zoom\\source.sav) access=0x80000000\n"
-                    "stop=reached 1 city updates\n")
+                    "MARKET_CLOCK_LOG complete=1\nstop=reached 1 city updates\n")
                 with self.assertRaisesRegex(RuntimeError, "update clocks"):
                     recipe.validate_results(out, [exp])
 
@@ -79,6 +79,10 @@ class ReferenceRunTests(unittest.TestCase):
                    "".join("UPDATE %d wall=0 guest_ms=0\n" % n for n in numbers) +
                    "EXP xiang2_n200 stop=reached 200 city updates\n")
             (run_dir / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "market-clock log"):
+                recipe.validate_results(out, [exp])
+            log += "MARKET_CLOCK_LOG complete=1\n"
+            (run_dir / "run.log").write_text(log)
             with self.assertRaisesRegex(RuntimeError, "dialog choices"):
                 recipe.validate_results(out, [exp])
             (run_dir / "run.log").write_text(log +
@@ -109,6 +113,12 @@ class ReferenceRunTests(unittest.TestCase):
             (saves[1].parents[3] / "run.log").write_text(
                 "UPDATE 1 wall=2 guest_ms=42\nFARM_CLOCK update=1 address=4c3b8c value=101\n")
             with self.assertRaisesRegex(RuntimeError, "farmer-clock mismatch"):
+                recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")
+            (saves[0].parents[3] / "run.log").write_text(
+                "UPDATE 1 wall=1 guest_ms=42\nMARKET_CLOCK_LOG complete=1\nMARKET_CLOCK update=1 address=00546a45 value=100\n")
+            (saves[1].parents[3] / "run.log").write_text(
+                "UPDATE 1 wall=2 guest_ms=42\nMARKET_CLOCK_LOG complete=1\nMARKET_CLOCK update=1 address=00546a45 value=101\n")
+            with self.assertRaisesRegex(RuntimeError, "market-clock mismatch"):
                 recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")
             (saves[0].parents[3] / "run.log").write_text(
                 "UPDATE 1 wall=1 guest_ms=42\nDIALOG_CHOICE update=1 message=12 record=3 choice=decline\n")

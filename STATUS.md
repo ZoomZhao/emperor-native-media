@@ -12,11 +12,12 @@ Stage pass requires every checkpoint. Cells are recorded/default; P = pass, F = 
 | xiang3 | P/P | P/P | P/P |
 
 Stage 3 **6/6 recorded, 4/6 default** (30/30, 24/30 checkpoints); Stage 1 **6/6, 6/6**; Stage 2 **6/6, 5/6**. The 59-reference Stage 1/2 corpus is 59/59 recorded, 56/59 default. Older unlabeled acknowledgments use byte-identical labeled probes; zoom3 recorded Stage 3 uses byte-identical Market-clock probe inputs. The pre-change table was Stage 3 1/6, 1/6 and did not replay choices.
+Stage 4 checkpoints are **N = 2000, 4000, 6000, 8000, 9792**; a save passes only if every checkpoint matches under recorded-input replay. Score pending canonical references.
 Release 1,000-update and full-year gates: **6/6**. Figure-scene passes in Release and UBSan with saved stall parents and original-derived callback expectations.
 
 ## Current blocker and next step
 
-All recorded Stage 1–3 checkpoints pass; no recorded divergence remains observed in this corpus. Default-clock zoom2 first differs at N=32 and zoom3 fails N=400. The N=949 harvest callback matches through N=1000; later loaded-farmer cargo return remains unmodeled. The 1,000- and 9,792-update gates are 6/6 and Release playback passes. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
+All recorded Stage 1–3 checkpoints pass; Stage 4 reference generation is in progress. Record Market-clock reads, complete the repeat/probe/load checks, then score and investigate the first observed divergence. Default-clock zoom2 first differs at N=32 and zoom3 fails N=400. The N=949 harvest callback matches through N=1000; later loaded-farmer cargo return remains unmodeled. The 1,000- and 9,792-update gates are 6/6 and Release playback passes. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
 
 ## Open hypotheses
 

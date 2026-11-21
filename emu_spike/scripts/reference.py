@@ -88,6 +88,8 @@ def validate_results(out, experiments, check_dialogs=True):
         target = "stop=reached %d city updates" % exp["updates"]
         if target not in log:
             raise RuntimeError("%s did not reach its update target" % exp["name"])
+        if log.splitlines().count("MARKET_CLOCK_LOG complete=1") != 1:
+            raise RuntimeError("%s has an incomplete market-clock log" % exp["name"])
         clocks = re.findall(r"^UPDATE (\d+) wall=[\d.]+ guest_ms=(\d+)$", log, re.M)
         expected_clocks = [n for n in range(1, exp["updates"] + 1) if n <= 3 or n % 10 == 0]
         if [int(number) for number, _ in clocks] != expected_clocks:
@@ -153,6 +155,11 @@ def farmer_clocks(save_path):
     return re.findall(r"^FARM_CLOCK update=\d+ address=[0-9a-f]+ value=\d+$", log, re.M)
 
 
+def market_clocks(save_path):
+    log = (save_path.parents[3] / "run.log").read_text(encoding="utf-8", errors="replace")
+    return re.findall(r"^MARKET_CLOCK(?:_LOG complete=1| update=\d+ address=[0-9a-f]+ value=\d+)$", log, re.M)
+
+
 def dialog_choices(save_path):
     log = (save_path.parents[3] / "run.log").read_text(encoding="utf-8", errors="replace")
     return re.findall(r"^DIALOG_CHOICE .+$", log, re.M)
@@ -168,6 +175,8 @@ def compare_results(baseline, current, variant):
             raise RuntimeError("update-clock mismatch in %s: %s" % (variant, experiment))
         if farmer_clocks(path) != farmer_clocks(current[experiment]):
             raise RuntimeError("farmer-clock mismatch in %s: %s" % (variant, experiment))
+        if market_clocks(path) != market_clocks(current[experiment]):
+            raise RuntimeError("market-clock mismatch in %s: %s" % (variant, experiment))
         if dialog_choices(path) != dialog_choices(current[experiment]):
             raise RuntimeError("dialog-choice mismatch in %s: %s" % (variant, experiment))
 
