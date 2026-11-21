@@ -9,7 +9,8 @@ N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
 Zoom3 uses four observed Market clocks. Release 1,000-update and full-year
-gates: **6/6**. Playback passes; figure-scene awaits a decision.
+gates: **6/6**. Playback passes; figure-scene stops at a source 2
+warehouse-reselection assertion; its N83 placed/components mismatch remains.
 
 ## Current blocker and next step
 
@@ -17,6 +18,10 @@ Xiang1 N = 820 matched; retained-house admission fixes N = 821 and matches
 through N = 900. N = 950 differs; the N = 925 reference is running.
 
 ## Open hypotheses
+
+- `pheasant-herd-late-timeline`: 0ec49bc matches branch 0x59F48D..496;
+  source 3 refuses at N = 525, slot 285. Verify the later hunter/pheasant
+  sequence against the original under the test premises.
 
 - `immigration-inactive-registered-house`: 4ADAB0 sees house 1 alive4 and
   4ADE10 admits six at N = 821. Trace registry retention for other removals.

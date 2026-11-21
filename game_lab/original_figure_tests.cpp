@@ -3303,7 +3303,8 @@ void corpus(){
                             b.destinationCell,b.destinationX,b.destinationY,b.linkedBuilding,b.herdTarget,b.herdDistance,b.threat,b.threatDistance,
                             b.idleCounter,b.cooldowns,b.flags120,b.age,b.routePhase,b.hidden,b.amount),
                         "audio on/off preserve every pool slot's movement,combat,links,images and animation state");}}}
-            const unsigned firstFailure[]={0,suppliedCrt?0u:178u,suppliedCrt?0u:314u,suppliedCrt?0u:85u,0,0};
+            // HYPOTHESIS(pheasant-herd-late-timeline): 0ec49bc matches 0x59F48D..496; the later hunter/pheasant sequence is unverified.
+            const unsigned firstFailure[]={0,suppliedCrt?0u:178u,suppliedCrt?0u:525u,suppliedCrt?0u:85u,0,0};
             const size_t firstSlot[]={0,suppliedCrt?0u:1669u,suppliedCrt?0u:285u,suppliedCrt?0u:1981u,0,0};
             const unsigned expected=firstFailure[sources-1];
             auto& total=timelineScores[{audio,suppliedCrt}][n];total.animationCandidates+=timelineScene.animationEnabled;
@@ -3668,7 +3669,8 @@ void corpus(){
             {192,{4,114,192,0,87,95,87,28,1792,28,5,2}},
             {200,{4,114,192,0,82,90,84,28,1848,28,5,2}},
             {300,{4,114,192,0,72,77,72,28,2800,21,8,2}},
-            {500,{3,49,192,0,49,49,49,3,498,3,0,10}},
+            // HYPOTHESIS(pheasant-herd-late-timeline): 0ec49bc follows 0x59F48D..496; N500 now completes for source 3.
+            {500,{4,114,192,0,61,66,62,28,4648,28,8,2}},
             {1000,{3,49,192,0,49,49,49,3,999,3,0,10}}};
         auto measured=expectedTimeline.at(n);
         if(suppliedCrt&&n>=100){
@@ -3694,8 +3696,9 @@ void corpus(){
             {"earlier_ordered_slot_uncomputed",10},{"later_ordered_slot_may_write_earlier_figure",21}};
         if(!suppliedCrt&&n>=178)expectedRefusals={{"crt_rand_state_required_wall_clock_seeded_not_in_sav",2},
             {"earlier_ordered_slot_uncomputed",37},{"later_ordered_slot_may_write_earlier_figure",28},{"prior_removed_outcome_withheld",11}};
-        if(!suppliedCrt&&n>=500)expectedRefusals={{"crt_rand_state_required_wall_clock_seeded_not_in_sav",3},
-            {"earlier_ordered_slot_uncomputed",52},{"later_ordered_slot_may_write_earlier_figure",35},{"prior_removed_outcome_withheld",53}};
+        // HYPOTHESIS(pheasant-herd-late-timeline): 0ec49bc follows 0x59F48D..496; source 3 first refuses at N525.
+        if(!suppliedCrt&&n>=1000)expectedRefusals={{"crt_rand_state_required_wall_clock_seeded_not_in_sav",3},
+            {"earlier_ordered_slot_uncomputed",45},{"later_ordered_slot_may_write_earlier_figure",32},{"prior_removed_outcome_withheld",63}};
         std::cout<<"{\"timeline_N\":"<<row.first<<",\"sound_effects\":"<<(audio?"true":"false")<<",\"crt_seed\":\""<<(suppliedCrt?"explicit_1":"none")<<"\",\"pools_complete\":"<<t.pools<<",\"pool_total\":6,\"computed\":"<<t.computed
             <<",\"original_total\":192,\"outcome_total\":"<<t.outcomes<<",\"allocated_slots\":"<<t.allocated
             <<",\"placed\":"<<t.placed<<",\"decoded_components\":"<<t.decoded<<",\"primary_consistent\":"<<t.consistent
