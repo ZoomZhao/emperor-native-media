@@ -4,8 +4,8 @@ Stage 1/2: **59/59 recorded**, **56/59 default** in the latest run; zoom2
 N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 
 - zoom1, xiang3: match through N = 800.
-- zoom2, zoom3: N = 700 matches; N = 800 differs in one trader's route/action.
-- xiang1: N = 700 matches with a flame clock hypothesis; N = 800 differs.
+- zoom2, zoom3: N = 700 matches; N = 750 differs in one trader's route/action.
+- xiang1: N = 750 matches with a flame clock hypothesis; N = 800 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
 Zoom3 uses four Market clocks observed through N = 638. Release 1,000-update
@@ -16,8 +16,8 @@ awaits a user decision.
 
 Both earlier full-year refusals are closed by the hypotheses below.
 Both zoom saves match N = 700 after correcting `0x5DBF53 → 0x5DBC60` land
-delay from 34 to 4. Zoom2, zoom3 and xiang1 differ at N = 800; generate
-N = 750 references to locate the next earliest divergence.
+delay from 34 to 4. Trace trader 1971 to locate the first difference in
+N = 701–750; xiang1 matches N = 750 and differs at N = 800.
 
 ## Open hypotheses
 
