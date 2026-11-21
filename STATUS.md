@@ -5,7 +5,7 @@ vary with the unrecorded clock. Stage 3 baseline N = 1000: **0/6**.
 
 - zoom1, xiang3: match through N = 800.
 - zoom2, zoom3: match through N = 638.
-- xiang1: N = 639 matches with a flame clock hypothesis; later scores running.
+- xiang1: N = 650 matches with a flame clock hypothesis; N = 800 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
 Zoom3 uses four Market clocks observed through N = 637; the probed N = 637
@@ -15,9 +15,9 @@ expectation awaits a user decision.
 
 ## Current blocker and next step
 
-Xiang1’s N = 639 flame mismatch is cleared by the hypothesis below; rescore
-later checkpoints to find the next divergence. Watchtower departure queries
-from the saved road (`0x4D3C36`–`0x4D3C6F`); N = 570/571 confirms the fix.
+Xiang1’s next recorded mismatch is between N = 650 and N = 800: building
+identity/common fields and figure delivery links. Generate N = 700 with the
+same dialog inputs and locate the first update and write before fixing it.
 
 ## Open hypotheses
 
