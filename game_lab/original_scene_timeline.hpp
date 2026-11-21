@@ -703,6 +703,7 @@ inline std::optional<OriginalFigurePassability> originalSceneMovementPassability
 // then the caller's explicitly observed building draws. No catch-up premise.
 struct OriginalSceneTimelineFrame {
     uint32_t animationClock=0;
+    bool flameSpeed3EligibleHypothesis=false; // transient; strict callers retain observed flags.
     OriginalFigureAdmissionInputs admission;
     std::vector<bool> continueAfterPass;
     std::vector<size_t> buildingDraws;
@@ -844,7 +845,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 originalCombinedPrepareTrader(*city);context=city->figures;out.lastUpdateOrder.push_back(0x4e27e0);}
             if(step==0){context.marketClockReads=frame.marketClockReads;context.marketClockCursor=0;context.marketClockSample=frame.marketClockSample;}
             const auto priorArrival=city?originalCombinedBeginFigureArrivals(context):std::optional<uint32_t>{};
-            context.animationFlags=out.animationClock.flags;
+            context.animationFlags=out.animationClock.flags;context.flameSpeed3EligibleHypothesis=frame.flameSpeed3EligibleHypothesis;
             out.lastPass=originalFigureOrderedNextPass(context,archives);
             if(city){out.figureAllocations=out.lastPass.allocationCount;out.buildingFigureAllocations=out.lastPass.buildingAllocationCount;}
             if(!out.lastPass.complete||!out.lastPass.context){out.refusedUpdate=out.updates+1;
@@ -876,7 +877,8 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                     out.buildingStorage[p.footprint.slot]=*after->second.storage;++out.buildingImageReselections;}}
             if(city&&out.lastPass.context->buildings)for(const auto& e:*out.lastPass.context->buildings){
                 if(e.second.storage)out.buildingStorage[e.first]=*e.second.storage;}
-            if(city){city->figures=*out.lastPass.context;
+            if(city){city->figures=*out.lastPass.context;city->figures.flameSpeed3EligibleHypothesis=false;
+                out.lastPass.context->flameSpeed3EligibleHypothesis=false;
                 originalCombinedCommitFigureArrivals(*city,priorArrival);
                 if(city->figures.services&&city->figures.services->population)
                     *out.lastPass.context->services->population=*city->figures.services->population;

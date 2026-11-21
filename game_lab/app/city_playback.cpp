@@ -416,6 +416,10 @@ bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,
     // Fresh-process fast-forward is false: draw after exactly one admitted pass.
     frame.continueAfterPass = {false};
     frame.animationClock = now;
+    // HYPOTHESIS(flame-speed3-clock-eligible): the fixed-clock original
+    // advances speed-3 flames on each observed city update; strict play
+    // retains the explicitly supplied animation-clock flags.
+    frame.flameSpeed3EligibleHypothesis=!status_.strictPremises;
     frame.farmerWallClock = now;
     if(marketClocks)frame.marketClockReads=*marketClocks;
     else if(!status_.strictPremises){

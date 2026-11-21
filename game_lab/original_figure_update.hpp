@@ -304,6 +304,7 @@ struct OriginalFigureUpdateFields {
     std::optional<uint32_t> crtRandom; //Required on consumption:wall-clock seeded,not in SAV;state at timeline entry,not startup srand argument.
     uint64_t crtRandomCalls=0; //Cumulative successfully ported7665FD calls,including discarded sound variation.
     std::optional<std::array<bool,51>> animationFlags; //current418AA0 flags,for5CFE60(speed100).
+    bool flameSpeed3EligibleHypothesis=false; // transient caller premise; observed flags remain selectable.
     std::vector<OriginalKernelAllocation> allocationEvents;
     std::set<size_t> allocatedSlots;
     size_t allocationCount=0,buildingAllocationCount=0;
@@ -2979,8 +2980,13 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
         if(owner==context->buildings->end()||burning==context->buildingBurning.end())return out;
         if(!burning->second||owner->second.type!=f.subtype||owner->second.alive==4||!owner->second.alive)f.alive=2;
         const auto group=originalFigureImageGroup(0x2205+uint32_t(*saved.effectAnimation),archives);
-        if(!group)return out;const auto frame=originalFigureAdvanceFrame(f.effectFrame,group->second->animationSpriteCount,
-            group->second->animationSpeedId,100,*context->animationFlags);if(!frame)return out;
+        if(!group)return out;auto eligibility=*context->animationFlags;
+        // HYPOTHESIS(flame-speed3-clock-eligible): the reference's speed-3
+        // flag stayed set at every observed flame update 638..643. The
+        // elapsed-time model and other animation speeds remain unverified.
+        if(context->flameSpeed3EligibleHypothesis&&group->second->animationSpeedId==3)eligibility[3]=true;
+        const auto frame=originalFigureAdvanceFrame(f.effectFrame,group->second->animationSpriteCount,
+            group->second->animationSpeedId,100,eligibility);if(!frame)return out;
         f.progress=f.effectFrame=frame->counter;f.freeMovement=1;f.image=group->first+f.effectFrame;f.secondaryImage=0;
         out.state=f;out.status=OriginalFigureUpdateStatus::Computed;return out;}
     if(saved.type==1&&saved.effectKind==0){out.updaterVA=0x417550;out.status=OriginalFigureUpdateStatus::EffectState;
