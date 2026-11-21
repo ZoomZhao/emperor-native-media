@@ -427,6 +427,7 @@ struct OriginalBuildingUpdateContext {
     std::optional<bool> roadRefreshOrdinaryExit;
     //Whole ordered house pool for4AD3D0; caller-owned, copied before writes.
     std::optional<std::map<size_t,OriginalBuildingHouseCapacityInputs>> houses;
+    std::optional<bool> inactiveHouseRegistryHypothesis;
     std::optional<std::map<int,int>> houseModelCapacity;
     std::optional<uint32_t> cityHouseCapacity,cityHouseFree;
     //54CC60 requires the entire ordered figure pool and source6 groups.
@@ -3104,11 +3105,18 @@ inline bool originalBuildingEmigrant(OriginalBuildingUpdateContext& c,size_t hou
 //even if4EA050 returns0. Existing live type11 links suppress duplicates.
 inline bool originalBuildingImmigration(OriginalBuildingUpdateContext& c,int requested){
     if(!c.buildingInputs||!c.buildings||!c.figures||!c.labor)return false;int left=requested;
-    for(auto& e:*c.buildingInputs)if(e.second.house&&(e.second.alive==1||e.second.alive==3)&&e.second.migrant){auto& id=e.second.migrant;
+    const auto registered=[&](size_t slot,const OriginalBuildingUpdateInputs& h){
+        return h.alive==1||h.alive==3||(c.houses&&c.houses->count(slot));};
+    for(auto& e:*c.buildingInputs)if(e.second.house&&registered(e.first,e.second)&&e.second.migrant){auto& id=e.second.migrant;
         if(id<0||id>=2000)return false;if(c.figures->at(size_t(id)).alive!=1)id=0;}
-    for(unsigned pass=0;pass<3&&left>0;++pass)for(auto& e:*c.buildingInputs){auto& h=e.second;if(!h.house||(h.alive!=1&&h.alive!=3)||left<=0||h.distance<=0)continue;
+    for(unsigned pass=0;pass<3&&left>0;++pass)for(auto& e:*c.buildingInputs){auto& h=e.second;if(!h.house||!registered(e.first,h)||left<=0||h.distance<=0)continue;
         if(pass==0){if(h.residents||!h.free)continue;if(h.migrant){const auto& f=c.figures->at(size_t(h.migrant));if(f.type==11&&f.alive)continue;h.migrant=0;}}
         else if(h.migrant||(pass==1?h.free<=11:h.free<=0))continue;
+        // 4ADA10 scans 5177B0 without checking alive; the original retained
+        // house1 with alive4 at update821.
+        // HYPOTHESIS(immigration-inactive-registered-house): the represented
+        // registry remains accurate for other removals. Strict callers refuse.
+        if(h.alive!=1&&h.alive!=3&&c.inactiveHouseRegistryHypothesis!=true)return false;
         const int amount=std::min(left,pass<2?6:int(h.free));if(!originalBuildingImmigrant(c,e.first,amount))return false;left-=amount;}
     auto& l=*c.labor;l.arrivals=originalBuildingAdd32(l.arrivals,requested-left);l.yearArrivals=originalBuildingAdd32(l.yearArrivals,l.arrivals);
     if(left&&left==requested)l.unplaced=originalBuildingAdd32(l.unplaced,left);return true;

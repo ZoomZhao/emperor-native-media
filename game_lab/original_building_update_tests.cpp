@@ -533,6 +533,14 @@ void authored(){
     {auto dead=std::make_unique<OriginalBuildingUpdateContext>(lc);auto& h=dead->buildingInputs->at(7);h.alive=4;h.free=12;h.migrant=0;
         need(originalBuildingImmigration(*dead,6)&&dead->allocatedFigures.empty()&&dead->labor->arrivals==0&&dead->labor->unplaced==6&&h.migrant==0,
             "destroyed houses are absent from the live house registry and cannot receive immigrants");}
+    {auto retained=std::make_unique<OriginalBuildingUpdateContext>(lc);auto& h=retained->buildingInputs->at(7);
+        h.alive=4;h.residents=0;h.free=12;h.migrant=0;retained->houses.emplace();retained->houses->emplace(7,OriginalBuildingHouseCapacityInputs{});
+        auto strict=std::make_unique<OriginalBuildingUpdateContext>(*retained);
+        need(!originalBuildingImmigration(*strict,6),"strict immigration refuses an inactive house retained in the registry");
+        retained->inactiveHouseRegistryHypothesis=true;
+        need(originalBuildingImmigration(*retained,6)&&retained->labor->arrivals==6&&retained->labor->unplaced==0&&
+            retained->allocatedFigures==std::vector<size_t>{19}&&h.migrant==19,
+            "registered inactive house receives an attempted immigrant under the labeled hypothesis");}
     need(migrated.context->figureSpeechChoices.at(19)==1&&migrated.context->figureSpeechCounters->at(265)==8&&migrated.context->crtRandom==123&&migrated.context->crtRandomCalls==0,"migrant speech rotation advances saved counter without separate CRT sound call");
     auto heap_chain=std::make_unique<OriginalBuildingUpdateContext>(lc); auto& chain=*heap_chain;chain.figures->at(5).alive=1;chain.figures->at(5).type=11;chain.figures->at(5).cell=1144;chain.figureCellHeads->at(1144)=5;
     auto chained=originalBuildingStateAfterUpdates(migrantHouse,chain,1);

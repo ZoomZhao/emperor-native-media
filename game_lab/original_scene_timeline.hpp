@@ -45,6 +45,7 @@ struct OriginalCombinedProcessInputs {
     std::optional<bool> house6RoadVirtualHypothesis;
     std::optional<bool> traderExportLimitHypothesis;
     std::optional<bool> destroyedSlotUnreservedHypothesis;
+    std::optional<bool> inactiveHouseRegistryHypothesis;
     std::optional<bool> sentimentHypotheses; //591200 unbound subcalls; strict callers withhold
     std::optional<bool> partnerEventHypotheses; //4A8ED0 unbound event mutations
     std::optional<bool> landTraderDispatch; //explicit 5DC0AC land-caravan opt-in
@@ -223,6 +224,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     c.sentimentHypotheses=city.process.sentimentHypotheses;
     c.partnerEventHypotheses=city.process.partnerEventHypotheses;
     c.monthlyRolloverHypotheses=city.process.monthlyRolloverHypotheses;
+    c.inactiveHouseRegistryHypothesis=city.process.inactiveHouseRegistryHypothesis;
     c.landTraderDispatch=city.process.landTraderDispatch;
     city.figures.traderStationGoodsHypothesis=city.process.landTraderDispatch;
     city.figures.traderExportLimitHypothesis=city.process.traderExportLimitHypothesis;

@@ -4,8 +4,8 @@ Stage 1/2: **59/59 recorded**, **56/59 default** in the latest run; zoom2
 N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 
 - zoom1, zoom2, zoom3, xiang3: match through N = 800.
-- xiang1: N = 812 matches with flame and slot-reservation hypotheses;
-  N = 825 differs after the stale-house refusal was closed.
+- xiang1: N = 900 matches with flame, slot and house-registry hypotheses;
+  N = 1000 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
 Zoom3 uses four observed Market clocks. Release 1,000-update and full-year
@@ -13,11 +13,13 @@ gates: **6/6**. Playback passes; figure-scene awaits a decision.
 
 ## Current blocker and next step
 
-Xiang1 matches N = 812 and differs at N = 825: arrivals 0/6, unplaced
-12/0 (port/original), random delta 1. Trace the first write in N = 813–825.
+Xiang1 N = 820 matched; retained-house admission fixes N = 821 and matches
+through N = 900. Bisect N = 901–1000 using the running N = 950 reference.
 
 ## Open hypotheses
 
+- `immigration-inactive-registered-house`: 4ADAB0 sees house 1 alive4 and
+  4ADE10 admits six at N = 821. Trace registry retention for other removals.
 - `reused-house-registry-removal`: 42D70E removes a replaced house from the
   5177B0 registry; trace the destructor and compare the N = 871 capacity pass.
 - `destroyed-building-slot-unreserved`: 5EF4F0 does not reserve destroyed
