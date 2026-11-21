@@ -4,7 +4,7 @@ Stage 1/2: **59/59 recorded**, **56/59 default**; zoom2 N = 32, 50 and 100
 vary with the unrecorded clock. Stage 3 baseline N = 1000: **0/6**.
 
 - zoom1, xiang3: match through N = 800.
-- zoom2, zoom3: match N = 631; N = 637 being scored.
+- zoom2, zoom3: match N = 637.
 - xiang1: N = 638 matches; N = 643/650 are being scored.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
@@ -17,8 +17,8 @@ expectation awaits a user decision.
 
 Both zoom saves match N = 637; xiang1 matches N = 638 after fire-state alias
 synchronization. Find the next recorded divergence; xiang1 N = 643/650
-and trader N = 627/628 boundary checks are being scored. Watchtower departure now queries
-from the saved road (`0x4D3C36`–`0x4D3C6F`); N = 570/571 confirms the fix.
+and trader N = 627/628 boundary checks are being scored. Watchtower departure
+now queries from the saved road (`0x4D3C36`–`0x4D3C6F`); N = 570/571 confirms the fix.
 
 ## Open hypotheses
 
