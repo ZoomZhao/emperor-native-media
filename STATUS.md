@@ -15,8 +15,8 @@ decision.
 
 ## Current blocker and next step
 
-Zoom3 N = 3579 refusal reproduces before the flame fix; diagnose the two gate
-refusals. The next recorded mismatch is zoom2 N = 639–700 or zoom3
+Both gate refusals reproduce before the flame fix; diagnose their conditions.
+The next recorded mismatch is zoom2 N = 639–700 or zoom3
 N = 639–800. Xiang1 N = 800 differs in ruin slots and flame links.
 
 ## Open hypotheses
