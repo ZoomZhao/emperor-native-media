@@ -4,7 +4,7 @@ Stage 1/2: **59/59 recorded**, **56/59 default**; zoom2 N = 32, 50 and 100
 vary with the unrecorded clock. Stage 3 baseline N = 1000: **0/6**.
 
 - zoom1, xiang3: match through N = 800.
-- zoom2, zoom3: match through N = 638.
+- zoom2: N = 638 matches, N = 800 differs; zoom3 matches through N = 638.
 - xiang1: N = 650 matches with a flame clock hypothesis; N = 800 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
@@ -15,9 +15,9 @@ expectation awaits a user decision.
 
 ## Current blocker and next step
 
-Xiang1’s next recorded mismatch is between N = 650 and N = 800: building
-identity/common fields and figure delivery links. Generate N = 700 with the
-same dialog inputs and locate the first update and write before fixing it.
+The next recorded mismatch lies between zoom2 N = 638 and 800 or xiang1
+N = 650 and 800. Generate N = 700 references for both, then locate the first
+update and write. Xiang1 N = 800 differs in ruin slots and flame links.
 
 ## Open hypotheses
 
