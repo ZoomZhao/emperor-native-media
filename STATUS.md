@@ -3,26 +3,24 @@
 Stage 1/2: **59/59 recorded**, **56/59 default** in the latest run; zoom2
 N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 
-- zoom1, xiang3: match through N = 800.
-- zoom2, zoom3: N = 700 matches; trader 1971 first differs at N = 706
-  in the zoom2 trace (station selection versus return).
-- xiang1: N = 750 matches with a flame clock hypothesis; N = 800 differs.
+- zoom1, zoom2, zoom3, xiang3: match through N = 800.
+- xiang1: N = 775 matches with a flame clock hypothesis; N = 800 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
-Zoom3 uses four Market clocks observed through N = 638. Release 1,000-update
-and full-year gates: **6/6**. Playback passes. The figure-scene expectation
-awaits a user decision.
+Zoom3 uses four observed Market clocks. Release 1,000-update and full-year
+gates: **6/6**. Playback passes; figure-scene awaits a decision.
 
 ## Current blocker and next step
 
-Both earlier full-year refusals are closed by the hypotheses below.
-Both zoom saves match N = 700 after correcting `0x5DBF53 → 0x5DBC60` land
-delay from 34 to 4. Zoom2 trader 1971 agrees through N = 705; at N = 706,
-`0x5DB640` returns no station and `0x4CE410` sends it home, while the port
-assumes a station. Trace the eligibility branch; xiang1 differs at N = 800.
+Xiang1 matches N = 775 but differs at N = 800 in ruin allocation; the port
+creates four shifted ruin slots at N = 790. Bisect and trace the first
+original write, including reuse of the destroyed building slot.
 
 ## Open hypotheses
 
+- `trader-station-no-eligible-goods`: no modeled export or import candidate
+  means no station. `0x5DB80F`/`0x5DB837` returned zero at zoom2 N = 706;
+  verify the mapping for other trade policies.
 - `house6-road-virtual`: type 6 shares type 7's road virtual; the house at
   `(32,38)` downgraded in place. Trace `0x4BA580`/`0x4BA370` to verify.
 - `trader-export-limit-no-candidate`: a trader at its per-resource sale limit

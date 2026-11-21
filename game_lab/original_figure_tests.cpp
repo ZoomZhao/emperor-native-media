@@ -1236,6 +1236,16 @@ void authored(){
             need(quotaFull.state&&quotaFull.state->action==9&&quotaFull.state->traderSold==0&&
                 quotaFull.buildings->at(7).storage->at(0).amount==200&&!quotaFull.tradeBridge->changed,
                 "trader leaves without a transfer when stocked exports have exhausted partner quota and no import qualifies");
+            {auto selection=tc;auto waitingTrader=sale;waitingTrader.action=6;waitingTrader.counter=20;
+                selection.figures[3]=waitingTrader;auto& station=selection.buildings->at(7);
+                station.serviceCount=100;station.roadDistance=2;station.roadX=9;station.roadY=8;
+                const auto noGoods=originalFigureFirstUpdate(waitingTrader,crewRefs,&selection,0xc0);
+                need(noGoods.state&&noGoods.state->action==9&&noGoods.state->counter==0&&
+                    noGoods.state->destinationX==8&&noGoods.state->destinationY==9&&noGoods.state->progress==waitingTrader.progress,
+                    "trader with no modeled station goods starts home after its wait without moving in that update");
+                selection.traderStationGoodsHypothesis.reset();
+                need(!originalFigureFirstUpdate(waitingTrader,crewRefs,&selection,0xc0).state,
+                    "strict station selection still refuses the no-goods hypothesis");}
             tc.tradeBridge->partners[1].quotaUsed[25]=0;
             tc.tradeBridge->partners[1].sells[0]=26;tc.tradeBridge->partners[1].quota[26]=12;tc.goods->policies[0].limit[26]=400;
             const auto importRefusal=originalFigureFirstUpdate(sale,crewRefs,&tc,0xc0);
@@ -1820,6 +1830,14 @@ void authored(){
             need(friendlyArrival.state&&friendlyArrival.state->alive==1&&friendlyArrival.state->secondaryImage==0&&
                 !friendlyArrival.linkedWrites.count(victim.slot),
                 "another Hunter selected first has zero relation and prevents searching later cell figures");
+            auto cartCell=friendlyCell;cartCell.figures.at(1998).type=20;cartCell.models[20].fill(0);
+            const auto workerArrival=originalFigureFirstUpdate(struck,shotRefs,&cartCell,0);
+            need(workerArrival.state&&workerArrival.state->alive==1&&workerArrival.state->secondaryImage==0&&
+                !workerArrival.linkedWrites.count(victim.slot),
+                "neutral type20 cart selected before a Pheasant stops projectile collision search without an impact");
+            cartCell.models.erase(20);
+            need(!originalFigureFirstUpdate(struck,shotRefs,&cartCell,0).state,
+                "type20 projectile relation remains refused when its model is unavailable");
             auto soldierCell=landing;auto soldier=victim;soldier.slot=1998;soldier.type=58;soldier.hidden=0;soldier.next=0;
             soldierCell.figures[1998]=soldier;soldierCell.figures.at(arrived.slot).next=1998;
             need(!originalFigureFirstUpdate(struck,shotRefs,&soldierCell,0).state,

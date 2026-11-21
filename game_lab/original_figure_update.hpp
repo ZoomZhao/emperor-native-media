@@ -2015,6 +2015,11 @@ inline OriginalFigureFirstUpdate originalProjectileFirstUpdate(const OriginalFig
                 // for any two Hunters, and a Hunter is not an animal; 5E6330
                 // skips impact and does not search farther, even for another Hunter.
                 if(other.type==40&&local.models.at(40)[0]==2)break;
+                // Type20 is also non-animal (59A3B0); the relation table at
+                // 84E578 has zero for hunter category2 and categories0..2.
+                const auto otherModel=local.models.find(other.type);
+                if(other.type==20&&local.models.at(40)[0]==2&&otherModel!=local.models.end()&&
+                   otherModel->second[0]>=0&&otherModel->second[0]<=2)break;
                 if(other.type!=76||other.hidden||!originalFigureHunterImpact(local.figures.at(size_t(f.owner)),local.figures.at(slot),local))return out;
                 auto& prey=local.figures.at(slot);
                 if(!prey.attackerCount){prey.attackerCount=1;prey.attackers[0]=f.owner;}
@@ -2703,10 +2708,22 @@ inline OriginalFigureFirstUpdate originalTraderFirstUpdate(const OriginalFigure&
                 const auto station=context->buildings->find(size_t(f.delivery));
                 if(station==context->buildings->end())return out;const auto& b=station->second;
                 if((b.type!=56&&b.type!=58)||b.alive!=1||b.roadDistance<=0||b.serviceCount<33)return out;
-                // HYPOTHESIS(trader-station-offers-goods): 5DB640's remaining
-                // partner permission and stock searches find an eligible trade.
-                // Keep strict refusal until those predicates are bound.
-                f.action=7;f.counter=0;f.frame=0;f.destinationX=b.roadX;f.destinationY=b.roadY;
+                const auto exports=originalTraderExportCandidates(f,local);
+                const auto imports=originalTraderImportCandidates(f,local);
+                // HYPOTHESIS(trader-station-no-eligible-goods): the existing
+                // conservative searches cover 5DB640's two station goods
+                // searches well enough to conclude that neither can trade.
+                // Unknown searches retain the station-offers-goods fallback.
+                if(exports&&imports&&!*exports&&!*imports){
+                    if(!local.migrationRoadEndpoints)return out;
+                    f.action=9;f.counter=0;f.frame=0;
+                    f.destinationX=local.migrationRoadEndpoints->at(2);f.destinationY=local.migrationRoadEndpoints->at(3);
+                    returnedFromTrade=true;
+                }else{
+                    // HYPOTHESIS(trader-station-offers-goods): 5DB640 finds
+                    // an eligible trade when the remaining predicates are unknown.
+                    f.action=7;f.counter=0;f.frame=0;f.destinationX=b.roadX;f.destinationY=b.roadY;
+                }
             }
         }else if(f.action==7){ //4CE443: travel toward a live, staffed station.
             if(!context->buildings||f.delivery<=0)return out;
