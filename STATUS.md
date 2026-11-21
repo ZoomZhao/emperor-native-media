@@ -4,7 +4,7 @@ Stage 1/2: **59/59 recorded**, **57/59 default** in the latest run; zoom2
 N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 
 - zoom1, xiang3: match through N = 800.
-- zoom2: N = 669 matches, N = 700 differs; zoom3: N = 638 matches, N = 700 differs.
+- zoom2: N = 669 matches, N = 685 differs; zoom3: N = 638 matches, N = 700 differs.
 - xiang1: N = 700 matches with a flame clock hypothesis; N = 800 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
@@ -15,9 +15,9 @@ expectation awaits a user decision.
 ## Current blocker and next step
 
 Both earlier full-year refusals are closed by the hypotheses below.
-The next recorded mismatch is zoom2 N = 670–700 or zoom3 N = 639–700: the
-original has an extra trader and two followers. Xiang1 N = 800 differs in
-ruin slots and links.
+The next recorded mismatch is zoom2 N = 670–685 or zoom3 N = 639–700.
+Zoom2 N = 685 differs in one building field; identify its first write. Both
+zoom saves have an extra original trader at N = 700. Xiang1 N = 800 differs.
 
 ## Open hypotheses
 
