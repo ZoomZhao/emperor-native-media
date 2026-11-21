@@ -2,13 +2,15 @@
 
 Stage 1/2: **59/59 recorded**, **56/59 default**; zoom2 N=32/50/100 varies with host clock.
 Stage 3 score pending. Xiang1 N=1000 matches with scratch acknowledgment; five N=1000 references are unmeasured here.
-Recorded zoom1/zoom2/zoom3/xiang3 match through N=800; zoom3 uses four observed Market clocks.
+Available Stage 3 comparisons: **160/165 recorded**, **99/165 default**; zoom3 uses four observed Market clocks.
+Recorded zoom1/zoom2/zoom3/xiang3 match through N=800; xiang1 matches all available checks through N=1000.
 Xiang2 N=102 differs in treasury/accounting after an unmodeled Accept choice.
 Release build, focused tests, 1000- and 9792-update gates (6/6), and playback pass. Figure-scene awaits a decision.
 
 ## Current blocker and next step
 
-Xiang1 first observed mismatch N=923: registry removal matches through N=1000. Finish the checkpoint rescore and trace original registry removal timing.
+Xiang1 first observed mismatch N=923: registry removal matches through N=1000. Trace original registry removal timing.
+Xiang2 N=102 Accept effect remains outside the modeled choice path; obtain canonical inputs and model that path when in scope.
 The full-year gate also required accepting both initial and offset debris cells during flame allocation.
 
 ## Open hypotheses
