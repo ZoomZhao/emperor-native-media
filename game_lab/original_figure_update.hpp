@@ -3074,8 +3074,10 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
     if((f.type!=1&&f.type!=2&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76)||f.alive!=2||
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant))||f.updateOwner||(f.linkedBuilding&&f.type!=76)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
-    if(f.type==34||f.type==40){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
-        if(owner==context.buildings->end()||owner->second.type!=(f.type==34?0xd3:0x21)||!owner->second.delegatedCount)return false;
+    if(f.type==34||f.type==35||f.type==40){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
+        // 4C8BBD/4C9110 map both 34 and 35 to 4C8BD1: decrement
+        // owner data+5C when nonzero, leaving the primary link intact.
+        if(owner==context.buildings->end()||owner->second.type!=(f.type==34?0xd3:f.type==35?0xd6:0x21)||!owner->second.delegatedCount)return false;
         if(*owner->second.delegatedCount)--*owner->second.delegatedCount;
         if(f.type==40){if(!context.hunterLinks||!context.hunterLinks->count(size_t(f.owner)))return false;
             context.hunterLinks->at(size_t(f.owner)).enabled=*owner->second.delegatedCount;}
@@ -3105,9 +3107,9 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
     }else if(f.type==26){ //4CC9CF/4CCA07 then4C8BFA->4BFDC0.
         if(!context.buildings)return false;
         for(auto& e:*context.buildings)if(e.second.alive==1&&(e.second.type>=0xc2&&e.second.type<=0xc7)&&e.second.primaryFigure==int(f.slot))e.second.primaryFigure=0;
-    }else if(f.type==28||f.type==30||f.type==35||f.type==36){ //ordinary primary-first/embedded+6C cleanup.
+    }else if(f.type==28||f.type==30||f.type==36){ //ordinary primary-first/embedded+6C cleanup.
         if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
-        if(owner==context.buildings->end()||owner->second.type!=(f.type==28?0x48:f.type==30?0xcf:f.type==35?0xd6:0x47))return false;
+        if(owner==context.buildings->end()||owner->second.type!=(f.type==28?0x48:f.type==30?0xcf:0x47))return false;
         if(f.type!=36&&owner->second.primaryFigure!=int(f.slot))return false;
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
         else if(f.type==36&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;

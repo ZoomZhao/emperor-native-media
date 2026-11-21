@@ -2043,9 +2043,11 @@ void authored(){
             const auto home=originalFigureFirstUpdate(returning,refs,&context,0xc0);
             need(home.state&&home.state->alive==2&&home.state->action==7,
                 "delegated free arrival on its occupied owner cell marks removal without beginning another roam");
+            context.buildings->at(9).delegatedCount=1;
             auto cleared=*home.state;context.figures[cleared.slot]=cleared;
-            need(originalFigureRemoveArrivedWorker(cleared,context)&&context.buildings->at(9).primaryFigure==0&&
-                context.cellHeads[returning.cell]==0,"delegated owner arrival clears its matching primary and cell list");}
+            need(originalFigureRemoveArrivedWorker(cleared,context)&&context.buildings->at(9).primaryFigure==int16_t(returning.slot)&&
+                *context.buildings->at(9).delegatedCount==0&&context.cellHeads[returning.cell]==0,
+                "shrine walker removal decrements delegated count and preserves the primary link");}
         {auto delivery=carrier;delivery.type=19;delivery.action=10;delivery.counter=10;delivery.amount=3;
             delivery.subtype=18;delivery.owner=9;delivery.delivery=8;delivery.home=0;delivery.homeX=4;delivery.homeY=7;
             context.buildings->at(8)=receiving;context.buildings->at(8).storage->at(2)={0,0,400};
