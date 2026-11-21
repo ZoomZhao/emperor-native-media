@@ -842,7 +842,9 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
         if(!*c.freshFigureHeapZero){f.effectKind=prior.effectKind;f.effectVariant=prior.effectVariant;f.effectFlags=prior.effectFlags;
             f.effectX=prior.effectX;f.effectY=prior.effectY;f.effectHeight=prior.effectHeight;
             f.effectVelocityX=prior.effectVelocityX;f.effectVelocityY=prior.effectVelocityY;f.effectVelocityZ=prior.effectVelocityZ;}}
-    f.slot=slot;f.type=type;f.alive=1;f.direction=direction;f.progress=20;if(animal)f.runtimeClass=OriginalFigureClass::Pheasant;
+    f.slot=slot;f.type=type;f.alive=1;f.direction=direction;f.progress=20;
+    if(type==2)f.effectFrame=f.progress; //Figure+41 is both movement progress and flame animation.
+    if(animal)f.runtimeClass=OriginalFigureClass::Pheasant;
     (void)faction;
     f.x=f.priorX=f.homeX=f.destinationX=x;f.y=f.priorY=f.homeY=f.destinationY=y;f.cell=uint32_t(cell);
     f.subX=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(x))*20));f.subY=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(y))*20));
@@ -1959,7 +1961,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingIgnite(OriginalBuildingUpda
     for(const auto& d:offsets){const int64_t cell=int64_t(b.imageInputs->gridIndex)+d.first+228LL*d.second;
         if(cell<0||cell>=51984)return OriginalBuildingUpdateBlocker::InvalidState;
         if(c.terrain->at(size_t(cell))&4)continue;
-        i.word34=i.workers=0;i.burning=int16_t((i.fireDirection&7)+1);i.fireSuppressed=0;i.fireproof=1;
+        i.word34=i.workers=0;i.suppression=i.burning=int16_t((i.fireDirection&7)+1);i.fireSuppressed=0;i.fireproof=1;
         const auto allocated=originalBuildingAllocateService(c,2,1,int16_t(int(b.x)+d.first),int16_t(int(b.y)+d.second),0);
         if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;
         if(*allocated){auto& f=c.figures->at(*allocated);originalFigureFreeTarget(f);f.speed=1;f.subtype=uint8_t(b.type);f.delivery=int16_t(slot);
@@ -2014,7 +2016,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingDestroy(OriginalBuildingUpd
         // and supplier status +78. 4271EA writes the model category only
         // when a later labor pass visits the object.
         ri.employmentCategory=0;ri.supplierStatus=0;
-        ri.burning=fire?int16_t((ri.fireDirection&7)+1):0;ri.hookIndustry.emplace();ri.nextPart=0;++*d.buildingSerial;
+        ri.suppression=ri.burning=fire?int16_t((ri.fireDirection&7)+1):0;ri.hookIndustry.emplace();ri.nextPart=0;++*d.buildingSerial;
         c.buildings->emplace(next,ruin);c.buildingInputs->emplace(next,ri);d.createdBuildings.push_back(ruin);
         if(c.buildingLinks){OriginalFigureBuildingLink link;link.type=161;link.alive=3;link.x=int16_t(ruin.x);link.y=int16_t(ruin.y);link.cell=uint32_t(cell);link.size=1;c.buildingLinks->emplace(next,link);}
         c.terrainOwners->at(size_t(cell))=uint16_t(next);flags=(flags&0x93872794u)|0x1008u;
@@ -2042,10 +2044,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingFireStep(OriginalBuildingUp
     if(!c.buildingInputs||!c.buildings)return OriginalBuildingUpdateBlocker::MissingContext;
     c.fireTotals[0]=c.fireTotals[1]=c.fireTotals[2]=0;
     for(auto& e:*c.buildingInputs){auto& i=e.second;if((i.alive!=1&&i.alive!=3)||i.parent)continue;
-        if(i.burning<0)i.burning=0;if(i.burning){
+        if(i.burning<0)i.suppression=i.burning=0;if(i.burning){
             if(!c.disasters)return OriginalBuildingUpdateBlocker::RiskAndFire;
-            i.burning=originalBuildingSignedWord(uint16_t(uint16_t(i.burning)+1));
-            if(i.burning>=33){i.burning=0;continue;} //+140=42AB20
+            i.suppression=i.burning=originalBuildingSignedWord(uint16_t(uint16_t(i.burning)+1));
+            if(i.burning>=33){i.suppression=i.burning=0;continue;} //+140=42AB20
             const auto type=c.buildings->at(e.first).type;
             if(i.burning>10&&type!=161&&type!=62&&type!=66&&type!=67&&type!=71){const auto destroyed=originalBuildingDestroy(c,e.first,true);if(destroyed!=OriginalBuildingUpdateBlocker::None)return destroyed;}
             if(!i.fireSuppressed){c.fireTotals[0]=std::min(499,c.fireTotals[0]+1);++c.fireTotals[2];
@@ -2086,7 +2088,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingRiskStep(OriginalBuildingUp
         else if(i.residents>0)i.damageRisk=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(i.damageRisk))+uint32_t(m[6])*unsigned(damage)));
         else i.damageRisk=0;
         if(i.damageRisk>=1000){if(!c.disasters)return OriginalBuildingUpdateBlocker::RiskAndFire;
-            i.burning=1;const auto blocker=originalBuildingIgnite(c,e.first);if(blocker!=OriginalBuildingUpdateBlocker::None)return blocker;}}
+            i.suppression=i.burning=1;const auto blocker=originalBuildingIgnite(c,e.first);if(blocker!=OriginalBuildingUpdateBlocker::None)return blocker;}}
     ++c.riskCalls;return OriginalBuildingUpdateBlocker::None;
 }
 //5F02C0 +4B94A0. Positive house watch-risk disaster remains refused;

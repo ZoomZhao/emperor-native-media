@@ -2981,7 +2981,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
         const auto group=originalFigureImageGroup(0x2205+uint32_t(*saved.effectAnimation),archives);
         if(!group)return out;const auto frame=originalFigureAdvanceFrame(f.effectFrame,group->second->animationSpriteCount,
             group->second->animationSpeedId,100,*context->animationFlags);if(!frame)return out;
-        f.effectFrame=frame->counter;f.freeMovement=1;f.image=group->first+f.effectFrame;f.secondaryImage=0;
+        f.progress=f.effectFrame=frame->counter;f.freeMovement=1;f.image=group->first+f.effectFrame;f.secondaryImage=0;
         out.state=f;out.status=OriginalFigureUpdateStatus::Computed;return out;}
     if(saved.type==1&&saved.effectKind==0){out.updaterVA=0x417550;out.status=OriginalFigureUpdateStatus::EffectState;
         if(!context||!saved.effectAnimation||*saved.effectAnimation<0||*saved.effectAnimation>4||

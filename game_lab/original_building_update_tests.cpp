@@ -896,7 +896,9 @@ void authored(){
     need(originalBuildingRiskStep(risks)==OriginalBuildingUpdateBlocker::None&&risks.buildingInputs->at(7).fireRisk==8&&risks.buildingInputs->at(7).damageRisk==12,"risk phase0 region0 adds collapse model7=3 and ignition model6=2 plus fixed3");
     risks.phase=44;risks.buildingInputs->at(7).damageRisk=999;riskBuilding.inputs=risks.buildingInputs->at(7);const auto riskRefusal=originalBuildingStateAfterUpdates(riskBuilding,risks,1);
     need(!riskRefusal.state&&!riskRefusal.context&&riskRefusal.refusedPhase==44&&risks.buildingInputs->at(7).damageRisk==999,"positive risk disaster remains atomic at44 instead of suppressing threshold1000");
-    risks.buildingInputs->at(7).burning=-2;need(originalBuildingFireStep(risks)==OriginalBuildingUpdateBlocker::None&&risks.buildingInputs->at(7).burning==0,"fire pass normalizes negative burning before zero-fire exit");
+    risks.buildingInputs->at(7).burning=risks.buildingInputs->at(7).suppression=-2;
+    need(originalBuildingFireStep(risks)==OriginalBuildingUpdateBlocker::None&&risks.buildingInputs->at(7).burning==0&&
+        risks.buildingInputs->at(7).suppression==0,"fire pass normalizes both aliases of negative burning before zero-fire exit");
     risks.effectDecayCounter=7;risks.effectGrid=std::vector<uint32_t>(51984,0);risks.activeSide=4;risks.cropBase=112*229;const size_t effectCell=112*229+1;
     risks.effectGrid->at(effectCell)=0xf8000039;
     need(originalBuildingMonumentStep(risks)==OriginalBuildingUpdateBlocker::None&&risks.effectGrid->at(effectCell)==0xf8000030&&risks.effectDecayCounter==0,"eighth monument pass decays packed3-bit lanes and preserves upper five bits");
@@ -1186,6 +1188,8 @@ void authored(){
         "new ruin retains zero-initialized category and serialized supplier status until later passes");
     need(ruins.context->terrainOwners->at(1144)==8&&ruins.context->terrain->at(1144)==0x1008&&ruins.context->resourceGrowth->surface.image[1144]==101&&ruins.context->createdFigureRecords.empty(),"ruin terrain612 image and owner use threshold argument0 without flames while viewport culling skips debris");
     auto heap_burningRuin=std::make_unique<OriginalBuildingUpdateContext>(collapse); auto& burningRuin=*heap_burningRuin;need(originalBuildingDestroy(burningRuin,7,true)==OriginalBuildingUpdateBlocker::None&&burningRuin.buildingInputs->at(8).burning==2&&burningRuin.figures->at(19).delivery==8&&burningRuin.figures->at(19).subtype==161,"active fire destruction argument1 independently creates burning ruins and flame2");
+    need(burningRuin.buildingInputs->at(8).suppression==2&&burningRuin.figures->at(19).progress==20&&
+        burningRuin.figures->at(19).effectFrame==20,"new burning ruin and flame retain both aliases of their serialized fields");
     auto heap_musicService=std::make_unique<OriginalBuildingUpdateContext>(service); auto& musicService=*heap_musicService;musicService.additionalWalkers=true;musicService.employmentModel=OriginalBuildingEmployment{{211,8}};musicService.figureSpeechCounts->at(276)=3;
     auto musician=allocatingWell;musician.building.type=211;musician.inputs.spawnCounter=3;musicService.buildings->at(7)=musician.building;musicService.buildingInputs->at(7)=musician.inputs;
     const auto musicWalker=originalBuildingStateAfterUpdates(musician,musicService,1);

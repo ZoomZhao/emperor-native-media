@@ -443,8 +443,9 @@ void combinedAuthored(){
     flame.frame=33;flame.effectFlags=0;flame.cell=10458;effectContext.figures[2]=flame;effectContext.buildings->at(8).type=161;
     effectContext.buildingBurning[8]=4;effectContext.animationFlags->at(0)=true;
     const auto selectedFlame=originalFigureFirstUpdate(flame,effects,&effectContext);
-    need(selectedFlame.state&&selectedFlame.state->effectFrame==8&&selectedFlame.state->frame==33&&selectedFlame.state->image==(17u<<14)+8,
-        "combined flame advances41 independently from ambient counter5");
+    need(selectedFlame.state&&selectedFlame.state->effectFrame==8&&selectedFlame.state->progress==8&&
+        selectedFlame.state->frame==33&&selectedFlame.state->image==(17u<<14)+8,
+        "combined flame advances both aliases of byte41 independently from ambient counter5");
     effectContext.buildingBurning[8]=0;need(originalFigureFirstUpdate(flame,effects,&effectContext).state->alive==2,
         "combined flame removes when reciprocal building stops burning");
     auto warehouseContext=bc;warehouseContext.buildingInputs.emplace();warehouseContext.buildingLinks.emplace();warehouseContext.goods.emplace();
