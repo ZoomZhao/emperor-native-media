@@ -29,6 +29,8 @@ The full-year gate also required accepting both initial and offset debris cells 
 - `animal-spawn-missed-candidates`: unsaved center implies unusable candidates; trace a successful birth.
 - `fresh-figure-heap-zero`: observed allocations zeroed; trace reuse and compare Windows.
 - `station-import-unique-warehouse`: N=338 has one eligible warehouse; trace routing with multiple candidates.
+- `station-cargo-permission-denied`: 443BA0/443C00 rejects unbound cargo; verify permissions and allocations.
+- `trader-station-offers-goods`: 5DB640 finds a trade in the modeled case; verify other eligibility states.
 - `stall-food-two-category-split`: N=347 takes two loads each; trace other grades and imbalanced stocks.
 - `stall-food-pickup-empty`: unbound selections find no food; trace those selections.
 - `stall-companion-credit`: 100 units return to same-quality bay; trace 4D2AF9/Market+260 with mixed grades.
