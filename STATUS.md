@@ -9,8 +9,8 @@ N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
 Zoom3 uses four Market clocks observed through N = 638. Release 1,000-update
-gate: **6/6**. Full-year gate was **6/6** before the latest fix; rerun and
-playback are in progress. The figure-scene expectation awaits a user decision.
+and full-year gates: **6/6**. Playback passes. The figure-scene expectation
+awaits a user decision.
 
 ## Current blocker and next step
 
