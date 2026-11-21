@@ -5,7 +5,7 @@ N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 
 - zoom1, zoom2, zoom3, xiang3: match through N = 800.
 - xiang1: N = 900 matches with flame, slot and house-registry hypotheses;
-  N = 1000 differs.
+  N = 950 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
 Zoom3 uses four observed Market clocks. Release 1,000-update and full-year
@@ -14,7 +14,7 @@ gates: **6/6**. Playback passes; figure-scene awaits a decision.
 ## Current blocker and next step
 
 Xiang1 N = 820 matched; retained-house admission fixes N = 821 and matches
-through N = 900. Bisect N = 901–1000 using the running N = 950 reference.
+through N = 900. N = 950 differs; the N = 925 reference is running.
 
 ## Open hypotheses
 
