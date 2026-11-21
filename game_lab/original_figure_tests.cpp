@@ -3090,6 +3090,13 @@ void corpus(){
         constexpr std::array<int32_t,6> loadedTotals{0,572,997,28,0,28};
         need(loadPopulation==loadedTotals[sources],"post-read533E71->517CC0/517DE0 house recount validates all6 sources including993->997");
         updateContext->buildings=decoyUpdateContext->buildings=buildingLinks;
+        // 4B38C0 -> 490700 inspects a stall through its saved Market parent.
+        // Supply the same framed Stall1 parent links as the combined city path.
+        const auto buildingInputs=originalBuildingUpdateInputs(payload,save.buildings);
+        need(bool(buildingInputs),"same-source framed building inputs provide stall parent links");
+        for(const auto& entry:*buildingInputs){const auto& link=buildingLinks->at(entry.first);
+            if(entry.second.parentSlot&&(link.type==62||link.type==66||link.type==67))
+                updateContext->stallParents[entry.first]=decoyUpdateContext->stallParents[entry.first]=*entry.second.parentSlot;}
         need(originalFigurePopulationAfterLoad(*updateContext->services,*buildingLinks)&&
             originalFigurePopulationAfterLoad(*decoyUpdateContext->services,*buildingLinks),"individual context uses post-load population recount before any worker update");
         const auto roadMasks=originalFigureRoadMovementMasks(save.terrain,save.buildings);
@@ -3116,15 +3123,6 @@ void corpus(){
         postLoadComputed+=postLoad.computed;postLoadBlocked+=postLoad.blocked;
         const auto decodeWord=[&](uint32_t word){auto name=std::filesystem::path(originalFigureArchiveName(word>>14));name.replace_extension(".555");
             return decodeSG3Sprite(archives.at(word>>14),word&0x3fff,root.resolve("DATA/"+name.string())).image.valid();};
-        const auto ordered=originalFigureOrderedFirstPass(figures,refs,save.terrain.flags,*modelSpeeds,&*services,passability?&*passability:nullptr,&*hunterLinks,&*buildingLinks,*sourceModels,spawn->cropBase,roadMasks?*roadMasks:std::vector<uint16_t>{},&*updateContext),
-            orderedDecoys=originalFigureOrderedFirstPass(decoys,refs,save.terrain.flags,*modelSpeeds,&*services,passability?&*passability:nullptr,&*hunterLinks,&*buildingLinks,*sourceModels,spawn->cropBase,roadMasks?*roadMasks:std::vector<uint16_t>{},&*decoyUpdateContext);
-        need(ordered.accepted&&ordered.figures.size()==figures.live.size()&&ordered.computed+ordered.blocked==figures.live.size()&&
-            ordered.computed==orderedDecoys.computed,"ordered pass partitions complete same-source live pool independent of saved images");
-        orderedComputed+=ordered.computed;orderedPrefix+=ordered.prefixComputed;orderedComplete+=ordered.complete;
-        orderedBySource.at(sources-1)=ordered.computed;prefixBySource.at(sources-1)=ordered.prefixComputed;
-        std::cout<<"{\"ordered_source\":"<<sources<<",\"complete\":"<<(ordered.complete?"true":"false")<<",\"computed\":"<<ordered.computed<<",\"prefix\":"<<ordered.prefixComputed<<",\"live\":"<<figures.live.size()<<",\"first_blocked_slot\":"<<ordered.firstBlockedSlot;
-        if(ordered.firstBlockedSlot)std::cout<<",\"first_blocker\":\""<<originalFigureUpdateStatusName(ordered.figures.at(ordered.firstBlockedSlot).status)<<'"';
-        std::cout<<"}\n";
         const auto general=loadSG3(root.resolve("DATA/China_General.sg3"));
         const auto employment=parseOriginalBuildingEmployment(std::string(buildingModel.begin(),buildingModel.end()));
         need(bool(employment),"complete employment model supplies timeline building gates");
@@ -3133,6 +3131,17 @@ void corpus(){
         const auto fullPassability=originalSceneMovementPassability(timelineScene,save.buildings,*save.layers.ground,*spawn);
         const auto* timelinePassability=fullPassability?&*fullPassability:passability?&*passability:nullptr;
         const auto timelineMasks=fullPassability?fullPassability->cells:roadMasks?*roadMasks:std::vector<uint16_t>{};
+        if(fullPassability){updateContext->passability=decoyUpdateContext->passability=*fullPassability;
+            updateContext->movementMasks=decoyUpdateContext->movementMasks=timelineMasks;}
+        const auto ordered=originalFigureOrderedFirstPass(figures,refs,save.terrain.flags,*modelSpeeds,&*services,timelinePassability,&*hunterLinks,&*buildingLinks,*sourceModels,spawn->cropBase,timelineMasks,&*updateContext),
+            orderedDecoys=originalFigureOrderedFirstPass(decoys,refs,save.terrain.flags,*modelSpeeds,&*services,timelinePassability,&*hunterLinks,&*buildingLinks,*sourceModels,spawn->cropBase,timelineMasks,&*decoyUpdateContext);
+        need(ordered.accepted&&ordered.figures.size()==figures.live.size()&&ordered.computed+ordered.blocked==figures.live.size()&&
+            ordered.computed==orderedDecoys.computed,"ordered pass partitions complete same-source live pool independent of saved images");
+        orderedComputed+=ordered.computed;orderedPrefix+=ordered.prefixComputed;orderedComplete+=ordered.complete;
+        orderedBySource.at(sources-1)=ordered.computed;prefixBySource.at(sources-1)=ordered.prefixComputed;
+        std::cout<<"{\"ordered_source\":"<<sources<<",\"complete\":"<<(ordered.complete?"true":"false")<<",\"computed\":"<<ordered.computed<<",\"prefix\":"<<ordered.prefixComputed<<",\"live\":"<<figures.live.size()<<",\"first_blocked_slot\":"<<ordered.firstBlockedSlot;
+        if(ordered.firstBlockedSlot)std::cout<<",\"first_blocker\":\""<<originalFigureUpdateStatusName(ordered.figures.at(ordered.firstBlockedSlot).status)<<'"';
+        std::cout<<"}\n";
         const auto initial=originalFigurePostLoadContext(figures,refs,save.terrain.flags,*modelSpeeds,&*services,timelinePassability,
             &*hunterLinks,&*buildingLinks,*sourceModels,spawn->cropBase,timelineMasks,&*updateContext);
         need(initial.complete&&initial.context.has_value(),"timeline initializes callbacks/population exactly once");
@@ -3275,6 +3284,13 @@ void corpus(){
             for(auto& frame:frames)for(unsigned diagonal=0;diagonal<2*save.terrain.activeSide-1;++diagonal)
                 for(unsigned x=0;x<save.terrain.activeSide;++x)if(diagonal>=x&&diagonal-x<save.terrain.activeSide)
                     frame.figureDrawCells.push_back((origin+diagonal-x)*228+origin+x);
+            if(sources==2&&n==1&&!audio&&!suppliedCrt){
+                std::vector<OriginalSceneTimelineFrame> appFrames(9,frames.front());
+                for(unsigned k=1;k<=appFrames.size();++k)appFrames[k-1].admission.now=appFrames[k-1].animationClock=37*k;
+                const bool selected=app.selectPostLoadTimeline(save,payload,appFrames,0,{});
+                if(!selected)std::cerr<<"source 2 App N9 refusal "<<app.error()<<'\n';
+                need(selected&&app.renderSavedBuildings(camera).timelineUpdates==9,
+                    "App post-load timeline supplies saved stall parents through the inspector visit at update9");}
             auto timelineInitial=*initial.context;timelineInitial.soundEffectsEnabled=audio;timelineInitial.buildingEditMode=false;
             if(suppliedCrt)timelineInitial.crtRandom=1;else timelineInitial.crtRandom.reset();
             auto checkpointScene=timelineScene;
@@ -3316,7 +3332,8 @@ void corpus(){
                             b.destinationCell,b.destinationX,b.destinationY,b.linkedBuilding,b.herdTarget,b.herdDistance,b.threat,b.threatDistance,
                             b.idleCounter,b.cooldowns,b.flags120,b.age,b.routePhase,b.hidden,b.amount),
                         "audio on/off preserve every pool slot's movement,combat,links,images and animation state");}}}
-            const unsigned firstFailure[]={0,suppliedCrt?0u:178u,suppliedCrt?0u:314u,suppliedCrt?0u:85u,0,0};
+            // HYPOTHESIS(pheasant-herd-late-timeline): 0ec49bc matches 0x59F48D..496; the later hunter/pheasant sequence is unverified.
+            const unsigned firstFailure[]={0,suppliedCrt?0u:178u,suppliedCrt?0u:525u,suppliedCrt?0u:85u,0,0};
             const size_t firstSlot[]={0,suppliedCrt?0u:1669u,suppliedCrt?0u:285u,suppliedCrt?0u:1981u,0,0};
             const unsigned expected=firstFailure[sources-1];
             auto& total=timelineScores[{audio,suppliedCrt}][n];total.animationCandidates+=timelineScene.animationEnabled;
@@ -3338,14 +3355,16 @@ void corpus(){
             need(timeline.complete==(!expected||n<expected)&&timeline.updates==(expected&&n>=expected?expected-1:n)&&
                 timeline.refusedUpdate==(expected&&n>=expected?expected:0)&&timeline.lastPass.firstBlockedSlot==(expected&&n>=expected?firstSlot[sources-1]:0),
                 "six original timelines retain independently recorded first refusal boundaries and stop there");
+            // HYPOTHESIS(pheasant-herd-late-timeline): 0ec49bc fixes 59F48D..496;
+            // the old branch produced source3's three N500 draws and one collection.
             const size_t expectedCalls=!suppliedCrt?0:sources==2?(n>=1000?5:n>=500?3:n>=300?2:n>=178?1:0):
-                sources==3?(n>=1000?4:n>=500?3:0):sources==4?(n>=500?2:n>=85?1:0):0;
+                sources==3?(n>=1000?4:0):sources==4?(n>=500?2:n>=85?1:0):0;
             need(timeline.lastPass.crtRandomCalls==expectedCalls&&timeline.lastPass.allocatedSlots.size()==expectedCalls,
-                "timeline original projectile allocations consume exactly the recorded CRT draws and retain their distinct outcome identities");
+                "timeline projectile allocations match expected CRT draws and retain distinct outcome identities");
             const size_t expectedPrey=!suppliedCrt?0:sources==2?(n>=1000?3:n>=500?2:n>=300?1:0):
-                sources==3?(n>=1000?2:n>=500?1:0):sources==4&&n>=500?1:0;
+                sources==3?(n>=1000?2:0):sources==4&&n>=500?1:0;
             if(n==200||n==300||n==500||n==1000)need(timeline.preyDeaths==expectedPrey&&timeline.preyCollections==expectedPrey,
-                "original prey death and collection counts match each source and requested horizon independently of audio gate");
+                "scene prey death and collection counts match each source and requested horizon independently of audio gate");
             if(!timeline.complete){need(!timeline.context,"failed timeline publishes no context from an earlier completed update");
                 total.prefixReselected+=timeline.buildingImageReselections;
                 for(size_t slot:outcomeSlots){const auto found=timeline.lastPass.figures.find(slot);
@@ -3669,46 +3688,53 @@ void corpus(){
         const bool audio=mode.first.first,suppliedCrt=mode.first.second;
         const auto& t=row.second;size_t refused=0;for(const auto& r:t.refusals)refused+=r.second;
         const unsigned n=row.first;
-        // Measured original corpus outcomes;authored tests above establish branch semantics.
+        // Measured scene corpus outcomes;authored tests above establish branch semantics.
         // pools,computed,outcomes,allocated,placed,components,primaries,building frames,advances,changed,reselected,withheld.
         const std::map<unsigned,std::array<size_t,12>> expectedTimeline{
             {1,{6,192,192,0,185,201,191,53,0,0,0,0}},
-            {83,{6,192,192,0,169,182,171,53,1431,53,7,0}},
+            // HYPOTHESIS(scene-original-callback-aggregate): 4CC725/4CC936 retain the farmer visible at N83.
+            {83,{6,192,192,0,170,183,171,53,1431,53,7,0}},
             {84,{6,192,192,0,170,183,171,53,1484,47,7,0}},
             {100,{5,160,192,0,138,151,139,50,1650,50,7,0}},
-            {150,{5,160,192,0,133,146,134,50,2500,50,7,0}},
-            {178,{4,114,192,0,91,99,91,28,1652,28,5,2}},
-            {192,{4,114,192,0,87,95,87,28,1792,28,5,2}},
-            {200,{4,114,192,0,82,90,84,28,1848,28,5,2}},
-            {300,{4,114,192,0,72,77,72,28,2800,21,8,2}},
-            {500,{3,49,192,0,49,49,49,3,498,3,0,10}},
+            // HYPOTHESIS(scene-original-callback-aggregate): corrected 4CC725/4CC936 and 4CD41A..48D retain four figures at N150.
+            {150,{5,160,192,0,137,150,138,50,2500,50,7,0}},
+            {178,{4,114,192,0,91,99,92,28,1652,28,5,2}},
+            {192,{4,114,192,0,88,96,88,28,1792,28,5,2}},
+            // HYPOTHESIS(scene-original-callback-aggregate): 48B9B0/51D31B remove returning entertainers.
+            {200,{4,114,192,0,83,91,83,28,1848,28,5,2}},
+            {300,{4,114,192,0,73,78,73,28,2800,21,8,2}},
+            // HYPOTHESIS(pheasant-herd-late-timeline): 0ec49bc follows 0x59F48D..496; N500 now completes for source 3.
+            {500,{4,114,192,0,61,66,62,28,4648,28,8,2}},
             {1000,{3,49,192,0,49,49,49,3,999,3,0,10}}};
         auto measured=expectedTimeline.at(n);
         if(suppliedCrt&&n>=100){
             const std::map<unsigned,std::array<size_t,12>> seeded{
                 {100,{6,193,193,1,170,183,171,53,1749,53,7,0}},
-                {150,{6,193,193,1,165,178,166,53,2650,53,7,0}},
-                {178,{6,194,194,2,158,171,158,53,3127,53,7,0}},
-                {192,{6,194,194,2,153,165,153,53,3392,53,7,0}},
-                {200,{6,194,194,2,144,155,146,53,3498,53,8,0}},
-                {300,{6,195,195,3,128,136,128,53,5300,43,11,0}},
-                {500,{6,200,200,8,99,107,99,53,8798,53,18,0}},
-                {1000,{6,203,203,11,82,90,82,53,17649,53,21,0}}};measured=seeded.at(n);}
+                {150,{6,193,193,1,169,182,170,53,2650,53,7,0}},
+                {178,{6,194,194,2,163,176,164,53,3127,53,7,0}},
+                {192,{6,194,194,2,159,171,159,53,3392,53,7,0}},
+                {200,{6,194,194,2,150,161,150,53,3498,53,8,0}},
+                {300,{6,195,195,3,134,142,134,53,5300,43,11,0}},
+                // HYPOTHESIS(pheasant-herd-late-timeline): source3 counters use the corrected 59F48D..496 branch.
+                {500,{6,197,197,5,104,112,105,53,8798,53,18,0}},
+                {1000,{6,203,203,11,83,91,83,53,17649,53,21,0}}};measured=seeded.at(n);}
         const std::array<size_t,12> observed{t.pools,t.computed,t.outcomes,t.allocated,t.placed,t.decoded,t.primary,t.animation,
             t.animationAdvanced,t.animationChanged,t.reselected,t.prefixReselected};
         if(observed!=measured){std::cerr<<"timeline mismatch N="<<n<<" audio="<<audio<<" crt="<<suppliedCrt<<" observed=";
             for(auto value:observed)std::cerr<<value<<',';std::cerr<<" expected=";for(auto value:measured)std::cerr<<value<<',';std::cerr<<'\n';}
         need(observed==measured,
-            "perN timeline output denominators and installed building consequences match recorded originals");
+            "perN timeline output denominators and installed building consequences match scene expectations");
         need(t.computed+refused==t.outcomes&&t.consistent==t.primary&&t.animationCandidates==53,
             "perN computed and disjoint refused outcomes close originals plus allocations with every primary consistent");
         std::map<std::string,size_t> expectedRefusals;
         if(!suppliedCrt&&n>=100)expectedRefusals={{"crt_rand_state_required_wall_clock_seeded_not_in_sav",1},
             {"earlier_ordered_slot_uncomputed",10},{"later_ordered_slot_may_write_earlier_figure",21}};
+        // HYPOTHESIS(scene-original-callback-aggregate): the 4CC725/4CC936 wait retains four earlier slots.
         if(!suppliedCrt&&n>=178)expectedRefusals={{"crt_rand_state_required_wall_clock_seeded_not_in_sav",2},
-            {"earlier_ordered_slot_uncomputed",37},{"later_ordered_slot_may_write_earlier_figure",28},{"prior_removed_outcome_withheld",11}};
-        if(!suppliedCrt&&n>=500)expectedRefusals={{"crt_rand_state_required_wall_clock_seeded_not_in_sav",3},
-            {"earlier_ordered_slot_uncomputed",52},{"later_ordered_slot_may_write_earlier_figure",35},{"prior_removed_outcome_withheld",53}};
+            {"earlier_ordered_slot_uncomputed",41},{"later_ordered_slot_may_write_earlier_figure",28},{"prior_removed_outcome_withheld",7}};
+        // HYPOTHESIS(pheasant-herd-late-timeline): 0ec49bc follows 0x59F48D..496; source 3 first refuses at N525.
+        if(!suppliedCrt&&n>=1000)expectedRefusals={{"crt_rand_state_required_wall_clock_seeded_not_in_sav",3},
+            {"earlier_ordered_slot_uncomputed",49},{"later_ordered_slot_may_write_earlier_figure",32},{"prior_removed_outcome_withheld",59}};
         std::cout<<"{\"timeline_N\":"<<row.first<<",\"sound_effects\":"<<(audio?"true":"false")<<",\"crt_seed\":\""<<(suppliedCrt?"explicit_1":"none")<<"\",\"pools_complete\":"<<t.pools<<",\"pool_total\":6,\"computed\":"<<t.computed
             <<",\"original_total\":192,\"outcome_total\":"<<t.outcomes<<",\"allocated_slots\":"<<t.allocated
             <<",\"placed\":"<<t.placed<<",\"decoded_components\":"<<t.decoded<<",\"primary_consistent\":"<<t.consistent

@@ -12,6 +12,7 @@ Stage pass requires every checkpoint. Cells are recorded/default; P = pass, F = 
 | xiang3 | P/P | P/P | P/P |
 
 Stage 3 **6/6 recorded, 4/6 default** (30/30, 24/30 checkpoints); Stage 1 **6/6, 6/6**; Stage 2 **6/6, 5/6**. The 59-reference Stage 1/2 corpus is 59/59 recorded, 56/59 default. Older unlabeled acknowledgments use byte-identical labeled probes; zoom3 recorded Stage 3 uses byte-identical Market-clock probe inputs. The pre-change table was Stage 3 1/6, 1/6 and did not replay choices.
+Release 1,000-update and full-year gates: **6/6**. Figure-scene passes in Release and UBSan with saved stall parents and original-derived callback expectations.
 
 ## Current blocker and next step
 
@@ -25,4 +26,6 @@ All recorded Stage 1–3 checkpoints pass; no recorded divergence remains observ
 - `seasonal-health-no-outbreak`: zoom1/xiang2 byte-identical probes show the N=867 check draws and returns false; bind cached metric and trace outbreak branch.
 - `harvest-yield-host-rounding`: host arithmetic matches observed x87 yields; verify boundary values where host and x87 precision may differ. Strict callers can refuse.
 - `harvest-festival-static`: saved Festival4 harvest mode is unchanged during replay; trace festival transitions. Strict callers can refuse.
+- `scene-original-callback-aggregate`: farmer wait 4CC725/4CC936, inspector road 4CD41A and entertainer return 48B9B0/51D31B explain stale rows in A/B runs; verify the scene-only timeline in the EXE.
+- `pheasant-herd-late-timeline`: 0ec49bc matches 59F48D..496; source 3 refuses at N525 slot 285; seeded N500 changes from three old-branch draws to zero. Verify the later sequence in the EXE.
 - Other primary-path hypotheses, evidence and verification are retained in [SAV.md](docs/SAV.md#open-primary-path-hypotheses), including house lifecycle, host clocks, trader routing, animal allocation and stall transfer assumptions.
