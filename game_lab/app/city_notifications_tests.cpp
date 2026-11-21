@@ -120,17 +120,22 @@ void transactions(){
     OriginalBuildingUpdateContext city(OriginalBuildingUpdateScope::AdmittedTicks,true);
     city.month=0;city.elapsedYears=3;city.scenarioStartYears=1;city.treasury=900;city.accounting.emplace();
     city.accounting->incomeOther=40;city.accounting->tributeIncomeComponent=10;
+    city.accounting->taxReceived=7;city.accounting->taxOther=3;city.accounting->expensesOther=11;
+    city.accounting->wagesPaid=4;city.accounting->treasuryStart=900;
     OriginalBuildingScenarioMessages m;auto box=AppCityNotifications::fromSaved(m);
     need(bool(box),"transaction inbox");
     need(originalBuildingAnnualMessage(city,m,{100,29},5,2)==OriginalBuildingUpdateBlocker::None,"transaction producer one");
     need(originalBuildingAnnualMessage(city,m,{100,29},8,2)==OriginalBuildingUpdateBlocker::None,"transaction producer two");
     need(box->observeCommitted(m),"committed pending pair");const auto records=m.records;const auto notices=m.notices.size();
     const auto id=box->nextPending();need(bool(id),"pending identity");const auto before=box->report();
+    need(box->pendingSlot(id->slot)&&!box->pendingSlot(149),"replay selects a pending notice by its original event slot");
     auto stale=*id;++stale.load;
     need(box->respond(stale,AppCityTributeDecision::Accept,city)==AppCityTributeResult::Stale&&box->report()==before&&city.treasury==900,"foreign load cannot transact");
     stale=*id;stale.slot=150;need(box->respond(stale,AppCityTributeDecision::Accept,city)==AppCityTributeResult::Stale,"invalid slot cannot transact");
     need(box->respond(*id,AppCityTributeDecision::Accept,city)==AppCityTributeResult::Applied,"accept applied");
     need(city.treasury==1000&&city.accounting->incomeOther==140&&city.accounting->tributeIncomeComponent==110,"all observed ledger effects applied");
+    need(city.accounting->income==150&&city.accounting->expenses==15&&city.accounting->profit==135&&city.accounting->treasuryForecast==1035,
+         "credit refreshes the original accounting summaries");
     need(box->find(*id)->state==AppCityTributeState::Accepted,"terminal accepted identity");
     need(box->respond(*id,AppCityTributeDecision::Accept,city)==AppCityTributeResult::AlreadyCompleted&&box->respond(*id,AppCityTributeDecision::Reject,city)==AppCityTributeResult::AlreadyCompleted&&city.treasury==1000,"repeated/opposite decision has no effect");
     const auto second=box->nextPending();need(second&&second->slot!=id->slot,"next distinct pending identity");

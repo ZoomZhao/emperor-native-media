@@ -81,6 +81,10 @@ public:
         for(const auto& row:live_)if(row.state==AppCityTributeState::Pending)return AppCityTributeId{load_,row.slot};
         return std::nullopt;
     }
+    std::optional<AppCityTributeId> pendingSlot(unsigned slot) const {
+        for(const auto& row:live_)if(row.slot==slot&&row.state==AppCityTributeState::Pending)return AppCityTributeId{load_,row.slot};
+        return std::nullopt;
+    }
     // The only effectful API. It never writes the original record/receipt,
     // notificationPending, event slots or manager state. All preconditions and
     // checked arithmetic precede the nonthrowing ledger/status publication.
@@ -99,6 +103,13 @@ public:
         if(!fits(money)||!fits(income)||!fits(category))return AppCityTributeResult::Overflow;
         *city.treasury=int32_t(money);city.accounting->incomeOther=int32_t(income);*city.accounting->tributeIncomeComponent=int32_t(category);
         if(city.accounting->buckets)city.accounting->buckets->tribute=int32_t(category);
+        // 591A20 -> 591BC0 refreshes the derived ledger after the credit.
+        auto& a=*city.accounting;
+        a.income=originalBuildingAdd32(a.incomeOther,originalBuildingAdd32(a.taxReceived,a.taxOther));
+        a.expenses=originalBuildingAdd32(a.expensesOther,a.wagesPaid);
+        a.actualProfit=originalBuildingSub32(a.incomeReceived,a.expensesPaid);
+        a.profit=originalBuildingSub32(a.income,a.expenses);
+        a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);
         row.state=AppCityTributeState::Accepted;return AppCityTributeResult::Applied;
     }
     std::string report() const {

@@ -558,7 +558,20 @@ AppCityTributeResult AppMapSurface::respondCityNotification(AppCityTributeId id,
     // Normal playback never enables it; refuse instead of silently losing an action.
     if(p.recordReplay)return AppCityTributeResult::ReplayRecording;
     if(p.worldRevision==UINT64_MAX)return AppCityTributeResult::Overflow;
-    const auto result=p.notifications.respond(id,decision,*p.chainCombined.buildingContext);if(result==AppCityTributeResult::Applied)++p.worldRevision;return result;
+    auto* messages=p.chainCombined.scenarioMessages?&*p.chainCombined.scenarioMessages:nullptr;
+    const auto* selected=p.notifications.find(id);
+    if(decision==AppCityTributeDecision::Accept&&selected&&selected->state==AppCityTributeState::Pending&&
+       (!messages||id.slot>=messages->count||messages->records[id.slot][2]!=29))
+        return AppCityTributeResult::Unsupported;
+    const auto result=p.notifications.respond(id,decision,*p.chainCombined.buildingContext);
+    if(result==AppCityTributeResult::Applied){
+        if(decision==AppCityTributeDecision::Accept){auto& record=messages->records[id.slot];
+            // 4A3BCC/4A3BD2->49799D/4A3BD7 complete the accepted event.
+            record[48]=14;record[49]=0;record[40]|=4;record[50]=0;
+        }
+        ++p.worldRevision;
+    }
+    return result;
 }
 unsigned AppMapSurface::cityPlaybackUpdates()const{return playback_?playback_->updates:0;}
 bool AppMapSurface::setCityObservedFigureDrawCells(const std::vector<uint32_t>& cells){

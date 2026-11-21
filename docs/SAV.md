@@ -1724,3 +1724,38 @@ Animal pairs `0102 → 280011` and `280011 → 280012` match figure state 2310/2
 - Rollover: `rollover-manager-empty`, `rollover-primary-building-inactive`, `rollover-tax-recount-stable`, `rollover-normal-finance-mode`, `rollover-food-prelude-neutral`, `rollover-monument-timer-inactive`, `rollover-religion-monthly-neutral`, `rollover-other-notice-counters-zero`, `rollover-road-refresh-stable`, `rollover-notice-sort-neutral`, `rollover-incoming-cargo-stable`, `rollover-monthly-events-empty`, `rollover-scenario-events-empty`; verify the named services and target-calendar saves. The former `rollover-health-target-stable` hypothesis was contradicted by 280015 and replaced with the 590DB0 house recount.
 
 **Next:** trace 4EA8E0's animal spawn and the first RNG/figure divergence; explain the remaining terrain, ruin-slot and previous-month-arrival differences. Real-data `figure-scene-test` fails its existing N83 placed/components expectation on both this work and baseline 2f0c2ab (170/183 actual versus 169/182 expected). The supervised transfer pair and animal midpoint are pending; a month 0→1 pair is needed to exercise annual finance. Checkpoint coverage explicitly identifies fields absent from the frozen wire format; real App restore was skipped and previously failed `world_binding_goal_prefix` at `73e0e03`.
+
+
+## Original city fidelity: dialog replay and open hypotheses
+
+The fixed-clock DATA1024 xiang2 N=200 probe reproduced the canonical SAV byte for byte and logged the same choices and farmer clocks. At updates 102 and 108 the callback addresses `4A4212` (response 10), `591A26` (treasury `130F970`), `591A32` (tribute-income `1312878`), `591C22/41/47` (derived accounting), `4A3BCC` (response 14), `49799D` (flag 4), and `4A3BD7` (clear byte 50) run before the next city update. Event IDs 9 and 10 identify scenario records 9 and 10, while dialog-manager record numbers are 1 and 0. Both credits are 100. The accepted records and all 11 scenario records match the original at N=200.
+
+The byte-identical zoom2 N=1000 probe records Permit and Accept at update 816. On record 7, `4A432B/4A337A/4A326A` write responses 1/4/5, `4A3558` sets byte 50, and `4A3521` changes the counter from 9 to 1. Accept writes response 10 at `4A4212`, credits 786 at `591A26` and the Population7 wire11061 bucket at `591A3D` (`1312494`), refreshes accounting, and completes via `4A391E/49799D/4A3929`. No write to the source city's relationship block was observed during either click; the conditional `441F20` relation adjustment is bypassed for this record's flags. This separate GIFT path is not yet ported.
+
+The byte-identical zoom3 N=1000 Market probe observed four reads at N=347: 277223, 277223, 277225, 277225. Farmer-clock and dialog logs match all canonical checkpoint prefixes. Replay of these values is evidence from a separate probe, not data present in the original canonical logs. The old Stage 1/2 acknowledgment scripts lacked choice labels; adding labels without changing timing reproduced the affected SAVs byte for byte. The current stable-delay policy did not reproduce the older zoom3 N=25 SAV and its input cannot substitute for that older reference.
+
+### Open primary-path hypotheses
+
+- `dialog-ok-no-state-effect`: byte-identical xiang1 N=77 and zoom3 N=24 probes show no message-record, event-slot or financial-block changes during OK; trace later notices and other runtime state.
+- `dialog-tribute-queue-index`: the observed pending annual-gift queue maps dialog records 1 then 0 to scenario slots 9 then 10; trace the dialog manager under other queue shapes. Unsupported shapes refuse.
+
+- `house-registry-lifecycle-removal`: 428C40 removes house at alive4/5→0; house 2 absent N=923. Trace timing.
+- `immigration-inactive-registered-house`: 4ADAB0 sees alive4 house 1; 4ADE10 admits six at N=821. Trace other removals.
+- `reused-house-registry-removal`: 42D70E removes replaced house; trace destructor and N=871 capacity.
+- `destroyed-building-slot-unreserved`: 5EF4F0 leaves destroyed slot 5 reusable at N=790; trace reservation.
+- `trader-station-no-eligible-goods`: 5DB80F/5DB837 return zero at zoom2 N=706; verify other trade policies.
+- `house6-road-virtual`: type 6 shares type 7 road virtual; house (32,38) downgraded in place. Trace 4BA580/4BA370.
+- `trader-export-limit-no-candidate`: capped resource has no candidate; trace 5DE6A0 at N=9553 refusal.
+- `flame-speed3-clock-eligible`: speed-3 flames advance each update; flag set N=638–643. Trace longer timing.
+- `farmer-host-clock-elapsed`: per-allocation host clock; verify rate/epoch against original reads.
+- `market-host-clock-elapsed`: host clock for unrecorded calls; four 546A45 reads match through N=637. Verify rate/epoch.
+- `animal-registry-creation-order`: load order plus births matches zoom2 N=261; trace removals/rebuild.
+- `animal-spawn-missed-candidates`: unsaved center implies unusable candidates; trace a successful birth.
+- `fresh-figure-heap-zero`: observed allocations zeroed; trace reuse and compare Windows.
+- `station-import-unique-warehouse`: N=338 has one eligible warehouse; trace routing with multiple candidates.
+- `station-cargo-permission-denied`: 443BA0/443C00 rejects unbound cargo; verify permissions and allocations.
+- `trader-station-offers-goods`: 5DB640 finds a trade in the modeled case; verify other eligibility states.
+- `stall-food-two-category-split`: N=347 takes two loads each; trace other grades and imbalanced stocks.
+- `stall-food-pickup-empty`: unbound selections find no food; trace those selections.
+- `stall-companion-credit`: 100 units return to same-quality bay; trace 4D2AF9/Market+260 with mixed grades.
+- Other assumptions: [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).

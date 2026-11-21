@@ -308,9 +308,11 @@ int selfTest(){
 
 int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlaybackPreferences& preferences,int argc,char** argv){
     using namespace game_lab;
+    struct Choice {unsigned message=0,record=0,event=0;std::string label,eventType;unsigned eventState=0;};
     int first=1;std::optional<std::array<int,4>> drawRegion;
     std::optional<std::map<unsigned,std::vector<std::pair<uint8_t,uint32_t>>>> farmerClocks;
     std::optional<std::map<unsigned,std::vector<uint32_t>>> marketClocks;
+    std::optional<std::string> clockPath,choicePath;
     unsigned clockLogUpdates=0;
     while(first<argc){const std::string option=argv[first];
         if(option=="--draw-region"){
@@ -319,6 +321,7 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
             if(drawRegion->at(0)>drawRegion->at(1)||drawRegion->at(2)>drawRegion->at(3))throw std::runtime_error("invalid draw region bounds");
         }else if(option=="--farmer-clock-log"){
             if(first+1>=argc||farmerClocks)throw std::runtime_error("one farmer clock log required");
+            clockPath=argv[first+1];
             std::ifstream log(argv[first+1]);if(!log)throw std::runtime_error("cannot open farmer clock log");
             farmerClocks.emplace();std::map<unsigned,std::vector<uint32_t>> marketObservations;std::string line;unsigned last=0,lastMarket=0;bool marketComplete=false;
             while(std::getline(log,line)){unsigned update=0,address=0,value=0;
@@ -341,7 +344,34 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
             if(!clockLogUpdates||last>clockLogUpdates||lastMarket>clockLogUpdates||(!marketComplete&&lastMarket))
                 throw std::runtime_error("clock log is incomplete");
             if(marketComplete)marketClocks=std::move(marketObservations);first+=2;
+        }else if(option=="--dialog-choice-log"){
+            if(first+1>=argc||choicePath)throw std::runtime_error("one dialog choice log required");
+            choicePath=argv[first+1];first+=2;
         }else break;
+    }
+    if(!choicePath&&clockPath)choicePath=clockPath;
+    std::map<unsigned,std::vector<Choice>> choices;unsigned choiceLogUpdates=0;bool unlabeledDialog=false;
+    if(choicePath){
+        std::ifstream log(*choicePath);if(!log)throw std::runtime_error("cannot open dialog choice log");
+        std::string line,eventType;unsigned event=0,state=0,last=0;bool firing=false,haveEvent=false;
+        while(std::getline(log,line)){
+            if(line.rfind("INPUT fire ",0)==0){if(firing)throw std::runtime_error("dialog choice was not completed");
+                firing=line.find("\"choice\"")!=std::string::npos;haveEvent=false;
+                if(!firing&&line.find("\"mode\": 5")!=std::string::npos&&line.find("\"click\"")!=std::string::npos)unlabeledDialog=true;}
+            const auto pos=line.find("OutputDebugString: Update : id ");
+            if(firing&&pos!=std::string::npos){char type[64]={};unsigned id=0,s=0;
+                if(std::sscanf(line.c_str()+pos,"OutputDebugString: Update : id %u type '%63[^']' state %u",&id,type,&s)==3){event=id;state=s;eventType=type;haveEvent=true;}}
+            if(line.rfind("DIALOG_CHOICE ",0)==0){unsigned update=0,message=0,record=0;char label[64]={};int end=0;
+                if(std::sscanf(line.c_str(),"DIALOG_CHOICE update=%u message=%u record=%u choice=%63s%n",&update,&message,&record,label,&end)!=4||
+                   size_t(end)!=line.size()||!firing||!update||update<last||update>1000000)
+                    throw std::runtime_error("invalid dialog choice observation");
+                choices[update].push_back({message,record,event,label,haveEvent?eventType:std::string(),state});last=update;firing=false;haveEvent=false;
+            }
+            const auto marker=line.find("stop=reached ");
+            if(line.rfind("EXP ",0)==0&&marker!=std::string::npos)
+                std::sscanf(line.c_str()+marker,"stop=reached %u city updates",&choiceLogUpdates);
+        }
+        if(firing||!choiceLogUpdates||last>choiceLogUpdates)throw std::runtime_error("dialog choice log is incomplete");
     }
     if((argc-first)%3||argc==first)throw std::runtime_error("pairs require --pair EARLY LATE or --event-pair EARLY LATE");
     unsigned reachedPairs=0,blockedPairs=0;
@@ -365,12 +395,34 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
             std::cout<<" draw_cells="<<cells.size()<<" draw_region=observed";}
         const unsigned interval=std::max(1u,playback.status().intervalMs);
         if(farmerClocks&&clockLogUpdates<*distance)throw std::runtime_error("farmer clock log does not cover pair");
+        if(choicePath&&choiceLogUpdates<*distance)throw std::runtime_error("dialog choice log does not cover pair");
+        if(unlabeledDialog){++blockedPairs;std::cout<<" blocked=unlabeled_dialog_choice\n";continue;}
+        std::string choiceRefusal;
         for(unsigned n=1;n<=*distance;++n){const auto* clocks=farmerClocks?&farmerClocks->operator[](n):nullptr;
             const auto* market=marketClocks?&marketClocks->operator[](n):nullptr;
-            if(!playback.step(uint64_t(n)*interval,clocks,market))break;}
+            if(!playback.step(uint64_t(n)*interval,clocks,market))break;
+            for(const auto& choice:choices[n]){
+                // HYPOTHESIS(dialog-ok-no-state-effect): the observed notices
+                // only dismiss UI; verify their callbacks and event state.
+                if(choice.label=="ok"&&(choice.message==220||choice.message==224))continue;
+                if(choice.label=="accept-cash-gift"&&choice.message==225&&choice.eventType=="TRIBUTE_TO_PLAYER"&&choice.eventState==10){
+                    const auto* notices=playback.notifications();const auto id=notices?notices->pendingSlot(choice.event):std::nullopt;
+                    const auto first=notices?notices->nextPending():std::nullopt;
+                    const auto pending=notices?std::count_if(notices->generated().begin(),notices->generated().end(),
+                        [](const auto& row){return row.state==AppCityTributeState::Pending;}):0;
+                    // HYPOTHESIS(dialog-tribute-queue-index): observed UI record
+                    // is the number of other pending annual gifts (1, then 0).
+                    // Reject other queue shapes until the manager is traced.
+                    if(id&&first&&first->slot==id->slot&&pending==int64_t(choice.record)+1&&
+                       playback.respondNotification(*id,AppCityTributeDecision::Accept)==AppCityTributeResult::Applied)continue;
+                }
+                choiceRefusal="dialog_choice_"+choice.label+"_message_"+std::to_string(choice.message)+"_record_"+std::to_string(choice.record);break;
+            }
+            if(!choiceRefusal.empty())break;
+        }
         std::cout<<" updates="<<playback.status().updates<<'/'<<*distance;
-        if(playback.status().updates!=*distance||!playback.status().refusal.empty()){
-            ++blockedPairs;std::cout<<" blocked="<<(playback.status().refusal.empty()?"not_admitted":playback.status().refusal);
+        if(playback.status().updates!=*distance||!playback.status().refusal.empty()||!choiceRefusal.empty()){
+            ++blockedPairs;std::cout<<" blocked="<<(!choiceRefusal.empty()?choiceRefusal:playback.status().refusal.empty()?"not_admitted":playback.status().refusal);
             if(const auto* stopped=surface.cityPlaybackState();stopped&&stopped->buildingContext){const auto& c=*stopped->buildingContext;
                 std::cout<<" phase="<<stopped->phase;if(c.monthPart)std::cout<<" part="<<*c.monthPart;}
             std::cout<<'\n';continue;}
