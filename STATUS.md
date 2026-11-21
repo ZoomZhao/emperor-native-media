@@ -4,27 +4,26 @@ Stage 1/2: **59/59 recorded**, **56/59 default**; zoom2 N = 32, 50 and 100
 vary with the unrecorded clock. Stage 3 baseline N = 1000: **0/6**.
 
 - zoom1, xiang3: match through N = 800.
-- zoom2: matches N = 625, differs N = 637; N = 631 reference is running.
-- zoom3: matches N = 625; N = 637 being scored.
+- zoom2, zoom3: match N = 625, differ N = 637; N = 631 running.
 - xiang1: N = 637 matches; N = 638 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
-Zoom3 uses four Market clocks observed through N = 625; the probed N = 625
+Zoom3 uses four Market clocks observed through N = 637; the probed N = 637
 save matches its reference. Release 1,000-update gate: **6/6**. Full-year gate
 and playback passed before the latest fixes. The figure-scene refusal
 expectation awaits a user decision.
 
 ## Current blocker and next step
 
-Find zoom2’s first figure divergence in N = 626–637. Zoom3’s N = 637 score,
-Market-clock probe, and both N = 631 references are running. Watchtower departure now queries
+Find the first trader-figure divergence in N = 626–637. Both N = 631
+references and a zoom2 trader trace are running. Watchtower departure now queries
 from the saved road (`0x4D3C36`–`0x4D3C6F`); N = 570/571 confirms the fix.
 
 ## Open hypotheses
 
 - `farmer-host-clock-elapsed`: per-allocation host clock; verify rate/epoch.
 - `market-host-clock-elapsed`: host time for unrecorded Market calls; compare
-  actual clock rate/epoch. Four recorded `0x546A45` calls match through N = 625.
+  actual clock rate/epoch. Four recorded `0x546A45` calls match through N = 637.
 - `animal-registry-creation-order`: load order plus births matches zoom2
   N = 261; trace removals and empty-vector rebuild.
 - `animal-spawn-missed-candidates`: unsaved center means unusable candidates;
