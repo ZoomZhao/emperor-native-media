@@ -15,8 +15,9 @@ decision.
 
 ## Current blocker and next step
 
-Both gate refusals reproduce before the flame fix. Zoom3's ranked-road query
-encounters a type-6 house; test the hypothesis below and diagnose zoom2's trader.
+Both gate refusals reproduce before the flame fix. The type-6 road hypothesis
+gets zoom3 through N = 3580; full-year retest running. Zoom2's trader has
+an export candidate that the sale path declines; inspect policy and prices.
 The next recorded mismatch is zoom2/zoom3 N = 639–700: the original has an
 extra trader and two followers. Xiang1 N = 800 differs in ruin slots and links.
 
