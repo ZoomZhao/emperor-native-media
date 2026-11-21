@@ -4,7 +4,7 @@ Stage 1/2: **59/59 recorded**, **56/59 default** in the latest run; zoom2
 N = 32, 50 and 100 vary with the unrecorded clock. Stage 3 baseline: **0/6**.
 
 - zoom1, zoom2, zoom3, xiang3: match through N = 800.
-- xiang1: N = 775 matches with a flame clock hypothesis; N = 800 differs.
+- xiang1: N = 789 matches with a flame clock hypothesis; N = 800 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
 Zoom3 uses four observed Market clocks. Release 1,000-update and full-year
@@ -12,9 +12,9 @@ gates: **6/6**. Playback passes; figure-scene awaits a decision.
 
 ## Current blocker and next step
 
-Xiang1 matches N = 775 but differs at N = 800 in ruin allocation; the port
-creates four shifted ruin slots at N = 790. Bisect and trace the first
-original write, including reuse of the destroyed building slot.
+Xiang1 matches N = 789 but differs at N = 800 in ruin allocation; the port
+creates four shifted ruin slots at N = 790. Score the N = 790 original and
+trace reuse of the destroyed building slot.
 
 ## Open hypotheses
 
