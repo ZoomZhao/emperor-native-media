@@ -12,12 +12,12 @@ Stage pass requires every checkpoint. Cells are recorded/default; P = pass, F = 
 | xiang3 | P/P | P/P | P/P |
 
 Stage 3 **6/6 recorded, 4/6 default** (30/30, 24/30 checkpoints); Stage 1 **6/6, 6/6**; Stage 2 **6/6, 5/6**. The 59-reference Stage 1/2 corpus is 59/59 recorded, 56/59 default. Older unlabeled acknowledgments use byte-identical labeled probes; zoom3 recorded Stage 3 uses byte-identical Market-clock probe inputs. The pre-change table was Stage 3 1/6, 1/6 and did not replay choices.
-Stage 4 checkpoints are **N = 2000, 4000, 6000, 8000, 9792**; a save passes only if every checkpoint matches under recorded-input replay. Score pending: zoom1 N=2000 and N=4000 pass recorded/default; N=2000 repeat/probe SAVs and inputs match, with load and remaining checkpoints pending. Zoom2 N=2000 is blocked.
+Stage 4 checkpoints are **N = 2000, 4000, 6000, 8000, 9792**; a save passes only if every checkpoint matches under recorded-input replay. Score pending: zoom1 N=2000, N=4000 and N=6000 pass recorded/default; N=2000 repeat/probe/load SAVs and inputs match. Zoom2 N=2000 is blocked.
 Release 1,000-update and full-year gates: **6/6**. Figure-scene passes in Release and UBSan with saved stall parents and original-derived callback expectations.
 
 ## Current blocker and next step
 
-All recorded Stage 1–3 checkpoints pass. Zoom2 N=2000 recorded replay refuses at update 1817 (`farmer_clock_observation_count`): the original has two grow-farmer reads at 4C3B8C; bisect from N=1000 for an earlier scored mismatch. Its N=1632 message 224 record 0 closes with OK; verify callback and saved effects. Instrumentation reproduces zoom3 N=200 across repeat/probe/load (no Market reads); an earlier zoom3 N=1000 Market probe has four reads and a byte-identical SAV. The Stage 4 load check is running. Default-clock zoom2 first differs at N=32 and zoom3 fails N=400. The 1,000- and 9,792-update gates are 6/6 and Release playback passes. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
+All recorded Stage 1–3 checkpoints pass. Zoom2 first observed scored mismatch is N=1408 (building, crop and figure fields; earliest write unknown), with N=1000 passing; bisect before fixing it. N=2000 replay later refuses at update 1817 (`farmer_clock_observation_count`), where the original has two 4C3B8C grow-farmer reads. Its N=1632 message 224 record 0 closes with OK; verify callback and saved effects. Instrumentation reproduces zoom3 N=200 across repeat/probe/load (no Market reads); an earlier zoom3 N=1000 Market probe has four reads and a byte-identical SAV. Default-clock zoom2 first differs at N=32 and zoom3 fails N=400. The 1,000- and 9,792-update gates are 6/6 and Release playback passes. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
 
 ## Open hypotheses
 
