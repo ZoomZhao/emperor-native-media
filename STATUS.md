@@ -8,14 +8,15 @@ vary with the unrecorded clock. Stage 3 baseline N = 1000: **0/6**.
 - xiang1: N = 650 matches with a flame clock hypothesis; N = 800 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
-Zoom3 uses four Market clocks observed through N = 637; the probed N = 637
-save matches its reference. Release 1,000-update gate: **6/6**. Full-year gate
-and playback passed before the latest fixes. The figure-scene refusal
-expectation awaits a user decision.
+Zoom3 uses four Market clocks observed through N = 638. Release 1,000-update
+gate: **6/6**; full-year gate: **4/6** (zoom2 N = 9552, zoom3 N = 3579
+refuse). Playback passes. The figure-scene refusal expectation awaits a user
+decision.
 
 ## Current blocker and next step
 
-The next recorded mismatch lies between zoom2/zoom3 N = 638 and 800 or
+First isolate the full-year gate regression against the pre-flame code. The
+next recorded mismatch lies between zoom2/zoom3 N = 638 and 800 or
 xiang1 N = 650 and 800. Generate N = 700 references, then locate the first
 update and write. Xiang1 N = 800 differs in ruin slots and flame links.
 
