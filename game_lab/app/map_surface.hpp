@@ -113,6 +113,7 @@ public:
     const AppCityNotifications* cityNotifications() const;
     std::optional<AppCityTributeFinances> cityTributeFinances() const;
     AppCityTributeResult respondCityNotification(AppCityTributeId,AppCityTributeDecision);
+    bool replayCityCashGift(unsigned eventSlot,bool permit);
     std::optional<AppCitySessionState> cityPlaybackSession() const;
     const std::string& cityPlaybackError() const;
     void clearCityPlayback();

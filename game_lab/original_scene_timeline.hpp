@@ -69,6 +69,32 @@ struct OriginalCombinedState {
     std::optional<OriginalBuildingScenarioMessages> scenarioMessages;
     uint32_t phase=0;
 };
+// HYPOTHESIS(gift-emissary-ui-manager): replay the observed type-26 cash
+// branch at the dialog boundary; unmodeled UI-manager and other relation
+// branches refuse. 4A337A/4A326A/4A3521 complete Permit before the next
+// update; 4A3754->5919F0 and 4A391E complete Accept at that same boundary.
+inline bool originalCombinedReplayCashGift(OriginalCombinedState& city,unsigned slot,bool permit){
+    if(!city.scenarioMessages||!city.buildingContext||slot>=city.scenarioMessages->count)return false;
+    auto& record=city.scenarioMessages->records[slot];auto& c=*city.buildingContext;
+    if(record[2]!=26||detail::i16(record.data()+4)!=29||detail::i16(record.data()+12)<=0||
+       (detail::u32(record.data()+40)&0x10)||!c.treasury||!c.accounting||!c.accounting->buckets)return false;
+    auto& a=*c.accounting;auto& bucket=a.buckets->otherIncome11061;
+    if(permit){
+        if(detail::u16(record.data()+48)!=0||record[50]||(record[40]&4))return false;
+        record[40]&=uint8_t(~4u);record[46]=1;record[47]=0;record[48]=5;record[49]=0;record[50]=1;return true;
+    }
+    if(detail::u16(record.data()+48)!=5||record[50]!=1||detail::u16(record.data()+46)!=1)return false;
+    const int32_t amount=detail::i16(record.data()+12);
+    const int64_t money=int64_t(*c.treasury)+amount,income=int64_t(a.incomeOther)+amount,category=int64_t(bucket)+amount;
+    const auto fits=[](int64_t value){return value>=INT32_MIN&&value<=INT32_MAX;};
+    if(!fits(money)||!fits(income)||!fits(category))return false;
+    *c.treasury=int32_t(money);bucket=int32_t(category);a.incomeOther=int32_t(income);
+    a.income=originalBuildingAdd32(a.incomeOther,originalBuildingAdd32(a.taxReceived,a.taxOther));
+    a.expenses=originalBuildingAdd32(a.expensesOther,a.wagesPaid);
+    a.actualProfit=originalBuildingSub32(a.incomeReceived,a.expensesPaid);
+    a.profit=originalBuildingSub32(a.income,a.expenses);a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);
+    record[48]=14;record[49]=0;record[40]|=4;record[50]=0;return true;
+}
 // Prepare a private transaction candidate for the ordered figure pass. The
 // bridge is published only after the entire pass completes successfully.
 inline void originalCombinedPrepareTrader(OriginalCombinedState& city){

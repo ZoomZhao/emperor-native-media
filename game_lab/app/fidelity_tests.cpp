@@ -303,6 +303,17 @@ int selfTest(){
     if(groups["calendar"].equal!=4||groups["calendar"].total!=4||groups["treasury"].equal!=0||groups["treasury"].total!=1||
        groups["year"].equal!=1||groups["population"].equal!=1)
         throw std::runtime_error("field group agreement counts");
+    city.scenarioMessages.emplace();auto& messages=*city.scenarioMessages;messages.count=1;auto& gift=messages.records[0];
+    gift[2]=26;gift[4]=29;gift[12]=0x12;gift[13]=3;gift[40]=2;gift[46]=9;
+    c.accounting.emplace();c.accounting->buckets.emplace();c.accounting->treasuryStart=90;
+    if(originalCombinedReplayCashGift(city,0,false)||!originalCombinedReplayCashGift(city,0,true)||
+       gift[48]!=5||gift[46]!=1||gift[50]!=1||*c.treasury!=99||
+       !originalCombinedReplayCashGift(city,0,false)||*c.treasury!=885||c.accounting->buckets->otherIncome11061!=786||
+       c.accounting->incomeOther!=786||c.accounting->income!=786||c.accounting->profit!=786||
+       c.accounting->treasuryForecast!=876||gift[48]!=14||gift[50]!=0||gift[40]!=6||originalCombinedReplayCashGift(city,0,false))
+        throw std::runtime_error("cash gift replay transaction");
+    gift[40]=0x12;gift[48]=0;gift[50]=0;
+    if(originalCombinedReplayCashGift(city,0,true))throw std::runtime_error("unsupported gift relation branch");
     std::cout<<"fidelity self-test passed\n";return 0;
 }
 
@@ -405,6 +416,9 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
                 // HYPOTHESIS(dialog-ok-no-state-effect): the observed notices
                 // only dismiss UI; verify their callbacks and event state.
                 if(choice.label=="ok"&&(choice.message==220||choice.message==224))continue;
+                if(choice.eventType=="GIFT"&&choice.record==0&&
+                   ((choice.label=="permit-emissary"&&choice.message==224&&choice.eventState==4&&playback.replayCashGift(choice.event,true))||
+                    (choice.label=="accept-cash-gift"&&choice.message==225&&choice.eventState==10&&playback.replayCashGift(choice.event,false))))continue;
                 if(choice.label=="accept-cash-gift"&&choice.message==225&&choice.eventType=="TRIBUTE_TO_PLAYER"&&choice.eventState==10){
                     const auto* notices=playback.notifications();const auto id=notices?notices->pendingSlot(choice.event):std::nullopt;
                     const auto first=notices?notices->nextPending():std::nullopt;

@@ -573,6 +573,11 @@ AppCityTributeResult AppMapSurface::respondCityNotification(AppCityTributeId id,
     }
     return result;
 }
+bool AppMapSurface::replayCityCashGift(unsigned eventSlot,bool permit){
+    if(!playback_||!playback_->chained||playback_->recordReplay||playback_->worldRevision==UINT64_MAX)return false;
+    if(!originalCombinedReplayCashGift(playback_->chainCombined,eventSlot,permit))return false;
+    ++playback_->worldRevision;return true;
+}
 unsigned AppMapSurface::cityPlaybackUpdates()const{return playback_?playback_->updates:0;}
 bool AppMapSurface::setCityObservedFigureDrawCells(const std::vector<uint32_t>& cells){
     if(!playback_||playback_->updates||playback_->chained||playback_->worldRevision==UINT64_MAX||cells.size()>4*51984||

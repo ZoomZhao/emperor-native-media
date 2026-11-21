@@ -5,7 +5,7 @@ Stage pass requires every checkpoint. Cells are recorded/default; P = pass, F = 
 | Save | Stage 1 | Stage 2 | Stage 3 |
 |---|---|---|---|
 | zoom1 | P/P | P/P | F/F |
-| zoom2 | P/P | P/F | B/F |
+| zoom2 | P/P | P/F | F/F |
 | zoom3 | P/P | P/P | F/F |
 | xiang1 | P/P | P/P | P/P |
 | xiang2 | P/P | P/P | F/F |
@@ -15,10 +15,11 @@ Stage 3 **1/6 recorded, 1/6 default**; Stage 1 **6/6, 6/6**; Stage 2 **6/6, 5/6*
 
 ## Current blocker and next step
 
-Zoom2's permit/accept at N=816 is explicitly refused; the byte-identical probe traces its event and distinct cash-income bucket. N=808 canonical references for the four other failing saves are in progress to order their first divergence against N=816. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
+Zoom2's permit/accept at N=816 is replayed with its event state and distinct cash-income bucket. The five saves failing Stage 3 match at N=815 with recorded inputs; each first differs at the N=1000 checkpoint. Canonical N=816 references are in progress to locate the next divergence. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
 
 ## Open hypotheses
 
 - `dialog-ok-no-state-effect`: N=77/N=24 byte-identical probes show no changes to watched event/financial state; trace later acknowledgments.
 - `dialog-tribute-queue-index`: manager records 1 then 0 select pending event slots 9 then 10; trace other queue shapes.
+- `gift-emissary-ui-manager`: observed cash-gift event states and ledger are modeled; trace unbound UI-manager behavior and other relation branches.
 - Other primary-path hypotheses, evidence and verification are retained in [SAV.md](docs/SAV.md#open-primary-path-hypotheses), including house lifecycle, host clocks, trader routing, animal allocation and stall transfer assumptions.
