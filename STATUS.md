@@ -15,7 +15,8 @@ decision.
 
 ## Current blocker and next step
 
-Both gate refusals reproduce before the flame fix; diagnose their conditions.
+Both gate refusals reproduce before the flame fix. Zoom3 refuses an unbound
+ranked-road premise from `(31,37)`; diagnose it and the zoom2 trader branch.
 The next recorded mismatch is zoom2 N = 639–700 or zoom3
 N = 639–800. Xiang1 N = 800 differs in ruin slots and flame links.
 
