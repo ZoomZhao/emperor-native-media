@@ -1214,16 +1214,16 @@ void authored(){
                 candidate.tradeBridge->partners[0].quotaUsed[25]==1&&sold.traderSold==1&&
                 candidate.services->traderLedgers->at(3).soldGoods[25]==1&&candidate.services->traderLedgers->at(3).income==30,
                 "trader sale writes stock, goods, both quotas, figure and ledger on a private candidate");
-            const auto refused=originalFigureFirstUpdate(sale,crewRefs,&tc,0xc0);
-            need(!refused.state&&refused.status==OriginalFigureUpdateStatus::TraderImportAfterExport&&
-                tc.buildings->at(7).storage->at(0).amount==200&&tc.goods->trade7[25]==200&&*bc.treasury==500,
-                "unported import after export refuses the whole figure update without publishing its sale");
+            const auto stayed=originalFigureFirstUpdate(sale,crewRefs,&tc,0xc0);
+            need(stayed.state&&stayed.state->action==8&&stayed.state->counter==0&&
+                stayed.buildings->at(7).storage->at(0).amount==100&&tc.buildings->at(7).storage->at(0).amount==200,
+                "successful sale with no import keeps the trader at the station without requiring an exit road");
             tc.migrationRoadEndpoints=std::array<int16_t,4>{1,2,8,9};
             const auto complete=originalFigureFirstUpdate(sale,crewRefs,&tc,0xc0);
-            need(complete.state&&complete.state->action==9&&complete.state->destinationX==8&&complete.state->destinationY==9&&
+            need(complete.state&&complete.state->action==8&&complete.state->counter==0&&
                 complete.buildings->at(7).storage->at(0).amount==100&&complete.tradeBridge->exportIncome==30&&
                 tc.buildings->at(7).storage->at(0).amount==200,
-                "empty import candidate search publishes the sale and selects the exit without moving early");
+                "empty import search publishes the sale and leaves the trader at the station");
             tc.tradeBridge->partners[1].quotaUsed[25]=12;
             const auto quotaFull=originalFigureFirstUpdate(sale,crewRefs,&tc,0xc0);
             need(quotaFull.state&&quotaFull.state->action==9&&quotaFull.state->traderSold==0&&

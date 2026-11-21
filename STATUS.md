@@ -1,10 +1,10 @@
 # Status — ORIGINAL CITY FIDELITY
 
-Stage 1/2: **59/59 recorded**, **56/59 default**; zoom2 N = 32, 50 and 100
+Stage 1/2: **59/59 recorded**, **56/59 default**; zoom2 N = 50 and 100
 vary with the unrecorded clock. Stage 3 baseline N = 1000: **0/6**.
 
 - zoom1, xiang3: match through N = 800.
-- zoom2, zoom3: match N = 625, differ N = 631; N = 627/628 running.
+- zoom2, zoom3: match N = 631; N = 637 being scored.
 - xiang1: N = 637 matches; N = 638 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
@@ -15,8 +15,8 @@ expectation awaits a user decision.
 
 ## Current blocker and next step
 
-Find the first trader-figure divergence in N = 626–631. N = 627/628
-references and original trader-decision probes are running. Watchtower departure now queries
+Find the next divergence after N = 631. Trader 1983 now stays after a sale
+(`0x4CE912`); N = 637 scores and N = 627/628 boundary checks are running. Watchtower departure now queries
 from the saved road (`0x4D3C36`–`0x4D3C6F`); N = 570/571 confirms the fix.
 
 ## Open hypotheses

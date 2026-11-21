@@ -2711,13 +2711,14 @@ inline OriginalFigureFirstUpdate originalTraderFirstUpdate(const OriginalFigure&
             if(!stationFound)return out;
             const auto next=originalFigureWord(int(f.counter)+1);
             f.traderTransactionMode=0;f.traderTransactionTimer=0;f.counter=next;f.frame=0;
-            if(next>10){if(!originalTraderStationSale(f,local)){
+            if(next>10){const bool sold=originalTraderStationSale(f,local);if(!sold){
                     const auto exports=originalTraderExportCandidates(f,local);if(!exports||*exports)return out;}
                 const auto imports=originalTraderImportCandidates(f,local);
-                if(!imports||*imports||!local.migrationRoadEndpoints){out.status=OriginalFigureUpdateStatus::TraderImportAfterExport;return out;}
-                f.action=9;f.counter=0;f.destinationX=local.migrationRoadEndpoints->at(2);f.destinationY=local.migrationRoadEndpoints->at(3);
-                //4CE917 chooses the return road; movement starts on the next update.
-                returnedFromTrade=true;}
+                if(!imports||*imports){out.status=OriginalFigureUpdateStatus::TraderImportAfterExport;return out;}
+                if(!sold){if(!local.migrationRoadEndpoints){out.status=OriginalFigureUpdateStatus::TraderImportAfterExport;return out;}
+                    f.action=9;f.counter=0;f.destinationX=local.migrationRoadEndpoints->at(2);f.destinationY=local.migrationRoadEndpoints->at(3);
+                    //4CE912 leaves only when both trade attempts failed; movement begins next update.
+                    returnedFromTrade=true;}}
         }else if(f.action!=9)return out;
         if(f.action==9&&!returnedFromTrade){
         const auto speed=context->modelSpeeds.find(45);if(speed==context->modelSpeeds.end())return out;
