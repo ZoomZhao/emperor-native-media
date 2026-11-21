@@ -299,6 +299,7 @@ struct OriginalFigureUpdateFields {
     // strict refusal; never loaded from an original SAV or inferred globally.
     std::optional<bool> wellReturnObservedHomePolicy;
     std::optional<bool> wellRankedReturn;
+    std::optional<bool> house6RoadVirtualHypothesis;
     std::vector<size_t> freeSlots; //postload4E9FE0 descending inactive slots; removal appends.
     size_t highestLiveSlot=0;
     std::optional<uint32_t> crtRandom; //Required on consumption:wall-clock seeded,not in SAV;state at timeline entry,not startup srand argument.
@@ -1237,7 +1238,12 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
                 const auto owner=context.buildingOwners[cell];if(owner){const auto found=context.buildings->find(owner);if(found==context.buildings->end())return std::nullopt;
                     switch(found->second.type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 53:case 54:case 58:
                     case 62:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
-                    case 207:case 211:case 214:case 231:break;default:return std::nullopt;}}
+                    case 207:case 211:case 214:case 231:break;
+                    default:
+                        // HYPOTHESIS(house6-road-virtual): a type-7 house
+                        // downgraded to type 6 in place; assume the road
+                        // query's virtual result remains the same.
+                        if(found->second.type!=6||context.house6RoadVirtualHypothesis!=true)return std::nullopt;}}
                 if((context.terrain[cell]&0x44)!=0x40)continue;int rank=11;
                 for(size_t n=0;n<std::min<size_t>(5,labels.size());++n)if(labels[n]==context.roadNetworks[cell]){rank=int(n);break;}
                 if(rank<best){best=rank;selected=std::make_pair(int16_t(x),int16_t(y));}}

@@ -1939,7 +1939,11 @@ void authored(){
             b.roadX=6;b.roadY=5;roads.roadNetworks[first]=1;roads.roadNetworks[second]=2;
             const auto savedRoad=originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0);
             need(savedRoad.state&&savedRoad.state->destinationX==6&&savedRoad.state->destinationY==5,
-                 "Watchtower starts its road search at the saved owner road, even when the footprint has a better-ranked neighbor");}
+                 "Watchtower starts its road search at the saved owner road, even when the footprint has a better-ranked neighbor");
+            auto house=b;house.type=6;(*roads.buildings)[10]=house;roads.buildingOwners[second]=10;
+            need(!originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0).state,"strict road search refuses an unbound type-6 house virtual");
+            roads.house6RoadVirtualHypothesis=true;
+            need(originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0).state.has_value(),"labelled type-6 house road hypothesis allows the query");}
         context.figures[watch.slot]=watch;
         const auto wrapped=originalFigureFirstUpdate(watch,refs,&context,0xc0);
         need(wrapped.state&&wrapped.state->frame==0&&wrapped.state->progress==3,

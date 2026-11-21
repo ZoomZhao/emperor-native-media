@@ -15,13 +15,15 @@ decision.
 
 ## Current blocker and next step
 
-Both gate refusals reproduce before the flame fix. Zoom3 refuses an unbound
-ranked-road premise from `(31,37)`; diagnose it and the zoom2 trader branch.
+Both gate refusals reproduce before the flame fix. Zoom3's ranked-road query
+encounters a type-6 house; test the hypothesis below and diagnose zoom2's trader.
 The next recorded mismatch is zoom2/zoom3 N = 639–700: the original has an
 extra trader and two followers. Xiang1 N = 800 differs in ruin slots and links.
 
 ## Open hypotheses
 
+- `house6-road-virtual`: type 6 shares type 7's road virtual; the house at
+  `(32,38)` downgraded in place. Trace `0x4BA580`/`0x4BA370` to verify.
 - `flame-speed3-clock-eligible`: speed-3 flames advance on each update;
   original flag was set at N = 638–643. Trace flag timing over longer runs.
 - `farmer-host-clock-elapsed`: per-allocation host clock; verify rate/epoch.
