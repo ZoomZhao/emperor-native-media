@@ -4,7 +4,8 @@ Stage 1/2: **59/59 recorded**, **56/59 default**; zoom2 N = 32, 50 and 100
 vary with the unrecorded clock. Stage 3 baseline N = 1000: **0/6**.
 
 - zoom1, xiang3: match through N = 800.
-- zoom2, zoom3: match N = 625, differ N = 637; N = 631 running.
+- zoom2: matches N = 625, differs N = 631; N = 627/628 running.
+- zoom3: matches N = 625, differs N = 637; N = 631 running.
 - xiang1: N = 637 matches; N = 638 differs.
 - xiang2: N = 102 differs after an unmodeled player Accept choice.
 
@@ -15,8 +16,8 @@ expectation awaits a user decision.
 
 ## Current blocker and next step
 
-Find the first trader-figure divergence in N = 626–637. Both N = 631
-references and a zoom2 trader trace are running. Watchtower departure now queries
+Find the first trader-figure divergence in N = 626–631. N = 627/628
+references and original trader-decision probes are running. Watchtower departure now queries
 from the saved road (`0x4D3C36`–`0x4D3C6F`); N = 570/571 confirms the fix.
 
 ## Open hypotheses
