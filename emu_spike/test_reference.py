@@ -1,6 +1,7 @@
 """Tests for the reference run's timeout and save boundaries."""
 
 import time
+import json
 import tempfile
 import unittest
 import subprocess
@@ -88,6 +89,40 @@ class ReferenceRunTests(unittest.TestCase):
             (run_dir / "run.log").write_text(log +
                 "DIALOG_CHOICE update=102 message=225 record=1 choice=accept-cash-gift\n"
                 "DIALOG_CHOICE update=108 message=225 record=0 choice=accept-cash-gift\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
+
+    def test_zoom2_late_notice_policy_and_validation(self):
+        script = Path(__file__).with_name("scripts") / "reference.py"
+        spec = importlib.util.spec_from_file_location("reference_recipe_late_notice", script)
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            inputs = out / "inputs.json"
+            inputs.write_text('{"events": []}')
+            recipe.add_dialog_policy(inputs, "zoom2")
+            events = json.loads(inputs.read_text())["events"]
+            self.assertIn({"mode": 5, "updates": 1632, "stable_ms": 1000,
+                           "click": [763, 738], "choice": "ok", "message": 224,
+                           "record": 0}, events)
+            exp = {"name": "zoom2_n1632", "updates": 1632, "player": "test",
+                   "original": "source.sav", "save": "n1632"}
+            run = out / "exp_zoom2_n1632"
+            save = run / "fs" / "save" / "test" / "n1632.sav"
+            save.parent.mkdir(parents=True)
+            save.write_bytes(b"save")
+            numbers = [1, 2, 3] + list(range(10, 1633, 10))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n" +
+                   "MARKET_CLOCK_LOG complete=1\n" +
+                   "".join("UPDATE %d wall=0 guest_ms=0\n" % n for n in numbers) +
+                   "EXP zoom2_n1632 stop=reached 1632 city updates\n" +
+                   "DIALOG_CHOICE update=816 message=224 record=0 choice=permit-emissary\n" +
+                   "DIALOG_CHOICE update=816 message=225 record=0 choice=accept-cash-gift\n")
+            (run / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (run / "run.log").write_text(log +
+                "DIALOG_CHOICE update=1632 message=224 record=0 choice=ok\n")
             self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
 
     def test_reference_comparison_checks_guest_time_as_well_as_bytes(self):
@@ -310,6 +345,22 @@ class ReferenceRunTests(unittest.TestCase):
         m.message = 13
         script.poll(m)
         self.assertIn("DIALOG_CHOICE update=102 message=12 record=3 choice=decline", messages)
+
+    def test_open_dialog_is_logged_once_without_a_choice(self):
+        log = []
+        m = SimpleNamespace(screen_updates=1, update_count=1631, message=12,
+                            now_ms=lambda: 100, log=log.append, read_u8=lambda _: 5)
+        m.read_u32 = lambda addr: m.message if addr == 0x10BF504 else 3
+        script = scripted_input.InputScript(events=[])
+        script.poll(m)
+        script.poll(m)
+        m.message = 13
+        script.poll(m)
+        self.assertEqual([line for line in log if line.startswith("UI_MODE ")],
+                         ["UI_MODE update=1631 mode=5"])
+        self.assertEqual([line for line in log if line.startswith("DIALOG_OPEN ")], [
+            "DIALOG_OPEN update=1631 message=12 record=3",
+            "DIALOG_OPEN update=1631 message=13 record=3"])
 
     def test_choice_waits_for_current_dialog_to_settle(self):
         script = scripted_input.InputScript(events=[{"mode": 5, "choice": "accept",

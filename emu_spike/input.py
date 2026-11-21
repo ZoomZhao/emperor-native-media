@@ -86,6 +86,8 @@ class InputScript:
         self.mouse_buttons = 0
         self.pending = []  # (guest_ms, callable)
         self.dialog_pending = None
+        self.observed_dialog = None
+        self.observed_mode = None
         self.fired = 0
 
     # ------------------------------------------------------------ delivery
@@ -180,6 +182,19 @@ class InputScript:
             self._poll_logged = True
             m.log("INPUT poll started (%d events)" % len(self.events))
         now = m.now_ms()
+        if getattr(m, "update_count", 0):
+            mode = m.read_u8(0x10DE045)
+            if mode != self.observed_mode:
+                m.log("UI_MODE update=%d mode=%d" % (m.update_count, mode))
+                self.observed_mode = mode
+            if mode == 5:
+                dialog = (m.read_u32(0x10BF504), m.read_u32(0x1192B24))
+                if dialog != self.observed_dialog:
+                    m.log("DIALOG_OPEN update=%d message=%d record=%d" % (
+                        m.update_count, *dialog))
+                    self.observed_dialog = dialog
+            else:
+                self.observed_dialog = None
         if self.dialog_pending is not None:
             update, message, record, choice = self.dialog_pending
             if (m.read_u8(0x10DE045) != 5 or m.read_u32(0x10BF504) != message or
