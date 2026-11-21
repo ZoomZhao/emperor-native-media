@@ -16,7 +16,7 @@ Release 1,000-update and full-year gates: **6/6**. Figure-scene passes in Releas
 
 ## Current blocker and next step
 
-All recorded Stage 1–3 checkpoints pass; no recorded divergence remains observed in this corpus. Default-clock zoom2 first differs at N=32 and zoom3 fails N=400. The N=949 harvest callback matches through N=1000; later loaded-farmer cargo return remains unmodeled. The 1,000- and 9,792-update gates are 6/6 and Release playback passes. Full trace and hypotheses: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
+All recorded Stage 1–3 checkpoints pass; no recorded divergence remains observed in this corpus. Default-clock zoom2 first differs at N=32; zoom3 next fails at N=400. Both clock sites call `766DA0` / `GetSystemTimeAsFileTime`. The reference clock depends on guest instruction and sleep history, including startup and UI work absent from port state; update count does not determine the sampled values in the current port. No exact default model has been established. Next: reproduce that execution history or supply recorded clock inputs; do not fit a per-save clock. The N=949 harvest callback matches through N=1000; later loaded-farmer cargo return remains unmodeled. The 1,000- and 9,792-update gates are 6/6 and Release playback passes. Evidence: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
 
 ## Open hypotheses
 
