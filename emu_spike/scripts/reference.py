@@ -69,7 +69,10 @@ def add_dialog_policy(script, save):
         # The original pauses at 963; the reloaded N=800 checkpoint encounters
         # message 220, slot 0 after 163 more updates.
         "xiang3": [(960, "ok", 763, 220, 0)],
-        "zoom2": [(816, "permit-emissary", 140), (816, "accept-cash-gift", 140, 225)],
+        # HYPOTHESIS(dialog-choice-policy): the N=1632 message follows a
+        # REQUEST update, like the observed zoom3 message-224 OK notice.
+        "zoom2": [(816, "permit-emissary", 140), (816, "accept-cash-gift", 140, 225),
+                  (1632, "ok", 763, 224, 0)],
         "zoom3": [(816, "ok", 763)],
     }
     data["events"].extend(choice(*event) for event in later.get(save, ()))
@@ -88,6 +91,8 @@ def validate_results(out, experiments, check_dialogs=True):
         target = "stop=reached %d city updates" % exp["updates"]
         if target not in log:
             raise RuntimeError("%s did not reach its update target" % exp["name"])
+        if log.splitlines().count("MARKET_CLOCK_LOG complete=1") != 1:
+            raise RuntimeError("%s has an incomplete market-clock log" % exp["name"])
         clocks = re.findall(r"^UPDATE (\d+) wall=[\d.]+ guest_ms=(\d+)$", log, re.M)
         expected_clocks = [n for n in range(1, exp["updates"] + 1) if n <= 3 or n % 10 == 0]
         if [int(number) for number, _ in clocks] != expected_clocks:
@@ -111,8 +116,9 @@ def validate_results(out, experiments, check_dialogs=True):
                 "xiang1": ["ok"] + (["ok"] if exp["updates"] >= 638 else []),
                 "xiang2": ["accept-cash-gift", "accept-cash-gift"],
                 "xiang3": ["ok"] if exp["updates"] >= 963 else [],
-                "zoom2": (["permit-emissary", "accept-cash-gift"]
-                          if exp["updates"] >= 816 else []),
+                "zoom2": ((["permit-emissary", "accept-cash-gift"]
+                           if exp["updates"] >= 816 else []) +
+                          (["ok"] if exp["updates"] >= 1632 else [])),
                 "zoom3": ["ok"] + (["ok"] if exp["updates"] >= 816 else []),
             }.get(save, [])
             observed = re.findall(r"^DIALOG_CHOICE .* choice=(\S+)$", log, re.M)
@@ -130,9 +136,11 @@ def validate_results(out, experiments, check_dialogs=True):
                            ("108", "225", "0", "accept-cash-gift")],
                 "xiang3": ([("963", "220", "0", "ok")]
                            if exp["updates"] >= 963 else []),
-                "zoom2": ([("816", "224", "0", "permit-emissary"),
-                           ("816", "225", "0", "accept-cash-gift")]
-                          if exp["updates"] >= 816 else []),
+                "zoom2": (([("816", "224", "0", "permit-emissary"),
+                            ("816", "225", "0", "accept-cash-gift")]
+                           if exp["updates"] >= 816 else []) +
+                          ([("1632", "224", "0", "ok")]
+                           if exp["updates"] >= 1632 else [])),
                 "zoom3": ([("24", "224", "0", "ok")] +
                           ([("816", "224", "0", "ok")]
                            if exp["updates"] >= 816 else [])),
@@ -153,6 +161,11 @@ def farmer_clocks(save_path):
     return re.findall(r"^FARM_CLOCK update=\d+ address=[0-9a-f]+ value=\d+$", log, re.M)
 
 
+def market_clocks(save_path):
+    log = (save_path.parents[3] / "run.log").read_text(encoding="utf-8", errors="replace")
+    return re.findall(r"^MARKET_CLOCK(?:_LOG complete=1| update=\d+ address=[0-9a-f]+ value=\d+)$", log, re.M)
+
+
 def dialog_choices(save_path):
     log = (save_path.parents[3] / "run.log").read_text(encoding="utf-8", errors="replace")
     return re.findall(r"^DIALOG_CHOICE .+$", log, re.M)
@@ -168,6 +181,8 @@ def compare_results(baseline, current, variant):
             raise RuntimeError("update-clock mismatch in %s: %s" % (variant, experiment))
         if farmer_clocks(path) != farmer_clocks(current[experiment]):
             raise RuntimeError("farmer-clock mismatch in %s: %s" % (variant, experiment))
+        if market_clocks(path) != market_clocks(current[experiment]):
+            raise RuntimeError("market-clock mismatch in %s: %s" % (variant, experiment))
         if dialog_choices(path) != dialog_choices(current[experiment]):
             raise RuntimeError("dialog-choice mismatch in %s: %s" % (variant, experiment))
 

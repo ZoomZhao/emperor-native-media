@@ -12,15 +12,17 @@ Stage pass requires every checkpoint. Cells are recorded/default; P = pass, F = 
 | xiang3 | P/P | P/P | P/P |
 
 Stage 3 **6/6 recorded, 4/6 default** (30/30, 24/30 checkpoints); Stage 1 **6/6, 6/6**; Stage 2 **6/6, 5/6**. The 59-reference Stage 1/2 corpus is 59/59 recorded, 56/59 default. Older unlabeled acknowledgments use byte-identical labeled probes; zoom3 recorded Stage 3 uses byte-identical Market-clock probe inputs. The pre-change table was Stage 3 1/6, 1/6 and did not replay choices.
+Stage 4 checkpoints are **N = 2000, 4000, 6000, 8000, 9792**; a save passes only if every checkpoint matches under recorded-input replay. Score pending: zoom1 N=2000, N=4000 and N=6000 pass recorded/default; N=2000 repeat/probe/load SAVs and inputs match. Zoom2 N=2000 is blocked.
 Release 1,000-update and full-year gates: **6/6**. Figure-scene passes in Release and UBSan with saved stall parents and original-derived callback expectations.
 
 ## Current blocker and next step
 
 All recorded Stage 1–3 checkpoints pass; no recorded divergence remains observed in this corpus. Default-clock zoom2 first differs at N=32; zoom3 next fails at N=400. Both clock sites call `766DA0` / `GetSystemTimeAsFileTime`. The reference clock depends on guest instruction and sleep history, including startup and UI work absent from port state; update count does not determine the sampled values in the current port. No exact default model has been established. Next: reproduce that execution history or supply recorded clock inputs; do not fit a per-save clock. The N=949 harvest callback matches through N=1000; later loaded-farmer cargo return remains unmodeled. The 1,000- and 9,792-update gates are 6/6 and Release playback passes. Evidence: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
+Stage 4 in progress on `wip/stage4-crop-reset` (uncommitted to main: it fixes the zoom2 N=1632 crop reset at 4C173C but drops the full-year gate to 4/6 at returning harvest farmers, action 13). Next divergence there: zoom2 N=1632 random state three draws behind in monthly event setup (498F72/499227/499244, scenario record 7).
 
 ## Open hypotheses
 
-- `dialog-ok-no-state-effect`: N=77/N=24 byte-identical probes show no changes to watched event/financial state; trace later acknowledgments.
+- `dialog-ok-no-state-effect`: N=77/N=24 byte-identical probes show no changes to watched event/financial state; trace the zoom2 N=1632 acknowledgment.
 - `dialog-tribute-queue-index`: manager records 1 then 0 select pending event slots 9 then 10; trace other queue shapes.
 - `gift-emissary-ui-manager`: observed cash-gift event states and ledger are modeled; trace unbound UI-manager behavior and other relation branches.
 - `seasonal-health-no-outbreak`: zoom1/xiang2 byte-identical probes show the N=867 check draws and returns false; bind cached metric and trace outbreak branch.

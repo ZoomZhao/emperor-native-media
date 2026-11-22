@@ -154,6 +154,8 @@ def probe_city_update(m, addr):
         m.uc.emu_stop()
         return
     m.update_count += 1
+    if m.update_count == 1:
+        m.log("MARKET_CLOCK_LOG complete=1")
     now = time.time()
     m.update_times.append((m.update_count, now, m.now_ms()))
     if m.update_count <= 3 or m.update_count % 10 == 0:
@@ -165,6 +167,13 @@ def probe_farmer_clock(m, addr):
     """Record the original's time input, not a value inferred from the save."""
     if m.update_count:
         m.log("FARM_CLOCK update=%d address=%x value=%d" % (
+            m.update_count, addr, m.get_reg(UC_X86_REG_EAX)))
+
+
+def probe_market_clock(m, addr):
+    """Record the Market's host-clock input for replay."""
+    if m.update_count:
+        m.log("MARKET_CLOCK update=%d address=%08x value=%d" % (
             m.update_count, addr, m.get_reg(UC_X86_REG_EAX)))
 
 
@@ -461,11 +470,13 @@ def main():
             m.add_probe(0x52B1C8, _named_probe("LEFT-EDGE"))
             m.add_probe(0x52B1EB, _named_probe("RIGHT-EDGE"))
         if args.extra_probe is not None:
-            if args.extra_probe in m.probes or args.extra_probe == 0x5371A0:
+            if args.extra_probe in m.probes or args.extra_probe in (
+                    0x5371A0, 0x546A45, 0x4C38C2, 0x4C3B8C):
                 ap.error("--extra-probe overlaps an existing probe")
             m.add_probe(args.extra_probe, lambda machine, address: None)
         for addr in (0x4C38C2, 0x4C3B8C):
             m.add_probe(addr, probe_farmer_clock)
+        m.add_probe(0x546A45, probe_market_clock)
         m.add_probe(0x5371A0, probe_city_update)
         m.max_frames = args.frames
         m.deadline = time.time() + args.seconds
