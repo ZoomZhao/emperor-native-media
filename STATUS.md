@@ -5,14 +5,14 @@ Stages 1–3 each pass **6/6 recorded**. Default-clock scores are **6/6, 5/6, 4/
 Stage 4 requires a match at **N = 2000, 4000, 6000, 8000, 9792**. At N=2000 the score is **6/6 recorded and 4/6 default**, up from 5/6 recorded. The zoom3 default corpus replay differed in farmer variants. The full Stage 4 score is pending.
 - zoom1 N=9792 now matches in both modes after the annual statistics fix; repeat verification of that reference is pending.
 - zoom2 matches recorded at N=1632, 1704, 2000, 2021, 2217, 3000 and 4000. The new intermediate probes have matching input prefixes; repeat/probe/load SAV reproduction remains pending. N=3000 default differs in one farmer variant; N=4000 default matched in one run. Later checkpoints are pending.
-- zoom3 matches at N=2000, 4000 and 6000 recorded; N=4000 and 6000 default differ in farmer variants. N=8000 blocks in both modes at update 7134 on projectile collision slot 1350 type 54 action 0. The N=6000/8000 references still need repeat verification.
-- xiang1 now matches N=4000, 5000, 6000 and 8000 in both modes after binding the annual statistics flag. N=5000, 6000 and 8000 repeat verification is pending. N=9792 needs rescoring; its earlier labor mismatch predates this fix. xiang2 matches N=4000, 6000 and 8000 in both modes; xiang3 matches N=2000. Xiang2 N=4000, 6000 and 8000 still need repeat verification; N=9792 is available for scoring.
+- zoom3 matches at N=2000, 4000 and 6000 recorded; N=4000 and 6000 default differ in farmer variants. N=8000 blocks in both modes on baseline and candidate at update 7134 on projectile collision slot 1350 type 54 action 0. The N=6000/8000 references still need repeat verification.
+- xiang1 now matches N=4000, 5000, 6000, 8000 and 9792 in both modes after binding the annual statistics flag. N=5000, 6000, 8000 and 9792 repeat verification is pending. xiang2 matches N=4000, 6000, 8000 and 9792 in both modes with the candidate. Xiang3 matches N=2000. Xiang2 N=9792 baseline differed only on pending statistics in both modes; later reference repeat verification remains pending.
 
 Release progress gates pass **6/6 at N=1000 and N=9792** with the annual statistics fix. Release playback and focused tests pass; all 178 prior checkpoint outcomes are preserved.
 
 ## Next divergence
 
-The annual 590DE0 write now arms Population7 statisticsPending; xiang1 N=6000 matches in both modes. The next first divergence is not yet determined: rescore xiang1 N=9792 and prior Stage 4 passes. The first canonical xiang1 N=5000 SAV matches both modes and its input/clock prefix agrees with N=6000; repeat/probe/load checking is running. Xiang3 has no measured checkpoint after N=2000; zoom2 N=6000 is unavailable. Zoom3 N=8000 refuses at update 7134. The full Stage 4 score remains pending.
+The annual 590DE0 write now arms Population7 statisticsPending; xiang1 N=6000 matches in both modes. The next observed unresolved interruption is the zoom3 projectile refusal at update 7134; earlier available Stage 4 passes are preserved. The first canonical xiang1 N=5000 SAV matches both modes and its input/clock prefix agrees with N=6000; repeat/probe/load checking is running. Xiang3 has no measured checkpoint after N=2000; zoom2 N=6000 is unavailable. The full Stage 4 score remains pending.
 
 ## Open hypotheses
 
