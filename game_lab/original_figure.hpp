@@ -5,6 +5,7 @@
 #include "../file_io/include/city19_empire2_layout.hpp"
 #include "../file_io/include/city19_empire_grid15_layout.hpp"
 #include "../file_io/include/city19_later7_layout.hpp"
+#include <memory>
 #include <sstream>
 
 namespace game_lab {

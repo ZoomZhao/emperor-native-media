@@ -352,6 +352,10 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
 // overlapping common5/data1 fields before another building operation or publish.
 // Wire positions are427430/517410/51C3A0, shared with the existing link readers.
 inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
+    if(city.buildingContext){auto& delta=city.figures.harvestProductionDelta;
+        if(delta)for(const auto& item:*delta){if(item.first>=36)return "harvest_production_resource";
+            auto& count=city.buildingContext->dispatchedProduction[item.first];count=originalBuildingAdd32(count,originalBuildingI32(item.second));}
+        delta.reset();}
     for(auto& entry:city.buildings){auto& s=entry.second.state;
         if(!city.figures.buildings||!city.figures.buildings->count(entry.first))return "combined_building_link_required";
         const auto& link=city.figures.buildings->at(entry.first);
@@ -950,6 +954,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 if(out.refusal.empty())out.refusal=originalKernelAuthorityIssue(*city);
                 if(out.refusal.empty())out.refusal=originalCombinedAfterFigures(*city,out.lastUpdateOrder);
                 if(!out.refusal.empty()){out.refusedUpdate=out.updates+1;out.lastPass={};return out;}
+                out.lastPass.context->harvestProductionDelta.reset();
                 for(const auto& p:scene.placed){const auto& b=city->buildings.at(p.footprint.slot).state;
                     if((b.inputs.alive==1||b.inputs.alive==3)&&b.building.type!=161)
                         out.buildingSelections[p.footprint.slot]=b.building;}}

@@ -125,6 +125,103 @@ class ReferenceRunTests(unittest.TestCase):
                 "DIALOG_CHOICE update=1632 message=224 record=0 choice=ok\n")
             self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
 
+    def test_xiang1_late_notice_policy_and_validation(self):
+        script = Path(__file__).with_name("scripts") / "reference.py"
+        spec = importlib.util.spec_from_file_location("reference_recipe_xiang1_notice", script)
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            inputs = out / "inputs.json"
+            inputs.write_text('{"events": []}')
+            recipe.add_dialog_policy(inputs, "xiang1")
+            self.assertIn({"mode": 5, "updates": 2302, "stable_ms": 1000,
+                           "click": [763, 738], "choice": "ok", "message": 224,
+                           "record": 0}, json.loads(inputs.read_text())["events"])
+            exp = {"name": "xiang1_n2302", "updates": 2302, "player": "test",
+                   "original": "source.sav", "save": "n2302"}
+            run = out / "exp_xiang1_n2302"
+            save = run / "fs" / "save" / "test" / "n2302.sav"
+            save.parent.mkdir(parents=True)
+            save.write_bytes(b"save")
+            numbers = [1, 2, 3] + list(range(10, 2303, 10))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\nMARKET_CLOCK_LOG complete=1\n" +
+                   "".join("UPDATE %d wall=0 guest_ms=0\n" % n for n in numbers) +
+                   "EXP xiang1_n2302 stop=reached 2302 city updates\n" +
+                   "DIALOG_CHOICE update=77 message=220 record=0 choice=ok\n" +
+                   "DIALOG_CHOICE update=638 message=220 record=1 choice=ok\n")
+            (run / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (run / "run.log").write_text(log +
+                "DIALOG_CHOICE update=2302 message=224 record=0 choice=ok\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
+
+    def test_xiang3_second_notice_policy_and_validation(self):
+        script = Path(__file__).with_name("scripts") / "reference.py"
+        spec = importlib.util.spec_from_file_location("reference_recipe_xiang3_notice", script)
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            inputs = out / "inputs.json"
+            inputs.write_text('{"events": []}')
+            recipe.add_dialog_policy(inputs, "xiang3")
+            events = json.loads(inputs.read_text())["events"]
+            self.assertIn({"mode": 5, "updates": 1269, "stable_ms": 1000,
+                           "click": [763, 738], "choice": "ok", "message": 220,
+                           "record": 0}, events)
+            exp = {"name": "xiang3_n1269", "updates": 1269, "player": "test",
+                   "original": "source.sav", "save": "n1269"}
+            run = out / "exp_xiang3_n1269"
+            save = run / "fs" / "save" / "test" / "n1269.sav"
+            save.parent.mkdir(parents=True)
+            save.write_bytes(b"save")
+            numbers = [1, 2, 3] + list(range(10, 1270, 10))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\nMARKET_CLOCK_LOG complete=1\n" +
+                   "".join("UPDATE %d wall=0 guest_ms=0\n" % n for n in numbers) +
+                   "EXP xiang3_n1269 stop=reached 1269 city updates\n" +
+                   "DIALOG_CHOICE update=963 message=220 record=0 choice=ok\n")
+            (run / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (run / "run.log").write_text(log +
+                "DIALOG_CHOICE update=1269 message=220 record=0 choice=ok\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
+
+    def test_zoom3_late_notice_policy_and_validation(self):
+        script = Path(__file__).with_name("scripts") / "reference.py"
+        spec = importlib.util.spec_from_file_location("reference_recipe_zoom3_notice", script)
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            inputs = out / "inputs.json"
+            inputs.write_text('{"events": []}')
+            recipe.add_dialog_policy(inputs, "zoom3")
+            events = json.loads(inputs.read_text())["events"]
+            self.assertIn({"mode": 5, "updates": 3086, "stable_ms": 1000,
+                           "click": [763, 738], "choice": "ok", "message": 224,
+                           "record": 0}, events)
+            exp = {"name": "zoom3_n3086", "updates": 3086, "player": "test",
+                   "original": "source.sav", "save": "n3086"}
+            run = out / "exp_zoom3_n3086"
+            save = run / "fs" / "save" / "test" / "n3086.sav"
+            save.parent.mkdir(parents=True)
+            save.write_bytes(b"save")
+            numbers = [1, 2, 3] + list(range(10, 3087, 10))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\nMARKET_CLOCK_LOG complete=1\n" +
+                   "".join("UPDATE %d wall=0 guest_ms=0\n" % n for n in numbers) +
+                   "EXP zoom3_n3086 stop=reached 3086 city updates\n" +
+                   "DIALOG_CHOICE update=24 message=224 record=0 choice=ok\n" +
+                   "DIALOG_CHOICE update=816 message=224 record=0 choice=ok\n")
+            (run / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (run / "run.log").write_text(log +
+                "DIALOG_CHOICE update=3086 message=224 record=0 choice=ok\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
+
     def test_reference_comparison_checks_guest_time_as_well_as_bytes(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
         spec = importlib.util.spec_from_file_location("reference_recipe_compare", script)
