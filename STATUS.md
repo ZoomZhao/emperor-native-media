@@ -1,33 +1,21 @@
 # Status — ORIGINAL CITY FIDELITY
 
-Stage pass requires every checkpoint. Cells are recorded/default; P = pass, F = fail, B = blocked.
+Stages 1–3: **6/6 recorded** each; default **6/6, 5/6, 4/6**. All checkpoints in a stage must match. The candidate passes 89/89 recorded and 80/89 default references. Labeled dialog and Market probes reproduce older references.
 
-| Save | Stage 1 | Stage 2 | Stage 3 |
-|---|---|---|---|
-| zoom1 | P/P | P/P | P/P |
-| zoom2 | P/P | P/F | P/F |
-| zoom3 | P/P | P/P | P/F |
-| xiang1 | P/P | P/P | P/P |
-| xiang2 | P/P | P/P | P/P |
-| xiang3 | P/P | P/P | P/P |
+Stage 4: **N = 2000, 4000, 6000, 8000, 9792**; all checkpoints must match. Score pending (at most 3/6): zoom1 N=9792 mismatches labor statistics; zoom2 N=2000 refuses at N=1670; zoom3 N=2000 mismatches; all xiang saves pass N=2000 recorded, later xiang checkpoints pending. Zoom1 N=2000 repeat/probe/load SAVs and inputs match.
 
-Stage 3 **6/6 recorded, 4/6 default** (30/30, 24/30 checkpoints); Stage 1 **6/6, 6/6**; Stage 2 **6/6, 5/6**. The 59-reference Stage 1/2 corpus is 59/59 recorded, 56/59 default. Older unlabeled acknowledgments use byte-identical labeled probes; zoom3 recorded Stage 3 uses byte-identical Market-clock probe inputs. The pre-change table was Stage 3 1/6, 1/6 and did not replay choices.
-Stage 4 checkpoints are **N = 2000, 4000, 6000, 8000, 9792**; a save passes only if every checkpoint matches under recorded-input replay. Score pending: zoom1 N=2000, N=4000 and N=6000 pass recorded/default; N=2000 repeat/probe/load SAVs and inputs match. Zoom2 N=2000 is blocked.
-Release 1,000-update and full-year gates: **6/6**. Figure-scene passes in Release and UBSan with saved stall parents and original-derived callback expectations.
+Release gates: **6/6 at N=1000; 4/6 at N=9792** (baseline 6/6). Focused building and playback tests pass. Full-year refusals: zoom2 N=1670, zoom3 N=6566, both returning harvest farmers.
 
-## Current blocker and next step
+## Current blocker
 
-All recorded Stage 1–3 checkpoints pass; no recorded divergence remains observed in this corpus. Default-clock zoom2 first differs at N=32; zoom3 next fails at N=400. Both clock sites call `766DA0` / `GetSystemTimeAsFileTime`. The reference clock depends on guest instruction and sleep history, including startup and UI work absent from port state; update count does not determine the sampled values in the current port. No exact default model has been established. Next: reproduce that execution history or supply recorded clock inputs; do not fit a per-save clock. The N=949 harvest callback matches through N=1000; later loaded-farmer cargo return remains unmodeled. The 1,000- and 9,792-update gates are 6/6 and Release playback passes. Evidence: [SAV.md](docs/SAV.md#original-city-fidelity-dialog-replay-and-open-hypotheses).
-Stage 4 in progress on `wip/stage4-crop-reset` (uncommitted to main: it fixes the zoom2 N=1632 crop reset at 4C173C but drops the full-year gate to 4/6 at returning harvest farmers, action 13). Next divergence there: zoom2 N=1632 random state three draws behind in monthly event setup (498F72/499227/499244, scenario record 7).
+Before the latest reset, zoom3 N=1630 matched after a two-food Market pickup fix (546590–5C9); N=2000 still mismatches. Zoom2 N=1631 matched; at N=1632 the 4C173C crop reset and 4C1759–5D linked-figure writes are fixed from a byte-identical probe. Random state remains three draws behind: a reproducible probe observed 498F72/499227/499244 in event setup; saved type-26 record 7 changes at this boundary. Bind event state and draws next. N=1704 now refuses at N=1670 on a returning farmer. New zoom3 N=3086 and xiang3 N=1269 notices were acknowledged and logged; xiang1 N=2302 notice policy added but unverified. Verify callback effects. Earlier fixes cover farmer return/deposit (4C2BCA/4C2E97/4CCB37) and Music School service 96→32 (48B710–72A).
 
 ## Open hypotheses
 
-- `dialog-ok-no-state-effect`: N=77/N=24 byte-identical probes show no changes to watched event/financial state; trace the zoom2 N=1632 acknowledgment.
-- `dialog-tribute-queue-index`: manager records 1 then 0 select pending event slots 9 then 10; trace other queue shapes.
-- `gift-emissary-ui-manager`: observed cash-gift event states and ledger are modeled; trace unbound UI-manager behavior and other relation branches.
-- `seasonal-health-no-outbreak`: zoom1/xiang2 byte-identical probes show the N=867 check draws and returns false; bind cached metric and trace outbreak branch.
-- `harvest-yield-host-rounding`: host arithmetic matches observed x87 yields; verify boundary values where host and x87 precision may differ. Strict callers can refuse.
-- `harvest-festival-static`: saved Festival4 harvest mode is unchanged during replay; trace festival transitions. Strict callers can refuse.
-- `scene-original-callback-aggregate`: farmer wait 4CC725/4CC936, inspector road 4CD41A and entertainer return 48B9B0/51D31B explain stale rows in A/B runs; verify the scene-only timeline in the EXE.
-- `pheasant-herd-late-timeline`: 0ec49bc matches 59F48D..496; source 3 refuses at N525 slot 285; seeded N500 changes from three old-branch draws to zero. Verify the later sequence in the EXE.
-- Other primary-path hypotheses, evidence and verification are retained in [SAV.md](docs/SAV.md#open-primary-path-hypotheses), including house lifecycle, host clocks, trader routing, animal allocation and stall transfer assumptions.
+- `stall-food-two-category-split`: 400/500 requests yield two 200-unit foods; verify other grades and imbalanced stocks.
+- `dialog-choice-policy`, `dialog-ok-no-state-effect`, `dialog-tribute-queue-index`, `gift-emissary-ui-manager`: observed probes/ledgers support earlier choices; trace zoom3 N=3086, xiang3 N=1269, xiang1 N=2302 acknowledgments and other callbacks/queues.
+- `rollover-monthly-events-empty`: contradicted by zoom2 N=1632 event initialization; bind the event and its three draws. Candidate reading: type-26 gift re-arms; verify its scheduling and state transitions.
+- `seasonal-health-no-outbreak`: N=867 probes draw and return false; trace outbreak and cached metric.
+- `harvest-yield-host-rounding`, `harvest-festival-static`: observed yields and saved festival mode match; verify x87 boundaries and transitions.
+- `scene-original-callback-aggregate`, `pheasant-herd-late-timeline`: cited scene callbacks and herd trace explain observed prefixes; verify later EXE timelines.
+- Further primary-path hypotheses, evidence and verification: [SAV.md](docs/SAV.md#open-primary-path-hypotheses).

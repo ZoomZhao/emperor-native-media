@@ -1172,7 +1172,18 @@ inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildi
         }
         ++c.cropDispatchCalls;return OriginalBuildingUpdateBlocker::None;}
     {const auto present=originalBuildingHookFigure(i.primaryFigure,19,s.building.slot,c);if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
-        if((!*present&&i.stock>99)||i.stock>399)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}
+        if((!*present&&i.stock>99)||i.stock>399){ // 4C5175..52B8, single crop hold.
+            if(!c.industryCarts||!*c.industryCarts)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+            if(!c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
+            const int debit=i.stock>=400?400:100;const int amount=i.upgrade?std::max(400,debit*4):debit;
+            i.upgrade=0;
+            const auto& road=c.poolHookRoadAccess->at(s.building.slot);
+            const auto allocated=originalBuildingAllocateService(c,19,i.faction,road.x,road.y,4);
+            if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;
+            if(*allocated){auto& f=c.figures->at(*allocated);f.action=6;f.subtype=19;
+                i.stock=originalBuildingSignedWord(uint16_t(i.stock-debit));f.owner=int16_t(s.building.slot);
+                i.primaryFigure=int16_t(*allocated);f.counter=30;f.amount=int16_t(amount);}
+        }}
     ++c.cropDispatchCalls;return OriginalBuildingUpdateBlocker::None;
 }
 //Per-type+20 targets are individually cited in SAV.md. Guarded service/Hunter
@@ -1596,9 +1607,9 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
     std::array<uint8_t,22> out{};
     std::array<std::array<uint8_t,29>,22> production{};
     std::array<int16_t,22> placeIDs{};
-    OriginalBuildingUpdateContext::Trade trade;
+    auto trade=std::make_unique<OriginalBuildingUpdateContext::Trade>();
     for(unsigned n=0;n<22;++n){if(!version(15))return std::nullopt;
-        auto& partner=trade.partners[n];
+        auto& partner=trade->partners[n];
         partner.relationTimers.resize(22);
         for(const auto& f:empire_grid15_pre){if(!take(f.bytes))return std::nullopt;const auto* p=data.data()+at-f.bytes;if(f.receiver_offset==5)out[n]=p[0];
             if(f.receiver_offset==5)partner.state=p[0];
@@ -1639,7 +1650,7 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
         const auto id=placeIDs[size_t(city->statistics->currentFaction)];if(id<0||size_t(id)>=places.size())return std::nullopt;
         const auto place=places[size_t(id)];city->empireProduction=std::array<bool,36>{};
         if(place.alive==1&&place.faction<22)for(auto resource:production[place.faction])if(resource<36)city->empireProduction->at(resource)=true;
-        city->trade=std::move(trade);}
+        city->trade=std::move(*trade);}
     return out;
 }
 inline OriginalBuildingUpdateBlocker originalBuildingUnavailableStep(OriginalBuildingUpdateContext& c){
@@ -2217,8 +2228,9 @@ inline std::optional<bool> originalBuildingCropHarvestMonth(uint16_t type,uint32
     return month==uint32_t(harvest[row]);
 }
 //4C1720, reached from 4BFF20 only for a live record whose harvest row
-//matches the month being closed. +1E8 is the industrial data block;
-//+6A is its harvest-flag word. Both halves are cleared.
+//matches the month being closed. +1E8 is the industrial data block.
+//4C1730/3C clear its flags and progress; 4C1740..175D also clears the
+//linked figure's counter and the field's reciprocal figure slot.
 inline OriginalBuildingUpdateBlocker originalBuildingResetHarvestedCrops(OriginalBuildingUpdateContext& c,uint32_t closedMonth){
     if(!c.buildingInputs||!c.buildings)return OriginalBuildingUpdateBlocker::MonthlyCity;
     for(auto& e:*c.buildingInputs){auto& i=e.second;if(i.alive!=1)continue;
@@ -2226,7 +2238,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingResetHarvestedCrops(Origina
         const auto harvest=originalBuildingCropHarvestMonth(type,closedMonth);if(!harvest)return OriginalBuildingUpdateBlocker::InvalidState;
         if(!*harvest)continue;
         if(!i.industry)return OriginalBuildingUpdateBlocker::MonthlyCity;
-        i.industry->at(0x6a-4)=0;i.industry->at(0x6b-4)=0;}
+        if(i.primaryFigure&&(i.primaryFigure<0||!c.figures||size_t(i.primaryFigure)>=c.figures->size()))return OriginalBuildingUpdateBlocker::MonthlyCity;
+        i.industry->at(0x6a-4)=i.industry->at(0x6b-4)=0;
+        i.industry->at(0)=i.industry->at(1)=0;
+        if(i.primaryFigure){c.figures->at(size_t(i.primaryFigure)).counter=0;i.primaryFigure=0;}}
     return OriginalBuildingUpdateBlocker::None;
 }
 //591130: unemployment sentiment contribution. 4F194B..4F1967 stores the
@@ -2532,7 +2547,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         // HYPOTHESIS(rollover-notice-sort-neutral): 547440 changes only unbound notice presentation state.
         // HYPOTHESIS(rollover-incoming-cargo-stable): 4EB850 leaves building incoming-cargo counts unchanged.
         *c.month=nextMonth;
-        // HYPOTHESIS(rollover-monthly-events-empty): 523740 and 491CF0 have no pending monthly event.
+        // HYPOTHESIS(rollover-monthly-events-empty): fallback omits 523740/491CF0.
+        // Contradicted by zoom2 N1632: 498F60/499150 event setup consumes
+        // three RNG draws. Bind its state and remove this fallback.
         if(nextMonth==1){
             if(!c.elapsedYears)return OriginalBuildingUpdateBlocker::MissingContext;
             *c.elapsedYears=originalBuildingAdd32(*c.elapsedYears,1); //4AC7DD..E5

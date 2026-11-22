@@ -36,7 +36,34 @@ OriginalCombinedProcessInputs combinedTestProcess(){
     p.soundEffectsEnabled=false;p.buildingEditMode=false;p.annualDemandResponseMode=2;
     p.cropDispatchModel=std::array<int32_t,14>{5,3,4,2,3,2,10,6,8,4,3,4,50,8};p.cropDispatchRadius=std::array<int32_t,2>{3,3};return p;
 }
+void marketPickupOddRoomTest(){
+    OriginalFigureUpdateContext c;c.buildings.emplace();c.goods.emplace();c.goods->policies.resize(3);
+    c.goods->policies[2].limit[28]=800;c.goods->warehouse[4]=400;c.goods->warehouse[5]=400;
+    OriginalFigureBuildingLink market;market.type=59;market.marketFoodPolicy=3;market.marketFoodGrade=1;market.storagePolicy=2;
+    market.marketStorage=std::vector<OriginalStorageCompartment>{{28,281,800}};c.buildings->emplace(32,market);
+    OriginalFigureBuildingLink source;source.type=53;source.storagePolicy=0;
+    source.storage=std::vector<OriginalStorageCompartment>{{4,400,400},{5,400,400}};c.buildings->emplace(31,source);
+    c.stallParents[33]=32;c.services.emplace();c.services->allocationSerial=1;c.speechCounters.emplace();c.speechCounts.emplace();
+    c.speechCounts->at(260)=1;c.marketClockReads=std::vector<uint32_t>{1,2,3,4};c.cellHeads.assign(51984,0);
+    OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;
+    buyer.threatDistance=buyer.herdTarget=buyer.herdDistance=UINT32_MAX;c.figures[10]=buyer;c.cellHeads[1000]=10;
+    c.freeSlots={1,2,3,4};for(size_t n:c.freeSlots)c.figures[n]=OriginalFigure{};
+    need(originalFigureMarketFoodPickup(buyer,c)==OriginalMarketPickup::Completed&&c.marketClockCursor==4&&
+        buyer.marketPickupAmounts[0]==400&&buyer.marketPickupSources[0]==31&&buyer.marketPickupCount==1&&
+        c.buildings->at(31).storage->at(0).amount==200&&c.buildings->at(31).storage->at(1).amount==200&&
+        c.goods->warehouse[4]==200&&c.goods->warehouse[5]==200&&c.allocationCount==4,
+        "five-load room selects two 200-unit foods and creates four companions");
+}
 void combinedAuthored(){
+    marketPickupOddRoomTest();
+    {OriginalCombinedState city;city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        city.figures.harvestProductionDelta=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>();
+        city.figures.harvestProductionDelta->emplace_back(5,57);
+        city.buildingContext->dispatchedProduction[5]=100;
+        need(originalCombinedSyncBuildings(city).empty()&&city.buildingContext->dispatchedProduction[5]==157&&
+             !city.figures.harvestProductionDelta,"harvest production commits once to the saved annual counter");
+        need(originalCombinedSyncBuildings(city).empty()&&city.buildingContext->dispatchedProduction[5]==157,
+             "repeated building sync does not duplicate harvest production");}
     {OriginalCombinedState c;c.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);c.buildingContext->labor.emplace();
         c.figures.services.emplace();c.figures.services->population.emplace();c.figures.services->population->lastArrival=10;
         c.buildingContext->labor->lastPopulationDelta=-3;
@@ -560,6 +587,14 @@ void combinedAuthored(){
     const auto harvestHome=originalFigureFirstUpdate(farmer,harvestRefs,&harvest);
     need(harvestHome.state&&harvestHome.state->action==9&&harvestHome.state->destinationX==4&&harvestHome.buildings->at(8).harvestFarmers==0,
         "combined exhausted harvest scan returns to owner road and debits harvest count");
+    farmer.traderSold=57;harvest.figures[2]=farmer;
+    const auto loadedHome=originalFigureFirstUpdate(farmer,harvestRefs,&harvest);
+    need(loadedHome.state&&loadedHome.state->action==13&&loadedHome.state->traderSold==57&&
+         loadedHome.state->destinationX==4&&loadedHome.buildings->at(8).harvestFarmers==0,
+        "loaded harvest farmer returns with cargo and debits its hold's worker count");
+    farmer.traderSold=-1;harvest.figures[2]=farmer;
+    const auto negativeHome=originalFigureFirstUpdate(farmer,harvestRefs,&harvest);
+    need(negativeHome.state&&negativeHome.state->action==9,"nonpositive harvest cargo uses empty return");
     auto released=supplier;released.alive=2;released.action=9;released.amount=0;released.home=0;carts.figures[2]=released;
     need(originalFigureRemoveArrivedWorker(released,carts)&&carts.buildings->at(8).secondaryFigures[0]==2,
         "combined supplier removal retains embedded6A until next hook validates the stale reference");
@@ -1318,6 +1353,14 @@ void authored(){
             need(entered.state&&entered.state->action==12&&entered.state->counter==25,"assigned harvest field starts the 25-update wait");
             context.terrain[100]|=0x100;const auto flooded=originalFigureFirstUpdate(arriving,refs,&context,0xc0);
             need(flooded.state&&flooded.state->counter==0,"flooded harvest field cancels the wait");context.terrain[100]&=~0x100u;}
+        {auto arriving=supplier;arriving.action=13;arriving.route=3;arriving.routeLength=0;arriving.routeCursor=0;arriving.direction=8;arriving.progress=20;
+            arriving.destinationX=arriving.x;arriving.destinationY=arriving.y;arriving.traderSold=57;arriving.stationary=2;context.figures[arriving.slot]=arriving;
+            context.goods.emplace();context.buildings->at(8).industryInput=0;context.buildings->at(8).harvestFarmers=1;
+            const auto returned=originalFigureFirstUpdate(arriving,refs,&context,0xc0);
+            need(returned.state&&returned.state->alive==2&&returned.buildings->at(8).industryInput==57&&returned.buildings->at(8).harvestFarmers==0&&
+                 returned.harvestProductionDelta&&*returned.harvestProductionDelta==std::vector<std::pair<uint8_t,uint32_t>>{{5,57}}&&context.buildings->at(8).industryInput==0,
+                 "loaded farmer arrival credits its hold and production without mutating the input");
+            context.goods.reset();}
         const auto delivered=originalFigureFirstUpdate(supplier,refs,&context,0x88);
         need(delivered.state&&delivered.state->action==6&&delivered.state->counter==0&&delivered.state->hidden==0&&
             delivered.buildings->at(9).primaryFigure==0&&delivered.buildings->at(9).cropDelivery->flags==0x143&&
@@ -2024,6 +2067,12 @@ void authored(){
         const auto schoolMoved=originalFigureFirstUpdate(schoolWalker,refs,&context,0xc0);
         need(schoolMoved.state&&schoolMoved.state->routePhase==1&&schoolMoved.state->progress==8&&schoolMoved.state->subX==101,
             "MusicSchool action8 uses model speed5 and advances its fractional phase");
+        {auto arriving=schoolWalker;arriving.delivery=10;arriving.direction=8;arriving.progress=20;arriving.routePhase=3;
+            arriving.routeLength=arriving.routeCursor=0;arriving.destinationX=arriving.x;arriving.destinationY=arriving.y;
+            context.figures[arriving.slot]=arriving;const auto delivered=originalFigureFirstUpdate(arriving,refs,&context,0xc0);
+            need(delivered.state&&delivered.state->alive==2&&delivered.buildings->at(10).entertainment->at(1)==32&&
+                context.buildings->at(10).entertainment->at(1)==16,
+                "musician arrival sets venue music to 32 without mutating the input");}
         auto removed=*finished.state;context.figures[school.slot]=removed;
         need(originalFigureRemoveArrivedWorker(removed,context)&&!removed.alive&&*context.buildings->at(9).delegatedCount==0,
             "MusicSchool removal decrements its owner count and unlinks before resetting the figure");
