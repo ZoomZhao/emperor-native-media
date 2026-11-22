@@ -140,6 +140,8 @@ class ReferenceRunTests(unittest.TestCase):
             self.assertIn({"mode": 5, "updates": 4437, "stable_ms": 1000,
                            "click": [763, 738], "choice": "ok", "message": 224,
                            "record": 0}, events)
+            self.assertIn({"mode": 66, "updates": 4896, "stable_ms": 1000,
+                           "click": [500, 640], "ui_choice": "proceed-victory"}, events)
             exp = {"name": "zoom2_n1632", "updates": 1632, "player": "test",
                    "original": "source.sav", "save": "n1632"}
             run = out / "exp_zoom2_n1632"
@@ -179,6 +181,24 @@ class ReferenceRunTests(unittest.TestCase):
             (late / "run.log").write_text(log +
                 "DIALOG_CHOICE update=4437 message=224 record=0 choice=ok\n")
             self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], late_save)
+
+            exp.update(name="zoom2_n4896", updates=4896, save="n4896")
+            victory = out / "exp_zoom2_n4896"
+            victory_save = victory / "fs" / "save" / "test" / "n4896.sav"
+            victory_save.parent.mkdir(parents=True)
+            victory_save.write_bytes(b"save")
+            clocks = "".join("UPDATE %d wall=0 guest_ms=0\n" % n
+                             for n in [1, 2, 3] + list(range(10, 4897, 10)))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n"
+                   "MARKET_CLOCK_LOG complete=1\n" + clocks +
+                   "EXP zoom2_n4896 stop=reached 4896 city updates\n" + choices +
+                   "DIALOG_CHOICE update=4437 message=224 record=0 choice=ok\n")
+            (victory / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "UI choices"):
+                recipe.validate_results(out, [exp])
+            (victory / "run.log").write_text(log +
+                "UI_CHOICE update=4896 mode=66 choice=proceed-victory\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], victory_save)
 
     def test_xiang1_late_notice_policy_and_validation(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
@@ -513,6 +533,22 @@ class ReferenceRunTests(unittest.TestCase):
         self.assertEqual([line for line in log if line.startswith("DIALOG_OPEN ")], [
             "DIALOG_OPEN update=1631 message=12 record=3",
             "DIALOG_OPEN update=1631 message=13 record=3"])
+
+    def test_ui_choice_is_logged_after_its_mode_changes(self):
+        log = []
+        m = SimpleNamespace(screen_updates=1, update_count=4896, mode=66, clock=0,
+                            now_ms=lambda: m.clock, log=log.append,
+                            read_u8=lambda _: m.mode, read_u32=lambda _: 0)
+        script = scripted_input.InputScript(events=[{"mode": 66, "updates": 4896,
+            "stable_ms": 1000, "ui_choice": "proceed-victory"}])
+        script.poll(m)
+        m.clock = 1000
+        script.poll(m)
+        self.assertTrue(script.events[0]["done"])
+        self.assertFalse(any(line.startswith("UI_CHOICE ") for line in log))
+        m.mode = 1
+        script.poll(m)
+        self.assertIn("UI_CHOICE update=4896 mode=66 choice=proceed-victory", log)
 
     def test_choice_waits_for_current_dialog_to_settle(self):
         script = scripted_input.InputScript(events=[{"mode": 5, "choice": "accept",

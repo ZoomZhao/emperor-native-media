@@ -53,6 +53,7 @@ def _make_event(spec):
         "message": spec.get("message"),
         "record": spec.get("record"),
         "choice": spec.get("choice"),
+        "ui_choice": spec.get("ui_choice"),
         "stable_ms": spec.get("stable_ms", 0),
         "stable_since": None,
         "stable_dialog": None,
@@ -86,6 +87,7 @@ class InputScript:
         self.mouse_buttons = 0
         self.pending = []  # (guest_ms, callable)
         self.dialog_pending = None
+        self.ui_choice_pending = None
         self.observed_dialog = None
         self.observed_mode = None
         self.fired = 0
@@ -202,6 +204,11 @@ class InputScript:
                 m.log("DIALOG_CHOICE update=%d message=%d record=%d choice=%s" % (
                     update, message, record, choice))
                 self.dialog_pending = None
+        if self.ui_choice_pending is not None:
+            update, mode, choice = self.ui_choice_pending
+            if m.read_u8(0x10DE045) != mode:
+                m.log("UI_CHOICE update=%d mode=%d choice=%s" % (update, mode, choice))
+                self.ui_choice_pending = None
         if self.pending:
             due = [p for p in self.pending if p[0] <= now]
             if due:
@@ -214,7 +221,7 @@ class InputScript:
         for ev in self.events:
             if ev["done"]:
                 continue
-            if ev["stable_ms"] and m.read_u8(0x10DE045) != 5:
+            if ev["stable_ms"] and m.read_u8(0x10DE045) != (ev["mode"] if ev["mode"] is not None else 5):
                 ev["stable_dialog"] = ev["stable_since"] = None
             if ev["t_ms"] is not None and now < ev["t_ms"]:
                 continue
@@ -231,6 +238,8 @@ class InputScript:
                 continue
             if ev["choice"] is not None and self.dialog_pending is not None:
                 continue
+            if ev["ui_choice"] is not None and self.ui_choice_pending is not None:
+                continue
             if ev["stable_ms"]:
                 dialog = (m.read_u32(0x10BF504), m.read_u32(0x1192B24))
                 if ev["stable_dialog"] != dialog:
@@ -243,6 +252,9 @@ class InputScript:
                 self.dialog_pending = (getattr(m, "update_count", 0),
                                        m.read_u32(0x10BF504), m.read_u32(0x1192B24),
                                        ev["choice"])
+            if ev["ui_choice"] is not None:
+                self.ui_choice_pending = (getattr(m, "update_count", 0),
+                                          m.read_u8(0x10DE045), ev["ui_choice"])
             self.apply(m, ev)
 
     def async_key_state(self, vk):

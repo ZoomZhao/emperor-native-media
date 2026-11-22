@@ -87,6 +87,11 @@ def add_dialog_policy(script, save):
         "zoom3": [(816, "ok", 763), (3086, "ok", 763, 224, 0)],
     }
     data["events"].extend(choice(*event) for event in later.get(save, ()))
+    if save == "zoom2":
+        # HYPOTHESIS(victory-proceed): the mode-66 victory panel offers Proceed;
+        # verify its effect and subsequent city updates in the original.
+        data["events"].append({"mode": 66, "updates": 4896, "stable_ms": 1000,
+                               "click": [500, 640], "ui_choice": "proceed-victory"})
     script.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -170,6 +175,11 @@ def validate_results(out, experiments, check_dialogs=True):
             }.get(save, [])
             if identities[:len(signatures)] != signatures:
                 raise RuntimeError("%s unexpected dialog identity %r" % (exp["name"], identities))
+            ui_choices = re.findall(r"^UI_CHOICE .+$", log, re.M)
+            expected_ui = (["UI_CHOICE update=4896 mode=66 choice=proceed-victory"]
+                           if save == "zoom2" and exp["updates"] >= 4896 else [])
+            if ui_choices != expected_ui:
+                raise RuntimeError("%s unexpected UI choices %r" % (exp["name"], ui_choices))
         outputs[exp["name"]] = path
     return outputs
 
@@ -194,6 +204,11 @@ def dialog_choices(save_path):
     return re.findall(r"^DIALOG_CHOICE .+$", log, re.M)
 
 
+def ui_choices(save_path):
+    log = (save_path.parents[3] / "run.log").read_text(encoding="utf-8", errors="replace")
+    return re.findall(r"^UI_CHOICE .+$", log, re.M)
+
+
 def compare_results(baseline, current, variant):
     if baseline.keys() != current.keys():
         raise RuntimeError("experiment set mismatch in %s" % variant)
@@ -208,6 +223,8 @@ def compare_results(baseline, current, variant):
             raise RuntimeError("market-clock mismatch in %s: %s" % (variant, experiment))
         if dialog_choices(path) != dialog_choices(current[experiment]):
             raise RuntimeError("dialog-choice mismatch in %s: %s" % (variant, experiment))
+        if ui_choices(path) != ui_choices(current[experiment]):
+            raise RuntimeError("UI-choice mismatch in %s: %s" % (variant, experiment))
 
 
 def main():
