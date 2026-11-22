@@ -78,7 +78,10 @@ def add_dialog_policy(script, save):
         # HYPOTHESIS(dialog-choice-policy): the N=1632 message follows a
         # REQUEST update, like the observed zoom3 message-224 OK notice.
         "zoom2": [(816, "permit-emissary", 140), (816, "accept-cash-gift", 140, 225),
-                  (1632, "ok", 763, 224, 0)],
+                  (1632, "ok", 763, 224, 0),
+                  # HYPOTHESIS(dialog-choice-policy): CITY_STATUS_CHANGE
+                  # immediately precedes this message; acknowledge as a notice.
+                  (4437, "ok", 763, 224, 0)],
         # HYPOTHESIS(dialog-choice-policy): acknowledge the later message-224
         # notice like the earlier zoom3 notice; verify its callback effects.
         "zoom3": [(816, "ok", 763), (3086, "ok", 763, 224, 0)],
@@ -128,7 +131,8 @@ def validate_results(out, experiments, check_dialogs=True):
                            (["ok"] if exp["updates"] >= 1269 else [])),
                 "zoom2": ((["permit-emissary", "accept-cash-gift"]
                            if exp["updates"] >= 816 else []) +
-                          (["ok"] if exp["updates"] >= 1632 else [])),
+                          (["ok"] if exp["updates"] >= 1632 else []) +
+                          (["ok"] if exp["updates"] >= 4437 else [])),
                 "zoom3": (["ok"] + (["ok"] if exp["updates"] >= 816 else []) +
                           (["ok"] if exp["updates"] >= 3086 else [])),
             }.get(save, [])
@@ -155,7 +159,9 @@ def validate_results(out, experiments, check_dialogs=True):
                             ("816", "225", "0", "accept-cash-gift")]
                            if exp["updates"] >= 816 else []) +
                           ([("1632", "224", "0", "ok")]
-                           if exp["updates"] >= 1632 else [])),
+                           if exp["updates"] >= 1632 else []) +
+                          ([("4437", "224", "0", "ok")]
+                           if exp["updates"] >= 4437 else [])),
                 "zoom3": ([("24", "224", "0", "ok")] +
                           ([("816", "224", "0", "ok")]
                            if exp["updates"] >= 816 else []) +

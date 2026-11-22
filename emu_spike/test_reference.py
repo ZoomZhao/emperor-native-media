@@ -137,6 +137,9 @@ class ReferenceRunTests(unittest.TestCase):
             self.assertIn({"mode": 5, "updates": 1632, "stable_ms": 1000,
                            "click": [763, 738], "choice": "ok", "message": 224,
                            "record": 0}, events)
+            self.assertIn({"mode": 5, "updates": 4437, "stable_ms": 1000,
+                           "click": [763, 738], "choice": "ok", "message": 224,
+                           "record": 0}, events)
             exp = {"name": "zoom2_n1632", "updates": 1632, "player": "test",
                    "original": "source.sav", "save": "n1632"}
             run = out / "exp_zoom2_n1632"
@@ -156,6 +159,26 @@ class ReferenceRunTests(unittest.TestCase):
             (run / "run.log").write_text(log +
                 "DIALOG_CHOICE update=1632 message=224 record=0 choice=ok\n")
             self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
+
+            exp.update(name="zoom2_n4437", updates=4437, save="n4437")
+            late = out / "exp_zoom2_n4437"
+            late_save = late / "fs" / "save" / "test" / "n4437.sav"
+            late_save.parent.mkdir(parents=True)
+            late_save.write_bytes(b"save")
+            clocks = "".join("UPDATE %d wall=0 guest_ms=0\n" % n
+                             for n in [1, 2, 3] + list(range(10, 4438, 10)))
+            choices = ("DIALOG_CHOICE update=816 message=224 record=0 choice=permit-emissary\n"
+                       "DIALOG_CHOICE update=816 message=225 record=0 choice=accept-cash-gift\n"
+                       "DIALOG_CHOICE update=1632 message=224 record=0 choice=ok\n")
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n"
+                   "MARKET_CLOCK_LOG complete=1\n" + clocks +
+                   "EXP zoom2_n4437 stop=reached 4437 city updates\n" + choices)
+            (late / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (late / "run.log").write_text(log +
+                "DIALOG_CHOICE update=4437 message=224 record=0 choice=ok\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], late_save)
 
     def test_xiang1_late_notice_policy_and_validation(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
