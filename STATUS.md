@@ -22,7 +22,7 @@ Stage 4 in progress on `wip/stage4-crop-reset` (uncommitted to main: it fixes th
 
 ## Open hypotheses
 
-- `dialog-choice-policy`: acknowledge xiang1 N=2302 message 224, xiang3 N=1269 message 220, and zoom3 N=3086 message 224 as notices. The latter two choices were observed in reference logs; xiang1 was observed opening but its acknowledgment still needs a completed run. Verify callback effects against the original.
+- `dialog-choice-policy`: acknowledge xiang1 N=2302 message 224, xiang3 N=1269 message 220, and zoom3 N=3086 message 224 as notices. All three choices were observed in reference logs; xiang1 continued past N=2302. Verify callback effects against the original.
 - `dialog-ok-no-state-effect`: N=77/N=24 byte-identical probes show no changes to watched event/financial state; trace the zoom2 N=1632 acknowledgment.
 - `dialog-tribute-queue-index`: manager records 1 then 0 select pending event slots 9 then 10; trace other queue shapes.
 - `gift-emissary-ui-manager`: observed cash-gift event states and ledger are modeled; trace unbound UI-manager behavior and other relation branches.
