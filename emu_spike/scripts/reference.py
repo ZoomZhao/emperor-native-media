@@ -96,7 +96,10 @@ def add_dialog_policy(script, save):
                   # HYPOTHESIS(dialog-choice-policy): GIFT state 0/counter 9
                   # matches the zoom2 emissary and cash-gift sequence.
                   (4896, "permit-emissary", 140, 224, 0),
-                  (4896, "accept-cash-gift", 140, 225, 0)],
+                  (4896, "accept-cash-gift", 140, 225, 0),
+                  # HYPOTHESIS(dialog-choice-policy): REQUEST state 1/counter 1
+                  # matches the observed zoom2 N=1632 acknowledgment.
+                  (6528, "ok", 763, 224, 0)],
     }
     data["events"].extend(choice(*event) for event in later.get(save, ()))
     if save == "zoom2":
@@ -154,7 +157,8 @@ def validate_results(out, experiments, check_dialogs=True):
                           (["ok"] if exp["updates"] >= 3086 else []) +
                           (["ok"] if exp["updates"] >= 4080 else []) +
                           (["permit-emissary", "accept-cash-gift"]
-                           if exp["updates"] >= 4896 else [])),
+                           if exp["updates"] >= 4896 else []) +
+                          (["ok"] if exp["updates"] >= 6528 else [])),
             }.get(save, [])
             observed = re.findall(r"^DIALOG_CHOICE .* choice=(\S+)$", log, re.M)
             if observed != expected:
@@ -191,7 +195,9 @@ def validate_results(out, experiments, check_dialogs=True):
                            if exp["updates"] >= 4080 else []) +
                           ([("4896", "224", "0", "permit-emissary"),
                             ("4896", "225", "0", "accept-cash-gift")]
-                           if exp["updates"] >= 4896 else [])),
+                           if exp["updates"] >= 4896 else []) +
+                          ([("6528", "224", "0", "ok")]
+                           if exp["updates"] >= 6528 else [])),
             }.get(save, [])
             if identities[:len(signatures)] != signatures:
                 raise RuntimeError("%s unexpected dialog identity %r" % (exp["name"], identities))
