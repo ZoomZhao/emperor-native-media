@@ -4,18 +4,20 @@ Stages 1–3 each pass **6/6 recorded**. Default-clock scores are **6/6, 5/6, 4/
 
 Stage 4 requires a match at **N = 2000, 4000, 6000, 8000, 9792**. At N=2000 the score is **6/6 recorded and 4/6 default**, up from 5/6 recorded. The zoom3 default corpus replay differed in farmer variants. The full Stage 4 score is pending.
 - zoom1 first fails a checkpoint at N=9792 on labor statistics.
-- zoom2 matches at N=1632, 1704 and 2000 after the crop reset and monthly gift re-arm. N=2000 repeats byte for byte. The N=4000 replay stops at N=2218 on type-24 supplier arrival.
+- zoom2 matches recorded at N=1632, 1704, 2000, 2021, 2217, 3000 and 4000. The new intermediate probes have matching input prefixes; repeat/probe/load SAV reproduction remains pending. N=3000 default differs in one farmer variant; N=4000 default matched in one run. Later checkpoints are pending.
 - zoom3 matches at N=2000 and N=4000 recorded after the monthly kiln reservation rebuild; N=4000 default differs in farmer variants. Later checkpoints are pending.
 - xiang1 matches through N=4000. Four labor fields differ at N=6000, 8000 and 9792. xiang2 and xiang3 match at N=2000.
 
-Release progress gates pass **6/6 at N=1000 and N=9792** after the kiln reservation fix. Release playback and focused tests pass.
+Release progress gates pass **6/6 at N=1000 and N=9792** after the zoom2 importer and projectile fixes. Release playback and focused tests pass; all 178 prior checkpoint outcomes are preserved.
 
 ## Next divergence
 
-The kiln fix brings zoom3 into agreement at N=1664, 1670, 2000 and 4000 with recorded inputs. Investigate zoom2 next. Its recorded N=2000 reference matches. Locate the first differing write up to the reported N=2218 supplier refusal, including any state divergence before dispatch.
+The zoom2 first evidenced divergence was the missing type-21 importer allocation at N=2021. Original N=2217 showed its 300-unit withdrawal from warehouse 472; recorded replay now matches N=2021, 2217, 3000 and 4000. Continue zoom2 at N=6000 and locate the next divergence. The full Stage 4 score remains pending.
 
 ## Open hypotheses
 
+- `station-import-resource-19`: the N=2021 EXE allocation and N=2217 withdrawal support using the existing unique-warehouse source search for resource 19. Verify other source sets and network modes.
+- `stall-supplier-trade-stock-status`: 544190/592AF0 reads station stock for status 2; N=4000 agrees with this scoped rule. Trace the original status write and unavailable-resource cases.
 - `market-goods-first-category`, `market-goods-companion-credit`: category-1 demand and 100-unit companion credit follow 546440/5468A0 and the existing food path; verify the request list, shipment and Market callback in the EXE.
 - `crop-hold-road-exit-stable`: reuse the initial 4BA6F0 adjacent-road selection for farmer-triggered cart dispatch; verify after road or network changes. Missing exit context still refuses.
 - `stall-food-two-category-split`: 400/500 requests yield two 200-unit foods; verify other grades and imbalanced stocks.

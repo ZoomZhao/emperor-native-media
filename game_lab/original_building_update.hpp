@@ -940,11 +940,13 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
             // permission 443BA0/443C00 rejects otherwise eligible dispatches.
             if(policy.trade[r]==5||policy.trade[r]==6){if(stock>0&&!c.goods->unavailable[r]&&!stationCargoDeniedHypothesis)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}
             if(policy.trade[r]==7&&stock<policy.limit[r]){
-                if(r==25&&c.stationNetworkMode&&!*c.stationNetworkMode&&c.movement&&c.cropBase){
+                // HYPOTHESIS(station-import-resource-19): the observed resource-19
+                // importer uses the same source search and dispatch as resource 25.
+                if((r==19||r==25)&&c.stationNetworkMode&&!*c.stationNetworkMode&&c.movement&&c.cropBase){
                     const auto source=originalFigureStationImportSource(*c.buildingLinks,*c.goods,*c.movement,c.roadNetworks,*c.cropBase,slot,r);
                     if(source&&*source){const auto allocated=originalBuildingAllocateService(c,21,i.faction,b.roadX,b.roadY,4);
                         if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;if(!*allocated)continue;
-                        auto& f=c.figures->at(*allocated);f.owner=int16_t(slot);f.resource=uint8_t(r);f.action=14;
+                        auto& f=c.figures->at(*allocated);f.owner=int16_t(slot);f.resource=uint8_t(r);f.action=r==25?14:6;
                         const unsigned offset=0x70+2*(ordinal-1)-4;i.hookIndustry->at(offset)=uint8_t(*allocated);
                         i.hookIndustry->at(offset+1)=uint8_t(*allocated>>8);b.cargoFigures[ordinal-1]=int16_t(*allocated);continue;}}
                 for(const auto& e:*c.buildingLinks)if(e.first!=slot&&e.second.type!=193&&e.second.storage)for(const auto& bay:*e.second.storage)if(bay.resource==r&&bay.amount&&!stationCargoDeniedHypothesis)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}}
@@ -1001,7 +1003,14 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
             if(!distance[size_t(at)]&&(c.movement->cells[size_t(at)]&0x10c)){distance[size_t(at)]=distance[cell]+1;queue.push_back(size_t(at));}}}
         uint32_t best=9999;for(const auto slot:candidates){const auto& b=c.buildingLinks->at(slot);const int64_t cell=int64_t(*c.cropBase)+b.roadX+228LL*b.roadY;if(cell<0||cell>=51984)return OriginalBuildingUpdateBlocker::InvalidState;
             const uint32_t d=distance[size_t(cell)];if(d&&d<best){best=d;selected=slot;}}}
-    if(!selected){s.inputs.supplierStatus=c.goods->unavailable[resource]?3:1;return OriginalBuildingUpdateBlocker::None;}
+    if(!selected){
+        // HYPOTHESIS(stall-supplier-trade-stock-status): 544190 reports
+        // available goods in trading stations even when no warehouse qualifies.
+        // Verify the other descriptor kinds and the unavailable-resource path.
+        const uint32_t tradeStock=c.goods->trade7[resource]+c.goods->trade5[resource];
+        s.inputs.supplierStatus=!c.goods->unavailable[resource]&&tradeStock?2:c.goods->unavailable[resource]?3:1;
+        return OriginalBuildingUpdateBlocker::None;}
+
     s.inputs.supplierStatus=0;const auto allocated=originalBuildingAllocateService(c,24,s.inputs.faction,road.x,road.y,0);
     if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;if(!*allocated)return OriginalBuildingUpdateBlocker::None;
     auto& f=c.figures->at(*allocated);f.action=6;f.owner=int16_t(s.building.slot);f.delivery=int16_t(selected);s.inputs.word30=int16_t(*allocated);

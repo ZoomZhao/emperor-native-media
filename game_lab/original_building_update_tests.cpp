@@ -1268,6 +1268,13 @@ void authored(){
     supplier.goods->unavailable[19]=0;auto sourceBay=hempStall.building;sourceBay.type=54;sourceBay.slot=8;sourceBay.x=4;
     supplier.buildings->emplace(8,sourceBay);supplier.buildingInputs->emplace(8,OriginalBuildingUpdateInputs{});auto& sourceLink=supplier.buildingLinks->operator[](8);sourceLink.type=54;sourceLink.alive=1;sourceLink.roadAccess=1;sourceLink.roadDistance=1;sourceLink.roadX=4;sourceLink.roadY=4;sourceLink.storage=std::vector<OriginalStorageCompartment>{{19,100,400}};
     supplier.goodsRecords->at(1).alive=1;supplier.goodsRecords->at(1).owner=8;supplier.movement->cells[1145]=4;supplier.poolHookRoadAccess->operator[](8)={1,4,4,std::nullopt,true};supplier.figureSpeechCounts->at(254)=3;supplier.figureSpeechCounts->at(266)=5;supplier.figureSpeechCounters->at(266)=7;supplier.freeFigureSlots={19};
+    {auto absentHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& absent=*absentHeap;
+        auto stall=hempStall;absent.goodsRecords->at(1).alive=0;absent.goods->trade7[19]=300;
+        need(originalBuildingStallSupplier(stall,absent,19)==OriginalBuildingUpdateBlocker::None&&stall.inputs.supplierStatus==2,
+             "unavailable warehouse with goods in a trading station reports supplier status 2");
+        absent.goods->trade7[19]=0;stall.inputs.supplierStatus=0;
+        need(originalBuildingStallSupplier(stall,absent,19)==OriginalBuildingUpdateBlocker::None&&stall.inputs.supplierStatus==1,
+             "no eligible warehouse or station stock reports supplier status 1");}
     auto heap_foodSupplier=std::make_unique<OriginalBuildingUpdateContext>(supplier); auto& foodSupplier=*heap_foodSupplier;auto foodStall=hempStall;foodStall.building.type=66;
     foodSupplier.scenarioFoodOverride=0;foodSupplier.buildings->at(8).type=53;auto& foodMill=foodSupplier.buildingLinks->at(8);
     foodMill.type=53;foodMill.category=foodStall.inputs.network;foodMill.storage=std::vector<OriginalStorageCompartment>{{4,400,400},{4,400,400},{4,400,400},{4,400,400}};

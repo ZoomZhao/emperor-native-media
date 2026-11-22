@@ -1720,6 +1720,11 @@ void authored(){
             OriginalFigureGoodsServices importGoods;importGoods.policies.resize(1);
             need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25)==8,
                 "station import finds a stocked warehouse on the same reachable road network");
+            links.at(8).storage->at(0)={19,100,400};
+            need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,19)==8&&
+                originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25)==0,
+                "station importer selects a reachable warehouse for resource 19 and respects the requested resource");
+            links.at(8).storage->at(0)={25,100,400};
             roads.cells[6+228*6]=0;
             need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25)==0,
                 "station import does not dispatch across a disconnected road");
@@ -1956,6 +1961,10 @@ void authored(){
             need(workerArrival.state&&workerArrival.state->alive==1&&workerArrival.state->secondaryImage==0&&
                 !workerArrival.linkedWrites.count(victim.slot),
                 "neutral type20 cart selected before a Pheasant stops projectile collision search without an impact");
+            auto passerbyCell=cartCell;passerbyCell.figures.at(1998).type=11;passerbyCell.models[11].fill(0);passerbyCell.models[11][0]=1;
+            const auto passerbyArrival=originalFigureFirstUpdate(struck,shotRefs,&passerbyCell,0);
+            need(passerbyArrival.state&&passerbyArrival.state->alive==1&&!passerbyArrival.linkedWrites.count(victim.slot),
+                "category-1 type11 figure stops a Hunter projectile collision search without impact");
             cartCell.models.erase(20);
             need(!originalFigureFirstUpdate(struck,shotRefs,&cartCell,0).state,
                 "type20 projectile relation remains refused when its model is unavailable");

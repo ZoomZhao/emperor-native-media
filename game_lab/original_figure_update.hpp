@@ -1325,7 +1325,7 @@ inline std::optional<size_t> originalFigureStationImportSource(
     const OriginalFigurePassability& movement,const std::vector<uint8_t>& networks,size_t cropBase,
     size_t station,unsigned resource){
     const auto origin=buildings.find(station);
-    if(origin==buildings.end()||origin->second.type!=58||resource!=25||
+    if(origin==buildings.end()||origin->second.type!=58||(resource!=19&&resource!=25)||
         movement.cells.size()!=51984||networks.size()!=51984||goods.unavailable[resource])return std::nullopt;
     const auto& home=origin->second;const int64_t start=int64_t(cropBase)+home.roadX+228LL*home.roadY;
     if(start<0||start>=51984)return std::nullopt;
@@ -1644,7 +1644,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             f.amount=originalFigureWord(int(f.amount)-accepted);f.counter=0;
             if(!f.amount){f.action=9;f.destinationX=f.homeX;f.destinationY=f.homeY;}
             else {f.action=6;f.watchCoverage=3;}} //4D16FC writes Figure+70.
-    }else if(f.type==21&&f.action==6&&f.resource==25){ //4CDA86..B23, station import search.
+    }else if(f.type==21&&f.action==6&&(f.resource==19||f.resource==25)){ //4CDA86..B23, station import search.
         if(!local.buildings||!local.goods||!local.passability||!local.cropBase)return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>2){f.counter=0;
@@ -2022,10 +2022,10 @@ inline OriginalFigureFirstUpdate originalProjectileFirstUpdate(const OriginalFig
                 // for any two Hunters, and a Hunter is not an animal; 5E6330
                 // skips impact and does not search farther, even for another Hunter.
                 if(other.type==40&&local.models.at(40)[0]==2)break;
-                // Type20 is also non-animal (59A3B0); the relation table at
-                // 84E578 has zero for hunter category2 and categories0..2.
+                // Types 11 and 20 are non-animals (59A3B0); 84E578
+                // has zero for hunter category2 and categories0..2.
                 const auto otherModel=local.models.find(other.type);
-                if(other.type==20&&local.models.at(40)[0]==2&&otherModel!=local.models.end()&&
+                if((other.type==11||other.type==20)&&local.models.at(40)[0]==2&&otherModel!=local.models.end()&&
                    otherModel->second[0]>=0&&otherModel->second[0]<=2)break;
                 if(other.type!=76||other.hidden||!originalFigureHunterImpact(local.figures.at(size_t(f.owner)),local.figures.at(slot),local))return out;
                 auto& prey=local.figures.at(slot);
