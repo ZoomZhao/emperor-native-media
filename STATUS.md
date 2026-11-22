@@ -25,7 +25,7 @@ Stage 4 in progress on `wip/stage4-crop-reset` (uncommitted to main: it fixes th
 - `dialog-choice-policy`: acknowledge xiang1 N=2302 message 224, xiang3 N=1269 message 220, and zoom3 N=3086 message 224 as notices. All three choices were observed in reference logs; xiang1 continued past N=2302. Verify callback effects against the original.
 - `dialog-choice-policy`: acknowledge zoom2 N=4437 message 224 as a notice; a `CITY_STATUS_CHANGE` event immediately precedes it. The OK choice was logged and the run continued; verify its callback effects.
 - `dialog-choice-policy`: acknowledge zoom3 N=4080 message 224 as a notice; the preceding `REQUEST` state matches zoom2's N=1632 notice. The OK choice was logged and the run continued; verify its callback effects.
-- `dialog-choice-policy`: zoom3 N=4896 message 224 follows `GIFT` state 0/counter 9, matching zoom2's emissary sequence; permit the emissary and accept the cash gift. Verify both choices and effects.
+- `dialog-choice-policy`: zoom3 N=4896 message 224 follows `GIFT` state 0/counter 9. Permit-emissary and accept-cash-gift were logged and the run continued; verify their effects.
 - `victory-proceed`: zoom2 reaches a mode-66 victory panel at N=4896; its visible Proceed button is the proposed choice. Verify its effect and subsequent updates in the original.
 - `dialog-ok-no-state-effect`: N=77/N=24 byte-identical probes show no changes to watched event/financial state; trace the zoom2 N=1632 acknowledgment.
 - `dialog-tribute-queue-index`: manager records 1 then 0 select pending event slots 9 then 10; trace other queue shapes.
