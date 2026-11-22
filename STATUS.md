@@ -1,14 +1,14 @@
 # Status — ORIGINAL CITY FIDELITY
 
-Stages 1–3: **6/6 recorded** each; default **6/6, 5/6, 4/6**. All checkpoints in a stage must match. The gate-restoring commit passed 89/89 recorded and 81/89 default references (WIP: 80/89, main: 83/89 default); the current event candidate needs rescore. Labeled dialog and Market probes reproduce older references.
+Stages 1–3: **6/6 recorded** each; default **6/6, 5/6, 4/6**. All checkpoints in a stage must match. The event re-arm passes **89/89 recorded, 80/89 default** references (gate-only: 81/89; WIP: 80/89; main: 83/89 default). Labeled dialog and Market probes reproduce older references.
 
 Stage 4: **N = 2000, 4000, 6000, 8000, 9792**; all checkpoints must match. Score pending (at most 4/6): zoom1 N=9792 mismatches labor statistics; zoom2 N=2000 matches recorded and mismatches default (reference repeat pending); zoom3 N=1630 matches and N=2000 mismatches (24 random draws and formation/figure state); all xiang saves pass N=2000 recorded, later xiang checkpoints pending. Zoom1 N=2000 repeat/probe/load SAVs and inputs match.
 
-Release gates: **6/6 at N=1000 and N=9792** with the event candidate. Release playback and focused tests pass. The preceding gate fix scored 89/89 recorded and 81/89 default; the event-candidate rescore is in progress.
+Release gates: **6/6 at N=1000 and N=9792** with the event candidate. Release playback and focused tests pass.
 
 ## Current blocker
 
-Before the latest reset, zoom3 N=1630 matched after a two-food Market pickup fix (546590–5C9); N=2000 still mismatches. Zoom2 N=1631 matched; at N=1632 the 4C173C crop reset and 4C1759–5D linked-figure writes are fixed from a byte-identical probe. Recorded N=1632 and N=1704 now match every scored field: re-arming completed repeatable type-26 record 7 consumes the 498F72/499227/499244 draws. Record 7 matches all 268 bytes at N=1632. N=2000 matches recorded, mismatches default; reference repeat is pending. Zoom3 N=1630 matches and N=2000 mismatches; the first observed divergence lies between them. The farmer deposit 4C2E97–4C2FA7 now dispatches a cart at 400; recorded zoom2 N=1704 reaches its checkpoint but mismatches. The original probe stopped at N=1260 to keep the two-emulator limit; resume it when a slot is free. Goods-stall pickup at 4E3C70 is modeled for category 1. The multi-hold virtual 4C4EE0 binds the five bays; the storage-scan filter clears its induced Mill refusal at N=4672. Zoom3 N=7512 is cleared by the zero-relation branch. New zoom3 N=3086 and xiang3 N=1269 notices were acknowledged and logged; xiang1 N=2302 notice policy added but unverified. Verify callback effects. Earlier fixes cover farmer return/deposit (4C2BCA/4C2E97/4CCB37) and Music School service 96→32 (48B710–72A).
+Zoom3 matches at N=1630 and mismatches at N=2000: the first observed divergence lies between them. At N=2000 the original random state is 24 draws ahead of the port; figure allocations and a pheasant state also differ; these are downstream symptoms, not a proven first write. Bisect with a canonical recorded-input reference once an emulator slot is free. Two other Stage 4 reference runs currently occupy the two allowed slots. Zoom2 N=1632 and N=1704 match all scored fields after the crop reset (4C173C/4C1759–5D) and type-26 gift re-arm (4923A0; draws 498F72/499227/499244); N=2000 also matches recorded, with repeat confirmation pending. Zoom1 N=9792 mismatches labor statistics. Late notice callback effects remain unverified.
 
 ## Open hypotheses
 
