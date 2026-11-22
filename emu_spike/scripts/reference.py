@@ -21,6 +21,7 @@ and campaign entries; extend it deliberately if the supplied data differs.
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -245,6 +246,14 @@ def compare_results(baseline, current, variant):
             raise RuntimeError("UI-choice mismatch in %s: %s" % (variant, experiment))
 
 
+def current_validation_recipe():
+    """Use the committed policy current at completion after an in-run pause."""
+    spec = importlib.util.spec_from_file_location("reference_validation_current", __file__)
+    recipe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(recipe)
+    return recipe
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -410,9 +419,10 @@ def main():
             if hog:
                 hog.terminate()
                 hog.wait()
-        current = validate_results(destination, experiments, not args.no_dialog_policy)
+        validation = current_validation_recipe() if args.chained else sys.modules[__name__]
+        current = validation.validate_results(destination, experiments, not args.no_dialog_policy)
         if outputs:
-            compare_results(outputs[0], current, name)
+            validation.compare_results(outputs[0], current, name)
         outputs.append(current)
     if args.check:
         print("Reproducible: %d SAVs, clocks and dialog choices identical across two normal runs, probe, and load" %

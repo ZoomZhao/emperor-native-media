@@ -30,6 +30,7 @@ The original load_first_save.json leaves the message open for diagnosis.
 """
 
 import json
+import hashlib
 import time
 from collections import Counter
 
@@ -128,8 +129,10 @@ class InputScript:
                 if seen[ev["desc"]] > known[ev["desc"]]:
                     self.events.append(ev)
                     known[ev["desc"]] += 1
-        m.log("DIALOG_POLICY_RESUME update=%d message=%d record=%d" % (
-            m.update_count, m.read_u32(0x10BF504), m.read_u32(0x1192B24)))
+        with open(self.path, "rb") as f:
+            policy_sha256 = hashlib.sha256(f.read()).hexdigest()
+        m.log("DIALOG_POLICY_RESUME update=%d message=%d record=%d policy_sha256=%s" % (
+            m.update_count, m.read_u32(0x10BF504), m.read_u32(0x1192B24), policy_sha256))
 
     # ------------------------------------------------------------ delivery
     def shift(self, screen=0, ms=0):

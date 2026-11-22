@@ -21,6 +21,17 @@ from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
 
 
 class ReferenceRunTests(unittest.TestCase):
+    def test_chained_validation_reads_current_recipe_after_policy_update(self):
+        script = Path(__file__).with_name("scripts") / "reference.py"
+        spec = importlib.util.spec_from_file_location("reference_recipe_reload", script)
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        with tempfile.TemporaryDirectory() as folder:
+            updated = Path(folder) / "reference.py"
+            updated.write_text("def validate_results(*args):\n    return 'updated'\n")
+            with patch.object(recipe, "__file__", str(updated)):
+                self.assertEqual(recipe.current_validation_recipe().validate_results(), "updated")
+
     def test_chain_child_stops_before_next_update(self):
         stopped = []
         checkpoint = {"updates": 5, "save": "n5"}
@@ -617,7 +628,9 @@ class ReferenceRunTests(unittest.TestCase):
                 script.poll(m)
             self.assertTrue(script.events[0]["done"])
             self.assertIn("DIALOG_POLICY_WAIT update=4896 message=224 record=0", log)
-            self.assertIn("DIALOG_POLICY_RESUME update=4896 message=224 record=0", log)
+            self.assertTrue(any(line.startswith(
+                "DIALOG_POLICY_RESUME update=4896 message=224 record=0 policy_sha256=")
+                for line in log))
             self.assertTrue(any("INPUT fire at t=12345ms" in line for line in log))
 
     def test_unknown_dialog_wait_requires_fixed_clock(self):
