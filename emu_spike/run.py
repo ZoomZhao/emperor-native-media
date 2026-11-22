@@ -18,6 +18,7 @@ in-game message; use load_first_save.json to leave that message open.
 
 import argparse
 import os
+import shutil
 import struct
 import sys
 import threading
@@ -148,6 +149,27 @@ def _loop_probe(tag):
 
 def probe_city_update(m, addr):
     """0x5371a0: the admitted city update called by 0x536b20's frame loop."""
+    checkpoints = getattr(m, "chain_checkpoints", None)
+    if checkpoints and m.update_count == checkpoints[0]["updates"]:
+        exp = checkpoints.pop(0)
+        # Fork before executing the next update: only the child stops and
+        # serializes, leaving the continuing guest and its clock untouched.
+        pid = os.fork()
+        if pid == 0:
+            m.chain_save = exp
+            m.updates_target = exp["updates"]
+            m.stop_reason = "reached %d city updates" % m.updates_target
+            m.uc.emu_stop()
+            return
+        _, status = os.waitpid(pid, 0)
+        if status:
+            m.stop_reason = "checkpoint serializer failed (%d)" % status
+            m.uc.emu_stop()
+            return
+        if not checkpoints:
+            m.stop_reason = "chain complete"
+            m.uc.emu_stop()
+            return
     target = getattr(m, "updates_target", 0)
     if target and m.update_count >= target:
         m.stop_reason = "reached %d city updates" % target
@@ -349,11 +371,11 @@ def _named_probe(tag):
 
 
 class Logger:
-    def __init__(self, path):
+    def __init__(self, path, append=False):
         self.path = path
         self.lines = []
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        self.f = open(path, "w", encoding="utf-8")
+        self.f = open(path, "a" if append else "w", encoding="utf-8")
 
     def __call__(self, msg):
         if self.f.closed:
@@ -604,7 +626,8 @@ def main():
                         m.max_frames = int(exp.get("frames", 20))
                         m.stop_after_screen = int(exp.get("until_screen", 0))
                         m.dump_interval_ms = int(exp.get("dump_every_ms", 0))
-                        m.updates_target = int(exp.get("updates", 0))
+                        m.chain_checkpoints = exp.get("chain")
+                        m.updates_target = 0 if m.chain_checkpoints else int(exp.get("updates", 0))
                         if "fixed_clock" in exp:
                             if exp["fixed_clock"] and m._instruction_counter is None:
                                 raise ValueError("fixed clock must be enabled before the parent starts")
@@ -620,6 +643,24 @@ def main():
                         m.log("EXP %s start guest_ms=%d eip=0x%x" % (
                             name, m.now_ms(), m.get_reg(UC_X86_REG_ECX) * 0))
                         m.resume(float(exp.get("seconds", 30)))
+                        if getattr(m, "chain_save", None):
+                            checkpoint = m.chain_save
+                            checkpoint_out = os.path.join(args.out, "exp_" + checkpoint["name"])
+                            os.makedirs(checkpoint_out, exist_ok=True)
+                            m.log.close()
+                            shutil.copyfile(m.log.path, os.path.join(checkpoint_out, "run.log"))
+                            m.log = Logger(os.path.join(checkpoint_out, "run.log"), append=True)
+                            m.out_dir = checkpoint_out
+                            ok = save_after_target(m, checkpoint["save"], m.log)
+                            m.log("EXP %s stop=%s frames=%d updates=%d guest_ms=%d" % (
+                                checkpoint["name"], m.stop_reason, m.frame_count,
+                                m.update_count, m.now_ms()))
+                            m.log.close()
+                            os._exit(0 if ok else 1)
+                        if m.chain_checkpoints is not None:
+                            if m.stop_reason != "chain complete":
+                                raise RuntimeError("chain failed: %s" % m.stop_reason)
+                            os._exit(0)
                         if exp.get("open_save_ui"):
                             # 0x5341d0 switches the city UI to its save/load
                             # screen (mode 0x58) and builds the slot list;

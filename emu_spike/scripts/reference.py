@@ -8,8 +8,10 @@ Example from the repository root (use the legally owned executable):
 The check runs the same manifest twice normally, once with the no-op 0x469580
 probe, and once under CPU load, then compares every output SAV byte for byte.
 Each save uses one fork parent per pass, with up to six parents running in
-parallel. The executable must match the documented DATA1024 SHA-256; the script
-records its hash and invocation under --out. Outputs and generated input
+parallel. With --chained, each parent follows one trajectory and forks a
+serializer at every requested checkpoint. The executable must match the
+documented DATA1024 SHA-256; the script records its hash and invocation under
+--out. Outputs and generated input
 scripts are placed only under --out. The find filter pins the corpus save list
 and campaign entries; extend it deliberately if the supplied data differs.
 """
@@ -212,6 +214,8 @@ def main():
                         help="manifest stage to generate (default: both)")
     parser.add_argument("--updates", default=None,
                         help="override the manifest with comma-separated update counts")
+    parser.add_argument("--chained", action="store_true",
+                        help="continue one trajectory and fork a serializer at each checkpoint")
     parser.add_argument("--saves", default=",".join(save[0] for save in SAVES),
                         help="comma-separated corpus save IDs; useful for bisection")
     parser.add_argument("--check", action="store_true",
@@ -298,6 +302,9 @@ def main():
     groups = {}
     for name, *_ in saves:
         group = [e for e in experiments if e["name"].rsplit("_n", 1)[0] == name]
+        if args.chained:
+            group = [dict(group[0], name=name + "_chain", updates=0,
+                          save=None, chain=group)]
         path = manifest_dir / (name + ".json")
         path.write_text(json.dumps(group, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         groups[name] = path

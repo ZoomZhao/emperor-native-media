@@ -21,6 +21,38 @@ from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
 
 
 class ReferenceRunTests(unittest.TestCase):
+    def test_chain_child_stops_before_next_update(self):
+        stopped = []
+        checkpoint = {"updates": 5, "save": "n5"}
+        m = SimpleNamespace(chain_checkpoints=[checkpoint], update_count=5,
+                            uc=SimpleNamespace(emu_stop=lambda: stopped.append(True)))
+        with patch.object(run.os, "fork", return_value=0):
+            run.probe_city_update(m, 0x5371a0)
+        self.assertEqual(m.update_count, 5)
+        self.assertEqual(m.chain_save, checkpoint)
+        self.assertEqual(m.stop_reason, "reached 5 city updates")
+        self.assertEqual(stopped, [True])
+
+    def test_chain_parent_continues_without_stopping_at_intermediate_checkpoint(self):
+        m = SimpleNamespace(chain_checkpoints=[{"updates": 5}, {"updates": 10}],
+                            update_count=5, updates_target=0, update_times=[],
+                            wall_start=time.time(), now_ms=lambda: 123,
+                            log=lambda message: None, uc=SimpleNamespace(emu_stop=lambda: self.fail("stopped")))
+        with patch.object(run.os, "fork", return_value=12), patch.object(run.os, "waitpid", return_value=(12, 0)):
+            run.probe_city_update(m, 0x5371a0)
+        self.assertEqual(m.update_count, 6)
+        self.assertEqual(m.chain_checkpoints, [{"updates": 10}])
+
+    def test_chain_serializer_failure_stops_trajectory(self):
+        stopped = []
+        m = SimpleNamespace(chain_checkpoints=[{"updates": 5}], update_count=5,
+                            uc=SimpleNamespace(emu_stop=lambda: stopped.append(True)))
+        with patch.object(run.os, "fork", return_value=12), patch.object(run.os, "waitpid", return_value=(12, 256)):
+            run.probe_city_update(m, 0x5371a0)
+        self.assertEqual(m.update_count, 5)
+        self.assertIn("serializer failed", m.stop_reason)
+        self.assertEqual(stopped, [True])
+
     def test_reference_validation_accepts_per_save_parent_output(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
         spec = importlib.util.spec_from_file_location("reference_recipe", script)
