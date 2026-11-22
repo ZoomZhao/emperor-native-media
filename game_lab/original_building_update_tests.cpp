@@ -1153,6 +1153,19 @@ void authored(){
     need(originalBuildingStorageHook(hookStation,stationContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20&&
          originalBuildingStorageHook(hookStation,stationContext,true)==OriginalBuildingUpdateBlocker::None,
          "station cargo permission hypothesis remains opt-in and strict calls refuse");
+    auto millHook=well;millHook.building.type=53;millHook.inputs.hookIndustry.emplace();millHook.inputs.hookIndustry->fill(0);
+    millHook.inputs.primaryFigure=0;millHook.inputs.workers=8;
+    auto millContext=service;millContext.employmentModel=OriginalBuildingEmployment{{53,8}};
+    millContext.goods.emplace();millContext.goods->policies.resize(1);millContext.goods->policies[0].accept[5]=2;millContext.goods->policies[0].limit[5]=100;
+    millContext.buildingLinks->at(7).type=53;millContext.buildingLinks->at(7).storagePolicy=0;
+    millContext.buildingLinks->at(7).storage=std::vector<OriginalStorageCompartment>{{5,0,400}};
+    OriginalFigureBuildingLink cropHold;cropHold.type=193;cropHold.alive=1;cropHold.storage=std::vector<OriginalStorageCompartment>{{5,139,400}};
+    millContext.buildingLinks->operator[](8)=cropHold;
+    need(originalBuildingStorageHook(millHook,millContext)==OriginalBuildingUpdateBlocker::None,
+         "multiple-crop-hold bays are not mistaken for a Mill supplier inventory");
+    millContext.buildingLinks->at(8).type=54;
+    need(originalBuildingStorageHook(millHook,millContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
+         "a stocked warehouse still reaches the Mill supplier boundary");
     auto marketHook=well;marketHook.building.type=59;marketHook.inputs.hookIndustry.emplace();marketHook.inputs.hookIndustry->fill(0);marketHook.inputs.primaryFigure=0;marketHook.inputs.spawnCounter=2;
     stationContext.buildingLinks->at(7).marketStorage=std::vector<OriginalStorageCompartment>(6);
     need(originalBuildingHookStep(marketHook,stationContext)==OriginalBuildingUpdateBlocker::None&&marketHook.inputs.spawnCounter==2,

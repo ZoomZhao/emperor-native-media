@@ -925,7 +925,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
         //5D4B10 queries suppliers only for listed mode2 resources below limit.
         for(unsigned r=1;r<10;++r)if(policy.accept[r]==2){uint64_t stock=0;for(const auto& bay:*b.storage)if(bay.resource==r)stock+=bay.amount;
             if(stock>=unsigned(std::max(0,int(policy.limit[r]))))continue;
-            for(const auto& entry:*c.buildingLinks)if(entry.first!=slot&&entry.second.storage&&(entry.second.alive==1||entry.second.alive==3))for(const auto& bay:*entry.second.storage)if(bay.resource==r&&bay.amount)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}
+            for(const auto& entry:*c.buildingLinks)if(entry.first!=slot&&entry.second.type!=193&&entry.second.storage&&(entry.second.alive==1||entry.second.alive==3))for(const auto& bay:*entry.second.storage)if(bay.resource==r&&bay.amount)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}
         const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
         if(*output>0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         return OriginalBuildingUpdateBlocker::None;
@@ -947,7 +947,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
                         auto& f=c.figures->at(*allocated);f.owner=int16_t(slot);f.resource=uint8_t(r);f.action=14;
                         const unsigned offset=0x70+2*(ordinal-1)-4;i.hookIndustry->at(offset)=uint8_t(*allocated);
                         i.hookIndustry->at(offset+1)=uint8_t(*allocated>>8);b.cargoFigures[ordinal-1]=int16_t(*allocated);continue;}}
-                for(const auto& e:*c.buildingLinks)if(e.first!=slot&&e.second.storage)for(const auto& bay:*e.second.storage)if(bay.resource==r&&bay.amount&&!stationCargoDeniedHypothesis)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}}
+                for(const auto& e:*c.buildingLinks)if(e.first!=slot&&e.second.type!=193&&e.second.storage)for(const auto& bay:*e.second.storage)if(bay.resource==r&&bay.amount&&!stationCargoDeniedHypothesis)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}}
         return OriginalBuildingUpdateBlocker::None;
     }
     return OriginalBuildingUpdateBlocker::BuildingVirtual20;

@@ -792,6 +792,10 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                     model->second[0]>=0&&model->second[0]<=2&&otherModel->second[0]==6)continue; //84E578 rows0..2,col6=0 after Hunter attack qualification.
                 if(next.type==76&&other.type==40&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     model->second[0]==6&&otherModel->second[0]>=0&&otherModel->second[0]<=2)continue; //4E53DE/4E54D0: row6,columns0..2=0.
+                // 4E5340 reads relation row1,column0 as zero for the
+                // Market peddler and projectile; neither has a 4E5958 pair callback.
+                if(next.type==23&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
+                   model->second[0]==1&&otherModel->second[0]==0)continue;
                 const auto ordinary=[](unsigned type){switch(type){case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
                     case 28:case 29:case 30:case 34:case 35:case 36:case 39:case 40:case 45:case 47:return true;default:return false;}};
                 // The same zero relation applies to every ordinary type in
@@ -2133,6 +2137,55 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
     f.marketPickupAmounts[0]=400;f.marketPickupSources[0]=uint32_t(f.delivery);f.marketPickupCount=1;
     return OriginalMarketPickup::Completed;
 }
+// HYPOTHESIS(market-goods-first-category): the type-67 supplier has one
+// category-1 request followed by empty entries, as initialized at 540D24.
+// 546440/68A0 derive 100-unit loads from Market room and Warehouse stock;
+// verify the complete request array and delivery against the original trace.
+inline OriginalMarketPickup originalFigureMarketGoodsPickup(OriginalFigure& f,OriginalFigureUpdateContext& c){
+    constexpr unsigned resource=19;
+    if(!c.buildings||!c.goods||!c.services||!c.services->allocationSerial||!c.speechCounters||!c.speechCounts||
+       !c.stallParents.count(size_t(f.owner))||f.marketPickupCount||f.marketPickupAmounts[0]||f.threat!=1||
+       f.threatDistance!=UINT32_MAX||f.herdTarget!=UINT32_MAX||f.herdDistance!=UINT32_MAX)return OriginalMarketPickup::Unsupported;
+    auto market=c.buildings->find(c.stallParents.at(size_t(f.owner)));auto source=c.buildings->find(size_t(f.delivery));
+    if(market==c.buildings->end()||source==c.buildings->end()||market->second.type!=59||source->second.type!=54||
+       !market->second.marketStorage||!source->second.storage||!market->second.storagePolicy||
+       *market->second.storagePolicy>=c.goods->policies.size()||!c.speechCounts->at(260))return OriginalMarketPickup::Unsupported;
+    int stock=0,available=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==resource)stock+=int(bay.amount);
+    for(const auto& bay:*source->second.storage)if(bay.resource==resource)available+=int(bay.amount);
+    const int room=int(c.goods->policies[*market->second.storagePolicy].limit[resource])-stock;
+    const int loads=c.goods->unavailable[resource]||room<=0||available<=0?0:
+        std::min(std::max(1,room/100),std::min(4,std::max(1,available/100)));
+    if(loads){const auto remaining=originalFigureStorageWithdraw(source->second,resource,unsigned(loads*100),true,*c.goods);
+        if(!remaining)return OriginalMarketPickup::Unsupported;}
+    size_t leader=f.slot;
+    for(int n=0;n<loads;++n){size_t slot=0;
+        for(unsigned attempt=0;attempt<6&&!c.freeSlots.empty();++attempt){const auto candidate=c.freeSlots.front();c.freeSlots.erase(c.freeSlots.begin());
+            if(attempt==5)break;if(candidate&&candidate<2000&&!c.figures.at(candidate).alive){slot=candidate;break;}}
+        if(!slot)return OriginalMarketPickup::Unsupported;
+        OriginalFigure companion;companion.slot=slot;companion.type=25;companion.alive=1;companion.progress=20;
+        companion.x=companion.priorX=companion.homeX=companion.destinationX=f.x;
+        companion.y=companion.priorY=companion.homeY=companion.destinationY=f.y;companion.cell=f.cell;
+        companion.subX=originalFigureWord(20*f.x);companion.subY=originalFigureWord(20*f.y);
+        companion.owner=f.owner;companion.leaderLink=int16_t(leader);companion.resource=resource;
+        companion.allocationSerial=uint16_t((*c.services->allocationSerial)++);
+        companion.allocationPhase=companion.allocationPhaseCopy=uint8_t(originalFigureRandomNext(*c.services)&3);
+        uint32_t clock=0;if(c.marketClockReads){if(c.marketClockCursor>=c.marketClockReads->size())return OriginalMarketPickup::ClockMismatch;
+            clock=c.marketClockReads->at(c.marketClockCursor++);}
+        else if(c.marketClockSample)clock=c.marketClockSample();else return OriginalMarketPickup::ClockMismatch;
+        const uint32_t seed=clock+uint32_t(leader+slot)*16u;
+        companion.variant=int16_t(((seed*1664525u+1013904223u)>>4)%5);
+        auto& speech=c.speechCounters->at(260);const uint32_t next=uint32_t(speech)+1u;
+        speech=next>INT32_MAX?int32_t(int64_t(next)-4294967296LL):int32_t(next);
+        c.figures.at(slot)=companion;c.primaryImageInputs.erase(slot);
+        size_t tail=c.cellHeads.at(f.cell);if(!tail)c.cellHeads.at(f.cell)=uint16_t(slot);else{std::set<size_t> seen;
+            while(c.figures.at(tail).next){if(!seen.insert(tail).second)return OriginalMarketPickup::Unsupported;tail=c.figures.at(tail).next;}
+            c.figures.at(tail).next=uint16_t(slot);if(tail==f.slot)f.next=uint16_t(slot);}
+        c.allocatedSlots.insert(slot);c.allocationEvents.push_back({slot,companion.allocationSerial});++c.allocationCount;
+        c.highestLiveSlot=std::max(c.highestLiveSlot,slot);leader=slot;
+    }
+    f.marketPickupAmounts[0]=uint32_t(loads*100);f.marketPickupSources[0]=uint32_t(f.delivery);f.marketPickupCount=1;
+    return OriginalMarketPickup::Completed;
+}
 //4D2970 ->4E7520 follows the preceding Market companion at distance15.
 inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
@@ -2163,11 +2216,15 @@ inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const Origin
         // HYPOTHESIS(stall-companion-credit): the observed grade-2 food
         // companion returns 100 units to an existing same-quality Market bay.
         // Trace 4D2AF9->Market+260 for mixed grades and partial capacity.
-        if(context->stallFoodPickupEmptyHypothesis!=true||!local.stallParents.count(size_t(f.owner))||f.resource!=28||f.subtype!=2)return out;
+        if(context->stallFoodPickupEmptyHypothesis!=true||!local.stallParents.count(size_t(f.owner))||
+           !((f.resource==28&&f.subtype==2)||(f.resource==19&&f.subtype==0)))return out;
         auto market=local.buildings->find(local.stallParents.at(size_t(f.owner)));
-        if(market==local.buildings->end()||market->second.type!=59||market->second.marketQuality!=40||
+        if(market==local.buildings->end()||market->second.type!=59||(f.resource==28&&market->second.marketQuality!=40)||
             !market->second.marketStorage||!market->second.marketGoods)return out;
-        bool credited=false;for(auto& bay:*market->second.marketStorage)if(bay.resource==28&&bay.amount+100<=bay.capacity){bay.amount+=100;credited=true;break;}
+        // HYPOTHESIS(market-goods-companion-credit): a 100-unit goods
+        // companion fills a compatible Market compartment, as for food.
+        bool credited=false;for(auto& bay:*market->second.marketStorage)if(bay.resource==f.resource&&bay.amount+100<=bay.capacity){bay.amount+=100;credited=true;break;}
+        if(!credited&&f.resource==19)for(auto& bay:*market->second.marketStorage)if(!bay.resource&&bay.capacity>=100){bay.resource=19;bay.amount=100;credited=true;break;}
         if(!credited)return out;*market->second.marketGoods+=100;f.alive=2;
     }
     if(lead.hidden||f.direction>=8)f.hidden=1; //4D2B1F reads leader+6F.
@@ -2195,10 +2252,12 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
     const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
     if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
     if(f.action==6&&f.direction==8){
-        if(context->stallFoodPickupEmptyHypothesis!=true||owner->second.type!=66||
-           local.buildings->at(size_t(f.delivery)).type!=53||!local.services||f.route<0||f.route>=1000)return out;
-        OriginalFigureCandidate pickup(local);auto loaded=f;const auto picked=originalFigureMarketFoodPickup(loaded,pickup.get());
-        if(picked==OriginalMarketPickup::ClockMismatch)return out;
+        if(context->stallFoodPickupEmptyHypothesis!=true||!local.services||f.route<0||f.route>=1000)return out;
+        const auto sourceType=local.buildings->at(size_t(f.delivery)).type;
+        OriginalFigureCandidate pickup(local);auto loaded=f;
+        const auto picked=owner->second.type==66&&sourceType==53?originalFigureMarketFoodPickup(loaded,pickup.get()):
+            owner->second.type==67&&sourceType==54?originalFigureMarketGoodsPickup(loaded,pickup.get()):OriginalMarketPickup::Unsupported;
+        if(picked==OriginalMarketPickup::ClockMismatch||(owner->second.type==67&&picked!=OriginalMarketPickup::Completed))return out;
         if(picked==OriginalMarketPickup::Completed){local=std::move(pickup.get());f=loaded;}
         // HYPOTHESIS(stall-food-pickup-empty): unbound food selections find
         // nothing; strict callers retain refusal instead of this fallback.
@@ -2230,20 +2289,66 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
             else if(f.direction==10)f.alive=2;else return out;
         }
         if(f.action==13&&f.direction>=8){
-            if(f.direction==8){ // 4CCC24..CCBF -> SingleCropHold +268 (4C2E50).
+            if(f.direction==8){ // 4CCC24..CCBF -> CropHold +268 (4C2E50/4C4EE0).
                 const auto field=local.buildings->find(size_t(f.delivery));
-                if(owner->second.type!=192||field==local.buildings->end()||f.traderSold<=0)return out;
+                if((owner->second.type!=192&&owner->second.type!=193)||field==local.buildings->end()||f.traderSold<=0)return out;
                 const auto type=field->second.type;
                 if(type<194||type>199)return out;
                 const unsigned resource=type==194?19:std::array<unsigned,5>{7,5,6,3,1}[type-195];
-                auto& hold=local.buildings->at(size_t(f.owner));
-                const auto stock=originalFigureWord(int(hold.industryInput)+int(f.traderSold));
-                if(stock>=400)return out; // 4C2EA9: full-hold cart allocation remains explicit.
-                hold.industryInput=stock;
-                auto& produced=local.harvestProductionDelta;
-                if(!produced)produced=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>();
-                else if(produced.use_count()!=1)produced=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>(*produced);
-                produced->emplace_back(uint8_t(resource),uint32_t(int32_t(f.traderSold)));
+                auto& hold=local.buildings->at(size_t(f.owner));OriginalStorageCompartment* bay=nullptr;
+                bool accepted=true;int stock=0;
+                if(hold.type==193){ // 4C5090: matching resource, else the first empty bay.
+                    if(!hold.storage||hold.storage->size()!=5)return out;size_t selected=5,empty=5;
+                    for(size_t n=0;n<5;++n){const auto& item=hold.storage->at(n);
+                        if(item.capacity>INT32_MAX||item.amount>item.capacity)return out;
+                        if(item.resource==resource){selected=n;break;}
+                        if(!item.resource&&!item.amount&&empty==5)empty=n;}
+                    if(selected==5)selected=empty;
+                    if(selected==5)accepted=false;
+                    else {bay=&hold.storage->at(selected);bay->resource=resource;
+                        bay->amount=uint32_t(std::min<int64_t>(bay->capacity,int64_t(bay->amount)+f.traderSold));stock=int(bay->amount);}
+                }else {stock=originalFigureWord(int(hold.industryInput)+int(f.traderSold));hold.industryInput=int16_t(stock);}
+                int production=f.traderSold;
+                if(accepted&&stock>=400){ // 4C2EA9: rank adjacent roads, then allocate a 400-unit cart.
+                    const auto road=local.workerRoadExits.find(size_t(f.owner));
+                    if(road==local.workerRoadExits.end())return out;
+                    if(!road->second){if(!bay)hold.industryInput=400;} // 4C2FA1; multi bay is already clamped.
+                    else {
+                        if(!local.services||!local.services->allocationSerial||!local.speechCounters||!local.speechCounts||
+                           !local.speechCounts->at(254)||!local.cropBase||local.cellHeads.size()!=51984)return out;
+                        size_t slot=0;
+                        for(unsigned attempt=0;attempt<6&&!local.freeSlots.empty();++attempt){const auto candidate=local.freeSlots.front();local.freeSlots.erase(local.freeSlots.begin());
+                            if(attempt==5)break;if(candidate&&candidate<2000&&!local.figures.at(candidate).alive){slot=candidate;break;}}
+                        // 4C2EE9 overwrites ESI even on allocation failure; 4C2FA7
+                        // reads the resulting figure's +7C for production accounting.
+                        if(!local.figures.count(slot))return out;
+                        production=local.figures.at(slot).traderSold;
+                        if(slot){const auto [x,y]=*road->second;const int64_t cell=int64_t(*local.cropBase)+x+228LL*y;
+                            if(cell<0||cell>=51984)return out;
+                            OriginalFigure cart;cart.slot=slot;cart.type=19;cart.alive=1;cart.progress=20;cart.direction=4;
+                            cart.x=cart.priorX=cart.homeX=cart.destinationX=x;cart.y=cart.priorY=cart.homeY=cart.destinationY=y;cart.cell=uint32_t(cell);
+                            cart.subX=originalFigureWord(20*x);cart.subY=originalFigureWord(20*y);
+                            cart.allocationSerial=uint16_t((*local.services->allocationSerial)++);
+                            cart.allocationPhase=cart.allocationPhaseCopy=uint8_t(originalFigureRandomNext(*local.services)&3);
+                            auto& speech=local.speechCounters->at(254);const uint32_t next=uint32_t(speech)+1u;
+                            speech=next>INT32_MAX?int32_t(int64_t(next)-4294967296LL):int32_t(next);
+                            cart.action=6;cart.subtype=uint8_t(resource);cart.owner=f.owner;cart.counter=30;cart.amount=400;
+                            if(originalFigureBulkGoods(cart))cart.action=17;else if(originalFigureSpecialGoods(cart))cart.action=21;
+                            if(bay){bay->amount-=400;if(!bay->amount)bay->resource=0;}
+                            else hold.industryInput=originalFigureWord(stock-400);hold.primaryFigure=int16_t(slot);
+                            local.figures.at(slot)=cart;local.primaryImageInputs.erase(slot);
+                            auto& head=local.cellHeads.at(size_t(cell));if(!head)head=uint16_t(slot);else {size_t tail=head;std::set<size_t> seen;
+                                while(local.figures.at(tail).next){if(!seen.insert(tail).second)return out;tail=local.figures.at(tail).next;}
+                                local.figures.at(tail).next=uint16_t(slot);if(tail==f.slot)f.next=uint16_t(slot);}
+                            local.allocatedSlots.insert(slot);local.allocationEvents.push_back({slot,cart.allocationSerial});++local.allocationCount;
+                            local.highestLiveSlot=std::max(local.highestLiveSlot,slot);production=cart.traderSold;
+                        }
+                    }
+                }
+                if(accepted){auto& produced=local.harvestProductionDelta;
+                    if(!produced)produced=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>();
+                    else if(produced.use_count()!=1)produced=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>(*produced);
+                    produced->emplace_back(uint8_t(resource),uint32_t(int32_t(production)));}
                 f.alive=2;
             }else if(f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
                 if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}

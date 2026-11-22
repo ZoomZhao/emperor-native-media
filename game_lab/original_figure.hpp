@@ -356,6 +356,7 @@ struct OriginalFigureBuildingLink {
     std::optional<uint8_t> delegatedCount; //Music data+5C,51C520;removal4C8BD1.
     std::optional<uint8_t> entertainmentRoad; //Entertainment data+69,48B950.
     bool cropSearchComplete=false;
+    // Type 193 uses this bridge for its five MultipleCropHold bays.
     std::optional<std::vector<OriginalStorageCompartment>> storage;
     std::optional<size_t> storagePolicy;
     uint8_t outputResource=0,roadAccess=0,category=0,storageLaborDisabled=0;
