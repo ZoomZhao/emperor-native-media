@@ -2452,7 +2452,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonthlyHealth(OriginalBuild
     return OriginalBuildingUpdateBlocker::None;
 }
 //4AC7FD..4AC810 resets two process flags and invalidates the house registry;
-//590DE0->517CC0->517DE0 rebuilds its accepting-house totals, not city treasury.
+//590DE0 sets 1311FA4 (Population7 wire9794), also consumed by
+//590E00/590EDC as the pending annual population-statistics flag.
+//517CC0->517DE0 rebuilds accepting-house totals.
 inline OriginalBuildingUpdateBlocker originalBuildingAnnualPrelude(OriginalBuildingUpdateContext& c){
     if(!c.cycleTail||!c.buildingLinks)return OriginalBuildingUpdateBlocker::MissingContext;
     int32_t population=0,elite=0;
@@ -2461,6 +2463,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingAnnualPrelude(OriginalBuild
         population=originalBuildingAdd32(population,house.residents);
         if(house.type>=11)elite=originalBuildingAdd32(elite,house.residents);}
     auto& tail=*c.cycleTail;tail.annualUiFlag=0;tail.annualManagerFlag=0;tail.annualHouseRegistryFlag=1;
+    if(c.labor)c.labor->statisticsPending=1;
     tail.annualHousePopulation=population;tail.annualElitePopulation=elite;return OriginalBuildingUpdateBlocker::None;
 }
 //4AC815..4AC858: retain each saved yearly bucket before clearing it.

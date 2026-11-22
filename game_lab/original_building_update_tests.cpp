@@ -606,8 +606,11 @@ void authored(){
     need(attempted.state&&attempted.context->allocatedFigures.empty()&&attempted.context->labor->arrivals==12&&attempted.state->inputs.migrant==0&&attempted.context->figureServices->allocationSerial==37,"allocation exhaustion counts attempted migrants without consuming constructor inputs");
     auto splitLabor=originalBuildingStateAfterUpdates(*migrated.state,*migrated.context,1);auto wholeLabor=originalBuildingStateAfterUpdates(migrantHouse,lc,2);
     need(splitLabor.state&&wholeLabor.state&&splitLabor.state->inputs.workers==wholeLabor.state->inputs.workers&&splitLabor.context->freeFigureSlots==wholeLabor.context->freeFigureSlots&&splitLabor.context->labor->arrivals==wholeLabor.context->labor->arrivals,"migration split horizon retains global allocation and employment state");
-    auto heap_growing=std::make_unique<OriginalBuildingUpdateContext>(lc); auto& growing=*heap_growing;growing.labor->inDelay=1;growing.labor->statisticsPending=1;growing.labor->health=62;growing.labor->populationSum=15;growing.labor->sampleCount=1;growing.populationTotal=100;
+    auto heap_growing=std::make_unique<OriginalBuildingUpdateContext>(lc); auto& growing=*heap_growing;growing.labor->inDelay=1;growing.labor->statisticsPending=0;growing.labor->health=62;growing.labor->populationSum=15;growing.labor->sampleCount=1;growing.populationTotal=100;
     growing.buildingInputs->emplace(6,growing.buildingInputs->at(7));growing.buildings->emplace(6,growing.buildings->at(7));growing.buildingLinks->emplace(6,growing.buildingLinks->at(7));
+    growing.cycleTail.emplace();
+    need(originalBuildingAnnualPrelude(growing)==OriginalBuildingUpdateBlocker::None&&growing.labor->statisticsPending==1,
+         "annual prelude arms the population statistics consumed by phase 23");
     auto grown=originalBuildingStateAfterUpdates(migrantHouse,growing,1);
     need(grown.state&&grown.state->inputs.residents==12&&grown.state->inputs.free==10&&grown.context->populationTotal==102&&grown.context->labor->growthCursor==1&&grown.context->labor->statisticsPending==0&&grown.context->labor->averagePopulation==58,"pending population statistics grows index 1 of the zero-based house registry before sample average");
     growing.labor->growthCursor=99;auto growthWrapped=originalBuildingStateAfterUpdates(migrantHouse,growing,1);
@@ -1080,8 +1083,13 @@ void authored(){
     yearBoundary.buildingInputs->emplace(8,yearBoundary.buildingInputs->at(7));yearBoundary.buildings->emplace(8,yearBoundary.buildings->at(7));yearBoundary.accounting->buckets.emplace();
     yearBoundary.trade.emplace();yearBoundary.figureServices.emplace();yearBoundary.figureServices->randomHistory=OriginalFigureRandomHistory{};yearBoundary.disasters.emplace();
     need(originalBuildingAnnualPrelude(yearBoundary)==OriginalBuildingUpdateBlocker::None&&yearBoundary.cycleTail->annualHousePopulation==20&&
-         yearBoundary.cycleTail->annualElitePopulation==8&&yearBoundary.cycleTail->annualUiFlag==0&&yearBoundary.cycleTail->annualManagerFlag==0,
-         "annual prelude clears process flags and recounts accepting ordinary and elite houses");
+         yearBoundary.cycleTail->annualElitePopulation==8&&yearBoundary.cycleTail->annualUiFlag==0&&yearBoundary.cycleTail->annualManagerFlag==0&&
+         yearBoundary.labor->statisticsPending==1,
+         "annual prelude sets pending statistics and recounts accepting ordinary and elite houses");
+    {auto narrow=std::make_unique<OriginalBuildingUpdateContext>(yearBoundary);narrow->labor.reset();
+        need(originalBuildingAnnualPrelude(*narrow)==OriginalBuildingUpdateBlocker::None&&narrow->cycleTail->annualHouseRegistryFlag==1,
+             "annual prelude retains its narrower context when labor is absent");}
+    yearBoundary.labor->statisticsPending=0;
     {auto heap_finance=std::make_unique<OriginalBuildingUpdateContext>(yearBoundary); auto& finance=*heap_finance;auto& a=*finance.accounting;auto& b=*a.buckets;a.taxReceived=3;a.taxOther=4;a.wagesPaid=8;
         b.exports=5;b.otherIncome11440=6;b.otherIncome11061=7;b.imports=9;b.expense10534=10;b.expense11161=11;
         b.expense10514=12;b.expense11400=13;b.tribute=14;a.tributeIncomeComponent=14;finance.dispatchedProduction[35]=27;
@@ -1097,9 +1105,13 @@ void authored(){
              quota.trade->partners[0].quotaUsed[1]==0&&quota.trade->partners[0].quotaUsed[28]==0&&quota.trade->partners[0].quotaUsed[29]==9&&
              quota.trade->partners[1].quotaUsed[1]==7&&quota.disasters->windDirection==wind&&quota.figureServices->randomFirst==expected.randomFirst,
              "annual reset clears the live partner's 28 resource quotas and draws wind once from the saved RNG");}
+    {auto annual=std::make_unique<OriginalBuildingUpdateContext>(yearBoundary);
+        need(originalBuildingCycleTailStep(*annual)==OriginalBuildingUpdateBlocker::None&&annual->month==1&&
+             annual->monthPart==0&&annual->elapsedYears==13&&annual->labor->statisticsPending==1,
+             "year rollover publishes pending statistics in the annual branch");}
     yearBoundary.figureServices->randomHistory.reset();
     need(originalBuildingCycleTailStep(yearBoundary)==OriginalBuildingUpdateBlocker::MissingContext&&yearBoundary.month==0&&
-         yearBoundary.monthPart==15&&yearBoundary.elapsedYears==12&&yearBoundary.treasury==400,
+         yearBoundary.monthPart==15&&yearBoundary.elapsedYears==12&&yearBoundary.treasury==400&&yearBoundary.labor->statisticsPending==0,
          "year rollover with missing RNG history retains the whole unpublished transaction");
     need(originalBuildingCycleTailStep(rollover)==OriginalBuildingUpdateBlocker::None&&rollover.monthPart==0&&rollover.month==8&&
          rollover.scenarioMonths==12&&rollover.scenarioMonthCounter==8&&*rollover.treasury==340&&rollover.labor->monthlyFoodConsumed==25&&
