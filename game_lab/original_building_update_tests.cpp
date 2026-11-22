@@ -1054,6 +1054,26 @@ void authored(){
     auto heap_strictRollover=std::make_unique<OriginalBuildingUpdateContext>(rollover); auto& strictRollover=*heap_strictRollover;strictRollover.monthlyRolloverHypotheses.reset();
     need(originalBuildingCycleTailStep(strictRollover)==OriginalBuildingUpdateBlocker::MonthlyCity&&strictRollover.monthPart==15&&strictRollover.labor->yearArrivals==17,
          "strict rollover refuses and preserves its calendar");
+    {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;
+        events.elapsedYears=3;events.scenarioStartYears=0;events.figureServices.emplace();
+        events.figureServices->randomFirst=0x1234567;events.figureServices->randomSecond=0x7654321;
+        events.figureServices->randomHistory=OriginalFigureRandomHistory{};
+        OriginalBuildingScenarioMessages messages;messages.count=1;auto& record=messages.records[0];
+        const auto put=[&](size_t at,int value){const auto bits=uint16_t(value);record[at]=uint8_t(bits);record[at+1]=uint8_t(bits>>8);};
+        record[2]=26;record[3]=7;record[40]=6;record[44]=2;put(4,29);put(6,29);put(8,-1);put(10,-1);
+        put(12,786);put(14,-1);put(16,700);put(18,1100);put(20,3);put(22,3);put(24,-1);put(26,-1);
+        put(46,1);put(48,14);put(52,-1);put(100,-1);record[97]=6;record[98]=1;
+        auto expected=*events.figureServices;const int amount=700+originalFigureRandomNext(expected)%401;
+        const int setup=4+originalFigureRandomNext(expected)%5,variant=originalFigureRandomNext(expected)&1;
+        need(originalBuildingMonthlyGiftRearm(events,&messages)==OriginalBuildingUpdateBlocker::None&&
+             detail::i16(record.data()+12)==amount&&detail::i16(record.data()+20)==6&&detail::i16(record.data()+22)==6&&
+             detail::i16(record.data()+46)==10&&detail::u16(record.data()+48)==0&&record[40]==2&&
+             record[97]==setup&&record[98]==variant&&events.figureServices->randomFirst==expected.randomFirst&&
+             events.figureServices->randomHistory->cursor==3,
+             "repeatable completed gift re-arms its range and consumes the three observed setup draws");
+        const auto unchanged=events.figureServices->randomFirst;
+        need(originalBuildingMonthlyGiftRearm(events,&messages)==OriginalBuildingUpdateBlocker::None&&events.figureServices->randomFirst==unchanged,
+             "a gift whose completed flag was cleared does not re-arm twice");}
     auto heap_yearBoundary=std::make_unique<OriginalBuildingUpdateContext>(rollover); auto& yearBoundary=*heap_yearBoundary;yearBoundary.month=0;yearBoundary.elapsedYears=12;
     yearBoundary.buildingLinks.emplace();OriginalFigureBuildingLink ordinaryHouse;ordinaryHouse.type=7;ordinaryHouse.alive=1;ordinaryHouse.accepting=true;ordinaryHouse.residents=12;
     auto eliteHouse=ordinaryHouse;eliteHouse.type=11;eliteHouse.residents=8;yearBoundary.buildingLinks->emplace(7,ordinaryHouse);yearBoundary.buildingLinks->emplace(8,eliteHouse);

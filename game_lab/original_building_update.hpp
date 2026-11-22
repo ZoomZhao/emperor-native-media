@@ -2507,7 +2507,44 @@ inline OriginalBuildingUpdateBlocker originalBuildingSeasonalHealthCheck(Origina
     // no-outbreak result; strict callers can withhold the hypothesis.
     return OriginalBuildingUpdateBlocker::None;
 }
-inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c){
+struct OriginalBuildingScenarioMessages {
+    struct Notice {unsigned id=225;int16_t slot=0;uint8_t faction=0;int16_t resource=0,amount=0,title=558;uint32_t dialogFlags=5;};
+    std::array<std::array<uint8_t,268>,150> records{};
+    std::vector<Notice> notices;
+    uint32_t count=0;
+    bool notificationPending=false; //1192A2C,4A3A6D
+};
+// 4923A0 re-arms completed repeatable records after the monthly event pass.
+// HYPOTHESIS(monthly-gift-rearm): the other monthly event updates leave the
+// type-26 record eligible exactly as in the N=1632 probe. Other event types
+// retain the existing monthly fallback; strict callers can withhold it.
+inline OriginalBuildingUpdateBlocker originalBuildingMonthlyGiftRearm(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages){
+    // HYPOTHESIS(monthly-unbound-event-manager): callers that opt into the
+    // monthly fallback without scenario records have no re-arm work.
+    if(!messages)return c.monthlyRolloverHypotheses==true?OriginalBuildingUpdateBlocker::None:OriginalBuildingUpdateBlocker::MonthlyCity;
+    if(messages->count>messages->records.size()||!c.elapsedYears||!c.scenarioStartYears)return OriginalBuildingUpdateBlocker::MonthlyCity;
+    for(unsigned n=0;n<messages->count;++n){auto& r=messages->records[n];const uint32_t flags=detail::u32(r.data()+40);
+        if(r[2]!=26||(flags&6)!=6||r[50])continue;
+        if(!c.figureServices||!c.figureServices->randomHistory||c.figureServices->randomHistory->cursor>=100)return OriginalBuildingUpdateBlocker::MonthlyCity;
+        const auto word=[&](size_t at,int value){const uint16_t bits=uint16_t(value);r[at]=uint8_t(bits);r[at+1]=uint8_t(bits>>8);};
+        const auto initRange=[&](size_t at)->bool{const int fixed=detail::i16(r.data()+at+2),low=detail::i16(r.data()+at+4),high=detail::i16(r.data()+at+6);
+            const int count=fixed>=0?(low<0?1:high<0?2:3):(low>=0&&high>=low?high-low+1:0);
+            if(!count)return false;
+            if(count==1){if(fixed>=0)word(at,fixed);else word(at+2,detail::i16(r.data()+at));return true;}
+            const int draw=originalFigureRandomNext(*c.figureServices);
+            const int choice=draw%count;word(at,fixed<0?low+choice:choice==0?fixed:choice==1?low:high);return true;};
+        const uint32_t reset=flags&0xfffff13bu;for(unsigned k=0;k<4;++k)r[40+k]=uint8_t(reset>>(8*k));
+        if(!initRange(4)||!initRange(12)||!initRange(20))return OriginalBuildingUpdateBlocker::MonthlyCity;
+        r[116]=r[87]=0;word(46,int(detail::i16(r.data()+20))+r[3]);word(48,0);r[50]=r[51]=0;
+        word(52,-1);word(100,-1);r[99]=0;
+        r[97]=uint8_t(originalFigureRandomNext(*c.figureServices)%5+4);r[98]=uint8_t(originalFigureRandomNext(*c.figureServices)&1);
+        const int interval=std::max(1,int(detail::i16(r.data()+20)));
+        const int start=originalBuildingAdd32(originalBuildingSub32(interval,*c.scenarioStartYears),*c.elapsedYears);
+        word(20,start);word(22,start);word(24,-1);word(26,-1); // 4923DC..0C ->497920.
+    }
+    return OriginalBuildingUpdateBlocker::None;
+}
+inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages=nullptr){
     if(!c.cycleTail||!c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.monthPart||!c.month||!c.cycle)return OriginalBuildingUpdateBlocker::MonthlyCity;
     //Alternate UI mode takes the early return at 4AC9D3 before any part work.
     if(*c.monthPart>15||*c.cycleTail->alternateMode)return OriginalBuildingUpdateBlocker::MonthlyCity;
@@ -2547,12 +2584,12 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         // HYPOTHESIS(rollover-notice-sort-neutral): 547440 changes only unbound notice presentation state.
         // HYPOTHESIS(rollover-incoming-cargo-stable): 4EB850 leaves building incoming-cargo counts unchanged.
         *c.month=nextMonth;
-        // HYPOTHESIS(rollover-monthly-events-empty): fallback omits 523740/491CF0.
-        // Contradicted by zoom2 N1632: 498F60/499150 event setup consumes
-        // three RNG draws. Bind its state and remove this fallback.
         if(nextMonth==1){
             if(!c.elapsedYears)return OriginalBuildingUpdateBlocker::MissingContext;
             *c.elapsedYears=originalBuildingAdd32(*c.elapsedYears,1); //4AC7DD..E5
+        }
+        result=originalBuildingMonthlyGiftRearm(c,messages);if(result!=OriginalBuildingUpdateBlocker::None)return result;
+        if(nextMonth==1){
             result=originalBuildingAnnualPrelude(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
             result=originalBuildingAnnualFinance(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
             result=originalBuildingAnnualQuotaAndWind(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
@@ -2704,13 +2741,6 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStep(OriginalBuild
 //child+70,444160 additionally rejects child+78==2;441D80 writes+5D.
 //Positive war/notification construction is deliberately a separate boundary.
 struct OriginalBuildingAnnualOffer {int32_t requestedAmount=0;int16_t requestedResource=0;}; //Grid15+3ABC/+3AC0,493476/484
-struct OriginalBuildingScenarioMessages {
-    struct Notice {unsigned id=225;int16_t slot=0;uint8_t faction=0;int16_t resource=0,amount=0,title=558;uint32_t dialogFlags=5;};
-    std::array<std::array<uint8_t,268>,150> records{};
-    std::vector<Notice> notices;
-    uint32_t count=0;
-    bool notificationPending=false; //1192A2C,4A3A6D
-};
 //5312F4->493F00->491960,record9 requests4AA043..3ED. Padding is
 //not wire data;the two faction arrays are serialized in a different order.
 inline std::optional<OriginalBuildingScenarioMessages> originalBuildingSavedScenarioMessages(const std::vector<uint8_t>& data,size_t side){
@@ -2826,7 +2856,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingAnnualDiplomacyWithMessages
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStepWrites(OriginalBuildingUpdateContext& c,
     const std::optional<std::array<OriginalBuildingAnnualOffer,22>>& offers=std::nullopt,
     OriginalBuildingScenarioMessages* messages=nullptr,std::optional<uint8_t> responseMode=std::nullopt){
-    if(!c.monthPart||*c.monthPart!=1||!c.month||*c.month!=1)return originalBuildingCycleTailStepWrites(c);
+    if(!c.monthPart||*c.monthPart!=1||!c.month||*c.month!=1)return originalBuildingCycleTailStepWrites(c,messages);
     if(!c.cycleTail||!c.cycleTail->alternateMode||*c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.cycle)
         return OriginalBuildingUpdateBlocker::MonthlyCity;
     auto& tail=*c.cycleTail;const int old=tail.smoothedHealth;
