@@ -281,6 +281,10 @@ class ReferenceRunTests(unittest.TestCase):
             self.assertIn({"mode": 5, "updates": 4080, "stable_ms": 1000,
                            "click": [763, 738], "choice": "ok", "message": 224,
                            "record": 0}, events)
+            for label, message in (("permit-emissary", 224), ("accept-cash-gift", 225)):
+                self.assertIn({"mode": 5, "updates": 4896, "stable_ms": 1000,
+                               "click": [140, 738], "choice": label, "message": message,
+                               "record": 0}, events)
             exp = {"name": "zoom3_n3086", "updates": 3086, "player": "test",
                    "original": "source.sav", "save": "n3086"}
             run = out / "exp_zoom3_n3086"
@@ -319,6 +323,28 @@ class ReferenceRunTests(unittest.TestCase):
             (later / "run.log").write_text(log +
                 "DIALOG_CHOICE update=4080 message=224 record=0 choice=ok\n")
             self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], later_save)
+
+            exp.update(name="zoom3_n4896", updates=4896, save="n4896")
+            gift = out / "exp_zoom3_n4896"
+            gift_save = gift / "fs" / "save" / "test" / "n4896.sav"
+            gift_save.parent.mkdir(parents=True)
+            gift_save.write_bytes(b"save")
+            clocks = "".join("UPDATE %d wall=0 guest_ms=0\n" % n
+                             for n in [1, 2, 3] + list(range(10, 4897, 10)))
+            choices = ("DIALOG_CHOICE update=24 message=224 record=0 choice=ok\n"
+                       "DIALOG_CHOICE update=816 message=224 record=0 choice=ok\n"
+                       "DIALOG_CHOICE update=3086 message=224 record=0 choice=ok\n"
+                       "DIALOG_CHOICE update=4080 message=224 record=0 choice=ok\n")
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n"
+                   "MARKET_CLOCK_LOG complete=1\n" + clocks +
+                   "EXP zoom3_n4896 stop=reached 4896 city updates\n" + choices)
+            (gift / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (gift / "run.log").write_text(log +
+                "DIALOG_CHOICE update=4896 message=224 record=0 choice=permit-emissary\n"
+                "DIALOG_CHOICE update=4896 message=225 record=0 choice=accept-cash-gift\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], gift_save)
 
     def test_reference_comparison_checks_guest_time_as_well_as_bytes(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
@@ -572,6 +598,51 @@ class ReferenceRunTests(unittest.TestCase):
         m.mode = 1
         script.poll(m)
         self.assertIn("UI_CHOICE update=4896 mode=66 choice=proceed-victory", log)
+
+    def test_unknown_dialog_waits_at_fixed_clock_for_appended_policy(self):
+        log = []
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            path.write_text('{"events": []}')
+            m = SimpleNamespace(screen_updates=1, update_count=4896, fixed_clock=True,
+                                now_ms=lambda: 12345, log=log.append,
+                                read_u8=lambda _: 5,
+                                read_u32=lambda addr: 224 if addr == 0x10BF504 else 0)
+            script = scripted_input.InputScript(str(path), wait_unknown_dialog=True)
+            event = {"mode": 5, "updates": 4896, "message": 224, "record": 0,
+                     "choice": "permit-emissary"}
+            def publish_policy(_seconds):
+                path.write_text(json.dumps({"events": [event]}))
+            with patch.object(scripted_input.time, "sleep", side_effect=publish_policy):
+                script.poll(m)
+            self.assertTrue(script.events[0]["done"])
+            self.assertIn("DIALOG_POLICY_WAIT update=4896 message=224 record=0", log)
+            self.assertIn("DIALOG_POLICY_RESUME update=4896 message=224 record=0", log)
+            self.assertTrue(any("INPUT fire at t=12345ms" in line for line in log))
+
+    def test_unknown_dialog_wait_requires_fixed_clock(self):
+        script = scripted_input.InputScript(events=[], wait_unknown_dialog=True)
+        m = SimpleNamespace(screen_updates=1, update_count=1, fixed_clock=False,
+                            now_ms=lambda: 0, log=lambda _: None,
+                            read_u8=lambda _: 5, read_u32=lambda _: 0)
+        with self.assertRaisesRegex(ValueError, "fixed clock"):
+            script.poll(m)
+
+    def test_unknown_dialog_rejects_changes_to_existing_policy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            path.write_text(json.dumps({"events": [{"mode": 5, "message": 1,
+                                                     "choice": "ok"}]}))
+            m = SimpleNamespace(screen_updates=1, update_count=1, fixed_clock=True,
+                                now_ms=lambda: 0, log=lambda _: None,
+                                read_u8=lambda _: 5, read_u32=lambda _: 2)
+            script = scripted_input.InputScript(str(path), wait_unknown_dialog=True)
+            def replace_policy(_seconds):
+                path.write_text(json.dumps({"events": [{"mode": 5, "message": 2,
+                                                         "choice": "ok"}]}))
+            with patch.object(scripted_input.time, "sleep", side_effect=replace_policy):
+                with self.assertRaisesRegex(ValueError, "append events"):
+                    script.poll(m)
 
     def test_choice_waits_for_current_dialog_to_settle(self):
         script = scripted_input.InputScript(events=[{"mode": 5, "choice": "accept",

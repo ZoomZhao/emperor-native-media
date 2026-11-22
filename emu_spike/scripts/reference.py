@@ -9,7 +9,10 @@ The check runs the same manifest twice normally, once with the no-op 0x469580
 probe, and once under CPU load, then compares every output SAV byte for byte.
 Each save uses one fork parent per pass, with up to six parents running in
 parallel. With --chained, each parent follows one trajectory and forks a
-serializer at every requested checkpoint. The executable must match the
+serializer at every requested checkpoint. An unknown mode-5 dialog pauses the
+fixed-clock guest inside its input hook until a committed policy event is
+appended to that save's generated script; --no-dialog-policy disables this.
+The executable must match the
 documented DATA1024 SHA-256; the script records its hash and invocation under
 --out. Outputs and generated input
 scripts are placed only under --out. The find filter pins the corpus save list
@@ -87,7 +90,11 @@ def add_dialog_policy(script, save):
         "zoom3": [(816, "ok", 763), (3086, "ok", 763, 224, 0),
                   # HYPOTHESIS(dialog-choice-policy): this REQUEST state
                   # matches the observed zoom2 acknowledgment notice.
-                  (4080, "ok", 763, 224, 0)],
+                  (4080, "ok", 763, 224, 0),
+                  # HYPOTHESIS(dialog-choice-policy): GIFT state 0/counter 9
+                  # matches the zoom2 emissary and cash-gift sequence.
+                  (4896, "permit-emissary", 140, 224, 0),
+                  (4896, "accept-cash-gift", 140, 225, 0)],
     }
     data["events"].extend(choice(*event) for event in later.get(save, ()))
     if save == "zoom2":
@@ -143,7 +150,9 @@ def validate_results(out, experiments, check_dialogs=True):
                           (["ok"] if exp["updates"] >= 4437 else [])),
                 "zoom3": (["ok"] + (["ok"] if exp["updates"] >= 816 else []) +
                           (["ok"] if exp["updates"] >= 3086 else []) +
-                          (["ok"] if exp["updates"] >= 4080 else [])),
+                          (["ok"] if exp["updates"] >= 4080 else []) +
+                          (["permit-emissary", "accept-cash-gift"]
+                           if exp["updates"] >= 4896 else [])),
             }.get(save, [])
             observed = re.findall(r"^DIALOG_CHOICE .* choice=(\S+)$", log, re.M)
             if observed != expected:
@@ -177,7 +186,10 @@ def validate_results(out, experiments, check_dialogs=True):
                           ([("3086", "224", "0", "ok")]
                            if exp["updates"] >= 3086 else []) +
                           ([("4080", "224", "0", "ok")]
-                           if exp["updates"] >= 4080 else [])),
+                           if exp["updates"] >= 4080 else []) +
+                          ([("4896", "224", "0", "permit-emissary"),
+                            ("4896", "225", "0", "accept-cash-gift")]
+                           if exp["updates"] >= 4896 else [])),
             }.get(save, [])
             if identities[:len(signatures)] != signatures:
                 raise RuntimeError("%s unexpected dialog identity %r" % (exp["name"], identities))
@@ -333,7 +345,8 @@ def main():
         group = [e for e in experiments if e["name"].rsplit("_n", 1)[0] == name]
         if args.chained:
             group = [dict(group[0], name=name + "_chain", updates=0,
-                          save=None, chain=group)]
+                          save=None, chain=group,
+                          wait_unknown_dialog=not args.no_dialog_policy)]
         path = manifest_dir / (name + ".json")
         path.write_text(json.dumps(group, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         groups[name] = path

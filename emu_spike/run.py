@@ -616,7 +616,8 @@ def main():
                         m.out_dir = out
                         m.frames_dir = os.path.join(out, "frames")
                         os.makedirs(m.frames_dir, exist_ok=True)
-                        m.input = (scripted_input.InputScript(exp["script"])
+                        m.input = (scripted_input.InputScript(
+                            exp["script"], wait_unknown_dialog=bool(exp.get("wait_unknown_dialog")))
                                    if exp.get("script") else None)
                         m.frame_count = 0
                         m.last_dump_ms = 0

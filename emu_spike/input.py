@@ -30,6 +30,8 @@ The original load_first_save.json leaves the message open for diagnosis.
 """
 
 import json
+import time
+from collections import Counter
 
 WM_MOUSEMOVE = 0x0200
 WM_LBUTTONDOWN = 0x0201
@@ -71,8 +73,10 @@ def _make_event(spec):
 
 
 class InputScript:
-    def __init__(self, path=None, events=None):
+    def __init__(self, path=None, events=None, wait_unknown_dialog=False):
         self.events = []
+        self.path = path
+        self.wait_unknown_dialog = wait_unknown_dialog
         if path:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -91,6 +95,41 @@ class InputScript:
         self.observed_dialog = None
         self.observed_mode = None
         self.fired = 0
+
+    def _known_dialog(self, m):
+        message = m.read_u32(0x10BF504)
+        record = m.read_u32(0x1192B24)
+        return any(not ev["done"] and ev["choice"] is not None and
+                   ev["mode"] == 5 and
+                   (ev["updates"] is None or m.update_count >= ev["updates"]) and
+                   (ev["message"] is None or ev["message"] == message) and
+                   (ev["record"] is None or ev["record"] == record)
+                   for ev in self.events)
+
+    def _wait_for_dialog_policy(self, m):
+        """Pause inside the guest hook, before any more guest instructions run."""
+        if not m.fixed_clock or not self.path:
+            raise ValueError("waiting for dialog policy requires a fixed clock and script path")
+        m.log("DIALOG_POLICY_WAIT update=%d message=%d record=%d" % (
+            m.update_count, m.read_u32(0x10BF504), m.read_u32(0x1192B24)))
+        known = Counter(ev["desc"] for ev in self.events)
+        while not self._known_dialog(m):
+            if getattr(m, "_watchdog_fired", False):
+                raise TimeoutError("wall clock limit waiting for dialog policy")
+            time.sleep(0.5)
+            with open(self.path, "r", encoding="utf-8") as f:
+                specs = json.load(f).get("events", [])
+            revised = [_make_event(spec) for spec in specs]
+            if known - Counter(ev["desc"] for ev in revised):
+                raise ValueError("live dialog policy must append events without changing existing events")
+            seen = Counter()
+            for ev in revised:
+                seen[ev["desc"]] += 1
+                if seen[ev["desc"]] > known[ev["desc"]]:
+                    self.events.append(ev)
+                    known[ev["desc"]] += 1
+        m.log("DIALOG_POLICY_RESUME update=%d message=%d record=%d" % (
+            m.update_count, m.read_u32(0x10BF504), m.read_u32(0x1192B24)))
 
     # ------------------------------------------------------------ delivery
     def shift(self, screen=0, ms=0):
@@ -215,6 +254,10 @@ class InputScript:
                 self.pending = [p for p in self.pending if p[0] > now]
                 for _, fn in due:
                     fn()
+        if (self.wait_unknown_dialog and getattr(m, "update_count", 0) and
+                m.read_u8(0x10DE045) == 5 and self.dialog_pending is None and
+                not self.pending and not self._known_dialog(m)):
+            self._wait_for_dialog_policy(m)
         if not self.events:
             return
         screen = getattr(m, "screen_updates", 0)
