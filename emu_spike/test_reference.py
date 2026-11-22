@@ -641,6 +641,25 @@ class ReferenceRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "fixed clock"):
             script.poll(m)
 
+    def test_unknown_victory_panel_waits_for_appended_ui_choice(self):
+        log = []
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            path.write_text('{"events": []}')
+            m = SimpleNamespace(screen_updates=1, update_count=4896, fixed_clock=True,
+                                now_ms=lambda: 12345, log=log.append,
+                                read_u8=lambda _: 66, read_u32=lambda _: 0)
+            script = scripted_input.InputScript(str(path), wait_unknown_dialog=True)
+            event = {"mode": 66, "updates": 4896, "ui_choice": "proceed-victory"}
+            def publish_policy(_seconds):
+                path.write_text(json.dumps({"events": [event]}))
+            with patch.object(scripted_input.time, "sleep", side_effect=publish_policy):
+                script.poll(m)
+            self.assertTrue(script.events[0]["done"])
+            self.assertIn("UI_POLICY_WAIT update=4896 mode=66", log)
+            self.assertTrue(any(line.startswith(
+                "UI_POLICY_RESUME update=4896 mode=66 policy_sha256=") for line in log))
+
     def test_unknown_dialog_rejects_changes_to_existing_policy(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "input.json"

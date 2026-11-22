@@ -107,14 +107,24 @@ class InputScript:
                    (ev["record"] is None or ev["record"] == record)
                    for ev in self.events)
 
-    def _wait_for_dialog_policy(self, m):
+    def _known_ui_choice(self, m, mode):
+        return any(not ev["done"] and ev["ui_choice"] is not None and
+                   ev["mode"] == mode and
+                   (ev["updates"] is None or m.update_count >= ev["updates"])
+                   for ev in self.events)
+
+    def _wait_for_policy(self, m, mode):
         """Pause inside the guest hook, before any more guest instructions run."""
         if not m.fixed_clock or not self.path:
             raise ValueError("waiting for dialog policy requires a fixed clock and script path")
-        m.log("DIALOG_POLICY_WAIT update=%d message=%d record=%d" % (
-            m.update_count, m.read_u32(0x10BF504), m.read_u32(0x1192B24)))
+        identity = ("message=%d record=%d" % (m.read_u32(0x10BF504), m.read_u32(0x1192B24))
+                    if mode == 5 else "mode=%d" % mode)
+        tag = "DIALOG" if mode == 5 else "UI"
+        m.log("%s_POLICY_WAIT update=%d %s" % (tag, m.update_count, identity))
+        known_choice = (lambda: self._known_dialog(m)) if mode == 5 else (
+            lambda: self._known_ui_choice(m, mode))
         known = Counter(ev["desc"] for ev in self.events)
-        while not self._known_dialog(m):
+        while not known_choice():
             if getattr(m, "_watchdog_fired", False):
                 raise TimeoutError("wall clock limit waiting for dialog policy")
             time.sleep(0.5)
@@ -131,8 +141,8 @@ class InputScript:
                     known[ev["desc"]] += 1
         with open(self.path, "rb") as f:
             policy_sha256 = hashlib.sha256(f.read()).hexdigest()
-        m.log("DIALOG_POLICY_RESUME update=%d message=%d record=%d policy_sha256=%s" % (
-            m.update_count, m.read_u32(0x10BF504), m.read_u32(0x1192B24), policy_sha256))
+        m.log("%s_POLICY_RESUME update=%d %s policy_sha256=%s" % (
+            tag, m.update_count, identity, policy_sha256))
 
     # ------------------------------------------------------------ delivery
     def shift(self, screen=0, ms=0):
@@ -257,10 +267,12 @@ class InputScript:
                 self.pending = [p for p in self.pending if p[0] > now]
                 for _, fn in due:
                     fn()
-        if (self.wait_unknown_dialog and getattr(m, "update_count", 0) and
-                m.read_u8(0x10DE045) == 5 and self.dialog_pending is None and
-                not self.pending and not self._known_dialog(m)):
-            self._wait_for_dialog_policy(m)
+        if self.wait_unknown_dialog and getattr(m, "update_count", 0) and not self.pending:
+            mode = m.read_u8(0x10DE045)
+            if mode == 5 and self.dialog_pending is None and not self._known_dialog(m):
+                self._wait_for_policy(m, mode)
+            elif mode == 66 and self.ui_choice_pending is None and not self._known_ui_choice(m, mode):
+                self._wait_for_policy(m, mode)
         if not self.events:
             return
         screen = getattr(m, "screen_updates", 0)

@@ -9,9 +9,10 @@ The check runs the same manifest twice normally, once with the no-op 0x469580
 probe, and once under CPU load, then compares every output SAV byte for byte.
 Each save uses one fork parent per pass, with up to six parents running in
 parallel. With --chained, each parent follows one trajectory and forks a
-serializer at every requested checkpoint. An unknown mode-5 dialog pauses the
-fixed-clock guest inside its input hook until a committed policy event is
-appended to that save's generated script; --no-dialog-policy disables this.
+serializer at every requested checkpoint. An unknown mode-5 dialog or mode-66
+victory panel pauses the fixed-clock guest inside its input hook until a
+committed policy event is appended to that save's generated script;
+--no-dialog-policy disables this.
 The executable must match the
 documented DATA1024 SHA-256; the script records its hash and invocation under
 --out. Outputs and generated input
