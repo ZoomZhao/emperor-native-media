@@ -2,13 +2,13 @@
 
 Stages 1–3: **6/6 recorded** each; default **6/6, 5/6, 4/6**. All checkpoints in a stage must match. The event re-arm passes **89/89 recorded, 80/89 default** references (gate-only: 81/89; WIP: 80/89; main: 83/89 default). Labeled dialog and Market probes reproduce older references.
 
-Stage 4: **N = 2000, 4000, 6000, 8000, 9792**; all checkpoints must match. Score pending (at most 4/6): zoom1 N=9792 mismatches labor statistics; zoom2 N=2000 matches recorded and mismatches default (reference repeat pending); zoom3 N=1630 matches and N=2000 mismatches (24 random draws and formation/figure state); all xiang saves pass N=2000 recorded, later xiang checkpoints pending. Zoom1 N=2000 repeat/probe/load SAVs and inputs match.
+Stage 4: **N = 2000, 4000, 6000, 8000, 9792**; all checkpoints must match. Score pending (at most 4/6): zoom1 N=9792 mismatches labor statistics; zoom2 N=2000 matches recorded and mismatches default (repeat verified); zoom3 N=1630 matches and N=2000 mismatches (24 random draws and formation/figure state); all xiang saves pass N=2000 recorded, later xiang checkpoints pending. Zoom1 N=2000 repeat/probe/load SAVs and inputs match.
 
 Release gates: **6/6 at N=1000 and N=9792** with the event candidate. Release playback and focused tests pass.
 
 ## Current blocker
 
-Zoom3 matches at N=1630 and mismatches at N=2000: the first observed divergence lies between them. At N=2000 the original random state is 24 draws ahead of the port; figure allocations and a pheasant state also differ; these are downstream symptoms, not a proven first write. Bisect with a canonical recorded-input reference once an emulator slot is free. Two other Stage 4 reference runs currently occupy the two allowed slots. Zoom2 N=1632 and N=1704 match all scored fields after the crop reset (4C173C/4C1759–5D) and type-26 gift re-arm (4923A0; draws 498F72/499227/499244); N=2000 also matches recorded, with repeat confirmation pending. Zoom1 N=9792 mismatches labor statistics. Late notice callback effects remain unverified.
+Zoom3 matches at N=1630 and mismatches at N=2000: the first observed divergence lies between them. At N=2000 the original random state is 24 draws ahead of the port; figure allocations and a pheasant state also differ; these are downstream symptoms, not a proven first write. Bisect with a canonical recorded-input reference once an emulator slot is free. Two other Stage 4 reference runs currently occupy the two allowed slots. Zoom2 N=1632 and N=1704 match all scored fields after the crop reset (4C173C/4C1759–5D) and type-26 gift re-arm (4923A0; draws 498F72/499227/499244); N=2000 also matches recorded and its reference repeat is verified. Zoom1 N=9792 mismatches labor statistics. Late notice callback effects remain unverified.
 
 ## Open hypotheses
 
