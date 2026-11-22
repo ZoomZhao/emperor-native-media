@@ -99,7 +99,10 @@ def add_dialog_policy(script, save):
                   (4896, "accept-cash-gift", 140, 225, 0),
                   # HYPOTHESIS(dialog-choice-policy): REQUEST state 1/counter 1
                   # matches the observed zoom2 N=1632 acknowledgment.
-                  (6528, "ok", 763, 224, 0)],
+                  (6528, "ok", 763, 224, 0),
+                  # HYPOTHESIS(dialog-choice-policy): CITY_STATUS_CHANGE
+                  # matches the observed zoom2 N=4437 acknowledgment.
+                  (9333, "ok", 763, 224, 0)],
     }
     data["events"].extend(choice(*event) for event in later.get(save, ()))
     if save == "zoom2":
@@ -158,7 +161,8 @@ def validate_results(out, experiments, check_dialogs=True):
                           (["ok"] if exp["updates"] >= 4080 else []) +
                           (["permit-emissary", "accept-cash-gift"]
                            if exp["updates"] >= 4896 else []) +
-                          (["ok"] if exp["updates"] >= 6528 else [])),
+                          (["ok"] if exp["updates"] >= 6528 else []) +
+                          (["ok"] if exp["updates"] >= 9333 else [])),
             }.get(save, [])
             observed = re.findall(r"^DIALOG_CHOICE .* choice=(\S+)$", log, re.M)
             if observed != expected:
@@ -197,7 +201,9 @@ def validate_results(out, experiments, check_dialogs=True):
                             ("4896", "225", "0", "accept-cash-gift")]
                            if exp["updates"] >= 4896 else []) +
                           ([("6528", "224", "0", "ok")]
-                           if exp["updates"] >= 6528 else [])),
+                           if exp["updates"] >= 6528 else []) +
+                          ([("9333", "224", "0", "ok")]
+                           if exp["updates"] >= 9333 else [])),
             }.get(save, [])
             if identities[:len(signatures)] != signatures:
                 raise RuntimeError("%s unexpected dialog identity %r" % (exp["name"], identities))
