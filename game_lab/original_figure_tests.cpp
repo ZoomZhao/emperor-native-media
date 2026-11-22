@@ -500,6 +500,16 @@ void combinedAuthored(){
     warehouseContext.goods->policies.resize(1);warehouseContext.goods->policies[0].accept.fill(9);
     auto& kiln=warehouseContext.buildingInputs->operator[](5);kiln.alive=1;kiln.workers=10;kiln.enabled=1;kiln.stock=200;
     auto& kl=warehouseContext.buildingLinks->operator[](5);kl.type=43;kl.category=2;kl.incomingFigures=2;
+    {auto monthly=warehouseContext;monthly.figures=std::vector<OriginalFigure>(4);
+        auto& target=monthly.buildingLinks->at(5);target.alive=1;target.incomingAmount=99;
+        monthly.figures->at(1).alive=1;monthly.figures->at(1).amount=100;monthly.figures->at(1).delivery=5;
+        monthly.figures->at(2).alive=0;monthly.figures->at(2).amount=100;monthly.figures->at(2).delivery=5;
+        monthly.figures->at(3).alive=1;monthly.figures->at(3).delivery=5;
+        originalCombinedRebuildKilnReservations(monthly);
+        need(target.incomingFigures==1&&target.incomingAmount==0,
+             "monthly kiln reservations rebuild from live figures with cargo");
+        target.alive=3;target.incomingFigures=7;originalCombinedRebuildKilnReservations(monthly);
+        need(target.incomingFigures==1,"monthly kiln reservations include active state 3");}
     need(originalCombinedWarehouseHook(warehouse,warehouseContext)==OriginalBuildingUpdateBlocker::None,
         "combined warehouse supplier excludes fully reserved kiln before network comparison");
     kl.incomingFigures=1;need(originalCombinedWarehouseHook(warehouse,warehouseContext)==OriginalBuildingUpdateBlocker::MissingContext,

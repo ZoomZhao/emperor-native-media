@@ -409,6 +409,18 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
     }
     return {};
 }
+//4AC78F -> 4EB850 rebuilds monthly incoming reservations from active figures.
+// HYPOTHESIS(monthly-kiln-reservations): type 43 uses only the main-input
+// count in this path. Extend the other +D8/+DC target classes after tracing
+// their virtual predicates; their existing reservation state is retained.
+inline void originalCombinedRebuildKilnReservations(OriginalBuildingUpdateContext& c){
+    if(!c.buildingLinks||!c.figures)return;
+    for(auto& entry:*c.buildingLinks)if(entry.second.type==43&&(entry.second.alive==1||entry.second.alive==3)){
+        auto& kiln=entry.second;kiln.incomingFigures=0;kiln.incomingAmount=0;
+        for(const auto& figure:*c.figures)if(figure.alive&&figure.amount&&figure.delivery==int(entry.first))
+            kiln.incomingFigures=originalFigureWord(int(kiln.incomingFigures)+1);
+    }
+}
 //5D63C0->5D5DB0 industrial supplier search. Warehouse+1A8
 //is416B00 (common+18 network);5F2060 reserves100 per incoming cart before
 //5D5EE6 compares networks.5D6461..6540 creates type22 and withdraws stock.
@@ -514,8 +526,10 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     case 44:result=originalBuildingRiskStep(c);break;
     case 45:result=originalBuildingMonumentStep(c);break;
     case 47:c.phase47Counters.fill(0);++c.counterCalls;break;
-    case 50:result=originalBuildingCycleTailWithAnnualStep(c,city.annualOffers,city.scenarioMessages?&*city.scenarioMessages:nullptr,
-        city.process.annualDemandResponseMode);break;
+    case 50:{const bool rollover=c.monthPart&&*c.monthPart==15;
+        result=originalBuildingCycleTailWithAnnualStep(c,city.annualOffers,city.scenarioMessages?&*city.scenarioMessages:nullptr,
+            city.process.annualDemandResponseMode);
+        if(result==OriginalBuildingUpdateBlocker::None&&rollover)originalCombinedRebuildKilnReservations(c);break;}
     default:break;
     }
     if(result!=OriginalBuildingUpdateBlocker::None)return originalBuildingUpdateBlockerName(result);
