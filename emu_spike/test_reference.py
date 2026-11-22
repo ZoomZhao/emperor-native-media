@@ -205,11 +205,11 @@ class ReferenceRunTests(unittest.TestCase):
                    "EXP zoom2_n4896 stop=reached 4896 city updates\n" + choices +
                    "DIALOG_CHOICE update=4437 message=224 record=0 choice=ok\n")
             (victory / "run.log").write_text(log)
-            with self.assertRaisesRegex(RuntimeError, "UI choices"):
-                recipe.validate_results(out, [exp])
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], victory_save)
             (victory / "run.log").write_text(log +
                 "UI_CHOICE update=4896 mode=66 choice=proceed-victory\n")
-            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], victory_save)
+            with self.assertRaisesRegex(RuntimeError, "UI choices"):
+                recipe.validate_results(out, [exp])
 
     def test_xiang1_late_notice_policy_and_validation(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
@@ -419,11 +419,11 @@ class ReferenceRunTests(unittest.TestCase):
                    "DIALOG_CHOICE update=6528 message=224 record=0 choice=ok\n"
                    "DIALOG_CHOICE update=9333 message=224 record=0 choice=ok\n")
             (victory / "run.log").write_text(log)
-            with self.assertRaisesRegex(RuntimeError, "UI choices"):
-                recipe.validate_results(out, [exp])
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], victory_save)
             (victory / "run.log").write_text(log +
                 "UI_CHOICE update=9792 mode=66 choice=proceed-victory\n")
-            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], victory_save)
+            with self.assertRaisesRegex(RuntimeError, "UI choices"):
+                recipe.validate_results(out, [exp])
 
     def test_reference_comparison_checks_guest_time_as_well_as_bytes(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
@@ -624,6 +624,18 @@ class ReferenceRunTests(unittest.TestCase):
         m.mode = 5
         script.poll(m)
         self.assertTrue(script.events[0]["done"])
+
+    def test_victory_checkpoint_precedes_ui_choice(self):
+        calls = []
+        script = scripted_input.InputScript(events=[{"mode": 66, "updates": 9792,
+                                                    "ui_choice": "proceed-victory"}])
+        m = SimpleNamespace(update_count=9792, chain_checkpoints=[{"updates": 9792}],
+                            chain_checkpoint=lambda: calls.append("checkpoint"),
+                            now_ms=lambda: 100, read_u8=lambda _: 66,
+                            log=lambda _: None)
+        script.poll(m)
+        self.assertEqual(calls, ["checkpoint"])
+        self.assertFalse(script.events[0]["done"])
 
     def test_choice_requires_the_message_and_update_and_is_recorded(self):
         script = scripted_input.InputScript(events=[{"mode": 5, "updates": 102,

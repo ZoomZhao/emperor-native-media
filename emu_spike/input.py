@@ -241,6 +241,14 @@ class InputScript:
             if mode != self.observed_mode:
                 m.log("UI_MODE update=%d mode=%d" % (m.update_count, mode))
                 self.observed_mode = mode
+            # HYPOTHESIS(victory-checkpoint-boundary): the city update has
+            # completed when its victory panel opens. Capture before Proceed,
+            # which leaves the city and may prevent another update hook.
+            checkpoints = getattr(m, "chain_checkpoints", None)
+            if mode == 66 and checkpoints and checkpoints[0]["updates"] == m.update_count:
+                m.log("CHECKPOINT_BOUNDARY update=%d mode=66 before-victory-choice" % m.update_count)
+                m.chain_checkpoint()
+                return
             if mode == 5:
                 dialog = (m.read_u32(0x10BF504), m.read_u32(0x1192B24))
                 if dialog != self.observed_dialog:

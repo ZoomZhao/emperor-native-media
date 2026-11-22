@@ -209,8 +209,10 @@ def validate_results(out, experiments, check_dialogs=True):
                 raise RuntimeError("%s unexpected dialog identity %r" % (exp["name"], identities))
             ui_choices = re.findall(r"^UI_CHOICE .+$", log, re.M)
             victory_update = {"zoom2": 4896, "zoom3": 9792}.get(save)
+            # A checkpoint at the victory update is saved on the panel before
+            # its choice; later checkpoints include the choice in their prefix.
             expected_ui = (["UI_CHOICE update=%d mode=66 choice=proceed-victory" % victory_update]
-                           if victory_update and exp["updates"] >= victory_update else [])
+                           if victory_update and exp["updates"] > victory_update else [])
             if ui_choices != expected_ui:
                 raise RuntimeError("%s unexpected UI choices %r" % (exp["name"], ui_choices))
         outputs[exp["name"]] = path

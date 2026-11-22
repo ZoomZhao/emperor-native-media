@@ -147,8 +147,8 @@ def _loop_probe(tag):
     return probe
 
 
-def probe_city_update(m, addr):
-    """0x5371a0: the admitted city update called by 0x536b20's frame loop."""
+def chain_checkpoint(m):
+    """Fork a serializer when the next checkpoint's update has completed."""
     checkpoints = getattr(m, "chain_checkpoints", None)
     if checkpoints and m.update_count == checkpoints[0]["updates"]:
         exp = checkpoints.pop(0)
@@ -170,6 +170,14 @@ def probe_city_update(m, addr):
             m.stop_reason = "chain complete"
             m.uc.emu_stop()
             return
+
+
+def probe_city_update(m, addr):
+    """0x5371a0: the admitted city update called by 0x536b20's frame loop."""
+    chain_checkpoint(m)
+    reason = getattr(m, "stop_reason", None)
+    if getattr(m, "chain_save", None) or reason == "chain complete" or str(reason).startswith("checkpoint serializer failed"):
+        return
     target = getattr(m, "updates_target", 0)
     if target and m.update_count >= target:
         m.stop_reason = "reached %d city updates" % target
@@ -628,6 +636,7 @@ def main():
                         m.stop_after_screen = int(exp.get("until_screen", 0))
                         m.dump_interval_ms = int(exp.get("dump_every_ms", 0))
                         m.chain_checkpoints = exp.get("chain")
+                        m.chain_checkpoint = lambda: chain_checkpoint(m)
                         m.updates_target = 0 if m.chain_checkpoints else int(exp.get("updates", 0))
                         if "fixed_clock" in exp:
                             if exp["fixed_clock"] and m._instruction_counter is None:

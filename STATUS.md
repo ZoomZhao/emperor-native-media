@@ -29,6 +29,7 @@ Stage 4 in progress on `wip/stage4-crop-reset` (uncommitted to main: it fixes th
 - `dialog-choice-policy`: acknowledge zoom3 N=6528 message 224 as a notice; the preceding `REQUEST` state 1/counter 1 matches zoom2 N=1632. The OK choice was logged and the run continued; verify its callback effects.
 - `dialog-choice-policy`: acknowledge zoom3 N=9333 message 224 as a notice; the preceding `CITY_STATUS_CHANGE` matches zoom2 N=4437. The OK choice was logged and the run continued; verify its callback effects.
 - `victory-proceed`: zoom2 reaches a mode-66 victory panel at N=4896 and zoom3 at N=9792; choose the visible Proceed button. Verify its effect and subsequent updates in the original.
+- `victory-checkpoint-boundary`: capture a checkpoint on the victory panel before Proceed when its update is the target; Proceed leaves zoom3's city for campaign mode 53, preventing the next update hook. Verify the serialized city against an independent original run.
 - `dialog-ok-no-state-effect`: N=77/N=24 byte-identical probes show no changes to watched event/financial state; trace the zoom2 N=1632 acknowledgment.
 - `dialog-tribute-queue-index`: manager records 1 then 0 select pending event slots 9 then 10; trace other queue shapes.
 - `gift-emissary-ui-manager`: observed cash-gift event states and ledger are modeled; trace unbound UI-manager behavior and other relation branches.
