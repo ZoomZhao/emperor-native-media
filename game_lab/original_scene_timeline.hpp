@@ -213,6 +213,10 @@ inline std::optional<OriginalCombinedState> originalCombinedSavedState(const Ori
         if(!out.buildings.empty()&&out.phase!=*c->phase)return std::nullopt;
         out.phase=*c->phase;
         OriginalBuildingUpdateState state{f,inputs->at(f.slot),std::nullopt};
+        // Reuse the figure link's compartment bridge for MultipleCropHold's
+        // five framed bays; building and figure phases share these values.
+        if(state.inputs.cropBays){if(!out.figures.buildings||!out.figures.buildings->count(f.slot))return std::nullopt;
+            out.figures.buildings->at(f.slot).storage=std::vector<OriginalStorageCompartment>(state.inputs.cropBays->begin(),state.inputs.cropBays->end());}
         out.figures.buildingBurning[f.slot]=state.inputs.burning;
         const auto found=production->find(f.slot);if(found!=production->end())state.production=found->second;
         if(!out.buildings.emplace(f.slot,OriginalCombinedBuilding{state,*c}).second)return std::nullopt;
@@ -326,7 +330,9 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
             if(!access)return false;c.poolRoadAccess->emplace(e.first,*access);c.poolRoadReachable->emplace(e.first,access->distance!=0);
             if(originalBuildingIsHouse(f.type)&&!originalBuildingHouseRoadAccess(f,*roads))c.roadRefreshOrdinaryExit=false;
             const auto adjacent=originalBuildingHouseRoadAccess(f,*roads,false);
-            if(originalBuildingIsHouse(f.type)&&adjacent)city.figures.workerRoadExits.emplace(e.first,
+            // HYPOTHESIS(crop-hold-road-exit-stable): the cached adjacent exit
+            // remains valid during playback; strict contexts may omit it.
+            if((originalBuildingIsHouse(f.type)||f.type==192||f.type==193)&&adjacent)city.figures.workerRoadExits.emplace(e.first,
                 adjacent->selected?std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt);
             if(adjacent){c.poolRoadSelected->emplace(e.first,adjacent->selected);c.poolHookRoadAccess->emplace(e.first,*adjacent);}
             if(f.type==53||f.type==54||f.type==58){if(!adjacent)return false;uint8_t status=adjacent->selected?1:0;
@@ -352,6 +358,10 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
 // overlapping common5/data1 fields before another building operation or publish.
 // Wire positions are427430/517410/51C3A0, shared with the existing link readers.
 inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
+    if(city.buildingContext){auto& delta=city.figures.harvestProductionDelta;
+        if(delta)for(const auto& item:*delta){if(item.first>=36)return "harvest_production_resource";
+            auto& count=city.buildingContext->dispatchedProduction[item.first];count=originalBuildingAdd32(count,originalBuildingI32(item.second));}
+        delta.reset();}
     for(auto& entry:city.buildings){auto& s=entry.second.state;
         if(!city.figures.buildings||!city.figures.buildings->count(entry.first))return "combined_building_link_required";
         const auto& link=city.figures.buildings->at(entry.first);
@@ -368,7 +378,7 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
         if(s.building.animationInputs)s.building.animationInputs->workers=link.workers;
         if(s.building.imageInputs){if(link.type>=2&&link.type<18){s.building.imageInputs->word20=link.residents;
                 if(link.laborDisabled)s.building.imageInputs->houseByte3c=*link.laborDisabled;}
-            if(link.storage)s.building.imageInputs->compartments=link.storage;}
+            if(link.storage&&link.type!=193)s.building.imageInputs->compartments=link.storage;}
         if(s.production){s.production->workers=link.workers;s.production->primaryStock=link.industryInput;
             s.production->secondaryStock=link.hunterReturnGoods;s.production->operational=link.serviceCount;
             s.production->enabled=link.destinationEnabled;}
@@ -377,6 +387,8 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
                 if(s.building.imageInputs)s.building.imageInputs->cropWord4=*link.cropDelivery->progress;}
             if(link.cropDelivery->monthly)for(unsigned n=0;n<12;++n){const auto value=uint16_t(link.cropDelivery->monthly->at(n));
                 s.inputs.industry->at(2+2*n)=uint8_t(value);s.inputs.industry->at(3+2*n)=uint8_t(value>>8);}}
+        if(s.inputs.cropBays){if(!link.storage||link.storage->size()!=5)return "combined_crop_bays_required";
+            std::copy(link.storage->begin(),link.storage->end(),s.inputs.cropBays->begin());}
         if(s.inputs.cropWorkers){if(link.harvestFarmers)s.inputs.cropWorkers->at(0)=*link.harvestFarmers;
             if(link.suppliers)s.inputs.cropWorkers->at(1)=*link.suppliers;}
         if(s.inputs.hookIndustry){auto& data=*s.inputs.hookIndustry;
@@ -555,6 +567,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     if(c.buildingLinks)for(const auto& e:*c.buildingInputs){auto& link=c.buildingLinks->at(e.first);
         const auto& i=e.second;link.serviceCount=i.operational;link.destinationEnabled=i.enabled;link.watchRisk=i.watchRisk;
         if(c.productionInputs&&c.productionInputs->count(e.first))link.hunterReturnGoods=c.productionInputs->at(e.first).secondaryStock;
+        if(i.cropBays)link.storage=std::vector<OriginalStorageCompartment>(i.cropBays->begin(),i.cropBays->end());
         if(i.cropWorkers){link.harvestFarmers=i.cropWorkers->at(0);link.suppliers=i.cropWorkers->at(1);}
         if(!originalBuildingIsHouse(link.type))link.traderFaction=i.model;
         if(link.type==124)link.inspectorSecondary=i.model>0||(i.modelUpgrade&&*i.modelUpgrade!=0);
@@ -840,6 +853,9 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
     }
     auto context=initial;std::vector<OriginalKernelAllocation> committedAllocations;std::optional<OriginalCombinedState> city;
     if(combined){city=*combined;context.workerRoadExits=combined->figures.workerRoadExits;
+        if(context.buildings&&combined->figures.buildings)for(auto& entry:*context.buildings)if(entry.second.type==193){
+            const auto saved=combined->figures.buildings->find(entry.first);
+            if(saved!=combined->figures.buildings->end())entry.second.storage=saved->second.storage;}
         context.buildingBurning=combined->figures.buildingBurning;
         context.animalRegistry=combined->figures.animalRegistry;
         for(auto& entry:context.figures){auto& f=entry.second;const auto found=combined->figures.figures.find(entry.first);
@@ -930,7 +946,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                     footprint.type=after->second.type;footprint.imageInputs->word20=after->second.residents;
                     if(!bindOriginalBuildingComponents(footprint,"DATA/China_General.sg3",general)){out.refusal="house_image_reselection";return out;}
                     out.buildingHouses[p.footprint.slot]={after->second.type,after->second.residents};++out.buildingImageReselections;}
-                if(!after->second.storage)continue;
+                if(!after->second.storage||after->second.type==193)continue;
                 bool changed=!before->second.storage||before->second.storage->size()!=after->second.storage->size();
                 if(!changed)for(size_t k=0;k<after->second.storage->size();++k){const auto& a=before->second.storage->at(k);const auto& b=after->second.storage->at(k);
                     changed|=a.resource!=b.resource||a.amount!=b.amount;}
@@ -939,7 +955,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                     if(!bindOriginalBuildingComponents(footprint,"DATA/China_General.sg3",general)){out.refusal="storage_image_reselection";return out;}
                     out.buildingStorage[p.footprint.slot]=*after->second.storage;++out.buildingImageReselections;}}
             if(city&&out.lastPass.context->buildings)for(const auto& e:*out.lastPass.context->buildings){
-                if(e.second.storage)out.buildingStorage[e.first]=*e.second.storage;}
+                if(e.second.storage&&e.second.type!=193)out.buildingStorage[e.first]=*e.second.storage;}
             if(city){city->figures=*out.lastPass.context;city->figures.flameSpeed3EligibleHypothesis=false;
                 out.lastPass.context->flameSpeed3EligibleHypothesis=false;
                 originalCombinedCommitFigureArrivals(*city,priorArrival);
@@ -950,6 +966,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 if(out.refusal.empty())out.refusal=originalKernelAuthorityIssue(*city);
                 if(out.refusal.empty())out.refusal=originalCombinedAfterFigures(*city,out.lastUpdateOrder);
                 if(!out.refusal.empty()){out.refusedUpdate=out.updates+1;out.lastPass={};return out;}
+                out.lastPass.context->harvestProductionDelta.reset();
                 for(const auto& p:scene.placed){const auto& b=city->buildings.at(p.footprint.slot).state;
                     if((b.inputs.alive==1||b.inputs.alive==3)&&b.building.type!=161)
                         out.buildingSelections[p.footprint.slot]=b.building;}}

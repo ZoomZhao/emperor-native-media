@@ -60,6 +60,17 @@ void refusedTail(OriginalBuildingUpdateContext c,OriginalBuildingUpdateBlocker e
     need(originalBuildingCycleTailStep(c)==expected&&tailSnapshot(c)==before,"retry of refused tail has no cumulative health/date/expiry effects");
 }
 void cycleTailTransactions(){
+    {auto ripe=field(194,9625,0x8040);ripe.inputs.primaryFigure=2;
+        auto other=field(196,4321,0x8000);other.building.slot=8;other.inputs.identity=8;
+        auto c=context(OriginalBuildingUpdateScope::AdmittedTicks);
+        c.buildings=std::map<size_t,OriginalBuildingFootprint>{{7,ripe.building},{8,other.building}};
+        c.buildingInputs=std::map<size_t,OriginalBuildingUpdateInputs>{{7,ripe.inputs},{8,other.inputs}};
+        c.figures.emplace(3);c.figures->at(2).counter=22;
+        need(originalBuildingResetHarvestedCrops(c,8)==OriginalBuildingUpdateBlocker::None,"harvest month reset succeeds");
+        need(originalBuildingCropProgress(c.buildingInputs->at(7))==0&&originalBuildingCropFlags(c.buildingInputs->at(7))==0&&
+             !c.buildingInputs->at(7).primaryFigure&&c.figures->at(2).counter==0,"4C1720 clears progress, flags and linked counter");
+        need(originalBuildingCropProgress(c.buildingInputs->at(8))==4321&&originalBuildingCropFlags(c.buildingInputs->at(8))==0x8000,
+             "other harvest months retain crop state");}
     {auto c=tailFixture();c.month=2;c.monthPart=1;c.monthlyRolloverHypotheses=true;
         c.figureServices.emplace();c.figureServices->randomHistory.emplace();c.figureServices->randomFirst=123;c.figureServices->randomSecond=456;
         auto expected=*c.figureServices;originalFigureRandomNext(expected);
@@ -170,6 +181,19 @@ void cycleTailTransactions(){
     if(!afterBlocked||*afterBlocked!=*blockedBytes)throw std::runtime_error(std::string("failed tail C1 changed: ")+error);
     need(!decodeNativeCityContext(bytes->substr(0,bytes->size()/2),error),"truncated existing C1 data stays refused; no implicit repair");
 }
+__attribute__((noinline)) void singleCropCarrierTest(const OriginalBuildingUpdateContext& cropContext,const OriginalBuildingUpdateState& hold){
+    auto singleContextHeap=std::make_unique<OriginalBuildingUpdateContext>(cropContext);auto& singleContext=*singleContextHeap;
+    auto singleHeap=std::make_unique<OriginalBuildingUpdateState>(hold);auto& single=*singleHeap;
+    single.inputs.cropWorkers=std::array<int32_t,2>{4,2};single.inputs.stock=100;single.inputs.primaryFigure=0;
+    singleContext.industryCarts=true;singleContext.freeFigureSlots={19};singleContext.figures->at(19).alive=0;
+    need(originalBuildingCropDispatch(single,singleContext,100)==OriginalBuildingUpdateBlocker::None&&
+         single.inputs.stock==0&&single.inputs.primaryFigure==19&&singleContext.figures->at(19).type==19&&
+         singleContext.figures->at(19).subtype==19&&singleContext.figures->at(19).amount==100&&
+         singleContext.figures->at(19).owner==7,"single crop hold dispatches 100 stored units");
+    single.inputs.stock=100;
+    need(originalBuildingCropDispatch(single,singleContext,100)==OriginalBuildingUpdateBlocker::None&&single.inputs.stock==100,
+         "single crop hold retains less than 400 while its carrier is live");
+}
 void authored(){
     { // Saved trade fields use independent Grid15 and child5 wire requests.
         using namespace emperor::file_io::research;std::vector<uint8_t> bytes;
@@ -193,7 +217,7 @@ void authored(){
              "Empire Grid15 and child5 retain used quota and signed resource prices");
     }
     {
-        OriginalBuildingUpdateContext annual(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        auto annualHeap=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& annual=*annualHeap;
         annual.trade.emplace();annual.statistics.emplace();annual.statistics->currentFaction=3;annual.monthlyServices=true;
         auto& own=annual.trade->partners[3];own.alive=1;own.faction=3;
         auto& ally=annual.trade->partners[5];ally.alive=1;ally.faction=5;ally.kind=2;ally.enabled=1;
@@ -429,7 +453,8 @@ void authored(){
     formationBytes[group+150]=0x78;formationBytes[group+151]=0x56;formationBytes[group+152]=0x34;formationBytes[group+153]=0x12;
     const auto groups=originalBuildingSavedFormations(formationBytes,0);
     need(groups&&groups->at(35).lifecycleOwner==0x12345678,"formation lifecycle owner uses wire150 after both omitted padding pairs");
-    OriginalBuildingUpdateContext ic=context(OriginalBuildingUpdateScope::AdmittedTicks);ic.phase=27;ic.cropBase=2290;ic.activeSide=3;
+    auto icHeap=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& ic=*icHeap;
+    ic.phase=27;ic.monthPart=1;ic.cycle=4;ic.month=7;ic.terrainFlags=8;ic.typeDisabled=false;ic.cropBase=2290;ic.activeSide=3;
     ic.terrain=std::vector<uint32_t>(51984);ic.irrigation.emplace();auto& ir=*ic.irrigation;ir.image.assign(51984,100);ir.subTile.resize(51984);ir.owners.resize(51984);ir.baseImage=100;
     for(size_t at:{2290u,2291u,2518u,2519u,2746u,2747u})ic.terrain->at(at)=0x800;
     ir.subTile[2291]=0x80;ir.owners[2518]=7;ir.ownerTypes[7]=126;ic.terrain->at(2519)|=4;ir.image[2746]=118;ir.image[2747]=117;
@@ -831,7 +856,7 @@ void authored(){
         cropContext.buildings->emplace(8+n,target.building);cropContext.buildingInputs->emplace(8+n,target.inputs);cropContext.movement->cells[1144+n]=1;}
     cropContext.buildingInputs->at(9).industry->at(0)=0x50;cropContext.buildingInputs->at(9).industry->at(1)=0x14; //5200:score24+distance2 ties field8's25+1.
     cropContext.buildings->emplace(7,hold.building);cropContext.buildingInputs->emplace(7,hold.inputs);cropContext.wallClock=1000;cropContext.freeFigureSlots={19,18};
-    {auto outside=cropContext;auto farm=hold;
+    {auto outsideHeap=std::make_unique<OriginalBuildingUpdateContext>(cropContext);auto& outside=*outsideHeap;auto farm=hold;
         outside.buildingInputs->at(8).industry->at(0)=0;outside.buildingInputs->at(8).industry->at(1)=0;
         outside.buildings->at(8).x=10;outside.buildings->at(9).x=10;
         need(originalBuildingCropDispatch(farm,outside,100)==OriginalBuildingUpdateBlocker::None&&
@@ -842,12 +867,12 @@ void authored(){
     const std::vector<std::pair<int32_t,size_t>> rankedInput{{5,1},{6,2},{5,3},{6,4}};
     need(originalBuildingRankCropCandidates(rankedInput)==std::vector<std::pair<int32_t,size_t>>{{5,1},{5,3},{6,4},{6,2}},
         "crop ranking inserts before an equal candidate when approached from below");
-    {auto zeroHeap=cropContext;zeroHeap.freshFigureHeapZero=true;const auto zeroed=originalBuildingStateAfterUpdates(hold,zeroHeap,1);
+    {auto zeroHeapOwner=std::make_unique<OriginalBuildingUpdateContext>(cropContext);auto& zeroHeap=*zeroHeapOwner;zeroHeap.freshFigureHeapZero=true;const auto zeroed=originalBuildingStateAfterUpdates(hold,zeroHeap,1);
         need(zeroed.state&&zeroed.context->figures->at(19).effectKind==0&&zeroed.context->figures->at(19).effectHeight==0,
             "fresh zeroed figure heap does not inherit the replaced slot payload");
         zeroHeap.freshFigureHeapZero.reset();const auto unknownHeap=originalBuildingStateAfterUpdates(hold,zeroHeap,1);
         need(!unknownHeap.state&&!unknownHeap.context,"missing figure heap policy refuses allocation");}
-    {auto observedClock=cropContext;observedClock.wallClock=0;
+    {auto observedClockHeap=std::make_unique<OriginalBuildingUpdateContext>(cropContext);auto& observedClock=*observedClockHeap;observedClock.wallClock=0;
         observedClock.farmerClockReads=std::vector<std::pair<uint8_t,uint32_t>>{{2,1000}};
         const auto observed=originalBuildingStateAfterUpdates(hold,observedClock,1);
         need(observed.state&&observed.context->figures->at(19).variant==1&&observed.context->farmerClockCursor==1,
@@ -856,7 +881,7 @@ void authored(){
         const auto wrongTask=originalBuildingStateAfterUpdates(hold,observedClock,1);
         need(!wrongTask.state&&wrongTask.blocker==OriginalBuildingUpdateBlocker::FarmerWallClock,
             "farmer clock observation for another task refuses");}
-    {auto sampledClock=cropContext;unsigned calls=0;uint8_t task=0;
+    {auto sampledClockHeap=std::make_unique<OriginalBuildingUpdateContext>(cropContext);auto& sampledClock=*sampledClockHeap;unsigned calls=0;uint8_t task=0;
         sampledClock.farmerClockSample=[&](uint8_t kind){++calls;task=kind;return 1000u;};
         const auto sampled=originalBuildingStateAfterUpdates(hold,sampledClock,1);
         need(sampled.state&&calls==1&&task==2&&sampled.context->figures->at(19).variant==1,
@@ -895,6 +920,7 @@ void authored(){
         cropBayContext.figures->at(19).type==19&&cropBayContext.figures->at(19).owner==7&&
         cropBayContext.figures->at(19).subtype==1&&cropBayContext.figures->at(19).amount==100,
         "stocked multi-crop bay dispatches a carrier and consumes its selected 100 units");
+    singleCropCarrierTest(cropContext,hold);
     //Ordinary house failure delays,goods consumption,and supported conversion.
     {auto vacant=house;vacant.building.type=2;vacant.inputs.alive=1;vacant.inputs.model=7;vacant.inputs.residents=0;vacant.inputs.house->fill(0);
         need(originalBuildingLoadVacantHouse(vacant)&&vacant.building.type==3&&vacant.inputs.model==0,
@@ -1028,6 +1054,26 @@ void authored(){
     auto heap_strictRollover=std::make_unique<OriginalBuildingUpdateContext>(rollover); auto& strictRollover=*heap_strictRollover;strictRollover.monthlyRolloverHypotheses.reset();
     need(originalBuildingCycleTailStep(strictRollover)==OriginalBuildingUpdateBlocker::MonthlyCity&&strictRollover.monthPart==15&&strictRollover.labor->yearArrivals==17,
          "strict rollover refuses and preserves its calendar");
+    {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;
+        events.elapsedYears=3;events.scenarioStartYears=0;events.figureServices.emplace();
+        events.figureServices->randomFirst=0x1234567;events.figureServices->randomSecond=0x7654321;
+        events.figureServices->randomHistory=OriginalFigureRandomHistory{};
+        OriginalBuildingScenarioMessages messages;messages.count=1;auto& record=messages.records[0];
+        const auto put=[&](size_t at,int value){const auto bits=uint16_t(value);record[at]=uint8_t(bits);record[at+1]=uint8_t(bits>>8);};
+        record[2]=26;record[3]=7;record[40]=6;record[44]=2;put(4,29);put(6,29);put(8,-1);put(10,-1);
+        put(12,786);put(14,-1);put(16,700);put(18,1100);put(20,3);put(22,3);put(24,-1);put(26,-1);
+        put(46,1);put(48,14);put(52,-1);put(100,-1);record[97]=6;record[98]=1;
+        auto expected=*events.figureServices;const int amount=700+originalFigureRandomNext(expected)%401;
+        const int setup=4+originalFigureRandomNext(expected)%5,variant=originalFigureRandomNext(expected)&1;
+        need(originalBuildingMonthlyGiftRearm(events,&messages)==OriginalBuildingUpdateBlocker::None&&
+             detail::i16(record.data()+12)==amount&&detail::i16(record.data()+20)==6&&detail::i16(record.data()+22)==6&&
+             detail::i16(record.data()+46)==10&&detail::u16(record.data()+48)==0&&record[40]==2&&
+             record[97]==setup&&record[98]==variant&&events.figureServices->randomFirst==expected.randomFirst&&
+             events.figureServices->randomHistory->cursor==3,
+             "repeatable completed gift re-arms its range and consumes the three observed setup draws");
+        const auto unchanged=events.figureServices->randomFirst;
+        need(originalBuildingMonthlyGiftRearm(events,&messages)==OriginalBuildingUpdateBlocker::None&&events.figureServices->randomFirst==unchanged,
+             "a gift whose completed flag was cleared does not re-arm twice");}
     auto heap_yearBoundary=std::make_unique<OriginalBuildingUpdateContext>(rollover); auto& yearBoundary=*heap_yearBoundary;yearBoundary.month=0;yearBoundary.elapsedYears=12;
     yearBoundary.buildingLinks.emplace();OriginalFigureBuildingLink ordinaryHouse;ordinaryHouse.type=7;ordinaryHouse.alive=1;ordinaryHouse.accepting=true;ordinaryHouse.residents=12;
     auto eliteHouse=ordinaryHouse;eliteHouse.type=11;eliteHouse.residents=8;yearBoundary.buildingLinks->emplace(7,ordinaryHouse);yearBoundary.buildingLinks->emplace(8,eliteHouse);
@@ -1077,7 +1123,7 @@ void authored(){
     taxSentiment.labor->sentimentReached350=1;
     need(taxTable&&originalBuildingSentimentStep(taxSentiment)==OriginalBuildingUpdateBlocker::None&&taxSentiment.labor->sentiment==61,
          "saved tax model selects nearest rate and difficulty contribution before applying sentiment");
-    auto eventSentiment=strictSentiment;eventSentiment.sentimentHypotheses=true;eventSentiment.accounting.emplace();
+    auto eventSentimentHeap=std::make_unique<OriginalBuildingUpdateContext>(strictSentiment);auto& eventSentiment=*eventSentimentHeap;eventSentiment.sentimentHypotheses=true;eventSentiment.accounting.emplace();
     eventSentiment.labor->sentimentEventAdjustment=-120;
     need(originalBuildingSentimentStep(eventSentiment)==OriginalBuildingUpdateBlocker::None&&
         eventSentiment.labor->sentimentReason==6&&eventSentiment.accounting->festivalCount==6,
@@ -1127,6 +1173,19 @@ void authored(){
     need(originalBuildingStorageHook(hookStation,stationContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20&&
          originalBuildingStorageHook(hookStation,stationContext,true)==OriginalBuildingUpdateBlocker::None,
          "station cargo permission hypothesis remains opt-in and strict calls refuse");
+    auto millHook=well;millHook.building.type=53;millHook.inputs.hookIndustry.emplace();millHook.inputs.hookIndustry->fill(0);
+    millHook.inputs.primaryFigure=0;millHook.inputs.workers=8;
+    auto millContext=service;millContext.employmentModel=OriginalBuildingEmployment{{53,8}};
+    millContext.goods.emplace();millContext.goods->policies.resize(1);millContext.goods->policies[0].accept[5]=2;millContext.goods->policies[0].limit[5]=100;
+    millContext.buildingLinks->at(7).type=53;millContext.buildingLinks->at(7).storagePolicy=0;
+    millContext.buildingLinks->at(7).storage=std::vector<OriginalStorageCompartment>{{5,0,400}};
+    OriginalFigureBuildingLink cropHold;cropHold.type=193;cropHold.alive=1;cropHold.storage=std::vector<OriginalStorageCompartment>{{5,139,400}};
+    millContext.buildingLinks->operator[](8)=cropHold;
+    need(originalBuildingStorageHook(millHook,millContext)==OriginalBuildingUpdateBlocker::None,
+         "multiple-crop-hold bays are not mistaken for a Mill supplier inventory");
+    millContext.buildingLinks->at(8).type=54;
+    need(originalBuildingStorageHook(millHook,millContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
+         "a stocked warehouse still reaches the Mill supplier boundary");
     auto marketHook=well;marketHook.building.type=59;marketHook.inputs.hookIndustry.emplace();marketHook.inputs.hookIndustry->fill(0);marketHook.inputs.primaryFigure=0;marketHook.inputs.spawnCounter=2;
     stationContext.buildingLinks->at(7).marketStorage=std::vector<OriginalStorageCompartment>(6);
     need(originalBuildingHookStep(marketHook,stationContext)==OriginalBuildingUpdateBlocker::None&&marketHook.inputs.spawnCounter==2,
@@ -1142,7 +1201,7 @@ void authored(){
          "Market staffing counts the linked nonempty Stall regardless of its live byte");
     {auto twoSlot=marketHook;twoSlot.inputs.hookIndustry.emplace();twoSlot.inputs.hookIndustry->fill(0);
         twoSlot.inputs.spawnCounter=0;twoSlot.inputs.primaryFigure=19;
-        auto slots=stationContext;slots.figures->at(19).alive=1;slots.figures->at(19).type=23;slots.figures->at(19).owner=7;
+        auto slotsHeap=std::make_unique<OriginalBuildingUpdateContext>(stationContext);auto& slots=*slotsHeap;slots.figures->at(19).alive=1;slots.figures->at(19).type=23;slots.figures->at(19).owner=7;
         need(originalBuildingHookStep(twoSlot,slots)==OriginalBuildingUpdateBlocker::None&&twoSlot.inputs.spawnCounter==1,
             "Market with occupied primary and empty secondary advances its dispatch timer");
         twoSlot.inputs.hookIndustry->at(0x6a-4)=18;slots.figures->at(18).alive=1;slots.figures->at(18).type=23;slots.figures->at(18).owner=7;
@@ -1161,7 +1220,7 @@ void authored(){
     modelContinuation.buildingInputs->at(7)=unupgraded.inputs;modelContinuation.buildings->at(7)=unupgraded.building;
     const auto modelStep=originalBuildingStateAfterUpdates(unupgraded,modelContinuation,1);
     need(modelStep.state&&modelStep.context->buildings->at(7).wellImageInputs->word16==1,"phase40 publishes changed Well selector into continued building pool");
-    auto modelTail=*modelStep.context;modelTail.phase=50;const auto keptModel=originalBuildingStateAfterUpdates(*modelStep.state,modelTail,1);
+    auto modelTailHeap=std::make_unique<OriginalBuildingUpdateContext>(*modelStep.context);auto& modelTail=*modelTailHeap;modelTail.phase=50;const auto keptModel=originalBuildingStateAfterUpdates(*modelStep.state,modelTail,1);
     need(keptModel.state&&keptModel.state->building.wellImageInputs->word16==1&&keptModel.state->inputs.model==1,"phase50 preserves phase40 model selection through copied continuation");
     auto heap_positiveRisk=std::make_unique<OriginalBuildingUpdateContext>(service); auto& positiveRisk=*heap_positiveRisk;positiveRisk.phase=44;positiveRisk.disasters.emplace();positiveRisk.evolutionDisabled=false;positiveRisk.engineRegion=0;
     positiveRisk.figureServices->randomFirst=positiveRisk.figureServices->randomSecond=0;
@@ -1181,7 +1240,7 @@ void authored(){
     auto heap_exhaustedFire=std::make_unique<OriginalBuildingUpdateContext>(positiveRisk); auto& exhaustedFire=*heap_exhaustedFire;exhaustedFire.freeFigureSlots.clear();exhaustedFire.figureSpeechCounters.reset();exhaustedFire.figureSpeechCounts.reset();
     const auto noFlame=originalBuildingStateAfterUpdates(riskBuilding,exhaustedFire,1);
     need(noFlame.state&&noFlame.state->inputs.burning==6&&noFlame.context->createdFigureRecords.empty(),"fire allocation exhaustion preserves ignition and requires no unused speech inputs");
-    auto ignitionContinuation=*ignited.context;ignitionContinuation.phase=46;
+    auto ignitionHeap=std::make_unique<OriginalBuildingUpdateContext>(*ignited.context);auto& ignitionContinuation=*ignitionHeap;ignitionContinuation.phase=46;
     const auto afterIgnition=originalBuildingStateAfterUpdates(*ignited.state,ignitionContinuation,1);
     need(afterIgnition.state&&afterIgnition.context->createdFigureRecords.empty()&&afterIgnition.context->removedFigureRecords.empty()&&afterIgnition.context->allocatedFigures==std::vector<size_t>{19},"created records describe only this call while cumulative allocator bookkeeping survives continuation");
     auto cart=allocatingHunter;cart.building.type=43;cart.inputs.output=11;cart.inputs.primaryFigure=0;cart.inputs.upgrade=1;cart.production->industry[0]=0x40;cart.production->industry[1]=1;
