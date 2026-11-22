@@ -278,6 +278,9 @@ class ReferenceRunTests(unittest.TestCase):
             self.assertIn({"mode": 5, "updates": 3086, "stable_ms": 1000,
                            "click": [763, 738], "choice": "ok", "message": 224,
                            "record": 0}, events)
+            self.assertIn({"mode": 5, "updates": 4080, "stable_ms": 1000,
+                           "click": [763, 738], "choice": "ok", "message": 224,
+                           "record": 0}, events)
             exp = {"name": "zoom3_n3086", "updates": 3086, "player": "test",
                    "original": "source.sav", "save": "n3086"}
             run = out / "exp_zoom3_n3086"
@@ -296,6 +299,26 @@ class ReferenceRunTests(unittest.TestCase):
             (run / "run.log").write_text(log +
                 "DIALOG_CHOICE update=3086 message=224 record=0 choice=ok\n")
             self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
+
+            exp.update(name="zoom3_n4080", updates=4080, save="n4080")
+            later = out / "exp_zoom3_n4080"
+            later_save = later / "fs" / "save" / "test" / "n4080.sav"
+            later_save.parent.mkdir(parents=True)
+            later_save.write_bytes(b"save")
+            clocks = "".join("UPDATE %d wall=0 guest_ms=0\n" % n
+                             for n in [1, 2, 3] + list(range(10, 4081, 10)))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n"
+                   "MARKET_CLOCK_LOG complete=1\n" + clocks +
+                   "EXP zoom3_n4080 stop=reached 4080 city updates\n" +
+                   "DIALOG_CHOICE update=24 message=224 record=0 choice=ok\n" +
+                   "DIALOG_CHOICE update=816 message=224 record=0 choice=ok\n" +
+                   "DIALOG_CHOICE update=3086 message=224 record=0 choice=ok\n")
+            (later / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (later / "run.log").write_text(log +
+                "DIALOG_CHOICE update=4080 message=224 record=0 choice=ok\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], later_save)
 
     def test_reference_comparison_checks_guest_time_as_well_as_bytes(self):
         script = Path(__file__).with_name("scripts") / "reference.py"

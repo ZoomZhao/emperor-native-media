@@ -84,7 +84,10 @@ def add_dialog_policy(script, save):
                   (4437, "ok", 763, 224, 0)],
         # HYPOTHESIS(dialog-choice-policy): acknowledge the later message-224
         # notice like the earlier zoom3 notice; verify its callback effects.
-        "zoom3": [(816, "ok", 763), (3086, "ok", 763, 224, 0)],
+        "zoom3": [(816, "ok", 763), (3086, "ok", 763, 224, 0),
+                  # HYPOTHESIS(dialog-choice-policy): this REQUEST state
+                  # matches the observed zoom2 acknowledgment notice.
+                  (4080, "ok", 763, 224, 0)],
     }
     data["events"].extend(choice(*event) for event in later.get(save, ()))
     if save == "zoom2":
@@ -139,7 +142,8 @@ def validate_results(out, experiments, check_dialogs=True):
                           (["ok"] if exp["updates"] >= 1632 else []) +
                           (["ok"] if exp["updates"] >= 4437 else [])),
                 "zoom3": (["ok"] + (["ok"] if exp["updates"] >= 816 else []) +
-                          (["ok"] if exp["updates"] >= 3086 else [])),
+                          (["ok"] if exp["updates"] >= 3086 else []) +
+                          (["ok"] if exp["updates"] >= 4080 else [])),
             }.get(save, [])
             observed = re.findall(r"^DIALOG_CHOICE .* choice=(\S+)$", log, re.M)
             if observed != expected:
@@ -171,7 +175,9 @@ def validate_results(out, experiments, check_dialogs=True):
                           ([("816", "224", "0", "ok")]
                            if exp["updates"] >= 816 else []) +
                           ([("3086", "224", "0", "ok")]
-                           if exp["updates"] >= 3086 else [])),
+                           if exp["updates"] >= 3086 else []) +
+                          ([("4080", "224", "0", "ok")]
+                           if exp["updates"] >= 4080 else [])),
             }.get(save, [])
             if identities[:len(signatures)] != signatures:
                 raise RuntimeError("%s unexpected dialog identity %r" % (exp["name"], identities))
