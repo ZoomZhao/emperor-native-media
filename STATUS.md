@@ -2,7 +2,7 @@
 
 Stages 1–3: **6/6 recorded** each; default **6/6, 5/6, 4/6**. All checkpoints in a stage must match. The event re-arm passes **89/89 recorded, 80/89 default** references (gate-only: 81/89; WIP: 80/89; main: 83/89 default). Labeled dialog and Market probes reproduce older references.
 
-Stage 4: **N = 2000, 4000, 6000, 8000, 9792**; all checkpoints must match. Score pending (provisionally at most 3/6; failing references need repeat confirmation): zoom1 N=9792 mismatches labor statistics; zoom2 N=2000 matches recorded and mismatches default (repeat verified), but provisional N=4000 recorded replay refuses at N=2218 (type-24 supplier arrival 4CC8AA/4C2DC0); zoom3 N=1630 matches and N=2000 mismatches (24 random draws and formation/figure state); all xiang saves pass N=2000 recorded; xiang1 N=4000 also passes, with later xiang checkpoints pending. Zoom1 N=2000 repeat/probe/load SAVs and inputs match.
+Stage 4: **N = 2000, 4000, 6000, 8000, 9792**; all checkpoints must match. Score pending (provisionally at most 2/6; failing references need repeat confirmation): zoom1 N=9792 mismatches labor statistics; zoom2 N=2000 matches recorded and mismatches default (repeat verified), but provisional N=4000 recorded replay refuses at N=2218 (type-24 supplier arrival 4CC8AA/4C2DC0); zoom3 N=1630 matches and N=2000 mismatches (24 random draws and formation/figure state); all xiang saves pass N=2000 recorded; xiang1 N=4000 also passes, but provisional N=6000 mismatches labor sampling; later xiang checkpoints are pending. Zoom1 N=2000 repeat/probe/load SAVs and inputs match.
 
 Release gates: **6/6 at N=1000 and N=9792** with the event candidate. Release playback and focused tests pass.
 
