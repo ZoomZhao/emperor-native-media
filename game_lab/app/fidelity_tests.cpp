@@ -34,6 +34,14 @@ bool isDialogMode(const std::string& line) {
     return end!=std::string::npos&&(line[end]==','||line[end]=='}');
 }
 
+struct UiChoice { unsigned update=0,mode=0; std::string label; };
+std::optional<UiChoice> parseUiChoice(const std::string& line) {
+    UiChoice out;char label[64]={};int end=0;
+    if(std::sscanf(line.c_str(),"UI_CHOICE update=%u mode=%u choice=%63s%n",&out.update,&out.mode,label,&end)!=3||
+       size_t(end)!=line.size()||!out.update||out.update>1000000)return std::nullopt;
+    out.label=label;return out;
+}
+
 struct SaveView {
     std::string name;
     game_lab::OriginalSaveResult save;
@@ -308,6 +316,11 @@ int selfTest(){
        isDialogMode("INPUT fire {\"mode\": 53, \"click\": 1}")||
        isDialogMode("INPUT fire {\"mode\": 50, \"click\": 1}"))
         throw std::runtime_error("dialog mode boundary");
+    const auto victory=parseUiChoice("UI_CHOICE update=4896 mode=66 choice=proceed-victory");
+    if(!victory||victory->update!=4896||victory->mode!=66||victory->label!="proceed-victory"||
+       parseUiChoice("UI_CHOICE update=0 mode=53 choice=start-next-city")||
+       parseUiChoice("UI_CHOICE update=4896 mode=53 choice=start-next-city extra"))
+        throw std::runtime_error("UI choice parsing");
     const EvidenceClock before{50,3,15,11},after{0,4,0,0};
     if(forwardDistance(before,after)!=1||forwardDistance(before,EvidenceClock{0,4,1,0}))
         throw std::runtime_error("calendar alignment across year");
@@ -377,10 +390,11 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
         }else break;
     }
     if(!choicePath&&clockPath)choicePath=clockPath;
-    std::map<unsigned,std::vector<Choice>> choices;unsigned choiceLogUpdates=0;bool unlabeledDialog=false;
+    std::map<unsigned,std::vector<Choice>> choices;std::map<unsigned,std::vector<UiChoice>> uiChoices;
+    unsigned choiceLogUpdates=0;bool unlabeledDialog=false;
     if(choicePath){
         std::ifstream log(*choicePath);if(!log)throw std::runtime_error("cannot open dialog choice log");
-        std::string line,eventType;unsigned event=0,state=0,last=0;bool firing=false,haveEvent=false;
+        std::string line,eventType;unsigned event=0,state=0,last=0,lastUi=0;bool firing=false,haveEvent=false;
         while(std::getline(log,line)){
             if(line.rfind("INPUT fire ",0)==0){if(firing)throw std::runtime_error("dialog choice was not completed");
                 firing=line.find("\"choice\"")!=std::string::npos;haveEvent=false;
@@ -394,11 +408,15 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
                     throw std::runtime_error("invalid dialog choice observation");
                 choices[update].push_back({message,record,event,label,haveEvent?eventType:std::string(),state});last=update;firing=false;haveEvent=false;
             }
+            if(line.rfind("UI_CHOICE ",0)==0){const auto choice=parseUiChoice(line);
+                if(!choice||choice->update<lastUi)throw std::runtime_error("invalid UI choice observation");
+                uiChoices[choice->update].push_back(*choice);lastUi=choice->update;
+            }
             const auto marker=line.find("stop=reached ");
             if(line.rfind("EXP ",0)==0&&marker!=std::string::npos)
                 std::sscanf(line.c_str()+marker,"stop=reached %u city updates",&choiceLogUpdates);
         }
-        if(firing||!choiceLogUpdates||last>choiceLogUpdates)throw std::runtime_error("dialog choice log is incomplete");
+        if(firing||!choiceLogUpdates||last>choiceLogUpdates||lastUi>choiceLogUpdates)throw std::runtime_error("dialog choice log is incomplete");
     }
     if((argc-first)%3||argc==first)throw std::runtime_error("pairs require --pair EARLY LATE or --event-pair EARLY LATE");
     unsigned reachedPairs=0,blockedPairs=0;
@@ -409,6 +427,9 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
         std::cout<<"pair "<<early.name<<" -> "<<late.name<<" event_class="<<(kind=="--event-pair"?"unmet_request_and_rating_notice":"unclassified")
                  <<" same_map="<<early.sameMap(late)<<" terrain_differences="<<early.terrainDiffersFrom(late)<<" removed_buildings=";
         if(early.buildingInputsOk&&late.buildingInputsOk)std::cout<<removedBuildings(early,late);else std::cout<<"unavailable";
+        // A later city's calendar cannot express distance from this city. Do not
+        // infer a replay horizon across an unimplemented logged UI transition.
+        if(!early.sameMap(late)&&!uiChoices.empty()){++blockedPairs;std::cout<<" blocked=ui_transition_unimplemented\n";continue;}
         if(!distance){++blockedPairs;std::cout<<" blocked=calendar_alignment\n";continue;}
         AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=1;
         AppCityPlayback playback(surface,early.save,early.payload,preferences,1,0,false,&session);
@@ -427,8 +448,20 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
         std::string choiceRefusal;
         for(unsigned n=1;n<=*distance;++n){const auto* clocks=farmerClocks?&farmerClocks->operator[](n):nullptr;
             const auto* market=marketClocks?&marketClocks->operator[](n):nullptr;
+            std::vector<unsigned> expiring;
+            const auto* prior=surface.cityPlaybackState();
+            if(prior&&prior->phase==50&&prior->buildingContext&&prior->buildingContext->monthPart&&
+               *prior->buildingContext->monthPart==15&&prior->scenarioMessages){
+                const auto& m=*prior->scenarioMessages;
+                for(unsigned i=0;i<m.count;++i){const auto& r=m.records[i];
+                    if(r[2]==1&&detail::i16(r.data()+46)==1&&detail::i16(r.data()+48)==1&&r[50]==1)expiring.push_back(i);}}
             if(!playback.step(uint64_t(n)*interval,clocks,market))break;
+            unsigned expiryNotices=0;
+            if(const auto* after=surface.cityPlaybackState();after&&after->scenarioMessages)
+                for(unsigned i:expiring){const auto& r=after->scenarioMessages->records[i];
+                    if(detail::i16(r.data()+46)==0&&detail::i16(r.data()+48)==5&&!r[50])++expiryNotices;}
             for(const auto& choice:choices[n]){
+                if(expiryNotices&&choice.label=="ok"&&choice.message==224&&choice.record==0){--expiryNotices;continue;}
                 // HYPOTHESIS(dialog-ok-no-state-effect): the observed notices
                 // only dismiss UI; verify their callbacks and event state.
                 if(choice.label=="ok"&&(choice.message==220||choice.message==224))continue;
@@ -448,6 +481,9 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
                 }
                 choiceRefusal="dialog_choice_"+choice.label+"_message_"+std::to_string(choice.message)+"_record_"+std::to_string(choice.record);break;
             }
+            if(choiceRefusal.empty()&&choicePath&&expiryNotices)choiceRefusal="request_expiry_notice_choice_missing";
+            const auto ui=uiChoices.find(n);
+            if(choiceRefusal.empty()&&ui!=uiChoices.end())choiceRefusal="ui_choice_"+ui->second.front().label+"_unimplemented";
             if(!choiceRefusal.empty())break;
         }
         std::cout<<" updates="<<playback.status().updates<<'/'<<*distance;

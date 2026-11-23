@@ -2526,6 +2526,62 @@ struct OriginalBuildingScenarioMessages {
     uint32_t count=0;
     bool notificationPending=false; //1192A2C,4A3A6D
 };
+// 4AC7F4 -> 491CF0 visits non-disabled records in order before 4923A0.
+inline OriginalBuildingUpdateBlocker originalBuildingMonthlyEventCounters(
+    OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages){
+    if(!messages)return c.monthlyRolloverHypotheses==true?OriginalBuildingUpdateBlocker::None:OriginalBuildingUpdateBlocker::MonthlyCity;
+    if(messages->count>messages->records.size())return OriginalBuildingUpdateBlocker::InvalidState;
+    for(unsigned n=0;n<messages->count;++n){auto& r=messages->records[n];
+        if(r[40]&1)continue; //447570: disabled records are not dispatched.
+        const auto counter=detail::i16(r.data()+46);
+        if(r[2]==40&&counter!=1){ //4A9E65; zero-result branch is not yet bound.
+            const auto value=uint16_t(detail::u16(r.data()+46)-1u);
+            r[46]=uint8_t(value);r[47]=uint8_t(value>>8);
+        }else if(r[2]==1&&detail::i16(r.data()+4)==25&&detail::i16(r.data()+48)==5&&
+                 !r[50]&&r[96]==0&&c.monthlyRolloverHypotheses==true){
+            // HYPOTHESIS(completed-request-flag): 49F8DE -> 4A015E ->
+            // 497990 sets bit 4 on the next dispatch. The canonical log
+            // shows state 5 dispatched after N2000; trace the write itself.
+            r[40]|=4;
+        }else if(r[2]==1&&detail::i16(r.data()+4)!=30&&detail::i16(r.data()+48)==1&&
+                 r[50]==1&&r[96]==0&&counter>=1&&c.trade){
+            // 499740 resolves the request's +1C city; 441800 admits an
+            // enabled city that is neither blocked nor kind 6. The traced
+            // N816 request takes 49FA5B with 2 -> 1.
+            const int target=detail::i16(r.data()+28);
+            if(target<0||target>=int(c.trade->partners.size()))continue;
+            auto& city=c.trade->partners[size_t(target)];
+            if(!city.enabled||(city.blocked&4)||city.kind==6)continue;
+            if(counter==1){
+                if(c.monthlyRolloverHypotheses!=true||!c.statistics||detail::i16(r.data()+4)!=25||
+                   detail::i16(r.data()+38)!=-1||!city.alive||city.kind!=2)continue;
+                const int faction=c.statistics->currentFaction;
+                if(faction<0||faction>=int(city.relations.size()))continue;
+                auto& relation=city.relations[size_t(faction)];
+                if(relation.state!=1||relation.war!=0)continue;
+                bool other=false;
+                for(size_t i=0;i<c.trade->partners.size();++i){const auto& p=c.trade->partners[i];
+                    if(int(i)!=target&&p.alive&&p.enabled&&!(p.blocked&4)&&p.kind!=6&&
+                       !(p.kind==0&&p.faction==faction)){other=true;break;}}
+                if(other)continue;
+                // 49FA5B, 492C30 -> 49321B and 49FD86/8C: the observed
+                // request's table entry lowers the player's relation by 25.
+                // HYPOTHESIS(request-expiry-notice): the synchronous OK and
+                // notification-history entry have no other represented state.
+                r[46]=r[47]=0;
+                relation.value=std::clamp(originalBuildingSub32(relation.value,25),0,100);
+                c.notificationEffects.push_back(224);
+                r[48]=5;r[49]=0;r[50]=0;
+                continue;
+            }
+            // HYPOTHESIS(monthly-request-counter-only): the remaining request
+            // path has no other effect for this admitted, non-expiring shape.
+            const auto value=uint16_t(detail::u16(r.data()+46)-1u);
+            r[46]=uint8_t(value);r[47]=uint8_t(value>>8);
+        }
+    }
+    return OriginalBuildingUpdateBlocker::None;
+}
 // 4923A0 re-arms completed repeatable records after the monthly event pass.
 // HYPOTHESIS(monthly-gift-rearm): the other monthly event updates leave the
 // type-26 record eligible exactly as in the N=1632 probe. Other event types
@@ -2555,6 +2611,25 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonthlyGiftRearm(OriginalBu
         word(20,start);word(22,start);word(24,-1);word(26,-1); // 4923DC..0C ->497920.
     }
     return OriginalBuildingUpdateBlocker::None;
+}
+// 4ACC12 -> 4A58E0 -> 442310 visits each live partner every four parts.
+inline void originalBuildingQuarterlyLowRelation(OriginalBuildingUpdateContext& c){
+    if(c.monthlyRolloverHypotheses!=true||!c.monthPart||(*c.monthPart&3)||!c.trade||!c.statistics||
+       !c.labor||c.labor->difficulty!=2)return;
+    const int current=c.statistics->currentFaction;if(current<0||current>=22)return;
+    OriginalBuildingUpdateContext::Trade::Partner* selected=nullptr;
+    for(auto& p:c.trade->partners){
+        if(!p.alive||!p.enabled||(p.blocked&4)||p.kind==6||p.faction==current)continue;
+        if(selected)return;selected=&p;
+    }
+    if(!selected||selected->kind!=2)return;
+    auto& relation=selected->relations[size_t(current)];
+    if(relation.state!=1||relation.war!=0||relation.value<0||relation.value>10||
+       relation.gift!=0||relation.tribute<0||relation.tribute>38)return;
+    // HYPOTHESIS(quarterly-low-relation): other 442310 effects are neutral
+    // for this limited shape. The N1632 trace shows 4424C9 sets gift to 0,
+    // then 4424E2 adds 2 to +6C after expiry; verify other cities and rows.
+    relation.tribute+=2;
 }
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages=nullptr){
     if(!c.cycleTail||!c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.monthPart||!c.month||!c.cycle)return OriginalBuildingUpdateBlocker::MonthlyCity;
@@ -2600,6 +2675,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
             if(!c.elapsedYears)return OriginalBuildingUpdateBlocker::MissingContext;
             *c.elapsedYears=originalBuildingAdd32(*c.elapsedYears,1); //4AC7DD..E5
         }
+        result=originalBuildingMonthlyEventCounters(c,messages);if(result!=OriginalBuildingUpdateBlocker::None)return result;
         result=originalBuildingMonthlyGiftRearm(c,messages);if(result!=OriginalBuildingUpdateBlocker::None)return result;
         if(nextMonth==1){
             result=originalBuildingAnnualPrelude(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
@@ -2736,6 +2812,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         if(current>=147&&current<=150)c.notificationEffects.push_back(unsigned(current-147+0xd6));
         else if(current==151||current==152){if(!tail.previousHealthRating)return OriginalBuildingUpdateBlocker::MonthlyCity;
             if(current!=*tail.previousHealthRating)c.notificationEffects.push_back(unsigned(current-151+0xda));}}
+    originalBuildingQuarterlyLowRelation(c);
     for(auto& e:*c.buildingInputs)if(e.second.alive==1&&e.second.industry)originalBuildingDecayCropFlags(e.second);
     c.phase=0;++tail.calls;return OriginalBuildingUpdateBlocker::None;
 }

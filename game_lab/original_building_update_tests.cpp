@@ -1057,6 +1057,43 @@ void authored(){
     auto heap_strictRollover=std::make_unique<OriginalBuildingUpdateContext>(rollover); auto& strictRollover=*heap_strictRollover;strictRollover.monthlyRolloverHypotheses.reset();
     need(originalBuildingCycleTailStep(strictRollover)==OriginalBuildingUpdateBlocker::MonthlyCity&&strictRollover.monthPart==15&&strictRollover.labor->yearArrivals==17,
          "strict rollover refuses and preserves its calendar");
+    {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;events.trade.emplace();
+        events.trade->partners[3].enabled=1;OriginalBuildingScenarioMessages messages;messages.count=4;
+        auto& request=messages.records[0];request[2]=1;request[4]=25;request[28]=3;request[46]=2;request[48]=1;request[50]=1;
+        auto& emissary=messages.records[1];emissary[2]=40;emissary[46]=235;emissary[47]=255;
+        auto& disabled=messages.records[2];disabled=request;disabled[40]=1;
+        auto& expiry=messages.records[3];expiry[2]=40;expiry[46]=1;
+        need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&
+             detail::i16(request.data()+46)==1&&detail::i16(emissary.data()+46)==-22&&
+             detail::i16(disabled.data()+46)==2&&detail::i16(expiry.data()+46)==1,
+             "monthly event scan applies traced non-expiring counters and preserves unsupported branches");
+        request[46]=2;events.trade->partners[3].blocked=4;
+        need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&request[46]==2,
+             "blocked city does not enter admitted request branch");}
+    {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;events.trade.emplace();
+        events.statistics->currentFaction=13;auto& city=events.trade->partners[0];city.alive=1;city.enabled=1;city.kind=2;
+        city.relations[13].state=1;city.relations[13].value=31;
+        OriginalBuildingScenarioMessages messages;messages.count=1;auto& request=messages.records[0];
+        request[2]=1;request[4]=25;request[38]=request[39]=255;request[46]=1;request[48]=1;request[50]=1;
+        need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&
+             detail::i16(request.data()+46)==0&&detail::i16(request.data()+48)==5&&request[50]==0&&
+             city.relations[13].value==6&&events.notificationEffects.back()==224,
+             "admitted request expiry applies its relation penalty and notice");
+        events.labor->difficulty=2;events.monthPart=0;originalBuildingQuarterlyLowRelation(events);
+        need(city.relations[13].tribute==2,"quarterly low-relation update follows the expiry penalty");
+        events.monthPart=3;originalBuildingQuarterlyLowRelation(events);
+        need(city.relations[13].tribute==2,"low-relation update does not run on other parts");
+        events.monthPart=4;originalBuildingQuarterlyLowRelation(events);
+        need(city.relations[13].tribute==4,"next quarterly low-relation update adds again");
+        need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&
+             (request[40]&4)&&detail::i16(request.data()+48)==5&&city.relations[13].value==6,
+             "completed request marks its observed completion flag on the next scan");
+        request[40]=0;
+        request[46]=request[48]=request[50]=1;city.relations[13].value=31;
+        auto& other=events.trade->partners[2];other.alive=1;other.enabled=1;other.kind=2;
+        need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&
+             request[46]==1&&request[48]==1&&request[50]==1&&city.relations[13].value==31,
+             "request expiry with another eligible city stays outside the admitted branch");}
     {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;
         events.elapsedYears=3;events.scenarioStartYears=0;events.figureServices.emplace();
         events.figureServices->randomFirst=0x1234567;events.figureServices->randomSecond=0x7654321;
