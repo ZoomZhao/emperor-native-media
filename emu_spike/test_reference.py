@@ -14,6 +14,7 @@ from unittest.mock import patch
 import machine
 import run
 import handlers_kernel32
+import handlers_ddraw
 import input as scripted_input
 import instruction_counter
 import videomode
@@ -21,6 +22,79 @@ from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
 
 
 class ReferenceRunTests(unittest.TestCase):
+    def test_diagnostic_frame_waits_for_requested_mode(self):
+        stopped = []
+        m = SimpleNamespace(screen_updates=0, stop_after_screen=0,
+                            diagnostic_capture_mode=84, mode=66,
+                            read_u8=lambda _: m.mode, frame_count=0, max_frames=1,
+                            uc=SimpleNamespace(emu_stop=lambda: stopped.append(True)))
+        surface = {"caps": handlers_ddraw.DDSCAPS_PRIMARYSURFACE}
+        with patch.object(handlers_ddraw, "_dump", side_effect=lambda *args: setattr(m, "frame_count", 1)) as dump:
+            handlers_ddraw._maybe_dump(m, surface, "test")
+            self.assertFalse(dump.called)
+            m.mode = 84
+            handlers_ddraw._maybe_dump(m, surface, "test")
+            self.assertTrue(dump.called)
+        self.assertEqual(stopped, [True])
+
+    def test_diagnostic_frame_waits_for_mode_to_settle(self):
+        m = SimpleNamespace(screen_updates=0, stop_after_screen=0,
+                            diagnostic_capture_mode=53, diagnostic_capture_after_ms=1000,
+                            clock=0, read_u8=lambda _: 53, now_ms=lambda: m.clock,
+                            frame_count=0, max_frames=1, uc=SimpleNamespace(emu_stop=lambda: None))
+        surface = {"caps": handlers_ddraw.DDSCAPS_PRIMARYSURFACE}
+        with patch.object(handlers_ddraw, "_dump", side_effect=lambda *args: setattr(m, "frame_count", 1)) as dump:
+            handlers_ddraw._maybe_dump(m, surface, "test")
+            m.clock = 999
+            handlers_ddraw._maybe_dump(m, surface, "test")
+            self.assertFalse(dump.called)
+            m.clock = 1000
+            handlers_ddraw._maybe_dump(m, surface, "test")
+            self.assertTrue(dump.called)
+
+    def test_chained_validation_reads_current_recipe_after_policy_update(self):
+        script = Path(__file__).with_name("scripts") / "reference.py"
+        spec = importlib.util.spec_from_file_location("reference_recipe_reload", script)
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        with tempfile.TemporaryDirectory() as folder:
+            updated = Path(folder) / "reference.py"
+            updated.write_text("def validate_results(*args):\n    return 'updated'\n")
+            with patch.object(recipe, "__file__", str(updated)):
+                self.assertEqual(recipe.current_validation_recipe().validate_results(), "updated")
+
+    def test_chain_child_stops_before_next_update(self):
+        stopped = []
+        checkpoint = {"updates": 5, "save": "n5"}
+        m = SimpleNamespace(chain_checkpoints=[checkpoint], update_count=5,
+                            uc=SimpleNamespace(emu_stop=lambda: stopped.append(True)))
+        with patch.object(run.os, "fork", return_value=0):
+            run.probe_city_update(m, 0x5371a0)
+        self.assertEqual(m.update_count, 5)
+        self.assertEqual(m.chain_save, checkpoint)
+        self.assertEqual(m.stop_reason, "reached 5 city updates")
+        self.assertEqual(stopped, [True])
+
+    def test_chain_parent_continues_without_stopping_at_intermediate_checkpoint(self):
+        m = SimpleNamespace(chain_checkpoints=[{"updates": 5}, {"updates": 10}],
+                            update_count=5, updates_target=0, update_times=[],
+                            wall_start=time.time(), now_ms=lambda: 123,
+                            log=lambda message: None, uc=SimpleNamespace(emu_stop=lambda: self.fail("stopped")))
+        with patch.object(run.os, "fork", return_value=12), patch.object(run.os, "waitpid", return_value=(12, 0)):
+            run.probe_city_update(m, 0x5371a0)
+        self.assertEqual(m.update_count, 6)
+        self.assertEqual(m.chain_checkpoints, [{"updates": 10}])
+
+    def test_chain_serializer_failure_stops_trajectory(self):
+        stopped = []
+        m = SimpleNamespace(chain_checkpoints=[{"updates": 5}], update_count=5,
+                            uc=SimpleNamespace(emu_stop=lambda: stopped.append(True)))
+        with patch.object(run.os, "fork", return_value=12), patch.object(run.os, "waitpid", return_value=(12, 256)):
+            run.probe_city_update(m, 0x5371a0)
+        self.assertEqual(m.update_count, 5)
+        self.assertIn("serializer failed", m.stop_reason)
+        self.assertEqual(stopped, [True])
+
     def test_reference_validation_accepts_per_save_parent_output(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
         spec = importlib.util.spec_from_file_location("reference_recipe", script)
@@ -105,6 +179,13 @@ class ReferenceRunTests(unittest.TestCase):
             self.assertIn({"mode": 5, "updates": 1632, "stable_ms": 1000,
                            "click": [763, 738], "choice": "ok", "message": 224,
                            "record": 0}, events)
+            self.assertIn({"mode": 5, "updates": 4437, "stable_ms": 1000,
+                           "click": [763, 738], "choice": "ok", "message": 224,
+                           "record": 0}, events)
+            self.assertIn({"mode": 66, "updates": 4896, "stable_ms": 1000,
+                           "click": [500, 640], "ui_choice": "proceed-victory"}, events)
+            self.assertIn({"mode": 53, "updates": 4896, "stable_ms": 5000,
+                           "click": [716, 576], "ui_choice": "start-next-city"}, events)
             exp = {"name": "zoom2_n1632", "updates": 1632, "player": "test",
                    "original": "source.sav", "save": "n1632"}
             run = out / "exp_zoom2_n1632"
@@ -124,6 +205,58 @@ class ReferenceRunTests(unittest.TestCase):
             (run / "run.log").write_text(log +
                 "DIALOG_CHOICE update=1632 message=224 record=0 choice=ok\n")
             self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
+
+            exp.update(name="zoom2_n4437", updates=4437, save="n4437")
+            late = out / "exp_zoom2_n4437"
+            late_save = late / "fs" / "save" / "test" / "n4437.sav"
+            late_save.parent.mkdir(parents=True)
+            late_save.write_bytes(b"save")
+            clocks = "".join("UPDATE %d wall=0 guest_ms=0\n" % n
+                             for n in [1, 2, 3] + list(range(10, 4438, 10)))
+            choices = ("DIALOG_CHOICE update=816 message=224 record=0 choice=permit-emissary\n"
+                       "DIALOG_CHOICE update=816 message=225 record=0 choice=accept-cash-gift\n"
+                       "DIALOG_CHOICE update=1632 message=224 record=0 choice=ok\n")
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n"
+                   "MARKET_CLOCK_LOG complete=1\n" + clocks +
+                   "EXP zoom2_n4437 stop=reached 4437 city updates\n" + choices)
+            (late / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (late / "run.log").write_text(log +
+                "DIALOG_CHOICE update=4437 message=224 record=0 choice=ok\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], late_save)
+
+            exp.update(name="zoom2_n4896", updates=4896, save="n4896")
+            victory = out / "exp_zoom2_n4896"
+            victory_save = victory / "fs" / "save" / "test" / "n4896.sav"
+            victory_save.parent.mkdir(parents=True)
+            victory_save.write_bytes(b"save")
+            clocks = "".join("UPDATE %d wall=0 guest_ms=0\n" % n
+                             for n in [1, 2, 3] + list(range(10, 4897, 10)))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n"
+                   "MARKET_CLOCK_LOG complete=1\n" + clocks +
+                   "EXP zoom2_n4896 stop=reached 4896 city updates\n" + choices +
+                   "DIALOG_CHOICE update=4437 message=224 record=0 choice=ok\n")
+            (victory / "run.log").write_text(log)
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], victory_save)
+            (victory / "run.log").write_text(log +
+                "UI_CHOICE update=4896 mode=66 choice=proceed-victory\n")
+            with self.assertRaisesRegex(RuntimeError, "UI choices"):
+                recipe.validate_results(out, [exp])
+
+            exp.update(name="zoom2_n4897", updates=4897, save="n4897")
+            continued = out / "exp_zoom2_n4897"
+            continued_save = continued / "fs" / "save" / "test" / "n4897.sav"
+            continued_save.parent.mkdir(parents=True)
+            continued_save.write_bytes(b"save")
+            continued_log = log.replace("zoom2_n4896 stop=reached 4896", "zoom2_n4897 stop=reached 4897")
+            continued_log += "UI_CHOICE update=4896 mode=66 choice=proceed-victory\n"
+            (continued / "run.log").write_text(continued_log)
+            with self.assertRaisesRegex(RuntimeError, "UI choices"):
+                recipe.validate_results(out, [exp])
+            (continued / "run.log").write_text(continued_log +
+                "UI_CHOICE update=4896 mode=53 choice=start-next-city\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], continued_save)
 
     def test_xiang1_late_notice_policy_and_validation(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
@@ -189,6 +322,156 @@ class ReferenceRunTests(unittest.TestCase):
                 "DIALOG_CHOICE update=1269 message=220 record=0 choice=ok\n")
             self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
 
+    def test_zoom3_late_notice_policy_and_validation(self):
+        script = Path(__file__).with_name("scripts") / "reference.py"
+        spec = importlib.util.spec_from_file_location("reference_recipe_zoom3_notice", script)
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            inputs = out / "inputs.json"
+            inputs.write_text('{"events": []}')
+            recipe.add_dialog_policy(inputs, "zoom3")
+            events = json.loads(inputs.read_text())["events"]
+            self.assertIn({"mode": 5, "updates": 3086, "stable_ms": 1000,
+                           "click": [763, 738], "choice": "ok", "message": 224,
+                           "record": 0}, events)
+            self.assertIn({"mode": 5, "updates": 4080, "stable_ms": 1000,
+                           "click": [763, 738], "choice": "ok", "message": 224,
+                           "record": 0}, events)
+            self.assertIn({"mode": 5, "updates": 6528, "stable_ms": 1000,
+                           "click": [763, 738], "choice": "ok", "message": 224,
+                           "record": 0}, events)
+            self.assertIn({"mode": 5, "updates": 9333, "stable_ms": 1000,
+                           "click": [763, 738], "choice": "ok", "message": 224,
+                           "record": 0}, events)
+            self.assertIn({"mode": 66, "updates": 9792, "stable_ms": 1000,
+                           "click": [500, 640], "ui_choice": "proceed-victory"}, events)
+            for label, message in (("permit-emissary", 224), ("accept-cash-gift", 225)):
+                self.assertIn({"mode": 5, "updates": 4896, "stable_ms": 1000,
+                               "click": [140, 738], "choice": label, "message": message,
+                               "record": 0}, events)
+            exp = {"name": "zoom3_n3086", "updates": 3086, "player": "test",
+                   "original": "source.sav", "save": "n3086"}
+            run = out / "exp_zoom3_n3086"
+            save = run / "fs" / "save" / "test" / "n3086.sav"
+            save.parent.mkdir(parents=True)
+            save.write_bytes(b"save")
+            numbers = [1, 2, 3] + list(range(10, 3087, 10))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\nMARKET_CLOCK_LOG complete=1\n" +
+                   "".join("UPDATE %d wall=0 guest_ms=0\n" % n for n in numbers) +
+                   "EXP zoom3_n3086 stop=reached 3086 city updates\n" +
+                   "DIALOG_CHOICE update=24 message=224 record=0 choice=ok\n" +
+                   "DIALOG_CHOICE update=816 message=224 record=0 choice=ok\n")
+            (run / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (run / "run.log").write_text(log +
+                "DIALOG_CHOICE update=3086 message=224 record=0 choice=ok\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
+
+            exp.update(name="zoom3_n4080", updates=4080, save="n4080")
+            later = out / "exp_zoom3_n4080"
+            later_save = later / "fs" / "save" / "test" / "n4080.sav"
+            later_save.parent.mkdir(parents=True)
+            later_save.write_bytes(b"save")
+            clocks = "".join("UPDATE %d wall=0 guest_ms=0\n" % n
+                             for n in [1, 2, 3] + list(range(10, 4081, 10)))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n"
+                   "MARKET_CLOCK_LOG complete=1\n" + clocks +
+                   "EXP zoom3_n4080 stop=reached 4080 city updates\n" +
+                   "DIALOG_CHOICE update=24 message=224 record=0 choice=ok\n" +
+                   "DIALOG_CHOICE update=816 message=224 record=0 choice=ok\n" +
+                   "DIALOG_CHOICE update=3086 message=224 record=0 choice=ok\n")
+            (later / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (later / "run.log").write_text(log +
+                "DIALOG_CHOICE update=4080 message=224 record=0 choice=ok\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], later_save)
+
+            exp.update(name="zoom3_n4896", updates=4896, save="n4896")
+            gift = out / "exp_zoom3_n4896"
+            gift_save = gift / "fs" / "save" / "test" / "n4896.sav"
+            gift_save.parent.mkdir(parents=True)
+            gift_save.write_bytes(b"save")
+            clocks = "".join("UPDATE %d wall=0 guest_ms=0\n" % n
+                             for n in [1, 2, 3] + list(range(10, 4897, 10)))
+            choices = ("DIALOG_CHOICE update=24 message=224 record=0 choice=ok\n"
+                       "DIALOG_CHOICE update=816 message=224 record=0 choice=ok\n"
+                       "DIALOG_CHOICE update=3086 message=224 record=0 choice=ok\n"
+                       "DIALOG_CHOICE update=4080 message=224 record=0 choice=ok\n")
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n"
+                   "MARKET_CLOCK_LOG complete=1\n" + clocks +
+                   "EXP zoom3_n4896 stop=reached 4896 city updates\n" + choices)
+            (gift / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (gift / "run.log").write_text(log +
+                "DIALOG_CHOICE update=4896 message=224 record=0 choice=permit-emissary\n"
+                "DIALOG_CHOICE update=4896 message=225 record=0 choice=accept-cash-gift\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], gift_save)
+
+            exp.update(name="zoom3_n6528", updates=6528, save="n6528")
+            notice = out / "exp_zoom3_n6528"
+            notice_save = notice / "fs" / "save" / "test" / "n6528.sav"
+            notice_save.parent.mkdir(parents=True)
+            notice_save.write_bytes(b"save")
+            clocks = "".join("UPDATE %d wall=0 guest_ms=0\n" % n
+                             for n in [1, 2, 3] + list(range(10, 6529, 10)))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n"
+                   "MARKET_CLOCK_LOG complete=1\n" + clocks +
+                   "EXP zoom3_n6528 stop=reached 6528 city updates\n" + choices +
+                   "DIALOG_CHOICE update=4896 message=224 record=0 choice=permit-emissary\n"
+                   "DIALOG_CHOICE update=4896 message=225 record=0 choice=accept-cash-gift\n")
+            (notice / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (notice / "run.log").write_text(log +
+                "DIALOG_CHOICE update=6528 message=224 record=0 choice=ok\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], notice_save)
+
+            exp.update(name="zoom3_n9333", updates=9333, save="n9333")
+            final_notice = out / "exp_zoom3_n9333"
+            final_save = final_notice / "fs" / "save" / "test" / "n9333.sav"
+            final_save.parent.mkdir(parents=True)
+            final_save.write_bytes(b"save")
+            clocks = "".join("UPDATE %d wall=0 guest_ms=0\n" % n
+                             for n in [1, 2, 3] + list(range(10, 9334, 10)))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n"
+                   "MARKET_CLOCK_LOG complete=1\n" + clocks +
+                   "EXP zoom3_n9333 stop=reached 9333 city updates\n" + choices +
+                   "DIALOG_CHOICE update=4896 message=224 record=0 choice=permit-emissary\n"
+                   "DIALOG_CHOICE update=4896 message=225 record=0 choice=accept-cash-gift\n"
+                   "DIALOG_CHOICE update=6528 message=224 record=0 choice=ok\n")
+            (final_notice / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (final_notice / "run.log").write_text(log +
+                "DIALOG_CHOICE update=9333 message=224 record=0 choice=ok\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], final_save)
+
+            exp.update(name="zoom3_n9792", updates=9792, save="n9792")
+            victory = out / "exp_zoom3_n9792"
+            victory_save = victory / "fs" / "save" / "test" / "n9792.sav"
+            victory_save.parent.mkdir(parents=True)
+            victory_save.write_bytes(b"save")
+            clocks = "".join("UPDATE %d wall=0 guest_ms=0\n" % n
+                             for n in [1, 2, 3] + list(range(10, 9793, 10)))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\n"
+                   "MARKET_CLOCK_LOG complete=1\n" + clocks +
+                   "EXP zoom3_n9792 stop=reached 9792 city updates\n" + choices +
+                   "DIALOG_CHOICE update=4896 message=224 record=0 choice=permit-emissary\n"
+                   "DIALOG_CHOICE update=4896 message=225 record=0 choice=accept-cash-gift\n"
+                   "DIALOG_CHOICE update=6528 message=224 record=0 choice=ok\n"
+                   "DIALOG_CHOICE update=9333 message=224 record=0 choice=ok\n")
+            (victory / "run.log").write_text(log)
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], victory_save)
+            (victory / "run.log").write_text(log +
+                "UI_CHOICE update=9792 mode=66 choice=proceed-victory\n")
+            with self.assertRaisesRegex(RuntimeError, "UI choices"):
+                recipe.validate_results(out, [exp])
+
     def test_zoom2_4437_notice_policy_and_validation(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
         spec = importlib.util.spec_from_file_location("reference_recipe_zoom2_4437", script)
@@ -222,39 +505,6 @@ class ReferenceRunTests(unittest.TestCase):
                 "DIALOG_CHOICE update=4437 message=224 record=0 choice=ok\n")
             self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
 
-    def test_zoom3_late_notice_policy_and_validation(self):
-        script = Path(__file__).with_name("scripts") / "reference.py"
-        spec = importlib.util.spec_from_file_location("reference_recipe_zoom3_notice", script)
-        recipe = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(recipe)
-        with tempfile.TemporaryDirectory() as folder:
-            out = Path(folder)
-            inputs = out / "inputs.json"
-            inputs.write_text('{"events": []}')
-            recipe.add_dialog_policy(inputs, "zoom3")
-            events = json.loads(inputs.read_text())["events"]
-            self.assertIn({"mode": 5, "updates": 3086, "stable_ms": 1000,
-                           "click": [763, 738], "choice": "ok", "message": 224,
-                           "record": 0}, events)
-            exp = {"name": "zoom3_n3086", "updates": 3086, "player": "test",
-                   "original": "source.sav", "save": "n3086"}
-            run = out / "exp_zoom3_n3086"
-            save = run / "fs" / "save" / "test" / "n3086.sav"
-            save.parent.mkdir(parents=True)
-            save.write_bytes(b"save")
-            numbers = [1, 2, 3] + list(range(10, 3087, 10))
-            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\nMARKET_CLOCK_LOG complete=1\n" +
-                   "".join("UPDATE %d wall=0 guest_ms=0\n" % n for n in numbers) +
-                   "EXP zoom3_n3086 stop=reached 3086 city updates\n" +
-                   "DIALOG_CHOICE update=24 message=224 record=0 choice=ok\n" +
-                   "DIALOG_CHOICE update=816 message=224 record=0 choice=ok\n")
-            (run / "run.log").write_text(log)
-            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
-                recipe.validate_results(out, [exp])
-            (run / "run.log").write_text(log +
-                "DIALOG_CHOICE update=3086 message=224 record=0 choice=ok\n")
-            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
-
     def test_zoom3_annual_dialog_policy_and_validation(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
         spec = importlib.util.spec_from_file_location("reference_recipe_zoom3_annual", script)
@@ -266,7 +516,7 @@ class ReferenceRunTests(unittest.TestCase):
             inputs.write_text('{"events": []}')
             recipe.add_dialog_policy(inputs, "zoom3")
             events = json.loads(inputs.read_text())["events"]
-            self.assertEqual([(x.get("updates"), x.get("choice")) for x in events if x.get("updates", 0) >= 4080],
+            self.assertEqual([(x.get("updates"), x.get("choice")) for x in events if x.get("mode") == 5 and x.get("updates", 0) >= 4080],
                              [(4080, "ok"), (4896, "permit-emissary"), (4896, "accept-cash-gift"),
                               (6528, "ok"), (9333, "ok")])
             exp = {"name": "zoom3_n9000", "updates": 9000, "player": "test",
@@ -489,6 +739,18 @@ class ReferenceRunTests(unittest.TestCase):
         script.poll(m)
         self.assertTrue(script.events[0]["done"])
 
+    def test_victory_checkpoint_precedes_ui_choice(self):
+        calls = []
+        script = scripted_input.InputScript(events=[{"mode": 66, "updates": 9792,
+                                                    "ui_choice": "proceed-victory"}])
+        m = SimpleNamespace(update_count=9792, chain_checkpoints=[{"updates": 9792}],
+                            chain_checkpoint=lambda: calls.append("checkpoint"),
+                            now_ms=lambda: 100, read_u8=lambda _: 66,
+                            log=lambda _: None)
+        script.poll(m)
+        self.assertEqual(calls, ["checkpoint"])
+        self.assertFalse(script.events[0]["done"])
+
     def test_choice_requires_the_message_and_update_and_is_recorded(self):
         script = scripted_input.InputScript(events=[{"mode": 5, "updates": 102,
                                                     "message": 12, "choice": "decline"}])
@@ -525,6 +787,88 @@ class ReferenceRunTests(unittest.TestCase):
         self.assertEqual([line for line in log if line.startswith("DIALOG_OPEN ")], [
             "DIALOG_OPEN update=1631 message=12 record=3",
             "DIALOG_OPEN update=1631 message=13 record=3"])
+
+    def test_ui_choice_is_logged_after_its_mode_changes(self):
+        log = []
+        m = SimpleNamespace(screen_updates=1, update_count=4896, mode=66, clock=0,
+                            now_ms=lambda: m.clock, log=log.append,
+                            read_u8=lambda _: m.mode, read_u32=lambda _: 0)
+        script = scripted_input.InputScript(events=[{"mode": 66, "updates": 4896,
+            "stable_ms": 1000, "ui_choice": "proceed-victory"}])
+        script.poll(m)
+        m.clock = 1000
+        script.poll(m)
+        self.assertTrue(script.events[0]["done"])
+        self.assertFalse(any(line.startswith("UI_CHOICE ") for line in log))
+        m.mode = 1
+        script.poll(m)
+        self.assertIn("UI_CHOICE update=4896 mode=66 choice=proceed-victory", log)
+
+    def test_unknown_dialog_waits_at_fixed_clock_for_appended_policy(self):
+        log = []
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            path.write_text('{"events": []}')
+            m = SimpleNamespace(screen_updates=1, update_count=4896, fixed_clock=True,
+                                now_ms=lambda: 12345, log=log.append,
+                                read_u8=lambda _: 5,
+                                read_u32=lambda addr: 224 if addr == 0x10BF504 else 0)
+            script = scripted_input.InputScript(str(path), wait_unknown_dialog=True)
+            event = {"mode": 5, "updates": 4896, "message": 224, "record": 0,
+                     "choice": "permit-emissary"}
+            def publish_policy(_seconds):
+                path.write_text(json.dumps({"events": [event]}))
+            with patch.object(scripted_input.time, "sleep", side_effect=publish_policy):
+                script.poll(m)
+            self.assertTrue(script.events[0]["done"])
+            self.assertIn("DIALOG_POLICY_WAIT update=4896 message=224 record=0", log)
+            self.assertTrue(any(line.startswith(
+                "DIALOG_POLICY_RESUME update=4896 message=224 record=0 policy_sha256=")
+                for line in log))
+            self.assertTrue(any("INPUT fire at t=12345ms" in line for line in log))
+
+    def test_unknown_dialog_wait_requires_fixed_clock(self):
+        script = scripted_input.InputScript(events=[], wait_unknown_dialog=True)
+        m = SimpleNamespace(screen_updates=1, update_count=1, fixed_clock=False,
+                            now_ms=lambda: 0, log=lambda _: None,
+                            read_u8=lambda _: 5, read_u32=lambda _: 0)
+        with self.assertRaisesRegex(ValueError, "fixed clock"):
+            script.poll(m)
+
+    def test_unknown_victory_panel_waits_for_appended_ui_choice(self):
+        log = []
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            path.write_text('{"events": []}')
+            m = SimpleNamespace(screen_updates=1, update_count=4896, fixed_clock=True,
+                                now_ms=lambda: 12345, log=log.append,
+                                read_u8=lambda _: 66, read_u32=lambda _: 0)
+            script = scripted_input.InputScript(str(path), wait_unknown_dialog=True)
+            event = {"mode": 66, "updates": 4896, "ui_choice": "proceed-victory"}
+            def publish_policy(_seconds):
+                path.write_text(json.dumps({"events": [event]}))
+            with patch.object(scripted_input.time, "sleep", side_effect=publish_policy):
+                script.poll(m)
+            self.assertTrue(script.events[0]["done"])
+            self.assertIn("UI_POLICY_WAIT update=4896 mode=66", log)
+            self.assertTrue(any(line.startswith(
+                "UI_POLICY_RESUME update=4896 mode=66 policy_sha256=") for line in log))
+
+    def test_unknown_dialog_rejects_changes_to_existing_policy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            path.write_text(json.dumps({"events": [{"mode": 5, "message": 1,
+                                                     "choice": "ok"}]}))
+            m = SimpleNamespace(screen_updates=1, update_count=1, fixed_clock=True,
+                                now_ms=lambda: 0, log=lambda _: None,
+                                read_u8=lambda _: 5, read_u32=lambda _: 2)
+            script = scripted_input.InputScript(str(path), wait_unknown_dialog=True)
+            def replace_policy(_seconds):
+                path.write_text(json.dumps({"events": [{"mode": 5, "message": 2,
+                                                         "choice": "ok"}]}))
+            with patch.object(scripted_input.time, "sleep", side_effect=replace_policy):
+                with self.assertRaisesRegex(ValueError, "append events"):
+                    script.poll(m)
 
     def test_choice_waits_for_current_dialog_to_settle(self):
         script = scripted_input.InputScript(events=[{"mode": 5, "choice": "accept",
