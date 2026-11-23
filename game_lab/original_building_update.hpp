@@ -2526,6 +2526,34 @@ struct OriginalBuildingScenarioMessages {
     uint32_t count=0;
     bool notificationPending=false; //1192A2C,4A3A6D
 };
+// 4AC7F4 -> 491CF0 visits non-disabled records in order before 4923A0.
+inline OriginalBuildingUpdateBlocker originalBuildingMonthlyEventCounters(
+    OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages){
+    if(!messages)return c.monthlyRolloverHypotheses==true?OriginalBuildingUpdateBlocker::None:OriginalBuildingUpdateBlocker::MonthlyCity;
+    if(messages->count>messages->records.size())return OriginalBuildingUpdateBlocker::InvalidState;
+    for(unsigned n=0;n<messages->count;++n){auto& r=messages->records[n];
+        if(r[40]&1)continue; //447570: disabled records are not dispatched.
+        const auto counter=detail::i16(r.data()+46);
+        if(r[2]==40&&counter!=1){ //4A9E65; zero-result branch is not yet bound.
+            const auto value=uint16_t(detail::u16(r.data()+46)-1u);
+            r[46]=uint8_t(value);r[47]=uint8_t(value>>8);
+        }else if(r[2]==1&&detail::i16(r.data()+4)!=30&&detail::i16(r.data()+48)==1&&
+                 r[50]==1&&r[96]==0&&counter>1&&c.trade){
+            // 499740 resolves the request's +1C city; 441800 admits an
+            // enabled city that is neither blocked nor kind 6. The traced
+            // N816 request takes 49FA5B with 2 -> 1.
+            const int target=detail::i16(r.data()+28);
+            if(target<0||target>=int(c.trade->partners.size()))continue;
+            const auto& city=c.trade->partners[size_t(target)];
+            if(!city.enabled||(city.blocked&4)||city.kind==6)continue;
+            // HYPOTHESIS(monthly-request-counter-only): the remaining request
+            // path has no other effect for this admitted, non-expiring shape.
+            const auto value=uint16_t(detail::u16(r.data()+46)-1u);
+            r[46]=uint8_t(value);r[47]=uint8_t(value>>8);
+        }
+    }
+    return OriginalBuildingUpdateBlocker::None;
+}
 // 4923A0 re-arms completed repeatable records after the monthly event pass.
 // HYPOTHESIS(monthly-gift-rearm): the other monthly event updates leave the
 // type-26 record eligible exactly as in the N=1632 probe. Other event types
@@ -2600,6 +2628,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
             if(!c.elapsedYears)return OriginalBuildingUpdateBlocker::MissingContext;
             *c.elapsedYears=originalBuildingAdd32(*c.elapsedYears,1); //4AC7DD..E5
         }
+        result=originalBuildingMonthlyEventCounters(c,messages);if(result!=OriginalBuildingUpdateBlocker::None)return result;
         result=originalBuildingMonthlyGiftRearm(c,messages);if(result!=OriginalBuildingUpdateBlocker::None)return result;
         if(nextMonth==1){
             result=originalBuildingAnnualPrelude(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;

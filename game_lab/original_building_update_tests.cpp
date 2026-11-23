@@ -1057,6 +1057,19 @@ void authored(){
     auto heap_strictRollover=std::make_unique<OriginalBuildingUpdateContext>(rollover); auto& strictRollover=*heap_strictRollover;strictRollover.monthlyRolloverHypotheses.reset();
     need(originalBuildingCycleTailStep(strictRollover)==OriginalBuildingUpdateBlocker::MonthlyCity&&strictRollover.monthPart==15&&strictRollover.labor->yearArrivals==17,
          "strict rollover refuses and preserves its calendar");
+    {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;events.trade.emplace();
+        events.trade->partners[3].enabled=1;OriginalBuildingScenarioMessages messages;messages.count=4;
+        auto& request=messages.records[0];request[2]=1;request[4]=25;request[28]=3;request[46]=2;request[48]=1;request[50]=1;
+        auto& emissary=messages.records[1];emissary[2]=40;emissary[46]=235;emissary[47]=255;
+        auto& disabled=messages.records[2];disabled=request;disabled[40]=1;
+        auto& expiry=messages.records[3];expiry[2]=40;expiry[46]=1;
+        need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&
+             detail::i16(request.data()+46)==1&&detail::i16(emissary.data()+46)==-22&&
+             detail::i16(disabled.data()+46)==2&&detail::i16(expiry.data()+46)==1,
+             "monthly event scan applies traced non-expiring counters and preserves unsupported branches");
+        request[46]=2;events.trade->partners[3].blocked=4;
+        need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&request[46]==2,
+             "blocked city does not enter admitted request branch");}
     {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;
         events.elapsedYears=3;events.scenarioStartYears=0;events.figureServices.emplace();
         events.figureServices->randomFirst=0x1234567;events.figureServices->randomSecond=0x7654321;
