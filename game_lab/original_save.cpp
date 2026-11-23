@@ -96,7 +96,28 @@ OriginalSaveResult decodeOriginalSave(const std::vector<uint8_t>& input){
         if(!positions(data,brief,0,sizes)){result.status=OriginalSaveStatus::BudgetExceeded;return result;}
         size_t sizeOffset=0;uint32_t side=0;size_t valid=0;
         for(auto position:sizes)if(position>=16){const auto candidate=detail::u32(data.data()+position-16);if(candidate>=1&&candidate<=228){sizeOffset=position-16;side=candidate;++valid;}}
-        if(valid!=1){result.status=OriginalSaveStatus::UnsupportedAnchors;return result;}
+        if(valid>1){result.status=OriginalSaveStatus::UnsupportedAnchors;return result;}
+        // HYPOTHESIS(scenario6-terrain-span): in this SAV19 profile the
+        // Scenario6 width to terrain distance is fixed. The observed corpus
+        // agrees; the intervening mission-description serializer is not yet
+        // fully accounted for. Require the nested version/difficulty and the
+        // entire existing terrain profile, and refuse multiple candidates.
+        if(valid==0){
+            constexpr size_t scenarioToTerrain=196866;
+            std::vector<size_t> candidates;
+            if(!positions(data,terrainMarker,0,candidates)){result.status=OriginalSaveStatus::BudgetExceeded;return result;}
+            for(auto hit:candidates){
+                const size_t terrain=hit+4;
+                if(terrain<scenarioToTerrain+28)continue;
+                const size_t s=terrain-scenarioToTerrain;
+                const auto candidate=detail::u32(data.data()+s);
+                if(candidate<1||candidate>228||detail::u32(data.data()+s+4)!=candidate||
+                   detail::u32(data.data()+s+8)!=((228-candidate)/2)*229||
+                   !originalFigureSavedDifficulty(data,s)||!compatibleTerrain(data,terrain,candidate))continue;
+                sizeOffset=s;side=candidate;++valid;
+            }
+            if(valid!=1){result.status=OriginalSaveStatus::UnsupportedAnchors;return result;}
+        }
         std::vector<size_t> terrainHits;
         if(!positions(data,terrainMarker,sizeOffset+4,terrainHits)){result.status=OriginalSaveStatus::BudgetExceeded;return result;}
         if(terrainHits.empty()){result.status=OriginalSaveStatus::UnsupportedAnchors;return result;}

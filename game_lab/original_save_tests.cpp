@@ -97,6 +97,25 @@ int main(){try{
    auto closed=decodeOriginalSave(frame(fixture));need(closed.layers.ground&&closed.layers.ground->valid(),"each independently sized intervening goal payload reaches saved inactive singleton");
    fixture[at-1]=1;closed=decodeOriginalSave(frame(fixture));need(closed.layers.ground&&closed.layers.ground->waterMode==1&&!closed.layers.ground->valid(),"each intervening payload preserves active singleton refusal");
   }
+ // Authored markerless Scenario6 profile with the observed relative span.
+ constexpr size_t scenario=3101, fallbackBase=scenario+196866;
+ auto fallback=payload(fallbackBase);fallback[143]='X';
+ fallback[scenario-28]=6;fallback[scenario-27]=0;
+ put(fallback,scenario,112);put(fallback,scenario+4,112);put(fallback,scenario+8,58*229);
+ fallback[scenario+1433]=1;fallback[scenario+1434]=0;put(fallback,scenario+1452,2);
+ auto markerless=decodeOriginalSave(frame(fallback));
+ need(markerless.status==OriginalSaveStatus::LoadedSnapshot&&markerless.sizeOffset==scenario&&
+      markerless.terrainOffset==fallbackBase&&markerless.terrain.flags==saved.terrain.flags&&
+      markerless.layers.mapperObjects==saved.layers.mapperObjects,"markerless Scenario6 complete profile loads the same raw fields");
+ for(size_t offset:{scenario-28,scenario+4,scenario+8,scenario+1433}){
+  auto malformed=fallback;malformed[offset]^=1;
+  need(decodeOriginalSave(frame(malformed)).status==OriginalSaveStatus::UnsupportedAnchors,"markerless malformed version or crop rejected");
+ }
+ auto incomplete=fallback;incomplete.resize(fallbackBase+2226670-1);
+ need(decodeOriginalSave(frame(incomplete)).status==OriginalSaveStatus::UnsupportedAnchors,"markerless incomplete profile rejected");
+ auto two=fallback;const size_t delta=two.size();two.resize(delta+fallback.size());
+ std::copy(fallback.begin(),fallback.end(),two.begin()+delta);
+ need(decodeOriginalSave(frame(two)).status==OriginalSaveStatus::UnsupportedAnchors,"markerless multiple complete profiles rejected");
  auto duplicate=body;put(duplicate,700,112);std::memcpy(duplicate.data()+716,"Brief descriptio",16);need(decodeOriginalSave(frame(duplicate)).status==OriginalSaveStatus::UnsupportedAnchors,"duplicate plausible size anchor refused");
  auto terrainDuplicate=body;std::memcpy(terrainDuplicate.data()+base+300000,body.data()+base-4,16);auto one=decodeOriginalSave(frame(terrainDuplicate));need(one.status==OriginalSaveStatus::LoadedSnapshot&&one.terrainOffset==base&&one.terrain.flags==saved.terrain.flags,"later marker without full known spans is not a second anchor");
  auto preceding=body;std::memcpy(preceding.data()+1000,body.data()+base-4,16);one=decodeOriginalSave(frame(preceding));need(one.status==OriginalSaveStatus::LoadedSnapshot&&one.terrainOffset==base&&one.terrain.flags==saved.terrain.flags,"earlier complete-span decoy fails crop; never choose first marker");
