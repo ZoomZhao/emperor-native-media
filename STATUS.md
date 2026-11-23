@@ -2,7 +2,7 @@
 
 Stages 1–3 pass **6/6 recorded** each. Default-clock scores are **6/6, 5/6, 4/6**. All 178 prior checkpoint outcomes are preserved (89/89 recorded, 80/89 default). Default zoom2 first differs at N=32 and zoom3 at N=400. The guest clock includes startup and UI execution absent from port state.
 
-Stage 4 requires every checkpoint at N = 2000, 4000, 6000, 8000 and 9792 to match. **26/30 recorded checkpoints match**. Four saves (zoom1 and xiang1–3) match all five checkpoints in both modes. Repeat verification of later references is pending.
+Stage 4 requires every checkpoint at N = 2000, 4000, 6000, 8000 and 9792 to match. **26/30 recorded checkpoints match**. Four saves (zoom1 and xiang1–3) match all five checkpoints in both modes. Zoom3 N=6000 and N=8000 repeat SAVs, inputs and guest clocks match; probe/load verification and other later repeats are pending.
 - N=2000: 6/6 recorded, 4/6 default. N=4000: 6/6 recorded, 5/6 default.
 - N=6000: 5/5 available recorded, 4/5 default. N=8000 and N=9792: all available saves match in both modes (5 and 4 saves respectively).
 - Missing: zoom2 N=6000, 8000 and 9792, plus zoom3 N=9792. Zoom2 and zoom3 already differ at earlier default-clock checkpoints.
@@ -12,7 +12,7 @@ Release playback and focused figure tests pass. All six saves complete both the 
 
 ## Next divergence
 
-All available recorded checkpoints match. Score the four outstanding references as they arrive. At zoom3 N=7134 the port selected type-29 figure 1377 for projectile 1350 in cell 26765. The original relation check at 5E6326 and animal predicate at 59A3B0 support skipping impact. Zoom3 N=8000 now matches in both modes. Compare the bounded original trace’s N=8000 SAV and logged inputs with the reference before using it to identify the original target at N=7134.
+All available recorded checkpoints match. Score the four outstanding references as they arrive. At zoom3 N=7134 the port selected slot 1377 for projectile 1350; the validated original trace selected slot 1377/type29/action9 in cell 26765 for a type54 projectile with owner 1356 and target field 0. Relation and animal predicates both returned zero and execution skipped impact; N=7135 repeated it. The original dispatcher slot global was not captured, so projectile slot 1350 itself is unproven. Trace N=8000 SAV, 130 executed input/event lines and 803 guest-clock samples match; poll metadata differs (21 configured events versus 18). Zoom3 N=9792 scoring is running.
 
 ## Open hypotheses
 
