@@ -23,6 +23,17 @@
 #include <stdexcept>
 
 namespace {
+// The input log contains JSON-like event objects; distinguish dialog mode 5
+// from later UI modes such as 53.
+bool isDialogMode(const std::string& line) {
+    const auto key=line.find("\"mode\":");
+    if(key==std::string::npos)return false;
+    const auto value=line.find_first_not_of(" \t",key+7);
+    if(value==std::string::npos||line[value]!='5')return false;
+    const auto end=line.find_first_not_of(" \t",value+1);
+    return end!=std::string::npos&&(line[end]==','||line[end]=='}');
+}
+
 struct SaveView {
     std::string name;
     game_lab::OriginalSaveResult save;
@@ -292,6 +303,11 @@ void compareCommitted(const game_lab::OriginalCombinedState& city,const SaveView
 
 int selfTest(){
     using namespace game_lab;
+    if(!isDialogMode("INPUT fire {\"mode\": 5, \"click\": 1}")||
+       !isDialogMode("INPUT fire {\"mode\":5 }")||
+       isDialogMode("INPUT fire {\"mode\": 53, \"click\": 1}")||
+       isDialogMode("INPUT fire {\"mode\": 50, \"click\": 1}"))
+        throw std::runtime_error("dialog mode boundary");
     const EvidenceClock before{50,3,15,11},after{0,4,0,0};
     if(forwardDistance(before,after)!=1||forwardDistance(before,EvidenceClock{0,4,1,0}))
         throw std::runtime_error("calendar alignment across year");
@@ -368,7 +384,7 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
         while(std::getline(log,line)){
             if(line.rfind("INPUT fire ",0)==0){if(firing)throw std::runtime_error("dialog choice was not completed");
                 firing=line.find("\"choice\"")!=std::string::npos;haveEvent=false;
-                if(!firing&&line.find("\"mode\": 5")!=std::string::npos&&line.find("\"click\"")!=std::string::npos)unlabeledDialog=true;}
+                if(!firing&&isDialogMode(line)&&line.find("\"click\"")!=std::string::npos)unlabeledDialog=true;}
             const auto pos=line.find("OutputDebugString: Update : id ");
             if(firing&&pos!=std::string::npos){char type[64]={};unsigned id=0,s=0;
                 if(std::sscanf(line.c_str()+pos,"OutputDebugString: Update : id %u type '%63[^']' state %u",&id,type,&s)==3){event=id;state=s;eventType=type;haveEvent=true;}}

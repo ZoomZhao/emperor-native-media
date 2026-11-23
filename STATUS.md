@@ -5,10 +5,10 @@ Stages 1–3 pass **6/6 recorded** each. Default-clock scores are **6/6, 5/6, 4/
 Stage 4 requires every checkpoint at N = 2000, 4000, 6000, 8000 and 9792 to match. **26/28 available recorded checkpoints match**; zoom3 N=9792 differs and zoom2 N=6000 is blocked (28/30 references available). Four saves (zoom1 and xiang1–3) match all five checkpoints in both modes. Zoom3 N=6000 and N=8000 repeat SAVs, inputs and guest clocks match; probe/load verification and other later repeats are pending.
 - N=2000: 6/6 recorded, 4/6 default. N=4000: 6/6 recorded, 5/6 default.
 - N=6000: 5/6 available recorded and 4/6 default match; zoom2 is blocked in both. N=8000: 5/5 available match in both modes. N=9792: 4/5 match in each mode; zoom3 differs.
-- Missing: zoom2 N=8000 and 9792. Zoom2 N=6000 is a new campaign city after N=4896; its SAV returns UnsupportedAnchors and the port cannot replay the mission transition. Zoom2 and zoom3 already differ at earlier default-clock checkpoints.
+- Missing: zoom2 N=8000 and 9792. Zoom2 N=6000 is a new campaign city after N=4896; its SAV lacks the loader's `Brief descriptio` anchor and returns UnsupportedAnchors, and the port cannot replay the mission transition. Zoom2 and zoom3 already differ at earlier default-clock checkpoints.
 - Xiang1 N=5000 is an additional midpoint. Reference, repeat, probe and loaded SAVs are byte-identical, including agreement on ordered inputs and all 503 sampled guest clocks.
 
-Release playback and focused figure tests pass. All six saves complete both the 1000- and 9792-update progress gates.
+Release playback and focused figure tests pass. All six saves complete both the 1000- and 9792-update progress gates. The scorer now distinguishes dialog mode 5 from next-city mode 53; its Release self-test passes.
 
 ## Next divergence
 
