@@ -2022,10 +2022,10 @@ inline OriginalFigureFirstUpdate originalProjectileFirstUpdate(const OriginalFig
                 // for any two Hunters, and a Hunter is not an animal; 5E6330
                 // skips impact and does not search farther, even for another Hunter.
                 if(other.type==40&&local.models.at(40)[0]==2)break;
-                // Types 11 and 20 are non-animals (59A3B0); 84E578
+                // Types 11, 20 and 29 are non-animals (59A3B0); 84E578
                 // has zero for hunter category2 and categories0..2.
                 const auto otherModel=local.models.find(other.type);
-                if((other.type==11||other.type==20)&&local.models.at(40)[0]==2&&otherModel!=local.models.end()&&
+                if((other.type==11||other.type==20||other.type==29)&&local.models.at(40)[0]==2&&otherModel!=local.models.end()&&
                    otherModel->second[0]>=0&&otherModel->second[0]<=2)break;
                 if(other.type!=76||other.hidden||!originalFigureHunterImpact(local.figures.at(size_t(f.owner)),local.figures.at(slot),local))return out;
                 auto& prey=local.figures.at(slot);

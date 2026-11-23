@@ -1965,6 +1965,10 @@ void authored(){
             const auto passerbyArrival=originalFigureFirstUpdate(struck,shotRefs,&passerbyCell,0);
             need(passerbyArrival.state&&passerbyArrival.state->alive==1&&!passerbyArrival.linkedWrites.count(victim.slot),
                 "category-1 type11 figure stops a Hunter projectile collision search without impact");
+            auto artisanCell=passerbyCell;artisanCell.figures.at(1998).type=29;artisanCell.models[29].fill(0);artisanCell.models[29][0]=2;
+            const auto artisanArrival=originalFigureFirstUpdate(struck,shotRefs,&artisanCell,0);
+            need(artisanArrival.state&&artisanArrival.state->alive==1&&!artisanArrival.linkedWrites.count(victim.slot),
+                "category-2 type29 figure stops a Hunter projectile collision search without impact");
             cartCell.models.erase(20);
             need(!originalFigureFirstUpdate(struck,shotRefs,&cartCell,0).state,
                 "type20 projectile relation remains refused when its model is unavailable");
