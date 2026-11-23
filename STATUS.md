@@ -8,7 +8,7 @@ Stage 4 requires every checkpoint at N = 2000, 4000, 6000, 8000 and 9792 to matc
 - Missing: zoom2 N=8000 and 9792. Zoom2 N=6000 is a new campaign city after N=4896; its SAV lacks the `Brief descriptio` anchor but now loads through a constrained Scenario6 profile; the port cannot replay the mission transition. Zoom2 and zoom3 already differ at earlier default-clock checkpoints.
 - Xiang1 N=5000 is an additional midpoint. Reference, repeat, probe and loaded SAVs are byte-identical, including agreement on ordered inputs and all 503 sampled guest clocks.
 
-Release playback and focused figure tests pass. All six saves complete both the 1000- and 9792-update progress gates (fresh N=9792: 6/6). The scorer distinguishes dialog mode 5 from next-city mode 53 and refuses unsupported logged UI transitions; its Release self-test passes.
+Release playback and focused figure tests pass. All six saves complete both the 1000- and 9792-update progress gates (fresh N=9792: 6/6). Recorded-clock diagnostics reach N=4896 and refuse `proceed-victory`; no N=4896 original state comparison exists yet. The scorer distinguishes dialog mode 5 from next-city mode 53 and refuses unsupported logged UI transitions; its Release self-test passes.
 
 ## Next divergence
 
