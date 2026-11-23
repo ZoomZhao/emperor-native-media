@@ -184,6 +184,8 @@ class ReferenceRunTests(unittest.TestCase):
                            "record": 0}, events)
             self.assertIn({"mode": 66, "updates": 4896, "stable_ms": 1000,
                            "click": [500, 640], "ui_choice": "proceed-victory"}, events)
+            self.assertIn({"mode": 53, "updates": 4896, "stable_ms": 5000,
+                           "click": [716, 576], "ui_choice": "start-next-city"}, events)
             exp = {"name": "zoom2_n1632", "updates": 1632, "player": "test",
                    "original": "source.sav", "save": "n1632"}
             run = out / "exp_zoom2_n1632"
@@ -241,6 +243,20 @@ class ReferenceRunTests(unittest.TestCase):
                 "UI_CHOICE update=4896 mode=66 choice=proceed-victory\n")
             with self.assertRaisesRegex(RuntimeError, "UI choices"):
                 recipe.validate_results(out, [exp])
+
+            exp.update(name="zoom2_n4897", updates=4897, save="n4897")
+            continued = out / "exp_zoom2_n4897"
+            continued_save = continued / "fs" / "save" / "test" / "n4897.sav"
+            continued_save.parent.mkdir(parents=True)
+            continued_save.write_bytes(b"save")
+            continued_log = log.replace("zoom2_n4896 stop=reached 4896", "zoom2_n4897 stop=reached 4897")
+            continued_log += "UI_CHOICE update=4896 mode=66 choice=proceed-victory\n"
+            (continued / "run.log").write_text(continued_log)
+            with self.assertRaisesRegex(RuntimeError, "UI choices"):
+                recipe.validate_results(out, [exp])
+            (continued / "run.log").write_text(continued_log +
+                "UI_CHOICE update=4896 mode=53 choice=start-next-city\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], continued_save)
 
     def test_xiang1_late_notice_policy_and_validation(self):
         script = Path(__file__).with_name("scripts") / "reference.py"

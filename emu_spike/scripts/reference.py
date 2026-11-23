@@ -110,6 +110,11 @@ def add_dialog_policy(script, save):
         # verify its effect and subsequent city updates in the original.
         data["events"].append({"mode": 66, "updates": 4896 if save == "zoom2" else 9792, "stable_ms": 1000,
                                "click": [500, 640], "ui_choice": "proceed-victory"})
+    if save == "zoom2":
+        # HYPOTHESIS(dialog-choice-policy): proceed into the next campaign
+        # city. A loaded N=4000 probe advanced city updates after this choice.
+        data["events"].append({"mode": 53, "updates": 4896, "stable_ms": 5000,
+                               "click": [716, 576], "ui_choice": "start-next-city"})
     script.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -213,6 +218,8 @@ def validate_results(out, experiments, check_dialogs=True):
             # its choice; later checkpoints include the choice in their prefix.
             expected_ui = (["UI_CHOICE update=%d mode=66 choice=proceed-victory" % victory_update]
                            if victory_update and exp["updates"] > victory_update else [])
+            if save == "zoom2" and exp["updates"] > 4896:
+                expected_ui.append("UI_CHOICE update=4896 mode=53 choice=start-next-city")
             if ui_choices != expected_ui:
                 raise RuntimeError("%s unexpected UI choices %r" % (exp["name"], ui_choices))
         outputs[exp["name"]] = path
