@@ -12,7 +12,7 @@ Release progress gates pass **6/6 at N=1000 and N=9792** with the annual statist
 
 ## Next divergence
 
-The next recorded-input divergence is not yet observed: candidate zoom3 N=8000 matches, xiang3 N=8000 also matches recorded, and zoom2 has no reference beyond N=4000. Zoom3 projectile 1350 selected type-29 slot 1377 in cell 26765; EXE 5E6326 checks relation and 59A3B0 animal range, supporting a zero-relation skip. N=6000 scored figure owner, target and cell fields agree; trace the original N=7134 state when the occupied emulator slot permits. Xiang1 N=5000 reference, repeat, probe and load SAV/input logs match. Candidate Release playback, focused figures, N=1000/N=9792 gates, and all 178 prior pass/mismatch outcomes pass; Stage 4 candidate rechecks continue.
+The next recorded-input divergence is not yet observed: candidate zoom3 N=8000 matches, xiang3 N=8000 also matches recorded, and zoom2 has no reference beyond N=4000. Zoom3 projectile 1350 selected type-29 slot 1377 in cell 26765; EXE 5E6326 checks relation and 59A3B0 animal range, supporting a zero-relation skip. N=6000 scored figure owner, target and cell fields agree; trace the original N=7134 state when the occupied emulator slot permits. Xiang1 N=5000 reference, repeat, probe and load SAVs, inputs and 503 guest-clock samples match. Candidate Release playback, focused figures, N=1000/N=9792 gates, and all 178 prior pass/mismatch outcomes pass; Stage 4 candidate rechecks continue.
 
 ## Open hypotheses
 
