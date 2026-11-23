@@ -633,6 +633,7 @@ def main():
                         m.update_count = 0
                         m.update_times = []
                         m.max_frames = int(exp.get("frames", 20))
+                        m.diagnostic_capture_mode = exp.get("diagnostic_capture_mode")
                         m.stop_after_screen = int(exp.get("until_screen", 0))
                         m.dump_interval_ms = int(exp.get("dump_every_ms", 0))
                         m.chain_checkpoints = exp.get("chain")

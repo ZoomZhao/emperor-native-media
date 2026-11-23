@@ -14,6 +14,7 @@ from unittest.mock import patch
 import machine
 import run
 import handlers_kernel32
+import handlers_ddraw
 import input as scripted_input
 import instruction_counter
 import videomode
@@ -21,6 +22,21 @@ from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
 
 
 class ReferenceRunTests(unittest.TestCase):
+    def test_diagnostic_frame_waits_for_requested_mode(self):
+        stopped = []
+        m = SimpleNamespace(screen_updates=0, stop_after_screen=0,
+                            diagnostic_capture_mode=84, mode=66,
+                            read_u8=lambda _: m.mode, frame_count=0, max_frames=1,
+                            uc=SimpleNamespace(emu_stop=lambda: stopped.append(True)))
+        surface = {"caps": handlers_ddraw.DDSCAPS_PRIMARYSURFACE}
+        with patch.object(handlers_ddraw, "_dump", side_effect=lambda *args: setattr(m, "frame_count", 1)) as dump:
+            handlers_ddraw._maybe_dump(m, surface, "test")
+            self.assertFalse(dump.called)
+            m.mode = 84
+            handlers_ddraw._maybe_dump(m, surface, "test")
+            self.assertTrue(dump.called)
+        self.assertEqual(stopped, [True])
+
     def test_chained_validation_reads_current_recipe_after_policy_update(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
         spec = importlib.util.spec_from_file_location("reference_recipe_reload", script)

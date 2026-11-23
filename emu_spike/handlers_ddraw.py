@@ -198,6 +198,9 @@ def _maybe_dump(m, s, why):
         m.stop_reason = "screen target %d" % m.stop_after_screen
         m.uc.emu_stop()
         return
+    capture_mode = getattr(m, "diagnostic_capture_mode", None)
+    if capture_mode is not None and m.read_u8(0x10DE045) != capture_mode:
+        return
     if m.frame_count >= m.max_frames:
         return
     _dump(m, s, why)
