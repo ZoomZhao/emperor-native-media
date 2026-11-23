@@ -575,6 +575,14 @@ class ReferenceRunTests(unittest.TestCase):
                 "UPDATE 1 wall=2 guest_ms=42\nDIALOG_CHOICE update=1 message=12 record=3 choice=accept\n")
             with self.assertRaisesRegex(RuntimeError, "dialog-choice mismatch"):
                 recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")
+            clock = "FARM_CLOCK update=1 address=4c3b8c value=100\n"
+            click = "INPUT click left at (763,738)\n"
+            for first, second in ((clock + click, click + clock),
+                                  (click, "INPUT click left at (764,738)\n")):
+                (saves[0].parents[3] / "run.log").write_text(first)
+                (saves[1].parents[3] / "run.log").write_text(second)
+                with self.assertRaisesRegex(RuntimeError, "ordered-input mismatch"):
+                    recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")
             saves[1].write_bytes(b"different")
             with self.assertRaisesRegex(RuntimeError, "SAV mismatch"):
                 recipe.compare_results({"x": saves[0]}, {"x": saves[1]}, "probe")

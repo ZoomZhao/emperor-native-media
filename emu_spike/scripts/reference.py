@@ -251,6 +251,13 @@ def ui_choices(save_path):
     return re.findall(r"^UI_CHOICE .+$", log, re.M)
 
 
+def ordered_inputs(log_path):
+    prefixes = ("INPUT fire ", "INPUT click ", "INPUT release ", "FARM_CLOCK ",
+                "MARKET_CLOCK ", "DIALOG_CHOICE ", "UI_CHOICE ")
+    with log_path.open(encoding="utf-8", errors="replace") as log:
+        return [line.rstrip("\n") for line in log if line.startswith(prefixes)]
+
+
 def compare_results(baseline, current, variant):
     if baseline.keys() != current.keys():
         raise RuntimeError("experiment set mismatch in %s" % variant)
@@ -267,6 +274,8 @@ def compare_results(baseline, current, variant):
             raise RuntimeError("dialog-choice mismatch in %s: %s" % (variant, experiment))
         if ui_choices(path) != ui_choices(current[experiment]):
             raise RuntimeError("UI-choice mismatch in %s: %s" % (variant, experiment))
+        if ordered_inputs(path.parents[3] / "run.log") != ordered_inputs(current[experiment].parents[3] / "run.log"):
+            raise RuntimeError("ordered-input mismatch in %s: %s" % (variant, experiment))
 
 
 def current_validation_recipe():
