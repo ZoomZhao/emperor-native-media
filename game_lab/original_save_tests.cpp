@@ -104,6 +104,9 @@ int main(){try{
  put(fallback,scenario,112);put(fallback,scenario+4,112);put(fallback,scenario+8,58*229);
  fallback[scenario+1433]=1;fallback[scenario+1434]=0;put(fallback,scenario+1452,2);
  auto markerless=decodeOriginalSave(frame(fallback));
+ auto badTextAnchor=fallback;
+ std::memcpy(badTextAnchor.data()+143,"Brief descriptio",16);put(badTextAnchor,127,229);
+ need(decodeOriginalSave(frame(badTextAnchor)).status==OriginalSaveStatus::UnsupportedAnchors,"present invalid text anchor cannot fall back to another Scenario6 size");
  need(markerless.status==OriginalSaveStatus::LoadedSnapshot&&markerless.sizeOffset==scenario&&
       markerless.terrainOffset==fallbackBase&&markerless.terrain.flags==saved.terrain.flags&&
       markerless.layers.mapperObjects==saved.layers.mapperObjects,"markerless Scenario6 complete profile loads the same raw fields");
