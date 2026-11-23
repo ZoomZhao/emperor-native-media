@@ -2,7 +2,7 @@
 
 Stages 1–3 pass **6/6 recorded** each. Default-clock scores are **6/6, 5/6, 4/6**. All 178 prior checkpoint outcomes are preserved (89/89 recorded, 80/89 default). Default zoom2 first differs at N=32 and zoom3 at N=400. The guest clock includes startup and UI execution absent from port state.
 
-Stage 4 has all 30 original checkpoints at N = 2000, 4000, 6000, 8000 and 9792. Independent repeats match SAV bytes, ordered executed inputs and sampled guest clocks at 12/30 checkpoints, including all six N=2000 saves. The canonical comparison now checks click coordinates and execution order across input kinds. Four saves (zoom1 and xiang1–3) match all five scored checkpoints in both modes. Recorded playback matched 26 of the first 28 comparisons. Zoom3 N=6000 and 8000 repeats also match SAVs, inputs and sampled guest clocks. Later repeat/probe/load coverage is partial.
+Stage 4 has all 30 original checkpoints at N = 2000, 4000, 6000, 8000 and 9792. Independent repeats match SAV bytes, ordered executed inputs and sampled guest clocks at 16/30 checkpoints, including all six N=2000 saves. The canonical comparison now checks click coordinates and execution order across input kinds. Four saves (zoom1 and xiang1–3) match all five scored checkpoints in both modes. Recorded playback matched 26 of the first 28 comparisons. All five zoom2 checkpoints match across repeat, probe and loaded runs, including the three after the mission transition. All five zoom3 checkpoints match on independent repeat. Its N=9792 probe and loaded comparisons remain pending.
 - N=2000: 6/6 recorded, 4/6 default. N=4000: 6/6 recorded, 5/6 default.
 - N=6000: 5/6 recorded and 4/6 default; zoom2 is blocked. At N=8000 five saves match in both modes. At N=9792 four match in both modes and zoom3 differs. The newly published zoom2 N=8000 and 9792 still need replay.
 - Zoom2 N=6000 onward is in the next campaign city after the N=4896 victory. The N=6000 SAV loads through the constrained Scenario6 profile. Port replay across the victory transition is still pending.
@@ -17,7 +17,7 @@ Zoom2 N=4437 is the first newly observed notice after its matching N=4000; a can
 ## Open hypotheses
 
 - `victory-proceed`: zoom2 logged Proceed (mode 66) and entry to the next city (mode 53) at N=4896. Verify the city initialization and subsequent state against that trajectory.
-- `victory-checkpoint-boundary`: zoom3 N=9792 was serialized on the victory panel before Proceed. Verify this endpoint by independent repeat, probe and loaded runs.
+- `victory-checkpoint-boundary`: zoom3 N=9792 was serialized on the victory panel before Proceed. The independent repeat matches the SAV, inputs and sampled clocks. Verify the same boundary under probe and load.
 
 - `scenario6-terrain-span`: markerless SAV19 profile assumes the observed S→terrain distance; full intervening mission-description serialization is unverified. Require complete crop/grid and nested version validation; verify variable-length cases in the serializer.
 
