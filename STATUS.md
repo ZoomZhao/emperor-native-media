@@ -12,7 +12,7 @@ Release playback and focused figure tests pass. All six saves complete both the 
 
 ## Next divergence
 
-All available recorded checkpoints match. Score the four outstanding references as they arrive. At zoom3 N=7134 the port selected slot 1377 for projectile 1350; the validated original trace selected slot 1377/type29/action9 in cell 26765 for a type54 projectile with owner 1356 and target field 0. Relation and animal predicates both returned zero and execution skipped impact; N=7135 repeated it. The original dispatcher slot global was not captured, so projectile slot 1350 itself is unproven. Trace N=8000 SAV, 130 executed input/event lines and 803 guest-clock samples match; poll metadata differs (21 configured events versus 18). Zoom3 N=9792 scoring is running.
+All available recorded checkpoints match. Score the four outstanding references as they arrive. At zoom3 N=7134 the port selected slot 1377 for projectile 1350; the validated original trace selected slot 1377/type29/action9 in cell 26765 for a type54 projectile with owner 1356 and target field 0. Relation and animal predicates both returned zero and execution skipped impact; N=7135 repeated it. Projectile runtime +0C held 1350; 4C75A0 treats it as a cached pool index, but the dispatcher slot global was not captured independently. Trace N=8000 SAV, 130 executed input/event lines and 803 guest-clock samples match; poll metadata differs (21 configured events versus 18). Zoom3 N=9792 scoring is running.
 
 ## Open hypotheses
 
