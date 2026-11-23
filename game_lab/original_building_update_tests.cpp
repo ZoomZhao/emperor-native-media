@@ -1079,6 +1079,16 @@ void authored(){
              detail::i16(request.data()+46)==0&&detail::i16(request.data()+48)==5&&request[50]==0&&
              city.relations[13].value==6&&events.notificationEffects.back()==224,
              "admitted request expiry applies its relation penalty and notice");
+        events.labor->difficulty=2;events.monthPart=0;originalBuildingQuarterlyLowRelation(events);
+        need(city.relations[13].tribute==2,"quarterly low-relation update follows the expiry penalty");
+        events.monthPart=3;originalBuildingQuarterlyLowRelation(events);
+        need(city.relations[13].tribute==2,"low-relation update does not run on other parts");
+        events.monthPart=4;originalBuildingQuarterlyLowRelation(events);
+        need(city.relations[13].tribute==4,"next quarterly low-relation update adds again");
+        need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&
+             (request[40]&4)&&detail::i16(request.data()+48)==5&&city.relations[13].value==6,
+             "completed request marks its observed completion flag on the next scan");
+        request[40]=0;
         request[46]=request[48]=request[50]=1;city.relations[13].value=31;
         auto& other=events.trade->partners[2];other.alive=1;other.enabled=1;other.kind=2;
         need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&
