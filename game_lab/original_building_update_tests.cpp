@@ -1070,6 +1070,20 @@ void authored(){
         request[46]=2;events.trade->partners[3].blocked=4;
         need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&request[46]==2,
              "blocked city does not enter admitted request branch");}
+    {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;events.trade.emplace();
+        events.statistics->currentFaction=13;auto& city=events.trade->partners[0];city.alive=1;city.enabled=1;city.kind=2;
+        city.relations[13].state=1;city.relations[13].value=31;
+        OriginalBuildingScenarioMessages messages;messages.count=1;auto& request=messages.records[0];
+        request[2]=1;request[4]=25;request[38]=request[39]=255;request[46]=1;request[48]=1;request[50]=1;
+        need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&
+             detail::i16(request.data()+46)==0&&detail::i16(request.data()+48)==5&&request[50]==0&&
+             city.relations[13].value==6&&events.notificationEffects.back()==224,
+             "admitted request expiry applies its relation penalty and notice");
+        request[46]=request[48]=request[50]=1;city.relations[13].value=31;
+        auto& other=events.trade->partners[2];other.alive=1;other.enabled=1;other.kind=2;
+        need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&
+             request[46]==1&&request[48]==1&&request[50]==1&&city.relations[13].value==31,
+             "request expiry with another eligible city stays outside the admitted branch");}
     {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;
         events.elapsedYears=3;events.scenarioStartYears=0;events.figureServices.emplace();
         events.figureServices->randomFirst=0x1234567;events.figureServices->randomSecond=0x7654321;

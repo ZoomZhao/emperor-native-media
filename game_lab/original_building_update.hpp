@@ -2538,14 +2538,36 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonthlyEventCounters(
             const auto value=uint16_t(detail::u16(r.data()+46)-1u);
             r[46]=uint8_t(value);r[47]=uint8_t(value>>8);
         }else if(r[2]==1&&detail::i16(r.data()+4)!=30&&detail::i16(r.data()+48)==1&&
-                 r[50]==1&&r[96]==0&&counter>1&&c.trade){
+                 r[50]==1&&r[96]==0&&counter>=1&&c.trade){
             // 499740 resolves the request's +1C city; 441800 admits an
             // enabled city that is neither blocked nor kind 6. The traced
             // N816 request takes 49FA5B with 2 -> 1.
             const int target=detail::i16(r.data()+28);
             if(target<0||target>=int(c.trade->partners.size()))continue;
-            const auto& city=c.trade->partners[size_t(target)];
+            auto& city=c.trade->partners[size_t(target)];
             if(!city.enabled||(city.blocked&4)||city.kind==6)continue;
+            if(counter==1){
+                if(c.monthlyRolloverHypotheses!=true||!c.statistics||detail::i16(r.data()+4)!=25||
+                   detail::i16(r.data()+38)!=-1||!city.alive||city.kind!=2)continue;
+                const int faction=c.statistics->currentFaction;
+                if(faction<0||faction>=int(city.relations.size()))continue;
+                auto& relation=city.relations[size_t(faction)];
+                if(relation.state!=1||relation.war!=0)continue;
+                bool other=false;
+                for(size_t i=0;i<c.trade->partners.size();++i){const auto& p=c.trade->partners[i];
+                    if(int(i)!=target&&p.alive&&p.enabled&&!(p.blocked&4)&&p.kind!=6&&
+                       !(p.kind==0&&p.faction==faction)){other=true;break;}}
+                if(other)continue;
+                // 49FA5B, 492C30 -> 49321B and 49FD86/8C: the observed
+                // request's table entry lowers the player's relation by 25.
+                // HYPOTHESIS(request-expiry-notice): the synchronous OK and
+                // notification-history entry have no other represented state.
+                r[46]=r[47]=0;
+                relation.value=std::clamp(originalBuildingSub32(relation.value,25),0,100);
+                c.notificationEffects.push_back(224);
+                r[48]=5;r[49]=0;r[50]=0;
+                continue;
+            }
             // HYPOTHESIS(monthly-request-counter-only): the remaining request
             // path has no other effect for this admitted, non-expiring shape.
             const auto value=uint16_t(detail::u16(r.data()+46)-1u);
