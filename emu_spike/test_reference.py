@@ -37,6 +37,21 @@ class ReferenceRunTests(unittest.TestCase):
             self.assertTrue(dump.called)
         self.assertEqual(stopped, [True])
 
+    def test_diagnostic_frame_waits_for_mode_to_settle(self):
+        m = SimpleNamespace(screen_updates=0, stop_after_screen=0,
+                            diagnostic_capture_mode=53, diagnostic_capture_after_ms=1000,
+                            clock=0, read_u8=lambda _: 53, now_ms=lambda: m.clock,
+                            frame_count=0, max_frames=1, uc=SimpleNamespace(emu_stop=lambda: None))
+        surface = {"caps": handlers_ddraw.DDSCAPS_PRIMARYSURFACE}
+        with patch.object(handlers_ddraw, "_dump", side_effect=lambda *args: setattr(m, "frame_count", 1)) as dump:
+            handlers_ddraw._maybe_dump(m, surface, "test")
+            m.clock = 999
+            handlers_ddraw._maybe_dump(m, surface, "test")
+            self.assertFalse(dump.called)
+            m.clock = 1000
+            handlers_ddraw._maybe_dump(m, surface, "test")
+            self.assertTrue(dump.called)
+
     def test_chained_validation_reads_current_recipe_after_policy_update(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
         spec = importlib.util.spec_from_file_location("reference_recipe_reload", script)

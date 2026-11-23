@@ -199,8 +199,17 @@ def _maybe_dump(m, s, why):
         m.uc.emu_stop()
         return
     capture_mode = getattr(m, "diagnostic_capture_mode", None)
-    if capture_mode is not None and m.read_u8(0x10DE045) != capture_mode:
-        return
+    if capture_mode is not None:
+        if m.read_u8(0x10DE045) != capture_mode:
+            m._diagnostic_mode_since = None
+            return
+        delay = getattr(m, "diagnostic_capture_after_ms", 0)
+        if delay:
+            now = m.now_ms()
+            if getattr(m, "_diagnostic_mode_since", None) is None:
+                m._diagnostic_mode_since = now
+            if now - m._diagnostic_mode_since < delay:
+                return
     if m.frame_count >= m.max_frames:
         return
     _dump(m, s, why)
