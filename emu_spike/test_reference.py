@@ -189,6 +189,39 @@ class ReferenceRunTests(unittest.TestCase):
                 "DIALOG_CHOICE update=1269 message=220 record=0 choice=ok\n")
             self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
 
+    def test_zoom2_4437_notice_policy_and_validation(self):
+        script = Path(__file__).with_name("scripts") / "reference.py"
+        spec = importlib.util.spec_from_file_location("reference_recipe_zoom2_4437", script)
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            inputs = out / "inputs.json"
+            inputs.write_text('{"events": []}')
+            recipe.add_dialog_policy(inputs, "zoom2")
+            events = json.loads(inputs.read_text())["events"]
+            self.assertIn({"mode": 5, "updates": 4437, "stable_ms": 1000,
+                           "click": [763, 738], "choice": "ok", "message": 224, "record": 0}, events)
+            exp = {"name": "zoom2_n4437", "updates": 4437, "player": "test",
+                   "original": "source.sav", "save": "n4437"}
+            run = out / "exp_zoom2_n4437"
+            save = run / "fs" / "save" / "test" / "n4437.sav"
+            save.parent.mkdir(parents=True)
+            save.write_bytes(b"save")
+            numbers = [1, 2, 3] + list(range(10, 4438, 10))
+            log = ("CreateFileA(save\\test\\source.sav) access=0x80000000\nMARKET_CLOCK_LOG complete=1\n" +
+                   "".join("UPDATE %d wall=0 guest_ms=0\n" % n for n in numbers) +
+                   "EXP zoom2_n4437 stop=reached 4437 city updates\n" +
+                   "DIALOG_CHOICE update=816 message=224 record=0 choice=permit-emissary\n" +
+                   "DIALOG_CHOICE update=816 message=225 record=0 choice=accept-cash-gift\n" +
+                   "DIALOG_CHOICE update=1632 message=224 record=0 choice=ok\n")
+            (run / "run.log").write_text(log)
+            with self.assertRaisesRegex(RuntimeError, "dialog choices"):
+                recipe.validate_results(out, [exp])
+            (run / "run.log").write_text(log +
+                "DIALOG_CHOICE update=4437 message=224 record=0 choice=ok\n")
+            self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], save)
+
     def test_zoom3_late_notice_policy_and_validation(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
         spec = importlib.util.spec_from_file_location("reference_recipe_zoom3_notice", script)

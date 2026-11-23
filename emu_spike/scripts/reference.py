@@ -76,7 +76,7 @@ def add_dialog_policy(script, save):
         # HYPOTHESIS(dialog-choice-policy): the N=1632 message follows a
         # REQUEST update, like the observed zoom3 message-224 OK notice.
         "zoom2": [(816, "permit-emissary", 140), (816, "accept-cash-gift", 140, 225),
-                  (1632, "ok", 763, 224, 0)],
+                  (1632, "ok", 763, 224, 0), (4437, "ok", 763, 224, 0)],
         # HYPOTHESIS(dialog-choice-policy): the later notices and gift choices
         # match the logged N=9792 trajectory; verify their callback effects.
         "zoom3": [(816, "ok", 763), (3086, "ok", 763, 224, 0),
@@ -130,7 +130,8 @@ def validate_results(out, experiments, check_dialogs=True):
                            (["ok"] if exp["updates"] >= 1269 else [])),
                 "zoom2": ((["permit-emissary", "accept-cash-gift"]
                            if exp["updates"] >= 816 else []) +
-                          (["ok"] if exp["updates"] >= 1632 else [])),
+                          (["ok"] if exp["updates"] >= 1632 else []) +
+                          (["ok"] if exp["updates"] >= 4437 else [])),
                 "zoom3": (["ok"] + (["ok"] if exp["updates"] >= 816 else []) +
                           (["ok"] if exp["updates"] >= 3086 else []) +
                           (["ok"] if exp["updates"] >= 4080 else []) +
@@ -161,7 +162,9 @@ def validate_results(out, experiments, check_dialogs=True):
                             ("816", "225", "0", "accept-cash-gift")]
                            if exp["updates"] >= 816 else []) +
                           ([("1632", "224", "0", "ok")]
-                           if exp["updates"] >= 1632 else [])),
+                           if exp["updates"] >= 1632 else []) +
+                          ([("4437", "224", "0", "ok")]
+                           if exp["updates"] >= 4437 else [])),
                 "zoom3": ([("24", "224", "0", "ok")] +
                           ([("816", "224", "0", "ok")]
                            if exp["updates"] >= 816 else []) +
