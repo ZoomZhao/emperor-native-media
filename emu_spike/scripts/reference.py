@@ -8,14 +8,21 @@ Example from the repository root (use the legally owned executable):
 The check runs the same manifest twice normally, once with the no-op 0x469580
 probe, and once under CPU load, then compares every output SAV byte for byte.
 Each save uses one fork parent per pass, with up to six parents running in
-parallel. The executable must match the documented DATA1024 SHA-256; the script
-records its hash and invocation under --out. Outputs and generated input
+parallel. With --chained, each parent follows one trajectory and forks a
+serializer at every requested checkpoint. An unknown mode-5 dialog or mode-66
+victory panel pauses the fixed-clock guest inside its input hook until a
+committed policy event is appended to that save's generated script;
+--no-dialog-policy disables this.
+The executable must match the
+documented DATA1024 SHA-256; the script records its hash and invocation under
+--out. Outputs and generated input
 scripts are placed only under --out. The find filter pins the corpus save list
 and campaign entries; extend it deliberately if the supplied data differs.
 """
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -76,16 +83,38 @@ def add_dialog_policy(script, save):
         # HYPOTHESIS(dialog-choice-policy): the N=1632 message follows a
         # REQUEST update, like the observed zoom3 message-224 OK notice.
         "zoom2": [(816, "permit-emissary", 140), (816, "accept-cash-gift", 140, 225),
-                  (1632, "ok", 763, 224, 0), (4437, "ok", 763, 224, 0)],
-        # HYPOTHESIS(dialog-choice-policy): the later notices and gift choices
-        # match the logged N=9792 trajectory; verify their callback effects.
+                  (1632, "ok", 763, 224, 0),
+                  # HYPOTHESIS(dialog-choice-policy): CITY_STATUS_CHANGE
+                  # immediately precedes this message; acknowledge as a notice.
+                  (4437, "ok", 763, 224, 0)],
+        # HYPOTHESIS(dialog-choice-policy): acknowledge the later message-224
+        # notice like the earlier zoom3 notice; verify its callback effects.
         "zoom3": [(816, "ok", 763), (3086, "ok", 763, 224, 0),
+                  # HYPOTHESIS(dialog-choice-policy): this REQUEST state
+                  # matches the observed zoom2 acknowledgment notice.
                   (4080, "ok", 763, 224, 0),
+                  # HYPOTHESIS(dialog-choice-policy): GIFT state 0/counter 9
+                  # matches the zoom2 emissary and cash-gift sequence.
                   (4896, "permit-emissary", 140, 224, 0),
                   (4896, "accept-cash-gift", 140, 225, 0),
-                  (6528, "ok", 763, 224, 0), (9333, "ok", 763, 224, 0)],
+                  # HYPOTHESIS(dialog-choice-policy): REQUEST state 1/counter 1
+                  # matches the observed zoom2 N=1632 acknowledgment.
+                  (6528, "ok", 763, 224, 0),
+                  # HYPOTHESIS(dialog-choice-policy): CITY_STATUS_CHANGE
+                  # matches the observed zoom2 N=4437 acknowledgment.
+                  (9333, "ok", 763, 224, 0)],
     }
     data["events"].extend(choice(*event) for event in later.get(save, ()))
+    if save in ("zoom2", "zoom3"):
+        # HYPOTHESIS(victory-proceed): the mode-66 victory panel offers Proceed;
+        # verify its effect and subsequent city updates in the original.
+        data["events"].append({"mode": 66, "updates": 4896 if save == "zoom2" else 9792, "stable_ms": 1000,
+                               "click": [500, 640], "ui_choice": "proceed-victory"})
+    if save == "zoom2":
+        # HYPOTHESIS(dialog-choice-policy): proceed into the next campaign
+        # city. A loaded N=4000 probe advanced city updates after this choice.
+        data["events"].append({"mode": 53, "updates": 4896, "stable_ms": 5000,
+                               "click": [716, 576], "ui_choice": "start-next-city"})
     script.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -135,7 +164,8 @@ def validate_results(out, experiments, check_dialogs=True):
                 "zoom3": (["ok"] + (["ok"] if exp["updates"] >= 816 else []) +
                           (["ok"] if exp["updates"] >= 3086 else []) +
                           (["ok"] if exp["updates"] >= 4080 else []) +
-                          (["permit-emissary", "accept-cash-gift"] if exp["updates"] >= 4896 else []) +
+                          (["permit-emissary", "accept-cash-gift"]
+                           if exp["updates"] >= 4896 else []) +
                           (["ok"] if exp["updates"] >= 6528 else []) +
                           (["ok"] if exp["updates"] >= 9333 else [])),
             }.get(save, [])
@@ -182,6 +212,16 @@ def validate_results(out, experiments, check_dialogs=True):
             }.get(save, [])
             if identities[:len(signatures)] != signatures:
                 raise RuntimeError("%s unexpected dialog identity %r" % (exp["name"], identities))
+            ui_choices = re.findall(r"^UI_CHOICE .+$", log, re.M)
+            victory_update = {"zoom2": 4896, "zoom3": 9792}.get(save)
+            # A checkpoint at the victory update is saved on the panel before
+            # its choice; later checkpoints include the choice in their prefix.
+            expected_ui = (["UI_CHOICE update=%d mode=66 choice=proceed-victory" % victory_update]
+                           if victory_update and exp["updates"] > victory_update else [])
+            if save == "zoom2" and exp["updates"] > 4896:
+                expected_ui.append("UI_CHOICE update=4896 mode=53 choice=start-next-city")
+            if ui_choices != expected_ui:
+                raise RuntimeError("%s unexpected UI choices %r" % (exp["name"], ui_choices))
         outputs[exp["name"]] = path
     return outputs
 
@@ -206,6 +246,18 @@ def dialog_choices(save_path):
     return re.findall(r"^DIALOG_CHOICE .+$", log, re.M)
 
 
+def ui_choices(save_path):
+    log = (save_path.parents[3] / "run.log").read_text(encoding="utf-8", errors="replace")
+    return re.findall(r"^UI_CHOICE .+$", log, re.M)
+
+
+def ordered_inputs(log_path):
+    prefixes = ("INPUT fire ", "INPUT click ", "INPUT release ", "FARM_CLOCK ",
+                "MARKET_CLOCK ", "DIALOG_CHOICE ", "UI_CHOICE ")
+    with log_path.open(encoding="utf-8", errors="replace") as log:
+        return [line.rstrip("\n") for line in log if line.startswith(prefixes)]
+
+
 def compare_results(baseline, current, variant):
     if baseline.keys() != current.keys():
         raise RuntimeError("experiment set mismatch in %s" % variant)
@@ -220,6 +272,18 @@ def compare_results(baseline, current, variant):
             raise RuntimeError("market-clock mismatch in %s: %s" % (variant, experiment))
         if dialog_choices(path) != dialog_choices(current[experiment]):
             raise RuntimeError("dialog-choice mismatch in %s: %s" % (variant, experiment))
+        if ui_choices(path) != ui_choices(current[experiment]):
+            raise RuntimeError("UI-choice mismatch in %s: %s" % (variant, experiment))
+        if ordered_inputs(path.parents[3] / "run.log") != ordered_inputs(current[experiment].parents[3] / "run.log"):
+            raise RuntimeError("ordered-input mismatch in %s: %s" % (variant, experiment))
+
+
+def current_validation_recipe():
+    """Use the committed policy current at completion after an in-run pause."""
+    spec = importlib.util.spec_from_file_location("reference_validation_current", __file__)
+    recipe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(recipe)
+    return recipe
 
 
 def main():
@@ -232,6 +296,8 @@ def main():
                         help="manifest stage to generate (default: both)")
     parser.add_argument("--updates", default=None,
                         help="override the manifest with comma-separated update counts")
+    parser.add_argument("--chained", action="store_true",
+                        help="continue one trajectory and fork a serializer at each checkpoint")
     parser.add_argument("--saves", default=",".join(save[0] for save in SAVES),
                         help="comma-separated corpus save IDs; useful for bisection")
     parser.add_argument("--check", action="store_true",
@@ -318,6 +384,10 @@ def main():
     groups = {}
     for name, *_ in saves:
         group = [e for e in experiments if e["name"].rsplit("_n", 1)[0] == name]
+        if args.chained:
+            group = [dict(group[0], name=name + "_chain", updates=0,
+                          save=None, chain=group,
+                          wait_unknown_dialog=not args.no_dialog_policy)]
         path = manifest_dir / (name + ".json")
         path.write_text(json.dumps(group, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         groups[name] = path
@@ -381,9 +451,10 @@ def main():
             if hog:
                 hog.terminate()
                 hog.wait()
-        current = validate_results(destination, experiments, not args.no_dialog_policy)
+        validation = current_validation_recipe() if args.chained else sys.modules[__name__]
+        current = validation.validate_results(destination, experiments, not args.no_dialog_policy)
         if outputs:
-            compare_results(outputs[0], current, name)
+            validation.compare_results(outputs[0], current, name)
         outputs.append(current)
     if args.check:
         print("Reproducible: %d SAVs, clocks and dialog choices identical across two normal runs, probe, and load" %

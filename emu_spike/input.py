@@ -30,6 +30,9 @@ The original load_first_save.json leaves the message open for diagnosis.
 """
 
 import json
+import hashlib
+import time
+from collections import Counter
 
 WM_MOUSEMOVE = 0x0200
 WM_LBUTTONDOWN = 0x0201
@@ -53,6 +56,7 @@ def _make_event(spec):
         "message": spec.get("message"),
         "record": spec.get("record"),
         "choice": spec.get("choice"),
+        "ui_choice": spec.get("ui_choice"),
         "stable_ms": spec.get("stable_ms", 0),
         "stable_since": None,
         "stable_dialog": None,
@@ -70,8 +74,10 @@ def _make_event(spec):
 
 
 class InputScript:
-    def __init__(self, path=None, events=None):
+    def __init__(self, path=None, events=None, wait_unknown_dialog=False):
         self.events = []
+        self.path = path
+        self.wait_unknown_dialog = wait_unknown_dialog
         if path:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -86,9 +92,57 @@ class InputScript:
         self.mouse_buttons = 0
         self.pending = []  # (guest_ms, callable)
         self.dialog_pending = None
+        self.ui_choice_pending = None
         self.observed_dialog = None
         self.observed_mode = None
         self.fired = 0
+
+    def _known_dialog(self, m):
+        message = m.read_u32(0x10BF504)
+        record = m.read_u32(0x1192B24)
+        return any(not ev["done"] and ev["choice"] is not None and
+                   ev["mode"] == 5 and
+                   (ev["updates"] is None or m.update_count >= ev["updates"]) and
+                   (ev["message"] is None or ev["message"] == message) and
+                   (ev["record"] is None or ev["record"] == record)
+                   for ev in self.events)
+
+    def _known_ui_choice(self, m, mode):
+        return any(not ev["done"] and ev["ui_choice"] is not None and
+                   ev["mode"] == mode and
+                   (ev["updates"] is None or m.update_count >= ev["updates"])
+                   for ev in self.events)
+
+    def _wait_for_policy(self, m, mode):
+        """Pause inside the guest hook, before any more guest instructions run."""
+        if not m.fixed_clock or not self.path:
+            raise ValueError("waiting for dialog policy requires a fixed clock and script path")
+        identity = ("message=%d record=%d" % (m.read_u32(0x10BF504), m.read_u32(0x1192B24))
+                    if mode == 5 else "mode=%d" % mode)
+        tag = "DIALOG" if mode == 5 else "UI"
+        m.log("%s_POLICY_WAIT update=%d %s" % (tag, m.update_count, identity))
+        known_choice = (lambda: self._known_dialog(m)) if mode == 5 else (
+            lambda: self._known_ui_choice(m, mode))
+        known = Counter(ev["desc"] for ev in self.events)
+        while not known_choice():
+            if getattr(m, "_watchdog_fired", False):
+                raise TimeoutError("wall clock limit waiting for dialog policy")
+            time.sleep(0.5)
+            with open(self.path, "r", encoding="utf-8") as f:
+                specs = json.load(f).get("events", [])
+            revised = [_make_event(spec) for spec in specs]
+            if known - Counter(ev["desc"] for ev in revised):
+                raise ValueError("live dialog policy must append events without changing existing events")
+            seen = Counter()
+            for ev in revised:
+                seen[ev["desc"]] += 1
+                if seen[ev["desc"]] > known[ev["desc"]]:
+                    self.events.append(ev)
+                    known[ev["desc"]] += 1
+        with open(self.path, "rb") as f:
+            policy_sha256 = hashlib.sha256(f.read()).hexdigest()
+        m.log("%s_POLICY_RESUME update=%d %s policy_sha256=%s" % (
+            tag, m.update_count, identity, policy_sha256))
 
     # ------------------------------------------------------------ delivery
     def shift(self, screen=0, ms=0):
@@ -187,6 +241,14 @@ class InputScript:
             if mode != self.observed_mode:
                 m.log("UI_MODE update=%d mode=%d" % (m.update_count, mode))
                 self.observed_mode = mode
+            # HYPOTHESIS(victory-checkpoint-boundary): the city update has
+            # completed when its victory panel opens. Capture before Proceed,
+            # which leaves the city and may prevent another update hook.
+            checkpoints = getattr(m, "chain_checkpoints", None)
+            if mode == 66 and checkpoints and checkpoints[0]["updates"] == m.update_count:
+                m.log("CHECKPOINT_BOUNDARY update=%d mode=66 before-victory-choice" % m.update_count)
+                m.chain_checkpoint()
+                return
             if mode == 5:
                 dialog = (m.read_u32(0x10BF504), m.read_u32(0x1192B24))
                 if dialog != self.observed_dialog:
@@ -202,19 +264,30 @@ class InputScript:
                 m.log("DIALOG_CHOICE update=%d message=%d record=%d choice=%s" % (
                     update, message, record, choice))
                 self.dialog_pending = None
+        if self.ui_choice_pending is not None:
+            update, mode, choice = self.ui_choice_pending
+            if m.read_u8(0x10DE045) != mode:
+                m.log("UI_CHOICE update=%d mode=%d choice=%s" % (update, mode, choice))
+                self.ui_choice_pending = None
         if self.pending:
             due = [p for p in self.pending if p[0] <= now]
             if due:
                 self.pending = [p for p in self.pending if p[0] > now]
                 for _, fn in due:
                     fn()
+        if self.wait_unknown_dialog and getattr(m, "update_count", 0) and not self.pending:
+            mode = m.read_u8(0x10DE045)
+            if mode == 5 and self.dialog_pending is None and not self._known_dialog(m):
+                self._wait_for_policy(m, mode)
+            elif mode == 66 and self.ui_choice_pending is None and not self._known_ui_choice(m, mode):
+                self._wait_for_policy(m, mode)
         if not self.events:
             return
         screen = getattr(m, "screen_updates", 0)
         for ev in self.events:
             if ev["done"]:
                 continue
-            if ev["stable_ms"] and m.read_u8(0x10DE045) != 5:
+            if ev["stable_ms"] and m.read_u8(0x10DE045) != (ev["mode"] if ev["mode"] is not None else 5):
                 ev["stable_dialog"] = ev["stable_since"] = None
             if ev["t_ms"] is not None and now < ev["t_ms"]:
                 continue
@@ -231,6 +304,8 @@ class InputScript:
                 continue
             if ev["choice"] is not None and self.dialog_pending is not None:
                 continue
+            if ev["ui_choice"] is not None and self.ui_choice_pending is not None:
+                continue
             if ev["stable_ms"]:
                 dialog = (m.read_u32(0x10BF504), m.read_u32(0x1192B24))
                 if ev["stable_dialog"] != dialog:
@@ -243,6 +318,9 @@ class InputScript:
                 self.dialog_pending = (getattr(m, "update_count", 0),
                                        m.read_u32(0x10BF504), m.read_u32(0x1192B24),
                                        ev["choice"])
+            if ev["ui_choice"] is not None:
+                self.ui_choice_pending = (getattr(m, "update_count", 0),
+                                          m.read_u8(0x10DE045), ev["ui_choice"])
             self.apply(m, ev)
 
     def async_key_state(self, vk):
