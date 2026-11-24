@@ -1289,6 +1289,9 @@ void authored(){
                 limited.traderExportLimitHypothesis=true;
                 const auto assumed=originalTraderExportCandidates(sale,limited);
                 need(assumed&&!*assumed,"labelled export hypothesis excludes stock at the trader limit");}
+            {auto closed=tc;closed.tradeBridge->partners[1].relationState=1;
+                const auto candidates=originalTraderExportCandidates(sale,closed);
+                need(candidates&&!*candidates,"nonzero previous relation state prevents an export candidate");}
             auto candidate=tc;auto sold=sale;
             need(originalTraderStationSale(sold,candidate)&&candidate.buildings->at(7).storage->at(0).amount==100&&
                 candidate.goods->trade7[25]==100&&candidate.tradeBridge->partners[1].quotaUsed[25]==1&&
@@ -2325,6 +2328,41 @@ void authored(){
                 partialTrade.buildings->at(9).storage->back().amount==399&&partialTrade.goods->trade7[18]==399&&
                 partialTrade.figures.at(traded.slot).amount==3,
                 "type21 partial home return rolls back both stock and mode7 pool instead of discarding residual cargo");
+            {auto empty=partialTrade;auto mode3=traded;mode3.movementMode=3;mode3.route=2;
+                need(!originalFigureEmptyGoodsRoute(mode3,empty)&&mode3.route==2,
+                    "strict mode-3 empty route keeps its refusal without mutation");
+                empty.stationPartialReturnHypothesis=true;
+                need(originalFigureEmptyGoodsRoute(mode3,empty)&&mode3.route==0,
+                    "opted-in empty mode-3 route resets the route through the shared allocator");}
+            {auto retry=partialTrade;retry.stationPartialReturnHypothesis=true;
+                retry.goods->industrySearch->fill(1);retry.goods->storageSearch->fill(1);
+                auto partial=traded;partial.resource=18;retry.figures[partial.slot]=partial;
+                const auto continued=originalFigureFirstUpdate(partial,refs,&retry,0xc0);
+                need(continued.state&&continued.state->alive==1&&continued.state->action==6&&continued.state->amount==2&&
+                    continued.state->counter==0&&continued.state->watchCoverage==1&&continued.state->delivery==0&&
+                    continued.buildings->at(9).storage->back().amount==400&&continued.goods->trade7[18]==400&&
+                    retry.buildings->at(9).storage->back().amount==399,
+                    "type21 partial station return commits accepted prefix and retains remainder when no destination qualifies");}
+            {auto routed=context;routed.stationPartialReturnHypothesis=true;auto figure=traded;figure.movementMode=3;
+                auto& destination=routed.buildings->at(9);destination.roadAccess=1;destination.roadX=figure.x;destination.roadY=figure.y;
+                const auto chosen=originalFigureGoodsRoute(figure,routed,{9});
+                need(chosen&&*chosen==9,"opted-in mode-3 first road search can choose a reachable alternate destination");
+                auto alternate=traded;alternate.action=7;alternate.destinationX=alternate.x;alternate.destinationY=alternate.y;
+                routed.figures[alternate.slot]=alternate;const auto arrived=originalFigureFirstUpdate(alternate,refs,&routed,0xc0);
+                need(arrived.state&&arrived.state->action==8,"type21 alternate route arrival waits for its delivery action");}
+            {auto alternate=context;alternate.stationPartialReturnHypothesis=true;
+                auto delivery=traded;delivery.action=8;delivery.counter=4;delivery.delivery=8;
+                alternate.figures[delivery.slot]=delivery;auto& warehouse=alternate.buildings->at(8);
+                warehouse.type=0x36;warehouse.alive=1;warehouse.workers=1;warehouse.suppress=0;warehouse.storagePolicy=0;
+                warehouse.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
+                alternate.goods->policies[0].accept[18]=0;alternate.goods->policies[0].limit[18]=3200;
+                const auto complete=originalFigureFirstUpdate(delivery,refs,&alternate,0xc0);
+                need(complete.state&&complete.state->action==9&&complete.state->counter==0&&complete.state->amount==3&&
+                    complete.buildings->at(8).storage->front().amount==3,
+                    "type21 alternate warehouse delivery waits five calls and starts home after full acceptance");
+                auto home=*complete.state;home.destinationX=home.x;home.destinationY=home.y;alternate.figures[home.slot]=home;
+                const auto removed=originalFigureFirstUpdate(home,refs,&alternate,0xc0);
+                need(removed.state&&removed.state->alive==2,"type21 alternate-delivery return removes on home arrival");}
             const auto tradeReturn=originalFigureFirstUpdate(traded,refs,&context,0xc0);
             need(tradeReturn.state&&tradeReturn.state->alive==2&&tradeReturn.state->amount==3&&tradeReturn.state->counter==0&&
                 tradeReturn.buildings->at(9).storage->front().amount==3&&tradeReturn.goods->trade7[18]==53,

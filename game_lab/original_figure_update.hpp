@@ -332,6 +332,7 @@ struct OriginalFigureUpdateFields {
     std::optional<std::array<int16_t,4>> migrationRoadEndpoints; //C5CDFC..CE02,serialized Scenario6
     std::optional<bool> traderStationGoodsHypothesis;
     std::optional<bool> traderExportLimitHypothesis;
+    std::optional<bool> stationPartialReturnHypothesis;
     std::optional<bool> stallFoodPickupEmptyHypothesis;
     std::map<size_t,size_t> stallParents; // Stall's serialized parent slot.
     std::optional<std::vector<uint32_t>> marketClockReads;
@@ -1394,7 +1395,12 @@ inline std::optional<unsigned> originalFigureWarehouseDeliver(OriginalFigureBuil
 //506F2E ->4E7FD0 ->4E25A0 allocates even with zero candidates. Retain
 //stale-owner cleanup;5B04A0 with count0 has no target or route-buffer write.
 inline bool originalFigureEmptyGoodsRoute(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if(!context.services||context.services->directions.size()!=500000||f.effectDraw||f.movementMode!=1)return false;
+    if(!context.services||context.services->directions.size()!=500000||f.effectDraw)return false;
+    // HYPOTHESIS(station-partial-return-empty-route): 4E7FD0 mode 3 runs
+    // 5B04A0 then 5AE970 for an empty list; their scratch writes do not alter
+    // represented state beyond the shared 4E25A0 route allocation. Strict
+    // callers retain the mode-3 refusal until those scratch effects are traced.
+    if(f.movementMode!=1&&(f.movementMode!=3||context.stationPartialReturnHypothesis!=true))return false;
     f.route=f.routeCursor=f.routeLength=0;
     for(size_t n=1;n<1000;++n){const auto owner=context.services->routeOwners[n];const auto it=context.figures.find(size_t(owner));
         if(!owner||it==context.figures.end()||it->second.route!=int(n)||it->second.alive!=1){
@@ -1408,7 +1414,12 @@ inline bool originalFigureEmptyGoodsRoute(OriginalFigure& f,OriginalFigureUpdate
 inline std::optional<size_t> originalFigureGoodsRoute(OriginalFigure& f,OriginalFigureUpdateContext& context,
     const std::vector<size_t>& candidates){
     if(!context.passability||!context.passability->fullMovementMasks||context.passability->cells.size()!=51984||
-        !context.cropBase||!context.buildings||!context.services||context.services->directions.size()!=500000||f.effectDraw||f.movementMode!=1)return std::nullopt;
+        !context.cropBase||!context.buildings||!context.services||context.services->directions.size()!=500000||f.effectDraw)return std::nullopt;
+    // HYPOTHESIS(station-partial-return-mode3-route): the first mode-3
+    // 5B04A0 search shares this bound road search. An unsuccessful search
+    // still refuses because the subsequent 5AE970 fallback is unbound.
+    const bool mode3=f.movementMode==3&&context.stationPartialReturnHypothesis==true;
+    if(f.movementMode!=1&&!mode3)return std::nullopt;
     f.route=f.routeCursor=f.routeLength=0;size_t allocated=0;
     for(size_t n=1;n<1000;++n){const auto owner=context.services->routeOwners[n];const auto it=context.figures.find(size_t(owner));
         if(!owner||it==context.figures.end()||it->second.route!=int(n)||it->second.alive!=1){
@@ -1424,7 +1435,7 @@ inline std::optional<size_t> originalFigureGoodsRoute(OriginalFigure& f,Original
         if(selected)break;
         for(int delta:offsets){const int64_t next=int64_t(queue[at])+delta;if(next<0||next>=51984)continue;
             if(!visited[size_t(next)]&&(context.passability->cells[size_t(next)]&0xb0c)){visited[size_t(next)]=1;queue.push_back(size_t(next));}}}
-    if(!selected)return size_t(0);const auto& b=context.buildings->at(selected);f.destinationX=b.roadX;f.destinationY=b.roadY;
+    if(!selected){if(mode3)return std::nullopt;return size_t(0);}const auto& b=context.buildings->at(selected);f.destinationX=b.roadX;f.destinationY=b.roadY;
     auto route=originalFigureEngineRoute(*context.passability,f.x,f.y,b.roadX,b.roadY,0xb0c,4);
     if(route&&route->empty())route=originalFigureEngineRoute(*context.passability,f.x,f.y,b.roadX,b.roadY,0xb0c);
     if(!route)return std::nullopt;
@@ -1704,6 +1715,17 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
                 f.action=*selected?(local.buildings->at(*selected).type==0x35?8:local.buildings->at(*selected).type==0x36?7:9):6;
                 f.counter=0;f.stationary=!*selected;}
         }
+    }else if(f.type==21&&f.action==8&&context->stationPartialReturnHypothesis==true){
+        // 4CDD02 waits five calls, then 4E34E0 handles the alternate
+        // delivery. Only the warehouse full-acceptance branch is bound.
+        out.status=OriginalFigureUpdateStatus::GoodsArrival;
+        if(!local.buildings||!local.goods||f.delivery<=0)return out;
+        auto destination=local.buildings->find(size_t(f.delivery));
+        if(destination==local.buildings->end()||destination->second.type!=0x36)return out;
+        f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
+        if(f.counter>4){const auto accepted=originalFigureWarehouseDeliver(destination->second,f.subtype,unsigned(uint16_t(f.amount)),*local.goods);
+            if(!accepted||*accepted!=unsigned(uint16_t(f.amount)))return out;
+            f.action=9;f.counter=0;f.destinationX=f.homeX;f.destinationY=f.homeY;}
     }else if(f.type==21&&f.action==12){
         out.status=OriginalFigureUpdateStatus::GoodsArrival;
         if(!local.buildings)return out;auto destination=local.buildings->find(size_t(f.delivery));
@@ -1717,8 +1739,8 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             else {f.subtype=f.resource;f.action=10;f.counter=0;f.destinationX=f.homeX;f.destinationY=f.homeY;}
             if(f.route>0){if(f.route>=1000||!local.services)return out;
                 if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
-    }else if((f.type==19&&(f.action==7||f.action==8||f.action==9||f.action==13))||(f.type==21&&(f.action==11||f.action==10))||(f.type==22&&(f.action==7||f.action==9))){
-        if(f.type==21)f.movementMode=3;
+    }else if((f.type==19&&(f.action==7||f.action==8||f.action==9||f.action==13))||(f.type==21&&(f.action==11||f.action==10||((f.action==7||f.action==9)&&context->stationPartialReturnHypothesis==true)))||(f.type==22&&(f.action==7||f.action==9))){
+        if(f.type==21&&(f.action==10||f.action==11))f.movementMode=3;
         if(f.type==19&&f.action!=13){if(!context->buildings)return out;
             const auto dest=context->buildings->find(size_t(f.delivery));
             if(dest==context->buildings->end()||(dest->second.type!=0x35&&dest->second.type!=0x36&&dest->second.type!=0x2b)||!dest->second.destinationEnabled)return out;
@@ -1726,14 +1748,34 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         const auto speed=context->modelSpeeds.find(f.type);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
         const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
-        if(f.type==21&&f.action==11&&f.direction==8)f.action=12; //4CDDF4: withdrawal is a later action12 call.
+        if(f.type==21&&f.action==9&&f.direction==8)f.alive=2; //4CDDAB: return after alternate delivery.
+        else if(f.type==21&&f.action==9&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
+            if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
+        else if(f.type==21&&f.action==9&&f.direction==10)f.alive=2;
+        else if(f.type==21&&f.action==7&&f.direction==8)f.action=8; //4CDCED; alternate delivery waits on a later call.
+        else if(f.type==21&&f.action==7&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
+            if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
+        else if(f.type==21&&f.action==7&&f.direction==10)f.alive=2;
+        else if(f.type==21&&f.action==11&&f.direction==8)f.action=12; //4CDDF4: withdrawal is a later action12 call.
         else if(f.type==21&&f.action==10&&f.direction==8){ //4CDF22->4E34E0 accepted owner return.
             out.status=OriginalFigureUpdateStatus::GoodsArrival;if(!local.goods||!local.buildings)return out;
             auto& b=local.buildings->at(size_t(f.owner));
             const auto accepted=originalFigureWarehouseDeliver(b,f.subtype,unsigned(uint16_t(f.amount)),*local.goods);
-            if(!accepted||*accepted!=unsigned(uint16_t(f.amount)))return out;
-            //4E34E0 leaves amount intact on remove-on-full;cleanup restores the slot.
-            f.alive=2;f.counter=0;
+            if(!accepted)return out;
+            if(*accepted!=unsigned(uint16_t(f.amount))){
+                // HYPOTHESIS(station-partial-return-search): 4E3778 calls
+                // 4E2960 after debiting the accepted prefix. Reuse the bound
+                // supplier search only when its resource identity is known;
+                // strict callers and unbound alternate searches still refuse.
+                if(context->stationPartialReturnHypothesis!=true||f.resource!=f.subtype)return out;
+                f.amount=originalFigureWord(int(f.amount)-int(*accepted));
+                const auto selected=originalFigureGoodsSupplier(f,local);if(!selected)return out;
+                if(*selected)f.action=7;else {f.action=6;f.watchCoverage=1;f.frame=0;}
+                f.counter=0;
+            }else {
+                //4E34E0 leaves amount intact on remove-on-full;cleanup restores the slot.
+                f.alive=2;f.counter=0;
+            }
         }
         else if(f.type==19&&(f.action==7||f.action==8||f.action==9)&&f.direction==8){out.status=OriginalFigureUpdateStatus::GoodsArrival;
             const auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end()||destination->second.alive!=1)return out;
@@ -2801,6 +2843,9 @@ inline std::optional<bool> originalTraderExportCandidates(const OriginalFigure& 
     const auto station=c.buildings->find(size_t(f.delivery));if(station==c.buildings->end())return std::nullopt;
     const auto& b=station->second;if(b.type!=58||b.traderFaction!=f.faction||!b.storage)return std::nullopt;
     if(f.traderSold>=8)return false;const auto& p=c.tradeBridge->partners[f.faction];
+    // 5DE7AD -> 443A00 -> 441690 -> 440470 rejects trading when
+    // the saved previous relation state (+74) is nonzero.
+    if(p.relationState!=0)return false;
     for(unsigned r=1;r<29;++r){if(c.goods->unavailable[r]||std::find(p.buys.begin(),p.buys.end(),r)==p.buys.end())continue;
         const unsigned quota=p.quotaBonus[r]?(p.quota[r]?(p.quota[r]==12?24:36):0):p.quota[r];
         if(p.quotaUsed[r]>=quota)continue;

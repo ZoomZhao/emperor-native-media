@@ -1085,6 +1085,10 @@ void authored(){
         need(city.relations[13].tribute==2,"low-relation update does not run on other parts");
         events.monthPart=4;originalBuildingQuarterlyLowRelation(events);
         need(city.relations[13].tribute==4,"next quarterly low-relation update adds again");
+        city.relations[13].value=18;city.relations[13].tribute=0;
+        originalBuildingQuarterlyLowRelation(events);originalBuildingQuarterlyLowRelation(events);
+        need(city.relations[13].tribute==2,"quarterly relation 18 adds one on each admitted call");
+        city.relations[13].value=6;
         need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&
              (request[40]&4)&&detail::i16(request.data()+48)==5&&city.relations[13].value==6,
              "completed request marks its observed completion flag on the next scan");
@@ -1094,6 +1098,20 @@ void authored(){
         need(originalBuildingMonthlyEventCounters(events,&messages)==OriginalBuildingUpdateBlocker::None&&
              request[46]==1&&request[48]==1&&request[50]==1&&city.relations[13].value==31,
              "request expiry with another eligible city stays outside the admitted branch");}
+    {auto context=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*context;c.trade.emplace();
+        c.statistics->currentFaction=4;c.elapsedYears=3;c.scenarioStartYears=0;c.month=0;
+        auto& partner=c.trade->partners[7];partner.faction=7;partner.kind=2;auto& relation=partner.relations[4];
+        relation.state=1;relation.value=6;relation.tribute=28;
+        OriginalBuildingScenarioMessages m;m.count=3;
+        for(unsigned n:{1u,2u}){auto& r=m.records[n];r[2]=40;r[3]=8;r[20]=1;r[40]=4;r[41]=1;}
+        m.records[1][20]=3; // younger than one year: allocation advances to record 2.
+        need(originalBuildingPartnerType22(c,&m,7)&&m.records[1][2]==40&&m.records[2][2]==22&&
+             detail::u16(m.records[2].data())==2&&detail::i16(m.records[2].data()+28)==7&&
+             detail::u32(m.records[2].data()+40)==0x124&&relation.value==18&&relation.tribute==0&&
+             relation.previousState==1&&c.trade->partners[4].relations[7].previousState==1&&c.notificationEffects.back()==224,
+             "partner notice reuses first old eligible record and applies relation callback");
+        relation.tribute=20;const auto before=m.records[2];
+        need(!originalBuildingPartnerType22(c,&m,7)&&m.records[2]==before,"partner notice rejects unobserved threshold without mutation");}
     {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;
         events.elapsedYears=3;events.scenarioStartYears=0;events.figureServices.emplace();
         events.figureServices->randomFirst=0x1234567;events.figureServices->randomSecond=0x7654321;

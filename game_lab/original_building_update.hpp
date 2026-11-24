@@ -2624,16 +2624,59 @@ inline void originalBuildingQuarterlyLowRelation(OriginalBuildingUpdateContext& 
     }
     if(!selected||selected->kind!=2)return;
     auto& relation=selected->relations[size_t(current)];
-    if(relation.state!=1||relation.war!=0||relation.value<0||relation.value>10||
+    if(relation.state!=1||relation.war!=0||relation.value<0||relation.value>20||
        relation.gift!=0||relation.tribute<0||relation.tribute>38)return;
     // HYPOTHESIS(quarterly-low-relation): other 442310 effects are neutral
     // for this limited shape. The N1632 trace shows 4424C9 sets gift to 0,
-    // then 4424E2 adds 2 to +6C after expiry; verify other cities and rows.
-    relation.tribute+=2;
+    // then 4424E2 adds 2 to +6C after expiry. The matched N4896 trace adds
+    // 1 at N4488 and N4692 after the relation rises to 18. Verify the rest
+    // of the 11..20 row and the unobserved effects on other cities.
+    relation.tribute+=relation.value<=10?2:1;
+}
+// 4A8ED0 -> 4936D0 -> 493A60: the observed low-relation,
+// accumulated-tribute branch creates a completed type-22 notice. 491E70
+// searches in record order; do not substitute a particular slot or city.
+inline bool originalBuildingPartnerType22(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages,size_t partnerIndex){
+    if(!messages||messages->count>messages->records.size()||!c.trade||!c.statistics||!c.month||!c.elapsedYears||!c.scenarioStartYears)return false;
+    const int current=c.statistics->currentFaction;if(current<0||current>=22||partnerIndex>=22)return false;
+    auto& partner=c.trade->partners[partnerIndex];if(partner.faction>=22||partner.kind!=2)return false;
+    auto& relation=partner.relations[size_t(current)];auto& reverse=c.trade->partners[size_t(current)].relations[partner.faction];
+    if(relation.state!=1||relation.war!=0||relation.gift!=0||relation.tribute<=20||relation.tribute>=50||relation.value<0||relation.value>88)return false;
+    const int year=originalBuildingSub32(*c.elapsedYears,*c.scenarioStartYears);
+    unsigned slot=messages->count;
+    for(unsigned n=0;n<messages->count;++n){const auto& r=messages->records[n];const auto flags=detail::u32(r.data()+40);
+        if((flags&0x104)!=0x104||r[50])continue;
+        // HYPOTHESIS(partner-type22-reuse): for this type-40 record the
+        // process-only allocator gates and 4A0B70 have no additional effect.
+        // Refuse the positive branch for any other first candidate shape.
+        if((flags&0x20000)||r[2]!=40||r[132])return false;
+        const int eventYear=detail::i16(r.data()+20),eventMonth=r[3]?r[3]:12,month=*c.month?int(*c.month):12;
+        if(12*(int64_t(year)-eventYear)+month-eventMonth<12)continue;
+        slot=n;break;
+    }
+    if(slot==messages->count)return false;
+    auto& r=messages->records[slot];
+    const auto word=[&](size_t at,int value){const auto bits=uint16_t(value);r[at]=uint8_t(bits);r[at+1]=uint8_t(bits>>8);};
+    const auto dword=[&](size_t at,uint32_t value){for(unsigned k=0;k<4;++k)r[at+k]=uint8_t(value>>(8*k));};
+    const auto fixed=[&](size_t at,int value){word(at+2,value);word(at+4,-1);word(at+6,-1);};
+    // 499040 leaves each range's current value untouched until initialized.
+    word(0,int(slot));r[2]=22;r[3]=uint8_t(*c.month);fixed(4,1);
+    word(14,-1);word(16,5);word(18,10);word(20,year);fixed(20,year);
+    word(28,partner.faction);fixed(28,partner.faction);word(36,-1);word(38,-1);dword(40,0x124);
+    word(44,2);word(46,0);word(48,0);r[50]=r[51]=0;word(52,-1);r[54]=0;word(56,-1);
+    for(unsigned at:{58u,60u,62u,64u,66u,68u,70u,74u,76u})word(at,0);
+    word(78,5);word(80,-1);word(82,-1);word(84,-1);fixed(88,0);r[96]=0;word(114,-1);r[116]=0;r[120]=255;r[121]=0;
+    dword(124,0);dword(128,UINT32_MAX);r[132]=r[133]=0;dword(136,UINT32_MAX);dword(140,UINT32_MAX);dword(144,0);
+    std::fill(r.begin()+148,r.begin()+258,0);
+    // HYPOTHESIS(partner-type22-notice): the logged synchronous OK and
+    // unobserved manager/callback effects have no other represented state.
+    relation.previousState=1;reverse.previousState=1;relation.value=originalBuildingAdd32(relation.value,12);relation.gift=relation.tribute=0;
+    c.notificationEffects.push_back(224);return true;
 }
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages=nullptr){
     if(!c.cycleTail||!c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.monthPart||!c.month||!c.cycle)return OriginalBuildingUpdateBlocker::MonthlyCity;
-    //Alternate UI mode takes the early return at 4AC9D3 before any part work.
+    // 4AC9D3 checks this mode after the rollover prelude; its positive
+    // scenario-completion path is not modeled, so refuse it on entry.
     if(*c.monthPart>15||*c.cycleTail->alternateMode)return OriginalBuildingUpdateBlocker::MonthlyCity;
     auto& tail=*c.cycleTail;const int old=tail.smoothedHealth;
     if(old<tail.healthTarget)tail.smoothedHealth=originalBuildingAdd32(old,1);else if(old>tail.healthTarget)tail.smoothedHealth=originalBuildingSub32(old,1);
@@ -2724,11 +2767,11 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
             if(c.partnerEventHypotheses!=true||!c.scenarioPartnerConflict||!c.figureServices||
                !c.figureServices->randomHistory||c.figureServices->randomHistory->cursor>=100)return OriginalBuildingUpdateBlocker::MonthlyCity;
             originalFigureRandomNext(*c.figureServices); //4A8F5C chooses a partner from the full 31-bit register.
-            // HYPOTHESIS(monthly-partner-4936d0-empty): the selected partner
-            // interaction changes no relation or event records and makes no
-            // additional random draws. 4936D0's positive effect construction
-            // is not yet bound; the choice draw
-            // above still occurs. Verify by porting the selected event branch.
+            if(eligible.size()==1)originalBuildingPartnerType22(c,messages,eligible.front());
+            // HYPOTHESIS(monthly-partner-4936d0-empty): outside the bounded
+            // type-22 branch above, the selected interaction changes no
+            // represented records and makes no additional random draws.
+            // Verify the remaining 4936D0 branches.
             if(*c.scenarioPartnerConflict){std::vector<size_t> conflict;
                 for(size_t n:eligible)if(c.trade->partners[n].relations[size_t(current)].state==1)conflict.push_back(n);
                 if(!conflict.empty()){originalFigureRandomNext(*c.figureServices);

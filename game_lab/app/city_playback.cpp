@@ -76,6 +76,7 @@ void applyLoadHypotheses(OriginalCombinedProcessInputs& p) {
     p.wellRankedReturn = true; //4E3B37/4BA580; strict callers retain the older boundary.
     p.house6RoadVirtualHypothesis = true; // HYPOTHESIS(house6-road-virtual); strict callers refuse.
     p.traderExportLimitHypothesis = true; // HYPOTHESIS(trader-export-limit-no-candidate); strict callers refuse.
+    p.stationPartialReturnHypothesis = true; // HYPOTHESIS(station-partial-return-search); strict callers refuse.
     p.destroyedSlotUnreservedHypothesis = true; // HYPOTHESIS(destroyed-building-slot-unreserved); strict callers refuse.
     p.inactiveHouseRegistryHypothesis = true; // HYPOTHESIS(immigration-inactive-registered-house); strict callers refuse.
     // The 591200 subcalls identify their individual normal-play hypotheses.

@@ -448,20 +448,27 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
         std::string choiceRefusal;
         for(unsigned n=1;n<=*distance;++n){const auto* clocks=farmerClocks?&farmerClocks->operator[](n):nullptr;
             const auto* market=marketClocks?&marketClocks->operator[](n):nullptr;
-            std::vector<unsigned> expiring;
+            std::vector<unsigned> expiring;std::vector<uint8_t> priorEventTypes;
             const auto* prior=surface.cityPlaybackState();
             if(prior&&prior->phase==50&&prior->buildingContext&&prior->buildingContext->monthPart&&
                *prior->buildingContext->monthPart==15&&prior->scenarioMessages){
                 const auto& m=*prior->scenarioMessages;
                 for(unsigned i=0;i<m.count;++i){const auto& r=m.records[i];
                     if(r[2]==1&&detail::i16(r.data()+46)==1&&detail::i16(r.data()+48)==1&&r[50]==1)expiring.push_back(i);}}
+            if(prior&&prior->scenarioMessages){const auto& m=*prior->scenarioMessages;
+                for(unsigned i=0;i<m.count;++i)priorEventTypes.push_back(m.records[i][2]);}
             if(!playback.step(uint64_t(n)*interval,clocks,market))break;
+            unsigned partnerNotices=0;
+            if(const auto* after=surface.cityPlaybackState();after&&after->scenarioMessages)
+                for(unsigned i=0;i<priorEventTypes.size()&&i<after->scenarioMessages->count;++i){const auto& r=after->scenarioMessages->records[i];
+                    if(priorEventTypes[i]==40&&r[2]==22&&(detail::u32(r.data()+40)&0x124)==0x124)++partnerNotices;}
             unsigned expiryNotices=0;
             if(const auto* after=surface.cityPlaybackState();after&&after->scenarioMessages)
                 for(unsigned i:expiring){const auto& r=after->scenarioMessages->records[i];
                     if(detail::i16(r.data()+46)==0&&detail::i16(r.data()+48)==5&&!r[50])++expiryNotices;}
             for(const auto& choice:choices[n]){
                 if(expiryNotices&&choice.label=="ok"&&choice.message==224&&choice.record==0){--expiryNotices;continue;}
+                if(partnerNotices&&choice.label=="ok"&&choice.message==224&&choice.record==0){--partnerNotices;continue;}
                 // HYPOTHESIS(dialog-ok-no-state-effect): the observed notices
                 // only dismiss UI; verify their callbacks and event state.
                 if(choice.label=="ok"&&(choice.message==220||choice.message==224))continue;
@@ -482,6 +489,7 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
                 choiceRefusal="dialog_choice_"+choice.label+"_message_"+std::to_string(choice.message)+"_record_"+std::to_string(choice.record);break;
             }
             if(choiceRefusal.empty()&&choicePath&&expiryNotices)choiceRefusal="request_expiry_notice_choice_missing";
+            if(choiceRefusal.empty()&&choicePath&&partnerNotices)choiceRefusal="partner_notice_choice_missing";
             const auto ui=uiChoices.find(n);
             if(choiceRefusal.empty()&&ui!=uiChoices.end())choiceRefusal="ui_choice_"+ui->second.front().label+"_unimplemented";
             if(!choiceRefusal.empty())break;
