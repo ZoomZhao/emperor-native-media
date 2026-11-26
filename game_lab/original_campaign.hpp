@@ -7,7 +7,7 @@
 
 namespace game_lab {
 struct OriginalCampaignFinanceStart {int32_t treasury=0,year=0;};
-struct OriginalCampaignEmpireStartup {std::array<uint32_t,2> seeds{};std::vector<uint8_t> events;};
+struct OriginalCampaignEmpireStartup {std::array<uint32_t,2> seeds{};std::vector<uint8_t> scenario,events;};
 // 53D592..5D1 applies the difficulty table to Scenario6's starting funds,
 // then copies the resulting treasury and signed start year into city state.
 inline std::optional<OriginalCampaignFinanceStart> originalCampaignFinanceStart(
@@ -30,6 +30,7 @@ inline std::optional<OriginalCampaignEmpireStartup> originalCampaignEmpireStartu
     if(data.size()-marker<14+eventBytes||detail::u32(data.data()+marker)!=0x737||detail::u16(data.data()+marker+12)!=3||
        detail::u16(data.data()+marker+14)!=2)return std::nullopt;
     OriginalCampaignEmpireStartup result;result.seeds={detail::u32(data.data()+marker+4),detail::u32(data.data()+marker+8)};
+    result.scenario.assign(data.begin()+at+2,data.begin()+at+2+scenarioBytes);
     result.events.assign(data.begin()+marker+14,data.begin()+marker+14+eventBytes);return result;
 }
 inline std::optional<std::array<uint32_t,2>> originalCampaignRandomSeeds(const std::vector<uint8_t>& data){
@@ -50,6 +51,8 @@ inline bool originalCampaignInitializeCropQuality(OriginalTerrainState& state,un
 struct OriginalCampaignMission {
     std::vector<uint8_t> scenario,events,empirePayload,mapPayload;
     size_t mapPart=0;
+    std::array<uint8_t,11> populationFlags{};
+    uint8_t popupMode=0,faction=0;
 };
 struct OriginalCampaignIdentity {std::string relativePath;unsigned currentMission=0;};
 // 42E864..878 restores the current mission from Scenario6 runtime+410;
@@ -97,6 +100,11 @@ inline std::optional<OriginalCampaignMission> originalCampaignMission(
             result.events.assign(settings.payload.begin()+events,settings.payload.begin()+events+eventBytes);}
         cursor+=scenarioBytes+eventBytes;
     }
+    // 4332F6..4334C8 reads the fixed v16 campaign settings tail.
+    constexpr size_t flags=24592,popup=24702,factions=27354,tailBytes=27374;
+    if(cursor>settings.payload.size()||tailBytes>settings.payload.size()-cursor)return std::nullopt;
+    std::copy_n(settings.payload.begin()+cursor+flags+mission*11,11,result.populationFlags.begin());
+    result.popupMode=settings.payload[cursor+popup+mission];result.faction=settings.payload[cursor+factions+mission];
     // HYPOTHESIS(campaign-footer-selector): the live +676B4 table is
     // refreshed from active footer slots 1..10. The fixed-clock mission-1
     // trace observes every table entry and its seek matching those slots;

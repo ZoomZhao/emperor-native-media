@@ -3,6 +3,8 @@
 #include "original_campaign_figures.hpp"
 #include "original_campaign_startup.hpp"
 #include "original_campaign_fresh_city.hpp"
+#include "original_campaign_population.hpp"
+#include "original_campaign_runtime.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -59,24 +61,43 @@ int main(){try{
   need(fresh&&fresh->finance.treasury==8000&&fresh->buildings.parsedRecords==4000&&fresh->ground.material[40]==0&&
        fresh->figureServices.serviceGrid[40]==123&&fresh->figureServices.directions.size()==500000&&fresh->goodsPolicies.size()==200,
        "fresh empty city rebuilds asset terrain and resets independent pools while carrying services");
+  OriginalFigureUpdateContext outgoing;outgoing.crtRandom=99;outgoing.watchMaximum=7;
+  const auto figures=fresh?originalCampaignFreshFigures(*fresh,outgoing):std::nullopt;
+  need(figures&&figures->figures.size()==2000&&figures->freeSlots.size()==1999&&figures->services->serviceGrid[40]==123&&
+       figures->crtRandom==99&&figures->watchMaximum==7&&figures->buildings->size()==1,
+       "fresh figure context replaces city pool and carries process inputs");
   empire[marker]=0;need(!originalCampaignRandomSeeds(empire),"missing mission dump marker refuses RNG seeds");}
  {OriginalTerrainState terrain;terrain.fertility.assign(terrain.cells,100);terrain.gEAC3F0.assign(terrain.cells,7);
   need(!originalCampaignInitializeCropQuality(terrain,0)&&!originalCampaignInitializeCropQuality(terrain,229),"invalid crop quality rectangle refuses");
   const size_t center=113*228+113;terrain.fertility[center]=37;
   need(originalCampaignInitializeCropQuality(terrain,2)&&terrain.gEAC3F0[center]==30&&
        terrain.gEAC3F0[center+1]==65&&terrain.gEAC3F0[center-1]==7,"crop quality initializes centered rectangle and preserves outside");}
- {constexpr size_t scenario=1479,events=2+150*263+4,start=4688;Bytes settings(start+10*(scenario+events),0);
+ {constexpr size_t scenario=1479,events=2+150*263+4,start=4688;Bytes settings(start+10*(scenario+events)+27374,0);
   settings[0]=16;for(unsigned i=0;i<10;++i){const size_t p=start+i*(scenario+events);settings[p]=6;settings[p+scenario]=2;
    for(unsigned k=0;k<150;++k)settings[p+scenario+2+k*263]=9;}
-  put(settings,start+18,1234);settings[start+1031]=1;
+  put(settings,start+18,1234);settings[start+1031]=1;const size_t tail=start+10*(scenario+events);
+  settings[tail+24592]=1;settings[tail+24702]=2;settings[tail+27354]=3;
   auto source=pak({settings,b,payload});auto mission=originalCampaignMission(source,0);
-  need(mission&&mission->mapPart==2&&mission->empirePayload==b&&mission->scenario[1031]==1&&word(mission->scenario,18)==1234&&
+  need(mission&&mission->mapPart==2&&mission->empirePayload==b&&mission->populationFlags[0]==1&&mission->popupMode==2&&mission->faction==3&&mission->scenario[1031]==1&&word(mission->scenario,18)==1234&&
        parseOriginalMapPayload(mission->mapPayload).terrain.flags==parseOriginalMapPayload(payload).terrain.flags,
        "campaign mission binds authored scenario and footer-selected city");
   auto finance=originalCampaignFinanceStart(mission->scenario,0);need(finance&&finance->treasury==1851&&finance->year==0&&
        !originalCampaignFinanceStart(mission->scenario,5),"campaign finance applies bounded difficulty percentage");
   auto negative=mission->scenario;put(negative,18,0xffffffffu);negative[2]=0xff;negative[3]=0xff;
   finance=originalCampaignFinanceStart(negative,0);need(finance&&finance->treasury==-1&&finance->year==-1,"campaign finance uses signed truncation and year");
+  OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);c.populationTotal=999;c.treasury=999;
+  need(originalCampaignBindFreshPopulation(*mission,2,c)&&*c.populationTotal==0&&*c.treasury==1234&&c.accounting->taxRate==9&&
+       c.accounting->wages==30&&c.labor->sentiment==60&&c.cycleTail->healthTarget==80&&c.statistics->currentFaction==3&&
+       c.cityEmployment->rows[0].priority==3&&c.cityEmployment->rows[9].priority==0,"fresh population resets old city and applies campaign settings");
+  auto bad=*mission;bad.faction=255;need(!originalCampaignBindFreshPopulation(bad,2,c)&&*c.treasury==1234,"invalid population faction publishes no partial reset");
+  Bytes mapScenario(56+1479,0);mapScenario[56]=6;mapScenario[56+632]=2;put(mapScenario,56+704,7);mapScenario[56+794]=11;
+  constexpr size_t empireGoal=4+1760+88+88+1320;auto& empire=mission->empirePayload;
+  empire.assign(empireGoal+60+2+1479+14+2+150*263+4,0);empire[0]=3;empire[2]=4;
+  for(unsigned n=0;n<10;++n)empire[empireGoal+6*n]=1;const size_t empireMission=empireGoal+60;
+  empire[empireMission]=2;empire[empireMission+2]=6;empire[empireMission+2+1460]=1;const size_t empireMarker=empireMission+2+1479;
+  put(empire,empireMarker,0x737);empire[empireMarker+12]=3;empire[empireMarker+14]=2;
+  need(originalCampaignBindMapScenario(mapScenario,*mission,c)&&*c.engineRegion==2&&*c.scenarioFoodOverride==7&&*c.scenarioPartnerConflict==1&&c.roadEndpoints->at(0)==11,
+       "map scenario binds region, food policy and road endpoints");
   need(!originalCampaignMission(source,1),"missing selected footer slot refuses");
   settings[start+scenario+2]=8;need(!originalCampaignMission(pak({settings,b,payload}),0),"unsupported event record refuses campaign mission");
   Bytes saved(1479,0);saved[0]=6;saved[1031]=2;const std::string stem="Authored campaign";
