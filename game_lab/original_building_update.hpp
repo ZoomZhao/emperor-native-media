@@ -2778,7 +2778,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         *c.scenarioMonthCounter=originalBuildingSignedWord(uint16_t(uint16_t(*c.scenarioMonthCounter)+1));
         if(goalResult){
             // HYPOTHESIS(victory-resume-old-city): until mission initialization
-            // is bound, normal playback resumes this city after the panel.
+            // is bound, normal playback continues this city without a panel.
             // The first boundary still follows 4AC9D3's return ordering.
             *completed=true;
             auto forecast=originalBuildingFoodForecastStep(c);if(forecast!=OriginalBuildingUpdateBlocker::None)return forecast;
