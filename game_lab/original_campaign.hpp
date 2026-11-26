@@ -7,7 +7,7 @@
 
 namespace game_lab {
 struct OriginalCampaignFinanceStart {int32_t treasury=0,year=0;};
-struct OriginalCampaignEmpireStartup {std::array<uint32_t,2> seeds{};std::vector<uint8_t> scenario,events;};
+struct OriginalCampaignEmpireStartup {std::array<uint32_t,2> seeds{};std::vector<uint8_t> scenario,events;size_t eventEnd=0;};
 // 53D592..5D1 applies the difficulty table to Scenario6's starting funds,
 // then copies the resulting treasury and signed start year into city state.
 inline std::optional<OriginalCampaignFinanceStart> originalCampaignFinanceStart(
@@ -31,7 +31,8 @@ inline std::optional<OriginalCampaignEmpireStartup> originalCampaignEmpireStartu
        detail::u16(data.data()+marker+14)!=2)return std::nullopt;
     OriginalCampaignEmpireStartup result;result.seeds={detail::u32(data.data()+marker+4),detail::u32(data.data()+marker+8)};
     result.scenario.assign(data.begin()+at+2,data.begin()+at+2+scenarioBytes);
-    result.events.assign(data.begin()+marker+14,data.begin()+marker+14+eventBytes);return result;
+    result.eventEnd=marker+14+eventBytes;
+    result.events.assign(data.begin()+marker+14,data.begin()+result.eventEnd);return result;
 }
 inline std::optional<std::array<uint32_t,2>> originalCampaignRandomSeeds(const std::vector<uint8_t>& data){
     const auto startup=originalCampaignEmpireStartupData(data);return startup?std::make_optional(startup->seeds):std::nullopt;
