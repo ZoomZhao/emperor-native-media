@@ -1,6 +1,7 @@
 #include "original_pak.hpp"
 #include "original_campaign.hpp"
 #include "original_campaign_figures.hpp"
+#include "original_campaign_startup.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -35,10 +36,20 @@ int main(){try{
        fish->figures[0].frame==frame&&fish->figures[0].progress==20&&fish->figures[0].effectFrame==20&&fish->figures[0].effectKind==13&&fish->cellHeads[cell+229]==1&&
        rng.randomFirst==expected.randomFirst&&*rng.allocationSerial==2701,"campaign fish consumes constructor and frame draws");
   map[696]=84;const auto before=rng.randomFirst;need(!originalCampaignFishFromMap(map,84,rng)&&rng.randomFirst==before,"invalid fish cell preserves RNG");}
- {constexpr size_t start=4+1760+88+88+1320;Bytes empire(start+60+2+1479+16,0);empire[0]=3;empire[2]=4;
+ {constexpr size_t start=4+1760+88+88+1320;Bytes empire(start+60+2+1479+14+2+150*263+4,0);empire[0]=3;empire[2]=4;
   for(unsigned i=0;i<10;++i)empire[start+6*i]=1;const size_t mission=start+60;empire[mission]=2;empire[mission+2]=6;
   const size_t marker=mission+2+1479;put(empire,marker,0x737);put(empire,marker+4,0x12345678);put(empire,marker+8,0xabcdef01);empire[marker+12]=3;empire[marker+14]=2;
   const auto seeds=originalCampaignRandomSeeds(empire);need(seeds&&(*seeds)[0]==0x12345678&&(*seeds)[1]==0xabcdef01,"mission RNG seeds follow bounded goals and scenario");
+  for(unsigned n=0;n<150;++n)empire[marker+16+n*263]=9;
+  OriginalCampaignMission m;m.empirePayload=empire;m.events.assign(2+150*263+4,0);m.events[0]=2;
+  for(unsigned n=0;n<150;++n)m.events[2+n*263]=9;m.mapPayload.assign(760,0);m.mapPayload[696]=5;m.mapPayload[712]=6;
+  OriginalFigureSavedServices rng;rng.allocationSerial=17;auto expected=rng;expected.randomFirst=0x12345678;expected.randomSecond=0xabcdef01;
+  for(unsigned n=0;n<4;++n)originalFigureRandomNext(expected);
+  const auto startup=originalCampaignStartupEffects(m,84,2,rng);
+  need(startup&&startup->fish.figures.size()==1&&rng.randomFirst==expected.randomFirst&&rng.randomSecond==expected.randomSecond&&*rng.allocationSerial==18,
+       "campaign startup orders fish and clock draws before both event lists");
+  m.mapPayload[728]=1;m.mapPayload[744]=1;const auto prior=rng.randomFirst;
+  need(!originalCampaignStartupEffects(m,84,2,rng)&&rng.randomFirst==prior,"unimplemented animal startup preserves RNG");
   empire[marker]=0;need(!originalCampaignRandomSeeds(empire),"missing mission dump marker refuses RNG seeds");}
  {OriginalTerrainState terrain;terrain.fertility.assign(terrain.cells,100);terrain.gEAC3F0.assign(terrain.cells,7);
   need(!originalCampaignInitializeCropQuality(terrain,0)&&!originalCampaignInitializeCropQuality(terrain,229),"invalid crop quality rectangle refuses");

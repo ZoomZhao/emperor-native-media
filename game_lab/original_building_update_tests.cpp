@@ -280,19 +280,21 @@ void authored(){
         wire.pop_back();need(!originalBuildingSavedScenarioMessages(wire,side),"scenario messages reject truncated trailing count");
         std::vector<uint8_t> templates(2+150*263+4,0);templates[0]=2;
         for(unsigned n=0;n<150;++n)templates[2+n*263]=9;
-        templates[templates.size()-4]=1;const size_t first=4;
+        templates[templates.size()-4]=1;const size_t first=4;templates[first+2]=2;
         for(size_t pos:{4u,12u,20u}){templates[first+pos+2]=5;templates[first+pos+4]=templates[first+pos+5]=255;templates[first+pos+6]=templates[first+pos+7]=255;}
         OriginalFigureSavedServices rng;rng.randomFirst=123;rng.randomSecond=456;auto expectedRng=rng;
         const auto d1=originalFigureRandomNext(expectedRng),d2=originalFigureRandomNext(expectedRng);
         const auto initialized=originalInitializeCampaignEvents(templates,rng);
         need(initialized&&initialized->count==1&&detail::i16(initialized->records[0].data()+4)==5&&
-            initialized->records[0][97]==4+d1%5&&initialized->records[0][98]==(d2&1)&&
+            initialized->records[0][97]==4+d1%5&&initialized->records[0][98]==(d2&1)&&initialized->records[0][120]==255&&
             detail::i16(initialized->records[149].data())==149&&initialized->records[140][2]==2&&rng.randomFirst==expectedRng.randomFirst,
             "campaign events initialize ranges, random flags and all ordinals");
         const auto beforeRng=rng.randomFirst;templates[2]=8;
         need(!originalInitializeCampaignEvents(templates,rng)&&rng.randomFirst==beforeRng,"invalid event framing preserves RNG");
         templates[2]=9;templates[first+14]=templates[first+15]=255;
         need(!originalInitializeCampaignEvents(templates,rng)&&rng.randomFirst==beforeRng,"invalid event range preserves RNG");
+        templates[first+14]=5;templates[first+15]=0;templates[first+2]=3;
+        need(!originalInitializeCampaignEvents(templates,rng)&&rng.randomFirst==beforeRng,"unbound type-3 event preserves RNG");
         auto heap_orderedAnnual=std::make_unique<OriginalBuildingUpdateContext>(annual); auto& orderedAnnual=*heap_orderedAnnual;orderedAnnual.monthPart=1;orderedAnnual.cycle=7;orderedAnnual.populationTotal=0;orderedAnnual.labor.emplace();
         orderedAnnual.cycleTail.emplace();orderedAnnual.cycleTail->alternateMode=false;orderedAnnual.cycleTail->healthTarget=61;orderedAnnual.cycleTail->smoothedHealth=60;
         orderedAnnual.buildingInputs.emplace();orderedAnnual.buildings.emplace();orderedAnnual.trade->partners[5].relations[3].annualFlag=0;
