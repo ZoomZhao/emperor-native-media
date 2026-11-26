@@ -118,7 +118,7 @@ def add_dialog_policy(script, save):
     script.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def validate_results(out, experiments, check_dialogs=True):
+def validate_results(out, experiments, check_dialogs=True, require_mission_clock=False):
     sys.path.insert(0, str(ROOT / "emu_spike"))
     import hostfs
     outputs = {}
@@ -132,6 +132,20 @@ def validate_results(out, experiments, check_dialogs=True):
             raise RuntimeError("%s did not reach its update target" % exp["name"])
         if log.splitlines().count("MARKET_CLOCK_LOG complete=1") != 1:
             raise RuntimeError("%s has an incomplete market-clock log" % exp["name"])
+        mission_lines = [line for line in log.splitlines() if line.startswith("MISSION_CLOCK")]
+        if mission_lines or require_mission_clock:
+            if mission_lines[:1] != ["MISSION_CLOCK_LOG complete=1"]:
+                raise RuntimeError("%s has an incomplete mission-clock log" % exp["name"])
+            mission_updates = []
+            for line in mission_lines[1:]:
+                read = re.fullmatch(r"MISSION_CLOCK update=(\d+) address=00535547 value=(\d+)", line)
+                if not read or int(read[2]) > 0xffffffff or not 1 <= int(read[1]) <= exp["updates"]:
+                    raise RuntimeError("%s has an invalid mission-clock read" % exp["name"])
+                mission_updates.append(int(read[1]))
+            if check_dialogs:
+                starts = re.findall(r"^UI_CHOICE update=(\d+) mode=53 choice=start-next-city$", log, re.M)
+                if mission_updates != list(map(int, starts)):
+                    raise RuntimeError("%s mission-clock reads do not match next-city choices" % exp["name"])
         clocks = re.findall(r"^UPDATE (\d+) wall=[\d.]+ guest_ms=(\d+)$", log, re.M)
         expected_clocks = [n for n in range(1, exp["updates"] + 1) if n <= 3 or n % 10 == 0]
         if [int(number) for number, _ in clocks] != expected_clocks:
@@ -253,7 +267,7 @@ def ui_choices(save_path):
 
 def ordered_inputs(log_path):
     prefixes = ("INPUT fire ", "INPUT click ", "INPUT release ", "FARM_CLOCK ",
-                "MARKET_CLOCK ", "DIALOG_CHOICE ", "UI_CHOICE ")
+                "MARKET_CLOCK ", "MISSION_CLOCK ", "DIALOG_CHOICE ", "UI_CHOICE ")
     with log_path.open(encoding="utf-8", errors="replace") as log:
         return [line.rstrip("\n") for line in log if line.startswith(prefixes)]
 
@@ -452,7 +466,8 @@ def main():
                 hog.terminate()
                 hog.wait()
         validation = current_validation_recipe() if args.chained else sys.modules[__name__]
-        current = validation.validate_results(destination, experiments, not args.no_dialog_policy)
+        current = validation.validate_results(destination, experiments, not args.no_dialog_policy,
+                                              require_mission_clock=True)
         if outputs:
             validation.compare_results(outputs[0], current, name)
         outputs.append(current)

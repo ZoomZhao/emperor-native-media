@@ -257,6 +257,21 @@ class ReferenceRunTests(unittest.TestCase):
             (continued / "run.log").write_text(continued_log +
                 "UI_CHOICE update=4896 mode=53 choice=start-next-city\n")
             self.assertEqual(recipe.validate_results(out, [exp])[exp["name"]], continued_save)
+            log_path = continued / "run.log"
+            with self.assertRaisesRegex(RuntimeError, "incomplete mission-clock"):
+                recipe.validate_results(out, [exp], require_mission_clock=True)
+            marked_log = "MISSION_CLOCK_LOG complete=1\n" + continued_log
+            clock = "MISSION_CLOCK update=4896 address=00535547 value=4294967295\n"
+            start = "UI_CHOICE update=4896 mode=53 choice=start-next-city\n"
+            for reads in ("", clock * 2, clock.replace("4896", "4895"),
+                          clock.replace("4294967295", "4294967296")):
+                log_path.write_text(marked_log + reads + start)
+                with self.assertRaisesRegex(RuntimeError, "mission-clock"):
+                    recipe.validate_results(out, [exp], require_mission_clock=True)
+            log_path.write_text(marked_log + clock + start)
+            self.assertEqual(recipe.validate_results(out, [exp], require_mission_clock=True)[exp["name"]],
+                             continued_save)
+            self.assertEqual(recipe.ordered_inputs(log_path)[-2:], [clock.strip(), start.strip()])
 
     def test_xiang1_late_notice_policy_and_validation(self):
         script = Path(__file__).with_name("scripts") / "reference.py"
