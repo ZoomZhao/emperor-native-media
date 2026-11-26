@@ -353,6 +353,7 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
     std::optional<std::map<unsigned,std::vector<std::pair<uint8_t,uint32_t>>>> farmerClocks;
     std::optional<std::map<unsigned,std::vector<uint32_t>>> marketClocks;
     std::optional<std::string> clockPath,choicePath;
+    std::optional<unsigned> sourceUpdate;
     unsigned clockLogUpdates=0;
     while(first<argc){const std::string option=argv[first];
         if(option=="--draw-region"){
@@ -384,6 +385,11 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
             if(!clockLogUpdates||last>clockLogUpdates||lastMarket>clockLogUpdates||(!marketComplete&&lastMarket))
                 throw std::runtime_error("clock log is incomplete");
             if(marketComplete)marketClocks=std::move(marketObservations);first+=2;
+        }else if(option=="--source-update"){
+            if(first+1>=argc||sourceUpdate)throw std::runtime_error("one source update required");
+            const auto text=std::string(argv[first+1]);size_t used=0;const auto value=std::stoul(text,&used);
+            if(used!=text.size()||value>1000000)throw std::runtime_error("invalid source update");
+            sourceUpdate=unsigned(value);first+=2;
         }else if(option=="--dialog-choice-log"){
             if(first+1>=argc||choicePath)throw std::runtime_error("one dialog choice log required");
             choicePath=argv[first+1];first+=2;
@@ -423,13 +429,16 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
     for(int arg=first;arg<argc;arg+=3){const std::string kind=argv[arg];
         if(kind!="--pair"&&kind!="--event-pair")throw std::runtime_error("unknown pair option");
         const auto early=explicitSave(root,argv[arg+1]),late=explicitSave(root,argv[arg+2]);
-        const auto distance=early.clockOk&&late.clockOk?forwardDistance(early.clock,late.clock):std::nullopt;
+        auto distance=early.clockOk&&late.clockOk?forwardDistance(early.clock,late.clock):std::nullopt;
         std::cout<<"pair "<<early.name<<" -> "<<late.name<<" event_class="<<(kind=="--event-pair"?"unmet_request_and_rating_notice":"unclassified")
                  <<" same_map="<<early.sameMap(late)<<" terrain_differences="<<early.terrainDiffersFrom(late)<<" removed_buildings=";
         if(early.buildingInputsOk&&late.buildingInputsOk)std::cout<<removedBuildings(early,late);else std::cout<<"unavailable";
-        // A later city's calendar cannot express distance from this city. Do not
-        // infer a replay horizon across an unimplemented logged UI transition.
-        if(!early.sameMap(late)&&!uiChoices.empty()){++blockedPairs;std::cout<<" blocked=ui_transition_unimplemented\n";continue;}
+        // Across cities, the caller supplies the starting position in the
+        // recorded run; the horizon comes from the log, never the target SAV.
+        if(!early.sameMap(late)){
+            if(!sourceUpdate||!choicePath||*sourceUpdate>=choiceLogUpdates){++blockedPairs;std::cout<<" blocked=ui_transition_horizon_required\n";continue;}
+            distance=choiceLogUpdates-*sourceUpdate;
+        }
         if(!distance){++blockedPairs;std::cout<<" blocked=calendar_alignment\n";continue;}
         AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=1;
         AppCityPlayback playback(surface,early.save,early.payload,preferences,1,0,false,&session);
@@ -442,12 +451,13 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
             if(!surface.setCityObservedFigureDrawCells(cells))throw std::runtime_error("draw region not accepted by playback");
             std::cout<<" draw_cells="<<cells.size()<<" draw_region=observed";}
         const unsigned interval=std::max(1u,playback.status().intervalMs);
-        if(farmerClocks&&clockLogUpdates<*distance)throw std::runtime_error("farmer clock log does not cover pair");
-        if(choicePath&&choiceLogUpdates<*distance)throw std::runtime_error("dialog choice log does not cover pair");
+        const unsigned offset=sourceUpdate.value_or(0);
+        if(farmerClocks&&clockLogUpdates<offset+*distance)throw std::runtime_error("farmer clock log does not cover pair");
+        if(choicePath&&choiceLogUpdates<offset+*distance)throw std::runtime_error("dialog choice log does not cover pair");
         if(unlabeledDialog){++blockedPairs;std::cout<<" blocked=unlabeled_dialog_choice\n";continue;}
         std::string choiceRefusal;
-        for(unsigned n=1;n<=*distance;++n){const auto* clocks=farmerClocks?&farmerClocks->operator[](n):nullptr;
-            const auto* market=marketClocks?&marketClocks->operator[](n):nullptr;
+        for(unsigned n=1;n<=*distance;++n){const unsigned observed=n+offset;const auto* clocks=farmerClocks?&farmerClocks->operator[](observed):nullptr;
+            const auto* market=marketClocks?&marketClocks->operator[](observed):nullptr;
             std::vector<unsigned> expiring;std::vector<uint8_t> priorEventTypes;
             const auto* prior=surface.cityPlaybackState();
             if(prior&&prior->phase==50&&prior->buildingContext&&prior->buildingContext->monthPart&&
@@ -466,7 +476,7 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
             if(const auto* after=surface.cityPlaybackState();after&&after->scenarioMessages)
                 for(unsigned i:expiring){const auto& r=after->scenarioMessages->records[i];
                     if(detail::i16(r.data()+46)==0&&detail::i16(r.data()+48)==5&&!r[50])++expiryNotices;}
-            for(const auto& choice:choices[n]){
+            for(const auto& choice:choices[observed]){
                 if(expiryNotices&&choice.label=="ok"&&choice.message==224&&choice.record==0){--expiryNotices;continue;}
                 if(partnerNotices&&choice.label=="ok"&&choice.message==224&&choice.record==0){--partnerNotices;continue;}
                 // HYPOTHESIS(dialog-ok-no-state-effect): the observed notices
@@ -490,8 +500,10 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
             }
             if(choiceRefusal.empty()&&choicePath&&expiryNotices)choiceRefusal="request_expiry_notice_choice_missing";
             if(choiceRefusal.empty()&&choicePath&&partnerNotices)choiceRefusal="partner_notice_choice_missing";
-            const auto ui=uiChoices.find(n);
-            if(choiceRefusal.empty()&&ui!=uiChoices.end())choiceRefusal="ui_choice_"+ui->second.front().label+"_unimplemented";
+            const auto ui=uiChoices.find(observed);
+            if(choiceRefusal.empty()&&ui!=uiChoices.end())for(const auto& choice:ui->second){
+                if(choice.mode==66&&choice.label=="proceed-victory"&&playback.proceedCampaignVictory())continue;
+                choiceRefusal="ui_choice_"+choice.label+"_unimplemented";break;}
             if(!choiceRefusal.empty())break;
         }
         std::cout<<" updates="<<playback.status().updates<<'/'<<*distance;

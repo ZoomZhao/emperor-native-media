@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map_surface.hpp"
 #include "../original_pak.hpp"
+#include "../original_campaign_runtime.hpp"
 #include "../original_kernel_checkpoint.hpp"
 #include "../original_world_checkpoint_codec.hpp"
 #include "../../file_io/include/city19_goal_archive.hpp"
@@ -208,6 +209,8 @@ struct AppMapSurface::Playback {
     OriginalBuildingScene seed;
     OriginalFigureUpdateContext initial;
     OriginalCombinedState combined;
+    std::optional<OriginalCampaignIdentity> campaign;
+    bool victoryProceeded=false;
     AppCityNotifications notifications;
     std::map<uint32_t,SG3Archive> archives;
     std::map<uint32_t,const SG3Archive*> refs;
@@ -416,6 +419,7 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
             playback->marketBases.emplace(row.slot,std::move(base));}
     }
     playback->process=process;playback->save=save;playback->figures=figures;playback->buildings=save.buildings;
+    playback->campaign=originalSavedCampaignIdentity(payload,save.sizeOffset);
     playback->seed=*savedBuildings_;playback->combined=std::move(*combined);
     playback->general=archives_.at(2).index;playback->terrainArchive=archives_.at(3).index;
     for(const auto& row:archives_){const auto& path=row.second.companion;auto indexPath=std::filesystem::path(path);indexPath.replace_extension(".sg3");
@@ -581,6 +585,12 @@ bool AppMapSurface::replayCityCashGift(unsigned eventSlot,bool permit){
     if(!playback_||!playback_->chained||playback_->recordReplay||playback_->worldRevision==UINT64_MAX)return false;
     if(!originalCombinedReplayCashGift(playback_->chainCombined,eventSlot,permit))return false;
     ++playback_->worldRevision;return true;
+}
+bool AppMapSurface::proceedCampaignVictory(bool allowHypothesis){
+    if(!allowHypothesis||!playback_||!playback_->chained||!playback_->campaign||playback_->victoryProceeded||
+       playback_->recordReplay||playback_->worldRevision==UINT64_MAX)return false;
+    auto candidate=playback_->chainCombined;if(!originalCampaignProceedCityStatus(candidate))return false;
+    playback_->chainCombined=std::move(candidate);playback_->victoryProceeded=true;++playback_->worldRevision;return true;
 }
 unsigned AppMapSurface::cityPlaybackUpdates()const{return playback_?playback_->updates:0;}
 bool AppMapSurface::setCityObservedFigureDrawCells(const std::vector<uint32_t>& cells){

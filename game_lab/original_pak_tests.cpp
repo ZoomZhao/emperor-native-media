@@ -32,6 +32,19 @@ using namespace game_lab;
 }
 int main(){try{
  const Bytes a{'s','e','t'},b{'e','m','p'};const auto payload=city();auto bytes=pak({a,b,payload});auto result=decodeOriginalPak(bytes);
+ {Bytes g(4+1760+88+88+1320,0);const auto word=[&](uint16_t v){g.push_back(uint8_t(v));g.push_back(uint8_t(v>>8));};
+  const auto count=[&](uint32_t n){word(1);append(g,n);};const auto goal=[&](const std::string& name,uint32_t type,uint32_t target,bool current){
+   word(0xffff);word(0);word(uint16_t(name.size()));g.insert(g.end(),name.begin(),name.end());word(1);append(g,type);word(1);append(g,target);if(current)append(g,0);};
+  count(0);count(2);goal("cTradingPartnersGoal",10,4,false);goal("cYearlyProfitGoal",8,1200,true);for(unsigned n=2;n<10;++n)count(0);
+  OriginalCampaignMission m;m.empirePayload=g;const auto goals=originalCampaignActiveGoals(m,1);
+  need(goals&&goals->size()==2&&goals->at(0).kind==OriginalScenarioGoal::Kind::TradingPartners&&goals->at(0).target==4&&
+       goals->at(1).kind==OriginalScenarioGoal::Kind::YearlyProfit&&goals->at(1).target==1200,"campaign selects and decodes the indexed goal list");
+  OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);c.trade.emplace();c.statistics.emplace();c.statistics->currentFaction=1;
+  auto& partner=c.trade->partners[2];partner.alive=1;partner.enabled=1;partner.kind=2;partner.faction=2;
+  need(originalBuildingCampaignGoalCurrent(c,goals->at(0))==1,"trading goal counts eligible live partners");
+  partner.blocked=4;need(originalBuildingCampaignGoalCurrent(c,goals->at(0))==0,"trading goal excludes blocked partners");
+  c.accounting.emplace();c.accounting->actualProfit=1300;need(originalBuildingCampaignGoalCurrent(c,goals->at(1))==1300,"profit goal retains higher actual annual profit");
+  auto retained=goals->at(1);retained.current=1400;need(originalBuildingCampaignGoalCurrent(c,retained)==1400,"profit goal retains prior maximum");}
  {Bytes map(728,0);map[696]=5;map[712]=6;OriginalFigureSavedServices rng;rng.randomFirst=123;rng.randomSecond=456;rng.allocationSerial=2700;
   auto expected=rng;const auto phase=originalFigureRandomNext(expected)&3,frame=originalFigureRandomNext(expected)&31;
   const auto fish=originalCampaignFishFromMap(map,84,rng);const size_t cell=(228-84)/2*229+5+228*6;
@@ -53,7 +66,8 @@ int main(){try{
        "campaign startup orders fish and clock draws before both event lists");
   m.mapPayload[728]=1;m.mapPayload[744]=1;const auto prior=rng.randomFirst;
   need(!originalCampaignStartupEffects(m,84,2,rng)&&rng.randomFirst==prior,"unimplemented animal startup preserves RNG");
-  m.mapPayload=city();m.mapPayload.resize(OriginalTerrainState::flatEnd);m.mapPayload.insert(m.mapPayload.end(),{1,0,0xa0,0x0f,0,0,0xff,0xff,0,0,8,0,'B','u','i','l','d','i','n','g'});
+  m.mapPayload=city();m.mapPayload.resize(OriginalTerrainState::flatEnd);m.mapPayload[56]=6;put(m.mapPayload,88,84);put(m.mapPayload,92,(228-84)/2*229);
+  m.mapPayload.insert(m.mapPayload.end(),{1,0,0xa0,0x0f,0,0,0xff,0xff,0,0,8,0,'B','u','i','l','d','i','n','g'});
   Bytes body(182,0);body[0]=5;m.mapPayload.insert(m.mapPayload.end(),body.begin(),body.end());
   for(unsigned n=1;n<4000;++n){m.mapPayload.push_back(1);m.mapPayload.push_back(0x80);m.mapPayload.insert(m.mapPayload.end(),body.begin(),body.end());}
   m.scenario.assign(1479,0);m.scenario[0]=6;put(m.scenario,18,8000);rng.serviceGrid.assign(51984,0);rng.serviceGrid[40]=123;
@@ -62,10 +76,21 @@ int main(){try{
        fresh->figureServices.serviceGrid[40]==123&&fresh->figureServices.directions.size()==500000&&fresh->goodsPolicies.size()==200,
        "fresh empty city rebuilds asset terrain and resets independent pools while carrying services");
   OriginalFigureUpdateContext outgoing;outgoing.crtRandom=99;outgoing.watchMaximum=7;
-  const auto figures=fresh?originalCampaignFreshFigures(*fresh,outgoing):std::nullopt;
+  const auto figures=fresh?originalCampaignFreshFigures(*fresh,m,outgoing):std::nullopt;
+  const auto profile=fresh?originalCampaignFreshFigureProfile(*fresh):std::nullopt;
   need(figures&&figures->figures.size()==2000&&figures->freeSlots.size()==1999&&figures->services->serviceGrid[40]==123&&
-       figures->crtRandom==99&&figures->watchMaximum==7&&figures->buildings->size()==1,
+       figures->crtRandom==99&&figures->watchMaximum==7&&figures->buildings->size()==1&&profile&&profile->slots.size()==2000&&profile->live.empty(),
        "fresh figure context replaces city pool and carries process inputs");
+  OriginalCombinedState old;OriginalBuildingScene incomplete;OriginalBuildingUpdateContext::Trade trade;std::array<uint8_t,22> states{};
+  need(!fresh||!originalCampaignFreshCombined(*fresh,m,2,incomplete,old,trade,states,{}),"fresh combined state refuses incomplete scene and city inputs");
+  old.goalCompletionObserved=true;old.scenarioMessages.emplace();old.scenarioMessages->count=2;
+  old.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);old.buildingContext->trade.emplace();
+  for(unsigned n=0;n<2;++n){auto& r=old.scenarioMessages->records[n];r[2]=22;r[28]=uint8_t(n+3);r[42]=2;r[96]=n?18:20;old.buildingContext->trade->partners[n+3].blocked=4;}
+  need(originalCampaignProceedCityStatus(old)&&old.scenarioMessages->records[0][40]==4&&old.scenarioMessages->records[1][40]==4&&
+       old.buildingContext->trade->partners[3].blocked==0&&old.buildingContext->trade->partners[4].enabled==1,
+       "victory proceed dispatches supported city-status events before carry");
+  old.scenarioMessages->records[0][40]=0;old.scenarioMessages->records[0][96]=99;old.buildingContext->trade->partners[3].blocked=4;
+  need(!originalCampaignProceedCityStatus(old)&&old.buildingContext->trade->partners[3].blocked==4,"unbound proceed event preserves outgoing state");
   empire[marker]=0;need(!originalCampaignRandomSeeds(empire),"missing mission dump marker refuses RNG seeds");}
  {OriginalTerrainState terrain;terrain.fertility.assign(terrain.cells,100);terrain.gEAC3F0.assign(terrain.cells,7);
   need(!originalCampaignInitializeCropQuality(terrain,0)&&!originalCampaignInitializeCropQuality(terrain,229),"invalid crop quality rectangle refuses");

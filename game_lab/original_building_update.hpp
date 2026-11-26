@@ -35,7 +35,7 @@ inline int32_t originalBuildingI32(uint32_t bits){return bits>INT32_MAX?int32_t(
 inline int32_t originalBuildingAdd32(int32_t a,int32_t b){return originalBuildingI32(uint32_t(a)+uint32_t(b));}
 inline int32_t originalBuildingSub32(int32_t a,int32_t b){return originalBuildingI32(uint32_t(a)-uint32_t(b));}
 struct OriginalScenarioGoal {
-    enum class Kind { Housing, YearlyProduction } kind;
+    enum class Kind { Housing, YearlyProduction, TradingPartners, YearlyProfit } kind;
     int32_t selector=0,target=0,current=0;
 };
 // 55A430 -> 55A7A0 serializes the active goal list first. Only publish
@@ -2732,6 +2732,15 @@ inline bool originalBuildingPartnerType22(OriginalBuildingUpdateContext& c,Origi
     relation.previousState=1;reverse.previousState=1;relation.value=originalBuildingAdd32(relation.value,12);relation.gift=relation.tribute=0;
     c.notificationEffects.push_back(224);return true;
 }
+inline std::optional<int32_t> originalBuildingCampaignGoalCurrent(const OriginalBuildingUpdateContext& c,const OriginalScenarioGoal& goal){
+    if(goal.kind==OriginalScenarioGoal::Kind::YearlyProfit){if(!c.accounting)return std::nullopt;return std::max(goal.current,c.accounting->actualProfit);}
+    if(goal.kind!=OriginalScenarioGoal::Kind::TradingPartners||!c.trade||!c.statistics||
+       c.statistics->currentFaction<0||c.statistics->currentFaction>=22)return std::nullopt;
+    const int faction=c.statistics->currentFaction;int32_t count=0;
+    for(const auto& p:c.trade->partners)if(p.alive&&p.kind!=5&&p.kind!=6&&
+        !(p.kind==0&&p.faction==faction)&&p.enabled&&!(p.blocked&4)&&!p.relationship)++count;
+    return count;
+}
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages=nullptr,
     std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr){
     if(!c.cycleTail||!c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.monthPart||!c.month||!c.cycle)return OriginalBuildingUpdateBlocker::MonthlyCity;
@@ -2800,7 +2809,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
                         if(found==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
                         if(i.house&&(i.alive==1||i.alive==3)&&i.houseInUse&&found->second.type>=goal.selector)
                             goal.current=originalBuildingAdd32(goal.current,i.residents);}}
-                else goal.current=std::max(goal.current,c.previousYearProduction[size_t(goal.selector)]);
+                else if(goal.kind==OriginalScenarioGoal::Kind::YearlyProduction)
+                    goal.current=std::max(goal.current,c.previousYearProduction[size_t(goal.selector)]);
+                else {const auto current=originalBuildingCampaignGoalCurrent(c,goal);if(!current)return OriginalBuildingUpdateBlocker::MissingContext;goal.current=*current;}
                 goalResult=goalResult&&goal.current>=goal.target;
             }
         }

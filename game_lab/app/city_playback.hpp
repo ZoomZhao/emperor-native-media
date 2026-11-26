@@ -56,6 +56,7 @@ public:
         return prepared_?surface_.respondCityNotification(id,decision):AppCityTributeResult::Stale;
     }
     bool replayCashGift(unsigned eventSlot,bool permit){return prepared_&&surface_.replayCityCashGift(eventSlot,permit);}
+    bool proceedCampaignVictory(){return prepared_&&surface_.proceedCampaignVictory(!status_.strictPremises);}
     // Normal App playback continues until paused, stepped or refused.
     // Value restore is distinct from an original-SAV load and resumes paused.
     bool restoreCheckpoint(const AppMapSurface::CityCheckpoint&,uint64_t sourceRevision);

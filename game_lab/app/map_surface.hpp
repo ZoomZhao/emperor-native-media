@@ -114,6 +114,7 @@ public:
     std::optional<AppCityTributeFinances> cityTributeFinances() const;
     AppCityTributeResult respondCityNotification(AppCityTributeId,AppCityTributeDecision);
     bool replayCityCashGift(unsigned eventSlot,bool permit);
+    bool proceedCampaignVictory(bool allowHypothesis);
     std::optional<AppCitySessionState> cityPlaybackSession() const;
     const std::string& cityPlaybackError() const;
     void clearCityPlayback();

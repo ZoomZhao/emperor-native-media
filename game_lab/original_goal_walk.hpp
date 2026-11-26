@@ -5,9 +5,12 @@
 #include <vector>
 
 namespace game_lab {
-struct OriginalGoalWalk {size_t end=0,cacheEntries=0;};
+struct OriginalGoalWalk {
+    struct Item {unsigned member=0;std::string name;size_t payload=0;bool reference=false;};
+    size_t end=0,cacheEntries=0;std::vector<Item> items;
+};
 inline std::optional<OriginalGoalWalk> originalWalkGoalLists(const std::vector<uint8_t>& data,size_t start){
-    size_t at=start,items=0;std::vector<std::string> cache(1);
+    size_t at=start,items=0;std::vector<std::string> cache(1);OriginalGoalWalk result;
     const auto take=[&](size_t n){if(at>16384||at>data.size()||n>16384-at||n>data.size()-at)return false;at+=n;return true;};
     const auto word=[&](uint16_t& v){if(!take(2))return false;v=detail::u16(data.data()+at-2);return true;};
     for(unsigned member=0;member<10;++member){
@@ -20,7 +23,7 @@ inline std::optional<OriginalGoalWalk> originalWalkGoalLists(const std::vector<u
                 name.assign(reinterpret_cast<const char*>(data.data()+at-length),length);
                 cache.push_back(name);
             }else if(tag&0x8000){if((tag&0x7FFF)>=cache.size()||cache[tag&0x7FFF].empty())return std::nullopt;name=cache[tag&0x7FFF];}
-            else {if(!tag||tag>=cache.size()||!cache[tag].empty())return std::nullopt;continue;}
+            else {if(!tag||tag>=cache.size()||!cache[tag].empty())return std::nullopt;result.items.push_back({member,{},0,true});continue;}
             if(cache.size()>=256)return std::nullopt;cache.emplace_back();
             uint16_t baseVersion=0,ownVersion=0;
             if(!word(baseVersion)||baseVersion!=1||!take(4)||!word(ownVersion))return std::nullopt;
@@ -32,9 +35,9 @@ inline std::optional<OriginalGoalWalk> originalWalkGoalLists(const std::vector<u
             else if(name=="cConquerGoal"||name=="cMonumentGoal"){if(ownVersion!=2)return std::nullopt;bytes=8;}
             else if(name=="cMenagerieGoal"){if(ownVersion!=3)return std::nullopt;bytes=8;}
             else return std::nullopt;
-            if(!take(bytes))return std::nullopt;
+            result.items.push_back({member,name,at,false});if(!take(bytes))return std::nullopt;
         }
     }
-    return OriginalGoalWalk{at,cache.size()};
+    result.end=at;result.cacheEntries=cache.size();return result;
 }
 }

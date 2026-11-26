@@ -32,6 +32,7 @@ def main():
                         help='observed draw region in active-grid x+y and x-y coordinates, repeated each update')
     parser.add_argument('--farmer-clock-log', type=Path, help='original emulator run.log with per-allocation farmer clock observations')
     parser.add_argument('--dialog-choice-log', type=Path, help='original emulator run.log with dialog choices to replay')
+    parser.add_argument('--source-update', type=int, help='source save position in the recorded input log')
     parser.add_argument('--pair', nargs=2, action='append', default=[], metavar=('EARLY', 'LATE'))
     parser.add_argument('--event-pair', nargs=2, action='append', default=[], metavar=('EARLY', 'LATE'),
                         help='pair containing the recorded unmet request and rating notice')
@@ -50,7 +51,7 @@ def main():
                     '-lz', '-o', str(binary)], check=True)
     command=[str(binary)]
     if args.self_test:
-        if args.pair or args.event_pair or args.draw_region or args.farmer_clock_log or args.dialog_choice_log: parser.error('--self-test cannot be combined with pairs or replay inputs')
+        if args.pair or args.event_pair or args.draw_region or args.farmer_clock_log or args.dialog_choice_log or args.source_update is not None: parser.error('--self-test cannot be combined with pairs or replay inputs')
         command+=['--self-test']
     if args.draw_region:
         if not args.pair and not args.event_pair: parser.error('--draw-region requires an explicit pair')
@@ -61,6 +62,9 @@ def main():
     if args.dialog_choice_log:
         if not args.pair and not args.event_pair: parser.error('--dialog-choice-log requires an explicit pair')
         command+=['--dialog-choice-log',str(args.dialog_choice_log.resolve())]
+    if args.source_update is not None:
+        if args.source_update < 0 or not args.dialog_choice_log and not args.farmer_clock_log: parser.error('--source-update requires a nonnegative position and a recorded log')
+        command+=['--source-update',str(args.source_update)]
     for pair in args.pair: command+=['--pair',*pair]
     for pair in args.event_pair: command+=['--event-pair',*pair]
     result = subprocess.run(command, check=False)
