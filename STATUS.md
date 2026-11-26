@@ -5,13 +5,13 @@
 | 1 | 6/6 | 6/6 |
 | 2 | 6/6 | 5/6 |
 | 3 | 6/6 | 4/6 |
-| 4, last complete sweep | **5/6** | **4/6** |
+| 4 | **6/6** | **4/6** |
 
-Stage 4 requires all five checkpoints at N=2000, 4000, 6000, 8000 and 9792. The complete transition-only replay passed **29/30 recorded checkpoints and 21/30 default**. In the rescore with both zoom3 fixes, zoom2 and zoom3 now pass all ten recorded checkpoints. The remaining four saves are in progress. Prior outcomes remain 89/89 recorded and 80/89 default. The no-choice full-year progress gate passed 6/6.
+Across N=2000, 4000, 6000, 8000 and 9792, full-source playback matches **30/30 recorded checkpoints and 22/30 default**. Zoom1, xiang1, xiang2 and xiang3 pass all five in both modes. Default zoom2 passes N=4000 and default zoom3 passes N=9792. The 178 prior outcomes are unchanged (89/89 recorded, 80/89 default). All six source saves reach N=1000 and N=9792 without refusal.
 
 **Zoom2** passes all five recorded checkpoints from the source SAV. At N=4896 the original opens the victory panel with housing 731/600 and production 1800/1200. Playback takes Proceed and To the city, builds mission 1 from campaign assets and outgoing state, and samples the recorded mission clock. The 26 scored groups and all event bytes match at N=6000, 8000 and 9792. Four unscored diplomatic values differ by one at N=9792. Default replay draws 11 fewer random values at city initialization. Both RNG words and 16 event bytes differ at all three later checkpoints. AppKit still uses the old-city fallback when choices are absent.
 
-Published references reproduced 30/30 SAVs, ordered inputs and sampled clocks in each of repeat, probe and CPU-load runs under the original schema. An instrumented trajectory reproduced the published zoom2 N=6000 SAV. Both it and the first production logger pass observed mission clock 1517467. Four-way reproduction with the new clock channel is running.
+Published references reproduced 30/30 SAVs, ordered inputs and sampled clocks in each of repeat, probe and CPU-load runs under the original schema. The first production pass with the new mission-clock channel reproduces the published zoom2 N=6000 SAV, all 102 ordered inputs from the augmented log, and all 603 sampled clocks. Both the production and instrumented runs observed mission clock 1517467. Repeat, probe and CPU-load checks with this channel are pending.
 
 **Zoom3 at N=9792.** The recorded source replay matches all 101,713 scored comparisons at the victory panel. On update 9619 warehouse 472 fills its last compatible bay and supplier 1148 retains all 300 units. Skipping the city draw on the victory frame restores the figure links. Default replay also passes N=9792, with earlier mismatches at the four preceding checkpoints. Two diplomatic values and one event byte differ outside the score in both modes. The original intermediate trace is queued to confirm the delivery and draw order.
 
