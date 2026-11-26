@@ -6,7 +6,6 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-TEMP = Path('/private/var/folders/5n/nsp1d6sn0_76p_0f_j_dmj_c0000gn/T/opencode')
 
 
 def main():
@@ -16,7 +15,7 @@ def main():
     args = parser.parse_args()
     if args.build_dir and not args.build_dir.is_absolute():
         parser.error('absolute build directory required')
-    build = (args.build_dir or Path(tempfile.mkdtemp(prefix='b-post-figure-pass-', dir=TEMP))).resolve()
+    build = (args.build_dir or Path(tempfile.mkdtemp(prefix='b-post-figure-pass-'))).resolve()
     configured = os.environ.get('EMPEROR_GAMEDATA_ROOT')
     if configured and (build == Path(configured).resolve() or Path(configured).resolve() in build.parents):
         parser.error('build directory must stay outside GameData')
