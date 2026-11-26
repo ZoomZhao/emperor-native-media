@@ -2553,6 +2553,36 @@ struct OriginalBuildingScenarioMessages {
     uint32_t count=0;
     bool notificationPending=false; //1192A2C,4A3A6D
 };
+// HYPOTHESIS(campaign-event-initialization): 4941E0 / 499150 initialize
+// campaign event templates after the caller has
+// advanced the mission RNG through the earlier loader and clock-dependent work.
+// Publish neither records nor RNG if a bounded range or framing is invalid.
+inline std::optional<OriginalBuildingScenarioMessages> originalInitializeCampaignEvents(
+    const std::vector<uint8_t>& wire,OriginalFigureSavedServices& services){
+    constexpr size_t bytes=2+150*263+4;
+    if(wire.size()!=bytes||detail::u16(wire.data())!=2||
+       (services.randomHistory&&services.randomHistory->cursor>=100))return std::nullopt;
+    OriginalBuildingScenarioMessages out;out.count=detail::u32(wire.data()+bytes-4);if(out.count>150)return std::nullopt;
+    size_t at=2;
+    for(auto& record:out.records){if(detail::u16(wire.data()+at)!=9)return std::nullopt;at+=2;
+        for(const auto& span:std::array<std::pair<size_t,size_t>,8>{{{0,113},{114,8},{124,10},{136,56},{214,44},{192,22},{260,4},{264,4}}}){
+            std::copy_n(wire.begin()+at,span.second,record.begin()+span.first);at+=span.second;}}
+    auto next=services;
+    const auto word=[](auto& r,size_t pos,int value){const auto v=uint16_t(value);r[pos]=uint8_t(v);r[pos+1]=uint8_t(v>>8);};
+    for(unsigned n=0;n<out.count;++n){auto& r=out.records[n];
+        const uint32_t flags=detail::u32(r.data()+40)&0xfffff13bu;for(unsigned k=0;k<4;++k)r[40+k]=uint8_t(flags>>(8*k));
+        const auto range=[&](size_t pos){const int fixed=detail::i16(r.data()+pos+2),lo=detail::i16(r.data()+pos+4),hi=detail::i16(r.data()+pos+6);
+            const int count=fixed>=0?(lo<0?1:hi<0?2:3):(lo>=0&&hi>=lo?hi-lo+1:0);
+            if(!count)return false;if(count==1){if(fixed>=0)word(r,pos,fixed);else word(r,pos+2,detail::i16(r.data()+pos));return true;}
+            const int choice=originalFigureRandomNext(next)%count;word(r,pos,fixed<0?lo+choice:choice==0?fixed:choice==1?lo:hi);return true;};
+        if(!range(4)||!range(12)||!range(20)||(r[2]==3&&!range(28)))return std::nullopt;
+        word(r,46,int(detail::i16(r.data()+20))+r[3]);word(r,48,0);r[50]=r[51]=0;word(r,52,-1);word(r,100,-1);
+        r[99]=r[116]=r[87]=0;r[97]=uint8_t(4+originalFigureRandomNext(next)%5);r[98]=uint8_t(originalFigureRandomNext(next)&1);
+    }
+    for(unsigned n=0;n<150;++n)word(out.records[n],0,n);
+    auto& special=out.records[140];for(size_t pos:{58u,60u,62u,64u,66u,68u,70u,74u})word(special,pos,0);special[2]=2;
+    services=std::move(next);return out;
+}
 // 4AC7F4 -> 491CF0 visits non-disabled records in order before 4923A0.
 inline OriginalBuildingUpdateBlocker originalBuildingMonthlyEventCounters(
     OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages){

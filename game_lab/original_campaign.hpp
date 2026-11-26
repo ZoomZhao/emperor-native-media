@@ -1,10 +1,24 @@
 #pragma once
 #include "original_pak.hpp"
 #include "original_terrain.hpp"
+#include "original_goal_walk.hpp"
 #include "asset_bytes.hpp"
 #include <array>
 
 namespace game_lab {
+// 52F4D0 reads GoalsLoader3/Goals4 and the ten goal lists, then
+// MissionLoader2/Scenario6 and the dump marker before the two RNG words.
+inline std::optional<std::array<uint32_t,2>> originalCampaignRandomSeeds(const std::vector<uint8_t>& data){
+    constexpr size_t goals=4+1760+88+88+1320,scenarioBytes=1479;
+    if(data.size()<goals||detail::u16(data.data())!=3||detail::u16(data.data()+2)!=4)return std::nullopt;
+    const auto walk=originalWalkGoalLists(data,goals);if(!walk)return std::nullopt;
+    const size_t at=walk->end;if(at>data.size()||data.size()-at<2+scenarioBytes+16||
+       detail::u16(data.data()+at)!=2||detail::u16(data.data()+at+2)!=6)return std::nullopt;
+    const size_t marker=at+2+scenarioBytes;
+    if(detail::u32(data.data()+marker)!=0x737||detail::u16(data.data()+marker+12)!=3||
+       detail::u16(data.data()+marker+14)!=2)return std::nullopt;
+    return std::array<uint32_t,2>{detail::u32(data.data()+marker+4),detail::u32(data.data()+marker+8)};
+}
 // 5356BC -> 4C1D00 -> 4C1C20 recomputes crop quality inside the
 // centered city rectangle after loading the MAP. 4BFC71 supplies base 10.
 inline bool originalCampaignInitializeCropQuality(OriginalTerrainState& state,unsigned side){
@@ -18,7 +32,7 @@ inline bool originalCampaignInitializeCropQuality(OriginalTerrainState& state,un
 // The v16 campaign stream starts with ten Scenario6/EventList2 pairs. These
 // spans are source archive data; no saved endpoint participates in selection.
 struct OriginalCampaignMission {
-    std::vector<uint8_t> scenario,events,mapPayload;
+    std::vector<uint8_t> scenario,events,empirePayload,mapPayload;
     size_t mapPart=0;
 };
 struct OriginalCampaignIdentity {std::string relativePath;unsigned currentMission=0;};
@@ -53,6 +67,10 @@ inline std::optional<OriginalCampaignMission> originalCampaignMission(
         framed.insert(framed.end(),bytes.begin()+start,bytes.begin()+end);return decodeOriginalMapContainer(framed);};
     const auto settings=decode(bounds[0],bounds[1]);if(!settings.complete||settings.payload.size()<scenarioStart||detail::u16(settings.payload.data())!=16)return std::nullopt;
     size_t cursor=scenarioStart;OriginalCampaignMission result;
+    // HYPOTHESIS(campaign-empire-span): 43ACE4 loads the empire/mission
+    // stream before the city MAP; the traced v16 campaign uses this span.
+    const auto empire=decode(bounds[1],bounds[2]);if(!empire.complete)return std::nullopt;
+    result.empirePayload=empire.payload;
     for(unsigned n=0;n<10;++n){
         if(cursor>settings.payload.size()||scenarioBytes+eventBytes>settings.payload.size()-cursor||
            detail::u16(settings.payload.data()+cursor)!=6||detail::u16(settings.payload.data()+cursor+scenarioBytes)!=2)return std::nullopt;

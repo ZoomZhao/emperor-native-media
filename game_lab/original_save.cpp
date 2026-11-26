@@ -1,4 +1,5 @@
 #include "original_save.hpp"
+#include "original_goal_walk.hpp"
 #include "asset_bytes.hpp"
 #include <algorithm>
 #include <array>
@@ -23,38 +24,14 @@ constexpr std::array<uint8_t,16> terrainMarker{{0,0,0,0,5,0,8,0,5,0,8,0,5,0,8,0}
 std::optional<uint8_t> savedWaterMode(const std::vector<uint8_t>& data,size_t* cacheEntries=nullptr) {
     if(data.size()<3355||detail::u16(data.data()+2)!=6||detail::u16(data.data()+45)!=2||
        detail::u16(data.data()+95)!=3||detail::u16(data.data()+97)!=4)return std::nullopt;
-    size_t at=3355,items=0;std::vector<std::string> cache(1);
+    const auto walked=originalWalkGoalLists(data,3355);if(!walked)return std::nullopt;
+    size_t at=walked->end;
     const auto take=[&](size_t n){if(at>16384||at>data.size()||n>16384-at||n>data.size()-at)return false;at+=n;return true;};
     const auto word=[&](uint16_t& v){if(!take(2))return false;v=detail::u16(data.data()+at-2);return true;};
-    for(unsigned member=0;member<10;++member){
-        uint16_t version=0;if(!word(version)||version!=1||!take(4))return std::nullopt;
-        const uint32_t count=detail::u32(data.data()+at-4);if(count>128-items)return std::nullopt;
-        for(uint32_t ordinal=0;ordinal<count;++ordinal){
-            ++items;uint16_t tag=0;if(!word(tag))return std::nullopt;std::string name;
-            if(tag==0xFFFF){
-                uint16_t schema=0,length=0;if(!word(schema)||schema||!word(length)||!length||length>=64||!take(length))return std::nullopt;
-                name.assign(reinterpret_cast<const char*>(data.data()+at-length),length);
-                cache.push_back(name);
-            }else if(tag&0x8000){if((tag&0x7FFF)>=cache.size()||cache[tag&0x7FFF].empty())return std::nullopt;name=cache[tag&0x7FFF];}
-            else {if(!tag||tag>=cache.size()||!cache[tag].empty())return std::nullopt;continue;}
-            if(cache.size()>=256)return std::nullopt;cache.emplace_back();
-            uint16_t baseVersion=0,ownVersion=0;
-            if(!word(baseVersion)||baseVersion!=1||!take(4)||!word(ownVersion))return std::nullopt;
-            size_t bytes=0;
-            if(name=="cHousingGoal"||name=="cYearlyProductionGoal"){if(ownVersion!=1)return std::nullopt;bytes=12;}
-            else if(name=="cTradingPartnersGoal"||name=="cPopulationGoal"||name=="cTreasuryGoal"){if(ownVersion!=1)return std::nullopt;bytes=4;}
-            else if(name=="cHomageGoal"||name=="cAlliedCitiesGoal"){if(ownVersion!=3)return std::nullopt;bytes=8;}
-            else if(name=="cYearlyProfitGoal"){if(ownVersion!=1)return std::nullopt;bytes=8;}
-            else if(name=="cConquerGoal"||name=="cMonumentGoal"){if(ownVersion!=2)return std::nullopt;bytes=8;}
-            else if(name=="cMenagerieGoal"){if(ownVersion!=3)return std::nullopt;bytes=8;}
-            else return std::nullopt;
-            if(!take(bytes))return std::nullopt;
-        }
-    }
     // Singleton v1,4-byte+4,byte+8:0x4EDE36/43. The following
     // 0x53122A vcall is0x7B2BB8+8 ->0x4EDDA0.
     uint16_t version=0;if(!word(version)||version!=1||!take(5))return std::nullopt;
-    if(cacheEntries)*cacheEntries=cache.size();return data[at-1];
+    if(cacheEntries)*cacheEntries=walked->cacheEntries;return data[at-1];
 }
 bool positions(const std::vector<uint8_t>& data,const std::array<uint8_t,16>& needle,size_t from,std::vector<size_t>& hits){
     if(from>data.size())return true;

@@ -27,6 +27,11 @@ using namespace game_lab;
 }
 int main(){try{
  const Bytes a{'s','e','t'},b{'e','m','p'};const auto payload=city();auto bytes=pak({a,b,payload});auto result=decodeOriginalPak(bytes);
+ {constexpr size_t start=4+1760+88+88+1320;Bytes empire(start+60+2+1479+16,0);empire[0]=3;empire[2]=4;
+  for(unsigned i=0;i<10;++i)empire[start+6*i]=1;const size_t mission=start+60;empire[mission]=2;empire[mission+2]=6;
+  const size_t marker=mission+2+1479;put(empire,marker,0x737);put(empire,marker+4,0x12345678);put(empire,marker+8,0xabcdef01);empire[marker+12]=3;empire[marker+14]=2;
+  const auto seeds=originalCampaignRandomSeeds(empire);need(seeds&&(*seeds)[0]==0x12345678&&(*seeds)[1]==0xabcdef01,"mission RNG seeds follow bounded goals and scenario");
+  empire[marker]=0;need(!originalCampaignRandomSeeds(empire),"missing mission dump marker refuses RNG seeds");}
  {OriginalTerrainState terrain;terrain.fertility.assign(terrain.cells,100);terrain.gEAC3F0.assign(terrain.cells,7);
   need(!originalCampaignInitializeCropQuality(terrain,0)&&!originalCampaignInitializeCropQuality(terrain,229),"invalid crop quality rectangle refuses");
   const size_t center=113*228+113;terrain.fertility[center]=37;
@@ -37,7 +42,7 @@ int main(){try{
    for(unsigned k=0;k<150;++k)settings[p+scenario+2+k*263]=9;}
   put(settings,start+18,1234);settings[start+1031]=1;
   auto source=pak({settings,b,payload});auto mission=originalCampaignMission(source,0);
-  need(mission&&mission->mapPart==2&&mission->scenario[1031]==1&&word(mission->scenario,18)==1234&&
+  need(mission&&mission->mapPart==2&&mission->empirePayload==b&&mission->scenario[1031]==1&&word(mission->scenario,18)==1234&&
        parseOriginalMapPayload(mission->mapPayload).terrain.flags==parseOriginalMapPayload(payload).terrain.flags,
        "campaign mission binds authored scenario and footer-selected city");
   need(!originalCampaignMission(source,1),"missing selected footer slot refuses");
