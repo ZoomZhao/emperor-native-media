@@ -6,6 +6,7 @@
 #include "original_house_goods_contract.hpp"
 #include "../file_io/include/city19_later7_layout.hpp"
 #include "../file_io/include/city19_religion_archive.hpp"
+#include "../file_io/include/city19_goal_archive.hpp"
 #include <set>
 #include <cmath>
 #include <type_traits>
@@ -33,6 +34,32 @@ struct OriginalBuildingCityEmployment {
 inline int32_t originalBuildingI32(uint32_t bits){return bits>INT32_MAX?int32_t(int64_t(bits)-4294967296LL):int32_t(bits);}
 inline int32_t originalBuildingAdd32(int32_t a,int32_t b){return originalBuildingI32(uint32_t(a)+uint32_t(b));}
 inline int32_t originalBuildingSub32(int32_t a,int32_t b){return originalBuildingI32(uint32_t(a)-uint32_t(b));}
+struct OriginalScenarioGoal {
+    enum class Kind { Housing, YearlyProduction } kind;
+    int32_t selector=0,target=0,current=0;
+};
+// 55A430 -> 55A7A0 serializes the active goal list first. Only publish
+// this bounded model when every active goal has a supported payload.
+inline std::optional<std::vector<OriginalScenarioGoal>> originalSavedActiveGoals(const std::vector<uint8_t>& data){
+    using namespace emperor::file_io::research;
+    try {
+        GoalLimits limits;limits.enable_yearly=true;limits.enable_homage=true;limits.enable_trading=true;limits.enable_population=true;
+        const auto walk=walk_city19_housing_goals({data.data(),std::min(data.size(),size_t(16384))},limits);
+        if(walk.completed_members<1||walk.members.empty()||!walk.members[0].count)return std::nullopt;
+        std::vector<OriginalScenarioGoal> goals;
+        for(const auto& item:walk.items){if(item.member)break;
+            const auto type=walk.cache.at(item.class_id).class_type;
+            if(item.object_reference||item.payload_bytes!=20||(type!=GoalClassType::Housing&&type!=GoalClassType::Yearly))return std::nullopt;
+            const auto p=data.data()+item.payload_offset+8;
+            OriginalScenarioGoal goal{type==GoalClassType::Housing?OriginalScenarioGoal::Kind::Housing:OriginalScenarioGoal::Kind::YearlyProduction,
+                originalBuildingI32(detail::u32(p)),originalBuildingI32(detail::u32(p+4)),originalBuildingI32(detail::u32(p+8))};
+            if(goal.selector<0||goal.target<0||(goal.kind==OriginalScenarioGoal::Kind::YearlyProduction&&goal.selector>=36))return std::nullopt;
+            goals.push_back(goal);
+        }
+        if(goals.size()!=walk.members[0].count)return std::nullopt;
+        return goals;
+    }catch(const std::exception&){return std::nullopt;}
+}
 inline int32_t originalBuildingPercent(int32_t a,int32_t b){return originalBuildingI32(uint32_t(a)*uint32_t(b))/100;}//408B80
 inline std::optional<int32_t> originalBuildingRatio(int32_t a,int32_t b){ //408BA0; numerator wraps32 BEFORE idiv
     if(!b)return 0;const int32_t numerator=originalBuildingI32(uint32_t(a)*100u);
@@ -2526,6 +2553,36 @@ struct OriginalBuildingScenarioMessages {
     uint32_t count=0;
     bool notificationPending=false; //1192A2C,4A3A6D
 };
+// HYPOTHESIS(campaign-event-initialization): 4941E0 / 499150 initialize
+// campaign event templates after the caller has
+// advanced the mission RNG through the earlier loader and clock-dependent work.
+// Publish neither records nor RNG if a bounded range or framing is invalid.
+inline std::optional<OriginalBuildingScenarioMessages> originalInitializeCampaignEvents(
+    const std::vector<uint8_t>& wire,OriginalFigureSavedServices& services){
+    constexpr size_t bytes=2+150*263+4;
+    if(wire.size()!=bytes||detail::u16(wire.data())!=2||
+       (services.randomHistory&&services.randomHistory->cursor>=100))return std::nullopt;
+    OriginalBuildingScenarioMessages out;out.count=detail::u32(wire.data()+bytes-4);if(out.count>150)return std::nullopt;
+    size_t at=2;
+    for(auto& record:out.records){if(detail::u16(wire.data()+at)!=9)return std::nullopt;at+=2;
+        for(const auto& span:std::array<std::pair<size_t,size_t>,8>{{{0,113},{114,8},{124,10},{136,56},{214,44},{192,22},{260,4},{264,4}}}){
+            std::copy_n(wire.begin()+at,span.second,record.begin()+span.first);at+=span.second;}}
+    auto next=services;
+    const auto word=[](auto& r,size_t pos,int value){const auto v=uint16_t(value);r[pos]=uint8_t(v);r[pos+1]=uint8_t(v>>8);};
+    for(unsigned n=0;n<out.count;++n){auto& r=out.records[n];
+        const uint32_t flags=detail::u32(r.data()+40)&0xfffff13bu;for(unsigned k=0;k<4;++k)r[40+k]=uint8_t(flags>>(8*k));
+        const auto range=[&](size_t pos){const int fixed=detail::i16(r.data()+pos+2),lo=detail::i16(r.data()+pos+4),hi=detail::i16(r.data()+pos+6);
+            const int count=fixed>=0?(lo<0?1:hi<0?2:3):(lo>=0&&hi>=lo?hi-lo+1:0);
+            if(!count)return false;if(count==1){if(fixed>=0)word(r,pos,fixed);else word(r,pos+2,detail::i16(r.data()+pos));return true;}
+            const int choice=originalFigureRandomNext(next)%count;word(r,pos,fixed<0?lo+choice:choice==0?fixed:choice==1?lo:hi);return true;};
+        if(!range(4)||!range(12)||!range(20)||(r[2]==3&&!range(28)))return std::nullopt;
+        word(r,46,int(detail::i16(r.data()+20))+r[3]);word(r,48,0);r[50]=r[51]=0;word(r,52,-1);word(r,100,-1);
+        r[99]=r[116]=r[87]=0;r[97]=uint8_t(4+originalFigureRandomNext(next)%5);r[98]=uint8_t(originalFigureRandomNext(next)&1);
+    }
+    for(unsigned n=0;n<150;++n)word(out.records[n],0,n);
+    auto& special=out.records[140];for(size_t pos:{58u,60u,62u,64u,66u,68u,70u,74u})word(special,pos,0);special[2]=2;
+    services=std::move(next);return out;
+}
 // 4AC7F4 -> 491CF0 visits non-disabled records in order before 4923A0.
 inline OriginalBuildingUpdateBlocker originalBuildingMonthlyEventCounters(
     OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages){
@@ -2673,7 +2730,8 @@ inline bool originalBuildingPartnerType22(OriginalBuildingUpdateContext& c,Origi
     relation.previousState=1;reverse.previousState=1;relation.value=originalBuildingAdd32(relation.value,12);relation.gift=relation.tribute=0;
     c.notificationEffects.push_back(224);return true;
 }
-inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages=nullptr){
+inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages=nullptr,
+    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr){
     if(!c.cycleTail||!c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.monthPart||!c.month||!c.cycle)return OriginalBuildingUpdateBlocker::MonthlyCity;
     // 4AC9D3 checks this mode after the rollover prelude; its positive
     // scenario-completion path is not modeled, so refuse it on entry.
@@ -2727,9 +2785,35 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         }
         result=originalBuildingServiceRatingStep(c);if(result!=OriginalBuildingUpdateBlocker::None)return result; //4AFF80->44B970
         result=originalBuildingMonthlyPopulationHistory(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
-        // HYPOTHESIS(rollover-scenario-events-empty): 55CEE0,48EB90,4A5910 and 4FEC80 produce no scenario event.
+        // HYPOTHESIS(victory-goal-gates): in ordinary local play, the
+        // supported active goals imply that the unbound city-status gate
+        // admits 55B6A0's positive result. Other 55CEE0 loss/override and network branches
+        // are not represented here.
+        bool goalResult=false;
+        if(goals&&completed&&!*completed){
+            goalResult=!goals->empty();
+            for(auto& goal:*goals){
+                if(goal.kind==OriginalScenarioGoal::Kind::Housing){goal.current=0;
+                    for(const auto& e:*c.buildingInputs){const auto& i=e.second;const auto found=c.buildings->find(e.first);
+                        if(found==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
+                        if(i.house&&(i.alive==1||i.alive==3)&&i.houseInUse&&found->second.type>=goal.selector)
+                            goal.current=originalBuildingAdd32(goal.current,i.residents);}}
+                else goal.current=std::max(goal.current,c.previousYearProduction[size_t(goal.selector)]);
+                goalResult=goalResult&&goal.current>=goal.target;
+            }
+        }
+        // HYPOTHESIS(rollover-scenario-events-empty): outside the supported
+        // positive goal result, 55CEE0 and 48EB90/4A5910/4FEC80 are neutral.
         *c.scenarioMonths=originalBuildingAdd32(*c.scenarioMonths,1);
         *c.scenarioMonthCounter=originalBuildingSignedWord(uint16_t(uint16_t(*c.scenarioMonthCounter)+1));
+        if(goalResult){
+            // HYPOTHESIS(victory-resume-old-city): until mission initialization
+            // is bound, normal playback continues this city without a panel.
+            // The first boundary still follows 4AC9D3's return ordering.
+            *completed=true;
+            auto forecast=originalBuildingFoodForecastStep(c);if(forecast!=OriginalBuildingUpdateBlocker::None)return forecast;
+            c.phase=0;++tail.calls;return OriginalBuildingUpdateBlocker::None;
+        }
     }
     for(auto& e:*c.buildingInputs){auto& i=e.second;if(i.alive!=1&&i.alive!=3)continue;i.word92=0;
         if(!i.modelUpgrade)return OriginalBuildingUpdateBlocker::MonthlyCity;if(*i.modelUpgrade){if(!--*i.modelUpgrade)c.buildingRedraws.insert(e.first);
@@ -2987,8 +3071,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingAnnualDiplomacyWithMessages
 //4AC650..4ACAB0:health,expiry,forecast before the annual part2 service.
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStepWrites(OriginalBuildingUpdateContext& c,
     const std::optional<std::array<OriginalBuildingAnnualOffer,22>>& offers=std::nullopt,
-    OriginalBuildingScenarioMessages* messages=nullptr,std::optional<uint8_t> responseMode=std::nullopt){
-    if(!c.monthPart||*c.monthPart!=1||!c.month||*c.month!=1)return originalBuildingCycleTailStepWrites(c,messages);
+    OriginalBuildingScenarioMessages* messages=nullptr,std::optional<uint8_t> responseMode=std::nullopt,
+    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr){
+    if(!c.monthPart||*c.monthPart!=1||!c.month||*c.month!=1)return originalBuildingCycleTailStepWrites(c,messages,goals,completed);
     if(!c.cycleTail||!c.cycleTail->alternateMode||*c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.cycle)
         return OriginalBuildingUpdateBlocker::MonthlyCity;
     auto& tail=*c.cycleTail;const int old=tail.smoothedHealth;
@@ -3024,14 +3109,18 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStepWrit
 // publication; both final moves are nonthrowing.
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStep(OriginalBuildingUpdateContext& c,
     const std::optional<std::array<OriginalBuildingAnnualOffer,22>>& offers=std::nullopt,
-    OriginalBuildingScenarioMessages* messages=nullptr,std::optional<uint8_t> responseMode=std::nullopt){
+    OriginalBuildingScenarioMessages* messages=nullptr,std::optional<uint8_t> responseMode=std::nullopt,
+    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr){
     auto candidate=c;std::optional<OriginalBuildingScenarioMessages> pending;
     if(messages)pending=*messages;
-    const auto result=originalBuildingCycleTailWithAnnualStepWrites(candidate,offers,pending?&*pending:nullptr,responseMode);
+    std::optional<std::vector<OriginalScenarioGoal>> stagedGoals;if(goals)stagedGoals=*goals;
+    bool stagedCompleted=completed&&*completed;
+    const auto result=originalBuildingCycleTailWithAnnualStepWrites(candidate,offers,pending?&*pending:nullptr,responseMode,
+        stagedGoals?&*stagedGoals:nullptr,completed?&stagedCompleted:nullptr);
     if(result!=OriginalBuildingUpdateBlocker::None)return result;
     static_assert(std::is_nothrow_move_assignable<OriginalBuildingUpdateContext>::value,"Annual context publication must not throw");
     static_assert(std::is_nothrow_move_assignable<OriginalBuildingScenarioMessages>::value,"Annual message publication must not throw");
-    c=std::move(candidate);if(messages)*messages=std::move(*pending);return result;
+    c=std::move(candidate);if(messages)*messages=std::move(*pending);if(goals)*goals=std::move(*stagedGoals);if(completed)*completed=stagedCompleted;return result;
 }
 //4AC36A..394 ->591EC0/5925A0. Positive empire transitions remain
 //refused;zero strength is derived from the complete nonmilitary formations.
