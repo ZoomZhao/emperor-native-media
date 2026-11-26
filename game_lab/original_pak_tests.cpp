@@ -1,4 +1,5 @@
 #include "original_pak.hpp"
+#include "original_campaign.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -26,6 +27,20 @@ using namespace game_lab;
 }
 int main(){try{
  const Bytes a{'s','e','t'},b{'e','m','p'};const auto payload=city();auto bytes=pak({a,b,payload});auto result=decodeOriginalPak(bytes);
+ {constexpr size_t scenario=1479,events=2+150*263+4,start=4688;Bytes settings(start+10*(scenario+events),0);
+  settings[0]=16;for(unsigned i=0;i<10;++i){const size_t p=start+i*(scenario+events);settings[p]=6;settings[p+scenario]=2;
+   for(unsigned k=0;k<150;++k)settings[p+scenario+2+k*263]=9;}
+  put(settings,start+18,1234);settings[start+1031]=1;
+  auto source=pak({settings,b,payload});auto mission=originalCampaignMission(source,0);
+  need(mission&&mission->mapPart==2&&mission->scenario[1031]==1&&word(mission->scenario,18)==1234&&
+       parseOriginalMapPayload(mission->mapPayload).terrain.flags==parseOriginalMapPayload(payload).terrain.flags,
+       "campaign mission binds authored scenario and footer-selected city");
+  need(!originalCampaignMission(source,1),"missing selected footer slot refuses");
+  settings[start+scenario+2]=8;need(!originalCampaignMission(pak({settings,b,payload}),0),"unsupported event record refuses campaign mission");
+  Bytes saved(1479,0);saved[0]=6;saved[1031]=2;const std::string stem="Authored campaign";
+  std::copy(stem.begin(),stem.end(),saved.begin()+1112);const auto identity=originalSavedCampaignIdentity(saved,28);
+  need(identity&&identity->currentMission==1&&identity->relativePath=="Campaigns/"+stem+".pak","saved scenario supplies campaign identity and current mission");
+  saved[1112]='/';need(!originalSavedCampaignIdentity(saved,28),"campaign stem cannot escape its source directory");}
  need(result.status==OriginalPakStatus::Loaded&&result.parts.size()==3,"complete PAK framing");
  need(!result.parts[0].cityCandidate&&!result.parts[1].cityCandidate&&result.parts[2].cityCandidate,"roles separate settings/empire from city signature");
  const auto& map=result.parts[2].map;

@@ -1,0 +1,66 @@
+#pragma once
+#include "original_pak.hpp"
+#include "asset_bytes.hpp"
+#include <array>
+
+namespace game_lab {
+// The v16 campaign stream starts with ten Scenario6/EventList2 pairs. These
+// spans are source archive data; no saved endpoint participates in selection.
+struct OriginalCampaignMission {
+    std::vector<uint8_t> scenario,events,mapPayload;
+    size_t mapPart=0;
+};
+struct OriginalCampaignIdentity {std::string relativePath;unsigned currentMission=0;};
+// 42E864..878 restores the current mission from Scenario6 runtime+410;
+// 42E880..8A8 copies runtime+461 to 10DE2EA, the 436570 package stem.
+inline std::optional<OriginalCampaignIdentity> originalSavedCampaignIdentity(
+    const std::vector<uint8_t>& data,size_t side){
+    constexpr size_t startBack=28,missionWire=1031,nameWire=1112,nameBytes=260;
+    if(side<startBack||side>data.size())return std::nullopt;const size_t start=side-startBack;
+    if(data.size()-start<nameWire+nameBytes||detail::u16(data.data()+start)!=6)return std::nullopt;
+    const unsigned number=data[start+missionWire];if(number==0||number>10)return std::nullopt;
+    const auto first=data.begin()+start+nameWire,last=first+nameBytes,end=std::find(first,last,0);
+    if(end==first||end==last||std::find_if(first,end,[](uint8_t c){return c=='/'||c=='\\';})!=end)return std::nullopt;
+    return OriginalCampaignIdentity{"Campaigns/"+std::string(first,end)+".pak",number-1};
+}
+inline std::optional<OriginalCampaignMission> originalCampaignMission(
+    const std::vector<uint8_t>& bytes,unsigned mission){
+    constexpr size_t footerBytes=68,scenarioBytes=1479,eventBytes=2+150*263+4;
+    constexpr size_t scenarioStart=4688,maxPackage=128u*1024u*1024u;
+    if(mission>=10||bytes.size()<footerBytes+4||bytes.size()>maxPackage)return std::nullopt;
+    if(decodeOriginalPak(bytes).status!=OriginalPakStatus::Loaded)return std::nullopt;
+    const size_t footer=bytes.size()-footerBytes;const auto* table=bytes.data()+footer;
+    if(detail::u32(bytes.data())!=0xfedcbaaa||detail::u32(table)!=0xaaabcdef||detail::u32(table+4)!=60||
+       detail::u32(table+56)!=0xaaabcdef||detail::u32(table+60)!=4||detail::u32(table+64)!=0xaaaabbcc)return std::nullopt;
+    const uint32_t last=detail::u32(table+52);if(last>=11||mission+1>last)return std::nullopt;
+    std::vector<size_t> bounds{4};
+    for(unsigned i=0;i<=last;++i){const size_t v=detail::u32(table+8+4*i);
+        if(v<bounds.back()||v>footer)return std::nullopt;if(v!=bounds.back())bounds.push_back(v);}
+    if(bounds.back()!=footer)bounds.push_back(footer);
+    if(bounds.size()<3)return std::nullopt;
+    const auto decode=[&](size_t start,size_t end){std::vector<uint8_t> framed(bytes.begin(),bytes.begin()+4);
+        framed.insert(framed.end(),bytes.begin()+start,bytes.begin()+end);return decodeOriginalMapContainer(framed);};
+    const auto settings=decode(bounds[0],bounds[1]);if(!settings.complete||settings.payload.size()<scenarioStart||detail::u16(settings.payload.data())!=16)return std::nullopt;
+    size_t cursor=scenarioStart;OriginalCampaignMission result;
+    for(unsigned n=0;n<10;++n){
+        if(cursor>settings.payload.size()||scenarioBytes+eventBytes>settings.payload.size()-cursor||
+           detail::u16(settings.payload.data()+cursor)!=6||detail::u16(settings.payload.data()+cursor+scenarioBytes)!=2)return std::nullopt;
+        const size_t events=cursor+scenarioBytes;
+        for(unsigned k=0;k<150;++k)if(detail::u16(settings.payload.data()+events+2+k*263)!=9)return std::nullopt;
+        if(detail::u32(settings.payload.data()+events+eventBytes-4)>150)return std::nullopt;
+        if(n==mission){result.scenario.assign(settings.payload.begin()+cursor,settings.payload.begin()+events);
+            result.events.assign(settings.payload.begin()+events,settings.payload.begin()+events+eventBytes);}
+        cursor+=scenarioBytes+eventBytes;
+    }
+    // HYPOTHESIS(campaign-footer-selector): the live +676B4 table is
+    // refreshed from active footer slots 1..10. The fixed-clock mission-1
+    // trace observes every table entry and its seek matching those slots;
+    // verify other campaign versions and mission indices.
+    const size_t selected=detail::u32(table+8+4*(mission+1));
+    const auto found=std::find(bounds.begin(),bounds.end(),selected);
+    if(found==bounds.end()||found+1==bounds.end())return std::nullopt;
+    result.mapPart=size_t(found-bounds.begin());const auto map=decode(*found,*(found+1));
+    if(!map.complete||parseOriginalMapPayload(map.payload).status!=OriginalMapStatus::LoadedTerrain)return std::nullopt;
+    result.mapPayload=map.payload;return result;
+}
+}
