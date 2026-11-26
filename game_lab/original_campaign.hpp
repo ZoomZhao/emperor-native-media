@@ -7,6 +7,7 @@
 
 namespace game_lab {
 struct OriginalCampaignFinanceStart {int32_t treasury=0,year=0;};
+struct OriginalCampaignEmpireStartup {std::array<uint32_t,2> seeds{};std::vector<uint8_t> events;};
 // 53D592..5D1 applies the difficulty table to Scenario6's starting funds,
 // then copies the resulting treasury and signed start year into city state.
 inline std::optional<OriginalCampaignFinanceStart> originalCampaignFinanceStart(
@@ -19,16 +20,20 @@ inline std::optional<OriginalCampaignFinanceStart> originalCampaignFinanceStart(
 }
 // 52F4D0 reads GoalsLoader3/Goals4 and the ten goal lists, then
 // MissionLoader2/Scenario6 and the dump marker before the two RNG words.
-inline std::optional<std::array<uint32_t,2>> originalCampaignRandomSeeds(const std::vector<uint8_t>& data){
-    constexpr size_t goals=4+1760+88+88+1320,scenarioBytes=1479;
+inline std::optional<OriginalCampaignEmpireStartup> originalCampaignEmpireStartupData(const std::vector<uint8_t>& data){
+    constexpr size_t goals=4+1760+88+88+1320,scenarioBytes=1479,eventBytes=2+150*263+4;
     if(data.size()<goals||detail::u16(data.data())!=3||detail::u16(data.data()+2)!=4)return std::nullopt;
     const auto walk=originalWalkGoalLists(data,goals);if(!walk)return std::nullopt;
     const size_t at=walk->end;if(at>data.size()||data.size()-at<2+scenarioBytes+16||
        detail::u16(data.data()+at)!=2||detail::u16(data.data()+at+2)!=6)return std::nullopt;
     const size_t marker=at+2+scenarioBytes;
-    if(detail::u32(data.data()+marker)!=0x737||detail::u16(data.data()+marker+12)!=3||
+    if(data.size()-marker<14+eventBytes||detail::u32(data.data()+marker)!=0x737||detail::u16(data.data()+marker+12)!=3||
        detail::u16(data.data()+marker+14)!=2)return std::nullopt;
-    return std::array<uint32_t,2>{detail::u32(data.data()+marker+4),detail::u32(data.data()+marker+8)};
+    OriginalCampaignEmpireStartup result;result.seeds={detail::u32(data.data()+marker+4),detail::u32(data.data()+marker+8)};
+    result.events.assign(data.begin()+marker+14,data.begin()+marker+14+eventBytes);return result;
+}
+inline std::optional<std::array<uint32_t,2>> originalCampaignRandomSeeds(const std::vector<uint8_t>& data){
+    const auto startup=originalCampaignEmpireStartupData(data);return startup?std::make_optional(startup->seeds):std::nullopt;
 }
 // 5356BC -> 4C1D00 -> 4C1C20 recomputes crop quality inside the
 // centered city rectangle after loading the MAP. 4BFC71 supplies base 10.

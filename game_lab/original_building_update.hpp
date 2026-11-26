@@ -2570,14 +2570,16 @@ inline std::optional<OriginalBuildingScenarioMessages> originalInitializeCampaig
     auto next=services;
     const auto word=[](auto& r,size_t pos,int value){const auto v=uint16_t(value);r[pos]=uint8_t(v);r[pos+1]=uint8_t(v>>8);};
     for(unsigned n=0;n<out.count;++n){auto& r=out.records[n];
+        if(r[2]==3)return std::nullopt; //497860 and the scenario-coordinate copies are not bound.
         const uint32_t flags=detail::u32(r.data()+40)&0xfffff13bu;for(unsigned k=0;k<4;++k)r[40+k]=uint8_t(flags>>(8*k));
         const auto range=[&](size_t pos){const int fixed=detail::i16(r.data()+pos+2),lo=detail::i16(r.data()+pos+4),hi=detail::i16(r.data()+pos+6);
             const int count=fixed>=0?(lo<0?1:hi<0?2:3):(lo>=0&&hi>=lo?hi-lo+1:0);
             if(!count)return false;if(count==1){if(fixed>=0)word(r,pos,fixed);else word(r,pos+2,detail::i16(r.data()+pos));return true;}
             const int choice=originalFigureRandomNext(next)%count;word(r,pos,fixed<0?lo+choice:choice==0?fixed:choice==1?lo:hi);return true;};
-        if(!range(4)||!range(12)||!range(20)||(r[2]==3&&!range(28)))return std::nullopt;
+        if(!range(4)||!range(12)||!range(20))return std::nullopt;
         word(r,46,int(detail::i16(r.data()+20))+r[3]);word(r,48,0);r[50]=r[51]=0;word(r,52,-1);word(r,100,-1);
         r[99]=r[116]=r[87]=0;r[97]=uint8_t(4+originalFigureRandomNext(next)%5);r[98]=uint8_t(originalFigureRandomNext(next)&1);
+        if(r[2]==2)r[120]=255; //499150's type-2 initialization.
     }
     for(unsigned n=0;n<150;++n)word(out.records[n],0,n);
     auto& special=out.records[140];for(size_t pos:{58u,60u,62u,64u,66u,68u,70u,74u})word(special,pos,0);special[2]=2;
