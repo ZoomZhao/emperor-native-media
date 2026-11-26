@@ -2,6 +2,7 @@
 #include "original_campaign.hpp"
 #include "original_campaign_figures.hpp"
 #include "original_campaign_startup.hpp"
+#include "original_campaign_fresh_city.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -50,6 +51,14 @@ int main(){try{
        "campaign startup orders fish and clock draws before both event lists");
   m.mapPayload[728]=1;m.mapPayload[744]=1;const auto prior=rng.randomFirst;
   need(!originalCampaignStartupEffects(m,84,2,rng)&&rng.randomFirst==prior,"unimplemented animal startup preserves RNG");
+  m.mapPayload=city();m.mapPayload.resize(OriginalTerrainState::flatEnd);m.mapPayload.insert(m.mapPayload.end(),{1,0,0xa0,0x0f,0,0,0xff,0xff,0,0,8,0,'B','u','i','l','d','i','n','g'});
+  Bytes body(182,0);body[0]=5;m.mapPayload.insert(m.mapPayload.end(),body.begin(),body.end());
+  for(unsigned n=1;n<4000;++n){m.mapPayload.push_back(1);m.mapPayload.push_back(0x80);m.mapPayload.insert(m.mapPayload.end(),body.begin(),body.end());}
+  m.scenario.assign(1479,0);m.scenario[0]=6;put(m.scenario,18,8000);rng.serviceGrid.assign(51984,0);rng.serviceGrid[40]=123;
+  const auto fresh=originalCampaignFreshCity(m,2,2,0,rng);
+  need(fresh&&fresh->finance.treasury==8000&&fresh->buildings.parsedRecords==4000&&fresh->ground.material[40]==0&&
+       fresh->figureServices.serviceGrid[40]==123&&fresh->figureServices.directions.size()==500000&&fresh->goodsPolicies.size()==200,
+       "fresh empty city rebuilds asset terrain and resets independent pools while carrying services");
   empire[marker]=0;need(!originalCampaignRandomSeeds(empire),"missing mission dump marker refuses RNG seeds");}
  {OriginalTerrainState terrain;terrain.fertility.assign(terrain.cells,100);terrain.gEAC3F0.assign(terrain.cells,7);
   need(!originalCampaignInitializeCropQuality(terrain,0)&&!originalCampaignInitializeCropQuality(terrain,229),"invalid crop quality rectangle refuses");
