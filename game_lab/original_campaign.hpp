@@ -1,9 +1,20 @@
 #pragma once
 #include "original_pak.hpp"
+#include "original_terrain.hpp"
 #include "asset_bytes.hpp"
 #include <array>
 
 namespace game_lab {
+// 5356BC -> 4C1D00 -> 4C1C20 recomputes crop quality inside the
+// centered city rectangle after loading the MAP. 4BFC71 supplies base 10.
+inline bool originalCampaignInitializeCropQuality(OriginalTerrainState& state,unsigned side){
+    constexpr size_t width=OriginalTerrainState::storageSide,cells=OriginalTerrainState::cells;
+    if(!side||side>width||state.gEAC3F0.size()!=cells||state.fertility.size()!=cells)return false;
+    const size_t origin=(width-side)/2;
+    for(size_t y=0;y<side;++y)for(size_t x=0;x<side;++x){const size_t cell=(origin+y)*width+origin+x;
+        state.gEAC3F0[cell]=uint8_t(10+55*unsigned(state.fertility[cell])/100);}
+    return true;
+}
 // The v16 campaign stream starts with ten Scenario6/EventList2 pairs. These
 // spans are source archive data; no saved endpoint participates in selection.
 struct OriginalCampaignMission {

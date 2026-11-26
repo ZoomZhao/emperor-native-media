@@ -27,6 +27,11 @@ using namespace game_lab;
 }
 int main(){try{
  const Bytes a{'s','e','t'},b{'e','m','p'};const auto payload=city();auto bytes=pak({a,b,payload});auto result=decodeOriginalPak(bytes);
+ {OriginalTerrainState terrain;terrain.fertility.assign(terrain.cells,100);terrain.gEAC3F0.assign(terrain.cells,7);
+  need(!originalCampaignInitializeCropQuality(terrain,0)&&!originalCampaignInitializeCropQuality(terrain,229),"invalid crop quality rectangle refuses");
+  const size_t center=113*228+113;terrain.fertility[center]=37;
+  need(originalCampaignInitializeCropQuality(terrain,2)&&terrain.gEAC3F0[center]==30&&
+       terrain.gEAC3F0[center+1]==65&&terrain.gEAC3F0[center-1]==7,"crop quality initializes centered rectangle and preserves outside");}
  {constexpr size_t scenario=1479,events=2+150*263+4,start=4688;Bytes settings(start+10*(scenario+events),0);
   settings[0]=16;for(unsigned i=0;i<10;++i){const size_t p=start+i*(scenario+events);settings[p]=6;settings[p+scenario]=2;
    for(unsigned k=0;k<150;++k)settings[p+scenario+2+k*263]=9;}
