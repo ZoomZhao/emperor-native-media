@@ -82,9 +82,9 @@ void carrierPartial(){++groups;auto w=fixture();auto a=sprites();const std::map<
  f.buildings.emplace();OriginalFigureBuildingLink owner;owner.type=33;owner.alive=1;owner.outputResource=4;owner.primaryFigure=2;f.buildings->emplace(7,owner);f.terrain[10000]=0x40;auto mill=storage();mill.incomingFigures=1;mill.incomingAmount=100;mill.storage=std::vector<OriginalStorageCompartment>(8,{2,400,400});mill.storage->back()={4,399,400};f.buildings->emplace(12,mill);f.goods->warehouse[4]=399;initial(w);
  oneUpdate(w,2,refs,0x40);need(w.city.figures.figures.at(2).counter==5&&stock(w.city.figures.buildings->at(12),4)==399,"actual arrival waits beforedelivery");auto restored=disk(w,"W19-before-partial");
  oneUpdate(w,2,refs,0x40);oneUpdate(restored,2,refs,0x40);equal(w,restored,"actual partial arrival next result fullworld equal");
- need(w.city.figures.figures.at(2).amount==99&&w.city.figures.figures.at(2).action==6&&stock(w.city.figures.buildings->at(12),4)==400&&w.city.figures.goods->warehouse[4]==400,"one actual unit accepted,99cargo retained withmatching Goods");
+ need(w.city.figures.figures.at(2).amount==100&&w.city.figures.figures.at(2).action==6&&stock(w.city.figures.buildings->at(12),4)==400&&w.city.figures.goods->warehouse[4]==400,"one unit written, physical exhaustion reports zero and retains 100 cargo");
  need(w.city.figures.buildings->at(12).incomingAmount==0&&w.city.figures.buildings->at(12).incomingFigures==0,"reservation released once");
- auto carried=disk(w,"W19-residual-cargo");oneUpdate(w,2,refs,0x40);oneUpdate(carried,2,refs,0x40);equal(w,carried,"residual99 follow-up preserves route/FIFO/stock/Goods");
+ auto carried=disk(w,"W19-residual-cargo");oneUpdate(w,2,refs,0x40);oneUpdate(carried,2,refs,0x40);equal(w,carried,"retained cargo follow-up preserves route/FIFO/stock/Goods");
 }
 void serviceRetire(){++groups;auto w=fixture();auto a=sprites();const std::map<uint32_t,const SG3Archive*> refs{{38,&a}};auto& c=w.city.figures;
  OriginalFigure f;f.slot=7;f.type=23;f.alive=1;f.owner=1;f.action=2;f.route=4;f.cell=916;f.x=f.destinationX=4;f.y=f.destinationY=4;f.direction=8;f.progress=20;c.figures.at(7)=f;c.highestLiveSlot=7;c.freeSlots={5,4};c.cellHeads[916]=7;c.services.emplace();c.services->routeOwners[4]=7;c.services->directions={2,4,6};c.services->allocationSerial=99;c.goods=goods();c.models[23][15]=1;c.modelSpeeds[23]=0;
