@@ -892,6 +892,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
         if(combined->process.buildingEditMode)context.buildingEditMode=combined->process.buildingEditMode;city->figures=context;
         if(!city->process.cityClocks){out.refusal="city_clocks_529990_initial_values_required";return out;}}
     for(const auto& frame:frames){
+        const bool goalsPreviouslyComplete = city && city->goalCompletionObserved;
         if(city&&frame.farmerWallClock){city->process.wallClock=frame.farmerWallClock;
             if(city->buildingContext)city->buildingContext->wallClock=frame.farmerWallClock;}
         if(city&&city->buildingContext){city->buildingContext->farmerClockReads=frame.farmerClockReads;
@@ -1000,6 +1001,14 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
             if(c.farmerClockCursor!=c.farmerClockReads->size()){out.refusal="farmer_clock_observation_count";return out;}
             c.farmerClockReads.reset();c.farmerClockCursor=0;}
         if(city&&city->buildingContext)city->buildingContext->farmerClockSample={};
+        // HYPOTHESIS(victory-skips-city-draw): 561582 selects the victory
+        // panel during the update. After the ordered figure pass, 5371F0
+        // dispatches mode 66 to the panel. City drawing would advance building
+        // phases and rewrite the figure links that the panel checkpoint saves.
+        if(city && city->goalCompletionObserved && !goalsPreviouslyComplete){
+            ++out.frames;
+            continue;
+        }
         // One supplied slot means one actual draw, repetitions are meaningful.
         for(size_t slot:frame.buildingDraws){const auto base=bases.find(slot);
             if(city&&city->buildings.count(slot)&&city->buildings.at(slot).state.inputs.alive!=1&&city->buildings.at(slot).state.inputs.alive!=3)continue;
