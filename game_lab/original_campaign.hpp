@@ -6,6 +6,17 @@
 #include <array>
 
 namespace game_lab {
+struct OriginalCampaignFinanceStart {int32_t treasury=0,year=0;};
+// 53D592..5D1 applies the difficulty table to Scenario6's starting funds,
+// then copies the resulting treasury and signed start year into city state.
+inline std::optional<OriginalCampaignFinanceStart> originalCampaignFinanceStart(
+    const std::vector<uint8_t>& scenario,unsigned difficulty){
+    constexpr std::array<uint32_t,5> percent{{150,100,100,100,80}};
+    if(scenario.size()!=1479||detail::u16(scenario.data())!=6||difficulty>=percent.size())return std::nullopt;
+    const uint32_t product=detail::u32(scenario.data()+18)*percent[difficulty];
+    const int64_t signedProduct=product<=INT32_MAX?int64_t(product):int64_t(product)-4294967296LL;
+    return OriginalCampaignFinanceStart{int32_t(signedProduct/100),detail::i16(scenario.data()+2)};
+}
 // 52F4D0 reads GoalsLoader3/Goals4 and the ten goal lists, then
 // MissionLoader2/Scenario6 and the dump marker before the two RNG words.
 inline std::optional<std::array<uint32_t,2>> originalCampaignRandomSeeds(const std::vector<uint8_t>& data){

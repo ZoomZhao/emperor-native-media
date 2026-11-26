@@ -53,6 +53,10 @@ int main(){try{
   need(mission&&mission->mapPart==2&&mission->empirePayload==b&&mission->scenario[1031]==1&&word(mission->scenario,18)==1234&&
        parseOriginalMapPayload(mission->mapPayload).terrain.flags==parseOriginalMapPayload(payload).terrain.flags,
        "campaign mission binds authored scenario and footer-selected city");
+  auto finance=originalCampaignFinanceStart(mission->scenario,0);need(finance&&finance->treasury==1851&&finance->year==0&&
+       !originalCampaignFinanceStart(mission->scenario,5),"campaign finance applies bounded difficulty percentage");
+  auto negative=mission->scenario;put(negative,18,0xffffffffu);negative[2]=0xff;negative[3]=0xff;
+  finance=originalCampaignFinanceStart(negative,0);need(finance&&finance->treasury==-1&&finance->year==-1,"campaign finance uses signed truncation and year");
   need(!originalCampaignMission(source,1),"missing selected footer slot refuses");
   settings[start+scenario+2]=8;need(!originalCampaignMission(pak({settings,b,payload}),0),"unsupported event record refuses campaign mission");
   Bytes saved(1479,0);saved[0]=6;saved[1031]=2;const std::string stem="Authored campaign";
