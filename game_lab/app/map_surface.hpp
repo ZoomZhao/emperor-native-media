@@ -115,6 +115,7 @@ public:
     AppCityTributeResult respondCityNotification(AppCityTributeId,AppCityTributeDecision);
     bool replayCityCashGift(unsigned eventSlot,bool permit);
     bool proceedCampaignVictory(bool allowHypothesis);
+    bool startNextCampaignCity(uint32_t missionClock,bool allowHypothesis);
     std::optional<AppCitySessionState> cityPlaybackSession() const;
     const std::string& cityPlaybackError() const;
     void clearCityPlayback();

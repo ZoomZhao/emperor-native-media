@@ -68,6 +68,7 @@ struct OriginalBuildingProfile {
     std::vector<OriginalBuildingFootprint> footprints;
     std::vector<OriginalBuildingMarker> unplacedMarkers;
     std::vector<OriginalBuildingObjectSource> objectBuildings;
+    std::vector<size_t> inactiveSlots; // ordered inactive records from the validated table
     std::map<uint16_t,size_t> liveTypeCounts; // Includes live types whose placement is withheld.
     std::array<uint16_t,4000> slotTypes{}; // Semantic common-body types, never archive PIDs.
 };
@@ -352,6 +353,7 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
             const auto version=detail::u16(data.data()+at);const size_t common=version==3?179:version==4?181:version==5?182:0;
             if(!common||common>terrainOffset-at)return failure(OriginalBuildingStatus::Malformed);
             const auto type=detail::u16(data.data()+at+16);auto tail=originalBuildingTailBytes(type);
+            if(slot&&!data[at+2])result.inactiveSlots.push_back(slot);
             result.slotTypes[slot]=type;
             if(originalBuildingMonument(type)){
                 if(terrainOffset-at-common<4)return failure(OriginalBuildingStatus::Malformed);

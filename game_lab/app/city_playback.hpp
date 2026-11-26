@@ -57,6 +57,12 @@ public:
     }
     bool replayCashGift(unsigned eventSlot,bool permit){return prepared_&&surface_.replayCityCashGift(eventSlot,permit);}
     bool proceedCampaignVictory(){return prepared_&&surface_.proceedCampaignVictory(!status_.strictPremises);}
+    bool startNextCampaignCity(uint32_t missionClock){
+        if(!prepared_||!surface_.startNextCampaignCity(missionClock,!status_.strictPremises))return false;
+        if(session_)if(const auto session=surface_.cityPlaybackSession())*session_=*session;
+        status_.calendar=surface_.cityPlaybackCalendar();
+        return true;
+    }
     // Normal App playback continues until paused, stepped or refused.
     // Value restore is distinct from an original-SAV load and resumes paused.
     bool restoreCheckpoint(const AppMapSurface::CityCheckpoint&,uint64_t sourceRevision);

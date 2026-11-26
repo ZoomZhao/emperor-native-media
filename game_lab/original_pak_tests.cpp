@@ -73,7 +73,7 @@ int main(){try{
   for(unsigned n=1;n<4000;++n){m.mapPayload.push_back(1);m.mapPayload.push_back(0x80);m.mapPayload.insert(m.mapPayload.end(),body.begin(),body.end());}
   m.scenario.assign(1479,0);m.scenario[0]=6;put(m.scenario,18,8000);rng.serviceGrid.assign(51984,0);rng.serviceGrid[40]=123;
   const auto fresh=originalCampaignFreshCity(m,2,2,0,rng);
-  need(fresh&&fresh->finance.treasury==8000&&fresh->buildings.parsedRecords==4000&&fresh->ground.material[40]==0&&
+  need(fresh&&fresh->finance.treasury==8000&&fresh->buildings.parsedRecords==4000&&fresh->buildings.inactiveSlots.size()==3999&&fresh->ground.material[40]==0&&
        fresh->figureServices.serviceGrid[40]==123&&fresh->figureServices.directions.size()==500000&&fresh->goodsPolicies.size()==200,
        "fresh empty city rebuilds asset terrain and resets independent pools while carrying services");
   OriginalFigureUpdateContext outgoing;outgoing.crtRandom=99;outgoing.watchMaximum=7;

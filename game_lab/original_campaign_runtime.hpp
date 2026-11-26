@@ -124,9 +124,9 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
     c.goods=result.figures.goods;c.goodsRecords=std::vector<OriginalBuildingGoodsRecord>(200);c.cropServices=result.figures.crops;
     c.highestBuildingSlot=0;c.buildingRegistrySize=4000;c.effectGrid=result.figures.services->serviceGrid;
     c.formations.emplace();for(auto& formation:*c.formations)formation.animalCenter=std::array<int16_t,2>{};c.buildingHookCountdown=0;
-    const auto freeBuildings=originalBuildingSavedInactiveSlots(mission.mapPayload,fresh.buildings);if(!freeBuildings||!c.disasters)return std::nullopt;
+    if(fresh.buildings.inactiveSlots.size()!=3999||!c.disasters)return std::nullopt;
     const auto ruinBase=c.disasters->ruinImageBase;c.disasters.emplace();c.disasters->ruinImageBase=ruinBase;
-    c.disasters->freeBuildingSlots=*freeBuildings;c.disasters->buildingSerial=0;
+    c.disasters->freeBuildingSlots=fresh.buildings.inactiveSlots;c.disasters->buildingSerial=0;
     c.disasters->destroyedSlotUnreservedHypothesis=result.process.destroyedSlotUnreservedHypothesis;
     c.disasters->effectPlacementCulled=result.process.effectPlacementCulled;c.disasters->windDirection=result.process.windDirection;
     c.disasters->visualEffectCount=result.figures.visualEffectCount;

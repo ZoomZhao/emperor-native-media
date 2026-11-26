@@ -397,11 +397,17 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
     }
     if(!choicePath&&clockPath)choicePath=clockPath;
     std::map<unsigned,std::vector<Choice>> choices;std::map<unsigned,std::vector<UiChoice>> uiChoices;
+    std::map<unsigned,std::vector<uint32_t>> missionClocks;bool missionClockComplete=false;
     unsigned choiceLogUpdates=0;bool unlabeledDialog=false;
     if(choicePath){
         std::ifstream log(*choicePath);if(!log)throw std::runtime_error("cannot open dialog choice log");
-        std::string line,eventType;unsigned event=0,state=0,last=0,lastUi=0;bool firing=false,haveEvent=false;
+        std::string line,eventType;unsigned event=0,state=0,last=0,lastUi=0,lastMission=0;bool firing=false,haveEvent=false;
         while(std::getline(log,line)){
+            if(line=="MISSION_CLOCK_LOG complete=1"){if(missionClockComplete)throw std::runtime_error("duplicate mission clock marker");missionClockComplete=true;}
+            if(line.rfind("MISSION_CLOCK ",0)==0){unsigned update=0,address=0,value=0;int end=0;
+                if(std::sscanf(line.c_str(),"MISSION_CLOCK update=%u address=%x value=%u%n",&update,&address,&value,&end)!=3||
+                   size_t(end)!=line.size()||!update||update<lastMission||update>1000000||address!=0x535547)throw std::runtime_error("invalid mission clock observation");
+                missionClocks[update].push_back(value);lastMission=update;}
             if(line.rfind("INPUT fire ",0)==0){if(firing)throw std::runtime_error("dialog choice was not completed");
                 firing=line.find("\"choice\"")!=std::string::npos;haveEvent=false;
                 if(!firing&&isDialogMode(line)&&line.find("\"click\"")!=std::string::npos)unlabeledDialog=true;}
@@ -422,7 +428,7 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
             if(line.rfind("EXP ",0)==0&&marker!=std::string::npos)
                 std::sscanf(line.c_str()+marker,"stop=reached %u city updates",&choiceLogUpdates);
         }
-        if(firing||!choiceLogUpdates||last>choiceLogUpdates||lastUi>choiceLogUpdates)throw std::runtime_error("dialog choice log is incomplete");
+        if(firing||!choiceLogUpdates||last>choiceLogUpdates||lastUi>choiceLogUpdates||lastMission>choiceLogUpdates||(!missionClockComplete&&!missionClocks.empty()))throw std::runtime_error("dialog choice log is incomplete");
     }
     if((argc-first)%3||argc==first)throw std::runtime_error("pairs require --pair EARLY LATE or --event-pair EARLY LATE");
     unsigned reachedPairs=0,blockedPairs=0;
@@ -455,7 +461,7 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
         if(farmerClocks&&clockLogUpdates<offset+*distance)throw std::runtime_error("farmer clock log does not cover pair");
         if(choicePath&&choiceLogUpdates<offset+*distance)throw std::runtime_error("dialog choice log does not cover pair");
         if(unlabeledDialog){++blockedPairs;std::cout<<" blocked=unlabeled_dialog_choice\n";continue;}
-        std::string choiceRefusal;
+        std::string choiceRefusal;auto remainingMissionClocks=missionClocks;
         for(unsigned n=1;n<=*distance;++n){const unsigned observed=n+offset;const auto* clocks=farmerClocks?&farmerClocks->operator[](observed):nullptr;
             const auto* market=marketClocks?&marketClocks->operator[](observed):nullptr;
             std::vector<unsigned> expiring;std::vector<uint8_t> priorEventTypes;
@@ -503,9 +509,22 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
             const auto ui=uiChoices.find(observed);
             if(choiceRefusal.empty()&&ui!=uiChoices.end())for(const auto& choice:ui->second){
                 if(choice.mode==66&&choice.label=="proceed-victory"&&playback.proceedCampaignVictory())continue;
+                if(choice.mode==53&&choice.label=="start-next-city"){
+                    // HYPOTHESIS(default-mission-clock-admission): the
+                    // default scorer uses the admitted frame's synthetic
+                    // time, not the original process's elapsed GetTickCount.
+                    uint32_t clock=uint32_t(uint64_t(n)*interval);
+                    if(farmerClocks){const auto found=remainingMissionClocks.find(observed);
+                        if(!missionClockComplete||found==remainingMissionClocks.end()||found->second.size()!=1){choiceRefusal="mission_clock_required";break;}
+                        clock=found->second.front();remainingMissionClocks.erase(found);}
+                    if(playback.startNextCampaignCity(clock))continue;
+                    choiceRefusal=surface.cityPlaybackError().empty()?"campaign_transition_refused":surface.cityPlaybackError();break;
+                }
                 choiceRefusal="ui_choice_"+choice.label+"_unimplemented";break;}
             if(!choiceRefusal.empty())break;
         }
+        if(choiceRefusal.empty()&&farmerClocks)for(const auto& item:remainingMissionClocks)
+            if(item.first>offset&&item.first<=offset+*distance){choiceRefusal="unexpected_mission_clock";break;}
         std::cout<<" updates="<<playback.status().updates<<'/'<<*distance;
         if(playback.status().updates!=*distance||!playback.status().refusal.empty()||!choiceRefusal.empty()){
             ++blockedPairs;std::cout<<" blocked="<<(!choiceRefusal.empty()?choiceRefusal:playback.status().refusal.empty()?"not_admitted":playback.status().refusal);
