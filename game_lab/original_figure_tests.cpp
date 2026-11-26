@@ -3356,7 +3356,7 @@ void corpus(){
                 need(result.complete?result.updates==n:result.refusedUpdate==result.updates+1,
                     "combined requested horizon or exact refused update closes");
                 const unsigned completeThrough[]={200,farmerWallClock?(combinedCrt?200u:177u):31u,200,combinedCrt?200u:84u,200,200};
-                const char* refused[]={"",farmerWallClock?"crt_rand_state_required_wall_clock_seeded_not_in_sav_slot_1669_type_40_action_7":"farmer_wall_clock_766da0_required","",
+                const char* refused[]={"",farmerWallClock?"crt_rand_state_required_wall_clock_seeded_not_in_sav_slot_1669_type_40_action_7":"farmer_wall_clock_766da0_required_slot_107_type_192","",
                     "crt_rand_state_required_wall_clock_seeded_not_in_sav_slot_1981_type_40_action_7","",""};
                 need(sources<=6&&result.updates==std::min(n,completeThrough[sources-1])&&
                     result.complete==(n<=completeThrough[sources-1])&&result.refusal==(result.complete?"":refused[sources-1]),
@@ -3800,7 +3800,7 @@ void corpus(){
                 "combined allocation events building constructors and disaster footprints close independently");
             std::map<std::string,size_t> pools,figures,buildings;
             const auto refusal=[&](const char* name,size_t p,size_t f,size_t b){pools[name]=p;figures[name]=f;buildings[name]=b;};
-            if(!farmerWallClock&&n>=40)refusal("farmer_wall_clock_766da0_required",1,47,568);
+            if(!farmerWallClock&&n>=40)refusal("farmer_wall_clock_766da0_required_slot_107_type_192",1,47,568);
             if(!combinedCrt&&n>=100)refusal("crt_rand_state_required_wall_clock_seeded_not_in_sav_slot_1981_type_40_action_7",1,140,17);
             if(farmerWallClock&&!combinedCrt&&n>=180)refusal("crt_rand_state_required_wall_clock_seeded_not_in_sav_slot_1669_type_40_action_7",1,50,568);
             need(t.poolRefusals==pools&&t.figureRefusals==figures&&t.buildingRefusals==buildings,
