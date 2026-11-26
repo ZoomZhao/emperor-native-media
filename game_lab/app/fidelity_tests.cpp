@@ -502,6 +502,20 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
             std::cout<<'\n';continue;}
         const auto* city=surface.cityPlaybackState();if(!city||!city->buildingContext){++blockedPairs;std::cout<<" blocked=city_state_unavailable\n";continue;}
         const auto& calendar=*city->buildingContext;
+        if(city->activeGoals){std::cout<<" goal_completion="<<city->goalCompletionObserved;
+            for(const auto& goal:*city->activeGoals)std::cout<<" goal="<<goal.selector<<':'<<goal.current<<'/'<<goal.target;}
+        OriginalBuildingUpdateContext expectedTrade(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        if(calendar.trade&&late.save.layers.figures&&originalBuildingSavedCityContext(late.payload,late.save.sizeOffset,expectedTrade)&&
+           originalBuildingSavedEmpireStates(late.payload,late.save.layers.figures->end,&expectedTrade)&&expectedTrade.trade){
+            size_t differences=0;for(size_t n=0;n<22;++n)for(size_t k=0;k<22;++k){
+                const auto& a=calendar.trade->partners[n].relations[k];const auto& b=expectedTrade.trade->partners[n].relations[k];
+                differences+=(a.value!=b.value)+(a.gift!=b.gift)+(a.tribute!=b.tribute)+(a.state!=b.state)+(a.previousState!=b.previousState)+(a.war!=b.war);}
+            std::cout<<" relation_differences="<<differences;}
+        if(city->scenarioMessages){const auto expected=originalBuildingSavedScenarioMessages(late.payload,late.save.sizeOffset);
+            if(expected){size_t differences=city->scenarioMessages->count!=expected->count;
+                for(size_t i=0;i<std::min(city->scenarioMessages->count,expected->count);++i)
+                    for(size_t j=0;j<city->scenarioMessages->records[i].size();++j)differences+=city->scenarioMessages->records[i][j]!=expected->records[i][j];
+                std::cout<<" event_byte_differences="<<differences;}}
         if(city->phase!=late.clock.phase||!calendar.cycle||*calendar.cycle!=late.clock.cycle||
            !calendar.monthPart||*calendar.monthPart!=late.clock.monthPart||!calendar.month||*calendar.month!=late.clock.month){
             ++blockedPairs;std::cout<<" blocked=calendar_diverged\n";continue;}

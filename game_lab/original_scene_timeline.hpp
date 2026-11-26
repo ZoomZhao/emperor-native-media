@@ -68,6 +68,8 @@ struct OriginalCombinedState {
     std::optional<std::vector<uint32_t>> rebuiltMovementTerrain; //53D630 before41F400,never snapshot-restored flags
     std::optional<std::array<OriginalBuildingAnnualOffer,22>> annualOffers;
     std::optional<OriginalBuildingScenarioMessages> scenarioMessages;
+    std::optional<std::vector<OriginalScenarioGoal>> activeGoals;
+    bool goalCompletionObserved=false;
     uint32_t phase=0;
 };
 // HYPOTHESIS(gift-emissary-ui-manager): replay the observed type-26 cash
@@ -241,6 +243,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     c.goodsRecords=originalBuildingSavedGoodsRecords(payload,figures.end);
     city.annualOffers=originalBuildingSavedAnnualOffers(payload,figures.end);if(!city.annualOffers)return false;
     city.scenarioMessages=originalBuildingSavedScenarioMessages(payload,side);if(!city.scenarioMessages)return false;
+    city.activeGoals=originalSavedActiveGoals(payload);
     c.houseTaxModel=originalFigureHouseModelColumn(buildingModels,18);c.houseModelCapacity=originalFigureHouseCapacities(buildingModels);
     c.houses=originalBuildingHouseCapacityInputs(payload,profile);c.employmentModel=parseOriginalBuildingEmployment(buildingModels);
     c.religion=originalBuildingSavedReligion(payload,side);
@@ -530,7 +533,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     case 47:c.phase47Counters.fill(0);++c.counterCalls;break;
     case 50:{const bool rollover=c.monthPart&&*c.monthPart==15;
         result=originalBuildingCycleTailWithAnnualStep(c,city.annualOffers,city.scenarioMessages?&*city.scenarioMessages:nullptr,
-            city.process.annualDemandResponseMode);
+            city.process.annualDemandResponseMode,city.activeGoals?&*city.activeGoals:nullptr,&city.goalCompletionObserved);
         if(result==OriginalBuildingUpdateBlocker::None&&rollover)originalCombinedRebuildKilnReservations(c);break;}
     default:break;
     }

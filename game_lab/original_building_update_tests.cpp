@@ -60,6 +60,18 @@ void refusedTail(OriginalBuildingUpdateContext c,OriginalBuildingUpdateBlocker e
     need(originalBuildingCycleTailStep(c)==expected&&tailSnapshot(c)==before,"retry of refused tail has no cumulative health/date/expiry effects");
 }
 void cycleTailTransactions(){
+    {std::vector<uint8_t> data(3355);const auto word=[&](unsigned v){data.push_back(uint8_t(v));data.push_back(uint8_t(v>>8));};
+        const auto dword=[&](uint32_t v){for(unsigned n=0;n<4;++n)data.push_back(uint8_t(v>>(8*n)));};
+        const auto goal=[&](const char* name,unsigned selector,unsigned target,unsigned current){
+            const std::string s(name);word(0xffff);word(0);word(unsigned(s.size()));data.insert(data.end(),s.begin(),s.end());
+            word(1);dword(0);word(1);dword(selector);dword(target);dword(current);};
+        word(1);dword(2);goal("cHousingGoal",7,600,617);goal("cYearlyProductionGoal",25,1200,800);
+        for(unsigned n=1;n<10;++n){word(1);dword(0);}
+        const auto parsed=originalSavedActiveGoals(data);
+        need(parsed&&parsed->size()==2&&parsed->at(0).selector==7&&parsed->at(0).target==600&&parsed->at(0).current==617&&
+             parsed->at(1).kind==OriginalScenarioGoal::Kind::YearlyProduction&&parsed->at(1).selector==25&&parsed->at(1).current==800,
+             "active scenario goals restore their saved selectors and progress");
+        data.resize(3361);need(!originalSavedActiveGoals(data),"truncated active goal list is withheld");}
     {auto ripe=field(194,9625,0x8040);ripe.inputs.primaryFigure=2;
         auto other=field(196,4321,0x8000);other.building.slot=8;other.inputs.identity=8;
         auto c=context(OriginalBuildingUpdateScope::AdmittedTicks);
