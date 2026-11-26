@@ -1360,8 +1360,8 @@ inline std::optional<unsigned> originalFigureStorageWithdraw(OriginalFigureBuild
     }
     return wanted;
 }
-// Transfer contract: nullopt rejects before writes; otherwise the returned
-// accepted count equals the committed bay/pool delta, including a partial fit.
+// Transfer contract: nullopt rejects before writes. Physical exhaustion can
+// return zero after writing a partial prefix (5D4FFA -> 5D5065).
 // Warehouse7BE1BC+154=5D4E80: policy gate, then fullest compatible bay
 // (first tie) one unit at a time. +284=5D5080 credits each attempted unit;
 // 5D2790 assigns identity and clamps to capacity. Existing scene selector
@@ -1384,7 +1384,7 @@ inline std::optional<unsigned> originalFigureWarehouseDeliver(OriginalFigureBuil
     for(unsigned n=0;n<wanted;++n){size_t selected=b.storage->size();int maximum=-1;
         for(size_t k=0;k<b.storage->size();++k){const auto& c=b.storage->at(k);
             if(((c.resource==0&&c.amount==0)||c.resource==resource)&&c.amount<c.capacity&&int(c.amount)>maximum){maximum=int(c.amount);selected=k;}}
-        if(selected==b.storage->size())return n; //Physical shortage retains only this accepted prefix.
+        if(selected==b.storage->size())return 0; //5D5065: prior bay/pool writes remain.
         auto& c=b.storage->at(selected);
         if(b.type!=0x3a)++goods.warehouse[resource];
         else if(policy.trade[resource]==7)++goods.trade7[resource];else if(policy.trade[resource]==5)++goods.trade5[resource];

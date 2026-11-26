@@ -1627,8 +1627,8 @@ void authored(){
             "Mill food delivery uses fullest-bay acceptance and the common warehouse accounting callback");
         need(originalFigureWarehouseDeliver(mill,18,100,goods)==0&&mill.storage->at(1).amount==0,
             "Mill virtual154 rejects nonfood before common storage acceptance");
-        { // The return count is an ownership transfer, not merely a success flag.
-        // Mixed other-resource bays exhaust physical space before policy headroom.
+        { // Physical exhaustion returns zero even after committing a prefix.
+        // Policy-limited delivery reports the committed amount when it fits.
         size_t transferCases=0;
         const auto stockOf=[](const OriginalFigureBuildingLink& b,unsigned r){unsigned n=0;
             for(const auto& bay:*b.storage)if(bay.resource==r)n+=bay.amount;return n;};
@@ -1643,18 +1643,23 @@ void authored(){
                     OriginalFigureGoodsServices g;g.policies.resize(1);g.policies[0].trade[resource]=uint8_t(mode);
                     const unsigned before=stockOf(b,resource);g.policies[0].limit[resource]=int32_t(before+policyRoom);
                     g.warehouse[resource]=g.trade5[resource]=g.trade7[resource]=before;
-                    const unsigned expected=std::min(cargo,std::min(space,policyRoom));
+                    const unsigned wanted=std::min(cargo,policyRoom);
+                    const unsigned expected=std::min(wanted,space);
+                    const unsigned reported=wanted>space?0:wanted;
                     const auto accepted=originalFigureWarehouseDeliver(b,resource,cargo,g);++transferCases;
-                    need(accepted==expected&&stockOf(b,resource)==before+expected&&cargo-*accepted+stockOf(b,resource)==cargo+before,
-                        "physical and policy partial acceptance preserves stock plus retained live cargo");
+                    need(accepted==reported&&stockOf(b,resource)==before+expected,
+                        "physical exhaustion returns zero after writes; policy-limited fit reports its prefix");
                     need(g.warehouse[resource]==before+(kind!=58?expected:0)&&
                         g.trade5[resource]==before+(kind==58&&mode==5?expected:0)&&
                         g.trade7[resource]==before+(kind==58&&mode==7?expected:0),
                         "exact accepted prefix credits only the owning warehouse or trade-mode pool");
-                    const unsigned repeatExpected=std::min(cargo-expected,std::min(space-expected,policyRoom-expected));
-                    const auto repeated=originalFigureWarehouseDeliver(b,resource,cargo-expected,g);
-                    need(repeated==repeatExpected&&stockOf(b,resource)==before+expected+repeatExpected,
-                        "retry retains exact residual cargo and cannot duplicate a previously accepted prefix");
+                    const unsigned retryCargo=cargo-reported;
+                    const unsigned retryWanted=std::min(retryCargo,policyRoom-expected);
+                    const unsigned repeatExpected=std::min(retryWanted,space-expected);
+                    const unsigned retryReported=retryWanted>space-expected?0:retryWanted;
+                    const auto repeated=originalFigureWarehouseDeliver(b,resource,retryCargo,g);
+                    need(repeated==retryReported&&stockOf(b,resource)==before+expected+repeatExpected,
+                        "retry follows reported remainder while retaining earlier writes");
                 }
         }
         for(const unsigned kind:{54u,58u})for(const unsigned mode:{0u,5u,7u})for(const bool clear:{false,true})
@@ -1705,10 +1710,10 @@ void authored(){
             partialMill.buildings->at(9).storage->back()={1,399,400};partialMill.goods->warehouse[1]=399;
             delivery.movementMode=1;partialMill.figures.at(delivery.slot)=delivery;
             const auto millRemainder=originalFigureFirstUpdate(delivery,millRefs,&partialMill,0x40);
-            need(millRemainder.state&&millRemainder.state->amount==99&&millRemainder.state->action==6&&
+            need(millRemainder.state&&millRemainder.state->amount==100&&millRemainder.state->action==6&&
                 millRemainder.buildings->at(9).storage->back().amount==400&&millRemainder.goods->warehouse[1]==400&&
                 millRemainder.buildings->at(9).incomingFigures==0&&millRemainder.buildings->at(9).incomingAmount==0,
-                "Mill physical partial fit preserves remaining cargo and releases original incoming reservation exactly once");}
+                "Mill physical exhaustion reports zero after writing and releases the reservation");}
         OriginalFigureUpdateContext context;context.cropBase=0;context.goods=goods;context.goods->storageSearch=std::array<uint8_t,36>{};
         context.goods->industrySearch=std::array<uint8_t,36>{};context.goods->godGate=0;context.buildings.emplace();
         context.services.emplace();context.services->directions.assign(500000,0);
@@ -2229,10 +2234,10 @@ void authored(){
             partialB.storage=std::vector<OriginalStorageCompartment>(8,{24,400,400});partialB.storage->back()={18,399,400};
             partial.goods->warehouse[18]=399;
             const auto partialDelivery=originalFigureFirstUpdate(delivery,refs,&partial,0xc0);
-            need(partialDelivery.state&&partialDelivery.state->amount==2&&partialDelivery.state->action==6&&
+            need(partialDelivery.state&&partialDelivery.state->amount==3&&partialDelivery.state->action==6&&
                 partialDelivery.buildings->at(8).storage->back().amount==400&&partialDelivery.goods->warehouse[18]==400&&
-                partialDelivery.state->amount+partialDelivery.goods->warehouse[18]==delivery.amount+partial.goods->warehouse[18],
-                "type19 publishes physically partial acceptance with conserved live cargo and Goods");
+                partialDelivery.state->amount==delivery.amount,
+                "type19 retains cargo when physical exhaustion reports zero after a write");
             const auto missingImage=originalFigureFirstUpdate(delivery,{},&partial,0xc0);
             need(!missingImage.state&&!missingImage.goods&&!missingImage.buildings&&partial.goods->warehouse[18]==399&&
                 partial.buildings->at(8).storage->back().amount==399&&partial.figures.at(delivery.slot).amount==3,
@@ -2299,10 +2304,10 @@ void authored(){
             partialReturn.goods->warehouse[18]=399;
             const auto partialAccepted=originalFigureFirstUpdate(returned,refs,&partialReturn,0xc0);
             need(partialAccepted.state&&partialAccepted.state->alive==1&&partialAccepted.state->action==6&&
-                partialAccepted.state->amount==2&&partialAccepted.state->watchCoverage==3&&partialAccepted.state->routePhase==1&&partialAccepted.state->counter==0&&
+                partialAccepted.state->amount==3&&partialAccepted.state->watchCoverage==3&&partialAccepted.state->routePhase==1&&partialAccepted.state->counter==0&&
                 partialAccepted.buildings->at(8).storage->back().amount==400&&partialAccepted.goods->warehouse[18]==400&&
                 partialReturn.buildings->at(8).storage->back().amount==399&&partialReturn.figures.at(returned.slot).amount==3,
-                "type22 partial home acceptance keeps the remainder and returns to search on a private candidate");
+                "type22 physical exhaustion retains cargo and returns to search after a partial write");
             const auto accepted=originalFigureFirstUpdate(returned,refs,&context,0xc0);
             need(accepted.state&&accepted.state->alive==2&&accepted.state->amount==0&&
                 accepted.buildings->at(8).storage->at(2).amount==3,
@@ -2338,11 +2343,11 @@ void authored(){
                 retry.goods->industrySearch->fill(1);retry.goods->storageSearch->fill(1);
                 auto partial=traded;partial.resource=18;retry.figures[partial.slot]=partial;
                 const auto continued=originalFigureFirstUpdate(partial,refs,&retry,0xc0);
-                need(continued.state&&continued.state->alive==1&&continued.state->action==6&&continued.state->amount==2&&
+                need(continued.state&&continued.state->alive==1&&continued.state->action==6&&continued.state->amount==3&&
                     continued.state->counter==0&&continued.state->watchCoverage==1&&continued.state->delivery==0&&
                     continued.buildings->at(9).storage->back().amount==400&&continued.goods->trade7[18]==400&&
                     retry.buildings->at(9).storage->back().amount==399,
-                    "type21 partial station return commits accepted prefix and retains remainder when no destination qualifies");}
+                    "type21 station exhaustion writes a prefix but reports zero to the returning cart");}
             {auto routed=context;routed.stationPartialReturnHypothesis=true;auto figure=traded;figure.movementMode=3;
                 auto& destination=routed.buildings->at(9);destination.roadAccess=1;destination.roadX=figure.x;destination.roadY=figure.y;
                 const auto chosen=originalFigureGoodsRoute(figure,routed,{9});

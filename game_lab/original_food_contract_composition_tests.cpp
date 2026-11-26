@@ -97,7 +97,7 @@ void carrierToStorage(){
     Arrival partial;partial.context.cropBase=0;partial.context.services.emplace();partial.context.services->directions.assign(500000,0);
     partial.context.goods->storageSearch=std::array<uint8_t,36>{};partial.context.goods->industrySearch=std::array<uint8_t,36>{};partial.context.goods->godGate=0;partial.context.goods->unavailable[4]=1;
     auto& mill=partial.context.buildings->at(12);mill.storage=std::vector<OriginalStorageCompartment>(8,{2,400,400});mill.storage->back()={4,399,400};partial.context.goods->warehouse[4]=399;partial.actor.movementMode=1;
-    const auto limited=partial.update();require(limited.state&&limited.state->amount==99&&limited.state->action==6&&stock(limited.buildings->at(12),4)==400,"one-unit physical capacity retains99 cargo rather than deleting it");
+    const auto limited=partial.update();require(limited.state&&limited.state->amount==100&&limited.state->action==6&&stock(limited.buildings->at(12),4)==400,"physical exhaustion retains all cargo despite writing one unit");
     require(limited.goods->warehouse[4]==400&&limited.buildings->at(12).incomingAmount==0&&limited.buildings->at(12).incomingFigures==0,"partial fit accounts one actual unit while releasing original reservation");
     Arrival late;const auto lateOld=contextSnapshot(late.context);const auto bad=late.update(true);
     require(!bad.state&&!bad.buildings&&!bad.goods&&contextSnapshot(late.context)==lateOld,"missing image rejects without exposing computed delivery prefixes");
@@ -106,8 +106,8 @@ void carrierToStorage(){
 void limitedStorageProtocols(){
     ++groups;for(unsigned kind:{53u,54u})for(unsigned room:{0u,1u,99u,100u}){
         auto b=storage(kind);auto g=goods();b.storage=std::vector<OriginalStorageCompartment>(8,{2,400,400});b.storage->back()={4,400-room,400};g.warehouse[4]=400-room;
-        const auto accepted=originalFigureWarehouseDeliver(b,4,100,g);require(accepted&&*accepted==room,"bounded storage returns actual acceptance, including physical shortage");
-        require(stock(b,4)==400&&g.warehouse[4]==400,"every accepted unit is physically and statistically credited once");
+        const auto accepted=originalFigureWarehouseDeliver(b,4,100,g);require(accepted&&*accepted==(room==100?100u:0u),"physical exhaustion reports zero even after partial writes");
+        require(stock(b,4)==400&&g.warehouse[4]==400,"the physical bay and Goods pool retain each written unit");
     }
     auto b=storage(54);auto g=goods();g.policies[0].limit[4]=7;require(originalFigureWarehouseDeliver(b,4,100,g)==7&&stock(b,4)==7&&g.warehouse[4]==7,"policy-limited reception agrees with Goods");
     const auto remainder=originalFigureStorageWithdraw(b,4,10,true,g);require(remainder==3&&stock(b,4)==0&&g.warehouse[4]==0,"withdraw returns unfulfilled remainder, not acceptance");
