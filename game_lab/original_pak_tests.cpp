@@ -1,5 +1,6 @@
 #include "original_pak.hpp"
 #include "original_campaign.hpp"
+#include "original_campaign_figures.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -27,6 +28,13 @@ using namespace game_lab;
 }
 int main(){try{
  const Bytes a{'s','e','t'},b{'e','m','p'};const auto payload=city();auto bytes=pak({a,b,payload});auto result=decodeOriginalPak(bytes);
+ {Bytes map(728,0);map[696]=5;map[712]=6;OriginalFigureSavedServices rng;rng.randomFirst=123;rng.randomSecond=456;rng.allocationSerial=2700;
+  auto expected=rng;const auto phase=originalFigureRandomNext(expected)&3,frame=originalFigureRandomNext(expected)&31;
+  const auto fish=originalCampaignFishFromMap(map,84,rng);const size_t cell=(228-84)/2*229+5+228*6;
+  need(fish&&fish->figures.size()==1&&fish->figures[0].allocationSerial==2700&&fish->figures[0].allocationPhase==phase&&
+       fish->figures[0].frame==frame&&fish->figures[0].progress==20&&fish->figures[0].effectFrame==20&&fish->figures[0].effectKind==13&&fish->cellHeads[cell+229]==1&&
+       rng.randomFirst==expected.randomFirst&&*rng.allocationSerial==2701,"campaign fish consumes constructor and frame draws");
+  map[696]=84;const auto before=rng.randomFirst;need(!originalCampaignFishFromMap(map,84,rng)&&rng.randomFirst==before,"invalid fish cell preserves RNG");}
  {constexpr size_t start=4+1760+88+88+1320;Bytes empire(start+60+2+1479+16,0);empire[0]=3;empire[2]=4;
   for(unsigned i=0;i<10;++i)empire[start+6*i]=1;const size_t mission=start+60;empire[mission]=2;empire[mission+2]=6;
   const size_t marker=mission+2+1479;put(empire,marker,0x737);put(empire,marker+4,0x12345678);put(empire,marker+8,0xabcdef01);empire[marker+12]=3;empire[marker+14]=2;
