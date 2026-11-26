@@ -1,5 +1,6 @@
 #include "original_pak.hpp"
 #include "original_campaign.hpp"
+#include "original_campaign_trade.hpp"
 #include "original_campaign_figures.hpp"
 #include "original_campaign_startup.hpp"
 #include "original_campaign_fresh_city.hpp"
@@ -97,6 +98,34 @@ int main(){try{
   const size_t center=113*228+113;terrain.fertility[center]=37;
   need(originalCampaignInitializeCropQuality(terrain,2)&&terrain.gEAC3F0[center]==30&&
        terrain.gEAC3F0[center+1]==65&&terrain.gEAC3F0[center-1]==7,"crop quality initializes centered rectangle and preserves outside");}
+ { // A complete authored EmpireLoader1: two visible places, one sea route.
+  using namespace emperor::file_io::research;
+  OriginalCampaignMission m;
+  constexpr size_t lists=4+1760+88+88+1320, scenario=lists+10*6+2, marker=scenario+1479;
+  auto& e=m.empirePayload;e.resize(marker+14+2+150*263+4);e[0]=3;e[2]=4;
+  for(unsigned i=0;i<10;++i)e[lists+i*6]=1;
+  e[scenario-2]=2;e[scenario]=6;put(e,marker,0x737);e[marker+12]=3;e[marker+14]=2;
+  for(unsigned i=0;i<150;++i)e[marker+16+i*263]=9;
+  const size_t trailer=e.size();e.resize(trailer+37);e[trailer+11]=e[trailer+29]=1;e[trailer+31]=3;put(e,trailer+33,2);
+  const auto addFields=[&](const auto& fields){for(const auto& f:fields)e.resize(e.size()+f.bytes);};
+  for(unsigned i=0;i<2;++i){e.insert(e.end(),{2,0});for(const auto& f:empire2_fields){
+    const size_t field=e.size();e.resize(field+f.bytes);
+    if(f.receiver_offset==4||f.receiver_offset==5)e[field]=1;
+    if(f.receiver_offset==28)e[field]=uint8_t(i);}}
+  for(unsigned i=0;i<22;++i){e.insert(e.end(),{15,0});addFields(empire_grid15_pre);
+    for(unsigned j=0;j<22;++j){e.insert(e.end(),{5,0});addFields(empire_grid_child5_fields);}addFields(empire_grid15_post);}
+  append(e,0);append(e,0x818);e.resize(e.size()+0x2260);const size_t routes=e.size();
+  e.resize(routes+232*0x144+0x94);auto* r=e.data()+routes+0x144;r[0x13e]=1;r[0x140]=r[0x141]=2;r[0x142]=1;
+  m.mapPayload.resize(56+1479);m.mapPayload[56]=6;m.scenario.resize(1479);m.scenario[0]=6;
+  m.scenario[1375+2]=2;m.scenario[1413+2]=12;m.faction=1;
+  OriginalBuildingUpdateContext::Trade old;old.partners[0].alive=1;old.partners[0].reserves[4]=4;old.partners[0].traders[1]=71;
+  for(auto& partner:old.partners)partner.relations[1].state=1;
+  old.partners[1].faction=1;old.partners[1].kind=2;old.partners[1].enabled=1;
+  const auto next=originalCampaignTradeStart(m,old,2);
+  need(next&&next->production[2]&&next->trade.partners[1].quota[2]==12&&next->trade.partners[1].kind==0&&
+       next->trade.partners[0].kind==2&&next->trade.partners[0].sea&&next->trade.partners[0].reserves[0]==12&&
+       next->trade.partners[0].traders[1]==0&&old.partners[0].traders[1]==71,"campaign trade carries the old grid and applies the new mission");
+  e.pop_back();need(!originalCampaignTradeStart(m,old,2),"truncated route table fails before city publication");}
  {constexpr size_t scenario=1479,events=2+150*263+4,start=4688;Bytes settings(start+10*(scenario+events)+27374,0);
   settings[0]=16;for(unsigned i=0;i<10;++i){const size_t p=start+i*(scenario+events);settings[p]=6;settings[p+scenario]=2;
    for(unsigned k=0;k<150;++k)settings[p+scenario+2+k*263]=9;}
