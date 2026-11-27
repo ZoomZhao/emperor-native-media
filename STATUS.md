@@ -15,7 +15,7 @@ Published references reproduced 30/30 SAVs, ordered inputs and sampled clocks in
 
 **Zoom3 at N=9792.** The recorded source replay matches all 101,713 scored comparisons at the victory panel. On update 9619 warehouse 472 fills its last compatible bay and supplier 1148 retains all 300 units. Skipping the city draw on the victory frame restores the figure links. Default replay also passes N=9792, with earlier mismatches at the four preceding checkpoints. Two diplomatic values and one event byte differ outside the score in both modes. The original intermediate trace is queued to confirm the delivery and draw order.
 
-The combined real-data test still fails its N=22 aggregate fixture. Across all 72 source/horizon rows the before-and-after Release results agree, including 184 placed figures against the fixture’s 183 at N=22. The separate source-2 clock refusal remains at update 32.
+**Milestone checks.** The N=9792 gate passed 6/6 in Release and UBSan. Session goldens and the frozen world-format checks passed in both builds. Of 66 check commands, 56 exited successfully, including the input test whose live-window portion skipped for missing UI permissions. Four combined-scene runs failed the existing N=22 fixture. Before and after the fixes, both clock configurations and both builds agree on all 72 source/horizon rows. Six legacy runs require the unavailable `Save/2026102301` fixture directory. All 1,485 owned input files retained their original hashes, sizes and modification times.
 
 <details>
 <summary>Open hypotheses and verification</summary>
