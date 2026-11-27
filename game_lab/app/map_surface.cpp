@@ -300,13 +300,15 @@ bool AppMapSurface::restoreCityCheckpoint(const CityCheckpoint& checkpoint,uint6
     }catch(const std::exception&){return false;}
 }
 
-bool AppMapSurface::prepareBoundCityPlayback(const OriginalWorldBoundSource& source,const OriginalWorldPolicy& policy,const AppCitySessionState& session,bool replay,const OriginalCombinedProcessInputs* played){
+bool AppMapSurface::prepareBoundCityPlayback(const OriginalWorldBoundSource& source,const OriginalWorldPolicy& policy,const AppCitySessionState& session,bool replay,const OriginalCombinedProcessInputs* played,bool loadGroundHypothesis){
     try{
         std::string error;if(source.binding.legacyRevision!=source.save.snapshotRevision||source.binding.payloadDigest!=originalWorldDigest(source.payload.data(),source.payload.size())||!verifyOriginalWorldBinding(root_,source.binding,error)){error_=error.empty()?"world_source_context_mismatch":error;return false;}
         AppMapSurface candidate(root_,spriteCache_);candidate.publicationProbe_=publicationProbe_;
-        if(!candidate.prepareCityPlaybackCandidate(source.save,source.payload,played?*played:policy.initial,&session,replay,false)){error_=candidate.error_;return false;}
+        if(!candidate.prepareCityPlaybackCandidate(source.save,source.payload,played?*played:policy.initial,&session,replay,loadGroundHypothesis)){error_=candidate.error_;return false;}
         if(!verifyOriginalWorldBinding(root_,source.binding,error)){error_=error;return false;}
-        candidate.playback_->worldSource=source.binding;candidate.playback_->worldPolicy=policy;
+        if(source.checkpointEligible){
+            candidate.playback_->worldSource=source.binding;candidate.playback_->worldPolicy=policy;
+        }
         if(publicationProbe_)publicationProbe_("bound_source_prepared");swapPrepared(candidate);error_.clear();return true;
     }catch(const std::exception& e){error_=e.what();return false;}
 }
@@ -586,6 +588,19 @@ bool AppMapSurface::replayCityCashGift(unsigned eventSlot,bool permit){
     if(!playback_||!playback_->chained||playback_->recordReplay||playback_->worldRevision==UINT64_MAX)return false;
     if(!originalCombinedReplayCashGift(playback_->chainCombined,eventSlot,permit))return false;
     ++playback_->worldRevision;return true;
+}
+bool AppMapSurface::canSaveWorldCheckpoint() const {
+    return playback_ && playback_->worldSource && playback_->worldPolicy && pendingCampaignChoice()==AppCampaignChoice::None;
+}
+AppCampaignChoice AppMapSurface::pendingCampaignChoice() const {
+    if (!playback_ || !playback_->campaign || !playback_->chained ||
+        !playback_->chainCombined.goalCompletionObserved) return AppCampaignChoice::None;
+    return playback_->victoryProceeded ? AppCampaignChoice::EnterCity : AppCampaignChoice::Proceed;
+}
+std::optional<AppCampaignCityView> AppMapSurface::campaignCityView() const {
+    if (!playback_ || !playback_->campaign) return std::nullopt;
+    const auto& campaign = *playback_->campaign;
+    return AppCampaignCityView{campaign.relativePath, campaign.currentMission, terrain_, playback_->buildings};
 }
 bool AppMapSurface::proceedCampaignVictory(bool allowHypothesis){
     if(!allowHypothesis||!playback_||!playback_->chained||!playback_->campaign||playback_->victoryProceeded||

@@ -7,7 +7,14 @@ REPO_ROOT=$(CDPATH= cd -- "$LAB_ROOT/.." && pwd)
 BUILD_DIR="${EMPEROR_BUILD_DIR:-$LAB_ROOT/build}"
 case "$BUILD_DIR" in /*) ;; *) echo "EMPEROR_BUILD_DIR must be absolute" >&2; exit 2 ;; esac
 APP_BUNDLE="$BUILD_DIR/EmperorApp.app"
-if [ -e "$APP_BUNDLE" ]; then echo "Use a fresh build directory; bundle already exists" >&2; exit 2; fi
+MAIN_SOURCE="$APP_ROOT/main.mm"
+BINARY="$BUILD_DIR/EmperorApp.bin"
+if [ "${1:-}" = "--campaign-window-test" ]; then
+    shift
+    if [ -z "${EMPEROR_GAMEDATA_ROOT:-}" ]; then echo "SKIP: EMPEROR_GAMEDATA_ROOT unset"; exit 0; fi
+    MAIN_SOURCE="$APP_ROOT/campaign_window_tests.mm"
+    BINARY="$BUILD_DIR/campaign-window-tests"
+elif [ -e "$APP_BUNDLE" ]; then echo "Use a fresh build directory; bundle already exists" >&2; exit 2; fi
 
 mkdir -p "$BUILD_DIR"
 
@@ -15,7 +22,7 @@ echo "Compiling EmperorApp binary..."
 /usr/bin/clang++ -std=c++17 -fobjc-arc -fno-modules -O2 -mmacosx-version-min=15.0 \
     -Wall -Wextra -Werror \
     -I"$REPO_ROOT" -I"$REPO_ROOT/media_demo" -I"$REPO_ROOT/file_io/include" \
-    "$APP_ROOT/main.mm" "$APP_ROOT/native_metal_display.mm" "$LAB_ROOT/metal_scene_renderer/metal_scene_renderer.mm" "$APP_ROOT/av_audio_backend.mm" "$APP_ROOT/map_surface.cpp" "$APP_ROOT/map_surface_preview.cpp" "$APP_ROOT/city_playback.cpp" \
+    "$MAIN_SOURCE" "$APP_ROOT/native_metal_display.mm" "$LAB_ROOT/metal_scene_renderer/metal_scene_renderer.mm" "$APP_ROOT/av_audio_backend.mm" "$APP_ROOT/map_surface.cpp" "$APP_ROOT/map_surface_preview.cpp" "$APP_ROOT/city_playback.cpp" \
     "$LAB_ROOT/map_reference.cpp" "$LAB_ROOT/original_terrain.cpp" "$LAB_ROOT/original_ground.cpp" \
     "$LAB_ROOT/app_media.cpp" "$LAB_ROOT/app_pak.cpp" "$LAB_ROOT/original_pak.cpp" "$LAB_ROOT/original_save.cpp" "$LAB_ROOT/movie_session.mm" "$LAB_ROOT/candidate_import.cpp" "$LAB_ROOT/sg3.cpp" "$LAB_ROOT/original_map.cpp" \
     "$REPO_ROOT/file_io/src/strict_zlib.cpp" "$REPO_ROOT/file_io/src/framed_reader.cpp" \
@@ -32,7 +39,11 @@ echo "Compiling EmperorApp binary..."
     -framework ImageIO -framework CoreGraphics \
     -framework Metal -framework QuartzCore \
     -lz \
-    -o "$BUILD_DIR/EmperorApp.bin"
+    -o "$BINARY"
+
+if [ "$MAIN_SOURCE" = "$APP_ROOT/campaign_window_tests.mm" ]; then
+    exec "$BINARY" "$@"
+fi
 
 echo "Packaging EmperorApp.app bundle..."
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/SelfAuthoredData"

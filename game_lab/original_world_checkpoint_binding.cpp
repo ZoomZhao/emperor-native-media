@@ -3,6 +3,7 @@
 #define ORIGINAL_WORLD_BINDING_IMPLEMENTATION
 #include "original_world_checkpoint_binding.hpp"
 #include "original_evidence_figures.hpp"
+#include "original_goal_walk.hpp"
 #include "../file_io/include/city19_goal_archive.hpp"
 #include <fcntl.h>
 #include <unistd.h>
@@ -39,15 +40,21 @@ inline std::optional<OriginalWorldFileBinding> file(const ResourceRoot& root,con
 }
 inline std::vector<std::string> resources(){std::vector<std::string> out{"Model/EmperorBuildingModels.txt","Model/EmperorFigureModels.txt","EmperorText.eng"};for(const char* name:{"China_General","China_Terrain","China_Elevation","SprAmbient","Destruction","SprMain","SprMain2","SprMain3"})for(const char* suffix:{".sg3",".555"})out.emplace_back(std::string("DATA/")+name+suffix);return out;}
 }
-inline std::optional<OriginalWorldBoundSource> bindOriginalWorldSource(const ResourceRoot& root,const std::string& relative,std::string& error){
+inline std::optional<OriginalWorldBoundSource> bindOriginalWorldSource(const ResourceRoot& root,const std::string& relative,std::string& error,bool forCityPlayback){
  if(!originalWorldRelative(relative)||relative.rfind("Save/",0)!=0||std::filesystem::path(relative).extension()!=".sav"){error="world_binding_source_path";return std::nullopt;}
  OriginalWorldBoundSource out;std::vector<uint8_t> bytes;const auto source=original_world_binding_detail::file(root,relative,error,&bytes);if(!source)return std::nullopt;
  out.save=decodeOriginalSave(bytes);const auto decoded=decodeOriginalMapContainer(bytes);
  if(out.save.status!=OriginalSaveStatus::LoadedSnapshot||!decoded.complete||!out.save.layers.figures||out.save.layers.figures->status!=OriginalFigureStatus::Complete||out.save.layers.figures->slots.size()!=2000){error="world_binding_incomplete_source";return std::nullopt;}
  emperor::file_io::research::GoalLimits limits;limits.enable_homage=limits.enable_trading=limits.enable_yearly=limits.enable_population=true;
  const auto goals=emperor::file_io::research::walk_city19_housing_goals({decoded.payload.data(),std::min(size_t(16384),decoded.payload.size())},limits);
- if(goals.completed_members!=10||goals.pending.present){error="world_binding_goal_prefix";return std::nullopt;}
- const auto pool=evidenceFigurePrefix(decoded.payload,out.save.buildings.tableEnd,out.save.terrainOffset,goals.cache.size()+4000+out.save.buildings.declaredClasses);
+ size_t goalCache=goals.cache.size();
+ if(goals.completed_members!=10||goals.pending.present){
+     // The frozen checkpoint reader admits fewer goal types than SAV19 playback.
+     const auto walked=forCityPlayback?originalWalkGoalLists(decoded.payload,3355):std::nullopt;
+     if(!walked){error="world_binding_goal_prefix";return std::nullopt;}
+     goalCache=walked->cacheEntries;out.checkpointEligible=false;
+ }
+ const auto pool=evidenceFigurePrefix(decoded.payload,out.save.buildings.tableEnd,out.save.terrainOffset,goalCache+4000+out.save.buildings.declaredClasses);
  if(!pool.complete||pool.completed!=2000){error="world_binding_unknown_fsa_or_class";return std::nullopt;}
  out.binding.source=*source;out.binding.legacyRevision=out.save.snapshotRevision;out.payload=decoded.payload;out.binding.payloadDigest=originalWorldDigest(out.payload.data(),out.payload.size());out.save.readStable=true;
  for(const auto& name:original_world_binding_detail::resources()){const auto item=original_world_binding_detail::file(root,name,error);if(!item)return std::nullopt;out.binding.resources.push_back(*item);}error.clear();return out;

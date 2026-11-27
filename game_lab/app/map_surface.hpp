@@ -49,6 +49,14 @@ struct AppSurfacePreviewResult {
 // replaces saved city state but never reinitializes these values. CRT seed is
 // supplied once by the App; no unresolved event/scheduler field lives here.
 
+enum class AppCampaignChoice { None, Proceed, EnterCity };
+struct AppCampaignCityView {
+    const std::string& package;
+    unsigned mission;
+    const OriginalMapTerrain& terrain;
+    const OriginalBuildingProfile& buildings;
+};
+
 struct AppCityTimelineStep {
     bool complete=false;
     unsigned updates=0;
@@ -86,7 +94,7 @@ public:
     // normal-mode load hypothesis can run without being recorded as recovered
     // original input (a present event gate in a non-experimental snapshot is a
     // policy promotion).
-    bool prepareBoundCityPlayback(const OriginalWorldBoundSource&,const OriginalWorldPolicy& recorded,const AppCitySessionState&,bool replay=false,const OriginalCombinedProcessInputs* played=nullptr);
+    bool prepareBoundCityPlayback(const OriginalWorldBoundSource&,const OriginalWorldPolicy& recorded,const AppCitySessionState&,bool replay=false,const OriginalCombinedProcessInputs* played=nullptr,bool loadGroundHypothesis=false);
     std::optional<OriginalWorldSnapshot> worldSnapshot(std::string& error)const;
     bool restoreWorldSnapshot(const OriginalWorldSnapshot&,std::string& error);
     uint64_t worldRevision()const;
@@ -114,6 +122,10 @@ public:
     std::optional<AppCityTributeFinances> cityTributeFinances() const;
     AppCityTributeResult respondCityNotification(AppCityTributeId,AppCityTributeDecision);
     bool replayCityCashGift(unsigned eventSlot,bool permit);
+    bool canSaveWorldCheckpoint() const;
+    AppCampaignChoice pendingCampaignChoice() const;
+    // Valid until the next playback mutation.
+    std::optional<AppCampaignCityView> campaignCityView() const;
     bool proceedCampaignVictory(bool allowHypothesis);
     bool startNextCampaignCity(uint32_t missionClock,bool allowHypothesis);
     std::optional<AppCitySessionState> cityPlaybackSession() const;
