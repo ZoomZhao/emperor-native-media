@@ -1001,10 +1001,10 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
             if(c.farmerClockCursor!=c.farmerClockReads->size()){out.refusal="farmer_clock_observation_count";return out;}
             c.farmerClockReads.reset();c.farmerClockCursor=0;}
         if(city&&city->buildingContext)city->buildingContext->farmerClockSample={};
-        // HYPOTHESIS(victory-skips-city-draw): 561582 selects the victory
-        // panel during the update. After the ordered figure pass, 5371F0
-        // dispatches mode 66 to the panel. City drawing would advance building
-        // phases and rewrite the figure links that the panel checkpoint saves.
+        // At zoom3 N=9792 the ordered figure pass precedes the mode-66 panel
+        // branch. Neither city figure drawing nor cell sorting runs before
+        // the checkpoint poll. HYPOTHESIS(victory-skips-city-draw) extends
+        // this ordering to other frames that first observe goal completion.
         if(city && city->goalCompletionObserved && !goalsPreviouslyComplete){
             ++out.frames;
             continue;
