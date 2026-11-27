@@ -17,21 +17,48 @@ import subprocess
 # These runtime fields postdate the frozen world wire format. They are not
 # encoded or restored; adding them requires a separately reviewed wire version.
 UNCOVERED = {
-    'OriginalFigure': 'traderTransactionMode traderTransactionTimer traderSold traderLedgerIndex',
+    'OriginalFigure': (
+        'traderTransactionMode traderTransactionTimer traderSold traderLedgerIndex marketPickupCount '
+        'marketPickupSources marketPickupAmounts'),
     'OriginalFigureSavedServices': 'traderLedgers',
-    'OriginalFigureBuildingLink': 'stallSupplier traderPriceBonus',
+    'OriginalFigurePopulation': 'rehousedExcess',
+    'OriginalFigureBuildingLink::CropDelivery': 'progress monthly harvestYield',
+    'OriginalBuildingFormation': 'animalCenter',
+    'OriginalBuildingUpdateContext::DisasterServices': 'destroyedSlotUnreservedHypothesis',
+    'OriginalCombinedState': 'activeGoals goalCompletionObserved',
+    'OriginalFigureBuildingLink': (
+        'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade'),
     'OriginalFigureStoragePolicy': 'tradeCursor',
-    'OriginalFigureUpdateContext': 'tradeBridge wellRankedReturn traderStationGoodsHypothesis stallFoodPickupEmptyHypothesis traderScenarioNetworkMode',
+    'OriginalFigureUpdateContext': (
+        'tradeBridge wellRankedReturn traderStationGoodsHypothesis stallFoodPickupEmptyHypothesis '
+        'traderScenarioNetworkMode harvestProductionDelta house6RoadVirtualHypothesis '
+        'flameSpeed3EligibleHypothesis animalRegistry traderExportLimitHypothesis '
+        'stationPartialReturnHypothesis stallParents marketClockReads marketClockCursor '
+        'marketClockSample'),
     'OriginalBuildingUpdateInputs': 'sentimentFoodDelay sentimentBuildingWeight',
     # Accounting::Buckets is a single omitted optional containing all of these
     # current and previous-year ledger values, including scratch/reset words.
     'OriginalBuildingUpdateContext::Accounting': 'buckets',
-    'OriginalBuildingUpdateContext::Labor': 'sentimentReached350 previousSentiment monthlyFoodConsumed debtMonths monthlyTimerActive monthlyTimerRemaining sentimentTaxable sentimentShortages sentimentReason sentimentHouseRating sentimentBuildingPercent sentimentNoticeDirty',
+    'OriginalBuildingUpdateContext::Labor': (
+        'sentimentReached350 previousSentiment monthlyFoodConsumed debtMonths monthlyTimerActive '
+        'monthlyTimerRemaining sentimentTaxable sentimentShortages sentimentReason sentimentHouseRating '
+        'sentimentBuildingPercent sentimentNoticeDirty sentimentEventAdjustment'),
     'OriginalBuildingUpdateContext::Trade::Partner::Relation': 'price previousPrice',
     'OriginalBuildingUpdateContext::Trade::Partner': 'quotaUsed basePrice',
     'OriginalBuildingUpdateContext::CycleTail': 'populationHistory healthHighPopulation healthHerbalistPopulation healthScratch11392 healthScratch12067 monthlyProduction previousMonthArrivals monthlyStatistics annualUiFlag annualManagerFlag annualHouseRegistryFlag annualHousePopulation annualElitePopulation',
-    'OriginalBuildingUpdateContext': 'freshFigureHeapZero farmerClockReads farmerClockCursor serviceCombinedRating monthlyRolloverHypotheses partnerEventHypotheses landTraderDispatch scenarioPartnerConflict previousYearProduction sentimentHypotheses sentimentTaxTable scenarioMonthCounter',
-    'OriginalCombinedProcessInputs': 'freshFigureHeapZero animalSpawnMissHypothesis singleMillFoodHypothesis stationCargoDeniedHypothesis stallFoodPickupEmptyHypothesis wellRankedReturn sentimentHypotheses partnerEventHypotheses landTraderDispatch monthlyRolloverHypotheses savedFlameAnimationFromCell savedRuinRoadIdentity',
+    'OriginalBuildingUpdateContext': (
+        'freshFigureHeapZero farmerClockReads farmerClockCursor serviceCombinedRating '
+        'monthlyRolloverHypotheses partnerEventHypotheses landTraderDispatch scenarioPartnerConflict '
+        'previousYearProduction sentimentHypotheses sentimentTaxTable scenarioMonthCounter '
+        'inactiveHouseRegistryHypothesis farmerClockSample stationNetworkMode harvestFestivalDeity '
+        'harvestYieldHostRounding'),
+    'OriginalCombinedProcessInputs': (
+        'freshFigureHeapZero animalSpawnMissHypothesis singleMillFoodHypothesis '
+        'stationCargoDeniedHypothesis stallFoodPickupEmptyHypothesis wellRankedReturn '
+        'sentimentHypotheses partnerEventHypotheses landTraderDispatch monthlyRolloverHypotheses '
+        'savedFlameAnimationFromCell savedRuinRoadIdentity animalRegistryOrderHypothesis '
+        'house6RoadVirtualHypothesis traderExportLimitHypothesis stationPartialReturnHypothesis '
+        'destroyedSlotUnreservedHypothesis inactiveHouseRegistryHypothesis'),
 }
 
 UNCOVERED_ANNUAL_FINANCE = (
