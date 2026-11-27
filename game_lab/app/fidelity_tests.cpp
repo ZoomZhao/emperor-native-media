@@ -464,12 +464,13 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
         std::string choiceRefusal;auto remainingMissionClocks=missionClocks;
         for(unsigned n=1;n<=*distance;++n){const unsigned observed=n+offset;const auto* clocks=farmerClocks?&farmerClocks->operator[](observed):nullptr;
             const auto* market=marketClocks?&marketClocks->operator[](observed):nullptr;
-            std::vector<unsigned> expiring;std::vector<uint8_t> priorEventTypes;
+            std::vector<unsigned> expiring,cityStatus;std::vector<uint8_t> priorEventTypes;
             const auto* prior=surface.cityPlaybackState();
             if(prior&&prior->phase==50&&prior->buildingContext&&prior->buildingContext->monthPart&&
                *prior->buildingContext->monthPart==15&&prior->scenarioMessages){
                 const auto& m=*prior->scenarioMessages;
                 for(unsigned i=0;i<m.count;++i){const auto& r=m.records[i];
+                    if(r[2]==22&&r[96]==20&&!(r[40]&4))cityStatus.push_back(i);
                     if(r[2]==1&&detail::i16(r.data()+46)==1&&detail::i16(r.data()+48)==1&&r[50]==1)expiring.push_back(i);}}
             if(prior&&prior->scenarioMessages){const auto& m=*prior->scenarioMessages;
                 for(unsigned i=0;i<m.count;++i)priorEventTypes.push_back(m.records[i][2]);}
@@ -478,11 +479,16 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
             if(const auto* after=surface.cityPlaybackState();after&&after->scenarioMessages)
                 for(unsigned i=0;i<priorEventTypes.size()&&i<after->scenarioMessages->count;++i){const auto& r=after->scenarioMessages->records[i];
                     if(priorEventTypes[i]==40&&r[2]==22&&(detail::u32(r.data()+40)&0x124)==0x124)++partnerNotices;}
+            unsigned cityStatusNotices=0;
+            if(const auto* after=surface.cityPlaybackState();after&&after->scenarioMessages)
+                for(unsigned i:cityStatus){const auto& r=after->scenarioMessages->records[i];
+                    if(r[2]==22&&r[96]==20&&(r[40]&4))++cityStatusNotices;}
             unsigned expiryNotices=0;
             if(const auto* after=surface.cityPlaybackState();after&&after->scenarioMessages)
                 for(unsigned i:expiring){const auto& r=after->scenarioMessages->records[i];
                     if(detail::i16(r.data()+46)==0&&detail::i16(r.data()+48)==5&&!r[50])++expiryNotices;}
             for(const auto& choice:choices[observed]){
+                if(cityStatusNotices&&choice.label=="ok"&&choice.message==224&&choice.record==0){--cityStatusNotices;continue;}
                 if(expiryNotices&&choice.label=="ok"&&choice.message==224&&choice.record==0){--expiryNotices;continue;}
                 if(partnerNotices&&choice.label=="ok"&&choice.message==224&&choice.record==0){--partnerNotices;continue;}
                 // HYPOTHESIS(dialog-ok-no-state-effect): the observed notices
@@ -504,6 +510,7 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
                 }
                 choiceRefusal="dialog_choice_"+choice.label+"_message_"+std::to_string(choice.message)+"_record_"+std::to_string(choice.record);break;
             }
+            if(choiceRefusal.empty()&&choicePath&&cityStatusNotices)choiceRefusal="city_status_notice_choice_missing";
             if(choiceRefusal.empty()&&choicePath&&expiryNotices)choiceRefusal="request_expiry_notice_choice_missing";
             if(choiceRefusal.empty()&&choicePath&&partnerNotices)choiceRefusal="partner_notice_choice_missing";
             const auto ui=uiChoices.find(observed);
@@ -538,14 +545,31 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
         OriginalBuildingUpdateContext expectedTrade(OriginalBuildingUpdateScope::AdmittedTicks,true);
         if(calendar.trade&&late.save.layers.figures&&originalBuildingSavedCityContext(late.payload,late.save.sizeOffset,expectedTrade)&&
            originalBuildingSavedEmpireStates(late.payload,late.save.layers.figures->end,&expectedTrade)&&expectedTrade.trade){
-            size_t differences=0;for(size_t n=0;n<22;++n)for(size_t k=0;k<22;++k){
-                const auto& a=calendar.trade->partners[n].relations[k];const auto& b=expectedTrade.trade->partners[n].relations[k];
-                differences+=(a.value!=b.value)+(a.gift!=b.gift)+(a.tribute!=b.tribute)+(a.state!=b.state)+(a.previousState!=b.previousState)+(a.war!=b.war);}
-            std::cout<<" relation_differences="<<differences;}
+            size_t differences=0,valueDifferences=0;
+            for(size_t n=0;n<22;++n)for(size_t k=0;k<22;++k){
+                const auto& actual=calendar.trade->partners[n].relations[k];
+                const auto& expected=expectedTrade.trade->partners[n].relations[k];
+                auto field=[&](const char* name,int32_t a,int32_t b){
+                    if(a==b)return;
+                    if(!differences)std::cout<<" first_relation_difference="<<n<<','<<k<<','<<name<<','<<a<<','<<b;
+                    ++differences;
+                };
+                valueDifferences+=actual.value!=expected.value;
+                field("value",actual.value,expected.value);field("gift",actual.gift,expected.gift);
+                field("tribute",actual.tribute,expected.tribute);field("state",actual.state,expected.state);
+                field("previousState",actual.previousState,expected.previousState);field("war",actual.war,expected.war);
+            }
+            std::cout<<" relation_differences="<<differences<<" relation_value_differences="<<valueDifferences;
+        }
         if(city->scenarioMessages){const auto expected=originalBuildingSavedScenarioMessages(late.payload,late.save.sizeOffset);
             if(expected){size_t differences=city->scenarioMessages->count!=expected->count;
                 for(size_t i=0;i<std::min(city->scenarioMessages->count,expected->count);++i)
-                    for(size_t j=0;j<city->scenarioMessages->records[i].size();++j)differences+=city->scenarioMessages->records[i][j]!=expected->records[i][j];
+                    for(size_t j=0;j<city->scenarioMessages->records[i].size();++j){
+                        const auto a=city->scenarioMessages->records[i][j],b=expected->records[i][j];
+                        if(a==b)continue;
+                        if(!differences)std::cout<<" first_event_difference="<<i<<','<<j<<','<<unsigned(a)<<','<<unsigned(b);
+                        ++differences;
+                    }
                 std::cout<<" event_byte_differences="<<differences;}}
         if(city->phase!=late.clock.phase||!calendar.cycle||*calendar.cycle!=late.clock.cycle||
            !calendar.monthPart||*calendar.monthPart!=late.clock.monthPart||!calendar.month||*calendar.month!=late.clock.month){

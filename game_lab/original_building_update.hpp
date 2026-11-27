@@ -2585,6 +2585,28 @@ inline std::optional<OriginalBuildingScenarioMessages> originalInitializeCampaig
     auto& special=out.records[140];for(size_t pos:{58u,60u,62u,64u,66u,68u,70u,74u})word(special,pos,0);special[2]=2;
     services=std::move(next);return out;
 }
+// 49D5C0 dispatches ordinary city status changes to 4A1930. For the
+// observed unblock operation the scheduled date is checked by 4A0CE0,
+// 497990 marks completion, and 408AD0 clears the target's blocked bit.
+inline void originalBuildingMonthlyUnblockCity(OriginalBuildingUpdateContext& c,
+    OriginalBuildingScenarioMessages& messages,std::array<uint8_t,268>& record){
+    if(c.monthlyRolloverHypotheses!=true||!c.trade||!c.elapsedYears||!c.scenarioStartYears||!c.month)return;
+    if(record[96]!=20||detail::u32(record.data()+40)!=0||record[132]||
+       detail::i16(record.data()+48)!=0||detail::i16(record.data()+36)!=-1)return;
+    const int year=originalBuildingSub32(*c.elapsedYears,*c.scenarioStartYears);
+    const int month=*c.month?int(*c.month):12,eventMonth=record[3]?record[3]:12;
+    if(12*(int64_t(year)-detail::i16(record.data()+20))+month-eventMonth<0)return;
+    const int target=detail::i16(record.data()+28);
+    if(target<0||target>=int(c.trade->partners.size()))return;
+    auto& partner=c.trade->partners[size_t(target)];
+    if(!partner.alive||partner.kind!=2||partner.enabled||!(partner.blocked&4))return;
+    // HYPOTHESIS(monthly-city-unblock): the resource-permission refresh
+    // and notice history have no further represented effects for this case.
+    record[40]|=4;
+    partner.blocked&=uint8_t(~4u);
+    messages.notificationPending=true;
+    c.notificationEffects.push_back(224);
+}
 // 4AC7F4 -> 491CF0 visits non-disabled records in order before 4923A0.
 inline OriginalBuildingUpdateBlocker originalBuildingMonthlyEventCounters(
     OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages){
@@ -2593,7 +2615,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonthlyEventCounters(
     for(unsigned n=0;n<messages->count;++n){auto& r=messages->records[n];
         if(r[40]&1)continue; //447570: disabled records are not dispatched.
         const auto counter=detail::i16(r.data()+46);
-        if(r[2]==40&&counter!=1){ //4A9E65; zero-result branch is not yet bound.
+        if(r[2]==22){
+            originalBuildingMonthlyUnblockCity(c,*messages,r);
+        }else if(r[2]==40&&counter!=1){ //4A9E65; zero-result branch is not yet bound.
             const auto value=uint16_t(detail::u16(r.data()+46)-1u);
             r[46]=uint8_t(value);r[47]=uint8_t(value>>8);
         }else if(r[2]==1&&detail::i16(r.data()+4)==25&&detail::i16(r.data()+48)==5&&
@@ -2668,6 +2692,23 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonthlyGiftRearm(OriginalBu
         const int interval=std::max(1,int(detail::i16(r.data()+20)));
         const int start=originalBuildingAdd32(originalBuildingSub32(interval,*c.scenarioStartYears),*c.elapsedYears);
         word(20,start);word(22,start);word(24,-1);word(26,-1); // 4923DC..0C ->497920.
+    }
+    return OriginalBuildingUpdateBlocker::None;
+}
+// 4AC922 -> 4A5910 -> 442650 runs after an unsuccessful goal check in
+// calendar months 1 and 7. It includes every occupied empire slot.
+inline OriginalBuildingUpdateBlocker originalBuildingHalfYearRelations(OriginalBuildingUpdateContext& c){
+    if(!c.trade)return OriginalBuildingUpdateBlocker::MissingContext;
+    // HYPOTHESIS(local-relation-target): ordinary local campaign play uses
+    // the initial target 50. The alternate 5866F0 mode reads the 586710 table.
+    constexpr int target=50;
+    for(auto& partner:c.trade->partners){
+        if(!partner.alive)continue;
+        if(!c.statistics)return OriginalBuildingUpdateBlocker::MissingContext;
+        const int faction=c.statistics->currentFaction;
+        if(faction<0||faction>=22)return OriginalBuildingUpdateBlocker::InvalidState;
+        auto& value=partner.relations[size_t(faction)].value;
+        if(value!=target)value=std::clamp(value+(value<target?1:-1),0,100);
     }
     return OriginalBuildingUpdateBlocker::None;
 }
@@ -2816,12 +2857,16 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
             }
         }
         // HYPOTHESIS(rollover-scenario-events-empty): outside the supported
-        // positive goal result, 55CEE0 and 48EB90/4A5910/4FEC80 are neutral.
+        // positive goal result, the unbound 48EB90/4FEC80 services are neutral.
+        if(!goalResult&&(nextMonth==1||nextMonth==7)){
+            result=originalBuildingHalfYearRelations(c);
+            if(result!=OriginalBuildingUpdateBlocker::None)return result;
+        }
         *c.scenarioMonths=originalBuildingAdd32(*c.scenarioMonths,1);
         *c.scenarioMonthCounter=originalBuildingSignedWord(uint16_t(uint16_t(*c.scenarioMonthCounter)+1));
         if(goalResult){
-            // HYPOTHESIS(victory-resume-old-city): until mission initialization
-            // is bound, normal playback continues this city without a panel.
+            // HYPOTHESIS(victory-resume-old-city): headless runs without
+            // a choice can continue the outgoing city on subsequent updates.
             // The first boundary still follows 4AC9D3's return ordering.
             *completed=true;
             auto forecast=originalBuildingFoodForecastStep(c);if(forecast!=OriginalBuildingUpdateBlocker::None)return forecast;

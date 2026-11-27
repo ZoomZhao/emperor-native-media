@@ -231,6 +231,14 @@ void authored(){
     {
         auto annualHeap=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& annual=*annualHeap;
         annual.trade.emplace();annual.statistics.emplace();annual.statistics->currentFaction=3;annual.monthlyServices=true;
+        auto& above=annual.trade->partners[0];above.alive=1;above.relations[3].value=60;
+        auto& below=annual.trade->partners[2];below.alive=1;below.relations[3].value=45;
+        auto& atTarget=annual.trade->partners[6];atTarget.alive=1;atTarget.relations[3].value=50;
+        need(originalBuildingHalfYearRelations(annual)==OriginalBuildingUpdateBlocker::None&&
+            above.relations[3].value==59&&below.relations[3].value==46&&atTarget.relations[3].value==50&&
+            annual.trade->partners[1].relations[3].value==0&&above.relations[2].value==0,
+            "semiannual relation adjustment follows occupied slots and the current faction");
+        above.alive=below.alive=atTarget.alive=0;
         auto& own=annual.trade->partners[3];own.alive=1;own.faction=3;
         auto& ally=annual.trade->partners[5];ally.alive=1;ally.faction=5;ally.kind=2;ally.enabled=1;
         ally.relations[3].state=2;own.relations[5].state=2;
@@ -1086,6 +1094,20 @@ void authored(){
     auto heap_strictRollover=std::make_unique<OriginalBuildingUpdateContext>(rollover); auto& strictRollover=*heap_strictRollover;strictRollover.monthlyRolloverHypotheses.reset();
     need(originalBuildingCycleTailStep(strictRollover)==OriginalBuildingUpdateBlocker::MonthlyCity&&strictRollover.monthPart==15&&strictRollover.labor->yearArrivals==17,
          "strict rollover refuses and preserves its calendar");
+    {auto context=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*context;
+        c.elapsedYears=-100;c.scenarioStartYears=-103;c.month=1;c.trade.emplace();
+        auto& target=c.trade->partners[6];target.alive=1;target.kind=2;target.blocked=5;
+        OriginalBuildingScenarioMessages messages;messages.count=2;auto& r=messages.records[1];
+        r[2]=22;r[3]=2;r[20]=3;r[28]=6;r[36]=r[37]=255;r[96]=20;
+        const auto notices=c.notificationEffects.size();
+        originalBuildingMonthlyEventCounters(c,&messages);
+        need(!r[40]&&target.blocked==5,"city status waits for its scheduled month");
+        c.month=2;originalBuildingMonthlyEventCounters(c,&messages);
+        need(r[40]==4&&target.blocked==1&&!target.enabled&&messages.notificationPending&&
+             c.notificationEffects.size()==notices+1&&c.notificationEffects.back()==224,
+             "monthly unblock completes the event, preserves other target flags and emits OK");
+        originalBuildingMonthlyEventCounters(c,&messages);
+        need(c.notificationEffects.size()==notices+1,"completed status does not emit a second notice");}
     {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;events.trade.emplace();
         events.trade->partners[3].enabled=1;OriginalBuildingScenarioMessages messages;messages.count=4;
         auto& request=messages.records[0];request[2]=1;request[4]=25;request[28]=3;request[46]=2;request[48]=1;request[50]=1;
