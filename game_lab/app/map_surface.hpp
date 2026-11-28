@@ -153,7 +153,7 @@ private:
     // fresh-process values already declared by selectPostLoadTimeline.
     bool preparePostLoadInputs(const OriginalSaveResult&,const std::vector<uint8_t>&,
         std::map<uint32_t,SG3Archive>&,std::map<uint32_t,const SG3Archive*>&,
-        OriginalFigureUpdateContext&,OriginalBuildingEmployment&,std::string&,bool loadGroundHypothesis=false);
+        OriginalFigureUpdateContext&,OriginalBuildingEmployment&,std::string&,const OriginalMonumentPartDefinitions*,bool loadGroundHypothesis=false);
     ResourceRoot root_;
     std::shared_ptr<SG3SpriteCache> spriteCache_;
     OriginalMapTerrain terrain_;

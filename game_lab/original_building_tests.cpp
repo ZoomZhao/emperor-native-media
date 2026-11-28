@@ -64,6 +64,15 @@ int main(){try{
   append(bytes,ruin);for(size_t n=2;n<4000;++n)append(bytes,record(0,"",5));auto parsed=parseOriginalSavedBuildings(bytes,bytes.size(),grid);
   auto inputs=originalBuildingUpdateInputs(bytes,parsed);need(parsed.status==OriginalBuildingStatus::Complete&&parsed.footprints.size()==1&&parsed.footprints[0].type==161&&
    inputs&&inputs->at(1).alive==3&&inputs->at(1).hookIndustry,"saved live ruin is retained as a one-cell building with its industrial data");}
+ {auto bytes=table();auto root=parseOriginalSavedBuildings(bytes,bytes.size(),grid);bytes.resize(root.footprints[0].recordOffset);
+  auto canal=record(83,"cCanal",5,7,9,4,3);constexpr size_t body=12;
+  canal.resize(body+182+141);word(canal,body+12,15341);word(canal,body+162,1);
+  word(canal,body+182,1);word(canal,body+184,10);append(bytes,canal);
+  for(size_t n=2;n<4000;++n)append(bytes,record(0,"",5));
+  const auto parsed=parseOriginalSavedBuildings(bytes,bytes.size(),grid);const auto inputs=originalBuildingUpdateInputs(bytes,parsed);
+  need(parsed.footprints.empty()&&parsed.unplacedMarkers.size()==1&&parsed.monumentUpdateRecords.size()==1&&
+       parsed.monumentUpdateRecords[0].imageInputs->gridIndex==15341&&inputs&&inputs->at(1).alive==3&&inputs->at(1).identity==1,
+       "live canal Common5 fields are available to simulation independently of sprite placement");}
  // Opaque class references are NOT resolved:the separately stored semantic type
  // supplies the published footprint profile,not a guessed serialization class.
  auto referenced=table();auto rr=parseOriginalSavedBuildings(referenced,referenced.size(),grid);referenced.resize(rr.footprints[0].recordOffset);auto house=record(5,"",5,7,9,2,1);house.resize(house.size()+65);append(referenced,house);append(referenced,record(0x1234,"UnknownTail",5));auto ref=parseOriginalSavedBuildings(referenced,referenced.size(),grid);need(ref.footprints.size()==1&&ref.footprints[0].type==5,"semantic type remains independently usable with an opaque class-reference tag");

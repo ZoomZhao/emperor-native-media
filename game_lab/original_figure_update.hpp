@@ -165,7 +165,8 @@ inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
 // exists. Unknown virtual+CC and D2's final+270 are refused, never flattened.
 inline std::optional<OriginalFigurePassability> originalFigureMovementPassability(
     const OriginalTerrainState& rebuilt,const OriginalBuildingProfile& buildings,
-    const std::vector<uint16_t>& owners,const OriginalFigureSpawnServices& spawn){
+    const std::vector<uint16_t>& owners,const OriginalFigureSpawnServices& spawn,
+    const OriginalMonumentPartDefinitions* definitions=nullptr){
     if(!rebuilt.valid()||owners.size()!=51984||buildings.status!=OriginalBuildingStatus::Complete||buildings.parsedRecords!=4000||
         spawn.side<1||spawn.side>228||spawn.cropBase!=((228-spawn.side)/2)*229||
         std::find(buildings.slotTypes.begin(),buildings.slotTypes.end(),0xd2)!=buildings.slotTypes.end()||
@@ -189,8 +190,23 @@ inline std::optional<OriginalFigurePassability> originalFigureMovementPassabilit
             const auto type=buildings.slotTypes[owner];
             // Cited vtables' +CC=416A50 (false). Market's 544200 and
             // specialized monuments are withheld until their predicates exist.
-            if(!originalFigureBuildingPassThroughFalse(type))return std::nullopt;
-            if(type==0x7e)mask=4;
+            // Canal and marker vtables 7B887C/7B8AD4 both return false at +CC.
+            // Only the canal enters 568A50. Its SB_CANAL virtual 570DD0
+            // returns true at phase zero (570C90 reads the owning part).
+            if(type==83){
+                const auto row=std::lower_bound(buildings.monuments.begin(),buildings.monuments.end(),owner,
+                    [](const auto& part,size_t slot){return part.slot<slot;});
+                if(row==buildings.monuments.end()||row->slot!=owner||row->type!=type)return std::nullopt;
+                mask=2;
+                if(row->state==1||row->state==3){
+                    if(!definitions)return std::nullopt;
+                    const auto model=definitions->find(type);
+                    if(model==definitions->end()||row->part<0||size_t(row->part)>=model->second.size()||
+                        model->second[row->part]!=9)return std::nullopt;
+                    if(!row->phase)mask=0x20;
+                }
+            }else if(type!=94&&!originalFigureBuildingPassThroughFalse(type))return std::nullopt;
+            else if(type==0x7e)mask=4;
             else if(type==0xc2||type==0xc4)mask=0x10; //4C11B0
             else mask=t&0x1000?0x4000:2;
         }else if(plain&0x80061001)mask=(plain&0x4000)&&!(plain&0x1000)?2:0x10;

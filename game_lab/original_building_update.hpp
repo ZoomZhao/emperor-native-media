@@ -406,7 +406,9 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 if(type==126||type==231||type==89||type==90||type==91||type==104||type==105||type==106||type==232)continue;
                 switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 53:case 54:case 58:
                 case 62:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
-                case 207:case 211:case 214:resolved=true;break;default:break;}}
+                // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
+                // 426DBB with the relative offset unchanged.
+                case 83:case 94:case 207:case 211:case 214:resolved=true;break;default:break;}}
             // HYPOTHESIS(saved-ruin-road-identity): use the same unchanged
             // neighbor probe already used for newly created ruins.
             if(c.savedRuinRoadIdentity&&c.ownerTypes&&owner<4000&&c.ownerTypes->at(owner)==161)resolved=true;
@@ -853,7 +855,12 @@ inline std::optional<std::vector<size_t>> originalBuildingSavedInactiveSlots(con
             const size_t n=detail::u16(data.data()+at+2);if(n>profile.tableEnd-at-4)return std::nullopt;at+=4+n;}
         else if(tag<0x8000)return std::nullopt;
         if(profile.tableEnd-at<182||detail::u16(data.data()+at)!=5||detail::u16(data.data()+at+16)!=profile.slotTypes[slot])return std::nullopt;
-        const auto tail=originalBuildingTailBytes(profile.slotTypes[slot]);if(!tail||*tail>profile.tableEnd-at-182)return std::nullopt;
+        auto tail=originalBuildingTailBytes(profile.slotTypes[slot]);
+        if(originalBuildingMonument(profile.slotTypes[slot])){
+            if(profile.tableEnd-at-182<4)return std::nullopt;
+            tail=originalBuildingMonumentTailBytes(detail::u16(data.data()+at+182+2));
+        }
+        if(!tail||*tail>profile.tableEnd-at-182)return std::nullopt;
         if(slot&&!data[at+2])out.push_back(slot);at+=182+*tail;}
     if(at!=profile.tableEnd)return std::nullopt;return out;
 }
@@ -2997,14 +3004,29 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonumentGoalResult(const Or
     if(goal.kind!=OriginalScenarioGoal::Kind::Monument||!c.monumentRegistry||!c.buildings||!c.buildingInputs)return OriginalBuildingUpdateBlocker::MissingContext;
     const auto matches=[&](int32_t type){return originalBuildingMonument(type)&&
         (type==goal.selector||((goal.selector==0x55||goal.selector==0x56)&&type>=0xfd&&type<=0x10c));};
-    for(const auto& e:*c.buildingInputs){const auto found=c.buildings->find(e.first);
+    auto parts=*c.monumentRegistry;
+    for(auto& part:parts){
+        const auto row=c.buildingInputs->find(part.slot);
+        if(row==c.buildingInputs->end())continue;
+        const auto building=c.buildings->find(part.slot);
+        if(building==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
+        const auto& input=row->second;
+        const bool same=building->second.type==part.type&&input.identity==part.identity&&input.model==part.part;
+        part.state=same?input.alive:0;
+    }
+    for(const auto& e:*c.buildingInputs){
+        const auto found=c.buildings->find(e.first);
         if(found==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
-        if(e.first&&(e.second.alive==1||e.second.alive==3)&&matches(found->second.type))return OriginalBuildingUpdateBlocker::MonumentConstruction;}
+        if(!e.first||(e.second.alive!=1&&e.second.alive!=3)||!matches(found->second.type))continue;
+        if(std::none_of(parts.begin(),parts.end(),[&](const auto& part){
+            return part.slot==e.first&&part.state==e.second.alive;
+        }))return OriginalBuildingUpdateBlocker::MonumentConstruction;
+    }
     bool partial=false;const auto live=[&](uint32_t slot){if(slot<1)return false;
-        for(const auto& r:*c.monumentRegistry)if(r.slot==slot)return originalBuildingMonument(r.type)&&(r.state==1||r.state==3);return false;};
-    for(const auto& m:*c.monumentRegistry){
+        for(const auto& r:parts)if(r.slot==slot)return originalBuildingMonument(r.type)&&(r.state==1||r.state==3);return false;};
+    for(const auto& m:parts){
         if(!m.slot||m.part||!matches(m.type))continue;
-        const auto percent=originalMonumentConstructionPercent(*c.monumentRegistry,c.monumentDefinitions?&*c.monumentDefinitions:nullptr,int32_t(m.identity));
+        const auto percent=originalMonumentConstructionPercent(parts,c.monumentDefinitions?&*c.monumentDefinitions:nullptr,int32_t(m.identity));
         if(!percent)return c.monumentDefinitions?OriginalBuildingUpdateBlocker::InvalidState:OriginalBuildingUpdateBlocker::MissingContext;
         if(*percent>=100){goal.current=1;satisfied=true;return OriginalBuildingUpdateBlocker::None;}
         if(live(m.identity))partial=true;

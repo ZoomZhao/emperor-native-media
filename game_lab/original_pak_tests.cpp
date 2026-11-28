@@ -144,6 +144,12 @@ int main(){try{
        "any complete candidate wins regardless of an earlier partial one");
   c.monumentRegistry->pop_back();(*c.monumentRegistry)[0].phase=8;
   OriginalBuildingFootprint footprint;footprint.type=80;OriginalBuildingUpdateInputs live;live.alive=1;
+  live.identity=3;c.buildings->emplace(3,footprint);c.buildingInputs->emplace(3,live);
+  need(originalBuildingMonumentGoalResult(c,temple,satisfied)==OriginalBuildingUpdateBlocker::None&&satisfied,
+       "a live main keeps its own saved construction progress");
+  c.buildingInputs->at(3).alive=0;
+  need(originalBuildingMonumentGoalResult(c,temple,satisfied)==OriginalBuildingUpdateBlocker::None&&!satisfied,
+       "a removed main cannot win using its loaded phase");
   c.buildings->emplace(9,footprint);c.buildingInputs->emplace(9,live);
   need(originalBuildingMonumentGoalResult(c,temple,satisfied)==OriginalBuildingUpdateBlocker::MonumentConstruction,"a live represented building of the type also needs progress");}
  {using Kinds=std::vector<int8_t>;

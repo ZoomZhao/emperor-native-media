@@ -2540,6 +2540,19 @@ void authored(){
             "full movement words preserve blocked, elevation, transport and forest bits from rebuilt public layers");
         rebuilt.terrain[base]=0x10000;need(!originalFigureMovementPassability(rebuilt,buildings,owners,*spawn),
             "full masks refuse missing river object state instead of using saved image words");rebuilt.terrain[base]=0;
+        buildings.slotTypes[1]=83;buildings.monuments={{1,83,3,0,1,0,0}};
+        const OriginalMonumentPartDefinitions canal{{83,{9}}},other{{83,{14}}};
+        need(!originalFigureMovementPassability(rebuilt,buildings,owners,*spawn)&&
+             !originalFigureMovementPassability(rebuilt,buildings,owners,*spawn,&other),
+             "canal movement requires its installed part kind");
+        auto canalMask=originalFigureMovementPassability(rebuilt,buildings,owners,*spawn,&canal);
+        need(canalMask&&canalMask->cells[base+6]==0x20,"phase-zero canal uses 570DD0 movement mask");
+        buildings.monuments.front().phase=1;
+        canalMask=originalFigureMovementPassability(rebuilt,buildings,owners,*spawn,&canal);
+        need(canalMask&&canalMask->cells[base+6]==2,"later canal phase blocks the cell");
+        buildings.slotTypes[1]=94;
+        const auto markerMask=originalFigureMovementPassability(rebuilt,buildings,owners,*spawn);
+        need(markerMask&&markerMask->cells[base+6]==2,"marker bypasses the monument part predicate");
         buildings.slotTypes[1]=0x3b;need(!originalFigureMovementPassability(rebuilt,buildings,owners,*spawn),
             "uncited market pass-through virtual cannot become generic building passability");
         map.fullMovementMasks=true;map.cells.assign(51984,0);for(unsigned y=0;y<5;++y)for(unsigned x=0;x<5;++x)map.cells[base+y*228+x]=0x10;

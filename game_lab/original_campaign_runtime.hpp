@@ -108,10 +108,12 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
     c.buildingInputs.emplace();c.buildingInputs->clear();c.buildings.emplace();c.buildings->clear();c.productionInputs.emplace();c.productionInputs->clear();
     c.houses.emplace();c.houses->clear();c.buildingLinks=result.figures.buildings;c.figureServices=result.figures.services;
     if(fresh.buildings.status!=OriginalBuildingStatus::Complete)return std::nullopt;
-    // The MAP table replaces the outgoing registry; startup definitions carry over.
-    // HYPOTHESIS(monument-map-phase): MAP monuments keep their serialized part phases
-    // through mission start. 564B50 dispatches later periodic construction work.
-    c.monumentRegistry=fresh.buildings.monuments;
+    // 42D714 constructs fresh mission objects. In Qin mission 0 all 33 canal
+    // parts start at phase/stage zero even though the MAP stores four in both.
+    // The current factory admits empty sites only.
+    if(std::any_of(fresh.buildings.monuments.begin(),fresh.buildings.monuments.end(),
+        [](const auto& part){return part.state!=0;}))return std::nullopt;
+    c.monumentRegistry.emplace();
     c.figures.emplace();c.figures->clear();for(const auto& entry:result.figures.figures)c.figures->push_back(entry.second);
     c.figureStationary.emplace();c.figureStationary->clear();for(size_t n=0;n<2000;++n)c.figureStationary->emplace(n,0);
     c.allocatedFigures.clear();c.createdFigureRecords.clear();c.removedFigureRecords.clear();c.figureOrdinals.clear();

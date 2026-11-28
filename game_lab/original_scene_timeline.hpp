@@ -205,6 +205,7 @@ inline std::optional<OriginalCombinedState> originalCombinedSavedState(const Ori
     if(process.soundEffectsEnabled)out.figures.soundEffectsEnabled=process.soundEffectsEnabled;
     if(process.buildingEditMode)out.figures.buildingEditMode=process.buildingEditMode;
     auto footprints=profile.footprints;
+    footprints.insert(footprints.end(),profile.monumentUpdateRecords.begin(),profile.monumentUpdateRecords.end());
     for(const auto& object:profile.objectBuildings){OriginalBuildingFootprint f;f.type=object.type;f.slot=object.slot;
         f.size=object.size;f.x=object.x;f.y=object.y;f.recordOffset=object.recordOffset;
         f.imageInputs=OriginalBuildingImageInputs{};f.imageInputs->gridIndex=object.gridIndex;footprints.push_back(f);}
@@ -811,11 +812,12 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
     return city.postFigureResult->status==OriginalPostFigurePassStatus::Ok?"":originalPostFigurePassStatusName(city.postFigureResult->status);
 }
 inline std::optional<OriginalFigurePassability> originalSceneMovementPassability(const OriginalBuildingScene& scene,
-    const OriginalBuildingProfile& buildings,const OriginalSavedGround& saved,const OriginalFigureSpawnServices& spawn){
+    const OriginalBuildingProfile& buildings,const OriginalSavedGround& saved,const OriginalFigureSpawnServices& spawn,
+    const OriginalMonumentPartDefinitions* definitions=nullptr){
     if(!scene.accepted||!scene.groundRebuilt||scene.rebuiltMovementTerrain.size()!=51984||!saved.valid()||
         std::any_of(saved.state.terrain.begin(),saved.state.terrain.end(),[](uint32_t t){return (t&0x10000)!=0;}))return std::nullopt;
     auto surface=scene.surface;surface.terrain=scene.rebuiltMovementTerrain;
-    return originalFigureMovementPassability(surface,buildings,saved.owner,spawn);
+    return originalFigureMovementPassability(surface,buildings,saved.owner,spawn,definitions);
 }
 // One frame-loop iteration: 536B4D captures animation time,418AA0 computes
 // flags,53A130 separately samples admission,then0..10000 ordered updates,

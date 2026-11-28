@@ -62,6 +62,7 @@ struct OriginalBuildingMarker {uint16_t type=0,x=0,y=0;size_t slot=0;};
 // (416B50) is the +C8 part state that the version 9/10 serializer 561E30
 // stores in field order +4,+8,+14,...: tail+8 is +D0, the construction phase,
 // and tail+12 is +DC, the stage 56C880/56B920 match against the subs plan.
+using OriginalMonumentPartDefinitions=std::map<uint16_t,std::vector<int8_t>>;
 struct OriginalBuildingMonumentRecord {size_t slot=0;uint16_t type=0;uint8_t state=0;int16_t part=0;uint32_t identity=0;int32_t phase=0,stage=0;};
 // Positioned object writer, deliberately separate from an occupied square.
 struct OriginalBuildingObjectSource {
@@ -75,6 +76,8 @@ struct OriginalBuildingProfile {
     size_t tableEnd=0,declaredClasses=0; // Complete list end; archive class declarations.
     size_t parsedRecords=0,namedWellRecords=0,rejectedTerrainFootprints=0,namedInspectorRecords=0,namedWatchtowerRecords=0,liveSizedRecords=0,unsupportedFootprintRecords=0,clearedClassRecords=0,classReferencesVerified=0;
     std::vector<OriginalBuildingFootprint> footprints;
+    // Common record geometry for simulation. Scene placement is resolved separately.
+    std::vector<OriginalBuildingFootprint> monumentUpdateRecords;
     std::vector<OriginalBuildingMarker> unplacedMarkers;
     std::vector<OriginalBuildingMonumentRecord> monuments; // every nested-tail monument record, in slot order
     std::vector<OriginalBuildingObjectSource> objectBuildings;
@@ -320,6 +323,11 @@ inline std::optional<size_t> originalBuildingTailBytes(uint16_t type){
 inline bool originalBuildingMonument(int32_t type){
     return (type>=0x4c&&type<=0x56)||type==0x5c||type==0x5d||(type>=0xfd&&type<=0x10c);
 }
+inline std::optional<size_t> originalBuildingMonumentTailBytes(uint16_t version){
+    if(version==9)return 140;
+    if(version==10)return 141;
+    return std::nullopt;
+}
 inline bool originalBuildingSquareType(uint16_t type){
     if(!type||!originalBuildingTailBytes(type))return false;
     switch(type){case 0x1f:case 0x38:case 0xd2: // docks
@@ -372,7 +380,7 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
             if(originalBuildingMonument(type)){
                 if(terrainOffset-at-common<16)return failure(OriginalBuildingStatus::Malformed);
                 const auto subversion=detail::u16(data.data()+at+common+2);
-                if(subversion==9)tail=140;else if(subversion==10)tail=141;else {result.status=OriginalBuildingStatus::UnsupportedTail;return result;}
+                tail=originalBuildingMonumentTailBytes(subversion);if(!tail){result.status=OriginalBuildingStatus::UnsupportedTail;return result;}
                 result.monuments.push_back({slot,type,data[at+2],detail::i16(data.data()+at+18),detail::u32(data.data()+at+common-20),
                     int32_t(detail::u32(data.data()+at+common+8)),int32_t(detail::u32(data.data()+at+common+12))});
             }
@@ -387,6 +395,13 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
                 if(!originalBuildingSquareType(type)&&type!=0x3b&&type!=0x3c){
                     ++result.unsupportedFootprintRecords;
                     result.unplacedMarkers.push_back({type,detail::u16(data.data()+at+8),detail::u16(data.data()+at+10),slot});
+                    if(originalBuildingMonument(type)){
+                        OriginalBuildingFootprint f;
+                        f.slot=slot;f.recordOffset=begin;f.type=type;f.size=data[at+5];
+                        f.x=detail::u16(data.data()+at+8);f.y=detail::u16(data.data()+at+10);
+                        f.imageInputs.emplace();f.imageInputs->gridIndex=detail::u32(data.data()+at+12);
+                        result.monumentUpdateRecords.push_back(f);
+                    }
                     // Entertainment0x48CC80 ->0x48B630 ->0x51CE00. The
                     // current outer version5 reads parent runtime+150 at
                     // 0x48CDB5, tail348, after the two100-byte arrays.
@@ -576,6 +591,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
     std::map<size_t,size_t> records;
     for(const auto& f:profile.footprints)if(!records.emplace(f.slot,f.recordOffset).second)return std::nullopt;
     for(const auto& f:profile.objectBuildings)if(!records.emplace(f.slot,f.recordOffset).second)return std::nullopt;
+    for(const auto& f:profile.monumentUpdateRecords)if(!records.emplace(f.slot,f.recordOffset).second)return std::nullopt;
     size_t live=0;for(const auto& e:profile.liveTypeCounts)live+=e.second;
     if(records.size()!=live)return std::nullopt;
     std::map<size_t,OriginalBuildingUpdateInputs> out;

@@ -21,11 +21,10 @@ void bindSentimentTaxTable(const ResourceRoot& root,OriginalCombinedState& city)
 }
 // 564880 opens Model\Mon_*_subs.txt through the case-insensitive Windows file
 // system, so a differently cased installed name is the same file.
-void bindMonumentDefinitions(const ResourceRoot& root,OriginalCombinedState& city){
-    if(!city.buildingContext)return;
+std::optional<OriginalMonumentPartDefinitions> loadMonumentDefinitions(const ResourceRoot& root){
     const auto anchor=root.resolve("Model/EmperorBuildingModels.txt");
     const auto lower=[](std::string s){for(auto& ch:s)ch=char(std::tolower(static_cast<unsigned char>(ch)));return s;};
-    city.buildingContext->monumentDefinitions=originalMonumentDefinitions([&](const std::string& name)->std::optional<std::string>{
+    return originalMonumentDefinitions([&](const std::string& name)->std::optional<std::string>{
         std::string path=root.resolve("Model/"+name);std::error_code error;
         if(path.empty()&&!anchor.empty())
             for(std::filesystem::directory_iterator it(std::filesystem::path(anchor).parent_path(),error),end;!error&&it!=end;it.increment(error))
@@ -130,7 +129,8 @@ bool AppMapSurface::selectPostLoadK1(const OriginalSaveResult& save,const std::v
 }
 bool AppMapSurface::preparePostLoadInputs(const OriginalSaveResult& save,const std::vector<uint8_t>& payload,
     std::map<uint32_t,SG3Archive>& owned,std::map<uint32_t,const SG3Archive*>& refs,
-    OriginalFigureUpdateContext& initial,OriginalBuildingEmployment& employment,std::string& buildingText,bool loadGroundHypothesis){
+    OriginalFigureUpdateContext& initial,OriginalBuildingEmployment& employment,std::string& buildingText,
+    const OriginalMonumentPartDefinitions* definitions,bool loadGroundHypothesis){
     if(save.status!=OriginalSaveStatus::LoadedSnapshot||!save.layers.figures||!save.layers.ground||!save.layers.ground->valid())return false;
     const auto& figures=*save.layers.figures;const auto& ground=*save.layers.ground;
     std::vector<uint8_t> bytes;
@@ -180,7 +180,7 @@ bool AppMapSurface::preparePostLoadInputs(const OriginalSaveResult& save,const s
         if(terrain.empty())return false;
         savedBuildings_->surface.terrain=terrain;
     }
-    const auto fullPassability=originalSceneMovementPassability(*savedBuildings_,save.buildings,ground,*spawn);
+    const auto fullPassability=originalSceneMovementPassability(*savedBuildings_,save.buildings,ground,*spawn,definitions);
     const auto* timelinePassability=fullPassability?&*fullPassability:passability?&*passability:nullptr;
     const auto loaded=originalFigurePostLoadContext(figures,refs,terrain,*modelSpeeds,&*services,timelinePassability,
         &*hunters,&*buildings,*models,spawn->cropBase,fullPassability?fullPassability->cells:masks?*masks:std::vector<uint16_t>{},&context);
@@ -193,7 +193,8 @@ bool AppMapSurface::selectPostLoadTimeline(const OriginalSaveResult& save,const 
     clear();
     std::map<uint32_t,SG3Archive> owned;std::map<uint32_t,const SG3Archive*> refs;
     OriginalFigureUpdateContext initial;OriginalBuildingEmployment employment;std::string buildingText;
-    if(!preparePostLoadInputs(save,payload,owned,refs,initial,employment,buildingText))return false;
+    auto definitions=loadMonumentDefinitions(root_);
+    if(!preparePostLoadInputs(save,payload,owned,refs,initial,employment,buildingText,definitions?&*definitions:nullptr))return false;
     const auto& figures=*save.layers.figures;const auto& ground=*save.layers.ground;
     std::optional<OriginalCombinedState> combined;
     for(size_t n=0;n<suppliedFrames.size();++n)if(suppliedFrames[n].combinedProcess){
@@ -208,7 +209,7 @@ bool AppMapSurface::selectPostLoadTimeline(const OriginalSaveResult& save,const 
             ground,*savedBuildings_,archives_.at(2).index,archives_.at(3).index,buildingText,originalBuildingSpeechCounts(speechBytes))){
             clear();error_="combined saved city services";return false;}
         normalizeVacantHouseServices(*combined,vacantHouses);
-        bindSentimentTaxTable(root_,*combined);bindMonumentDefinitions(root_,*combined);}
+        bindSentimentTaxTable(root_,*combined);combined->buildingContext->monumentDefinitions=std::move(definitions);}
     const auto timeline=originalSceneTimeline(initial,refs,*savedBuildings_,archives_.at(2).index,&employment,previousAdmission,clocks,suppliedFrames,combined?&*combined:nullptr);
     if(!timeline.complete||!installOriginalSceneTimeline(*savedBuildings_,save.terrain,figures,refs,save.buildings,archives_.at(2).index,timeline,&archives_.at(3).index)){
         clear();error_="post-load timeline: "+timeline.refusal+" (update "+std::to_string(timeline.refusedUpdate)+")";return false;}
@@ -417,7 +418,8 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
     auto playback=std::make_unique<Playback>();
     playback->recordReplay=recordReplay;
     std::string buildingText;
-    if(!preparePostLoadInputs(save,payload,playback->archives,playback->refs,playback->initial,playback->employment,buildingText,loadGroundHypothesis)){
+    auto definitions=loadMonumentDefinitions(root_);
+    if(!preparePostLoadInputs(save,payload,playback->archives,playback->refs,playback->initial,playback->employment,buildingText,definitions?&*definitions:nullptr,loadGroundHypothesis)){
         error_="SAV 城市时序输入不完整；播放未准备";return false;}
     if(!savedBuildings_||save.status!=OriginalSaveStatus::LoadedSnapshot){error_="SAV 快照场景不可用";return false;}
     const auto& figures=*save.layers.figures;const auto& ground=*save.layers.ground;
@@ -439,7 +441,7 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
         error_="combined saved city services";return false;}
     normalizeVacantHouseServices(*combined,vacantHouses);
     bindSentimentTaxTable(root_,*combined);
-    bindMonumentDefinitions(root_,*combined);
+    combined->buildingContext->monumentDefinitions=std::move(definitions);
     if(!combined->scenarioMessages){error_="app_scenario_messages_required";return false;}
     const auto notifications=AppCityNotifications::fromSaved(*combined->scenarioMessages);
     if(!notifications){error_="app_saved_notifications_invalid";return false;}

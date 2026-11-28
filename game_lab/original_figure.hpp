@@ -376,6 +376,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
     std::map<size_t,size_t> records;
     for(const auto& b:buildings.footprints)records.emplace(b.slot,b.recordOffset);
     for(const auto& b:buildings.objectBuildings)records.emplace(b.slot,b.recordOffset);
+    for(const auto& b:buildings.monumentUpdateRecords)if(!records.emplace(b.slot,b.recordOffset).second)return std::nullopt;
     std::map<size_t,OriginalFigureBuildingLink> out;
     //4C909E also addresses Building slot0 when an animal's+64 timer is
     //nonzero and its+62 owner is0. Preserve that serialized common+32 word;
