@@ -4,6 +4,7 @@
 #include "original_terrain.hpp"
 #include "original_figure_update.hpp"
 #include "original_house_goods_contract.hpp"
+#include "original_goal_walk.hpp"
 #include "../file_io/include/city19_later7_layout.hpp"
 #include "../file_io/include/city19_religion_archive.hpp"
 #include "../file_io/include/city19_goal_archive.hpp"
@@ -38,31 +39,43 @@ struct OriginalScenarioGoal {
     enum class Kind { Housing, YearlyProduction, TradingPartners, YearlyProfit, Population, Treasury } kind;
     int32_t selector=0,target=0,current=0;
 };
+inline std::optional<std::vector<OriginalScenarioGoal>> originalDecodeGoalMember(
+    const std::vector<uint8_t>& data,const OriginalGoalWalk& walk,unsigned member){
+    std::vector<OriginalScenarioGoal> goals;
+    for(const auto& item:walk.items){if(item.member!=member)continue;if(item.reference)return std::nullopt;
+        const auto* p=data.data()+item.payload;OriginalScenarioGoal goal;
+        if(item.name=="cHousingGoal"||item.name=="cYearlyProductionGoal"){
+            goal.kind=item.name=="cHousingGoal"?OriginalScenarioGoal::Kind::Housing:OriginalScenarioGoal::Kind::YearlyProduction;
+            goal.selector=originalBuildingI32(detail::u32(p));goal.target=originalBuildingI32(detail::u32(p+4));goal.current=originalBuildingI32(detail::u32(p+8));
+        }else if(item.name=="cTradingPartnersGoal"){
+            goal.kind=OriginalScenarioGoal::Kind::TradingPartners;goal.target=originalBuildingI32(detail::u32(p));
+        }else if(item.name=="cYearlyProfitGoal"){
+            goal.kind=OriginalScenarioGoal::Kind::YearlyProfit;goal.target=originalBuildingI32(detail::u32(p));goal.current=originalBuildingI32(detail::u32(p+4));
+        }else if(item.name=="cPopulationGoal"||item.name=="cTreasuryGoal"){
+            // 560280/560380 read the signed +8 target after 55FEB0's +4 id.
+            // 55B6A0 dispatches on that saved id; ids 0 and 1 are the class
+            // defaults (5601A0/5602E0) and take its required-goal arm.
+            const bool population=item.name=="cPopulationGoal";if(detail::u32(p-6)!=(population?0u:1u))return std::nullopt;
+            goal.kind=population?OriginalScenarioGoal::Kind::Population:OriginalScenarioGoal::Kind::Treasury;goal.target=originalBuildingI32(detail::u32(p));
+        }else return std::nullopt;
+        if(goal.target<0||(goal.kind==OriginalScenarioGoal::Kind::Housing&&goal.selector<0)||
+           (goal.kind==OriginalScenarioGoal::Kind::YearlyProduction&&(goal.selector<0||goal.selector>=36)))return std::nullopt;
+        goals.push_back(goal);
+    }
+    return goals;
+}
 // 55A430 -> 55A7A0 serializes the ten campaign lists, after 55F0A0 copies
 // the active list back into slot 10DE118. 534BF0 -> 55F120 rebuilds the
 // active list from slot [C5CEF0]-1 when a SAV is opened, so callers pass
 // that saved mission index. Only publish this bounded model when every
 // goal of the selected member has a supported payload.
 inline std::optional<std::vector<OriginalScenarioGoal>> originalSavedActiveGoals(const std::vector<uint8_t>& data,unsigned member=0){
-    using namespace emperor::file_io::research;
     if(member>=10)return std::nullopt;
-    try {
-        GoalLimits limits;limits.enable_yearly=true;limits.enable_homage=true;limits.enable_trading=true;limits.enable_population=true;
-        const auto walk=walk_city19_housing_goals({data.data(),std::min(data.size(),size_t(16384))},limits);
-        if(walk.completed_members<=member||walk.members.size()<=member||!walk.members[member].count)return std::nullopt;
-        std::vector<OriginalScenarioGoal> goals;
-        for(const auto& item:walk.items){if(item.member<member)continue;if(item.member>member)break;
-            const auto type=walk.cache.at(item.class_id).class_type;
-            if(item.object_reference||item.payload_bytes!=20||(type!=GoalClassType::Housing&&type!=GoalClassType::Yearly))return std::nullopt;
-            const auto p=data.data()+item.payload_offset+8;
-            OriginalScenarioGoal goal{type==GoalClassType::Housing?OriginalScenarioGoal::Kind::Housing:OriginalScenarioGoal::Kind::YearlyProduction,
-                originalBuildingI32(detail::u32(p)),originalBuildingI32(detail::u32(p+4)),originalBuildingI32(detail::u32(p+8))};
-            if(goal.selector<0||goal.target<0||(goal.kind==OriginalScenarioGoal::Kind::YearlyProduction&&goal.selector>=36))return std::nullopt;
-            goals.push_back(goal);
-        }
-        if(goals.size()!=walk.members[member].count)return std::nullopt;
-        return goals;
-    }catch(const std::exception&){return std::nullopt;}
+    const auto walk=originalWalkGoalLists(data,3355,member+1);
+    if(!walk)return std::nullopt;
+    auto goals=originalDecodeGoalMember(data,*walk,member);
+    if(!goals||goals->empty())return std::nullopt;
+    return goals;
 }
 inline int32_t originalBuildingPercent(int32_t a,int32_t b){return originalBuildingI32(uint32_t(a)*uint32_t(b))/100;}//408B80
 inline std::optional<int32_t> originalBuildingRatio(int32_t a,int32_t b){ //408BA0; numerator wraps32 BEFORE idiv

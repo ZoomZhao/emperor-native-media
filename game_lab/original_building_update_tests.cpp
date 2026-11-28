@@ -1273,6 +1273,26 @@ void authored(){
     need(originalBuildingCycleTailStep(yearBoundary)==OriginalBuildingUpdateBlocker::MissingContext&&yearBoundary.month==0&&
          yearBoundary.monthPart==15&&yearBoundary.elapsedYears==12&&yearBoundary.treasury==400&&yearBoundary.labor->statisticsPending==0,
          "year rollover with missing RNG history retains the whole unpublished transaction");
+    // The goal check follows the wage payment. Displayed population can already
+    // exceed the target while the count in accepting houses is still short.
+    const auto checkGoalRollover=[&](int populationTarget,int treasuryTarget,bool expectedVictory){
+        auto city=std::make_unique<OriginalBuildingUpdateContext>(rollover);
+        city->phase=50;city->elapsedYears=1;city->populationTotal=200;
+        auto& house=city->buildingInputs->at(7);
+        house.word92=9;
+        std::vector<OriginalScenarioGoal> goals{
+            {OriginalScenarioGoal::Kind::Population,0,populationTarget,0},
+            {OriginalScenarioGoal::Kind::Treasury,0,treasuryTarget,0}};
+        bool victory=false;
+        const auto outcome=originalBuildingCycleTailWithAnnualStep(*city,std::nullopt,nullptr,std::nullopt,&goals,&victory);
+        need(outcome==OriginalBuildingUpdateBlocker::None&&city->month==8&&city->monthPart==0&&
+             goals[0].current==200&&goals[1].current==340&&victory==expectedVictory&&
+             city->buildingInputs->at(7).word92==(expectedVictory?9:0),
+             "month-end victory requires both registry population and post-wage treasury before the ordinary tail");
+    };
+    checkGoalRollover(101,340,false);
+    checkGoalRollover(100,341,false);
+    checkGoalRollover(100,340,true);
     need(originalBuildingCycleTailStep(rollover)==OriginalBuildingUpdateBlocker::None&&rollover.monthPart==0&&rollover.month==8&&
          rollover.scenarioMonths==12&&rollover.scenarioMonthCounter==8&&*rollover.treasury==340&&rollover.labor->monthlyFoodConsumed==25&&
          rollover.labor->monthlyTimerRemaining==3&&rollover.shortageNoticeCountdown==1&&

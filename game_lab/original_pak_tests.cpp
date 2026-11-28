@@ -40,6 +40,24 @@ int main(){try{
   OriginalCampaignMission m;m.empirePayload=g;const auto goals=originalCampaignActiveGoals(m,1);
   need(goals&&goals->size()==2&&goals->at(0).kind==OriginalScenarioGoal::Kind::TradingPartners&&goals->at(0).target==4&&
        goals->at(1).kind==OriginalScenarioGoal::Kind::YearlyProfit&&goals->at(1).target==1200,"campaign selects and decodes the indexed goal list");
+  Bytes saved(3355,0);saved.insert(saved.end(),g.begin()+4+1760+88+88+1320,g.end());
+  const auto resumed=originalSavedActiveGoals(saved,1);
+  need(resumed&&resumed->size()==2&&resumed->at(0).kind==OriginalScenarioGoal::Kind::TradingPartners&&
+       resumed->at(0).target==4&&resumed->at(1).kind==OriginalScenarioGoal::Kind::YearlyProfit&&
+       resumed->at(1).target==1200,"reopening a mission SAV restores its trade and yearly profit targets");
+  // An extended class tag reuses the first list's class. An object tag
+  // refers to the earlier object and cannot supply a new goal payload.
+  Bytes prefix(3355,0);
+  const size_t first=g.size()-8*6;
+  prefix.insert(prefix.end(),g.begin()+4+1760+88+88+1320,g.begin()+first);
+  prefix.insert(prefix.end(),{1,0,1,0,0,0,0xff,0x7f});
+  const size_t tag=prefix.size();append(prefix,0x80000001u);
+  prefix.insert(prefix.end(),{1,0,10,0,0,0,1,0,6,0,0,0});
+  const auto extended=originalSavedActiveGoals(prefix,2);
+  need(extended&&extended->size()==1&&extended->front().target==6&&!originalSavedActiveGoals(prefix,3),
+       "selected SAV list accepts an extended class id without reading later members");
+  put(prefix,tag,2);need(!originalSavedActiveGoals(prefix,2),"selected SAV list refuses an extended object alias");
+  put(prefix,tag,0x80000002u);need(!originalSavedActiveGoals(prefix,2),"class reference cannot name an object");
   OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);c.trade.emplace();c.statistics.emplace();c.statistics->currentFaction=1;
   auto& partner=c.trade->partners[2];partner.alive=1;partner.enabled=1;partner.kind=2;partner.faction=2;
   need(originalBuildingCampaignGoalCurrent(c,goals->at(0))==1,"trading goal counts eligible live partners");

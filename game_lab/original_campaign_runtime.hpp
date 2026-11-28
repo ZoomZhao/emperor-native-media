@@ -11,28 +11,7 @@ inline std::optional<std::vector<OriginalScenarioGoal>> originalCampaignActiveGo
     const OriginalCampaignMission& mission,unsigned index){
     constexpr size_t lists=4+1760+88+88+1320;if(index>=10)return std::nullopt;
     const auto walk=originalWalkGoalLists(mission.empirePayload,lists);if(!walk)return std::nullopt;
-    std::vector<OriginalScenarioGoal> goals;
-    for(const auto& item:walk->items){if(item.member!=index)continue;if(item.reference)return std::nullopt;
-        const auto* p=mission.empirePayload.data()+item.payload;OriginalScenarioGoal goal;
-        if(item.name=="cHousingGoal"||item.name=="cYearlyProductionGoal"){
-            goal.kind=item.name=="cHousingGoal"?OriginalScenarioGoal::Kind::Housing:OriginalScenarioGoal::Kind::YearlyProduction;
-            goal.selector=originalBuildingI32(detail::u32(p));goal.target=originalBuildingI32(detail::u32(p+4));goal.current=originalBuildingI32(detail::u32(p+8));
-        }else if(item.name=="cTradingPartnersGoal"){
-            goal.kind=OriginalScenarioGoal::Kind::TradingPartners;goal.target=originalBuildingI32(detail::u32(p));
-        }else if(item.name=="cYearlyProfitGoal"){
-            goal.kind=OriginalScenarioGoal::Kind::YearlyProfit;goal.target=originalBuildingI32(detail::u32(p));goal.current=originalBuildingI32(detail::u32(p+4));
-        }else if(item.name=="cPopulationGoal"||item.name=="cTreasuryGoal"){
-            // 560280/560380 read the signed +8 target after 55FEB0's +4 id.
-            // 55B6A0 dispatches on that saved id; ids 0 and 1 are the class
-            // defaults (5601A0/5602E0) and take its required-goal arm.
-            const bool population=item.name=="cPopulationGoal";if(detail::u32(p-6)!=(population?0u:1u))return std::nullopt;
-            goal.kind=population?OriginalScenarioGoal::Kind::Population:OriginalScenarioGoal::Kind::Treasury;goal.target=originalBuildingI32(detail::u32(p));
-        }else return std::nullopt;
-        if(goal.target<0||(goal.kind==OriginalScenarioGoal::Kind::Housing&&goal.selector<0)||
-           (goal.kind==OriginalScenarioGoal::Kind::YearlyProduction&&(goal.selector<0||goal.selector>=36)))return std::nullopt;
-        goals.push_back(goal);
-    }
-    return goals;
+    return originalDecodeGoalMember(mission.empirePayload,*walk,index);
 }
 // HYPOTHESIS(victory-proceed-city-status): 55EE60/4933B0 dispatches the
 // admitted pending type-22 city-status events before the empire is carried.
