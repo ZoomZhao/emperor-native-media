@@ -20,6 +20,41 @@ OriginalTerrainState state(){
 void authored(){
     auto s=state();const size_t cell=114*228+114;
     std::vector<uint8_t> material(s.cells,0);std::vector<uint16_t> owner(s.cells,0);
+    {
+        const auto plan=originalCanalRoadParts("/*0*/ {0,0,SB_CANAL,0,NORTH,0,}\n/*1*/ {4,0,SB_CANAL,0,NORTH,1,}");
+        need(plan && *plan==std::vector<uint8_t>({0,1}) &&
+             !originalCanalRoadParts("{0,0,SB_CANAL,0,NORTH,2,}"),"canal road flags come from validated installed part rows");
+        OriginalMapTerrain t;t.activeSide=84;t.flags.assign(51984,0x80000);
+        OriginalSavedGround saved;saved.activeSide=84;saved.cropStorageBase=72*229;saved.savedView=0;saved.waterMode=0;
+        saved.state=state();saved.state.terrain=t.flags;saved.material.assign(51984,0);saved.owner.assign(51984,0);
+        const size_t origin=saved.cropStorageBase+10*228+10;
+        for(unsigned y=0;y<4;++y)for(unsigned x=0;x<4;++x){const size_t i=origin+y*228+x;
+            saved.state.terrain[i]=t.flags[i]=0x10000088;saved.owner[i]=7;saved.state.randomByte[i]=uint8_t(y*4+x);}
+        OriginalBuildingProfile p;p.status=OriginalBuildingStatus::Complete;p.slotTypes[7]=83;
+        OriginalBuildingFootprint f;f.type=83;f.slot=7;f.size=4;f.x=10;f.y=10;f.imageInputs.emplace().gridIndex=uint32_t(origin);
+        p.monumentUpdateRecords.push_back(f);p.monuments.push_back({7,83,1,1,7,0,0,0});
+        SG3Archive empty,ground;ground.version=213;ground.numImages=300;ground.sprites.resize(300);ground.imageIndex[3]=201;ground.imageIndex[30]=220;
+        const auto before=composeOriginalSavedGroundScene(t,p,saved,empty,ground,empty);
+        const auto after=composeOriginalSavedGroundScene(t,p,saved,empty,ground,empty,0,nullptr,&*plan);
+        need(before.accepted && after.accepted,"phase-zero canal composes with installed terrain groups");
+        for(unsigned y=0;y<4;++y)for(unsigned x=0;x<4;++x){const size_t i=origin+y*228+x;
+            need(before.surface.image[i]==0 && after.surface.image[i]==((3u<<14)|(x==2?19u:unsigned(saved.state.randomByte[i]%9))),
+                 "phase-zero canal paints each cell from random terrain and its planned road strip");}
+        need(after.surface.image[origin-1]==before.surface.image[origin-1],"canal binding leaves neighboring ground unchanged");
+        p.monuments[0].orientation=1;
+        const auto rotated=composeOriginalSavedGroundScene(t,p,saved,empty,ground,empty,0,nullptr,&*plan);
+        need(rotated.surface.image[origin+2*228]==((3u<<14)|19u) &&
+             rotated.surface.image[origin+2]!=((3u<<14)|19u),"saved orientation rotates the road strip");
+        p.monuments[0].phase=1;
+        const auto later=composeOriginalSavedGroundScene(t,p,saved,empty,ground,empty,0,nullptr,&*plan);
+        need(later.surface.image[origin]==before.surface.image[origin],"phase-one parts do not receive phase-zero art");
+        p.monuments[0].phase=0;saved.owner[origin+3]=8;
+        const auto inconsistent=composeOriginalSavedGroundScene(t,p,saved,empty,ground,empty,0,nullptr,&*plan);
+        need(inconsistent.surface.image[origin]==before.surface.image[origin],"an incomplete owned footprint withholds the whole canal stamp");
+        saved.owner[origin+3]=7;saved.state.terrain[origin+3]=t.flags[origin+3]=0x80000;
+        const auto hidden=composeOriginalSavedGroundScene(t,p,saved,empty,ground,empty,0,nullptr,&*plan);
+        need(hidden.surface.image[origin]==before.surface.image[origin],"a hidden footprint cell withholds the whole canal stamp");
+    }
     // 0x473210's descriptor 0x204D carries the two elevation flags after
     // 0x4740D0 repairs heights. Other terrain bits and paired cliffs are kept.
     auto heightState=state();heightState.terrain.assign(s.cells,0x80000u);

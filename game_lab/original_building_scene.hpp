@@ -313,13 +313,30 @@ inline OriginalBuildingScene composeOriginalBuildingScene(const OriginalMapTerra
     out.placedCells=std::count_if(s.image.begin(),s.image.end(),[](auto word){return word!=0;});
     out.accepted=true;return out;
 }
+// 56AE80 reads the installed subpart rows; the final field marks a road part.
+inline std::optional<std::vector<uint8_t>> originalCanalRoadParts(const std::string& text){
+    std::vector<uint8_t> result;const size_t end=std::min(text.size(),text.find('\0'));
+    for(size_t at=0;at<end;){
+        const auto open=text.find('{',at);if(open>=end)break;
+        const auto close=text.find('}',open+1);if(close>=end || close-open>256)return std::nullopt;
+        auto fields=text.substr(open+1,close-open-1);
+        if(std::count(fields.begin(),fields.end(),',')!=6)return std::nullopt;
+        std::replace(fields.begin(),fields.end(),',',' ');
+        std::istringstream row(fields);int x,y,elevation,road;std::string kind,facing,extra;
+        if(!(row>>x>>y>>kind>>elevation>>facing>>road) || (row>>extra) || kind!="SB_CANAL" ||
+           (road!=0 && road!=1) || (facing!="NORTH" && facing!="EAST" && facing!="SOUTH" && facing!="WEST") ||
+           result.size()>=4000)return std::nullopt;
+        result.push_back(uint8_t(road));at=close+1;
+    }
+    return result.empty()?std::nullopt:std::optional<std::vector<uint8_t>>(std::move(result));
+}
 // SAV19 clears image at0x534CB9, runs building+100 dispatch0x4BC220 at
 // 0x534E36, then ground0x53D630 at0x534E40, post-object redraw0x41F400
 // at0x534E5B. Unknown building art remains occupancy, never a fake SG word.
 inline OriginalBuildingScene composeOriginalSavedGroundScene(const OriginalMapTerrain& terrain,
     const OriginalBuildingProfile& profile,const OriginalSavedGround& saved,
     const SG3Archive& general,const SG3Archive& ground,const SG3Archive& elevation,uint64_t tickMs=0,
-    const OriginalBuildingEmployment* employment=nullptr){
+    const OriginalBuildingEmployment* employment=nullptr,const std::vector<uint8_t>* canalRoadParts=nullptr){
     auto out=composeOriginalBuildingScene(terrain,profile,general,tickMs,employment);
     if(!out.accepted||!saved.valid()||saved.activeSide!=terrain.activeSide||saved.state.terrain!=terrain.flags){out.accepted=false;return out;}
     auto working=saved.state;working.image=out.surface.image;
@@ -364,6 +381,34 @@ inline OriginalBuildingScene composeOriginalSavedGroundScene(const OriginalMapTe
         const size_t id=archive&&slot<archive->imageIndex.size()?size_t(archive->imageIndex[slot])+selection.variant:0;
         if(!archive||slot>=archive->imageIndex.size()||!archive->imageIndex[slot]||id<201||id>archive->sprites.size()||id-201>0x3fff){++out.groundUnresolved;continue;}
         out.surface.image[cell]=(tileset<<14)|uint32_t(id-201);++out.groundCells;
+    }
+    // 563FD0 -> 5786F0 phase zero: each part uses T(603)+random%9.
+    // A road subpart replaces the middle strip with T(61E). Both image
+    // groups and the road designation come from the installed game data.
+    if(canalRoadParts && (ground.version==213 || ground.version==214) && ground.numImages==ground.sprites.size() &&
+       ground.imageIndex[3]>=201 && ground.imageIndex[30]>=201 &&
+       size_t(ground.imageIndex[3])+8<=ground.sprites.size() && ground.imageIndex[30]<=ground.sprites.size() &&
+       size_t(ground.imageIndex[3])+8-201<=0x3fff && size_t(ground.imageIndex[30])-201<=0x3fff){
+        for(const auto& part:profile.monuments){
+            if(part.type!=83 || (part.state!=1 && part.state!=3) || part.phase!=0 || part.part<0 ||
+               size_t(part.part)>=canalRoadParts->size() || part.orientation>3)continue;
+            const auto found=std::find_if(profile.monumentUpdateRecords.begin(),profile.monumentUpdateRecords.end(),
+                [&](const auto& f){return f.slot==part.slot && f.type==83;});
+            if(found==profile.monumentUpdateRecords.end() || found->size!=4 || !found->imageInputs ||
+               unsigned(found->x)+4>saved.activeSide || unsigned(found->y)+4>saved.activeSide)continue;
+            const auto& f=*found;const size_t base=f.imageInputs->gridIndex;
+            if(base!=size_t(saved.cropStorageBase)+size_t(f.y)*228+f.x)continue;
+            bool valid=true;
+            for(unsigned y=0;y<4;++y)for(unsigned x=0;x<4;++x){const size_t cell=base+y*228+x;
+                if(cell>=n || saved.owner[cell]!=part.slot || !(terrain.flags[cell]&8) || (terrain.flags[cell]&0x80000u))valid=false;}
+            if(!valid)continue;
+            for(unsigned y=0;y<4;++y)for(unsigned x=0;x<4;++x){const size_t cell=base+y*228+x;
+                const bool road=canalRoadParts->at(size_t(part.part)) && ((part.orientation&1)?y==2:x==2);
+                const size_t id=road?ground.imageIndex[30]:size_t(ground.imageIndex[3])+saved.state.randomByte[cell]%9;
+                out.surface.image[cell]=(3u<<14)|uint32_t(id-201);
+                if(out.buildingOccupancy[cell]==2){out.buildingOccupancy[cell]=1;--out.unboundBuildingCells;}
+            }
+        }
     }
     // Market pavement assigns only the marker bit; its lower draw bits came
     // from the save and cannot count as independent writer predictions.
