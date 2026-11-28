@@ -265,6 +265,21 @@ inline std::optional<OriginalCombinedState> originalCombinedSavedState(const Ori
     }
     return out;
 }
+// 4AD021 clears both road coordinates. With no adjacent road, 518A72
+// increments the signed word even on a reload. On the fifth miss an empty
+// house enters state 2. An occupied house also needs the departure service.
+inline bool originalCombinedVacantHouseRoadMiss(OriginalBuildingUpdateInputs& input,int16_t& failures){
+    if(input.residents!=0)return false;
+    failures=originalBuildingSignedWord(uint16_t(unsigned(uint16_t(failures))+1));
+    input.distance=input.roadX=input.roadY=0;
+    if(failures>4)input.alive=2;
+    return true;
+}
+inline bool originalCombinedPendingVacantHouse(const OriginalBuildingUpdateState& state,
+    const OriginalBuildingUpdateInputs& input){
+    return input.alive==2 && !input.residents && originalBuildingIsHouse(state.building.type) &&
+        state.roadFailureCount.value_or(0)>4;
+}
 // Complete saved city services are shared, not independently replayed for each
 // record. Archive/model inputs are supplied by the caller; no file/environment IO.
 inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,const OriginalBuildingProfile& profile,
@@ -372,9 +387,21 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
         b.context.unavailable=originalBuildingSavedUnavailable(payload,side,b.state.inputs.output);
         const auto required=c.employmentModel->find(f.type);if(required!=c.employmentModel->end())b.context.requiredWorkers=required->second;
         if(b.state.production)b.context.festivalProductionBoost=originalBuildingSavedProductionBoost(payload,f.type);
-        if(roads){const auto access=f.type==59||f.type==62||f.type==66||f.type==67?
+        if(roads){auto access=f.type==59||f.type==62||f.type==66||f.type==67?
                 originalBuildingMultipartRoadAccess(f,profile,*roads,b.state.inputs.parentSlot):
                 originalBuildingIsHouse(f.type)?originalBuildingHouseRoadAccess(f,*roads):originalBuildingRoadAccess(f,*roads);
+            const auto adjacent=originalBuildingHouseRoadAccess(f,*roads,false);
+            if(!access && originalBuildingIsHouse(f.type) && adjacent && !adjacent->selected){
+                // A failed perimeter search leaves the caller's repair output untouched.
+                const auto body=originalBuildingCommon5Offset(payload,f.recordOffset,profile.slotTypes[f.slot]);
+                if(!body||!city.figures.buildings||!city.figures.buildings->count(f.slot))return false;
+                b.state.roadFailureCount=detail::i16(payload.data()+*body+35); // 427DBF -> +28
+                auto& input=b.state.inputs;
+                if(!originalCombinedVacantHouseRoadMiss(input,*b.state.roadFailureCount))return false;
+                auto& link=city.figures.buildings->at(f.slot);
+                link.alive=input.alive;link.roadDistance=link.roadX=link.roadY=0;
+                access=adjacent;
+            }
             if(!access)return false;
             if(loadMonument){
                 // SAV post-load 534EBA -> 4ACFC0 -> virtual +84 = 426DF0
@@ -393,8 +420,6 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
                 }
             }
             c.poolRoadAccess->emplace(e.first,*access);c.poolRoadReachable->emplace(e.first,access->distance!=0);
-            if(originalBuildingIsHouse(f.type)&&!originalBuildingHouseRoadAccess(f,*roads))c.roadRefreshOrdinaryExit=false;
-            const auto adjacent=originalBuildingHouseRoadAccess(f,*roads,false);
             // HYPOTHESIS(crop-hold-road-exit-stable): the cached adjacent exit
             // remains valid during playback; strict contexts may omit it.
             if((originalBuildingIsHouse(f.type)||f.type==192||f.type==193)&&adjacent)city.figures.workerRoadExits.emplace(e.first,
@@ -581,7 +606,20 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     case 18:result=originalBuildingReligionStep(c);break;
     case 21:if(city.buildings.empty())c.roadRefreshOrdinaryExit=originalCombinedEmptyCityRoadExit(city)==true;
         if(!c.roadRefreshOrdinaryExit||!*c.roadRefreshOrdinaryExit)result=OriginalBuildingUpdateBlocker::RoadRefresh;
-        else result=originalBuildingPoolRoadStep(c);break;
+        else {
+            result=originalBuildingPoolRoadStep(c);
+            if(result!=OriginalBuildingUpdateBlocker::None)break;
+            for(auto& [slot,b]:city.buildings){
+                if(!b.state.roadFailureCount||!originalBuildingIsHouse(b.state.building.type))continue;
+                auto& input=c.buildingInputs->at(slot);
+                if(input.alive!=1 && input.alive!=3)continue;
+                const auto& road=c.poolRoadAccess->at(slot);
+                if(road.selected)*b.state.roadFailureCount=0;
+                else if(!originalCombinedVacantHouseRoadMiss(input,*b.state.roadFailureCount))
+                    return "occupied_house_road_departure_4ae150";
+            }
+        }
+        break;
     case 22:if(city.buildings.empty()){if(!c.houses||!c.houses->empty())result=OriginalBuildingUpdateBlocker::HousingCapacity;else c.cityHouseCapacity=c.cityHouseFree=0;}
         else result=originalBuildingHouseCapacityStep(city.buildings.begin()->second.state,c);break;
     case 23:if(!city.process.migrantSpacing)return "migrant_spacing_d62418_required";result=originalBuildingCityLaborStep(c);break;
@@ -636,9 +674,15 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     if(city.phase==20){result=originalBuildingResourceGrowthStep(c);if(result!=OriginalBuildingUpdateBlocker::None)return originalBuildingUpdateBlockerName(result);}
     //42AAA0/4B7660 keep the original tombstone and create independent161
     //records. The public disaster service owns footprint replacement/masks.
-    for(const auto& e:*c.buildingInputs)if(e.second.alive!=1&&e.second.alive!=3&&
-        (!c.disasters||std::find(c.disasters->destroyedBuildings.begin(),c.disasters->destroyedBuildings.end(),e.first)==c.disasters->destroyedBuildings.end()))
+    for(const auto& [slot,input]:*c.buildingInputs){
+        if(input.alive==1||input.alive==3)continue;
+        if(c.disasters&&std::find(c.disasters->destroyedBuildings.begin(),c.disasters->destroyedBuildings.end(),slot)!=c.disasters->destroyedBuildings.end())continue;
+        // 518AB2 marks the vacant house. Its footprint survives until
+        // the lifecycle pass dispatches state 2 through 428CBE.
+        const auto b=city.buildings.find(slot);
+        if(b!=city.buildings.end() && originalCombinedPendingVacantHouse(b->second.state,input))continue;
         return "combined_building_removal_4b7660_not_closed";
+    }
     for(const auto& e:*c.buildingInputs){const auto existing=city.buildings.find(e.first);
         const bool reused=existing!=city.buildings.end()&&existing->second.state.inputs.alive==0&&
             e.second.alive==3&&c.buildings->at(e.first).type==161;
@@ -1248,7 +1292,15 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
             if(s.image.size()!=51984||s.subTile.size()!=51984)return false;next.surface.image=s.image;next.surface.subTile=s.subTile;}
         if(c.irrigation&&c.irrigationCalls){if(c.irrigation->image.size()!=51984)return false;next.surface.image=c.irrigation->image;}
         for(auto& p:next.placed){if(p.footprint.type==161)continue;
-            const auto selected=timeline.buildingSelections.find(p.footprint.slot);if(selected==timeline.buildingSelections.end())return false;
+            const auto selected=timeline.buildingSelections.find(p.footprint.slot);
+            if(selected==timeline.buildingSelections.end()){
+                // HYPOTHESIS(vacant-house-pending-removal): leave the existing tiles
+                // in place between 518AB2 marking the slot and 428DA5 clearing it.
+                const auto b=timeline.combinedState->buildings.find(p.footprint.slot);
+                if(b!=timeline.combinedState->buildings.end() &&
+                   originalCombinedPendingVacantHouse(b->second.state,b->second.state.inputs))continue;
+                return false;
+            }
             const auto components=bindOriginalBuildingComponents(selected->second,"DATA/China_General.sg3",general,&buildings);if(!components)return false;
             p.footprint=selected->second;p.components=*components;p.binding=components->front().binding;
             for(const auto& component:p.components){if(!timeline.context->cropBase||component.binding.physicalId<201)return false;

@@ -586,6 +586,18 @@ struct OriginalBuildingUpdateInputs {
     std::optional<int32_t> supplierStatus; //common+78,wire105,428008;not process scratch.
     std::optional<int16_t> nextPart; //common+3E,wire56,427E6D;multipart fire chain.
 };
+inline std::optional<size_t> originalBuildingCommon5Offset(const std::vector<uint8_t>& data,size_t at,uint16_t type){
+    if(at>data.size()||data.size()-at<2)return std::nullopt;
+    const auto tag=detail::u16(data.data()+at);at+=2;
+    if(tag==0xffff){
+        if(data.size()-at<4)return std::nullopt;
+        const auto length=detail::u16(data.data()+at+2);
+        if(length>data.size()-at-4)return std::nullopt;
+        at+=4+length;
+    }else if(tag<0x8000)return std::nullopt;
+    if(data.size()-at<182||detail::u16(data.data()+at)!=5||detail::u16(data.data()+at+16)!=type)return std::nullopt;
+    return at;
+}
 inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuildingUpdateInputs(
     const std::vector<uint8_t>& data,const OriginalBuildingProfile& profile){
     if(data.size()>8u*1024u*1024u||profile.status!=OriginalBuildingStatus::Complete||profile.parsedRecords!=4000)return std::nullopt;
@@ -597,12 +609,10 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
     if(records.size()!=live)return std::nullopt;
     std::map<size_t,OriginalBuildingUpdateInputs> out;
     for(const auto& e:records){size_t at=e.second;
-        if(e.first>=4000||at>data.size()||data.size()-at<2)return std::nullopt;
-        const auto tag=detail::u16(data.data()+at);at+=2;
-        if(tag==0xffff){if(data.size()-at<4)return std::nullopt;const size_t n=detail::u16(data.data()+at+2);
-            if(n>data.size()-at-4)return std::nullopt;at+=4+n;}
-        else if(tag<0x8000)return std::nullopt;
-        if(data.size()-at<182||detail::u16(data.data()+at)!=5||detail::u16(data.data()+at+16)!=profile.slotTypes[e.first])return std::nullopt;
+        if(e.first>=4000)return std::nullopt;
+        const auto body=originalBuildingCommon5Offset(data,at,profile.slotTypes[e.first]);
+        if(!body)return std::nullopt;
+        at=*body;
         const auto* p=data.data()+at;OriginalBuildingUpdateInputs v;
         v.alive=p[2];v.output=p[65];v.byte52=p[76];v.upgrade=p[99];v.identity=detail::u32(p+162);
         v.model=detail::i16(p+18);v.residents=detail::i16(p+27);v.free=detail::i16(p+29);v.distance=detail::i16(p+31);

@@ -223,6 +223,17 @@ void combinedAuthored(){
              "a missing source row still refuses when its live fields are needed");
     }
     {
+        OriginalBuildingUpdateInputs house;house.alive=1;house.roadX=12;house.roadY=15;house.distance=8;
+        int16_t misses=3;
+        need(originalCombinedVacantHouseRoadMiss(house,misses)&&misses==4&&house.alive==1&&
+             !house.distance&&!house.roadX&&!house.roadY,"fourth road miss clears vacant house access");
+        need(originalCombinedVacantHouseRoadMiss(house,misses)&&misses==5&&house.alive==2,
+             "fifth road miss marks an empty house for removal");
+        house.residents=2;misses=4;house.alive=1;
+        need(!originalCombinedVacantHouseRoadMiss(house,misses)&&misses==4&&house.alive==1,
+             "occupied house departure needs its own service before any writes");
+    }
+    {
         need(originalCanalInitialPlan("<0,0,0,0,1,0,1,>\n<1,0,0,0,1,1,2,>")==2 &&
              !originalCanalInitialPlan("<0,1,0,0,1,0,1,>") && !originalCanalInitialPlan("<0,0,0,0,99999,0,1,>"),
              "only a complete phase-zero ungrouped canal interval enters the waiting queue");
