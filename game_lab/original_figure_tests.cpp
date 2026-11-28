@@ -2749,6 +2749,17 @@ void authored(){
             mode19.routeTerrainClasses.reset();
             need(!originalFigureGenerateRoute(worker,mode19)&&!originalFigureValidateNextDirection(worker,mode19),
                  "mode19 refuses without the derived classification grid");
+            mode19.activeSide=20;mode19.cropBase=uint32_t(base);mode19.buildingOwners.assign(51984,0);
+            mode19.buildings.emplace();mode19.terrain.assign(51984,0);
+            const std::array<uint32_t,8> raw{{0,0x80,0x4,0x200,0x4000,0x8000,0x10004,0x400}};
+            const std::array<uint32_t,8> expected{{2,2,0x10000200,0x80000001U,0x40000010,0x40000020,0x80000001U,8}};
+            for(size_t i=0;i<raw.size();++i)mode19.terrain[base+i]=raw[i];
+            const auto classes=originalCanalMode19Classes(mode19);
+            need(classes&&std::equal(expected.begin(),expected.end(),classes->begin()+base),
+                 "Qin mode19 classifications match isolated 5223B0 terrain cases");
+            mode19.terrain[base]=8;mode19.buildingOwners[base]=7;mode19.buildings->emplace(7,OriginalFigureBuildingLink{});
+            mode19.buildings->at(7).type=58;
+            need(!originalCanalMode19Classes(mode19),"uncited building types withhold the mode19 grid");
         }
         need(originalFigureValidateNextDirection(routed,routeContext)&&routed.direction==2,"mode5 accepts flat land through full movement validation");
         routeContext.movementMasks[base+1]=0x800;need(originalFigureValidateNextDirection(routed,routeContext)&&routed.direction==2,

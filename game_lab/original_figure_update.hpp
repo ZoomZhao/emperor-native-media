@@ -640,6 +640,40 @@ inline std::optional<std::vector<uint8_t>> originalFigureEngineRoute(const Origi
     if(reverse.size()>=500)return std::vector<uint8_t>{};
     std::reverse(reverse.begin(),reverse.end());return reverse;
 }
+// HYPOTHESIS(canal-mode19-grid): 5223B0's Qin classes are represented by
+// values with the same 520DE0/5221C0 decisions. Several road and canal
+// categories are equivalent for mode 19; other building types refuse.
+inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const OriginalFigureUpdateContext& c){
+    if(!c.activeSide || !c.cropBase || *c.activeSide==0 || *c.activeSide>228 ||
+       *c.cropBase!=((228-*c.activeSide)/2)*229 || c.terrain.size()!=51984 ||
+       c.buildingOwners.size()!=51984 || !c.buildings)return std::nullopt;
+    std::vector<uint32_t> result(51984,0x80000001U);
+    for(unsigned y=0;y<*c.activeSide;++y)for(unsigned x=0;x<*c.activeSide;++x){
+        const size_t cell=*c.cropBase+228*y+x;const uint32_t raw=c.terrain[cell],t=raw&0xaffede6fU;
+        uint32_t category=2;
+        if((raw&0x80000U) || (raw&0x10004U)==0x10004U)category=0x80000001U;
+        // 471CF0's road/water byte selects 40 or 10000200. Both allow
+        // the flood and the next-cell predicate for this mode.
+        else if((raw&0x44U)==0x44U)category=2;
+        else if(t&0x800U)category=2;
+        else if(t&4U)category=0x10000200U;
+        else if((t&0x40U) && !(t&8U))category=2;
+        else if(raw&0x400U)category=8;
+        else if(t&0x8008U){
+            const auto owner=c.buildingOwners[cell];
+            if(!owner)category=(t&0x8000U)?0x40000020U:2;
+            else {const auto b=c.buildings->find(owner);if(b==c.buildings->end())return std::nullopt;
+                const auto type=b->second.type;
+                if(type!=83 && type!=94 && type!=233 && type!=2 && type!=3)return std::nullopt;
+                if(type==83 && !b->second.canalConstruction)return std::nullopt;
+                category=2; // these traced vtables have equivalent mode-19 decisions
+            }
+        }else if(t&0x200U)category=(raw&0x800400U)?2:0x80000001U;
+        else if(t&0x4000U)category=0x40000010U;
+        result[cell]=category;
+    }
+    return result;
+}
 inline bool originalFigureGenerateRoute(OriginalFigure& f,OriginalFigureUpdateContext& context){
     if((f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=17&&f.movementMode!=18&&f.movementMode!=19)||f.effectDraw||!context.services||context.services->directions.size()!=500000||!context.passability)return false;
     auto route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY);if(!route)return false;
@@ -654,9 +688,11 @@ inline bool originalFigureGenerateRoute(OriginalFigure& f,OriginalFigureUpdateCo
         bool reached=false;route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0x10c,4,&reached);
         if(reached&&route&&route->empty())route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0x10c);}
     if(f.movementMode==19){ // 4E854D -> 520DE0 / 521130, then 5B18B0(8).
-        if(!context.routeTerrainClasses || context.routeTerrainClasses->size()!=51984 || context.passability->cells.size()!=51984)return false;
+        const auto derived=context.routeTerrainClasses?std::optional<std::vector<uint32_t>>{}:originalCanalMode19Classes(context);
+        const auto* classes=context.routeTerrainClasses?&*context.routeTerrainClasses:derived?&*derived:nullptr;
+        if(!classes || classes->size()!=51984 || context.passability->cells.size()!=51984)return false;
         auto map=*context.passability;
-        for(size_t cell=0;cell<51984;++cell)map.cells[cell]=(context.routeTerrainClasses->at(cell)&0x4c001cceU)?1:0;
+        for(size_t cell=0;cell<51984;++cell)map.cells[cell]=(classes->at(cell)&0x4c001cceU)?1:0;
         route=originalFigureEngineRoute(map,f.x,f.y,f.destinationX,f.destinationY,1,8);
     }
     if(f.movementMode==3){
@@ -699,8 +735,10 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
         (f.type>=58&&f.type<=62)||f.type==78||f.type==79)return false;
     const auto mask=context.movementMasks[size_t(cell)];const auto t=context.terrain[size_t(cell)]&0xaffeef5fu;
     if(f.movementMode==19){ // 4E8CE1 -> 5221C0; 4E90E5 always tests terrain bit100.
-        if(!context.routeTerrainClasses || context.routeTerrainClasses->size()!=51984)return false;
-        const auto category=context.routeTerrainClasses->at(size_t(cell));
+        const auto derived=context.routeTerrainClasses?std::optional<std::vector<uint32_t>>{}:originalCanalMode19Classes(context);
+        const auto* classes=context.routeTerrainClasses?&*context.routeTerrainClasses:derived?&*derived:nullptr;
+        if(!classes || classes->size()!=51984)return false;
+        const auto category=classes->at(size_t(cell));
         const bool blocked=category==0x80000001U || category==0x2000 || category==0x40000010U ||
             category==0x20000100U || (category==0x40000020U && !(context.terrain[size_t(cell)]&0x40));
         if(blocked || (t&0x100))f.direction=9;
