@@ -1059,7 +1059,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             activeParts.insert(size_t(worker->second.delivery));
     }
     if(phaseOnePart && (waiting.empty() || city.canalWork->assignedJobs.empty() ||
-       city.canalWork->assignedJobs.size()>2 || activeParts.size()>1))return false;
+       city.canalWork->assignedJobs.size()>2 || activeParts.size()>2))return false;
     if(!waiting.empty()){
         std::vector<size_t> expected;
         for(const auto& part:parts)if(!activeParts.count(part.slot) && part.slot!=phaseOnePart)expected.push_back(part.slot);
@@ -1148,7 +1148,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
                !part->second.canalPartWorker ||
                (figure.action==13 && *part->second.canalPartWorker!=0) ||
                (figure.action==14 && *part->second.canalPartWorker!=int32_t(figure.slot)) ||
-               camp==city.buildings.end() || camp->second.state.building.type!=233 || ++working>1)return false;
+               camp==city.buildings.end() || camp->second.state.building.type!=233 || ++working>2)return false;
             continue;
         }
         // HYPOTHESIS(canal-assigned-work-scan): a laborer already working on
@@ -1170,15 +1170,15 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             const auto camp=city.buildings.find(size_t(worker->second.owner));
             if(camp==city.buildings.end() || camp->second.state.inputs.primaryFigure!=0 ||
                camp->second.state.inputs.supplierStatus.value_or(0)!=1)return false;
-        }else if(returning==0 && approaching+working==2 && approaching>=1 && laborers==2 &&
+        }else if(returning==0 && approaching+working==2 && laborers==2 &&
                  city.canalWork->assignedJobs.size()==2 && activeParts.size()==working){
-            // HYPOTHESIS(canal-active-job-skip): the active +60 part is
-            // skipped on the next dispatch, leaving two distinct job links.
+            // HYPOTHESIS(canal-two-worker-scan): each linked job remains in
+            // order while its selected part is in transit or under construction.
             const auto first=city.figures.figures.find(city.canalWork->assignedJobs.begin()->second);
             const auto last=city.figures.figures.find(city.canalWork->assignedJobs.rbegin()->second);
             if(first==city.figures.figures.end() || last==city.figures.figures.end() ||
                first->second.owner!=last->second.owner || first->second.slot==last->second.slot)return false;
-            if(working && ((first->second.action!=13 && first->second.action!=14) || last->second.action!=12))return false;
+            if(working==1 && ((first->second.action!=13 && first->second.action!=14) || last->second.action!=12))return false;
             const auto camp=city.buildings.find(size_t(first->second.owner));
             if(camp==city.buildings.end() || camp->second.state.inputs.supplierStatus.value_or(0)!=2 ||
                camp->second.state.inputs.primaryFigure!=int(last->second.slot))return false;

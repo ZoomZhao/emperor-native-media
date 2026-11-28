@@ -404,6 +404,30 @@ void combinedAuthored(){
         need(!originalCombinedCanalWaiting(mixed,*mc.monumentRegistry) &&
              originalCombinedCanalWaiting(mixed,*mc.monumentRegistry,true),
              "a fully staffed camp requests another dispatch instead of silently waiting");
+        auto paired=mixed;auto& pc=*paired.buildingContext;
+        paired.buildings.emplace(6,paired.buildings.at(5));paired.buildings.at(6).state.inputs.identity=6;
+        paired.buildings.at(6).state.inputs.workers=25;paired.buildings.erase(5);
+        auto fifth=paired.buildings.at(4);fifth.state.inputs.identity=5;fifth.state.inputs.model=4;
+        paired.buildings.emplace(5,fifth);paired.postFigureRegistry[5]={83,4,1};paired.postFigureRegistry[6]={233,0,1};
+        pc.monumentDefinitions->at(83).push_back(9);pc.monumentRegistry->push_back({5,83,1,4,5,0,0});
+        paired.canalWork->plannedParts=5;paired.figures.figures.at(10).owner=6;
+        auto& other=paired.figures.figures.at(11);other.owner=6;other.delivery=5;other.action=13;
+        auto& otherPart=(*paired.figures.buildings)[5];otherPart.type=83;otherPart.canalPartWorker=0;
+        need(originalCombinedCanalWaiting(paired,*pc.monumentRegistry),
+             "two linked jobs remain pending while distinct selected parts are being reached or worked");
+        other.action=14;otherPart.canalPartWorker=11;
+        need(originalCombinedCanalWaiting(paired,*pc.monumentRegistry),
+             "both selected parts may be under construction with reciprocal workers");
+        other.delivery=3;
+        need(!originalCombinedCanalWaiting(paired,*pc.monumentRegistry),
+             "two jobs cannot reserve the same selected part");
+        other.delivery=5;otherPart.canalPartWorker=10;
+        need(!originalCombinedCanalWaiting(paired,*pc.monumentRegistry),
+             "each construction part must identify its own linked worker");
+        otherPart.canalPartWorker=11;paired.buildings.at(6).state.inputs.workers=28;
+        need(!originalCombinedCanalWaiting(paired,*pc.monumentRegistry) &&
+             originalCombinedCanalWaiting(paired,*pc.monumentRegistry,true),
+             "two workers do not hide a newly eligible camp slot");
         assigned.owner=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
         site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
