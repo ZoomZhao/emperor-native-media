@@ -1047,11 +1047,13 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
         if(!figure.alive)continue;
         if(figure.type>=80 && figure.type<=82)return false;
         if(figure.type!=10)continue;
-        const auto assignment=city.canalWork->assignedJobs.find(size_t(figure.delivery));
-        if((figure.action==12 || figure.action==13) && assignment!=city.canalWork->assignedJobs.end() &&
-           assignment->second==figure.slot){
+        const auto assignment=std::find_if(city.canalWork->assignedJobs.begin(),city.canalWork->assignedJobs.end(),
+            [&](const auto& item){return item.second==figure.slot;});
+        if((figure.action==12 || figure.action==13) && assignment!=city.canalWork->assignedJobs.end()){
             const auto camp=city.buildings.find(size_t(figure.owner));
             if(figure.alive!=1 || figure.subtype!=102 || camp==city.buildings.end() ||
+               (figure.action==12 && assignment->first!=size_t(figure.delivery)) ||
+               std::find(waiting.begin(),waiting.end(),assignment->first)==waiting.end() ||
                camp->second.state.building.type!=233 ||
                camp->second.state.inputs.supplierStatus.value_or(0)<=0)return false;
             continue;
