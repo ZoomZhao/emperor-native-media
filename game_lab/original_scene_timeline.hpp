@@ -1179,7 +1179,7 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
                 for(const auto& e:city.figures.figures)if(e.second.alive==1 && e.second.type==10 && e.second.action==14){
                     if(active){dispatchFailed=true;return;}active=&e.second;}
                 for(const auto& part:*monuments)if(!active || part.slot!=size_t(active->delivery))work.waitingParts.push_back(part.slot);
-                if(active){if(work.waitingParts.empty() || work.waitingParts.front()==size_t(active->delivery)){dispatchFailed=true;return;}
+                if(active){if(work.waitingParts.empty() || monuments->front().slot==size_t(active->delivery)){dispatchFailed=true;return;}
                     work.assignedJobs.emplace(work.waitingParts.front(),active->slot);}
             }
         };
