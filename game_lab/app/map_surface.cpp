@@ -39,7 +39,7 @@ void bindSavedMonuments(OriginalCombinedState& city,const OriginalBuildingProfil
     city.buildingContext->monumentDefinitions=std::move(definitions);
     if(!canalParts || !profile.liveTypeCounts.count(83))return;
     for(const auto& entry:profile.liveTypeCounts)
-        if(entry.first!=83 && entry.first!=94 && entry.first!=233)return;
+        if(!originalCanalWaitingBuildingType(entry.first))return;
     city.canalWork.emplace().plannedParts=*canalParts;
 }
 bool normalizeVacantHouses(OriginalCombinedState& combined,OriginalFigureUpdateContext& initial,

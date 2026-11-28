@@ -836,6 +836,11 @@ inline void originalCombinedCommitFigureArrivals(OriginalCombinedState& city,std
     population.rehousedExcess=0;
     if(!last)last=previous;
 }
+// 56D56A compares the live building type with the requested guild before
+// reading its employment or distance. Houses never supply a type-10 worker.
+inline bool originalCanalWaitingBuildingType(uint16_t type){
+    return type==83 || type==94 || type==233 || originalBuildingIsHouse(type);
+}
 // HYPOTHESIS(canal-initial-work-queue): on a single phase-zero canal with
 // no camp eligible to send a worker, the only surviving work entries are the ordered +50 list.
 // 56D4D0 must find no eligible type-233 source before these entries can wait.
@@ -877,7 +882,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             if(!inputs.laborDisabled && int64_t(inputs.workers)*100/model->second>=50)return false;
             continue;
         }
-        if(b.state.building.type!=83 && b.state.building.type!=94)return false;
+        if(!originalCanalWaitingBuildingType(b.state.building.type))return false;
         if(b.state.building.type==83 && (id<main || id-main>=parts.size()))return false;
     }
     for(size_t id=0;id<city.postFigureRegistry.size();++id){
@@ -888,7 +893,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             if(live==city.buildings.end() || live->second.state.building.type!=233)return false;
             continue;
         }
-        if(slot.type0x14!=83 && slot.type0x14!=94)return false;
+        if(!originalCanalWaitingBuildingType(uint16_t(slot.type0x14)))return false;
     }
     for(const auto& entry:city.figures.figures){
         const auto& figure=entry.second;

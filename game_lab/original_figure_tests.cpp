@@ -252,6 +252,10 @@ void combinedAuthored(){
         c.employmentModel.emplace();(*c.employmentModel)[233]=35;
         campInputs.workers=17;
         need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"below half staffing the camp cannot take any queued part");
+        auto house=camp;
+        house.state.building.type=3;house.state.building.slot=4;house.state.inputs.identity=4;
+        site.buildings.emplace(4,std::move(house));site.postFigureRegistry[4]={3,0,1};
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"a shelter cannot supply a canal worker");
         campInputs.workers=18;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the first eligible worker requires the dispatch path");
         site.buildings.erase(3);
