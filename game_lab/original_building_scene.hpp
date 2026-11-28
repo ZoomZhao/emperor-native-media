@@ -336,9 +336,28 @@ inline std::optional<std::vector<uint8_t>> originalCanalRoadParts(const std::str
 inline OriginalBuildingScene composeOriginalSavedGroundScene(const OriginalMapTerrain& terrain,
     const OriginalBuildingProfile& profile,const OriginalSavedGround& saved,
     const SG3Archive& general,const SG3Archive& ground,const SG3Archive& elevation,uint64_t tickMs=0,
-    const OriginalBuildingEmployment* employment=nullptr,const std::vector<uint8_t>* canalRoadParts=nullptr){
+    const OriginalBuildingEmployment* employment=nullptr,const std::vector<uint8_t>* canalRoadParts=nullptr,
+    const SG3Archive* fillArchive=nullptr){
     auto out=composeOriginalBuildingScene(terrain,profile,general,tickMs,employment);
     if(!out.accepted||!saved.valid()||saved.activeSide!=terrain.activeSide||saved.state.terrain!=terrain.flags){out.accepted=false;return out;}
+    // 56FC70 stamps each cFillBldg before the ground rebuild. Its common
+    // saved words select a Tumulus image group and a signed record offset.
+    if(fillArchive && (fillArchive->version==213 || fillArchive->version==214) &&
+       fillArchive->numImages==fillArchive->sprites.size())for(const auto& f:profile.footprints){
+        if(f.type!=94 || f.size!=1 || !f.imageInputs || !f.imageInputs->fillArt ||
+           f.x>=saved.activeSide || f.y>=saved.activeSide)continue;
+        const auto [kind,offset]=*f.imageInputs->fillArt;
+        const size_t group=kind==83?19:kind==85?17:18;
+        const int64_t id=int64_t(fillArchive->imageIndex[group])+offset;
+        const size_t cell=size_t(saved.cropStorageBase)+size_t(f.y)*228+f.x;
+        if(cell>=saved.state.cells || f.imageInputs->gridIndex!=cell || saved.owner[cell]!=f.slot ||
+           !(terrain.flags[cell]&8) || (terrain.flags[cell]&0x80000u) || !fillArchive->imageIndex[group] ||
+           id<201 || id>int64_t(fillArchive->sprites.size()) || id-201>0x3fff)continue;
+        const auto& sprite=fillArchive->sprites[size_t(id)-1];
+        if(sprite.type!=30 || sprite.width!=78 || sprite.height<40 || sprite.uncompressedLength!=3200 || sprite.mirrorOffset)continue;
+        out.surface.image[cell]=(5u<<14)|uint32_t(id-201);
+        out.surface.draw[cell]=0x40;out.surface.subTile[cell]=0;
+    }
     auto working=saved.state;working.image=out.surface.image;
     const size_t n=OriginalTerrainState::cells;
     out.buildingOccupancy.assign(n,0);

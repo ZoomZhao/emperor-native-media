@@ -42,6 +42,7 @@ struct OriginalBuildingAnimationInputs {
 };
 struct OriginalBuildingImageInputs {
     uint32_t gridIndex=0,religiousCode=0;
+    std::optional<std::array<int16_t,2>> fillArt; // cFillBldg runtime +72/+74
     int16_t word20=0,cropWord4=0;
     uint8_t houseByte3c=0;
     std::optional<uint8_t> randomByte;
@@ -419,6 +420,8 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
                 if(type==0x3b||type==0x3c){const auto rotation=data[at+common+96];if(rotation>1){++result.unsupportedFootprintRecords;at+=common+*tail;++result.parsedRecords;continue;}const uint8_t side=type==0x3b?4:6;f.width=rotation?7:side;f.height=rotation?side:7;}
                 if(type==0x48||type==0x7c||type==0x7f){OriginalWellImageInputs inputs;inputs.word16=detail::i16(data.data()+at+18);inputs.byte6f=data[at+(version==5?100:99)];f.wellImageInputs=inputs;}
                 OriginalBuildingImageInputs inputs;inputs.gridIndex=detail::u32(data.data()+at+12);inputs.word20=detail::i16(data.data()+at+27);
+                if(type==0x5e){const size_t shift=version==5?0:1;
+                    inputs.fillArt=std::array<int16_t,2>{detail::i16(data.data()+at+101-shift),detail::i16(data.data()+at+103-shift)};}
                 bool imageLayout=true;
                 if(type==2||type==3||type==5||type==7){
                     // 0x518910 -> data vtable0x7B5C44+8 -> 0x517410:
