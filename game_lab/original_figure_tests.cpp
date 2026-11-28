@@ -263,6 +263,37 @@ void combinedAuthored(){
             "phase 40 clears each owned farm tile and retires the vacant house");
     }
     {
+        need(originalCanalPhaseOneVariant(0,0,false,0)==10 && originalCanalPhaseOneVariant(1,0,false,0)==1 &&
+             originalCanalPhaseOneVariant(0,1,false,0)==3 && originalCanalPhaseOneVariant(1,1,false,1)==8 &&
+             originalCanalPhaseOneVariant(1,1,true,1)==5 && !originalCanalPhaseOneVariant(-1,0,false,0),
+             "phase-one image table follows neighbor phases, orientation and origin random byte");
+        auto site=countdown;site.buildings.clear();site.canalWork.emplace().isolatedPhaseOneImage=(6u<<14)|10;
+        auto& c=*site.buildingContext;c.monumentRegistry.emplace();c.resourceGrowth.emplace();
+        auto& surface=c.resourceGrowth->surface;surface.image.assign(51984,0);surface.draw.assign(51984,0x40);
+        surface.subTile.assign(51984,0x20);surface.randomByte.assign(51984,0);
+        OriginalFigureUpdateContext before,after;before.cropBase=after.cropBase=0;before.buildings.emplace();after.buildings.emplace();
+        for(size_t slot=1;slot<=4;++slot){
+            auto building=countdown.buildings.at(8);auto& f=building.state.building;f.type=83;f.slot=slot;f.size=4;f.x=uint16_t(6+4*slot);f.y=10;f.imageInputs.emplace().gridIndex=f.x+228*f.y;
+            site.buildings.emplace(slot,std::move(building));const int phase=slot==2?1:0;
+            c.monumentRegistry->push_back({slot,83,1,int16_t(slot-1),uint32_t(slot),phase,0,0});
+            OriginalFigureBuildingLink link;link.type=83;link.canalConstruction.emplace().phase=phase;
+            before.buildings->emplace(slot,link);after.buildings->emplace(slot,link);
+        }
+        after.buildings->at(3).canalConstruction->phase=1;
+        auto bad=after;bad.buildings->erase(4);const auto unchanged=surface.image;
+        need(!originalCombinedCanalPhaseRedraw(site,before,bad) && surface.image==unchanged && c.monumentRegistry->at(2).phase==0,
+             "missing neighbor refuses without publishing any phase or image writes");
+        need(originalCombinedCanalPhaseRedraw(site,before,after) && c.monumentRegistry->at(2).phase==1,
+             "adjacent canal completion publishes its phase");
+        const size_t left=14+10*228,changed=18+10*228;
+        for(unsigned y=0;y<4;++y)for(unsigned x=0;x<4;++x){
+            need(surface.image[left+y*228+x]==((6u<<14)|1u) && surface.image[changed+y*228+x]==((6u<<14)|3u),
+                 "both phase-one neighbors use the installed image group and the correct edge variant");
+        }
+        need(surface.image[10+10*228]==0 && surface.image[22+10*228]==0,
+             "phase-zero neighbors retain their ground images");
+    }
+    {
         std::array<uint8_t,141> tail{};
         need(originalCanalRemainingResetFieldsZero(tail.data()),"zero canal reset fields admit the bounded phase setter");
         for(const size_t offset:{16u,20u,44u,48u,52u,56u,60u,64u,68u,72u,76u,80u}){
