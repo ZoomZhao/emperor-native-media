@@ -508,6 +508,7 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
         s.inputs.distance=link.roadDistance;s.inputs.roadX=link.roadX;s.inputs.roadY=link.roadY;
         s.inputs.migrant=link.worker;s.inputs.workers=link.workers;s.inputs.upgrade=link.upgrade;
         s.inputs.primaryFigure=link.primaryFigure;s.inputs.word30=link.stallSupplier;
+        if(link.canalCampWorkers)s.inputs.supplierStatus=*link.canalCampWorkers;
         s.inputs.fireRisk=link.fireRisk;s.inputs.damageRisk=link.damageRisk;s.inputs.watchRisk=link.watchRisk;
         s.inputs.houseInUse=link.accepting;s.inputs.stock=link.industryInput;s.inputs.direction=link.roamDirection;
         s.inputs.operational=link.serviceCount;s.inputs.enabled=link.destinationEnabled;
@@ -1168,6 +1169,7 @@ inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
     worker.roamTurn=2;worker.movementMode=1;worker.action=12;worker.subtype=102;
     if(!originalFigureGenerateRoute(worker,f) || !worker.route)return false;
     inputs.primaryFigure=int16_t(slot);inputs.supplierStatus=1;f.buildings->at(campId).primaryFigure=int16_t(slot);
+    f.buildings->at(campId).canalCampWorkers=1;
     city.canalWork->assignedJobs.emplace(job,slot);
     f.allocationEvents.insert(f.allocationEvents.end(),c.allocationEvents.begin(),c.allocationEvents.end());
     for(size_t n=before;n<c.allocatedFigures.size();++n)f.allocatedSlots.insert(c.allocatedFigures[n]);

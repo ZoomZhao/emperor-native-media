@@ -2007,6 +2007,11 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
                 const auto queued=std::find(local.canalWaitingParts->begin(),local.canalWaitingParts->end(),selected->part);
                 if(queued==local.canalWaitingParts->end())return out;
                 local.canalWaitingParts->erase(queued);
+            }else if(f.action==16){ // 4D6010: retire at the camp road exit.
+                auto owner=local.buildings->find(size_t(f.owner));
+                if(owner==local.buildings->end() || owner->second.type!=233 ||
+                   !owner->second.canalCampWorkers || *owner->second.canalCampWorkers<=0)return out;
+                owner->second.primaryFigure=0;--*owner->second.canalCampWorkers;f.alive=2;
             }else if(f.action==15){ // 564B00 -> 56E390: send the worker back to its camp.
                 if(!local.services)return out;
                 if(f.route>0 && f.route<1000 && local.services->routeOwners[f.route]==int(f.slot))
@@ -3503,10 +3508,14 @@ struct OriginalFigureOrderedPass {
 // releases the route, unlinks and clears target references, then+E8=4C72B0
 // resets represented fields. The inline17C state and priorProgress190 survive.
 inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.type!=1&&f.type!=2&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76)||f.alive!=2||
+    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76)||f.alive!=2||
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant))||f.updateOwner||(f.linkedBuilding&&f.type!=76)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
-    if(f.type==34||f.type==35||f.type==40){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
+    if(f.type==10){ // 4D6010 has already cleared the camp link and count.
+        if(f.subtype!=102 || f.action!=16 || !context.buildings)return false;
+        const auto owner=context.buildings->find(size_t(f.owner));
+        if(owner==context.buildings->end() || owner->second.type!=233 || !owner->second.canalCampWorkers)return false;
+    }else if(f.type==34||f.type==35||f.type==40){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
         // 4C8BBD/4C9110 map both 34 and 35 to 4C8BD1: decrement
         // owner data+5C when nonzero, leaving the primary link intact.
         if(owner==context.buildings->end()||owner->second.type!=(f.type==34?0xd3:f.type==35?0xd6:0x21)||!owner->second.delegatedCount)return false;
