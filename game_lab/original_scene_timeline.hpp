@@ -59,6 +59,42 @@ struct OriginalCombinedBuilding {
     OriginalBuildingUpdateState state;
     OriginalBuildingUpdateContext context;
 };
+// The phase-zero canal plan in the installed subs file has one ungrouped
+// interval. A different plan must take the general monument service.
+inline std::optional<size_t> originalCanalInitialPlan(const std::string& text){
+    const auto end=std::min(text.size(),text.find('\0'));
+    std::optional<size_t> count;
+    for(size_t at=0;at<end;){
+        const auto open=text.find('<',at);
+        if(open>=end)break;
+        const auto close=text.find('>',open+1);
+        if(close>=end || close-open>256)return std::nullopt;
+        std::istringstream row(text.substr(open+1,close-open-1));
+        std::array<int,7> fields{};
+        for(auto& value:fields){
+            char comma;
+            if(!(row>>value>>comma) || comma!=',' || value<INT16_MIN || value>INT16_MAX)return std::nullopt;
+        }
+        char extra;
+        if(row>>extra)return std::nullopt;
+        if(fields[0]==0){
+            if(count || fields[1]!=0 || fields[3]!=0 || fields[4]<0 || fields[4]>=3999 ||
+               fields[5]!=0 || fields[6]!=1)return std::nullopt;
+            count=size_t(fields[4])+1;
+        }
+        at=close+1;
+    }
+    return count;
+}
+
+// For phase-zero SB_CANAL, 579960 returns worker type 10 and 5799B0
+// supplies action 102 with zero material. Every +50 queue entry has those
+// values, phase zero and group -1; its remaining varying key is the part.
+struct OriginalCanalWork {
+    size_t plannedParts=0;
+    OriginalPostFigureRecordScalars profile;
+    std::vector<size_t> waitingParts;
+};
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
     std::map<size_t,OriginalCombinedBuilding> buildings;
@@ -66,6 +102,7 @@ struct OriginalCombinedState {
     std::optional<OriginalBuildingUpdateContext> buildingContext;
     std::vector<OriginalPostFigureRegistryObject> postFigureRegistry;
     std::optional<OriginalPostFigurePassResult> postFigureResult;
+    std::optional<OriginalCanalWork> canalWork;
     std::optional<std::vector<uint32_t>> rebuiltMovementTerrain; //53D630 before41F400,never snapshot-restored flags
     std::optional<std::array<OriginalBuildingAnnualOffer,22>> annualOffers;
     std::optional<OriginalBuildingScenarioMessages> scenarioMessages;
@@ -793,6 +830,43 @@ inline void originalCombinedCommitFigureArrivals(OriginalCombinedState& city,std
     population.rehousedExcess=0;
     if(!last)last=previous;
 }
+// HYPOTHESIS(canal-initial-work-queue): on a single phase-zero canal with
+// no worker camp, the only surviving work entries are the ordered +50 list.
+// A 56D4D0 search for type 233 cannot dispatch a worker in this city.
+inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
+    const std::vector<OriginalBuildingMonumentRecord>& parts){
+    if(!city.canalWork || !city.buildingContext || parts.empty() ||
+       city.canalWork->plannedParts!=parts.size())return false;
+    const auto& context=*city.buildingContext;
+    if(!context.monumentDefinitions || !context.statistics ||
+       !context.statistics->religionBonusEnabled ||
+       (*context.statistics->religionBonusEnabled && !context.statistics->religionBonus))return false;
+    const auto found=context.monumentDefinitions->find(83);
+    if(found==context.monumentDefinitions->end() || found->second.size()!=parts.size())return false;
+    const size_t main=parts.front().slot;
+    if(main==0 || main>=4000 || parts.size()>4000-main)return false;
+    const auto& waiting=city.canalWork->waitingParts;
+    if(!waiting.empty() && waiting.size()!=parts.size())return false;
+    for(size_t i=0;i<parts.size();++i){
+        const auto& part=parts[i];
+        if(!waiting.empty() && waiting[i]!=part.slot)return false;
+        if(found->second[i]!=9 || part.type!=83 || part.part!=int(i) || part.slot!=main+i ||
+           part.identity!=part.slot || part.phase!=0 || part.stage!=0)return false;
+        const auto live=city.buildings.find(part.slot);
+        if(live==city.buildings.end() || live->second.state.building.type!=83 ||
+           live->second.state.inputs.model!=int(i) ||
+           (live->second.state.inputs.alive!=1 && live->second.state.inputs.alive!=3))return false;
+    }
+    for(const auto& slot:city.postFigureRegistry){
+        if(slot.live0x04!=1 && slot.live0x04!=3)continue;
+        if(slot.type0x14!=83 && slot.type0x14!=94)return false;
+    }
+    for(const auto& entry:city.figures.figures){
+        const auto& figure=entry.second;
+        if(figure.alive && (figure.type==10 || (figure.type>=80 && figure.type<=82)))return false;
+    }
+    return true;
+}
 inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std::vector<uint32_t>& order){
     auto& p=city.process;p.randomHistory=city.figures.services->randomHistory;
     order.push_back(0x564b50);
@@ -827,6 +901,21 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
         auto& records=inputs.recordTable0x12A5DD0.emplace().records;
         for(const auto& [type,parts]:*city.buildingContext->monumentDefinitions)
             records.push_back({type,static_cast<int32_t>(parts.size())});
+    }
+    if(due && monuments && originalCombinedCanalWaiting(city,*monuments)){
+        auto& work=*city.canalWork;
+        const auto& stats=*city.buildingContext->statistics;
+        inputs.updateRecord0x56C880=[&](const void*,uint32_t){
+            originalPostFigureRecordProfile0x56A910(work.profile);
+            if(*stats.religionBonusEnabled && *stats.religionBonus==3)
+                originalPostFigureRecordProfile0x56A940(work.profile);
+            // 56BCD3 tests the existing queue by part and phase before insertion.
+            // All members of this bounded plan remain queued until a camp appears.
+            if(work.waitingParts.empty()){
+                for(const auto& part:*monuments)work.waitingParts.push_back(part.slot);
+            }
+        };
+        inputs.stepRecord0x56D170=[&](const void*,uint32_t){return !work.waitingParts.empty();};
     }
     auto state=*originalPostFigurePassSessionState(inputs);city.postFigureResult=advanceOriginalPostFigurePass(state,inputs);
     p.wildlifeCounter=state.counter;p.wildlifePeriod=state.period;

@@ -25,7 +25,7 @@ UNCOVERED = {
     'OriginalFigureBuildingLink::CropDelivery': 'progress monthly harvestYield',
     'OriginalBuildingFormation': 'animalCenter',
     'OriginalBuildingUpdateContext::DisasterServices': 'destroyedSlotUnreservedHypothesis',
-    'OriginalCombinedState': 'activeGoals goalCompletionObserved',
+    'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork',
     'OriginalFigureBuildingLink': (
         'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade'),
     'OriginalFigureStoragePolicy': 'tradeCursor',

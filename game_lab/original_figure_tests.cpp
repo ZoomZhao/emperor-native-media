@@ -222,6 +222,29 @@ void combinedAuthored(){
         need(originalCombinedAfterFigures(parts,order)=="post_figure_registry_live_fields_required",
              "a missing source row still refuses when its live fields are needed");
     }
+    {
+        need(originalCanalInitialPlan("<0,0,0,0,1,0,1,>\n<1,0,0,0,1,1,2,>")==2 &&
+             !originalCanalInitialPlan("<0,1,0,0,1,0,1,>") && !originalCanalInitialPlan("<0,0,0,0,99999,0,1,>"),
+             "only a complete phase-zero ungrouped canal interval enters the waiting queue");
+        auto site=countdown;site.buildings.clear();site.process.wildlifeCounter=30;
+        auto& c=*site.buildingContext;c.statistics.emplace();c.statistics->religionBonusEnabled=false;
+        c.monumentDefinitions.emplace();(*c.monumentDefinitions)[83]={9,9};
+        c.monumentRegistry=std::vector<OriginalBuildingMonumentRecord>{{1,83,1,0,1,0,0},{2,83,1,1,2,0,0}};
+        site.canalWork.emplace().plannedParts=2;
+        for(const auto& part:*c.monumentRegistry){
+            auto b=countdown.buildings.at(8);b.state.building.type=83;b.state.building.slot=part.slot;
+            b.state.inputs.model=part.part;b.state.inputs.identity=part.slot;
+            site.buildings.emplace(part.slot,std::move(b));
+        }
+        need(originalCombinedAfterFigures(site,order).empty() && site.canalWork->waitingParts==std::vector<size_t>({1,2}) &&
+             site.canalWork->profile.field0x10==2 && site.process.wildlifePeriod==50,
+             "due canal scan queues both parts in model order and selects the work period");
+        site.process.wildlifeCounter=50;c.statistics->religionBonusEnabled=true;c.statistics->religionBonus=3;
+        need(originalCombinedAfterFigures(site,order).empty() && site.canalWork->waitingParts==std::vector<size_t>({1,2}) &&
+             site.canalWork->profile.field0x10==4,"a repeat scan preserves pending jobs and refreshes the doubled profile");
+        site.process.wildlifeCounter=50;site.postFigureRegistry[3]={233,0,1};
+        need(originalCombinedAfterFigures(site,order)=="refused_unported_56c880","a live worker camp requires dispatch");
+    }
     scan=countdown;scan.process.wildlifePause.reset();
     need(originalCombinedAfterFigures(scan,order)=="refused_missing_session_input",
         "combined post figure process bytes have no library fallback");

@@ -1329,7 +1329,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
     if(type==194||type==196){if(!i.industry)return OriginalBuildingUpdateBlocker::InvalidState;
         if(*c.monthPart==0&&*c.month==(type==194?8u:10u))originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));
         return OriginalBuildingUpdateBlocker::None;}
-    if(type==126||type==231||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; //428F00
+    if(type==83||type==94||type==126||type==231||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
     if(type>=2&&type<=10)return OriginalBuildingUpdateBlocker::None; //519D60->518D90 false BEFORE road query
     unsigned figureType=0;
     switch(type){case 72:figureType=28;break;case 124:figureType=39;break;case 127:figureType=29;break;
@@ -1829,6 +1829,24 @@ inline bool originalBuildingSavedTradeContext(const std::vector<uint8_t>& data,s
     for(unsigned n=0;n<4;++n)c.trade->counters[n]=detail::i16(data.data()+p+11091+2*n);
     return true;
 }
+inline std::optional<int32_t> originalMonumentConstructionPercent(
+    const std::vector<OriginalBuildingMonumentRecord>&,const OriginalMonumentPartDefinitions*,int64_t);
+
+inline std::optional<std::vector<OriginalBuildingMonumentRecord>> originalBuildingLiveMonuments(
+    const OriginalBuildingUpdateContext& c){
+    if(!c.monumentRegistry || !c.buildings || !c.buildingInputs)return std::nullopt;
+    auto parts=*c.monumentRegistry;
+    for(auto& part:parts){
+        const auto row=c.buildingInputs->find(part.slot);
+        if(row==c.buildingInputs->end())continue;
+        const auto building=c.buildings->find(part.slot);
+        if(building==c.buildings->end())return std::nullopt;
+        const auto& input=row->second;
+        const bool same=building->second.type==part.type&&input.identity==part.identity&&input.model==part.part;
+        part.state=same?input.alive:0;
+    }
+    return parts;
+}
 //5DBCC0:eligibility441690->441640/440470,resource classification
 //443E20/443E50->441590,then the first vacant reciprocal trader slot.
 //Positive creation remains an explicit refusal until its complete constructor
@@ -1886,9 +1904,21 @@ inline OriginalBuildingUpdateBlocker originalBuildingTradeStep(OriginalBuildingU
         }
     }
 tradersDone:
-    //4B02A0's562F70 predicate is a literal type switch,not an empty-pool premise.
-    for(const auto& b:*c.buildings){const auto type=b.second.type;
-        if((type>=76&&type<=86)||type==92||type==93||(type>=253&&type<=268))return OriginalBuildingUpdateBlocker::Trade;}
+    // 4B02A0 scans state-one monument heads and only publishes the
+    // completion notice and reward when 565410 reaches 100 percent.
+    for(const auto& entry:*c.buildings){
+        if(!originalBuildingMonument(entry.second.type))continue;
+        const auto input=c.buildingInputs->find(entry.first);
+        if(input==c.buildingInputs->end())return OriginalBuildingUpdateBlocker::Trade;
+        if(input->second.alive!=1 || input->second.model!=0)continue;
+        const auto parts=originalBuildingLiveMonuments(c);
+        if(!parts || !c.monumentDefinitions || input->second.identity!=entry.first ||
+           std::none_of(parts->begin(),parts->end(),[&](const auto& row){
+               return row.slot==entry.first && row.state==1 && row.part==0;
+           }))return OriginalBuildingUpdateBlocker::Trade;
+        const auto percent=originalMonumentConstructionPercent(*parts,&*c.monumentDefinitions,entry.first);
+        if(!percent || *percent>=100)return OriginalBuildingUpdateBlocker::Trade;
+    }
     ++t.calls;return OriginalBuildingUpdateBlocker::None;
 }
 //4AF230 resets all269 type rows and30 resource rows,then ordered+9C.
@@ -2116,7 +2146,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
                 c.houses->erase(s.building.slot);}
             i.alive=0;return OriginalBuildingUpdateBlocker::None;}
         return OriginalBuildingUpdateBlocker::UnclosedPhase;}
-    if(type==161&&c.disasters){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;} //4E1C20
+    // 428C40: live canal and marker +B8 returns false; +A0 is 4E1C20 (ret).
+    if(type==83||type==94||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(originalBuildingIsHouse(type)&&i.houseInUse){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(type==72||type==124||type==127){
         if(!c.buildingModels||!c.buildingModels->count(type)||!i.modelDesirability||!i.modelUpgrade)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -3004,16 +3035,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonumentGoalResult(const Or
     if(goal.kind!=OriginalScenarioGoal::Kind::Monument||!c.monumentRegistry||!c.buildings||!c.buildingInputs)return OriginalBuildingUpdateBlocker::MissingContext;
     const auto matches=[&](int32_t type){return originalBuildingMonument(type)&&
         (type==goal.selector||((goal.selector==0x55||goal.selector==0x56)&&type>=0xfd&&type<=0x10c));};
-    auto parts=*c.monumentRegistry;
-    for(auto& part:parts){
-        const auto row=c.buildingInputs->find(part.slot);
-        if(row==c.buildingInputs->end())continue;
-        const auto building=c.buildings->find(part.slot);
-        if(building==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
-        const auto& input=row->second;
-        const bool same=building->second.type==part.type&&input.identity==part.identity&&input.model==part.part;
-        part.state=same?input.alive:0;
-    }
+    const auto liveParts=originalBuildingLiveMonuments(c);
+    if(!liveParts)return OriginalBuildingUpdateBlocker::InvalidState;
+    const auto& parts=*liveParts;
     for(const auto& e:*c.buildingInputs){
         const auto found=c.buildings->find(e.first);
         if(found==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;

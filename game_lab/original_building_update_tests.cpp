@@ -812,6 +812,21 @@ void authored(){
     need(originalBuildingTradeStep(trading)==OriginalBuildingUpdateBlocker::None&&partner.timer==19,"land trade expired timer reads explicit process service delay before searching building registry");
     trading.trade->dispatchDelay.reset();partner.timer=0;
     need(originalBuildingTradeStep(trading)==OriginalBuildingUpdateBlocker::None&&partner.timer==4,"trade timer expiry uses the 5DBC60 land delay when no service value was supplied");
+    {
+        auto city=std::make_unique<OriginalBuildingUpdateContext>(trading);
+        auto canal=field(83);canal.inputs.alive=1;canal.inputs.model=0;canal.inputs.identity=7;
+        city->buildings->emplace(7,canal.building);city->buildingInputs->emplace(7,canal.inputs);
+        city->monumentDefinitions.emplace();city->monumentDefinitions->emplace(83,std::vector<int8_t>{9});
+        city->monumentRegistry=std::vector<OriginalBuildingMonumentRecord>{{7,83,1,0,7,0,0}};
+        need(originalBuildingTradeStep(*city)==OriginalBuildingUpdateBlocker::None,
+             "the trade pass ends without a completion notice for an unfinished canal");
+        city->monumentRegistry->at(0).phase=4;
+        need(originalBuildingTradeStep(*city)==OriginalBuildingUpdateBlocker::Trade,
+             "a finished state-one canal still requires the completion callback");
+        city->buildingInputs->at(7).alive=3;
+        need(originalBuildingTradeStep(*city)==OriginalBuildingUpdateBlocker::None,
+             "the monument completion notification examines only state one");
+    }
     std::vector<uint8_t> tradeBytes(13000);tradeBytes[0]=7;tradeBytes[11091]=9;tradeBytes[11093]=8;tradeBytes[11095]=7;tradeBytes[11097]=6;tradeBytes[11090]=99;
     need(originalBuildingSavedTradeContext(tradeBytes,12287,trading)&&trading.trade->counters==std::array<int16_t,4>{9,8,7,6},"nested Population7 trade shorts use four literal offsets and skip neighboring byte");
     tradeBytes[0]=6;need(!originalBuildingSavedTradeContext(tradeBytes,12287,trading),"trade globals reject wrong nested Population version");
