@@ -381,6 +381,29 @@ void combinedAuthored(){
         twoApproaching.figures.figures.at(11).owner=3;
         need(!originalCombinedCanalWaiting(twoApproaching,*tc.monumentRegistry),
              "the second approaching worker must belong to the same camp");
+        auto mixed=twoApproaching;auto& mc=*mixed.buildingContext;
+        mixed.buildings.emplace(5,mixed.buildings.at(4));mixed.buildings.at(5).state.inputs.identity=5;
+        mixed.buildings.erase(4);auto fourth=mixed.buildings.at(3);
+        fourth.state.inputs.identity=4;fourth.state.inputs.model=3;mixed.buildings.emplace(4,fourth);
+        mixed.postFigureRegistry[4]={83,3,1};mixed.postFigureRegistry[5]={233,0,1};
+        mc.monumentDefinitions->at(83).push_back(9);mc.monumentRegistry->push_back({4,83,1,3,4,0,0});
+        mixed.canalWork->plannedParts=4;mixed.canalWork->waitingParts={1,4};
+        mixed.canalWork->waitingPhases={{1,0},{4,0}};mixed.canalWork->assignedJobs={{1,10},{4,11}};
+        auto& working=mixed.figures.figures.at(10);working.owner=5;working.action=13;working.delivery=3;
+        auto& incoming=mixed.figures.figures.at(11);incoming.owner=5;incoming.delivery=4;
+        auto& workPart=(*mixed.figures.buildings)[3];workPart.type=83;workPart.canalPartWorker=0;
+        need(originalCombinedCanalWaiting(mixed,*mc.monumentRegistry),
+             "the active part is omitted while its linked worker approaches and another job remains assigned");
+        working.action=14;workPart.canalPartWorker=10;
+        need(originalCombinedCanalWaiting(mixed,*mc.monumentRegistry),
+             "the same queue survives the worker's transition to construction");
+        workPart.canalPartWorker=11;
+        need(!originalCombinedCanalWaiting(mixed,*mc.monumentRegistry),
+             "the active part must reciprocally identify its working laborer");
+        workPart.canalPartWorker=10;mixed.buildings.at(5).state.inputs.workers=28;
+        need(!originalCombinedCanalWaiting(mixed,*mc.monumentRegistry) &&
+             originalCombinedCanalWaiting(mixed,*mc.monumentRegistry,true),
+             "a fully staffed camp requests another dispatch instead of silently waiting");
         assigned.owner=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
         site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
