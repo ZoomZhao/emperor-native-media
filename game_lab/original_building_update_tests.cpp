@@ -827,8 +827,8 @@ void authored(){
         need(originalBuildingMonumentGoalResult(*city,goal,satisfied,7)==OriginalBuildingUpdateBlocker::None &&
              !satisfied && goal.current==0,"the queued phase-zero canal clears the saved goal flag");
         city->monumentRegistry->at(0).phase=1;
-        need(originalBuildingMonumentGoalResult(*city,goal,satisfied,7)==OriginalBuildingUpdateBlocker::MonumentConstruction,
-             "construction progress invalidates the initial waiting-site goal premise");
+        need(originalBuildingMonumentGoalResult(*city,goal,satisfied,7)==OriginalBuildingUpdateBlocker::None &&
+             !satisfied && goal.current==0, "tracked partial progress is scored and remains below completion");
         city->monumentRegistry->at(0).phase=4;
         need(originalBuildingTradeStep(*city)==OriginalBuildingUpdateBlocker::Trade,
              "a finished state-one canal still requires the completion callback");
