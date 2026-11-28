@@ -573,6 +573,38 @@ void combinedAuthored(){
         replacementState.figures.buildings->at(5).canalPartWorker=10;
         need(originalCombinedCanalWaiting(replacementState,*replacementState.buildingContext->monumentRegistry),
              "the independently active worker may begin construction after reassignment");
+        auto cycle=replacementState;auto& cc=*cycle.buildingContext;
+        cycle.buildings.emplace(7,cycle.buildings.at(6));cycle.buildings.at(7).state.inputs.identity=7;
+        cycle.buildings.erase(6);auto sixth=cycle.buildings.at(5);
+        sixth.state.inputs.identity=6;sixth.state.inputs.model=5;cycle.buildings.emplace(6,sixth);
+        cycle.postFigureRegistry[6]={83,5,1};cycle.postFigureRegistry[7]={233,0,1};
+        cc.monumentDefinitions->at(83).push_back(9);cc.monumentRegistry->push_back({6,83,1,5,6,0,0});
+        cc.monumentRegistry->at(4).phase=1;cycle.canalWork->plannedParts=6;
+        auto& former=cycle.figures.figures.at(10);former.action=16;former.owner=7;former.delivery=7;
+        cycle.figures.buildings->at(5).canalPartWorker=0;
+        auto& selected=cycle.figures.figures.at(12);selected.action=13;selected.owner=7;selected.delivery=6;selected.route=2;
+        auto& selectedPart=(*cycle.figures.buildings)[6];selectedPart.type=83;selectedPart.canalPartWorker=0;
+        selected.destinationX=selectedPart.x;selected.destinationY=selectedPart.y;cycle.figures.services->routeOwners[2]=12;
+        need(originalCombinedCanalWaiting(cycle,*cc.monumentRegistry),
+             "an unlinked returning laborer coexists with the linked worker travelling to a distinct part");
+        selected.action=14;selectedPart.canalPartWorker=12;
+        need(originalCombinedCanalWaiting(cycle,*cc.monumentRegistry),
+             "the linked worker can begin construction while the earlier worker returns");
+        selected.owner=6;
+        need(!originalCombinedCanalWaiting(cycle,*cc.monumentRegistry),"both independent workers must share a camp");
+        selected.owner=7;cycle.figures.figures.at(11).alive=1;cycle.figures.figures.at(11).type=19;
+        need(!originalCombinedCanalWaiting(cycle,*cc.monumentRegistry),"a reused stale slot remains unsupported");
+        cycle.figures.figures.at(11)=OriginalFigure{};cycle.figures.figures.at(11).slot=11;
+        former.action=15;former.delivery=1;
+        need(originalCombinedCanalWaiting(cycle,*cc.monumentRegistry),"the independent return uses the monument root");
+        former.delivery=4;
+        need(!originalCombinedCanalWaiting(cycle,*cc.monumentRegistry),"an unrelated return target is refused");
+        auto unsupported=cycle;auto& uc=*unsupported.buildingContext;
+        uc.monumentRegistry->at(4).phase=0;
+        auto& orphan=unsupported.figures.figures.at(10);orphan.action=13;orphan.delivery=5;
+        orphan.destinationX=unsupported.figures.buildings->at(5).x;orphan.destinationY=unsupported.figures.buildings->at(5).y;
+        need(!originalCombinedCanalWaiting(unsupported,*uc.monumentRegistry),
+             "two unproven active-part associations remain outside the bounded scan");
         assigned.owner=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
         site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
