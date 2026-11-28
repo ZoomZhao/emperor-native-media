@@ -1310,6 +1310,15 @@ void authored(){
             const auto share=originalFigureFollowRoute(walker,6,0xc0,&peaceful);
             need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2,
                 "ordinary categories1 and2 share destination after zero combat relation without target writes");}
+        {auto peaceful=context;peaceful.figures[3].type=10;peaceful.figures[3].action=12;
+            peaceful.models[11][0]=1;peaceful.models[10]={};peaceful.models[10][0]=1;
+            const auto share=originalFigureFollowRoute(walker,6,0xc0,&peaceful);
+            need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2&&
+                peaceful.figures.at(3).action==12&&peaceful.figures.at(3).damage==0,
+                "migrant crosses a canal laborer cell through the category1 zero relation");
+            auto hostile=context;hostile.figures[3].type=10;hostile.models[11][0]=1;hostile.models[10]={};hostile.models[10][0]=3;
+            need(originalFigureFollowRoute(walker,6,0xc0,&hostile).status==OriginalFigureUpdateStatus::CellCombat,
+                "migrant and laborer still refuse an unsupported combat category");}
         {auto peaceful=context;auto peddler=walker;peddler.type=23;peaceful.figures[2]=peddler;
             peaceful.figures[3].type=25;peaceful.models[23]={};peaceful.models[23][0]=1;peaceful.models[25]={};
             const auto share=originalFigureFollowRoute(peddler,6,0xc0,&peaceful);
