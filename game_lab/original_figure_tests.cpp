@@ -326,9 +326,12 @@ void combinedAuthored(){
         c.monumentRegistry->at(1).phase=1;
         site.canalWork->waitingParts={1};site.canalWork->waitingPhases={{1,0}};site.canalWork->assignedJobs={{1,9}};
         site.process.wildlifeCounter=50;
-        need(originalCombinedAfterFigures(site,order).empty() && site.canalWork->waitingParts==std::vector<size_t>({1,2}) &&
-             site.canalWork->waitingPhases==std::map<size_t,int>({{1,0},{2,1}}) && site.canalWork->assignedJobs.at(1)==9,
-             "a returning worker preserves its old job while the phase-one job is appended with its own phase");
+        need(originalCombinedAfterFigures(site,order).empty() && site.canalWork->waitingParts==std::vector<size_t>({1}) &&
+             site.canalWork->waitingPhases==std::map<size_t,int>({{1,0}}) && site.canalWork->assignedJobs.at(1)==9,
+             "stage zero retains the linked phase-zero job and excludes a phase-one part");
+        site.canalWork->waitingParts.push_back(2);site.canalWork->waitingPhases[2]=1;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a phase-one job is outside the active stage-zero interval");
+        site.canalWork->waitingParts.pop_back();site.canalWork->waitingPhases.erase(2);
         assigned.action=16;assigned.delivery=3;
         need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"the same association survives the return to camp");
         assigned.delivery=1;
@@ -344,7 +347,7 @@ void combinedAuthored(){
         assigned.owner=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
         site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
-        c.monumentRegistry->at(1).phase=0;site.canalWork->waitingPhases={{1,0},{2,0}};site.canalWork->assignedJobs.clear();
+        c.monumentRegistry->at(1).phase=0;site.canalWork->waitingParts={1,2};site.canalWork->waitingPhases={{1,0},{2,0}};site.canalWork->assignedJobs.clear();
         site.figures.figures.erase(9);
         site.buildings.erase(3);
         site.buildings.at(1).state.inputs.identity=3;
