@@ -1061,12 +1061,9 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     if(!waiting.empty()){
         std::vector<size_t> expected;
         for(const auto& part:parts)if(!activeParts.count(part.slot) && part.slot!=phaseOnePart)expected.push_back(part.slot);
-        const bool pendingPhaseOne=phaseOnePart && waiting.size()==expected.size()+1;
-        if(pendingPhaseOne)expected.push_back(*phaseOnePart);
         if(waiting!=expected)return false;
         for(size_t slot:waiting){const auto phase=city.canalWork->waitingPhases.find(slot);
-            const int actual=slot==phaseOnePart?1:0;
-            if(phase!=city.canalWork->waitingPhases.end() && phase->second!=actual)return false;}
+            if(phase!=city.canalWork->waitingPhases.end() && phase->second!=0)return false;}
     }
     int campLimit=3; // 56D50D sets this once per registry search.
     for(const auto& [id,b]:city.buildings){
@@ -1274,11 +1271,9 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
                 if(active){if(work.waitingParts.empty() || monuments->front().slot==size_t(active->delivery)){dispatchFailed=true;return;}
                     work.assignedJobs.emplace(work.waitingParts.front(),active->slot);}
             }
-            // HYPOTHESIS(canal-phase-one-queue): the next phase has the same
-            // type-10/action-102 requirement and appends its newly created job.
-            for(const auto& part:*monuments)if(part.phase==1 &&
-                std::find(work.waitingParts.begin(),work.waitingParts.end(),part.slot)==work.waitingParts.end())
-                work.waitingParts.push_back(part.slot);
+            // 56C98E..9AC admits only phases in the active stage's [lo,hi)
+            // interval. originalCanalInitialPlan established [0,1) for this
+            // stage, so a completed phase-zero part does not acquire a job yet.
             work.waitingPhases.clear();
             for(size_t slot:work.waitingParts){const auto part=std::find_if(monuments->begin(),monuments->end(),
                 [&](const auto& row){return row.slot==slot;});
