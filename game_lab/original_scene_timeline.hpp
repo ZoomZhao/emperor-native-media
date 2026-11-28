@@ -1076,7 +1076,7 @@ inline void originalCombinedCommitFigureArrivals(OriginalCombinedState& city,std
 // 56D56A compares the live building type with the requested guild before
 // reading its employment or distance. Houses never supply a type-10 worker.
 inline bool originalCanalWaitingBuildingType(uint16_t type){
-    return type==83 || type==94 || type==233 || originalBuildingIsHouse(type);
+    return type==83 || type==94 || type==161 || type==233 || originalBuildingIsHouse(type);
 }
 inline std::optional<size_t> originalCombinedCanalRoot(const OriginalCombinedState& city,size_t slot){
     if(!city.buildingContext || !city.buildingContext->monumentRegistry)return std::nullopt;
@@ -1211,6 +1211,13 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     for(const auto& [id,b]:city.buildings){
         const auto& inputs=b.state.inputs;
         if(inputs.alive!=1 && inputs.alive!=3)continue;
+        // 562F70 rejects ruins and 56D56A skips non-camp types before
+        // employment or capacity reads; still require the live slot identity.
+        if(b.state.building.type==161){
+            if(inputs.identity!=id || id>=city.postFigureRegistry.size() ||
+               city.postFigureRegistry[id].type0x14!=161 || city.postFigureRegistry[id].live0x04!=inputs.alive)return false;
+            continue;
+        }
         if(b.state.building.type==233){
             if(inputs.identity!=id)return false;
             if(!inputs.enabled)continue; // 56D578 -> virtual +78
@@ -1231,6 +1238,12 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     for(size_t id=0;id<city.postFigureRegistry.size();++id){
         const auto& slot=city.postFigureRegistry[id];
         if(slot.live0x04!=1 && slot.live0x04!=3)continue;
+        if(slot.type0x14==161){
+            const auto live=city.buildings.find(id);
+            if(live==city.buildings.end() || live->second.state.building.type!=161 ||
+               live->second.state.inputs.identity!=id || live->second.state.inputs.alive!=slot.live0x04)return false;
+            continue;
+        }
         if(slot.type0x14==233){
             const auto live=city.buildings.find(id);
             if(live==city.buildings.end() || live->second.state.building.type!=233)return false;
