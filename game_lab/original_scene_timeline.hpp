@@ -1267,32 +1267,32 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
         auto& work=*city.canalWork;
         const bool waitingOnly=originalCombinedCanalWaiting(city,*monuments);
         const auto& stats=*city.buildingContext->statistics;
-        inputs.updateRecord0x56C880=[&](const void*,uint32_t){
-            originalPostFigureRecordProfile0x56A910(work.profile);
-            if(*stats.religionBonusEnabled && *stats.religionBonus==3)
-                originalPostFigureRecordProfile0x56A940(work.profile);
+        inputs.updateRecord0x56C880=[&,work=&work,stats=&stats](const void*,uint32_t){
+            originalPostFigureRecordProfile0x56A910(work->profile);
+            if(*stats->religionBonusEnabled && *stats->religionBonus==3)
+                originalPostFigureRecordProfile0x56A940(work->profile);
             // 56BCD3 tests the existing queue by part and phase before insertion.
             // HYPOTHESIS(canal-saved-job-assignment): in the traced reload a
             // single worker on a later part retains the first queued job.
-            if(work.waitingParts.empty()){
+            if(work->waitingParts.empty()){
                 const OriginalFigure* active=nullptr;
                 for(const auto& e:city.figures.figures)if(e.second.alive==1 && e.second.type==10 && e.second.action==14){
                     if(active){dispatchFailed=true;return;}active=&e.second;}
-                for(const auto& part:*monuments)if(!active || part.slot!=size_t(active->delivery))work.waitingParts.push_back(part.slot);
-                if(active){if(work.waitingParts.empty() || monuments->front().slot==size_t(active->delivery)){dispatchFailed=true;return;}
-                    work.assignedJobs.emplace(work.waitingParts.front(),active->slot);}
+                for(const auto& part:*monuments)if(!active || part.slot!=size_t(active->delivery))work->waitingParts.push_back(part.slot);
+                if(active){if(work->waitingParts.empty() || monuments->front().slot==size_t(active->delivery)){dispatchFailed=true;return;}
+                    work->assignedJobs.emplace(work->waitingParts.front(),active->slot);}
             }
             // 56C98E..9AC admits only phases in the active stage's [lo,hi)
             // interval. originalCanalInitialPlan established [0,1) for this
             // stage, so a completed phase-zero part does not acquire a job yet.
-            work.waitingPhases.clear();
-            for(size_t slot:work.waitingParts){const auto part=std::find_if(monuments->begin(),monuments->end(),
+            work->waitingPhases.clear();
+            for(size_t slot:work->waitingParts){const auto part=std::find_if(monuments->begin(),monuments->end(),
                 [&](const auto& row){return row.slot==slot;});
-                if(part==monuments->end()){dispatchFailed=true;return;}work.waitingPhases.emplace(slot,part->phase);}
+                if(part==monuments->end()){dispatchFailed=true;return;}work->waitingPhases.emplace(slot,part->phase);}
         };
-        inputs.stepRecord0x56D170=[&](const void*,uint32_t){
+        inputs.stepRecord0x56D170=[&,waitingOnly,work=&work](const void*,uint32_t){
             if(!waitingOnly && !originalCombinedCanalFirstDispatch(city,*monuments))dispatchFailed=true;
-            return !work.waitingParts.empty();};
+            return !work->waitingParts.empty();};
     }
     auto state=*originalPostFigurePassSessionState(inputs);city.postFigureResult=advanceOriginalPostFigurePass(state,inputs);
     p.wildlifeCounter=state.counter;p.wildlifePeriod=state.period;
