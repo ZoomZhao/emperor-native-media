@@ -725,6 +725,30 @@ inline OriginalBuildingUpdateBlocker originalCombinedRemoveVacantFarmHouse(Origi
     c.disasters->destroyedBuildings.push_back(b.slot);
     return OriginalBuildingUpdateBlocker::None;
 }
+// HYPOTHESIS(canal-goal-tracked-progress): the figure service and monument
+// registry describe the same admitted construction state at a goal check.
+// The queue scan has stricter timing requirements than this read-only check.
+inline std::optional<uint32_t> originalCombinedTrackedCanal(const OriginalCombinedState& city){
+    if(!city.canalWork || !city.buildingContext || !city.buildingContext->monumentRegistry ||
+       !city.buildingContext->monumentDefinitions || !city.figures.buildings)return std::nullopt;
+    const auto& parts=*city.buildingContext->monumentRegistry;
+    const auto defs=city.buildingContext->monumentDefinitions->find(83);
+    if(parts.empty() || parts.size()!=city.canalWork->plannedParts ||
+       defs==city.buildingContext->monumentDefinitions->end() || defs->second.size()!=parts.size())return std::nullopt;
+    const size_t main=parts.front().slot;if(!main || main>=4000 || parts.size()>4000-main)return std::nullopt;
+    for(size_t i=0;i<parts.size();++i){
+        const auto& part=parts[i];const auto b=city.buildings.find(part.slot);
+        const auto f=city.figures.buildings->find(part.slot);
+        if(defs->second[i]!=9 || part.type!=83 || part.slot!=main+i || part.part!=int(i) ||
+           part.identity!=part.slot || part.phase<0 || part.phase>1 || part.stage!=0 ||
+           b==city.buildings.end() || b->second.state.building.type!=83 ||
+           b->second.state.inputs.identity!=part.slot || b->second.state.inputs.model!=int(i) ||
+           (b->second.state.inputs.alive!=1 && b->second.state.inputs.alive!=3) ||
+           f==city.figures.buildings->end() || !f->second.canalConstruction ||
+           f->second.canalConstruction->phase!=part.phase)return std::nullopt;
+    }
+    return uint32_t(main);
+}
 inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,const std::set<size_t>& excludedLocalHooks={}){
     const auto blocker=originalCombinedPhaseBlocker(city.phase);if(!blocker.empty())return blocker;
     //Empty cases are dispatch targets4AC4C8;9 calls40FC20, a RET.
@@ -806,12 +830,9 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     case 45:result=originalBuildingMonumentStep(c);break;
     case 47:c.phase47Counters.fill(0);++c.counterCalls;break;
     case 50:{const bool rollover=c.monthPart&&*c.monthPart==15;
-        std::optional<uint32_t> waitingCanalMain;
-        if(rollover && c.monumentRegistry && city.canalWork && !city.canalWork->waitingParts.empty() &&
-           originalCombinedCanalWaiting(city,*c.monumentRegistry))
-            waitingCanalMain=uint32_t(city.canalWork->waitingParts.front());
+        const auto trackedCanalMain=rollover?originalCombinedTrackedCanal(city):std::nullopt;
         result=originalBuildingCycleTailWithAnnualStep(c,city.annualOffers,city.scenarioMessages?&*city.scenarioMessages:nullptr,
-            city.process.annualDemandResponseMode,city.activeGoals?&*city.activeGoals:nullptr,&city.goalCompletionObserved,waitingCanalMain);
+            city.process.annualDemandResponseMode,city.activeGoals?&*city.activeGoals:nullptr,&city.goalCompletionObserved,trackedCanalMain);
         if(result==OriginalBuildingUpdateBlocker::None&&rollover)originalCombinedRebuildKilnReservations(c);break;}
     default:break;
     }

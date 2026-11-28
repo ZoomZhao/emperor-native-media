@@ -3032,7 +3032,7 @@ inline std::optional<int32_t> originalMonumentConstructionPercent(const std::vec
 // lowers a complete monument before the check, so it publishes. A partial
 // candidate requires construction updates: 571115 writes the part phase at +8.
 inline OriginalBuildingUpdateBlocker originalBuildingMonumentGoalResult(const OriginalBuildingUpdateContext& c,OriginalScenarioGoal& goal,bool& satisfied,
-    std::optional<uint32_t> waitingCanalMain=std::nullopt){
+    std::optional<uint32_t> trackedCanalMain=std::nullopt){
     if(goal.kind!=OriginalScenarioGoal::Kind::Monument||!c.monumentRegistry||!c.buildings||!c.buildingInputs)return OriginalBuildingUpdateBlocker::MissingContext;
     const auto matches=[&](int32_t type){return originalBuildingMonument(type)&&
         (type==goal.selector||((goal.selector==0x55||goal.selector==0x56)&&type>=0xfd&&type<=0x10c));};
@@ -3054,17 +3054,17 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonumentGoalResult(const Or
         const auto percent=originalMonumentConstructionPercent(parts,c.monumentDefinitions?&*c.monumentDefinitions:nullptr,int32_t(m.identity));
         if(!percent)return c.monumentDefinitions?OriginalBuildingUpdateBlocker::InvalidState:OriginalBuildingUpdateBlocker::MissingContext;
         if(*percent>=100){goal.current=1;satisfied=true;return OriginalBuildingUpdateBlocker::None;}
-        // 5604C0 continues the search after a zero percent result. The
-        // phase-zero canal service has accounted for this specific site's
-        // construction through the check while every job waits for a camp.
-        if(m.type==83 && m.slot==m.identity && waitingCanalMain==m.slot && *percent==0)continue;
+        // HYPOTHESIS(canal-goal-tracked-progress): the admitted canal service
+        // has kept all part phases current through this check. 5604C0
+        // continues searching whenever 565410 returns less than 100.
+        if(m.type==83 && m.slot==m.identity && trackedCanalMain==m.slot)continue;
         if(live(m.identity))partial=true;
     }
     if(partial)return OriginalBuildingUpdateBlocker::MonumentConstruction;
     goal.current=0;satisfied=false;return OriginalBuildingUpdateBlocker::None;
 }
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages=nullptr,
-    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> waitingCanalMain=std::nullopt){
+    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> trackedCanalMain=std::nullopt){
     if(!c.cycleTail||!c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.monthPart||!c.month||!c.cycle)return OriginalBuildingUpdateBlocker::MonthlyCity;
     // 4AC9D3 checks this mode after the rollover prelude; its positive
     // scenario-completion path is not modeled, so refuse it on entry.
@@ -3129,7 +3129,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
                 if(goal.kind==OriginalScenarioGoal::Kind::Population){const auto satisfied=originalBuildingPopulationGoalResult(c,goal);
                     if(!satisfied)return OriginalBuildingUpdateBlocker::MissingContext;goalResult=goalResult&&*satisfied;continue;}
                 if(goal.kind==OriginalScenarioGoal::Kind::Monument){bool satisfied=false;
-                    const auto blocker=originalBuildingMonumentGoalResult(c,goal,satisfied,waitingCanalMain);
+                    const auto blocker=originalBuildingMonumentGoalResult(c,goal,satisfied,trackedCanalMain);
                     if(blocker!=OriginalBuildingUpdateBlocker::None)return blocker;goalResult=goalResult&&satisfied;continue;}
                 if(goal.kind==OriginalScenarioGoal::Kind::Housing){goal.current=0;
                     for(const auto& e:*c.buildingInputs){const auto& i=e.second;const auto found=c.buildings->find(e.first);
@@ -3416,8 +3416,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingAnnualDiplomacyWithMessages
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStepWrites(OriginalBuildingUpdateContext& c,
     const std::optional<std::array<OriginalBuildingAnnualOffer,22>>& offers=std::nullopt,
     OriginalBuildingScenarioMessages* messages=nullptr,std::optional<uint8_t> responseMode=std::nullopt,
-    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> waitingCanalMain=std::nullopt){
-    if(!c.monthPart||*c.monthPart!=1||!c.month||*c.month!=1)return originalBuildingCycleTailStepWrites(c,messages,goals,completed,waitingCanalMain);
+    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> trackedCanalMain=std::nullopt){
+    if(!c.monthPart||*c.monthPart!=1||!c.month||*c.month!=1)return originalBuildingCycleTailStepWrites(c,messages,goals,completed,trackedCanalMain);
     if(!c.cycleTail||!c.cycleTail->alternateMode||*c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.cycle)
         return OriginalBuildingUpdateBlocker::MonthlyCity;
     auto& tail=*c.cycleTail;const int old=tail.smoothedHealth;
@@ -3454,13 +3454,13 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStepWrit
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStep(OriginalBuildingUpdateContext& c,
     const std::optional<std::array<OriginalBuildingAnnualOffer,22>>& offers=std::nullopt,
     OriginalBuildingScenarioMessages* messages=nullptr,std::optional<uint8_t> responseMode=std::nullopt,
-    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> waitingCanalMain=std::nullopt){
+    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> trackedCanalMain=std::nullopt){
     auto candidate=c;std::optional<OriginalBuildingScenarioMessages> pending;
     if(messages)pending=*messages;
     std::optional<std::vector<OriginalScenarioGoal>> stagedGoals;if(goals)stagedGoals=*goals;
     bool stagedCompleted=completed&&*completed;
     const auto result=originalBuildingCycleTailWithAnnualStepWrites(candidate,offers,pending?&*pending:nullptr,responseMode,
-        stagedGoals?&*stagedGoals:nullptr,completed?&stagedCompleted:nullptr,waitingCanalMain);
+        stagedGoals?&*stagedGoals:nullptr,completed?&stagedCompleted:nullptr,trackedCanalMain);
     if(result!=OriginalBuildingUpdateBlocker::None)return result;
     static_assert(std::is_nothrow_move_assignable<OriginalBuildingUpdateContext>::value,"Annual context publication must not throw");
     static_assert(std::is_nothrow_move_assignable<OriginalBuildingScenarioMessages>::value,"Annual message publication must not throw");
