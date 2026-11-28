@@ -500,6 +500,31 @@ void combinedAuthored(){
         need(!originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry) &&
              originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry,true),
              "two returning workers do not hide a newly eligible camp slot");
+        auto afterRetire=bothReturn;auto& ar=*afterRetire.buildingContext;
+        afterRetire.buildings.at(6).state.inputs.workers=25;
+        afterRetire.buildings.at(6).state.inputs.supplierStatus=1;
+        afterRetire.buildings.at(6).state.inputs.primaryFigure=0;
+        afterRetire.figures.figures.at(10)=OriginalFigure{};afterRetire.figures.figures.at(10).slot=10;
+        afterRetire.figures.freeSlots.push_back(10);
+        need(originalCanalRetiredPendingJob(afterRetire,afterRetire.figures.figures.at(11))==1 &&
+             originalCombinedCanalWaiting(afterRetire,*ar.monumentRegistry,true) &&
+             !originalCombinedCanalWaiting(afterRetire,*ar.monumentRegistry),
+             "a cleared free slot preserves its first pending job while the other worker returns and the camp can dispatch");
+        afterRetire.figures.figures.at(10).alive=1;afterRetire.figures.figures.at(10).type=19;
+        need(!originalCanalRetiredPendingJob(afterRetire,afterRetire.figures.figures.at(11)) &&
+             !originalCombinedCanalWaiting(afterRetire,*ar.monumentRegistry,true),
+             "a reused figure slot cannot be treated as the retired laborer");
+        afterRetire.figures.figures.at(10).alive=0;afterRetire.figures.figures.at(10).type=0;
+        afterRetire.figures.freeSlots.pop_back();
+        need(!originalCanalRetiredPendingJob(afterRetire,afterRetire.figures.figures.at(11)),
+             "a cleared slot must still belong to the free pool before its association is replaced");
+        auto redispatched=afterRetire;
+        auto& replacement=redispatched.figures.figures.at(10);replacement.alive=1;replacement.type=10;
+        replacement.subtype=102;replacement.owner=6;replacement.action=12;replacement.delivery=1;
+        redispatched.buildings.at(6).state.inputs.supplierStatus=2;
+        redispatched.buildings.at(6).state.inputs.primaryFigure=10;
+        need(originalCombinedCanalWaiting(redispatched,*redispatched.buildingContext->monumentRegistry),
+             "a replacement on the earlier pending job coexists with the later job's returning worker");
         assigned.owner=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
         site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
