@@ -1142,7 +1142,18 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
            part->second.canalPartWorker!=int32_t(figure.slot) || camp==city.buildings.end() ||
            camp->second.state.building.type!=233 || camp->second.state.inputs.supplierStatus.value_or(0)<=0)return false;
     }
-    if(phaseOnePart && (returning!=1 || laborers!=returning+approaching))return false;
+    if(phaseOnePart){
+        if(returning==0 && approaching==1 && laborers==1){
+            // HYPOTHESIS(canal-post-return-scan): 4D6010 retires the earlier
+            // worker and clears the camp link while the replacement walks.
+            // Verify the queue and link against the N541 original trace.
+            const auto worker=city.figures.figures.find(city.canalWork->assignedJobs.begin()->second);
+            if(worker==city.figures.figures.end())return false;
+            const auto camp=city.buildings.find(size_t(worker->second.owner));
+            if(camp==city.buildings.end() || camp->second.state.inputs.primaryFigure!=0 ||
+               camp->second.state.inputs.supplierStatus.value_or(0)!=1)return false;
+        }else if(returning!=1 || laborers!=returning+approaching)return false;
+    }
     return true;
 }
 // HYPOTHESIS(canal-first-dispatch): the observed phase-zero queue selects its
