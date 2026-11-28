@@ -1360,6 +1360,10 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                         city->figures.canalWorkDuration=city->canalWork->phaseZeroDurations->at(
                             *stats->religionBonusEnabled && *stats->religionBonus==3);
                 }
+                if(city->canalWork){
+                    city->figures.canalWaitingParts=city->canalWork->waitingParts;
+                    city->figures.canalAssignedJobs=city->canalWork->assignedJobs;
+                }
                 originalCombinedPrepareTrader(*city);context=city->figures;out.lastUpdateOrder.push_back(0x4e27e0);}
             if(step==0){context.marketClockReads=frame.marketClockReads;context.marketClockCursor=0;context.marketClockSample=frame.marketClockSample;}
             const auto priorArrival=city?originalCombinedBeginFigureArrivals(context):std::optional<uint32_t>{};
@@ -1396,6 +1400,10 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
             if(city&&out.lastPass.context->buildings)for(const auto& e:*out.lastPass.context->buildings){
                 if(e.second.storage&&e.second.type!=193)out.buildingStorage[e.first]=*e.second.storage;}
             if(city){city->figures=*out.lastPass.context;city->figures.flameSpeed3EligibleHypothesis=false;
+                if(city->canalWork && city->figures.canalWaitingParts && city->figures.canalAssignedJobs){
+                    city->canalWork->waitingParts=*city->figures.canalWaitingParts;
+                    city->canalWork->assignedJobs=*city->figures.canalAssignedJobs;
+                }
                 out.lastPass.context->flameSpeed3EligibleHypothesis=false;
                 originalCombinedCommitFigureArrivals(*city,priorArrival);
                 if(city->figures.services&&city->figures.services->population)

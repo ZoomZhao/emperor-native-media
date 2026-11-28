@@ -132,6 +132,8 @@ struct OriginalFigureFirstUpdate {
     std::map<size_t,OriginalFigure> linkedWrites;
     std::optional<std::vector<uint16_t>> cellHeads;
     std::optional<std::map<size_t,OriginalFigureBuildingLink>> buildings;
+    std::optional<std::vector<size_t>> canalWaitingParts;
+    std::optional<std::map<size_t,size_t>> canalAssignedJobs;
     std::optional<int32_t> watchMaximum;
     std::optional<std::array<int32_t,2>> inspectorMaximum;
     std::vector<OriginalInspectionVisit> inspectionVisits;
@@ -348,6 +350,9 @@ struct OriginalFigureUpdateFields {
     std::map<size_t,std::optional<std::pair<int16_t,int16_t>>> workerRoadExits;
     std::optional<std::array<int16_t,4>> migrationRoadEndpoints; //C5CDFC..CE02,serialized Scenario6
     std::optional<int> canalWorkDuration; // current phase-zero animation, including the 564E80 modifier
+    // Process-only manager state, copied into each transactional figure pass.
+    std::optional<std::vector<size_t>> canalWaitingParts;
+    std::optional<std::map<size_t,size_t>> canalAssignedJobs;
     std::optional<bool> traderStationGoodsHypothesis;
     std::optional<bool> traderExportLimitHypothesis;
     std::optional<bool> stationPartialReturnHypothesis;
@@ -1337,7 +1342,9 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
     out.speechCounters=after.speechCounters;
     out.marketClockCursor=after.marketClockCursor;
     out.roadblockGate=after.roadblockGate;
-    out.services=after.services;out.buildings=after.buildings;out.state=f;out.status=OriginalFigureUpdateStatus::Computed;
+    out.services=after.services;out.buildings=after.buildings;
+    out.canalWaitingParts=after.canalWaitingParts;out.canalAssignedJobs=after.canalAssignedJobs;
+    out.state=f;out.status=OriginalFigureUpdateStatus::Computed;
 }
 // Equivalent publication when the update changed only its own figure.
 inline void originalFigurePublishUnchanged(OriginalFigureFirstUpdate& out,const OriginalFigure& f,const OriginalFigureUpdateContext& c){
@@ -3540,6 +3547,8 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                         if(result.cellHeads)context->cellHeads=*result.cellHeads;
                         if(result.services)context->services=result.services;
                         if(result.buildings)context->buildings=result.buildings;
+                        if(result.canalWaitingParts)context->canalWaitingParts=result.canalWaitingParts;
+                        if(result.canalAssignedJobs)context->canalAssignedJobs=result.canalAssignedJobs;
                         if(result.watchMaximum)context->watchMaximum=*result.watchMaximum;
                         if(result.inspectorMaximum)context->inspectorMaximum=*result.inspectorMaximum;
                         if(context->captureInspectionVisits)context->inspectionVisits=result.inspectionVisits;
