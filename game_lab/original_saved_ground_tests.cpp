@@ -21,6 +21,29 @@ void authored(){
     auto s=state();const size_t cell=114*228+114;
     std::vector<uint8_t> material(s.cells,0);std::vector<uint16_t> owner(s.cells,0);
     {
+        OriginalMapTerrain t;t.activeSide=84;t.flags.assign(51984,0x80000);
+        OriginalSavedGround saved;saved.activeSide=84;saved.cropStorageBase=72*229;saved.savedView=0;saved.waterMode=0;
+        saved.state=state();saved.material.assign(51984,0);saved.owner.assign(51984,0);
+        OriginalBuildingProfile p;p.status=OriginalBuildingStatus::Complete;p.slotTypes[7]=94;
+        OriginalBuildingFootprint f;f.type=94;f.slot=7;f.size=1;f.x=10;f.y=10;
+        const size_t cell=saved.cropStorageBase+10*228+10;f.imageInputs.emplace().gridIndex=uint32_t(cell);
+        f.imageInputs->fillArt=std::array<int16_t,2>{83,2};p.footprints.push_back(f);
+        t.flags[cell]=8;saved.state.terrain=t.flags;saved.owner[cell]=7;
+        SG3Archive empty,fill;fill.version=213;fill.numImages=300;fill.sprites.resize(300);fill.imageIndex[19]=210;
+        auto& sprite=fill.sprites[211];sprite.type=30;sprite.width=78;sprite.height=40;sprite.uncompressedLength=3200;
+        const auto before=composeOriginalSavedGroundScene(t,p,saved,empty,empty,empty);
+        const auto after=composeOriginalSavedGroundScene(t,p,saved,empty,empty,empty,0,nullptr,nullptr,&fill);
+        need(before.accepted && after.accepted && before.surface.image[cell]==0 &&
+             after.surface.image[cell]==((5u<<14)|11u) && (after.surface.draw[cell]&0x40) &&
+             (after.surface.subTile[cell]&15)==0,"fill building resolves the installed group and saved offset into the displayed ground");
+        p.footprints[0].imageInputs->fillArt=std::array<int16_t,2>{83,-300};
+        const auto invalid=composeOriginalSavedGroundScene(t,p,saved,empty,empty,empty,0,nullptr,nullptr,&fill);
+        need(invalid.surface.image[cell]==0,"an invalid fill image offset remains unbound");
+        p.footprints[0].imageInputs->fillArt=std::array<int16_t,2>{83,2};saved.owner[cell]=8;
+        const auto mismatch=composeOriginalSavedGroundScene(t,p,saved,empty,empty,empty,0,nullptr,nullptr,&fill);
+        need(mismatch.surface.image[cell]==0,"fill art requires the saved cell owner");
+    }
+    {
         const auto plan=originalCanalRoadParts("/*0*/ {0,0,SB_CANAL,0,NORTH,0,}\n/*1*/ {4,0,SB_CANAL,0,NORTH,1,}");
         need(plan && *plan==std::vector<uint8_t>({0,1}) &&
              !originalCanalRoadParts("{0,0,SB_CANAL,0,NORTH,2,}"),"canal road flags come from validated installed part rows");

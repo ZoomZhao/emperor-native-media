@@ -17,6 +17,7 @@ import subprocess
 # These runtime fields postdate the frozen world wire format. They are not
 # encoded or restored; adding them requires a separately reviewed wire version.
 UNCOVERED = {
+    'OriginalBuildingImageInputs': 'fillArt',
     'OriginalFigure': (
         'traderTransactionMode traderTransactionTimer traderSold traderLedgerIndex marketPickupCount '
         'marketPickupSources marketPickupAmounts'),
