@@ -1864,3 +1864,9 @@ reaches update 210 and refuses the phase advance at 211.
 `HYPOTHESIS(canal-assigned-work-scan)` covers the process-side pending work
 model for a saturated camp with an active, reciprocally claimed worker.
 Check the original manager containers before and after both scans on reload.
+
+### Qin canal phase change
+
+Starting from the staffed Qin N=1200 save, the original repeated its N=100 save byte for byte with all 24 ordered inputs and 13 sampled guest clocks. Native playback matches all 62,074 scored comparisons at N=100 and all 61,836 at N=210. At N=211 the original completes the first construction phase on part 11. A byte comparison of the common bodies and version-5 tails of all 33 canal parts found changes only in that part. The phase becomes 1 (tail +8). The worker link (+24) goes from 1982 to zero and the animation and work counters (+28 and +136) go from 209 to zero. The part records agree across N=211, 212 and 220.
+
+Worker 1982 becomes visible, changes to action 15 and takes a two-step return route in mode 19. Sixteen cells change their draw and subtile bytes. Terrain, feature, material, owner and road-distance grids agree across N=210 and N=211. The original phase setter at 571090 also clears other progress fields. This save exercises zero values for the additional serialized fields identified so far. The candidate premise `canal-phase-clear-fields` needs a checked mapping from those runtime writes to the saved fields, followed by a load guard or support for nonzero values. The recorded Qin transition alone cannot establish their behavior on other saves.
