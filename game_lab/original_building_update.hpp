@@ -2992,7 +2992,7 @@ inline std::optional<int32_t> originalMonumentConstructionPercent(const std::vec
 // setting +8, at the first 565410(+B4) of at least 100; otherwise the goal
 // fails. HYPOTHESIS(monument-complete-static): no producer the port lacks
 // lowers a complete monument before the check, so it publishes. A partial
-// candidate refuses: 570D20's stage writes (5802B0) can still complete it.
+// candidate requires construction updates: 571115 writes the part phase at +8.
 inline OriginalBuildingUpdateBlocker originalBuildingMonumentGoalResult(const OriginalBuildingUpdateContext& c,OriginalScenarioGoal& goal,bool& satisfied){
     if(goal.kind!=OriginalScenarioGoal::Kind::Monument||!c.monumentRegistry||!c.buildings||!c.buildingInputs)return OriginalBuildingUpdateBlocker::MissingContext;
     const auto matches=[&](int32_t type){return originalBuildingMonument(type)&&

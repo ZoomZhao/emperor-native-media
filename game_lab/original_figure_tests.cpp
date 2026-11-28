@@ -205,6 +205,23 @@ void combinedAuthored(){
     need(originalCombinedAfterFigures(scan,order)=="refused_unported_5653c0"&&scan.postFigureResult->index==8&&
         scan.postFigureResult->visited==8&&scan.process.wildlifeCounter==31,
         "combined post figure public API exposes first unported callee and stored counter");
+    {
+        auto parts=countdown;parts.process.wildlifeCounter=30;
+        parts.postFigureRegistry[1].type0x14=0x50;parts.postFigureRegistry[2].type0x14=0x50;
+        parts.buildingContext->monumentRegistry=std::vector<OriginalBuildingMonumentRecord>{{1,0x50,0,0},{2,0x50,1,1}};
+        parts.buildingContext->monumentDefinitions=std::map<uint16_t,std::vector<int8_t>>{{0x50,{0,1}}};
+        auto site=parts;site.buildingContext->monumentRegistry->front().state=1;
+        need(originalCombinedAfterFigures(parts,order).empty()&&parts.process.wildlifeCounter==0,
+             "the periodic scan skips a saved dead main and a live secondary part");
+        auto paused=site;paused.process.wildlifePause=1;
+        need(originalCombinedAfterFigures(paused,order).empty()&&paused.process.wildlifePeriod==30,
+             "a paused temple uses the installed definition to advance over its two parts");
+        need(originalCombinedAfterFigures(site,order)=="refused_unported_56c880"&&site.postFigureResult->index==1,
+             "an active temple reaches the construction service through its installed definition");
+        parts.process.wildlifeCounter=30;parts.buildingContext->monumentRegistry->clear();
+        need(originalCombinedAfterFigures(parts,order)=="post_figure_registry_live_fields_required",
+             "a missing source row still refuses when its live fields are needed");
+    }
     scan=countdown;scan.process.wildlifePause.reset();
     need(originalCombinedAfterFigures(scan,order)=="refused_missing_session_input",
         "combined post figure process bytes have no library fallback");

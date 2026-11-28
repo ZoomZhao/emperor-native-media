@@ -355,8 +355,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     c.irrigation->owners=ground.owner;c.irrigation->ownerTypes=profile.slotTypes;c.irrigation->baseImage=(2u<<14)|uint32_t(general.imageIndex[0x35]-201);
     for(const auto& e:city.buildings)if(e.second.state.building.type==57)return false; //524360 registry needs its source descriptor
     //The post-pass registry is the complete building slot vector (413B40(1)).
-    //Only non-whitelisted types can ignore missing live/word inputs; the
-    //post-pass adapter below refuses a whitelisted slot absent from this pool.
+    // The post-pass adapter reads the current buildings and the decoded monument rows.
     city.postFigureRegistry.resize(profile.parsedRecords);
     for(size_t n=0;n<profile.parsedRecords;++n){auto& o=city.postFigureRegistry[n];o.type0x14=int16_t(profile.slotTypes.at(n));}
     city.figures.migrationRoadEndpoints=c.roadEndpoints;
@@ -782,10 +781,31 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
     for(const auto& e:city.buildings){if(e.first>=city.postFigureRegistry.size())return "post_figure_building_registry_required";
         auto& o=city.postFigureRegistry[e.first];o.type0x14=int16_t(e.second.state.building.type);o.word0x16=e.second.state.inputs.model;o.live0x04=e.second.state.inputs.alive;}
     const bool due=originalBuildingI32(*p.wildlifeCounter+1u)>originalBuildingI32(*p.wildlifePeriod);
-    for(size_t n=0;n<city.postFigureRegistry.size();++n){const auto& o=city.postFigureRegistry[n];
-        if(due&&n&&originalPostFigureWhitelisted(uint32_t(int32_t(o.type0x14)))&&!city.buildings.count(n))
-            return "post_figure_registry_live_fields_required";
-        inputs.registry.push_back(&o);}
+    const auto* monuments=city.buildingContext&&city.buildingContext->monumentRegistry?
+        &*city.buildingContext->monumentRegistry:nullptr;
+    size_t nextMonument=0;
+    for(size_t n=0;n<city.postFigureRegistry.size();++n){
+        auto& slot=city.postFigureRegistry[n];
+        if(due&&n&&originalPostFigureWhitelisted(uint32_t(int32_t(slot.type0x14)))&&!city.buildings.count(n)){
+            // A complete building table supplies rows in ascending slot order, including
+            // dead buildings and secondary parts. 564BA4/564BAF skips both.
+            if(!monuments)return "post_figure_registry_live_fields_required";
+            while(nextMonument<monuments->size()&&(*monuments)[nextMonument].slot<n)++nextMonument;
+            if(nextMonument==monuments->size())return "post_figure_registry_live_fields_required";
+            const auto& row=(*monuments)[nextMonument];
+            if(row.slot!=n||row.type!=slot.type0x14)return "post_figure_registry_live_fields_required";
+            slot.word0x16=row.part;
+            slot.live0x04=row.state;
+        }
+        inputs.registry.push_back(&slot);
+    }
+    if(due&&monuments&&!monuments->empty()&&city.buildingContext->monumentDefinitions){
+        // 564880 creates the definition records. 5653C0 looks up their type and
+        // 567610 returns the part count used to advance past the other slots.
+        auto& records=inputs.recordTable0x12A5DD0.emplace().records;
+        for(const auto& [type,parts]:*city.buildingContext->monumentDefinitions)
+            records.push_back({type,static_cast<int32_t>(parts.size())});
+    }
     auto state=*originalPostFigurePassSessionState(inputs);city.postFigureResult=advanceOriginalPostFigurePass(state,inputs);
     p.wildlifeCounter=state.counter;p.wildlifePeriod=state.period;
     return city.postFigureResult->status==OriginalPostFigurePassStatus::Ok?"":originalPostFigurePassStatusName(city.postFigureResult->status);
