@@ -92,6 +92,17 @@ int main(int argc,char** argv){try{
   const auto item=original_world_binding_detail::file(rr,name,error);need(bool(item),"authored resource binds");full.resources.push_back(*item);
  }
  need(verifyOriginalWorldBinding(rr,full,error),"full exact resource list binds");
+ const std::string hiddenRelative = u8"Save/存档/.sav";
+ const auto hiddenPath = data / hiddenRelative;
+ std::filesystem::create_directories(hiddenPath.parent_path());
+ std::filesystem::copy_file(data / "Save/fixture.sav", hiddenPath);
+ need(!bindOriginalWorldSource(rr, hiddenRelative, error) && error == "world_binding_incomplete_source",
+      "the hidden SAV filename reaches content validation");
+ auto hiddenBinding = full;
+ hiddenBinding.source.relative = hiddenRelative;
+ need(verifyOriginalWorldBinding(rr, hiddenBinding, error), "a hidden SAV verifies by its original filename");
+ need(!bindOriginalWorldSource(rr, hiddenRelative + ".bak", error) && error == "world_binding_source_path",
+      "a backup suffix is refused before reading");
  const auto relocated=root/"relocated-data";std::filesystem::copy(data,relocated,std::filesystem::copy_options::recursive|std::filesystem::copy_options::skip_symlinks);
  need(verifyOriginalWorldBinding(ResourceRoot::fromAbsolute(relocated.string()),full,error),"same relative content binds at explicit relocated root");
  const auto model=data/"Model/EmperorBuildingModels.txt";const auto modelTime=std::filesystem::last_write_time(model);{std::ofstream out(model);out<<"authored-resourcE";}std::filesystem::last_write_time(model,modelTime);

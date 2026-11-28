@@ -14,6 +14,12 @@ namespace game_lab {
 inline OriginalWorldDigest originalWorldDigest(const void* bytes,size_t size){CC_SHA256_CTX ctx;CC_SHA256_Init(&ctx);const auto* p=static_cast<const uint8_t*>(bytes);while(size){const auto n=CC_LONG(std::min(size,size_t(1u<<20)));CC_SHA256_Update(&ctx,p,n);p+=n;size-=n;}OriginalWorldDigest out;CC_SHA256_Final(out.data(),&ctx);return out;}
 inline bool originalWorldRelative(const std::string& path){if(path.empty()||path.size()>4096||path.find('\0')!=std::string::npos||path.find('\\')!=std::string::npos)return false;const std::filesystem::path p(path);if(p.is_absolute())return false;for(const auto& c:p)if(c=="."||c==".."||c.empty())return false;return true;}
 namespace original_world_binding_detail {
+inline bool saveSourcePath(const std::string& relative) {
+    if (!originalWorldRelative(relative) || relative.rfind("Save/", 0) != 0) return false;
+    const std::filesystem::path path(relative);
+    // The source catalog also accepts the extension-only filename ".sav".
+    return path.filename() == ".sav" || path.extension() == ".sav";
+}
 struct FD{int n=-1;explicit FD(int value):n(value){}~FD(){if(n>=0)::close(n);}FD(const FD&)=delete;};
 inline bool same(const struct stat& a,const struct stat& b){return a.st_dev==b.st_dev&&a.st_ino==b.st_ino&&a.st_size==b.st_size&&a.st_mtimespec.tv_sec==b.st_mtimespec.tv_sec&&a.st_mtimespec.tv_nsec==b.st_mtimespec.tv_nsec;}
 inline std::optional<OriginalWorldFileBinding> file(const ResourceRoot& root,const std::string& relative,std::string& error,std::vector<uint8_t>* copy=nullptr){
@@ -41,7 +47,7 @@ inline std::optional<OriginalWorldFileBinding> file(const ResourceRoot& root,con
 inline std::vector<std::string> resources(){std::vector<std::string> out{"Model/EmperorBuildingModels.txt","Model/EmperorFigureModels.txt","EmperorText.eng"};for(const char* name:{"China_General","China_Terrain","China_Elevation","SprAmbient","Destruction","SprMain","SprMain2","SprMain3"})for(const char* suffix:{".sg3",".555"})out.emplace_back(std::string("DATA/")+name+suffix);return out;}
 }
 inline std::optional<OriginalWorldBoundSource> bindOriginalWorldSource(const ResourceRoot& root,const std::string& relative,std::string& error,bool forCityPlayback){
- if(!originalWorldRelative(relative)||relative.rfind("Save/",0)!=0||std::filesystem::path(relative).extension()!=".sav"){error="world_binding_source_path";return std::nullopt;}
+ if(!original_world_binding_detail::saveSourcePath(relative)){error="world_binding_source_path";return std::nullopt;}
  OriginalWorldBoundSource out;std::vector<uint8_t> bytes;const auto source=original_world_binding_detail::file(root,relative,error,&bytes);if(!source)return std::nullopt;
  out.save=decodeOriginalSave(bytes);const auto decoded=decodeOriginalMapContainer(bytes);
  if(out.save.status!=OriginalSaveStatus::LoadedSnapshot||!decoded.complete||!out.save.layers.figures||out.save.layers.figures->status!=OriginalFigureStatus::Complete||out.save.layers.figures->slots.size()!=2000){error="world_binding_incomplete_source";return std::nullopt;}
@@ -60,7 +66,7 @@ inline std::optional<OriginalWorldBoundSource> bindOriginalWorldSource(const Res
  for(const auto& name:original_world_binding_detail::resources()){const auto item=original_world_binding_detail::file(root,name,error);if(!item)return std::nullopt;out.binding.resources.push_back(*item);}error.clear();return out;
 }
 inline bool verifyOriginalWorldBinding(const ResourceRoot& root,const OriginalWorldSourceBinding& binding,std::string& error){
- if(binding.schema!=1||binding.contract!="original-world-1"||!binding.legacyRevision||binding.source.relative.rfind("Save/",0)!=0||std::filesystem::path(binding.source.relative).extension()!=".sav"){error="world_binding_header";return false;}
+ if(binding.schema!=1||binding.contract!="original-world-1"||!binding.legacyRevision||!original_world_binding_detail::saveSourcePath(binding.source.relative)){error="world_binding_header";return false;}
  const auto names=original_world_binding_detail::resources();if(binding.resources.size()!=names.size()){error="world_binding_resource_set";return false;}
  auto verify=[&](const OriginalWorldFileBinding& f){const auto actual=original_world_binding_detail::file(root,f.relative,error);if(!actual)return false;if(actual->bytes!=f.bytes||actual->digest!=f.digest){error="world_binding_content_changed";return false;}return true;};
  if(!verify(binding.source))return false;for(size_t n=0;n<names.size();++n){if(binding.resources[n].relative!=names[n]){error="world_binding_resource_set";return false;}if(!verify(binding.resources[n]))return false;}error.clear();return true;
