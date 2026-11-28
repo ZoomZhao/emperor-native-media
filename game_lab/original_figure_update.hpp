@@ -1912,7 +1912,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
 struct OriginalCanalArrivalSelection {size_t assignedJob=0,part=0;int16_t x=0,y=0;};
 // 56D8A0 -> 56DB50 scans the ordered phase-zero worker jobs. The caller
 // removes the selected part from that queue but retains the dispatch job's
-// worker link. A second laborer may be approaching or already working on
+// worker link. HYPOTHESIS(canal-two-worker-arrival): a second laborer may be approaching or already working on
 // a part removed from the queue. The original strict-distance comparison
 // keeps the first queued entry on ties.
 inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelection(

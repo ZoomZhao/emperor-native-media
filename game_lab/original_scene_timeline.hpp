@@ -549,49 +549,82 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
     }
     return {};
 }
-// 566B30 -> 571090 -> 563FD0: publish the bounded isolated
-// phase-one canal stamp, including 4B72B0's view-zero draw corner.
-// Adjacent phase-zero parts select +10 in the 578C90 phase-one table.
+// 578C90 phase-one table, for view zero and phase-zero/one neighbors.
+// The random byte is read at the part origin for the two equal neighbors.
+inline std::optional<unsigned> originalCanalPhaseOneVariant(int positive,int negative,bool vertical,uint8_t random){
+    if(positive<0 || positive>1 || negative<0 || negative>1)return std::nullopt;
+    if(!positive && !negative)return 10;
+    if(positive && negative)return (vertical?4u:7u)+(random&1u);
+    if(positive)return vertical?0u:1u;
+    return vertical?2u:3u;
+}
+// 566B30 -> 571090 -> 563FD0 redraws the changed part and nearby
+// completed parts. HYPOTHESIS(canal-adjacent-phase-redraw): for the bounded
+// straight phase-zero/one plan, only the two adjacent completed parts need
+// new image stamps; verify the full original writes at the second completion.
+// Validate the whole set before publishing any writes.
 inline bool originalCombinedCanalPhaseRedraw(OriginalCombinedState& city,
     const OriginalFigureUpdateContext& before,const OriginalFigureUpdateContext& after){
     if(!city.canalWork || !before.buildings || !after.buildings)return true;
     auto& c=*city.buildingContext;
     if(!c.monumentRegistry || !c.resourceGrowth || !after.cropBase)return false;
-    for(auto& row:*c.monumentRegistry){
+    std::optional<size_t> changed;
+    for(const auto& row:*c.monumentRegistry){
         const auto old=before.buildings->find(row.slot),now=after.buildings->find(row.slot);
         if(old==before.buildings->end() || now==after.buildings->end() ||
            !old->second.canalConstruction || !now->second.canalConstruction)continue;
         const int phase=now->second.canalConstruction->phase;
         if(old->second.canalConstruction->phase==phase)continue;
-        const auto building=city.buildings.find(row.slot);
-        if(row.type!=83 || row.phase!=0 || phase!=1 || !city.canalWork->isolatedPhaseOneImage ||
-           building==city.buildings.end())return false;
-        const auto& footprint=building->second.state.building;
-        if(!footprint.size || footprint.size>6 || !footprint.imageInputs)return false;
-        unsigned horizontal=0,vertical=0;
-        for(const auto& other:*c.monumentRegistry){
-            if(other.slot==row.slot || other.type!=83)continue;
-            const auto b=city.buildings.find(other.slot);if(b==city.buildings.end())return false;
-            const auto& f=b->second.state.building;
-            const int dx=std::abs(int(f.x)-int(footprint.x)),dy=std::abs(int(f.y)-int(footprint.y));
-            if((dx==footprint.size && dy==0)||(dy==footprint.size && dx==0)){
-                if(other.phase!=0)return false;
-                if(dx)++horizontal;else ++vertical;
-            }
-        }
-        if(!((horizontal==2 && vertical==0)||(vertical==2 && horizontal==0)))return false;
-        auto& surface=c.resourceGrowth->surface;
-        if(surface.image.size()!=51984 || surface.draw.size()!=51984 || surface.subTile.size()!=51984)return false;
-        for(unsigned y=0;y<footprint.size;++y)for(unsigned x=0;x<footprint.size;++x){
-            const size_t cell=size_t(*after.cropBase)+(footprint.y+y)*228+footprint.x+x;
-            if(cell>=51984)return false;
-            surface.image[cell]=*city.canalWork->isolatedPhaseOneImage;
-            surface.subTile[cell]=uint8_t((surface.subTile[cell]&0xe0)|(footprint.size-1));
-            surface.draw[cell]=uint8_t(x+8*y+(x==0&&y==footprint.size-1?0x40:0));
-            if(c.irrigation && c.irrigation->image.size()==51984)c.irrigation->image[cell]=surface.image[cell];
-        }
-        row.phase=phase;row.stage=0;++city.canalWork->redraws;
+        if(changed || row.type!=83 || row.phase!=0 || phase!=1)return false;
+        changed=row.slot;
     }
+    if(!changed)return true;
+    if(!city.canalWork->isolatedPhaseOneImage || (*city.canalWork->isolatedPhaseOneImage&0x3fff)<10)return false;
+    auto& surface=c.resourceGrowth->surface;
+    if(surface.image.size()!=51984 || surface.draw.size()!=51984 || surface.subTile.size()!=51984 || surface.randomByte.size()!=51984 ||
+       (c.irrigation && c.irrigation->image.size()!=51984))return false;
+    const auto changedBuilding=city.buildings.find(*changed);if(changedBuilding==city.buildings.end())return false;
+    const auto& changedFoot=changedBuilding->second.state.building;
+    struct Stamp {size_t origin;unsigned size;uint32_t image;};std::vector<Stamp> stamps;
+    for(const auto& row:*c.monumentRegistry){
+        if(row.type!=83)return false;
+        const auto building=city.buildings.find(row.slot);if(building==city.buildings.end())return false;
+        const auto& f=building->second.state.building;
+        if(!f.size || f.size>6 || !f.imageInputs || row.orientation>1 ||
+           unsigned(f.x)+f.size>228 || unsigned(f.y)+f.size>228)return false;
+        const int dx=int(f.x)-int(changedFoot.x),dy=int(f.y)-int(changedFoot.y);
+        if(row.slot!=*changed && !((std::abs(dx)==f.size && !dy)||(!dx && std::abs(dy)==f.size)))continue;
+        const auto current=after.buildings->find(row.slot);
+        if(current==after.buildings->end() || !current->second.canalConstruction)return false;
+        if(current->second.canalConstruction->phase==0)continue;
+        if(current->second.canalConstruction->phase!=1)return false;
+        const bool vertical=row.orientation!=0;int positive=-1,negative=-1;
+        for(const auto& neighbor:*c.monumentRegistry){
+            const auto b=city.buildings.find(neighbor.slot);if(b==city.buildings.end())return false;
+            const auto& n=b->second.state.building;
+            const int nx=int(n.x)-int(f.x),ny=int(n.y)-int(f.y);
+            const bool pos=vertical?(!nx && ny==-int(f.size)):(nx==int(f.size) && !ny);
+            const bool neg=vertical?(!nx && ny==int(f.size)):(nx==-int(f.size) && !ny);
+            if(!pos && !neg)continue;
+            const auto link=after.buildings->find(neighbor.slot);
+            if(link==after.buildings->end() || !link->second.canalConstruction)return false;
+            int& target=pos?positive:negative;if(target!=-1)return false;target=link->second.canalConstruction->phase;
+        }
+        const size_t origin=size_t(*after.cropBase)+size_t(f.y)*228+f.x;
+        if(origin>=51984 || origin%228+f.size>228 || origin+size_t(f.size-1)*228+f.size>51984)return false;
+        const auto variant=originalCanalPhaseOneVariant(positive,negative,vertical,surface.randomByte[origin]);
+        if(!variant)return false;
+        stamps.push_back({origin,f.size,*city.canalWork->isolatedPhaseOneImage-10+*variant});
+    }
+    if(stamps.empty())return false;
+    for(const auto& stamp:stamps)for(unsigned y=0;y<stamp.size;++y)for(unsigned x=0;x<stamp.size;++x){
+        const size_t cell=stamp.origin+y*228+x;surface.image[cell]=stamp.image;
+        surface.subTile[cell]=uint8_t((surface.subTile[cell]&0xe0)|(stamp.size-1));
+        surface.draw[cell]=uint8_t(x+8*y+(x==0&&y==stamp.size-1?0x40:0));
+        if(c.irrigation)c.irrigation->image[cell]=stamp.image;
+    }
+    for(auto& row:*c.monumentRegistry)if(row.slot==*changed){row.phase=1;row.stage=0;break;}
+    ++city.canalWork->redraws;
     return true;
 }
 //4AC78F -> 4EB850 rebuilds monthly incoming reservations from active figures.
