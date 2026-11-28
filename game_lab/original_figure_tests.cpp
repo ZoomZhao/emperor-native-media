@@ -994,6 +994,7 @@ void authored(){
                  part.canalConstruction->animationTick==0,"phase completion withholds the candidate until the phase change is bound");
             ctx->services.emplace();ctx->services->directions.resize(500000);
             ctx->passability.emplace().cells.assign(51984,0x10);
+            ctx->passability->fullMovementMasks=true;
             ctx->routeTerrainClasses=std::vector<uint32_t>(51984,2);
             ctx->canalAssignedJobs=std::map<size_t,size_t>{{8,worker.slot}};
             ctx->canalJobRoads[worker.slot]={6,4};
