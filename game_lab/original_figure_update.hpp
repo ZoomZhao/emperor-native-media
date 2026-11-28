@@ -347,6 +347,7 @@ struct OriginalFigureUpdateFields {
     //Present/nullopt means a complete scan found no exit; absent key is unknown.
     std::map<size_t,std::optional<std::pair<int16_t,int16_t>>> workerRoadExits;
     std::optional<std::array<int16_t,4>> migrationRoadEndpoints; //C5CDFC..CE02,serialized Scenario6
+    std::optional<int> canalWorkDuration; // current phase-zero animation, including the 564E80 modifier
     std::optional<bool> traderStationGoodsHypothesis;
     std::optional<bool> traderExportLimitHypothesis;
     std::optional<bool> stationPartialReturnHypothesis;
@@ -766,6 +767,20 @@ inline bool originalFigureCellHeight(OriginalFigure& f,const OriginalFigureUpdat
         else if(current<before){f.state85=20;f.cartStyle=0;f.height=40;}
         else if(current<after){f.state85=20;f.cartStyle=40;f.height=0;}
         else {f.state85=0;f.cartStyle=f.height=0;}
+        // 4E7D21 runs after the slope branch. Only the low byte of the
+        // owning part's +58 sets the walking height and its target.
+        if(f.type==10){
+            if(context.buildingOwners.size()!=51984 || !context.buildings)return false;
+            const auto ownerId=context.buildingOwners[f.cell];
+            if(ownerId && ownerId<=INT16_MAX){
+                const auto owner=context.buildings->find(ownerId);
+                if(owner==context.buildings->end())return false;
+                if(owner->second.canalConstruction){
+                    f.state85=20;
+                    f.cartStyle=f.height=owner->second.canalConstruction->crossingHeight;
+                }else if(originalBuildingMonument(owner->second.type))return false;
+            }
+        }
     }else {f.state85=0;f.height=0;}
     if(prior==100||prior==101)f.drawClass=0;
     return true;
@@ -854,14 +869,15 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
             if(f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
-            else if(f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=45&&f.type!=47&&f.type!=76)
+            else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=45&&f.type!=47&&f.type!=76)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
                 // Individually cited ordinary owner vtables:+28=429DF0,
                 // +2C=42A210 returns0;4EACD0 still caps signed+1C at300.
+                // Laborers’ Camp has the same +28/+2C pair at 7B5020.
                 if(owner==context->buildings->end()||(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&owner->second.type!=0x35&&
-                    owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1))
+                    owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)))
                     return {OriginalFigureUpdateStatus::SegmentService,{}};
                 if(owner->second.serviceCount>300)owner->second.serviceCount=300;}
             if(!context->services)return {OriginalFigureUpdateStatus::NextDirection,{}};
@@ -1835,7 +1851,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
 inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d6060;out.status=OriginalFigureUpdateStatus::CanalWorkAssignment;
-    if(saved.subtype!=102 || (saved.action!=12 && saved.action!=13))return out;
+    if(saved.subtype!=102 || (saved.action<12 || saved.action>14))return out;
     if(!context || !context->buildings || !context->figures.count(saved.slot) ||
        (saved.x<=0 && saved.y<=0))return out;
     const auto camp=context->buildings->find(size_t(saved.owner));
@@ -1849,23 +1865,39 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
     f.freeMovement=0;
     f.drawClass=f.action==13;
     f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
-    const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
-    if(!moved.state){out.status=moved.status;return out;}
-    f=*moved.state;
-    // 4D5D95 notifies the assignment manager. 4D5F21 writes the worker
-    // identity to the part before action 13 advances to 14.
-    if(f.x==f.destinationX && f.y==f.destinationY){
-        if(f.action!=13)return out;
-        const auto part=local.buildings->find(size_t(f.delivery));
-        if(part==local.buildings->end() || part->second.type!=83 || !part->second.canalPartWorker)return out;
-        part->second.canalPartWorker=int32_t(f.slot);
-        f.action=14;
+    if(f.action==14){
+        // 5799B0 selects requirement 102 with zero material for phase zero.
+        // 571C00 accepts it. 570706/570719 advance the hidden animation,
+        // and 570771 advances the assigned laborer's work counter.
+        auto part=local.buildings->find(size_t(f.delivery));
+        if(part==local.buildings->end() || part->second.type!=83 || !part->second.canalConstruction ||
+           part->second.canalPartWorker!=int32_t(f.slot) || !context->canalWorkDuration)return out;
+        auto& work=*part->second.canalConstruction;
+        const int duration=*context->canalWorkDuration;
+        if(work.phase!=0 || duration<=0 || work.workTicks<0 || work.workTicks>=duration-1 ||
+           work.animationTick<0 || work.animationTick>=duration)return out;
+        f.drawClass=1;f.hidden=1;
+        if(++work.animationTick==duration)work.animationTick=0;
+        ++work.workTicks;
+    }else{
+        const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+        if(!moved.state){out.status=moved.status;return out;}
+        f=*moved.state;
+        // 4D5D95 notifies the assignment manager. 4D5F21 writes the worker
+        // identity to the part before action 13 advances to 14.
+        if(f.x==f.destinationX && f.y==f.destinationY){
+            if(f.action!=13)return out;
+            const auto part=local.buildings->find(size_t(f.delivery));
+            if(part==local.buildings->end() || part->second.type!=83 || !part->second.canalPartWorker)return out;
+            part->second.canalPartWorker=int32_t(f.slot);
+            f.action=14;
+        }
+        if(f.roamSteps<0 || f.roamSteps>10000){
+            f.x=f.destinationX;f.y=f.destinationY;f.roamSteps=0;
+        }
     }
-    if(f.roamSteps<0 || f.roamSteps>10000){
-        f.x=f.destinationX;f.y=f.destinationY;f.roamSteps=0;
-    }
-    // Action 14 plays a work sound on entry with frame 6 (4D62AD).
-    if(f.action==14 && f.frame==6)return out;
+    // HYPOTHESIS(canal-work-sound): 5C4D00 on frame 6 leaves the represented
+    // city and worker state unchanged. Audio playback is still unbound.
     const uint32_t code=f.action==14?0x4c5b:0x4c58;
     const auto group=originalFigureImageGroup(code,archives);
     if(!group || group->second->animationSpriteCount<=0){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}

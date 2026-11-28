@@ -263,6 +263,10 @@ void combinedAuthored(){
             "phase 40 clears each owned farm tile and retires the vacant house");
     }
     {
+        const std::string row="{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,24,5,4,4,4,4}";
+        const auto durations=originalCanalPhaseZeroDurations("; Phase 0\n{2}(@)\n"+row+"\n"+row+"\n{0}(@)");
+        need(durations && *durations==std::array<int,2>{10,4} &&
+             !originalCanalPhaseZeroDurations("{2}(@)\n"+row),"phase duration sums each row, halving individual durations for the bonus");
         need(originalCanalInitialPlan("<0,0,0,0,1,0,1,>\n<1,0,0,0,1,1,2,>")==2 &&
              !originalCanalInitialPlan("<0,1,0,0,1,0,1,>") && !originalCanalInitialPlan("<0,0,0,0,99999,0,1,>"),
              "only a complete phase-zero ungrouped canal interval enters the waiting queue");
@@ -951,6 +955,22 @@ void authored(){
             need(arrived.state&&arrived.state->action==14&&arrived.state->x==5&&arrived.state->frame==3&&
                 arrived.state->roamLimit==2304&&arrived.buildings&&arrived.buildings->at(8).canalPartWorker==int(worker.slot)&&
                 part.canalPartWorker==0,"the arriving canal laborer claims its part and selects the work animation");
+            ctx->terrain[917]=0x10000088;ctx->elevation.assign(51984,0);ctx->buildingOwners.assign(51984,0);
+            ctx->buildingOwners[917]=8;part.canalConstruction.emplace().crossingHeight=7;
+            const auto elevated=originalFigureFirstUpdate(worker,supplied,ctx.get());
+            need(elevated.state && elevated.state->state85==19 && elevated.state->height==7 &&
+                 elevated.state->cartStyle==7,"crossing a canal part reads its own height before decrementing the transition timer");
+            auto working=*arrived.state;
+            part.canalPartWorker=int32_t(worker.slot);part.canalConstruction.emplace();
+            ctx->canalWorkDuration=10;
+            auto workTick=originalFigureFirstUpdate(working,supplied,ctx.get());
+            need(workTick.state && workTick.state->hidden && workTick.state->action==14 &&
+                 workTick.buildings->at(8).canalConstruction->animationTick==1 &&
+                 workTick.buildings->at(8).canalConstruction->workTicks==1,
+                 "the assigned phase-zero worker advances both construction counters");
+            part.canalConstruction->workTicks=9;
+            need(!originalFigureFirstUpdate(working,supplied,ctx.get()).state &&
+                 part.canalConstruction->animationTick==0,"phase completion withholds the candidate until the phase change is bound");
             part.canalPartWorker.reset();
             need(!originalFigureFirstUpdate(worker,supplied,ctx.get()).state&&ctx->cellHeads[worker.cell]==worker.slot,
                 "missing canal part data withholds the arrival and its cell crossing");

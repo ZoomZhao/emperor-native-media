@@ -87,11 +87,42 @@ inline std::optional<size_t> originalCanalInitialPlan(const std::string& text){
     return count;
 }
 
+// 448AC0 sums the duration at +44 in each 22-integer animation row.
+inline std::optional<std::array<int,2>> originalCanalPhaseZeroDurations(const std::string& text){
+    std::istringstream file(text);std::string line;int remaining=-1;
+    std::array<int,2> total{};
+    while(std::getline(file,line)){
+        line=line.substr(0,line.find(';'));
+        const auto first=line.find_first_not_of(" \t\r");
+        if(first==std::string::npos)continue;
+        const auto end=line.find('}',first);
+        if(line[first]!='{' || end==std::string::npos)return std::nullopt;
+        std::istringstream row(line.substr(first+1,end-first-1));
+        if(remaining<0){
+            char extra;
+            if(!(row>>remaining) || remaining<1 || remaining>4000 || (row>>extra))return std::nullopt;
+            continue;
+        }
+        for(int i=0;i<22;++i){
+            int value;char comma;
+            if(!(row>>value) || (i<21 && (!(row>>comma) || comma!=',')))return std::nullopt;
+            if(i==17){
+                if(value<=0 || value>INT32_MAX-total[0])return std::nullopt;
+                total[0]+=value;total[1]+=value/2;
+            }
+        }
+        char extra;if(row>>extra)return std::nullopt;
+        if(--remaining==0)return total;
+    }
+    return std::nullopt;
+}
+
 // For phase-zero SB_CANAL, 579960 returns worker type 10 and 5799B0
 // supplies action 102 with zero material. Every +50 queue entry has those
 // values, phase zero and group -1; its remaining varying key is the part.
 struct OriginalCanalWork {
     size_t plannedParts=0;
+    std::optional<std::array<int,2>> phaseZeroDurations;
     OriginalPostFigureRecordScalars profile;
     std::vector<size_t> waitingParts;
 };
@@ -1215,6 +1246,13 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                             animated->second=&base;
                         }}
                     out.buildingSelections[p.footprint.slot]=footprint;}
+                if(city->canalWork && city->canalWork->phaseZeroDurations){
+                    const auto& stats=city->buildingContext->statistics;
+                    city->figures.canalWorkDuration.reset();
+                    if(stats && stats->religionBonusEnabled && (!*stats->religionBonusEnabled || stats->religionBonus))
+                        city->figures.canalWorkDuration=city->canalWork->phaseZeroDurations->at(
+                            *stats->religionBonusEnabled && *stats->religionBonus==3);
+                }
                 originalCombinedPrepareTrader(*city);context=city->figures;out.lastUpdateOrder.push_back(0x4e27e0);}
             if(step==0){context.marketClockReads=frame.marketClockReads;context.marketClockCursor=0;context.marketClockSample=frame.marketClockSample;}
             const auto priorArrival=city?originalCombinedBeginFigureArrivals(context):std::optional<uint32_t>{};

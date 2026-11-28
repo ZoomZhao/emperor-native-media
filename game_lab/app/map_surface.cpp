@@ -34,13 +34,16 @@ std::optional<OriginalMonumentPartDefinitions> loadMonumentDefinitions(const Res
         if(name=="Mon_Grand_Canal_subs.txt")canalParts=originalCanalInitialPlan(text);
         return text;});
 }
-void bindSavedMonuments(OriginalCombinedState& city,const OriginalBuildingProfile& profile,
+void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,const OriginalBuildingProfile& profile,
     std::optional<OriginalMonumentPartDefinitions> definitions,std::optional<size_t> canalParts){
     city.buildingContext->monumentDefinitions=std::move(definitions);
     if(!canalParts || !profile.liveTypeCounts.count(83))return;
     for(const auto& entry:profile.liveTypeCounts)
         if(!originalCanalWaitingBuildingType(entry.first))return;
     city.canalWork.emplace().plannedParts=*canalParts;
+    std::vector<uint8_t> script;
+    if(detail::readFile(root.resolve("Model/SB_CANAL.txt"),1048576,script))
+        city.canalWork->phaseZeroDurations=originalCanalPhaseZeroDurations(std::string(script.begin(),script.end()));
 }
 bool normalizeVacantHouses(OriginalCombinedState& combined,OriginalFigureUpdateContext& initial,
     OriginalBuildingScene& scene,std::vector<size_t>& slots){
@@ -222,7 +225,7 @@ bool AppMapSurface::selectPostLoadTimeline(const OriginalSaveResult& save,const 
         initial.buildings=combined->figures.buildings;
         normalizeVacantHouseServices(*combined,vacantHouses);
         bindSentimentTaxTable(root_,*combined);
-        bindSavedMonuments(*combined,save.buildings,std::move(definitions),canalParts);
+        bindSavedMonuments(root_,*combined,save.buildings,std::move(definitions),canalParts);
     }
     const auto timeline=originalSceneTimeline(initial,refs,*savedBuildings_,archives_.at(2).index,&employment,previousAdmission,clocks,suppliedFrames,combined?&*combined:nullptr);
     if(!timeline.complete||!installOriginalSceneTimeline(*savedBuildings_,save.terrain,figures,refs,save.buildings,archives_.at(2).index,timeline,&archives_.at(3).index)){
@@ -457,7 +460,7 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
     playback->initial.buildings=combined->figures.buildings;
     normalizeVacantHouseServices(*combined,vacantHouses);
     bindSentimentTaxTable(root_,*combined);
-    bindSavedMonuments(*combined,save.buildings,std::move(definitions),canalParts);
+    bindSavedMonuments(root_,*combined,save.buildings,std::move(definitions),canalParts);
     if(!combined->scenarioMessages){error_="app_scenario_messages_required";return false;}
     const auto notifications=AppCityNotifications::fromSaved(*combined->scenarioMessages);
     if(!notifications){error_="app_saved_notifications_invalid";return false;}
