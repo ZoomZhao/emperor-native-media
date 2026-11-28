@@ -1057,7 +1057,8 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
            live->second.state.inputs.model!=int(i) || live->second.state.inputs.identity!=part.slot ||
            (live->second.state.inputs.alive!=1 && live->second.state.inputs.alive!=3))return false;
     }
-    if(phaseOnePart && (waiting.empty() || city.canalWork->assignedJobs.size()!=1 || !activeParts.empty()))return false;
+    if(phaseOnePart && (waiting.empty() || city.canalWork->assignedJobs.empty() ||
+       city.canalWork->assignedJobs.size()>2 || !activeParts.empty()))return false;
     if(!waiting.empty()){
         std::vector<size_t> expected;
         for(const auto& part:parts)if(!activeParts.count(part.slot) && part.slot!=phaseOnePart)expected.push_back(part.slot);
@@ -1129,7 +1130,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
                std::find(waiting.begin(),waiting.end(),assignment->first)==waiting.end() ||
                camp->second.state.building.type!=233 ||
                camp->second.state.inputs.supplierStatus.value_or(0)<=0)return false;
-            if(phaseOnePart && ++approaching>1)return false;
+            if(phaseOnePart && ++approaching>2)return false;
             continue;
         }
         if(phaseOnePart)return false;
@@ -1152,7 +1153,17 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             const auto camp=city.buildings.find(size_t(worker->second.owner));
             if(camp==city.buildings.end() || camp->second.state.inputs.primaryFigure!=0 ||
                camp->second.state.inputs.supplierStatus.value_or(0)!=1)return false;
-        }else if(returning!=1 || laborers!=returning+approaching)return false;
+        }else if(returning==0 && approaching==2 && laborers==2 && city.canalWork->assignedJobs.size()==2){
+            // HYPOTHESIS(canal-active-job-skip): the active +60 part is
+            // skipped on the next dispatch, leaving two distinct job links.
+            const auto first=city.figures.figures.find(city.canalWork->assignedJobs.begin()->second);
+            const auto last=city.figures.figures.find(city.canalWork->assignedJobs.rbegin()->second);
+            if(first==city.figures.figures.end() || last==city.figures.figures.end() ||
+               first->second.owner!=last->second.owner || first->second.slot==last->second.slot)return false;
+            const auto camp=city.buildings.find(size_t(first->second.owner));
+            if(camp==city.buildings.end() || camp->second.state.inputs.supplierStatus.value_or(0)!=2 ||
+               camp->second.state.inputs.primaryFigure!=int(last->second.slot))return false;
+        }else if(returning!=1 || laborers!=returning+approaching || city.canalWork->assignedJobs.size()!=1)return false;
     }
     return true;
 }
@@ -1166,10 +1177,10 @@ inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
     if(!city.canalWork || city.canalWork->waitingParts.empty() || !c.employmentModel ||
        !c.poolHookRoadAccess || !f.services || !f.passability || !f.buildings || !f.speechCounters || !f.speechCounts ||
        f.figures.size()!=2000 || f.cellHeads.size()!=51984)return false;
-    const OriginalFigure* returningWorker=nullptr;
+    const OriginalFigure* existingWorker=nullptr;
     for(const auto& e:f.figures)if(e.second.alive && e.second.type==10){
-        if(returningWorker || e.second.alive!=1 || e.second.action!=16 || e.second.subtype!=102)return false;
-        returningWorker=&e.second;
+        if(existingWorker || e.second.alive!=1 || (e.second.action!=16 && e.second.action!=12) || e.second.subtype!=102)return false;
+        existingWorker=&e.second;
     }
     OriginalCombinedBuilding* camp=nullptr;size_t campId=0;
     for(auto& e:city.buildings)if(e.second.state.building.type==233 &&
@@ -1181,13 +1192,24 @@ inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
     if(!f.buildings->count(campId))return false;
     auto model=c.employmentModel->find(233);if(model==c.employmentModel->end() || model->second<=0)return false;
     const int percent=int(int64_t(camp->state.inputs.workers)*100/model->second);
-    const size_t job=city.canalWork->waitingParts.front();
-    const bool redispatch=returningWorker!=nullptr;
+    size_t job=city.canalWork->waitingParts.front();
+    const bool redispatch=existingWorker!=nullptr;
+    if(redispatch && existingWorker->action==12){
+        // HYPOTHESIS(canal-active-job-skip): 56D170 skips the existing
+        // worker's +60 part and takes the first remaining pending job.
+        const auto next=std::find_if(city.canalWork->waitingParts.begin(),city.canalWork->waitingParts.end(),
+            [&](size_t part){return part!=size_t(existingWorker->delivery);});
+        if(next==city.canalWork->waitingParts.end())return false;
+        job=*next;
+    }
     if(!redispatch){if(!city.canalWork->assignedJobs.empty() || *camp->state.inputs.supplierStatus!=0 || percent<50 || percent>=70)return false;}
-    else {const auto assignment=city.canalWork->assignedJobs.find(job);
+    else {const size_t linkedJob=existingWorker->action==12?size_t(existingWorker->delivery):job;
+        const auto assignment=city.canalWork->assignedJobs.find(linkedJob);
         if(city.canalWork->assignedJobs.size()!=1 || assignment==city.canalWork->assignedJobs.end() ||
-           assignment->second!=returningWorker->slot || returningWorker->owner!=int(campId) ||
-           returningWorker->delivery!=int(campId) || *camp->state.inputs.supplierStatus!=1 || percent<70 || percent>=80 ||
+           assignment->second!=existingWorker->slot || existingWorker->owner!=int(campId) ||
+           (existingWorker->action==16 && existingWorker->delivery!=int(campId)) ||
+           (existingWorker->action==12 && (linkedJob!=city.canalWork->waitingParts.front() ||
+             camp->state.inputs.primaryFigure!=0)) || *camp->state.inputs.supplierStatus!=1 || percent<70 || percent>=80 ||
            city.canalWork->waitingPhases.find(job)==city.canalWork->waitingPhases.end() ||
            city.canalWork->waitingPhases.at(job)!=0)return false;
     }
