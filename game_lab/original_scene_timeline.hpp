@@ -1092,7 +1092,7 @@ inline std::optional<size_t> originalCombinedCanalRoot(const OriginalCombinedSta
 // HYPOTHESIS(canal-retired-pending-job): an inactive, cleared figure slot in
 // the free pool can still be referenced by its pending job until 56F8F0
 // replaces that link. A live or reused slot cannot establish that identity.
-inline std::optional<size_t> originalCanalRetiredPendingJob(const OriginalCombinedState& city,
+inline std::optional<size_t> originalCanalRetiredAssociation(const OriginalCombinedState& city,
     const OriginalFigure& returning){
     if(!city.canalWork || city.canalWork->waitingParts.empty() ||
        city.canalWork->assignedJobs.size()!=2 || returning.alive!=1 || returning.type!=10 ||
@@ -1103,13 +1103,19 @@ inline std::optional<size_t> originalCanalRetiredPendingJob(const OriginalCombin
     size_t staleJob=0,liveCount=0;
     for(const auto& assignment:city.canalWork->assignedJobs){
         if(assignment.second==returning.slot){++liveCount;continue;}
-        if(staleJob || assignment.first!=city.canalWork->waitingParts.front() || assignment.second==0)return {};
+        if(staleJob || assignment.second==0 ||
+           std::find(city.canalWork->waitingParts.begin(),city.canalWork->waitingParts.end(),assignment.first)==city.canalWork->waitingParts.end())return {};
         const auto old=city.figures.figures.find(assignment.second);
         if(old==city.figures.figures.end() || old->second.alive!=0 || old->second.type!=0 ||
            std::find(city.figures.freeSlots.begin(),city.figures.freeSlots.end(),assignment.second)==city.figures.freeSlots.end())return {};
         staleJob=assignment.first;
     }
     return staleJob && liveCount==1?std::optional<size_t>(staleJob):std::nullopt;
+}
+inline std::optional<size_t> originalCanalRetiredPendingJob(const OriginalCombinedState& city,
+    const OriginalFigure& returning){
+    const auto stale=originalCanalRetiredAssociation(city,returning);
+    return stale && *stale==city.canalWork->waitingParts.front()?stale:std::nullopt;
 }
 // HYPOTHESIS(canal-independent-active-job): a worker travelling to or
 // working on a selected part retains that relationship independently when
@@ -1362,7 +1368,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
                  city.canalWork->assignedJobs.size()==2){
             const auto live=std::find_if(city.figures.figures.begin(),city.figures.figures.end(),
                 [](const auto& entry){return entry.second.alive==1 && entry.second.type==10;});
-            if(live==city.figures.figures.end() || !originalCanalRetiredPendingJob(city,live->second))return false;
+            if(live==city.figures.figures.end() || !originalCanalRetiredAssociation(city,live->second))return false;
         }else if(returning!=1 || laborers!=returning+approaching || city.canalWork->assignedJobs.size()!=1)return false;
     }
     return true;

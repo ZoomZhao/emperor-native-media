@@ -531,6 +531,28 @@ void combinedAuthored(){
         need(!originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry) &&
              originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry,true),
              "two returning workers do not hide a newly eligible camp slot");
+        auto laterRetired=bothReturn;auto& lr=*laterRetired.buildingContext;
+        laterRetired.buildings.at(6).state.inputs.workers=0;
+        laterRetired.buildings.at(6).state.inputs.supplierStatus=1;
+        laterRetired.buildings.at(6).state.inputs.primaryFigure=0;
+        laterRetired.figures.figures.at(11)=OriginalFigure{};laterRetired.figures.figures.at(11).slot=11;
+        auto& retiredPool=laterRetired.figures.freeSlots;
+        retiredPool.erase(std::remove(retiredPool.begin(),retiredPool.end(),11),retiredPool.end());retiredPool.push_back(11);
+        const auto& survivor=laterRetired.figures.figures.at(10);
+        need(originalCanalRetiredAssociation(laterRetired,survivor)==4 &&
+             !originalCanalRetiredPendingJob(laterRetired,survivor) &&
+             originalCombinedCanalWaiting(laterRetired,*lr.monumentRegistry),
+             "an ineligible camp preserves a retired later job while its earlier worker returns");
+        laterRetired.buildings.at(6).state.inputs.workers=25;
+        need(originalCombinedCanalWaiting(laterRetired,*lr.monumentRegistry,true) &&
+             !originalCombinedCanalWaiting(laterRetired,*lr.monumentRegistry) &&
+             !originalCanalRetiredPendingJob(laterRetired,survivor),
+             "available capacity still requires the separately bounded dispatch selection");
+        laterRetired.buildings.at(6).state.inputs.workers=0;
+        laterRetired.figures.figures.at(11).alive=1;laterRetired.figures.figures.at(11).type=19;
+        need(!originalCanalRetiredAssociation(laterRetired,survivor) &&
+             !originalCombinedCanalWaiting(laterRetired,*lr.monumentRegistry,true),
+             "a reused later slot cannot be inferred to be the retired worker");
         auto afterRetire=bothReturn;auto& ar=*afterRetire.buildingContext;
         afterRetire.buildings.at(6).state.inputs.workers=25;
         afterRetire.buildings.at(6).state.inputs.supplierStatus=1;
