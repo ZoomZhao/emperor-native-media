@@ -1993,7 +1993,21 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
         // 4D5D95 notifies the assignment manager. 4D5F21 writes the worker
         // identity to the part before action 13 advances to 14.
         if(f.x==f.destinationX && f.y==f.destinationY){
-            if(f.action==15){ // 564B00 -> 56E390: send the worker back to its camp.
+            if(f.action==12){ // 564AC0 -> 56D8A0 -> 56DB50 -> 56DD30.
+                const auto selected=originalCanalArrivalSelection(f,local);
+                if(!selected || !local.services || !local.canalWaitingParts)return out;
+                if(f.route>0 && f.route<1000 && local.services->routeOwners[f.route]==int(f.slot))
+                    local.services->routeOwners[f.route]=0;
+                f.delivery=int16_t(selected->part);f.destinationX=selected->x;f.destinationY=selected->y;
+                f.route=f.routeCursor=f.routeLength=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
+                f.movementMode=19;f.action=13;
+                const auto direction=f.direction;
+                if(!originalFigureGenerateRoute(f,local))return out;
+                f.direction=direction;
+                const auto queued=std::find(local.canalWaitingParts->begin(),local.canalWaitingParts->end(),selected->part);
+                if(queued==local.canalWaitingParts->end())return out;
+                local.canalWaitingParts->erase(queued);
+            }else if(f.action==15){ // 564B00 -> 56E390: send the worker back to its camp.
                 if(!local.services)return out;
                 if(f.route>0 && f.route<1000 && local.services->routeOwners[f.route]==int(f.slot))
                     local.services->routeOwners[f.route]=0;
@@ -2005,11 +2019,11 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
                 if(!f.route){f.movementMode=19;if(!originalFigureGenerateRoute(f,local))return out;}
                 f.direction=direction;
             }else{
-            if(f.action!=13)return out;
-            const auto part=local.buildings->find(size_t(f.delivery));
-            if(part==local.buildings->end() || part->second.type!=83 || !part->second.canalPartWorker)return out;
-            part->second.canalPartWorker=int32_t(f.slot);
-            f.action=14;
+                if(f.action!=13)return out;
+                const auto part=local.buildings->find(size_t(f.delivery));
+                if(part==local.buildings->end() || part->second.type!=83 || !part->second.canalPartWorker)return out;
+                part->second.canalPartWorker=int32_t(f.slot);
+                f.action=14;
             }
         }
         if(f.roamSteps<0 || f.roamSteps>10000){
