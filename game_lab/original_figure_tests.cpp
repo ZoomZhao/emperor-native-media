@@ -356,9 +356,12 @@ void combinedAuthored(){
         auto twoApproaching=afterReturn;
         auto& tc=*twoApproaching.buildingContext;
         // Move the camp away from the contiguous three-part registry.
+        twoApproaching.buildings.erase(4);
         twoApproaching.buildings.emplace(4,twoApproaching.buildings.at(3));
         twoApproaching.buildings.at(4).state.inputs.identity=4;
         twoApproaching.buildings.erase(3);
+        twoApproaching.postFigureRegistry[3]={};
+        twoApproaching.postFigureRegistry[4]={233,0,1};
         auto third=twoApproaching.buildings.at(2);
         third.state.inputs.identity=3;third.state.inputs.model=2;
         twoApproaching.buildings.emplace(3,third);
