@@ -1301,6 +1301,20 @@ void authored(){
             const auto finished=originalFigureFirstUpdate(working,supplied,ctx.get());
             need(finished.state && finished.state->action==15 && finished.state->delivery==3 && finished.buildings->at(8).canalConstruction->phase==1 &&
                  finished.buildings->at(8).canalPartWorker==0,"zero reset fields admit the phase completion and return route");
+            ctx->canalAssignedJobs=std::map<size_t,size_t>{{8,worker.slot+1},{9,worker.slot+2}};
+            const auto independentFinish=originalFigureFirstUpdate(working,supplied,ctx.get());
+            need(independentFinish.state && independentFinish.state->action==15 && independentFinish.state->delivery==3 &&
+                 independentFinish.buildings->at(8).canalConstruction->phase==1 &&
+                 independentFinish.canalAssignedJobs && independentFinish.canalAssignedJobs->at(8)==worker.slot+1 &&
+                 independentFinish.canalAssignedJobs->at(9)==worker.slot+2 &&
+                 part.canalConstruction->phase==0,
+                 "a validated active worker completes without reclaiming its reassigned pending job");
+            ctx->canalCompletionRoots.clear();
+            need(!originalFigureFirstUpdate(working,supplied,ctx.get()).state && part.canalConstruction->phase==0 &&
+                 part.canalConstruction->workTicks==9 && part.canalPartWorker==int(worker.slot),
+                 "missing completion authority refuses without publishing the part or worker writes");
+            ctx->canalCompletionRoots[worker.slot]=3;
+            ctx->canalAssignedJobs=std::map<size_t,size_t>{{8,worker.slot}};
             worker.action=12;part.x=6;part.y=4;part.canalPartWorker=0;
             ctx->canalWaitingParts=std::vector<size_t>{8};
             const auto assigned=originalFigureFirstUpdate(worker,supplied,ctx.get());

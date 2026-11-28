@@ -1694,13 +1694,18 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                     city->figures.canalAssignedJobs=city->canalWork->assignedJobs;
                     city->figures.canalJobRoads.clear();
                     city->figures.canalCompletionRoots.clear();
-                    for(const auto& assignment:city->canalWork->assignedJobs){
-                        const auto worker=city->figures.figures.find(assignment.second);
-                        if(worker==city->figures.figures.end())continue;
-                        const auto road=originalCombinedCanalCompletionRoad(*city,worker->second);
-                        const auto root=worker->second.delivery>0?originalCombinedCanalRoot(*city,size_t(worker->second.delivery)):std::nullopt;
-                        if(road && root){city->figures.canalJobRoads[assignment.second]=*road;
-                            city->figures.canalCompletionRoots[assignment.second]=*root;}
+                    for(const auto& entry:city->figures.figures){
+                        const auto& worker=entry.second;
+                        if(worker.alive!=1 || worker.type!=10 || worker.subtype!=102 || worker.action!=14)continue;
+                        const bool linked=std::any_of(city->canalWork->assignedJobs.begin(),city->canalWork->assignedJobs.end(),
+                            [&](const auto& assignment){return assignment.second==worker.slot;});
+                        // HYPOTHESIS(canal-independent-active-job): +70 keeps
+                        // the active worker after the pending +50 link changes.
+                        if(!linked && !originalCanalActiveRetiredJob(*city,worker,true))continue;
+                        const auto road=originalCombinedCanalCompletionRoad(*city,worker);
+                        const auto root=worker.delivery>0?originalCombinedCanalRoot(*city,size_t(worker.delivery)):std::nullopt;
+                        if(road && root){city->figures.canalJobRoads[worker.slot]=*road;
+                            city->figures.canalCompletionRoots[worker.slot]=*root;}
                     }
                 }
                 originalCombinedPrepareTrader(*city);context=city->figures;out.lastUpdateOrder.push_back(0x4e27e0);}

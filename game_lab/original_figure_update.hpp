@@ -1998,13 +1998,11 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
         f.drawClass=1;f.hidden=1;
         if(++work.animationTick==duration)work.animationTick=0;
         if(++work.workTicks==duration){
-            if(work.remainingResetFieldsZero!=true || !local.canalAssignedJobs || !local.services)return out;
-            const auto assignment=std::find_if(local.canalAssignedJobs->begin(),local.canalAssignedJobs->end(),
-                [&](const auto& a){return a.second==f.slot;});
+            if(work.remainingResetFieldsZero!=true || !local.services)return out;
             const auto road=local.canalJobRoads.find(f.slot);
             const auto root=local.canalCompletionRoots.find(f.slot);
-            if(assignment==local.canalAssignedJobs->end() || road==local.canalJobRoads.end() ||
-               root==local.canalCompletionRoots.end() || !root->second || root->second>INT16_MAX)return out;
+            if(road==local.canalJobRoads.end() || root==local.canalCompletionRoots.end() ||
+               !root->second || root->second>INT16_MAX)return out;
             // The remaining 571090 reset fields were guarded as zero at load;
             // nonzero inputs keep the transactional refusal.
             work.phase=1;work.animationTick=work.workTicks=0;part->second.canalPartWorker=0;
