@@ -561,7 +561,8 @@ inline std::optional<unsigned> originalCanalPhaseOneVariant(int positive,int neg
 // 566B30 -> 571090 -> 563FD0 redraws the changed part and nearby
 // completed parts. HYPOTHESIS(canal-adjacent-phase-redraw): for the bounded
 // straight phase-zero/one plan, only the two adjacent completed parts need
-// new image stamps; verify the full original writes at the second completion.
+// new image stamps. At N=901 the original changes 16 cells of part 11 and
+// then 16 of part 12. Other neighbor arrangements remain unverified.
 // Validate the whole set before publishing any writes.
 inline bool originalCombinedCanalPhaseRedraw(OriginalCombinedState& city,
     const OriginalFigureUpdateContext& before,const OriginalFigureUpdateContext& after){
