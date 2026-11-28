@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 namespace game_lab {
 // Per-cell request; every field comes from MAP bytes the native loader already parses.
@@ -90,7 +91,8 @@ struct GroundMapRebuild {
     std::vector<uint8_t> drawWritten,subTileWritten;
 };
 GroundMapRebuild selectGroundMapSeeded(const OriginalTerrainState&,uint32_t activeSide,
-    const std::vector<uint8_t>& material,const std::vector<uint16_t>& owner);
+    const std::vector<uint8_t>& material,const std::vector<uint16_t>& owner,
+    std::optional<bool> rampRoadMode=std::nullopt);
 // Partial load-time terrain reconstruction for the normal playback hypothesis.
 std::vector<uint32_t> originalLoadGroundTerrainHypothesis(const OriginalTerrainState&,uint32_t activeSide,
     const std::vector<uint8_t>& material);

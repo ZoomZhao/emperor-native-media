@@ -83,7 +83,7 @@ void AppMapSurface::clear() {
     playback_.reset();
     state_.reset(); savedBuildings_.reset(); terrain_ = {}; error_.clear();
 }
-bool AppMapSurface::selectSavedBuildings(const OriginalMapTerrain& terrain,const OriginalBuildingProfile& profile,const OriginalSavedGround* ground,uint64_t tickMs,const OriginalFigureProfile* figures,OriginalFigureRenderSource figureSource,const OriginalFigureOrderedPass* ordered){
+bool AppMapSurface::selectSavedBuildings(const OriginalMapTerrain& terrain,const OriginalBuildingProfile& profile,const OriginalSavedGround* ground,uint64_t tickMs,const OriginalFigureProfile* figures,OriginalFigureRenderSource figureSource,const OriginalFigureOrderedPass* ordered,std::optional<bool> rampRoadMode){
     clear();
     if(figureSource==OriginalFigureRenderSource::PostLoadK1&&(tickMs||!figures||!ordered||!ordered->complete||!ordered->context)){
         error_="post-load k=1 需要完整的一次有序人物更新";return false;}
@@ -118,7 +118,7 @@ bool AppMapSurface::selectSavedBuildings(const OriginalMapTerrain& terrain,const
                 auto companion=std::filesystem::path(relative);companion.replace_extension(".555");
                 archives_.emplace(5,Archive{std::move(index),root_.resolve(companion.generic_string())});}
         }
-        scene=composeOriginalSavedGroundScene(terrain,profile,*ground,archives_.at(2).index,archives_.at(3).index,archives_.at(16).index,tickMs,employment?&*employment:nullptr,canalRoadParts?&*canalRoadParts:nullptr,archives_.count(5)?&archives_.at(5).index:nullptr);
+        scene=composeOriginalSavedGroundScene(terrain,profile,*ground,archives_.at(2).index,archives_.at(3).index,archives_.at(16).index,tickMs,employment?&*employment:nullptr,canalRoadParts?&*canalRoadParts:nullptr,archives_.count(5)?&archives_.at(5).index:nullptr,rampRoadMode);
     }
     if(profile.liveTypeCounts.count(83) && !archives_.count(6)){
         auto index=loadSG3(root_.resolve("DATA/China_Mon_Grand_Canal.sg3"));
@@ -211,7 +211,11 @@ bool AppMapSurface::preparePostLoadInputs(const OriginalSaveResult& save,const s
     context.activeSide=save.terrain.activeSide;context.festivalVenue=festival;context.entertainmentAvailable=spawn->entertainmentAvailable;
     const auto passability=originalFigurePheasantPassability(save.terrain,save.layers.mapperStone,save.buildings,*spawn);
     for(unsigned slot:{14u,17u,38u,39u,40u}){owned.emplace(slot,loadSG3(root_.resolve(std::string("DATA/")+originalFigureArchiveName(slot))));refs[slot]=&owned.at(slot);}
-    if(!selectSavedBuildings(save.terrain,save.buildings,&ground,0,&figures))return false;
+    // HYPOTHESIS(fresh-ramp-road-mode): D6240C is zero in fresh process
+    // storage; normal playback retains that state across the saved load.
+    // Strict playback withholds it until the caller supplies the process input.
+    const std::optional<bool> rampRoadMode=loadGroundHypothesis?std::optional<bool>(false):std::nullopt;
+    if(!selectSavedBuildings(save.terrain,save.buildings,&ground,0,&figures,OriginalFigureRenderSource::Saved,nullptr,rampRoadMode))return false;
     auto terrain=save.terrain.flags;
     if(loadGroundHypothesis){
         terrain=originalLoadGroundTerrainHypothesis(ground.state,save.terrain.activeSide,ground.material);

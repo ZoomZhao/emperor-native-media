@@ -189,6 +189,16 @@ void authored(){
         need(!selectGroundMap(s,112)[cell].selection.known,
              "unseeded MAP ramp retains its explicit unknown without a restored material grid");
     }
+    s=state();s.terrain.assign(s.cells,0x80000u);s.terrain[cell]=0x440u;
+    s.gBEBF3A[cell+228]=1;material[cell]=uint8_t(-8);
+    need(!selectGroundMapSeeded(s,112,material,owner).cells[cell].selection.known,
+         "unpaired narrow road retains the unknown process-mode boundary");
+    need(selectGroundMapSeeded(s,112,material,owner,false).cells[cell].selection.code==0x2052 &&
+         selectGroundMapSeeded(s,112,material,owner,true).cells[cell].selection.code==0x2056,
+         "unpaired narrow road uses the supplied process mode for the ramp image");
+    material[cell]=5;
+    need(selectGroundMapSeeded(s,112,material,owner).cells[cell].selection.code==0x2056,
+         "wide road selects the same ramp image without a process-mode premise");
 }
 struct Agreement {
     size_t cells=0,draw=0,side=0,both=0,drawWritten=0,sideWritten=0,drawPredicted=0,sidePredicted=0,markerPredicted=0,drawAssigned=0,drawAssignedEqual=0,drawMarkerOnly=0,drawMarkerOnlyEqual=0;

@@ -807,7 +807,7 @@ uint16_t elevationVariant(uint16_t c,uint8_t random) {
     return c;
 }
 ElevationDescriptor elevationDescriptor(const OriginalTerrainState& state,size_t cell,
-        const std::vector<uint8_t>* material=nullptr) {
+        const std::vector<uint8_t>* material=nullptr,std::optional<bool> rampRoadMode=std::nullopt) {
     std::array<int,8> differences{};bool higher=false;
     const int height=int8_t(state.gBEBF3A[cell]); // 0x408CF4, signed at 0x473232
     for(size_t i=0;i<8;++i) {
@@ -854,8 +854,14 @@ ElevationDescriptor elevationDescriptor(const OriginalTerrainState& state,size_t
                 code=uint16_t(code+(int8_t((*material)[cell])<1?8:16));
             }
         }
-        if(pattern.ramp&&(terrain&0x40u)&&!(terrain&0x800000u))
-            return {0,pattern.flags,pattern.direction,true};
+        if(pattern.ramp&&(terrain&0x40u)&&!(terrain&0x800000u)){
+            // 4735E5 -> 4B7270: the wide-road predicate uses the signed
+            // material unless terrain has 10000; otherwise D6240C decides.
+            if(!(terrain&0x10000u) && !material)return {0,pattern.flags,pattern.direction,true};
+            const bool wide=!(terrain&0x10000u) && int8_t((*material)[cell])>4;
+            if(!wide && !rampRoadMode)return {0,pattern.flags,pattern.direction,true};
+            code=uint16_t(code+(wide || *rampRoadMode?8:4));
+        }
         return {elevationVariant(code,state.randomByte[cell]),pattern.flags,pattern.direction};
     }
     return {};
@@ -864,7 +870,7 @@ ElevationDescriptor elevationDescriptor(const OriginalTerrainState& state,size_t
 namespace {
 std::vector<GroundMapCell> groundMap(const OriginalTerrainState& state,uint32_t activeSide,
         GroundMapRebuild* rebuild=nullptr,const std::vector<uint8_t>* material=nullptr,
-        const std::vector<uint16_t>* owner=nullptr) {
+        const std::vector<uint16_t>* owner=nullptr,std::optional<bool> rampRoadMode=std::nullopt) {
     if(!state.valid()||!activeSide||activeSide>228u)return {};
     std::vector<GroundMapCell> result(OriginalTerrainState::cells);
     // Keep the per-cell selector the source for every arm outside this block port,
@@ -913,7 +919,7 @@ std::vector<GroundMapCell> groundMap(const OriginalTerrainState& state,uint32_t 
             // FUN_004740D0's in-place height repair; see the measured refusal in
             // docs/MAP_GROUND_BRANCHES.md. The unchanged derived bits retain the
             // snapshot's ground-block exclusions when no elevation image writes.
-            const auto descriptor=elevationDescriptor(working,cell,material);
+            const auto descriptor=elevationDescriptor(working,cell,material,rampRoadMode);
             elevation[cell]=descriptor;
             if(descriptor.unknown) {
                 result[cell]={{0,false,false,"elevation-road-material"},cell,1};
@@ -1268,10 +1274,10 @@ std::vector<GroundMapCell> selectGroundMap(const OriginalTerrainState& state,uin
     return groundMap(state,activeSide);
 }
 GroundMapRebuild selectGroundMapSeeded(const OriginalTerrainState& state,uint32_t activeSide,
-        const std::vector<uint8_t>& material,const std::vector<uint16_t>& owner) {
+        const std::vector<uint8_t>& material,const std::vector<uint16_t>& owner,std::optional<bool> rampRoadMode) {
     GroundMapRebuild out;
     if(material.size()!=OriginalTerrainState::cells||owner.size()!=OriginalTerrainState::cells)return out;
-    out.cells=groundMap(state,activeSide,&out,&material,&owner);return out;
+    out.cells=groundMap(state,activeSide,&out,&material,&owner,rampRoadMode);return out;
 }
 bool resolveGroundTileCode(const SG3Archive& archive,uint16_t code,size_t& archiveIndex) {
     archiveIndex=0;

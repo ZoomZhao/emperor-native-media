@@ -79,7 +79,7 @@ public:
     void clear();
     bool select(const std::string& relativeMap, const OriginalMapTerrain& expected);
     bool select(const OriginalMapSource&,const OriginalMapTerrain& expected);
-    bool selectSavedBuildings(const OriginalMapTerrain&,const OriginalBuildingProfile&,const OriginalSavedGround* ground=nullptr,uint64_t tickMs=0,const OriginalFigureProfile* figures=nullptr,OriginalFigureRenderSource figureSource=OriginalFigureRenderSource::Saved,const OriginalFigureOrderedPass* ordered=nullptr);
+    bool selectSavedBuildings(const OriginalMapTerrain&,const OriginalBuildingProfile&,const OriginalSavedGround* ground=nullptr,uint64_t tickMs=0,const OriginalFigureProfile* figures=nullptr,OriginalFigureRenderSource figureSource=OriginalFigureRenderSource::Saved,const OriginalFigureOrderedPass* ordered=nullptr,std::optional<bool> rampRoadMode=std::nullopt);
     bool selectPostLoadK1(const OriginalSaveResult&,const std::vector<uint8_t>& decodedPayload);
     bool selectPostLoadTimeline(const OriginalSaveResult&,const std::vector<uint8_t>& decodedPayload,
         const std::vector<OriginalSceneTimelineFrame>&,uint32_t previousAdmission,OriginalAnimationClock);
