@@ -1914,7 +1914,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
 inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d6060;out.status=OriginalFigureUpdateStatus::CanalWorkAssignment;
-    if(saved.subtype!=102 || (saved.action<12 || saved.action>15))return out;
+    if(saved.subtype!=102 || (saved.action<12 || saved.action>16))return out;
     if(!context || !context->buildings || !context->figures.count(saved.slot) ||
        (saved.x<=0 && saved.y<=0))return out;
     const auto camp=context->buildings->find(size_t(saved.owner));
@@ -1966,11 +1966,24 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
         // 4D5D95 notifies the assignment manager. 4D5F21 writes the worker
         // identity to the part before action 13 advances to 14.
         if(f.x==f.destinationX && f.y==f.destinationY){
+            if(f.action==15){ // 564B00 -> 56E390: send the worker back to its camp.
+                if(!local.services)return out;
+                if(f.route>0 && f.route<1000 && local.services->routeOwners[f.route]==int(f.slot))
+                    local.services->routeOwners[f.route]=0;
+                f.delivery=f.owner;f.destinationX=camp->second.roadX;f.destinationY=camp->second.roadY;
+                f.route=f.routeCursor=f.routeLength=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
+                f.movementMode=1;f.action=16;
+                const auto direction=f.direction;
+                if(!originalFigureGenerateRoute(f,local))return out;
+                if(!f.route){f.movementMode=19;if(!originalFigureGenerateRoute(f,local))return out;}
+                f.direction=direction;
+            }else{
             if(f.action!=13)return out;
             const auto part=local.buildings->find(size_t(f.delivery));
             if(part==local.buildings->end() || part->second.type!=83 || !part->second.canalPartWorker)return out;
             part->second.canalPartWorker=int32_t(f.slot);
             f.action=14;
+            }
         }
         if(f.roamSteps<0 || f.roamSteps>10000){
             f.x=f.destinationX;f.y=f.destinationY;f.roamSteps=0;
@@ -1978,7 +1991,7 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
     }
     // HYPOTHESIS(canal-work-sound): 5C4D00 on frame 6 leaves the represented
     // city and worker state unchanged. Audio playback is still unbound.
-    const uint32_t code=f.action==14?0x4c5b:f.action==15?0x4c59:0x4c58;
+    const uint32_t code=f.action==14?0x4c5b:f.action>=15?0x4c59:0x4c58;
     const auto group=originalFigureImageGroup(code,archives);
     if(!group || group->second->animationSpriteCount<=0){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     f.frame=uint8_t(f.frame+1);
