@@ -263,6 +263,15 @@ void combinedAuthored(){
             "phase 40 clears each owned farm tile and retires the vacant house");
     }
     {
+        std::array<uint8_t,141> tail{};
+        need(originalCanalRemainingResetFieldsZero(tail.data()),"zero canal reset fields admit the bounded phase setter");
+        for(const size_t offset:{16u,20u,44u,48u,52u,56u,60u,64u,68u,72u,76u,80u}){
+            tail[offset]=1;
+            need(!originalCanalRemainingResetFieldsZero(tail.data()),"each nonzero saved reset field refuses the bounded setter");
+            tail[offset]=0;
+        }
+        tail[24]=1;tail[28]=1;tail[84]=1;
+        need(originalCanalRemainingResetFieldsZero(tail.data()),"unrelated worker, animation and orientation bytes do not trigger the guard");
         const std::string row="{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,24,5,4,4,4,4}";
         const auto durations=originalCanalPhaseZeroDurations("; Phase 0\n{2}(@)\n"+row+"\n"+row+"\n{0}(@)");
         need(durations && *durations==std::array<int,2>{10,4} &&
@@ -983,6 +992,19 @@ void authored(){
             part.canalConstruction->workTicks=9;
             need(!originalFigureFirstUpdate(working,supplied,ctx.get()).state &&
                  part.canalConstruction->animationTick==0,"phase completion withholds the candidate until the phase change is bound");
+            ctx->services.emplace();ctx->services->directions.resize(500000);
+            ctx->passability.emplace().cells.assign(51984,0x10);
+            ctx->routeTerrainClasses=std::vector<uint32_t>(51984,2);
+            ctx->canalAssignedJobs=std::map<size_t,size_t>{{8,worker.slot}};
+            ctx->canalJobRoads[worker.slot]={6,4};
+            part.canalConstruction->remainingResetFieldsZero=false;
+            const auto rejected=originalFigureFirstUpdate(working,supplied,ctx.get());
+            need(!rejected.state && part.canalConstruction->phase==0 && part.canalConstruction->workTicks==9 &&
+                 part.canalPartWorker==int(worker.slot),"a nonzero unmodeled reset field refuses without publishing phase or worker writes");
+            part.canalConstruction->remainingResetFieldsZero=true;
+            const auto finished=originalFigureFirstUpdate(working,supplied,ctx.get());
+            need(finished.state && finished.state->action==15 && finished.buildings->at(8).canalConstruction->phase==1 &&
+                 finished.buildings->at(8).canalPartWorker==0,"zero reset fields admit the phase completion and return route");
             part.canalPartWorker.reset();
             need(!originalFigureFirstUpdate(worker,supplied,ctx.get()).state&&ctx->cellHeads[worker.cell]==worker.slot,
                 "missing canal part data withholds the arrival and its cell crossing");
@@ -2716,6 +2738,51 @@ void authored(){
         need(originalFigureGenerateRoute(routed,routeContext)&&routed.route==1&&routed.routeLength==3&&routed.routeCursor==0&&routed.progress==20&&
             routed.direction==2&&routeContext.services->routeOwners[1]==int(routed.slot)&&routeContext.services->directions[500]==2,
             "route allocation owns first free buffer and writes exact path without saved route fitting");
+        { // DATA1024 520DE0 followed by 5B18B0(8), isolated authored maps.
+            auto mode19=routeContext;mode19.terrain.assign(51984,0);
+            mode19.routeTerrainClasses.emplace(51984,0x80000001U);
+            for(unsigned y=0;y<5;++y)for(unsigned x=0;x<5;++x)mode19.routeTerrainClasses->at(base+y*228+x)=2;
+            auto worker=routed;worker.movementMode=19;worker.route=worker.routeLength=worker.routeCursor=0;
+            mode19.services->routeOwners.fill(0);
+            need(originalFigureGenerateRoute(worker,mode19)&&worker.routeLength==2&&
+                 mode19.services->directions[500]==3&&mode19.services->directions[501]==3,
+                 "mode19 uses raw terrain and returns the original diagonal route");
+            mode19.services->routeOwners.fill(0);mode19.routeTerrainClasses->at(base+229)=0x80000001U;
+            need(originalFigureGenerateRoute(worker,mode19)&&worker.routeLength==3&&
+                 mode19.services->directions[500]==2&&mode19.services->directions[501]==3&&mode19.services->directions[502]==4,
+                 "mode19 follows the original detour around blocked terrain");
+            mode19.services->routeOwners.fill(0);mode19.routeTerrainClasses->at(base+2+2*228)=0x80000001U;
+            need(originalFigureGenerateRoute(worker,mode19)&&worker.route==0&&worker.direction==10,
+                 "mode19 leaves the route empty when its target is unreachable");
+            worker.direction=2;mode19.routeTerrainClasses->at(base+1)=0x2000;
+            need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==9,
+                 "mode19 blocks category 2000 even when its route flood admits it");
+            worker.direction=2;mode19.routeTerrainClasses->at(base+1)=2;
+            need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==2,
+                 "mode19 permits ordinary category 2 at the next cell");
+            for(uint32_t category:{0x80000001U,0x40000010U,0x20000100U,0x40000020U}){
+                worker.direction=2;mode19.routeTerrainClasses->at(base+1)=category;
+                need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==9,
+                     "mode19 applies 5221C0 category blocks");
+            }
+            worker.direction=2;mode19.routeTerrainClasses->at(base+1)=0x40000020U;mode19.terrain[base+1]=0x40;
+            need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==2,
+                 "mode19 permits the road form of category 40000020");
+            mode19.routeTerrainClasses.reset();
+            need(!originalFigureGenerateRoute(worker,mode19)&&!originalFigureValidateNextDirection(worker,mode19),
+                 "mode19 refuses without the derived classification grid");
+            mode19.activeSide=20;mode19.cropBase=uint32_t(base);mode19.buildingOwners.assign(51984,0);
+            mode19.buildings.emplace();mode19.terrain.assign(51984,0);
+            const std::array<uint32_t,8> raw{{0,0x80,0x4,0x200,0x4000,0x8000,0x10004,0x400}};
+            const std::array<uint32_t,8> expected{{2,2,0x10000200,0x80000001U,0x40000010,0x40000020,0x80000001U,8}};
+            for(size_t i=0;i<raw.size();++i)mode19.terrain[base+i]=raw[i];
+            const auto classes=originalCanalMode19Classes(mode19);
+            need(classes&&std::equal(expected.begin(),expected.end(),classes->begin()+base),
+                 "Qin mode19 classifications match isolated 5223B0 terrain cases");
+            mode19.terrain[base]=8;mode19.buildingOwners[base]=7;mode19.buildings->emplace(7,OriginalFigureBuildingLink{});
+            mode19.buildings->at(7).type=58;
+            need(!originalCanalMode19Classes(mode19),"uncited building types withhold the mode19 grid");
+        }
         need(originalFigureValidateNextDirection(routed,routeContext)&&routed.direction==2,"mode5 accepts flat land through full movement validation");
         routeContext.movementMasks[base+1]=0x800;need(originalFigureValidateNextDirection(routed,routeContext)&&routed.direction==2,
             "transport mask800 reaches original final terrain100 gate without changing direction");

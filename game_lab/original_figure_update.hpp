@@ -132,6 +132,8 @@ struct OriginalFigureFirstUpdate {
     std::map<size_t,OriginalFigure> linkedWrites;
     std::optional<std::vector<uint16_t>> cellHeads;
     std::optional<std::map<size_t,OriginalFigureBuildingLink>> buildings;
+    std::optional<std::vector<size_t>> canalWaitingParts;
+    std::optional<std::map<size_t,size_t>> canalAssignedJobs;
     std::optional<int32_t> watchMaximum;
     std::optional<std::array<int32_t,2>> inspectorMaximum;
     std::vector<OriginalInspectionVisit> inspectionVisits;
@@ -290,6 +292,8 @@ struct OriginalFigureUpdateFields {
     std::map<unsigned,std::array<int32_t,18>> models;
     std::vector<uint16_t> cellHeads;
     std::vector<uint32_t> terrain;
+    // 5223B0 derived navigation classes (1339270), not the SAV terrain grid.
+    std::optional<std::vector<uint32_t>> routeTerrainClasses;
     std::optional<uint32_t> cropBase;
     std::vector<uint16_t> movementMasks; // Explicit5AD440 A00 gates;FFFF denotes unknown. Never the reduced51C mask.
     std::optional<std::array<int16_t,22>> factionModels;
@@ -348,6 +352,11 @@ struct OriginalFigureUpdateFields {
     std::map<size_t,std::optional<std::pair<int16_t,int16_t>>> workerRoadExits;
     std::optional<std::array<int16_t,4>> migrationRoadEndpoints; //C5CDFC..CE02,serialized Scenario6
     std::optional<int> canalWorkDuration; // current phase-zero animation, including the 564E80 modifier
+    // Process-only manager state, copied into each transactional figure pass.
+    std::optional<std::vector<size_t>> canalWaitingParts;
+    std::optional<std::map<size_t,size_t>> canalAssignedJobs;
+    // 567540's road selection for the manager job, keyed by worker slot.
+    std::map<size_t,std::pair<int16_t,int16_t>> canalJobRoads;
     std::optional<bool> traderStationGoodsHypothesis;
     std::optional<bool> traderExportLimitHypothesis;
     std::optional<bool> stationPartialReturnHypothesis;
@@ -633,8 +642,42 @@ inline std::optional<std::vector<uint8_t>> originalFigureEngineRoute(const Origi
     if(reverse.size()>=500)return std::vector<uint8_t>{};
     std::reverse(reverse.begin(),reverse.end());return reverse;
 }
+// HYPOTHESIS(canal-mode19-grid): 5223B0's Qin classes are represented by
+// values with the same 520DE0/5221C0 decisions. Several road and canal
+// categories are equivalent for mode 19; other building types refuse.
+inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const OriginalFigureUpdateContext& c){
+    if(!c.activeSide || !c.cropBase || *c.activeSide==0 || *c.activeSide>228 ||
+       *c.cropBase!=((228-*c.activeSide)/2)*229 || c.terrain.size()!=51984 ||
+       c.buildingOwners.size()!=51984 || !c.buildings)return std::nullopt;
+    std::vector<uint32_t> result(51984,0x80000001U);
+    for(unsigned y=0;y<*c.activeSide;++y)for(unsigned x=0;x<*c.activeSide;++x){
+        const size_t cell=*c.cropBase+228*y+x;const uint32_t raw=c.terrain[cell],t=raw&0xaffede6fU;
+        uint32_t category=2;
+        if((raw&0x80000U) || (raw&0x10004U)==0x10004U)category=0x80000001U;
+        // 471CF0's road/water byte selects 40 or 10000200. Both allow
+        // the flood and the next-cell predicate for this mode.
+        else if((raw&0x44U)==0x44U)category=2;
+        else if(t&0x800U)category=2;
+        else if(t&4U)category=0x10000200U;
+        else if((t&0x40U) && !(t&8U))category=2;
+        else if(raw&0x400U)category=8;
+        else if(t&0x8008U){
+            const auto owner=c.buildingOwners[cell];
+            if(!owner)category=(t&0x8000U)?0x40000020U:2;
+            else {const auto b=c.buildings->find(owner);if(b==c.buildings->end())return std::nullopt;
+                const auto type=b->second.type;
+                if(type!=83 && type!=94 && type!=233 && type!=2 && type!=3)return std::nullopt;
+                if(type==83 && !b->second.canalConstruction)return std::nullopt;
+                category=2; // these traced vtables have equivalent mode-19 decisions
+            }
+        }else if(t&0x200U)category=(raw&0x800400U)?2:0x80000001U;
+        else if(t&0x4000U)category=0x40000010U;
+        result[cell]=category;
+    }
+    return result;
+}
 inline bool originalFigureGenerateRoute(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=17&&f.movementMode!=18)||f.effectDraw||!context.services||context.services->directions.size()!=500000||!context.passability)return false;
+    if((f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=17&&f.movementMode!=18&&f.movementMode!=19)||f.effectDraw||!context.services||context.services->directions.size()!=500000||!context.passability)return false;
     auto route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY);if(!route)return false;
     if(f.movementMode==1){ //4E8523/5B00D0(1)/5B0360:B0C flood,4 then8 backtrack.
         bool reached=false;route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0xb0c,4,&reached);
@@ -646,6 +689,14 @@ inline bool originalFigureGenerateRoute(OriginalFigure& f,OriginalFigureUpdateCo
     if(f.movementMode==18){ //4E83E0 case18->5B00D0(0)->5B0220:10C.
         bool reached=false;route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0x10c,4,&reached);
         if(reached&&route&&route->empty())route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0x10c);}
+    if(f.movementMode==19){ // 4E854D -> 520DE0 / 521130, then 5B18B0(8).
+        const auto derived=context.routeTerrainClasses?std::optional<std::vector<uint32_t>>{}:originalCanalMode19Classes(context);
+        const auto* classes=context.routeTerrainClasses?&*context.routeTerrainClasses:derived?&*derived:nullptr;
+        if(!classes || classes->size()!=51984 || context.passability->cells.size()!=51984)return false;
+        auto map=*context.passability;
+        for(size_t cell=0;cell<51984;++cell)map.cells[cell]=(classes->at(cell)&0x4c001cceU)?1:0;
+        route=originalFigureEngineRoute(map,f.x,f.y,f.destinationX,f.destinationY,1,8);
+    }
     if(f.movementMode==3){
         const int64_t target=int64_t(context.passability->spawn.cropBase)+f.destinationX+228LL*f.destinationY;
         if(target<0||target>=51984)return false;
@@ -685,6 +736,16 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
     if(cell<0||cell>=51984||context.terrain.size()!=51984||context.movementMasks.size()!=51984||f.effectDraw||
         (f.type>=58&&f.type<=62)||f.type==78||f.type==79)return false;
     const auto mask=context.movementMasks[size_t(cell)];const auto t=context.terrain[size_t(cell)]&0xaffeef5fu;
+    if(f.movementMode==19){ // 4E8CE1 -> 5221C0; 4E90E5 always tests terrain bit100.
+        const auto derived=context.routeTerrainClasses?std::optional<std::vector<uint32_t>>{}:originalCanalMode19Classes(context);
+        const auto* classes=context.routeTerrainClasses?&*context.routeTerrainClasses:derived?&*derived:nullptr;
+        if(!classes || classes->size()!=51984)return false;
+        const auto category=classes->at(size_t(cell));
+        const bool blocked=category==0x80000001U || category==0x2000 || category==0x40000010U ||
+            category==0x20000100U || (category==0x40000020U && !(context.terrain[size_t(cell)]&0x40));
+        if(blocked || (t&0x100))f.direction=9;
+        return true;
+    }
     if(mask==0xffff||(mask&0x200)||(t&4)||
         (f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=17&&f.movementMode!=18))return false;
     if(t&0x100){f.direction=9;return true;}
@@ -1337,7 +1398,9 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
     out.speechCounters=after.speechCounters;
     out.marketClockCursor=after.marketClockCursor;
     out.roadblockGate=after.roadblockGate;
-    out.services=after.services;out.buildings=after.buildings;out.state=f;out.status=OriginalFigureUpdateStatus::Computed;
+    out.services=after.services;out.buildings=after.buildings;
+    out.canalWaitingParts=after.canalWaitingParts;out.canalAssignedJobs=after.canalAssignedJobs;
+    out.state=f;out.status=OriginalFigureUpdateStatus::Computed;
 }
 // Equivalent publication when the update changed only its own figure.
 inline void originalFigurePublishUnchanged(OriginalFigureFirstUpdate& out,const OriginalFigure& f,const OriginalFigureUpdateContext& c){
@@ -1851,7 +1914,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
 inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d6060;out.status=OriginalFigureUpdateStatus::CanalWorkAssignment;
-    if(saved.subtype!=102 || (saved.action<12 || saved.action>14))return out;
+    if(saved.subtype!=102 || (saved.action<12 || saved.action>15))return out;
     if(!context || !context->buildings || !context->figures.count(saved.slot) ||
        (saved.x<=0 && saved.y<=0))return out;
     const auto camp=context->buildings->find(size_t(saved.owner));
@@ -1863,7 +1926,7 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
     }
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
     f.freeMovement=0;
-    f.drawClass=f.action==13;
+    f.drawClass=f.action==13 || f.action==15;
     f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
     if(f.action==14){
         // 5799B0 selects requirement 102 with zero material for phase zero.
@@ -1874,11 +1937,28 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
            part->second.canalPartWorker!=int32_t(f.slot) || !context->canalWorkDuration)return out;
         auto& work=*part->second.canalConstruction;
         const int duration=*context->canalWorkDuration;
-        if(work.phase!=0 || duration<=0 || work.workTicks<0 || work.workTicks>=duration-1 ||
+        if(work.phase!=0 || duration<=0 || work.workTicks<0 || work.workTicks>=duration ||
            work.animationTick<0 || work.animationTick>=duration)return out;
         f.drawClass=1;f.hidden=1;
         if(++work.animationTick==duration)work.animationTick=0;
-        ++work.workTicks;
+        if(++work.workTicks==duration){
+            if(work.remainingResetFieldsZero!=true || !local.canalAssignedJobs || !local.services)return out;
+            const auto assignment=std::find_if(local.canalAssignedJobs->begin(),local.canalAssignedJobs->end(),
+                [&](const auto& a){return a.second==f.slot;});
+            const auto road=local.canalJobRoads.find(f.slot);
+            if(assignment==local.canalAssignedJobs->end() || road==local.canalJobRoads.end())return out;
+            // The remaining 571090 reset fields were guarded as zero at load;
+            // nonzero inputs keep the transactional refusal.
+            work.phase=1;work.animationTick=work.workTicks=0;part->second.canalPartWorker=0;
+            if(f.route>0 && f.route<1000 && local.services->routeOwners[f.route]==int(f.slot))
+                local.services->routeOwners[f.route]=0;
+            f.delivery=int16_t(assignment->first);f.destinationX=road->second.first;f.destinationY=road->second.second;
+            f.route=f.routeCursor=f.routeLength=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
+            f.movementMode=19;f.hidden=0;f.action=15;
+            const auto direction=f.direction;
+            if(!originalFigureGenerateRoute(f,local))return out;
+            f.direction=direction;
+        }
     }else{
         const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!moved.state){out.status=moved.status;return out;}
@@ -1898,7 +1978,7 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
     }
     // HYPOTHESIS(canal-work-sound): 5C4D00 on frame 6 leaves the represented
     // city and worker state unchanged. Audio playback is still unbound.
-    const uint32_t code=f.action==14?0x4c5b:0x4c58;
+    const uint32_t code=f.action==14?0x4c5b:f.action==15?0x4c59:0x4c58;
     const auto group=originalFigureImageGroup(code,archives);
     if(!group || group->second->animationSpriteCount<=0){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     f.frame=uint8_t(f.frame+1);
@@ -3540,6 +3620,8 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                         if(result.cellHeads)context->cellHeads=*result.cellHeads;
                         if(result.services)context->services=result.services;
                         if(result.buildings)context->buildings=result.buildings;
+                        if(result.canalWaitingParts)context->canalWaitingParts=result.canalWaitingParts;
+                        if(result.canalAssignedJobs)context->canalAssignedJobs=result.canalAssignedJobs;
                         if(result.watchMaximum)context->watchMaximum=*result.watchMaximum;
                         if(result.inspectorMaximum)context->inspectorMaximum=*result.inspectorMaximum;
                         if(context->captureInspectionVisits)context->inspectionVisits=result.inspectionVisits;
