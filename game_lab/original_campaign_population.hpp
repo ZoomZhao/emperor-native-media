@@ -11,6 +11,7 @@ inline bool originalCampaignBindFreshPopulation(const OriginalCampaignMission& m
     const auto finance=originalCampaignFinanceStart(mission.scenario,difficulty);
     if(!finance||mission.faction>=22)return false;
     auto c=context;c.populationTotal=0;c.populationPeak=0;c.treasury=finance->treasury;
+    c.houseRegistry.reset(); //52E7C0 -> 42D790 -> 5178A0 resets the registry date to year -10000.
     c.elapsedYears=finance->year;c.scenarioStartYears=finance->year;c.scenarioMonths=0;c.scenarioMonthCounter=0;
     c.unemploymentTrend=0;c.shortageNoticeCountdown=0;c.serviceCombinedRating=0;c.cityCountA=c.cityCountB=0;
     c.unavailableResources=std::array<int16_t,36>{};c.dispatchedProduction.fill(0);c.previousYearProduction.fill(0);

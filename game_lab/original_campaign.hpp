@@ -60,13 +60,13 @@ struct OriginalCampaignIdentity {std::string relativePath;unsigned currentMissio
 // 42E880..8A8 copies runtime+461 to 10DE2EA, the 436570 package stem.
 inline std::optional<OriginalCampaignIdentity> originalSavedCampaignIdentity(
     const std::vector<uint8_t>& data,size_t side){
-    constexpr size_t startBack=28,missionWire=1031,nameWire=1112,nameBytes=260;
+    constexpr size_t startBack=28,nameWire=1112,nameBytes=260;
     if(side<startBack||side>data.size())return std::nullopt;const size_t start=side-startBack;
-    if(data.size()-start<nameWire+nameBytes||detail::u16(data.data()+start)!=6)return std::nullopt;
-    const unsigned number=data[start+missionWire];if(number==0||number>10)return std::nullopt;
+    if(data.size()-start<nameWire+nameBytes)return std::nullopt;
+    const auto mission=originalSavedMissionIndex(data,side);if(!mission)return std::nullopt;
     const auto first=data.begin()+start+nameWire,last=first+nameBytes,end=std::find(first,last,0);
     if(end==first||end==last||std::find_if(first,end,[](uint8_t c){return c=='/'||c=='\\';})!=end)return std::nullopt;
-    return OriginalCampaignIdentity{"Campaigns/"+std::string(first,end)+".pak",number-1};
+    return OriginalCampaignIdentity{"Campaigns/"+std::string(first,end)+".pak",*mission};
 }
 inline std::optional<OriginalCampaignMission> originalCampaignMission(
     const std::vector<uint8_t>& bytes,unsigned mission){

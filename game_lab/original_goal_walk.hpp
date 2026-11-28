@@ -5,6 +5,14 @@
 #include <vector>
 
 namespace game_lab {
+// 42E864..878 and 534B35 set 10DE118 from Scenario6 runtime+410; 534FDA
+// then calls 55F120([C5CEF0]-1), selecting that member as the live goal list.
+inline std::optional<unsigned> originalSavedMissionIndex(const std::vector<uint8_t>& data,size_t side){
+    constexpr size_t startBack=28,missionWire=1031;
+    if(side<startBack||side>data.size()||data.size()-(side-startBack)<=missionWire||detail::u16(data.data()+side-startBack)!=6)return std::nullopt;
+    const unsigned number=data[side-startBack+missionWire];if(number==0||number>10)return std::nullopt;
+    return number-1;
+}
 struct OriginalGoalWalk {
     struct Item {unsigned member=0;std::string name;size_t payload=0;bool reference=false;};
     size_t end=0,cacheEntries=0;std::vector<Item> items;
