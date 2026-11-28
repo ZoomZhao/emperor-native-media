@@ -40,10 +40,22 @@ int main(){try{
   auto result=parseOriginalSavedBuildings(bytes,bytes.size(),grid);need(result.status==OriginalBuildingStatus::UnsupportedTail&&result.parsedRecords==3&&result.footprints.size()==1&&result.footprints[0].recordOffset==next,"every supported type closes its literal span before the following Well");
   bytes.resize(next-1);result=parseOriginalSavedBuildings(bytes,bytes.size(),grid);need(result.status==OriginalBuildingStatus::Malformed&&result.footprints.empty(),"every supported type refuses a one-byte-short tail/common span");
  }
- const std::vector<uint16_t> monumentTypes={0x4c,0x4d,0x4e,0x4f,0x50,0x51,0x52,0x53,0x54,0x5c,0x5d,0xfd,0xfe,0xff,0x100,0x101,0x102,0x103,0x104};
+ const std::vector<uint16_t> monumentTypes={0x4c,0x4d,0x4e,0x4f,0x50,0x51,0x52,0x53,0x54,0x55,0x56,0x5c,0x5d,0xfd,0xfe,0xff,0x100,0x101,0x102,0x103,0x104,0x105,0x106,0x107,0x108,0x109,0x10a,0x10b,0x10c};
  for(auto kind:monumentTypes)for(unsigned v:{3u,4u,5u})for(unsigned sub:{9u,10u,11u}){
   auto bytes=table(v);auto root=parseOriginalSavedBuildings(bytes,bytes.size(),grid);bytes.resize(root.footprints[0].recordOffset);auto m=authoredSpan(kind,v,sub==9?140:141);const size_t common=v==3?179:v==4?181:182;word(m,6+std::string("AuthoredSpan").size()+common,1);word(m,6+std::string("AuthoredSpan").size()+common+2,sub);append(bytes,m);append(bytes,record(72,"cWellBldg",v,7,9,2,1));append(bytes,record(0x1234,"UnknownTail",v));auto q=parseOriginalSavedBuildings(bytes,bytes.size(),grid);
   need(q.status==OriginalBuildingStatus::UnsupportedTail&&q.parsedRecords==(sub==11?1:3)&&q.footprints.size()==(sub==11?0:1),"monument9/10 spans close;unknown subversion stops without guessing");
+ }
+ for(unsigned v:{3u,4u,5u}){
+  auto bytes=table(v);auto root=parseOriginalSavedBuildings(bytes,bytes.size(),grid);bytes.resize(root.footprints[0].recordOffset);
+  const size_t header=6+std::string("AuthoredSpan").size(),common=v==3?179:v==4?181:182;auto m=authoredSpan(0x101,v,141);
+  m[header+2]=3;word(m,header+18,0xfffe);word(m,header+common,1);word(m,header+common+2,10);
+  word(m,header+common-20,0x0201);word(m,header+common-18,0);word(m,header+common+8,0xfffd);word(m,header+common+10,0xffff);
+  word(m,header+common+12,9);word(m,header+common+14,0);
+  append(bytes,m);append(bytes,record(0x1234,"UnknownTail",v));
+  const auto q=parseOriginalSavedBuildings(bytes,bytes.size(),grid);
+  need(q.monuments.size()==1&&q.monuments[0].slot==1&&q.monuments[0].type==0x101&&q.monuments[0].state==3&&q.monuments[0].part==-2&&
+       q.monuments[0].identity==0x0201&&q.monuments[0].phase==-3&&q.monuments[0].stage==9,
+       "monument registry rows keep slot, type, wire+2 state, signed wire+18 part, common-20 identity, tail+8 phase and tail+12 stage");
  }
  need(!originalBuildingSquareType(0x82)&&!originalBuildingSquareType(0x3b)&&!originalBuildingSquareType(0xd2)&&!originalBuildingSquareType(0xdc),"nonsquare and dock layouts never become size-square annotations");
  need(originalBuildingSquareType(0xcf)&&originalBuildingSquareType(0x21)&&originalBuildingSquareType(5),"published ordinary footprint families are eligible by semantic type");

@@ -1293,6 +1293,34 @@ void authored(){
     checkGoalRollover(101,340,false);
     checkGoalRollover(100,341,false);
     checkGoalRollover(100,340,true);
+    // 55B6A0's required monument arm: 5604C0 fails without a live matching
+    // main part, wins once 565410 reaches 100, and refuses a partial one.
+    const auto checkMonumentRollover=[&](std::optional<std::vector<OriginalBuildingMonumentRecord>> registry,
+        OriginalBuildingUpdateBlocker expected,bool expectedVictory,const char* message,bool defined=true){
+        auto city=std::make_unique<OriginalBuildingUpdateContext>(rollover);
+        city->phase=50;city->elapsedYears=1;city->populationTotal=200;city->monumentRegistry=std::move(registry);
+        city->buildingInputs->at(7).word92=9;
+        if(defined)city->monumentDefinitions=std::map<uint16_t,std::vector<int8_t>>{{0x101,{14,16,17}}};
+        std::vector<OriginalScenarioGoal> goals{{OriginalScenarioGoal::Kind::Treasury,0,340,0},{OriginalScenarioGoal::Kind::Monument,0x56,1,1}};
+        bool victory=false;const auto month=city->month;
+        const auto outcome=originalBuildingCycleTailWithAnnualStep(*city,std::nullopt,nullptr,std::nullopt,&goals,&victory);
+        const bool published=outcome==OriginalBuildingUpdateBlocker::None;
+        need(outcome==expected&&victory==expectedVictory&&goals[0].current==(published?340:0)&&goals[1].current==(published?int(expectedVictory):1)&&
+             city->month==(published?8:*month)&&(!published||city->buildingInputs->at(7).word92==(expectedVictory?9:0)),message);
+    };
+    using Wall=std::vector<OriginalBuildingMonumentRecord>;
+    checkMonumentRollover(Wall{},OriginalBuildingUpdateBlocker::None,false,
+        "monument goal without a registry monument fails and clears its saved flag");
+    checkMonumentRollover(Wall{{0,0x101,1,0,0,10},{5,0x101,1,2,5,2},{6,0x101,0,0,6,10},{7,0x50,1,0,7,8}},
+        OriginalBuildingUpdateBlocker::None,false,"slot 0, later parts, dead mains and other types are not 565410 candidates");
+    const Wall complete{{8,0x101,3,0,8,10},{9,0x101,1,1,9,11},{10,0x101,1,2,10,2}};
+    checkMonumentRollover(complete,OriginalBuildingUpdateBlocker::None,true,
+        "a complete wall-range monument meets the goal at month end and wins with the treasury");
+    auto partial=complete;partial[2].phase=1;
+    checkMonumentRollover(partial,OriginalBuildingUpdateBlocker::MonumentConstruction,false,
+        "a partially built candidate refuses: unmodeled construction can still finish it");
+    checkMonumentRollover(complete,OriginalBuildingUpdateBlocker::MissingContext,false,"a live candidate needs the startup part definitions",false);
+    checkMonumentRollover(std::nullopt,OriginalBuildingUpdateBlocker::MissingContext,false,"unknown monument registry refuses");
     need(originalBuildingCycleTailStep(rollover)==OriginalBuildingUpdateBlocker::None&&rollover.monthPart==0&&rollover.month==8&&
          rollover.scenarioMonths==12&&rollover.scenarioMonthCounter==8&&*rollover.treasury==340&&rollover.labor->monthlyFoodConsumed==25&&
          rollover.labor->monthlyTimerRemaining==3&&rollover.shortageNoticeCountdown==1&&

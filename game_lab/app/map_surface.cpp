@@ -6,6 +6,7 @@
 #include "../original_kernel_checkpoint.hpp"
 #include "../original_world_checkpoint_codec.hpp"
 #include "../../file_io/include/city19_goal_archive.hpp"
+#include <cctype>
 #include <filesystem>
 #include <set>
 #include <sstream>
@@ -17,6 +18,20 @@ void bindSentimentTaxTable(const ResourceRoot& root,OriginalCombinedState& city)
     std::vector<uint8_t> bytes;
     if(city.buildingContext&&detail::readFile(root.resolve("Model/EmperorTaxSentimentModel.txt"),100000,bytes))
         city.buildingContext->sentimentTaxTable=originalBuildingSentimentTaxTable(std::string(bytes.begin(),bytes.end()));
+}
+// 564880 opens Model\Mon_*_subs.txt through the case-insensitive Windows file
+// system, so a differently cased installed name is the same file.
+void bindMonumentDefinitions(const ResourceRoot& root,OriginalCombinedState& city){
+    if(!city.buildingContext)return;
+    const auto anchor=root.resolve("Model/EmperorBuildingModels.txt");
+    const auto lower=[](std::string s){for(auto& ch:s)ch=char(std::tolower(static_cast<unsigned char>(ch)));return s;};
+    city.buildingContext->monumentDefinitions=originalMonumentDefinitions([&](const std::string& name)->std::optional<std::string>{
+        std::string path=root.resolve("Model/"+name);std::error_code error;
+        if(path.empty()&&!anchor.empty())
+            for(std::filesystem::directory_iterator it(std::filesystem::path(anchor).parent_path(),error),end;!error&&it!=end;it.increment(error))
+                if(lower(it->path().filename().string())==lower(name)){path=root.resolve("Model/"+it->path().filename().string());break;}
+        std::vector<uint8_t> bytes;if(!detail::readFile(path,1048576,bytes))return std::nullopt;
+        return std::string(bytes.begin(),bytes.end());});
 }
 bool normalizeVacantHouses(OriginalCombinedState& combined,OriginalFigureUpdateContext& initial,
     OriginalBuildingScene& scene,std::vector<size_t>& slots){
@@ -193,7 +208,7 @@ bool AppMapSurface::selectPostLoadTimeline(const OriginalSaveResult& save,const 
             ground,*savedBuildings_,archives_.at(2).index,archives_.at(3).index,buildingText,originalBuildingSpeechCounts(speechBytes))){
             clear();error_="combined saved city services";return false;}
         normalizeVacantHouseServices(*combined,vacantHouses);
-        bindSentimentTaxTable(root_,*combined);}
+        bindSentimentTaxTable(root_,*combined);bindMonumentDefinitions(root_,*combined);}
     const auto timeline=originalSceneTimeline(initial,refs,*savedBuildings_,archives_.at(2).index,&employment,previousAdmission,clocks,suppliedFrames,combined?&*combined:nullptr);
     if(!timeline.complete||!installOriginalSceneTimeline(*savedBuildings_,save.terrain,figures,refs,save.buildings,archives_.at(2).index,timeline,&archives_.at(3).index)){
         clear();error_="post-load timeline: "+timeline.refusal+" (update "+std::to_string(timeline.refusedUpdate)+")";return false;}
@@ -424,6 +439,7 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
         error_="combined saved city services";return false;}
     normalizeVacantHouseServices(*combined,vacantHouses);
     bindSentimentTaxTable(root_,*combined);
+    bindMonumentDefinitions(root_,*combined);
     if(!combined->scenarioMessages){error_="app_scenario_messages_required";return false;}
     const auto notifications=AppCityNotifications::fromSaved(*combined->scenarioMessages);
     if(!notifications){error_="app_saved_notifications_invalid";return false;}

@@ -95,6 +95,82 @@ int main(){try{
   c.houseRegistry=OriginalBuildingUpdateContext::HouseRegistry{2500,{45,15,0,7}};c.monthPart=0;c.month=1;c.elapsedYears=8;
   satisfied=originalBuildingPopulationGoalResult(c,population);
   need(satisfied&&*satisfied&&c.houseRegistry->date==std::array<int32_t,4>{45,15,0,7},"year rollover counts month 0 as 12 and meets an equal target");}
+ {Bytes g(4+1760+88+88+1320,0);const auto word=[&](uint16_t v){g.push_back(uint8_t(v));g.push_back(uint8_t(v>>8));};
+  const auto count=[&](uint32_t n){word(1);append(g,n);};
+  const auto goal=[&](const std::string& name,uint32_t id,uint16_t version,std::initializer_list<uint32_t> body){
+   word(0xffff);word(0);word(uint16_t(name.size()));g.insert(g.end(),name.begin(),name.end());word(1);append(g,id);word(version);for(auto v:body)append(g,v);};
+  count(2);goal("cMonumentGoal",2,2,{80,0});goal("cHousingGoal",9,1,{7,600,0});count(1);goal("cMonumentGoal",2,2,{0x56,1});
+  count(1);goal("cMonumentGoal",3,2,{80,0});count(1);goal("cMonumentGoal",2,2,{0x57,0});count(1);goal("cMonumentGoal",2,2,{80,2});
+  for(unsigned n=5;n<10;++n)count(0);
+  OriginalCampaignMission m;m.empirePayload=g;const auto goals=originalCampaignActiveGoals(m,0),wall=originalCampaignActiveGoals(m,1);
+  need(goals&&goals->size()==2&&goals->at(0).kind==OriginalScenarioGoal::Kind::Monument&&goals->at(0).selector==80&&goals->at(0).target==1&&
+       goals->at(0).current==0&&goals->at(1).kind==OriginalScenarioGoal::Kind::Housing&&wall&&wall->size()==1&&wall->front().selector==0x56&&
+       wall->front().current==1,"560580 binds the monument type and saved completion flag");
+  need(!originalCampaignActiveGoals(m,2)&&!originalCampaignActiveGoals(m,3)&&!originalCampaignActiveGoals(m,4),
+       "monument goals refuse non-default ids, types outside 562F70 and flags 5604C0 cannot write");
+  Bytes saved(3355,0);saved.insert(saved.end(),g.begin()+4+1760+88+88+1320,g.end());const auto resumed=originalSavedActiveGoals(saved,1);
+  need(resumed&&resumed->size()==1&&resumed->front().kind==OriginalScenarioGoal::Kind::Monument&&resumed->front().selector==0x56&&
+       resumed->front().current==1,"reopening a SAV restores the selected monument goal");
+  OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);auto monument=wall->front();bool satisfied=true;
+  c.buildingInputs.emplace();c.buildings.emplace();
+  need(originalBuildingMonumentGoalResult(c,monument,satisfied)==OriginalBuildingUpdateBlocker::MissingContext,"monument goal requires the registry");
+  c.monumentRegistry=std::vector<OriginalBuildingMonumentRecord>{{3,0x50,1,0,3,8},{4,0x101,1,1,4,0},{5,0x104,0,0,5,0},{6,0x57,1,0,6,0}};
+  need(originalBuildingMonumentGoalResult(c,monument,satisfied)==OriginalBuildingUpdateBlocker::None&&!satisfied&&monument.current==0,
+       "no live wall-range main part fails and clears +8 without the part definitions");
+  for(const auto type:{0x56,0xfd,0x10c}){c.monumentRegistry->push_back({7,uint16_t(type),1,0,7,10});auto probe=wall->front();
+   need(originalBuildingMonumentGoalResult(c,probe,satisfied)==OriginalBuildingUpdateBlocker::MissingContext&&probe.current==1,
+        "targets 55/56 accept their own type and FD..10C candidates, which need the part definitions");c.monumentRegistry->pop_back();}
+  c.monumentDefinitions=std::map<uint16_t,std::vector<int8_t>>{{0x50,{0,3,1}},{0xfd,{14}},{0x10c,{14}},{0x101,{14}}};
+  for(const auto type:{0xfd,0x10c}){c.monumentRegistry->push_back({7,uint16_t(type),1,0,7,10});auto probe=wall->front();probe.current=0;
+   need(originalBuildingMonumentGoalResult(c,probe,satisfied)==OriginalBuildingUpdateBlocker::None&&satisfied&&probe.current==1,
+        "a complete FD..10C section meets a wall target");c.monumentRegistry->pop_back();}
+  c.monumentRegistry->push_back({7,0x56,1,0,7,10});auto probe=wall->front();
+  need(originalBuildingMonumentGoalResult(c,probe,satisfied)==OriginalBuildingUpdateBlocker::InvalidState,"a type without a part definition is not scored");
+  c.monumentRegistry->pop_back();
+  auto temple=goals->at(0);c.monumentRegistry=std::vector<OriginalBuildingMonumentRecord>{{4,0x50,1,1,4,0},{8,0x101,3,0,8,10}};
+  need(originalBuildingMonumentGoalResult(c,temple,satisfied)==OriginalBuildingUpdateBlocker::None&&!satisfied,"other targets compare the exact type");
+  auto temples=*c.monumentRegistry;temples.insert(temples.begin(),{{3,0x50,1,0,3,7},{5,0x50,1,2,5,1}});c.monumentRegistry=temples;
+  need(originalBuildingMonumentGoalResult(c,temple,satisfied)==OriginalBuildingUpdateBlocker::MonumentConstruction&&temple.current==0,
+       "an exact live main below 100 percent refuses unpublished");
+  (*c.monumentRegistry)[0].phase=20;(*c.monumentRegistry)[1].phase=7;(*c.monumentRegistry)[2].phase=1;temple.current=0;
+  need(originalMonumentConstructionPercent(*c.monumentRegistry,&*c.monumentDefinitions,3)==100&&
+       originalBuildingMonumentGoalResult(c,temple,satisfied)==OriginalBuildingUpdateBlocker::None&&satisfied&&temple.current==1,
+       "every counted part at or past its last stage completes the temple");
+  (*c.monumentRegistry)[0].identity=0xffffffffu;temple.current=1;
+  need(originalBuildingMonumentGoalResult(c,temple,satisfied)==OriginalBuildingUpdateBlocker::None&&!satisfied&&temple.current==0,
+       "565410 scores the +B4 identity, and one below 1 never completes");
+  (*c.monumentRegistry)[0].identity=3;c.monumentRegistry->push_back({9,0x50,1,0,9,8});(*c.monumentRegistry)[0].phase=2;
+  need(originalBuildingMonumentGoalResult(c,temple,satisfied)==OriginalBuildingUpdateBlocker::None&&satisfied,
+       "any complete candidate wins regardless of an earlier partial one");
+  c.monumentRegistry->pop_back();(*c.monumentRegistry)[0].phase=8;
+  OriginalBuildingFootprint footprint;footprint.type=80;OriginalBuildingUpdateInputs live;live.alive=1;
+  c.buildings->emplace(9,footprint);c.buildingInputs->emplace(9,live);
+  need(originalBuildingMonumentGoalResult(c,temple,satisfied)==OriginalBuildingUpdateBlocker::MonumentConstruction,"a live represented building of the type also needs progress");}
+ {using Kinds=std::vector<int8_t>;
+  need(originalMonumentPartKinds("{1,2,SB_TEMPLE_CENTER,3,a,b}\n{-4,+5, \tSB_TEMPLE_STEPS x,6}{7,8,SB_PALACE\t,}")==Kinds{0,1,24},
+       "56B270 parses one part per brace; 56AE80 trims leading blanks and cuts at a blank or comma");
+  need(originalMonumentPartKinds("{1,2,SB_CANAL,}{stray}{3 ,4,SB_PAGODA,}{5,6,,}")==Kinds{9,9,9,9},"a failed sscanf keeps the previous name");
+  need(originalMonumentPartKinds("{1,2,SB_NOPE,}{1,2,sb_canal,}")==Kinds{-1,-1},"56AE80 matches exact names only, else -1");
+  need(originalMonumentPartKinds(std::string("{1,2,SB_CANAL,}\0{1,2,SB_PAGODA,}",32))==Kinds{9},"the read stops at the NUL");
+  need(originalMonumentPartKinds("x")==Kinds{}&&!originalMonumentPartKinds("{x,1,SB_CANAL,}")&&
+       !originalMonumentPartKinds("{1,2,"+std::string(256,'A')+",}"),"no part, an unset first name and an oversized name");
+  size_t reads=0;const auto all=originalMonumentDefinitions([&](const std::string&)->std::optional<std::string>{++reads;return "{0,0,SB_CANAL,}";});
+  need(all&&all->size()==27&&reads==27&&all->count(0xfd)&&all->count(0x10c)&&all->count(0x52)&&!all->count(0x55),"564880 loads 27 definitions");
+  need(!originalMonumentDefinitions([&](const std::string& name)->std::optional<std::string>{
+         if(name=="Mon_Palace_Subs.txt")return std::nullopt;return "{0,0,SB_CANAL,}";})&&
+       !originalMonumentDefinitions([](const std::string&)->std::optional<std::string>{return "no parts";}),"a missing or empty file refuses");
+  const std::map<uint16_t,std::vector<int8_t>> defs{{0x4c,{6,7}},{0x4d,{6,7}},{0x50,{-1}},{0x101,{14,16,17}}};
+  using Rows=std::vector<OriginalBuildingMonumentRecord>;
+  const Rows tumulus{{1,0x4c,1,0,1,34},{2,0x4c,1,1,2,39}},grand{{1,0x4d,1,0,1,34},{2,0x4d,1,1,2,39}};
+  need(originalMonumentConstructionPercent(tumulus,&defs,1)==100&&originalMonumentConstructionPercent(grand,&defs,1)==25800/370&&
+       originalMonumentConstructionPercent(grand,&defs,2)==25800/370,"kinds 6/7 use 35/40 stages only for type 4C; a later part scores its main");
+  need(originalMonumentConstructionPercent(Rows{{1,0x50,1,0,1,0}},&defs,1)==100,"no counted part scores 100");
+  Rows wall{{3998,0x101,1,0,3998,10},{3999,0x101,1,1,3999,11}};
+  need(!originalMonumentConstructionPercent(wall,&defs,3998)&&originalMonumentConstructionPercent(wall,&defs,0)==0&&
+       !originalMonumentConstructionPercent(wall,&defs,4000)&&!originalMonumentConstructionPercent(wall,nullptr,3999),"registry bounds and missing definitions refuse");
+  wall={{5,0x101,1,0,5,3},{6,0x101,0,1,6,0},{7,0x101,2,2,7,0},{8,0x101,1,0,8,10}};
+  need(originalMonumentConstructionPercent(wall,&defs,5)==18*100/60&&originalMonumentConstructionPercent(wall,&defs,6)==0,
+       "dead and inactive parts drop out of both sums; a dead row scores 0");}
  {Bytes map(728,0);map[696]=5;map[712]=6;OriginalFigureSavedServices rng;rng.randomFirst=123;rng.randomSecond=456;rng.allocationSerial=2700;
   auto expected=rng;const auto phase=originalFigureRandomNext(expected)&3,frame=originalFigureRandomNext(expected)&31;
   const auto fish=originalCampaignFishFromMap(map,84,rng);const size_t cell=(228-84)/2*229+5+228*6;

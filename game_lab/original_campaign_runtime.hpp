@@ -107,6 +107,11 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
     c.cycleTail->waterMode=fresh.ground.waterMode;c.movement=*movement;c.roadNetworks=*networks;
     c.buildingInputs.emplace();c.buildingInputs->clear();c.buildings.emplace();c.buildings->clear();c.productionInputs.emplace();c.productionInputs->clear();
     c.houses.emplace();c.houses->clear();c.buildingLinks=result.figures.buildings;c.figureServices=result.figures.services;
+    if(fresh.buildings.status!=OriginalBuildingStatus::Complete)return std::nullopt;
+    // The MAP table replaces the outgoing registry; startup definitions carry over.
+    // HYPOTHESIS(monument-map-phase): MAP monuments keep their serialized part phases
+    // through mission start. 564B50 dispatches later periodic construction work.
+    c.monumentRegistry=fresh.buildings.monuments;
     c.figures.emplace();c.figures->clear();for(const auto& entry:result.figures.figures)c.figures->push_back(entry.second);
     c.figureStationary.emplace();c.figureStationary->clear();for(size_t n=0;n<2000;++n)c.figureStationary->emplace(n,0);
     c.allocatedFigures.clear();c.createdFigureRecords.clear();c.removedFigureRecords.clear();c.figureOrdinals.clear();

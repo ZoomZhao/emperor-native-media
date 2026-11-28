@@ -38,7 +38,7 @@ class BuildingAuditTests(unittest.TestCase):
                 self.assertEqual(audit.parse_table(closed[:-1],0)['records'],[])
 
     def test_monument_subversion_boundaries(self):
-        for kind in [76, 77, 78, 79, 80, 81, 82, 83, 84, 92, 93, 253, 254, 255, 256, 257, 258, 259, 260]:
+        for kind in [*range(76, 87), 92, 93, *range(253, 269)]:
             for version,common in ((3,179),(4,181),(5,182)):
                 for sub,tail in ((9,140),(10,141),(11,141)):
                     root=struct.pack('<HI',1,4000)+record(name='Building',version=version)

@@ -54,6 +54,15 @@ struct OriginalBuildingImageInputs {
 struct OriginalBuildingFootprint {uint16_t type=0,x=0,y=0;uint8_t size=0,width=0,height=0;size_t slot=0,recordOffset=0;std::optional<OriginalWellImageInputs> wellImageInputs;std::optional<OriginalBuildingImageInputs> imageInputs;std::optional<OriginalBuildingAnimationInputs> animationInputs;};
 // A raw common-record position whose occupied shape is not yet established.
 struct OriginalBuildingMarker {uint16_t type=0,x=0,y=0;size_t slot=0;};
+// 5604C0/55AE30/565410 read registry rows by slot: common runtime+4 state
+// (wire+2, 426D10 accepts 1 and 3), +14 type and +16 monument part ordinal
+// (wire+18; 427CC2/428112/42856F read it after the type in versions 5/4/3)
+// and the +B4 identity 5604C0 passes to 565410 (wire common-20: 162/161/159).
+// 42D360 builds every 562E80 type as cMonumentBldg (7B887C); its vf1EC
+// (416B50) is the +C8 part state that the version 9/10 serializer 561E30
+// stores in field order +4,+8,+14,...: tail+8 is +D0, the construction phase,
+// and tail+12 is +DC, the stage 56C880/56B920 match against the subs plan.
+struct OriginalBuildingMonumentRecord {size_t slot=0;uint16_t type=0;uint8_t state=0;int16_t part=0;uint32_t identity=0;int32_t phase=0,stage=0;};
 // Positioned object writer, deliberately separate from an occupied square.
 struct OriginalBuildingObjectSource {
     uint16_t type=0,x=0,y=0;uint8_t size=0;size_t slot=0,recordOffset=0;
@@ -67,6 +76,7 @@ struct OriginalBuildingProfile {
     size_t parsedRecords=0,namedWellRecords=0,rejectedTerrainFootprints=0,namedInspectorRecords=0,namedWatchtowerRecords=0,liveSizedRecords=0,unsupportedFootprintRecords=0,clearedClassRecords=0,classReferencesVerified=0;
     std::vector<OriginalBuildingFootprint> footprints;
     std::vector<OriginalBuildingMarker> unplacedMarkers;
+    std::vector<OriginalBuildingMonumentRecord> monuments; // every nested-tail monument record, in slot order
     std::vector<OriginalBuildingObjectSource> objectBuildings;
     std::vector<size_t> inactiveSlots; // ordered inactive records from the validated table
     std::map<uint16_t,size_t> liveTypeCounts; // Includes live types whose placement is withheld.
@@ -305,7 +315,11 @@ inline std::optional<size_t> originalBuildingTailBytes(uint16_t type){
     case 0xd2:return 2140;
     default:return std::nullopt;}
 }
-inline bool originalBuildingMonument(uint16_t type){return (type>=0x4c&&type<=0x54)||type==0x5c||type==0x5d||(type>=0xfd&&type<=0x104);}
+// 42D3E6 -> 562E80 uses the 562F70 table to select the common monument
+// constructor at 562EA0. All sixteen wall sections use this serializer.
+inline bool originalBuildingMonument(int32_t type){
+    return (type>=0x4c&&type<=0x56)||type==0x5c||type==0x5d||(type>=0xfd&&type<=0x10c);
+}
 inline bool originalBuildingSquareType(uint16_t type){
     if(!type||!originalBuildingTailBytes(type))return false;
     switch(type){case 0x1f:case 0x38:case 0xd2: // docks
@@ -356,9 +370,11 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
             if(slot&&!data[at+2])result.inactiveSlots.push_back(slot);
             result.slotTypes[slot]=type;
             if(originalBuildingMonument(type)){
-                if(terrainOffset-at-common<4)return failure(OriginalBuildingStatus::Malformed);
+                if(terrainOffset-at-common<16)return failure(OriginalBuildingStatus::Malformed);
                 const auto subversion=detail::u16(data.data()+at+common+2);
                 if(subversion==9)tail=140;else if(subversion==10)tail=141;else {result.status=OriginalBuildingStatus::UnsupportedTail;return result;}
+                result.monuments.push_back({slot,type,data[at+2],detail::i16(data.data()+at+18),detail::u32(data.data()+at+common-20),
+                    int32_t(detail::u32(data.data()+at+common+8)),int32_t(detail::u32(data.data()+at+common+12))});
             }
             if(type==0&&(resolvedClass=="cResWall"||resolvedClass=="cResGate")){
                 if(data[at+2]||data[at+5]){result.status=OriginalBuildingStatus::UnsupportedTail;return result;}tail=132;++result.clearedClassRecords;

@@ -40,7 +40,7 @@ TAIL_BYTES = {kind: length for length, kinds in (
     (356, (0x38,)),
     (2140, (0xd2,)),
 ) for kind in kinds}
-MONUMENT_TYPES = frozenset([76, 77, 78, 79, 80, 81, 82, 83, 84, 92, 93, 253, 254, 255, 256, 257, 258, 259, 260])
+MONUMENT_TYPES = frozenset(range(76, 87)) | {92, 93} | frozenset(range(253, 269))
 
 
 def parse_table(data, start, limit=None):

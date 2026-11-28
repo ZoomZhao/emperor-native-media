@@ -246,6 +246,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     city.scenarioMessages=originalBuildingSavedScenarioMessages(payload,side);if(!city.scenarioMessages)return false;
     const auto missionIndex=originalSavedMissionIndex(payload,side);
     city.activeGoals=missionIndex?originalSavedActiveGoals(payload,*missionIndex):std::nullopt;
+    if(profile.status==OriginalBuildingStatus::Complete)c.monumentRegistry=profile.monuments; //otherwise monument goals refuse
     c.houseTaxModel=originalFigureHouseModelColumn(buildingModels,18);c.houseModelCapacity=originalFigureHouseCapacities(buildingModels);
     c.houses=originalBuildingHouseCapacityInputs(payload,profile);c.employmentModel=parseOriginalBuildingEmployment(buildingModels);
     c.religion=originalBuildingSavedReligion(payload,side);

@@ -10,6 +10,7 @@
 #include "../file_io/include/city19_goal_archive.hpp"
 #include <set>
 #include <cmath>
+#include <cstring>
 #include <type_traits>
 #include <functional>
 
@@ -36,9 +37,57 @@ inline int32_t originalBuildingI32(uint32_t bits){return bits>INT32_MAX?int32_t(
 inline int32_t originalBuildingAdd32(int32_t a,int32_t b){return originalBuildingI32(uint32_t(a)+uint32_t(b));}
 inline int32_t originalBuildingSub32(int32_t a,int32_t b){return originalBuildingI32(uint32_t(a)-uint32_t(b));}
 struct OriginalScenarioGoal {
-    enum class Kind { Housing, YearlyProduction, TradingPartners, YearlyProfit, Population, Treasury } kind;
+    enum class Kind { Housing, YearlyProduction, TradingPartners, YearlyProfit, Population, Treasury, Monument } kind;
     int32_t selector=0,target=0,current=0;
 };
+// 564880 loads these Model files once at startup (4757B0, before the game
+// loop): the 12A5DD0 definitions 563630/567610 return per building type.
+inline const std::vector<std::pair<uint16_t,std::string>>& originalMonumentSubsFiles(){
+    static const std::vector<std::pair<uint16_t,std::string>> files=[]{
+        std::vector<std::pair<uint16_t,std::string>> out{{0x4e,"Mon_Great_Temple_subs.txt"},{0x4c,"Mon_Tumulus_subs.txt"},
+            {0x4d,"Mon_Grand_Tumulus_subs.txt"},{0x4f,"Mon_Splendid_Temple_subs.txt"},{0x50,"Mon_Temple_Complex_subs.txt"},
+            {0x51,"Mon_Grand_Temple_Complex_subs.txt"},{0x53,"Mon_Grand_Canal_subs.txt"},{0x54,"Mon_Underground_Vault_subs.txt"},
+            {0x5c,"Mon_Clock_Tower_subs.txt"},{0x52,"Mon_Palace_Subs.txt"},{0x5d,"Mon_Pagoda_Subs.txt"}};
+        for(uint16_t n=0;n<16;++n)out.push_back({uint16_t(0xfd+n),std::string("Mon_Great_Wall_")+char('0'+(n+1)/10)+char('0'+(n+1)%10)+"_subs.txt"});
+        return out;}();
+    return files;
+}
+// 56B270 makes one part per '{' before the NUL; after each, sscanf
+// "%d,%d,%[^,]" fills a reused name buffer (a failed match keeps the previous
+// name). 56AE80 skips leading " \t", cuts at ", \t" and returns the first
+// exact 85B2D0 descriptor name, else -1. Kinds are part +C.
+inline std::optional<std::vector<int8_t>> originalMonumentPartKinds(const std::string& text){
+    static constexpr std::array<const char*,28> names{"SB_TEMPLE_CENTER","SB_TEMPLE_STEPS","SB_TEMPLE_CENTERA","SB_TEMPLE_WALL",
+        "SB_TEMPLE_COURTYARD","SB_TEMPLE_COURTYARDA","SB_TUMULUS_UPPER","SB_TUMULUS_LOWER","SB_TUMULUS_RAMP","SB_CANAL",
+        "SB_VAULT_SOLDIERS","SB_VAULT_POLES","SB_VAULT_KILN","SB_VAULT_RAMP","SB_GREAT_WALL","SB_GREAT_WALL_GATE","SB_GREAT_WALL_TOWER",
+        "SB_GREAT_WALL_ROAD","SB_SPLENDID_WALL","SB_CLOCK_TOWER","SB_CLOCK_TOWER_WALL","SB_PAGODA","SB_PAGODA_WALL","SB_PAGODA_COURTYARD",
+        "SB_PALACE","SB_PALACE_CAUSEWAY","SB_PALACE_STEPS","SB_PALACE_COURTYARD"};
+    const size_t end=std::min(text.find('\0'),text.size());std::vector<int8_t> kinds;std::optional<std::string> field;
+    for(size_t brace=0;brace<end;++brace){
+        if(text[brace]!='{')continue;size_t p=brace+1;
+        const auto integer=[&]{while(p<end&&std::strchr(" \t\n\v\f\r",text[p]))++p;if(p<end&&(text[p]=='+'||text[p]=='-'))++p;
+            const size_t digits=p;while(p<end&&text[p]>='0'&&text[p]<='9')++p;return p>digits;};
+        if(integer()&&p<end&&text[p]==','&&(++p,integer())&&p<end&&text[p]==','){
+            const size_t first=++p;while(p<end&&text[p]!=',')++p;
+            if(p-first>=256)return std::nullopt; //beyond the 56AE80 copy buffer
+            if(p>first)field=text.substr(first,p-first);}
+        if(!field||kinds.size()>=4000)return std::nullopt; //no name yet reads an uninitialized buffer
+        std::string name=field->substr(std::min(field->find_first_not_of(" \t"),field->size()));
+        if(const auto cut=name.find_first_of(", \t");cut!=std::string::npos&&cut)name.resize(cut);
+        int8_t kind=-1;for(size_t n=0;n<names.size()&&kind<0;++n)if(name==names[n])kind=int8_t(n);
+        kinds.push_back(kind);
+    }
+    return kinds;
+}
+// All 27 files or nothing: a missing file leaves a zero-part definition,
+// which 565410 would score 100, so it is not modeled.
+inline std::optional<std::map<uint16_t,std::vector<int8_t>>> originalMonumentDefinitions(
+    const std::function<std::optional<std::string>(const std::string&)>& read){
+    std::map<uint16_t,std::vector<int8_t>> out;
+    for(const auto& [type,name]:originalMonumentSubsFiles()){const auto text=read(name);if(!text)return std::nullopt;
+        auto kinds=originalMonumentPartKinds(*text);if(!kinds||kinds->empty())return std::nullopt;out[type]=std::move(*kinds);}
+    return out;
+}
 inline std::optional<std::vector<OriginalScenarioGoal>> originalDecodeGoalMember(
     const std::vector<uint8_t>& data,const OriginalGoalWalk& walk,unsigned member){
     std::vector<OriginalScenarioGoal> goals;
@@ -57,6 +106,15 @@ inline std::optional<std::vector<OriginalScenarioGoal>> originalDecodeGoalMember
             // defaults (5601A0/5602E0) and take its required-goal arm.
             const bool population=item.name=="cPopulationGoal";if(detail::u32(p-6)!=(population?0u:1u))return std::nullopt;
             goal.kind=population?OriginalScenarioGoal::Kind::Population:OriginalScenarioGoal::Kind::Treasury;goal.target=originalBuildingI32(detail::u32(p));
+        }else if(item.name=="cMonumentGoal"){
+            // 560580 version 2 reads runtime +C (building type), then +8
+            // (completion flag). 5603E0's default id 2 is the only one
+            // 55AE30 refreshes and takes 55B6A0's required arm (55B974[2]=0):
+            // slot 6 (5604C0) must succeed and slot 8 (4F8200) displays +8.
+            if(detail::u32(p-6)!=2u)return std::nullopt;
+            goal.kind=OriginalScenarioGoal::Kind::Monument;goal.selector=originalBuildingI32(detail::u32(p));
+            goal.current=originalBuildingI32(detail::u32(p+4));goal.target=1;
+            if(!originalBuildingMonument(goal.selector)||goal.current<0||goal.current>1)return std::nullopt;
         }else return std::nullopt;
         if(goal.target<0||(goal.kind==OriginalScenarioGoal::Kind::Housing&&goal.selector<0)||
            (goal.kind==OriginalScenarioGoal::Kind::YearlyProduction&&(goal.selector<0||goal.selector>=36)))return std::nullopt;
@@ -237,7 +295,7 @@ inline std::optional<OriginalBuildingFormationResult> originalBuildingFormationS
 enum class OriginalBuildingUpdateBlocker {None,InvalidState,MissingContext,ExternalWrites,
     ProductionVirtuals,RoadRefresh,Employment,HousingEvolution,BuildingVirtual20,
     RiskAndFire,MonthlyCity,Availability,CityPhase,UnclosedPhase,HousingCapacity,CityLabor,Trade,
-    FarmerWallClock,FireWind,EmploymentCategoryPolicy};
+    FarmerWallClock,FireWind,EmploymentCategoryPolicy,MonumentConstruction};
 inline const char* originalBuildingUpdateBlockerName(OriginalBuildingUpdateBlocker b){
     switch(b){case OriginalBuildingUpdateBlocker::None:return "computed";
     case OriginalBuildingUpdateBlocker::InvalidState:return "invalid_saved_building_update_inputs";
@@ -245,6 +303,7 @@ inline const char* originalBuildingUpdateBlockerName(OriginalBuildingUpdateBlock
     case OriginalBuildingUpdateBlocker::FarmerWallClock:return "farmer_wall_clock_766da0_required";
     case OriginalBuildingUpdateBlocker::FireWind:return "fire_wind_c82f2c_required";
     case OriginalBuildingUpdateBlocker::EmploymentCategoryPolicy:return "employment_category_override_out_of_range";
+    case OriginalBuildingUpdateBlocker::MonumentConstruction:return "monument_goal_construction_565410_required";
     case OriginalBuildingUpdateBlocker::ExternalWrites:return "intervening_figure_city_writes_not_supplied";
     case OriginalBuildingUpdateBlocker::ProductionVirtuals:return "production_virtuals_51e4a0_74_208";
     case OriginalBuildingUpdateBlocker::RoadRefresh:return "road_refresh_4acfc0_426df0_1391fe0";
@@ -557,6 +616,12 @@ struct OriginalBuildingUpdateContext {
     // recount. Absent is 5178A0's reset date, so the next 517CC0 recounts.
     struct HouseRegistry {int32_t population=0;std::array<int32_t,4> date{};};
     std::optional<HouseRegistry> houseRegistry;
+    // Monument rows of the 8C7630 building registry. Monuments are not
+    // footprints, so a complete building table binds them here; absent
+    // means the registry is unknown and monument goals refuse.
+    std::optional<std::vector<OriginalBuildingMonumentRecord>> monumentRegistry;
+    // Startup 564880 part kinds per monument type (originalMonumentDefinitions).
+    std::optional<std::map<uint16_t,std::vector<int8_t>>> monumentDefinitions;
     std::optional<uint32_t> cropBase;
     struct Labor {int32_t sentiment=0,health=0,migration=0,incoming=0,outgoing=0,inRemainder=0,outRemainder=0;
         // Saved Population7 fields 594C48 / 594B18; absent in old checkpoints.
@@ -2889,6 +2954,64 @@ inline std::optional<bool> originalBuildingPopulationGoalResult(OriginalBuilding
     const int32_t registry=originalBuildingHouseRegistryPopulation(c,0,originalBuildingAcceptingHousePopulation(c));
     goal.current=*shown;return registry>=goal.target;
 }
+// 565410(idx,0,0): 0 unless idx>=1, 562F70 accepts the type and 426D10 the
+// state; main=idx-part(+16). Over the 567610 part count of main's type,
+// 5665D6..66E3 add, for each slot 563550 resolves (live, defined type, part
+// in range, kind 0..27), T=X*(vf0C(k)-1) with X=vf2C+vf1C to the total and
+// T or X*phase to the done sum, as 570C50 (phase>=vf0C(k)-1) decides; the
+// result is total<=0 ? 100 : done*100/total (cdq/idiv). A complete table
+// registry holds every 562F70 row, so absent slots are types 563630 skips.
+// Rows {stages,vf1C,vf2C}; kinds 6/7 (575F50/576C10) use 35/40 stages for type 4C.
+inline std::optional<int32_t> originalMonumentConstructionPercent(const std::vector<OriginalBuildingMonumentRecord>& registry,
+    const std::map<uint16_t,std::vector<int8_t>>* definitions,int64_t idx){
+    static constexpr std::array<std::array<int32_t,3>,28> rules{{{9,4,8},{8,1,1},{9,6,10},{2,1,1},{2,2,1},{2,1,2},{51,1,2},{56,1,3},
+        {3,2,2},{5,4,2},{7,1,2},{7,1,1},{3,2,2},{4,2,2},{11,4,2},{2,2,4},{12,4,3},{3,1,1},{2,1,1},{7,5,4},{2,1,1},{11,4,6},{2,1,1},
+        {11,2,1},{5,2,8},{4,2,4},{2,1,1},{2,2,1}}};
+    const auto row=[&](int64_t slot)->const OriginalBuildingMonumentRecord*{
+        for(const auto& m:registry)if(int64_t(m.slot)==slot)return &m;return nullptr;};
+    if(idx<1)return 0;if(idx>=4000)return std::nullopt; //413B40 bounds
+    const auto* self=row(idx);if(!self||!originalBuildingMonument(self->type)||(self->state!=1&&self->state!=3))return 0;
+    const int64_t main=idx-self->part;const auto* head=row(main);
+    if(!definitions||!head)return std::nullopt;const auto kinds=definitions->find(head->type);
+    if(kinds==definitions->end()||kinds->second.empty())return std::nullopt;
+    uint32_t total=0,done=0;
+    for(int64_t k=main;k<main+int64_t(kinds->second.size());++k){
+        if(k<0||k>=4000)return std::nullopt;if(k<1)continue;
+        const auto* part=row(k);if(!part||(part->state!=1&&part->state!=3))continue;
+        const auto own=definitions->find(part->type);
+        if(own==definitions->end()||part->part<0||size_t(part->part)>=own->second.size())continue;
+        const int kind=own->second[size_t(part->part)];if(kind<0||kind>=28)continue;
+        const int32_t stages=(kind==6||kind==7)&&part->type==0x4c?(kind==6?35:40):rules[size_t(kind)][0];
+        const uint32_t x=uint32_t(rules[size_t(kind)][1]+rules[size_t(kind)][2]),t=x*uint32_t(stages-1);
+        total+=t;done+=part->phase>=stages-1?t:x*uint32_t(part->phase);
+    }
+    const int32_t sum=originalBuildingI32(total);return sum<=0?100:originalBuildingI32(done*100u)/sum;
+}
+// 5604C0 clears +8, then scans registry slots from 1 for a main part (+16 0)
+// whose type equals +C (targets 55/56 also accept FD..10C) and returns true,
+// setting +8, at the first 565410(+B4) of at least 100; otherwise the goal
+// fails. HYPOTHESIS(monument-complete-static): no producer the port lacks
+// lowers a complete monument before the check, so it publishes. A partial
+// candidate refuses: 570D20's stage writes (5802B0) can still complete it.
+inline OriginalBuildingUpdateBlocker originalBuildingMonumentGoalResult(const OriginalBuildingUpdateContext& c,OriginalScenarioGoal& goal,bool& satisfied){
+    if(goal.kind!=OriginalScenarioGoal::Kind::Monument||!c.monumentRegistry||!c.buildings||!c.buildingInputs)return OriginalBuildingUpdateBlocker::MissingContext;
+    const auto matches=[&](int32_t type){return originalBuildingMonument(type)&&
+        (type==goal.selector||((goal.selector==0x55||goal.selector==0x56)&&type>=0xfd&&type<=0x10c));};
+    for(const auto& e:*c.buildingInputs){const auto found=c.buildings->find(e.first);
+        if(found==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
+        if(e.first&&(e.second.alive==1||e.second.alive==3)&&matches(found->second.type))return OriginalBuildingUpdateBlocker::MonumentConstruction;}
+    bool partial=false;const auto live=[&](uint32_t slot){if(slot<1)return false;
+        for(const auto& r:*c.monumentRegistry)if(r.slot==slot)return originalBuildingMonument(r.type)&&(r.state==1||r.state==3);return false;};
+    for(const auto& m:*c.monumentRegistry){
+        if(!m.slot||m.part||!matches(m.type))continue;
+        const auto percent=originalMonumentConstructionPercent(*c.monumentRegistry,c.monumentDefinitions?&*c.monumentDefinitions:nullptr,int32_t(m.identity));
+        if(!percent)return c.monumentDefinitions?OriginalBuildingUpdateBlocker::InvalidState:OriginalBuildingUpdateBlocker::MissingContext;
+        if(*percent>=100){goal.current=1;satisfied=true;return OriginalBuildingUpdateBlocker::None;}
+        if(live(m.identity))partial=true;
+    }
+    if(partial)return OriginalBuildingUpdateBlocker::MonumentConstruction;
+    goal.current=0;satisfied=false;return OriginalBuildingUpdateBlocker::None;
+}
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages=nullptr,
     std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr){
     if(!c.cycleTail||!c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.monthPart||!c.month||!c.cycle)return OriginalBuildingUpdateBlocker::MonthlyCity;
@@ -2954,6 +3077,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
             for(auto& goal:*goals){
                 if(goal.kind==OriginalScenarioGoal::Kind::Population){const auto satisfied=originalBuildingPopulationGoalResult(c,goal);
                     if(!satisfied)return OriginalBuildingUpdateBlocker::MissingContext;goalResult=goalResult&&*satisfied;continue;}
+                if(goal.kind==OriginalScenarioGoal::Kind::Monument){bool satisfied=false;
+                    const auto blocker=originalBuildingMonumentGoalResult(c,goal,satisfied);
+                    if(blocker!=OriginalBuildingUpdateBlocker::None)return blocker;goalResult=goalResult&&satisfied;continue;}
                 if(goal.kind==OriginalScenarioGoal::Kind::Housing){goal.current=0;
                     for(const auto& e:*c.buildingInputs){const auto& i=e.second;const auto found=c.buildings->find(e.first);
                         if(found==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
