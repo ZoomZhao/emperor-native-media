@@ -74,9 +74,10 @@ enum class OriginalFigureUpdateStatus {Computed,DispatchGate,UnsupportedType,Eff
     PheasantContext,PheasantThreat,PheasantRoute,PheasantDestination,PheasantBuilding,OrderedPoolPass,
     MovementModel,RouteGeneration,RouteBoundary,MovementHeight,EarlierSlot,PoolRemoval,LaterSlotEffects,
     CellContext,CellCombat,SegmentService,NextDirection,InspectorFireContext,InspectorFireSearch,WorkerEmployment,SupplierArrival,SupplierSearch,
-    GoodsSearch,GoodsArrival,Projectile,CrtRandomRequired,MigrantHouseSearch,WellReturnDestination,TraderImportAfterExport};
+    GoodsSearch,GoodsArrival,Projectile,CrtRandomRequired,MigrantHouseSearch,WellReturnDestination,TraderImportAfterExport,CanalWorkAssignment};
 inline const char* originalFigureUpdateStatusName(OriginalFigureUpdateStatus status){
     switch(status){case OriginalFigureUpdateStatus::Computed:return "computed";
+    case OriginalFigureUpdateStatus::CanalWorkAssignment:return "canal_work_assignment_564ac0_564e00";
     case OriginalFigureUpdateStatus::DispatchGate:return "dispatch_gate";
     case OriginalFigureUpdateStatus::UnsupportedType:return "ordered_type_update";
     case OriginalFigureUpdateStatus::EffectState:return "inline_effect_state";
@@ -775,7 +776,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     constexpr int dx[]={0,1,1,1,0,-1,-1,-1},dy[]={-1,-1,0,1,1,1,0,-1};
     const int64_t cell=int64_t(f.cell)+dx[f.direction]+228*dy[f.direction];
     if(cell<0||cell>=51984)return OriginalFigureUpdateStatus::CellContext;
-    if((f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
+    if((f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
          f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=45&&f.type!=47&&f.type!=76))
         return OriginalFigureUpdateStatus::MovementHeight;
     auto next=f;next.priorX=f.x;next.priorY=f.y;
@@ -1827,6 +1828,50 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     if(cargo.image){int direction=f.direction;if(direction>=8||(special&&f.stationary))direction=f.previousDirection;
         direction-=int(context->view);if(direction<0)direction+=8;
         f.secondaryImage=cargo.image-cargo.direction+unsigned(direction);f.extraX=f.extraY=0;}
+    originalFigurePublishWrites(out,f,*context,local);return out;
+}
+// 4D6060 dispatches the canal laborer's approach (12) and walk to its
+// assigned part (13). Reaching the destination invokes the monument manager.
+inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4d6060;out.status=OriginalFigureUpdateStatus::CanalWorkAssignment;
+    if(saved.subtype!=102 || (saved.action!=12 && saved.action!=13))return out;
+    if(!context || !context->buildings || !context->figures.count(saved.slot) ||
+       (saved.x<=0 && saved.y<=0))return out;
+    const auto camp=context->buildings->find(size_t(saved.owner));
+    if(camp==context->buildings->end() || camp->second.type!=233 || camp->second.alive!=1)return out;
+    const auto model=context->models.find(saved.type);
+    const auto speed=context->modelSpeeds.find(saved.type);
+    if(model==context->models.end() || model->second[15]==INT32_MIN || speed==context->modelSpeeds.end()){
+        out.status=OriginalFigureUpdateStatus::MovementModel;return out;
+    }
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+    f.freeMovement=0;
+    f.drawClass=f.action==13;
+    f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
+    const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+    if(!moved.state){out.status=moved.status;return out;}
+    f=*moved.state;
+    // 4D5D95 notifies the assignment manager. 4D5F21 writes the worker
+    // identity to the part before action 13 advances to 14.
+    if(f.x==f.destinationX && f.y==f.destinationY){
+        if(f.action!=13)return out;
+        const auto part=local.buildings->find(size_t(f.delivery));
+        if(part==local.buildings->end() || part->second.type!=83 || !part->second.canalPartWorker)return out;
+        part->second.canalPartWorker=int32_t(f.slot);
+        f.action=14;
+    }
+    if(f.roamSteps<0 || f.roamSteps>10000){
+        f.x=f.destinationX;f.y=f.destinationY;f.roamSteps=0;
+    }
+    // Action 14 plays a work sound on entry with frame 6 (4D62AD).
+    if(f.action==14 && f.frame==6)return out;
+    const uint32_t code=f.action==14?0x4c5b:0x4c58;
+    const auto group=originalFigureImageGroup(code,archives);
+    if(!group || group->second->animationSpriteCount<=0){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    f.frame=uint8_t(f.frame+1);
+    if(f.frame>=group->second->animationSpriteCount)f.frame=0;
+    if(!originalFigureWriteWalkingImage(f,code,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
 inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure& saved,
@@ -3240,6 +3285,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 1:break;
     case 20:return originalCartFirstUpdate(saved,archives,context,terrainFlags);
     case 19:case 21:case 22:return originalGoodsFirstUpdate(saved,archives,context,terrainFlags);
+    case 10:return originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);
     case 11:return originalWorkerFirstUpdate(saved,archives,context,terrainFlags);
     case 40:return originalHunterFirstUpdate(saved,archives,context,terrainFlags);
     case 54:return originalProjectileFirstUpdate(saved,archives,context);

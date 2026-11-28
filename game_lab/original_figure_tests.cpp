@@ -938,6 +938,27 @@ void authored(){
         auto group=archive;group.numImages=200;group.sprites.resize(200);group.imageIndex.fill(1);
         group.sprites[0].animationSpriteCount=12;group.imageIndex[20]=101;
         const std::map<uint32_t,const SG3Archive*> supplied{{38,&group}};
+        {
+            auto worker=one;worker.type=10;worker.subtype=102;worker.action=13;worker.owner=3;worker.delivery=8;
+            worker.route=1;worker.progress=9;worker.direction=2;worker.x=4;worker.y=4;
+            worker.cell=916;worker.destinationX=5;worker.destinationY=4;worker.frame=2;
+            auto ctx=std::make_unique<OriginalFigureUpdateContext>();ctx->figures[worker.slot]=worker;ctx->cropBase=0;
+            ctx->modelSpeeds[10]=6;ctx->models[10][15]=24;ctx->terrain.assign(51984,0);ctx->cellHeads.assign(51984,0);
+            ctx->cellHeads[worker.cell]=worker.slot;ctx->buildings.emplace();
+            auto& camp=ctx->buildings->operator[](3);camp.type=233;camp.alive=1;
+            auto& part=ctx->buildings->operator[](8);part.type=83;part.alive=1;part.canalPartWorker=0;
+            const auto arrived=originalFigureFirstUpdate(worker,supplied,ctx.get());
+            need(arrived.state&&arrived.state->action==14&&arrived.state->x==5&&arrived.state->frame==3&&
+                arrived.state->roamLimit==2304&&arrived.buildings&&arrived.buildings->at(8).canalPartWorker==int(worker.slot)&&
+                part.canalPartWorker==0,"the arriving canal laborer claims its part and selects the work animation");
+            part.canalPartWorker.reset();
+            need(!originalFigureFirstUpdate(worker,supplied,ctx.get()).state&&ctx->cellHeads[worker.cell]==worker.slot,
+                "missing canal part data withholds the arrival and its cell crossing");
+            worker.action=12;worker.progress=2;worker.destinationX=9;
+            const auto walking=originalFigureFirstUpdate(worker,supplied,ctx.get());
+            need(walking.state&&walking.state->action==12&&walking.state->progress==3&&!walking.state->drawClass,
+                "a canal laborer advances its approach route before the assignment callback");
+        }
         auto input11=originalFigureImageInputs(unknown);input11.frame=2;input11.direction=7;input11.subtype=0;
         need(originalFigurePostLoadImages(8,input11,supplied).images==std::make_pair((38u<<14)+23,0u),
             "type11 callback uses fixed4C13 even with subtype0, frame times8 plus raw direction");
