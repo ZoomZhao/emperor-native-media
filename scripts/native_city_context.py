@@ -68,10 +68,10 @@ def main():
                             ('native_population_wire_tests.cpp', 'B-wire-compat')]:
             run([str(executable(file, label))], label)
         helpers = [compile_source('game_lab/' + name + '.cpp', name)
-                   for name in ['original_map', 'original_terrain']]
+                   for name in ['original_map', 'original_terrain', 'original_ground']]
         run([str(executable('native_city_contract_tests.cpp', 'city-contract', helpers))], 'city-contract')
         extra = [compile_source('game_lab/' + name + '.cpp', name)
-                 for name in ['original_ground', 'original_save', 'original_pak', 'resource_root', 'sg3']]
+                 for name in ['original_save', 'original_pak', 'resource_root', 'sg3']]
         helpers += extra
         clean_env = dict(os.environ)
         clean_env.pop('EMPEROR_GAMEDATA_ROOT', None)
