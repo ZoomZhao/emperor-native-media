@@ -354,6 +354,18 @@ void combinedAuthored(){
         house.state.building.type=3;house.state.building.slot=4;house.state.inputs.identity=4;
         site.buildings.emplace(4,std::move(house));site.postFigureRegistry[4]={3,0,1};
         need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"a shelter cannot supply a canal worker");
+        auto ruin=camp;ruin.state.building.type=161;ruin.state.building.slot=5;
+        ruin.state.inputs.identity=5;ruin.state.inputs.alive=3;
+        site.buildings.emplace(5,ruin);site.postFigureRegistry[5]={161,0,3};
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),
+             "a live ruin is neither a monument nor a canal worker camp");
+        site.buildings.at(5).state.inputs.identity=4;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a ruin requires its live slot identity");
+        site.buildings.at(5).state.inputs.identity=5;site.postFigureRegistry[5].live0x04=1;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a ruin registry must agree with its live state");
+        site.postFigureRegistry[5].live0x04=3;site.buildings.at(5).state.building.type=162;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"an unrelated building type remains unbound");
+        site.buildings.erase(5);site.postFigureRegistry[5]={};
         campInputs.workers=18;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the first eligible worker requires the dispatch path");
         campInputs.workers=20;campInputs.supplierStatus=1;
