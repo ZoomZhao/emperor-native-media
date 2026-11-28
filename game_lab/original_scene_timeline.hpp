@@ -1413,6 +1413,10 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 if(out.refusal.empty())out.refusal=originalKernelAuthorityIssue(*city);
                 if(out.refusal.empty())out.refusal=originalCombinedAfterFigures(*city,out.lastUpdateOrder);
                 if(!out.refusal.empty()){out.refusedUpdate=out.updates+1;out.lastPass={};return out;}
+                // The post-figure manager may allocate a laborer. Publish its
+                // writes after the ordered pass, so the next update sees the
+                // same figure pool and building links as the combined city.
+                *out.lastPass.context=city->figures;
                 out.lastPass.context->harvestProductionDelta.reset();
                 for(const auto& p:scene.placed){const auto& b=city->buildings.at(p.footprint.slot).state;
                     if((b.inputs.alive==1||b.inputs.alive==3)&&b.building.type!=161)
