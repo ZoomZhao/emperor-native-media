@@ -188,6 +188,7 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     case 0xd6:
         if(!f.imageInputs||f.imageInputs->religiousCode!=0x481)return std::nullopt;
         out={0x481,0,2,"China_Religion.bmp"};break; // 0x5ABEF0 reads saved runtime+0x158
+    case 0xe9:out={0x4b4,0,4,"China_Guilds.bmp"};break; // cLaborersGuild +100 -> 5F1EE0 -> 4F13F0
     case 0xe7:{
         if(!f.imageInputs||!f.imageInputs->wallMask||!f.imageInputs->savedView||*f.imageInputs->savedView!=0)return std::nullopt;
         const auto variant=originalResidentialWallVariant(*f.imageInputs->wallMask,*f.imageInputs->savedView,f.x,f.y);

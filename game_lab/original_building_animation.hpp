@@ -74,6 +74,7 @@ inline std::optional<bool> originalBuildingAnimationEnabled(const OriginalBuildi
     }else switch(f.type){
         // +C8=0x427180(-1) is false; +1B0 still enforces workers.
         case 0x7c:case 0x7f:case 0xcf:case 0xd3:case 0xd6:break;
+        case 0xe9:break; // 5F0DF0(-1) is false, so 418C63 tests only the required workers.
         default:return std::nullopt;
     }
     return !(a.workers<=0&&required!=0); //0x418C63..77.

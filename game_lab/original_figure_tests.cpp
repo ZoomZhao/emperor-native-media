@@ -247,6 +247,13 @@ void combinedAuthored(){
         site.buildings.emplace(3,camp);
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),
              "a newly placed camp invalidates the waiting premise before the next registry scan");
+        auto& campInputs=site.buildings.at(3).state.inputs;
+        campInputs.identity=3;campInputs.enabled=1;campInputs.laborDisabled=0;campInputs.supplierStatus=0;
+        c.employmentModel.emplace();(*c.employmentModel)[233]=35;
+        campInputs.workers=17;
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"below half staffing the camp cannot take any queued part");
+        campInputs.workers=18;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the first eligible worker requires the dispatch path");
         site.buildings.erase(3);
         site.buildings.at(1).state.inputs.identity=3;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),

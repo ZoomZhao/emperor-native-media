@@ -408,7 +408,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 case 62:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
                 // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
                 // 426DBB with the relative offset unchanged.
-                case 83:case 94:case 207:case 211:case 214:resolved=true;break;default:break;}}
+                case 83:case 94:case 207:case 211:case 214:case 233:resolved=true;break;default:break;}}
             // HYPOTHESIS(saved-ruin-road-identity): use the same unchanged
             // neighbor probe already used for newly created ruins.
             if(c.savedRuinRoadIdentity&&c.ownerTypes&&owner<4000&&c.ownerTypes->at(owner)==161)resolved=true;
@@ -456,7 +456,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
             }else switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 53:case 54:case 58:
             case 62:case 66:case 67:case 72:case 124:case 126:case 127:case 192:case 193:case 194:case 196:
-            case 94:case 207:case 211:case 214:case 231:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
+            case 94:case 207:case 211:case 214:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
         const auto found=std::find(c.rankedNetworks.begin(),c.rankedNetworks.end(),c.networks[size_t(cell)]);
         const int rank=found==c.rankedNetworks.end()?11:int(found-c.rankedNetworks.begin());
@@ -1329,7 +1329,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
     if(type==194||type==196){if(!i.industry)return OriginalBuildingUpdateBlocker::InvalidState;
         if(*c.monthPart==0&&*c.month==(type==194?8u:10u))originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));
         return OriginalBuildingUpdateBlocker::None;}
-    if(type==83||type==94||type==126||type==231||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
+    if(type==83||type==94||type==126||type==231||type==233||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
     if(type>=2&&type<=10)return OriginalBuildingUpdateBlocker::None; //519D60->518D90 false BEFORE road query
     unsigned figureType=0;
     switch(type){case 72:figureType=28;break;case 124:figureType=39;break;case 127:figureType=29;break;
@@ -2147,7 +2147,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
             i.alive=0;return OriginalBuildingUpdateBlocker::None;}
         return OriginalBuildingUpdateBlocker::UnclosedPhase;}
     // 428C40: live canal and marker +B8 returns false; +A0 is 4E1C20 (ret).
-    if(type==83||type==94||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
+    if(type==83||type==94||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(originalBuildingIsHouse(type)&&i.houseInUse){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(type==72||type==124||type==127){
         if(!c.buildingModels||!c.buildingModels->count(type)||!i.modelDesirability||!i.modelUpgrade)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -3514,7 +3514,7 @@ inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 59:case 126:case 231:return -1;
     case 33:case 192:case 193:case 194:case 196:return 0;
     case 35:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
-    case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 83:return 8;default:return std::nullopt;}
+    case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 83:case 233:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){
     if(c.employmentCategoryOverrides)for(const auto& entry:*c.employmentCategoryOverrides)

@@ -837,8 +837,8 @@ inline void originalCombinedCommitFigureArrivals(OriginalCombinedState& city,std
     if(!last)last=previous;
 }
 // HYPOTHESIS(canal-initial-work-queue): on a single phase-zero canal with
-// no worker camp, the only surviving work entries are the ordered +50 list.
-// A 56D4D0 search for type 233 cannot dispatch a worker in this city.
+// no camp eligible to send a worker, the only surviving work entries are the ordered +50 list.
+// 56D4D0 must find no eligible type-233 source before these entries can wait.
 inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts){
     if(!city.canalWork || !city.buildingContext || parts.empty() ||
@@ -866,11 +866,28 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     for(const auto& [id,b]:city.buildings){
         const auto& inputs=b.state.inputs;
         if(inputs.alive!=1 && inputs.alive!=3)continue;
+        if(b.state.building.type==233){
+            if(inputs.identity!=id)return false;
+            if(!inputs.enabled)continue; // 56D578 -> virtual +78
+            // 56D590: below half staffing, the type-10 limit starts at
+            // three and loses three. Later camps can only lower it further.
+            if(!inputs.supplierStatus || *inputs.supplierStatus<0 || !context.employmentModel)return false;
+            const auto model=context.employmentModel->find(233);
+            if(model==context.employmentModel->end() || model->second<=0)return false;
+            if(!inputs.laborDisabled && int64_t(inputs.workers)*100/model->second>=50)return false;
+            continue;
+        }
         if(b.state.building.type!=83 && b.state.building.type!=94)return false;
         if(b.state.building.type==83 && (id<main || id-main>=parts.size()))return false;
     }
-    for(const auto& slot:city.postFigureRegistry){
+    for(size_t id=0;id<city.postFigureRegistry.size();++id){
+        const auto& slot=city.postFigureRegistry[id];
         if(slot.live0x04!=1 && slot.live0x04!=3)continue;
+        if(slot.type0x14==233){
+            const auto live=city.buildings.find(id);
+            if(live==city.buildings.end() || live->second.state.building.type!=233)return false;
+            continue;
+        }
         if(slot.type0x14!=83 && slot.type0x14!=94)return false;
     }
     for(const auto& entry:city.figures.figures){
@@ -922,7 +939,7 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
             if(*stats.religionBonusEnabled && *stats.religionBonus==3)
                 originalPostFigureRecordProfile0x56A940(work.profile);
             // 56BCD3 tests the existing queue by part and phase before insertion.
-            // All members of this bounded plan remain queued until a camp appears.
+            // All members of this bounded plan remain queued until a camp can supply a worker.
             if(work.waitingParts.empty()){
                 for(const auto& part:*monuments)work.waitingParts.push_back(part.slot);
             }

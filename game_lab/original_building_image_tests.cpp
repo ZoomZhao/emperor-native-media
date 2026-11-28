@@ -68,6 +68,11 @@ OriginalBuildingFootprint footprint(const BaseFact& fact){
     if(fact.type==231)f.x=2;return f;
 }
 void generalized(){
+    OriginalBuildingFootprint camp;camp.type=233;camp.size=4;
+    const auto selected=originalBuildingBaseSelection(camp);
+    need(selected && selected->code==0x4b4 && selected->variant==0,"the four-tile laborers' camp selects its static guild base");
+    camp.size=3;
+    need(!originalBuildingBaseSelection(camp),"a laborers' camp cannot use a three-tile footprint");
     const uint8_t wall[16][4]={{0,2,0,2},{2,0,2,0},{0,2,0,2},{7,6,5,4},{2,0,2,0},{2,0,2,0},{4,7,6,5},{9,8,11,10},
         {0,2,0,2},{6,5,4,7},{0,2,0,2},{8,11,10,9},{5,4,7,6},{11,10,9,8},{10,9,8,11},{12,12,12,12}};
     // Literal first-draw parity vectors include LCG wrap and coordinate division.
@@ -211,6 +216,10 @@ void original(){
     const char* env=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!env||!*env){std::cout<<"{\"skipped\":true,\"reason\":\"EMPEROR_GAMEDATA_ROOT unset or empty\"}\n";return;}
     auto root=ResourceRoot::fromAbsolute(env);need(root.configured(),"configured original root");
     const std::string archivePath="DATA/China_General.sg3";const auto archive=loadSG3(root.resolve(archivePath));
+    OriginalBuildingFootprint camp;camp.type=233;camp.size=4;
+    const auto campBase=bindOriginalBuildingBaseImage(camp,archivePath,archive);
+    need(campBase && campBase->physicalId==2373,"the installed guild sheet binds the four-tile laborers' camp");
+
     // Independent on-disk contract from the exe-selected groups: both branches
     // must remain explicit. These are metadata assertions, not visual scoring.
     need(archive.imageIndex[130]==1559&&archive.imageIndex[131]==1538,"exe Well/fountain groups must resolve to original physical records1559/1538");
