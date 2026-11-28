@@ -435,6 +435,13 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     for(uint16_t code:{uint16_t(0x620),uint16_t(0x624),uint16_t(0x625),uint16_t(0x627)}){size_t index=0;
         if(!resolveGroundTileCode(terrainArchive,code,index))return false;growth.imageBases.emplace(code,(3u<<14)|uint32_t(index));}
     if(general.imageIndex.size()<=0x35||general.imageIndex[0x35]<201)return false;
+    // The vacant-house lifecycle redraw uses single farmland images in the
+    // scene's image-word domain (physical ID minus 201).
+    if(std::any_of(city.buildings.begin(),city.buildings.end(),[](const auto& b){return b.second.state.roadFailureCount.has_value();})){
+        size_t base=0;
+        if(resolveGroundTileCode(terrainArchive,0x602,base) && base>=200 && base-200<=0x3fff)
+            growth.imageBases.emplace(0x602,(3u<<14)|uint32_t(base-200));
+    }
     c.irrigation.emplace();c.irrigation->image=scene.surface.image;c.irrigation->subTile=scene.surface.subTile;
     c.irrigation->owners=ground.owner;c.irrigation->ownerTypes=profile.slotTypes;c.irrigation->baseImage=(2u<<14)|uint32_t(general.imageIndex[0x35]-201);
     for(const auto& e:city.buildings)if(e.second.state.building.type==57)return false; //524360 registry needs its source descriptor
@@ -556,6 +563,52 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
 // An explicit caller exclusion affects only per-record phase31 hooks. The
 // default remains the full strict pass; native v8 retains its labelled v6
 // Hunter economy while admitting the separate Well/house runtime.
+// HYPOTHESIS(vacant-house-farmland-removal): 428DA5 clears the owned
+// footprint through 4B7870, then 53E870 redraws the surrounding rectangle.
+// Admit only the dry single-tile farm branch observed on the Qin site.
+inline OriginalBuildingUpdateBlocker originalCombinedRemoveVacantFarmHouse(OriginalBuildingUpdateState& state,
+    OriginalBuildingUpdateContext& c){
+    const auto refused=OriginalBuildingUpdateBlocker::UnclosedPhase;
+    const auto& b=state.building;
+    if(!originalCombinedPendingVacantHouse(state,state.inputs)||b.size!=2||!b.imageInputs||
+       !c.resourceGrowth||!c.irrigation||!c.disasters||!c.houses||!c.terrain||!c.terrainOwners||
+       !c.movement||!c.cropBase||!c.activeSide)return refused;
+    auto& growth=*c.resourceGrowth;
+    const auto base=growth.imageBases.find(0x602);
+    if(base==growth.imageBases.end()||!growth.surface.valid()||growth.owners.size()!=51984||
+       c.terrain->size()!=51984||c.terrainOwners->size()!=51984||c.movement->cells.size()!=51984||
+       c.irrigation->image.size()!=51984||c.irrigation->owners.size()!=51984)return refused;
+    if(b.x+2>*c.activeSide||b.y+2>*c.activeSide ||
+       uint64_t(*c.cropBase)+228u*b.y+b.x!=b.imageInputs->gridIndex)return refused;
+    auto& surface=growth.surface;
+    const size_t origin=b.imageInputs->gridIndex;
+    std::array<size_t,4> cells{origin,origin+1,origin+228,origin+229};
+    for(auto cell:cells){
+        if(cell>=51984||c.terrain->at(cell)!=0x88||c.terrainOwners->at(cell)!=b.slot ||
+           surface.terrain[cell]!=0x88||surface.feature[cell]!=0)return refused;
+    }
+    // Compute all selectors on the cleared rectangle before publishing a tile.
+    auto cleared=surface;
+    for(auto cell:cells)cleared.terrain[cell]=0x80;
+    std::array<uint32_t,4> images{};
+    for(size_t k=0;k<cells.size();++k){
+        auto request=groundCodeRequest(cleared,cells[k]);request.subTile&=0xe0;
+        const auto tile=selectGroundTileCode(request);
+        if(!tile.known||tile.block||tile.code!=0x602)return refused;
+        images[k]=base->second+tile.variant;
+    }
+    for(size_t k=0;k<cells.size();++k){
+        const auto cell=cells[k];
+        c.terrain->at(cell)=surface.terrain[cell]=0x80;
+        surface.image[cell]=c.irrigation->image[cell]=images[k];
+        surface.subTile[cell]&=0xe0;surface.draw[cell]=0x40;
+        c.terrainOwners->at(cell)=growth.owners[cell]=c.irrigation->owners[cell]=0;
+        c.movement->cells[cell]=0x10;
+    }
+    state.inputs.alive=0;c.houses->erase(b.slot);
+    c.disasters->destroyedBuildings.push_back(b.slot);
+    return OriginalBuildingUpdateBlocker::None;
+}
 inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,const std::set<size_t>& excludedLocalHooks={}){
     const auto blocker=originalCombinedPhaseBlocker(city.phase);if(!blocker.empty())return blocker;
     //Empty cases are dispatch targets4AC4C8;9 calls40FC20, a RET.
@@ -662,7 +715,10 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
                     result=originalCombinedWarehouseHook(b.state,c);}}
         else if(city.phase==35){if(originalBuildingIsHouse(b.state.building.type)&&(b.state.inputs.alive==1||b.state.inputs.alive==3))originalBuildingDecayHouseServices(b.state.inputs);}
         else if(city.phase==39)result=originalBuildingHouseEvolutionStep(b.state,c);
-        else if(city.phase==40)result=originalBuildingLifecycleStep(b.state,c);
+        else if(city.phase==40){
+            result=originalCombinedPendingVacantHouse(b.state,b.state.inputs)?
+                originalCombinedRemoveVacantFarmHouse(b.state,c):originalBuildingLifecycleStep(b.state,c);
+        }
         else {auto local=b.context;local.phase=city.phase;local.month=c.month;local.monthPart=c.monthPart;local.cycle=c.cycle;
             const auto step=originalBuildingStateAfterUpdates(b.state,local,1);
             result=step.blocker;if(step.state)b.state=*step.state;}
@@ -774,7 +830,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
         if(c.terrainOwners)f.buildingOwners=*c.terrainOwners;
         if(c.terrain)f.terrain=*c.terrain;
         if(c.movement){f.passability=c.movement;f.movementMasks=c.movement->cells;}
-        if(c.terrain&&!c.disasters->createdBuildings.empty())city.rebuiltMovementTerrain=*c.terrain;}
+        if(c.terrain&&!c.disasters->destroyedBuildings.empty())city.rebuiltMovementTerrain=*c.terrain;}
     for(auto& record:c.createdFigureRecords)record=f.figures.at(record.slot);
     //Removed records from an admitted public helper are applied as complete
     //slot replacements;the exported FIFO and cell heads already include unlink.

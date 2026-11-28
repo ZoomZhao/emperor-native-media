@@ -234,6 +234,35 @@ void combinedAuthored(){
              "occupied house departure needs its own service before any writes");
     }
     {
+        auto state=countdown.buildings.at(8).state;auto& b=state.building;
+        b.type=3;b.slot=8;b.size=2;b.x=b.y=5;b.imageInputs.emplace();
+        const size_t origin=5+5*228;b.imageInputs->gridIndex=uint32_t(origin);
+        state.inputs.alive=2;state.inputs.residents=0;state.roadFailureCount=5;
+        OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        c.activeSide=112;c.cropBase=0;c.disasters.emplace();c.houses.emplace();(*c.houses)[8]={};
+        auto& growth=c.resourceGrowth.emplace();growth.imageBases[0x602]=0xc010;
+        auto& surface=growth.surface;
+        for(auto* grid:{&surface.terrain,&surface.image,&surface.feature})grid->resize(51984);
+        for(auto* grid:{&surface.draw,&surface.subTile,&surface.randomByte,&surface.gF05160,&surface.gEAC3F0,
+            &surface.roadDistance,&surface.fertility,&surface.gBEBF3A,&surface.gBF8A4A})grid->resize(51984);
+        const std::array<size_t,4> cells{origin,origin+1,origin+228,origin+229};
+        growth.owners.resize(51984);
+        for(auto cell:cells){surface.terrain[cell]=0x88;surface.randomByte[cell]=8;surface.subTile[cell]=0x21;growth.owners[cell]=8;}
+        c.terrain=surface.terrain;c.terrainOwners=growth.owners;c.movement.emplace().cells.resize(51984);
+        c.irrigation.emplace().owners=growth.owners;c.irrigation->image.resize(51984);
+        c.terrainOwners->at(cells.back())=9;
+        need(originalCombinedRemoveVacantFarmHouse(state,c)==OriginalBuildingUpdateBlocker::UnclosedPhase &&
+            state.inputs.alive==2 && surface.terrain[origin]==0x88 && c.houses->count(8),
+            "a conflicting final owner preserves the whole vacant house");
+        c.terrainOwners->at(cells.back())=8;
+        need(originalCombinedRemoveVacantFarmHouse(state,c)==OriginalBuildingUpdateBlocker::None &&
+            state.inputs.alive==0 && !c.houses->count(8) && c.disasters->destroyedBuildings==std::vector<size_t>{8} &&
+            std::all_of(cells.begin(),cells.end(),[&](size_t n){return surface.terrain[n]==0x80 &&
+                surface.draw[n]==0x40 && surface.subTile[n]==0x20 && surface.image[n]==0xc018 &&
+                c.terrainOwners->at(n)==0 && c.movement->cells[n]==0x10;}),
+            "phase 40 clears each owned farm tile and retires the vacant house");
+    }
+    {
         need(originalCanalInitialPlan("<0,0,0,0,1,0,1,>\n<1,0,0,0,1,1,2,>")==2 &&
              !originalCanalInitialPlan("<0,1,0,0,1,0,1,>") && !originalCanalInitialPlan("<0,0,0,0,99999,0,1,>"),
              "only a complete phase-zero ungrouped canal interval enters the waiting queue");
