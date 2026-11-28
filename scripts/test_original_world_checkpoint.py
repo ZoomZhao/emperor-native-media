@@ -25,12 +25,12 @@ UNCOVERED = {
     'OriginalFigureBuildingLink::CropDelivery': 'progress monthly harvestYield',
     'OriginalBuildingFormation': 'animalCenter',
     'OriginalBuildingUpdateContext::DisasterServices': 'destroyedSlotUnreservedHypothesis',
-    'OriginalCombinedState': 'activeGoals goalCompletionObserved',
+    'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork',
     'OriginalFigureBuildingLink': (
-        'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade'),
+        'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction'),
     'OriginalFigureStoragePolicy': 'tradeCursor',
     'OriginalFigureUpdateContext': (
-        'tradeBridge wellRankedReturn traderStationGoodsHypothesis stallFoodPickupEmptyHypothesis '
+        'tradeBridge wellRankedReturn traderStationGoodsHypothesis canalWorkDuration stallFoodPickupEmptyHypothesis '
         'traderScenarioNetworkMode harvestProductionDelta house6RoadVirtualHypothesis '
         'flameSpeed3EligibleHypothesis animalRegistry traderExportLimitHypothesis '
         'stationPartialReturnHypothesis stallParents marketClockReads marketClockCursor '

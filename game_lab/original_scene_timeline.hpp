@@ -59,6 +59,73 @@ struct OriginalCombinedBuilding {
     OriginalBuildingUpdateState state;
     OriginalBuildingUpdateContext context;
 };
+// The phase-zero canal plan in the installed subs file has one ungrouped
+// interval. A different plan must take the general monument service.
+inline std::optional<size_t> originalCanalInitialPlan(const std::string& text){
+    const auto end=std::min(text.size(),text.find('\0'));
+    std::optional<size_t> count;
+    for(size_t at=0;at<end;){
+        const auto open=text.find('<',at);
+        if(open>=end)break;
+        const auto close=text.find('>',open+1);
+        if(close>=end || close-open>256)return std::nullopt;
+        std::istringstream row(text.substr(open+1,close-open-1));
+        std::array<int,7> fields{};
+        for(auto& value:fields){
+            char comma;
+            if(!(row>>value>>comma) || comma!=',' || value<INT16_MIN || value>INT16_MAX)return std::nullopt;
+        }
+        char extra;
+        if(row>>extra)return std::nullopt;
+        if(fields[0]==0){
+            if(count || fields[1]!=0 || fields[3]!=0 || fields[4]<0 || fields[4]>=3999 ||
+               fields[5]!=0 || fields[6]!=1)return std::nullopt;
+            count=size_t(fields[4])+1;
+        }
+        at=close+1;
+    }
+    return count;
+}
+
+// 448AC0 sums the duration at +44 in each 22-integer animation row.
+inline std::optional<std::array<int,2>> originalCanalPhaseZeroDurations(const std::string& text){
+    std::istringstream file(text);std::string line;int remaining=-1;
+    std::array<int,2> total{};
+    while(std::getline(file,line)){
+        line=line.substr(0,line.find(';'));
+        const auto first=line.find_first_not_of(" \t\r");
+        if(first==std::string::npos)continue;
+        const auto end=line.find('}',first);
+        if(line[first]!='{' || end==std::string::npos)return std::nullopt;
+        std::istringstream row(line.substr(first+1,end-first-1));
+        if(remaining<0){
+            char extra;
+            if(!(row>>remaining) || remaining<1 || remaining>4000 || (row>>extra))return std::nullopt;
+            continue;
+        }
+        for(int i=0;i<22;++i){
+            int value;char comma;
+            if(!(row>>value) || (i<21 && (!(row>>comma) || comma!=',')))return std::nullopt;
+            if(i==17){
+                if(value<=0 || value>INT32_MAX-total[0])return std::nullopt;
+                total[0]+=value;total[1]+=value/2;
+            }
+        }
+        char extra;if(row>>extra)return std::nullopt;
+        if(--remaining==0)return total;
+    }
+    return std::nullopt;
+}
+
+// For phase-zero SB_CANAL, 579960 returns worker type 10 and 5799B0
+// supplies action 102 with zero material. Every +50 queue entry has those
+// values, phase zero and group -1; its remaining varying key is the part.
+struct OriginalCanalWork {
+    size_t plannedParts=0;
+    std::optional<std::array<int,2>> phaseZeroDurations;
+    OriginalPostFigureRecordScalars profile;
+    std::vector<size_t> waitingParts;
+};
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
     std::map<size_t,OriginalCombinedBuilding> buildings;
@@ -66,6 +133,7 @@ struct OriginalCombinedState {
     std::optional<OriginalBuildingUpdateContext> buildingContext;
     std::vector<OriginalPostFigureRegistryObject> postFigureRegistry;
     std::optional<OriginalPostFigurePassResult> postFigureResult;
+    std::optional<OriginalCanalWork> canalWork;
     std::optional<std::vector<uint32_t>> rebuiltMovementTerrain; //53D630 before41F400,never snapshot-restored flags
     std::optional<std::array<OriginalBuildingAnnualOffer,22>> annualOffers;
     std::optional<OriginalBuildingScenarioMessages> scenarioMessages;
@@ -228,6 +296,21 @@ inline std::optional<OriginalCombinedState> originalCombinedSavedState(const Ori
     }
     return out;
 }
+// 4AD021 clears both road coordinates. With no adjacent road, 518A72
+// increments the signed word even on a reload. On the fifth miss an empty
+// house enters state 2. An occupied house also needs the departure service.
+inline bool originalCombinedVacantHouseRoadMiss(OriginalBuildingUpdateInputs& input,int16_t& failures){
+    if(input.residents!=0)return false;
+    failures=originalBuildingSignedWord(uint16_t(unsigned(uint16_t(failures))+1));
+    input.distance=input.roadX=input.roadY=0;
+    if(failures>4)input.alive=2;
+    return true;
+}
+inline bool originalCombinedPendingVacantHouse(const OriginalBuildingUpdateState& state,
+    const OriginalBuildingUpdateInputs& input){
+    return input.alive==2 && !input.residents && originalBuildingIsHouse(state.building.type) &&
+        state.roadFailureCount.value_or(0)>4;
+}
 // Complete saved city services are shared, not independently replayed for each
 // record. Archive/model inputs are supplied by the caller; no file/environment IO.
 inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,const OriginalBuildingProfile& profile,
@@ -327,18 +410,47 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
             const int exit=int(*c.cropBase)+c.roadEndpoints->at(2)+228*c.roadEndpoints->at(3);
             c.roadRefreshOrdinaryExit=exit>=0&&exit<51984&&distance->at(size_t(exit))!=0;}}
     for(auto& e:city.buildings){auto& b=e.second;const auto& f=b.state.building;
-        c.buildingInputs->emplace(e.first,b.state.inputs);c.buildings->emplace(e.first,f);
+        const bool loadMonument=(f.type==83||f.type==94)&&(b.state.inputs.alive==1||b.state.inputs.alive==3);
+        if(loadMonument&&!roads)return false;
+        c.buildings->emplace(e.first,f);
         if(b.state.production)c.productionInputs->emplace(e.first,*b.state.production);
         *c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(e.first));
         b.context.unavailable=originalBuildingSavedUnavailable(payload,side,b.state.inputs.output);
         const auto required=c.employmentModel->find(f.type);if(required!=c.employmentModel->end())b.context.requiredWorkers=required->second;
         if(b.state.production)b.context.festivalProductionBoost=originalBuildingSavedProductionBoost(payload,f.type);
-        if(roads){const auto access=f.type==59||f.type==62||f.type==66||f.type==67?
+        if(roads){auto access=f.type==59||f.type==62||f.type==66||f.type==67?
                 originalBuildingMultipartRoadAccess(f,profile,*roads,b.state.inputs.parentSlot):
                 originalBuildingIsHouse(f.type)?originalBuildingHouseRoadAccess(f,*roads):originalBuildingRoadAccess(f,*roads);
-            if(!access)return false;c.poolRoadAccess->emplace(e.first,*access);c.poolRoadReachable->emplace(e.first,access->distance!=0);
-            if(originalBuildingIsHouse(f.type)&&!originalBuildingHouseRoadAccess(f,*roads))c.roadRefreshOrdinaryExit=false;
             const auto adjacent=originalBuildingHouseRoadAccess(f,*roads,false);
+            if(!access && originalBuildingIsHouse(f.type) && adjacent && !adjacent->selected){
+                // A failed perimeter search leaves the caller's repair output untouched.
+                const auto body=originalBuildingCommon5Offset(payload,f.recordOffset,profile.slotTypes[f.slot]);
+                if(!body||!city.figures.buildings||!city.figures.buildings->count(f.slot))return false;
+                b.state.roadFailureCount=detail::i16(payload.data()+*body+35); // 427DBF -> +28
+                auto& input=b.state.inputs;
+                if(!originalCombinedVacantHouseRoadMiss(input,*b.state.roadFailureCount))return false;
+                auto& link=city.figures.buildings->at(f.slot);
+                link.alive=input.alive;link.roadDistance=link.roadX=link.roadY=0;
+                access=adjacent;
+            }
+            if(!access)return false;
+            if(loadMonument){
+                // SAV post-load 534EBA -> 4ACFC0 -> virtual +84 = 426DF0
+                // clears road coordinates before the probe; 426DFD clears distance.
+                if(!city.figures.buildings)return false;
+                const auto found=city.figures.buildings->find(e.first);
+                if(found==city.figures.buildings->end())return false;
+                auto& input=b.state.inputs;auto& link=found->second;
+                // 4271A4 writes state one after road preparation on ordinary SAV loads.
+                link.alive=input.alive=1;
+                link.roadDistance=input.distance=originalBuildingSignedWord(access->distance);
+                link.roadX=input.roadX=access->x;link.roadY=input.roadY=access->y;
+                if(access->selected){
+                    if(!access->network)return false;
+                    link.category=input.network=*access->network;
+                }
+            }
+            c.poolRoadAccess->emplace(e.first,*access);c.poolRoadReachable->emplace(e.first,access->distance!=0);
             // HYPOTHESIS(crop-hold-road-exit-stable): the cached adjacent exit
             // remains valid during playback; strict contexts may omit it.
             if((originalBuildingIsHouse(f.type)||f.type==192||f.type==193)&&adjacent)city.figures.workerRoadExits.emplace(e.first,
@@ -346,12 +458,21 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
             if(adjacent){c.poolRoadSelected->emplace(e.first,adjacent->selected);c.poolHookRoadAccess->emplace(e.first,*adjacent);}
             if(f.type==53||f.type==54||f.type==58){if(!adjacent)return false;uint8_t status=adjacent->selected?1:0;
                 if(!status&&f.type==53){auto wider=f;wider.size=5;const auto fallback=originalBuildingHouseRoadAccess(wider,*roads,false);if(!fallback)return false;if(fallback->selected)status=2;}
-                c.storageRoadStatus->emplace(e.first,status);}}}
+                c.storageRoadStatus->emplace(e.first,status);}}
+        c.buildingInputs->emplace(e.first,b.state.inputs);
+    }
     c.resourceGrowth.emplace();auto& growth=*c.resourceGrowth;growth.surface=ground.state;growth.surface.image=scene.surface.image;
     growth.surface.subTile=scene.surface.subTile;growth.owners=ground.owner;
     for(uint16_t code:{uint16_t(0x620),uint16_t(0x624),uint16_t(0x625),uint16_t(0x627)}){size_t index=0;
         if(!resolveGroundTileCode(terrainArchive,code,index))return false;growth.imageBases.emplace(code,(3u<<14)|uint32_t(index));}
     if(general.imageIndex.size()<=0x35||general.imageIndex[0x35]<201)return false;
+    // The vacant-house lifecycle redraw uses single farmland images in the
+    // scene's image-word domain (physical ID minus 201).
+    if(std::any_of(city.buildings.begin(),city.buildings.end(),[](const auto& b){return b.second.state.roadFailureCount.has_value();})){
+        size_t base=0;
+        if(resolveGroundTileCode(terrainArchive,0x602,base) && base>=200 && base-200<=0x3fff)
+            growth.imageBases.emplace(0x602,(3u<<14)|uint32_t(base-200));
+    }
     c.irrigation.emplace();c.irrigation->image=scene.surface.image;c.irrigation->subTile=scene.surface.subTile;
     c.irrigation->owners=ground.owner;c.irrigation->ownerTypes=profile.slotTypes;c.irrigation->baseImage=(2u<<14)|uint32_t(general.imageIndex[0x35]-201);
     for(const auto& e:city.buildings)if(e.second.state.building.type==57)return false; //524360 registry needs its source descriptor
@@ -468,9 +589,57 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
     const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
     if(*output>=0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;return OriginalBuildingUpdateBlocker::None;
 }
+inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
+    const std::vector<OriginalBuildingMonumentRecord>& parts);
 // An explicit caller exclusion affects only per-record phase31 hooks. The
 // default remains the full strict pass; native v8 retains its labelled v6
 // Hunter economy while admitting the separate Well/house runtime.
+// HYPOTHESIS(vacant-house-farmland-removal): 428DA5 clears the owned
+// footprint through 4B7870, then 53E870 redraws the surrounding rectangle.
+// Admit only the dry single-tile farm branch observed on the Qin site.
+inline OriginalBuildingUpdateBlocker originalCombinedRemoveVacantFarmHouse(OriginalBuildingUpdateState& state,
+    OriginalBuildingUpdateContext& c){
+    const auto refused=OriginalBuildingUpdateBlocker::UnclosedPhase;
+    const auto& b=state.building;
+    if(!originalCombinedPendingVacantHouse(state,state.inputs)||b.size!=2||!b.imageInputs||
+       !c.resourceGrowth||!c.irrigation||!c.disasters||!c.houses||!c.terrain||!c.terrainOwners||
+       !c.movement||!c.cropBase||!c.activeSide)return refused;
+    auto& growth=*c.resourceGrowth;
+    const auto base=growth.imageBases.find(0x602);
+    if(base==growth.imageBases.end()||!growth.surface.valid()||growth.owners.size()!=51984||
+       c.terrain->size()!=51984||c.terrainOwners->size()!=51984||c.movement->cells.size()!=51984||
+       c.irrigation->image.size()!=51984||c.irrigation->owners.size()!=51984)return refused;
+    if(b.x+2>*c.activeSide||b.y+2>*c.activeSide ||
+       uint64_t(*c.cropBase)+228u*b.y+b.x!=b.imageInputs->gridIndex)return refused;
+    auto& surface=growth.surface;
+    const size_t origin=b.imageInputs->gridIndex;
+    std::array<size_t,4> cells{origin,origin+1,origin+228,origin+229};
+    for(auto cell:cells){
+        if(cell>=51984||c.terrain->at(cell)!=0x88||c.terrainOwners->at(cell)!=b.slot ||
+           surface.terrain[cell]!=0x88||surface.feature[cell]!=0)return refused;
+    }
+    // Compute all selectors on the cleared rectangle before publishing a tile.
+    auto cleared=surface;
+    for(auto cell:cells)cleared.terrain[cell]=0x80;
+    std::array<uint32_t,4> images{};
+    for(size_t k=0;k<cells.size();++k){
+        auto request=groundCodeRequest(cleared,cells[k]);request.subTile&=0xe0;
+        const auto tile=selectGroundTileCode(request);
+        if(!tile.known||tile.block||tile.code!=0x602)return refused;
+        images[k]=base->second+tile.variant;
+    }
+    for(size_t k=0;k<cells.size();++k){
+        const auto cell=cells[k];
+        c.terrain->at(cell)=surface.terrain[cell]=0x80;
+        surface.image[cell]=c.irrigation->image[cell]=images[k];
+        surface.subTile[cell]&=0xe0;surface.draw[cell]=0x40;
+        c.terrainOwners->at(cell)=growth.owners[cell]=c.irrigation->owners[cell]=0;
+        c.movement->cells[cell]=0x10;
+    }
+    state.inputs.alive=0;c.houses->erase(b.slot);
+    c.disasters->destroyedBuildings.push_back(b.slot);
+    return OriginalBuildingUpdateBlocker::None;
+}
 inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,const std::set<size_t>& excludedLocalHooks={}){
     const auto blocker=originalCombinedPhaseBlocker(city.phase);if(!blocker.empty())return blocker;
     //Empty cases are dispatch targets4AC4C8;9 calls40FC20, a RET.
@@ -521,7 +690,20 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     case 18:result=originalBuildingReligionStep(c);break;
     case 21:if(city.buildings.empty())c.roadRefreshOrdinaryExit=originalCombinedEmptyCityRoadExit(city)==true;
         if(!c.roadRefreshOrdinaryExit||!*c.roadRefreshOrdinaryExit)result=OriginalBuildingUpdateBlocker::RoadRefresh;
-        else result=originalBuildingPoolRoadStep(c);break;
+        else {
+            result=originalBuildingPoolRoadStep(c);
+            if(result!=OriginalBuildingUpdateBlocker::None)break;
+            for(auto& [slot,b]:city.buildings){
+                if(!b.state.roadFailureCount||!originalBuildingIsHouse(b.state.building.type))continue;
+                auto& input=c.buildingInputs->at(slot);
+                if(input.alive!=1 && input.alive!=3)continue;
+                const auto& road=c.poolRoadAccess->at(slot);
+                if(road.selected)*b.state.roadFailureCount=0;
+                else if(!originalCombinedVacantHouseRoadMiss(input,*b.state.roadFailureCount))
+                    return "occupied_house_road_departure_4ae150";
+            }
+        }
+        break;
     case 22:if(city.buildings.empty()){if(!c.houses||!c.houses->empty())result=OriginalBuildingUpdateBlocker::HousingCapacity;else c.cityHouseCapacity=c.cityHouseFree=0;}
         else result=originalBuildingHouseCapacityStep(city.buildings.begin()->second.state,c);break;
     case 23:if(!city.process.migrantSpacing)return "migrant_spacing_d62418_required";result=originalBuildingCityLaborStep(c);break;
@@ -539,8 +721,12 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     case 45:result=originalBuildingMonumentStep(c);break;
     case 47:c.phase47Counters.fill(0);++c.counterCalls;break;
     case 50:{const bool rollover=c.monthPart&&*c.monthPart==15;
+        std::optional<uint32_t> waitingCanalMain;
+        if(rollover && c.monumentRegistry && city.canalWork && !city.canalWork->waitingParts.empty() &&
+           originalCombinedCanalWaiting(city,*c.monumentRegistry))
+            waitingCanalMain=uint32_t(city.canalWork->waitingParts.front());
         result=originalBuildingCycleTailWithAnnualStep(c,city.annualOffers,city.scenarioMessages?&*city.scenarioMessages:nullptr,
-            city.process.annualDemandResponseMode,city.activeGoals?&*city.activeGoals:nullptr,&city.goalCompletionObserved);
+            city.process.annualDemandResponseMode,city.activeGoals?&*city.activeGoals:nullptr,&city.goalCompletionObserved,waitingCanalMain);
         if(result==OriginalBuildingUpdateBlocker::None&&rollover)originalCombinedRebuildKilnReservations(c);break;}
     default:break;
     }
@@ -560,7 +746,10 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
                     result=originalCombinedWarehouseHook(b.state,c);}}
         else if(city.phase==35){if(originalBuildingIsHouse(b.state.building.type)&&(b.state.inputs.alive==1||b.state.inputs.alive==3))originalBuildingDecayHouseServices(b.state.inputs);}
         else if(city.phase==39)result=originalBuildingHouseEvolutionStep(b.state,c);
-        else if(city.phase==40)result=originalBuildingLifecycleStep(b.state,c);
+        else if(city.phase==40){
+            result=originalCombinedPendingVacantHouse(b.state,b.state.inputs)?
+                originalCombinedRemoveVacantFarmHouse(b.state,c):originalBuildingLifecycleStep(b.state,c);
+        }
         else {auto local=b.context;local.phase=city.phase;local.month=c.month;local.monthPart=c.monthPart;local.cycle=c.cycle;
             const auto step=originalBuildingStateAfterUpdates(b.state,local,1);
             result=step.blocker;if(step.state)b.state=*step.state;}
@@ -572,9 +761,15 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     if(city.phase==20){result=originalBuildingResourceGrowthStep(c);if(result!=OriginalBuildingUpdateBlocker::None)return originalBuildingUpdateBlockerName(result);}
     //42AAA0/4B7660 keep the original tombstone and create independent161
     //records. The public disaster service owns footprint replacement/masks.
-    for(const auto& e:*c.buildingInputs)if(e.second.alive!=1&&e.second.alive!=3&&
-        (!c.disasters||std::find(c.disasters->destroyedBuildings.begin(),c.disasters->destroyedBuildings.end(),e.first)==c.disasters->destroyedBuildings.end()))
+    for(const auto& [slot,input]:*c.buildingInputs){
+        if(input.alive==1||input.alive==3)continue;
+        if(c.disasters&&std::find(c.disasters->destroyedBuildings.begin(),c.disasters->destroyedBuildings.end(),slot)!=c.disasters->destroyedBuildings.end())continue;
+        // 518AB2 marks the vacant house. Its footprint survives until
+        // the lifecycle pass dispatches state 2 through 428CBE.
+        const auto b=city.buildings.find(slot);
+        if(b!=city.buildings.end() && originalCombinedPendingVacantHouse(b->second.state,input))continue;
         return "combined_building_removal_4b7660_not_closed";
+    }
     for(const auto& e:*c.buildingInputs){const auto existing=city.buildings.find(e.first);
         const bool reused=existing!=city.buildings.end()&&existing->second.state.inputs.alive==0&&
             e.second.alive==3&&c.buildings->at(e.first).type==161;
@@ -666,7 +861,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
         if(c.terrainOwners)f.buildingOwners=*c.terrainOwners;
         if(c.terrain)f.terrain=*c.terrain;
         if(c.movement){f.passability=c.movement;f.movementMasks=c.movement->cells;}
-        if(c.terrain&&!c.disasters->createdBuildings.empty())city.rebuiltMovementTerrain=*c.terrain;}
+        if(c.terrain&&!c.disasters->destroyedBuildings.empty())city.rebuiltMovementTerrain=*c.terrain;}
     for(auto& record:c.createdFigureRecords)record=f.figures.at(record.slot);
     //Removed records from an admitted public helper are applied as complete
     //slot replacements;the exported FIFO and cell heads already include unlink.
@@ -772,6 +967,85 @@ inline void originalCombinedCommitFigureArrivals(OriginalCombinedState& city,std
     population.rehousedExcess=0;
     if(!last)last=previous;
 }
+// 56D56A compares the live building type with the requested guild before
+// reading its employment or distance. Houses never supply a type-10 worker.
+inline bool originalCanalWaitingBuildingType(uint16_t type){
+    return type==83 || type==94 || type==233 || originalBuildingIsHouse(type);
+}
+// HYPOTHESIS(canal-initial-work-queue): on a single phase-zero canal with
+// no camp eligible to send a worker, the only surviving work entries are the ordered +50 list.
+// 56D4D0 must find no eligible type-233 source before these entries can wait.
+inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
+    const std::vector<OriginalBuildingMonumentRecord>& parts){
+    if(!city.canalWork || !city.buildingContext || parts.empty() ||
+       city.canalWork->plannedParts!=parts.size())return false;
+    const auto& context=*city.buildingContext;
+    if(!context.monumentDefinitions || !context.statistics ||
+       !context.statistics->religionBonusEnabled ||
+       (*context.statistics->religionBonusEnabled && !context.statistics->religionBonus))return false;
+    const auto found=context.monumentDefinitions->find(83);
+    if(found==context.monumentDefinitions->end() || found->second.size()!=parts.size())return false;
+    const size_t main=parts.front().slot;
+    if(main==0 || main>=4000 || parts.size()>4000-main)return false;
+    const auto& waiting=city.canalWork->waitingParts;
+    if(!waiting.empty() && waiting.size()!=parts.size())return false;
+    for(size_t i=0;i<parts.size();++i){
+        const auto& part=parts[i];
+        if(!waiting.empty() && waiting[i]!=part.slot)return false;
+        if(found->second[i]!=9 || part.type!=83 || part.part!=int(i) || part.slot!=main+i ||
+           part.identity!=part.slot || part.phase!=0 || part.stage!=0)return false;
+        const auto live=city.buildings.find(part.slot);
+        if(live==city.buildings.end() || live->second.state.building.type!=83 ||
+           live->second.state.inputs.model!=int(i) || live->second.state.inputs.identity!=part.slot ||
+           (live->second.state.inputs.alive!=1 && live->second.state.inputs.alive!=3))return false;
+    }
+    int campLimit=3; // 56D50D sets this once per registry search.
+    for(const auto& [id,b]:city.buildings){
+        const auto& inputs=b.state.inputs;
+        if(inputs.alive!=1 && inputs.alive!=3)continue;
+        if(b.state.building.type==233){
+            if(inputs.identity!=id)return false;
+            if(!inputs.enabled)continue; // 56D578 -> virtual +78
+            // 56D590 reduces the same limit at each enabled camp in slot order.
+            if(!inputs.supplierStatus || *inputs.supplierStatus<0 || !context.employmentModel)return false;
+            const auto model=context.employmentModel->find(233);
+            if(model==context.employmentModel->end() || model->second<=0)return false;
+            const int staffing=inputs.laborDisabled?0:int(int64_t(inputs.workers)*100/model->second);
+            if(staffing<50)campLimit-=3;
+            else if(staffing<70)campLimit-=2;
+            else if(staffing<80)--campLimit;
+            if(*inputs.supplierStatus<campLimit)return false;
+            continue;
+        }
+        if(!originalCanalWaitingBuildingType(b.state.building.type))return false;
+        if(b.state.building.type==83 && (id<main || id-main>=parts.size()))return false;
+    }
+    for(size_t id=0;id<city.postFigureRegistry.size();++id){
+        const auto& slot=city.postFigureRegistry[id];
+        if(slot.live0x04!=1 && slot.live0x04!=3)continue;
+        if(slot.type0x14==233){
+            const auto live=city.buildings.find(id);
+            if(live==city.buildings.end() || live->second.state.building.type!=233)return false;
+            continue;
+        }
+        if(!originalCanalWaitingBuildingType(uint16_t(slot.type0x14)))return false;
+    }
+    for(const auto& entry:city.figures.figures){
+        const auto& figure=entry.second;
+        if(!figure.alive)continue;
+        if(figure.type>=80 && figure.type<=82)return false;
+        if(figure.type!=10)continue;
+        // HYPOTHESIS(canal-assigned-work-scan): a laborer already working on
+        // its part keeps its claim when the camp cannot dispatch another.
+        if(figure.alive!=1 || figure.subtype!=102 || figure.action!=14 || !city.figures.buildings)return false;
+        const auto part=city.figures.buildings->find(size_t(figure.delivery));
+        const auto camp=city.buildings.find(size_t(figure.owner));
+        if(part==city.figures.buildings->end() || part->second.type!=83 ||
+           part->second.canalPartWorker!=int32_t(figure.slot) || camp==city.buildings.end() ||
+           camp->second.state.building.type!=233 || camp->second.state.inputs.supplierStatus.value_or(0)<=0)return false;
+    }
+    return true;
+}
 inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std::vector<uint32_t>& order){
     auto& p=city.process;p.randomHistory=city.figures.services->randomHistory;
     order.push_back(0x564b50);
@@ -806,6 +1080,21 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
         auto& records=inputs.recordTable0x12A5DD0.emplace().records;
         for(const auto& [type,parts]:*city.buildingContext->monumentDefinitions)
             records.push_back({type,static_cast<int32_t>(parts.size())});
+    }
+    if(due && monuments && originalCombinedCanalWaiting(city,*monuments)){
+        auto& work=*city.canalWork;
+        const auto& stats=*city.buildingContext->statistics;
+        inputs.updateRecord0x56C880=[&](const void*,uint32_t){
+            originalPostFigureRecordProfile0x56A910(work.profile);
+            if(*stats.religionBonusEnabled && *stats.religionBonus==3)
+                originalPostFigureRecordProfile0x56A940(work.profile);
+            // 56BCD3 tests the existing queue by part and phase before insertion.
+            // All members of this bounded plan remain queued until a camp can supply a worker.
+            if(work.waitingParts.empty()){
+                for(const auto& part:*monuments)work.waitingParts.push_back(part.slot);
+            }
+        };
+        inputs.stepRecord0x56D170=[&](const void*,uint32_t){return !work.waitingParts.empty();};
     }
     auto state=*originalPostFigurePassSessionState(inputs);city.postFigureResult=advanceOriginalPostFigurePass(state,inputs);
     p.wildlifeCounter=state.counter;p.wildlifePeriod=state.period;
@@ -971,6 +1260,13 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                             animated->second=&base;
                         }}
                     out.buildingSelections[p.footprint.slot]=footprint;}
+                if(city->canalWork && city->canalWork->phaseZeroDurations){
+                    const auto& stats=city->buildingContext->statistics;
+                    city->figures.canalWorkDuration.reset();
+                    if(stats && stats->religionBonusEnabled && (!*stats->religionBonusEnabled || stats->religionBonus))
+                        city->figures.canalWorkDuration=city->canalWork->phaseZeroDurations->at(
+                            *stats->religionBonusEnabled && *stats->religionBonus==3);
+                }
                 originalCombinedPrepareTrader(*city);context=city->figures;out.lastUpdateOrder.push_back(0x4e27e0);}
             if(step==0){context.marketClockReads=frame.marketClockReads;context.marketClockCursor=0;context.marketClockSample=frame.marketClockSample;}
             const auto priorArrival=city?originalCombinedBeginFigureArrivals(context):std::optional<uint32_t>{};
@@ -1104,7 +1400,15 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
             if(s.image.size()!=51984||s.subTile.size()!=51984)return false;next.surface.image=s.image;next.surface.subTile=s.subTile;}
         if(c.irrigation&&c.irrigationCalls){if(c.irrigation->image.size()!=51984)return false;next.surface.image=c.irrigation->image;}
         for(auto& p:next.placed){if(p.footprint.type==161)continue;
-            const auto selected=timeline.buildingSelections.find(p.footprint.slot);if(selected==timeline.buildingSelections.end())return false;
+            const auto selected=timeline.buildingSelections.find(p.footprint.slot);
+            if(selected==timeline.buildingSelections.end()){
+                // HYPOTHESIS(vacant-house-pending-removal): leave the existing tiles
+                // in place between 518AB2 marking the slot and 428DA5 clearing it.
+                const auto b=timeline.combinedState->buildings.find(p.footprint.slot);
+                if(b!=timeline.combinedState->buildings.end() &&
+                   originalCombinedPendingVacantHouse(b->second.state,b->second.state.inputs))continue;
+                return false;
+            }
             const auto components=bindOriginalBuildingComponents(selected->second,"DATA/China_General.sg3",general,&buildings);if(!components)return false;
             p.footprint=selected->second;p.components=*components;p.binding=components->front().binding;
             for(const auto& component:p.components){if(!timeline.context->cropBase||component.binding.physicalId<201)return false;

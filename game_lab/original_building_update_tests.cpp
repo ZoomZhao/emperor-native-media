@@ -636,6 +636,18 @@ void authored(){
     auto employed=originalBuildingStateAfterUpdates(first,ec,1);
     need(employed.state&&employed.state->inputs.workers==3&&employed.context->buildingInputs->at(8).workers==2&&employed.context->buildingInputs->at(9).workers==0,"employment distributes ordered integer remainder after proportional first pass");
     need(employed.context->cityEmployment->rows[0].demand==7&&employed.context->cityEmployment->shortage==2&&employed.context->buildingLinks->at(8).workers==2,"employment eligibility excludes suppression and synchronizes whole pool workers");
+    {
+        auto canal=std::make_unique<OriginalBuildingUpdateContext>(ec);
+        canal->buildings->at(7).type=83;canal->buildings->at(8).type=94;
+        canal->employmentModel->emplace(83,4);canal->employmentModel->emplace(94,2);
+        canal->buildingInputs->at(7).workers=11;canal->buildingInputs->at(8).workers=12;
+        canal->buildingInputs->at(8).operational=0;
+        need(originalBuildingEmploymentStep(*canal)==OriginalBuildingUpdateBlocker::None&&
+            canal->cityEmployment->rows[8].demand==4&&canal->cityEmployment->rows[5].demand==0&&
+            canal->buildingInputs->at(7).employmentCategory==8&&canal->buildingInputs->at(8).employmentCategory==5&&
+            canal->buildingInputs->at(7).workers==11&&canal->buildingInputs->at(8).workers==12,
+            "canal and marker report employment categories and preserve workers in both allocation passes");
+    }
     auto heap_lc=std::make_unique<OriginalBuildingUpdateContext>(ac); auto& lc=*heap_lc;lc.phase=23;lc.labor.emplace();lc.labor->sentiment=100;lc.labor->health=50;lc.labor->difficulty=0;lc.labor->wageBand=3;lc.labor->populationNotices=std::array<bool,10>{};
     lc.buildingInputs->at(7).distance=1;lc.buildingInputs->at(7).free=12;lc.buildingInputs->at(7).random=129;lc.populationTotal=10;lc.populationPeak=10;
     lc.roadEndpoints=std::array<int16_t,4>{3,4,5,6};lc.cropBase=229;lc.terrain=std::vector<uint32_t>(51984);lc.terrain->at(1144)=0x40;
@@ -800,6 +812,30 @@ void authored(){
     need(originalBuildingTradeStep(trading)==OriginalBuildingUpdateBlocker::None&&partner.timer==19,"land trade expired timer reads explicit process service delay before searching building registry");
     trading.trade->dispatchDelay.reset();partner.timer=0;
     need(originalBuildingTradeStep(trading)==OriginalBuildingUpdateBlocker::None&&partner.timer==4,"trade timer expiry uses the 5DBC60 land delay when no service value was supplied");
+    {
+        auto city=std::make_unique<OriginalBuildingUpdateContext>(trading);
+        auto canal=field(83);canal.inputs.alive=1;canal.inputs.model=0;canal.inputs.identity=7;
+        city->buildings->emplace(7,canal.building);city->buildingInputs->emplace(7,canal.inputs);
+        city->monumentDefinitions.emplace();city->monumentDefinitions->emplace(83,std::vector<int8_t>{9});
+        city->monumentRegistry=std::vector<OriginalBuildingMonumentRecord>{{7,83,1,0,7,0,0}};
+        need(originalBuildingTradeStep(*city)==OriginalBuildingUpdateBlocker::None,
+             "the trade pass ends without a completion notice for an unfinished canal");
+        OriginalScenarioGoal goal{OriginalScenarioGoal::Kind::Monument,83,1,1};
+        bool satisfied=true;
+        need(originalBuildingMonumentGoalResult(*city,goal,satisfied,6)==OriginalBuildingUpdateBlocker::MonumentConstruction,
+             "a waiting queue for a different main cannot decide the canal goal");
+        need(originalBuildingMonumentGoalResult(*city,goal,satisfied,7)==OriginalBuildingUpdateBlocker::None &&
+             !satisfied && goal.current==0,"the queued phase-zero canal clears the saved goal flag");
+        city->monumentRegistry->at(0).phase=1;
+        need(originalBuildingMonumentGoalResult(*city,goal,satisfied,7)==OriginalBuildingUpdateBlocker::MonumentConstruction,
+             "construction progress invalidates the initial waiting-site goal premise");
+        city->monumentRegistry->at(0).phase=4;
+        need(originalBuildingTradeStep(*city)==OriginalBuildingUpdateBlocker::Trade,
+             "a finished state-one canal still requires the completion callback");
+        city->buildingInputs->at(7).alive=3;
+        need(originalBuildingTradeStep(*city)==OriginalBuildingUpdateBlocker::None,
+             "the monument completion notification examines only state one");
+    }
     std::vector<uint8_t> tradeBytes(13000);tradeBytes[0]=7;tradeBytes[11091]=9;tradeBytes[11093]=8;tradeBytes[11095]=7;tradeBytes[11097]=6;tradeBytes[11090]=99;
     need(originalBuildingSavedTradeContext(tradeBytes,12287,trading)&&trading.trade->counters==std::array<int16_t,4>{9,8,7,6},"nested Population7 trade shorts use four literal offsets and skip neighboring byte");
     tradeBytes[0]=6;need(!originalBuildingSavedTradeContext(tradeBytes,12287,trading),"trade globals reject wrong nested Population version");
@@ -992,6 +1028,26 @@ void authored(){
             "an output-only Hunter preserves its availability byte even when stored output is nonzero");
         production.primaryResource=18;need(originalBuildingAvailabilityStep(availability)==OriginalBuildingUpdateBlocker::None&&availability.buildingInputs->at(7).available==1,
             "an input resource invokes the road availability check even when its input stock is zero");}
+    {
+        auto city=std::make_unique<OriginalBuildingUpdateContext>(cropContext);
+        city->buildings->clear();city->buildingInputs->clear();
+        city->monumentDefinitions.emplace();city->monumentDefinitions->emplace(83,std::vector<int8_t>{9,9});
+        city->poolHookRoadAccess.emplace();
+        for(size_t ordinal=0;ordinal<2;++ordinal){
+            const auto slot=7+ordinal;auto part=field(83);
+            part.building.slot=slot;part.building.size=4;part.inputs.identity=slot;
+            part.inputs.alive=1;part.inputs.model=int16_t(ordinal);
+            city->buildings->emplace(slot,part.building);city->buildingInputs->emplace(slot,part.inputs);
+            (*city->poolHookRoadAccess)[slot].selected=false;
+        }
+        need(originalBuildingCanalHasRoad(*city,7)==false,"all canal parts lack an adjacent road");
+        city->poolHookRoadAccess->at(8).selected=true;
+        need(originalBuildingCanalHasRoad(*city,7)==true,"a road at a secondary part serves the main canal");
+        city->buildingInputs->at(8).model=0;
+        need(!originalBuildingCanalHasRoad(*city,7),"duplicate part ordinal cannot stand in for the adjoining canal part");
+        city->buildingInputs->at(8).model=1;city->poolHookRoadAccess->erase(8);
+        need(!originalBuildingCanalHasRoad(*city,7),"missing road observation cannot be counted as an inaccessible part");
+    }
     auto heap_cropBayContext=std::make_unique<OriginalBuildingUpdateContext>(cropContext); auto& cropBayContext=*heap_cropBayContext;cropBayContext.buildings->clear();cropBayContext.buildingInputs->clear();auto multi=hold;multi.building.type=193;multi.inputs.cropWorkers=std::array<int32_t,2>{5,2};multi.inputs.cropBays.emplace();
     for(auto& bay:*multi.inputs.cropBays)bay={1,99,400};cropBayContext.buildings->emplace(7,multi.building);cropBayContext.buildingInputs->emplace(7,multi.inputs);cropBayContext.employmentModel=OriginalBuildingEmployment{{193,8}};
     need(originalBuildingCropDispatch(multi,cropBayContext,100)==OriginalBuildingUpdateBlocker::None,"all five crop bays below100 close without cart allocation");

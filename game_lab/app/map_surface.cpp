@@ -21,7 +21,7 @@ void bindSentimentTaxTable(const ResourceRoot& root,OriginalCombinedState& city)
 }
 // 564880 opens Model\Mon_*_subs.txt through the case-insensitive Windows file
 // system, so a differently cased installed name is the same file.
-std::optional<OriginalMonumentPartDefinitions> loadMonumentDefinitions(const ResourceRoot& root){
+std::optional<OriginalMonumentPartDefinitions> loadMonumentDefinitions(const ResourceRoot& root,std::optional<size_t>& canalParts){
     const auto anchor=root.resolve("Model/EmperorBuildingModels.txt");
     const auto lower=[](std::string s){for(auto& ch:s)ch=char(std::tolower(static_cast<unsigned char>(ch)));return s;};
     return originalMonumentDefinitions([&](const std::string& name)->std::optional<std::string>{
@@ -30,7 +30,20 @@ std::optional<OriginalMonumentPartDefinitions> loadMonumentDefinitions(const Res
             for(std::filesystem::directory_iterator it(std::filesystem::path(anchor).parent_path(),error),end;!error&&it!=end;it.increment(error))
                 if(lower(it->path().filename().string())==lower(name)){path=root.resolve("Model/"+it->path().filename().string());break;}
         std::vector<uint8_t> bytes;if(!detail::readFile(path,1048576,bytes))return std::nullopt;
-        return std::string(bytes.begin(),bytes.end());});
+        std::string text(bytes.begin(),bytes.end());
+        if(name=="Mon_Grand_Canal_subs.txt")canalParts=originalCanalInitialPlan(text);
+        return text;});
+}
+void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,const OriginalBuildingProfile& profile,
+    std::optional<OriginalMonumentPartDefinitions> definitions,std::optional<size_t> canalParts){
+    city.buildingContext->monumentDefinitions=std::move(definitions);
+    if(!canalParts || !profile.liveTypeCounts.count(83))return;
+    for(const auto& entry:profile.liveTypeCounts)
+        if(!originalCanalWaitingBuildingType(entry.first))return;
+    city.canalWork.emplace().plannedParts=*canalParts;
+    std::vector<uint8_t> script;
+    if(detail::readFile(root.resolve("Model/SB_CANAL.txt"),1048576,script))
+        city.canalWork->phaseZeroDurations=originalCanalPhaseZeroDurations(std::string(script.begin(),script.end()));
 }
 bool normalizeVacantHouses(OriginalCombinedState& combined,OriginalFigureUpdateContext& initial,
     OriginalBuildingScene& scene,std::vector<size_t>& slots){
@@ -193,7 +206,8 @@ bool AppMapSurface::selectPostLoadTimeline(const OriginalSaveResult& save,const 
     clear();
     std::map<uint32_t,SG3Archive> owned;std::map<uint32_t,const SG3Archive*> refs;
     OriginalFigureUpdateContext initial;OriginalBuildingEmployment employment;std::string buildingText;
-    auto definitions=loadMonumentDefinitions(root_);
+    std::optional<size_t> canalParts;
+    auto definitions=loadMonumentDefinitions(root_,canalParts);
     if(!preparePostLoadInputs(save,payload,owned,refs,initial,employment,buildingText,definitions?&*definitions:nullptr))return false;
     const auto& figures=*save.layers.figures;const auto& ground=*save.layers.ground;
     std::optional<OriginalCombinedState> combined;
@@ -208,8 +222,11 @@ bool AppMapSurface::selectPostLoadTimeline(const OriginalSaveResult& save,const 
         if(!originalCombinedBindBuildingServices(*combined,save.buildings,figures,payload,save.terrainOffset,save.sizeOffset,
             ground,*savedBuildings_,archives_.at(2).index,archives_.at(3).index,buildingText,originalBuildingSpeechCounts(speechBytes))){
             clear();error_="combined saved city services";return false;}
+        initial.buildings=combined->figures.buildings;
         normalizeVacantHouseServices(*combined,vacantHouses);
-        bindSentimentTaxTable(root_,*combined);combined->buildingContext->monumentDefinitions=std::move(definitions);}
+        bindSentimentTaxTable(root_,*combined);
+        bindSavedMonuments(root_,*combined,save.buildings,std::move(definitions),canalParts);
+    }
     const auto timeline=originalSceneTimeline(initial,refs,*savedBuildings_,archives_.at(2).index,&employment,previousAdmission,clocks,suppliedFrames,combined?&*combined:nullptr);
     if(!timeline.complete||!installOriginalSceneTimeline(*savedBuildings_,save.terrain,figures,refs,save.buildings,archives_.at(2).index,timeline,&archives_.at(3).index)){
         clear();error_="post-load timeline: "+timeline.refusal+" (update "+std::to_string(timeline.refusedUpdate)+")";return false;}
@@ -418,7 +435,8 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
     auto playback=std::make_unique<Playback>();
     playback->recordReplay=recordReplay;
     std::string buildingText;
-    auto definitions=loadMonumentDefinitions(root_);
+    std::optional<size_t> canalParts;
+    auto definitions=loadMonumentDefinitions(root_,canalParts);
     if(!preparePostLoadInputs(save,payload,playback->archives,playback->refs,playback->initial,playback->employment,buildingText,definitions?&*definitions:nullptr,loadGroundHypothesis)){
         error_="SAV 城市时序输入不完整；播放未准备";return false;}
     if(!savedBuildings_||save.status!=OriginalSaveStatus::LoadedSnapshot){error_="SAV 快照场景不可用";return false;}
@@ -439,9 +457,10 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
     if(!originalCombinedBindBuildingServices(*combined,save.buildings,figures,payload,save.terrainOffset,save.sizeOffset,
         ground,*savedBuildings_,archives_.at(2).index,archives_.at(3).index,buildingText,originalBuildingSpeechCounts(speechBytes))){
         error_="combined saved city services";return false;}
+    playback->initial.buildings=combined->figures.buildings;
     normalizeVacantHouseServices(*combined,vacantHouses);
     bindSentimentTaxTable(root_,*combined);
-    combined->buildingContext->monumentDefinitions=std::move(definitions);
+    bindSavedMonuments(root_,*combined,save.buildings,std::move(definitions),canalParts);
     if(!combined->scenarioMessages){error_="app_scenario_messages_required";return false;}
     const auto notifications=AppCityNotifications::fromSaved(*combined->scenarioMessages);
     if(!notifications){error_="app_saved_notifications_invalid";return false;}

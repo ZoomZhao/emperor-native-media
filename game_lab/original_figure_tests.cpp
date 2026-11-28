@@ -222,6 +222,106 @@ void combinedAuthored(){
         need(originalCombinedAfterFigures(parts,order)=="post_figure_registry_live_fields_required",
              "a missing source row still refuses when its live fields are needed");
     }
+    {
+        OriginalBuildingUpdateInputs house;house.alive=1;house.roadX=12;house.roadY=15;house.distance=8;
+        int16_t misses=3;
+        need(originalCombinedVacantHouseRoadMiss(house,misses)&&misses==4&&house.alive==1&&
+             !house.distance&&!house.roadX&&!house.roadY,"fourth road miss clears vacant house access");
+        need(originalCombinedVacantHouseRoadMiss(house,misses)&&misses==5&&house.alive==2,
+             "fifth road miss marks an empty house for removal");
+        house.residents=2;misses=4;house.alive=1;
+        need(!originalCombinedVacantHouseRoadMiss(house,misses)&&misses==4&&house.alive==1,
+             "occupied house departure needs its own service before any writes");
+    }
+    {
+        auto state=countdown.buildings.at(8).state;auto& b=state.building;
+        b.type=3;b.slot=8;b.size=2;b.x=b.y=5;b.imageInputs.emplace();
+        const size_t origin=5+5*228;b.imageInputs->gridIndex=uint32_t(origin);
+        state.inputs.alive=2;state.inputs.residents=0;state.roadFailureCount=5;
+        OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        c.activeSide=112;c.cropBase=0;c.disasters.emplace();c.houses.emplace();(*c.houses)[8]={};
+        auto& growth=c.resourceGrowth.emplace();growth.imageBases[0x602]=0xc010;
+        auto& surface=growth.surface;
+        for(auto* grid:{&surface.terrain,&surface.image,&surface.feature})grid->resize(51984);
+        for(auto* grid:{&surface.draw,&surface.subTile,&surface.randomByte,&surface.gF05160,&surface.gEAC3F0,
+            &surface.roadDistance,&surface.fertility,&surface.gBEBF3A,&surface.gBF8A4A})grid->resize(51984);
+        const std::array<size_t,4> cells{origin,origin+1,origin+228,origin+229};
+        growth.owners.resize(51984);
+        for(auto cell:cells){surface.terrain[cell]=0x88;surface.randomByte[cell]=8;surface.subTile[cell]=0x21;growth.owners[cell]=8;}
+        c.terrain=surface.terrain;c.terrainOwners=growth.owners;c.movement.emplace().cells.resize(51984);
+        c.irrigation.emplace().owners=growth.owners;c.irrigation->image.resize(51984);
+        c.terrainOwners->at(cells.back())=9;
+        need(originalCombinedRemoveVacantFarmHouse(state,c)==OriginalBuildingUpdateBlocker::UnclosedPhase &&
+            state.inputs.alive==2 && surface.terrain[origin]==0x88 && c.houses->count(8),
+            "a conflicting final owner preserves the whole vacant house");
+        c.terrainOwners->at(cells.back())=8;
+        need(originalCombinedRemoveVacantFarmHouse(state,c)==OriginalBuildingUpdateBlocker::None &&
+            state.inputs.alive==0 && !c.houses->count(8) && c.disasters->destroyedBuildings==std::vector<size_t>{8} &&
+            std::all_of(cells.begin(),cells.end(),[&](size_t n){return surface.terrain[n]==0x80 &&
+                surface.draw[n]==0x40 && surface.subTile[n]==0x20 && surface.image[n]==0xc018 &&
+                c.terrainOwners->at(n)==0 && c.movement->cells[n]==0x10;}),
+            "phase 40 clears each owned farm tile and retires the vacant house");
+    }
+    {
+        const std::string row="{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,24,5,4,4,4,4}";
+        const auto durations=originalCanalPhaseZeroDurations("; Phase 0\n{2}(@)\n"+row+"\n"+row+"\n{0}(@)");
+        need(durations && *durations==std::array<int,2>{10,4} &&
+             !originalCanalPhaseZeroDurations("{2}(@)\n"+row),"phase duration sums each row, halving individual durations for the bonus");
+        need(originalCanalInitialPlan("<0,0,0,0,1,0,1,>\n<1,0,0,0,1,1,2,>")==2 &&
+             !originalCanalInitialPlan("<0,1,0,0,1,0,1,>") && !originalCanalInitialPlan("<0,0,0,0,99999,0,1,>"),
+             "only a complete phase-zero ungrouped canal interval enters the waiting queue");
+        auto site=countdown;site.buildings.clear();site.process.wildlifeCounter=30;
+        auto& c=*site.buildingContext;c.statistics.emplace();c.statistics->religionBonusEnabled=false;
+        c.monumentDefinitions.emplace();(*c.monumentDefinitions)[83]={9,9};
+        c.monumentRegistry=std::vector<OriginalBuildingMonumentRecord>{{1,83,1,0,1,0,0},{2,83,1,1,2,0,0}};
+        site.canalWork.emplace().plannedParts=2;
+        for(const auto& part:*c.monumentRegistry){
+            auto b=countdown.buildings.at(8);b.state.building.type=83;b.state.building.slot=part.slot;
+            b.state.inputs.model=part.part;b.state.inputs.identity=part.slot;
+            site.buildings.emplace(part.slot,std::move(b));
+        }
+        need(originalCombinedAfterFigures(site,order).empty() && site.canalWork->waitingParts==std::vector<size_t>({1,2}) &&
+             site.canalWork->profile.field0x10==2 && site.process.wildlifePeriod==50,
+             "due canal scan queues both parts in model order and selects the work period");
+        site.process.wildlifeCounter=50;c.statistics->religionBonusEnabled=true;c.statistics->religionBonus=3;
+        need(originalCombinedAfterFigures(site,order).empty() && site.canalWork->waitingParts==std::vector<size_t>({1,2}) &&
+             site.canalWork->profile.field0x10==4,"a repeat scan preserves pending jobs and refreshes the doubled profile");
+        auto camp=site.buildings.at(1);
+        camp.state.building.type=233;
+        site.buildings.emplace(3,camp);
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),
+             "a newly placed camp invalidates the waiting premise before the next registry scan");
+        auto& campInputs=site.buildings.at(3).state.inputs;
+        campInputs.identity=3;campInputs.enabled=1;campInputs.laborDisabled=0;campInputs.supplierStatus=0;
+        c.employmentModel.emplace();(*c.employmentModel)[233]=35;
+        campInputs.workers=17;
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"below half staffing the camp cannot take any queued part");
+        auto house=camp;
+        house.state.building.type=3;house.state.building.slot=4;house.state.inputs.identity=4;
+        site.buildings.emplace(4,std::move(house));site.postFigureRegistry[4]={3,0,1};
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"a shelter cannot supply a canal worker");
+        campInputs.workers=18;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the first eligible worker requires the dispatch path");
+        campInputs.workers=20;campInputs.supplierStatus=1;
+        auto& assigned=site.figures.figures[9];
+        assigned.slot=9;assigned.alive=1;assigned.type=10;assigned.action=14;assigned.subtype=102;
+        assigned.owner=3;assigned.delivery=2;
+        auto& claimed=(*site.figures.buildings)[2];
+        claimed.type=83;claimed.canalPartWorker=9;
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"a staffed camp at its one-worker limit preserves the claimed part");
+        claimed.canalPartWorker=8;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a working figure requires the reciprocal part claim");
+        claimed.canalPartWorker=9;campInputs.workers=25;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a second worker becomes available above seventy percent staffing");
+        site.figures.figures.erase(9);
+        site.buildings.erase(3);
+        site.buildings.at(1).state.inputs.identity=3;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),
+             "a replaced site cannot supply the pending main to the monthly goal");
+        site.buildings.at(1).state.inputs.identity=1;
+        site.process.wildlifeCounter=50;site.postFigureRegistry[3]={233,0,1};
+        need(originalCombinedAfterFigures(site,order)=="refused_unported_56c880","a live worker camp requires dispatch");
+    }
     scan=countdown;scan.process.wildlifePause.reset();
     need(originalCombinedAfterFigures(scan,order)=="refused_missing_session_input",
         "combined post figure process bytes have no library fallback");
@@ -854,6 +954,43 @@ void authored(){
         auto group=archive;group.numImages=200;group.sprites.resize(200);group.imageIndex.fill(1);
         group.sprites[0].animationSpriteCount=12;group.imageIndex[20]=101;
         const std::map<uint32_t,const SG3Archive*> supplied{{38,&group}};
+        {
+            auto worker=one;worker.type=10;worker.subtype=102;worker.action=13;worker.owner=3;worker.delivery=8;
+            worker.route=1;worker.progress=9;worker.direction=2;worker.x=4;worker.y=4;
+            worker.cell=916;worker.destinationX=5;worker.destinationY=4;worker.frame=2;
+            auto ctx=std::make_unique<OriginalFigureUpdateContext>();ctx->figures[worker.slot]=worker;ctx->cropBase=0;
+            ctx->modelSpeeds[10]=6;ctx->models[10][15]=24;ctx->terrain.assign(51984,0);ctx->cellHeads.assign(51984,0);
+            ctx->cellHeads[worker.cell]=worker.slot;ctx->buildings.emplace();
+            auto& camp=ctx->buildings->operator[](3);camp.type=233;camp.alive=1;
+            auto& part=ctx->buildings->operator[](8);part.type=83;part.alive=1;part.canalPartWorker=0;
+            const auto arrived=originalFigureFirstUpdate(worker,supplied,ctx.get());
+            need(arrived.state&&arrived.state->action==14&&arrived.state->x==5&&arrived.state->frame==3&&
+                arrived.state->roamLimit==2304&&arrived.buildings&&arrived.buildings->at(8).canalPartWorker==int(worker.slot)&&
+                part.canalPartWorker==0,"the arriving canal laborer claims its part and selects the work animation");
+            ctx->terrain[917]=0x10000088;ctx->elevation.assign(51984,0);ctx->buildingOwners.assign(51984,0);
+            ctx->buildingOwners[917]=8;part.canalConstruction.emplace().crossingHeight=7;
+            const auto elevated=originalFigureFirstUpdate(worker,supplied,ctx.get());
+            need(elevated.state && elevated.state->state85==19 && elevated.state->height==7 &&
+                 elevated.state->cartStyle==7,"crossing a canal part reads its own height before decrementing the transition timer");
+            auto working=*arrived.state;
+            part.canalPartWorker=int32_t(worker.slot);part.canalConstruction.emplace();
+            ctx->canalWorkDuration=10;
+            auto workTick=originalFigureFirstUpdate(working,supplied,ctx.get());
+            need(workTick.state && workTick.state->hidden && workTick.state->action==14 &&
+                 workTick.buildings->at(8).canalConstruction->animationTick==1 &&
+                 workTick.buildings->at(8).canalConstruction->workTicks==1,
+                 "the assigned phase-zero worker advances both construction counters");
+            part.canalConstruction->workTicks=9;
+            need(!originalFigureFirstUpdate(working,supplied,ctx.get()).state &&
+                 part.canalConstruction->animationTick==0,"phase completion withholds the candidate until the phase change is bound");
+            part.canalPartWorker.reset();
+            need(!originalFigureFirstUpdate(worker,supplied,ctx.get()).state&&ctx->cellHeads[worker.cell]==worker.slot,
+                "missing canal part data withholds the arrival and its cell crossing");
+            worker.action=12;worker.progress=2;worker.destinationX=9;
+            const auto walking=originalFigureFirstUpdate(worker,supplied,ctx.get());
+            need(walking.state&&walking.state->action==12&&walking.state->progress==3&&!walking.state->drawClass,
+                "a canal laborer advances its approach route before the assignment callback");
+        }
         auto input11=originalFigureImageInputs(unknown);input11.frame=2;input11.direction=7;input11.subtype=0;
         need(originalFigurePostLoadImages(8,input11,supplied).images==std::make_pair((38u<<14)+23,0u),
             "type11 callback uses fixed4C13 even with subtype0, frame times8 plus raw direction");
@@ -873,6 +1010,10 @@ void authored(){
             "post-load callback pool excludes slot0 and slots beyond1999");
         input.alive=0;need(!originalFigurePostLoadImages(4,input).images,"dead slots do not reach live callback pass");
         input.alive=2;need(originalFigurePostLoadImages(4,input).images.has_value(),"post-load live gate is nonzero, not state1 only");
+        input.type=10;input.action=13;input.subtype=102;
+        const auto laborer=originalFigurePostLoadImages(1982,input);
+        need(laborer.callbackVA==0x4d6cf0&&laborer.images==std::make_pair(0u,0u),
+            "a live canal laborer clears both image words on load through its table callback");
         input.type=12;need(!originalFigurePostLoadImages(4,input).images&&
             originalFigurePostLoadImages(4,input).status==OriginalFigurePostLoadStatus::TypeUnspecified,
             "uncited type does not inherit clearing from neighbouring callback entries");

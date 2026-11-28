@@ -259,6 +259,13 @@ void animationAuthored(const std::filesystem::path& temp){
     need(!originalBuildingAnimationEnabled(f,nullptr),"library takes employment explicitly");
     auto officer=f;officer.type=124;employment[124]=5;officer.animationInputs->laborDisabled=1;officer.animationInputs->workers=0;
     need(originalBuildingAnimationEnabled(officer,&employment)==true,"nonindustrial zero-required branch does not manufacture a percentage gate");
+    auto camp=officer;camp.type=233;auto campLabor=employment;campLabor[233]=35;
+    camp.animationInputs->workers=0;camp.animationInputs->laborDisabled=0;
+    need(originalBuildingAnimationEnabled(camp,&campLabor)==false,"a camp with a positive staffing requirement waits for its first worker");
+    camp.animationInputs->workers=1;
+    need(originalBuildingAnimationEnabled(camp,&campLabor)==true,"a partially staffed camp may animate");
+    camp.animationInputs->workers=0;camp.animationInputs->laborDisabled=1;
+    need(originalBuildingAnimationEnabled(camp,&campLabor)==true,"a camp with labor disabled skips the required-worker check");
     const auto composed=composeOriginalBuildingScene(t,profile({f}),a,0,&employment);
     need(composed.animationCandidates==1&&composed.animationEnabled==1&&composed.animationSelected==1&&composed.animationInvalid==0&&composed.overlays.size()==1,"enabled animation creates one generic overlay at explicit tick zero");
     const auto& o=composed.overlays.front();

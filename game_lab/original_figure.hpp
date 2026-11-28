@@ -315,6 +315,9 @@ struct OriginalFigureSpawnServices {
 struct OriginalFigureHunterLink {uint8_t alive=0,enabled=0;int16_t workers=0;};
 struct OriginalFigureBuildingLink {
     uint16_t type=0;uint8_t alive=0;int16_t worker=0;uint8_t accepting=0;
+    struct CanalConstruction {int32_t phase=0,animationTick=0,workTicks=0;uint8_t crossingHeight=0;};
+    std::optional<CanalConstruction> canalConstruction;
+    std::optional<int32_t> canalPartWorker; // 561EA2 reads embedded +18, the sixth serialized dword.
     int16_t primaryFigure=0,stallSupplier=0;uint8_t destinationEnabled=0; // common+30, wire43
     int16_t serviceCount=0;
     std::array<int16_t,8> cargoFigures{};
@@ -421,6 +424,16 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
         link.residents=detail::i16(data.data()+at+27);link.freeSlots=detail::i16(data.data()+at+29);link.houseModel=detail::i16(data.data()+at+18);
         const auto risk=detail::u32(data.data()+at+125);link.watchRisk=int32_t(risk>INT32_MAX?int64_t(risk)-4294967296LL:risk);
         const size_t tail=at+182;
+        if(type==83){
+            if(data.size()-tail<4)return std::nullopt;
+            const auto length=originalBuildingMonumentTailBytes(detail::u16(data.data()+tail+2));
+            if(!length || *length>data.size()-tail)return std::nullopt;
+            link.canalPartWorker=int32_t(detail::u32(data.data()+tail+24));
+            const auto workOffset=*length-(detail::u16(data.data()+tail+2)==10?5:4);
+            link.canalConstruction=OriginalFigureBuildingLink::CanalConstruction{
+                int32_t(detail::u32(data.data()+tail+8)),int32_t(detail::u32(data.data()+tail+28)),
+                int32_t(detail::u32(data.data()+tail+workOffset)),data[tail+88]};
+        }
         if((type==0xd3||type==0xd6||type==0x21)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
             link.delegatedCount=data[tail+92];
         for(const auto& footprint:buildings.footprints)if(footprint.slot==b.first&&footprint.imageInputs&&footprint.imageInputs->compartments)

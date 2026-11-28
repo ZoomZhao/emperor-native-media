@@ -408,7 +408,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 case 62:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
                 // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
                 // 426DBB with the relative offset unchanged.
-                case 83:case 94:case 207:case 211:case 214:resolved=true;break;default:break;}}
+                case 83:case 94:case 207:case 211:case 214:case 233:resolved=true;break;default:break;}}
             // HYPOTHESIS(saved-ruin-road-identity): use the same unchanged
             // neighbor probe already used for newly created ruins.
             if(c.savedRuinRoadIdentity&&c.ownerTypes&&owner<4000&&c.ownerTypes->at(owner)==161)resolved=true;
@@ -446,8 +446,8 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
         if(c.terrain[size_t(cell)]&8){
             if(!c.ownerTypes||c.owners.size()!=51984||c.owners[size_t(cell)]>=4000)return std::nullopt;
             const auto type=c.ownerTypes->at(c.owners[size_t(cell)]);
-            //Individually verified E4=416A60(false),190=426D30(false)
-            //for these types;562F70's76..268 table is false for this domain.
+            if(originalBuildingMonument(type))continue; // 4BA787 skips every 562F70 part.
+            // Other ordinary neighbours below have E4=416A60 and 190=426D30.
             if(type==71){ // 48D910 -> parent 544EA0 -> 542350, nearest entrance.
                 if(!(c.terrain[size_t(cell)]&0x40)){const auto it=c.stallMarketEntrances.find(c.owners[size_t(cell)]);
                     if(it==c.stallMarketEntrances.end())return std::nullopt;const auto& entrances=it->second;
@@ -456,7 +456,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
             }else switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 53:case 54:case 58:
             case 62:case 66:case 67:case 72:case 124:case 126:case 127:case 192:case 193:case 194:case 196:
-            case 207:case 211:case 214:case 231:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
+            case 94:case 207:case 211:case 214:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
         const auto found=std::find(c.rankedNetworks.begin(),c.rankedNetworks.end(),c.networks[size_t(cell)]);
         const int rank=found==c.rankedNetworks.end()?11:int(found-c.rankedNetworks.begin());
@@ -1329,7 +1329,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
     if(type==194||type==196){if(!i.industry)return OriginalBuildingUpdateBlocker::InvalidState;
         if(*c.monthPart==0&&*c.month==(type==194?8u:10u))originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));
         return OriginalBuildingUpdateBlocker::None;}
-    if(type==126||type==231||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; //428F00
+    if(type==83||type==94||type==126||type==231||type==233||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
     if(type>=2&&type<=10)return OriginalBuildingUpdateBlocker::None; //519D60->518D90 false BEFORE road query
     unsigned figureType=0;
     switch(type){case 72:figureType=28;break;case 124:figureType=39;break;case 127:figureType=29;break;
@@ -1829,6 +1829,24 @@ inline bool originalBuildingSavedTradeContext(const std::vector<uint8_t>& data,s
     for(unsigned n=0;n<4;++n)c.trade->counters[n]=detail::i16(data.data()+p+11091+2*n);
     return true;
 }
+inline std::optional<int32_t> originalMonumentConstructionPercent(
+    const std::vector<OriginalBuildingMonumentRecord>&,const OriginalMonumentPartDefinitions*,int64_t);
+
+inline std::optional<std::vector<OriginalBuildingMonumentRecord>> originalBuildingLiveMonuments(
+    const OriginalBuildingUpdateContext& c){
+    if(!c.monumentRegistry || !c.buildings || !c.buildingInputs)return std::nullopt;
+    auto parts=*c.monumentRegistry;
+    for(auto& part:parts){
+        const auto row=c.buildingInputs->find(part.slot);
+        if(row==c.buildingInputs->end())continue;
+        const auto building=c.buildings->find(part.slot);
+        if(building==c.buildings->end())return std::nullopt;
+        const auto& input=row->second;
+        const bool same=building->second.type==part.type&&input.identity==part.identity&&input.model==part.part;
+        part.state=same?input.alive:0;
+    }
+    return parts;
+}
 //5DBCC0:eligibility441690->441640/440470,resource classification
 //443E20/443E50->441590,then the first vacant reciprocal trader slot.
 //Positive creation remains an explicit refusal until its complete constructor
@@ -1886,9 +1904,21 @@ inline OriginalBuildingUpdateBlocker originalBuildingTradeStep(OriginalBuildingU
         }
     }
 tradersDone:
-    //4B02A0's562F70 predicate is a literal type switch,not an empty-pool premise.
-    for(const auto& b:*c.buildings){const auto type=b.second.type;
-        if((type>=76&&type<=86)||type==92||type==93||(type>=253&&type<=268))return OriginalBuildingUpdateBlocker::Trade;}
+    // 4B02A0 scans state-one monument heads and only publishes the
+    // completion notice and reward when 565410 reaches 100 percent.
+    for(const auto& entry:*c.buildings){
+        if(!originalBuildingMonument(entry.second.type))continue;
+        const auto input=c.buildingInputs->find(entry.first);
+        if(input==c.buildingInputs->end())return OriginalBuildingUpdateBlocker::Trade;
+        if(input->second.alive!=1 || input->second.model!=0)continue;
+        const auto parts=originalBuildingLiveMonuments(c);
+        if(!parts || !c.monumentDefinitions || input->second.identity!=entry.first ||
+           std::none_of(parts->begin(),parts->end(),[&](const auto& row){
+               return row.slot==entry.first && row.state==1 && row.part==0;
+           }))return OriginalBuildingUpdateBlocker::Trade;
+        const auto percent=originalMonumentConstructionPercent(*parts,&*c.monumentDefinitions,entry.first);
+        if(!percent || *percent>=100)return OriginalBuildingUpdateBlocker::Trade;
+    }
     ++t.calls;return OriginalBuildingUpdateBlocker::None;
 }
 //4AF230 resets all269 type rows and30 resource rows,then ordered+9C.
@@ -2116,7 +2146,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
                 c.houses->erase(s.building.slot);}
             i.alive=0;return OriginalBuildingUpdateBlocker::None;}
         return OriginalBuildingUpdateBlocker::UnclosedPhase;}
-    if(type==161&&c.disasters){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;} //4E1C20
+    // 428C40: live canal and marker +B8 returns false; +A0 is 4E1C20 (ret).
+    if(type==83||type==94||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(originalBuildingIsHouse(type)&&i.houseInUse){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(type==72||type==124||type==127){
         if(!c.buildingModels||!c.buildingModels->count(type)||!i.modelDesirability||!i.modelUpgrade)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -3000,20 +3031,14 @@ inline std::optional<int32_t> originalMonumentConstructionPercent(const std::vec
 // fails. HYPOTHESIS(monument-complete-static): no producer the port lacks
 // lowers a complete monument before the check, so it publishes. A partial
 // candidate requires construction updates: 571115 writes the part phase at +8.
-inline OriginalBuildingUpdateBlocker originalBuildingMonumentGoalResult(const OriginalBuildingUpdateContext& c,OriginalScenarioGoal& goal,bool& satisfied){
+inline OriginalBuildingUpdateBlocker originalBuildingMonumentGoalResult(const OriginalBuildingUpdateContext& c,OriginalScenarioGoal& goal,bool& satisfied,
+    std::optional<uint32_t> waitingCanalMain=std::nullopt){
     if(goal.kind!=OriginalScenarioGoal::Kind::Monument||!c.monumentRegistry||!c.buildings||!c.buildingInputs)return OriginalBuildingUpdateBlocker::MissingContext;
     const auto matches=[&](int32_t type){return originalBuildingMonument(type)&&
         (type==goal.selector||((goal.selector==0x55||goal.selector==0x56)&&type>=0xfd&&type<=0x10c));};
-    auto parts=*c.monumentRegistry;
-    for(auto& part:parts){
-        const auto row=c.buildingInputs->find(part.slot);
-        if(row==c.buildingInputs->end())continue;
-        const auto building=c.buildings->find(part.slot);
-        if(building==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
-        const auto& input=row->second;
-        const bool same=building->second.type==part.type&&input.identity==part.identity&&input.model==part.part;
-        part.state=same?input.alive:0;
-    }
+    const auto liveParts=originalBuildingLiveMonuments(c);
+    if(!liveParts)return OriginalBuildingUpdateBlocker::InvalidState;
+    const auto& parts=*liveParts;
     for(const auto& e:*c.buildingInputs){
         const auto found=c.buildings->find(e.first);
         if(found==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
@@ -3029,13 +3054,17 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonumentGoalResult(const Or
         const auto percent=originalMonumentConstructionPercent(parts,c.monumentDefinitions?&*c.monumentDefinitions:nullptr,int32_t(m.identity));
         if(!percent)return c.monumentDefinitions?OriginalBuildingUpdateBlocker::InvalidState:OriginalBuildingUpdateBlocker::MissingContext;
         if(*percent>=100){goal.current=1;satisfied=true;return OriginalBuildingUpdateBlocker::None;}
+        // 5604C0 continues the search after a zero percent result. The
+        // phase-zero canal service has accounted for this specific site's
+        // construction through the check while every job waits for a camp.
+        if(m.type==83 && m.slot==m.identity && waitingCanalMain==m.slot && *percent==0)continue;
         if(live(m.identity))partial=true;
     }
     if(partial)return OriginalBuildingUpdateBlocker::MonumentConstruction;
     goal.current=0;satisfied=false;return OriginalBuildingUpdateBlocker::None;
 }
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages=nullptr,
-    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr){
+    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> waitingCanalMain=std::nullopt){
     if(!c.cycleTail||!c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.monthPart||!c.month||!c.cycle)return OriginalBuildingUpdateBlocker::MonthlyCity;
     // 4AC9D3 checks this mode after the rollover prelude; its positive
     // scenario-completion path is not modeled, so refuse it on entry.
@@ -3100,7 +3129,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
                 if(goal.kind==OriginalScenarioGoal::Kind::Population){const auto satisfied=originalBuildingPopulationGoalResult(c,goal);
                     if(!satisfied)return OriginalBuildingUpdateBlocker::MissingContext;goalResult=goalResult&&*satisfied;continue;}
                 if(goal.kind==OriginalScenarioGoal::Kind::Monument){bool satisfied=false;
-                    const auto blocker=originalBuildingMonumentGoalResult(c,goal,satisfied);
+                    const auto blocker=originalBuildingMonumentGoalResult(c,goal,satisfied,waitingCanalMain);
                     if(blocker!=OriginalBuildingUpdateBlocker::None)return blocker;goalResult=goalResult&&satisfied;continue;}
                 if(goal.kind==OriginalScenarioGoal::Kind::Housing){goal.current=0;
                     for(const auto& e:*c.buildingInputs){const auto& i=e.second;const auto found=c.buildings->find(e.first);
@@ -3387,8 +3416,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingAnnualDiplomacyWithMessages
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStepWrites(OriginalBuildingUpdateContext& c,
     const std::optional<std::array<OriginalBuildingAnnualOffer,22>>& offers=std::nullopt,
     OriginalBuildingScenarioMessages* messages=nullptr,std::optional<uint8_t> responseMode=std::nullopt,
-    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr){
-    if(!c.monthPart||*c.monthPart!=1||!c.month||*c.month!=1)return originalBuildingCycleTailStepWrites(c,messages,goals,completed);
+    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> waitingCanalMain=std::nullopt){
+    if(!c.monthPart||*c.monthPart!=1||!c.month||*c.month!=1)return originalBuildingCycleTailStepWrites(c,messages,goals,completed,waitingCanalMain);
     if(!c.cycleTail||!c.cycleTail->alternateMode||*c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.cycle)
         return OriginalBuildingUpdateBlocker::MonthlyCity;
     auto& tail=*c.cycleTail;const int old=tail.smoothedHealth;
@@ -3425,13 +3454,13 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStepWrit
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStep(OriginalBuildingUpdateContext& c,
     const std::optional<std::array<OriginalBuildingAnnualOffer,22>>& offers=std::nullopt,
     OriginalBuildingScenarioMessages* messages=nullptr,std::optional<uint8_t> responseMode=std::nullopt,
-    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr){
+    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> waitingCanalMain=std::nullopt){
     auto candidate=c;std::optional<OriginalBuildingScenarioMessages> pending;
     if(messages)pending=*messages;
     std::optional<std::vector<OriginalScenarioGoal>> stagedGoals;if(goals)stagedGoals=*goals;
     bool stagedCompleted=completed&&*completed;
     const auto result=originalBuildingCycleTailWithAnnualStepWrites(candidate,offers,pending?&*pending:nullptr,responseMode,
-        stagedGoals?&*stagedGoals:nullptr,completed?&stagedCompleted:nullptr);
+        stagedGoals?&*stagedGoals:nullptr,completed?&stagedCompleted:nullptr,waitingCanalMain);
     if(result!=OriginalBuildingUpdateBlocker::None)return result;
     static_assert(std::is_nothrow_move_assignable<OriginalBuildingUpdateContext>::value,"Annual context publication must not throw");
     static_assert(std::is_nothrow_move_assignable<OriginalBuildingScenarioMessages>::value,"Annual message publication must not throw");
@@ -3485,7 +3514,7 @@ inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 59:case 126:case 231:return -1;
     case 33:case 192:case 193:case 194:case 196:return 0;
     case 35:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
-    case 72:case 124:case 127:case 207:return 3;case 211:return 5;case 214:return 6;default:return std::nullopt;}
+    case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 83:case 233:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){
     if(c.employmentCategoryOverrides)for(const auto& entry:*c.employmentCategoryOverrides)
@@ -3497,10 +3526,47 @@ inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type,const
         if(row!=c.employmentCategoryOverrides->end())return row->second< -1||row->second>9?std::nullopt:std::optional<int>(row->second);}
     return originalBuildingEmploymentCategory(type);
 }
+// 4ACF1D calls 567540 with a fresh list of road candidates. 567130
+// considers each installed part, and succeeds if 4BA6F0 finds any road.
+// HYPOTHESIS(canal-road-part-positions): for an intact sequence of SB_CANAL
+// buildings their current origins and sizes coincide with the model placement.
+// The remembered nearest part and callback scratch have no represented consumer here.
+inline std::optional<bool> originalBuildingCanalHasRoad(const OriginalBuildingUpdateContext& c,size_t main){
+    if(!c.monumentDefinitions || !c.poolHookRoadAccess || !c.buildings || !c.buildingInputs)
+        return std::nullopt;
+    const auto definition=c.monumentDefinitions->find(83);
+    if(definition==c.monumentDefinitions->end() || definition->second.empty() ||
+       main==0 || main>=4000 || definition->second.size()>4000-main)
+        return std::nullopt;
+
+    bool hasRoad=false;
+    for(size_t ordinal=0;ordinal<definition->second.size();++ordinal){
+        const size_t slot=main+ordinal;
+        const auto building=c.buildings->find(slot);
+        const auto input=c.buildingInputs->find(slot);
+        const auto road=c.poolHookRoadAccess->find(slot);
+        if(definition->second[ordinal]!=9 || building==c.buildings->end() ||
+           input==c.buildingInputs->end() || road==c.poolHookRoadAccess->end())
+            return std::nullopt;
+        const auto& part=input->second;
+        if(building->second.type!=83 || building->second.size!=4 || part.model!=int(ordinal) ||
+           part.identity!=slot || (part.alive!=1 && part.alive!=3))
+            return std::nullopt;
+        if(road->second.selected)hasRoad=true;
+    }
+    return hasRoad;
+}
 inline OriginalBuildingUpdateBlocker originalBuildingAvailabilityStep(OriginalBuildingUpdateContext& c){
     if(!originalBuildingEmploymentCategoryPolicyValid(c))return OriginalBuildingUpdateBlocker::EmploymentCategoryPolicy;
     if(!c.buildings||!c.buildingInputs||!c.terrain||!c.cropBase)return OriginalBuildingUpdateBlocker::Availability;
     for(auto& e:*c.buildingInputs){auto& i=e.second;if(i.alive!=1&&i.alive!=3)continue;const auto& b=c.buildings->at(e.first);
+        if(b.type==83&&i.model==0){
+            const auto road=originalBuildingCanalHasRoad(c,e.first);
+            if(!road)return OriginalBuildingUpdateBlocker::Availability;
+            i.operational=*road?100:0;
+            continue;
+        }
+        // Canal secondary parts and 5E markers reach +1A4=4273F0 and +1A0=427420.
         if((!originalBuildingEmploymentCategory(b.type,c)&&!(b.type==161&&c.disasters))||!b.imageInputs||b.imageInputs->gridIndex>=c.terrain->size())return OriginalBuildingUpdateBlocker::Availability;
         bool inputIndustry=false;if(b.type==33||b.type==35||b.type==43){if(!c.productionInputs)return OriginalBuildingUpdateBlocker::Availability;
             const auto p=c.productionInputs->find(e.first);if(p==c.productionInputs->end())return OriginalBuildingUpdateBlocker::Availability;
@@ -3531,12 +3597,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingEmploymentStep(OriginalBuil
         const bool enabled=type==71?link->second.entertainmentRoad&&*link->second.entertainmentRoad:i.enabled!=0;
         const bool eligible=*cat>=0&&*cat!=9&&(i.alive==1||i.alive==3)&&!i.suppression&&type!=62&&!i.parent&&
             ((*cat!=0&&*cat!=1&&*cat!=7)||!unavailable->second)&&i.operational>0&&enabled;
-        if(!eligible){if(*cat!=9)i.workers=0;continue;}
+        // Canal and marker +188 still report demand; both +18C entries
+        // are 66C960 (ret 12), so neither staffing pass writes workers.
+        const bool assignsWorkers=type!=83&&type!=94;
+        if(!eligible){if(assignsWorkers&&*cat!=9)i.workers=0;continue;}
         const auto model=c.employmentModel->find(type);if(model==c.employmentModel->end())return OriginalBuildingUpdateBlocker::Employment;
         const int required=i.laborDisabled?0:model->second;if(required<0)return OriginalBuildingUpdateBlocker::Employment;
         const bool preferred=type==58||type==124||type==127||type==207;auto& row=city.rows[unsigned(*cat)];
         row.demand=originalBuildingAdd32(row.demand,required);if(preferred)row.preferred=originalBuildingAdd32(row.preferred,required);
-        candidates.push_back({e.first,*cat,required,preferred});}
+        if(assignsWorkers)candidates.push_back({e.first,*cat,required,preferred});}
     const int oldShortage=city.shortage;const auto allocated=originalBuildingCityEmploymentStep(city);if(!allocated)return OriginalBuildingUpdateBlocker::Employment;
     city=allocated->state;if(allocated->shortageNotification)c.notificationEffects.push_back(0x548210);
     if(allocated->unemploymentNotification)c.notificationEffects.push_back(0x548270);
