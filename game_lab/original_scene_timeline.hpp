@@ -999,18 +999,22 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
            live->second.state.inputs.model!=int(i) || live->second.state.inputs.identity!=part.slot ||
            (live->second.state.inputs.alive!=1 && live->second.state.inputs.alive!=3))return false;
     }
+    int campLimit=3; // 56D50D sets this once per registry search.
     for(const auto& [id,b]:city.buildings){
         const auto& inputs=b.state.inputs;
         if(inputs.alive!=1 && inputs.alive!=3)continue;
         if(b.state.building.type==233){
             if(inputs.identity!=id)return false;
             if(!inputs.enabled)continue; // 56D578 -> virtual +78
-            // 56D590: below half staffing, the type-10 limit starts at
-            // three and loses three. Later camps can only lower it further.
+            // 56D590 reduces the same limit at each enabled camp in slot order.
             if(!inputs.supplierStatus || *inputs.supplierStatus<0 || !context.employmentModel)return false;
             const auto model=context.employmentModel->find(233);
             if(model==context.employmentModel->end() || model->second<=0)return false;
-            if(!inputs.laborDisabled && int64_t(inputs.workers)*100/model->second>=50)return false;
+            const int staffing=inputs.laborDisabled?0:int(int64_t(inputs.workers)*100/model->second);
+            if(staffing<50)campLimit-=3;
+            else if(staffing<70)campLimit-=2;
+            else if(staffing<80)--campLimit;
+            if(*inputs.supplierStatus<campLimit)return false;
             continue;
         }
         if(!originalCanalWaitingBuildingType(b.state.building.type))return false;
@@ -1028,7 +1032,17 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     }
     for(const auto& entry:city.figures.figures){
         const auto& figure=entry.second;
-        if(figure.alive && (figure.type==10 || (figure.type>=80 && figure.type<=82)))return false;
+        if(!figure.alive)continue;
+        if(figure.type>=80 && figure.type<=82)return false;
+        if(figure.type!=10)continue;
+        // HYPOTHESIS(canal-assigned-work-scan): a laborer already working on
+        // its part keeps its claim when the camp cannot dispatch another.
+        if(figure.alive!=1 || figure.subtype!=102 || figure.action!=14 || !city.figures.buildings)return false;
+        const auto part=city.figures.buildings->find(size_t(figure.delivery));
+        const auto camp=city.buildings.find(size_t(figure.owner));
+        if(part==city.figures.buildings->end() || part->second.type!=83 ||
+           part->second.canalPartWorker!=int32_t(figure.slot) || camp==city.buildings.end() ||
+           camp->second.state.building.type!=233 || camp->second.state.inputs.supplierStatus.value_or(0)<=0)return false;
     }
     return true;
 }

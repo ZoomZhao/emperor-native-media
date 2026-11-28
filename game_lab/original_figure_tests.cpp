@@ -302,6 +302,18 @@ void combinedAuthored(){
         need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"a shelter cannot supply a canal worker");
         campInputs.workers=18;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the first eligible worker requires the dispatch path");
+        campInputs.workers=20;campInputs.supplierStatus=1;
+        auto& assigned=site.figures.figures[9];
+        assigned.slot=9;assigned.alive=1;assigned.type=10;assigned.action=14;assigned.subtype=102;
+        assigned.owner=3;assigned.delivery=2;
+        auto& claimed=(*site.figures.buildings)[2];
+        claimed.type=83;claimed.canalPartWorker=9;
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"a staffed camp at its one-worker limit preserves the claimed part");
+        claimed.canalPartWorker=8;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a working figure requires the reciprocal part claim");
+        claimed.canalPartWorker=9;campInputs.workers=25;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a second worker becomes available above seventy percent staffing");
+        site.figures.figures.erase(9);
         site.buildings.erase(3);
         site.buildings.at(1).state.inputs.identity=3;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),

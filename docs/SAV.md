@@ -1846,3 +1846,21 @@ The MAP scenario supplies region, food override and road endpoints. `52C9C0` res
 `HYPOTHESIS(scenario6-terrain-span)`: when the English `Brief descriptio` marker is absent, a SAV19 Scenario6 width field S may be located at T−196866, where T is a published terrain-marker candidate. Scenario6 version 6 at S−28, equal width and height in 1..228, centered crop at S+8, embedded own version 1 and supported difficulty, and the complete existing terrain/raw-grid extent and active-crop checks are all required. A present text marker with no valid size anchor is refused. Every bounded terrain marker is checked and multiple complete candidates are refused. The normal English-marker path and container, framing, checksum and marker budgets are unchanged. This distance is observed in all six N=2000 references, zoom2 N=4000 and its next-city N=6000, but the intervening mission-description serialization has not been completely derived. Verify its variable-length cases from the serializer before treating the distance as universal. Authored markerless positive, malformed version/crop, incomplete and duplicate-profile controls cover the fallback.
 
 On the read-only zoom2 N=6000 reference the old loader returned UnsupportedAnchors; this profile loads side 112, 51,984 terrain cells, all five raw layers, valid ground inputs, 4,000 building records and 2,000 figure records. The old and new loaders give identical size offsets, terrain offsets and full-terrain digests for the six N=2000 references and zoom2 N=4000. All six native raw grids agree with an independent container decode at every cell for each of these eight references (48/48 grids). Release save-native-test passes 102 authored checks, including refusal of an explicit invalid size. The real-data save-native-metrics loads 6/6 sources with 36/36 field images, and the 100-update primary gate passes 6/6. The fidelity self-test passes. The Stage 4 repeat, probe and CPU-load checks reproduced all three published next-city SAVs, ordered inputs and sampled clocks under the original logging schema. The transition and mission-clock evidence is recorded above.
+
+
+On the staffed Qin canal reload, the first periodic scan occurs on update 31.
+The camp employs 20 out of 35 and already has one laborer working on part 11.
+The original source search reduces the type-10 limit sequentially for each
+enabled camp encountered. Below 50, 70 and 80 percent staffing the reduction
+is 3, 2 or 1 respectively. At 20/35 the effective limit for the sole camp
+is one and its current assignment fills it. The original N30 and N31
+building tables differ only in the two counters on part 11, both 29 to 30.
+The native city now closes the N31 scan on that staffed path. The independent
+N1, 5, 25, 30, 31 and 50 comparisons each match all 62,431 scored fields.
+N82 and N100 each match all 62,074. The full 33-part comparison covers
+slot, part index, stage, phase, worker, animation and work ticks plus the
+crossing height (seven fields after the slot key). A separate native run
+reaches update 210 and refuses the phase advance at 211.
+`HYPOTHESIS(canal-assigned-work-scan)` covers the process-side pending work
+model for a saturated camp with an active, reciprocally claimed worker.
+Check the original manager containers before and after both scans on reload.
