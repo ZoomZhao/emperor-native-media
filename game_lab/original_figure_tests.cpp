@@ -3187,7 +3187,10 @@ void authored(){
             const auto classes=originalCanalMode19Classes(mode19);
             need(classes&&std::equal(expected.begin(),expected.end(),classes->begin()+base),
                  "Qin mode19 classifications match isolated 5223B0 terrain cases");
-            mode19.terrain[base]=8;mode19.buildingOwners[base]=7;mode19.buildings->emplace(7,OriginalFigureBuildingLink{});
+            mode19.terrain[base]=0x1008;mode19.buildingOwners[base]=7;mode19.buildings->emplace(7,OriginalFigureBuildingLink{});
+            mode19.buildings->at(7).type=161;
+            const auto ruins=originalCanalMode19Classes(mode19);
+            need(ruins && ruins->at(base)==2,"type161 ruins take the original mode19 class2 owner branch");
             mode19.buildings->at(7).type=58;
             need(!originalCanalMode19Classes(mode19),"uncited building types withhold the mode19 grid");
         }
