@@ -208,6 +208,7 @@ bool AppMapSurface::selectPostLoadTimeline(const OriginalSaveResult& save,const 
         if(!originalCombinedBindBuildingServices(*combined,save.buildings,figures,payload,save.terrainOffset,save.sizeOffset,
             ground,*savedBuildings_,archives_.at(2).index,archives_.at(3).index,buildingText,originalBuildingSpeechCounts(speechBytes))){
             clear();error_="combined saved city services";return false;}
+        initial.buildings=combined->figures.buildings;
         normalizeVacantHouseServices(*combined,vacantHouses);
         bindSentimentTaxTable(root_,*combined);combined->buildingContext->monumentDefinitions=std::move(definitions);}
     const auto timeline=originalSceneTimeline(initial,refs,*savedBuildings_,archives_.at(2).index,&employment,previousAdmission,clocks,suppliedFrames,combined?&*combined:nullptr);
@@ -439,6 +440,7 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
     if(!originalCombinedBindBuildingServices(*combined,save.buildings,figures,payload,save.terrainOffset,save.sizeOffset,
         ground,*savedBuildings_,archives_.at(2).index,archives_.at(3).index,buildingText,originalBuildingSpeechCounts(speechBytes))){
         error_="combined saved city services";return false;}
+    playback->initial.buildings=combined->figures.buildings;
     normalizeVacantHouseServices(*combined,vacantHouses);
     bindSentimentTaxTable(root_,*combined);
     combined->buildingContext->monumentDefinitions=std::move(definitions);

@@ -327,7 +327,9 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
             const int exit=int(*c.cropBase)+c.roadEndpoints->at(2)+228*c.roadEndpoints->at(3);
             c.roadRefreshOrdinaryExit=exit>=0&&exit<51984&&distance->at(size_t(exit))!=0;}}
     for(auto& e:city.buildings){auto& b=e.second;const auto& f=b.state.building;
-        c.buildingInputs->emplace(e.first,b.state.inputs);c.buildings->emplace(e.first,f);
+        const bool loadMonument=(f.type==83||f.type==94)&&(b.state.inputs.alive==1||b.state.inputs.alive==3);
+        if(loadMonument&&!roads)return false;
+        c.buildings->emplace(e.first,f);
         if(b.state.production)c.productionInputs->emplace(e.first,*b.state.production);
         *c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(e.first));
         b.context.unavailable=originalBuildingSavedUnavailable(payload,side,b.state.inputs.output);
@@ -336,7 +338,24 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
         if(roads){const auto access=f.type==59||f.type==62||f.type==66||f.type==67?
                 originalBuildingMultipartRoadAccess(f,profile,*roads,b.state.inputs.parentSlot):
                 originalBuildingIsHouse(f.type)?originalBuildingHouseRoadAccess(f,*roads):originalBuildingRoadAccess(f,*roads);
-            if(!access)return false;c.poolRoadAccess->emplace(e.first,*access);c.poolRoadReachable->emplace(e.first,access->distance!=0);
+            if(!access)return false;
+            if(loadMonument){
+                // SAV post-load 534EBA -> 4ACFC0 -> virtual +84 = 426DF0
+                // clears road coordinates before the probe; 426DFD clears distance.
+                if(!city.figures.buildings)return false;
+                const auto found=city.figures.buildings->find(e.first);
+                if(found==city.figures.buildings->end())return false;
+                auto& input=b.state.inputs;auto& link=found->second;
+                // 4271A4 writes state one after road preparation on ordinary SAV loads.
+                link.alive=input.alive=1;
+                link.roadDistance=input.distance=originalBuildingSignedWord(access->distance);
+                link.roadX=input.roadX=access->x;link.roadY=input.roadY=access->y;
+                if(access->selected){
+                    if(!access->network)return false;
+                    link.category=input.network=*access->network;
+                }
+            }
+            c.poolRoadAccess->emplace(e.first,*access);c.poolRoadReachable->emplace(e.first,access->distance!=0);
             if(originalBuildingIsHouse(f.type)&&!originalBuildingHouseRoadAccess(f,*roads))c.roadRefreshOrdinaryExit=false;
             const auto adjacent=originalBuildingHouseRoadAccess(f,*roads,false);
             // HYPOTHESIS(crop-hold-road-exit-stable): the cached adjacent exit
@@ -346,7 +365,9 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
             if(adjacent){c.poolRoadSelected->emplace(e.first,adjacent->selected);c.poolHookRoadAccess->emplace(e.first,*adjacent);}
             if(f.type==53||f.type==54||f.type==58){if(!adjacent)return false;uint8_t status=adjacent->selected?1:0;
                 if(!status&&f.type==53){auto wider=f;wider.size=5;const auto fallback=originalBuildingHouseRoadAccess(wider,*roads,false);if(!fallback)return false;if(fallback->selected)status=2;}
-                c.storageRoadStatus->emplace(e.first,status);}}}
+                c.storageRoadStatus->emplace(e.first,status);}}
+        c.buildingInputs->emplace(e.first,b.state.inputs);
+    }
     c.resourceGrowth.emplace();auto& growth=*c.resourceGrowth;growth.surface=ground.state;growth.surface.image=scene.surface.image;
     growth.surface.subTile=scene.surface.subTile;growth.owners=ground.owner;
     for(uint16_t code:{uint16_t(0x620),uint16_t(0x624),uint16_t(0x625),uint16_t(0x627)}){size_t index=0;
