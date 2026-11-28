@@ -1110,6 +1110,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
         if((figure.action==15 || figure.action==16) && phaseOnePart && assignment!=city.canalWork->assignedJobs.end()){
             const auto camp=city.buildings.find(size_t(figure.owner));
             if(figure.alive!=1 || figure.subtype!=102 || figure.delivery<=0 ||
+               assignment->first==phaseOnePart || std::find(waiting.begin(),waiting.end(),assignment->first)==waiting.end() ||
                (figure.action==15 && assignment->first!=size_t(figure.delivery)) ||
                (figure.action==16 && figure.delivery!=figure.owner) || camp==city.buildings.end() ||
                camp->second.state.building.type!=233 || camp->second.state.inputs.supplierStatus.value_or(0)!=1)return false;
