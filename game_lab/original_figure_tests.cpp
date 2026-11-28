@@ -335,6 +335,15 @@ void combinedAuthored(){
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a returning worker must target its camp");
         assigned.action=15;assigned.delivery=2;site.canalWork->assignedJobs={{2,9}};
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the phase-one job cannot stand in for the worker's earlier assignment");
+        assigned.action=16;assigned.delivery=3;site.canalWork->assignedJobs={{1,10}};
+        auto& approaching=site.figures.figures[10];approaching.slot=10;approaching.alive=1;approaching.type=10;
+        approaching.subtype=102;approaching.action=12;approaching.owner=3;approaching.delivery=1;
+        campInputs.workers=25;campInputs.supplierStatus=2;campInputs.primaryFigure=10;
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),
+             "an overwritten job link retains one returning worker beside its new approaching worker");
+        assigned.owner=4;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
+        site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
         c.monumentRegistry->at(1).phase=0;site.canalWork->waitingPhases={{1,0},{2,0}};site.canalWork->assignedJobs.clear();
         site.figures.figures.erase(9);
         site.buildings.erase(3);
