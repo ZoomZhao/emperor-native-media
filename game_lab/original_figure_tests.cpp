@@ -542,6 +542,37 @@ void combinedAuthored(){
         redispatched.buildings.at(6).state.inputs.primaryFigure=10;
         need(originalCombinedCanalWaiting(redispatched,*redispatched.buildingContext->monumentRegistry),
              "a replacement on the earlier pending job coexists with the later job's returning worker");
+        auto independent=returningPair;auto& ic=*independent.buildingContext;
+        independent.buildings.at(6).state.inputs.workers=25;
+        independent.buildings.at(6).state.inputs.supplierStatus=1;
+        independent.buildings.at(6).state.inputs.primaryFigure=0;
+        auto& active=independent.figures.figures.at(10);active.action=13;active.delivery=5;active.route=1;
+        auto& activePart=independent.figures.buildings->at(5);activePart.canalPartWorker=0;
+        active.destinationX=activePart.x;active.destinationY=activePart.y;
+        independent.figures.services->routeOwners[1]=10;
+        independent.figures.figures.at(11)=OriginalFigure{};independent.figures.figures.at(11).slot=11;
+        auto& free=independent.figures.freeSlots;free.erase(std::remove(free.begin(),free.end(),11),free.end());free.push_back(11);
+        need(originalCanalActiveRetiredJob(independent,active,false)==1 &&
+             originalCombinedCanalWaiting(independent,*ic.monumentRegistry,true) &&
+             !originalCombinedCanalWaiting(independent,*ic.monumentRegistry),
+             "an active part and a retired pending link admit the eligible camp dispatch");
+        independent.figures.services->routeOwners[1]=12;
+        need(!originalCanalActiveRetiredJob(independent,active,false),"the active worker must own its existing route");
+        independent.figures.services->routeOwners[1]=10;
+        independent.figures.figures.at(11).alive=1;independent.figures.figures.at(11).type=19;
+        need(!originalCanalActiveRetiredJob(independent,active,false),"a reused retained slot remains unbound");
+        independent.figures.figures.at(11)=OriginalFigure{};independent.figures.figures.at(11).slot=11;
+        auto replacementState=independent;auto& next=replacementState.figures.figures.at(12);
+        next.slot=12;next.alive=1;next.type=10;next.subtype=102;next.owner=6;next.action=12;next.delivery=1;
+        replacementState.canalWork->assignedJobs.at(1)=12;
+        replacementState.buildings.at(6).state.inputs.supplierStatus=2;
+        replacementState.buildings.at(6).state.inputs.primaryFigure=12;
+        need(originalCombinedCanalWaiting(replacementState,*replacementState.buildingContext->monumentRegistry),
+             "a replaced pending link leaves the old worker's route and active part intact");
+        replacementState.figures.figures.at(10).action=14;
+        replacementState.figures.buildings->at(5).canalPartWorker=10;
+        need(originalCombinedCanalWaiting(replacementState,*replacementState.buildingContext->monumentRegistry),
+             "the independently active worker may begin construction after reassignment");
         assigned.owner=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
         site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
