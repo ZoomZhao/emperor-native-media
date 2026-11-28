@@ -1214,6 +1214,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             if(phase!=city.canalWork->waitingPhases.end() && phase->second!=0)return false;}
     }
     int campLimit=3; // 56D50D sets this once per registry search.
+    bool eligibleCamp=false;
     for(const auto& [id,b]:city.buildings){
         const auto& inputs=b.state.inputs;
         if(inputs.alive!=1 && inputs.alive!=3)continue;
@@ -1235,7 +1236,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             if(staffing<50)campLimit-=3;
             else if(staffing<70)campLimit-=2;
             else if(staffing<80)--campLimit;
-            if(*inputs.supplierStatus<campLimit && !allowEligible)return false;
+            if(*inputs.supplierStatus<campLimit){eligibleCamp=true;if(!allowEligible)return false;}
             continue;
         }
         if(!originalCanalWaitingBuildingType(b.state.building.type))return false;
@@ -1368,6 +1369,21 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             const auto live=std::find_if(city.figures.figures.begin(),city.figures.figures.end(),
                 [](const auto& entry){return entry.second.alive==1 && entry.second.type==10;});
             if(live==city.figures.figures.end() || !originalCanalRetiredAssociation(city,live->second))return false;
+        }else if(laborers==0 && !eligibleCamp && !city.canalWork->assignedJobs.empty()){
+            // HYPOTHESIS(canal-retired-idle-queue): 56D170 cannot allocate
+            // without an eligible camp; retained +50 links need not be cleared
+            // when the last worker retires. Refuse reused slots and capacity.
+            std::set<size_t> retired;
+            for(const auto& job:city.canalWork->assignedJobs){
+                const auto f=city.figures.figures.find(job.second);
+                if(!job.second || !retired.insert(job.second).second ||
+                   std::find(waiting.begin(),waiting.end(),job.first)==waiting.end() ||
+                   f==city.figures.figures.end() || f->second.alive!=0 || f->second.type!=0 ||
+                   std::count(city.figures.freeSlots.begin(),city.figures.freeSlots.end(),job.second)!=1)return false;
+            }
+            for(const auto& [id,b]:city.buildings)if(b.state.building.type==233 &&
+                (b.state.inputs.alive==1 || b.state.inputs.alive==3) &&
+                (b.state.inputs.supplierStatus.value_or(-1)!=0 || b.state.inputs.primaryFigure!=0))return false;
         }else if(returning!=1 || laborers!=returning+approaching || city.canalWork->assignedJobs.size()!=1)return false;
     }
     return true;

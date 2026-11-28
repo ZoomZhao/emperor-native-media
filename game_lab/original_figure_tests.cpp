@@ -553,6 +553,27 @@ void combinedAuthored(){
         need(!originalCanalRetiredAssociation(laterRetired,survivor) &&
              !originalCombinedCanalWaiting(laterRetired,*lr.monumentRegistry,true),
              "a reused later slot cannot be inferred to be the retired worker");
+        auto idle=bothReturn;auto& idleContext=*idle.buildingContext;
+        idle.buildings.at(6).state.inputs.workers=0;
+        idle.buildings.at(6).state.inputs.supplierStatus=0;
+        idle.buildings.at(6).state.inputs.primaryFigure=0;
+        for(size_t slot:{size_t(10),size_t(11)}){
+            idle.figures.figures.at(slot)=OriginalFigure{};idle.figures.figures.at(slot).slot=slot;
+            auto& free=idle.figures.freeSlots;free.erase(std::remove(free.begin(),free.end(),slot),free.end());free.push_back(slot);
+        }
+        need(originalCombinedCanalWaiting(idle,*idleContext.monumentRegistry),
+             "an ineligible camp retains two cleared pending links after its last worker retires");
+        idle.buildings.at(6).state.inputs.workers=25;
+        need(!originalCombinedCanalWaiting(idle,*idleContext.monumentRegistry,true),
+             "idle retained links do not infer dispatch selection when capacity returns");
+        idle.buildings.at(6).state.inputs.workers=0;
+        idle.figures.figures.at(11).alive=1;idle.figures.figures.at(11).type=19;
+        need(!originalCombinedCanalWaiting(idle,*idleContext.monumentRegistry,true),
+             "idle retained links refuse a recycled figure slot");
+        idle.figures.figures.at(11).alive=0;idle.figures.figures.at(11).type=0;
+        idle.canalWork->assignedJobs.at(4)=10;
+        need(!originalCombinedCanalWaiting(idle,*idleContext.monumentRegistry,true),
+             "idle retained jobs cannot both name the same cleared slot");
         auto afterRetire=bothReturn;auto& ar=*afterRetire.buildingContext;
         afterRetire.buildings.at(6).state.inputs.workers=25;
         afterRetire.buildings.at(6).state.inputs.supplierStatus=1;
