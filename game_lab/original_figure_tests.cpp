@@ -459,6 +459,28 @@ void combinedAuthored(){
         need(!originalCombinedCanalWaiting(paired,*pc.monumentRegistry) &&
              originalCombinedCanalWaiting(paired,*pc.monumentRegistry,true),
              "two workers do not hide a newly eligible camp slot");
+        auto returningPair=paired;auto& rc=*returningPair.buildingContext;
+        returningPair.buildings.at(6).state.inputs.workers=25;
+        rc.monumentRegistry->at(2).phase=1;
+        auto& done=returningPair.figures.figures.at(10);done.action=15;done.delivery=1;
+        returningPair.figures.buildings->at(3).canalPartWorker=0;
+        need(originalCombinedCanalWaiting(returningPair,*rc.monumentRegistry),
+             "multiple completed parts stay out of stage zero while a linked worker returns beside active work");
+        done.action=16;done.delivery=6;
+        need(originalCombinedCanalWaiting(returningPair,*rc.monumentRegistry),
+             "the same association survives the walk back to camp");
+        returningPair.canalWork->waitingParts.insert(returningPair.canalWork->waitingParts.begin()+1,3);
+        need(!originalCombinedCanalWaiting(returningPair,*rc.monumentRegistry),
+             "a second completed part cannot reenter the stage-zero queue");
+        returningPair.canalWork->waitingParts.erase(returningPair.canalWork->waitingParts.begin()+1);
+        returningPair.figures.figures.at(11).owner=5;
+        need(!originalCombinedCanalWaiting(returningPair,*rc.monumentRegistry),
+             "returning and active workers must belong to the same camp");
+        returningPair.figures.figures.at(11).owner=6;
+        returningPair.buildings.at(6).state.inputs.workers=28;
+        need(!originalCombinedCanalWaiting(returningPair,*rc.monumentRegistry) &&
+             originalCombinedCanalWaiting(returningPair,*rc.monumentRegistry,true),
+             "the mixed return scan still detects additional staffing capacity");
         assigned.owner=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
         site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
