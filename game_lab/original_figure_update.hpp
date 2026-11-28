@@ -1942,14 +1942,13 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
         f.drawClass=1;f.hidden=1;
         if(++work.animationTick==duration)work.animationTick=0;
         if(++work.workTicks==duration){
-            if(!local.canalAssignedJobs || !local.services)return out;
+            if(work.remainingResetFieldsZero!=true || !local.canalAssignedJobs || !local.services)return out;
             const auto assignment=std::find_if(local.canalAssignedJobs->begin(),local.canalAssignedJobs->end(),
                 [&](const auto& a){return a.second==f.slot;});
             const auto road=local.canalJobRoads.find(f.slot);
             if(assignment==local.canalAssignedJobs->end() || road==local.canalJobRoads.end())return out;
-            // HYPOTHESIS(canal-phase-clear-fields): the other 571090 reset
-            // fields are zero for this admitted phase-zero plan. Their
-            // nonzero cases remain unrepresented and need a saved-wire guard.
+            // The remaining 571090 reset fields were guarded as zero at load;
+            // nonzero inputs keep the transactional refusal.
             work.phase=1;work.animationTick=work.workTicks=0;part->second.canalPartWorker=0;
             if(f.route>0 && f.route<1000 && local.services->routeOwners[f.route]==int(f.slot))
                 local.services->routeOwners[f.route]=0;
