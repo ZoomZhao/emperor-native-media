@@ -2,6 +2,7 @@
 #include "original_building_scene.hpp"
 #include "original_building_update.hpp"
 #include "original_city_clocks.hpp"
+#include "original_goal_walk.hpp"
 #include "original_post_figure_pass.hpp"
 
 namespace game_lab {
@@ -243,7 +244,8 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     c.goodsRecords=originalBuildingSavedGoodsRecords(payload,figures.end);
     city.annualOffers=originalBuildingSavedAnnualOffers(payload,figures.end);if(!city.annualOffers)return false;
     city.scenarioMessages=originalBuildingSavedScenarioMessages(payload,side);if(!city.scenarioMessages)return false;
-    city.activeGoals=originalSavedActiveGoals(payload);
+    const auto missionIndex=originalSavedMissionIndex(payload,side);
+    city.activeGoals=missionIndex?originalSavedActiveGoals(payload,*missionIndex):std::nullopt;
     c.houseTaxModel=originalFigureHouseModelColumn(buildingModels,18);c.houseModelCapacity=originalFigureHouseCapacities(buildingModels);
     c.houses=originalBuildingHouseCapacityInputs(payload,profile);c.employmentModel=parseOriginalBuildingEmployment(buildingModels);
     c.religion=originalBuildingSavedReligion(payload,side);
@@ -357,6 +359,10 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     city.postFigureRegistry.resize(profile.parsedRecords);
     for(size_t n=0;n<profile.parsedRecords;++n){auto& o=city.postFigureRegistry[n];o.type0x14=int16_t(profile.slotTypes.at(n));}
     city.figures.migrationRoadEndpoints=c.roadEndpoints;
+    // 52FDA0's 42D790 read resets the registry date (5178A0); with arg2 0,
+    // as in the local 42E827/533F31/5349BD opens, 533E71 then recounts it at
+    // the restored C82EF8/C82EF0/C82EEC/D623FC date.
+    if(c.phase&&c.monthPart&&c.month&&c.elapsedYears)originalBuildingHouseRegistryPopulation(c,*c.phase,originalBuildingAcceptingHousePopulation(c));
     city.rebuiltMovementTerrain=scene.rebuiltMovementTerrain;city.buildingContext=std::move(c);return true;
 }
 // Figure links are canonical for the fields figures can write. Bridge their

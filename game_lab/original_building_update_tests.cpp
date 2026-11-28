@@ -1,4 +1,5 @@
 #include "original_building_update.hpp"
+#include "original_goal_walk.hpp"
 #include "original_save.hpp"
 #include "original_pak.hpp"
 #include "original_building_scene.hpp"
@@ -72,6 +73,23 @@ void cycleTailTransactions(){
              parsed->at(1).kind==OriginalScenarioGoal::Kind::YearlyProduction&&parsed->at(1).selector==25&&parsed->at(1).current==800,
              "active scenario goals restore their saved selectors and progress");
         data.resize(3361);need(!originalSavedActiveGoals(data),"truncated active goal list is withheld");}
+    {std::vector<uint8_t> data(3355);const auto word=[&](unsigned v){data.push_back(uint8_t(v));data.push_back(uint8_t(v>>8));};
+        const auto dword=[&](uint32_t v){for(unsigned n=0;n<4;++n)data.push_back(uint8_t(v>>(8*n)));};
+        const auto goal=[&](const char* name,unsigned selector,unsigned target,unsigned current){
+            const std::string s(name);word(0xffff);word(0);word(unsigned(s.size()));data.insert(data.end(),s.begin(),s.end());
+            word(1);dword(0);word(1);dword(selector);dword(target);dword(current);};
+        word(1);dword(1);goal("cHousingGoal",7,600,617);word(1);dword(1);goal("cYearlyProductionGoal",25,1200,800);
+        for(unsigned n=2;n<10;++n){word(1);dword(0);}
+        const auto outgoing=originalSavedActiveGoals(data),live=originalSavedActiveGoals(data,1);
+        need(outgoing&&outgoing->size()==1&&outgoing->at(0).kind==OriginalScenarioGoal::Kind::Housing&&live&&live->size()==1&&
+             live->at(0).kind==OriginalScenarioGoal::Kind::YearlyProduction&&live->at(0).selector==25&&live->at(0).target==1200,
+             "saved mission index selects its own 55F120 goal member");
+        need(!originalSavedActiveGoals(data,2)&&!originalSavedActiveGoals(data,10),"empty or out-of-range saved goal member is withheld");
+        std::vector<uint8_t> scenario(1479,0);scenario[0]=6;scenario[1031]=2;
+        need(originalSavedMissionIndex(scenario,28)==1u,"saved Scenario6 mission byte selects zero-based goal member");
+        scenario[1031]=0;need(!originalSavedMissionIndex(scenario,28),"mission byte 0 is withheld");
+        scenario[1031]=11;need(!originalSavedMissionIndex(scenario,28),"mission byte above ten is withheld");
+        scenario[1031]=2;scenario[0]=5;need(!originalSavedMissionIndex(scenario,28),"non-Scenario6 record is withheld");}
     {auto ripe=field(194,9625,0x8040);ripe.inputs.primaryFigure=2;
         auto other=field(196,4321,0x8000);other.building.slot=8;other.inputs.identity=8;
         auto c=context(OriginalBuildingUpdateScope::AdmittedTicks);
@@ -1005,6 +1023,17 @@ void authored(){
     risks.effectDecayCounter=7;risks.effectGrid=std::vector<uint32_t>(51984,0);risks.activeSide=4;risks.cropBase=112*229;const size_t effectCell=112*229+1;
     risks.effectGrid->at(effectCell)=0xf8000039;
     need(originalBuildingMonumentStep(risks)==OriginalBuildingUpdateBlocker::None&&risks.effectGrid->at(effectCell)==0xf8000030&&risks.effectDecayCounter==0,"eighth monument pass decays packed3-bit lanes and preserves upper five bits");
+    {auto heap_monument=std::make_unique<OriginalBuildingUpdateContext>(risks);auto& monument=*heap_monument;
+        OriginalBuildingUpdateInputs crowded;crowded.house.emplace();crowded.alive=1;crowded.houseInUse=1;crowded.residents=400;crowded.watchRisk=70;
+        monument.buildingInputs->emplace(9,crowded);monument.monthPart=3;monument.month=5;monument.elapsedYears=2;
+        monument.houseRegistry=OriginalBuildingUpdateContext::HouseRegistry{120,{0,3,5,2}};
+        need(originalBuildingMonumentStep(monument)==OriginalBuildingUpdateBlocker::None&&monument.houseRegistry->population==120&&
+             monument.houseRegistry->date==std::array<int32_t,4>{0,3,5,2},"monument 350 threshold reads the same-part cached 517CC0 total");
+        monument.monthPart=4;
+        need(originalBuildingMonumentStep(monument)==OriginalBuildingUpdateBlocker::UnclosedPhase&&monument.houseRegistry->population==400&&
+             monument.houseRegistry->date==std::array<int32_t,4>{45,4,5,2},"next month part recounts the registry before the threshold");
+        monument.houseRegistry.reset();monument.monthPart.reset();
+        need(originalBuildingMonumentStep(monument)==OriginalBuildingUpdateBlocker::UnclosedPhase&&!monument.houseRegistry,"undated monument context keeps a fresh count");}
     auto heap_resetCounters=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& resetCounters=*heap_resetCounters;resetCounters.phase=47;resetCounters.phase47Counters={1,2,3,4};
     const auto resetResult=originalBuildingStateAfterUpdates(riskBuilding,resetCounters,1);
     need(resetResult.state&&resetResult.context->phase47Counters==std::array<int32_t,4>{}&&resetResult.context->counterCalls==1&&resetResult.context->phase==48,"phase47 clears four literal counters and advances to48");

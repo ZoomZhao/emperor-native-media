@@ -21,6 +21,12 @@ inline std::optional<std::vector<OriginalScenarioGoal>> originalCampaignActiveGo
             goal.kind=OriginalScenarioGoal::Kind::TradingPartners;goal.target=originalBuildingI32(detail::u32(p));
         }else if(item.name=="cYearlyProfitGoal"){
             goal.kind=OriginalScenarioGoal::Kind::YearlyProfit;goal.target=originalBuildingI32(detail::u32(p));goal.current=originalBuildingI32(detail::u32(p+4));
+        }else if(item.name=="cPopulationGoal"||item.name=="cTreasuryGoal"){
+            // 560280/560380 read the signed +8 target after 55FEB0's +4 id.
+            // 55B6A0 dispatches on that saved id; ids 0 and 1 are the class
+            // defaults (5601A0/5602E0) and take its required-goal arm.
+            const bool population=item.name=="cPopulationGoal";if(detail::u32(p-6)!=(population?0u:1u))return std::nullopt;
+            goal.kind=population?OriginalScenarioGoal::Kind::Population:OriginalScenarioGoal::Kind::Treasury;goal.target=originalBuildingI32(detail::u32(p));
         }else return std::nullopt;
         if(goal.target<0||(goal.kind==OriginalScenarioGoal::Kind::Housing&&goal.selector<0)||
            (goal.kind==OriginalScenarioGoal::Kind::YearlyProduction&&(goal.selector<0||goal.selector>=36)))return std::nullopt;

@@ -46,6 +46,37 @@ int main(){try{
   partner.blocked=4;need(originalBuildingCampaignGoalCurrent(c,goals->at(0))==0,"trading goal excludes blocked partners");
   c.accounting.emplace();c.accounting->actualProfit=1300;need(originalBuildingCampaignGoalCurrent(c,goals->at(1))==1300,"profit goal retains higher actual annual profit");
   auto retained=goals->at(1);retained.current=1400;need(originalBuildingCampaignGoalCurrent(c,retained)==1400,"profit goal retains prior maximum");}
+ {Bytes g(4+1760+88+88+1320,0);const auto word=[&](uint16_t v){g.push_back(uint8_t(v));g.push_back(uint8_t(v>>8));};
+  const auto count=[&](uint32_t n){word(1);append(g,n);};const auto goal=[&](const std::string& name,uint32_t type,uint32_t target){
+   word(0xffff);word(0);word(uint16_t(name.size()));g.insert(g.end(),name.begin(),name.end());word(1);append(g,type);word(1);append(g,target);};
+  count(2);goal("cPopulationGoal",0,2500);goal("cTreasuryGoal",1,8000);count(1);goal("cPopulationGoal",1,10);
+  count(1);goal("cTreasuryGoal",1,0xfffffffbu);count(1);goal("cTreasuryGoal",0,10);for(unsigned n=4;n<10;++n)count(0);
+  OriginalCampaignMission m;m.empirePayload=g;const auto goals=originalCampaignActiveGoals(m,0);
+  need(goals&&goals->size()==2&&goals->at(0).kind==OriginalScenarioGoal::Kind::Population&&goals->at(0).target==2500&&
+       goals->at(1).kind==OriginalScenarioGoal::Kind::Treasury&&goals->at(1).target==8000,"campaign binds population and treasury targets");
+  need(!originalCampaignActiveGoals(m,1)&&!originalCampaignActiveGoals(m,3),"non-default saved goal class ids refuse");
+  need(!originalCampaignActiveGoals(m,2),"negative treasury target refuses");
+  OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);auto population=goals->at(0);const auto treasury=goals->at(1);
+  need(!originalBuildingCampaignGoalCurrent(c,treasury)&&!originalBuildingCampaignGoalCurrent(c,population),"treasury and population goals require city values");
+  c.treasury=-20;c.populationTotal=3000;
+  need(originalBuildingCampaignGoalCurrent(c,treasury)==-20&&originalBuildingCampaignGoalCurrent(c,population)==3000,"goals read signed treasury and displayed 130F988");
+  need(!originalBuildingPopulationGoalResult(c,population),"population result requires houses and the date");
+  OriginalBuildingUpdateInputs house;house.house.emplace();house.alive=1;house.houseInUse=1;house.residents=2400;
+  auto idle=house;idle.houseInUse=0;auto collapsed=house;collapsed.alive=2;auto ruin=house;ruin.alive=4;ruin.residents=50;
+  c.buildingInputs=std::map<size_t,OriginalBuildingUpdateInputs>{{10,house},{11,idle},{12,collapsed},{13,ruin}};
+  need(originalBuildingAcceptingHousePopulation(c)==2450,"517DE0 counts accepting houses outside states 0, 2, 5 and 6");
+  c.monthPart=15;c.month=3;c.elapsedYears=7;
+  need(originalBuildingHouseRegistryPopulation(c,45,2450)==2450&&c.houseRegistry&&c.houseRegistry->date==std::array<int32_t,4>{45,15,3,7},"absent registry date recounts and stamps");
+  c.monthPart=0;c.month=4;c.buildingInputs->at(10).residents=2600;
+  auto satisfied=originalBuildingPopulationGoalResult(c,population);
+  need(satisfied&&!*satisfied&&population.current==3000&&c.houseRegistry->population==2450,"rollover goal check reads the cached phase-45 total, not 130F988");
+  need(originalBuildingHouseRegistryPopulation(c,45,2650)==2650,"next phase-45 call recounts");
+  need(originalBuildingHouseRegistryPopulation(c,47,1)==2650,"later phase in the same part is cached");
+  c.monthPart=1;need(originalBuildingHouseRegistryPopulation(c,10,1)==2650,"next part at an earlier phase is cached");
+  need(originalBuildingHouseRegistryPopulation(c,45,2)==2&&c.houseRegistry->date==std::array<int32_t,4>{45,1,4,7},"next part at the stamped phase recounts");
+  c.houseRegistry=OriginalBuildingUpdateContext::HouseRegistry{2500,{45,15,0,7}};c.monthPart=0;c.month=1;c.elapsedYears=8;
+  satisfied=originalBuildingPopulationGoalResult(c,population);
+  need(satisfied&&*satisfied&&c.houseRegistry->date==std::array<int32_t,4>{45,15,0,7},"year rollover counts month 0 as 12 and meets an equal target");}
  {Bytes map(728,0);map[696]=5;map[712]=6;OriginalFigureSavedServices rng;rng.randomFirst=123;rng.randomSecond=456;rng.allocationSerial=2700;
   auto expected=rng;const auto phase=originalFigureRandomNext(expected)&3,frame=originalFigureRandomNext(expected)&31;
   const auto fish=originalCampaignFishFromMap(map,84,rng);const size_t cell=(228-84)/2*229+5+228*6;
@@ -140,7 +171,8 @@ int main(){try{
   auto negative=mission->scenario;put(negative,18,0xffffffffu);negative[2]=0xff;negative[3]=0xff;
   finance=originalCampaignFinanceStart(negative,0);need(finance&&finance->treasury==-1&&finance->year==-1,"campaign finance uses signed truncation and year");
   OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);c.populationTotal=999;c.treasury=999;
-  need(originalCampaignBindFreshPopulation(*mission,2,c)&&*c.populationTotal==0&&*c.treasury==1234&&c.accounting->taxRate==9&&
+  c.houseRegistry=OriginalBuildingUpdateContext::HouseRegistry{999,{45,15,0,3}};
+  need(originalCampaignBindFreshPopulation(*mission,2,c)&&!c.houseRegistry&&*c.populationTotal==0&&*c.treasury==1234&&c.accounting->taxRate==9&&
        c.accounting->wages==30&&c.labor->sentiment==60&&c.cycleTail->healthTarget==80&&c.statistics->currentFaction==3&&
        c.cityEmployment->rows[0].priority==3&&c.cityEmployment->rows[9].priority==0,"fresh population resets old city and applies campaign settings");
   auto bad=*mission;bad.faction=255;need(!originalCampaignBindFreshPopulation(bad,2,c)&&*c.treasury==1234,"invalid population faction publishes no partial reset");

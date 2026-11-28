@@ -35,19 +35,23 @@ inline int32_t originalBuildingI32(uint32_t bits){return bits>INT32_MAX?int32_t(
 inline int32_t originalBuildingAdd32(int32_t a,int32_t b){return originalBuildingI32(uint32_t(a)+uint32_t(b));}
 inline int32_t originalBuildingSub32(int32_t a,int32_t b){return originalBuildingI32(uint32_t(a)-uint32_t(b));}
 struct OriginalScenarioGoal {
-    enum class Kind { Housing, YearlyProduction, TradingPartners, YearlyProfit } kind;
+    enum class Kind { Housing, YearlyProduction, TradingPartners, YearlyProfit, Population, Treasury } kind;
     int32_t selector=0,target=0,current=0;
 };
-// 55A430 -> 55A7A0 serializes the active goal list first. Only publish
-// this bounded model when every active goal has a supported payload.
-inline std::optional<std::vector<OriginalScenarioGoal>> originalSavedActiveGoals(const std::vector<uint8_t>& data){
+// 55A430 -> 55A7A0 serializes the ten campaign lists, after 55F0A0 copies
+// the active list back into slot 10DE118. 534BF0 -> 55F120 rebuilds the
+// active list from slot [C5CEF0]-1 when a SAV is opened, so callers pass
+// that saved mission index. Only publish this bounded model when every
+// goal of the selected member has a supported payload.
+inline std::optional<std::vector<OriginalScenarioGoal>> originalSavedActiveGoals(const std::vector<uint8_t>& data,unsigned member=0){
     using namespace emperor::file_io::research;
+    if(member>=10)return std::nullopt;
     try {
         GoalLimits limits;limits.enable_yearly=true;limits.enable_homage=true;limits.enable_trading=true;limits.enable_population=true;
         const auto walk=walk_city19_housing_goals({data.data(),std::min(data.size(),size_t(16384))},limits);
-        if(walk.completed_members<1||walk.members.empty()||!walk.members[0].count)return std::nullopt;
+        if(walk.completed_members<=member||walk.members.size()<=member||!walk.members[member].count)return std::nullopt;
         std::vector<OriginalScenarioGoal> goals;
-        for(const auto& item:walk.items){if(item.member)break;
+        for(const auto& item:walk.items){if(item.member<member)continue;if(item.member>member)break;
             const auto type=walk.cache.at(item.class_id).class_type;
             if(item.object_reference||item.payload_bytes!=20||(type!=GoalClassType::Housing&&type!=GoalClassType::Yearly))return std::nullopt;
             const auto p=data.data()+item.payload_offset+8;
@@ -56,7 +60,7 @@ inline std::optional<std::vector<OriginalScenarioGoal>> originalSavedActiveGoals
             if(goal.selector<0||goal.target<0||(goal.kind==OriginalScenarioGoal::Kind::YearlyProduction&&goal.selector>=36))return std::nullopt;
             goals.push_back(goal);
         }
-        if(goals.size()!=walk.members[0].count)return std::nullopt;
+        if(goals.size()!=walk.members[member].count)return std::nullopt;
         return goals;
     }catch(const std::exception&){return std::nullopt;}
 }
@@ -535,6 +539,11 @@ struct OriginalBuildingUpdateContext {
     std::optional<int32_t> unemploymentTrend,shortageNoticeCountdown,elapsedYears,scenarioStartYears;
     unsigned employmentCalls=0;
     std::optional<int32_t> populationTotal,populationPeak,treasury;
+    // 10BFEF0+28/+14: 517DE0's accepting-house population and the 4F8990
+    // date (C82EF8 phase, C82EF0 part, C82EEC month, D623FC year) of that
+    // recount. Absent is 5178A0's reset date, so the next 517CC0 recounts.
+    struct HouseRegistry {int32_t population=0;std::array<int32_t,4> date{};};
+    std::optional<HouseRegistry> houseRegistry;
     std::optional<uint32_t> cropBase;
     struct Labor {int32_t sentiment=0,health=0,migration=0,incoming=0,outgoing=0,inRemainder=0,outRemainder=0;
         // Saved Population7 fields 594C48 / 594B18; absent in old checkpoints.
@@ -2167,11 +2176,36 @@ inline OriginalBuildingUpdateBlocker originalBuildingRiskStep(OriginalBuildingUp
             i.suppression=i.burning=1;const auto blocker=originalBuildingIgnite(c,e.first);if(blocker!=OriginalBuildingUpdateBlocker::None)return blocker;}}
     ++c.riskCalls;return OriginalBuildingUpdateBlocker::None;
 }
+// 517DE0 sums int16 +20 residents of registered houses whose +4 state is not
+// 0, 2, 5 or 6 and whose +B8 (42DD40, accepting +9) test passes.
+inline int32_t originalBuildingAcceptingHousePopulation(const OriginalBuildingUpdateContext& c){
+    int32_t residents=0;if(!c.buildingInputs)return residents;
+    for(const auto& e:*c.buildingInputs){const auto& i=e.second;
+        if(i.house&&i.alive&&i.alive!=2&&i.alive!=5&&i.alive!=6&&i.houseInUse)residents=originalBuildingAdd32(residents,i.residents);}
+    return residents;
+}
+// 517CC0 calls 517DE0 only when 4F8A30 reports at least one elapsed month
+// part since the stored date. 4F8BC0 borrows one part for an earlier phase,
+// counts month 0 as 12, a month as 16 parts and a year as 192.
+inline int32_t originalBuildingHouseRegistryPopulation(OriginalBuildingUpdateContext& c,uint32_t phase,int32_t recount){
+    const std::array<int32_t,4> now{originalBuildingI32(phase),originalBuildingI32(*c.monthPart),originalBuildingI32(*c.month),*c.elapsedYears};
+    if(c.houseRegistry){const auto& then=c.houseRegistry->date;const auto month=[](int32_t m){return uint32_t(m?m:12);};
+        uint32_t parts=uint32_t(now[1])-uint32_t(then[1]);if(now[0]<then[0])--parts;
+        parts+=(month(now[2])-month(then[2]))*16u+(uint32_t(now[3])-uint32_t(then[3]))*192u;
+        if(originalBuildingI32(parts)<1)return c.houseRegistry->population;}
+    c.houseRegistry=OriginalBuildingUpdateContext::HouseRegistry{recount,now};return recount;
+}
 //5F02C0 +4B94A0. Positive house watch-risk disaster remains refused;
 //the nine packed3-bit effects decay independently every eighth call.
 inline OriginalBuildingUpdateBlocker originalBuildingMonumentStep(OriginalBuildingUpdateContext& c){
     if(!c.buildingInputs||!c.buildings||!c.effectDecayCounter||!c.effectGrid||c.effectGrid->size()!=51984||!c.activeSide||!c.cropBase)return OriginalBuildingUpdateBlocker::MissingContext;
-    int residents=0;for(const auto& e:*c.buildingInputs)if(e.second.house&&e.second.houseInUse&&(e.second.alive==1||e.second.alive==3))residents=originalBuildingAdd32(residents,e.second.residents);
+    // 5F02C4..D9 compares 517CC0's signed total with 350.
+    // HYPOTHESIS(population-goal-registry-cache): this entry call and the
+    // 533E71 load call are the modeled 517CC0 recounts. In local play 5925A0
+    // skips the own city before 4401B0; unbound UI, event and religion
+    // callers are assumed not to recount. Without a date the count is fresh.
+    int residents=originalBuildingAcceptingHousePopulation(c);
+    if(c.monthPart&&c.month&&c.elapsedYears)residents=originalBuildingHouseRegistryPopulation(c,45,residents);
     if(residents>349){for(const auto& e:*c.buildingInputs){const auto& i=e.second;if(i.house&&i.houseInUse&&i.residents&&i.watchRisk>=70)return OriginalBuildingUpdateBlocker::UnclosedPhase;}} //875C88 first threshold70
     ++*c.effectDecayCounter;if(*c.effectDecayCounter>7){*c.effectDecayCounter=0;const auto rows=originalBuildingResourceRows(*c.activeSide,*c.cropBase);if(!rows)return OriginalBuildingUpdateBlocker::InvalidState;
         for(const auto& row:*rows)for(unsigned n=0;n<row.second;++n){auto& word=c.effectGrid->at(row.first+n);for(unsigned bit=0;bit<27;bit+=3){const auto value=(word>>bit)&7;if(value)word=(word&~(7u<<bit))|((value-1)<<bit);}}}
@@ -2775,12 +2809,25 @@ inline bool originalBuildingPartnerType22(OriginalBuildingUpdateContext& c,Origi
 }
 inline std::optional<int32_t> originalBuildingCampaignGoalCurrent(const OriginalBuildingUpdateContext& c,const OriginalScenarioGoal& goal){
     if(goal.kind==OriginalScenarioGoal::Kind::YearlyProfit){if(!c.accounting)return std::nullopt;return std::max(goal.current,c.accounting->actualProfit);}
+    // 5593F0 and the 5602F0 result both read 591AA0(false): signed 130F970.
+    if(goal.kind==OriginalScenarioGoal::Kind::Treasury){if(!c.treasury)return std::nullopt;return *c.treasury;}
+    // 5592B0 displays 130F988; the result uses originalBuildingPopulationGoalResult.
+    if(goal.kind==OriginalScenarioGoal::Kind::Population){if(!c.populationTotal)return std::nullopt;return *c.populationTotal;}
     if(goal.kind!=OriginalScenarioGoal::Kind::TradingPartners||!c.trade||!c.statistics||
        c.statistics->currentFaction<0||c.statistics->currentFaction>=22)return std::nullopt;
     const int faction=c.statistics->currentFaction;int32_t count=0;
     for(const auto& p:c.trade->partners)if(p.alive&&p.kind!=5&&p.kind!=6&&
         !(p.kind==0&&p.faction==faction)&&p.enabled&&!(p.blocked&4)&&!p.relationship)++count;
     return count;
+}
+// 55B6A0 stores slot 8 (5592B0) as the displayed value and requires slot 6
+// (5601B0): signed 517CC0 registry total >= target. 4AC4D8 zeroes C82EF8
+// before 4AC650 reaches this check, and month, part and year are advanced.
+inline std::optional<bool> originalBuildingPopulationGoalResult(OriginalBuildingUpdateContext& c,OriginalScenarioGoal& goal){
+    if(goal.kind!=OriginalScenarioGoal::Kind::Population||!c.buildingInputs||!c.monthPart||!c.month||!c.elapsedYears)return std::nullopt;
+    const auto shown=originalBuildingCampaignGoalCurrent(c,goal);if(!shown)return std::nullopt;
+    const int32_t registry=originalBuildingHouseRegistryPopulation(c,0,originalBuildingAcceptingHousePopulation(c));
+    goal.current=*shown;return registry>=goal.target;
 }
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages=nullptr,
     std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr){
@@ -2845,6 +2892,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         if(goals&&completed&&!*completed){
             goalResult=!goals->empty();
             for(auto& goal:*goals){
+                if(goal.kind==OriginalScenarioGoal::Kind::Population){const auto satisfied=originalBuildingPopulationGoalResult(c,goal);
+                    if(!satisfied)return OriginalBuildingUpdateBlocker::MissingContext;goalResult=goalResult&&*satisfied;continue;}
                 if(goal.kind==OriginalScenarioGoal::Kind::Housing){goal.current=0;
                     for(const auto& e:*c.buildingInputs){const auto& i=e.second;const auto found=c.buildings->find(e.first);
                         if(found==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
