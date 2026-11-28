@@ -957,6 +957,10 @@ void authored(){
             "post-load callback pool excludes slot0 and slots beyond1999");
         input.alive=0;need(!originalFigurePostLoadImages(4,input).images,"dead slots do not reach live callback pass");
         input.alive=2;need(originalFigurePostLoadImages(4,input).images.has_value(),"post-load live gate is nonzero, not state1 only");
+        input.type=10;input.action=13;input.subtype=102;
+        const auto laborer=originalFigurePostLoadImages(1982,input);
+        need(laborer.callbackVA==0x4d6cf0&&laborer.images==std::make_pair(0u,0u),
+            "a live canal laborer clears both image words on load through its table callback");
         input.type=12;need(!originalFigurePostLoadImages(4,input).images&&
             originalFigurePostLoadImages(4,input).status==OriginalFigurePostLoadStatus::TypeUnspecified,
             "uncited type does not inherit clearing from neighbouring callback entries");
