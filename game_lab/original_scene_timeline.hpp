@@ -1078,6 +1078,16 @@ inline void originalCombinedCommitFigureArrivals(OriginalCombinedState& city,std
 inline bool originalCanalWaitingBuildingType(uint16_t type){
     return type==83 || type==94 || type==233 || originalBuildingIsHouse(type);
 }
+inline std::optional<size_t> originalCombinedCanalRoot(const OriginalCombinedState& city,size_t slot){
+    if(!city.buildingContext || !city.buildingContext->monumentRegistry)return std::nullopt;
+    const auto& rows=*city.buildingContext->monumentRegistry;
+    const auto part=std::find_if(rows.begin(),rows.end(),[&](const auto& r){return r.slot==slot;});
+    if(part==rows.end() || part->type!=83 || part->part<0 || size_t(part->part)>=slot)return std::nullopt;
+    const size_t root=slot-size_t(part->part);
+    const auto main=std::find_if(rows.begin(),rows.end(),[&](const auto& r){return r.slot==root;});
+    if(main==rows.end() || main->type!=83 || main->part!=0)return std::nullopt;
+    return root;
+}
 // HYPOTHESIS(canal-retired-pending-job): an inactive, cleared figure slot in
 // the free pool can still be referenced by its pending job until 56F8F0
 // replaces that link. A live or reused slot cannot establish that identity.
@@ -1198,7 +1208,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             }else if((*camp->second.state.inputs.supplierStatus!=1 &&
                        !(*camp->second.state.inputs.supplierStatus==2 && city.canalWork->assignedJobs.size()==2)) ||
                      phaseOneParts.count(assignment->first) || std::find(waiting.begin(),waiting.end(),assignment->first)==waiting.end() ||
-                     (figure.action==15 && assignment->first!=size_t(figure.delivery)))return false;
+                     (figure.action==15 && originalCombinedCanalRoot(city,assignment->first)!=size_t(figure.delivery)))return false;
             if(++returning>2)return false;
             continue;
         }
@@ -1625,11 +1635,14 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                     city->figures.canalWaitingParts=city->canalWork->waitingParts;
                     city->figures.canalAssignedJobs=city->canalWork->assignedJobs;
                     city->figures.canalJobRoads.clear();
+                    city->figures.canalCompletionRoots.clear();
                     for(const auto& assignment:city->canalWork->assignedJobs){
                         const auto worker=city->figures.figures.find(assignment.second);
                         if(worker==city->figures.figures.end())continue;
                         const auto road=originalCombinedCanalCompletionRoad(*city,worker->second);
-                        if(road)city->figures.canalJobRoads[assignment.second]=*road;
+                        const auto root=worker->second.delivery>0?originalCombinedCanalRoot(*city,size_t(worker->second.delivery)):std::nullopt;
+                        if(road && root){city->figures.canalJobRoads[assignment.second]=*road;
+                            city->figures.canalCompletionRoots[assignment.second]=*root;}
                     }
                 }
                 originalCombinedPrepareTrader(*city);context=city->figures;out.lastUpdateOrder.push_back(0x4e27e0);}

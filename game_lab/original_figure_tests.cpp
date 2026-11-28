@@ -289,6 +289,8 @@ void combinedAuthored(){
         worker.delivery=3;
         need(originalCombinedCanalCompletionRoad(site,worker)==std::make_pair(int16_t(18),int16_t(9)),
              "a later completed part selects its road independently of the linked job");
+        need(originalCombinedCanalRoot(site,3)==1 && originalCombinedCanalRoot(site,2)==1,
+             "different canal parts resolve to the same main part");
         c.poolHookRoadAccess->erase(4);
         need(!originalCombinedCanalCompletionRoad(site,worker),"an incomplete road scan is not published");
         after.buildings->at(3).canalConstruction->phase=1;
@@ -496,9 +498,12 @@ void combinedAuthored(){
         auto bothReturn=returningPair;auto& br=*bothReturn.buildingContext;
         bothReturn.buildings.at(6).state.inputs.workers=25;br.monumentRegistry->at(4).phase=1;
         bothReturn.figures.buildings->at(5).canalPartWorker=0;
-        auto& lastReturn=bothReturn.figures.figures.at(11);lastReturn.action=15;lastReturn.delivery=4;
+        auto& lastReturn=bothReturn.figures.figures.at(11);lastReturn.action=15;lastReturn.delivery=1;
         need(originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry),
              "two returning laborers retain their distinct ordered pending jobs");
+        lastReturn.delivery=4;
+        need(!originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry),
+             "return delivery names the main part rather than the linked pending job");
         lastReturn.action=16;lastReturn.delivery=6;
         need(originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry),
              "both job associations survive the walk to their camp");
@@ -1256,13 +1261,14 @@ void authored(){
             ctx->routeTerrainClasses=std::vector<uint32_t>(51984,2);
             ctx->canalAssignedJobs=std::map<size_t,size_t>{{8,worker.slot}};
             ctx->canalJobRoads[worker.slot]={6,4};
+            ctx->canalCompletionRoots[worker.slot]=3;
             part.canalConstruction->remainingResetFieldsZero=false;
             const auto rejected=originalFigureFirstUpdate(working,supplied,ctx.get());
             need(!rejected.state && part.canalConstruction->phase==0 && part.canalConstruction->workTicks==9 &&
                  part.canalPartWorker==int(worker.slot),"a nonzero unmodeled reset field refuses without publishing phase or worker writes");
             part.canalConstruction->remainingResetFieldsZero=true;
             const auto finished=originalFigureFirstUpdate(working,supplied,ctx.get());
-            need(finished.state && finished.state->action==15 && finished.buildings->at(8).canalConstruction->phase==1 &&
+            need(finished.state && finished.state->action==15 && finished.state->delivery==3 && finished.buildings->at(8).canalConstruction->phase==1 &&
                  finished.buildings->at(8).canalPartWorker==0,"zero reset fields admit the phase completion and return route");
             worker.action=12;part.x=6;part.y=4;part.canalPartWorker=0;
             ctx->canalWaitingParts=std::vector<size_t>{8};

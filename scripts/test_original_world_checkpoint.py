@@ -34,7 +34,7 @@ UNCOVERED = {
         'traderScenarioNetworkMode harvestProductionDelta house6RoadVirtualHypothesis '
         'flameSpeed3EligibleHypothesis animalRegistry traderExportLimitHypothesis '
         'stationPartialReturnHypothesis stallParents marketClockReads marketClockCursor '
-        'marketClockSample routeTerrainClasses canalWaitingParts canalAssignedJobs canalJobRoads'),
+        'marketClockSample routeTerrainClasses canalWaitingParts canalAssignedJobs canalJobRoads canalCompletionRoots'),
     'OriginalBuildingUpdateInputs': 'sentimentFoodDelay sentimentBuildingWeight',
     # Accounting::Buckets is a single omitted optional containing all of these
     # current and previous-year ledger values, including scratch/reset words.

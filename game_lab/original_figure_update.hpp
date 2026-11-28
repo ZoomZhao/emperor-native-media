@@ -357,6 +357,7 @@ struct OriginalFigureUpdateFields {
     std::optional<std::map<size_t,size_t>> canalAssignedJobs;
     // 567540's road selection for the manager job, keyed by worker slot.
     std::map<size_t,std::pair<int16_t,int16_t>> canalJobRoads;
+    std::map<size_t,size_t> canalCompletionRoots; // 56D8C4: active slot minus part ordinal, keyed by worker
     std::optional<bool> traderStationGoodsHypothesis;
     std::optional<bool> traderExportLimitHypothesis;
     std::optional<bool> stationPartialReturnHypothesis;
@@ -2001,13 +2002,15 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
             const auto assignment=std::find_if(local.canalAssignedJobs->begin(),local.canalAssignedJobs->end(),
                 [&](const auto& a){return a.second==f.slot;});
             const auto road=local.canalJobRoads.find(f.slot);
-            if(assignment==local.canalAssignedJobs->end() || road==local.canalJobRoads.end())return out;
+            const auto root=local.canalCompletionRoots.find(f.slot);
+            if(assignment==local.canalAssignedJobs->end() || road==local.canalJobRoads.end() ||
+               root==local.canalCompletionRoots.end() || !root->second || root->second>INT16_MAX)return out;
             // The remaining 571090 reset fields were guarded as zero at load;
             // nonzero inputs keep the transactional refusal.
             work.phase=1;work.animationTick=work.workTicks=0;part->second.canalPartWorker=0;
             if(f.route>0 && f.route<1000 && local.services->routeOwners[f.route]==int(f.slot))
                 local.services->routeOwners[f.route]=0;
-            f.delivery=int16_t(assignment->first);f.destinationX=road->second.first;f.destinationY=road->second.second;
+            f.delivery=int16_t(root->second);f.destinationX=road->second.first;f.destinationY=road->second.second;
             f.route=f.routeCursor=f.routeLength=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
             f.movementMode=19;f.hidden=0;f.action=15;
             const auto direction=f.direction;
