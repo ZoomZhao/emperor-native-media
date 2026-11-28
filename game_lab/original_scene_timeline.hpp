@@ -1177,7 +1177,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
                        !(*camp->second.state.inputs.supplierStatus==2 && city.canalWork->assignedJobs.size()==2)) ||
                      phaseOneParts.count(assignment->first) || std::find(waiting.begin(),waiting.end(),assignment->first)==waiting.end() ||
                      (figure.action==15 && assignment->first!=size_t(figure.delivery)))return false;
-            if(++returning>1)return false;
+            if(++returning>2)return false;
             continue;
         }
         if((figure.action==12 || (figure.action==13 && phaseOneParts.empty())) && assignment!=city.canalWork->assignedJobs.end()){
@@ -1227,28 +1227,17 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             const auto camp=city.buildings.find(size_t(worker->second.owner));
             if(camp==city.buildings.end() || camp->second.state.inputs.primaryFigure!=0 ||
                camp->second.state.inputs.supplierStatus.value_or(0)!=1)return false;
-        }else if(returning==0 && approaching+working==2 && laborers==2 &&
+        }else if(returning+approaching+working==2 && laborers==2 &&
                  city.canalWork->assignedJobs.size()==2 && activeParts.size()==working){
-            // HYPOTHESIS(canal-two-worker-scan): each linked job remains in
-            // order while its selected part is in transit or under construction.
+            // HYPOTHESIS(canal-two-worker-scan): linked jobs remain ordered
+            // through approach, work, and return until the workers retire.
             const auto first=city.figures.figures.find(city.canalWork->assignedJobs.begin()->second);
             const auto last=city.figures.figures.find(city.canalWork->assignedJobs.rbegin()->second);
             if(first==city.figures.figures.end() || last==city.figures.figures.end() ||
                first->second.owner!=last->second.owner || first->second.slot==last->second.slot)return false;
-            if(working==1 && ((first->second.action!=13 && first->second.action!=14) || last->second.action!=12))return false;
-            const auto camp=city.buildings.find(size_t(first->second.owner));
-            if(camp==city.buildings.end() || camp->second.state.inputs.supplierStatus.value_or(0)!=2 ||
-               camp->second.state.inputs.primaryFigure!=int(last->second.slot))return false;
-        }else if(returning==1 && working==1 && approaching==0 && laborers==2 &&
-                 city.canalWork->assignedJobs.size()==2 && activeParts.size()==1){
-            // HYPOTHESIS(canal-return-with-active-work): the completed worker's
-            // job association survives alongside the second worker's active part.
-            const auto first=city.figures.figures.find(city.canalWork->assignedJobs.begin()->second);
-            const auto last=city.figures.figures.find(city.canalWork->assignedJobs.rbegin()->second);
-            if(first==city.figures.figures.end() || last==city.figures.figures.end() ||
-               (first->second.action!=15 && first->second.action!=16) ||
-               (last->second.action!=13 && last->second.action!=14) ||
-               first->second.slot==last->second.slot || first->second.owner!=last->second.owner)return false;
+            const auto lifecycle=[](int action){return action==12?0:(action==13 || action==14)?1:
+                (action==15 || action==16)?2:-1;};
+            if(lifecycle(first->second.action)<lifecycle(last->second.action))return false;
             const auto camp=city.buildings.find(size_t(first->second.owner));
             if(camp==city.buildings.end() || camp->second.state.inputs.supplierStatus.value_or(0)!=2 ||
                camp->second.state.inputs.primaryFigure!=int(last->second.slot))return false;
