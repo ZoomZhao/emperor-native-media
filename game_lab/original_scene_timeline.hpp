@@ -1213,7 +1213,11 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
         if(inputs.alive!=1 && inputs.alive!=3)continue;
         // 562F70 rejects ruins and 56D56A skips non-camp types before
         // employment or capacity reads; still require the live slot identity.
-        if(b.state.building.type==161){if(inputs.identity!=id)return false;continue;}
+        if(b.state.building.type==161){
+            if(inputs.identity!=id || id>=city.postFigureRegistry.size() ||
+               city.postFigureRegistry[id].type0x14!=161 || city.postFigureRegistry[id].live0x04!=inputs.alive)return false;
+            continue;
+        }
         if(b.state.building.type==233){
             if(inputs.identity!=id)return false;
             if(!inputs.enabled)continue; // 56D578 -> virtual +78
