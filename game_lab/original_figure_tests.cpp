@@ -322,6 +322,18 @@ void combinedAuthored(){
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a working figure requires the reciprocal part claim");
         claimed.canalPartWorker=9;campInputs.workers=25;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a second worker becomes available above seventy percent staffing");
+        campInputs.workers=20;assigned.action=15;assigned.delivery=1;
+        c.monumentRegistry->at(1).phase=1;
+        site.canalWork->waitingParts={1};site.canalWork->waitingPhases={{1,0}};site.canalWork->assignedJobs={{1,9}};
+        site.process.wildlifeCounter=50;
+        need(originalCombinedAfterFigures(site,order).empty() && site.canalWork->waitingParts==std::vector<size_t>({1,2}) &&
+             site.canalWork->waitingPhases==std::map<size_t,int>({{1,0},{2,1}}) && site.canalWork->assignedJobs.at(1)==9,
+             "a returning worker preserves its old job while the phase-one job is appended with its own phase");
+        assigned.action=16;assigned.delivery=3;
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"the same association survives the return to camp");
+        assigned.delivery=1;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a returning worker must target its camp");
+        c.monumentRegistry->at(1).phase=0;site.canalWork->waitingPhases={{1,0},{2,0}};site.canalWork->assignedJobs.clear();
         site.figures.figures.erase(9);
         site.buildings.erase(3);
         site.buildings.at(1).state.inputs.identity=3;
