@@ -481,6 +481,25 @@ void combinedAuthored(){
         need(!originalCombinedCanalWaiting(returningPair,*rc.monumentRegistry) &&
              originalCombinedCanalWaiting(returningPair,*rc.monumentRegistry,true),
              "the mixed return scan still detects additional staffing capacity");
+        auto bothReturn=returningPair;auto& br=*bothReturn.buildingContext;
+        bothReturn.buildings.at(6).state.inputs.workers=25;br.monumentRegistry->at(4).phase=1;
+        bothReturn.figures.buildings->at(5).canalPartWorker=0;
+        auto& lastReturn=bothReturn.figures.figures.at(11);lastReturn.action=15;lastReturn.delivery=4;
+        need(originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry),
+             "two returning laborers retain their distinct ordered pending jobs");
+        lastReturn.action=16;lastReturn.delivery=6;
+        need(originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry),
+             "both job associations survive the walk to their camp");
+        lastReturn.owner=5;
+        need(!originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry),
+             "returning laborers must share their assigned camp");
+        lastReturn.owner=6;bothReturn.canalWork->assignedJobs.at(4)=10;
+        need(!originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry),
+             "returning jobs cannot both reference the same worker");
+        bothReturn.canalWork->assignedJobs.at(4)=11;bothReturn.buildings.at(6).state.inputs.workers=28;
+        need(!originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry) &&
+             originalCombinedCanalWaiting(bothReturn,*br.monumentRegistry,true),
+             "two returning workers do not hide a newly eligible camp slot");
         assigned.owner=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
         site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
