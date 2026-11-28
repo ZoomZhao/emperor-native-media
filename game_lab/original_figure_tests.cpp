@@ -1036,7 +1036,14 @@ void authored(){
             need(selected&&selected->assignedJob==1&&selected->part==2&&selected->x==44&&selected->y==68,
                  "canal arrival selects the closest job, preserving ordered ties and the dispatch job");
             c.canalAssignedJobs->emplace(3,21);
-            need(!originalCanalArrivalSelection(worker,c),"untraced multi-worker arrivals remain unbound");
+            auto other=worker;other.slot=21;other.delivery=3;c.figures.emplace(other.slot,other);
+            const auto two=originalCanalArrivalSelection(worker,c);
+            need(two && two->assignedJob==1 && two->part==2 && c.canalAssignedJobs->at(3)==21,
+                 "two approaching laborers retain both dispatch links and select by ordered distance");
+            c.figures.at(21).action=13;
+            need(!originalCanalArrivalSelection(worker,c),"an unsupported second-worker state remains unbound");
+            c.figures.at(21).action=12;c.canalAssignedJobs->at(3)=20;
+            need(!originalCanalArrivalSelection(worker,c),"duplicate worker assignments remain unbound");
         }
         {
             auto worker=one;worker.type=10;worker.subtype=102;worker.action=13;worker.owner=3;worker.delivery=8;

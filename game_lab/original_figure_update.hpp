@@ -1912,15 +1912,24 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
 struct OriginalCanalArrivalSelection {size_t assignedJob=0,part=0;int16_t x=0,y=0;};
 // 56D8A0 -> 56DB50 scans the ordered phase-zero worker jobs. The caller
 // removes the selected part from that queue but retains the dispatch job's
-// worker link. This bounded form admits one worker and the traced canal plan.
+// worker link. Two simultaneous approaching laborers are admitted; the
+// queue remains ordered and the original strict-distance comparison keeps
+// its first entry on ties.
 inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelection(
     const OriginalFigure& worker,const OriginalFigureUpdateContext& c){
     if(worker.type!=10 || worker.subtype!=102 || worker.action!=12 || worker.alive!=1 ||
        !c.canalWaitingParts || c.canalWaitingParts->empty() || !c.canalAssignedJobs ||
-       c.canalAssignedJobs->size()!=1 || !c.buildings)return std::nullopt;
-    const auto assignment=c.canalAssignedJobs->begin();
-    if(assignment->second!=worker.slot || worker.delivery<=0 || assignment->first!=size_t(worker.delivery) ||
+       c.canalAssignedJobs->empty() || c.canalAssignedJobs->size()>2 || !c.buildings || worker.delivery<=0)return std::nullopt;
+    const auto assignment=c.canalAssignedJobs->find(size_t(worker.delivery));
+    if(assignment==c.canalAssignedJobs->end() || assignment->second!=worker.slot ||
        std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),assignment->first)==c.canalWaitingParts->end())return std::nullopt;
+    for(const auto& other:*c.canalAssignedJobs){
+        if(other.first==assignment->first)continue;
+        if(other.second==worker.slot || std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),other.first)==c.canalWaitingParts->end())return std::nullopt;
+        const auto figure=c.figures.find(other.second);
+        if(figure==c.figures.end() || figure->second.alive!=1 || figure->second.type!=10 || figure->second.subtype!=102 ||
+           figure->second.action!=12 || figure->second.delivery<=0 || size_t(figure->second.delivery)!=other.first)return std::nullopt;
+    }
     std::optional<OriginalCanalArrivalSelection> best;int64_t bestDistance=INT64_MAX;
     std::set<size_t> seen;
     for(size_t slot:*c.canalWaitingParts){
