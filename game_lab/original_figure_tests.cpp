@@ -333,6 +333,8 @@ void combinedAuthored(){
         need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"the same association survives the return to camp");
         assigned.delivery=1;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a returning worker must target its camp");
+        assigned.action=15;assigned.delivery=2;site.canalWork->assignedJobs={{2,9}};
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the phase-one job cannot stand in for the worker's earlier assignment");
         c.monumentRegistry->at(1).phase=0;site.canalWork->waitingPhases={{1,0},{2,0}};site.canalWork->assignedJobs.clear();
         site.figures.figures.erase(9);
         site.buildings.erase(3);
