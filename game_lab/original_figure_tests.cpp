@@ -263,6 +263,15 @@ void combinedAuthored(){
             "phase 40 clears each owned farm tile and retires the vacant house");
     }
     {
+        std::array<uint8_t,141> tail{};
+        need(originalCanalRemainingResetFieldsZero(tail.data()),"zero canal reset fields admit the bounded phase setter");
+        for(const size_t offset:{16u,20u,44u,48u,52u,56u,60u,64u,68u,72u,76u,80u}){
+            tail[offset]=1;
+            need(!originalCanalRemainingResetFieldsZero(tail.data()),"each nonzero saved reset field refuses the bounded setter");
+            tail[offset]=0;
+        }
+        tail[24]=1;tail[28]=1;tail[84]=1;
+        need(originalCanalRemainingResetFieldsZero(tail.data()),"unrelated worker, animation and orientation bytes do not trigger the guard");
         const std::string row="{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,24,5,4,4,4,4}";
         const auto durations=originalCanalPhaseZeroDurations("; Phase 0\n{2}(@)\n"+row+"\n"+row+"\n{0}(@)");
         need(durations && *durations==std::array<int,2>{10,4} &&
@@ -983,6 +992,19 @@ void authored(){
             part.canalConstruction->workTicks=9;
             need(!originalFigureFirstUpdate(working,supplied,ctx.get()).state &&
                  part.canalConstruction->animationTick==0,"phase completion withholds the candidate until the phase change is bound");
+            ctx->services.emplace();ctx->services->directions.resize(500000);
+            ctx->passability.emplace().cells.assign(51984,0x10);
+            ctx->routeTerrainClasses=std::vector<uint32_t>(51984,2);
+            ctx->canalAssignedJobs=std::map<size_t,size_t>{{8,worker.slot}};
+            ctx->canalJobRoads[worker.slot]={6,4};
+            part.canalConstruction->remainingResetFieldsZero=false;
+            const auto rejected=originalFigureFirstUpdate(working,supplied,ctx.get());
+            need(!rejected.state && part.canalConstruction->phase==0 && part.canalConstruction->workTicks==9 &&
+                 part.canalPartWorker==int(worker.slot),"a nonzero unmodeled reset field refuses without publishing phase or worker writes");
+            part.canalConstruction->remainingResetFieldsZero=true;
+            const auto finished=originalFigureFirstUpdate(working,supplied,ctx.get());
+            need(finished.state && finished.state->action==15 && finished.buildings->at(8).canalConstruction->phase==1 &&
+                 finished.buildings->at(8).canalPartWorker==0,"zero reset fields admit the phase completion and return route");
             part.canalPartWorker.reset();
             need(!originalFigureFirstUpdate(worker,supplied,ctx.get()).state&&ctx->cellHeads[worker.cell]==worker.slot,
                 "missing canal part data withholds the arrival and its cell crossing");

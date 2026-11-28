@@ -313,9 +313,19 @@ struct OriginalFigureSpawnServices {
     std::array<int16_t,3> entertainmentAvailable{};
 };
 struct OriginalFigureHunterLink {uint8_t alive=0,enabled=0;int16_t workers=0;};
+inline bool originalCanalRemainingResetFieldsZero(const uint8_t* tail){
+    if(detail::u32(tail+16) || detail::u32(tail+20))return false;
+    for(size_t offset=44;offset<=80;offset+=4)if(detail::u32(tail+offset))return false;
+    return true;
+}
 struct OriginalFigureBuildingLink {
     uint16_t type=0;uint8_t alive=0;int16_t worker=0;uint8_t accepting=0;
-    struct CanalConstruction {int32_t phase=0,animationTick=0,workTicks=0;uint8_t crossingHeight=0;};
+    struct CanalConstruction {
+        int32_t phase=0,animationTick=0,workTicks=0;uint8_t crossingHeight=0;
+        // 561E30 serializes the remaining 571090 reset fields at tail
+        // +16/+20 and +44..+80; absent means the source was not decoded.
+        std::optional<bool> remainingResetFieldsZero;
+    };
     std::optional<CanalConstruction> canalConstruction;
     std::optional<int32_t> canalPartWorker; // 561EA2 reads embedded +18, the sixth serialized dword.
     int16_t primaryFigure=0,stallSupplier=0;uint8_t destinationEnabled=0; // common+30, wire43
@@ -432,7 +442,8 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
             const auto workOffset=*length-(detail::u16(data.data()+tail+2)==10?5:4);
             link.canalConstruction=OriginalFigureBuildingLink::CanalConstruction{
                 int32_t(detail::u32(data.data()+tail+8)),int32_t(detail::u32(data.data()+tail+28)),
-                int32_t(detail::u32(data.data()+tail+workOffset)),data[tail+88]};
+                int32_t(detail::u32(data.data()+tail+workOffset)),data[tail+88],
+                originalCanalRemainingResetFieldsZero(data.data()+tail)};
         }
         if((type==0xd3||type==0xd6||type==0x21)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
             link.delegatedCount=data[tail+92];
