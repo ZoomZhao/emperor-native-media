@@ -1068,7 +1068,15 @@ void authored(){
                  "two approaching laborers retain both dispatch links and select by ordered distance");
             c.figures.at(21).action=13;
             need(!originalCanalArrivalSelection(worker,c),"an unsupported second-worker state remains unbound");
-            c.figures.at(21).action=12;c.canalAssignedJobs->at(3)=20;
+            c.figures.at(21).action=14;c.figures.at(21).delivery=2;
+            c.buildings->at(2).canalPartWorker=21;c.canalWaitingParts=std::vector<size_t>{1,3};
+            const auto workingPeer=originalCanalArrivalSelection(worker,c);
+            need(workingPeer && workingPeer->assignedJob==1 && workingPeer->part==3 &&
+                 c.buildings->at(2).canalPartWorker==21 && c.canalAssignedJobs->at(3)==21,
+                 "an active part remains claimed and the next arriving worker selects from waiting parts");
+            c.buildings->at(2).canalPartWorker=20;
+            need(!originalCanalArrivalSelection(worker,c),"a mismatched active claim withholds selection");
+            c.figures.at(21).action=12;c.figures.at(21).delivery=3;c.canalAssignedJobs->at(3)=20;
             need(!originalCanalArrivalSelection(worker,c),"duplicate worker assignments remain unbound");
         }
         {
