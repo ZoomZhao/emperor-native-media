@@ -1021,7 +1021,16 @@ void authored(){
             const auto finished=originalFigureFirstUpdate(working,supplied,ctx.get());
             need(finished.state && finished.state->action==15 && finished.buildings->at(8).canalConstruction->phase==1 &&
                  finished.buildings->at(8).canalPartWorker==0,"zero reset fields admit the phase completion and return route");
+            worker.action=12;part.x=6;part.y=4;part.canalPartWorker=0;
+            ctx->canalWaitingParts=std::vector<size_t>{8};
+            const auto assigned=originalFigureFirstUpdate(worker,supplied,ctx.get());
+            need(assigned.state && assigned.state->action==13 && assigned.state->delivery==8 &&
+                 assigned.state->destinationX==6 && assigned.state->destinationY==4 &&
+                 assigned.canalWaitingParts && assigned.canalWaitingParts->empty() &&
+                 assigned.canalAssignedJobs->at(8)==worker.slot && ctx->canalWaitingParts->size()==1,
+                 "the dispatched worker takes a part and publishes queue removal transactionally");
             part.canalPartWorker.reset();
+            worker.action=13;
             need(!originalFigureFirstUpdate(worker,supplied,ctx.get()).state&&ctx->cellHeads[worker.cell]==worker.slot,
                 "missing canal part data withholds the arrival and its cell crossing");
             worker.action=12;worker.progress=2;worker.destinationX=9;
