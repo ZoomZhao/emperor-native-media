@@ -1279,6 +1279,26 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
 // first unassigned job, and 567540 selects the nearest part with a road.
 // Restrict the port to one camp, including the isolated redispatch while one
 // previous worker returns. Other queue and multi-source shapes still refuse.
+inline std::optional<std::pair<int16_t,int16_t>> originalCombinedCanalCompletionRoad(
+    const OriginalCombinedState& city,const OriginalFigure& worker){
+    if(worker.action!=14 || worker.delivery<=0 || !city.buildingContext ||
+       !city.buildingContext->monumentRegistry || !city.buildingContext->poolHookRoadAccess)return std::nullopt;
+    const auto active=city.buildings.find(size_t(worker.delivery));
+    if(active==city.buildings.end())return std::nullopt;
+    int best=INT32_MAX;std::optional<std::pair<int16_t,int16_t>> result;
+    for(const auto& part:*city.buildingContext->monumentRegistry){
+        const auto b=city.buildings.find(part.slot);
+        const auto road=city.buildingContext->poolHookRoadAccess->find(part.slot);
+        if(b==city.buildings.end() || road==city.buildingContext->poolHookRoadAccess->end())return std::nullopt;
+        if(!road->second.selected)continue;
+        // HYPOTHESIS(canal-completed-part-road): 56E290 queries with its
+        // first part argument; its second becomes the worker's delivery.
+        const int distance=std::abs(int(active->second.state.building.x)-int(b->second.state.building.x))+
+            std::abs(int(active->second.state.building.y)-int(b->second.state.building.y));
+        if(distance<best){best=distance;result=std::make_pair(road->second.x,road->second.y);}
+    }
+    return result;
+}
 inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts){
     auto& c=*city.buildingContext;auto& f=city.figures;
@@ -1605,23 +1625,12 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                     city->figures.canalWaitingParts=city->canalWork->waitingParts;
                     city->figures.canalAssignedJobs=city->canalWork->assignedJobs;
                     city->figures.canalJobRoads.clear();
-                    const auto& c=*city->buildingContext;
-                    if(c.monumentRegistry && c.poolHookRoadAccess)
-                        for(const auto& assignment:city->canalWork->assignedJobs){
-                            const auto job=city->buildings.find(assignment.first);
-                            if(job==city->buildings.end())continue;
-                            int best=INT32_MAX;
-                            for(const auto& part:*c.monumentRegistry){
-                                const auto b=city->buildings.find(part.slot);
-                                const auto road=c.poolHookRoadAccess->find(part.slot);
-                                if(b==city->buildings.end() || road==c.poolHookRoadAccess->end() || !road->second.selected)continue;
-                                // HYPOTHESIS(canal-road-part-positions): use the
-                                // same intact-part selection as first dispatch.
-                                const int distance=std::abs(int(job->second.state.building.x)-int(b->second.state.building.x))+
-                                    std::abs(int(job->second.state.building.y)-int(b->second.state.building.y));
-                                if(distance<best){best=distance;city->figures.canalJobRoads[assignment.second]={road->second.x,road->second.y};}
-                            }
-                        }
+                    for(const auto& assignment:city->canalWork->assignedJobs){
+                        const auto worker=city->figures.figures.find(assignment.second);
+                        if(worker==city->figures.figures.end())continue;
+                        const auto road=originalCombinedCanalCompletionRoad(*city,worker->second);
+                        if(road)city->figures.canalJobRoads[assignment.second]=*road;
+                    }
                 }
                 originalCombinedPrepareTrader(*city);context=city->figures;out.lastUpdateOrder.push_back(0x4e27e0);}
             if(step==0){context.marketClockReads=frame.marketClockReads;context.marketClockCursor=0;context.marketClockSample=frame.marketClockSample;}

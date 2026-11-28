@@ -279,6 +279,18 @@ void combinedAuthored(){
             OriginalFigureBuildingLink link;link.type=83;link.canalConstruction.emplace().phase=phase;
             before.buildings->emplace(slot,link);after.buildings->emplace(slot,link);
         }
+        c.poolHookRoadAccess.emplace();
+        OriginalBuildingRoadAccess road;road.selected=true;road.x=14;road.y=9;
+        for(size_t slot=1;slot<=4;++slot)c.poolHookRoadAccess->emplace(slot,OriginalBuildingRoadAccess{});
+        c.poolHookRoadAccess->at(2)=road;road.x=18;c.poolHookRoadAccess->at(3)=road;
+        OriginalFigure worker;worker.action=14;worker.delivery=2;
+        need(originalCombinedCanalCompletionRoad(site,worker)==std::make_pair(int16_t(14),int16_t(9)),
+             "the first completed canal part selects its own nearest road");
+        worker.delivery=3;
+        need(originalCombinedCanalCompletionRoad(site,worker)==std::make_pair(int16_t(18),int16_t(9)),
+             "a later completed part selects its road independently of the linked job");
+        c.poolHookRoadAccess->erase(4);
+        need(!originalCombinedCanalCompletionRoad(site,worker),"an incomplete road scan is not published");
         after.buildings->at(3).canalConstruction->phase=1;
         auto bad=after;bad.buildings->erase(4);const auto unchanged=surface.image;
         need(!originalCombinedCanalPhaseRedraw(site,before,bad) && surface.image==unchanged && c.monumentRegistry->at(2).phase==0,
