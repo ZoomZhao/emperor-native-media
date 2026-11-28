@@ -30,8 +30,7 @@ inline std::optional<std::vector<OriginalScenarioGoal>> originalCampaignActiveGo
 }
 // HYPOTHESIS(victory-proceed-city-status): 55EE60/4933B0 dispatches the
 // admitted pending type-22 city-status events before the empire is carried.
-// Grid15's two 36-byte permission arrays and notice history are unrepresented
-// and assumed neutral for this bounded path; strict callers can withhold it.
+// Notice history and downstream UI callbacks remain unbound.
 inline bool originalCampaignProceedCityStatus(OriginalCombinedState& city){
     if(!city.goalCompletionObserved||!city.scenarioMessages||!city.buildingContext||!city.buildingContext->trade)return false;
     auto candidate=city;auto& messages=*candidate.scenarioMessages;auto& trade=*candidate.buildingContext->trade;
@@ -41,7 +40,13 @@ inline bool originalCampaignProceedCityStatus(OriginalCombinedState& city){
         if(!(flags&0x20000))continue;
         if(record[2]!=22||(flags&4)||(record[96]!=18&&record[96]!=20))return false;
         const int target=detail::i16(record.data()+28);if(target<0||target>=22)return false;
-        auto& partner=trade.partners[size_t(target)];partner.blocked&=uint8_t(~4u);if(record[96]==18)partner.enabled=1;
+        auto& partner=trade.partners[size_t(target)];
+        if(partner.kind!=6&&((partner.blocked&4)||(record[96]==18&&partner.enabled!=1))){
+            partner.blocked&=uint8_t(~4u);
+            if(record[96]==18)partner.enabled=1;
+            const auto& stats=candidate.buildingContext->statistics;
+            originalBuildingRefreshCityAccess(trade,size_t(target),stats?stats->currentFaction:-1);
+        }
         record[40]|=4;
     }
     city=std::move(candidate);return true;

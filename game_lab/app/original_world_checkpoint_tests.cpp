@@ -47,6 +47,16 @@ int main(int argc,char** argv){try{
   const auto path=output/("source-"+std::to_string(sources)+".emworld");const auto written=writeOriginalWorldCheckpointNew(path.string(),configured,*first);need(written.state!=OriginalWorldPublication::NotPublished,written.error.c_str());
   const auto disk=readOriginalWorldCheckpointFile(path.string(),configured,error);need(bool(disk),error.c_str());const auto decoded=decodeOriginalWorldCheckpoint(*disk,error);need(bool(decoded),error.c_str());need(originalWorldPersistentEqual(*first,*decoded,error),"actual file full canonical equality");
   auto restored=AppCityPlayback::fromWorldSnapshot(surface,*decoded,0,&session,error);need(bool(restored),error.c_str());
+  const auto* resumed=surface.cityPlaybackState();
+  if(first->city.buildingContext&&first->city.buildingContext->trade){
+   need(resumed&&resumed->buildingContext&&resumed->buildingContext->trade,"restored trade context");
+   const auto& original=first->city.buildingContext->trade->partners;
+   for(size_t city=0;city<original.size();++city){
+    const auto& a=original[city].access;const auto& b=resumed->buildingContext->trade->partners[city].access;
+    need(a.buy==b.buy&&a.sell==b.sell&&a.production==b.production&&a.sourceGrid==b.sourceGrid,
+         "disk restore reconstructs the source-bound city resource permissions");
+   }
+  }
   const auto fifo=output/("app-fifo-"+std::to_string(sources)+".emworld");need(mkfifo(fifo.c_str(),0600)==0,"own FIFO input forlive oldworld test");
   const auto oldWorld=restored->worldSnapshot(error);need(bool(oldWorld),error.c_str());OriginalWorldSaveReceipt receipt;need(receipt.acknowledge(written,first->commitRevision,surface.worldRevision()),"save receipt currentbeforeFIFO");const auto oldReceipt=receipt.savedRevision;
   const auto started=std::chrono::steady_clock::now();const auto rejected=readOriginalWorldCheckpointFile(fifo.string(),configured,error);const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();

@@ -247,7 +247,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     c.houseTaxModel=originalFigureHouseModelColumn(buildingModels,18);c.houseModelCapacity=originalFigureHouseCapacities(buildingModels);
     c.houses=originalBuildingHouseCapacityInputs(payload,profile);c.employmentModel=parseOriginalBuildingEmployment(buildingModels);
     c.religion=originalBuildingSavedReligion(payload,side);
-    const auto empire=originalBuildingSavedEmpireStates(payload,figures.end,&c);
+    const auto empire=originalBuildingSavedEmpireStates(payload,figures.end,&c,true);
     if(!c.formations||!c.goodsRecords||!c.houseTaxModel||!c.houseModelCapacity||!c.houses||!c.employmentModel||!c.religion||!empire)return false;
     c.figureSpeechCounters=originalBuildingSavedSpeechCounters(payload,terrain);
     c.figureSpeechCounts=speechCounts;

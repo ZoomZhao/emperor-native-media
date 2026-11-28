@@ -44,7 +44,7 @@ UNCOVERED = {
         'monthlyTimerRemaining sentimentTaxable sentimentShortages sentimentReason sentimentHouseRating '
         'sentimentBuildingPercent sentimentNoticeDirty sentimentEventAdjustment'),
     'OriginalBuildingUpdateContext::Trade::Partner::Relation': 'price previousPrice',
-    'OriginalBuildingUpdateContext::Trade::Partner': 'quotaUsed basePrice',
+    'OriginalBuildingUpdateContext::Trade::Partner': 'quotaUsed basePrice access',
     'OriginalBuildingUpdateContext::CycleTail': 'populationHistory healthHighPopulation healthHerbalistPopulation healthScratch11392 healthScratch12067 monthlyProduction previousMonthArrivals monthlyStatistics annualUiFlag annualManagerFlag annualHouseRegistryFlag annualHousePopulation annualElitePopulation',
     'OriginalBuildingUpdateContext': (
         'freshFigureHeapZero farmerClockReads farmerClockCursor serviceCombinedRating '
@@ -184,7 +184,7 @@ def main():
             mismatches['section5-remainder'] = dict(actual=remainder_fields)
         coverage = dict(records=len(expected), direct_fields=sum(map(len, expected.values())),
                         uncovered=uncovered, uncovered_annual_finance=UNCOVERED_ANNUAL_FINANCE,
-                        uncovered_reason='Not represented in frozen .emworld wire format; restoration requires a new reviewed wire version.', mismatches=mismatches)
+                        uncovered_reason='Outside the v1 wire format. The App reconstructs partner resource access from the bound SAV and saved city status.', mismatches=mismatches)
         (build / 'coverage.json').write_text(json.dumps(coverage, indent=2) + '\n')
         if mismatches or not expected:
             raise RuntimeError('current declarations differ from the reviewed persistent wire schema')

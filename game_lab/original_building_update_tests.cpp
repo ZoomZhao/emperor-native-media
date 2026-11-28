@@ -212,9 +212,17 @@ void authored(){
         const auto word=[&](uint16_t v){bytes.push_back(uint8_t(v));bytes.push_back(uint8_t(v>>8));};
         const auto dword=[&](uint32_t v){for(unsigned k=0;k<4;++k)bytes.push_back(uint8_t(v>>(8*k)));};
         word(1);dword(0);word(3);dword(1);word(2);
-        for(const auto& f:empire2_fields)bytes.resize(bytes.size()+f.bytes);
+        for(const auto& f:empire2_fields){const auto at=bytes.size();bytes.resize(at+f.bytes);
+            if(f.receiver_offset==4||f.receiver_offset==5)bytes[at]=1;
+            if(f.receiver_offset==28)bytes[at]=3;}
         for(unsigned grid=0;grid<22;++grid){word(15);
             for(const auto& f:empire_grid15_pre){const auto at=bytes.size();bytes.resize(at+f.bytes);
+                if(grid==2&&f.receiver_offset==80)bytes[at+28]=1;
+                if(grid==2&&f.receiver_offset==116)bytes[at+8]=1;
+                if(grid==3&&f.receiver_offset==40)bytes[at]=3;
+                if(grid==3&&f.receiver_offset==1118)bytes[at]=10;
+                if(grid==3&&f.receiver_offset==1122)bytes[at]=5;
+                if(grid==3&&f.receiver_offset==1088)bytes[at+28]=17;
                 if(grid==2&&f.receiver_offset==1052)bytes[at+7]=9;
                 if(grid==2&&f.receiver_offset==1126){bytes[at+14]=0xfe;bytes[at+15]=0xff;}}
             for(unsigned child=0;child<22;++child){word(5);
@@ -227,6 +235,22 @@ void authored(){
         need(states&&c.trade&&c.trade->partners[2].quotaUsed[7]==9&&c.trade->partners[2].basePrice[7]==-2&&
              c.trade->partners[2].relations[1].price[7]==0x1234&&c.trade->partners[2].relations[1].previousPrice[7]==-3,
              "Empire Grid15 and child5 retain used quota and signed resource prices");
+        auto& target=c.trade->partners[2];auto& source=c.trade->partners[3];
+        need(target.access.buy[28]&&target.access.sell[8]&&target.access.sourceGrid==3&&source.access.production[28]==17,
+             "Grid15 preserves both permission tables and resolves the place to its resource grid");
+        target.faction=1;target.enabled=1;source.buys[0]=28;source.sells[0]=14;
+        target.access.sell[35]=9;target.access.buy[0]=7;
+        originalBuildingRefreshCityAccess(*c.trade,2,0);
+        need(target.access.buy[28]&&!target.access.buy[14]&&target.access.sell[14]&&!target.access.sell[8]&&
+             target.access.sell[35]==9&&target.access.buy[0]==7,"foreign city refresh uses mapped buys and sells within 1..28");
+        target.relations[0].previousState=1;originalBuildingRefreshCityAccess(*c.trade,2,0);
+        need(!target.access.buy[28]&&!target.access.sell[14],"unavailable diplomacy clears foreign resource access");
+        target.faction=0;originalBuildingRefreshCityAccess(*c.trade,2,0);
+        need(target.access.buy[17]&&target.access.sell[17]&&!target.access.sell[14],"own city refresh uses mapped production for both tables");
+        need(originalBuildingSavedEmpireStates(bytes,0,&c,true).has_value()&&
+             c.trade->partners[3].access.buy[10]&&c.trade->partners[3].access.sell[5]&&
+             !c.trade->partners[3].enabled&&c.trade->partners[2].access.buy[28],
+             "SAV post-load initializes visible places even for disabled partners and preserves other grids");
     }
     {
         auto annualHeap=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& annual=*annualHeap;
@@ -1096,14 +1120,14 @@ void authored(){
          "strict rollover refuses and preserves its calendar");
     {auto context=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*context;
         c.elapsedYears=-100;c.scenarioStartYears=-103;c.month=1;c.trade.emplace();
-        auto& target=c.trade->partners[6];target.alive=1;target.kind=2;target.blocked=5;
+        auto& target=c.trade->partners[6];target.alive=1;target.kind=2;target.blocked=5;target.access.buy[7]=target.access.sell[25]=1;
         OriginalBuildingScenarioMessages messages;messages.count=2;auto& r=messages.records[1];
         r[2]=22;r[3]=2;r[20]=3;r[28]=6;r[36]=r[37]=255;r[96]=20;
         const auto notices=c.notificationEffects.size();
         originalBuildingMonthlyEventCounters(c,&messages);
-        need(!r[40]&&target.blocked==5,"city status waits for its scheduled month");
+        need(!r[40]&&target.blocked==5&&target.access.buy[7]&&target.access.sell[25],"city status waits for its scheduled month");
         c.month=2;originalBuildingMonthlyEventCounters(c,&messages);
-        need(r[40]==4&&target.blocked==1&&!target.enabled&&messages.notificationPending&&
+        need(r[40]==4&&target.blocked==1&&!target.enabled&&!target.access.buy[7]&&!target.access.sell[25]&&messages.notificationPending&&
              c.notificationEffects.size()==notices+1&&c.notificationEffects.back()==224,
              "monthly unblock completes the event, preserves other target flags and emits OK");
         originalBuildingMonthlyEventCounters(c,&messages);
@@ -1152,14 +1176,15 @@ void authored(){
     {auto context=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*context;c.trade.emplace();
         c.statistics->currentFaction=4;c.elapsedYears=3;c.scenarioStartYears=0;c.month=0;
         auto& partner=c.trade->partners[7];partner.faction=7;partner.kind=2;auto& relation=partner.relations[4];
-        relation.state=1;relation.value=6;relation.tribute=28;
+        relation.state=1;relation.value=6;relation.tribute=28;partner.access.buy[10]=partner.access.sell[5]=1;
         OriginalBuildingScenarioMessages m;m.count=3;
         for(unsigned n:{1u,2u}){auto& r=m.records[n];r[2]=40;r[3]=8;r[20]=1;r[40]=4;r[41]=1;}
         m.records[1][20]=3; // younger than one year: allocation advances to record 2.
         need(originalBuildingPartnerType22(c,&m,7)&&m.records[1][2]==40&&m.records[2][2]==22&&
              detail::u16(m.records[2].data())==2&&detail::i16(m.records[2].data()+28)==7&&
              detail::u32(m.records[2].data()+40)==0x124&&relation.value==18&&relation.tribute==0&&
-             relation.previousState==1&&c.trade->partners[4].relations[7].previousState==1&&c.notificationEffects.back()==224,
+             relation.previousState==1&&c.trade->partners[4].relations[7].previousState==1&&c.notificationEffects.back()==224&&
+             !partner.access.buy[10]&&!partner.access.sell[5],
              "partner notice reuses first old eligible record and applies relation callback");
         relation.tribute=20;const auto before=m.records[2];
         need(!originalBuildingPartnerType22(c,&m,7)&&m.records[2]==before,"partner notice rejects unobserved threshold without mutation");}

@@ -632,6 +632,11 @@ struct OriginalBuildingUpdateContext {
             std::array<uint8_t,36> quota{},quotaBonus{},quotaUsed{};
             std::array<int16_t,36> basePrice{}; //Grid15 +466, 440B70.
             std::array<uint8_t,4> buys{},sells{};
+            struct ResourceAccess {
+                std::array<uint8_t,36> buy{},sell{}; // Grid15 +80/+116
+                std::array<uint8_t,29> production{};
+                int sourceGrid=-1; // place referenced by Grid15 +42
+            } access;
             uint8_t reserveCountdown=0,reserveAmount=0;
             std::array<int32_t,5> reserves{}; //3ADC/E0/E4/E8,3AB8
             std::vector<std::array<std::array<int32_t,34>,2>> relationTimers; //22 saved children+10C/+194;entry33 survives
@@ -1628,20 +1633,31 @@ inline OriginalBuildingUpdateBlocker originalBuildingWaterStep(OriginalBuildingU
         i.houseWater=i.house->at(51-4)?2:i.house->at(49-4)?1:0;i.houseService=0;}
     return OriginalBuildingUpdateBlocker::None;
 }
+// 481830 refreshes visible places on both SAV load (534D5A, false) and
+// mission entry (48181D, true). Access to an inactive trading partner is
+// initialized from its advertised lists here. Diplomacy is tested later
+// when an event changes its status.
+inline void originalBuildingInitializePlaceAccess(OriginalBuildingUpdateContext::Trade::Partner& partner,int currentFaction){
+    const bool own=partner.faction==currentFaction;
+    for(unsigned r=1;r<=28;++r){
+        const auto contains=[r](const auto& entries){return std::find(entries.begin(),entries.end(),r)!=entries.end();};
+        partner.access.buy[r]=!own&&contains(partner.buys);
+        partner.access.sell[r]=own?contains(partner.access.production):contains(partner.sells);
+    }
+}
 //480800 Empire3 framing after Goods1;43E7A3 restores Grid15+5.
 inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(const std::vector<uint8_t>& data,size_t at,
-    OriginalBuildingUpdateContext* city=nullptr){
+    OriginalBuildingUpdateContext* city=nullptr,bool afterLoad=false){
     using namespace emperor::file_io::research;if(data.size()>8u*1024u*1024u||at>data.size())return std::nullopt;
     const auto take=[&](size_t n){if(n>data.size()-at)return false;at+=n;return true;};
     const auto version=[&](uint16_t v){return take(2)&&detail::u16(data.data()+at-2)==v;};
     if(!version(1)||!take(4))return std::nullopt;const auto goods=detail::u32(data.data()+at-4);if(goods>8192)return std::nullopt;
     for(size_t n=0;n<goods;++n){if(!version(1))return std::nullopt;for(const auto& f:goods1_fields)if(!take(f.bytes))return std::nullopt;}
     if(!version(3)||!take(4))return std::nullopt;const auto count=detail::u32(data.data()+at-4);if(count>8192)return std::nullopt;
-    struct Place {uint8_t alive=0,faction=0;};std::vector<Place> places(count);
+    struct Place {uint8_t alive=0,faction=0,visible=0;};std::vector<Place> places(count);
     for(size_t n=0;n<count;++n){if(!version(2))return std::nullopt;for(const auto& f:empire2_fields){if(!take(f.bytes))return std::nullopt;
-        if(f.receiver_offset==4)places[n].alive=data[at-f.bytes];if(f.receiver_offset==28)places[n].faction=data[at-f.bytes];}}
+        if(f.receiver_offset==4)places[n].alive=data[at-f.bytes];if(f.receiver_offset==5)places[n].visible=data[at-f.bytes];if(f.receiver_offset==28)places[n].faction=data[at-f.bytes];}}
     std::array<uint8_t,22> out{};
-    std::array<std::array<uint8_t,29>,22> production{};
     std::array<int16_t,22> placeIDs{};
     auto trade=std::make_unique<OriginalBuildingUpdateContext::Trade>();
     for(unsigned n=0;n<22;++n){if(!version(15))return std::nullopt;
@@ -1653,6 +1669,8 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
             if(f.receiver_offset==40)partner.faction=p[0];if(f.receiver_offset==51)partner.sea=p[0];
             if(f.receiver_offset==44)for(unsigned k=0;k<3;++k)partner.traders[k]=detail::i16(p+2*k);
             if(f.receiver_offset==74)partner.timer=detail::i16(p);if(f.receiver_offset==76)partner.suspended=detail::i16(p);
+            if(f.receiver_offset==80)std::copy_n(p,36,partner.access.buy.begin());
+            if(f.receiver_offset==116)std::copy_n(p,36,partner.access.sell.begin());
             if(f.receiver_offset==152)for(unsigned k=0;k<36;++k)partner.quotaBonus[k]=p[24*k];
             if(f.receiver_offset==1016)std::copy_n(p,36,partner.quota.begin());
             if(f.receiver_offset==1052)std::copy_n(p,36,partner.quotaUsed.begin());
@@ -1660,7 +1678,7 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
             if(f.receiver_offset==1118)std::copy_n(p,4,partner.buys.begin());
             if(f.receiver_offset==1122)std::copy_n(p,4,partner.sells.begin());
             if(f.receiver_offset==42)placeIDs[n]=detail::i16(data.data()+at-f.bytes);
-            if(f.receiver_offset<=0x440&&f.receiver_offset+f.bytes>=0x440+29)std::copy_n(data.begin()+at-f.bytes+(0x440-f.receiver_offset),29,production[n].begin());}
+            if(f.receiver_offset==1088)std::copy_n(p,29,partner.access.production.begin());}
         for(unsigned k=0;k<22;++k){if(!version(5))return std::nullopt;for(const auto& f:empire_grid_child5_fields){if(!take(f.bytes))return std::nullopt;
              const auto* p=data.data()+at-f.bytes;
              auto& relation=partner.relations[k];if(f.receiver_offset==93)relation.annualFlag=p[0];
@@ -1684,8 +1702,18 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
     if(!take(4))return std::nullopt;
     if(city){if(!city->statistics||city->statistics->currentFaction<0||city->statistics->currentFaction>=22)return std::nullopt;
         const auto id=placeIDs[size_t(city->statistics->currentFaction)];if(id<0||size_t(id)>=places.size())return std::nullopt;
+        for(size_t n=0;n<placeIDs.size();++n){
+            const int placeID=placeIDs[n];
+            if(placeID<0||size_t(placeID)>=places.size())continue;
+            const auto& place=places[size_t(placeID)];
+            if(place.alive==1&&place.faction<22)trade->partners[n].access.sourceGrid=place.faction;
+        }
+        if(afterLoad)for(const auto& place:places){
+            if(place.alive==1&&place.visible&&place.faction<22)
+                originalBuildingInitializePlaceAccess(trade->partners[place.faction],city->statistics->currentFaction);
+        }
         const auto place=places[size_t(id)];city->empireProduction=std::array<bool,36>{};
-        if(place.alive==1&&place.faction<22)for(auto resource:production[place.faction])if(resource<36)city->empireProduction->at(resource)=true;
+        if(place.alive==1&&place.faction<22)for(auto resource:trade->partners[place.faction].access.production)if(resource<36)city->empireProduction->at(resource)=true;
         city->trade=std::move(*trade);}
     return out;
 }
@@ -2585,6 +2613,23 @@ inline std::optional<OriginalBuildingScenarioMessages> originalInitializeCampaig
     auto& special=out.records[140];for(size_t pos:{58u,60u,62u,64u,66u,68u,70u,74u})word(special,pos,0);special[2]=2;
     services=std::move(next);return out;
 }
+// Local campaign path through 4A2709..4A27A4. Only resources 1..28
+// are refreshed. The place can select a different Grid15 from the target.
+inline void originalBuildingRefreshCityAccess(OriginalBuildingUpdateContext::Trade& trade,size_t target,int faction){
+    auto& p=trade.partners[target];
+    const int grid=p.access.sourceGrid;
+    const bool own=p.faction==faction;
+    const bool eligible=p.kind!=5&&p.kind!=6&&p.enabled&&!(p.blocked&4)&&
+        faction>=0&&faction<22&&p.relations[size_t(faction)].previousState==0;
+    for(unsigned r=1;r<=28;++r){
+        p.access.buy[r]=p.access.sell[r]=0;
+        if(grid<0||size_t(grid)>=trade.partners.size())continue;
+        const auto& source=trade.partners[size_t(grid)];
+        const auto lists=[r](const auto& entries){return std::find(entries.begin(),entries.end(),r)!=entries.end();};
+        if(own)p.access.buy[r]=p.access.sell[r]=lists(source.access.production);
+        else if(eligible){p.access.buy[r]=lists(source.buys);p.access.sell[r]=lists(source.sells);}
+    }
+}
 // 49D5C0 dispatches ordinary city status changes to 4A1930. For the
 // observed unblock operation the scheduled date is checked by 4A0CE0,
 // 497990 marks completion, and 408AD0 clears the target's blocked bit.
@@ -2600,10 +2645,10 @@ inline void originalBuildingMonthlyUnblockCity(OriginalBuildingUpdateContext& c,
     if(target<0||target>=int(c.trade->partners.size()))return;
     auto& partner=c.trade->partners[size_t(target)];
     if(!partner.alive||partner.kind!=2||partner.enabled||!(partner.blocked&4))return;
-    // HYPOTHESIS(monthly-city-unblock): the resource-permission refresh
-    // and notice history have no further represented effects for this case.
+    // HYPOTHESIS(monthly-city-unblock): notice history has no further modeled effects.
     record[40]|=4;
     partner.blocked&=uint8_t(~4u);
+    originalBuildingRefreshCityAccess(*c.trade,size_t(target),c.statistics?c.statistics->currentFaction:-1);
     messages.notificationPending=true;
     c.notificationEffects.push_back(224);
 }
@@ -2770,7 +2815,9 @@ inline bool originalBuildingPartnerType22(OriginalBuildingUpdateContext& c,Origi
     std::fill(r.begin()+148,r.begin()+258,0);
     // HYPOTHESIS(partner-type22-notice): the logged synchronous OK and
     // unobserved manager/callback effects have no other represented state.
+    const bool changed=relation.previousState!=1;
     relation.previousState=1;reverse.previousState=1;relation.value=originalBuildingAdd32(relation.value,12);relation.gift=relation.tribute=0;
+    if(changed)originalBuildingRefreshCityAccess(*c.trade,partnerIndex,current);
     c.notificationEffects.push_back(224);return true;
 }
 inline std::optional<int32_t> originalBuildingCampaignGoalCurrent(const OriginalBuildingUpdateContext& c,const OriginalScenarioGoal& goal){

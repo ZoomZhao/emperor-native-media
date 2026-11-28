@@ -347,7 +347,27 @@ bool AppMapSurface::restoreWorldSnapshot(const OriginalWorldSnapshot& s,std::str
         if(!detail::readFile(root_.resolve("Model/EmperorFigureModels.txt"),100000,text)){error="world_restore_model";return false;}p->figureModelText=std::string(text.begin(),text.end());p->resourceRoot=root_.resolve("");
         for(const auto& row:candidate.archives_){const auto& name=row.second.companion;auto index=std::filesystem::path(name);index.replace_extension(".sg3");for(const auto& path:{name,index.string()}){std::error_code ec;const auto size=std::filesystem::file_size(path,ec);if(ec){error="world_restore_resource_stamp";return false;}const auto time=std::filesystem::last_write_time(path,ec);if(ec){error="world_restore_resource_stamp";return false;}p->resourceStamps.emplace(path,Playback::ResourceStamp{size,time});}}
         p->initial=s.continuation.initialFigures?*s.continuation.initialFigures:s.city.figures;p->combined=s.city;p->chained=s.continuation.chained;
-        if(p->chained){p->chainInitial=s.city.figures;p->chainCombined=s.city;}
+        // V1 snapshots predate Grid15 resource permissions. Their bound city
+        // SAV supplies the post-load baseline. In this city the modeled
+        // events can remove a block or change the current-faction relation.
+        if(p->combined.buildingContext&&p->combined.buildingContext->trade){
+            auto& context=*p->combined.buildingContext;
+            auto baseline=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);
+            if(!originalBuildingSavedCityContext(source->payload,save.sizeOffset,*baseline)||
+               !originalBuildingSavedEmpireStates(source->payload,p->figures.end,baseline.get(),true)){
+                error="world_restore_empire_permissions";return false;
+            }
+            auto& trade=*context.trade;
+            for(size_t n=0;n<trade.partners.size();++n)trade.partners[n].access=baseline->trade->partners[n].access;
+            for(size_t n=0;n<trade.partners.size();++n){
+                const auto& before=baseline->trade->partners[n];const auto& after=trade.partners[n];
+                const auto faction=baseline->statistics->currentFaction;
+                if(((before.blocked^after.blocked)&4)||before.enabled!=after.enabled||
+                   before.relations[faction].previousState!=after.relations[faction].previousState)
+                    originalBuildingRefreshCityAccess(trade,n,faction);
+            }
+        }
+        if(p->chained){p->chainInitial=s.city.figures;p->chainCombined=p->combined;}
         const auto ids=OriginalKernelIdentities::restore(s.ledger,s.city.figures.figures,error);if(!ids)return false;const auto notices=AppCityNotifications::restore(s.notifications,*s.city.scenarioMessages);if(!notices){error="world_restore_notifications";return false;}
         p->identities=*ids;p->notifications=*notices;p->worldSource=s.source;p->worldPolicy=s.policy;p->worldRevision=s.commitRevision;p->process=s.policy.initial;p->marketBases=s.marketBases;
         const auto& c=s.continuation;p->worldController=c.controller;p->session=c.session;p->buildingDraws=c.buildingDraws;p->figureDrawCells=c.figureDrawCells;p->chainAdmission=c.admission;p->chainClocks=c.clocks;p->chainSelections=s.scene.selections;p->chainPhases=s.scene.phases;

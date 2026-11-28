@@ -545,6 +545,16 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
         OriginalBuildingUpdateContext expectedTrade(OriginalBuildingUpdateScope::AdmittedTicks,true);
         if(calendar.trade&&late.save.layers.figures&&originalBuildingSavedCityContext(late.payload,late.save.sizeOffset,expectedTrade)&&
            originalBuildingSavedEmpireStates(late.payload,late.save.layers.figures->end,&expectedTrade)&&expectedTrade.trade){
+            size_t permissionDifferences=0;
+            for(size_t n=0;n<22;++n){
+                const auto& actual=calendar.trade->partners[n].access;
+                const auto& expected=expectedTrade.trade->partners[n].access;
+                for(size_t r=0;r<36;++r){
+                    permissionDifferences+=actual.buy[r]!=expected.buy[r];
+                    permissionDifferences+=actual.sell[r]!=expected.sell[r];
+                }
+            }
+            std::cout<<" resource_permission_differences="<<permissionDifferences;
             size_t differences=0,valueDifferences=0;
             for(size_t n=0;n<22;++n)for(size_t k=0;k<22;++k){
                 const auto& actual=calendar.trade->partners[n].relations[k];

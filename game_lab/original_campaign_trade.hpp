@@ -75,6 +75,7 @@ inline std::optional<OriginalCampaignTrade> originalCampaignTradeStart(
         const unsigned resource=mission.scenario[1375+i];
         if(resource>=result.production.size())return std::nullopt;
         result.production[resource]=true;
+        trade.partners[current].access.production[i]=uint8_t(resource);
         trade.partners[current].quota[i]=mission.scenario[1413+i];
     }
     const int elapsed=originalBuildingI32(detail::u32(mission.mapPayload.data()+56+1449));
@@ -96,8 +97,15 @@ inline std::optional<OriginalCampaignTrade> originalCampaignTradeStart(
             p.sea=sea[n];p.suspended=0;p.traders.fill(0);
             // 481905 passes true to 5DBC60. The fresh city has no active god bonus.
             p.timer=originalBuildingSignedWord(uint16_t(trade.dispatchDelay?trade.dispatchDelay->at(1):4));
-            for(unsigned r=1;r<29;++r)if(std::find(p.buys.begin(),p.buys.end(),r)!=p.buys.end()||
-                std::find(p.sells.begin(),p.sells.end(),r)!=p.sells.end())p.quotaUsed[r]=0;
+            // 481891..4818FB initializes the visible place's own grid.
+            // The current city advertises its production in +116 only.
+            p.access.sourceGrid=int(n);
+            originalBuildingInitializePlaceAccess(p,int(current));
+            for(unsigned r=1;r<29;++r){
+                const bool buys=std::find(p.buys.begin(),p.buys.end(),r)!=p.buys.end();
+                const bool sells=std::find(p.sells.begin(),p.sells.end(),r)!=p.sells.end();
+                if(buys||sells)p.quotaUsed[r]=0;
+            }
             if(n!=current){
                 const long double strength=factor*p.reserves[4];
                 if(strength>INT32_MAX||strength<INT32_MIN)return std::nullopt;
