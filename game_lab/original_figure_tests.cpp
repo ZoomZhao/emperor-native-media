@@ -2718,19 +2718,37 @@ void authored(){
             "route allocation owns first free buffer and writes exact path without saved route fitting");
         { // DATA1024 520DE0 followed by 5B18B0(8), isolated authored maps.
             auto mode19=routeContext;mode19.terrain.assign(51984,0);
-            for(unsigned y=0;y<5;++y)for(unsigned x=0;x<5;++x)mode19.terrain[base+y*228+x]=0x80;
+            mode19.routeTerrainClasses.emplace(51984,0x80000001U);
+            for(unsigned y=0;y<5;++y)for(unsigned x=0;x<5;++x)mode19.routeTerrainClasses->at(base+y*228+x)=2;
             auto worker=routed;worker.movementMode=19;worker.route=worker.routeLength=worker.routeCursor=0;
             mode19.services->routeOwners.fill(0);
             need(originalFigureGenerateRoute(worker,mode19)&&worker.routeLength==2&&
                  mode19.services->directions[500]==3&&mode19.services->directions[501]==3,
                  "mode19 uses raw terrain and returns the original diagonal route");
-            mode19.services->routeOwners.fill(0);mode19.terrain[base+229]=0;
+            mode19.services->routeOwners.fill(0);mode19.routeTerrainClasses->at(base+229)=0x80000001U;
             need(originalFigureGenerateRoute(worker,mode19)&&worker.routeLength==3&&
                  mode19.services->directions[500]==2&&mode19.services->directions[501]==3&&mode19.services->directions[502]==4,
                  "mode19 follows the original detour around blocked terrain");
-            mode19.services->routeOwners.fill(0);mode19.terrain[base+2+2*228]=0;
+            mode19.services->routeOwners.fill(0);mode19.routeTerrainClasses->at(base+2+2*228)=0x80000001U;
             need(originalFigureGenerateRoute(worker,mode19)&&worker.route==0&&worker.direction==10,
                  "mode19 leaves the route empty when its target is unreachable");
+            worker.direction=2;mode19.routeTerrainClasses->at(base+1)=0x2000;
+            need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==9,
+                 "mode19 blocks category 2000 even when its route flood admits it");
+            worker.direction=2;mode19.routeTerrainClasses->at(base+1)=2;
+            need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==2,
+                 "mode19 permits ordinary category 2 at the next cell");
+            for(uint32_t category:{0x80000001U,0x40000010U,0x20000100U,0x40000020U}){
+                worker.direction=2;mode19.routeTerrainClasses->at(base+1)=category;
+                need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==9,
+                     "mode19 applies 5221C0 category blocks");
+            }
+            worker.direction=2;mode19.routeTerrainClasses->at(base+1)=0x40000020U;mode19.terrain[base+1]=0x40;
+            need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==2,
+                 "mode19 permits the road form of category 40000020");
+            mode19.routeTerrainClasses.reset();
+            need(!originalFigureGenerateRoute(worker,mode19)&&!originalFigureValidateNextDirection(worker,mode19),
+                 "mode19 refuses without the derived classification grid");
         }
         need(originalFigureValidateNextDirection(routed,routeContext)&&routed.direction==2,"mode5 accepts flat land through full movement validation");
         routeContext.movementMasks[base+1]=0x800;need(originalFigureValidateNextDirection(routed,routeContext)&&routed.direction==2,

@@ -292,6 +292,8 @@ struct OriginalFigureUpdateFields {
     std::map<unsigned,std::array<int32_t,18>> models;
     std::vector<uint16_t> cellHeads;
     std::vector<uint32_t> terrain;
+    // 5223B0 derived navigation classes (1339270), not the SAV terrain grid.
+    std::optional<std::vector<uint32_t>> routeTerrainClasses;
     std::optional<uint32_t> cropBase;
     std::vector<uint16_t> movementMasks; // Explicit5AD440 A00 gates;FFFF denotes unknown. Never the reduced51C mask.
     std::optional<std::array<int16_t,22>> factionModels;
@@ -652,9 +654,9 @@ inline bool originalFigureGenerateRoute(OriginalFigure& f,OriginalFigureUpdateCo
         bool reached=false;route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0x10c,4,&reached);
         if(reached&&route&&route->empty())route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0x10c);}
     if(f.movementMode==19){ // 4E854D -> 520DE0 / 521130, then 5B18B0(8).
-        if(context.terrain.size()!=51984 || context.passability->cells.size()!=51984)return false;
+        if(!context.routeTerrainClasses || context.routeTerrainClasses->size()!=51984 || context.passability->cells.size()!=51984)return false;
         auto map=*context.passability;
-        for(size_t cell=0;cell<51984;++cell)map.cells[cell]=(context.terrain[cell]&0x4c001cceU)?1:0;
+        for(size_t cell=0;cell<51984;++cell)map.cells[cell]=(context.routeTerrainClasses->at(cell)&0x4c001cceU)?1:0;
         route=originalFigureEngineRoute(map,f.x,f.y,f.destinationX,f.destinationY,1,8);
     }
     if(f.movementMode==3){
@@ -696,6 +698,14 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
     if(cell<0||cell>=51984||context.terrain.size()!=51984||context.movementMasks.size()!=51984||f.effectDraw||
         (f.type>=58&&f.type<=62)||f.type==78||f.type==79)return false;
     const auto mask=context.movementMasks[size_t(cell)];const auto t=context.terrain[size_t(cell)]&0xaffeef5fu;
+    if(f.movementMode==19){ // 4E8CE1 -> 5221C0; 4E90E5 always tests terrain bit100.
+        if(!context.routeTerrainClasses || context.routeTerrainClasses->size()!=51984)return false;
+        const auto category=context.routeTerrainClasses->at(size_t(cell));
+        const bool blocked=category==0x80000001U || category==0x2000 || category==0x40000010U ||
+            category==0x20000100U || (category==0x40000020U && !(context.terrain[size_t(cell)]&0x40));
+        if(blocked || (t&0x100))f.direction=9;
+        return true;
+    }
     if(mask==0xffff||(mask&0x200)||(t&4)||
         (f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=17&&f.movementMode!=18))return false;
     if(t&0x100){f.direction=9;return true;}
