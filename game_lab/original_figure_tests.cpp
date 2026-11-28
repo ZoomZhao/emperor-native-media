@@ -1197,6 +1197,15 @@ void authored(){
                  "an active part remains claimed and the next arriving worker selects from waiting parts");
             c.buildings->at(2).canalPartWorker=20;
             need(!originalCanalArrivalSelection(worker,c),"a mismatched active claim withholds selection");
+            c.figures.at(21)=OriginalFigure{};c.figures.at(21).slot=21;c.freeSlots={21};
+            const auto recycledPeer=originalCanalArrivalSelection(worker,c);
+            need(recycledPeer && recycledPeer->assignedJob==1 && recycledPeer->part==3 &&
+                 c.canalAssignedJobs->at(3)==21 && c.freeSlots==std::vector<size_t>{21},
+                 "a retained unrelated association to a recycled slot does not alter the arriving worker's selection");
+            c.freeSlots.clear();need(!originalCanalArrivalSelection(worker,c),"an unproven free-slot state remains refused");
+            c.freeSlots={21};c.figures.at(21).alive=1;c.figures.at(21).type=11;
+            need(!originalCanalArrivalSelection(worker,c),"a reused slot remains refused");
+            c.figures.at(21)=other;c.freeSlots.clear();
             c.figures.at(21).action=12;c.figures.at(21).delivery=3;c.canalAssignedJobs->at(3)=20;
             need(!originalCanalArrivalSelection(worker,c),"duplicate worker assignments remain unbound");
         }

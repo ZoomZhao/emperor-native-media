@@ -1927,7 +1927,16 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
         if(other.first==assignment->first)continue;
         if(other.second==worker.slot)return std::nullopt;
         const auto figure=c.figures.find(other.second);
-        if(figure==c.figures.end() || figure->second.alive!=1 || figure->second.type!=10 || figure->second.subtype!=102 ||
+        if(figure==c.figures.end())return std::nullopt;
+        // HYPOTHESIS(canal-arrival-recycled-association): 56D8A0 finds the
+        // current worker's manager entry, while 56DB50 scans matching jobs;
+        // neither requires an unrelated retained class-2 link to stay live.
+        // Admit only the fully recycled pool shape; reused slots stay refused.
+        if(figure->second.alive==0 && figure->second.type==0 && figure->second.subtype==0 &&
+           figure->second.action==0 && figure->second.owner==0 && figure->second.delivery==0 &&
+           figure->second.route==0 && std::count(c.freeSlots.begin(),c.freeSlots.end(),other.second)==1 &&
+           std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),other.first)!=c.canalWaitingParts->end())continue;
+        if(figure->second.alive!=1 || figure->second.type!=10 || figure->second.subtype!=102 ||
            figure->second.delivery<=0)return std::nullopt;
         if(figure->second.action==12){
             if(size_t(figure->second.delivery)!=other.first ||
