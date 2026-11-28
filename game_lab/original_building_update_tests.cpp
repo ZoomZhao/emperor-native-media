@@ -820,6 +820,15 @@ void authored(){
         city->monumentRegistry=std::vector<OriginalBuildingMonumentRecord>{{7,83,1,0,7,0,0}};
         need(originalBuildingTradeStep(*city)==OriginalBuildingUpdateBlocker::None,
              "the trade pass ends without a completion notice for an unfinished canal");
+        OriginalScenarioGoal goal{OriginalScenarioGoal::Kind::Monument,83,1,1};
+        bool satisfied=true;
+        need(originalBuildingMonumentGoalResult(*city,goal,satisfied,6)==OriginalBuildingUpdateBlocker::MonumentConstruction,
+             "a waiting queue for a different main cannot decide the canal goal");
+        need(originalBuildingMonumentGoalResult(*city,goal,satisfied,7)==OriginalBuildingUpdateBlocker::None &&
+             !satisfied && goal.current==0,"the queued phase-zero canal clears the saved goal flag");
+        city->monumentRegistry->at(0).phase=1;
+        need(originalBuildingMonumentGoalResult(*city,goal,satisfied,7)==OriginalBuildingUpdateBlocker::MonumentConstruction,
+             "construction progress invalidates the initial waiting-site goal premise");
         city->monumentRegistry->at(0).phase=4;
         need(originalBuildingTradeStep(*city)==OriginalBuildingUpdateBlocker::Trade,
              "a finished state-one canal still requires the completion callback");

@@ -242,6 +242,16 @@ void combinedAuthored(){
         site.process.wildlifeCounter=50;c.statistics->religionBonusEnabled=true;c.statistics->religionBonus=3;
         need(originalCombinedAfterFigures(site,order).empty() && site.canalWork->waitingParts==std::vector<size_t>({1,2}) &&
              site.canalWork->profile.field0x10==4,"a repeat scan preserves pending jobs and refreshes the doubled profile");
+        auto camp=site.buildings.at(1);
+        camp.state.building.type=233;
+        site.buildings.emplace(3,camp);
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),
+             "a newly placed camp invalidates the waiting premise before the next registry scan");
+        site.buildings.erase(3);
+        site.buildings.at(1).state.inputs.identity=3;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),
+             "a replaced site cannot supply the pending main to the monthly goal");
+        site.buildings.at(1).state.inputs.identity=1;
         site.process.wildlifeCounter=50;site.postFigureRegistry[3]={233,0,1};
         need(originalCombinedAfterFigures(site,order)=="refused_unported_56c880","a live worker camp requires dispatch");
     }

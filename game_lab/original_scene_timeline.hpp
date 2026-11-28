@@ -526,6 +526,8 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
     const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
     if(*output>=0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;return OriginalBuildingUpdateBlocker::None;
 }
+inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
+    const std::vector<OriginalBuildingMonumentRecord>& parts);
 // An explicit caller exclusion affects only per-record phase31 hooks. The
 // default remains the full strict pass; native v8 retains its labelled v6
 // Hunter economy while admitting the separate Well/house runtime.
@@ -597,8 +599,12 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     case 45:result=originalBuildingMonumentStep(c);break;
     case 47:c.phase47Counters.fill(0);++c.counterCalls;break;
     case 50:{const bool rollover=c.monthPart&&*c.monthPart==15;
+        std::optional<uint32_t> waitingCanalMain;
+        if(rollover && c.monumentRegistry && city.canalWork && !city.canalWork->waitingParts.empty() &&
+           originalCombinedCanalWaiting(city,*c.monumentRegistry))
+            waitingCanalMain=uint32_t(city.canalWork->waitingParts.front());
         result=originalBuildingCycleTailWithAnnualStep(c,city.annualOffers,city.scenarioMessages?&*city.scenarioMessages:nullptr,
-            city.process.annualDemandResponseMode,city.activeGoals?&*city.activeGoals:nullptr,&city.goalCompletionObserved);
+            city.process.annualDemandResponseMode,city.activeGoals?&*city.activeGoals:nullptr,&city.goalCompletionObserved,waitingCanalMain);
         if(result==OriginalBuildingUpdateBlocker::None&&rollover)originalCombinedRebuildKilnReservations(c);break;}
     default:break;
     }
@@ -854,8 +860,14 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
            part.identity!=part.slot || part.phase!=0 || part.stage!=0)return false;
         const auto live=city.buildings.find(part.slot);
         if(live==city.buildings.end() || live->second.state.building.type!=83 ||
-           live->second.state.inputs.model!=int(i) ||
+           live->second.state.inputs.model!=int(i) || live->second.state.inputs.identity!=part.slot ||
            (live->second.state.inputs.alive!=1 && live->second.state.inputs.alive!=3))return false;
+    }
+    for(const auto& [id,b]:city.buildings){
+        const auto& inputs=b.state.inputs;
+        if(inputs.alive!=1 && inputs.alive!=3)continue;
+        if(b.state.building.type!=83 && b.state.building.type!=94)return false;
+        if(b.state.building.type==83 && (id<main || id-main>=parts.size()))return false;
     }
     for(const auto& slot:city.postFigureRegistry){
         if(slot.live0x04!=1 && slot.live0x04!=3)continue;
