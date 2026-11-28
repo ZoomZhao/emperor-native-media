@@ -344,6 +344,15 @@ void combinedAuthored(){
         campInputs.workers=25;campInputs.supplierStatus=2;campInputs.primaryFigure=10;
         need(originalCombinedCanalWaiting(site,*c.monumentRegistry),
              "an overwritten job link retains one returning worker beside its new approaching worker");
+        auto afterReturn=site;afterReturn.figures.figures.erase(9);
+        afterReturn.buildings.at(3).state.inputs.supplierStatus=1;
+        afterReturn.buildings.at(3).state.inputs.primaryFigure=0;
+        need(originalCombinedCanalWaiting(afterReturn,*afterReturn.buildingContext->monumentRegistry,true) &&
+             !originalCombinedCanalWaiting(afterReturn,*afterReturn.buildingContext->monumentRegistry),
+             "after the first return, the linked approaching worker remains and a free camp slot needs dispatch");
+        afterReturn.buildings.at(3).state.inputs.primaryFigure=10;
+        need(!originalCombinedCanalWaiting(afterReturn,*afterReturn.buildingContext->monumentRegistry,true),
+             "the post-return shape requires the cleared camp link");
         assigned.owner=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
         site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
