@@ -964,6 +964,21 @@ void authored(){
         group.sprites[0].animationSpriteCount=12;group.imageIndex[20]=101;
         const std::map<uint32_t,const SG3Archive*> supplied{{38,&group}};
         {
+            OriginalFigure worker;worker.alive=1;worker.type=10;worker.subtype=102;worker.action=12;
+            worker.slot=20;worker.delivery=1;worker.x=46;worker.y=67;
+            OriginalFigureUpdateContext c;c.buildings.emplace();
+            c.canalWaitingParts=std::vector<size_t>{1,2,3};c.canalAssignedJobs=std::map<size_t,size_t>{{1,20}};
+            for(size_t slot:*c.canalWaitingParts){auto& part=(*c.buildings)[slot];part.type=83;part.alive=1;part.canalConstruction.emplace();}
+            c.buildings->at(1).x=20;c.buildings->at(1).y=68;
+            c.buildings->at(2).x=44;c.buildings->at(2).y=68;
+            c.buildings->at(3).x=48;c.buildings->at(3).y=68;
+            const auto selected=originalCanalArrivalSelection(worker,c);
+            need(selected&&selected->assignedJob==1&&selected->part==2&&selected->x==44&&selected->y==68,
+                 "canal arrival selects the closest job, preserving ordered ties and the dispatch job");
+            c.canalAssignedJobs->emplace(3,21);
+            need(!originalCanalArrivalSelection(worker,c),"untraced multi-worker arrivals remain unbound");
+        }
+        {
             auto worker=one;worker.type=10;worker.subtype=102;worker.action=13;worker.owner=3;worker.delivery=8;
             worker.route=1;worker.progress=9;worker.direction=2;worker.x=4;worker.y=4;
             worker.cell=916;worker.destinationX=5;worker.destinationY=4;worker.frame=2;

@@ -1909,6 +1909,33 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         f.secondaryImage=cargo.image-cargo.direction+unsigned(direction);f.extraX=f.extraY=0;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
+struct OriginalCanalArrivalSelection {size_t assignedJob=0,part=0;int16_t x=0,y=0;};
+// 56D8A0 -> 56DB50 scans the ordered phase-zero worker jobs. The caller
+// removes the selected part from that queue but retains the dispatch job's
+// worker link. This bounded form admits one worker and the traced canal plan.
+inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelection(
+    const OriginalFigure& worker,const OriginalFigureUpdateContext& c){
+    if(worker.type!=10 || worker.subtype!=102 || worker.action!=12 || worker.alive!=1 ||
+       !c.canalWaitingParts || c.canalWaitingParts->empty() || !c.canalAssignedJobs ||
+       c.canalAssignedJobs->size()!=1 || !c.buildings)return std::nullopt;
+    const auto assignment=c.canalAssignedJobs->begin();
+    if(assignment->second!=worker.slot || worker.delivery<=0 || assignment->first!=size_t(worker.delivery) ||
+       std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),assignment->first)==c.canalWaitingParts->end())return std::nullopt;
+    std::optional<OriginalCanalArrivalSelection> best;int64_t bestDistance=INT64_MAX;
+    std::set<size_t> seen;
+    for(size_t slot:*c.canalWaitingParts){
+        if(!seen.insert(slot).second)return std::nullopt;
+        const auto part=c.buildings->find(slot);
+        if(part==c.buildings->end() || part->second.type!=83 ||
+           (part->second.alive!=1 && part->second.alive!=3) || !part->second.canalConstruction ||
+           part->second.canalConstruction->phase!=0)return std::nullopt;
+        const int64_t dx=int64_t(worker.x)-part->second.x,dy=int64_t(worker.y)-part->second.y;
+        const int64_t distance=dx*dx+dy*dy;
+        if(distance<bestDistance){bestDistance=distance;best=OriginalCanalArrivalSelection{
+            assignment->first,slot,part->second.x,part->second.y};}
+    }
+    return best;
+}
 // 4D6060 dispatches the canal laborer's approach (12) and walk to its
 // assigned part (13). Reaching the destination invokes the monument manager.
 inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalFigure& saved,
