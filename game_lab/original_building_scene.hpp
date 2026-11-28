@@ -337,7 +337,7 @@ inline OriginalBuildingScene composeOriginalSavedGroundScene(const OriginalMapTe
     const OriginalBuildingProfile& profile,const OriginalSavedGround& saved,
     const SG3Archive& general,const SG3Archive& ground,const SG3Archive& elevation,uint64_t tickMs=0,
     const OriginalBuildingEmployment* employment=nullptr,const std::vector<uint8_t>* canalRoadParts=nullptr,
-    const SG3Archive* fillArchive=nullptr){
+    const SG3Archive* fillArchive=nullptr,std::optional<bool> rampRoadMode=std::nullopt){
     auto out=composeOriginalBuildingScene(terrain,profile,general,tickMs,employment);
     if(!out.accepted||!saved.valid()||saved.activeSide!=terrain.activeSide||saved.state.terrain!=terrain.flags){out.accepted=false;return out;}
     // 56FC70 stamps each cFillBldg before the ground rebuild. Its common
@@ -379,7 +379,7 @@ inline OriginalBuildingScene composeOriginalSavedGroundScene(const OriginalMapTe
     const size_t origin=(228-terrain.activeSide)/2;
     for(const auto& p:out.placed)if(p.footprint.type==0x36||p.footprint.type==0x3a)
         for(const auto& c:p.components)working.subTile[(origin+p.footprint.y+c.y)*228+origin+p.footprint.x+c.x]=0;
-    auto rebuilt=selectGroundMapSeeded(working,terrain.activeSide,saved.material,saved.owner);
+    auto rebuilt=selectGroundMapSeeded(working,terrain.activeSide,saved.material,saved.owner,rampRoadMode);
     if(rebuilt.cells.size()!=n||!rebuilt.surface.valid()){out.accepted=false;return out;}
     out.rebuiltMovementTerrain=rebuilt.surface.terrain;
     out.surface=std::move(rebuilt.surface);out.surface.terrain=terrain.flags;
