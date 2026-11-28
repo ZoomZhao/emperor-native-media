@@ -2716,6 +2716,22 @@ void authored(){
         need(originalFigureGenerateRoute(routed,routeContext)&&routed.route==1&&routed.routeLength==3&&routed.routeCursor==0&&routed.progress==20&&
             routed.direction==2&&routeContext.services->routeOwners[1]==int(routed.slot)&&routeContext.services->directions[500]==2,
             "route allocation owns first free buffer and writes exact path without saved route fitting");
+        { // DATA1024 520DE0 followed by 5B18B0(8), isolated authored maps.
+            auto mode19=routeContext;mode19.terrain.assign(51984,0);
+            for(unsigned y=0;y<5;++y)for(unsigned x=0;x<5;++x)mode19.terrain[base+y*228+x]=0x80;
+            auto worker=routed;worker.movementMode=19;worker.route=worker.routeLength=worker.routeCursor=0;
+            mode19.services->routeOwners.fill(0);
+            need(originalFigureGenerateRoute(worker,mode19)&&worker.routeLength==2&&
+                 mode19.services->directions[500]==3&&mode19.services->directions[501]==3,
+                 "mode19 uses raw terrain and returns the original diagonal route");
+            mode19.services->routeOwners.fill(0);mode19.terrain[base+229]=0;
+            need(originalFigureGenerateRoute(worker,mode19)&&worker.routeLength==3&&
+                 mode19.services->directions[500]==2&&mode19.services->directions[501]==3&&mode19.services->directions[502]==4,
+                 "mode19 follows the original detour around blocked terrain");
+            mode19.services->routeOwners.fill(0);mode19.terrain[base+2+2*228]=0;
+            need(originalFigureGenerateRoute(worker,mode19)&&worker.route==0&&worker.direction==10,
+                 "mode19 leaves the route empty when its target is unreachable");
+        }
         need(originalFigureValidateNextDirection(routed,routeContext)&&routed.direction==2,"mode5 accepts flat land through full movement validation");
         routeContext.movementMasks[base+1]=0x800;need(originalFigureValidateNextDirection(routed,routeContext)&&routed.direction==2,
             "transport mask800 reaches original final terrain100 gate without changing direction");

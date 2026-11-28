@@ -639,7 +639,7 @@ inline std::optional<std::vector<uint8_t>> originalFigureEngineRoute(const Origi
     std::reverse(reverse.begin(),reverse.end());return reverse;
 }
 inline bool originalFigureGenerateRoute(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=17&&f.movementMode!=18)||f.effectDraw||!context.services||context.services->directions.size()!=500000||!context.passability)return false;
+    if((f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=17&&f.movementMode!=18&&f.movementMode!=19)||f.effectDraw||!context.services||context.services->directions.size()!=500000||!context.passability)return false;
     auto route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY);if(!route)return false;
     if(f.movementMode==1){ //4E8523/5B00D0(1)/5B0360:B0C flood,4 then8 backtrack.
         bool reached=false;route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0xb0c,4,&reached);
@@ -651,6 +651,12 @@ inline bool originalFigureGenerateRoute(OriginalFigure& f,OriginalFigureUpdateCo
     if(f.movementMode==18){ //4E83E0 case18->5B00D0(0)->5B0220:10C.
         bool reached=false;route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0x10c,4,&reached);
         if(reached&&route&&route->empty())route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0x10c);}
+    if(f.movementMode==19){ // 4E854D -> 520DE0 / 521130, then 5B18B0(8).
+        if(context.terrain.size()!=51984 || context.passability->cells.size()!=51984)return false;
+        auto map=*context.passability;
+        for(size_t cell=0;cell<51984;++cell)map.cells[cell]=(context.terrain[cell]&0x4c001cceU)?1:0;
+        route=originalFigureEngineRoute(map,f.x,f.y,f.destinationX,f.destinationY,1,8);
+    }
     if(f.movementMode==3){
         const int64_t target=int64_t(context.passability->spawn.cropBase)+f.destinationX+228LL*f.destinationY;
         if(target<0||target>=51984)return false;
