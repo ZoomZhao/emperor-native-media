@@ -128,6 +128,8 @@ struct OriginalCanalWork {
     // 56F8F0 links the waiting job to its worker while the manager also
     // tracks the active assignment separately. Populated by this dispatch.
     std::map<size_t,size_t> assignedJobs;
+    std::optional<uint32_t> isolatedPhaseOneImage;
+    unsigned redraws=0;
 };
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
@@ -544,6 +546,51 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
         h.at(53-4)=*link.foodQuality;
     }
     return {};
+}
+// 566B30 -> 571090 -> 563FD0: publish the bounded isolated
+// phase-one canal stamp, including 4B72B0's view-zero draw corner.
+// Adjacent phase-zero parts select +10 in the 578C90 phase-one table.
+inline bool originalCombinedCanalPhaseRedraw(OriginalCombinedState& city,
+    const OriginalFigureUpdateContext& before,const OriginalFigureUpdateContext& after){
+    if(!city.canalWork || !before.buildings || !after.buildings)return true;
+    auto& c=*city.buildingContext;
+    if(!c.monumentRegistry || !c.resourceGrowth || !after.cropBase)return false;
+    for(auto& row:*c.monumentRegistry){
+        const auto old=before.buildings->find(row.slot),now=after.buildings->find(row.slot);
+        if(old==before.buildings->end() || now==after.buildings->end() ||
+           !old->second.canalConstruction || !now->second.canalConstruction)continue;
+        const int phase=now->second.canalConstruction->phase;
+        if(old->second.canalConstruction->phase==phase)continue;
+        const auto building=city.buildings.find(row.slot);
+        if(row.type!=83 || row.phase!=0 || phase!=1 || !city.canalWork->isolatedPhaseOneImage ||
+           building==city.buildings.end())return false;
+        const auto& footprint=building->second.state.building;
+        if(!footprint.size || footprint.size>6 || !footprint.imageInputs)return false;
+        unsigned horizontal=0,vertical=0;
+        for(const auto& other:*c.monumentRegistry){
+            if(other.slot==row.slot || other.type!=83)continue;
+            const auto b=city.buildings.find(other.slot);if(b==city.buildings.end())return false;
+            const auto& f=b->second.state.building;
+            const int dx=std::abs(int(f.x)-int(footprint.x)),dy=std::abs(int(f.y)-int(footprint.y));
+            if((dx==footprint.size && dy==0)||(dy==footprint.size && dx==0)){
+                if(other.phase!=0)return false;
+                if(dx)++horizontal;else ++vertical;
+            }
+        }
+        if(!((horizontal==2 && vertical==0)||(vertical==2 && horizontal==0)))return false;
+        auto& surface=c.resourceGrowth->surface;
+        if(surface.image.size()!=51984 || surface.draw.size()!=51984 || surface.subTile.size()!=51984)return false;
+        for(unsigned y=0;y<footprint.size;++y)for(unsigned x=0;x<footprint.size;++x){
+            const size_t cell=size_t(*after.cropBase)+(footprint.y+y)*228+footprint.x+x;
+            if(cell>=51984)return false;
+            surface.image[cell]=*city.canalWork->isolatedPhaseOneImage;
+            surface.subTile[cell]=uint8_t((surface.subTile[cell]&0xe0)|(footprint.size-1));
+            surface.draw[cell]=uint8_t(x+8*y+(x==0&&y==footprint.size-1?0x40:0));
+            if(c.irrigation && c.irrigation->image.size()==51984)c.irrigation->image[cell]=surface.image[cell];
+        }
+        row.phase=phase;row.stage=0;++city.canalWork->redraws;
+    }
+    return true;
 }
 //4AC78F -> 4EB850 rebuilds monthly incoming reservations from active figures.
 // HYPOTHESIS(monthly-kiln-reservations): type 43 uses only the main-input
@@ -1363,6 +1410,24 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 if(city->canalWork){
                     city->figures.canalWaitingParts=city->canalWork->waitingParts;
                     city->figures.canalAssignedJobs=city->canalWork->assignedJobs;
+                    city->figures.canalJobRoads.clear();
+                    const auto& c=*city->buildingContext;
+                    if(c.monumentRegistry && c.poolHookRoadAccess)
+                        for(const auto& assignment:city->canalWork->assignedJobs){
+                            const auto job=city->buildings.find(assignment.first);
+                            if(job==city->buildings.end())continue;
+                            int best=INT32_MAX;
+                            for(const auto& part:*c.monumentRegistry){
+                                const auto b=city->buildings.find(part.slot);
+                                const auto road=c.poolHookRoadAccess->find(part.slot);
+                                if(b==city->buildings.end() || road==c.poolHookRoadAccess->end() || !road->second.selected)continue;
+                                // HYPOTHESIS(canal-road-part-positions): use the
+                                // same intact-part selection as first dispatch.
+                                const int distance=std::abs(int(job->second.state.building.x)-int(b->second.state.building.x))+
+                                    std::abs(int(job->second.state.building.y)-int(b->second.state.building.y));
+                                if(distance<best){best=distance;city->figures.canalJobRoads[assignment.second]={road->second.x,road->second.y};}
+                            }
+                        }
                 }
                 originalCombinedPrepareTrader(*city);context=city->figures;out.lastUpdateOrder.push_back(0x4e27e0);}
             if(step==0){context.marketClockReads=frame.marketClockReads;context.marketClockCursor=0;context.marketClockSample=frame.marketClockSample;}
@@ -1399,7 +1464,11 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                     out.buildingStorage[p.footprint.slot]=*after->second.storage;++out.buildingImageReselections;}}
             if(city&&out.lastPass.context->buildings)for(const auto& e:*out.lastPass.context->buildings){
                 if(e.second.storage&&e.second.type!=193)out.buildingStorage[e.first]=*e.second.storage;}
-            if(city){city->figures=*out.lastPass.context;city->figures.flameSpeed3EligibleHypothesis=false;
+            if(city){
+                if(!originalCombinedCanalPhaseRedraw(*city,context,*out.lastPass.context)){
+                    out.refusal="canal_phase_redraw_inputs";out.refusedUpdate=out.updates+1;return out;
+                }
+                city->figures=*out.lastPass.context;city->figures.flameSpeed3EligibleHypothesis=false;
                 if(city->canalWork && city->figures.canalWaitingParts && city->figures.canalAssignedJobs){
                     city->canalWork->waitingParts=*city->figures.canalWaitingParts;
                     city->canalWork->assignedJobs=*city->figures.canalAssignedJobs;
@@ -1503,6 +1572,12 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
             next.buildingOccupancy.assign(51984,0);for(size_t cell=0;cell<51984;++cell)next.buildingOccupancy[cell]=timeline.context->buildingOwners.at(cell)!=0;}
         if(c.resourceGrowth&&(c.resourceGrowth->calls||c.desirabilityCalls)){const auto& s=c.resourceGrowth->surface;
             if(s.image.size()!=51984||s.subTile.size()!=51984)return false;next.surface.image=s.image;next.surface.subTile=s.subTile;}
+        if(timeline.combinedState->canalWork && timeline.combinedState->canalWork->redraws){
+            if(!c.resourceGrowth)return false;
+            const auto& s=c.resourceGrowth->surface;
+            if(s.image.size()!=51984 || s.draw.size()!=51984 || s.subTile.size()!=51984)return false;
+            next.surface.image=s.image;next.surface.draw=s.draw;next.surface.subTile=s.subTile;
+        }
         if(c.irrigation&&c.irrigationCalls){if(c.irrigation->image.size()!=51984)return false;next.surface.image=c.irrigation->image;}
         for(auto& p:next.placed){if(p.footprint.type==161)continue;
             const auto selected=timeline.buildingSelections.find(p.footprint.slot);

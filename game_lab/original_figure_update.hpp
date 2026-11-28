@@ -355,6 +355,8 @@ struct OriginalFigureUpdateFields {
     // Process-only manager state, copied into each transactional figure pass.
     std::optional<std::vector<size_t>> canalWaitingParts;
     std::optional<std::map<size_t,size_t>> canalAssignedJobs;
+    // 567540's road selection for the manager job, keyed by worker slot.
+    std::map<size_t,std::pair<int16_t,int16_t>> canalJobRoads;
     std::optional<bool> traderStationGoodsHypothesis;
     std::optional<bool> traderExportLimitHypothesis;
     std::optional<bool> stationPartialReturnHypothesis;
@@ -1912,7 +1914,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
 inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d6060;out.status=OriginalFigureUpdateStatus::CanalWorkAssignment;
-    if(saved.subtype!=102 || (saved.action<12 || saved.action>14))return out;
+    if(saved.subtype!=102 || (saved.action<12 || saved.action>15))return out;
     if(!context || !context->buildings || !context->figures.count(saved.slot) ||
        (saved.x<=0 && saved.y<=0))return out;
     const auto camp=context->buildings->find(size_t(saved.owner));
@@ -1924,7 +1926,7 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
     }
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
     f.freeMovement=0;
-    f.drawClass=f.action==13;
+    f.drawClass=f.action==13 || f.action==15;
     f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
     if(f.action==14){
         // 5799B0 selects requirement 102 with zero material for phase zero.
@@ -1935,11 +1937,29 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
            part->second.canalPartWorker!=int32_t(f.slot) || !context->canalWorkDuration)return out;
         auto& work=*part->second.canalConstruction;
         const int duration=*context->canalWorkDuration;
-        if(work.phase!=0 || duration<=0 || work.workTicks<0 || work.workTicks>=duration-1 ||
+        if(work.phase!=0 || duration<=0 || work.workTicks<0 || work.workTicks>=duration ||
            work.animationTick<0 || work.animationTick>=duration)return out;
         f.drawClass=1;f.hidden=1;
         if(++work.animationTick==duration)work.animationTick=0;
-        ++work.workTicks;
+        if(++work.workTicks==duration){
+            if(!local.canalAssignedJobs || !local.services)return out;
+            const auto assignment=std::find_if(local.canalAssignedJobs->begin(),local.canalAssignedJobs->end(),
+                [&](const auto& a){return a.second==f.slot;});
+            const auto road=local.canalJobRoads.find(f.slot);
+            if(assignment==local.canalAssignedJobs->end() || road==local.canalJobRoads.end())return out;
+            // HYPOTHESIS(canal-phase-clear-fields): the other 571090 reset
+            // fields are zero for this admitted phase-zero plan. Their
+            // nonzero cases remain unrepresented and need a saved-wire guard.
+            work.phase=1;work.animationTick=work.workTicks=0;part->second.canalPartWorker=0;
+            if(f.route>0 && f.route<1000 && local.services->routeOwners[f.route]==int(f.slot))
+                local.services->routeOwners[f.route]=0;
+            f.delivery=int16_t(assignment->first);f.destinationX=road->second.first;f.destinationY=road->second.second;
+            f.route=f.routeCursor=f.routeLength=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
+            f.movementMode=19;f.hidden=0;f.action=15;
+            const auto direction=f.direction;
+            if(!originalFigureGenerateRoute(f,local))return out;
+            f.direction=direction;
+        }
     }else{
         const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!moved.state){out.status=moved.status;return out;}
@@ -1959,7 +1979,7 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
     }
     // HYPOTHESIS(canal-work-sound): 5C4D00 on frame 6 leaves the represented
     // city and worker state unchanged. Audio playback is still unbound.
-    const uint32_t code=f.action==14?0x4c5b:0x4c58;
+    const uint32_t code=f.action==14?0x4c5b:f.action==15?0x4c59:0x4c58;
     const auto group=originalFigureImageGroup(code,archives);
     if(!group || group->second->animationSpriteCount<=0){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     f.frame=uint8_t(f.frame+1);
