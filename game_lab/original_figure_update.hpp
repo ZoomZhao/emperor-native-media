@@ -890,10 +890,10 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 // Market peddler and projectile; neither has a 4E5958 pair callback.
                 if(next.type==23&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
                    model->second[0]==1&&otherModel->second[0]==0)continue;
-                const auto ordinary=[](unsigned type){switch(type){case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
+                const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
                     case 28:case 29:case 30:case 34:case 35:case 36:case 39:case 40:case 45:case 47:return true;default:return false;}};
                 // The same zero relation applies to every ordinary type in
-                // these categories, not only worker11 and Hunter40. Neither
+                // these categories, including canal laborer10. Neither
                 // side has a special-pair callback at 4E5958.
                 if(model!=context.models.end()&&otherModel!=context.models.end()&&
                     ((next.type==76&&ordinary(other.type)&&model->second[0]==6&&otherModel->second[0]>=0&&otherModel->second[0]<=2)||
