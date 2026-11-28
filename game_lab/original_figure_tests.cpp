@@ -353,6 +353,31 @@ void combinedAuthored(){
         afterReturn.buildings.at(3).state.inputs.primaryFigure=10;
         need(!originalCombinedCanalWaiting(afterReturn,*afterReturn.buildingContext->monumentRegistry,true),
              "the post-return shape requires the cleared camp link");
+        auto twoApproaching=afterReturn;
+        auto& tc=*twoApproaching.buildingContext;
+        // Move the camp away from the contiguous three-part registry.
+        twoApproaching.buildings.emplace(4,twoApproaching.buildings.at(3));
+        twoApproaching.buildings.at(4).state.inputs.identity=4;
+        twoApproaching.buildings.erase(3);
+        auto third=twoApproaching.buildings.at(2);
+        third.state.inputs.identity=3;third.state.inputs.model=2;
+        twoApproaching.buildings.emplace(3,third);
+        tc.monumentDefinitions->at(83).push_back(9);
+        tc.monumentRegistry->push_back({3,83,1,2,3,0,0});
+        twoApproaching.canalWork->plannedParts=3;
+        twoApproaching.canalWork->waitingParts={1,3};
+        twoApproaching.canalWork->waitingPhases={{1,0},{3,0}};
+        twoApproaching.canalWork->assignedJobs={{1,10},{3,11}};
+        twoApproaching.figures.figures.at(10).owner=4;
+        auto second=twoApproaching.figures.figures.at(10);
+        second.slot=11;second.delivery=3;twoApproaching.figures.figures[11]=second;
+        twoApproaching.buildings.at(4).state.inputs.supplierStatus=2;
+        twoApproaching.buildings.at(4).state.inputs.primaryFigure=11;
+        need(originalCombinedCanalWaiting(twoApproaching,*tc.monumentRegistry),
+             "two approaching workers preserve distinct ordered stage-zero job links");
+        twoApproaching.figures.figures.at(11).owner=3;
+        need(!originalCombinedCanalWaiting(twoApproaching,*tc.monumentRegistry),
+             "the second approaching worker must belong to the same camp");
         assigned.owner=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
         site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
