@@ -21,17 +21,19 @@ void bindSentimentTaxTable(const ResourceRoot& root,OriginalCombinedState& city)
 }
 // 564880 opens Model\Mon_*_subs.txt through the case-insensitive Windows file
 // system, so a differently cased installed name is the same file.
-std::optional<OriginalMonumentPartDefinitions> loadMonumentDefinitions(const ResourceRoot& root,std::optional<size_t>& canalParts){
+std::optional<std::string> readMonumentSubs(const ResourceRoot& root,const std::string& name){
     const auto anchor=root.resolve("Model/EmperorBuildingModels.txt");
     const auto lower=[](std::string s){for(auto& ch:s)ch=char(std::tolower(static_cast<unsigned char>(ch)));return s;};
+    std::string path=root.resolve("Model/"+name);std::error_code error;
+    if(path.empty()&&!anchor.empty())
+        for(std::filesystem::directory_iterator it(std::filesystem::path(anchor).parent_path(),error),end;!error&&it!=end;it.increment(error))
+            if(lower(it->path().filename().string())==lower(name)){path=root.resolve("Model/"+it->path().filename().string());break;}
+    std::vector<uint8_t> bytes;if(!detail::readFile(path,1048576,bytes))return std::nullopt;
+    return std::string(bytes.begin(),bytes.end());
+}
+std::optional<OriginalMonumentPartDefinitions> loadMonumentDefinitions(const ResourceRoot& root,std::optional<size_t>& canalParts){
     return originalMonumentDefinitions([&](const std::string& name)->std::optional<std::string>{
-        std::string path=root.resolve("Model/"+name);std::error_code error;
-        if(path.empty()&&!anchor.empty())
-            for(std::filesystem::directory_iterator it(std::filesystem::path(anchor).parent_path(),error),end;!error&&it!=end;it.increment(error))
-                if(lower(it->path().filename().string())==lower(name)){path=root.resolve("Model/"+it->path().filename().string());break;}
-        std::vector<uint8_t> bytes;if(!detail::readFile(path,1048576,bytes))return std::nullopt;
-        std::string text(bytes.begin(),bytes.end());
-        if(name=="Mon_Grand_Canal_subs.txt")canalParts=originalCanalInitialPlan(text);
+        auto text=readMonumentSubs(root,name);if(text && name=="Mon_Grand_Canal_subs.txt")canalParts=originalCanalInitialPlan(*text);
         return text;});
 }
 void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,const OriginalBuildingProfile& profile,
@@ -106,7 +108,10 @@ bool AppMapSurface::selectSavedBuildings(const OriginalMapTerrain& terrain,const
             auto companion=std::filesystem::path(relative);companion.replace_extension(".555");
             archives_.emplace(slot,Archive{std::move(index),root_.resolve(companion.generic_string())});
         }
-        scene=composeOriginalSavedGroundScene(terrain,profile,*ground,archives_.at(2).index,archives_.at(3).index,archives_.at(16).index,tickMs,employment?&*employment:nullptr);
+        std::optional<std::vector<uint8_t>> canalRoadParts;
+        if(profile.liveTypeCounts.count(83))if(const auto plan=readMonumentSubs(root_,"Mon_Grand_Canal_subs.txt"))
+            canalRoadParts=originalCanalRoadParts(*plan);
+        scene=composeOriginalSavedGroundScene(terrain,profile,*ground,archives_.at(2).index,archives_.at(3).index,archives_.at(16).index,tickMs,employment?&*employment:nullptr,canalRoadParts?&*canalRoadParts:nullptr);
     }
     if(profile.liveTypeCounts.count(83) && !archives_.count(6)){
         auto index=loadSG3(root_.resolve("DATA/China_Mon_Grand_Canal.sg3"));
