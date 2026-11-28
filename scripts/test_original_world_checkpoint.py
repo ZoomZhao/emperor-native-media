@@ -27,7 +27,7 @@ UNCOVERED = {
     'OriginalBuildingUpdateContext::DisasterServices': 'destroyedSlotUnreservedHypothesis',
     'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork',
     'OriginalFigureBuildingLink': (
-        'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction'),
+        'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction canalCampWorkers'),
     'OriginalFigureStoragePolicy': 'tradeCursor',
     'OriginalFigureUpdateContext': (
         'tradeBridge wellRankedReturn traderStationGoodsHypothesis canalWorkDuration stallFoodPickupEmptyHypothesis '

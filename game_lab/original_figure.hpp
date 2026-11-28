@@ -328,6 +328,7 @@ struct OriginalFigureBuildingLink {
     };
     std::optional<CanalConstruction> canalConstruction;
     std::optional<int32_t> canalPartWorker; // 561EA2 reads embedded +18, the sixth serialized dword.
+    std::optional<int32_t> canalCampWorkers; // camp common+78, wire+105
     int16_t primaryFigure=0,stallSupplier=0;uint8_t destinationEnabled=0; // common+30, wire43
     int16_t serviceCount=0;
     std::array<int16_t,8> cargoFigures{};
@@ -412,6 +413,8 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
         const auto type=detail::u16(data.data()+at+16);
         if(b.first>=4000||type!=buildings.slotTypes[b.first])return std::nullopt;
         OriginalFigureBuildingLink link;link.type=type;link.alive=data[at+2];link.worker=detail::i16(data.data()+at+45);link.accepting=data[at+7];
+        if(type==233){const auto value=detail::u32(data.data()+at+105);
+            link.canalCampWorkers=int32_t(value>INT32_MAX?int64_t(value)-4294967296LL:value);}
         link.primaryFigure=detail::i16(data.data()+at+41);link.stallSupplier=detail::i16(data.data()+at+43);link.destinationEnabled=data[at+129];link.serviceCount=detail::i16(data.data()+at+23);
         link.x=detail::i16(data.data()+at+8);link.y=detail::i16(data.data()+at+10);
         link.cell=detail::u32(data.data()+at+12);

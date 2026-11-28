@@ -1029,6 +1029,18 @@ void authored(){
                  assigned.canalWaitingParts && assigned.canalWaitingParts->empty() &&
                  assigned.canalAssignedJobs->at(8)==worker.slot && ctx->canalWaitingParts->size()==1,
                  "the dispatched worker takes a part and publishes queue removal transactionally");
+            worker.action=16;worker.delivery=worker.owner;
+            camp.primaryFigure=int16_t(worker.slot);camp.canalCampWorkers=1;
+            const auto returning=originalFigureFirstUpdate(worker,supplied,ctx.get());
+            need(returning.state && returning.state->alive==2 && returning.buildings &&
+                 returning.buildings->at(3).primaryFigure==0 && returning.buildings->at(3).canalCampWorkers==0 &&
+                 camp.primaryFigure==int(worker.slot) && camp.canalCampWorkers==1,
+                 "camp arrival clears its active worker transactionally");
+            auto retired=*ctx;retired.buildings=returning.buildings;retired.services=returning.services;
+            if(returning.cellHeads)retired.cellHeads=*returning.cellHeads;
+            auto retireFigure=*returning.state;retired.figures.at(worker.slot)=retireFigure;
+            need(originalFigureRemoveArrivedWorker(retireFigure,retired) && !retireFigure.alive &&
+                 retired.freeSlots.back()==worker.slot,"the arrived canal worker is recycled from its cell and route");
             part.canalPartWorker.reset();
             worker.action=13;
             need(!originalFigureFirstUpdate(worker,supplied,ctx.get()).state&&ctx->cellHeads[worker.cell]==worker.slot,
