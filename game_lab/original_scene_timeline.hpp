@@ -172,6 +172,29 @@ struct OriginalCanalMaterialRequest {
     int32_t amount=0;
     int32_t carts=0;
 };
+// 5D3730's non-monument search for the phase-two stone source. It walks the
+// owning faction's goods registry and keeps live Warehouses (type 0x36) whose
+// policy accepts the resource, whose stock covers the cart, whose road
+// component matches the part and whose road route is reachable. The source
+// building is the part itself; the returned road point is the part's access
+// point, used by 56EA60 as the cart destination.
+// HYPOTHESIS(canal-material-warehouse-order): 5B04A0's exact distance and tie
+// table is not independently traced. This bounded selector prefers the
+// shortest reachable route and then the lower building slot, which matches the
+// observed unique-candidate station search and leaves multiple-candidate order
+// open for a player-trajectory check.
+struct OriginalCanalStoneSource {
+    size_t warehouse=0;
+    int16_t roadX=0,roadY=0;
+    int32_t stock=0;
+};
+// 56EA60's live chain: the type-19 leader that carries the stone plus the two
+// type-20 companions. The order is keyed by its canal part in the +0x40
+// container; `loaded` is the amount actually withdrawn.
+struct OriginalCanalCartOrder {
+    size_t cart=0,warehouse=0;
+    int32_t loaded=0;
+};
 
 // For phase-zero SB_CANAL, 579960 returns worker type 10 and 5799B0
 // supplies action 102 with zero material. Every +50 queue entry has those
@@ -197,6 +220,10 @@ struct OriginalCanalWork {
     // The phase-two scan deduplicates material requests independently of
     // worker jobs. Runtime-only, never serialized.
     std::vector<OriginalCanalMaterialRequest> materialRequests;
+    // 56E600's +0x40 container is separate from the +0x30 material queue and
+    // from the worker +50/+60/+70 maps above. It holds one live cart chain per
+    // part so a second due scan cannot order the same stone twice.
+    std::map<size_t,OriginalCanalCartOrder> cartOrders;
     std::optional<uint32_t> isolatedPhaseOneImage;
     std::optional<uint32_t> phaseTwoImageBase;
     std::optional<uint32_t> completedImageBase;
@@ -1493,6 +1520,26 @@ inline OriginalCanalMaterialPlan originalCanalPlanMaterialRequests(
     const std::map<size_t,OriginalFigureBuildingLink>& links){
     OriginalCanalMaterialPlan plan;plan.requests=existing;
     if(parts.empty())return plan;
+    // 56F9A0 reads the job's remaining double; 56F100 adds each delivered load
+    // to the part data +0x38. The saved balance is the same quantity, so an
+    // existing order tracks the delivered stone: remaining = 400 - balance.
+    // Finished orders leave the +0x30 queue and are dropped here.
+    for(auto& request:plan.requests){
+        if(request.stage!=2){request.amount=0;request.carts=0;continue;}
+        const auto row=std::find_if(parts.begin(),parts.end(),
+            [&](const auto& part){return part.slot==request.part;});
+        const auto link=row==parts.end()?links.end():links.find(row->slot);
+        if(row==parts.end()||row->phase!=2||link==links.end()||!link->second.canalConstruction||
+           !link->second.canalConstruction->materialBalance){
+            request.amount=0;request.carts=0;continue;
+        }
+        const auto requirement=originalCanalStageRequirement(2,link->second.canalConstruction->materialBalance);
+        if(!requirement){request.amount=0;request.carts=0;continue;}
+        request.resource=requirement->requirement;request.amount=std::max(0,requirement->amount);
+        request.carts=originalCanalCartCount(request.amount);
+    }
+    plan.requests.erase(std::remove_if(plan.requests.begin(),plan.requests.end(),
+        [](const auto& request){return request.amount<=0;}),plan.requests.end());
     const int savedStage=parts.front().stage;
     const int stage=2;
     // A saved stage-one root is the rollover candidate once every part reached
@@ -1526,14 +1573,135 @@ inline OriginalCanalMaterialPlan originalCanalPlanMaterialRequests(
     plan.status=OriginalCanalMaterialPlanStatus::Ok;
     return plan;
 }
-// The first unimplemented boundary after the requirement exists. The warehouse
-// withdrawal, per-cart dispatch and arrival credit (56E600/56EA60/56EA40,
-// 5D3730, 56F100) are not ported, so the pass refuses by name and publishes no
-// request. HYPOTHESIS(canal-material-stage-rollover): 56B920 accepts the [1,2)
+// 5D3730 on the phase-two part: keep the candidate set and route check in one
+// place so the caller can refuse before it withdraws or allocates anything.
+inline std::optional<OriginalCanalStoneSource> originalCanalStoneSource(
+    const OriginalFigureUpdateContext& figures,size_t partSlot,int32_t amount){
+    if(amount<=0||!figures.buildings||!figures.goods||!figures.passability||!figures.cropBase||
+       figures.activeSide==0||*figures.activeSide>228||figures.roadNetworks.size()!=51984||
+       figures.passability->cells.size()!=51984)return std::nullopt;
+    const auto part=figures.buildings->find(partSlot);
+    if(part==figures.buildings->end()||part->second.type!=83||!part->second.canalConstruction)
+        return std::nullopt;
+    if(figures.goods->unavailable[kOriginalCanalStoneResource])return std::nullopt;
+    const int64_t partCell=int64_t(*figures.cropBase)+part->second.roadX+228LL*part->second.roadY;
+    if(partCell<0||partCell>=51984)return std::nullopt;
+    const uint8_t network=figures.roadNetworks[size_t(partCell)];
+    if(!network)return std::nullopt; // 532... labels only road seeds
+    std::optional<OriginalCanalStoneSource> best;
+    unsigned bestLength=unsigned(-1);
+    for(const auto& entry:*figures.buildings){
+        const auto& b=entry.second;
+        if(entry.first==partSlot||b.type!=0x36||b.alive!=1||!b.storage||!b.storagePolicy||
+           *b.storagePolicy>=figures.goods->policies.size())continue;
+        // 5D3A40 receives the canal caller's flag1, so a candidate accept byte
+        // of2 is allowed; only the station caller's flag0 rejects it. The
+        // candidate stock test is therefore the bounded eligibility gate here.
+        int64_t stock=0;
+        for(const auto& bay:*b.storage){
+            if(bay.capacity!=400||bay.amount>400||bay.resource>28||(!bay.resource&&bay.amount))
+                return std::nullopt;
+            if(bay.resource==kOriginalCanalStoneResource)stock+=bay.amount;
+        }
+        if(stock<amount)continue;
+        const int64_t cell=int64_t(*figures.cropBase)+b.roadX+228LL*b.roadY;
+        if(cell<0||cell>=51984||figures.roadNetworks[size_t(cell)]!=network)continue;
+        bool reached=false;
+        const auto route=originalFigureEngineRoute(*figures.passability,part->second.roadX,part->second.roadY,
+            b.roadX,b.roadY,0xb0c,4,&reached);
+        if(!route)return std::nullopt; // unsupported passability/route boundary
+        if(!reached)continue;
+        const unsigned length=unsigned(route->size());
+        if(!best||length<bestLength||(length==bestLength&&entry.first<best->warehouse)){
+            best=OriginalCanalStoneSource{entry.first,b.roadX,b.roadY,int32_t(stock)};
+            bestLength=length;
+        }
+    }
+    return best;
+}
+// 4EA050/4C9250 slot reuse for the cart figures. The caller keeps the whole
+// context on refusal, so a failed follower allocation never publishes a leader.
+inline std::optional<size_t> originalCanalAllocateFigure(OriginalFigureUpdateContext& figures,
+    OriginalFigure figure,int16_t x,int16_t y){
+    if(!figures.services||!figures.services->allocationSerial||!figures.cropBase||figures.activeSide==0||
+       *figures.activeSide>228||figures.cellHeads.size()!=51984)return std::nullopt;
+    const int64_t cell=int64_t(*figures.cropBase)+x+228LL*y;
+    if(cell<0||cell>=51984)return std::nullopt;
+    size_t slot=0;
+    for(unsigned attempt=0;attempt<6&&!figures.freeSlots.empty();++attempt){
+        const auto candidate=figures.freeSlots.front();figures.freeSlots.erase(figures.freeSlots.begin());
+        if(attempt==5)break;
+        if(candidate&&candidate<2000&&figures.figures.count(candidate)&&!figures.figures.at(candidate).alive){
+            slot=candidate;break;
+        }
+    }
+    if(!slot)return std::nullopt;
+    figure.slot=slot;figure.alive=1;figure.progress=20;
+    figure.x=figure.priorX=figure.homeX=x;figure.y=figure.priorY=figure.homeY=y;figure.cell=uint32_t(cell);
+    figure.subX=originalFigureWord(20*x);figure.subY=originalFigureWord(20*y);
+    figure.allocationSerial=uint16_t((*figures.services->allocationSerial)++);
+    figures.allocationEvents.push_back({slot,figure.allocationSerial});
+    figure.allocationPhase=figure.allocationPhaseCopy=uint8_t(originalFigureRandomNext(*figures.services)&3);
+    size_t tail=figures.cellHeads.at(size_t(cell));
+    if(!tail)figures.cellHeads.at(size_t(cell))=uint16_t(slot);
+    else {std::set<size_t> seen;
+        while(figures.figures.at(tail).next){if(!seen.insert(tail).second)return std::nullopt;
+            tail=figures.figures.at(tail).next;}
+        figures.figures.at(tail).next=uint16_t(slot);}
+    figures.figures.at(slot)=figure;figures.primaryImageInputs.erase(slot);
+    figures.allocatedSlots.insert(slot);++figures.allocationCount;
+    figures.highestLiveSlot=std::max(figures.highestLiveSlot,slot);
+    return slot;
+}
+// 56EA60's three figures. The type-19 leader carries the withdrawn load and
+// the part slot; the two type-20 companions only follow the chain. Home is the
+// warehouse road point, destination is the part's road point.
+// HYPOTHESIS(canal-cart-companions): both companions are allocated with the
+// traced constructor fields. 4D6AC0's direction byte selects (7,9) or (6,8);
+// the port takes the nonzero branch (6,8) because that is the pair its existing
+// type-20 image/action table covers. The exact saved direction byte remains
+// open for a player-trajectory comparison.
+inline std::string originalCanalDispatchCart(OriginalFigureUpdateContext& figures,size_t partSlot,
+    int32_t amount,OriginalCanalCartOrder& order){
+    if(amount<=0)return "canal_material_empty_request";
+    const auto source=originalCanalStoneSource(figures,partSlot,amount);
+    if(!source)return "canal_material_no_stone_source";
+    const auto part=figures.buildings->find(partSlot);
+    if(part==figures.buildings->end()||part->second.type!=83||!part->second.canalConstruction)
+        return "canal_material_inconsistent_part";
+    auto& warehouse=figures.buildings->at(source->warehouse);
+    OriginalFigure leader;leader.type=19;leader.action=19;leader.subtype=20;
+    leader.owner=int16_t(source->warehouse);leader.counter=30;leader.delivery=int16_t(partSlot);
+    leader.movementMode=7;leader.destinationX=part->second.roadX;leader.destinationY=part->second.roadY;
+    const auto cart=originalCanalAllocateFigure(figures,leader,source->roadX,source->roadY);
+    if(!cart)return "canal_material_figure_pool";
+    OriginalFigure second;second.type=20;second.action=6;second.leaderLink=int16_t(*cart);
+    const auto secondSlot=originalCanalAllocateFigure(figures,second,source->roadX,source->roadY);
+    if(!secondSlot)return "canal_material_figure_pool";
+    OriginalFigure third;third.type=20;third.action=8;third.subtype=20;third.leaderLink=int16_t(*secondSlot);
+    const auto thirdSlot=originalCanalAllocateFigure(figures,third,source->roadX,source->roadY);
+    if(!thirdSlot)return "canal_material_figure_pool";
+    figures.figures.at(*cart).follower=int16_t(*secondSlot);
+    figures.figures.at(*secondSlot).follower=int16_t(*thirdSlot);
+    const auto remaining=originalFigureStorageWithdraw(warehouse,kOriginalCanalStoneResource,
+        unsigned(amount),true,*figures.goods);
+    if(!remaining)return "canal_material_storage_unbound";
+    const int loaded=amount-int(*remaining);
+    if(loaded<=0)return "canal_material_no_stone_source";
+    figures.figures.at(*cart).amount=int16_t(loaded);
+    order=OriginalCanalCartOrder{*cart,source->warehouse,loaded};
+    return {};
+}
+// 56E600/56EA60 on the due scan. The +0x30 jobs are published first; each
+// pending part without a live +0x40 order asks 5D3730 for a warehouse and
+// 56EA60 for a cart chain. Unsupported storage/map shapes return a refusal
+// before the copied context is committed; an empty source is a normal wait,
+// exactly like 56EA60 returning zero. A live cart is never ordered twice.
+// HYPOTHESIS(canal-material-stage-rollover): 56B920 accepts the [1,2)
 // interval only while a part stays below phase 2, and the next due scan advances
 // 56CD18 to the installed row 2 ([2,3)); the stage write is withheld until the
 // transport exists so a refused pass leaves the saved stage and queue untouched.
-inline std::string originalCombinedCanalMaterialBoundary(const OriginalCombinedState& city,
+inline std::string originalCombinedCanalMaterialBoundary(OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts){
     if(!city.canalWork || city.canalWork->plannedParts!=parts.size() || parts.empty())return {};
     const int stage=parts.front().stage;
@@ -1541,11 +1709,36 @@ inline std::string originalCombinedCanalMaterialBoundary(const OriginalCombinedS
     if(stage==1)material=std::all_of(parts.begin(),parts.end(),[](const auto& row){return row.phase==2;});
     if(!material)return {};
     if(!city.figures.buildings)return "canal_material_inputs";
+    for(auto it=city.canalWork->cartOrders.begin();it!=city.canalWork->cartOrders.end();){
+        const auto cart=city.figures.figures.find(it->second.cart);
+        if(cart==city.figures.figures.end()||cart->second.alive!=1||cart->second.amount<=0)
+            it=city.canalWork->cartOrders.erase(it);
+        else ++it;
+    }
     const auto plan=originalCanalPlanMaterialRequests(city.canalWork->materialRequests,parts,*city.figures.buildings);
     if(plan.status!=OriginalCanalMaterialPlanStatus::Ok)
         return std::string("canal_material_")+originalCanalMaterialPlanStatusName(plan.status);
-    if(plan.pending)return "canal_material_transport_unbound";
-    return "canal_materials_complete_worker_unbound";
+    if(!plan.pending){
+        city.canalWork->materialRequests=plan.requests;
+        return "canal_materials_complete_worker_unbound";
+    }
+    auto next=city.figures;auto work=*city.canalWork;
+    work.materialRequests=plan.requests;
+    size_t dispatched=0;
+    for(const auto& request:plan.requests){
+        if(request.amount<=0||work.cartOrders.count(request.part))continue;
+        OriginalCanalCartOrder order;
+        const auto status=originalCanalDispatchCart(next,request.part,
+            std::min(request.amount,kOriginalCanalCartCapacity),order);
+        if(!status.empty()){
+            if(status=="canal_material_no_stone_source")continue;
+            return status; // unsupported input; the copied context is discarded
+        }
+        work.cartOrders.emplace(request.part,order);++dispatched;
+    }
+    city.figures=std::move(next);city.canalWork=std::move(work);
+    if(dispatched)return "canal_material_dispatched";
+    return city.canalWork->cartOrders.empty()?"canal_material_source_wait":"canal_material_transport_pending";
 }
 inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts,bool allowEligible){
@@ -2180,6 +2373,12 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
     if(due&&monuments&&!monuments->empty()){
         const auto material=completedMaterial?std::string{}:originalCombinedCanalMaterialBoundary(city,*monuments);
         if(!material.empty()){
+            // The due material pass publishes its +0x30 jobs and may dispatch
+            // one cart chain per part. A dispatched or in-flight cart is a
+            // successful update; the remaining post-figure passes are skipped
+            // for this tick exactly as the traced 56D35E branch ends.
+            if(!completedMaterial&&(material=="canal_material_dispatched"||
+               material=="canal_material_transport_pending"||material=="canal_material_source_wait"))return {};
             masonScan=material=="canal_materials_complete_worker_unbound" &&
                 monuments->front().stage==2 && city.canalWork->containersBound &&
                 std::any_of(monuments->begin(),monuments->end(),[](const auto& part){return part.phase==2;});

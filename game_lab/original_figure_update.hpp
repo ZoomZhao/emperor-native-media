@@ -1819,10 +1819,79 @@ inline OriginalFigureFirstUpdate originalCartFirstUpdate(const OriginalFigure& s
     f.extraX=f.extraY=0;goods->second.secondaryImage=0;
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
+// 56ED10/56F100 unload step: the arriving type-19 canal cart credits the
+// resource-20 field at part data +0x38 and empties its own cargo. The caller
+// keeps the context transactional; false means the part link is unusable.
+inline bool originalCanalCartUnload(OriginalFigureUpdateContext& context,OriginalFigure& f){
+    if(f.type!=19||f.alive!=1||f.action!=20||f.subtype!=20||f.delivery<=0||!context.buildings)return false;
+    auto part=context.buildings->find(size_t(f.delivery));
+    if(part==context.buildings->end()||part->second.type!=83||!part->second.canalConstruction)return false;
+    if(f.amount>0){
+        if(!part->second.canalConstruction->materialBalance)return false;
+        const int64_t next=int64_t(*part->second.canalConstruction->materialBalance)+int64_t(f.amount);
+        if(next<INT32_MIN||next>INT32_MAX)return false;
+        *part->second.canalConstruction->materialBalance=int32_t(next);
+    }
+    f.amount=0;f.alive=2;
+    return true;
+}
 inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=saved.type==19?0x4cbec0:saved.type==21?0x4cd8f0:0x4d13c0;out.status=OriginalFigureUpdateStatus::GoodsRouteAndOwner;
     if(!context||!context->figures.count(saved.slot))return out;OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.image=f.secondaryImage=0;
+    // 4CC201/4CC57B: the phase-two stone cart. Action 19 walks the leader to
+    // the part; arrival writes the traced action 20, whose first call invokes
+    // 56F100 with resource 20 and adds the load to the part data +0x38.
+    const OriginalFigureBuildingLink* canalPart=nullptr;
+    if(local.buildings&&f.type==19&&(f.action==19||f.action==20)&&f.subtype==20&&f.delivery>0){
+        const auto found=local.buildings->find(size_t(f.delivery));
+        const auto owner=local.buildings->find(size_t(f.owner));
+        if(found!=local.buildings->end()&&found->second.type==83&&found->second.canalConstruction&&
+           found->second.canalConstruction->phase==2&&owner!=local.buildings->end()&&
+           owner->second.type==0x36)canalPart=&found->second;
+    }
+    if(canalPart){
+        out.status=OriginalFigureUpdateStatus::GoodsRouteAndOwner;
+        if(f.action==19){
+            const auto speed=context->modelSpeeds.find(f.type);
+            if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+            const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+            if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
+            if(f.direction==8){f.action=20;f.counter=0;}
+            else if(f.direction>=9){
+                // 4CC23C/4CC29C release the route and retire the cart. The
+                // per-cell 13789C0 byte is not decoded, so both failure
+                // directions end the chain without a stone credit.
+                f.alive=2;f.amount=0;
+                if(f.route>0&&local.services&&f.route<1000&&local.services->routeOwners[f.route]==int(f.slot))
+                    local.services->routeOwners[f.route]=0;
+                f.route=0;
+            }
+        }else{
+            out.status=OriginalFigureUpdateStatus::GoodsArrival;
+            // HYPOTHESIS(canal-cart-removal): 4CC57B does not remove the
+            // leader in the traced frontier. Retire it after the credit so the
+            // build cannot leave an idle type-19 figure on the roads; verify
+            // against a player trajectory that keeps the original cart.
+            if(!originalCanalCartUnload(local,f))return out;
+        }
+        // 4CB910's common tail: the handler leaves image and visibility to the
+        // saved selector; only this narrow action branch is new.
+        f.movementMode=1;f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
+        OriginalFigureImageSelection cargo;
+        if(f.type!=21){cargo=figureSecondaryImage(originalFigureImageInputs(f),archives,context->view);
+            if(cargo.status!=OriginalFigureImageStatus::Selected){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}}
+        const bool special=originalFigureSpecialGoods(f);
+        if(f.direction>=8||(special&&f.stationary))f.frame=0;
+        const uint32_t code=special?0x4ca6:(f.state85==0||f.state85==100||f.state85==101)?0x4e60:f.cartStyle?0x4e61:0x4e62;
+        auto draw=f;if(special&&f.stationary)draw.direction=draw.previousDirection;
+        if(!originalFigureWriteWalkingImage(draw,code,archives,context->view)){
+            out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}f.image=draw.image;
+        if(cargo.image){int direction=f.direction;if(direction>=8||(special&&f.stationary))direction=f.previousDirection;
+            direction-=int(context->view);if(direction<0)direction+=8;
+            f.secondaryImage=cargo.image-cargo.direction+unsigned(direction);f.extraX=f.extraY=0;}
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }
     const bool initializedCarrier=f.type==19&&(f.action==17||f.action==21);
     const bool quarryCarrier=initializedCarrier&&f.action==17&&f.subtype==20&&f.leaderLink>0&&
         local.figures.count(size_t(f.leaderLink))&&local.figures.at(size_t(f.leaderLink)).alive==1&&

@@ -151,18 +151,20 @@ void canalMaterialRequestTest(){
     std::vector<uint32_t> order;
     auto refused=canalMaterialCity(2,balances,true);
     const auto counter=*refused.process.wildlifeCounter;
-    need(originalCombinedAfterFigures(refused,order)=="canal_material_transport_unbound"&&
-         refused.canalWork->materialRequests.empty()&&
+    need(originalCombinedAfterFigures(refused,order).empty()&&
+         refused.canalWork->materialRequests.size()==4&&
+         refused.canalWork->cartOrders.empty()&&
          refused.process.wildlifeCounter.value()==counter&&
          refused.buildingContext->monumentRegistry->size()==33&&
          refused.buildingContext->monumentRegistry->front().stage==2,
-         "the due phase-two pass refuses the unported cart transport and publishes no order");
+         "the due phase-two pass publishes the four +30 jobs and waits without a stone source");
     auto covered=canalMaterialCity(2,std::vector<int32_t>(33,400),true);
     need(originalCombinedAfterFigures(covered,order)=="canal_materials_complete_worker_unbound"&&
          covered.canalWork->materialRequests.empty(),
          "a fully delivered section boundary stops before any unmasked worker dispatch");
     auto rollover=canalMaterialCity(1,balances,true);
-    need(originalCombinedAfterFigures(rollover,order)=="canal_material_transport_unbound"&&
+    need(originalCombinedAfterFigures(rollover,order).empty()&&
+         rollover.canalWork->materialRequests.size()==4&&
          rollover.buildingContext->monumentRegistry->front().stage==1,
          "the [1,2) scan that finds every part at phase two enters the material boundary without writing the stage");
     auto labor=canalMaterialCity(0,balances,true);
@@ -284,8 +286,121 @@ void canalMasonDispatchTest(){
     need(originalCombinedCanalMasonDispatch(city,parts).empty() && f.freeSlots==std::vector<size_t>{9} &&
         work.travelJobs.size()==1,"a busy guild cannot dispatch a second mason");
 }
+OriginalFigureUpdateContext canalStoneSourceCity(){
+    OriginalFigureUpdateContext f;f.buildings.emplace();f.goods.emplace();f.goods->policies.resize(1);
+    f.goods->policies[0].accept[20]=0;f.goods->policies[0].trade[20]=0;
+    f.activeSide=10;f.cropBase=((228-10)/2)*229;
+    f.passability.emplace();f.passability->fullMovementMasks=true;
+    f.passability->cells.assign(51984,4);f.passability->spawn.cropBase=*f.cropBase;
+    f.roadNetworks.assign(51984,0);
+    for(unsigned y=0;y<10;++y)for(unsigned x=0;x<10;++x)
+        f.roadNetworks[size_t(*f.cropBase)+y*228+x]=1;
+    OriginalFigureBuildingLink part;part.type=83;part.alive=1;part.roadX=2;part.roadY=2;
+    part.canalConstruction.emplace();part.canalConstruction->phase=2;part.canalConstruction->materialBalance=0;
+    f.buildings->emplace(1,part);
+    const auto warehouse=[](int16_t x,int16_t y,uint32_t amount){
+        OriginalFigureBuildingLink b;b.type=54;b.alive=1;b.roadAccess=1;b.roadX=x;b.roadY=y;b.storagePolicy=0;
+        b.storage=std::vector<OriginalStorageCompartment>{{20,std::min<uint32_t>(amount,400),400},
+            {20,amount>400?amount-400:0,400}};
+        return b;};
+    f.buildings->emplace(10,warehouse(4,4,700));
+    f.buildings->emplace(11,warehouse(6,6,800));
+    return f;
+}
+void canalMaterialWarehouseTest(){
+    auto city=canalStoneSourceCity();
+    const auto nearest=originalCanalStoneSource(city,1,400);
+    need(nearest&&nearest->warehouse==10&&nearest->roadX==4&&nearest->roadY==4&&nearest->stock==700,
+         "the phase-two search keeps the nearest reachable warehouse with enough stone");
+    city.buildings->at(10).storage->at(0).amount=100;city.buildings->at(10).storage->at(1).amount=0;
+    const auto farther=originalCanalStoneSource(city,1,400);
+    need(farther&&farther->warehouse==11,
+         "a warehouse with less than the cart load is skipped for the next stock");
+    city.buildings->at(10).storage->at(0).amount=400;city.buildings->at(10).storage->at(1).amount=300;
+    city.goods->policies[0].accept[20]=2;
+    need(originalCanalStoneSource(city,1,400)&&originalCanalStoneSource(city,1,400)->warehouse==10,
+         "the canal caller's flag1 still admits an accept byte of2");
+    city.goods->policies[0].accept[20]=0;
+    for(unsigned x=0;x<228;++x)city.passability->cells[size_t(*city.cropBase)+3*228+x]=0;
+    need(!originalCanalStoneSource(city,1,400),
+         "a warehouse cut off from the part by the movement grid is not a transport source");
+    for(unsigned x=0;x<228;++x)city.passability->cells[size_t(*city.cropBase)+3*228+x]=4;
+    city.roadNetworks[size_t(*city.cropBase)+4+228*4]=2;
+    const auto other=originalCanalStoneSource(city,1,400);
+    need(other&&other->warehouse==11,
+         "a warehouse on another road component is not selected");
+    city.roadNetworks[size_t(*city.cropBase)+4+228*4]=1;
+    city.goods->unavailable[20]=1;
+    need(!originalCanalStoneSource(city,1,400),
+         "an unavailable resource stops the warehouse search before any debit");
+    city.goods->unavailable[20]=0;
+    city.buildings->at(10).storage->at(0).capacity=399;
+    need(!originalCanalStoneSource(city,1,400),
+         "an undecoded storage bay refuses instead of guessing capacity");
+}
+void canalMaterialDispatchTest(){
+    auto city=canalStoneSourceCity();
+    city.services.emplace();city.services->allocationSerial=1;
+    city.goods->warehouse[20]=1500;
+    city.figures.clear();for(size_t n=0;n<2000;++n){OriginalFigure f;f.slot=n;city.figures[n]=f;}
+    city.freeSlots={20,21,22,23,24,25};city.cellHeads.assign(51984,0);
+    OriginalCanalCartOrder order;
+    need(originalCanalDispatchCart(city,1,400,order).empty()&&order.cart==20&&order.warehouse==10&&
+         order.loaded==400,"a phase-two cart withdraws its full load from the selected warehouse");
+    const auto& cart=city.figures.at(order.cart);
+    need(cart.type==19&&cart.alive==1&&cart.action==19&&cart.subtype==20&&cart.amount==400&&
+         cart.owner==10&&cart.delivery==1&&cart.movementMode==7&&cart.counter==30&&
+         cart.homeX==4&&cart.homeY==4&&cart.destinationX==2&&cart.destinationY==2,
+         "the leader carries the traced type/action/subtype/owner/delivery fields");
+    const auto& second=city.figures.at(cart.follower);
+    need(second.type==20&&second.alive==1&&second.action==6&&second.leaderLink==int16_t(order.cart)&&
+         second.owner==0,"the first companion follows the leader on the traced nonzero branch");
+    const auto& third=city.figures.at(second.follower);
+    need(third.type==20&&third.alive==1&&third.action==8&&third.leaderLink==int16_t(second.slot)&&
+         third.subtype==20,"the second companion carries the resource and follows the first");
+    uint32_t stock=0;for(const auto& bay:*city.buildings->at(10).storage)if(bay.resource==20)stock+=bay.amount;
+    need(stock==300&&city.goods->warehouse[20]==1100,
+         "the warehouse bays and the resource pool both debit the withdrawn stone");
+    OriginalFigure arriving=cart;arriving.action=20;arriving.amount=400;
+    need(originalCanalCartUnload(city,arriving)&&arriving.amount==0&&arriving.alive==2&&
+         city.buildings->at(1).canalConstruction->materialBalance==400,
+         "the action-20 unload credits the part +0x38 once and retires the leader");
+    need(!originalCanalCartUnload(city,arriving)&&
+         city.buildings->at(1).canalConstruction->materialBalance==400,
+         "a retired cart cannot credit the same part twice");
+}
+void canalMaterialBoundaryTest(){
+    OriginalCombinedState city;
+    city.figures=canalStoneSourceCity();
+    city.figures.services.emplace();city.figures.services->allocationSerial=1;
+    city.figures.figures.clear();
+    for(size_t n=0;n<2000;++n){OriginalFigure f;f.slot=n;city.figures.figures[n]=f;}
+    city.figures.freeSlots={20,21,22,23,24,25};city.figures.cellHeads.assign(51984,0);
+    city.figures.goods->warehouse[20]=1500;
+    city.canalWork.emplace().plannedParts=1;
+    city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+    city.buildingContext->monumentRegistry.emplace().push_back({1,83,1,0,1,2,2});
+    const auto& parts=*city.buildingContext->monumentRegistry;
+    need(originalCombinedCanalMaterialBoundary(city,parts)=="canal_material_dispatched"&&
+         city.canalWork->materialRequests.size()==1&&city.canalWork->materialRequests[0].amount==400&&
+         city.canalWork->cartOrders.size()==1&&city.canalWork->cartOrders.at(1).loaded==400,
+         "the due boundary orders one 400-stone cart for the part and records the +40 order");
+    const auto cart=city.canalWork->cartOrders.at(1).cart;
+    need(originalCombinedCanalMaterialBoundary(city,parts)=="canal_material_transport_pending"&&
+         city.canalWork->cartOrders.size()==1&&city.figures.figures.at(20).alive==1,
+         "a second scan does not order the same part again while its cart is live");
+    auto arriving=city.figures.figures.at(cart);arriving.action=20;
+    need(originalCanalCartUnload(city.figures,arriving)&&arriving.alive==2&&
+         city.figures.buildings->at(1).canalConstruction->materialBalance==400,
+         "the arriving action-20 cart credits the part balance");
+    city.figures.figures.at(cart)=arriving;
+    need(originalCombinedCanalMaterialBoundary(city,parts)=="canal_materials_complete_worker_unbound"&&
+         city.canalWork->materialRequests.empty()&&city.canalWork->cartOrders.empty(),
+         "a completed part leaves the +30 and +40 queues and stops before the unported worker stage");
+}
 void combinedAuthored(){
     marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();canalMasonDispatchTest();
+    canalMaterialWarehouseTest();canalMaterialDispatchTest();canalMaterialBoundaryTest();
     {OriginalCombinedState city;city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
         city.figures.harvestProductionDelta=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>();
         city.figures.harvestProductionDelta->emplace_back(5,57);
