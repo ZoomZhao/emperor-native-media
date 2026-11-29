@@ -2766,7 +2766,7 @@ void authored(){
         const auto watchWait=originalFigureFirstUpdate(waitingWatch,refs,&context,0xc0);
         need(watchWait.state&&watchWait.state->counter==2&&watchWait.state->hidden==1&&watchWait.state->frame==0,
              "Watchtower walker waits hidden before selecting its road cell");
-        {auto minerArchive=archive;minerArchive.numImages=16;minerArchive.sprites.resize(16);
+        {auto minerArchive=archive;minerArchive.numImages=32;minerArchive.sprites.resize(32);
             for(unsigned n=0;n<0x32;++n)minerArchive.imageIndex[n]=1;
             minerArchive.sprites[0].animationSpriteCount=2;
             std::map<uint32_t,const SG3Archive*> minerRefs{{0x4c30>>9,&minerArchive}};
@@ -2784,7 +2784,15 @@ void authored(){
             minerContext.crtRandom=1;
             const auto working=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);
             need(working.state&&working.state->counter==3&&working.state->frame==0&&working.crtRandomCalls==1,
-                 "working miner advances its animation and consumes the sound variation once");}
+                 "working miner advances its animation and consumes the sound variation once");
+            miner.counter=408;miner.frame=0;minerContext.buildings->at(9).roadX=7;minerContext.buildings->at(9).roadY=8;
+            const auto finished=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);
+            need(finished.state&&finished.state->action==9&&finished.state->destinationX==7&&finished.state->destinationY==8,
+                 "a completed mining shift heads back to its owner's road");
+            miner=*finished.state;miner.direction=8;miner.frame=0;
+            const auto delivered=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);
+            need(delivered.state&&delivered.state->alive==2&&delivered.buildings&&delivered.buildings->at(9).hunterReturnGoods==25,
+                 "an arriving iron miner deposits 25 units before retirement");}
         waitingWatch.counter=1;context.figures[waitingWatch.slot]=waitingWatch;
         need(!originalFigureFirstUpdate(waitingWatch,refs,&context,0xc0).state,"Watchtower road-cell selection remains an explicit boundary");
         {auto roads=context;roads.cropBase=8627;roads.activeSide=84;roads.terrain.assign(51984,0);roads.buildingOwners.assign(51984,0);roads.roadNetworks.assign(51984,0);

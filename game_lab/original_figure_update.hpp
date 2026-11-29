@@ -2235,7 +2235,7 @@ inline std::optional<OriginalIronSource> originalFigureIronSource(
 inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d4010;out.status=OriginalFigureUpdateStatus::GoodsSearch;
-    if(!context||!context->buildings||(saved.action!=6&&saved.action!=7&&saved.action!=8)||saved.counter<0)return out;
+    if(!context||!context->buildings||(saved.action!=6&&saved.action!=7&&saved.action!=8&&saved.action!=9)||saved.counter<0)return out;
     const auto owner=context->buildings->find(size_t(saved.owner));
     if(owner==context->buildings->end()||owner->second.type!=40||owner->second.alive!=1)return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.movementMode=3;f.hidden=0;
@@ -2249,17 +2249,28 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
         const auto group=originalFigureImageGroup(0x4c30,archives);if(!group||group->second->animationSpriteCount<1)return out;
         f.frame=group->second->animationSpriteCount>1?1:0;
     }}else if(f.action==8){
-        f.counter=originalFigureWord(int(f.counter)+1);if(f.counter>408)return out;
+        f.counter=originalFigureWord(int(f.counter)+1);
+        if(f.counter>408){f.action=9;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;}
         if(f.frame==1&&!originalFigureCrtRandomNext(local)){out.status=OriginalFigureUpdateStatus::CrtRandomRequired;return out;}
-        const auto group=originalFigureImageGroup(0x4c32,archives);if(!group||group->second->animationSpriteCount<1)return out;
+        const uint32_t code=f.action==8?0x4c32:0x4c31;
+        const auto group=originalFigureImageGroup(code,archives);if(!group||group->second->animationSpriteCount<1)return out;
         f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
-        if(!originalFigureWriteWalkingImage(f,0x4c32,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        if(!originalFigureWriteWalkingImage(f,code,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;
     }else{
+        if(f.action==9&&f.direction==8){ // 4D4590 returns 25 iron to the owner.
+            if(!local.buildings)return out;auto& building=local.buildings->at(size_t(f.owner));
+            building.hunterReturnGoods=originalFigureWord(int(building.hunterReturnGoods)+25);f.alive=2;
+            const auto group=originalFigureImageGroup(0x4c31,archives);if(!group||group->second->animationSpriteCount<1)return out;
+            f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
+            if(!originalFigureWriteWalkingImage(f,0x4c31,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+            originalFigurePublishWrites(out,f,*context,local);return out;
+        }
+        if(f.action==9&&f.direction>8)return out; // failed route and retry remain separate boundaries
         const auto speed=context->modelSpeeds.find(42);if(speed==context->modelSpeeds.end())return out;
         const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state)return out;
         f=*moved.state;
-        if(f.direction==8){ // 4D4319: no other miner may already be working beside this deposit.
+        if(f.action==7&&f.direction==8){ // 4D4319: no other miner may already be working beside this deposit.
             if(!context->activeSide||!context->cropBase||f.home<0||f.variant<0||
                f.home>=int(*context->activeSide)||f.variant>=int(*context->activeSide)||local.cellHeads.size()!=51984)return out;
             const size_t ore=*context->cropBase+size_t(f.variant)*228+size_t(f.home);
@@ -2273,9 +2284,13 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
             if(!originalFigureWriteWalkingImage(f,0x4c32,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
             originalFigurePublishWrites(out,f,*context,local);return out;
         }
-        if(f.direction>=8)return out; // failed route and retry remain separate boundaries
-        const auto group=originalFigureImageGroup(0x4c30,archives);if(!group||group->second->animationSpriteCount<1)return out;
+        if(f.direction>=8 && f.action!=9)return out; // failed route and retry remain separate boundaries
+        const uint32_t code=f.action==9?0x4c31:0x4c30;
+        const auto group=originalFigureImageGroup(code,archives);if(!group||group->second->animationSpriteCount<1)return out;
         f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
+        if(f.direction>8)return out; // failed return routes still need their retry behavior
+        if(!originalFigureWriteWalkingImage(f,code,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        originalFigurePublishWrites(out,f,*context,local);return out;
     }
     if(!originalFigureWriteWalkingImage(f,0x4c30,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
