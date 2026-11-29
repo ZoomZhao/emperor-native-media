@@ -669,6 +669,10 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
             if(!owner)category=(t&0x8000U)?0x40000020U:2;
             else {const auto b=c.buildings->find(owner);if(b==c.buildings->end())return std::nullopt;
                 const auto type=b->second.type;
+                // 52272C maps Inspector to 52260E; both type tests fail,
+                // and its vtable 7BD274+CC -> 416A50 returns false. 52253A
+                // therefore writes class 4, blocked by mode 19's flood.
+                if(type==124){category=4;result[cell]=category;continue;}
                 // 52272C indexes type 161 to 522676, which writes class 2.
                 if(type!=83 && type!=94 && type!=161 && type!=233 && type!=2 && type!=3)return std::nullopt;
                 if(type==83 && !b->second.canalConstruction)return std::nullopt;
