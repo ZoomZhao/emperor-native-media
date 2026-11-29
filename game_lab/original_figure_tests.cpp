@@ -84,9 +84,11 @@ OriginalCombinedState canalMaterialCity(int savedStage,const std::vector<int32_t
     city.canalWork.emplace().plannedParts=count;
     city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
     city.buildingContext->monumentDefinitions.emplace()[83]=std::vector<int8_t>(count,9);
+    city.buildingContext->statistics.emplace().religionBonusEnabled=false;
     auto& parts=city.buildingContext->monumentRegistry.emplace();
     for(size_t i=0;i<count;++i){
         const size_t slot=1+i;
+        city.postFigureRegistry[slot].type0x14=83;
         parts.push_back({slot,83,1,int16_t(i),uint32_t(slot),int32_t(savedStage==0?0:2),
             int32_t(i==0?savedStage:0)});
         OriginalFigureBuildingLink link;link.type=83;link.canalConstruction.emplace();
@@ -150,11 +152,10 @@ void canalMaterialRequestTest(){
          "a part ordinal that no longer matches its section refuses the scan");
     std::vector<uint32_t> order;
     auto refused=canalMaterialCity(2,balances,true);
-    const auto counter=*refused.process.wildlifeCounter;
     need(originalCombinedAfterFigures(refused,order).empty()&&
          refused.canalWork->materialRequests.size()==4&&
          refused.canalWork->cartOrders.empty()&&
-         refused.process.wildlifeCounter.value()==counter&&
+         refused.process.wildlifeCounter==0&&refused.process.wildlifePeriod==50&&
          refused.buildingContext->monumentRegistry->size()==33&&
          refused.buildingContext->monumentRegistry->front().stage==2,
          "the due phase-two pass publishes the four +30 jobs and waits without a stone source");
@@ -163,10 +164,15 @@ void canalMaterialRequestTest(){
          covered.canalWork->materialRequests.empty(),
          "a fully delivered section boundary stops before any unmasked worker dispatch");
     auto rollover=canalMaterialCity(1,balances,true);
+    need(originalCombinedAfterFigures(rollover,order)=="canal_material_rollover_inputs"&&
+         rollover.canalWork->materialRequests.empty()&&rollover.process.wildlifeCounter==30&&
+         rollover.buildingContext->monumentRegistry->front().stage==1,
+         "a missing material plan keeps the previous stage and the due timer");
+    rollover.canalWork->phaseTwoPlan=true;
     need(originalCombinedAfterFigures(rollover,order).empty()&&
          rollover.canalWork->materialRequests.size()==4&&
-         rollover.buildingContext->monumentRegistry->front().stage==1,
-         "the [1,2) scan that finds every part at phase two enters the material boundary without writing the stage");
+         rollover.buildingContext->monumentRegistry->front().stage==2&&rollover.process.wildlifeCounter==0,
+         "the installed [2,3) row begins when all sections finish the labor interval");
     auto labor=canalMaterialCity(0,balances,true);
     need(originalCombinedCanalMaterialBoundary(labor,*labor.buildingContext->monumentRegistry).empty(),
          "the phase-zero worker scans are not intercepted by the material boundary");
@@ -438,6 +444,8 @@ void canalMaterialMasonOrderTest(){
          work.cartOrders.size()==1&&work.cartOrders.at(1).warehouse==10&&
          work.cartOrders.at(1).loaded==400,
          "the due scan admits the supplied section's mason before it orders its neighbor's cart");
+    need(city.process.wildlifeCounter==0&&city.process.wildlifePeriod==50,"material jobs schedule the next due scan");
+    city.process.wildlifeCounter=50;
     need(originalCombinedAfterFigures(city,order).empty()&&work.travelJobs.size()==1&&
          work.cartOrders.size()==1&&f.figures.at(6).alive==1&&f.figures.at(7).alive==1,
          "a second due scan neither duplicates the mason nor orders the live cart again");

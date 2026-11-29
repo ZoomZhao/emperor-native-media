@@ -2368,68 +2368,13 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
        monuments->front().type==83&&monuments->front().stage>=3){
         auto probe=city;if(!originalCombinedCanalAutomatic(probe))return "canal_automatic_phase_redraw_unbound";
     }
-    bool masonScan=false;
-    std::string masonBlocker;
-    if(due&&monuments&&!monuments->empty()){
-        // 56D170 admits at most one supplied section's worker before it walks
-        // the material records at 56D35E. Stage the whole due scan so a hard
-        // material refusal cannot leave a mason allocation committed.
-        const bool mixedMason=!completedMaterial&&monuments->front().stage==2&&city.canalWork&&
-            city.canalWork->containersBound&&std::any_of(monuments->begin(),monuments->end(),
-                [](const auto& part){return part.phase==2;});
-        if(mixedMason){
-            const auto& stats=city.buildingContext->statistics;
-            if(!stats||!stats->religionBonusEnabled||(*stats->religionBonusEnabled&&!stats->religionBonus))
-                return "canal_mason_profile_inputs";
-            auto probe=city;
-            const auto preflight=originalCombinedCanalMaterialBoundary(probe,*monuments);
-            const bool pending=preflight=="canal_material_dispatched"||
-                preflight=="canal_material_transport_pending"||preflight=="canal_material_source_wait";
-            if(!preflight.empty()&&!pending&&preflight!="canal_materials_complete_worker_unbound")
-                return preflight;
-            auto beforeFigures=city.figures;auto beforeWork=city.canalWork;
-            auto beforeBuildings=city.buildings;
-            originalPostFigureRecordProfile0x56A910(city.canalWork->profile);
-            if(*stats->religionBonusEnabled&&*stats->religionBonus==3)
-                originalPostFigureRecordProfile0x56A940(city.canalWork->profile);
-            const auto mason=originalCombinedCanalMasonDispatch(city,*monuments);
-            if(!mason.empty()){
-                city.figures=std::move(beforeFigures);city.canalWork=std::move(beforeWork);
-                city.buildings=std::move(beforeBuildings);return mason;
-            }
-            const auto material=originalCombinedCanalMaterialBoundary(city,*monuments);
-            if(!material.empty()&&material!="canal_material_dispatched"&&
-               material!="canal_material_transport_pending"&&material!="canal_material_source_wait"&&
-               material!="canal_materials_complete_worker_unbound"){
-                city.figures=std::move(beforeFigures);city.canalWork=std::move(beforeWork);
-                city.buildings=std::move(beforeBuildings);return material;
-            }
-            if(pending)return {};
-            masonScan=false; // the direct scan above already admitted a worker
-            inputs.updateRecord0x56C880=[&](const void*,uint32_t){
-                originalPostFigureRecordProfile0x56A910(city.canalWork->profile);
-                const auto& stats=*city.buildingContext->statistics;
-                if(*stats.religionBonusEnabled&&*stats.religionBonus==3)
-                    originalPostFigureRecordProfile0x56A940(city.canalWork->profile);
-            };
-            inputs.stepRecord0x56D170=[&](const void*,uint32_t){
-                return !city.canalWork->waitingParts.empty();};
-        }else{
-            const auto material=completedMaterial?std::string{}:originalCombinedCanalMaterialBoundary(city,*monuments);
-            if(!material.empty()){
-                // The due material pass publishes its +0x30 jobs and may dispatch
-                // one cart chain per part. A dispatched or in-flight cart is a
-                // successful update; the remaining post-figure passes are skipped
-                // for this tick exactly as the traced 56D35E branch ends.
-                if(!completedMaterial&&(material=="canal_material_dispatched"||
-                   material=="canal_material_transport_pending"||material=="canal_material_source_wait"))return {};
-                masonScan=material=="canal_materials_complete_worker_unbound" &&
-                    monuments->front().stage==2 && city.canalWork->containersBound &&
-                    std::any_of(monuments->begin(),monuments->end(),[](const auto& part){return part.phase==2;});
-                if(!masonScan)return material;
-            }
-        }
-    }
+    const bool beginMaterial=activeMonumentPass&&monuments&&!monuments->empty()&&
+        monuments->front().stage==1&&std::all_of(monuments->begin(),monuments->end(),
+            [](const auto& row){return row.type==83&&row.phase==2;});
+    const bool materialScan=activeMonumentPass&&monuments&&!monuments->empty()&&city.canalWork&&
+        monuments->front().type==83&&(beginMaterial||monuments->front().stage==2)&&!completedMaterial;
+    std::unique_ptr<OriginalCombinedState> materialCity;
+    std::string materialBlocker;
     if(due&&monuments&&!monuments->empty()&&monuments->front().stage==0&&
        std::all_of(monuments->begin(),monuments->end(),[](const auto& p){return p.type==83&&p.phase==1;}))
         if(!originalCombinedCanalAdvanceWorkerStage(city))return "canal_worker_stage_rollover_inputs";
@@ -2454,18 +2399,51 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
             materialRollover=true;
         };
         inputs.stepRecord0x56D170=[](const void*,uint32_t){return false;};
-    }else if(masonScan){
-        const auto& stats=city.buildingContext->statistics;
-        if(!stats||!stats->religionBonusEnabled||(*stats->religionBonusEnabled&&!stats->religionBonus))return "canal_mason_profile_inputs";
-        inputs.updateRecord0x56C880=[&](const void*,uint32_t){
-            originalPostFigureRecordProfile0x56A910(city.canalWork->profile);
-            const auto& stats=*city.buildingContext->statistics;
-            if(*stats.religionBonusEnabled && *stats.religionBonus==3)
-                originalPostFigureRecordProfile0x56A940(city.canalWork->profile);
+    }else if(materialScan){
+        // 56CD18 selects the next installed interval after all parts reach its
+        // predecessor's end phase. Keep that write, both job lists, the figure
+        // pool and the warehouse debit in the same post-figure transaction.
+        inputs.updateRecord0x56C880=[&](const void*,uint32_t slot){
+            if(slot!=monuments->front().slot||materialCity){materialBlocker="canal_material_registry";return;}
+            materialCity=std::make_unique<OriginalCombinedState>(city);
+            auto& candidate=*materialCity;
+            auto& work=*candidate.canalWork;
+            const auto& stats=candidate.buildingContext->statistics;
+            if(!stats||!stats->religionBonusEnabled||(*stats->religionBonusEnabled&&!stats->religionBonus)){
+                materialBlocker="canal_mason_profile_inputs";return;
+            }
+            originalPostFigureRecordProfile0x56A910(work.profile);
+            if(*stats->religionBonusEnabled&&*stats->religionBonus==3)
+                originalPostFigureRecordProfile0x56A940(work.profile);
+            if(beginMaterial){
+                // HYPOTHESIS(canal-material-stage-rollover): +50 association
+                // fields belong to the previous labor row. Returning workers
+                // keep their own routes and camp occupancy.
+                if(!work.phaseTwoPlan||!work.waitingParts.empty()||!work.waitingPhases.empty()||
+                   !work.travelJobs.empty()||!work.activeJobs.empty()){
+                    materialBlocker="canal_material_rollover_inputs";return;
+                }
+                work.assignedJobs.clear();
+                candidate.buildingContext->monumentRegistry->front().stage=2;
+            }
         };
         inputs.stepRecord0x56D170=[&](const void*,uint32_t){
-            masonBlocker=originalCombinedCanalMasonDispatch(city,*monuments);
-            return !city.canalWork->waitingParts.empty();
+            if(!materialBlocker.empty()||!materialCity)return false;
+            auto& candidate=*materialCity;
+            const auto& rows=*candidate.buildingContext->monumentRegistry;
+            if(candidate.canalWork->containersBound){
+                materialBlocker=originalCombinedCanalMasonDispatch(candidate,rows);
+                if(!materialBlocker.empty())return false;
+            }
+            const auto material=originalCombinedCanalMaterialBoundary(candidate,rows);
+            if(material!="canal_material_dispatched"&&material!="canal_material_transport_pending"&&
+               material!="canal_material_source_wait"&&
+               !(candidate.canalWork->containersBound&&material=="canal_materials_complete_worker_unbound")){
+                materialBlocker=material.empty()?"canal_material_inputs":material;return false;
+            }
+            // 56D48D tests the +50 and +30 counts. 564C2D resets the counter
+            // and chooses the next period even when all warehouses are empty.
+            return !candidate.canalWork->waitingParts.empty()||!candidate.canalWork->materialRequests.empty();
         };
     }else if(due && monuments && originalCombinedCanalWaiting(city,*monuments,true)){
         auto& work=*city.canalWork;
@@ -2502,9 +2480,15 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
             return !work->waitingParts.empty();};
     }
     auto state=*originalPostFigurePassSessionState(inputs);city.postFigureResult=advanceOriginalPostFigurePass(state,inputs);
+    if(!materialBlocker.empty())return materialBlocker;
+    if(materialCity&&city.postFigureResult->status==OriginalPostFigurePassStatus::Ok){
+        city.figures=std::move(materialCity->figures);
+        city.buildings=std::move(materialCity->buildings);
+        city.canalWork=std::move(materialCity->canalWork);
+        city.buildingContext=std::move(materialCity->buildingContext);
+    }
     p.wildlifeCounter=state.counter;p.wildlifePeriod=state.period;
     p.randomHistory=city.figures.services->randomHistory;
-    if(!masonBlocker.empty())return masonBlocker;
     if(dispatchFailed)return "canal_first_dispatch_unbound";
     if(city.postFigureResult->status==OriginalPostFigurePassStatus::Ok && automaticPending &&
        !originalCombinedCanalAutomatic(city))return "canal_automatic_phase_redraw_unbound";
