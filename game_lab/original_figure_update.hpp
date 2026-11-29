@@ -1058,7 +1058,8 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                 // goods cart read -1 from the service grid category table.
                 if(owner==context->buildings->end()||(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&owner->second.type!=0x35&&
                     owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)&&
-                    !(f.type==82&&owner->second.type==0xeb)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))))
+                    !(f.type==82&&owner->second.type==0xeb)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))&&
+                    !(f.type==19&&f.subtype==20&&owner->second.type==54&&(f.action==19||f.action==13))))
                     return {OriginalFigureUpdateStatus::SegmentService,{}};
                 if(owner->second.serviceCount>300)owner->second.serviceCount=300;}
             if(!context->services)return {OriginalFigureUpdateStatus::NextDirection,{}};
@@ -1819,21 +1820,28 @@ inline OriginalFigureFirstUpdate originalCartFirstUpdate(const OriginalFigure& s
     f.extraX=f.extraY=0;goods->second.secondaryImage=0;
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
-// 56ED10/56F100 unload step: the arriving type-19 canal cart credits the
-// resource-20 field at part data +0x38 and empties its own cargo. The caller
-// keeps the context transactional; false means the part link is unusable.
+// HYPOTHESIS(canal-cart-single-order): 56ED10 selects a matching +40 order;
+// this bounded path admits one complete stone load for its delivery part.
+// 56F065 returns the empty cart to its owner rather than retiring it here.
 inline bool originalCanalCartUnload(OriginalFigureUpdateContext& context,OriginalFigure& f){
-    if(f.type!=19||f.alive!=1||f.action!=20||f.subtype!=20||f.delivery<=0||!context.buildings)return false;
-    auto part=context.buildings->find(size_t(f.delivery));
-    if(part==context.buildings->end()||part->second.type!=83||!part->second.canalConstruction)return false;
-    if(f.amount>0){
-        if(!part->second.canalConstruction->materialBalance)return false;
-        const int64_t next=int64_t(*part->second.canalConstruction->materialBalance)+int64_t(f.amount);
-        if(next<INT32_MIN||next>INT32_MAX)return false;
-        *part->second.canalConstruction->materialBalance=int32_t(next);
-    }
-    f.amount=0;f.alive=2;
-    return true;
+    if(f.type!=19||f.alive!=1||f.action!=20||f.subtype!=20||f.delivery<=0||f.owner<=0||
+       f.amount<0||!context.buildings||!context.services)return false;
+    auto next=context;auto cart=f;auto part=next.buildings->find(size_t(cart.delivery));
+    const auto owner=next.buildings->find(size_t(cart.owner));
+    if(part==next.buildings->end()||part->second.type!=83||!part->second.canalConstruction||
+       !part->second.canalConstruction->materialBalance||owner==next.buildings->end()||owner->second.type!=54)return false;
+    const int32_t balance=*part->second.canalConstruction->materialBalance;
+    if(balance<0||balance>400||cart.amount>400-balance)return false;
+    *part->second.canalConstruction->materialBalance=balance+cart.amount;
+    if(cart.route>0){if(cart.route>=1000)return false;
+        if(next.services->routeOwners[size_t(cart.route)]==int(cart.slot))next.services->routeOwners[size_t(cart.route)]=0;}
+    cart.amount=0;cart.delivery=cart.owner;cart.destinationX=cart.homeX;cart.destinationY=cart.homeY;
+    cart.route=cart.routeCursor=cart.routeLength=0;cart.counter=1;cart.roamSteps=0;cart.roamLimit=1000;
+    cart.roamTurn=2;cart.roamState=0;cart.direction=4;cart.movementMode=1;cart.action=13;
+    if(!originalFigureGenerateRoute(cart,next))return false;
+    if(!cart.route){cart.movementMode=19;if(!originalFigureGenerateRoute(cart,next))return false;}
+    cart.direction=4; //4E83E0 installs a route but does not overwrite 56F0C3's direction.
+    context=std::move(next);f=cart;return true;
 }
 inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
@@ -1848,7 +1856,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         const auto owner=local.buildings->find(size_t(f.owner));
         if(found!=local.buildings->end()&&found->second.type==83&&found->second.canalConstruction&&
            found->second.canalConstruction->phase==2&&owner!=local.buildings->end()&&
-           owner->second.type==0x36)canalPart=&found->second;
+           owner->second.type==54)canalPart=&found->second;
     }
     if(canalPart){
         out.status=OriginalFigureUpdateStatus::GoodsRouteAndOwner;
@@ -1858,27 +1866,29 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
             if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
             if(f.direction==8){f.action=20;f.counter=0;}
-            else if(f.direction>=9){
-                // HYPOTHESIS(canal-cart-route-failure): 4CC23C/4CC29C release
-                // the route and retire the cart. The per-cell 13789C0 byte and
-                // 5688F0's two side-effect modes are not decoded, so both
-                // failure directions end the chain without a stone credit.
-                f.alive=2;f.amount=0;
-                if(f.route>0&&local.services&&f.route<1000&&local.services->routeOwners[f.route]==int(f.slot))
-                    local.services->routeOwners[f.route]=0;
-                f.route=0;
-            }
+            else if(f.direction==9){ //4CC23C: retry only when the current movement cell has bit8.
+                if(!local.services||f.route<0||f.route>=1000||f.cell>=local.movementMasks.size()||
+                   local.movementMasks[f.cell]==0xffff)return out;
+                if(f.route>0&&local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;
+                f.route=0;if(!(local.movementMasks[f.cell]&8))f.action=6;f.counter=0;
+            }else if(f.direction==10){ //5688F0 sets the root failure bit before retirement.
+                out.status=OriginalFigureUpdateStatus::GoodsArrival;return out;
+            }else if(f.direction<8){ //5688F0(resource20,0) clears the root's failure bit.
+                const auto part=local.buildings->find(size_t(f.delivery));
+                if(part==local.buildings->end()||part->second.traderFaction<0||part->second.traderFaction>=f.delivery)return out;
+                const size_t root=size_t(f.delivery-part->second.traderFaction);
+                auto main=local.buildings->find(root);
+                if(main==local.buildings->end()||main->second.type!=83||!main->second.canalConstruction||
+                   !main->second.canalConstruction->resourceFlags)return out;
+                *main->second.canalConstruction->resourceFlags&=~uint32_t(8);
+            }else return out;
         }else{
             out.status=OriginalFigureUpdateStatus::GoodsArrival;
-            // HYPOTHESIS(canal-cart-removal): 4CC57B does not remove the
-            // leader in the traced frontier. Retire it after the credit so the
-            // build cannot leave an idle type-19 figure on the roads; verify
-            // against a player trajectory that keeps the original cart.
             if(!originalCanalCartUnload(local,f))return out;
         }
         // 4CB910's common tail: the handler leaves image and visibility to the
         // saved selector; only this narrow action branch is new.
-        f.movementMode=1;f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
+        f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
         OriginalFigureImageSelection cargo;
         if(f.type!=21){cargo=figureSecondaryImage(originalFigureImageInputs(f),archives,context->view);
             if(cargo.status!=OriginalFigureImageStatus::Selected){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}}
@@ -2120,6 +2130,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         else if(f.type==19&&f.action==13&&f.direction==8)f.action=12; //4CC5D6.
         else if(f.type==19&&f.action==13&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
             if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
+        else if(f.type==19&&f.action==13&&f.direction==10)f.alive=2; //4CC609.
         else if(f.type==22&&f.action==7&&f.direction==8)f.action=8; //4D15DF..15E3; delivery waits for a later call.
         else if(f.type==22&&f.action==9&&f.direction==8){ //4D1740:deliver remaining cargo to owner,then remove on full acceptance.
             if(!local.buildings||!local.goods)return out;auto owner=local.buildings->find(size_t(f.owner));
@@ -4590,6 +4601,8 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         const auto destination=context.buildings->find(size_t(f.delivery));
         const bool delivered=f.type==19&&f.action==12&&!f.amount&&
             destination!=context.buildings->end()&&destination->second.type==54;
+        const bool canalReturn=f.type==19&&f.subtype==20&&!f.amount&&f.delivery==f.owner&&
+            (f.action==12||f.action==13)&&owner!=context.buildings->end()&&owner->second.type==54;
         if(owner!=context.buildings->end()&&owner->second.type==36&&(quarryLost||(delivered&&f.subtype==20))){
             if(!owner->second.quarryCartCount)return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
@@ -4600,8 +4613,8 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             const auto type=owner->second.type;
             const bool farm=type==0xc0||type==0xc1;
             const bool smelter=type==40&&delivered&&f.subtype==15;
-            if(f.type==22?type!=54:(!farm&&!smelter&&type!=0x21&&type!=0x23&&type!=0x2b))return false;
-            if(f.type==19&&!farm&&owner->second.primaryFigure!=int(f.slot))return false;
+            if(f.type==22?type!=54:(!farm&&!smelter&&!canalReturn&&type!=0x21&&type!=0x23&&type!=0x2b))return false;
+            if(f.type==19&&!farm&&!canalReturn&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
             else if((f.type==22||farm)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
         }

@@ -304,6 +304,7 @@ OriginalFigureUpdateContext canalStoneSourceCity(){
         f.roadNetworks[size_t(*f.cropBase)+y*228+x]=1;
     OriginalFigureBuildingLink part;part.type=83;part.alive=1;part.roadX=2;part.roadY=2;
     part.canalConstruction.emplace();part.canalConstruction->phase=2;part.canalConstruction->materialBalance=0;
+    part.canalConstruction->resourceFlags=0;
     f.buildings->emplace(1,part);
     const auto warehouse=[](int16_t x,int16_t y,uint32_t amount){
         OriginalFigureBuildingLink b;b.type=54;b.alive=1;b.roadAccess=1;b.roadX=x;b.roadY=y;b.storagePolicy=0;
@@ -348,6 +349,7 @@ void canalMaterialWarehouseTest(){
 void canalMaterialDispatchTest(){
     auto city=canalStoneSourceCity();
     city.services.emplace();city.services->allocationSerial=1;
+    city.services->directions.assign(500000,255);
     city.goods->warehouse[20]=1500;
     city.figures.clear();for(size_t n=0;n<2000;++n){OriginalFigure f;f.slot=n;city.figures[n]=f;}
     city.freeSlots={20,21,22,23,24,25};city.cellHeads.assign(51984,0);
@@ -368,18 +370,60 @@ void canalMaterialDispatchTest(){
     uint32_t stock=0;for(const auto& bay:*city.buildings->at(10).storage)if(bay.resource==20)stock+=bay.amount;
     need(stock==300&&city.goods->warehouse[20]==1100,
          "the warehouse bays and the resource pool both debit the withdrawn stone");
-    OriginalFigure arriving=cart;arriving.action=20;arriving.amount=400;
-    need(originalCanalCartUnload(city,arriving)&&arriving.amount==0&&arriving.alive==2&&
+    OriginalFigure arriving=cart;arriving.action=20;arriving.amount=400;arriving.x=arriving.y=2;
+    {auto unbound=city;auto rollback=arriving;unbound.services->directions.clear();
+        need(!originalCanalCartUnload(unbound,rollback)&&rollback.action==20&&rollback.amount==400&&
+             unbound.buildings->at(1).canalConstruction->materialBalance==0,
+             "a missing return-route pool rolls back both the stone credit and cart fields");}
+    need(originalCanalCartUnload(city,arriving)&&arriving.amount==0&&arriving.alive==1&&arriving.action==13&&
+         arriving.delivery==10&&arriving.route>0&&arriving.counter==1&&arriving.direction==4&&
          city.buildings->at(1).canalConstruction->materialBalance==400,
-         "the action-20 unload credits the part +0x38 once and retires the leader");
+         "the action-20 unload credits part +0x38 and routes the empty cart home");
     need(!originalCanalCartUnload(city,arriving)&&
          city.buildings->at(1).canalConstruction->materialBalance==400,
          "a retired cart cannot credit the same part twice");
+}
+// Synthetic normal ordered ticks: one warehouse order, one part and the
+// two allocated followers. No original late-stage save is implied.
+void canalMaterialOrderedCartTest(){
+    auto city=canalStoneSourceCity();city.services.emplace();city.services->allocationSerial=1;
+    city.services->directions.assign(500000,255);city.goods->warehouse[20]=1500;
+    city.figures.clear();for(size_t n=0;n<2000;++n){OriginalFigure f;f.slot=n;city.figures[n]=f;}
+    city.freeSlots={20,21,22,23,24};city.cellHeads.assign(51984,0);
+    city.terrain.assign(51984,0x40);city.movementMasks.assign(51984,4);
+    city.elevation.assign(51984,0);city.buildingOwners.assign(51984,0);
+    city.modelSpeeds[19]=6;city.models[19][0]=0;city.models[20][0]=0;
+    OriginalCanalCartOrder order;need(originalCanalDispatchCart(city,1,400,order).empty(),"ordered cart fixture dispatches normally");
+    SG3Archive group;group.version=214;group.numImages=512;group.sprites.resize(512);group.imageIndex.fill(1);
+    group.bitmaps.emplace_back();
+    group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;
+    const std::map<uint32_t,const SG3Archive*> archives{{38,&group},{39,&group}};
+    bool credited=false,returned=false,retired=false;
+    for(int tick=0;tick<200&&!retired;++tick){
+        const auto pass=originalFigureOrderedNextPass(city,archives);
+        if(!pass.complete)throw std::runtime_error("ordered canal cart tick "+std::to_string(tick)+
+            " slot "+std::to_string(pass.firstBlockedSlot)+" "+
+            (pass.figures.count(pass.firstBlockedSlot)?originalFigureUpdateStatusName(pass.figures.at(pass.firstBlockedSlot).status):"missing"));
+        need(pass.complete&&pass.context,"the full ordered stone cart tick must complete");
+        city=*pass.context;const auto& leader=city.figures.at(order.cart);
+        const int balance=*city.buildings->at(1).canalConstruction->materialBalance;
+        need(balance==0||balance==400,"ordered ticks credit the 400 stone at most once");
+        if(balance==400&&!credited){credited=true;
+            need(leader.alive==1&&leader.action==13&&leader.delivery==10&&leader.amount==0&&leader.direction==4&&
+                 city.figures.at(21).alive==1&&city.figures.at(22).alive==1,
+                 "the credited cart returns with both companions alive");}
+        if(credited&&leader.alive==1&&leader.action==12)returned=true;
+        if(credited&&!leader.alive){retired=true;
+            need(!city.figures.at(21).alive&&!city.figures.at(22).alive&&balance==400,
+                 "return retirement releases the cart chain without another credit");}
+    }
+    need(credited&&returned&&retired,"mode7 delivery, empty return and ordered retirement complete");
 }
 void canalMaterialBoundaryTest(){
     OriginalCombinedState city;
     city.figures=canalStoneSourceCity();
     city.figures.services.emplace();city.figures.services->allocationSerial=1;
+    city.figures.services->directions.assign(500000,255);
     city.figures.figures.clear();
     for(size_t n=0;n<2000;++n){OriginalFigure f;f.slot=n;city.figures.figures[n]=f;}
     city.figures.freeSlots={20,21,22,23,24,25};city.figures.cellHeads.assign(51984,0);
@@ -396,8 +440,8 @@ void canalMaterialBoundaryTest(){
     need(originalCombinedCanalMaterialBoundary(city,parts)=="canal_material_transport_pending"&&
          city.canalWork->cartOrders.size()==1&&city.figures.figures.at(20).alive==1,
          "a second scan does not order the same part again while its cart is live");
-    auto arriving=city.figures.figures.at(cart);arriving.action=20;
-    need(originalCanalCartUnload(city.figures,arriving)&&arriving.alive==2&&
+    auto arriving=city.figures.figures.at(cart);arriving.action=20;arriving.x=arriving.y=2;
+    need(originalCanalCartUnload(city.figures,arriving)&&arriving.alive==1&&arriving.action==13&&
          city.figures.buildings->at(1).canalConstruction->materialBalance==400,
          "the arriving action-20 cart credits the part balance");
     city.figures.figures.at(cart)=arriving;
@@ -521,7 +565,7 @@ void canalMaterialMasonOrderTest(){
 }
 void combinedAuthored(){
     marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();canalMasonDispatchTest();
-    canalMaterialWarehouseTest();canalMaterialDispatchTest();canalMaterialBoundaryTest();
+    canalMaterialWarehouseTest();canalMaterialDispatchTest();canalMaterialOrderedCartTest();canalMaterialBoundaryTest();
     canalMaterialProjectRoadTest();canalMaterialMasonOrderTest();
     {OriginalCombinedState city;city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
         city.figures.harvestProductionDelta=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>();

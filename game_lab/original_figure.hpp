@@ -330,6 +330,7 @@ struct OriginalFigureBuildingLink {
         // 561E30 serializes the remaining 571090 reset fields at tail
         // +16/+20 and +44..+80; absent means the source was not decoded.
         std::optional<bool> remainingResetFieldsZero;
+        std::optional<uint32_t> resourceFlags; // 5688F0 root +20, serialized tail+32.
     };
     std::optional<CanalConstruction> canalConstruction;
     std::optional<int32_t> canalPartWorker; // 561EA2 reads embedded +18, the sixth serialized dword.
@@ -455,7 +456,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
                 int32_t(detail::u32(data.data()+tail+8)),int32_t(detail::u32(data.data()+tail+28)),
                 int32_t(detail::u32(data.data()+tail+workOffset)),data[tail+88],
                 int32_t(detail::u32(data.data()+tail+56)),
-                originalCanalRemainingResetFieldsZero(data.data()+tail)};
+                originalCanalRemainingResetFieldsZero(data.data()+tail),detail::u32(data.data()+tail+32)};
         }
         if((type==0xd3||type==0xd6||type==0x21||type==0x24||type==0x28)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
             link.delegatedCount=data[tail+92];
