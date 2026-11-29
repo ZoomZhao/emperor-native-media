@@ -3443,6 +3443,12 @@ void authored(){
             const auto restarted=originalFigureFollowRoute(walker,6,0x40,&roadContext);
             need(restarted.state&&restarted.state->direction==2&&restarted.state->progress==0&&restarted.state->routeCursor==1&&
                 restarted.state->subX==1,"query-installed route replaces prior arrival direction at progress20 before first substep");
+            {auto quarryRoad=roadContext;quarryRoad.buildings.emplace();(*quarryRoad.buildings)[9].type=36;
+                auto quarryman=walker;quarryman.type=42;quarryman.owner=9;quarryman.movementMode=11;
+                quarryRoad.figures[quarryman.slot]=quarryman;
+                const auto moved=originalFigureFollowRoute(quarryman,6,0x40,&quarryRoad);
+                need(moved.state&&moved.state->routeCursor==1&&moved.state->subX==1,
+                     "stoneworks owner admits a quarryman's ordinary route segment");}
             roadContext.services->routeOwners.fill(0);roadContext.passability->cells[base+1]=0x10;walker.route=0;
             need(originalFigureGenerateRoute(walker,roadContext)&&walker.route==0&&walker.direction==10,
                 "mode1 refuses plain-land51C shortcuts excluded by its B0C road mask");
