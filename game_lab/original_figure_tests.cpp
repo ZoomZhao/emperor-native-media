@@ -405,6 +405,74 @@ void canalMaterialBoundaryTest(){
          city.canalWork->materialRequests.empty()&&city.canalWork->cartOrders.empty(),
          "a completed part leaves the +30 and +40 queues and stops before the unported worker stage");
 }
+void canalMaterialProjectRoadTest(){
+    OriginalCombinedState city;
+    city.figures=canalStoneSourceCity();
+    auto& f=city.figures;
+    f.services.emplace();f.services->allocationSerial=1;
+    f.figures.clear();for(size_t n=0;n<2000;++n){OriginalFigure figure;figure.slot=n;f.figures[n]=figure;}
+    f.freeSlots={20,21,22,23,24,25};f.cellHeads.assign(51984,0);
+    f.goods->warehouse[20]=1500;
+    auto second=f.buildings->at(1);second.roadX=4;second.roadY=5;f.buildings->emplace(2,second);
+    // The first section is one of the majority with no road of its own: its
+    // saved point is stale and labels no road seed.
+    f.buildings->at(1).roadX=0;f.buildings->at(1).roadY=0;
+    f.roadNetworks[size_t(*f.cropBase)+0+228*0]=0;
+    city.canalWork.emplace().plannedParts=2;
+    city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+    auto& c=*city.buildingContext;
+    c.poolHookRoadAccess.emplace();
+    (*c.poolHookRoadAccess)[1]={0,0,0,std::nullopt,false};
+    (*c.poolHookRoadAccess)[2]={1,4,5,uint8_t(1),true};
+    c.monumentRegistry.emplace();
+    c.monumentRegistry->push_back({1,83,1,0,1,2,2});
+    c.monumentRegistry->push_back({2,83,1,1,2,2,0});
+    OriginalBuildingUpdateContext context(OriginalBuildingUpdateScope::AdmittedTicks,true);
+    for(size_t slot=1;slot<=2;++slot){
+        OriginalBuildingFootprint footprint;footprint.slot=slot;footprint.type=83;
+        footprint.x=int16_t(slot+1);footprint.y=5;footprint.imageInputs.emplace();
+        OriginalBuildingUpdateInputs input;input.alive=1;input.enabled=1;input.identity=slot;
+        input.model=int(slot-1);input.roadX=footprint.x;input.roadY=footprint.y;
+        city.buildings.emplace(slot,OriginalCombinedBuilding{{footprint,input,std::nullopt},context});
+    }
+    for(size_t slot:std::array<size_t,2>{10,11}){
+        OriginalBuildingFootprint footprint;footprint.slot=slot;footprint.type=54;
+        footprint.imageInputs.emplace();
+        footprint.imageInputs->compartments=f.buildings->at(slot).storage;
+        city.buildings.emplace(slot,OriginalCombinedBuilding{{footprint,OriginalBuildingUpdateInputs{},std::nullopt},context});
+    }
+    const auto& parts=*c.monumentRegistry;
+    need(originalCombinedCanalMaterialBoundary(city,parts)=="canal_material_dispatched"&&
+         city.canalWork->materialRequests.size()==2&&city.canalWork->cartOrders.size()==2,
+         "both supplied sections order a cart through the project access road");
+    const auto& firstOrder=city.canalWork->cartOrders.at(1);
+    const auto& secondOrder=city.canalWork->cartOrders.at(2);
+    need(firstOrder.warehouse==10&&secondOrder.warehouse==11&&
+         city.figures.figures.at(firstOrder.cart).destinationX==4&&
+         city.figures.figures.at(firstOrder.cart).destinationY==5&&
+         city.figures.figures.at(secondOrder.cart).destinationX==4&&
+         city.figures.figures.at(secondOrder.cart).destinationY==5,
+         "the cart destination is the nearest selected project road, not the section's stale point");
+    const auto stock=[&](size_t slot){uint32_t total=0;for(const auto& bay:*f.buildings->at(slot).storage)
+        if(bay.resource==20)total+=bay.amount;return total;};
+    const auto sameBays=[](const std::vector<OriginalStorageCompartment>& a,
+        const std::vector<OriginalStorageCompartment>& b){
+        if(a.size()!=b.size())return false;
+        for(size_t k=0;k<a.size();++k)if(a[k].resource!=b[k].resource||
+            a[k].amount!=b[k].amount||a[k].capacity!=b[k].capacity)return false;
+        return true;};
+    need(stock(10)==300&&stock(11)==400&&
+         sameBays(*city.buildings.at(10).state.building.imageInputs->compartments,*f.buildings->at(10).storage)&&
+         sameBays(*city.buildings.at(11).state.building.imageInputs->compartments,*f.buildings->at(11).storage),
+         "the withdrawal mirrors the debited bays into the saved warehouse records");
+    need(originalCombinedCanalMaterialBoundary(city,parts)=="canal_material_transport_pending"&&
+         city.canalWork->cartOrders.size()==2,
+         "a second scan does not order either live cart again");
+    OriginalFigure completed;completed.action=14;completed.delivery=1;
+    const auto completion=originalCombinedCanalCompletionRoad(city,completed);
+    need(completion&&completion->first==4&&completion->second==5,
+         "56E290 reaches the same project access road as 56EA60");
+}
 void canalMaterialMasonOrderTest(){
     auto state=canalMaterialCity(2,{0,400},true);
     auto& city=*state;auto& work=*city.canalWork;work.containersBound=true;
@@ -454,7 +522,7 @@ void canalMaterialMasonOrderTest(){
 void combinedAuthored(){
     marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();canalMasonDispatchTest();
     canalMaterialWarehouseTest();canalMaterialDispatchTest();canalMaterialBoundaryTest();
-    canalMaterialMasonOrderTest();
+    canalMaterialProjectRoadTest();canalMaterialMasonOrderTest();
     {OriginalCombinedState city;city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
         city.figures.harvestProductionDelta=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>();
         city.figures.harvestProductionDelta->emplace_back(5,57);

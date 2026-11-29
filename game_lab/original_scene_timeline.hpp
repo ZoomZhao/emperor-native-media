@@ -1575,8 +1575,15 @@ inline OriginalCanalMaterialPlan originalCanalPlanMaterialRequests(
 }
 // 5D3730 on the phase-two part: keep the candidate set and route check in one
 // place so the caller can refuse before it withdraws or allocates anything.
+// The route origin is the part's project access point: most canal sections
+// have no road of their own, so 56D170/56E290 resolve the nearest selected
+// part road. Only a caller without that map falls back to the part's own saved
+// road point. HYPOTHESIS(canal-material-part-road): 5D3730's +1A4 virtual is
+// the same access point the worker dispatch uses; verify the query on a live
+// mixed-reachability trajectory.
 inline std::optional<OriginalCanalStoneSource> originalCanalStoneSource(
-    const OriginalFigureUpdateContext& figures,size_t partSlot,int32_t amount){
+    const OriginalFigureUpdateContext& figures,size_t partSlot,int32_t amount,
+    const std::optional<OriginalBuildingRoadAccess>& access=std::nullopt){
     if(amount<=0||!figures.buildings||!figures.goods||!figures.passability||!figures.cropBase||
        figures.activeSide==0||*figures.activeSide>228||figures.roadNetworks.size()!=51984||
        figures.passability->cells.size()!=51984)return std::nullopt;
@@ -1584,9 +1591,11 @@ inline std::optional<OriginalCanalStoneSource> originalCanalStoneSource(
     if(part==figures.buildings->end()||part->second.type!=83||!part->second.canalConstruction)
         return std::nullopt;
     if(figures.goods->unavailable[kOriginalCanalStoneResource])return std::nullopt;
-    const int64_t partCell=int64_t(*figures.cropBase)+part->second.roadX+228LL*part->second.roadY;
+    const int16_t originX=access?access->x:part->second.roadX;
+    const int16_t originY=access?access->y:part->second.roadY;
+    const int64_t partCell=int64_t(*figures.cropBase)+originX+228LL*originY;
     if(partCell<0||partCell>=51984)return std::nullopt;
-    const uint8_t network=figures.roadNetworks[size_t(partCell)];
+    const uint8_t network=access&&access->network?*access->network:figures.roadNetworks[size_t(partCell)];
     if(!network)return std::nullopt; // 532... labels only road seeds
     std::optional<OriginalCanalStoneSource> best;
     unsigned bestLength=unsigned(-1);
@@ -1597,6 +1606,10 @@ inline std::optional<OriginalCanalStoneSource> originalCanalStoneSource(
         // 5D3A40 receives the canal caller's flag1, so a candidate accept byte
         // of2 is allowed; only the station caller's flag0 rejects it. The
         // candidate stock test is therefore the bounded eligibility gate here.
+        // HYPOTHESIS(canal-material-warehouse-gate): 5D3A40's virtual +264
+        // availability and +1A4 road point are not decoded. The stock,
+        // component and route checks stand in; a saved warehouse without
+        // roadAccess is not excluded by this selector.
         int64_t stock=0;
         for(const auto& bay:*b.storage){
             if(bay.capacity!=400||bay.amount>400||bay.resource>28||(!bay.resource&&bay.amount))
@@ -1607,7 +1620,7 @@ inline std::optional<OriginalCanalStoneSource> originalCanalStoneSource(
         const int64_t cell=int64_t(*figures.cropBase)+b.roadX+228LL*b.roadY;
         if(cell<0||cell>=51984||figures.roadNetworks[size_t(cell)]!=network)continue;
         bool reached=false;
-        const auto route=originalFigureEngineRoute(*figures.passability,part->second.roadX,part->second.roadY,
+        const auto route=originalFigureEngineRoute(*figures.passability,originX,originY,
             b.roadX,b.roadY,0xb0c,4,&reached);
         if(!route)return std::nullopt; // unsupported passability/route boundary
         if(!reached)continue;
@@ -1662,9 +1675,10 @@ inline std::optional<size_t> originalCanalAllocateFigure(OriginalFigureUpdateCon
 // type-20 image/action table covers. The exact saved direction byte remains
 // open for a player-trajectory comparison.
 inline std::string originalCanalDispatchCart(OriginalFigureUpdateContext& figures,size_t partSlot,
-    int32_t amount,OriginalCanalCartOrder& order){
+    int32_t amount,OriginalCanalCartOrder& order,
+    const std::optional<OriginalBuildingRoadAccess>& access=std::nullopt){
     if(amount<=0)return "canal_material_empty_request";
-    const auto source=originalCanalStoneSource(figures,partSlot,amount);
+    const auto source=originalCanalStoneSource(figures,partSlot,amount,access);
     if(!source)return "canal_material_no_stone_source";
     const auto part=figures.buildings->find(partSlot);
     if(part==figures.buildings->end()||part->second.type!=83||!part->second.canalConstruction)
@@ -1672,7 +1686,8 @@ inline std::string originalCanalDispatchCart(OriginalFigureUpdateContext& figure
     auto& warehouse=figures.buildings->at(source->warehouse);
     OriginalFigure leader;leader.type=19;leader.action=19;leader.subtype=20;
     leader.owner=int16_t(source->warehouse);leader.counter=30;leader.delivery=int16_t(partSlot);
-    leader.movementMode=7;leader.destinationX=part->second.roadX;leader.destinationY=part->second.roadY;
+    leader.movementMode=7;leader.destinationX=access?access->x:part->second.roadX;
+    leader.destinationY=access?access->y:part->second.roadY;
     const auto cart=originalCanalAllocateFigure(figures,leader,source->roadX,source->roadY);
     if(!cart)return "canal_material_figure_pool";
     OriginalFigure second;second.type=20;second.action=6;second.leaderLink=int16_t(*cart);
@@ -1692,6 +1707,19 @@ inline std::string originalCanalDispatchCart(OriginalFigureUpdateContext& figure
     order=OriginalCanalCartOrder{*cart,source->warehouse,loaded};
     return {};
 }
+// The figure link is the storage writer. Mirror a cart withdrawal into the
+// saved building record so a checkpoint or the next building-phase republish
+// cannot show the pre-withdrawal bays. Figure-only callers have no record.
+inline void originalCombinedCanalPublishWarehouseDebit(OriginalCombinedState& city,size_t warehouse){
+    if(!city.figures.buildings)return;
+    const auto link=city.figures.buildings->find(warehouse);
+    const auto record=city.buildings.find(warehouse);
+    if(link==city.figures.buildings->end()||!link->second.storage||
+       record==city.buildings.end()||!record->second.state.building.imageInputs)return;
+    record->second.state.building.imageInputs->compartments=link->second.storage;
+}
+inline std::optional<OriginalBuildingRoadAccess> originalCombinedCanalJobRoad(
+    const OriginalCombinedState& city,const std::vector<OriginalBuildingMonumentRecord>& parts,size_t job);
 // 56E600/56EA60 on the due scan. The +0x30 jobs are published first; each
 // pending part without a live +0x40 order asks 5D3730 for a warehouse and
 // 56EA60 for a cart chain. Unsupported storage/map shapes return a refusal
@@ -1724,19 +1752,31 @@ inline std::string originalCombinedCanalMaterialBoundary(OriginalCombinedState& 
     }
     auto next=city.figures;auto work=*city.canalWork;
     work.materialRequests=plan.requests;
-    size_t dispatched=0;
+    size_t dispatched=0;std::set<size_t> debited;
     for(const auto& request:plan.requests){
         if(request.amount<=0||work.cartOrders.count(request.part))continue;
+        std::optional<OriginalBuildingRoadAccess> access;
+        if(city.buildingContext&&city.buildingContext->poolHookRoadAccess){
+            // 56EA60 and 56E290 query the same project access road. A missing
+            // part or road record is unsupported; no selected road at all is a
+            // normal wait, exactly like 5D3730 finding no entry.
+            const auto& roads=*city.buildingContext->poolHookRoadAccess;
+            for(const auto& part:parts)if(!city.buildings.count(part.slot)||
+                roads.find(part.slot)==roads.end())return "canal_material_access_inputs";
+            access=originalCombinedCanalJobRoad(city,parts,request.part);
+            if(!access)continue;
+        }
         OriginalCanalCartOrder order;
         const auto status=originalCanalDispatchCart(next,request.part,
-            std::min(request.amount,kOriginalCanalCartCapacity),order);
+            std::min(request.amount,kOriginalCanalCartCapacity),order,access);
         if(!status.empty()){
             if(status=="canal_material_no_stone_source")continue;
             return status; // unsupported input; the copied context is discarded
         }
-        work.cartOrders.emplace(request.part,order);++dispatched;
+        work.cartOrders.emplace(request.part,order);debited.insert(order.warehouse);++dispatched;
     }
     city.figures=std::move(next);city.canalWork=std::move(work);
+    for(size_t warehouse:debited)originalCombinedCanalPublishWarehouseDebit(city,warehouse);
     if(dispatched)return "canal_material_dispatched";
     return city.canalWork->cartOrders.empty()?"canal_material_source_wait":"canal_material_transport_pending";
 }
@@ -1983,6 +2023,10 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
 }
 // HYPOTHESIS(canal-first-dispatch): 567540 selects the nearest part with a
 // road. The represented stage-zero queue and a single camp bound this path.
+// 56E290's completion target is the same nearest selected project road that
+// 56D170's working dispatch and 56EA60's cart destination use; the duplicate
+// loop below must stay distance- and tie-compatible with
+// originalCombinedCanalJobRoad.
 inline std::optional<std::pair<int16_t,int16_t>> originalCombinedCanalCompletionRoad(
     const OriginalCombinedState& city,const OriginalFigure& worker){
     // 56E290 also resolves this road for the phase-two type-82 successors.

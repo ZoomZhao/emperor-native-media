@@ -1876,6 +1876,40 @@ Check the original manager containers before and after both scans on reload.
 
 ### Qin canal phase change
 
+The phase-two stone path now follows the traced four-container boundary. The
+material queue at +0x30 is rebuilt from each part's saved tail+56 balance
+(400 minus the delivered integer), so a finished section leaves the queue and
+a second due scan cannot append a duplicate. A separate +0x40 order map holds
+one live cart per part; it is never merged with the +0x50 waiting, +0x60
+traveling or +0x70 active worker records. `5D3730` starts from the section's
+project access road: most parts have no road of their own, so both the cart
+destination and the source search use the nearest selected part road that
+`56D170` and `56E290` already query, not the part's stale saved `+38/+3C`
+point (`HYPOTHESIS(canal-material-part-road)`). It selects a live Warehouse
+(type 0x36) on that road component whose storage policy and stock cover the
+load; the canal caller's flag 1 admits an accept byte of 2. The bounded
+selector prefers the shortest reachable route and then the lower building slot
+under `HYPOTHESIS(canal-material-warehouse-order)`. `56EA60` allocates the
+type-19 leader (action 19, subtype 20, owner warehouse, counter 30, delivery
+part, mode 7) and two type-20 companions with actions 6 then 8 under
+`HYPOTHESIS(canal-cart-companions)`, then withdraws 400 stone from the bays
+and warehouse pool. The debited figure link is mirrored into the saved
+warehouse record's compartments before the due scan commits, so a checkpoint
+or the next building-phase sync cannot republish the pre-withdrawal stock. On
+arrival action 20 adds the load to the part data +0x38;
+`HYPOTHESIS(canal-cart-removal)` retires the leader after that credit because
+the traced `4CC57B` frontier keeps it. `HYPOTHESIS(canal-material-warehouse-gate)`
+leaves `5D3A40`'s +264/+1A4 virtuals unbound, and
+`HYPOTHESIS(canal-cart-route-failure)` collapses the undecoded `13789C0` and
+`5688F0` movement-failure modes. A mixed stage-two due scan admits at
+most one supplied section's mason before it orders carts, and a hard material
+refusal restores the three mutable containers so no mason allocation survives
+an unsupported transport. Authored coverage exercises the road-component
+barrier, storage debit, companion chain, single credit, repeated-scan
+deduplication, completion, the mixed reachable-part access road, the
+warehouse-record mirror and the mixed mason-then-cart order. The live
+N=42356 three-to-five-smelter window remains the endpoint check.
+
 The independent construction trace shows the first ironworks receiving output 15 during common initialization at N=140. From the same city source, placing the first tower and six houses through N=80 matches every scored field at 59, 60, 61, 62 and 80 with both clocks. On the separate native N=80 smelter playthrough, 25 ore reaches the smelter. Finished iron and its warehouse delivery have yet to be observed.
 
 At N=60 the first ordinary house has watch risk 10 at object offset +8C when the allocator returns at 42D73C. The four dry cells at (52,64) initially have movement word 16. After the city refresh at 4B2588 all four have word 2, terrain 136 and owner 73, before the next update. The same dry occupied-ground branch of 5AD440 applies to the other supported player buildings.

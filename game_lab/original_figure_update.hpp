@@ -1859,9 +1859,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
             if(f.direction==8){f.action=20;f.counter=0;}
             else if(f.direction>=9){
-                // 4CC23C/4CC29C release the route and retire the cart. The
-                // per-cell 13789C0 byte is not decoded, so both failure
-                // directions end the chain without a stone credit.
+                // HYPOTHESIS(canal-cart-route-failure): 4CC23C/4CC29C release
+                // the route and retire the cart. The per-cell 13789C0 byte and
+                // 5688F0's two side-effect modes are not decoded, so both
+                // failure directions end the chain without a stone credit.
                 f.alive=2;f.amount=0;
                 if(f.route>0&&local.services&&f.route<1000&&local.services->routeOwners[f.route]==int(f.slot))
                     local.services->routeOwners[f.route]=0;
