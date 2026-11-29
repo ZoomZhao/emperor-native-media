@@ -627,13 +627,14 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
     ++p.worldRevision;out.complete=true;out.updates=p.updates;return out;
 }
 bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlayerBuilding(124,x,y);}
+bool AppMapSurface::placeStoneworks(uint16_t x,uint16_t y){return placePlayerBuilding(36,x,y);}
 bool AppMapSurface::placeIronworks(uint16_t x,uint16_t y){return placePlayerBuilding(40,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
 bool AppMapSurface::placeHouse(uint16_t x,uint16_t y){return placePlayerBuilding(2,x,y);}
 bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
     try {
-        if(type!=2&&type!=124&&type!=40&&type!=54)return false;
-        const unsigned side=(type==2||type==124)?2:3;
+        if(type!=2&&type!=36&&type!=124&&type!=40&&type!=54)return false;
+        const unsigned side=(type==40||type==54)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -719,6 +720,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // resource15 is initialized at construction, before the next pass.
         // Its data1 payload is shared with the industrial production view.
         if(type==40)i.output=15;
+        // HYPOTHESIS(stoneworks-initial-output): the pending quarry in the
+        // original Qin save one update after placement has output 20.
+        if(type==36)i.output=20;
         std::optional<size_t> storagePolicy;
         if(type==54){
             if(!c.goodsRecords||!city.figures.goods||!c.empireProduction||!c.trade||!c.unavailableResources||
@@ -753,7 +757,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
             c.goods=city.figures.goods;
         }
         std::optional<OriginalBuildingProductionInputs> production;
-        if(type==40){production.emplace();production->enabled=1;production->industry=*i.hookIndustry;}
+        if(type==36||type==40){production.emplace();production->enabled=1;production->industry=*i.hookIndustry;}
         OriginalBuildingUpdateContext local(OriginalBuildingUpdateScope::AdmittedTicks,true);
         local.phase=city.phase;local.month=c.month;local.monthPart=c.monthPart;local.cycle=c.cycle;
         local.requiredWorkers=c.employmentModel->at(type);
@@ -767,7 +771,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         c.buildings->emplace(slot,f);c.buildingInputs->emplace(slot,i);
         if(production)c.productionInputs->emplace(slot,*production);
         OriginalFigureBuildingLink link;link.type=type;link.alive=3;link.x=x;link.y=y;link.cell=uint32_t(at);link.size=uint8_t(side);
-        if(type==40)link.delegatedCount=0;
+        if(type==40||type==36)link.delegatedCount=0;
         link.outputResource=i.output;
         if(type==2){
             link.accepting=1;link.watchRisk=i.watchRisk;

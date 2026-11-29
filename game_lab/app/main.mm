@@ -137,6 +137,24 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     return p.accessibility?std::optional<OriginalCityPresentation>(p):std::nullopt;
 }
 
+struct CityConstructionItem {
+    NSInteger type;
+    const char* name;
+    unsigned side;
+    bool (game_lab::AppCityPlayback::*place)(uint16_t,uint16_t);
+};
+static constexpr CityConstructionItem cityConstructionItems[] = {
+    {2,"普通住宅",2,&game_lab::AppCityPlayback::placeHouse},
+    {124,"巡检塔",2,&game_lab::AppCityPlayback::placeInspectorTower},
+    {40,"冶铁场",3,&game_lab::AppCityPlayback::placeIronworks},
+    {36,"石料场",2,&game_lab::AppCityPlayback::placeStoneworks},
+    {54,"仓库",3,&game_lab::AppCityPlayback::placeWarehouse}
+};
+static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
+    for(const auto& item:cityConstructionItems)if(item.type==tool.selectedItem.tag)return &item;
+    return nullptr;
+}
+
 @interface OriginalCityMapView : NSImageView
 @property(nonatomic,readonly) NSPoint clickedPoint;
 @end
@@ -1900,9 +1918,10 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     _cityPlayButton.frame=NSMakeRect(20,height-454,96,26);_cityPauseButton.frame=NSMakeRect(122,height-454,80,26);_cityStepButton.frame=NSMakeRect(208,height-454,88,26);
     _cityConstructionTool=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(304,height-454,178,26) pullsDown:NO];
     [_cityConstructionTool addItemWithTitle:@"查看地图"];
-    [_cityConstructionTool addItemWithTitle:@"建巡检塔"];_cityConstructionTool.lastItem.tag=124;
-    [_cityConstructionTool addItemWithTitle:@"建冶铁场"];_cityConstructionTool.lastItem.tag=40;
-    [_cityConstructionTool addItemWithTitle:@"建仓库"];_cityConstructionTool.lastItem.tag=54;
+    for(const auto& item:cityConstructionItems){
+        [_cityConstructionTool addItemWithTitle:[NSString stringWithFormat:@"建%s",item.name]];
+        _cityConstructionTool.lastItem.tag=item.type;
+    }
     _cityConstructionTool.autoresizingMask=NSViewMinYMargin;
     _cityConstructionTool.accessibilityIdentifier=@"original-city-construction";
     _cityConstructionTool.accessibilityLabel=@"城市建造工具";
@@ -2433,19 +2452,19 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
 }
 - (void)onCityConstructionTool:(NSPopUpButton*)tool {
     _cityPlaybackMessage.clear();
-    if(tool.selectedItem.tag){
+    if(const auto* item=selectedConstruction(tool)){
         if(![self prepareCityPlayback])[tool selectItemAtIndex:0];
         else {
-            _cityPlaybackMessage=tool.selectedItem.tag==124?"点击 2×2 空地放置巡检塔。":
-                tool.selectedItem.tag==40?"点击 3×3 空地放置冶铁场。":"点击 3×3 空地放置仓库。";
+            const auto size=std::to_string(item->side);
+            _cityPlaybackMessage="点击 "+size+"×"+size+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
         }
     }
     [self updateCityPlaybackStatusText];
 }
 - (void)onCityMapPlacement:(OriginalCityMapView*)view {
-    const NSInteger type=_cityConstructionTool.selectedItem.tag;
-    if(!type||!_cityImageCamera||!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const auto* item=selectedConstruction(_cityConstructionTool);
+    if(!item||!_cityImageCamera||!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     const auto& camera=*_cityImageCamera;
     const NSRect bounds=_originalMapImage.bounds;
     if(!camera.width||!camera.height||NSIsEmptyRect(bounds))return;
@@ -2457,14 +2476,8 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     const auto tile=game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,x,y);
     if(!tile)return;
     const auto [tx,ty]=*tile;
-    const std::string buildingName=type==124?"巡检塔":type==40?"冶铁场":"仓库";
-    bool placed=false;
-    switch(type){
-    case 124:placed=_cityPlayback->placeInspectorTower(uint16_t(tx),uint16_t(ty));break;
-    case 40:placed=_cityPlayback->placeIronworks(uint16_t(tx),uint16_t(ty));break;
-    case 54:placed=_cityPlayback->placeWarehouse(uint16_t(tx),uint16_t(ty));break;
-    default:return;
-    }
+    const std::string buildingName=item->name;
+    const bool placed=((*_cityPlayback).*(item->place))(uint16_t(tx),uint16_t(ty));
     if(!placed){
         _cityPlaybackMessage="无法在 ("+std::to_string(tx)+", "+std::to_string(ty)+") 建造"+buildingName+"。";
         [self updateCityPlaybackStatusText];

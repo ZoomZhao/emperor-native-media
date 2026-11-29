@@ -51,6 +51,7 @@ public:
     bool prepared() const { return prepared_; }
     const AppCityPlaybackStatus& status() const { return status_; }
     bool placeInspectorTower(uint16_t x,uint16_t y) { return prepared_ && surface_.placeInspectorTower(x,y); }
+    bool placeStoneworks(uint16_t x,uint16_t y) { return prepared_ && surface_.placeStoneworks(x,y); }
     bool placeIronworks(uint16_t x,uint16_t y) { return prepared_ && surface_.placeIronworks(x,y); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }
     bool placeHouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHouse(x,y); }
