@@ -4664,12 +4664,18 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
     }else if(f.type==19||f.type==22){ //4C8D4C primary cleanup;zero cargo bypasses delivery counts.
         if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
         const bool quarryLost=f.type==19&&f.action==18&&f.subtype==20&&f.delivery==0;
+        // 4CBFB5 retires an action-6 export when its quarry is no longer
+        // live. 4C8D4C/4C8E2A clears matching owner links and decrements +5D;
+        // delivery slot 0 has the base false +DC/+D8 virtuals, so the
+        // undelivered cargo has no destination reservation to debit.
+        const bool quarryDeadWaiting=f.type==19&&f.action==6&&f.subtype==20&&f.delivery==0&&f.amount>0&&
+            owner!=context.buildings->end()&&owner->second.type==36&&owner->second.alive!=1;
         const auto destination=context.buildings->find(size_t(f.delivery));
         const bool delivered=f.type==19&&f.action==12&&!f.amount&&
             destination!=context.buildings->end()&&destination->second.type==54;
         const bool canalReturn=f.type==19&&f.subtype==20&&!f.amount&&f.delivery==f.owner&&
             (f.action==12||f.action==13)&&owner!=context.buildings->end()&&owner->second.type==54;
-        if(owner!=context.buildings->end()&&owner->second.type==36&&(quarryLost||(delivered&&f.subtype==20))){
+        if(owner!=context.buildings->end()&&owner->second.type==36&&(quarryLost||quarryDeadWaiting||(delivered&&f.subtype==20))){
             if(!owner->second.quarryCartCount)return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
             else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;

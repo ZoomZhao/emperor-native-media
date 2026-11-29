@@ -1906,6 +1906,31 @@ void combinedAuthored(){
                  "a returned empty iron cart releases the smelter for its next shipment");
             need(originalFigureRemoveArrivedWorker(empty,returned)&&!empty.alive&&*returned.buildings->at(8).quarryCartCount==0,
                  "empty stone exporter releases the quarry cart count after warehouse delivery");}
+        {auto ordered=quarryCarts;ordered.figures.clear();ordered.cellHeads.assign(51984,0);
+            ordered.terrain.assign(51984,0xc0);ordered.movementMasks.assign(51984,4);ordered.freeSlots.clear();
+            for(size_t slot=0;slot<2000;++slot){OriginalFigure empty;empty.slot=slot;ordered.figures.emplace(slot,empty);}
+            auto stone=producer;stone.slot=7;stone.type=19;stone.action=6;stone.alive=1;stone.owner=8;
+            stone.subtype=20;stone.amount=100;stone.delivery=0;stone.counter=7;stone.leaderLink=0;
+            stone.home=0;stone.route=0;stone.cell=10000;stone.x=stone.y=0;stone.next=8;
+            OriginalFigure follower;follower.slot=8;follower.type=20;follower.alive=1;follower.action=6;
+            follower.leaderLink=7;follower.cell=10000;follower.x=follower.y=0;
+            ordered.figures[7]=stone;ordered.figures[8]=follower;ordered.cellHeads[10000]=7;ordered.highestLiveSlot=8;
+            auto& lostOwner=ordered.buildings->at(8);lostOwner.alive=4;lostOwner.type=36;
+            lostOwner.primaryFigure=7;lostOwner.secondaryFigures[1]=77;lostOwner.quarryCartCount=2;
+            const auto retired=originalFigureOrderedNextPass(ordered,producerRefs);
+            need(retired.accepted&&retired.complete&&retired.context&&retired.context->figures.at(7).alive==0&&
+                retired.context->figures.at(8).alive==0&&retired.context->cellHeads[10000]==0&&
+                retired.context->buildings->at(8).primaryFigure==0&&retired.context->buildings->at(8).secondaryFigures[1]==77&&
+                *retired.context->buildings->at(8).quarryCartCount==1&&
+                retired.context->freeSlots==std::vector<size_t>({7,8}),
+                "ordered pass retires the loaded quarry export and its orphan follower after owner destruction");
+            auto blocked=ordered;auto unknown=stone;unknown.slot=9;unknown.cell=51984;blocked.figures[9]=unknown;blocked.highestLiveSlot=9;
+            const auto rolledBack=originalFigureOrderedNextPass(blocked,producerRefs);
+            need(rolledBack.accepted&&!rolledBack.complete&&!rolledBack.context&&blocked.figures.at(7).amount==100&&
+                blocked.buildings->at(8).primaryFigure==7&&*blocked.buildings->at(8).quarryCartCount==2&&blocked.freeSlots.empty(),
+                "a later ordered refusal rolls back quarry export and follower cleanup together");
+            auto unknownDelivery=ordered;auto bad=stone;bad.alive=2;bad.delivery=9;unknownDelivery.figures[7]=bad;
+            need(!originalFigureRemoveArrivedWorker(bad,unknownDelivery),"loaded cart with an unbound destination stays guarded");}
         auto recycled=quarryCarts;recycled.figures[3]=OriginalFigure{};recycled.figures[3].slot=3;
         recycled.freeSlots.push_back(3);recycled.cellHeads[10000]=7;recycled.buildings->at(8).alive=4;
         recycled.buildings->at(8).quarryCartCount=1;recycled.buildings->at(8).primaryFigure=7;
