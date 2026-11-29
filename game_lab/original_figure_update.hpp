@@ -134,6 +134,7 @@ struct OriginalFigureFirstUpdate {
     std::optional<std::map<size_t,OriginalFigureBuildingLink>> buildings;
     std::optional<std::vector<size_t>> canalWaitingParts;
     std::optional<std::map<size_t,size_t>> canalAssignedJobs;
+    std::optional<std::map<size_t,std::pair<uint8_t,int16_t>>> inspectorFireFields;
     std::optional<int32_t> watchMaximum;
     std::optional<std::array<int32_t,2>> inspectorMaximum;
     std::vector<OriginalInspectionVisit> inspectionVisits;
@@ -352,6 +353,10 @@ struct OriginalFigureUpdateFields {
     std::optional<std::array<int32_t,2>> effectViewportCenter; // active-grid centre for bounded view0/1024 policy
     bool effectViewportRequired=false; // strict playback refuses an unbound 417460 check
     std::map<size_t,int16_t> buildingBurning; //4CE06F requires common+4E
+    // Transient 4AF9B0 list and per-building +5D/+34. Rebuilt from the
+    // combined city; unlike the SAV fire count, the list is not serialized.
+    std::optional<std::vector<size_t>> inspectorFireRegistry;
+    std::optional<std::map<size_t,std::pair<uint8_t,int16_t>>> inspectorFireFields;
     std::map<size_t,uint8_t> farmerTasks; //figure+89,1 grow/2 harvest
     std::optional<std::array<int32_t,359>> speechCounters;
     std::optional<std::array<uint32_t,359>> speechCounts;
@@ -697,8 +702,11 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
     return result;
 }
 inline bool originalFigureGenerateRoute(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=11&&f.movementMode!=17&&f.movementMode!=18&&f.movementMode!=19)||f.effectDraw||!context.services||context.services->directions.size()!=500000||!context.passability)return false;
+    if((f.movementMode!=0&&f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=11&&f.movementMode!=17&&f.movementMode!=18&&f.movementMode!=19)||f.effectDraw||!context.services||context.services->directions.size()!=500000||!context.passability)return false;
     auto route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY);if(!route)return false;
+    if(f.movementMode==0){ // 4E8793 -> 5AE740: B1D flood, eight-direction backtrack.
+        route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0xb1d,8);
+    }
     if(f.movementMode==1){ //4E8523/5B00D0(1)/5B0360:B0C flood,4 then8 backtrack.
         bool reached=false;route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0xb0c,4,&reached);
         if(reached&&route&&route->empty())route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0xb0c);
@@ -773,7 +781,7 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
         return true;
     }
     if(mask==0xffff||(mask&0x200)||(t&4)||
-        (f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=11&&f.movementMode!=17&&f.movementMode!=18))return false;
+        (f.movementMode!=0&&f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=11&&f.movementMode!=17&&f.movementMode!=18))return false;
     if(t&0x100){f.direction=9;return true;}
     if(mask&0x800)return true; //4E8D7F jumps to final terrain100 test
     if(t&(0x40|0x400)){
@@ -1476,6 +1484,7 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
     out.roadblockGate=after.roadblockGate;
     out.services=after.services;out.buildings=after.buildings;
     out.canalWaitingParts=after.canalWaitingParts;out.canalAssignedJobs=after.canalAssignedJobs;
+    if(after.inspectorFireFields!=before.inspectorFireFields)out.inspectorFireFields=after.inspectorFireFields;
     out.state=f;out.status=OriginalFigureUpdateStatus::Computed;
 }
 // Equivalent publication when the update changed only its own figure.
@@ -3265,6 +3274,40 @@ inline bool originalInspectorOutsideFireRange(const OriginalFigure& inspector,co
         if(burning&&!context.buildings->count(slot))return false;
     return true;
 }
+// 4AFC50 visits the last 4AF9B0 list in order. A returned zero means
+// no unassigned eligible fire within the 4E2FCA response radius.
+inline std::optional<size_t> originalInspectorFireTarget(const OriginalFigure& inspector,const OriginalFigureUpdateContext& c){
+    if(!c.inspectorFireRegistry || !c.inspectorFireFields || !c.buildings)return std::nullopt;
+    size_t best=0;int bestDistance=10000;
+    for(size_t slot:*c.inspectorFireRegistry){const auto b=c.buildings->find(slot);const auto fields=c.inspectorFireFields->find(slot);
+        const auto burning=c.buildingBurning.find(slot);
+        if(b==c.buildings->end() || fields==c.inspectorFireFields->end() || burning==c.buildingBurning.end())return std::nullopt;
+        if(b->second.alive!=1 || b->second.parent || !burning->second || fields->second.first || !b->second.roadDistance || fields->second.second)continue;
+        const int distance=std::max(std::abs(int(inspector.x)-b->second.x),std::abs(int(inspector.y)-b->second.y));
+        if(distance<bestDistance){bestDistance=distance;best=slot;}}
+    return bestDistance<=25?best:size_t(0);
+}
+// HYPOTHESIS(inspector-fire-dispatch): 4E2DA0's represented civilian
+// inspector pool is complete; formations/type79 remain explicitly unbound.
+inline bool originalInspectorDispatchFire(OriginalFigure& caller,OriginalFigureUpdateContext& c,size_t target){
+    if(!c.buildings || !c.inspectorFireFields || !c.services || !c.buildings->count(target) || !c.inspectorFireFields->count(target))return false;
+    const auto& site=c.buildings->at(target);size_t chosen=0;int best=INT32_MAX;
+    for(const auto& [slot,figure]:c.figures){
+        if(figure.alive!=1)continue;if(figure.type==79)return false;
+        if(figure.type!=39 || (figure.action!=8 && figure.action!=9))continue;
+        const int distance=std::max(std::abs(int(figure.x)-site.roadX),std::abs(int(figure.y)-site.roadY));
+        if(distance<best){best=distance;chosen=slot;}}
+    if(!chosen)return false;
+    auto selected=chosen==caller.slot?caller:c.figures.at(chosen);
+    if(selected.route>0){if(selected.route>=1000)return false;
+        if(c.services->routeOwners[size_t(selected.route)]==int(chosen))c.services->routeOwners[size_t(selected.route)]=0;
+        selected.route=0;}
+    caller.searchCounter=0;selected.searchCounter=0;selected.action=10;
+    selected.destinationX=site.roadX;selected.destinationY=site.roadY;selected.delivery=int16_t(target);
+    c.inspectorFireFields->at(target).second=int16_t(chosen);
+    if(chosen==caller.slot)caller=selected;else c.figures.at(chosen)=selected;
+    return true;
+}
 inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.status=OriginalFigureUpdateStatus::CombatRouteAndTarget;
@@ -3292,17 +3335,21 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
         if(!originalFigureWriteWalkingImage(f,0x4c55,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;
     }
-    if(f.type==39){if(f.action==6){ //4CD2F1..302:constructor countdown hides before4BA580 lookup.
+    if(f.type==39){
+        if(f.action==8 || f.action==9){ // 4E2E90 runs before the action switch.
+            if(!context->services||!context->services->fireCount){out.status=OriginalFigureUpdateStatus::InspectorFireContext;return out;}
+            if(*context->services->fireCount>0){f.searchCounter=uint8_t(f.searchCounter+1);
+                if(f.searchCounter>=20 && !originalInspectorOutsideFireRange(f,*context)){
+                    const auto target=originalInspectorFireTarget(f,local);
+                    if(!target || (*target && !originalInspectorDispatchFire(f,local,*target))){out.status=OriginalFigureUpdateStatus::InspectorFireSearch;return out;}
+                }}
+        }
+        if(f.action==6){ //4CD2F1..302:constructor countdown hides before4BA580 lookup.
             f.hidden=1;f.frame=0;f.counter=originalFigureWord(int(f.counter)-1);
             if(f.counter<=0){const auto road=originalFigureMusicRoad(owner->second,local);if(!road)return out;
                 if(!*road)f.alive=2;else {f.action=7;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;
                     originalFigureFreeTarget(f);f.roamSteps=0;}}
         }else if(f.action==8){
-            if(!context->services||!context->services->fireCount){out.status=OriginalFigureUpdateStatus::InspectorFireContext;return out;}
-            //0x4E2E90 reads the SAV19-restored signed count first. Positive
-            // counts increment+75 modulo256; search starts at the new20.
-            if(*context->services->fireCount>0){f.searchCounter=uint8_t(f.searchCounter+1);
-                if(f.searchCounter>=20&&!originalInspectorOutsideFireRange(f,*context)){out.status=OriginalFigureUpdateStatus::InspectorFireSearch;return out;}}
             if(f.roamSteps>=f.roamLimit){ //4CD41A..48D still performs this call's roam step after choosing the owner road.
                 const auto road=originalFigureMusicRoad(owner->second,local);if(!road)return out;
                 if(!*road)f.alive=2;
@@ -3312,6 +3359,12 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
             f.hidden=0;
             const auto moved=originalFigureRoamCandidate(f,unsigned(speed->second),terrainFlags,local);
             if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
+        }else if(f.action==10){ // 4CD55A: follow the fire target's road in mode zero.
+            f.movementMode=0;const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+            if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
+            if(f.direction==8){f.action=11;f.roamSteps=0;f.counter=36;f.amount=0;f.frame=0;}
+            else if(f.direction==9 || f.direction==10)f.alive=2;
+            else if(f.direction>7)return out;
         }else if(f.action==9){const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
             if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
             if(f.direction==8){f.action=7;f.destinationX=owner->second.x;f.destinationY=owner->second.y;
@@ -3325,7 +3378,8 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
                 if(local.buildingOwners[f.cell]==f.owner)f.alive=2;
                 else {f.action=8;if(!originalFigureBeginRoam(f,local))return out;}}
         }else return out;
-        if(!originalFigureWriteWalkingImage(f,0x4c09,archives,context->view,true,true,true)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        const uint32_t imageCode=f.action==10?0x4c0a:f.action==11?0x4c0b:0x4c09;
+        if(!originalFigureWriteWalkingImage(f,imageCode,archives,context->view,true,true,true)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;
     }
     if(f.type==29&&(f.action==6||f.action==7||f.action==9||(f.action==8&&f.roamSteps>=f.roamLimit))){ //4D3B50 action6/7/8/9 continuations.
@@ -4136,6 +4190,7 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                         if(result.buildings)context->buildings=result.buildings;
                         if(result.canalWaitingParts)context->canalWaitingParts=result.canalWaitingParts;
                         if(result.canalAssignedJobs)context->canalAssignedJobs=result.canalAssignedJobs;
+                        if(result.inspectorFireFields)context->inspectorFireFields=result.inspectorFireFields;
                         if(result.watchMaximum)context->watchMaximum=*result.watchMaximum;
                         if(result.inspectorMaximum)context->inspectorMaximum=*result.inspectorMaximum;
                         if(context->captureInspectionVisits)context->inspectionVisits=result.inspectionVisits;

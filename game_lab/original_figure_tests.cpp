@@ -2418,6 +2418,26 @@ void authored(){
             distant.buildingBurning.erase(8);
             need(!originalInspectorOutsideFireRange(inspector,distant),"missing local fire state cannot exclude a target");
         }
+        {
+            auto response=context;response.inspectorFireRegistry=std::vector<size_t>{8,9};response.inspectorFireFields.emplace();
+            auto& first=response.buildings->at(8);first.alive=1;first.parent=0;first.roadDistance=1;
+            first.x=10;first.y=10;first.roadX=9;first.roadY=10;response.buildingBurning[8]=5;
+            auto second=first;second.x=0;second.y=10;response.buildings->operator[](9)=second;response.buildingBurning[9]=5;
+            response.inspectorFireFields->operator[](8)={0,0};response.inspectorFireFields->operator[](9)={0,0};
+            need(originalInspectorFireTarget(inspector,response)==size_t(8),
+                 "fire target selection retains the original registry order on equal distance");
+            response.inspectorFireFields->at(8).second=42;
+            need(originalInspectorFireTarget(inspector,response)==size_t(9),
+                 "an already assigned fire is skipped in favor of an unassigned one");
+            response.inspectorFireFields->at(8).second=0;
+            auto dispatched=inspector;response.figures[dispatched.slot]=dispatched;
+            need(originalInspectorDispatchFire(dispatched,response,8)&&dispatched.action==10&&dispatched.delivery==8&&
+                 dispatched.destinationX==9&&dispatched.destinationY==10&&dispatched.searchCounter==0&&
+                 response.inspectorFireFields->at(8).second==int(dispatched.slot),
+                 "fire dispatch atomically links the nearest inspector and target road");
+            response.figures[22]=dispatched;response.figures[22].slot=22;response.figures[22].type=79;
+            need(!originalInspectorDispatchFire(dispatched,response,8),"an unbound formation inspector refuses selection");
+        }
         inspector.searchCounter=255;const auto wrappedFire=originalFigureFirstUpdate(inspector,refs,&context,0xc0);
         need(wrappedFire.state&&wrappedFire.state->searchCounter==0,"Inspector search counter wraps as a byte before the unsigned20 comparison");
         inspector.searchCounter=19;context.services->fireCount=-1;
@@ -3523,6 +3543,13 @@ void authored(){
         need(originalFigureGenerateRoute(routed,routeContext)&&routed.route==1&&routed.routeLength==3&&routed.routeCursor==0&&routed.progress==20&&
             routed.direction==2&&routeContext.services->routeOwners[1]==int(routed.slot)&&routeContext.services->directions[500]==2,
             "route allocation owns first free buffer and writes exact path without saved route fitting");
+        {auto fireRoute=routeContext;fireRoute.services->routeOwners.fill(0);
+            auto patrol=routed;patrol.type=39;patrol.movementMode=0;patrol.route=0;patrol.x=patrol.y=0;patrol.cell=base;
+            need(originalFigureGenerateRoute(patrol,fireRoute)&&patrol.routeLength==3&&
+                 fireRoute.services->directions[500]==2&&fireRoute.services->directions[501]==3&&fireRoute.services->directions[502]==4,
+                 "fire response mode zero floods B1D and backtracks around an obstacle");
+            patrol.direction=2;need(originalFigureValidateNextDirection(patrol,fireRoute),
+                 "fire response mode zero uses ordinary next-cell validation");}
         { // DATA1024 520DE0 followed by 5B18B0(8), isolated authored maps.
             auto mode19=routeContext;mode19.terrain.assign(51984,0);
             mode19.routeTerrainClasses.emplace(51984,0x80000001U);
