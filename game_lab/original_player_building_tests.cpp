@@ -20,6 +20,12 @@ int main(){
     need(!originalPlayerBuildingCharge(city,1)&&city.treasury==money,"missing bucket is atomic");
     city.accounting->buckets.emplace();city.treasury=INT32_MIN;
     need(originalPlayerBuildingCharge(city,1)&&*city.treasury==INT32_MAX,"original 32-bit arithmetic wraps");
+    std::vector<uint32_t> land(51984,0x80);const size_t anchor=20+20*228;
+    need(originalPlayerPlacementWeight(land,anchor,2,4)==1,"vacant housing accepts plain fertile land");
+    land[anchor-1]=2;land[anchor+1]=1;
+    need(originalPlayerLandElement(land,anchor)==1,"equidistant rock precedes wood");
+    need(originalPlayerPlacementWeight(land,anchor,2,4)==-1,"one conflicting cell changes the whole building");
+    need(!originalPlayerLandElement(land,1),"neighborhood outside stored terrain is refused");
     OriginalBuildingUpdateInputs identity;
     originalPlayerBuildingIdentity(identity,73,0x10056);
     need(identity.identity==73&&identity.serialLowWord==86,"allocation keeps slot distinct from the low serial word");

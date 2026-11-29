@@ -461,6 +461,13 @@ void authored(){
         ironContext.terrain->at(ore)=0x200002;ironContext.movement->cells[road]=4;
         need(originalBuildingIronSourceReachable(ironContext,5,5)==true,
              "reachable empty iron edge supplies a miner source");
+        ironContext.terrain->at(road+228)=0x200002;
+        const auto get=[&](size_t slot)->const OriginalFigure*{return &ironContext.figures->at(slot);};
+        const auto tied=originalFigureIronSource(*ironContext.terrain,*ironContext.movement,
+            ironContext.resourceGrowth->surface.gBEBF3A,10,*ironContext.cropBase,*ironContext.figureCellHeads,get,5,5);
+        need(tied&&tied->x==5&&tied->y==5&&tied->oreX==5&&tied->oreY==6,
+             "source search chooses the later candidate when two deposits share the first reachable approach");
+        ironContext.terrain->at(road+228)=0;
         ironContext.figures->at(10).type=42;ironContext.figures->at(10).action=8;ironContext.figureCellHeads->at(road)=10;
         need(!originalBuildingIronSourceReachable(ironContext,5,5),
              "a miner occupying the deposit approach prevents this source from being claimed");}

@@ -2767,7 +2767,8 @@ void authored(){
         need(watchWait.state&&watchWait.state->counter==2&&watchWait.state->hidden==1&&watchWait.state->frame==0,
              "Watchtower walker waits hidden before selecting its road cell");
         {auto minerArchive=archive;minerArchive.numImages=16;minerArchive.sprites.resize(16);
-            for(unsigned n=0;n<0x30;++n)minerArchive.imageIndex[n]=1;
+            for(unsigned n=0;n<0x32;++n)minerArchive.imageIndex[n]=1;
+            minerArchive.sprites[0].animationSpriteCount=2;
             std::map<uint32_t,const SG3Archive*> minerRefs{{0x4c30>>9,&minerArchive}};
             auto miner=one;miner.type=42;miner.owner=9;miner.action=6;miner.counter=4;miner.direction=2;
             auto minerContext=context;minerContext.buildings->at(9).type=40;minerContext.buildings->at(9).alive=1;
@@ -2776,7 +2777,14 @@ void authored(){
                  "iron miner waits at its road while its source-search timer advances");
             miner.counter=10;
             need(!originalIronMinerFirstUpdate(miner,minerRefs,&minerContext).state,
-                 "iron miner source selection remains a distinct guarded boundary");}
+                 "iron miner source selection refuses without a complete terrain service");
+            miner.action=8;miner.counter=2;miner.frame=1;minerContext.crtRandom.reset();
+            need(!originalIronMinerFirstUpdate(miner,minerRefs,&minerContext).state,
+                 "mining sound variation requires its CRT random input");
+            minerContext.crtRandom=1;
+            const auto working=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);
+            need(working.state&&working.state->counter==3&&working.state->frame==0&&working.crtRandomCalls==1,
+                 "working miner advances its animation and consumes the sound variation once");}
         waitingWatch.counter=1;context.figures[waitingWatch.slot]=waitingWatch;
         need(!originalFigureFirstUpdate(waitingWatch,refs,&context,0xc0).state,"Watchtower road-cell selection remains an explicit boundary");
         {auto roads=context;roads.cropBase=8627;roads.activeSide=84;roads.terrain.assign(51984,0);roads.buildingOwners.assign(51984,0);roads.roadNetworks.assign(51984,0);

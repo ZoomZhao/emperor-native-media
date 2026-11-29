@@ -8,6 +8,41 @@ namespace game_lab {
 inline void originalPlayerBuildingIdentity(OriginalBuildingUpdateInputs& input,size_t slot,uint32_t serial){
     input.identity=uint32_t(slot);input.serialLowWord=uint16_t(serial);
 }
+// 42B090 selects the closest natural element in the surrounding 8×8
+// square. Equal distances favor earth, then metal, then wood.
+inline std::optional<unsigned> originalPlayerLandElement(const std::vector<uint32_t>& terrain,size_t cell){
+    if(terrain.size()!=51984||cell>=terrain.size()||cell%228<4||cell%228+3>=228||
+       cell/228<4||cell/228+3>=228)return std::nullopt;
+    int earth=INT_MAX,metal=INT_MAX,wood=INT_MAX;
+    for(int y=-4;y<4;++y)for(int x=-4;x<4;++x){
+        const auto flags=terrain[size_t(int(cell)+228*y+x)];
+        if(flags&0x80000)continue;
+        const int distance=x*x+y*y;
+        const auto ore=flags&0x300002;
+        if(flags&1)wood=std::min(wood,distance);
+        else if(ore==0x100002||ore==0x200002)metal=std::min(metal,distance);
+        else if((flags&0xc20000)||ore==2)earth=std::min(earth,distance);
+    }
+    if(earth==INT_MAX&&metal==INT_MAX&&wood==INT_MAX)return terrain[cell]&0x4000084?3u:5u;
+    if(earth<=metal&&earth<=wood)return 1u;
+    return metal<=wood?2u:4u;
+}
+// 4B2516 -> 42B250 evaluates the installed model's element over the
+// ordinary square footprint and stores the signed result at building+A0.
+inline std::optional<int> originalPlayerPlacementWeight(const std::vector<uint32_t>& terrain,size_t origin,
+        unsigned side,int element){
+    if(element==0)return 0;
+    if(element==6)return -1;
+    if(element==7)return 1;
+    if(element<1||element>5||!(side==2||side==3)||origin>=51984)return std::nullopt;
+    constexpr unsigned conflicts[][2]={{3,4},{4,5},{1,5},{1,2},{3,2}};
+    for(unsigned y=0;y<side;++y)for(unsigned x=0;x<side;++x){
+        const auto local=originalPlayerLandElement(terrain,origin+228*y+x);
+        if(!local)return std::nullopt;
+        if(*local==conflicts[element-1][0]||*local==conflicts[element-1][1])return -1;
+    }
+    return 1;
+}
 // 4B72B0: observed dry square placements. The image word is resolved
 // from installed assets by the caller. Checks precede every write.
 inline bool originalPlayerBuildingDryFootprint(OriginalBuildingUpdateContext& city,

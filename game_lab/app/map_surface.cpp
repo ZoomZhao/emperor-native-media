@@ -690,7 +690,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(!components||components->size()!=(type==54?9u:1u)||components->front().binding.physicalId<201)return false;
         const auto& binding=components->front().binding;
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
-        if(!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side)||
+        if(!c.terrain)return false;
+        const auto weight=originalPlayerPlacementWeight(*c.terrain,size_t(at),side,c.buildingModels->at(type)[12]);
+        if(!weight||!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side)||
            !originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
         if(type==54)for(const auto& component:*components){
             if(component.side!=1||component.binding.physicalId<201)return false;
@@ -702,9 +704,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         OriginalBuildingUpdateInputs i;originalPlayerBuildingIdentity(i,slot,serial);i.alive=3;i.faction=1;i.enabled=1;
         i.random=i.fireDirection=c.terrainRandom->at(at)&127;i.direction=c.terrainRandom->at(at)&6;
         i.modelDesirability=0;i.modelDesirabilityBonus=0;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
-        // HYPOTHESIS(warehouse-initial-weight): the observed pending
-        // warehouse retains -1; other player buildings use 4B25D9's 1.
-        i.sentimentFoodDelay=0;i.sentimentBuildingWeight=type==54?-1:1;
+        i.sentimentFoodDelay=0;i.sentimentBuildingWeight=*weight;
         if(type==2){
             // HYPOTHESIS(new-house-watch-risk): six freshly built Qin houses
             // carry 10; the queued create probe will isolate the first write.
