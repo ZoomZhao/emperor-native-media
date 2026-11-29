@@ -1772,6 +1772,8 @@ void authored(){
             reuse->buildingInputs->at(4).alive==3&&reuse->buildings->at(4).type==161&&
             reuse->terrainOwners->at(1144)==4&&reuse->disasters->freeBuildingSlots->front()==8&&!reuse->houses->count(4),
             "ruin allocation reuses the earlier destroyed inactive slot before the saved free slots");}
+    need(ruins.context->buildingInputs->at(8).sentimentBuildingWeight==0,
+        "monthly sentiment can count a newly allocated ruin above 350 residents");
     auto heap_burningRuin=std::make_unique<OriginalBuildingUpdateContext>(collapse); auto& burningRuin=*heap_burningRuin;need(originalBuildingDestroy(burningRuin,7,true)==OriginalBuildingUpdateBlocker::None&&burningRuin.buildingInputs->at(8).burning==2&&burningRuin.figures->at(19).delivery==8&&burningRuin.figures->at(19).subtype==161,"active fire destruction argument1 independently creates burning ruins and flame2");
     need(burningRuin.buildingInputs->at(8).suppression==2&&burningRuin.figures->at(19).progress==20&&
         burningRuin.figures->at(19).effectFrame==20,"new burning ruin and flame retain both aliases of their serialized fields");

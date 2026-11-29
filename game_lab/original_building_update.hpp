@@ -2397,6 +2397,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingDestroy(OriginalBuildingUpd
         // and supplier status +78. 4271EA writes the model category only
         // when a later labor pass visits the object.
         ri.employmentCategory=0;ri.supplierStatus=0;
+        // 426E6E also clears +A0. At Qin N2684 all four active ruins
+        // serialize zero here; 591670 reads this field above 350 residents.
+        ri.sentimentBuildingWeight=0;
         ri.suppression=ri.burning=fire?int16_t((ri.fireDirection&7)+1):0;ri.hookIndustry.emplace();ri.nextPart=0;++*d.buildingSerial;
         c.buildings->emplace(next,ruin);c.buildingInputs->emplace(next,ri);d.createdBuildings.push_back(ruin);
         if(c.buildingLinks){OriginalFigureBuildingLink link;link.type=161;link.alive=3;link.x=int16_t(ruin.x);link.y=int16_t(ruin.y);link.cell=uint32_t(cell);link.size=1;c.buildingLinks->emplace(next,link);}
