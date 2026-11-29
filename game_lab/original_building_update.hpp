@@ -1345,6 +1345,39 @@ inline std::optional<bool> originalBuildingIronSourceReachable(const OriginalBui
         *c.activeSide,*c.cropBase,*c.figureCellHeads,get,x,y);
     if(!found)return std::nullopt;return true;
 }
+// 4AF0D0 first asks 4BC850 for road-distance 255 stone cells whose
+// eight neighbours are also stone (4BCFC0), then 5AE970 floods B1D.
+// HYPOTHESIS(stone-source-witness): accept only this bounded positive
+// witness; other priorities, crowded pools and failure remain unbound.
+inline std::optional<bool> originalBuildingStoneSourceReachable(const OriginalBuildingUpdateContext& c,int16_t x,int16_t y){
+    if(!c.terrain||c.terrain->size()!=51984||!c.movement||!c.movement->fullMovementMasks||
+       c.movement->cells.size()!=51984||!c.resourceGrowth||c.resourceGrowth->surface.roadDistance.size()!=51984||
+       !c.cropBase||!c.activeSide||!*c.activeSide||*c.activeSide>228||
+       *c.cropBase!=((228-*c.activeSide)/2)*229||!c.figures||!c.figureCellHeads||c.figureCellHeads->size()!=51984||
+       x<0||y<0||x>=int(*c.activeSide)||y>=int(*c.activeSide))return std::nullopt;
+    const auto& terrain=*c.terrain;const auto& roads=c.resourceGrowth->surface.roadDistance;
+    std::vector<uint8_t> candidates(51984),seen(51984);size_t count=0;
+    constexpr int around[]={-228,-227,1,229,228,227,-1,-229};
+    const uint32_t middle=(*c.activeSide-1)/2;
+    for(unsigned row=0;row<*c.activeSide;++row){const uint32_t inset=row<=middle?middle-row:row-middle-1;
+        const uint32_t width=2*middle+2-2*inset;
+        for(unsigned col=inset;col<inset+width;++col){const size_t cell=*c.cropBase+row*228+col;
+            if(!(terrain[cell]&0x20000)||(terrain[cell]&0x80000)||roads[cell]!=255)continue;
+            bool interior=true;for(int d:around){const int64_t n=int64_t(cell)+d;
+                if(n<0||n>=51984)return std::nullopt;if(!(terrain[size_t(n)]&0x20000)){interior=false;break;}}
+            if(!interior)continue;
+            size_t slot=c.figureCellHeads->at(cell);std::set<size_t> visited;bool occupied=false;
+            while(slot){if(slot>=c.figures->size()||!visited.insert(slot).second)return std::nullopt;
+                const auto& f=c.figures->at(slot);if(f.type==42){occupied=true;break;}slot=f.next;}
+            if(!occupied){candidates[cell]=1;if(++count>512)return std::nullopt;}
+        }}
+    if(!count)return std::nullopt;
+    const size_t start=*c.cropBase+size_t(y)*228+size_t(x);std::vector<size_t> queue{start};seen[start]=1;
+    for(size_t i=0;i<queue.size();++i){const size_t cell=queue[i];if(candidates[cell])return true;
+        for(int d:{-228,1,228,-1}){const int64_t n=int64_t(cell)+d;if(n<0||n>=51984)return std::nullopt;
+            const size_t next=size_t(n);if(!seen[next]&&(c.movement->cells[next]&0xb1d)){seen[next]=1;queue.push_back(next);}}}
+    return std::nullopt;
+}
 //Per-type+20 targets are individually cited in SAV.md. Guarded service/Hunter
 //allocation executes;unported positive dispatch retains the named refusal.
 inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,bool stationCargoDeniedHypothesis=false){
@@ -1418,7 +1451,19 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             if(!s.production || !i.hookIndustry || s.production->secondaryStock!=0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
             const auto active=i.hookIndustry->at(0x5c-4);
             const int limit=percent>=25?1:0;
-            if(active>5 || int(active)<limit)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+            if(active>5)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+            if(int(active)<limit){
+                if(!c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
+                const auto& road=c.poolHookRoadAccess->at(s.building.slot);
+                if(originalBuildingStoneSourceReachable(c,road.x,road.y)!=true)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+                const unsigned old=i.spawnAux;i.spawnCounter=1;++i.spawnAux;
+                if(old<=unsigned((1600/percent)/8))return OriginalBuildingUpdateBlocker::None;
+                const auto slot=originalBuildingAllocateService(c,42,i.faction,road.x,road.y,0);
+                if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
+                if(*slot){auto& f=c.figures->at(*slot);f.action=6;f.owner=int16_t(s.building.slot);
+                    f.counter=int16_t(originalFigureRandomNext(*c.figureServices)&31);++i.hookIndustry->at(0x5c-4);}
+                return OriginalBuildingUpdateBlocker::None;
+            }
             // With no capacity, 5575F2 leaves before the stone-source query.
             // 557C55 resets +36 then increments it; +37 increments on empty stock.
             i.spawnCounter=1;++i.spawnAux;

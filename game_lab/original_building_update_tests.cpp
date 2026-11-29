@@ -477,6 +477,17 @@ void authored(){
         ironContext.terrain->at(ore)=0x200002;ironContext.movement->cells[road]=4;
         need(originalBuildingIronSourceReachable(ironContext,5,5)==true,
              "reachable empty iron edge supplies a miner source");
+        {
+            auto quarry=ironContext;quarry.terrain->assign(51984,0);
+            quarry.resourceGrowth->surface.roadDistance.assign(51984,255);
+            for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx)
+                quarry.terrain->at(size_t(int64_t(road)+dy*228+dx))=0x20000;
+            need(originalBuildingStoneSourceReachable(quarry,5,5)==true,
+                 "the first stone-source priority accepts a reachable unoccupied interior");
+            quarry.figures->at(10).type=42;quarry.figureCellHeads->at(road)=10;
+            need(!originalBuildingStoneSourceReachable(quarry,5,5),
+                 "a miner on the only interior refuses the bounded stone witness");
+        }
         ironContext.terrain->at(road+228)=0x200002;
         const auto get=[&](size_t slot)->const OriginalFigure*{return &ironContext.figures->at(slot);};
         const auto tied=originalFigureIronSource(*ironContext.terrain,*ironContext.movement,
