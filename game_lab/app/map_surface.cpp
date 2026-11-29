@@ -732,9 +732,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
             // +69 byte is initialized to one by the factory.
             i.hookIndustry->at(0x69-4)=1;
         }
-        // HYPOTHESIS(ironworks-initial-output): the post-creation record's
-        // resource15 is initialized at construction, before the next pass.
-        // Its data1 payload is shared with the industrial production view.
+        // At N140, common initialization sets the ironworks output at +47 to 15.
         if(type==40)i.output=15;
         // HYPOTHESIS(stoneworks-initial-output): the pending quarry in the
         // original Qin save one update after placement has output 20.
@@ -777,6 +775,12 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         OriginalBuildingUpdateContext local(OriginalBuildingUpdateScope::AdmittedTicks,true);
         local.phase=city.phase;local.month=c.month;local.monthPart=c.monthPart;local.cycle=c.cycle;
         local.requiredWorkers=c.employmentModel->at(type);
+        // 5F1440 uses the active Festival4 mode and deity also decoded
+        // for the city's harvest service. A newly placed quarry joins it.
+        if(type==36){
+            if(!c.harvestFestivalDeity)return false;
+            local.festivalProductionBoost=*c.harvestFestivalDeity==2;
+        }
         if(c.unavailableResources)local.unavailable=c.unavailableResources->at(i.output);
         if(production&&!c.productionInputs)return false;
         if(type==2&&(!c.houses||!c.houseModelCapacity||!c.houseModelCapacity->count(0)))return false;
