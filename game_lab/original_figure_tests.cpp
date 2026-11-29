@@ -4610,6 +4610,9 @@ void authored(){
         buildings.monuments.front().phase=1;
         canalMask=originalFigureMovementPassability(rebuilt,buildings,owners,*spawn,&canal);
         need(canalMask&&canalMask->cells[base+6]==2,"later canal phase blocks the cell");
+        buildings.slotTypes[1]=235;
+        const auto guildMask=originalFigureMovementPassability(rebuilt,buildings,owners,*spawn);
+        need(guildMask&&guildMask->cells[base+6]==2,"rebuild the complete movement grid with an occupied masons guild");
         buildings.slotTypes[1]=94;
         const auto markerMask=originalFigureMovementPassability(rebuilt,buildings,owners,*spawn);
         need(markerMask&&markerMask->cells[base+6]==2,"marker bypasses the monument part predicate");
@@ -5254,6 +5257,14 @@ void authored(){
             need(originalFigureEntertainmentSegment(inspector,canal)&&site.fireRisk==0&&site.damageRisk==7&&
                 canal.buildings->at(9).serviceCount==oldCount,
                 "inspector reduces the type-94 site's own risks without adding a served house");}
+        {auto guild=context;auto& target=guild.buildings->at(8);target.type=235;target.parent=0;
+            target.fireRisk=25;target.damageRisk=40;guild.inspectorMaximum=std::array<int32_t,2>{0,0};
+            const auto oldCount=guild.buildings->at(9).serviceCount;
+            need(originalFigureEntertainmentSegment(inspector,guild)&&target.fireRisk==0&&target.damageRisk==7&&
+                guild.inspectorMaximum==std::array<int32_t,2>{25,40}&&guild.buildings->at(9).serviceCount==oldCount,
+                "inspector applies ordinary risk reduction to a masons guild without counting it as a house");
+            auto unknown=context;unknown.buildings->at(8).type=234;
+            need(!originalFigureEntertainmentSegment(inspector,unknown),"inspector retains refusal for unknown target virtuals");}
         {auto stall=context;stall.buildings->at(8).type=66;stall.buildings->at(8).fireRisk=90;
             auto& market=(*stall.buildings)[12];market.type=59;market.fireRisk=25;market.damageRisk=40;
             stall.stallParents[8]=12;stall.inspectorMaximum=std::array<int32_t,2>{0,0};

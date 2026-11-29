@@ -169,10 +169,12 @@ struct OriginalFigurePassability {
 // Stoneworks 558F50 installs 7B75E0 with the same road virtuals listed below.
 // Ironworks 5590A0 installs 7B7E24: +B8=413A00, +CC=416A50,
 // +D0=426D80, +E4=416A60, +E8=416A70 and +190=426D30.
+// 426C90 installs 7AB59C for the masons guild. These six entries match
+// the ironworks and none of their type-specific branches select 235.
 inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x24:case 0x28:case 0x2b:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x7c:case 0x7e:case 0x7f:
-    case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc4:case 0xcf:case 0xd3:case 0xd6:case 0xe7:case 0xe9:return true;
+    case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc4:case 0xcf:case 0xd3:case 0xd6:case 0xe7:case 0xe9:case 235:return true;
     default:return false;}
 }
 // Full 5AD920/5AD440 words, after the caller's public ground/building rebuild.
@@ -694,7 +696,7 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 const auto type=b->second.type;
                 // 52272C maps Inspector to 52260E; both type tests fail,
                 // and its vtable 7BD274+CC -> 416A50 returns false. 52253A
-                // therefore writes class 4, blocked by mode 19's flood.
+                // therefore writes class 4; the mode-19 flood admits its bit.
                 // Ironworks type40 also reaches 52260E (below the jump
                 // table), is neither a field nor a monument, and its
                 // 7B7E24+CC is the same 416A50 false predicate.
