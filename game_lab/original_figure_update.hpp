@@ -2355,9 +2355,21 @@ inline std::optional<std::pair<int16_t,int16_t>> originalFigureStoneSource(
 inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d4010;out.status=OriginalFigureUpdateStatus::GoodsSearch;
-    if(!context||!context->buildings||(saved.action!=6&&saved.action!=7&&saved.action!=8&&saved.action!=9)||saved.counter<0)return out;
+    if(!context||!context->buildings)return out;
     const auto owner=context->buildings->find(size_t(saved.owner));
-    if(owner==context->buildings->end()||owner->second.alive!=1)return out;
+    if(owner==context->buildings->end())return out;
+    // 4D4047/4D404F set these bytes before 4D4062 checks the owner.
+    // 4D4259 retires the worker immediately, before movement or drawing.
+    if(owner->second.alive!=1){
+        auto f=saved;
+        f.movementMode=3;
+        f.hidden=0;
+        f.alive=2;
+        out.state=f;
+        out.status=OriginalFigureUpdateStatus::Computed;
+        return out;
+    }
+    if((saved.action!=6&&saved.action!=7&&saved.action!=8&&saved.action!=9)||saved.counter<0)return out;
     if(owner->second.type==36){ // 4D40EF: quarrymen use movement mode 11 and image group 4CAC.
         OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
         f.movementMode=11;f.hidden=0;

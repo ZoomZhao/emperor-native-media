@@ -2892,6 +2892,20 @@ void authored(){
             const auto waiting=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);
             need(waiting.state&&waiting.state->counter==5&&waiting.state->movementMode==3&&waiting.state->hidden==0,
                  "iron miner waits at its road while its source-search timer advances");
+            {
+                auto burned=minerContext;
+                burned.buildings->at(9).alive=4;
+                auto walking=miner;
+                walking.action=7;walking.hidden=1;walking.movementMode=11;
+                const auto stopped=originalIronMinerFirstUpdate(walking,{},&burned);
+                need(stopped.state&&stopped.state->alive==2&&stopped.state->movementMode==3&&
+                     stopped.state->hidden==0&&stopped.state->action==walking.action&&
+                     stopped.state->progress==walking.progress&&stopped.state->image==walking.image,
+                     "a miner retires before moving or drawing when its building is lost");
+                burned.buildings->erase(9);
+                need(!originalIronMinerFirstUpdate(walking,{},&burned).state,
+                     "an absent owner entry cannot establish the miner retirement branch");
+            }
             {auto crowded=minerContext;crowded.cellHeads.assign(51984,0);
                 auto other=miner;other.slot=80;other.action=8;other.next=0;
                 crowded.figures[80]=other;crowded.cellHeads[10000-228]=80;
