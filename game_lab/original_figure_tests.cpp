@@ -3253,6 +3253,9 @@ void authored(){
             mode19.buildings->at(7).type=161;
             const auto ruins=originalCanalMode19Classes(mode19);
             need(ruins && ruins->at(base)==2,"type161 ruins take the original mode19 class2 owner branch");
+            mode19.buildings->at(7).type=124;
+            const auto tower=originalCanalMode19Classes(mode19);
+            need(tower && tower->at(base)==4,"inspector towers take the original blocked mode19 owner branch");
             mode19.buildings->at(7).type=58;
             need(!originalCanalMode19Classes(mode19),"uncited building types withhold the mode19 grid");
         }
