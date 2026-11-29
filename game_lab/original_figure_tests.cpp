@@ -1744,6 +1744,14 @@ void authored(){
             reverse.figures[2]=pheasant;reverse.figures[3].type=10;reverse.models=peaceful.models;
             need(originalFigureFollowRoute(pheasant,6,0xc0,&reverse).state.has_value(),
                 "pheasant enters a laborer cell through category6 to1 zero relation");}
+        {auto peaceful=context;auto miner=walker;miner.type=42;peaceful.figures[2]=miner;
+            peaceful.figures[3].type=76;peaceful.figures[3].runtimeClass=OriginalFigureClass::Pheasant;
+            peaceful.models[42]={};peaceful.models[42][0]=1;peaceful.models[76]={};peaceful.models[76][0]=6;
+            need(originalFigureFollowRoute(miner,6,0xc0,&peaceful).state.has_value(),
+                "a category1 miner crosses a category6 pheasant without combat");
+            auto other=context;other.figures[2]=miner;other.figures[3].type=18;other.models[42]=peaceful.models[42];other.models[18]={};other.models[18][0]=1;
+            need(originalFigureFollowRoute(miner,6,0xc0,&other).status==OriginalFigureUpdateStatus::CellCombat,
+                "miner crossing still refuses an unbound special-pair callback");}
         {auto peaceful=context;auto peddler=walker;peddler.type=23;peaceful.figures[2]=peddler;
             peaceful.figures[3].type=25;peaceful.models[23]={};peaceful.models[23][0]=1;peaceful.models[25]={};
             const auto share=originalFigureFollowRoute(peddler,6,0xc0,&peaceful);
@@ -2766,7 +2774,7 @@ void authored(){
         const auto watchWait=originalFigureFirstUpdate(waitingWatch,refs,&context,0xc0);
         need(watchWait.state&&watchWait.state->counter==2&&watchWait.state->hidden==1&&watchWait.state->frame==0,
              "Watchtower walker waits hidden before selecting its road cell");
-        {auto minerArchive=archive;minerArchive.numImages=16;minerArchive.sprites.resize(16);
+        {auto minerArchive=archive;minerArchive.numImages=32;minerArchive.sprites.resize(32);
             for(unsigned n=0;n<0x32;++n)minerArchive.imageIndex[n]=1;
             minerArchive.sprites[0].animationSpriteCount=2;
             std::map<uint32_t,const SG3Archive*> minerRefs{{0x4c30>>9,&minerArchive}};
@@ -2784,7 +2792,15 @@ void authored(){
             minerContext.crtRandom=1;
             const auto working=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);
             need(working.state&&working.state->counter==3&&working.state->frame==0&&working.crtRandomCalls==1,
-                 "working miner advances its animation and consumes the sound variation once");}
+                 "working miner advances its animation and consumes the sound variation once");
+            miner.counter=408;miner.frame=0;minerContext.buildings->at(9).roadX=7;minerContext.buildings->at(9).roadY=8;
+            const auto finished=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);
+            need(finished.state&&finished.state->action==9&&finished.state->destinationX==7&&finished.state->destinationY==8,
+                 "a completed mining shift heads back to its owner's road");
+            miner=*finished.state;miner.direction=8;miner.frame=0;
+            const auto delivered=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);
+            need(delivered.state&&delivered.state->alive==2&&delivered.buildings&&delivered.buildings->at(9).hunterReturnGoods==25,
+                 "an arriving iron miner deposits 25 units before retirement");}
         waitingWatch.counter=1;context.figures[waitingWatch.slot]=waitingWatch;
         need(!originalFigureFirstUpdate(waitingWatch,refs,&context,0xc0).state,"Watchtower road-cell selection remains an explicit boundary");
         {auto roads=context;roads.cropBase=8627;roads.activeSide=84;roads.terrain.assign(51984,0);roads.buildingOwners.assign(51984,0);roads.roadNetworks.assign(51984,0);
@@ -2855,6 +2871,11 @@ void authored(){
         auto removed=*finished.state;context.figures[school.slot]=removed;
         need(originalFigureRemoveArrivedWorker(removed,context)&&!removed.alive&&*context.buildings->at(9).delegatedCount==0,
             "MusicSchool removal decrements its owner count and unlinks before resetting the figure");
+        {auto retire=context;auto miner=school;miner.type=42;miner.owner=9;miner.alive=2;miner.action=9;miner.route=0;miner.home=5;
+            retire.buildings->at(9).type=40;retire.buildings->at(9).delegatedCount=1;retire.buildings->at(9).worker=17;
+            retire.figures[miner.slot]=miner;retire.cellHeads[miner.cell]=uint16_t(miner.slot);
+            need(originalFigureRemoveArrivedWorker(miner,retire)&&!miner.alive&&*retire.buildings->at(9).delegatedCount==0&&retire.buildings->at(9).worker==0,
+                "returning iron miner decrements its owner's active count on removal");}
         auto inspector=school;inspector.type=39;inspector.action=7;inspector.alive=1;inspector.home=0;
         context.buildings->at(9).type=0x7c;context.buildings->at(9).primaryFigure=int16_t(inspector.slot);
         context.models[39]={};context.models[39][15]=30;context.modelSpeeds[39]=6;
@@ -3302,6 +3323,11 @@ void authored(){
             mode19.buildings->at(7).type=40;
             const auto ironworks=originalCanalMode19Classes(mode19);
             need(ironworks && ironworks->at(base)==4,"ironworks take the original blocked mode19 owner branch");
+            for(auto type:{36,54}){
+                mode19.buildings->at(7).type=type;
+                auto occupied=originalCanalMode19Classes(mode19);
+                need(occupied&&occupied->at(base)==4,"stoneworks and warehouse take the class 4 branch");
+            }
             mode19.buildings->at(7).type=58;
             need(!originalCanalMode19Classes(mode19),"uncited building types withhold the mode19 grid");
         }

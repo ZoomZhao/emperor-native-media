@@ -157,10 +157,11 @@ struct OriginalFigurePassability {
     bool fullMovementMasks=false;
 };
 // +CC=416A50 in the individually cited building vtables (SAV_FIGURES).
+// Stoneworks 558F50 installs 7B75E0 with the same road virtuals listed below.
 // Ironworks 5590A0 installs 7B7E24: +B8=413A00, +CC=416A50,
 // +D0=426D80, +E4=416A60, +E8=416A70 and +190=426D30.
 inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
-    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x28:case 0x2b:case 0x35:case 0x36:case 0x3a:
+    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x24:case 0x28:case 0x2b:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x7c:case 0x7e:case 0x7f:
     case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc4:case 0xcf:case 0xd3:case 0xd6:case 0xe7:case 0xe9:return true;
     default:return false;}
@@ -677,7 +678,9 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // Ironworks type40 also reaches 52260E (below the jump
                 // table), is neither a field nor a monument, and its
                 // 7B7E24+CC is the same 416A50 false predicate.
-                if(type==40||type==124){category=4;result[cell]=category;continue;}
+                // Warehouse 54 indexes 52272C[0] directly to 52253A.
+                // Stoneworks 36 reaches the same false +CC as ironworks.
+                if(type==36||type==40||type==54||type==124){category=4;result[cell]=category;continue;}
                 // 52272C indexes type 161 to 522676, which writes class 2.
                 if(type!=83 && type!=94 && type!=161 && type!=233 && type!=2 && type!=3)return std::nullopt;
                 if(type==83 && !b->second.canalConstruction)return std::nullopt;
@@ -904,7 +907,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 if(next.type==23&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
                    model->second[0]==1&&otherModel->second[0]==0)continue;
                 const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
-                    case 28:case 29:case 30:case 34:case 35:case 36:case 39:case 40:case 45:case 47:return true;default:return false;}};
+                    case 28:case 29:case 30:case 34:case 35:case 36:case 39:case 40:case 42:case 45:case 47:return true;default:return false;}};
                 // The same zero relation applies to every ordinary type in
                 // these categories, including canal laborer10. Neither
                 // side has a special-pair callback at 4E5958.
@@ -2234,7 +2237,7 @@ inline std::optional<OriginalIronSource> originalFigureIronSource(
 inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d4010;out.status=OriginalFigureUpdateStatus::GoodsSearch;
-    if(!context||!context->buildings||(saved.action!=6&&saved.action!=7&&saved.action!=8)||saved.counter<0)return out;
+    if(!context||!context->buildings||(saved.action!=6&&saved.action!=7&&saved.action!=8&&saved.action!=9)||saved.counter<0)return out;
     const auto owner=context->buildings->find(size_t(saved.owner));
     if(owner==context->buildings->end()||owner->second.type!=40||owner->second.alive!=1)return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.movementMode=3;f.hidden=0;
@@ -2248,17 +2251,28 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
         const auto group=originalFigureImageGroup(0x4c30,archives);if(!group||group->second->animationSpriteCount<1)return out;
         f.frame=group->second->animationSpriteCount>1?1:0;
     }}else if(f.action==8){
-        f.counter=originalFigureWord(int(f.counter)+1);if(f.counter>408)return out;
+        f.counter=originalFigureWord(int(f.counter)+1);
+        if(f.counter>408){f.action=9;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;}
         if(f.frame==1&&!originalFigureCrtRandomNext(local)){out.status=OriginalFigureUpdateStatus::CrtRandomRequired;return out;}
-        const auto group=originalFigureImageGroup(0x4c32,archives);if(!group||group->second->animationSpriteCount<1)return out;
+        const uint32_t code=f.action==8?0x4c32:0x4c31;
+        const auto group=originalFigureImageGroup(code,archives);if(!group||group->second->animationSpriteCount<1)return out;
         f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
-        if(!originalFigureWriteWalkingImage(f,0x4c32,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        if(!originalFigureWriteWalkingImage(f,code,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;
     }else{
+        if(f.action==9&&f.direction==8){ // 4D4590 returns 25 iron to the owner.
+            if(!local.buildings)return out;auto& building=local.buildings->at(size_t(f.owner));
+            building.hunterReturnGoods=originalFigureWord(int(building.hunterReturnGoods)+25);f.alive=2;
+            const auto group=originalFigureImageGroup(0x4c31,archives);if(!group||group->second->animationSpriteCount<1)return out;
+            f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
+            if(!originalFigureWriteWalkingImage(f,0x4c31,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+            originalFigurePublishWrites(out,f,*context,local);return out;
+        }
+        if(f.action==9&&f.direction>8)return out; // failed route and retry remain separate boundaries
         const auto speed=context->modelSpeeds.find(42);if(speed==context->modelSpeeds.end())return out;
         const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state)return out;
         f=*moved.state;
-        if(f.direction==8){ // 4D4319: no other miner may already be working beside this deposit.
+        if(f.action==7&&f.direction==8){ // 4D4319: no other miner may already be working beside this deposit.
             if(!context->activeSide||!context->cropBase||f.home<0||f.variant<0||
                f.home>=int(*context->activeSide)||f.variant>=int(*context->activeSide)||local.cellHeads.size()!=51984)return out;
             const size_t ore=*context->cropBase+size_t(f.variant)*228+size_t(f.home);
@@ -2272,9 +2286,13 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
             if(!originalFigureWriteWalkingImage(f,0x4c32,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
             originalFigurePublishWrites(out,f,*context,local);return out;
         }
-        if(f.direction>=8)return out; // failed route and retry remain separate boundaries
-        const auto group=originalFigureImageGroup(0x4c30,archives);if(!group||group->second->animationSpriteCount<1)return out;
+        if(f.direction>=8 && f.action!=9)return out; // failed route and retry remain separate boundaries
+        const uint32_t code=f.action==9?0x4c31:0x4c30;
+        const auto group=originalFigureImageGroup(code,archives);if(!group||group->second->animationSpriteCount<1)return out;
         f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
+        if(f.direction>8)return out; // failed return routes still need their retry behavior
+        if(!originalFigureWriteWalkingImage(f,code,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        originalFigurePublishWrites(out,f,*context,local);return out;
     }
     if(!originalFigureWriteWalkingImage(f,0x4c30,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
@@ -3655,17 +3673,17 @@ struct OriginalFigureOrderedPass {
 // releases the route, unlinks and clears target references, then+E8=4C72B0
 // resets represented fields. The inline17C state and priorProgress190 survive.
 inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76)||f.alive!=2||
+    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76)||f.alive!=2||
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant))||f.updateOwner||(f.linkedBuilding&&f.type!=76)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
     if(f.type==10){ // 4D6010 has already cleared the camp link and count.
         if(f.subtype!=102 || f.action!=16 || !context.buildings)return false;
         const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end() || owner->second.type!=233 || !owner->second.canalCampWorkers)return false;
-    }else if(f.type==34||f.type==35||f.type==40){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
-        // 4C8BBD/4C9110 map both 34 and 35 to 4C8BD1: decrement
-        // owner data+5C when nonzero, leaving the primary link intact.
-        if(owner==context.buildings->end()||owner->second.type!=(f.type==34?0xd3:f.type==35?0xd6:0x21)||!owner->second.delegatedCount)return false;
+    }else if(f.type==34||f.type==35||f.type==40||f.type==42){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
+        // 4C8BBD/4C9110 map 34/35 to 4C8BD1 and 40/42 to 4C8C34:
+        // decrement owner data+5C when nonzero, leaving the primary link intact.
+        if(owner==context.buildings->end()||owner->second.type!=(f.type==34?0xd3:f.type==35?0xd6:f.type==42?0x28:0x21)||!owner->second.delegatedCount)return false;
         if(*owner->second.delegatedCount)--*owner->second.delegatedCount;
         if(f.type==40){if(!context.hunterLinks||!context.hunterLinks->count(size_t(f.owner)))return false;
             context.hunterLinks->at(size_t(f.owner)).enabled=*owner->second.delegatedCount;}
@@ -3725,7 +3743,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(f.home)shooter->second.destinationCell&=0xffffu; //runtime+32 is high word of+30 destinationCell.
     }else if(f.owner&&f.type!=13)return false;
     //4C909E tests+64,then addresses the+62 owner (not the home index).
-    if(f.home&&(f.type==76||f.type==11||f.type==13)){ //4C909E:nonzero+64 gates owner+62, including rejected workers.
+    if(f.home&&(f.type==76||f.type==11||f.type==13||f.type==42)){ //4C909E:nonzero+64 gates owner+62, including rejected workers.
         if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end())return false;owner->second.worker=0;
     }else if(f.home&&f.type!=11&&f.type!=54)return false; //worker arrival already cleared its reciprocal home link.

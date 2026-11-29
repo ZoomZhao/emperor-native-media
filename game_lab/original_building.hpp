@@ -656,7 +656,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         }
         //All these separately cited class serializers start with51CE00->
         //51C3A0;the126-byte data payload is contiguous after outer/data1.
-        switch(type){case 33:case 35:case 40:case 43:case 53:case 54:case 58:case 59:
+        switch(type){case 33:case 35:case 36:case 40:case 43:case 53:case 54:case 58:case 59:
         case 62:case 66:case 67:case 71:case 72:case 124:case 126:case 127:
         case 161:case 192:case 193:case 207:case 211:case 214:
             if(data.size()-tail<130||detail::u16(data.data()+tail)!=1||detail::u16(data.data()+tail+2)!=1)return std::nullopt;
@@ -692,20 +692,22 @@ inline std::optional<std::map<size_t,OriginalBuildingProductionInputs>> original
     const std::vector<uint8_t>& data,const OriginalBuildingProfile& profile){
     if(data.size()>8u*1024u*1024u||profile.status!=OriginalBuildingStatus::Complete||profile.parsedRecords!=4000)return std::nullopt;
     std::map<size_t,OriginalBuildingProductionInputs> out;
-    for(const auto& f:profile.footprints){if(f.type!=33&&f.type!=35&&f.type!=40&&f.type!=43)continue;
+    for(const auto& f:profile.footprints){if(f.type!=33&&f.type!=35&&f.type!=36&&f.type!=40&&f.type!=43)continue;
         size_t at=f.recordOffset;if(at>data.size()||data.size()-at<2)return std::nullopt;
         const auto tag=detail::u16(data.data()+at);at+=2;
         if(tag==0xffff){if(data.size()-at<4)return std::nullopt;const size_t n=detail::u16(data.data()+at+2);
             if(n>data.size()-at-4)return std::nullopt;at+=4+n;}
         else if(tag<0x8000)return std::nullopt;
-        const size_t tailBytes=f.type==35||f.type==40?136:134;
+        const size_t tailBytes=f.type==35||f.type==36||f.type==40?136:134;
         if(data.size()-at<182+tailBytes||detail::u16(data.data()+at)!=5||detail::u16(data.data()+at+16)!=f.type||
             detail::u32(data.data()+at+162)!=f.slot)return std::nullopt;
         const auto* p=data.data()+at;const auto* tail=p+182;
         // Hunter5F36E0/Clay5AC400/Kiln5F2850 and Ironworks
-        // share the 51CE00 industry payload in their saved records.
+        // and Stoneworks 557820 share the 51CE00 payload. Stoneworks and
+        // Ironworks both call 5574A0, followed by their final version word.
         // Outer1/data1, industry1, then derived1; Clay adds a final word.
         for(size_t offset:{0u,2u,130u,132u})if(detail::u16(tail+offset)!=1)return std::nullopt;
+        if(f.type==36&&detail::u16(tail+134)!=1)return std::nullopt;
         OriginalBuildingProductionInputs v;v.primaryResource=detail::i16(p+18);v.operational=detail::i16(p+23);
         v.primaryStock=detail::i16(p+58);v.workers=detail::i16(p+62);v.laborDisabled=p[98];
         v.secondaryStock=detail::i16(p+101);v.secondaryResource=detail::i16(p+103);v.enabled=p[129];

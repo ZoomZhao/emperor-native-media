@@ -767,6 +767,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         c.buildings->emplace(slot,f);c.buildingInputs->emplace(slot,i);
         if(production)c.productionInputs->emplace(slot,*production);
         OriginalFigureBuildingLink link;link.type=type;link.alive=3;link.x=x;link.y=y;link.cell=uint32_t(at);link.size=uint8_t(side);
+        if(type==40)link.delegatedCount=0;
         link.outputResource=i.output;
         if(type==2){
             link.accepting=1;link.watchRisk=i.watchRisk;
