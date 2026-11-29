@@ -306,6 +306,13 @@ void combinedAuthored(){
         }
         need(surface.image[10+10*228]==0 && surface.image[22+10*228]==0,
              "phase-zero neighbors retain their ground images");
+        site.canalWork->phaseTwoImageBase=(6u<<14)|100u;
+        for(auto& row:*c.monumentRegistry){row.phase=1;row.stage=row.part==0?1:0;
+            before.buildings->at(row.slot).canalConstruction->phase=1;after.buildings->at(row.slot).canalConstruction->phase=1;}
+        after.buildings->at(3).canalConstruction->phase=2;
+        need(originalCombinedCanalPhaseRedraw(site,before,after)&&c.monumentRegistry->at(2).phase==2&&
+             c.monumentRegistry->front().stage==1&&surface.image[changed]==((6u<<14)|111u),
+             "phase-one completion publishes phase-two art without clearing the root stage");
     }
     {
         std::array<uint8_t,141> tail{};
@@ -321,9 +328,15 @@ void combinedAuthored(){
         const auto durations=originalCanalPhaseZeroDurations("; Phase 0\n{2}(@)\n"+row+"\n"+row+"\n{0}(@)");
         need(durations && *durations==std::array<int,2>{10,4} &&
              !originalCanalPhaseZeroDurations("{2}(@)\n"+row),"phase duration sums each row, halving individual durations for the bonus");
+        const auto secondDuration=originalCanalPhaseDurations("{1}(@)\n"+row+"\n{2}(@)\n"+row+"\n"+row,1);
+        need(secondDuration && *secondDuration==std::array<int,2>{10,4} &&
+             !originalCanalPhaseDurations("{1}(@)\n"+row,1),"the second installed animation phase has its own duration");
         need(originalCanalInitialPlan("<0,0,0,0,1,0,1,>\n<1,0,0,0,1,1,2,>")==2 &&
              !originalCanalInitialPlan("<0,1,0,0,1,0,1,>") && !originalCanalInitialPlan("<0,0,0,0,99999,0,1,>"),
              "only a complete phase-zero ungrouped canal interval enters the waiting queue");
+        need(originalCanalPhaseOnePlan("<0,0,0,0,1,0,1,>\n<1,0,0,0,1,1,2,>",2) &&
+             !originalCanalPhaseOnePlan("<1,0,0,0,2,1,2,>",2),
+             "phase-one work requires the installed ungrouped interval covering all parts");
         auto site=countdown;site.buildings.clear();site.process.wildlifeCounter=30;
         auto& c=*site.buildingContext;c.statistics.emplace();c.statistics->religionBonusEnabled=false;
         c.monumentDefinitions.emplace();(*c.monumentDefinitions)[83]={9,9};
@@ -337,6 +350,30 @@ void combinedAuthored(){
         need(originalCombinedAfterFigures(site,order).empty() && site.canalWork->waitingParts==std::vector<size_t>({1,2}) &&
              site.canalWork->profile.field0x10==2 && site.process.wildlifePeriod==50,
              "due canal scan queues both parts in model order and selects the work period");
+        {auto rollover=site;rollover.canalWork->phaseOnePlan=true;
+            for(auto& row:*rollover.buildingContext->monumentRegistry){row.phase=1;
+                auto& part=rollover.figures.buildings->operator[](row.slot);part.type=83;part.canalPartWorker=0;
+                part.canalConstruction.emplace().phase=1;}
+            auto throughScan=rollover;throughScan.process.wildlifeCounter=50;
+            need(originalCombinedAfterFigures(throughScan,order).empty()&&
+                 throughScan.buildingContext->monumentRegistry->front().stage==1&&
+                 throughScan.canalWork->waitingPhases.at(1)==1,
+                 "normal post-figure scan advances and binds the next canal worker stage");
+            need(originalCombinedCanalAdvanceWorkerStage(rollover)&&rollover.buildingContext->monumentRegistry->front().stage==1&&
+                 rollover.canalWork->waitingParts==std::vector<size_t>({1,2})&&rollover.canalWork->waitingPhases.at(1)==1,
+                 "completed phase-zero parts advance the root and rebuild the installed worker stage");
+            need(originalCombinedCanalWaiting(rollover,*rollover.buildingContext->monumentRegistry),
+                 "phase-one queue admits the same bounded idle worker lifecycle");
+            auto full=site;full.canalWork->phaseOnePlan=true;full.canalWork->plannedParts=33;
+            full.buildingContext->monumentRegistry->clear();full.canalWork->assignedJobs.clear();
+            for(size_t slot=1;slot<=33;++slot){full.buildingContext->monumentRegistry->push_back({slot,83,1,int16_t(slot-1),uint32_t(slot),1,0});
+                auto& part=full.figures.buildings->operator[](slot);part.type=83;part.canalPartWorker=0;part.canalConstruction.emplace().phase=1;}
+            need(originalCombinedCanalAdvanceWorkerStage(full)&&full.canalWork->waitingParts.size()==33&&
+                 full.canalWork->waitingParts.front()==1&&full.canalWork->waitingParts.back()==33&&
+                 full.canalWork->waitingPhases.at(33)==1,"all 33 completed parts enter the next installed worker queue in order");
+            auto invalid=site;invalid.canalWork->phaseOnePlan=true;
+            need(!originalCombinedCanalAdvanceWorkerStage(invalid)&&invalid.buildingContext->monumentRegistry->front().stage==0,
+                 "an incomplete canal cannot publish the next worker stage");}
         site.process.wildlifeCounter=50;c.statistics->religionBonusEnabled=true;c.statistics->religionBonus=3;
         need(originalCombinedAfterFigures(site,order).empty() && site.canalWork->waitingParts==std::vector<size_t>({1,2}) &&
              site.canalWork->profile.field0x10==4,"a repeat scan preserves pending jobs and refreshes the doubled profile");
@@ -1573,6 +1610,12 @@ void authored(){
             const auto selected=originalCanalArrivalSelection(worker,c);
             need(selected&&selected->assignedJob==1&&selected->part==2&&selected->x==44&&selected->y==68,
                  "canal arrival selects the closest job, preserving ordered ties and the dispatch job");
+            {auto stageOne=c;for(auto& part:*stageOne.buildings)part.second.canalConstruction->phase=1;
+                const auto secondStage=originalCanalArrivalSelection(worker,stageOne);
+                need(secondStage&&secondStage->assignedJob==1&&secondStage->part==2,
+                     "phase-one worker selects from the current-phase job list");
+                stageOne.buildings->at(2).canalConstruction->phase=2;
+                need(!originalCanalArrivalSelection(worker,stageOne),"completed phase-two parts cannot remain in the phase-one queue");}
             c.canalAssignedJobs->emplace(3,21);
             auto other=worker;other.slot=21;other.delivery=3;c.figures.emplace(other.slot,other);
             const auto two=originalCanalArrivalSelection(worker,c);
@@ -1671,6 +1714,15 @@ void authored(){
             const auto finished=originalFigureFirstUpdate(working,supplied,ctx.get());
             need(finished.state && finished.state->action==15 && finished.state->delivery==3 && finished.buildings->at(8).canalConstruction->phase==1 &&
                  finished.buildings->at(8).canalPartWorker==0,"zero reset fields admit the phase completion and return route");
+            part.canalConstruction->phase=1;
+            ctx->canalWorkPhase=1;
+            const auto phaseOneFinished=originalFigureFirstUpdate(working,supplied,ctx.get());
+            need(phaseOneFinished.state&&phaseOneFinished.state->action==15&&
+                 phaseOneFinished.buildings->at(8).canalConstruction->phase==2&&
+                 phaseOneFinished.buildings->at(8).canalPartWorker==0,
+                 "phase-one canal worker completes into phase two with the same transactional return");
+            part.canalConstruction->phase=0;
+            ctx->canalWorkPhase=0;
             ctx->canalAssignedJobs=std::map<size_t,size_t>{{8,worker.slot+1},{9,worker.slot+2}};
             const auto independentFinish=originalFigureFirstUpdate(working,supplied,ctx.get());
             need(independentFinish.state && independentFinish.state->action==15 && independentFinish.state->delivery==3 &&

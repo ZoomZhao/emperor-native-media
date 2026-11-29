@@ -366,7 +366,8 @@ struct OriginalFigureUpdateFields {
     //Present/nullopt means a complete scan found no exit; absent key is unknown.
     std::map<size_t,std::optional<std::pair<int16_t,int16_t>>> workerRoadExits;
     std::optional<std::array<int16_t,4>> migrationRoadEndpoints; //C5CDFC..CE02,serialized Scenario6
-    std::optional<int> canalWorkDuration; // current phase-zero animation, including the 564E80 modifier
+    std::optional<int> canalWorkDuration; // current stage animation, including the 564E80 modifier
+    int canalWorkPhase=0; // current installed worker stage; strict default is phase zero.
     // Process-only manager state, copied into each transactional figure pass.
     std::optional<std::vector<size_t>> canalWaitingParts;
     std::optional<std::map<size_t,size_t>> canalAssignedJobs;
@@ -2059,6 +2060,10 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
     const auto assignment=c.canalAssignedJobs->find(size_t(worker.delivery));
     if(assignment==c.canalAssignedJobs->end() || assignment->second!=worker.slot ||
        std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),assignment->first)==c.canalWaitingParts->end())return std::nullopt;
+    const auto jobPart=c.buildings->find(assignment->first);
+    if(jobPart==c.buildings->end()||!jobPart->second.canalConstruction)return std::nullopt;
+    const int targetPhase=jobPart->second.canalConstruction->phase;
+    if(targetPhase<0||targetPhase>1)return std::nullopt;
     std::set<size_t> linkedWorkers{worker.slot};
     for(const auto& other:*c.canalAssignedJobs){
         if(other.first==assignment->first)continue;
@@ -2084,7 +2089,7 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
             const size_t active=size_t(figure->second.delivery);const auto part=c.buildings->find(active);
             if(figure->second.owner!=worker.owner || part==c.buildings->end() || part->second.type!=83 ||
                (part->second.alive!=1 && part->second.alive!=3) || !part->second.canalConstruction ||
-               part->second.canalConstruction->phase!=0 || part->second.canalPartWorker!=int32_t(0) ||
+               part->second.canalConstruction->phase!=targetPhase || part->second.canalPartWorker!=int32_t(0) ||
                std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),active)!=c.canalWaitingParts->end() ||
                !c.services || figure->second.route<=0 || figure->second.route>=1000 ||
                c.services->routeOwners[size_t(figure->second.route)]!=int(figure->second.slot) ||
@@ -2093,7 +2098,7 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
             const size_t active=size_t(figure->second.delivery);
             const auto part=c.buildings->find(active);
             if(part==c.buildings->end() || part->second.type!=83 || (part->second.alive!=1 && part->second.alive!=3) || !part->second.canalConstruction ||
-               part->second.canalConstruction->phase!=0 || part->second.canalPartWorker!=int32_t(other.second) ||
+               part->second.canalConstruction->phase!=targetPhase || part->second.canalPartWorker!=int32_t(other.second) ||
                std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),active)!=c.canalWaitingParts->end())return std::nullopt;
         }else if(figure->second.action==15){
             const auto root=c.canalCompletionRoots.find(figure->second.slot);
@@ -2115,7 +2120,7 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
         const auto part=c.buildings->find(slot);
         if(part==c.buildings->end() || part->second.type!=83 ||
            (part->second.alive!=1 && part->second.alive!=3) || !part->second.canalConstruction ||
-           part->second.canalConstruction->phase!=0)return std::nullopt;
+           part->second.canalConstruction->phase!=targetPhase)return std::nullopt;
         const int64_t dx=int64_t(worker.x)-part->second.x,dy=int64_t(worker.y)-part->second.y;
         const int64_t distance=dx*dx+dy*dy;
         if(distance<bestDistance){bestDistance=distance;best=OriginalCanalArrivalSelection{
@@ -2151,7 +2156,7 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
            part->second.canalPartWorker!=int32_t(f.slot) || !context->canalWorkDuration)return out;
         auto& work=*part->second.canalConstruction;
         const int duration=*context->canalWorkDuration;
-        if(work.phase!=0 || duration<=0 || work.workTicks<0 || work.workTicks>=duration ||
+        if((work.phase!=0 && work.phase!=1) || work.phase!=context->canalWorkPhase || duration<=0 || work.workTicks<0 || work.workTicks>=duration ||
            work.animationTick<0 || work.animationTick>=duration)return out;
         f.drawClass=1;f.hidden=1;
         if(++work.animationTick==duration)work.animationTick=0;
@@ -2163,7 +2168,7 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
                !root->second || root->second>INT16_MAX)return out;
             // The remaining 571090 reset fields were guarded as zero at load;
             // nonzero inputs keep the transactional refusal.
-            work.phase=1;work.animationTick=work.workTicks=0;part->second.canalPartWorker=0;
+            ++work.phase;work.animationTick=work.workTicks=0;part->second.canalPartWorker=0;
             if(f.route>0 && f.route<1000 && local.services->routeOwners[f.route]==int(f.slot))
                 local.services->routeOwners[f.route]=0;
             f.delivery=int16_t(root->second);f.destinationX=road->second.first;f.destinationY=road->second.second;

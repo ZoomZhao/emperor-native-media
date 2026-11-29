@@ -86,10 +86,22 @@ inline std::optional<size_t> originalCanalInitialPlan(const std::string& text){
     }
     return count;
 }
+inline bool originalCanalPhaseOnePlan(const std::string& text,size_t count){
+    if(!count || count>4000)return false;const auto end=std::min(text.size(),text.find('\0'));bool found=false;
+    for(size_t at=0;at<end;){const auto open=text.find('<',at);if(open>=end)break;
+        const auto close=text.find('>',open+1);if(close>=end||close-open>256)return false;
+        std::istringstream row(text.substr(open+1,close-open-1));std::array<int,7> fields{};
+        for(auto& value:fields){char comma;if(!(row>>value>>comma)||comma!=','||value<INT16_MIN||value>INT16_MAX)return false;}
+        char extra;if(row>>extra)return false;
+        if(fields[0]==1){if(found||fields[1]!=0||fields[2]!=0||fields[3]!=0||fields[4]!=int(count-1)||fields[5]!=1||fields[6]!=2)return false;found=true;}
+        at=close+1;
+    }return found;
+}
 
 // 448AC0 sums the duration at +44 in each 22-integer animation row.
-inline std::optional<std::array<int,2>> originalCanalPhaseZeroDurations(const std::string& text){
-    std::istringstream file(text);std::string line;int remaining=-1;
+inline std::optional<std::array<int,2>> originalCanalPhaseDurations(const std::string& text,int phase){
+    if(phase<0||phase>1)return std::nullopt;
+    std::istringstream file(text);std::string line;int remaining=-1,current=-1;
     std::array<int,2> total{};
     while(std::getline(file,line)){
         line=line.substr(0,line.find(';'));
@@ -101,21 +113,23 @@ inline std::optional<std::array<int,2>> originalCanalPhaseZeroDurations(const st
         if(remaining<0){
             char extra;
             if(!(row>>remaining) || remaining<1 || remaining>4000 || (row>>extra))return std::nullopt;
+            ++current;
             continue;
         }
         for(int i=0;i<22;++i){
             int value;char comma;
             if(!(row>>value) || (i<21 && (!(row>>comma) || comma!=',')))return std::nullopt;
-            if(i==17){
+            if(i==17 && current==phase){
                 if(value<=0 || value>INT32_MAX-total[0])return std::nullopt;
                 total[0]+=value;total[1]+=value/2;
             }
         }
         char extra;if(row>>extra)return std::nullopt;
-        if(--remaining==0)return total;
+        if(--remaining==0){if(current==phase)return total;remaining=-1;}
     }
     return std::nullopt;
 }
+inline std::optional<std::array<int,2>> originalCanalPhaseZeroDurations(const std::string& text){return originalCanalPhaseDurations(text,0);}
 
 // For phase-zero SB_CANAL, 579960 returns worker type 10 and 5799B0
 // supplies action 102 with zero material. Every +50 queue entry has those
@@ -123,6 +137,9 @@ inline std::optional<std::array<int,2>> originalCanalPhaseZeroDurations(const st
 struct OriginalCanalWork {
     size_t plannedParts=0;
     std::optional<std::array<int,2>> phaseZeroDurations;
+    std::optional<std::array<int,2>> phaseOneDurations;
+    bool phaseOnePlan=false; // installed [1,2) interval, not an inferred stage.
+    bool phaseOneWorkerStage=false; // normalized validation only; process state.
     OriginalPostFigureRecordScalars profile;
     std::vector<size_t> waitingParts;
     std::map<size_t,int> waitingPhases; // 56BCD3 distinguishes a part's phase when rebuilding jobs.
@@ -130,6 +147,7 @@ struct OriginalCanalWork {
     // tracks the active assignment separately. Populated by this dispatch.
     std::map<size_t,size_t> assignedJobs;
     std::optional<uint32_t> isolatedPhaseOneImage;
+    std::optional<uint32_t> phaseTwoImageBase;
     unsigned redraws=0;
 };
 struct OriginalCombinedState {
@@ -617,7 +635,7 @@ inline bool originalCombinedCanalPhaseRedraw(OriginalCombinedState& city,
            !old->second.canalConstruction || !now->second.canalConstruction)continue;
         const int phase=now->second.canalConstruction->phase;
         if(old->second.canalConstruction->phase==phase)continue;
-        if(changed || row.type!=83 || row.phase!=0 || phase!=1)return false;
+        if(changed || row.type!=83 || row.phase<0 || row.phase>1 || phase!=row.phase+1)return false;
         changed=row.slot;
     }
     if(!changed)return true;
@@ -639,8 +657,9 @@ inline bool originalCombinedCanalPhaseRedraw(OriginalCombinedState& city,
         const auto current=after.buildings->find(row.slot);
         if(current==after.buildings->end() || !current->second.canalConstruction)return false;
         if(current->second.canalConstruction->phase==0)continue;
-        if(current->second.canalConstruction->phase!=1)return false;
-        const bool vertical=row.orientation!=0;int positive=-1,negative=-1;
+        const int phase=current->second.canalConstruction->phase;
+        if(phase!=1&&phase!=2)return false;
+        const bool vertical=row.orientation!=0;int positive=phase,negative=phase;bool havePositive=false,haveNegative=false;
         for(const auto& neighbor:*c.monumentRegistry){
             const auto b=city.buildings.find(neighbor.slot);if(b==city.buildings.end())return false;
             const auto& n=b->second.state.building;
@@ -650,13 +669,23 @@ inline bool originalCombinedCanalPhaseRedraw(OriginalCombinedState& city,
             if(!pos && !neg)continue;
             const auto link=after.buildings->find(neighbor.slot);
             if(link==after.buildings->end() || !link->second.canalConstruction)return false;
-            int& target=pos?positive:negative;if(target!=-1)return false;target=link->second.canalConstruction->phase;
+            int& target=pos?positive:negative;bool& seen=pos?havePositive:haveNegative;
+            if(seen)return false;seen=true;target=link->second.canalConstruction->phase;
         }
         const size_t origin=size_t(*after.cropBase)+size_t(f.y)*228+f.x;
         if(origin>=51984 || origin%228+f.size>228 || origin+size_t(f.size-1)*228+f.size>51984)return false;
-        const auto variant=originalCanalPhaseOneVariant(positive,negative,vertical,surface.randomByte[origin]);
+        // HYPOTHESIS(canal-second-phase-redraw): 578C90 uses the same
+        // relative-neighbor table for phase 2, with installed group C09.
+        if(phase==1){if(positive<0||negative<0||positive>2||negative>2)return false;
+            positive=std::min(positive,1);negative=std::min(negative,1);}
+        else {if(positive<1||negative<1||positive>2||negative>2||!city.canalWork->phaseTwoImageBase)return false;
+            --positive;--negative;}
+        auto variant=originalCanalPhaseOneVariant(positive,negative,vertical,surface.randomByte[origin]);
         if(!variant)return false;
-        stamps.push_back({origin,f.size,*city.canalWork->isolatedPhaseOneImage-10+*variant});
+        if(phase==2&&!*variant)return false; // 578E85 returns zero, not a group-relative image.
+        if(phase==2&&*variant==10&&!vertical)*variant=11;
+        const uint32_t base=phase==1?*city.canalWork->isolatedPhaseOneImage-10:*city.canalWork->phaseTwoImageBase;
+        stamps.push_back({origin,f.size,base+*variant});
     }
     if(stamps.empty())return false;
     for(const auto& stamp:stamps)for(unsigned y=0;y<stamp.size;++y)for(unsigned x=0;x<stamp.size;++x){
@@ -665,7 +694,7 @@ inline bool originalCombinedCanalPhaseRedraw(OriginalCombinedState& city,
         surface.draw[cell]=uint8_t(x+8*y+(x==0&&y==stamp.size-1?0x40:0));
         if(c.irrigation)c.irrigation->image[cell]=stamp.image;
     }
-    for(auto& row:*c.monumentRegistry)if(row.slot==*changed){row.phase=1;row.stage=0;break;}
+    for(auto& row:*c.monumentRegistry)if(row.slot==*changed){++row.phase;break;}
     ++city.canalWork->redraws;
     return true;
 }
@@ -788,11 +817,13 @@ inline std::optional<uint32_t> originalCombinedTrackedCanal(const OriginalCombin
     if(parts.empty() || parts.size()!=city.canalWork->plannedParts ||
        defs==city.buildingContext->monumentDefinitions->end() || defs->second.size()!=parts.size())return std::nullopt;
     const size_t main=parts.front().slot;if(!main || main>=4000 || parts.size()>4000-main)return std::nullopt;
+    const int stage=parts.front().stage;
+    if(stage<0||stage>1||(stage==1&&!city.canalWork->phaseOnePlan))return std::nullopt;
     for(size_t i=0;i<parts.size();++i){
         const auto& part=parts[i];const auto b=city.buildings.find(part.slot);
         const auto f=city.figures.buildings->find(part.slot);
         if(defs->second[i]!=9 || part.type!=83 || part.slot!=main+i || part.part!=int(i) ||
-           part.identity!=part.slot || part.phase<0 || part.phase>1 || part.stage!=0 ||
+           part.identity!=part.slot || part.phase<stage || part.phase>stage+1 || part.stage!=(i==0?stage:0) ||
            b==city.buildings.end() || b->second.state.building.type!=83 ||
            b->second.state.inputs.identity!=part.slot || b->second.state.inputs.model!=int(i) ||
            (b->second.state.inputs.alive!=1 && b->second.state.inputs.alive!=3) ||
@@ -1261,6 +1292,24 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts,bool allowEligible){
     if(!city.canalWork || !city.buildingContext || parts.empty() ||
        city.canalWork->plannedParts!=parts.size())return false;
+    if(parts.front().stage==1){
+        // HYPOTHESIS(canal-second-worker-stage): the installed [1,2) worker
+        // jobs use the same 56D8A0 lifecycle as the validated [0,1) jobs.
+        // Normalize only this bounded all-parts stage for the existing checks.
+        if(!city.canalWork->phaseOnePlan||!city.figures.buildings)return false;
+        auto normalized=city;auto rows=parts;
+        normalized.canalWork->phaseOneWorkerStage=true;
+        for(size_t i=0;i<rows.size();++i){auto& row=rows[i];
+            if(row.phase<1||row.phase>2||row.stage!=(i==0?1:0))return false;
+            --row.phase;row.stage=0;
+            auto link=normalized.figures.buildings->find(row.slot);
+            if(link==normalized.figures.buildings->end()||!link->second.canalConstruction)return false;
+            --link->second.canalConstruction->phase;
+        }
+        for(auto& job:normalized.canalWork->waitingPhases){if(job.second!=1)return false;--job.second;}
+        normalized.buildingContext->monumentRegistry=rows;
+        return originalCombinedCanalWaiting(normalized,rows,allowEligible);
+    }
     const auto& context=*city.buildingContext;
     if(!context.monumentDefinitions || !context.statistics ||
        !context.statistics->religionBonusEnabled ||
@@ -1285,7 +1334,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     for(const auto& assignment:city.canalWork->assignedJobs){
         const auto worker=city.figures.figures.find(assignment.second);
         if(worker!=city.figures.figures.end() && worker->second.alive==1 &&
-           (worker->second.action==14 || (!phaseOneParts.empty() && worker->second.action==13)))
+           (worker->second.action==14 || ((!phaseOneParts.empty()||city.canalWork->phaseOneWorkerStage) && worker->second.action==13)))
             activeParts.insert(size_t(worker->second.delivery));
     }
     for(const auto& entry:city.figures.figures){
@@ -1294,7 +1343,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
            (worker.action!=13 && worker.action!=14))continue;
         // HYPOTHESIS(canal-live-job-lifecycle): a replaced job can leave
         // its former worker on a claimed part before the first completion.
-        if(!phaseOneParts.empty() || (worker.action==14 && !activeParts.count(size_t(worker.delivery)) &&
+        if(!phaseOneParts.empty() || city.canalWork->phaseOneWorkerStage || (worker.action==14 && !activeParts.count(size_t(worker.delivery)) &&
            originalCanalActiveRetiredJob(city,worker,true)))activeParts.insert(size_t(worker.delivery));
     }
     if(!phaseOneParts.empty() && ((!city.canalWork->assignedJobs.empty() && waiting.empty()) ||
@@ -1368,10 +1417,10 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
         if(!figure.alive)continue;
         if(figure.type>=80 && figure.type<=82)return false;
         if(figure.type!=10)continue;
-        if(!phaseOneParts.empty() && ++laborers>3)return false;
+        if((!phaseOneParts.empty()||city.canalWork->phaseOneWorkerStage) && ++laborers>3)return false;
         const auto assignment=std::find_if(city.canalWork->assignedJobs.begin(),city.canalWork->assignedJobs.end(),
             [&](const auto& item){return item.second==figure.slot;});
-        if((figure.action==15 || figure.action==16) && !phaseOneParts.empty()){
+        if((figure.action==15 || figure.action==16) && (!phaseOneParts.empty()||city.canalWork->phaseOneWorkerStage)){
             const auto camp=city.buildings.find(size_t(figure.owner));
             if(figure.alive!=1 || figure.subtype!=102 || figure.delivery<=0 ||
                (figure.action==16 && figure.delivery!=figure.owner) || camp==city.buildings.end() ||
@@ -1379,7 +1428,10 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             if(assignment==city.canalWork->assignedJobs.end()){
                 // HYPOTHESIS(canal-returning-worker-redispatch): job1's link
                 // may be overwritten while its former worker still returns.
-                if(!unlinkedReloadReturn(figure) && !originalCanalActiveRetiredJob(city,figure,true) &&
+                const bool stageReturn=city.canalWork->phaseOneWorkerStage && figure.route>0 && figure.route<1000 &&
+                    city.figures.services && city.figures.services->routeOwners[size_t(figure.route)]==int(figure.slot) &&
+                    (figure.action==16 || originalCombinedCanalRoot(city,size_t(figure.delivery))==size_t(figure.delivery));
+                if(!stageReturn && !unlinkedReloadReturn(figure) && !originalCanalActiveRetiredJob(city,figure,true) &&
                    (figure.action!=16 || *camp->second.state.inputs.supplierStatus!=2 ||
                    city.canalWork->assignedJobs.size()!=1 ||
                    camp->second.state.inputs.primaryFigure!=int(city.canalWork->assignedJobs.begin()->second)))return false;
@@ -1389,7 +1441,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             if(++returning>3)return false;
             continue;
         }
-        if((figure.action==12 || (figure.action==13 && phaseOneParts.empty())) && assignment!=city.canalWork->assignedJobs.end()){
+        if((figure.action==12 || (figure.action==13 && phaseOneParts.empty()&&!city.canalWork->phaseOneWorkerStage)) && assignment!=city.canalWork->assignedJobs.end()){
             const auto camp=city.buildings.find(size_t(figure.owner));
             if(figure.alive!=1 || figure.subtype!=102 || camp==city.buildings.end() ||
                (!phaseOneParts.empty() && figure.action!=12) ||
@@ -1397,10 +1449,10 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
                std::find(waiting.begin(),waiting.end(),assignment->first)==waiting.end() ||
                camp->second.state.building.type!=233 ||
                camp->second.state.inputs.supplierStatus.value_or(0)<=0)return false;
-            if(!phaseOneParts.empty() && ++approaching>3)return false;
+            if((!phaseOneParts.empty()||city.canalWork->phaseOneWorkerStage) && ++approaching>3)return false;
             continue;
         }
-        if(!phaseOneParts.empty()){
+        if(!phaseOneParts.empty()||city.canalWork->phaseOneWorkerStage){
             // HYPOTHESIS(canal-mixed-worker-scan): after 56DB50 removes a
             // selected part from the pending queue, its job link remains
             // while this worker walks to or works on that distinct part.
@@ -1428,7 +1480,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
            part->second.canalPartWorker!=int32_t(figure.slot) || camp==city.buildings.end() ||
            camp->second.state.building.type!=233 || camp->second.state.inputs.supplierStatus.value_or(0)<=0)return false;
     }
-    if(!phaseOneParts.empty()){
+    if(!phaseOneParts.empty()||city.canalWork->phaseOneWorkerStage){
         // HYPOTHESIS(canal-live-job-lifecycle): +50 references survive until
         // reused, independently of work parts, return routes and camp primary.
         // Validate each relationship and the camp count, not worker ordering.
@@ -1446,7 +1498,9 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             if(f.alive!=1 || f.type!=10)continue;
             if(f.owner<=0 || (campId && campId!=size_t(f.owner)))return false;
             campId=size_t(f.owner);++live;
-            if(!linked.count(slot) && !unlinkedReloadReturn(f) && !originalCanalActiveRetiredJob(city,f,true)){
+            const bool stageReturn=city.canalWork->phaseOneWorkerStage && (f.action==15||f.action==16) && f.route>0 && f.route<1000 &&
+                city.figures.services && city.figures.services->routeOwners[size_t(f.route)]==int(f.slot);
+            if(!linked.count(slot) && !stageReturn && !unlinkedReloadReturn(f) && !originalCanalActiveRetiredJob(city,f,true)){
                 const auto camp=city.buildings.find(campId);
                 if(f.action!=16 || f.delivery!=f.owner || camp==city.buildings.end() ||
                    camp->second.state.inputs.supplierStatus.value_or(0)!=2 || city.canalWork->assignedJobs.size()!=1 ||
@@ -1497,10 +1551,12 @@ inline std::optional<std::pair<int16_t,int16_t>> originalCombinedCanalCompletion
 // 56D170 walks the ordered +50 queue and skips jobs already present in
 // +60. Action-12 workers represent that admitted travel queue here.
 inline std::optional<size_t> originalCombinedCanalDispatchJob(const OriginalCombinedState& city){
-    if(!city.canalWork)return std::nullopt;
+    if(!city.canalWork||!city.buildingContext||!city.buildingContext->monumentRegistry||city.buildingContext->monumentRegistry->empty())return std::nullopt;
+    const int stage=city.buildingContext->monumentRegistry->front().stage;
+    if(stage<0||stage>1)return std::nullopt;
     for(size_t job:city.canalWork->waitingParts){
         const auto phase=city.canalWork->waitingPhases.find(job);
-        if(phase==city.canalWork->waitingPhases.end()||phase->second!=0)return std::nullopt;
+        if(phase==city.canalWork->waitingPhases.end()||phase->second!=stage)return std::nullopt;
         bool traveling=false;
         for(const auto& entry:city.figures.figures){const auto& worker=entry.second;
             if(worker.alive==1&&worker.type==10&&worker.action==12&&size_t(worker.delivery)==job){
@@ -1592,6 +1648,32 @@ inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
     ++f.allocationCount;++f.buildingAllocationCount;f.primaryImageInputs.erase(slot);
     return true;
 }
+// HYPOTHESIS(canal-worker-stage-rollover): 56B920 accepts the installed
+// [0,1) interval when every part reaches 1; 56CD18 advances the root stage.
+// Retiring +50 associations are rebuilt as phase-one jobs. Live work or an
+// unsupported worker shape refuses before changing either stage or queue.
+inline bool originalCombinedCanalAdvanceWorkerStage(OriginalCombinedState& city){
+    if(!city.canalWork||!city.canalWork->phaseOnePlan||!city.buildingContext||
+       !city.buildingContext->monumentRegistry||!city.figures.buildings)return false;
+    auto& rows=*city.buildingContext->monumentRegistry;auto& work=*city.canalWork;
+    if(rows.empty()||rows.size()!=work.plannedParts||rows.front().stage!=0)return false;
+    for(size_t i=0;i<rows.size();++i){const auto& row=rows[i];const auto b=city.figures.buildings->find(row.slot);
+        if(row.type!=83||row.slot!=rows.front().slot+i||row.part!=int(i)||row.stage!=0||row.phase!=1||
+           b==city.figures.buildings->end()||!b->second.canalConstruction||b->second.canalConstruction->phase!=1||
+           !b->second.canalPartWorker||*b->second.canalPartWorker!=0)return false;}
+    for(const auto& entry:city.figures.figures){const auto& f=entry.second;
+        if(f.alive!=1||f.type!=10)continue;
+        if(f.subtype!=102||(f.action!=15&&f.action!=16)||f.owner<=0||!city.figures.services||f.route<=0||f.route>=1000||
+           city.figures.services->routeOwners[size_t(f.route)]!=int(f.slot))return false;}
+    for(const auto& association:work.assignedJobs){const auto f=city.figures.figures.find(association.second);
+        if(f==city.figures.figures.end()||!association.second)return false;
+        if(f->second.alive==1){if(f->second.type!=10||f->second.subtype!=102||(f->second.action!=15&&f->second.action!=16))return false;}
+        else if(f->second.alive!=0||f->second.type!=0||f->second.action!=0||
+                std::count(city.figures.freeSlots.begin(),city.figures.freeSlots.end(),association.second)!=1)return false;}
+    rows.front().stage=1;work.waitingParts.clear();work.waitingPhases.clear();work.assignedJobs.clear();
+    for(const auto& row:rows){work.waitingParts.push_back(row.slot);work.waitingPhases.emplace(row.slot,1);}
+    return true;
+}
 inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std::vector<uint32_t>& order){
     auto& p=city.process;p.randomHistory=city.figures.services->randomHistory;
     order.push_back(0x564b50);
@@ -1628,6 +1710,9 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
             records.push_back({type,static_cast<int32_t>(parts.size())});
     }
     bool dispatchFailed=false;
+    if(due&&monuments&&!monuments->empty()&&monuments->front().stage==0&&
+       std::all_of(monuments->begin(),monuments->end(),[](const auto& p){return p.type==83&&p.phase==1;}))
+        if(!originalCombinedCanalAdvanceWorkerStage(city))return "canal_worker_stage_rollover_inputs";
     if(due && monuments && originalCombinedCanalWaiting(city,*monuments,true)){
         auto& work=*city.canalWork;
         const bool waitingOnly=originalCombinedCanalWaiting(city,*monuments);
@@ -1643,13 +1728,14 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
                 const OriginalFigure* active=nullptr;
                 for(const auto& e:city.figures.figures)if(e.second.alive==1 && e.second.type==10 && e.second.action==14){
                     if(active){dispatchFailed=true;return;}active=&e.second;}
-                for(const auto& part:*monuments)if(part.phase==0 && (!active || part.slot!=size_t(active->delivery)))work->waitingParts.push_back(part.slot);
+                const int stage=monuments->front().stage;
+                for(const auto& part:*monuments)if(part.phase==stage && (!active || part.slot!=size_t(active->delivery)))work->waitingParts.push_back(part.slot);
                 if(active){if(work->waitingParts.empty() || monuments->front().slot==size_t(active->delivery)){dispatchFailed=true;return;}
                     work->assignedJobs.emplace(work->waitingParts.front(),active->slot);}
             }
             // 56C98E..9AC admits only phases in the active stage's [lo,hi)
-            // interval. originalCanalInitialPlan established [0,1) for this
-            // stage, so a completed phase-zero part does not acquire a job yet.
+            // interval. Both supported worker stages use the corresponding
+            // one-phase interval from the installed plan.
             work->waitingPhases.clear();
             for(size_t slot:work->waitingParts){const auto part=std::find_if(monuments->begin(),monuments->end(),
                 [&](const auto& row){return row.slot==slot;});
@@ -1828,8 +1914,12 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 if(city->canalWork && city->canalWork->phaseZeroDurations){
                     const auto& stats=city->buildingContext->statistics;
                     city->figures.canalWorkDuration.reset();
-                    if(stats && stats->religionBonusEnabled && (!*stats->religionBonusEnabled || stats->religionBonus))
-                        city->figures.canalWorkDuration=city->canalWork->phaseZeroDurations->at(
+                    const auto& rows=city->buildingContext->monumentRegistry;
+                    const bool second=rows&&!rows->empty()&&rows->front().stage==1;
+                    city->figures.canalWorkPhase=second?1:0;
+                    const auto& durations=second?city->canalWork->phaseOneDurations:city->canalWork->phaseZeroDurations;
+                    if(durations && stats && stats->religionBonusEnabled && (!*stats->religionBonusEnabled || stats->religionBonus))
+                        city->figures.canalWorkDuration=durations->at(
                             *stats->religionBonusEnabled && *stats->religionBonus==3);
                 }
                 if(city->canalWork){

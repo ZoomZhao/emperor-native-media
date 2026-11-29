@@ -44,6 +44,8 @@ void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,con
     for(const auto& entry:profile.liveTypeCounts)
         if(!originalCanalWaitingBuildingType(entry.first))return;
     city.canalWork.emplace().plannedParts=*canalParts;
+    if(const auto plan=readMonumentSubs(root,"Mon_Grand_Canal_subs.txt"))
+        city.canalWork->phaseOnePlan=originalCanalPhaseOnePlan(*plan,*canalParts);
     // 578C90 selects the Grand Canal phase-one group. Resolve its physical
     // record from the installed archive rather than a saved image word.
     const auto canal=loadSG3(root.resolve("DATA/China_Mon_Grand_Canal.sg3"));
@@ -51,10 +53,15 @@ void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,con
         const size_t base=canal.imageIndex[1];
         if(base>=201 && base+10<=canal.sprites.size())
             city.canalWork->isolatedPhaseOneImage=(6u<<14)|uint32_t(base+10-201);
+        const size_t phaseTwo=canal.imageIndex[9];
+        if(phaseTwo>=201 && phaseTwo+11<=canal.sprites.size())
+            city.canalWork->phaseTwoImageBase=(6u<<14)|uint32_t(phaseTwo-201);
     }
     std::vector<uint8_t> script;
-    if(detail::readFile(root.resolve("Model/SB_CANAL.txt"),1048576,script))
+    if(detail::readFile(root.resolve("Model/SB_CANAL.txt"),1048576,script)){
         city.canalWork->phaseZeroDurations=originalCanalPhaseZeroDurations(std::string(script.begin(),script.end()));
+        city.canalWork->phaseOneDurations=originalCanalPhaseDurations(std::string(script.begin(),script.end()),1);
+    }
 }
 bool normalizeVacantHouses(OriginalCombinedState& combined,OriginalFigureUpdateContext& initial,
     OriginalBuildingScene& scene,std::vector<size_t>& slots){
