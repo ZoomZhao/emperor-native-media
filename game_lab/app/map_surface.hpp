@@ -57,6 +57,10 @@ struct AppCampaignCityView {
     const OriginalBuildingProfile& buildings;
 };
 
+struct AppIronworksInspection {
+    int workers, capacity, ore, finishedIron, roadAccess;
+};
+
 struct AppCityTimelineStep {
     bool complete=false;
     unsigned updates=0;
@@ -110,6 +114,7 @@ public:
     void setCityPublicationProbe(std::function<void(const char*)> p){publicationProbe_=std::move(p);}
     bool placeInspectorTower(uint16_t x,uint16_t y);
     bool placeStoneworks(uint16_t x,uint16_t y);
+    std::optional<AppIronworksInspection> inspectIronworks(int x,int y);
     bool placeIronworks(uint16_t x,uint16_t y);
     bool placeWarehouse(uint16_t x,uint16_t y);
     std::optional<int32_t> adjustCityWages(int direction);

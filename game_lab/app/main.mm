@@ -157,10 +157,11 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 
 @interface OriginalCityMapView : NSImageView
 @property(nonatomic,readonly) NSPoint clickedPoint;
+@property(nonatomic) SEL inspectionAction;
 @end
 
 @implementation OriginalCityMapView {
-    BOOL _pressed;
+    BOOL _pressed, _rightPressed;
 }
 - (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event;return YES; }
 - (void)mouseDown:(NSEvent*)event {
@@ -171,6 +172,15 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     BOOL inside=_pressed && NSPointInRect(_clickedPoint,self.bounds);
     _pressed=NO;
     if(inside)[self sendAction:self.action to:self.target];
+}
+- (void)rightMouseDown:(NSEvent*)event {
+    _rightPressed=NSPointInRect([self convertPoint:event.locationInWindow fromView:nil],self.bounds);
+}
+- (void)rightMouseUp:(NSEvent*)event {
+    _clickedPoint=[self convertPoint:event.locationInWindow fromView:nil];
+    const BOOL inside=_rightPressed && NSPointInRect(_clickedPoint,self.bounds);
+    _rightPressed=NO;
+    if(inside)[self sendAction:self.inspectionAction to:self.target];
 }
 @end
 
@@ -1970,6 +1980,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _originalMapImage.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     _originalMapImage.imageScaling = NSImageScaleProportionallyUpOrDown;
     _originalMapImage.target=self;_originalMapImage.action=@selector(onCityMapPlacement:);
+    ((OriginalCityMapView*)_originalMapImage).inspectionAction=@selector(onCityMapInspection:);
     _originalMapImage.accessibilityIdentifier = @"original-map-grid"; [_originalMapView addSubview:_originalMapImage];
     [self onOriginalMapChanged:nil];
 }
@@ -2491,18 +2502,38 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     }
     [self updateCityPlaybackStatusText];
 }
-- (void)onCityMapPlacement:(OriginalCityMapView*)view {
-    const auto* item=selectedConstruction(_cityConstructionTool);
-    if(!item||!_cityImageCamera||!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+- (std::optional<std::pair<uint32_t,uint32_t>>)cityTileForClick:(OriginalCityMapView*)view {
+    if(!_cityImageCamera)return std::nullopt;
     const auto& camera=*_cityImageCamera;
     const NSRect bounds=_originalMapImage.bounds;
-    if(!camera.width||!camera.height||NSIsEmptyRect(bounds))return;
+    if(!camera.width||!camera.height||NSIsEmptyRect(bounds))return std::nullopt;
     const CGFloat scale=std::min(NSWidth(bounds)/camera.width,NSHeight(bounds)/camera.height);
     const NSPoint point=view.clickedPoint;
     const double x=camera.width/2.0+(point.x-NSMidX(bounds))/scale;
     const double dy=(point.y-NSMidY(bounds))/scale;
     const double y=camera.height/2.0+(_originalMapImage.isFlipped?dy:-dy);
-    const auto tile=game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,x,y);
+    return game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,x,y);
+}
+- (void)onCityMapInspection:(OriginalCityMapView*)view {
+    if(!_cityPlayback || [self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const auto tile=[self cityTileForClick:view];
+    if(!tile)return;
+    const auto info=_cityPlayback->inspectIronworks(tile->first,tile->second);
+    if(!info)return;
+    const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
+    [self stopCityPlaybackTimer];
+    NSAlert* panel=[[NSAlert alloc] init];
+    panel.messageText=@"冶铁场";
+    NSString* road=info->roadAccess==1?@"道路已连接":info->roadAccess==2?@"出口未连接道路":@"附近没有道路";
+    panel.informativeText=[NSString stringWithFormat:@"工人 %d / %d　%@\n铁矿石 %d　成品铁 %d",info->workers,info->capacity,road,info->ore,info->finishedIron];
+    [panel addButtonWithTitle:@"确定"];
+    [panel runModal];
+    if(playing)[self startCityPlaybackTimer];
+}
+- (void)onCityMapPlacement:(OriginalCityMapView*)view {
+    const auto* item=selectedConstruction(_cityConstructionTool);
+    if(!item||!_cityImageCamera||!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const auto tile=[self cityTileForClick:view];
     if(!tile)return;
     const auto [tx,ty]=*tile;
     const std::string buildingName=item->name;

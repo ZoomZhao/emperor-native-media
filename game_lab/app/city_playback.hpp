@@ -52,6 +52,9 @@ public:
     const AppCityPlaybackStatus& status() const { return status_; }
     bool placeInspectorTower(uint16_t x,uint16_t y) { return prepared_ && surface_.placeInspectorTower(x,y); }
     bool placeStoneworks(uint16_t x,uint16_t y) { return prepared_ && surface_.placeStoneworks(x,y); }
+    std::optional<AppIronworksInspection> inspectIronworks(int x,int y) {
+        return prepared_ ? surface_.inspectIronworks(x,y) : std::nullopt;
+    }
     bool placeIronworks(uint16_t x,uint16_t y) { return prepared_ && surface_.placeIronworks(x,y); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }
     std::optional<int32_t> adjustWages(int direction) {

@@ -644,6 +644,42 @@ std::optional<int32_t> AppMapSurface::adjustCityWages(int direction){
     ++p.worldRevision;
     return a.wages;
 }
+std::optional<AppIronworksInspection> AppMapSurface::inspectIronworks(int x,int y){
+    if(!playback_ || playback_->recordReplay || playback_->worldRevision==UINT64_MAX ||
+       pendingCampaignChoice()!=AppCampaignChoice::None)return std::nullopt;
+    auto& p=*playback_;
+    auto& city=p.chained?p.chainCombined:p.combined;
+    auto& initial=p.chained?p.chainInitial:p.initial;
+    if(!city.buildingContext || !city.figures.buildings || !initial.buildings)return std::nullopt;
+    auto& c=*city.buildingContext;
+    if(!c.cropBase || !c.activeSide || x<0 || y<0 || x>=int(*c.activeSide) || y>=int(*c.activeSide) ||
+       !c.poolRoadSelected || !c.buildingInputs || !c.employmentModel || !c.employmentModel->count(40))return std::nullopt;
+    const size_t cell=*c.cropBase+size_t(x)+228*size_t(y);
+    if(cell>=city.figures.buildingOwners.size())return std::nullopt;
+    const auto slot=city.figures.buildingOwners[cell];
+    const auto found=city.buildings.find(slot);
+    if(!slot || found==city.buildings.end())return std::nullopt;
+    auto& b=found->second.state;
+    if(b.building.type!=40 || (b.inputs.alive!=1 && b.inputs.alive!=3) || !b.production ||
+       !c.poolRoadSelected->count(slot) || !c.buildingInputs->count(slot) ||
+       !city.figures.buildings->count(slot) || !initial.buildings->count(slot) ||
+       (c.buildingLinks && !c.buildingLinks->count(slot)))return std::nullopt;
+
+    // The industrial information panel calls +174 (51DBD0). +58 tests for
+    // an adjacent road. If found, the saved exit must also have terrain bit
+    // 0x40. 51DCFC stores 0, 1 or 2 in the selected building's byte +48.
+    uint8_t access=0;
+    if(c.poolRoadSelected->at(slot)){
+        const int64_t exit=int64_t(*c.cropBase)+b.inputs.roadX+228LL*b.inputs.roadY;
+        if(exit<0 || size_t(exit)>=city.figures.terrain.size())return std::nullopt;
+        access=(city.figures.terrain[size_t(exit)]&0x40)?1:2;
+    }
+    b.inputs.available=c.buildingInputs->at(slot).available=access;
+    city.figures.buildings->at(slot).roadAccess=initial.buildings->at(slot).roadAccess=access;
+    if(c.buildingLinks)c.buildingLinks->at(slot).roadAccess=access;
+    ++p.worldRevision;
+    return AppIronworksInspection{b.inputs.workers,c.employmentModel->at(40),b.production->secondaryStock,b.inputs.stock,access};
+}
 bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlayerBuilding(124,x,y);}
 bool AppMapSurface::placeStoneworks(uint16_t x,uint16_t y){return placePlayerBuilding(36,x,y);}
 bool AppMapSurface::placeIronworks(uint16_t x,uint16_t y){return placePlayerBuilding(40,x,y);}
