@@ -421,6 +421,13 @@ void authored(){
     w(2+58,0xfffd);bytes[2+3]=4;bytes[2+51]=6;bytes[2+7]=1;bytes[2+84]=99;bytes[2+85]=0x80;bytes[2+86]=9;bytes[2+87]=11;
     parsed=originalBuildingUpdateInputs(bytes,p);need(parsed&&parsed->at(7).stock==-3&&parsed->at(7).faction==4&&parsed->at(7).direction==6&&parsed->at(7).houseInUse==1&&parsed->at(7).desirability==-128&&parsed->at(7).desirabilityBonus==11&&parsed->at(7).fireSuppressed==99,"common5 desirability and bonus use runtime +5E/+60 independently of neighboring fire suppression");
     need(originalBuildingCropProgress(parsed->at(7))==4321&&originalBuildingCropFlags(parsed->at(7))==0x8021&&parsed->at(7).industry->at(95)==17,"industrial1 byte mapping exact tail4/99/106");
+    {auto ironProfile=p;ironProfile.slotTypes[7]=40;ironProfile.footprints[0].type=40;
+        auto ironBytes=bytes;ironBytes[18]=40;ironBytes[19]=0;
+        ironBytes[184+0x5c]=3;
+        auto ironInputs=originalBuildingUpdateInputs(ironBytes,ironProfile);
+        auto ironProduction=originalBuildingProductionInputs(ironBytes,ironProfile);
+        need(ironInputs&&ironInputs->at(7).hookIndustry&&ironInputs->at(7).hookIndustry->at(0x5c-4)==3 &&
+             ironProduction&&ironProduction->count(7),"ironworks preserves its saved industrial worker counter and stocks");}
     bytes.pop_back();need(!originalBuildingUpdateInputs(bytes,p),"late crop tail truncation refuses all update inputs");
     {auto iron=field();iron.building.type=40;iron.inputs.alive=1;iron.inputs.output=1;
         iron.inputs.operational=100;iron.inputs.workers=12;iron.inputs.enabled=1;
@@ -444,7 +451,19 @@ void authored(){
              "staffed ironworks preserves the unbound miner selection guard");
         ironContext.poolRoadSelected->at(iron.building.slot)=false;
         need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None,
-             "ironworks without an adjacent road exits before miner selection");}
+             "ironworks without an adjacent road exits before miner selection");
+        ironContext.terrain=std::vector<uint32_t>(51984);ironContext.movement.emplace();
+        ironContext.movement->cells.assign(51984,0);ironContext.movement->fullMovementMasks=true;
+        ironContext.resourceGrowth.emplace();ironContext.resourceGrowth->surface.gBEBF3A.assign(51984,0);
+        ironContext.activeSide=10;ironContext.cropBase=109*229;ironContext.figures=std::vector<OriginalFigure>(2000);
+        ironContext.figureCellHeads=std::vector<uint16_t>(51984);
+        const size_t road=*ironContext.cropBase+5*228+5,ore=road-228;
+        ironContext.terrain->at(ore)=0x200002;ironContext.movement->cells[road]=4;
+        need(originalBuildingIronSourceReachable(ironContext,5,5)==true,
+             "reachable empty iron edge supplies a miner source");
+        ironContext.figures->at(10).type=42;ironContext.figures->at(10).action=8;ironContext.figureCellHeads->at(road)=10;
+        need(!originalBuildingIronSourceReachable(ironContext,5,5),
+             "a miner occupying the deposit approach prevents this source from being claimed");}
     for(uint16_t type:{uint16_t(33),uint16_t(35),uint16_t(43)}){
         auto industrial=field();industrial.building.type=type;industrial.inputs.industry.reset();industrial.production.emplace();
         auto& ip=*industrial.production;ip.operational=1;ip.workers=8;ip.enabled=1;

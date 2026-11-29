@@ -267,6 +267,10 @@ void compareCommitted(const game_lab::OriginalCombinedState& city,const SaveView
                 compare(groups,"house_services",x.house->at(55),y.house->at(55));}
             if(a->second.state.building.type>=194&&a->second.state.building.type<=199&&x.industry&&y.industry){compare(groups,"crop_industry",originalBuildingCropFlags(x),originalBuildingCropFlags(y));
                 compare(groups,"crop_industry",originalBuildingCropProgress(x),originalBuildingCropProgress(y));}
+            if(a->second.state.building.type==40){
+                compare(groups,"ironworks_industry",bool(x.hookIndustry),bool(y.hookIndustry));
+                if(x.hookIndustry&&y.hookIndustry)for(size_t n=0;n<x.hookIndustry->size();++n)
+                    compare(groups,"ironworks_industry",x.hookIndustry->at(n),y.hookIndustry->at(n));}
         }}
     if(late.save.layers.figures&&late.save.layers.figures->status==OriginalFigureStatus::Complete&&late.save.layers.figures->slots.size()==2000){
         for(size_t slot=1;slot<2000;++slot){const auto found=city.figures.figures.find(slot);if(found==city.figures.figures.end())continue;

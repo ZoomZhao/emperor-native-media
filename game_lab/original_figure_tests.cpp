@@ -2766,6 +2766,17 @@ void authored(){
         const auto watchWait=originalFigureFirstUpdate(waitingWatch,refs,&context,0xc0);
         need(watchWait.state&&watchWait.state->counter==2&&watchWait.state->hidden==1&&watchWait.state->frame==0,
              "Watchtower walker waits hidden before selecting its road cell");
+        {auto minerArchive=archive;minerArchive.numImages=16;minerArchive.sprites.resize(16);
+            for(unsigned n=0;n<0x30;++n)minerArchive.imageIndex[n]=1;
+            std::map<uint32_t,const SG3Archive*> minerRefs{{0x4c30>>9,&minerArchive}};
+            auto miner=one;miner.type=42;miner.owner=9;miner.action=6;miner.counter=4;miner.direction=2;
+            auto minerContext=context;minerContext.buildings->at(9).type=40;minerContext.buildings->at(9).alive=1;
+            const auto waiting=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);
+            need(waiting.state&&waiting.state->counter==5&&waiting.state->movementMode==3&&waiting.state->hidden==0,
+                 "iron miner waits at its road while its source-search timer advances");
+            miner.counter=10;
+            need(!originalIronMinerFirstUpdate(miner,minerRefs,&minerContext).state,
+                 "iron miner source selection remains a distinct guarded boundary");}
         waitingWatch.counter=1;context.figures[waitingWatch.slot]=waitingWatch;
         need(!originalFigureFirstUpdate(waitingWatch,refs,&context,0xc0).state,"Watchtower road-cell selection remains an explicit boundary");
         {auto roads=context;roads.cropBase=8627;roads.activeSide=84;roads.terrain.assign(51984,0);roads.buildingOwners.assign(51984,0);roads.roadNetworks.assign(51984,0);
@@ -3280,6 +3291,9 @@ void authored(){
             mode19.buildings->at(7).type=124;
             const auto tower=originalCanalMode19Classes(mode19);
             need(tower && tower->at(base)==4,"inspector towers take the original blocked mode19 owner branch");
+            mode19.buildings->at(7).type=40;
+            const auto ironworks=originalCanalMode19Classes(mode19);
+            need(ironworks && ironworks->at(base)==4,"ironworks take the original blocked mode19 owner branch");
             mode19.buildings->at(7).type=58;
             need(!originalCanalMode19Classes(mode19),"uncited building types withhold the mode19 grid");
         }

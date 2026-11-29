@@ -674,7 +674,10 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // 52272C maps Inspector to 52260E; both type tests fail,
                 // and its vtable 7BD274+CC -> 416A50 returns false. 52253A
                 // therefore writes class 4, blocked by mode 19's flood.
-                if(type==124){category=4;result[cell]=category;continue;}
+                // Ironworks type40 also reaches 52260E (below the jump
+                // table), is neither a field nor a monument, and its
+                // 7B7E24+CC is the same 416A50 false predicate.
+                if(type==40||type==124){category=4;result[cell]=category;continue;}
                 // 52272C indexes type 161 to 522676, which writes class 2.
                 if(type!=83 && type!=94 && type!=161 && type!=233 && type!=2 && type!=3)return std::nullopt;
                 if(type==83 && !b->second.canalConstruction)return std::nullopt;
@@ -2189,6 +2192,18 @@ inline std::optional<size_t> originalFigureHunterPrey(const OriginalFigure& hunt
                 distance[size_t(next)]=distance[cell]+1;queue.push_back(size_t(next));}}}
     return size_t(0);
 }
+// 4D4010: an iron miner waits at its road for the first ten ticks;
+// the following source-selection branch remains a separate boundary.
+inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4d4010;out.status=OriginalFigureUpdateStatus::GoodsSearch;
+    if(!context||!context->buildings||saved.action!=6||saved.counter<0||saved.counter>=10)return out;
+    const auto owner=context->buildings->find(size_t(saved.owner));
+    if(owner==context->buildings->end()||owner->second.type!=40||owner->second.alive!=1)return out;
+    auto f=saved;f.movementMode=3;f.hidden=0;f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
+    if(!originalFigureWriteWalkingImage(f,0x4c30,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    out.state=f;out.status=OriginalFigureUpdateStatus::Computed;return out;
+}
 inline OriginalFigureFirstUpdate originalHunterFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d2f10;out.status=OriginalFigureUpdateStatus::CombatRouteAndTarget;
@@ -3515,6 +3530,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 10:return originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);
     case 11:return originalWorkerFirstUpdate(saved,archives,context,terrainFlags);
     case 40:return originalHunterFirstUpdate(saved,archives,context,terrainFlags);
+    case 42:return originalIronMinerFirstUpdate(saved,archives,context);
     case 54:return originalProjectileFirstUpdate(saved,archives,context);
     case 26:return originalSupplierFirstUpdate(saved,archives,context,terrainFlags);
     case 24:return originalStallSupplierFirstUpdate(saved,archives,context,terrainFlags);
