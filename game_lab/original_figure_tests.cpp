@@ -2852,6 +2852,27 @@ void authored(){
             const auto waiting=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);
             need(waiting.state&&waiting.state->counter==5&&waiting.state->movementMode==3&&waiting.state->hidden==0,
                  "iron miner waits at its road while its source-search timer advances");
+            {auto crowded=minerContext;crowded.cellHeads.assign(51984,0);
+                auto other=miner;other.slot=80;other.action=8;other.next=0;
+                crowded.figures[80]=other;crowded.cellHeads[10000-228]=80;
+                need(originalFigureIronOreBusy(crowded,10000)==true,
+                     "a working miner beside the ore makes a later arrival retry");
+                crowded.figures[80].action=7;
+                need(originalFigureIronOreBusy(crowded,10000)==false,
+                     "a traveling miner does not claim a deposit before starting work");
+                crowded.figures[80].next=80;
+                need(!originalFigureIronOreBusy(crowded,10000),"a cyclic figure chain refuses the deposit scan");}
+            {auto crowded=minerContext;crowded.activeSide=10;crowded.cropBase=109*229;
+                crowded.cellHeads.assign(51984,0);crowded.services.emplace();crowded.services->directions.assign(500000,0);
+                auto arriving=miner;arriving.action=7;arriving.counter=11;arriving.frame=1;arriving.x=5;arriving.y=5;
+                arriving.cell=*crowded.cropBase+5*229;arriving.home=6;arriving.variant=6;
+                arriving.route=1;arriving.routeLength=arriving.routeCursor=0;arriving.progress=20;arriving.direction=2;
+                crowded.services->routeOwners[1]=int(arriving.slot);crowded.modelSpeeds[42]=6;crowded.figures[arriving.slot]=arriving;
+                auto other=arriving;other.slot=80;other.action=8;other.next=0;
+                crowded.figures[80]=other;crowded.cellHeads[arriving.cell]=80;
+                const auto retry=originalIronMinerFirstUpdate(arriving,minerRefs,&crowded);
+                need(retry.state&&retry.state->action==6&&retry.state->counter==0&&retry.state->frame==1&&retry.state->direction==8,
+                     "a miner arriving at occupied ore resets its wait without advancing the saved frame");}
             miner.counter=10;
             need(!originalIronMinerFirstUpdate(miner,minerRefs,&minerContext).state,
                  "iron miner source selection refuses without a complete terrain service");

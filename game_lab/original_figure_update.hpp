@@ -2277,6 +2277,17 @@ inline std::optional<OriginalIronSource> originalFigureIronSource(
             const size_t at=size_t(next);if(!seen[at]&&(movement.cells[at]&0xb1d)){seen[at]=1;queue.push_back(at);}}}
     return std::nullopt;
 }
+// 4BC930 scans the eight cells around the target ore for an already
+// working figure of the same type; an occupied deposit triggers a retry.
+inline std::optional<bool> originalFigureIronOreBusy(const OriginalFigureUpdateContext& c,size_t ore){
+    if(c.cellHeads.size()!=51984 || ore>=51984)return std::nullopt;
+    for(int d:{-228,-227,1,229,228,227,-1,-229}){const int64_t cell=int64_t(ore)+d;if(cell<0||cell>=51984)return std::nullopt;
+        size_t slot=c.cellHeads[size_t(cell)];std::set<size_t> seen;
+        while(slot){if(!seen.insert(slot).second)return std::nullopt;const auto other=c.figures.find(slot);
+            if(other==c.figures.end())return std::nullopt;
+            if(other->second.type==42 && other->second.action==8)return true;slot=other->second.next;}}
+    return false;
+}
 // 4D4010: an iron miner waits at its road for the first ten ticks.
 inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0){
@@ -2320,23 +2331,25 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
             if(!context->activeSide||!context->cropBase||f.home<0||f.variant<0||
                f.home>=int(*context->activeSide)||f.variant>=int(*context->activeSide)||local.cellHeads.size()!=51984)return out;
             const size_t ore=*context->cropBase+size_t(f.variant)*228+size_t(f.home);
-            for(int d:{-228,-227,1,229,228,227,-1,-229}){const int64_t cell=int64_t(ore)+d;if(cell<0||cell>=51984)return out;
-                size_t slot=local.cellHeads[size_t(cell)];std::set<size_t> seen;
-                while(slot){if(!seen.insert(slot).second)return out;const auto other=local.figures.find(slot);if(other==local.figures.end())return out;
-                    if(other->second.type==42&&other->second.action==8)return out;slot=other->second.next;}}
-            f.action=8;f.counter=0;f.direction=originalFigureAttackDirection(f.x,f.y,f.home,f.variant);
-            const auto group=originalFigureImageGroup(0x4c32,archives);if(!group||group->second->animationSpriteCount<1)return out;
-            f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
-            if(!originalFigureWriteWalkingImage(f,0x4c32,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-            originalFigurePublishWrites(out,f,*context,local);return out;
+            const auto occupied=originalFigureIronOreBusy(local,ore);if(!occupied)return out;
+            if(*occupied){ // 4D43C5 retries source selection after ten ticks.
+                f.action=6;f.counter=0;
+            }else{
+                f.action=8;f.counter=0;f.direction=originalFigureAttackDirection(f.x,f.y,f.home,f.variant);
+                const auto group=originalFigureImageGroup(0x4c32,archives);if(!group||group->second->animationSpriteCount<1)return out;
+                f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
+                if(!originalFigureWriteWalkingImage(f,0x4c32,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+                originalFigurePublishWrites(out,f,*context,local);return out;
+            }
         }
-        if(f.direction>=8 && f.action!=9)return out; // failed route and retry remain separate boundaries
+        if(f.direction>=8 && f.action==7)return out; // failed route remains a separate boundary
         const uint32_t code=f.action==9?0x4c31:0x4c30;
         const auto group=originalFigureImageGroup(code,archives);if(!group||group->second->animationSpriteCount<1)return out;
-        f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
+        if(f.action!=6)f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
         if(f.direction>8)return out; // failed return routes still need their retry behavior
-        if(!originalFigureWriteWalkingImage(f,code,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-        originalFigurePublishWrites(out,f,*context,local);return out;
+        auto draw=f;if(f.action==6)draw.frame=0; // 4D484E uses the base image without changing the saved frame.
+        if(!originalFigureWriteWalkingImage(draw,code,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        f.image=draw.image;originalFigurePublishWrites(out,f,*context,local);return out;
     }
     if(!originalFigureWriteWalkingImage(f,0x4c30,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
