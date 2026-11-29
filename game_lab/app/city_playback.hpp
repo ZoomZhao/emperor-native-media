@@ -54,6 +54,9 @@ public:
     bool placeStoneworks(uint16_t x,uint16_t y) { return prepared_ && surface_.placeStoneworks(x,y); }
     bool placeIronworks(uint16_t x,uint16_t y) { return prepared_ && surface_.placeIronworks(x,y); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }
+    std::optional<int32_t> adjustWages(int direction) {
+        return prepared_ ? surface_.adjustCityWages(direction) : std::nullopt;
+    }
     bool placeHouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHouse(x,y); }
     bool hasFireNotice() const {return pendingFireNotices_!=0;}
     size_t fireNoticeCount() const {return pendingFireNotices_;}

@@ -626,6 +626,23 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
     terrain_.flags.swap(nextTerrain);*savedBuildings_=std::move(shown);
     ++p.worldRevision;out.complete=true;out.updates=p.updates;return out;
 }
+std::optional<int32_t> AppMapSurface::adjustCityWages(int direction){
+    if((direction!=1&&direction!=-1)||!playback_||playback_->recordReplay||
+       playback_->worldRevision==UINT64_MAX||pendingCampaignChoice()!=AppCampaignChoice::None)return std::nullopt;
+    auto& p=*playback_;auto& city=p.chained?p.chainCombined:p.combined;
+    if(!city.buildingContext)return std::nullopt;
+    auto& c=*city.buildingContext;
+    if(!c.accounting||!c.labor||!c.cityEmployment||!c.month||*c.month>12)return std::nullopt;
+    auto& a=*c.accounting;
+    const int band=originalCityWageBand(a.wages)+direction;
+    if(band<0||band>=int(originalCityWages.size()))return std::nullopt;
+    // 406DBF / 406DDF: update the rate and recompute the forecast at the
+    // current workforce before the next regular employment pass.
+    a.wages=originalCityWages[size_t(band)];c.labor->wageBand=band;
+    originalCityRefreshWages(a,c.cityEmployment->employed,*c.month?13-int(*c.month):1);
+    ++p.worldRevision;
+    return a.wages;
+}
 bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlayerBuilding(124,x,y);}
 bool AppMapSurface::placeStoneworks(uint16_t x,uint16_t y){return placePlayerBuilding(36,x,y);}
 bool AppMapSurface::placeIronworks(uint16_t x,uint16_t y){return placePlayerBuilding(40,x,y);}

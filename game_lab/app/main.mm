@@ -651,10 +651,18 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     // replacing it; both the buttons and these items call the same actions.
     NSMenu* mainMenu=NSApp.mainMenu;
     if(!mainMenu){game_lab::installApplicationMainMenu(@"皇帝：龙之崛起");mainMenu=NSApp.mainMenu;}
-    NSMenuItem* gameItem=[[NSMenuItem alloc]init];[mainMenu addItem:gameItem];
+    NSMenuItem* gameItem=[[NSMenuItem alloc] initWithTitle:@"游戏" action:nil keyEquivalent:@""];[mainMenu addItem:gameItem];
     NSMenu* game=[[NSMenu alloc]initWithTitle:@"游戏"];gameItem.submenu=game;
     NSArray* gameActions=@[@[@"新建原生城市…",@"onNativeNew:",@""],@[@"继续游戏…",@"onNativeContinue:",@""],@[@"保存会话…",@"onNativeSaveAs:",@"s"],@[@"返回当前城市",@"onNativeReturn:",@""],@[@"首页并暂停",@"onNativeClose:",@""],@[@"原生规则与兼容范围…",@"onNativeRules:",@""]];
     for(NSArray* action in gameActions){NSMenuItem* item=[[NSMenuItem alloc]initWithTitle:action[0] action:NSSelectorFromString(action[1]) keyEquivalent:action[2]];item.target=self;[game addItem:item];}
+    [game addItem:NSMenuItem.separatorItem];
+    NSMenuItem* original=[[NSMenuItem alloc] initWithTitle:@"打开原版城市" action:@selector(onDevelopmentPanel:) keyEquivalent:@""];
+    original.target=self;original.tag=7;[game addItem:original];
+    for(NSInteger direction:{-1,1}){
+        NSMenuItem* item=[[NSMenuItem alloc] initWithTitle:direction<0?@"降低城市工资":@"提高城市工资"
+            action:@selector(onCityAdjustWages:) keyEquivalent:@""];
+        item.target=self;item.tag=direction;[game addItem:item];
+    }
     NSMenuItem* developmentItem=[[NSMenuItem alloc]init];[mainMenu addItem:developmentItem];
     NSMenu* development=[[NSMenu alloc]initWithTitle:@"开发"];developmentItem.submenu=development;
     NSArray* diagnosticNames=@[@"首页",@"旧自写营建实验",@"图素与贴图",@"音乐预览",@"文本资料",@"影片音画预览",@"候选存档",@"原始数据与兼容性诊断"];
@@ -683,6 +691,13 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 }
 - (BOOL)validateMenuItem:(NSMenuItem*)item {
     if(item.action==@selector(onNativeDiagnostics:)||item.action==@selector(onNativeSaveAs:)||item.action==@selector(onNativeReturn:)||item.action==@selector(onNativeRules:)||item.action==@selector(onNativeClose:))return bool(_nativeState);
+    if(item.action==@selector(onCityAdjustWages:)){
+        if(_navBar.selectedSegment!=7||![self cityPlaybackSourceSelected]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return NO;
+        const auto* city=_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
+        if(!city||!city->buildingContext||!city->buildingContext->accounting)return YES;
+        const int next=game_lab::originalCityWageBand(city->buildingContext->accounting->wages)+int(item.tag);
+        return next>=0&&next<int(game_lab::originalCityWages.size());
+    }
     if(item.action==@selector(onWorldOpen:))return _navBar.selectedSegment==7&&bool(_originalMapSurface);
     if(item.action==@selector(onWorldSave:))return _navBar.selectedSegment==7&&[self cityPlaybackSourceSelected]&&(!_cityPlayback||_originalMapSurface->canSaveWorldCheckpoint());
     if(item.action==@selector(onCityPlay:)||item.action==@selector(onCityPause:)||item.action==@selector(onCityStep:)){
@@ -2449,6 +2464,12 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _worldReceipt={};_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
     _cityPlaybackMessage="已进入下一城。";[self refreshCityGoalDiagnostics];
     [self renderCityPlaybackFrame];
+}
+- (void)onCityAdjustWages:(NSMenuItem*)sender {
+    if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const auto rate=_cityPlayback->adjustWages(int(sender.tag));
+    _cityPlaybackMessage=rate?"城市工资已调整为 "+std::to_string(*rate)+"。":"当前无法调整工资。";
+    [self updateCityPlaybackStatusText];
 }
 - (void)onCityConstructionTool:(NSPopUpButton*)tool {
     _cityPlaybackMessage.clear();
