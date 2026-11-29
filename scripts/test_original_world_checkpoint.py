@@ -36,7 +36,7 @@ UNCOVERED = {
         'flameSpeed3EligibleHypothesis animalRegistry traderExportLimitHypothesis '
         'stationPartialReturnHypothesis stallParents marketClockReads marketClockCursor '
         'marketClockSample routeTerrainClasses quarryRoadDistance quarryExtractions stoneArrivalDestinationHypothesis canalWaitingParts canalAssignedJobs canalJobRoads canalCompletionRoots '
-        'effectViewportCenter effectViewportRequired'),
+        'effectViewportCenter effectViewportRequired inspectorFireRegistry inspectorFireFields'),
     'OriginalBuildingUpdateInputs': 'serialLowWord sentimentFoodDelay sentimentBuildingWeight',
     # Accounting::Buckets is a single omitted optional containing all of these
     # current and previous-year ledger values, including scratch/reset words.

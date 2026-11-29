@@ -2383,9 +2383,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingDestroy(OriginalBuildingUpd
 inline bool originalBuildingCanSpread(uint16_t type){
     switch(type){case 89:case 90:case 91:case 104:case 105:case 106:case 112:case 116:case 117:case 118:case 119:case 120:case 121:case 122:case 156:case 157:case 158:case 159:case 231:case 232:case 243:case 244:case 245:case 246:case 247:case 248:case 249:case 250:case 251:case 252:return false;default:return true;}
 }
-inline OriginalBuildingUpdateBlocker originalBuildingFireStep(OriginalBuildingUpdateContext& c){
+inline OriginalBuildingUpdateBlocker originalBuildingFireStep(OriginalBuildingUpdateContext& c,std::vector<size_t>* fireSlots=nullptr){
     if(!c.buildingInputs||!c.buildings)return OriginalBuildingUpdateBlocker::MissingContext;
     c.fireTotals[0]=c.fireTotals[1]=c.fireTotals[2]=0;
+    if(fireSlots)fireSlots->clear();
     for(auto& e:*c.buildingInputs){auto& i=e.second;if((i.alive!=1&&i.alive!=3)||i.parent)continue;
         if(i.burning<0)i.suppression=i.burning=0;if(i.burning){
             if(!c.disasters)return OriginalBuildingUpdateBlocker::RiskAndFire;
@@ -2393,7 +2394,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingFireStep(OriginalBuildingUp
             if(i.burning>=33){i.suppression=i.burning=0;continue;} //+140=42AB20
             const auto type=c.buildings->at(e.first).type;
             if(i.burning>10&&type!=161&&type!=62&&type!=66&&type!=67&&type!=71){const auto destroyed=originalBuildingDestroy(c,e.first,true);if(destroyed!=OriginalBuildingUpdateBlocker::None)return destroyed;}
-            if(!i.fireSuppressed){c.fireTotals[0]=std::min(499,c.fireTotals[0]+1);++c.fireTotals[2];
+            if(!i.fireSuppressed){
+                // 4AFAB0 appends the current slot before this scan can ignite later buildings.
+                if(fireSlots&&c.fireTotals[0]<499)fireSlots->push_back(e.first);
+                c.fireTotals[0]=std::min(499,c.fireTotals[0]+1);++c.fireTotals[2];
                 if(!c.engineRegion)return OriginalBuildingUpdateBlocker::MissingContext;
                 if((i.burning&(*c.engineRegion==0?3:7))==0){if(!c.figureServices)return OriginalBuildingUpdateBlocker::MissingContext;
                     if((originalFigureRandomNext(*c.figureServices)&3)==(i.fireDirection&3)){

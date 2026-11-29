@@ -876,7 +876,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     case 33:result=originalBuildingTotalsStep(c);break;
     case 37:result=originalBuildingDesirabilityStep(c);break;
     case 38:result=originalBuildingApplyDesirability(c);break;
-    case 43:result=originalBuildingFireStep(c);break;
+    case 43:result=originalBuildingFireStep(c,&f.inspectorFireRegistry.emplace());break;
     case 44:result=originalBuildingRiskStep(c);break;
     case 45:result=originalBuildingMonumentStep(c);break;
     case 47:c.phase47Counters.fill(0);++c.counterCalls;break;
@@ -982,14 +982,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
         (c.buildings->at(e.first).type==62||c.buildings->at(e.first).type==66||c.buildings->at(e.first).type==67))f.stallParents[e.first]=*e.second.parentSlot;
     if(c.trade&&f.empireTraders)for(size_t n=0;n<c.trade->partners.size();++n)f.empireTraders->at(n).figures=c.trade->partners[n].traders;
     f.speechCounters=c.figureSpeechCounters;f.speechCounts=c.figureSpeechCounts;
-    if(city.phase==43){ // 4AF9B0 rebuilds the ordered, process-local fire list.
-        f.services->fireCount=c.fireTotals[2];std::vector<size_t> registry;
-        for(const auto& [slot,input]:*c.buildingInputs)
-            if((input.alive==1 || input.alive==3) && !input.parent && input.burning>0 && !input.fireSuppressed && registry.size()<499)
-                registry.push_back(slot);
-        if(int(registry.size())==c.fireTotals[0])f.inspectorFireRegistry=std::move(registry);
-        else f.inspectorFireRegistry.reset(); // refuse when destruction obscures the original scan order
-    }
+    if(city.phase==43)f.services->fireCount=c.fireTotals[2];
     if(city.phase==45&&c.effectGrid)f.services->serviceGrid=*c.effectGrid;
     if(c.cropServices)f.crops=c.cropServices;
     if(f.crops&&c.month)f.crops->month=*c.month;
@@ -1851,9 +1844,14 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                             city->figures.canalCompletionRoots[worker.slot]=*root;}
                     }
                 }
-                city->figures.inspectorFireFields.emplace();city->figures.inspectorFireFields->clear();
-                for(const auto& [slot,b]:city->buildings)
-                    city->figures.inspectorFireFields->emplace(slot,std::make_pair(b.state.inputs.fireSuppressed,b.state.inputs.word34));
+                auto& fireFields=city->figures.inspectorFireFields.emplace();
+                if(city->figures.inspectorFireRegistry)for(size_t slot:*city->figures.inspectorFireRegistry){
+                    const auto target=city->buildings.find(slot);
+                    if(target!=city->buildings.end()){
+                        const auto& input=target->second.state.inputs;
+                        fireFields.emplace(slot,std::make_pair(input.fireSuppressed,input.word34));
+                    }
+                }
                 originalCombinedPrepareTrader(*city);context=city->figures;out.lastUpdateOrder.push_back(0x4e27e0);}
             if(step==0){context.marketClockReads=frame.marketClockReads;context.marketClockCursor=0;context.marketClockSample=frame.marketClockSample;}
             const auto priorArrival=city?originalCombinedBeginFigureArrivals(context):std::optional<uint32_t>{};

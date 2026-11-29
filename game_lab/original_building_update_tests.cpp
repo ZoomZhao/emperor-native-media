@@ -1222,6 +1222,14 @@ void authored(){
     risks.buildingInputs->at(7).burning=risks.buildingInputs->at(7).suppression=-2;
     need(originalBuildingFireStep(risks)==OriginalBuildingUpdateBlocker::None&&risks.buildingInputs->at(7).burning==0&&
         risks.buildingInputs->at(7).suppression==0,"fire pass normalizes both aliases of negative burning before zero-fire exit");
+    {auto scan=std::make_unique<OriginalBuildingUpdateContext>(risks);scan->disasters.emplace();
+        for(size_t slot:{7u,10u,9u}){auto input=riskBuilding.inputs;input.alive=1;input.burning=1;
+            input.parent=0;input.fireSuppressed=slot==9;
+            scan->buildingInputs->insert_or_assign(slot,input);scan->buildings->insert_or_assign(slot,riskBuilding.building);}
+        std::vector<size_t> slots{19};
+        need(originalBuildingFireStep(*scan,&slots)==OriginalBuildingUpdateBlocker::None&&
+            slots==std::vector<size_t>{7,10}&&scan->fireTotals[0]==2,
+            "the fire scan replaces the prior list in slot order and excludes suppressed targets");}
     risks.effectDecayCounter=7;risks.effectGrid=std::vector<uint32_t>(51984,0);risks.activeSide=4;risks.cropBase=112*229;const size_t effectCell=112*229+1;
     risks.effectGrid->at(effectCell)=0xf8000039;
     need(originalBuildingMonumentStep(risks)==OriginalBuildingUpdateBlocker::None&&risks.effectGrid->at(effectCell)==0xf8000030&&risks.effectDecayCounter==0,"eighth monument pass decays packed3-bit lanes and preserves upper five bits");
