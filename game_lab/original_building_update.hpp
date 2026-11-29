@@ -865,7 +865,11 @@ inline std::optional<std::vector<size_t>> originalBuildingSavedInactiveSlots(con
     if(at!=profile.tableEnd)return std::nullopt;return out;
 }
 inline bool originalBuildingSavedDisasterContext(const std::vector<uint8_t>& data,size_t terrain,OriginalBuildingUpdateContext& c){
-    constexpr size_t serial=original_save19::criminalCount+24;
+    // HYPOTHESIS(building-serial-archive-cursor): serial lies 8000 bytes
+    // before the prior projected cursor. Qin source and an independently
+    // reloaded save contain 72 and 86 here, matching the observed runtime
+    // 42D540 and reload writes respectively; the prior offset contains zero.
+    constexpr size_t serial=original_save19::criminalCount+24-8000;
     if(terrain>data.size()||serial+4>data.size()-terrain)return false;
     if(!c.disasters)c.disasters.emplace();c.disasters->buildingSerial=detail::u32(data.data()+terrain+serial);return true;
 }
