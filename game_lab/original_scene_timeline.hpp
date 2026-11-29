@@ -1418,7 +1418,9 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             const int primary=camp->second.state.inputs.primaryFigure;
             const bool newerFirst=primary==int(first->second.slot) && last->second.action==16 &&
                 lifecycle(first->second.action)>=0 && lifecycle(first->second.action)<2;
-            if(!newerFirst && (primary!=int(last->second.slot) ||
+            // A retired worker can clear the camp primary while other
+            // reciprocal job/worker links remain active (4D6010).
+            if(!newerFirst && ((primary!=0 && primary!=int(last->second.slot)) ||
                lifecycle(first->second.action)<lifecycle(last->second.action)))return false;
         }else if(returning==1 && approaching==0 && working==0 && laborers==1 &&
                  city.canalWork->assignedJobs.size()==2){

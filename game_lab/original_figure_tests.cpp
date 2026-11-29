@@ -541,6 +541,13 @@ void combinedAuthored(){
         other.action=14;otherPart.canalPartWorker=11;
         need(originalCombinedCanalWaiting(paired,*pc.monumentRegistry),
              "both selected parts may be under construction with reciprocal workers");
+        paired.buildings.at(6).state.inputs.primaryFigure=0;
+        need(originalCombinedCanalWaiting(paired,*pc.monumentRegistry),
+             "a retired worker may have cleared primary while two linked builders remain");
+        paired.buildings.at(6).state.inputs.primaryFigure=9;
+        need(!originalCombinedCanalWaiting(paired,*pc.monumentRegistry),
+             "an unrelated nonzero primary remains rejected with two builders");
+        paired.buildings.at(6).state.inputs.primaryFigure=11;
         other.delivery=3;
         need(!originalCombinedCanalWaiting(paired,*pc.monumentRegistry),
              "two jobs cannot reserve the same selected part");
