@@ -30,6 +30,18 @@ inline std::optional<OriginalCampaignFreshCity> originalCampaignFreshCity(
     auto buildings=parseOriginalMapBuildings(mission.mapPayload,map.terrain);
     if(buildings.status!=OriginalBuildingStatus::Complete||!buildings.liveTypeCounts.empty()||
        !buildings.footprints.empty()||!buildings.objectBuildings.empty()||!buildings.unplacedMarkers.empty())return std::nullopt;
+    if(!buildings.mapEditorMarkerSlots.empty()){
+        // 52EB09 calls 42D250(1,1) and constructs 4000 base objects. All four
+        // 0xAD editor markers disappear between the Qin mission-0 MAP and its
+        // original entry SAV. HYPOTHESIS(campaign-editor-marker-reset): the
+        // empty mission-1 map creates no runtime building for this marker.
+        // The 52E5C0 objective pass scans types 83 and 253..268.
+        if(buildings.inactiveSlots.size()+buildings.mapEditorMarkerSlots.size()!=3999)return std::nullopt;
+        buildings.slotTypes.fill(0);
+        buildings.inactiveSlots.resize(3999);
+        for(size_t n=0;n<3999;++n)buildings.inactiveSlots[n]=n+1;
+        buildings.mapEditorMarkerSlots.clear();
+    }
     if(!originalCampaignInitializeCropQuality(*terrain,map.terrain.activeSide))return std::nullopt;
     OriginalFigureSavedServices services;services.allocationSerial=outgoing.allocationSerial;
     services.randomHistory=outgoing.randomHistory;services.serviceGrid=outgoing.serviceGrid;

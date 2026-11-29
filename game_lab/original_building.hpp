@@ -84,6 +84,7 @@ struct OriginalBuildingProfile {
     std::vector<OriginalBuildingMarker> unplacedMarkers;
     std::vector<OriginalBuildingMonumentRecord> monuments; // every nested-tail monument record, in slot order
     std::vector<OriginalBuildingObjectSource> objectBuildings;
+    std::vector<size_t> mapEditorMarkerSlots; // occupied, unsized 0xAD editor records in the MAP archive
     std::vector<size_t> inactiveSlots; // ordered inactive records from the validated table
     std::map<uint16_t,size_t> liveTypeCounts; // Includes live types whose placement is withheld.
     std::array<uint16_t,4000> slotTypes{}; // Semantic common-body types, never archive PIDs.
@@ -387,6 +388,9 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
             const auto type=detail::u16(data.data()+at+16);auto tail=originalBuildingTailBytes(type);
             if(slot&&!data[at+2])result.inactiveSlots.push_back(slot);
             result.slotTypes[slot]=type;
+            if(localClasses&&slot&&resolvedClass=="cIndustrialBldg"&&version==4&&
+               type==0xad&&data[at+2]==3&&!data[at+5]&&detail::u32(data.data()+at+161)==slot)
+                result.mapEditorMarkerSlots.push_back(slot);
             if(originalBuildingMonument(type)){
                 if(terrainOffset-at-common<16)return failure(OriginalBuildingStatus::Malformed);
                 const auto subversion=detail::u16(data.data()+at+common+2);
