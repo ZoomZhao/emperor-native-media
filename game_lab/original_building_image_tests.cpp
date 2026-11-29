@@ -68,10 +68,6 @@ OriginalBuildingFootprint footprint(const BaseFact& fact){
     if(fact.type==231)f.x=2;return f;
 }
 void generalized(){
-    OriginalBuildingFootprint quarry;quarry.type=36;quarry.size=2;
-    const auto quarryBase=bindOriginalBuildingBaseImage(quarry,archivePath,archive);
-    need(quarryBase&&quarryBase->imageCode==0x43f&&quarryBase->physicalId==2741,
-         "stoneworks uses the installed two-cell industrial sprite selected by the type 36 row");
     OriginalBuildingFootprint camp;camp.type=233;camp.size=4;
     const auto selected=originalBuildingBaseSelection(camp);
     need(selected && selected->code==0x4b4 && selected->variant==0,"the four-tile laborers' camp selects its static guild base");
@@ -220,6 +216,10 @@ void original(){
     const char* env=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!env||!*env){std::cout<<"{\"skipped\":true,\"reason\":\"EMPEROR_GAMEDATA_ROOT unset or empty\"}\n";return;}
     auto root=ResourceRoot::fromAbsolute(env);need(root.configured(),"configured original root");
     const std::string archivePath="DATA/China_General.sg3";const auto archive=loadSG3(root.resolve(archivePath));
+    OriginalBuildingFootprint quarry;quarry.type=36;quarry.size=2;
+    const auto quarryBase=bindOriginalBuildingBaseImage(quarry,archivePath,archive);
+    need(quarryBase&&quarryBase->imageCode==0x43f&&quarryBase->physicalId==2741,
+         "stoneworks uses the installed two-cell industrial sprite selected by the type 36 row");
     OriginalBuildingFootprint camp;camp.type=233;camp.size=4;
     const auto campBase=bindOriginalBuildingBaseImage(camp,archivePath,archive);
     need(campBase && campBase->physicalId==2373,"the installed guild sheet binds the four-tile laborers' camp");
