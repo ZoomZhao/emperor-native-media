@@ -1660,10 +1660,13 @@ inline std::optional<size_t> originalCombinedCanalDispatchJob(const OriginalComb
 inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts){
     auto& c=*city.buildingContext;auto& f=city.figures;
-    if(!city.canalWork || city.canalWork->waitingParts.empty() || !c.employmentModel ||
-       !c.poolHookRoadAccess || !f.services || !f.passability || !f.buildings || !f.speechCounters || !f.speechCounts ||
-       f.figures.size()!=2000 || f.cellHeads.size()!=51984)return false;
-    const auto selected=originalCombinedCanalDispatchJob(city);if(!selected)return false;
+    const auto selected=originalCombinedCanalDispatchJob(city);
+    // 56D298 skips each +50 entry already represented in +60. With no
+    // remaining candidate, 56D35E continues without allocating a worker.
+    if(!selected)return city.canalWork && city.canalWork->containersBound &&
+        originalCombinedCanalContainersWaiting(city,parts,true);
+    if(!c.employmentModel || !c.poolHookRoadAccess || !f.services || !f.passability || !f.buildings ||
+       !f.speechCounters || !f.speechCounts || f.figures.size()!=2000 || f.cellHeads.size()!=51984)return false;
     const size_t job=*selected;
     auto jobBuilding=city.buildings.find(job);if(jobBuilding==city.buildings.end())return false;
     int best=INT32_MAX;std::optional<OriginalBuildingRoadAccess> target;

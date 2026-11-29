@@ -594,6 +594,19 @@ void combinedAuthored(){
                 link.type=83;link.canalConstruction.emplace().phase=row.phase;}
             need(originalCombinedCanalWaiting(separate,*separate.buildingContext->monumentRegistry,true),
                  "separate pending, travel and active records admit independent worker links");
+            {
+                auto last=separate;auto& rows=*last.buildingContext->monumentRegistry;
+                rows.front().phase=1;
+                last.figures.buildings->at(1).canalConstruction->phase=1;
+                last.canalWork->waitingParts={4};last.canalWork->waitingPhases={{4,0}};
+                last.canalWork->assignedJobs={{4,11}};
+                const auto freeBefore=last.figures.freeSlots;
+                need(originalCombinedCanalFirstDispatch(last,rows)&&last.figures.freeSlots==freeBefore&&
+                     last.canalWork->travelJobs.at(11)==4&&last.canalWork->assignedJobs.at(4)==11,
+                     "an eligible camp waits while the only pending job already has a traveler");
+                last.figures.services->routeOwners[2]=10;
+                need(!originalCombinedCanalFirstDispatch(last,rows),"a mismatched traveler cannot consume the last dispatch opportunity");
+            }
             separate.buildingContext->monumentRegistry->at(2).phase=1;
             separate.figures.buildings->at(3).canalConstruction->phase=1;
             separate.figures.buildings->at(3).canalPartWorker=0;
