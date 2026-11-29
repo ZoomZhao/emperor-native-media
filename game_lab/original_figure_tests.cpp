@@ -1228,6 +1228,11 @@ void combinedAuthored(){
             OriginalFigureBuildingLink warehouse;warehouse.type=54;returned.buildings->emplace(10,warehouse);
             auto empty=returned.figures.at(7);empty.action=12;empty.alive=2;empty.amount=0;empty.delivery=10;
             returned.figures[7]=empty;
+            auto ironReturned=returned;auto& smelter=ironReturned.buildings->at(8);
+            smelter.type=40;smelter.primaryFigure=7;smelter.quarryCartCount.reset();
+            auto ironCart=empty;ironCart.subtype=15;ironReturned.figures[7]=ironCart;
+            need(originalFigureRemoveArrivedWorker(ironCart,ironReturned)&&!ironCart.alive&&ironReturned.buildings->at(8).primaryFigure==0,
+                 "a returned empty iron cart releases the smelter for its next shipment");
             need(originalFigureRemoveArrivedWorker(empty,returned)&&!empty.alive&&*returned.buildings->at(8).quarryCartCount==0,
                  "empty stone exporter releases the quarry cart count after warehouse delivery");}
         auto recycled=quarryCarts;recycled.figures[3]=OriginalFigure{};recycled.figures[3].slot=3;

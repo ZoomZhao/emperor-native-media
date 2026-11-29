@@ -4064,22 +4064,22 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
         const bool quarryLost=f.type==19&&f.action==18&&f.subtype==20&&f.delivery==0;
         const auto destination=context.buildings->find(size_t(f.delivery));
-        const bool quarryReturned=f.type==19&&f.action==12&&f.subtype==20&&!f.amount&&
+        const bool delivered=f.type==19&&f.action==12&&!f.amount&&
             destination!=context.buildings->end()&&destination->second.type==54;
-        if(owner!=context.buildings->end()&&owner->second.type==36&&(quarryLost||quarryReturned)){
+        if(owner!=context.buildings->end()&&owner->second.type==36&&(quarryLost||(delivered&&f.subtype==20))){
             if(!owner->second.quarryCartCount)return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
             else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
             if(*owner->second.quarryCartCount)--*owner->second.quarryCartCount;
         }else {
-        if(f.amount)return false;
-        if(owner==context.buildings->end()||
-            (f.type==22?owner->second.type!=0x36:(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&
-                owner->second.type!=0xc0&&owner->second.type!=0xc1)))return false;
-        const bool farm=owner->second.type==0xc0||owner->second.type==0xc1;
-        if(f.type==19&&!farm&&owner->second.primaryFigure!=int(f.slot))return false; //uncited industrial secondary cleanup remains refused.
-        if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
-        else if((f.type==22||farm)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
+            if(f.amount||owner==context.buildings->end())return false;
+            const auto type=owner->second.type;
+            const bool farm=type==0xc0||type==0xc1;
+            const bool smelter=type==40&&delivered&&f.subtype==15;
+            if(f.type==22?type!=54:(!farm&&!smelter&&type!=0x21&&type!=0x23&&type!=0x2b))return false;
+            if(f.type==19&&!farm&&owner->second.primaryFigure!=int(f.slot))return false;
+            if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
+            else if((f.type==22||farm)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
         }
         //4C8DB4..DF8 does not clear embedded6A.5D63FA/5D6401 validates
         //that supplier link on the next phase31 hook before allocating again.
