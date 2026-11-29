@@ -646,7 +646,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(!c.disasters||!c.disasters->freeBuildingSlots||c.disasters->freeBuildingSlots->empty()||
            !c.disasters->buildingSerial||!c.disasters->destroyedBuildings.empty()||!c.buildings||!c.buildingInputs||
            !c.terrainRandom||!c.cropBase||!c.activeSide||!c.buildingModels||!c.buildingModels->count(type)||
-           !c.employmentModel||!c.employmentModel->count(type)||!c.movement||!c.irrigation||
+           !c.employmentModel||!c.employmentModel->count(type)||!c.movement||!c.irrigation||!c.roadEndpoints||
+           !city.rebuiltMovementTerrain||city.rebuiltMovementTerrain->size()!=51984||c.roadNetworks.size()!=51984||
            !c.highestBuildingSlot||!c.poolRoadAccess||!c.poolRoadReachable||!c.poolRoadSelected||!c.poolHookRoadAccess||
            !c.treasury||*c.treasury<c.buildingModels->at(type)[0]||
            c.movement->cells.size()!=51984||c.irrigation->image.size()!=51984||
@@ -662,6 +663,21 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         const uint64_t at=uint64_t(*c.cropBase)+x+228u*y;if(at>=51984||c.terrainRandom->size()!=51984)return false;
         OriginalBuildingFootprint f;f.type=type;f.slot=slot;f.x=x;f.y=y;f.size=uint8_t(side);
         f.imageInputs.emplace();f.imageInputs->gridIndex=uint32_t(at);f.imageInputs->randomByte=c.terrainRandom->at(at);
+        // 426DF0/4BA6F0 feed the later ordered road and dispatch passes.
+        // HYPOTHESIS(player-building-road-cache-stable): reuse this selection
+        // at phase10 while the current App has no road-editing operation.
+        // Preserve initial zero road fields until that normal boundary.
+        const int64_t entry=int64_t(*c.cropBase)+c.roadEndpoints->at(0)+228LL*c.roadEndpoints->at(1);
+        if(entry<0||entry>=51984||!c.terrainOwners)return false;
+        const auto distance=originalBuildingRoadDistances(c.movement->cells,uint32_t(entry));
+        const auto ranks=originalBuildingRankedRoadNetworks(c.roadNetworks);
+        if(!distance||!ranks)return false;
+        OriginalBuildingRoadInputs roads;roads.cropBase=*c.cropBase;roads.terrain=*city.rebuiltMovementTerrain;
+        roads.owners=*c.terrainOwners;roads.distance=*distance;roads.networks=c.roadNetworks;roads.rankedNetworks=*ranks;
+        roads.ownerTypes=candidate->buildings.slotTypes;roads.savedRuinRoadIdentity=city.process.savedRuinRoadIdentity==true;
+        const auto road=originalBuildingRoadAccess(f,roads);
+        const auto adjacent=originalBuildingHouseRoadAccess(f,roads,false);
+        if(!road||!adjacent)return false;
         if(type==124)f.wellImageInputs=OriginalWellImageInputs{0,0};
         // HYPOTHESIS(player-building-animation-zero): the created footprint's
         // fresh draw-corner animation byte starts at zero.
@@ -701,8 +717,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         city.postFigureRegistry[slot].live0x04=3;
         c.disasters->freeBuildingSlots->erase(c.disasters->freeBuildingSlots->begin());
         *c.disasters->buildingSerial=serial+1;*c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(slot));
-        c.poolRoadAccess->emplace(slot,OriginalBuildingRoadAccess{});c.poolRoadReachable->emplace(slot,false);
-        c.poolRoadSelected->emplace(slot,false);c.poolHookRoadAccess->emplace(slot,OriginalBuildingRoadAccess{});
+        c.poolRoadAccess->emplace(slot,*road);c.poolRoadReachable->emplace(slot,road->distance!=0);
+        c.poolRoadSelected->emplace(slot,adjacent->selected);c.poolHookRoadAccess->emplace(slot,*adjacent);
         candidate->buildings.slotTypes[slot]=type;candidate->buildings.footprints.push_back(f);
         ++candidate->buildings.liveTypeCounts[type];++candidate->buildings.liveSizedRecords;
         OriginalBuildingPlacement placed{f,binding,x,y,*components};

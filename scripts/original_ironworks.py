@@ -10,6 +10,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('source', type=Path)
 parser.add_argument('reference', type=Path)
 parser.add_argument('--steps', type=int, default=3)
+parser.add_argument('--later-reference', type=Path)
 args = parser.parse_args()
 if not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
     print('SKIP: EMPEROR_GAMEDATA_ROOT is unset')
@@ -22,4 +23,7 @@ sources = ['game_lab/app/map_surface.cpp', 'game_lab/app/map_surface_preview.cpp
 build = Path(tempfile.gettempdir()) / 'emperor-ironworks-release'
 build.mkdir(parents=True, exist_ok=True)
 binary = build_binary(build, 'release', sources, ['-O2'])
-raise SystemExit(subprocess.call([str(binary), str(args.source), str(args.reference), str(args.steps)]))
+command = [str(binary), str(args.source), str(args.reference), str(args.steps)]
+if args.later_reference:
+    command.append(str(args.later_reference))
+raise SystemExit(subprocess.call(command))

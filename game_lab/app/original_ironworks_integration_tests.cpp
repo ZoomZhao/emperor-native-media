@@ -7,7 +7,7 @@
 using namespace game_lab;
 int main(int argc,char** argv){
     const auto* dataRoot=std::getenv("EMPEROR_GAMEDATA_ROOT");
-    if(!dataRoot||(argc!=3&&argc!=4)){std::cout<<"SKIP: data root, source and reference required\n";return 0;}
+    if(!dataRoot||(argc!=3&&argc!=4&&argc!=5)){std::cout<<"SKIP: data root, source and reference required\n";return 0;}
     const auto root=ResourceRoot::fromAbsolute(dataRoot);std::string error;AppCityPlaybackPreferences preferences;
     if(!readAppCityPlaybackPreferences(root,preferences,error))return 2;
     std::vector<uint8_t> bytes,referenceBytes;
@@ -61,7 +61,19 @@ int main(int argc,char** argv){
            surfaceState.fertility[cell]!=ground.state.fertility[cell]||surfaceState.roadDistance[cell]!=ground.state.roadDistance[cell]){
             std::cerr<<"footprint cell "<<cell<<" differs\n";++mismatch;}}
     const auto interval=std::max(1u,player.status().intervalMs);
-    const unsigned steps=argc==4?unsigned(std::stoul(argv[3])):3;
+    const unsigned steps=argc>=4?unsigned(std::stoul(argv[3])):3;
     for(unsigned n=1;n<=steps;++n)if(!player.step(uint64_t(n)*interval)){std::cerr<<"later playback refusal "<<n<<" "<<player.status().refusal<<'\n';return 10;}
+    if(argc==5){
+        std::vector<uint8_t> laterBytes;if(!detail::readFile(argv[4],8u<<20,laterBytes))return 12;
+        const auto later=decodeOriginalSave(laterBytes);const auto data=decodeOriginalMapContainer(laterBytes);
+        const auto laterInputs=originalBuildingUpdateInputs(data.payload,later.buildings);
+        const auto laterBuilding=std::find_if(later.buildings.footprints.begin(),later.buildings.footprints.end(),[](const auto& f){return f.type==40;});
+        if(!laterInputs||laterBuilding==later.buildings.footprints.end()||!laterInputs->count(laterBuilding->slot))return 12;
+        const auto& expectedLater=laterInputs->at(laterBuilding->slot);
+        const auto& got=surface.cityPlaybackState()->buildings.at(slot).state.inputs;
+        if(got.distance!=expectedLater.distance||got.roadX!=expectedLater.roadX||got.roadY!=expectedLater.roadY||got.network!=expectedLater.network){
+            std::cerr<<"later road differs: "<<got.roadX<<","<<got.roadY<<"/"<<expectedLater.roadX<<","<<expectedLater.roadY
+                     <<" distance "<<got.distance<<"/"<<expectedLater.distance<<" network "<<int(got.network)<<"/"<<int(expectedLater.network)<<"\n";++mismatch;}
+    }
     std::cout<<"ironworks differences="<<mismatch<<" slot="<<slot<<" serial="<<serial<<"\n";return mismatch?11:0;
 }
