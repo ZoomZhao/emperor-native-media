@@ -3323,6 +3323,11 @@ void authored(){
             mode19.buildings->at(7).type=40;
             const auto ironworks=originalCanalMode19Classes(mode19);
             need(ironworks && ironworks->at(base)==4,"ironworks take the original blocked mode19 owner branch");
+            for(auto type:{36,54}){
+                mode19.buildings->at(7).type=type;
+                auto occupied=originalCanalMode19Classes(mode19);
+                need(occupied&&occupied->at(base)==4,"stoneworks and warehouse take the class 4 branch");
+            }
             mode19.buildings->at(7).type=58;
             need(!originalCanalMode19Classes(mode19),"uncited building types withhold the mode19 grid");
         }
