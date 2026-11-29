@@ -417,7 +417,10 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
             c.roadRefreshOrdinaryExit=exit>=0&&exit<51984&&distance->at(size_t(exit))!=0;}}
     for(auto& e:city.buildings){auto& b=e.second;const auto& f=b.state.building;
         const bool loadMonument=(f.type==83||f.type==94)&&(b.state.inputs.alive==1||b.state.inputs.alive==3);
-        if(loadMonument&&!roads)return false;
+        // A newly placed Inspector's Tower has pending state 3 and no saved
+        // road. Its +84 method 51CE50 runs the same 426DF0 load pass.
+        const bool loadRoad=loadMonument || (f.type==124 && b.state.inputs.alive==3);
+        if(loadRoad&&!roads)return false;
         c.buildings->emplace(e.first,f);
         if(b.state.production)c.productionInputs->emplace(e.first,*b.state.production);
         *c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(e.first));
@@ -440,7 +443,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
                 access=adjacent;
             }
             if(!access)return false;
-            if(loadMonument){
+            if(loadRoad){
                 // SAV post-load 534EBA -> 4ACFC0 -> virtual +84 = 426DF0
                 // clears road coordinates before the probe; 426DFD clears distance.
                 if(!city.figures.buildings)return false;
