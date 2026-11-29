@@ -311,6 +311,7 @@ struct OriginalFigureUpdateFields {
     std::optional<OriginalFigureCropServices> crops;
     std::vector<uint8_t> elevation;
     std::vector<uint8_t> quarryRoadDistance; // E92DD0, live stone-source input.
+    bool stoneArrivalDestinationHypothesis=false; // strict callers may retain the arrival refusal.
     std::vector<uint16_t> buildingOwners;
     std::vector<uint8_t> feature;
     std::vector<uint8_t> randomByte; //F1E780,saved public terrain input;4E6690/4E6D80.
@@ -2373,11 +2374,36 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
         }}else if(f.action==7){
             const auto speed=context->modelSpeeds.find(42);if(speed==context->modelSpeeds.end())return out;
             const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state)return out;
-            f=*moved.state;if(f.direction>=8)return out; // 4D4302 quarry-arrival checks remain unbound.
-            const auto group=originalFigureImageGroup(0x4cac,archives);if(!group||group->second->animationSpriteCount<1)return out;
+            f=*moved.state;
+            if(f.direction==8){ // 4D4302/4D6B60 checks this cell, unlike the adjacent iron-ore check.
+                if(f.cell>=local.cellHeads.size())return out;size_t slot=local.cellHeads[f.cell];std::set<size_t> seen;bool busy=false;
+                while(slot){if(!seen.insert(slot).second)return out;const auto other=local.figures.find(slot);
+                    if(other==local.figures.end())return out;
+                    if(slot!=f.slot&&other->second.type==42&&other->second.action==8){busy=true;break;}slot=other->second.next;}
+                if(busy){f.action=6;f.counter=0;} // 4D43C5 retries.
+                else {
+                    // HYPOTHESIS(stone-arrival-scratch): shared 10C72AC/A8
+                    // still hold the selected destination when this worker arrives.
+                    if(!context->stoneArrivalDestinationHypothesis||f.x!=f.destinationX||f.y!=f.destinationY)return out;
+                    f.action=8;f.counter=0;f.direction=0; // 5B2910 returns 0 for identical coordinates.
+                }
+            }else if(f.direction==9){ // 4D43E9 releases a reciprocal route and retries its previous direction.
+                if(!local.services||f.route<0||f.route>=1000)return out;
+                if(f.route>0){if(local.services->routeOwners[size_t(f.route)]==int(f.slot))local.services->routeOwners[size_t(f.route)]=0;f.route=0;}
+                f.direction=f.previousDirection;
+            }else if(f.direction==10)f.alive=2;
+            else if(f.direction>10)return out;
+            if(f.action!=6){const auto group=originalFigureImageGroup(f.action==8?0x4cad:0x4cac,archives);
+                if(!group||group->second->animationSpriteCount<1)return out;
+                f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));}
+        }else if(f.action==8){
+            if(f.counter>=2040)return out; // Cart creation and terrain update remain transactional.
+            f.counter=originalFigureWord(int(f.counter)+1);
+            if(f.frame==1&&!originalFigureCrtRandomNext(local)){out.status=OriginalFigureUpdateStatus::CrtRandomRequired;return out;}
+            const auto group=originalFigureImageGroup(0x4cad,archives);if(!group||group->second->animationSpriteCount<1)return out;
             f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
         }else return out;
-        if(!originalFigureWriteWalkingImage(f,0x4cac,archives,context->view,false,false)){
+        if(!originalFigureWriteWalkingImage(f,f.action==8?0x4cad:0x4cac,archives,context->view,false,false)){
             out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;
     }
@@ -4055,6 +4081,7 @@ inline OriginalFigureOrderedPass originalFigurePostLoadContext(const OriginalFig
         context->feature=additional->feature;context->randomByte=additional->randomByte;context->activeSide=additional->activeSide;context->festivalVenue=additional->festivalVenue;
         context->entertainmentAvailable=additional->entertainmentAvailable;context->elevation=additional->elevation;
         context->quarryRoadDistance=additional->quarryRoadDistance;
+        context->stoneArrivalDestinationHypothesis=additional->stoneArrivalDestinationHypothesis;
         context->waterOverride=additional->waterOverride;
          context->houseWatchFloors=additional->houseWatchFloors;context->watchtowerReduction=additional->watchtowerReduction;
          context->houseMarketModels=additional->houseMarketModels;

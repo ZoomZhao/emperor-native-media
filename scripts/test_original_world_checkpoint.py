@@ -35,7 +35,7 @@ UNCOVERED = {
         'traderScenarioNetworkMode harvestProductionDelta house6RoadVirtualHypothesis '
         'flameSpeed3EligibleHypothesis animalRegistry traderExportLimitHypothesis '
         'stationPartialReturnHypothesis stallParents marketClockReads marketClockCursor '
-        'marketClockSample routeTerrainClasses quarryRoadDistance canalWaitingParts canalAssignedJobs canalJobRoads canalCompletionRoots '
+        'marketClockSample routeTerrainClasses quarryRoadDistance stoneArrivalDestinationHypothesis canalWaitingParts canalAssignedJobs canalJobRoads canalCompletionRoots '
         'effectViewportCenter effectViewportRequired'),
     'OriginalBuildingUpdateInputs': 'serialLowWord sentimentFoodDelay sentimentBuildingWeight',
     # Accounting::Buckets is a single omitted optional containing all of these

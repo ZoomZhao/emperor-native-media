@@ -194,6 +194,7 @@ bool AppMapSurface::preparePostLoadInputs(const OriginalSaveResult& save,const s
         if(entry.second.parentSlot&&(link.type==62||link.type==66||link.type==67))context.stallParents[entry.first]=*entry.second.parentSlot;}
     context.houseWatchFloors=*watchFloors;context.watchtowerReduction=watchReduction;context.elevation=ground.state.gBEBF3A;
     context.quarryRoadDistance=ground.state.roadDistance;
+    context.stoneArrivalDestinationHypothesis=true;
     context.randomByte=ground.state.randomByte;
     //CRT holdrand is wall-clock seeded and absent from SAV;the caller supplies it.
     context.waterOverride=waterOverride;

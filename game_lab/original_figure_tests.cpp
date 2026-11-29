@@ -2926,6 +2926,24 @@ void authored(){
                 const auto chosen=originalIronMinerFirstUpdate(miner,minerRefs,&quarry);
                 need(chosen.state&&chosen.state->action==7&&chosen.state->destinationX==5&&chosen.state->destinationY==5&&
                      chosen.state->home==8&&chosen.state->variant==0,"quarryman binds the first stone-source witness after waiting");
+                auto arriving=miner;arriving.action=7;arriving.cell=center;arriving.destinationX=5;arriving.destinationY=5;
+                arriving.route=1;arriving.routeLength=arriving.routeCursor=0;arriving.progress=20;arriving.direction=2;
+                quarry.services.emplace();quarry.services->directions.assign(500000,0);quarry.services->routeOwners[1]=int(arriving.slot);
+                quarry.modelSpeeds[42]=6;quarry.figures[arriving.slot]=arriving;
+                need(!originalIronMinerFirstUpdate(arriving,minerRefs,&quarry).state,"strict quarry arrival requires scratch evidence");
+                quarry.stoneArrivalDestinationHypothesis=true;
+                const auto started=originalIronMinerFirstUpdate(arriving,minerRefs,&quarry);
+                need(started.state&&started.state->action==8&&started.state->counter==0&&started.state->direction==0,
+                     "hypothetical matching scratch starts work with the original same-cell direction");
+                if(started.state){auto working=*started.state;quarry.figures[working.slot]=working;quarry.crtRandom=1;
+                    const auto tick=originalIronMinerFirstUpdate(working,minerRefs,&quarry);
+                    need(tick.state&&tick.state->counter==1&&tick.crtRandomCalls==1,"quarry work advances its timer and sound RNG");
+                    working.counter=2040;need(!originalIronMinerFirstUpdate(working,minerRefs,&quarry).state,
+                         "unbound quarry extraction and cart allocation withhold the work completion");}
+                auto other=arriving;other.slot=80;other.action=8;other.next=0;quarry.figures[arriving.slot]=arriving;
+                quarry.figures[80]=other;quarry.cellHeads[center]=80;
+                const auto retry=originalIronMinerFirstUpdate(arriving,minerRefs,&quarry);
+                need(retry.state&&retry.state->action==6&&retry.state->counter==0,"occupied quarry cell retries its source search");
             }
             minerContext.buildings->at(9).type=40;
             miner.counter=10;
