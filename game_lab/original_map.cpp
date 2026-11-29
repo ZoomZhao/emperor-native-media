@@ -180,6 +180,17 @@ std::optional<OriginalMapPoint> projectOriginalMapCell(const OriginalMapTerrain&
     if(!validCamera(camera,analysis,count)||activeX>=analysis.cropSide||activeY>=analysis.cropSide)return std::nullopt;
     return projected(camera,activeX,activeY);
 }
+std::optional<std::pair<uint32_t,uint32_t>> originalMapCellAtPoint(const OriginalMapTerrain& grid,const OriginalMapCamera& camera,double imageX,double imageY){
+    const auto analysis=analyzeOriginalMap(grid);size_t count=0;
+    if(!validCamera(camera,analysis,count)||!std::isfinite(imageX)||!std::isfinite(imageY)||
+       imageX<0||imageY<0||imageX>=camera.width||imageY>=camera.height)return std::nullopt;
+    const double dx=(imageX-double(camera.width)/2)/(40*camera.scale);
+    const double dy=(imageY-double(camera.height)/2)/(20*camera.scale);
+    const double x=std::floor(camera.centerX+(dx+dy)/2+0.5);
+    const double y=std::floor(camera.centerY+(dy-dx)/2+0.5);
+    if(x<0||y<0||x>=analysis.cropSide||y>=analysis.cropSide)return std::nullopt;
+    return std::make_pair(uint32_t(x),uint32_t(y));
+}
 DecodedImage renderOriginalMapSpatialFlags(const OriginalMapTerrain& grid,const OriginalMapCamera& camera,int bit) {
     if(bit<-1||bit>31)return {};
     const auto analysis=analyzeOriginalMap(grid);size_t count=0;if(!validCamera(camera,analysis,count))return {};
