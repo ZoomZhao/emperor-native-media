@@ -131,6 +131,47 @@ inline std::optional<std::array<int,2>> originalCanalPhaseDurations(const std::s
 }
 inline std::optional<std::array<int,2>> originalCanalPhaseZeroDurations(const std::string& text){return originalCanalPhaseDurations(text,0);}
 
+// 5799B0 returns one requirement for the installed stage row. VERIFIED for the
+// Grand Canal from the DATA1024 plan and the traced dispatch hooks: phases 0
+// and 1 ask for subtype 102 with amount zero and worker type 10; phase 2 asks
+// for resource 20 with worker type 82 and 400.0 - the integer balance at part
+// data +38, truncated by 7650FC. The 400.0 constant is 7ACA28; the cart load
+// is the same 400 units (56BB40/56E600/56EA60/5D3730).
+inline constexpr int32_t kOriginalCanalStoneResource = 20;
+inline constexpr int32_t kOriginalCanalWorkerRequirement = 102;
+inline constexpr int32_t kOriginalCanalLaborerType = 10;
+inline constexpr int32_t kOriginalCanalMasonType = 82;
+inline constexpr int32_t kOriginalCanalStonePerSection = 400;
+inline constexpr int32_t kOriginalCanalCartCapacity = 400;
+struct OriginalCanalRequirement {
+    int32_t workerType=0;
+    int32_t requirement=0;
+    int32_t amount=0;
+};
+inline std::optional<OriginalCanalRequirement> originalCanalStageRequirement(int phase,
+    std::optional<int32_t> materialBalance){
+    if(phase==0 || phase==1)
+        return OriginalCanalRequirement{kOriginalCanalLaborerType,kOriginalCanalWorkerRequirement,0};
+    if(phase!=2)return std::nullopt; // only the installed [2,3) material row is read here
+    if(!materialBalance)return std::nullopt; // the balance must come from the save
+    const int64_t amount=int64_t(kOriginalCanalStonePerSection)-int64_t(*materialBalance);
+    if(amount<INT32_MIN || amount>INT32_MAX)return std::nullopt;
+    return OriginalCanalRequirement{kOriginalCanalMasonType,kOriginalCanalStoneResource,int32_t(amount)};
+}
+// One cart carries 400 units; a negative or zero requirement orders nothing.
+inline int32_t originalCanalCartCount(int32_t amount){
+    if(amount<=0)return 0;
+    return int32_t((int64_t(amount)+kOriginalCanalCartCapacity-1)/kOriginalCanalCartCapacity);
+}
+// One pending stone order, keyed by part and stage like 56BCD3's queue test.
+struct OriginalCanalMaterialRequest {
+    size_t part=0;
+    int32_t stage=0;
+    int32_t resource=0;
+    int32_t amount=0;
+    int32_t carts=0;
+};
+
 // For phase-zero SB_CANAL, 579960 returns worker type 10 and 5799B0
 // supplies action 102 with zero material. Every +50 queue entry has those
 // values, phase zero and group -1; its remaining varying key is the part.
@@ -149,6 +190,9 @@ struct OriginalCanalWork {
     std::map<size_t,size_t> travelJobs; // +60: figure -> dispatch part
     std::map<size_t,size_t> activeJobs; // +70: figure -> selected part
     bool containersBound=false;
+    // Rebuilt by the phase-two scan; 56BCD3 skips a part that already has a
+    // +50 job, so repeated scans add nothing. Runtime-only, never serialized.
+    std::vector<OriginalCanalMaterialRequest> materialRequests;
     std::optional<uint32_t> isolatedPhaseOneImage;
     std::optional<uint32_t> phaseTwoImageBase;
     unsigned redraws=0;
@@ -1371,6 +1415,95 @@ inline bool originalCombinedCanalContainersWaiting(const OriginalCombinedState& 
     }
     return counts.empty()&&(allowEligible||!eligible);
 }
+enum class OriginalCanalMaterialPlanStatus {
+    Ok,
+    MissingInput,        // no work, no parts or no figure-building links
+    UnsupportedStage,    // only the installed [2,3) material row is read
+    InconsistentPart,    // part order, type, phase or link no longer matches
+    MissingBalance,      // the saved tail+56 balance was not decoded
+    BalanceOutOfRange,   // 400 - balance does not fit the signed 32-bit result
+};
+inline const char* originalCanalMaterialPlanStatusName(OriginalCanalMaterialPlanStatus status){
+    switch(status){
+        case OriginalCanalMaterialPlanStatus::Ok:return "ok";
+        case OriginalCanalMaterialPlanStatus::MissingInput:return "missing_input";
+        case OriginalCanalMaterialPlanStatus::UnsupportedStage:return "unsupported_stage";
+        case OriginalCanalMaterialPlanStatus::InconsistentPart:return "inconsistent_part";
+        case OriginalCanalMaterialPlanStatus::MissingBalance:return "missing_balance";
+        case OriginalCanalMaterialPlanStatus::BalanceOutOfRange:return "balance_out_of_range";
+    }
+    return "unknown";
+}
+struct OriginalCanalMaterialPlan {
+    OriginalCanalMaterialPlanStatus status=OriginalCanalMaterialPlanStatus::MissingInput;
+    std::vector<OriginalCanalMaterialRequest> requests;
+    size_t added=0;
+    size_t pending=0; // requests with a positive amount, including prior scans
+};
+// 56BB40 per-part requirement selection for the phase-two material interval.
+// The +50 container is tested by part and phase at 56BCD3, so a second scan
+// adds nothing; existing entries keep their order. Unsupported part shapes or
+// an undecoded balance return no plan and the caller refuses before writing.
+inline OriginalCanalMaterialPlan originalCanalPlanMaterialRequests(
+    const std::vector<OriginalCanalMaterialRequest>& existing,
+    const std::vector<OriginalBuildingMonumentRecord>& parts,
+    const std::map<size_t,OriginalFigureBuildingLink>& links){
+    OriginalCanalMaterialPlan plan;plan.requests=existing;
+    if(parts.empty())return plan;
+    const int savedStage=parts.front().stage;
+    const int stage=2;
+    // A saved stage-one root is the rollover candidate once every part reached
+    // the second phase; the installed row 2 then owns the [2,3) interval.
+    if(savedStage!=stage && !(savedStage==1 &&
+       std::all_of(parts.begin(),parts.end(),[](const auto& row){return row.phase==stage;}))){
+        plan.status=OriginalCanalMaterialPlanStatus::UnsupportedStage;return plan;}
+    const size_t main=parts.front().slot;
+    if(!main || main>=4000 || parts.size()>4000-main)return plan;
+    for(size_t i=0;i<parts.size();++i){
+        const auto& row=parts[i];
+        const auto link=links.find(row.slot);
+        if(row.type!=83 || row.slot!=main+i || row.part!=int(i) || row.stage!=(i?0:savedStage) ||
+           row.phase<stage || row.phase>stage+1 || link==links.end() || link->second.type!=83 ||
+           !link->second.canalConstruction || link->second.canalConstruction->phase!=row.phase){
+            plan.status=OriginalCanalMaterialPlanStatus::InconsistentPart;return plan;}
+        if(row.phase!=stage)continue; // a completed part keeps its trailing request
+        if(!link->second.canalConstruction->materialBalance){
+            plan.status=OriginalCanalMaterialPlanStatus::MissingBalance;return plan;}
+        const auto requirement=originalCanalStageRequirement(row.phase,link->second.canalConstruction->materialBalance);
+        if(!requirement){plan.status=OriginalCanalMaterialPlanStatus::BalanceOutOfRange;return plan;}
+        const bool queued=std::any_of(plan.requests.begin(),plan.requests.end(),
+            [&](const auto& request){return request.part==row.slot && request.stage==stage;});
+        if(!queued && requirement->amount>0){
+            plan.requests.push_back(OriginalCanalMaterialRequest{row.slot,stage,requirement->requirement,
+                requirement->amount,originalCanalCartCount(requirement->amount)});
+            ++plan.added;
+        }
+    }
+    for(const auto& request:plan.requests)if(request.stage==stage && request.amount>0)++plan.pending;
+    plan.status=OriginalCanalMaterialPlanStatus::Ok;
+    return plan;
+}
+// The first unimplemented boundary after the requirement exists. The warehouse
+// withdrawal, per-cart dispatch and arrival credit (56E600/56EA60/56EA40,
+// 5D3730, 56F100) are not ported, so the pass refuses by name and publishes no
+// request. HYPOTHESIS(canal-material-stage-rollover): 56B920 accepts the [1,2)
+// interval only while a part stays below phase 2, and the next due scan advances
+// 56CD18 to the installed row 2 ([2,3)); the stage write is withheld until the
+// transport exists so a refused pass leaves the saved stage and queue untouched.
+inline std::string originalCombinedCanalMaterialBoundary(const OriginalCombinedState& city,
+    const std::vector<OriginalBuildingMonumentRecord>& parts){
+    if(!city.canalWork || city.canalWork->plannedParts!=parts.size() || parts.empty())return {};
+    const int stage=parts.front().stage;
+    bool material=stage==2;
+    if(stage==1)material=std::all_of(parts.begin(),parts.end(),[](const auto& row){return row.phase==2;});
+    if(!material)return {};
+    if(!city.figures.buildings)return "canal_material_inputs";
+    const auto plan=originalCanalPlanMaterialRequests(city.canalWork->materialRequests,parts,*city.figures.buildings);
+    if(plan.status!=OriginalCanalMaterialPlanStatus::Ok)
+        return std::string("canal_material_")+originalCanalMaterialPlanStatusName(plan.status);
+    if(plan.pending)return "canal_material_transport_unbound";
+    return "canal_materials_complete_worker_unbound";
+}
 inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts,bool allowEligible){
     if(!city.canalWork || !city.buildingContext || parts.empty() ||
@@ -1821,6 +1954,10 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
             records.push_back({type,static_cast<int32_t>(parts.size())});
     }
     bool dispatchFailed=false;
+    if(due&&monuments&&!monuments->empty()){
+        const auto material=originalCombinedCanalMaterialBoundary(city,*monuments);
+        if(!material.empty())return material;
+    }
     if(due&&monuments&&!monuments->empty()&&monuments->front().stage==0&&
        std::all_of(monuments->begin(),monuments->end(),[](const auto& p){return p.type==83&&p.phase==1;}))
         if(!originalCombinedCanalAdvanceWorkerStage(city))return "canal_worker_stage_rollover_inputs";

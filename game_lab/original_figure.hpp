@@ -322,6 +322,11 @@ struct OriginalFigureBuildingLink {
     uint16_t type=0;uint8_t alive=0;int16_t worker=0;uint8_t accepting=0;
     struct CanalConstruction {
         int32_t phase=0,animationTick=0,workTicks=0;uint8_t crossingHeight=0;
+        // 5799B0 subtracts this integer balance (runtime +0x38) from 400.0 for
+        // a phase-two request. 561E30 stores +0x38 at wire tail+56; the value
+        // is reset with the other 571090 progress fields and grows by each
+        // delivered stone load. Absent keeps the requirement undecided.
+        std::optional<int32_t> materialBalance;
         // 561E30 serializes the remaining 571090 reset fields at tail
         // +16/+20 and +44..+80; absent means the source was not decoded.
         std::optional<bool> remainingResetFieldsZero;
@@ -449,6 +454,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
             link.canalConstruction=OriginalFigureBuildingLink::CanalConstruction{
                 int32_t(detail::u32(data.data()+tail+8)),int32_t(detail::u32(data.data()+tail+28)),
                 int32_t(detail::u32(data.data()+tail+workOffset)),data[tail+88],
+                int32_t(detail::u32(data.data()+tail+56)),
                 originalCanalRemainingResetFieldsZero(data.data()+tail)};
         }
         if((type==0xd3||type==0xd6||type==0x21||type==0x24||type==0x28)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)

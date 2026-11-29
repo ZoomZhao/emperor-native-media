@@ -72,8 +72,105 @@ void marketGoodsPickupTest(){
         c.figures.at(1).resource==19&&c.figures.at(2).leaderLink==1,
         "goods stall takes bounded warehouse stock and creates the corresponding companion chain");
 }
+OriginalCombinedState canalMaterialCity(int savedStage,const std::vector<int32_t>& balances,
+    bool withBalances){
+    OriginalCombinedState city;
+    city.figures.services.emplace();
+    city.figures.buildings.emplace();
+    city.process.cityMode=0;city.process.wildlifePause=0;city.process.wildlifeMode=1;
+    city.process.wildlifeCounter=30;city.process.wildlifePeriod=30;
+    const size_t count=balances.size();
+    city.postFigureRegistry.resize(count+1);
+    city.canalWork.emplace().plannedParts=count;
+    city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+    city.buildingContext->monumentDefinitions.emplace()[83]=std::vector<int8_t>(count,9);
+    auto& parts=city.buildingContext->monumentRegistry.emplace();
+    for(size_t i=0;i<count;++i){
+        const size_t slot=1+i;
+        parts.push_back({slot,83,1,int16_t(i),uint32_t(slot),int32_t(savedStage==0?0:2),
+            int32_t(i==0?savedStage:0)});
+        OriginalFigureBuildingLink link;link.type=83;link.canalConstruction.emplace();
+        link.canalConstruction->phase=savedStage==0?0:2;
+        if(withBalances)link.canalConstruction->materialBalance=balances[i];
+        city.figures.buildings->emplace(slot,link);
+    }
+    return city;
+}
+void canalMaterialRequestTest(){
+    // 5799B0: plan phases 0/1 ask for subtype102 and no material; the phase-two
+    // row asks for resource20 and 400.0 minus the saved integer balance.
+    const auto first=originalCanalStageRequirement(0,std::nullopt);
+    const auto second=originalCanalStageRequirement(1,std::nullopt);
+    need(first&&first->workerType==kOriginalCanalLaborerType&&
+         first->requirement==kOriginalCanalWorkerRequirement&&first->amount==0&&
+         second&&second->workerType==kOriginalCanalLaborerType&&
+         second->requirement==kOriginalCanalWorkerRequirement&&second->amount==0,
+         "worker stages keep the traced zero-material requirement without a balance");
+    const auto full=originalCanalStageRequirement(2,0);
+    const auto partial=originalCanalStageRequirement(2,137);
+    const auto complete=originalCanalStageRequirement(2,400);
+    const auto over=originalCanalStageRequirement(2,401);
+    need(full&&full->workerType==kOriginalCanalMasonType&&full->requirement==kOriginalCanalStoneResource&&
+         full->amount==400&&partial&&partial->amount==263&&complete&&complete->amount==0&&
+         over&&over->amount==-1,
+         "phase two subtracts the saved balance from 400 and keeps the signed result");
+    need(!originalCanalStageRequirement(2,std::nullopt)&&!originalCanalStageRequirement(3,0)&&
+         !originalCanalStageRequirement(2,INT32_MIN),
+         "an undecoded balance, another phase or an overflowing subtraction refuses");
+    need(originalCanalCartCount(0)==0&&originalCanalCartCount(-1)==0&&
+         originalCanalCartCount(1)==1&&originalCanalCartCount(400)==1&&
+         originalCanalCartCount(401)==2&&originalCanalCartCount(800)==2,
+         "a cart carries 400 stone and a non-positive requirement orders nothing");
+    std::vector<int32_t> balances(33,400);
+    balances[0]=0;balances[1]=137;balances[2]=399;balances[4]=401;balances[5]=300;
+    auto city=canalMaterialCity(2,balances,true);
+    const auto& parts=*city.buildingContext->monumentRegistry;
+    const auto plan=originalCanalPlanMaterialRequests({},parts,*city.figures.buildings);
+    need(plan.status==OriginalCanalMaterialPlanStatus::Ok&&plan.added==4&&plan.pending==4&&
+         plan.requests.size()==4&&plan.requests[0].part==1&&plan.requests[0].amount==400&&
+         plan.requests[0].carts==1&&plan.requests[1].part==2&&plan.requests[1].amount==263&&
+         plan.requests[2].part==3&&plan.requests[2].amount==1&&plan.requests[3].part==6&&
+         plan.requests[3].amount==100,
+         "the 33-part phase-two scan orders only parts below400 in each section's own balance");
+    const auto repeat=originalCanalPlanMaterialRequests(plan.requests,parts,*city.figures.buildings);
+    bool same=true;for(size_t i=0;i<plan.requests.size();++i){const auto& a=plan.requests[i];const auto& b=repeat.requests[i];
+        same&=a.part==b.part&&a.stage==b.stage&&a.resource==b.resource&&a.amount==b.amount&&a.carts==b.carts;}
+    need(repeat.status==OriginalCanalMaterialPlanStatus::Ok&&repeat.added==0&&
+         repeat.pending==4&&repeat.requests.size()==plan.requests.size()&&same,
+         "a second scan leaves the four pending section orders unchanged");
+    auto missing=canalMaterialCity(2,balances,false);
+    const auto noBalance=originalCanalPlanMaterialRequests({},
+        *missing.buildingContext->monumentRegistry,*missing.figures.buildings);
+    need(noBalance.status==OriginalCanalMaterialPlanStatus::MissingBalance&&noBalance.requests.empty()&&
+         noBalance.added==0,"an undecoded tail+56 balance cannot stand in for the saved material count");
+    auto wrongShape=canalMaterialCity(2,balances,true);
+    wrongShape.buildingContext->monumentRegistry->at(6).part=7;
+    need(originalCanalPlanMaterialRequests({},*wrongShape.buildingContext->monumentRegistry,
+         *wrongShape.figures.buildings).status==OriginalCanalMaterialPlanStatus::InconsistentPart,
+         "a part ordinal that no longer matches its section refuses the scan");
+    std::vector<uint32_t> order;
+    auto refused=canalMaterialCity(2,balances,true);
+    const auto counter=*refused.process.wildlifeCounter;
+    need(originalCombinedAfterFigures(refused,order)=="canal_material_transport_unbound"&&
+         refused.canalWork->materialRequests.empty()&&
+         refused.process.wildlifeCounter.value()==counter&&
+         refused.buildingContext->monumentRegistry->size()==33&&
+         refused.buildingContext->monumentRegistry->front().stage==2,
+         "the due phase-two pass refuses the unported cart transport and publishes no order");
+    auto covered=canalMaterialCity(2,std::vector<int32_t>(33,400),true);
+    need(originalCombinedAfterFigures(covered,order)=="canal_materials_complete_worker_unbound"&&
+         covered.canalWork->materialRequests.empty(),
+         "a fully delivered section boundary stops before any unmasked worker dispatch");
+    auto rollover=canalMaterialCity(1,balances,true);
+    need(originalCombinedAfterFigures(rollover,order)=="canal_material_transport_unbound"&&
+         rollover.buildingContext->monumentRegistry->front().stage==1,
+         "the [1,2) scan that finds every part at phase two enters the material boundary without writing the stage");
+    auto labor=canalMaterialCity(0,balances,true);
+    need(originalCombinedCanalMaterialBoundary(labor,*labor.buildingContext->monumentRegistry).empty(),
+         "the phase-zero worker scans are not intercepted by the material boundary");
+}
 void combinedAuthored(){
-    marketPickupOddRoomTest();marketGoodsPickupTest();
+    marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();
     {OriginalCombinedState city;city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
         city.figures.harvestProductionDelta=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>();
         city.figures.harvestProductionDelta->emplace_back(5,57);
@@ -1461,7 +1558,29 @@ void combinedAuthored(){
     need(originalFigureRemoveArrivedWorker(released,carts)&&carts.buildings->at(8).secondaryFigures[0]==2,
         "combined supplier removal retains embedded6A until next hook validates the stale reference");
 }
+void canalMaterialBalanceLoadTest(){
+    OriginalBuildingProfile buildings;buildings.status=OriginalBuildingStatus::Complete;
+    buildings.parsedRecords=4000;buildings.slotTypes[8]=83;
+    OriginalBuildingFootprint record;record.slot=8;record.recordOffset=0;buildings.footprints.push_back(record);
+    for(uint16_t version:{uint16_t{9},uint16_t{10}}){
+        const size_t tailBytes=version==9?140:141;
+        std::vector<uint8_t> data(2+182+tailBytes,0);
+        data[0]=1;data[1]=0x80;data[2]=5;data[18]=0x53;
+        const size_t tail=2+182;
+        data[tail+2]=uint8_t(version);
+        data[tail+8]=2;   // construction phase
+        data[tail+56]=version==9?137:7; // material balance at embedded +0x38
+        data[tail+88]=6;  // crossing height
+        const auto links=originalFigureBuildingLinks(data,buildings);
+        need(links&&links->at(8).canalConstruction&&
+             links->at(8).canalConstruction->phase==2&&
+             links->at(8).canalConstruction->materialBalance==(version==9?137:7)&&
+             links->at(8).canalConstruction->crossingHeight==6,
+             "SAV monument tail+56 restores the phase-two material balance for both tail versions");
+    }
+}
 void authored(){
+    canalMaterialBalanceLoadTest();
     // Explicit independent frame-major truth tables: 0x5CFDF0 uses metadata
     // count at+20 as direction stride, not frames-per-direction.
     const uint32_t truth[3][8]={{201,202,203,204,205,206,207,208},{209,210,211,212,213,214,215,216},{217,218,219,220,221,222,223,224}};
