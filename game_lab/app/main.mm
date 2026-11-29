@@ -551,7 +551,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         _citySession.crtRandom = _cityPlaybackCrtSeed;
         _cityPlaybackEpochMs = appMonotonicMs();
         _media = std::make_unique<game_lab::AppMedia>(root, _audioFactory);
-        _originalMapSurface = std::make_unique<game_lab::AppMapSurface>(root);
+        _originalMapSurface = std::make_unique<game_lab::AppMapSurface>(root,std::make_shared<game_lab::SG3SpriteCache>());
         __weak EmperorAppDelegate* weakSelf = self;
         _media->setStatusChangedCallback([weakSelf](const game_lab::PlaybackStatus&) {
             [weakSelf refreshAudioStatus];
@@ -2300,7 +2300,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         if(!snapshot)return NO;
         auto source=game_lab::bindOriginalWorldSource(_resourceRoot,snapshot->source.source.relative,error);if(!source)return NO;
         if(source->binding.source.bytes!=snapshot->source.source.bytes||source->binding.source.digest!=snapshot->source.source.digest||source->binding.payloadDigest!=snapshot->source.payloadDigest||source->binding.legacyRevision!=snapshot->source.legacyRevision){error="world_restore_presentation_source";return NO;}
-        auto surface=std::make_unique<game_lab::AppMapSurface>(_resourceRoot);game_lab::AppCitySessionState session;
+        auto surface=std::make_unique<game_lab::AppMapSurface>(_resourceRoot,std::make_shared<game_lab::SG3SpriteCache>());game_lab::AppCitySessionState session;
         auto player=game_lab::AppCityPlayback::fromWorldSnapshot(*surface,*snapshot,[self cityPlaybackNowMs],&session,error);if(!player)return NO;
         auto camera=snapshot->camera.value_or(game_lab::originalBuildingFocusCamera(source->save.buildings.footprints,game_lab::OriginalMapCamera{}));
         const auto view=player->render(camera,-1);
