@@ -28,7 +28,7 @@ UNCOVERED = {
     'OriginalBuildingUpdateContext::DisasterServices': 'fireNotices fireNoticeCooldown destroyedSlotUnreservedHypothesis',
     'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork quarryRedraws',
     'OriginalFigureBuildingLink': (
-        'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction canalCampWorkers quarryCartCount'),
+        'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction canalCampWorkers quarryCartCount nextBuilding'),
     'OriginalFigureStoragePolicy': 'tradeCursor',
     'OriginalFigureUpdateContext': (
         'tradeBridge wellRankedReturn traderStationGoodsHypothesis canalWorkDuration stallFoodPickupEmptyHypothesis '
