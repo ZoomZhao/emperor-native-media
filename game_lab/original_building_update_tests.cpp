@@ -1760,6 +1760,14 @@ void authored(){
         need(originalBuildingDestroy(*strict,7,false)==OriginalBuildingUpdateBlocker::RiskAndFire,
             "a newly inactive slot with unknown reservation retains strict disaster refusal");
         reuse->disasters->destroyedSlotUnreservedHypothesis=true;
+        reuse->disasters->freeBuildingSlots->clear();
+        const auto onlyRetired=originalBuildingNextSlot(*reuse);
+        need(onlyRetired&&onlyRetired->first==4&&onlyRetired->second,
+            "creation still finds a retired building after the saved free list is exhausted");
+        reuse->buildingInputs->at(4).alive=3;
+        need(!originalBuildingNextSlot(*reuse),"a reused live slot stays allocated despite its earlier destruction");
+        reuse->buildingInputs->at(4).alive=0;
+        reuse->disasters->freeBuildingSlots=std::vector<size_t>{8};
         need(originalBuildingDestroy(*reuse,7,false)==OriginalBuildingUpdateBlocker::None&&
             reuse->buildingInputs->at(4).alive==3&&reuse->buildings->at(4).type==161&&
             reuse->terrainOwners->at(1144)==4&&reuse->disasters->freeBuildingSlots->front()==8&&!reuse->houses->count(4),

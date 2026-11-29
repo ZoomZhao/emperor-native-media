@@ -782,7 +782,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(!distance||!ranks)return false;
         OriginalBuildingRoadInputs roads;roads.cropBase=*c.cropBase;roads.terrain=*city.rebuiltMovementTerrain;
         roads.owners=*c.terrainOwners;roads.distance=*distance;roads.networks=c.roadNetworks;roads.rankedNetworks=*ranks;
-        roads.ownerTypes=candidate->buildings.slotTypes;roads.savedRuinRoadIdentity=city.process.savedRuinRoadIdentity==true;
+        roads.ownerTypes=c.irrigation->ownerTypes;roads.savedRuinRoadIdentity=city.process.savedRuinRoadIdentity==true;
         const auto road=type==2?originalBuildingHouseRoadAccess(f,roads,false):originalBuildingRoadAccess(f,roads);
         const auto adjacent=originalBuildingHouseRoadAccess(f,roads,false);
         if(!road||!adjacent)return false;

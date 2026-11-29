@@ -1810,10 +1810,18 @@ inline OriginalBuildingUpdateBlocker originalBuildingPoolRoadStep(OriginalBuildi
         const auto distance=originalBuildingRoadDistances(c.movement->cells,uint32_t(entry));if(!distance)return OriginalBuildingUpdateBlocker::RoadRefresh;
         OriginalBuildingRoadInputs roads;roads.cropBase=*c.cropBase;roads.terrain=*c.terrain;roads.owners=*c.terrainOwners;roads.distance=*distance;roads.networks=c.roadNetworks;roads.rankedNetworks=c.rankedNetworks;roads.ownerTypes.emplace();
         for(const auto& b:*c.buildings)roads.ownerTypes->at(b.first)=b.second.type;
+        const auto currentRuin=[&](const OriginalBuildingFootprint& ruin){
+            const auto found=c.buildings->find(ruin.slot);
+            if(found==c.buildings->end()||!c.buildingInputs->count(ruin.slot))return false;
+            const auto& current=found->second;
+            const auto alive=c.buildingInputs->at(ruin.slot).alive;
+            return (alive==1||alive==3)&&current.type==161&&current.x==ruin.x&&current.y==ruin.y;
+        };
         for(const auto& b:c.disasters->createdBuildings){
+            if(!currentRuin(b))continue;
             //Ruin51C9A0+84=51CE50->426DF0. +D0=426D80 accepts
             //ordinary neighbours;explicit probes retain the old helper domain.
-            for(const auto& other:c.disasters->createdBuildings){if(other.slot==b.slot)continue;
+            for(const auto& other:c.disasters->createdBuildings){if(other.slot==b.slot||!currentRuin(other))continue;
                 const int relative=int(other.imageInputs->gridIndex)-int(b.imageInputs->gridIndex);
                 roads.ownerProbes.push_back({uint16_t(other.slot),b.imageInputs->gridIndex,relative,relative,false});}
             const auto access=originalBuildingRoadAccess(b,roads);if(!access)return OriginalBuildingUpdateBlocker::RoadRefresh;
