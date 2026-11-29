@@ -324,7 +324,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     const OriginalFigureProfile& figures,const std::vector<uint8_t>& payload,size_t terrain,size_t side,
     const OriginalSavedGround& ground,const OriginalBuildingScene& scene,const SG3Archive& general,
     const SG3Archive& terrainArchive,const std::string& buildingModels,
-    std::optional<std::array<uint32_t,359>> speechCounts=std::nullopt,bool applyWarehouseLoadHypothesis=false){
+    std::optional<std::array<uint32_t,359>> speechCounts=std::nullopt){
     if(!city.figures.services)return false;
     OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
     if(!originalBuildingSavedCityContext(payload,side,c)||!originalBuildingSavedNoticeCountdown(payload,terrain,c)||
@@ -468,14 +468,6 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
                 if(access->selected){
                     if(!access->network)return false;
                     link.category=input.network=*access->network;
-                    // HYPOTHESIS(warehouse-post-load-activation): 426DF0 returns
-                    // with the pending warehouse untouched. At the first update
-                    // of an independent load its alive and road-access bytes
-                    // are both one. The intervening writer is being traced.
-                    if(loadWarehouse&&applyWarehouseLoadHypothesis&&access->distance&&adjacent&&adjacent->selected){
-                        link.alive=input.alive=1;
-                        link.roadAccess=input.available=1;
-                    }
                 }
             }
             c.poolRoadAccess->emplace(e.first,*access);c.poolRoadReachable->emplace(e.first,access->distance!=0);
@@ -486,7 +478,31 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
             if(adjacent){c.poolRoadSelected->emplace(e.first,adjacent->selected);c.poolHookRoadAccess->emplace(e.first,*adjacent);}
             if(f.type==53||f.type==54||f.type==58){if(!adjacent)return false;uint8_t status=adjacent->selected?1:0;
                 if(!status&&f.type==53){auto wider=f;wider.size=5;const auto fallback=originalBuildingHouseRoadAccess(wider,*roads,false);if(!fallback)return false;if(fallback->selected)status=2;}
-                c.storageRoadStatus->emplace(e.first,status);}}
+                // 5D3D6B retries +EC with the model size (3 for type 54).
+                if(!status&&f.type==54&&f.size!=3){
+                    auto model=f;model.size=3;
+                    const auto fallback=originalBuildingHouseRoadAccess(model,*roads,false);
+                    if(!fallback)return false;
+                    if(fallback->selected)status=2;
+                }
+                c.storageRoadStatus->emplace(e.first,status);
+            }
+            if(loadWarehouse){
+                if(!c.goodsRecords||!adjacent)return false;
+                auto& link=city.figures.buildings->at(f.slot);
+                // Load calls 5D3CB0 then 4ACC40. An active goods record sets
+                // +48 from the perimeter road query before 428C40 promotes
+                // the pending building through +BC independently of its road.
+                for(size_t slot=1;slot<c.goodsRecords->size();++slot){
+                    const auto& goods=c.goodsRecords->at(slot);
+                    if(goods.alive&&size_t(goods.owner)==f.slot){
+                        link.roadAccess=b.state.inputs.available=c.storageRoadStatus->at(f.slot);
+                        break;
+                    }
+                }
+                link.alive=b.state.inputs.alive=1;
+            }
+        }
         c.buildingInputs->emplace(e.first,b.state.inputs);
     }
     c.resourceGrowth.emplace();auto& growth=*c.resourceGrowth;growth.surface=ground.state;growth.surface.image=scene.surface.image;
