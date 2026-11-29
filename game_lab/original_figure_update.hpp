@@ -2558,18 +2558,33 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
             if(f.action!=6){const auto group=originalFigureImageGroup(f.action==8?0x4cad:0x4cac,archives);
                 if(!group||group->second->animationSpriteCount<1)return out;
                 f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));}
-        }else if(f.action==9){ // 4D4575: return to the quarry road on mode 11.
-            const auto speed=context->modelSpeeds.find(42);if(speed==context->modelSpeeds.end())return out;
-            const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state)return out;
-            f=*moved.state;
-            if(f.direction==8){ // 4D457C..4599: empty quarry stock receives 800 as the worker retires.
-                auto b=local.buildings->find(size_t(f.owner));if(b==local.buildings->end()||b->second.hunterReturnGoods!=0)return out;
-                b->second.hunterReturnGoods=800;f.alive=2;
-            }else if(f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
-                if(f.route>0){if(local.services->routeOwners[size_t(f.route)]==int(f.slot))local.services->routeOwners[size_t(f.route)]=0;f.route=0;}
+        }else if(f.action==9){ // 4D4575 checks the entry direction before 4D45CF can move.
+            if(f.direction==8){
+                auto& quarry=local.buildings->at(size_t(f.owner));
+                if(quarry.hunterReturnGoods==0){
+                    quarry.hunterReturnGoods=800;
+                    f.alive=2;
+                }else{
+                    // 4D4587 resets the frame before the shared action-9 animation.
+                    f.frame=0;
+                }
+            }else if(f.direction==9){
+                if(!local.services||f.route<0||f.route>=1000)return out;
+                if(f.route>0){
+                    if(local.services->routeOwners[size_t(f.route)]==int(f.slot))local.services->routeOwners[size_t(f.route)]=0;
+                    f.route=0;
+                }
                 f.direction=f.previousDirection;
-            }else if(f.direction==10)f.alive=2;
-            else if(f.direction>10)return out;
+            }else if(f.direction==10){
+                f.alive=2;
+            }else{
+                if(f.direction>7)return out;
+                const auto speed=context->modelSpeeds.find(42);
+                if(speed==context->modelSpeeds.end())return out;
+                const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+                if(!moved.state)return out;
+                f=*moved.state;
+            }
             const auto group=originalFigureImageGroup(0x4cac,archives);if(!group||group->second->animationSpriteCount<1)return out;
             f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
         }else if(f.action==8){

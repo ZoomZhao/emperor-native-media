@@ -3952,7 +3952,7 @@ void authored(){
                 for(unsigned n=0;n<0xae;++n)quarryArt.imageIndex[n]=1;
                 quarryArt.sprites[0].animationSpriteCount=2;
                 const std::map<uint32_t,const SG3Archive*> quarryRefs{{0x4cac>>9,&quarryArt}};
-                quarryman.action=9;quarryRoad.modelSpeeds[42]=6;quarryRoad.figures[quarryman.slot]=quarryman;
+                quarryman.action=9;quarryman.direction=2;quarryRoad.modelSpeeds[42]=6;quarryRoad.figures[quarryman.slot]=quarryman;
                 const auto returning=originalIronMinerFirstUpdate(quarryman,quarryRefs,&quarryRoad,0x40);
                 need(returning.state&&returning.state->action==9&&returning.state->routeCursor==1&&returning.state->subX==1,
                      "returning quarryman advances through the ordinary route updater");
@@ -3960,13 +3960,23 @@ void authored(){
                 arrived.route=1;arrived.routeCursor=arrived.routeLength=2;arrived.progress=20;
                 quarryRoad.services->routeOwners[1]=int(arrived.slot);
                 quarryRoad.figures[arrived.slot]=arrived;
-                const auto delivered=originalIronMinerFirstUpdate(arrived,quarryRefs,&quarryRoad,0x40);
-                need(delivered.state&&delivered.state->alive==2&&delivered.buildings->at(9).hunterReturnGoods==800&&
-                     quarryRoad.buildings->at(9).hunterReturnGoods==0,
-                     "arriving quarryman publishes stock and retirement in one candidate");
-                quarryRoad.buildings->at(9).hunterReturnGoods=1;
-                need(!originalIronMinerFirstUpdate(arrived,quarryRefs,&quarryRoad,0x40).state&&quarryRoad.buildings->at(9).hunterReturnGoods==1,
-                     "occupied quarry stock refuses without publishing a partial arrival");}
+                const auto atGate=originalIronMinerFirstUpdate(arrived,quarryRefs,&quarryRoad,0x40);
+                need(atGate.state&&atGate.state->direction==8&&atGate.state->alive==1&&
+                     (!atGate.buildings||atGate.buildings->at(9).hunterReturnGoods==0),
+                     "reaching the quarry road waits until the next entry-direction check");
+                arrived=*atGate.state;arrived.frame=1;
+                quarryRoad.buildings->at(9).hunterReturnGoods=200;
+                const auto waiting=originalIronMinerFirstUpdate(arrived,quarryRefs,&quarryRoad,0x40);
+                need(waiting.state&&waiting.state->alive==1&&waiting.state->action==9&&waiting.state->direction==8&&
+                     waiting.state->frame==1&&waiting.state->routeCursor==arrived.routeCursor&&
+                     quarryRoad.buildings->at(9).hunterReturnGoods==200&&
+                     (!waiting.buildings||waiting.buildings->at(9).hunterReturnGoods==200),
+                     "a quarryman waits with the carrier while the previous load remains");
+                quarryRoad.buildings->at(9).hunterReturnGoods=0;
+                const auto delivered=originalIronMinerFirstUpdate(*waiting.state,quarryRefs,&quarryRoad,0x40);
+                need(delivered.state&&delivered.state->alive==2&&delivered.buildings&&
+                     delivered.buildings->at(9).hunterReturnGoods==800&&quarryRoad.buildings->at(9).hunterReturnGoods==0,
+                     "emptying the quarry allows the waiting load and retirement in one candidate");}
             roadContext.services->routeOwners.fill(0);roadContext.passability->cells[base+1]=0x10;walker.route=0;
             need(originalFigureGenerateRoute(walker,roadContext)&&walker.route==0&&walker.direction==10,
                 "mode1 refuses plain-land51C shortcuts excluded by its B0C road mask");
