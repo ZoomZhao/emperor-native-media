@@ -1382,6 +1382,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         }
         return OriginalBuildingUpdateBlocker::None;
     }
+    if(type==40){ // 5574E0: road and workforce gates precede miner selection.
+        if(i.operational<=0)i.roadFailure=2;
+        if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
+        if(!c.poolRoadSelected->at(s.building.slot))return OriginalBuildingUpdateBlocker::None;
+        if(!c.employmentModel||!c.employmentModel->count(type))return OriginalBuildingUpdateBlocker::MissingContext;
+        const int required=i.laborDisabled?0:c.employmentModel->at(type);
+        if(required<=0||int(i.workers)*100/required<1)return OriginalBuildingUpdateBlocker::None;
+        return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+    }
     if(type==35||type==43){ //5F1280,+29C=5F14A0
         if(i.operational<=0)i.roadFailure=2;
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
