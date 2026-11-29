@@ -2464,37 +2464,74 @@ inline std::optional<bool> originalFigureIronOreBusy(const OriginalFigureUpdateC
             if(other->second.type==42 && other->second.action==8)return true;slot=other->second.next;}}
     return false;
 }
-// 4BC850's first stone priority admits distance-255 cells surrounded by
-// stone; 5AE970 searches reachable cells in breadth-first order.
-// HYPOTHESIS(stone-source-witness): only this bounded positive priority is
-// modeled; crowded pools and lower priorities retain the original refusal.
+struct OriginalStoneSearchResult {
+    std::optional<std::pair<int16_t,int16_t>> target;
+};
+// 4AF0D0 and 4D41AF search the same four stone priorities. The final
+// search accepts exposed distance-100 stone. Invalid input is distinct
+// from an exhausted search, which has a normal building/worker outcome.
 template<class GetFigure>
-inline std::optional<std::pair<int16_t,int16_t>> originalFigureStoneSource(
+inline std::optional<OriginalStoneSearchResult> originalFigureStoneSource(
     const std::vector<uint32_t>& terrain,const OriginalFigurePassability& movement,const std::vector<uint8_t>& roads,
     unsigned side,uint32_t crop,const std::vector<uint16_t>& heads,GetFigure get,int16_t x,int16_t y){
     if(!side||side>228||crop!=((228-side)/2)*229||terrain.size()!=51984||!movement.fullMovementMasks||
        movement.cells.size()!=51984||roads.size()!=51984||heads.size()!=51984||x<0||y<0||x>=int(side)||y>=int(side))return std::nullopt;
-    std::vector<uint8_t> candidates(51984),seen(51984);size_t count=0;
-    constexpr int around[]={-228,-227,1,229,228,227,-1,-229};const uint32_t middle=(side-1)/2;
-    for(unsigned row=0;row<side;++row){const uint32_t inset=row<=middle?middle-row:row-middle-1;
-        const uint32_t width=2*middle+2-2*inset;
-        for(unsigned col=inset;col<inset+width;++col){const size_t cell=crop+row*228+col;
-            if(!(terrain[cell]&0x20000)||(terrain[cell]&0x80000)||roads[cell]!=255)continue;
-            bool interior=true;for(int d:around){const int64_t n=int64_t(cell)+d;
-                if(n<0||n>=51984)return std::nullopt;if(!(terrain[size_t(n)]&0x20000)){interior=false;break;}}
-            if(!interior)continue;
-            size_t slot=heads[cell];std::set<size_t> visited;bool occupied=false;
-            while(slot){if(slot>=2000||!visited.insert(slot).second)return std::nullopt;const auto* f=get(slot);
-                if(!f)return std::nullopt;if(f->type==42){occupied=true;break;}slot=f->next;}
-            if(!occupied){candidates[cell]=1;if(++count>512)return std::nullopt;}
-        }}
-    if(!count)return std::nullopt;const size_t start=crop+size_t(y)*228+size_t(x);
-    std::vector<size_t> queue{start};seen[start]=1;
-    for(size_t i=0;i<queue.size();++i){const size_t cell=queue[i];if(candidates[cell]){const size_t at=cell-crop;
-            return std::pair<int16_t,int16_t>{int16_t(at%228),int16_t(at/228)};}
-        for(int d:{-228,1,228,-1}){const int64_t n=int64_t(cell)+d;if(n<0||n>=51984)return std::nullopt;
-            const size_t next=size_t(n);if(!seen[next]&&(movement.cells[next]&0xb1d)){seen[next]=1;queue.push_back(next);}}}
-    return std::nullopt;
+    constexpr int around[]={-228,-227,1,229,228,227,-1,-229};
+    constexpr unsigned minimum[]={254,99,0,99};
+    const unsigned middle=(side-1)/2;
+    for(unsigned pass=0;pass<4;++pass){
+        std::vector<uint8_t> candidates(51984);size_t count=0;
+        for(unsigned row=0;row<side;++row){
+            const unsigned inset=row<=middle?middle-row:row-middle-1;
+            const unsigned end=2*middle+2-inset;
+            for(unsigned col=inset;col<end;++col){
+                const size_t cell=crop+row*228+col;
+                if(cell>=terrain.size())return std::nullopt;
+                const unsigned distance=roads[cell];
+                if(!(terrain[cell]&0x20000)||(terrain[cell]&0x80000)||distance<minimum[pass])continue;
+                // 4BCFC0 requires eight stone neighbors at 255. At 0
+                // and sheltered 100, 4B5EE0 counts neighbors <= distance.
+                bool eligible=true;
+                if(distance==255||distance==0||(distance==100&&pass!=3)){
+                    for(int d:around){
+                        const int64_t next=int64_t(cell)+d;
+                        if(next<0||next>=51984)return std::nullopt;
+                        if(distance==255 ? !(terrain[size_t(next)]&0x20000) : roads[size_t(next)]>distance){
+                            eligible=false;break;
+                        }
+                    }
+                }
+                if(!eligible)continue;
+                size_t slot=heads[cell];std::set<size_t> visited;
+                while(slot){
+                    if(slot>=2000||!visited.insert(slot).second)return std::nullopt;
+                    const auto* f=get(slot);if(!f)return std::nullopt;
+                    if(f->type==42)break;
+                    slot=f->next;
+                }
+                if(slot)continue;
+                candidates[cell]=1;
+                if(++count>512)return std::nullopt; // Larger lists require the original batched search.
+            }
+        }
+        if(!count)continue;
+        const size_t start=crop+size_t(y)*228+size_t(x);
+        std::vector<uint8_t> seen(51984);std::vector<size_t> queue{start};seen[start]=1;
+        for(size_t i=0;i<queue.size();++i){
+            const size_t cell=queue[i];
+            if(candidates[cell]){
+                const size_t at=cell-crop;
+                return OriginalStoneSearchResult{std::pair<int16_t,int16_t>{int16_t(at%228),int16_t(at/228)}};
+            }
+            // Stone uses 5AFFE0 -> 5AFE70, with N/E/S/W and mask B9C.
+            for(int d:{-228,1,228,-1}){
+                const int64_t n=int64_t(cell)+d;if(n<0||n>=51984)return std::nullopt;
+                const size_t next=size_t(n);
+                if(!seen[next]&&(movement.cells[next]&0xb9c)){seen[next]=1;queue.push_back(next);}
+            }
+        }
+    }
+    return OriginalStoneSearchResult{};
 }
 // 4D4496 allocates a bulk cart, invokes its updater once, then attaches it
 // to the quarryman as action18. All effects remain in the figure candidate.
@@ -2560,7 +2597,10 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
             const auto get=[&](size_t slot)->const OriginalFigure*{const auto it=context->figures.find(slot);return it==context->figures.end()?nullptr:&it->second;};
             const auto source=originalFigureStoneSource(context->terrain,*context->passability,context->quarryRoadDistance,
                 *context->activeSide,*context->cropBase,context->cellHeads,get,f.x,f.y);if(!source)return out;
-            f.action=7;f.destinationX=source->first;f.destinationY=source->second;
+            if(!source->target){ // 4D4259 retires the worker after the last failed search.
+                f.alive=2;out.state=f;out.status=OriginalFigureUpdateStatus::Computed;return out;
+            }
+            f.action=7;f.destinationX=source->target->first;f.destinationY=source->target->second;
             f.home=int16_t(context->models.at(42)[8]);f.variant=0; // 4EB9C0 and the zero low word of 0x20000.
             const auto group=originalFigureImageGroup(0x4cac,archives);if(!group||group->second->animationSpriteCount<1)return out;
             f.frame=group->second->animationSpriteCount>1?1:0;

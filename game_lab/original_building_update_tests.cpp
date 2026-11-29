@@ -509,8 +509,21 @@ void authored(){
             need(originalBuildingHookStep(stone,quarry)==OriginalBuildingUpdateBlocker::MissingContext,
                  "stone dispatch requires real figure-allocation inputs after the threshold");
             quarry.figures->at(10).type=42;quarry.figureCellHeads->at(road)=10;
+            need(originalBuildingStoneSourceReachable(quarry,5,5)==false &&
+                 originalBuildingHookStep(stone,quarry)==OriginalBuildingUpdateBlocker::None,
+                 "occupied source leaves the quarry running without allocating a worker");
+            quarry.figures->at(10).type=0;quarry.figures->at(10).next=10;
             need(!originalBuildingStoneSourceReachable(quarry,5,5),
-                 "a miner on the only interior refuses the bounded stone witness");
+                 "invalid stone-cell list refuses instead of reporting an exhausted search");
+            quarry.figureCellHeads->at(road)=0;
+            quarry.terrain->assign(51984,0);quarry.terrain->at(road+1)=0x20000;
+            quarry.resourceGrowth->surface.roadDistance[road+1]=100;
+            quarry.movement->cells[road+1]=0x80;
+            need(originalBuildingStoneSourceReachable(quarry,5,5)==true,
+                 "exposed distance-100 stone is reachable through the stone-specific movement bit");
+            quarry.movement->cells[road+1]=1;
+            need(originalBuildingStoneSourceReachable(quarry,5,5)==false,
+                 "a tile outside mask B9C cannot connect the quarry to exposed stone");
         }
         ironContext.terrain->at(road+228)=0x200002;
         const auto get=[&](size_t slot)->const OriginalFigure*{return &ironContext.figures->at(slot);};

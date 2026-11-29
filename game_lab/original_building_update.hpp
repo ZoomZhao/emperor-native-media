@@ -1361,7 +1361,7 @@ inline std::optional<bool> originalBuildingStoneSourceReachable(const OriginalBu
     const auto get=[&](size_t slot)->const OriginalFigure*{return slot<c.figures->size()?&c.figures->at(slot):nullptr;};
     const auto found=originalFigureStoneSource(*c.terrain,*c.movement,c.resourceGrowth->surface.roadDistance,
         *c.activeSide,*c.cropBase,*c.figureCellHeads,get,x,y);
-    if(!found)return std::nullopt;return true;
+    if(!found)return std::nullopt;return found->target.has_value();
 }
 //Per-type+20 targets are individually cited in SAV.md. Guarded service/Hunter
 //allocation executes;unported positive dispatch retains the named refusal.
@@ -1465,7 +1465,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             if(active!=0||percent<25)return OriginalBuildingUpdateBlocker::None;
             if(!c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
             const auto& road=c.poolHookRoadAccess->at(s.building.slot);
-            if(originalBuildingStoneSourceReachable(c,road.x,road.y)!=true)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+            const auto source=originalBuildingStoneSourceReachable(c,road.x,road.y);
+            if(!source)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+            if(!*source)return OriginalBuildingUpdateBlocker::None; // 55761B exits without a new quarryman.
             if(!dispatchWorker)return OriginalBuildingUpdateBlocker::None;
             const auto slot=originalBuildingAllocateService(c,42,i.faction,road.x,road.y,0);
             if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
