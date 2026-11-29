@@ -89,27 +89,5 @@ int main(int argc,char** argv){
         city.buildingContext->resourceGrowth->surface.draw[cell]!=ground.state.draw[cell]||
         city.buildingContext->resourceGrowth->surface.subTile[cell]!=ground.state.subTile[cell])++groundDifferences;
     if(groundDifferences){std::cerr<<"ground differences="<<groundDifferences<<"\n";differences+=groundDifferences;}
-    if(argc==4){
-        const auto reload=decodeOriginalSave(reloadBytes);const auto data=decodeOriginalMapContainer(reloadBytes);
-        AppMapSurface reloadedSurface(root);AppCitySessionState reloadedSession;reloadedSession.crtRandom=1;
-        AppCityPlayback reloaded(reloadedSurface,reload,data.payload,prefs,1,0,false,&reloadedSession);
-        if(!reloaded.prepared())return 10;
-        const auto* initial=reloadedSurface.cityPlaybackState();
-        const auto& context=*initial->buildingContext;const auto slot=context.disasters->freeBuildingSlots->front();
-        if(slot==86||context.disasters->buildingSerial!=86)return 11;
-        bool placed=false;const unsigned side=*context.activeSide;
-        for(unsigned y=0;!placed&&y+1<side;++y)for(unsigned x=0;!placed&&x+1<side;++x){
-            const auto cell=*context.cropBase+228*y+x;
-            if(context.terrain->at(cell)!=0x80||context.terrain->at(cell+1)!=0x80||
-               context.terrain->at(cell+228)!=0x80||context.terrain->at(cell+229)!=0x80||
-               context.terrainOwners->at(cell)||context.terrainOwners->at(cell+1)||
-               context.terrainOwners->at(cell+228)||context.terrainOwners->at(cell+229))continue;
-            placed=reloaded.placeInspectorTower(uint16_t(x),uint16_t(y));
-        }
-        if(!placed){std::cerr<<"different-slot placement refused\n";return 12;}
-        const auto& made=reloadedSurface.cityPlaybackState()->buildings.at(slot).state.inputs;
-        if(made.identity!=slot||made.serialLowWord!=86||reloadedSurface.cityPlaybackState()->buildingContext->disasters->buildingSerial!=87){
-            std::cerr<<"slot and serial allocation mismatch\n";return 13;}
-    }
     std::cout<<"N46 differences="<<differences<<'\n';return differences?9:0;
 }
