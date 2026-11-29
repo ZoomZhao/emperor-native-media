@@ -2521,9 +2521,27 @@ void authored(){
             need(tick.state && tick.state->counter==35 && tick.state->amount==1 &&
                  tick.state->attackDirection==7 && tick.state->direction==fighter.direction,
                  "inspector faces the fire and advances the extinguishing timer without changing movement direction");
-            fighter.counter=1;
+            fighter.counter=1;fighter.amount=11;
             need(!originalFigureFirstUpdate(fighter,refs,&fighting,0xc0).state,
-                 "the as-yet unbound extinguishing completion remains transactional");
+                 "missing building chain keeps extinguishing completion transactional");
+            fighting.activeSide=84;fighting.buildingOwners.assign(51984,0);
+            fighting.buildings->at(9).type=3;fighting.buildings->at(9).nextBuilding=0;
+            fighting.buildings->at(8).size=1;fighting.buildings->at(8).x=2;fighting.buildings->at(8).y=3;
+            fighting.buildings->at(8).roadX=2;fighting.buildings->at(8).roadY=3;
+            const auto finished=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
+            need(finished.state && finished.state->action==9 && finished.state->searchCounter==20 &&
+                 finished.buildingBurning && finished.buildingBurning->at(9)==0 &&
+                 fighting.buildingBurning.at(9)==10,
+                 "an unlinked house fire is cleared transactionally before the inspector returns");
+            fighting.buildings->at(9).alive=0;fighter.counter=36;
+            const auto destroyed=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
+            need(destroyed.state && destroyed.state->action==9 && destroyed.buildingBurning &&
+                 destroyed.buildingBurning->at(9)==0,
+                 "a destroyed target forces the timer to its completion boundary");
+            fighting.buildings->at(9).alive=1;fighter.counter=1;
+            fighting.buildings->at(9).nextBuilding=10;
+            need(!originalFigureFirstUpdate(fighter,refs,&fighting,0xc0).state,
+                 "a linked building fire requires the complete original chain");
         }
         inspector.searchCounter=255;const auto wrappedFire=originalFigureFirstUpdate(inspector,refs,&context,0xc0);
         need(wrappedFire.state&&wrappedFire.state->searchCounter==0,"Inspector search counter wraps as a byte before the unsigned20 comparison");

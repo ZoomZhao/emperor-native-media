@@ -135,6 +135,7 @@ struct OriginalFigureFirstUpdate {
     std::optional<std::vector<size_t>> canalWaitingParts;
     std::optional<std::map<size_t,size_t>> canalAssignedJobs;
     std::optional<std::map<size_t,std::pair<uint8_t,int16_t>>> inspectorFireFields;
+    std::optional<std::map<size_t,int16_t>> buildingBurning;
     std::optional<int32_t> watchMaximum;
     std::optional<std::array<int32_t,2>> inspectorMaximum;
     std::vector<OriginalInspectionVisit> inspectionVisits;
@@ -1485,6 +1486,7 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
     out.services=after.services;out.buildings=after.buildings;
     out.canalWaitingParts=after.canalWaitingParts;out.canalAssignedJobs=after.canalAssignedJobs;
     if(after.inspectorFireFields!=before.inspectorFireFields)out.inspectorFireFields=after.inspectorFireFields;
+    if(after.buildingBurning!=before.buildingBurning)out.buildingBurning=after.buildingBurning;
     out.state=f;out.status=OriginalFigureUpdateStatus::Computed;
 }
 // Equivalent publication when the update changed only its own figure.
@@ -3381,12 +3383,29 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
             if(f.delivery<=0 || !local.buildings)return out;
             const auto target=local.buildings->find(size_t(f.delivery));
             const auto burning=local.buildingBurning.find(size_t(f.delivery));
-            if(target==local.buildings->end() || burning==local.buildingBurning.end() ||
-               target->second.alive!=1 || burning->second==0 || f.counter<=1 ||
-               std::max(std::abs(int(f.x)-int(target->second.x)),std::abs(int(f.y)-int(target->second.y)))>=6)return out;
+            if(target==local.buildings->end() || burning==local.buildingBurning.end())return out;
+            if(target->second.alive!=1 || burning->second==0 ||
+               std::max(std::abs(int(f.x)-int(target->second.x)),std::abs(int(f.y)-int(target->second.y)))>=6)f.counter=1;
             const int dx=int(target->second.x)-f.x,dy=int(target->second.y)-f.y;
             f.attackDirection=dx<0?(dy<0?7:dy==0?6:5):dx>0?(dy<0?1:dy==0?2:3):(dy<0?0:dy>0?4:0);
             f.amount=originalFigureWord(int(f.amount)+1);f.counter=originalFigureWord(int(f.counter)-1);
+            if(f.counter<=0){
+                const auto group=originalFigureImageGroup(0x4c0b,archives);
+                if(!group)return out;
+                if(f.amount>=int(group->second->animationSpriteCount)){
+                    // HYPOTHESIS(inspector-single-building-extinguish): 4B38C0
+                    // resolves an unlinked ordinary building to itself; the
+                    // linked-building and high-fire sound paths remain guarded.
+                    if(burning->second>16 || target->second.type<2 || target->second.type>17 ||
+                       target->second.parent!=0 || !target->second.nextBuilding ||
+                       *target->second.nextBuilding!=0 || !local.services)return out;
+                    const auto road=originalFigureMusicRoad(owner->second,local);if(!road || !*road)return out;
+                    if(f.route>0){if(f.route>=1000)return out;
+                        if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}
+                    burning->second=0;f.searchCounter=20;
+                    f.action=9;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;
+                }
+            }
         }else if(f.action==9){const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
             if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
             if(f.direction==8){f.action=7;f.destinationX=owner->second.x;f.destinationY=owner->second.y;
@@ -4230,6 +4249,7 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                         if(result.canalWaitingParts)context->canalWaitingParts=result.canalWaitingParts;
                         if(result.canalAssignedJobs)context->canalAssignedJobs=result.canalAssignedJobs;
                         if(result.inspectorFireFields)context->inspectorFireFields=result.inspectorFireFields;
+                        if(result.buildingBurning)context->buildingBurning=*result.buildingBurning;
                         if(result.watchMaximum)context->watchMaximum=*result.watchMaximum;
                         if(result.inspectorMaximum)context->inspectorMaximum=*result.inspectorMaximum;
                         if(context->captureInspectionVisits)context->inspectionVisits=result.inspectionVisits;

@@ -356,6 +356,7 @@ struct OriginalFigureBuildingLink {
     // raw values in all bidirectional mirrors; Common5 wire68/70, signed16.
     int16_t fireRisk=0,damageRisk=0;
     std::optional<size_t> inspectorParent;int16_t parent=0; //common+3C,wire54;4B3930.
+    std::optional<int16_t> nextBuilding; // common+3E,wire56;4CD701.
     struct CropDelivery {
         uint16_t flags=0;uint32_t pending=0;
         // Rebuilt from the building payload before each combined figure pass.
@@ -435,6 +436,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
         const auto risks=originalBuildingRiskWords(data.data()+at,182);if(!risks)return std::nullopt;
         link.fireRisk=risks->collapse;link.damageRisk=risks->ignition;
         link.parent=detail::i16(data.data()+at+54);
+        link.nextBuilding=detail::i16(data.data()+at+56);
         link.residents=detail::i16(data.data()+at+27);link.freeSlots=detail::i16(data.data()+at+29);link.houseModel=detail::i16(data.data()+at+18);
         const auto risk=detail::u32(data.data()+at+125);link.watchRisk=int32_t(risk>INT32_MAX?int64_t(risk)-4294967296LL:risk);
         const size_t tail=at+182;

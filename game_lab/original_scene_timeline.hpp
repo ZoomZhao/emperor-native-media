@@ -954,6 +954,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
         if(footprint.wellImageInputs){footprint.wellImageInputs->word16=i.model;
             if(i.modelUpgrade)footprint.wellImageInputs->byte6f=*i.modelUpgrade;}
         link.roamDirection=i.direction;link.accepting=i.houseInUse;link.industryInput=i.stock;
+        link.nextBuilding=i.nextPart;
         if(i.house){if(!link.houseGoods||!link.foodQuality)return "combined_house_goods_bridge_required";
             link.houseGoods=originalHouseGoodsFromPayload(*i.house);
             link.foodQuality=i.house->at(53-4);}
@@ -1906,6 +1907,10 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                     out.refusal="canal_phase_redraw_inputs";out.refusedUpdate=out.updates+1;return out;
                 }
                 city->figures=*out.lastPass.context;city->figures.flameSpeed3EligibleHypothesis=false;
+                for(const auto& [slot,burning]:city->figures.buildingBurning){
+                    const auto building=city->buildings.find(slot);
+                    if(building!=city->buildings.end())building->second.state.inputs.burning=burning;
+                }
                 if(city->figures.inspectorFireFields)for(const auto& [slot,fields]:*city->figures.inspectorFireFields){
                     const auto building=city->buildings.find(slot);if(building!=city->buildings.end())building->second.state.inputs.word34=fields.second;
                 }
