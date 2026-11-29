@@ -702,7 +702,8 @@ inline std::optional<std::map<size_t,OriginalBuildingProductionInputs>> original
         if(data.size()-at<182+tailBytes||detail::u16(data.data()+at)!=5||detail::u16(data.data()+at+16)!=f.type||
             detail::u32(data.data()+at+162)!=f.slot)return std::nullopt;
         const auto* p=data.data()+at;const auto* tail=p+182;
-        // Hunter5F36E0/Clay5AC400/Kiln5F2850 ->5F1240 ->51CE00.
+        // Hunter5F36E0/Clay5AC400/Kiln5F2850 and Ironworks
+        // share the 51CE00 industry payload in their saved records.
         // Outer1/data1, industry1, then derived1; Clay adds a final word.
         for(size_t offset:{0u,2u,130u,132u})if(detail::u16(tail+offset)!=1)return std::nullopt;
         OriginalBuildingProductionInputs v;v.primaryResource=detail::i16(p+18);v.operational=detail::i16(p+23);
