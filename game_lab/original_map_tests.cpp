@@ -79,6 +79,11 @@ int main(){try{
  setCell(41,41,0xc0);setCell(41,42,0x80);setCell(42,41,0xc0);setCell(42,42,0x400080);
  game_lab::OriginalMapCamera camera;camera.centerX=camera.centerY=41.5;camera.width=160;camera.height=80;camera.outlines=false;
  auto p0=game_lab::projectOriginalMapCell(spatial,camera,41,41),px=game_lab::projectOriginalMapCell(spatial,camera,42,41),py=game_lab::projectOriginalMapCell(spatial,camera,41,42);
+ need(p0&&px&&py&&game_lab::originalMapCellAtPoint(spatial,camera,p0->x,p0->y)==std::make_pair(41u,41u)&&
+      game_lab::originalMapCellAtPoint(spatial,camera,px->x,px->y)==std::make_pair(42u,41u)&&
+      game_lab::originalMapCellAtPoint(spatial,camera,py->x,py->y)==std::make_pair(41u,42u),"native map click inverts three diamond centres");
+ need(!game_lab::originalMapCellAtPoint(spatial,camera,-1,0)&&
+      !game_lab::originalMapCellAtPoint(spatial,camera,std::numeric_limits<double>::quiet_NaN(),0),"native map click rejects outside and nonfinite points");
  need(p0&&px&&py&&p0->x==80&&p0->y==20&&px->x-p0->x==40&&px->y-p0->y==20&&py->x-p0->x==-40&&py->y-p0->y==20,"canonical cell centres and both axes come from configurable active-crop camera");
  auto spatialImage=game_lab::renderOriginalMapSpatialFlags(spatial,camera,6);size_t colored=0,roadPixels=0;
  for(uint32_t pixel:spatialImage.pixelsBGRA){colored+=bool(pixel>>24);roadPixels+=pixel==0xff54b9e8u;}

@@ -75,6 +75,9 @@ struct OriginalMapCamera {
 };
 struct OriginalMapPoint { double x=0,y=0; };
 std::optional<OriginalMapPoint> projectOriginalMapCell(const OriginalMapTerrain&,const OriginalMapCamera&,uint32_t activeX,uint32_t activeY);
+// Inverse of the native flat-diamond projection, in image pixels. This does
+// not assert the original executable's mouse projection or placement rules.
+std::optional<std::pair<uint32_t,uint32_t>> originalMapCellAtPoint(const OriginalMapTerrain&,const OriginalMapCamera&,double imageX,double imageY);
 DecodedImage renderOriginalMapSpatialFlags(const OriginalMapTerrain&,const OriginalMapCamera&,int bit=-1);
 std::string describeOriginalMap(const OriginalMapResult&);
 } // namespace game_lab
