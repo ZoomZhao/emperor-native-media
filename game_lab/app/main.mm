@@ -2362,8 +2362,27 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(!decoded.complete||save.status!=game_lab::OriginalSaveStatus::LoadedSnapshot||save.snapshotRevision!=_originalSaveRevision){
         _cityGoalsText.string=@"存档已变化或不完整；请重新选择来源。未保留旧评估。";return;
     }
-    const std::string report="来源："+_originalSourceRelative+"\n"+
-        game_lab::describeAppCityGoalDiagnostics(decoded.payload,save.buildings,_cityGoalThreshold.stringValue.UTF8String);
+    std::string report="来源："+_originalSourceRelative+"\n";
+    const auto* city=_cityPlayback&&_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
+    if(city&&city->activeGoals&&!city->activeGoals->empty()){
+        report+="当前任务进度（N="+std::to_string(_cityPlayback->status().updates)+"）\n";
+        using Kind=game_lab::OriginalScenarioGoal::Kind;
+        for(const auto& goal:*city->activeGoals){
+            std::string label;
+            switch(goal.kind){
+            case Kind::Monument:label=goal.selector==83?"大运河":"纪念建筑 "+std::to_string(goal.selector);break;
+            case Kind::YearlyProduction:label=goal.selector==15?"年产成品铁":"年度产量（资源 "+std::to_string(goal.selector)+"）";break;
+            case Kind::Housing:label="住宅 "+std::to_string(goal.selector);break;
+            case Kind::TradingPartners:label="贸易伙伴";break;
+            case Kind::YearlyProfit:label="年度利润";break;
+            case Kind::Population:label="人口";break;
+            case Kind::Treasury:label="国库";break;
+            }
+            report+=label+"  "+std::to_string(goal.current)+" / "+std::to_string(goal.target)+"\n";
+        }
+        report+="\n";
+    }
+    report+=game_lab::describeAppCityGoalDiagnostics(decoded.payload,save.buildings,_cityGoalThreshold.stringValue.UTF8String);
     _cityGoalsText.string=[NSString stringWithUTF8String:report.c_str()];
 }
 - (void)onCityGoalEvaluate:(id)sender {(void)sender;[self refreshCityGoalDiagnostics];}
