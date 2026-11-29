@@ -180,11 +180,15 @@ void canalMaterialRequestTest(){
     // Synthetic state: no original save has yet reached this stage.
     auto finished=canalMaterialCity(2,balances,true);finished->canalWork->phaseTwoPlan=true;
     finished->buildingContext->statistics.emplace();finished->buildingContext->statistics->religionBonusEnabled=false;
-    finished->buildingContext->statistics->religionBonus=0;
+    // AppCityPlayback leaves the bonus value unbound when religion bonuses are disabled.
     for(auto& row:*finished->buildingContext->monumentRegistry){row.phase=3;
         auto& part=finished->figures.buildings->at(row.slot);part.canalConstruction->phase=3;
         part.canalConstruction->materialBalance=0;part.canalConstruction->remainingResetFieldsZero=true;part.canalPartWorker=0;
         finished->postFigureRegistry[row.slot].type0x14=83;}
+    auto enabledWithoutBonus=*finished;
+    enabledWithoutBonus.buildingContext->statistics->religionBonusEnabled=true;
+    need(!originalCombinedCanalMaterialStageComplete(enabledWithoutBonus),
+         "the enabled religion bonus requires its value before choosing the monument profile");
     auto blocked=*finished;blocked.canalWork->travelJobs.emplace(9,1);
     need(!originalCombinedCanalMaterialStageComplete(blocked)&&
          blocked.buildingContext->monumentRegistry->front().stage==2,

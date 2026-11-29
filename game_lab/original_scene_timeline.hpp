@@ -2294,7 +2294,8 @@ inline bool originalCombinedCanalAdvanceWorkerStage(OriginalCombinedState& city)
 inline bool originalCombinedCanalMaterialStageComplete(const OriginalCombinedState& city){
     if(!city.canalWork||!city.canalWork->phaseTwoPlan||!city.buildingContext||
        !city.buildingContext->monumentRegistry||!city.buildingContext->statistics||
-       !city.buildingContext->statistics->religionBonusEnabled||!city.buildingContext->statistics->religionBonus||
+       !city.buildingContext->statistics->religionBonusEnabled||
+       (*city.buildingContext->statistics->religionBonusEnabled&&!city.buildingContext->statistics->religionBonus)||
        !city.figures.buildings)return false;
     const auto& work=*city.canalWork;const auto& rows=*city.buildingContext->monumentRegistry;
     if(rows.empty()||rows.size()!=work.plannedParts||rows.front().stage!=2||
