@@ -350,6 +350,15 @@ void combinedAuthored(){
         c.employmentModel.emplace();(*c.employmentModel)[233]=35;
         campInputs.workers=17;
         need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"below half staffing the camp cannot take any queued part");
+        {
+            auto idle=site;auto& registry=*idle.buildingContext->monumentRegistry;
+            registry[0].phase=1;idle.canalWork->waitingParts.clear();idle.canalWork->waitingPhases.clear();
+            idle.process.wildlifeCounter=50;
+            need(originalCombinedAfterFigures(idle,order).empty() && idle.canalWork->waitingParts==std::vector<size_t>({2}) &&
+                 idle.canalWork->assignedJobs.empty(),"idle reload rebuilds only unfinished canal jobs");
+            idle.buildings.at(3).state.inputs.supplierStatus=1;
+            need(!originalCombinedCanalWaiting(idle,registry),"idle reload requires an idle camp");
+        }
         auto house=camp;
         house.state.building.type=3;house.state.building.slot=4;house.state.inputs.identity=4;
         site.buildings.emplace(4,std::move(house));site.postFigureRegistry[4]={3,0,1};
@@ -383,6 +392,11 @@ void combinedAuthored(){
         need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"warehouse54 is not a canal part or laborers camp");
         site.postFigureRegistry[5].type0x14=55;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"warehouse54 requires its actual registry type");
+        site.buildings.at(5).state.building.type=36;site.postFigureRegistry[5].type0x14=36;
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"a stoneworks is skipped by the canal camp search");
+        site.postFigureRegistry[5].live0x04=1;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a stoneworks must match its live registry state");
+        site.postFigureRegistry[5].live0x04=3;site.postFigureRegistry[5].type0x14=55;
         site.buildings.at(5).state.building.type=55;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"unknown types remain refused");
         site.buildings.erase(5);site.postFigureRegistry[5]={};

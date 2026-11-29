@@ -1212,7 +1212,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
         if(worker.alive==1 && worker.type==10 && worker.subtype==102 && (worker.action==13 || worker.action==14))
             activeParts.insert(size_t(worker.delivery));
     }
-    if(!phaseOneParts.empty() && (waiting.empty() || city.canalWork->assignedJobs.empty() ||
+    if(!phaseOneParts.empty() && ((!city.canalWork->assignedJobs.empty() && waiting.empty()) ||
        city.canalWork->assignedJobs.size()>2 || activeParts.size()>2))return false;
     if(!waiting.empty()){
         std::vector<size_t> expected;
@@ -1254,7 +1254,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     for(size_t id=0;id<city.postFigureRegistry.size();++id){
         const auto& slot=city.postFigureRegistry[id];
         if(slot.live0x04!=1 && slot.live0x04!=3)continue;
-        if(slot.type0x14==40 || slot.type0x14==54 || slot.type0x14==124 || slot.type0x14==161){
+        if(slot.type0x14==36 || slot.type0x14==40 || slot.type0x14==54 || slot.type0x14==124 || slot.type0x14==161){
             const auto live=city.buildings.find(id);
             if(live==city.buildings.end() || live->second.state.building.type!=slot.type0x14 ||
                live->second.state.inputs.identity!=id || live->second.state.inputs.alive!=slot.live0x04)return false;
@@ -1378,6 +1378,13 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             const auto live=std::find_if(city.figures.figures.begin(),city.figures.figures.end(),
                 [](const auto& entry){return entry.second.alive==1 && entry.second.type==10;});
             if(live==city.figures.figures.end() || !originalCanalRetiredAssociation(city,live->second))return false;
+        }else if(laborers==0 && city.canalWork->assignedJobs.empty() && !eligibleCamp){
+            // HYPOTHESIS(canal-idle-reload-queue): 56C880 reconstructs the
+            // phase-zero jobs after reload; no live worker or staffed camp can
+            // consume them. A completed part has no phase-zero job.
+            for(const auto& [id,b]:city.buildings)if(b.state.building.type==233 &&
+                (b.state.inputs.alive==1 || b.state.inputs.alive==3) &&
+                (b.state.inputs.supplierStatus.value_or(-1)!=0 || b.state.inputs.primaryFigure!=0))return false;
         }else if(laborers==0 && !city.canalWork->assignedJobs.empty()){
             // HYPOTHESIS(canal-retired-idle-queue): 56D170 cannot allocate
             // without an eligible camp; retained +50 links need not be cleared
@@ -1575,7 +1582,7 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
                 const OriginalFigure* active=nullptr;
                 for(const auto& e:city.figures.figures)if(e.second.alive==1 && e.second.type==10 && e.second.action==14){
                     if(active){dispatchFailed=true;return;}active=&e.second;}
-                for(const auto& part:*monuments)if(!active || part.slot!=size_t(active->delivery))work->waitingParts.push_back(part.slot);
+                for(const auto& part:*monuments)if(part.phase==0 && (!active || part.slot!=size_t(active->delivery)))work->waitingParts.push_back(part.slot);
                 if(active){if(work->waitingParts.empty() || monuments->front().slot==size_t(active->delivery)){dispatchFailed=true;return;}
                     work->assignedJobs.emplace(work->waitingParts.front(),active->slot);}
             }
