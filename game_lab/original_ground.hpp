@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <vector>
 namespace game_lab {
@@ -108,6 +109,10 @@ bool acceptsFarmGroundBlock(const OriginalTerrainState&,uint32_t activeSide,
 // hasLayers, so the setter-10 feature bits and the setter-17 fertility rank are
 // resolvable.
 GroundCodeRequest groundCodeRequest(const OriginalTerrainState&, size_t cell);
+// 4D446B/4B3A00/4B5F70: bounded interior stone extraction and redraw.
+// A failed asset/table lookup leaves the input untouched.
+std::optional<OriginalTerrainState> originalQuarryRedraw(const OriginalTerrainState&,unsigned side,int x,int y,
+    const std::map<uint16_t,uint32_t>& imageBases);
 // code 0x600|k -> header slot k -> 0-based index into SG3Archive::sprites.
 // false when the slot is empty (the executable's lookup then yields -1).
 bool resolveGroundTileCode(const SG3Archive&, uint16_t code, size_t& archiveIndex);

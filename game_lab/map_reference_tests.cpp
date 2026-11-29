@@ -565,6 +565,21 @@ void remainingGroundBranchTests() {
  need(selected.code==0x626&&selected.variant==37,"forest distance 100 enters the first threshold table");
  request.roadDistance=99;request.neighbourRoadDistance.fill(100);selected=selectGroundTileCode(request);
  need(selected.code==0x622&&selected.variant==37,"strict distance below 100 and C zero tries the second threshold");
+ {
+  OriginalMapTerrain quarry;quarry.activeSide=84;quarry.flags.assign(51984,0);
+  const size_t center=72*229+40*228+40;
+  for(int dy=-5;dy<=5;++dy)for(int dx=-5;dx<=5;++dx)quarry.flags[size_t(int64_t(center)+228*dy+dx)]=0x20000;
+  auto before=terrainState(quarry);before.roadDistance.assign(51984,255);before.draw.assign(51984,0x12);before.subTile.assign(51984,0xab);
+  const std::map<uint16_t,uint32_t> bases{{0x603,1000},{0x622,2000},{0x626,3000},{0x628,4000}};
+  const auto after=originalQuarryRedraw(before,84,40,40,bases);
+  need(after&&after->roadDistance[center]==100&&after->image[center]==3037&&after->draw[center]==0x52&&after->subTile[center]==0xa0,
+       "quarry redraw applies the 255-to-100 distance and installed stone art");
+  need(after&&after->image[center+4]==0&&before.roadDistance[center]==255&&before.draw[center]==0x12,
+       "quarry redraw bounds its footprint and preserves its source");
+  auto incomplete=bases;incomplete.erase(0x626);
+  need(!originalQuarryRedraw(before,84,40,40,incomplete)&&before.roadDistance[center]==255,
+       "missing stone assets refuse transactionally");
+ }
  request.terrainFlags=0x80;request.neighbourFlags.fill(0x10000);request.randomByte=0;
  selected=selectGroundTileCode(request);
  need(selected.known&&selected.code==0x61B&&selected.variant==20,

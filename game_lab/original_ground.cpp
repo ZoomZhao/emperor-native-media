@@ -248,6 +248,26 @@ GroundCodeRequest groundCodeRequest(const OriginalTerrainState& state,size_t cel
     }
     return request;
 }
+std::optional<OriginalTerrainState> originalQuarryRedraw(const OriginalTerrainState& state,unsigned side,int x,int y,
+    const std::map<uint16_t,uint32_t>& bases){
+    if(!state.valid()||side<7||side>228||x<3||y<3||x>=int(side)-3||y>=int(side)-3)return std::nullopt;
+    const size_t crop=((228-side)/2)*229,center=crop+size_t(y)*228+size_t(x);
+    if(!(state.terrain[center]&0x20000)||state.roadDistance[center]!=255)return std::nullopt;
+    for(int d:{-228,-227,1,229,228,227,-1,-229})if(!(state.terrain[size_t(int64_t(center)+d)]&0x20000))return std::nullopt;
+    auto out=state;out.roadDistance[center]=100;std::array<bool,49> redraw{};
+    // 4B3A00 visits each stone cell in the 5x5 rectangle; 4B5F70 redraws its 3x3.
+    for(int dy=-2;dy<=2;++dy)for(int dx=-2;dx<=2;++dx){const size_t cell=size_t(int64_t(center)+228*dy+dx);
+        if(!(out.terrain[cell]&0x20000))continue;
+        for(int yy=-1;yy<=1;++yy)for(int xx=-1;xx<=1;++xx)redraw[size_t((dy+yy+3)*7+dx+xx+3)]=true;}
+    // HYPOTHESIS(quarry-ground-redraw): 4B5F70's two pattern tables and
+    // asset variants match the independently implemented forest selector.
+    for(int dy=-3;dy<=3;++dy)for(int dx=-3;dx<=3;++dx){if(!redraw[size_t((dy+3)*7+dx+3)])continue;
+        const size_t cell=size_t(int64_t(center)+228*dy+dx);if(!(out.terrain[cell]&0x20000))continue;
+        const auto selection=forestSelection(groundCodeRequest(out,cell));const auto base=bases.find(selection.code);
+        if(!selection.known||base==bases.end()||uint64_t(base->second)+selection.variant>UINT32_MAX)return std::nullopt;
+        out.image[cell]=base->second+selection.variant;out.subTile[cell]&=0xf0;out.draw[cell]|=0x40;}
+    return out;
+}
 namespace {
 // FUN_004BD940 @0x004BD940, called by FUN_004BD8C0 @0x004BD8C0 for the setter-17
 // farm value. It forms q = (int)((10.0/100.0)*fertility) from the constants at
