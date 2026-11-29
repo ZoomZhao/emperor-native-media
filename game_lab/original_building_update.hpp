@@ -404,7 +404,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
             if(c.ownerTypes&&owner<4000){const auto type=c.ownerTypes->at(owner);
                 //Individually cited+D0=426D80;415700 walls and7E reject.
                 if(type==126||type==231||type==89||type==90||type==91||type==104||type==105||type==106||type==232)continue;
-                switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 53:case 54:case 58:
+                switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 40:case 43:case 53:case 54:case 58:
                 case 62:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
                 // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
                 // 426DBB with the relative offset unchanged.
@@ -454,7 +454,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                     const auto distance=[&](uint32_t at){const int a=int(cell)-int(c.cropBase),b=int(at)-int(c.cropBase);
                         return std::abs(a%228-b%228)+std::abs(a/228-b/228);};
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
-            }else switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 53:case 54:case 58:
+            }else switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 40:case 43:case 53:case 54:case 58:
             case 62:case 66:case 67:case 72:case 124:case 126:case 127:case 192:case 193:case 194:case 196:
             case 94:case 207:case 211:case 214:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
