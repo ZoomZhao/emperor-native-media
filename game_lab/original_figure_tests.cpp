@@ -373,6 +373,11 @@ void combinedAuthored(){
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"an inspector tower must match the live registry type");
         site.postFigureRegistry[5].type0x14=124;site.buildings.at(5).state.inputs.identity=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"an inspector tower must retain its slot identity");
+        site.buildings.at(5).state.inputs.identity=5;site.buildings.at(5).state.building.type=40;
+        site.postFigureRegistry[5].type0x14=40;
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"an ironworks is skipped by the canal camp search");
+        site.postFigureRegistry[5].live0x04=1;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"an ironworks must match its live registry state");
         site.buildings.erase(5);site.postFigureRegistry[5]={};
         campInputs.workers=18;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the first eligible worker requires the dispatch path");
