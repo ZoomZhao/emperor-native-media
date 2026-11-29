@@ -323,7 +323,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     const OriginalFigureProfile& figures,const std::vector<uint8_t>& payload,size_t terrain,size_t side,
     const OriginalSavedGround& ground,const OriginalBuildingScene& scene,const SG3Archive& general,
     const SG3Archive& terrainArchive,const std::string& buildingModels,
-    std::optional<std::array<uint32_t,359>> speechCounts=std::nullopt){
+    std::optional<std::array<uint32_t,359>> speechCounts=std::nullopt,bool applyWarehouseLoadHypothesis=false){
     if(!city.figures.services)return false;
     OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
     if(!originalBuildingSavedCityContext(payload,side,c)||!originalBuildingSavedNoticeCountdown(payload,terrain,c)||
@@ -462,6 +462,14 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
                 if(access->selected){
                     if(!access->network)return false;
                     link.category=input.network=*access->network;
+                    // HYPOTHESIS(warehouse-post-load-activation): 426DF0 returns
+                    // with the pending warehouse untouched. At the first update
+                    // of an independent load its alive and road-access bytes
+                    // are both one. The intervening writer is being traced.
+                    if(loadWarehouse&&applyWarehouseLoadHypothesis&&access->distance&&adjacent&&adjacent->selected){
+                        link.alive=input.alive=1;
+                        link.roadAccess=input.available=1;
+                    }
                 }
             }
             c.poolRoadAccess->emplace(e.first,*access);c.poolRoadReachable->emplace(e.first,access->distance!=0);
