@@ -460,8 +460,9 @@ void authored(){
              stone.inputs.spawnCounter==1 && stone.inputs.spawnAux==10,
              "empty stoneworks advances both counters before the zero-capacity exit");
         stone.production->secondaryStock=1;
-        need(originalBuildingHookStep(stone,ironContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
-             "positive stone stock remains unbound");
+        need(originalBuildingHookStep(stone,ironContext)==OriginalBuildingUpdateBlocker::None &&
+             stone.inputs.spawnCounter==2 && stone.inputs.spawnAux==10 && stone.production->secondaryStock==1,
+             "partial stone load advances only the outbound counter");
         iron.inputs.workers=7;
         need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
              "staffed ironworks preserves the unbound miner selection guard");
@@ -1049,6 +1050,35 @@ void authored(){
              iron.inputs.primaryFigure==19 && smelt.figures->at(19).type==19 && smelt.figures->at(19).action==21 &&
              smelt.figures->at(19).amount==100 && smelt.figures->at(19).subtype==11 && smelt.dispatchedProduction[11]==100,
              "completed iron smelting consumes one hundred ore only after allocating its output cart");
+    }
+    {
+        auto quarryContext=std::make_unique<OriginalBuildingUpdateContext>(harvesting);
+        auto& q=*quarryContext;
+        q.employmentModel=OriginalBuildingEmployment{{36,8}};q.industryCarts=true;
+        auto stone=field();stone.building.type=36;stone.inputs.workers=8;
+        stone.inputs.hookIndustry.emplace();stone.inputs.hookIndustry->at(0x5c-4)=1;
+        stone.inputs.spawnCounter=15;stone.production.emplace().secondaryStock=800;
+        need(originalBuildingHookStep(stone,q)==OriginalBuildingUpdateBlocker::None &&
+             stone.production->secondaryStock==800 && q.allocatedFigures.empty(),
+             "the quarry retains its returned stone at the exact dispatch threshold");
+        need(originalBuildingHookStep(stone,q)==OriginalBuildingUpdateBlocker::None &&
+             stone.production->secondaryStock==700 && q.dispatchedProduction[20]==100 &&
+             stone.inputs.hookIndustry->at(0x5d-4)==1 && stone.inputs.primaryFigure==0 &&
+             q.figures->at(19).subtype==20 && q.figures->at(19).action==17 && q.figures->at(19).amount==100 &&
+             q.figures->at(19).owner==int(stone.building.slot) && q.figures->at(19).counter==30,
+             "the quarry counts the outbound stone cart separately from its worker");
+        stone.inputs.spawnCounter=16;
+        need(originalBuildingHookStep(stone,q)==OriginalBuildingUpdateBlocker::None &&
+             q.allocatedFigures.size()==1 && stone.production->secondaryStock==700,
+             "an outstanding stone shipment holds the next load at the quarry");
+        stone.inputs.hookIndustry->at(0x5d-4)=0;stone.inputs.upgrade=1;q.freeFigureSlots.clear();
+        need(originalBuildingHookStep(stone,q)==OriginalBuildingUpdateBlocker::None &&
+             stone.inputs.spawnCounter==0 && stone.inputs.upgrade==0 && stone.production->secondaryStock==700 &&
+             q.dispatchedProduction[20]==100,"a full figure pool leaves quarry stock available for dispatch");
+        stone.inputs.spawnCounter=16;stone.inputs.upgrade=1;q.freeFigureSlots={18};
+        need(originalBuildingHookStep(stone,q)==OriginalBuildingUpdateBlocker::None &&
+             stone.production->secondaryStock==300 && q.figures->at(18).amount==400 && q.dispatchedProduction[20]==500,
+             "an upgraded stone shipment consumes and records four hundred units");
     }
     auto heap_dispatch=std::make_unique<OriginalBuildingUpdateContext>(harvesting); auto& dispatch=*heap_dispatch;dispatch.industryCarts=true;auto stockedHunter=allocatingHunter;stockedHunter.production->secondaryStock=100;
     stockedHunter.inputs.output=4;stockedHunter.inputs.upgrade=1;stockedHunter.inputs.hookIndustry->at(0x5c-4)=3;

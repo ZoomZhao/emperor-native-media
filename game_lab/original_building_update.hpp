@@ -1422,26 +1422,45 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         const int required=i.laborDisabled?0:c.employmentModel->at(type);
         const int percent=required>0?int(i.workers)*100/required:0;
         if(percent<1)return OriginalBuildingUpdateBlocker::None;
-        if(type==36){ // 557C20/557DE0: empty stock and no available worker slot.
-            if(!s.production || !i.hookIndustry || s.production->secondaryStock!=0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
-            const auto active=i.hookIndustry->at(0x5c-4);
-            const int limit=percent>=25?1:0;
+        if(type==36){ // 557C20 processes stock before 557DE0 caps quarry workers at one.
+            if(!s.production||!i.hookIndustry)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+            auto& stock=s.production->secondaryStock; // building +72
+            auto& active=i.hookIndustry->at(0x5c-4);
+            auto& carts=i.hookIndustry->at(0x5d-4);
             if(active>5)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
-            if(int(active)<limit){
+            const int delay=1600/percent;
+            if(stock==0)i.spawnCounter=0;
+            ++i.spawnCounter;
+            bool dispatchWorker=false;
+            if(i.spawnCounter>delay&&carts==0&&stock>=100){
                 if(!c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
                 const auto& road=c.poolHookRoadAccess->at(s.building.slot);
-                if(originalBuildingStoneSourceReachable(c,road.x,road.y)!=true)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
-                const unsigned old=i.spawnAux;i.spawnCounter=1;++i.spawnAux;
-                if(old<=unsigned((1600/percent)/8))return OriginalBuildingUpdateBlocker::None;
-                const auto slot=originalBuildingAllocateService(c,42,i.faction,road.x,road.y,0);
+                const int16_t amount = i.upgrade ? 400 : 100;
+                i.spawnCounter=0;i.upgrade=0;
+                const auto slot=originalBuildingAllocateService(c,19,i.faction,road.x,road.y,4);
                 if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
-                if(*slot){auto& f=c.figures->at(*slot);f.action=6;f.owner=int16_t(s.building.slot);
-                    f.counter=int16_t(originalFigureRandomNext(*c.figureServices)&31);++i.hookIndustry->at(0x5c-4);}
-                return OriginalBuildingUpdateBlocker::None;
+                if(*slot){
+                    auto& cart=c.figures->at(*slot);
+                    cart.action=17;cart.subtype=20;cart.owner=int16_t(s.building.slot);cart.counter=30;cart.amount=amount;
+                    ++carts;
+                    stock=originalBuildingSignedWord(uint16_t(int(stock)-amount));
+                    c.dispatchedProduction[20]=originalBuildingAdd32(c.dispatchedProduction[20],amount);
+                    dispatchWorker=stock==300;
+                }
             }
-            // With no capacity, 5575F2 leaves before the stone-source query.
-            // 557C55 resets +36 then increments it; +37 increments on empty stock.
-            i.spawnCounter=1;++i.spawnAux;
+            if(stock==0){
+                const unsigned previous=i.spawnAux++;
+                dispatchWorker=previous>unsigned(delay/8);
+            }
+            if(active!=0||percent<25)return OriginalBuildingUpdateBlocker::None;
+            if(!c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
+            const auto& road=c.poolHookRoadAccess->at(s.building.slot);
+            if(originalBuildingStoneSourceReachable(c,road.x,road.y)!=true)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+            if(!dispatchWorker)return OriginalBuildingUpdateBlocker::None;
+            const auto slot=originalBuildingAllocateService(c,42,i.faction,road.x,road.y,0);
+            if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
+            if(*slot){auto& f=c.figures->at(*slot);f.action=6;f.owner=int16_t(s.building.slot);
+                f.counter=int16_t(originalFigureRandomNext(*c.figureServices)&31);++active;}
             return OriginalBuildingUpdateBlocker::None;
         }
         // 5587E0 converts 100 ore into an output cart after the work
