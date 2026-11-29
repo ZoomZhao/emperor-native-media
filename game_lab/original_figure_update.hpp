@@ -74,10 +74,14 @@ enum class OriginalFigureUpdateStatus {Computed,DispatchGate,UnsupportedType,Eff
     PheasantContext,PheasantThreat,PheasantRoute,PheasantDestination,PheasantBuilding,OrderedPoolPass,
     MovementModel,RouteGeneration,RouteBoundary,MovementHeight,EarlierSlot,PoolRemoval,LaterSlotEffects,
     CellContext,CellCombat,SegmentService,NextDirection,InspectorFireContext,InspectorFireSearch,WorkerEmployment,SupplierArrival,SupplierSearch,
-    GoodsSearch,GoodsArrival,Projectile,CrtRandomRequired,MigrantHouseSearch,WellReturnDestination,TraderImportAfterExport,CanalWorkAssignment};
+    GoodsSearch,GoodsArrival,Projectile,CrtRandomRequired,MigrantHouseSearch,WellReturnDestination,TraderImportAfterExport,CanalWorkAssignment,
+    StoneMasonWork,StoneMasonManager,StoneMasonUnprovenAction};
 inline const char* originalFigureUpdateStatusName(OriginalFigureUpdateStatus status){
     switch(status){case OriginalFigureUpdateStatus::Computed:return "computed";
     case OriginalFigureUpdateStatus::CanalWorkAssignment:return "canal_work_assignment_564ac0_564e00";
+    case OriginalFigureUpdateStatus::StoneMasonWork:return "stone_mason_4d6620_owner235";
+    case OriginalFigureUpdateStatus::StoneMasonManager:return "stone_mason_manager_56d8a0_unbound";
+    case OriginalFigureUpdateStatus::StoneMasonUnprovenAction:return "stone_mason_action_4d6470_4d64e0_4d6530_unproven";
     case OriginalFigureUpdateStatus::DispatchGate:return "dispatch_gate";
     case OriginalFigureUpdateStatus::UnsupportedType:return "ordered_type_update";
     case OriginalFigureUpdateStatus::EffectState:return "inline_effect_state";
@@ -1040,7 +1044,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
             if(f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
-            else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76)
+            else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=82)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
@@ -1050,7 +1054,8 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                 // 7B5020, 7B7E24 and 7B75E0. Both the mine worker and
                 // goods cart read -1 from the service grid category table.
                 if(owner==context->buildings->end()||(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&owner->second.type!=0x35&&
-                    owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))))
+                    owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)&&
+                    !(f.type==82&&owner->second.type==0xeb)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))))
                     return {OriginalFigureUpdateStatus::SegmentService,{}};
                 if(owner->second.serviceCount>300)owner->second.serviceCount=300;}
             if(!context->services)return {OriginalFigureUpdateStatus::NextDirection,{}};
@@ -2299,6 +2304,169 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
     f.frame=uint8_t(f.frame+1);
     if(f.frame>=group->second->animationSpriteCount)f.frame=0;
     if(!originalFigureWriteWalkingImage(f,code,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    originalFigurePublishWrites(out,f,*context,local);return out;
+}
+// 0x4D6620 is shared by worker types 0x50/0x51/0x52. Only type 82 (the Qin
+// mason, owner type 0xEB) is dispatched today. 0x56D690 starts action 7,
+// 0x56E290 selects a manager job and enters action 11, 0x56E390 sends the
+// worker home on arrival, and 0x4D65D0 retires it at the guild road point.
+// HYPOTHESIS(stone-mason-guild-service): 0x4EACD0 admits the type-235 guild
+// through the same zero-return owner virtual used by the cited ordinary
+// buildings. 562F70 accepts job types 76..86, 92, 93 and 253..268; the Qin
+// canal part 83 is in that range. Verify the guild service count during an
+// original update.
+// 0x564AE0 -> 0x56DE00 removes only the manager's +60/+70 entries for a slot.
+inline void originalStoneMasonReleaseManagerJob(OriginalFigureUpdateContext& c,size_t slot){
+    if(c.canalTravelJobs)c.canalTravelJobs->erase(slot);
+    if(c.canalActiveJobs)c.canalActiveJobs->erase(slot);
+}
+// 0x56E390: home is the owner's +2A/+2C point, action 12 for types 0x4F..0x52.
+inline OriginalFigureUpdateStatus originalStoneMasonGoHome(OriginalFigure& f,OriginalFigureUpdateContext& c){
+    if(!c.buildings)return OriginalFigureUpdateStatus::StoneMasonManager;
+    const auto owner=c.buildings->find(size_t(f.owner));
+    if(owner==c.buildings->end())return OriginalFigureUpdateStatus::StoneMasonManager;
+    f.delivery=f.owner;f.destinationX=owner->second.x;f.destinationY=owner->second.y;
+    f.counter=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;f.roamState=0;
+    f.movementMode=1;f.action=12;
+    if(!originalFigureGenerateRoute(f,c))return OriginalFigureUpdateStatus::RouteGeneration;
+    if(!f.route){f.movementMode=19;if(!originalFigureGenerateRoute(f,c))return OriginalFigureUpdateStatus::RouteGeneration;}
+    return OriginalFigureUpdateStatus::Computed;
+}
+// 0x564AC0 -> 0x56D8A0/0x56DB50. A missing +60 entry sends the worker home.
+// HYPOTHESIS(stone-mason-manager-containers): the +50 queue is shared with the
+// canal manager and scanned in order with a strict squared-distance comparison;
+// a selected part is recorded in +70 while the +50 entry remains for the
+// building pass. The destination is the part cell unless canalJobRoads already
+// carries a worker-specific road point (0x567540's output).
+inline OriginalFigureUpdateStatus originalStoneMasonManagerArrival(OriginalFigure& f,OriginalFigureUpdateContext& c){
+    if(!c.buildings||!c.canalWaitingParts||!c.canalTravelJobs||!c.canalActiveJobs)
+        return OriginalFigureUpdateStatus::StoneMasonManager;
+    const auto travel=c.canalTravelJobs->find(f.slot);
+    if(travel==c.canalTravelJobs->end())return originalStoneMasonGoHome(f,c);
+    c.canalTravelJobs->erase(travel);c.canalActiveJobs->erase(f.slot);
+    if(c.canalWaitingParts->empty())return originalStoneMasonGoHome(f,c);
+    const auto eligible=[&](size_t slot){const auto part=c.buildings->find(slot);
+        return part!=c.buildings->end()&&part->second.type==83&&
+            (part->second.alive==1||part->second.alive==3)&&part->second.canalConstruction&&
+            part->second.canalConstruction->phase==c.canalWorkPhase;};
+    std::optional<size_t> best;
+    // 56D690 stores +50's figure field; prefer that dispatch link before the
+    // ordered distance scan so a worker keeps the section it was sent to.
+    if(c.canalAssignedJobs){const auto assigned=c.canalAssignedJobs->find(size_t(f.delivery));
+        if(assigned!=c.canalAssignedJobs->end()&&assigned->second==f.slot&&eligible(assigned->first)&&
+           std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),assigned->first)!=c.canalWaitingParts->end())
+            best=assigned->first;}
+    int64_t bestDistance=INT64_MAX;std::set<size_t> seen;
+    for(size_t slot:*c.canalWaitingParts){
+        if(!seen.insert(slot).second)return OriginalFigureUpdateStatus::StoneMasonManager;
+        if(!eligible(slot))return OriginalFigureUpdateStatus::StoneMasonManager;
+        if(best)continue;
+        const auto& part=c.buildings->at(slot);
+        const int64_t dx=int64_t(f.x)-part.x,dy=int64_t(f.y)-part.y;
+        const int64_t distance=dx*dx+dy*dy;
+        if(distance<bestDistance){bestDistance=distance;best=slot;}
+    }
+    if(!best)return originalStoneMasonGoHome(f,c);
+    const auto& part=c.buildings->at(*best);
+    int16_t destinationX=part.x,destinationY=part.y;
+    if(*best==size_t(f.delivery)){destinationX=f.destinationX;destinationY=f.destinationY;}
+    const auto road=c.canalJobRoads.find(f.slot);
+    if(road!=c.canalJobRoads.end()){destinationX=road->second.first;destinationY=road->second.second;}
+    f.delivery=int16_t(*best);f.destinationX=destinationX;f.destinationY=destinationY;
+    f.route=f.routeCursor=f.routeLength=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
+    f.movementMode=19;f.action=11;
+    if(!originalFigureGenerateRoute(f,c))return OriginalFigureUpdateStatus::RouteGeneration;
+    if(!c.canalActiveJobs->emplace(f.slot,*best).second)return OriginalFigureUpdateStatus::StoneMasonManager;
+    return OriginalFigureUpdateStatus::Computed;
+}
+// 0x4D6809 draw tail. Type 82 uses groups 0x4C62 (action 4), 0x4C60
+// (actions 5/10) and 0x4C5E (all other actions); 0x5CFDF0 uses the group's
+// +20 direction stride, which is 8 for every admitted group.
+inline bool originalStoneMasonWriteImage(OriginalFigure& f,uint32_t code,unsigned frame,bool advanceFrame,
+    const std::map<uint32_t,const SG3Archive*>& archives,unsigned view){
+    const auto group=originalFigureImageGroup(code,archives);
+    if(!group||group->second->animationSpriteCount<1||group->second->animationDirections!=8||
+       view>6||(view&1)||f.direction>127||f.previousDirection>127)return false;
+    if(advanceFrame){f.frame=uint8_t(f.frame+1);if(f.frame>=group->second->animationSpriteCount)f.frame=0;frame=f.frame;}
+    int direction=f.direction<8?f.direction:f.previousDirection;
+    direction-=int(view);if(direction<0)direction+=8;
+    if(direction<0||direction>7)return false;
+    const unsigned frames=group->second->animationSpriteCount;
+    if(frame>=frames)frame=frames-1;
+    const uint64_t image=uint64_t(group->first)+uint64_t(frame)*8+unsigned(direction);
+    const auto archive=archives.find(code>>9);
+    if(image>>14!=group->first>>14||archive==archives.end()||!archive->second||
+       (image&0x3fff)>=archive->second->sprites.size())return false;
+    f.image=uint32_t(image);return true;
+}
+// 0x4D6620 ordered update. Actions 8/9/10 belong to the shared 0x50/0x51
+// monument-worker branches; static evidence places the type-82 dispatch on
+// 7 -> 11 -> 12, so those branches stay named refusals until a type-82 trace
+// reaches 0x4D6470/0x4D64E0/0x4D6530.
+inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4d6620;out.status=OriginalFigureUpdateStatus::StoneMasonWork;
+    if(saved.type!=82)return out; // kOriginalCanalMasonType in scene_timeline.
+    if(!context||!context->buildings||!context->figures.count(saved.slot))return out;
+    const auto speed=context->modelSpeeds.find(saved.type);
+    if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+    if(f.x<=0&&f.y<=0)f.action=4;
+    f.hidden=0;f.image=0;f.secondaryImage=0;
+    if(f.owner>0){
+        const auto owner=local.buildings->find(size_t(f.owner));
+        if(owner==local.buildings->end())return out;
+        if(owner->second.alive!=1||owner->second.type!=0xeb)f.alive=2;
+    }else{
+        originalStoneMasonReleaseManagerJob(local,f.slot);f.alive=2;
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }
+    if(f.action==1||f.action==2||f.action==3||f.action>12){f.alive=2;f.action=4;}
+    if(f.action==0||f.action==6){
+        originalStoneMasonReleaseManagerJob(local,f.slot);
+        f.alive=2;
+    }else if(f.action==4){ // 0x4D6759: guild busy count, then the signed counter clamp.
+        auto owner=local.buildings->find(size_t(f.owner));
+        if(owner==local.buildings->end()||!owner->second.canalCampWorkers)return out;
+        owner->second.canalCampWorkers=0;
+        originalStoneMasonReleaseManagerJob(local,f.slot);
+        if(f.counter<0)f.counter=0;
+        f.counter=originalFigureWord(int(f.counter)+1);
+        if(f.counter>=0x80){f.counter=0x7f;f.alive=2;}
+    }else if(f.action==5||f.action==8||f.action==9||f.action==10){
+        out.status=OriginalFigureUpdateStatus::StoneMasonUnprovenAction;return out;
+    }else if(f.action==7){ // 0x4D63B0: travel to the guild, then select a job.
+        f.drawClass=0;
+        const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+        if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
+        if(f.x==f.destinationX&&f.y==f.destinationY){
+            const auto status=originalStoneMasonManagerArrival(f,local);
+            if(status!=OriginalFigureUpdateStatus::Computed){out.status=status;return out;}
+        }
+    }else if(f.action==11){ // 0x4D6410: reach the job road, then return home.
+        f.drawClass=1;
+        const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+        if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
+        if(f.x==f.destinationX&&f.y==f.destinationY){
+            const auto status=originalStoneMasonGoHome(f,local);
+            if(status!=OriginalFigureUpdateStatus::Computed){out.status=status;return out;}
+        }
+    }else if(f.action==12){ // 0x4D65D0: the guild road point retires the worker.
+        f.drawClass=0;
+        const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+        if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
+        auto owner=local.buildings->find(size_t(f.owner));
+        if(owner==local.buildings->end()||!owner->second.canalCampWorkers)return out;
+        if(f.x==owner->second.x&&f.y==owner->second.y){
+            f.alive=2;owner->second.primaryFigure=0;--*owner->second.canalCampWorkers;
+        }
+    }else {out.status=OriginalFigureUpdateStatus::StoneMasonUnprovenAction;return out;}
+    uint32_t code=0x4c5e;unsigned frame=0;bool advanceFrame=true;
+    if(f.action==4){code=0x4c62;frame=7;advanceFrame=false;}
+    else if(f.action==5||f.action==10){code=0x4c60;frame=unsigned(int(f.counter)/2)&0xffu;advanceFrame=false;}
+    else if(f.action==9){frame=unsigned(int(f.counter)/2)&0xffu;advanceFrame=false;}
+    if(!originalStoneMasonWriteImage(f,code,frame,advanceFrame,archives,context->view)){
+        out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
 inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure& saved,
@@ -4163,6 +4331,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 20:return originalCartFirstUpdate(saved,archives,context,terrainFlags);
     case 19:case 21:case 22:return originalGoodsFirstUpdate(saved,archives,context,terrainFlags);
     case 10:return originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);
+    case 82:return originalStoneMasonFirstUpdate(saved,archives,context,terrainFlags);
     case 11:return originalWorkerFirstUpdate(saved,archives,context,terrainFlags);
     case 40:return originalHunterFirstUpdate(saved,archives,context,terrainFlags);
     case 42:return originalIronMinerFirstUpdate(saved,archives,context,terrainFlags);
@@ -4215,13 +4384,26 @@ struct OriginalFigureOrderedPass {
 // releases the route, unlinks and clears target references, then+E8=4C72B0
 // resets represented fields. The inline17C state and priorProgress190 survive.
 inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76)||f.alive!=2||
+    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=82)||f.alive!=2||
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant))||f.updateOwner||(f.linkedBuilding&&f.type!=76)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
     if(f.type==10){ // 4D6010 has already cleared the camp link and count.
         if(f.subtype!=102 || f.action!=16 || !context.buildings)return false;
         const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end() || owner->second.type!=233 || !owner->second.canalCampWorkers)return false;
+    }else if(f.type==82){ // 4C8D4C generic cleanup; 5DDAF0 is false for guild 235.
+        // HYPOTHESIS(stone-mason-cleanup): owner primaryFigure +2E and the
+        // delivery part's embedded +18 worker are the only retained links.
+        // The +DC/+D8 incoming counters are not written because a mason
+        // carries amount 0; any other amount keeps the transactional refusal.
+        if(!context.buildings)return false;
+        if(f.owner>0){const auto owner=context.buildings->find(size_t(f.owner));
+            if(owner==context.buildings->end())return false;
+            if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;}
+        if(f.delivery>0){const auto delivery=context.buildings->find(size_t(f.delivery));
+            if(delivery==context.buildings->end()||f.amount)return false;
+            if(delivery->second.canalPartWorker&&*delivery->second.canalPartWorker==int32_t(f.slot))
+                delivery->second.canalPartWorker=0;}
     }else if(f.type==34||f.type==35||f.type==40||f.type==42){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
         // 4C8BBD/4C9110 map 34/35 to 4C8BD1 and 40/42 to 4C8C34:
         // decrement owner data+5C when nonzero, leaving the primary link intact.
