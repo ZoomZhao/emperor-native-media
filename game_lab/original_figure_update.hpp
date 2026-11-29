@@ -1855,11 +1855,12 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         out.status=OriginalFigureUpdateStatus::CartLeaderMovement;
         if(f.leaderLink<=0||!local.figures.count(size_t(f.leaderLink)))return out;
         const auto lead=local.figures.at(size_t(f.leaderLink));
-        if(lead.alive!=1||lead.type!=42||lead.owner!=f.owner||!local.buildings||!local.buildings->count(size_t(f.owner))||
+        const bool recycled=!lead.alive&&!lead.type&&!lead.action&&
+            std::count(local.freeSlots.begin(),local.freeSlots.end(),size_t(f.leaderLink))==1;
+        if((!recycled&&(lead.alive!=1||lead.type!=42||lead.owner!=f.owner))||!local.buildings||!local.buildings->count(size_t(f.owner))||
            local.buildings->at(size_t(f.owner)).type!=36)return out;
-        if(lead.action==4){f.alive=2;}
-        else {
-            if(lead.action!=9)return out; // Other quarryman lifecycle states remain unbound.
+        if(!recycled&&lead.action!=4&&lead.action!=9)return out; // Other quarryman lifecycle states remain unbound.
+        {
             const bool home=f.x==f.homeX&&f.y==f.homeY;bool copyFrame=true;if(home)f.hidden=1;
             if(f.progress==20&&home&&(lead.progress<14||lead.progress==20))copyFrame=false;
             else {int progress=int(lead.progress)-14;if(progress<0)progress+=20;f.progress=uint8_t(progress);}
@@ -1878,6 +1879,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
                 else {const auto approach=[&](){if(f.height<f.cartStyle)++f.height;else if(f.height>f.cartStyle)--f.height;};approach();if(!(terrainFlags&0x800000))approach();}}
             if(copyFrame)f.frame=lead.frame;
         }
+        if(recycled||lead.action==4)f.alive=2; // 4CC303..315, after 4E7520.
     }else if(f.type==19&&f.action==6){if(!context->buildings)return out;const auto owner=context->buildings->find(size_t(f.owner));
         if(owner==context->buildings->end()||owner->second.alive!=1||!(terrainFlags&0x40)||
             (terrainFlags&(0x100|0x800|0x80000|0x10004)))return out;
@@ -4038,7 +4040,12 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         for(auto& slot:owner->second.cargoFigures)if(slot==int(f.slot))slot=0;
         //Warehouse +DC/+D8 are false;there are no industrial reservations to debit.
     }else if(f.type==19||f.type==22){ //4C8D4C primary cleanup;zero cargo bypasses delivery counts.
-        if(f.amount||!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
+        if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
+        if(f.type==19&&owner!=context.buildings->end()&&owner->second.type==36&&f.action==18&&f.subtype==20&&f.delivery==0){
+            if(!owner->second.quarryCartCount)return false;
+            if(*owner->second.quarryCartCount)--*owner->second.quarryCartCount;
+        }else {
+        if(f.amount)return false;
         if(owner==context.buildings->end()||
             (f.type==22?owner->second.type!=0x36:(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&
                 owner->second.type!=0xc0&&owner->second.type!=0xc1)))return false;
@@ -4046,6 +4053,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(f.type==19&&!farm&&owner->second.primaryFigure!=int(f.slot))return false; //uncited industrial secondary cleanup remains refused.
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
         else if((f.type==22||farm)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
+        }
         //4C8DB4..DF8 does not clear embedded6A.5D63FA/5D6401 validates
         //that supplier link on the next phase31 hook before allocating again.
     }else if(f.type==24){ //4C8DFA: stall has no embedded industrial link.

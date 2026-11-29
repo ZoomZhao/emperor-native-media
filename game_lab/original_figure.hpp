@@ -368,6 +368,7 @@ struct OriginalFigureBuildingLink {
     std::optional<int32_t> suppliers;
     std::optional<int32_t> harvestFarmers; //CropHold+150
     std::optional<uint8_t> delegatedCount; //Music data+5C,51C520;removal4C8BD1.
+    std::optional<uint8_t> quarryCartCount; // Stoneworks data+5D, 4C8E2A.
     std::optional<uint8_t> entertainmentRoad; //Entertainment data+69,48B950.
     bool cropSearchComplete=false;
     // Type 193 uses this bridge for its five MultipleCropHold bays.
@@ -450,6 +451,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
         }
         if((type==0xd3||type==0xd6||type==0x21||type==0x24||type==0x28)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
             link.delegatedCount=data[tail+92];
+        if(type==0x24&&link.delegatedCount)link.quarryCartCount=data[tail+93];
         for(const auto& footprint:buildings.footprints)if(footprint.slot==b.first&&footprint.imageInputs&&footprint.imageInputs->compartments)
             link.storage=footprint.imageInputs->compartments;
         if(type==0x35&&data.size()-tail>=288&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1&&detail::u16(data.data()+tail+130)==2){

@@ -573,6 +573,7 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
             if(link.suppliers)s.inputs.cropWorkers->at(1)=*link.suppliers;}
         if(s.inputs.hookIndustry){auto& data=*s.inputs.hookIndustry;
             if(link.delegatedCount)data.at(0x5c-4)=*link.delegatedCount;
+            if(link.quarryCartCount)data.at(0x5d-4)=*link.quarryCartCount;
             if(link.type==71&&link.entertainment)for(unsigned n=0;n<3;++n)data.at(0x5d-4+n)=link.entertainment->at(n);
             if(link.type==54||link.type==58||link.type==59||link.type==71||link.type==124||link.type==192||link.type==193)
                 for(unsigned n=0;n<2;++n){const uint16_t id=uint16_t(link.secondaryFigures[n]);data.at(0x6a-4+2*n)=uint8_t(id);data.at(0x6b-4+2*n)=uint8_t(id>>8);}}
@@ -962,6 +963,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
             link.cropDelivery->harvestYield.reset();}
         if(i.hookIndustry){const auto& data=*i.hookIndustry;
             if(link.delegatedCount)link.delegatedCount=data.at(0x5c-4);
+            if(link.quarryCartCount)link.quarryCartCount=data.at(0x5d-4);
             if(link.type==71&&link.entertainment)for(unsigned n=0;n<3;++n)link.entertainment->at(n)=data.at(0x5d-4+n);
             if(link.type==54||link.type==58||link.type==59||link.type==71||link.type==124||link.type==192||link.type==193)
                 for(unsigned n=0;n<2;++n)link.secondaryFigures[n]=detail::i16(data.data()+0x6a-4+2*n);}}

@@ -1176,7 +1176,22 @@ void combinedAuthored(){
         quarryCarts.figures[3].progress=15;quarryCarts.figures[3].direction=2;
         const auto moving=originalFigureFirstUpdate(quarryCarts.figures.at(7),producerRefs,&quarryCarts);
         need(moving.state&&moving.state->progress==1&&moving.state->direction==2&&moving.state->amount==800,
-             "quarry carrier follows the worker at fourteen substeps and copies its direction");}
+             "quarry carrier follows the worker at fourteen substeps and copies its direction");
+        auto recycled=quarryCarts;recycled.figures[3]=OriginalFigure{};recycled.figures[3].slot=3;
+        recycled.freeSlots.push_back(3);recycled.cellHeads[10000]=7;recycled.buildings->at(8).alive=4;
+        recycled.buildings->at(8).quarryCartCount=1;
+        const auto lost=originalFigureFirstUpdate(recycled.figures.at(7),producerRefs,&recycled);
+        need(lost.state&&lost.state->alive==2&&lost.state->amount==800,
+             "quarry carrier retires after following its recycled worker slot");
+        if(lost.state){auto removed=*lost.state;recycled.figures[7]=removed;
+            need(originalFigureRemoveArrivedWorker(removed,recycled)&&!removed.alive&&*recycled.buildings->at(8).quarryCartCount==0,
+                 "loaded quarry carrier removal decrements the owner's cart count");
+            const auto orphan=originalCartFirstUpdate(recycled.figures.at(6),producerRefs,&recycled,0);
+            need(orphan.state&&orphan.state->alive==2,"first attached cart retires after its cargo root is removed");
+            if(orphan.state){auto first=*orphan.state;recycled.figures[6]=first;
+                need(originalFigureRemoveArrivedWorker(first,recycled),"first orphaned cart is unlinked");
+                const auto last=originalCartFirstUpdate(recycled.figures.at(5),producerRefs,&recycled,0);
+                need(last.state&&last.state->alive==2,"second attached cart retires after its leader is removed");}}}
     {auto world=std::make_unique<OriginalCombinedState>();world->buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& growth=world->buildingContext->resourceGrowth.emplace();
         auto& s=growth.surface;const size_t n=51984,center=72*229+40*228+40;
         s.terrain.assign(n,0);s.image.assign(n,0);s.draw.assign(n,0x12);s.subTile.assign(n,0xab);
