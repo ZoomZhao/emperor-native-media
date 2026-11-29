@@ -53,5 +53,5 @@ int main(){
     const auto serialBefore=three.resourceGrowth->surface.image;
     need(!originalPlayerBuildingDryFootprint(three,1,1,14,801,3)&&three.resourceGrowth->surface.image==serialBefore,
          "overlapping three-cell footprint refuses atomically");
-    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":6,\"identity_checks\":1}\n";
+    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":6,\"identity_checks\":1,\"placement_weight_checks\":4}\n";
 }
