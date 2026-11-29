@@ -2387,6 +2387,21 @@ void authored(){
         inspector.searchCounter=19;const auto searchFire=originalFigureFirstUpdate(inspector,refs,&context,0xc0);
         need(!searchFire.state&&searchFire.status==OriginalFigureUpdateStatus::InspectorFireSearch&&context.figures.at(inspector.slot).searchCounter==19,
             "Inspector fire target search at20 remains explicitly unported and publishes no partial counter or movement");
+        {
+            auto distant=context;
+            for(const auto& entry:*distant.buildings)distant.buildingBurning[entry.first]=0;
+            auto& site=distant.buildings->at(8);
+            site.x=inspector.x+26;site.y=inspector.y+26;distant.buildingBurning[8]=1;
+            const auto patrolling=originalFigureFirstUpdate(inspector,refs,&distant,0xc0);
+            need(patrolling.state&&patrolling.state->searchCounter==20&&patrolling.state->roamSteps==18,
+                 "a fire beyond 25 cells leaves the inspector patrolling with its incremented search counter");
+            site.x=inspector.x+25;site.y=inspector.y+25;
+            const auto nearby=originalFigureFirstUpdate(inspector,refs,&distant,0xc0);
+            need(!nearby.state&&nearby.status==OriginalFigureUpdateStatus::InspectorFireSearch,
+                 "a fire at the diagonal Chebyshev limit requires target selection");
+            distant.buildingBurning.erase(8);
+            need(!originalInspectorOutsideFireRange(inspector,distant),"missing local fire state cannot exclude a target");
+        }
         inspector.searchCounter=255;const auto wrappedFire=originalFigureFirstUpdate(inspector,refs,&context,0xc0);
         need(wrappedFire.state&&wrappedFire.state->searchCounter==0,"Inspector search counter wraps as a byte before the unsigned20 comparison");
         inspector.searchCounter=19;context.services->fireCount=-1;

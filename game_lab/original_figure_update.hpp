@@ -3207,6 +3207,21 @@ inline std::string originalFigureObservedWellReturnBlocker(const OriginalFigure&
     return {};
 }
 //0x4D0270/0x4D3A70/0x4D3B50/0x4CD230 bounded owner-valid walk/roam.
+// 4AFC50 rejects nonburning targets. 408BC0 is Chebyshev distance, and
+// 4E2FCA returns before changing the inspector when the closest target is
+// beyond 25. Even a short-list entry that has since gone out cannot qualify.
+inline bool originalInspectorOutsideFireRange(const OriginalFigure& inspector,const OriginalFigureUpdateContext& context){
+    if(!context.buildings||context.buildingBurning.empty())return false;
+    for(const auto& [slot,building]:*context.buildings){
+        const int distance=std::max(std::abs(int(inspector.x)-building.x),std::abs(int(inspector.y)-building.y));
+        if(distance>25)continue;
+        const auto burning=context.buildingBurning.find(slot);
+        if(burning==context.buildingBurning.end()||burning->second!=0)return false;
+    }
+    for(const auto& [slot,burning]:context.buildingBurning)
+        if(burning&&!context.buildings->count(slot))return false;
+    return true;
+}
 inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.status=OriginalFigureUpdateStatus::CombatRouteAndTarget;
@@ -3244,7 +3259,7 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
             //0x4E2E90 reads the SAV19-restored signed count first. Positive
             // counts increment+75 modulo256; search starts at the new20.
             if(*context->services->fireCount>0){f.searchCounter=uint8_t(f.searchCounter+1);
-                if(f.searchCounter>=20){out.status=OriginalFigureUpdateStatus::InspectorFireSearch;return out;}}
+                if(f.searchCounter>=20&&!originalInspectorOutsideFireRange(f,*context)){out.status=OriginalFigureUpdateStatus::InspectorFireSearch;return out;}}
             if(f.roamSteps>=f.roamLimit){ //4CD41A..48D still performs this call's roam step after choosing the owner road.
                 const auto road=originalFigureMusicRoad(owner->second,local);if(!road)return out;
                 if(!*road)f.alive=2;
