@@ -1179,9 +1179,8 @@ inline std::optional<size_t> originalCanalActiveRetiredJob(const OriginalCombine
                     !originalCanalActivePartValid(city,f->second) &&
                     !(f->second.action==15 && originalCombinedCanalRoot(city,job)==size_t(f->second.delivery)) &&
                     !(f->second.action==16 && f->second.delivery==active.owner))){valid=false;break;}
-                if((camp->second.state.inputs.primaryFigure==int(slot) ||
-                    (camp->second.state.inputs.primaryFigure==0 && !replacement)) &&
-                   (!partValid || f->second.action==12))replacement=job;
+                if(camp->second.state.inputs.primaryFigure==int(slot) ||
+                   (camp->second.state.inputs.primaryFigure==0 && !replacement))replacement=job;
             }
             for(const auto& [slot,figure]:city.figures.figures)if(figure.alive==1 && figure.type==10 && figure.owner==active.owner){
                 ++live;if(!linkedSlots.count(slot))++unlinked;

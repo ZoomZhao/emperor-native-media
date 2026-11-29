@@ -742,8 +742,11 @@ void combinedAuthored(){
         uc.monumentRegistry->at(4).phase=0;
         auto& orphan=unsupported.figures.figures.at(10);orphan.action=13;orphan.delivery=5;
         orphan.destinationX=unsupported.figures.buildings->at(5).x;orphan.destinationY=unsupported.figures.buildings->at(5).y;
+        need(originalCombinedCanalWaiting(unsupported,*uc.monumentRegistry),
+             "two independently validated part routes survive a replaced job link and a retired peer");
+        unsupported.figures.services->routeOwners[1]=9;
         need(!originalCombinedCanalWaiting(unsupported,*uc.monumentRegistry),
-             "two unproven active-part associations remain outside the bounded scan");
+             "the displaced worker must retain ownership of its part route");
         assigned.owner=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
         site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
