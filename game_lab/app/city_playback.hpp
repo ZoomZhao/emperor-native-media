@@ -50,6 +50,7 @@ public:
     static bool admissionIntervalMs(int32_t speed, unsigned& out);
     bool prepared() const { return prepared_; }
     const AppCityPlaybackStatus& status() const { return status_; }
+    bool placeInspectorTower(uint16_t x,uint16_t y) { return prepared_ && surface_.placeInspectorTower(x,y); }
     bool hasFireNotice() const {return pendingFireNotices_!=0;}
     size_t fireNoticeCount() const {return pendingFireNotices_;}
     bool acknowledgeFireNotice(){if(!pendingFireNotices_)return false;--pendingFireNotices_;return true;}

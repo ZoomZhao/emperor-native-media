@@ -108,6 +108,7 @@ public:
     bool cityFigureHandleCurrent(const OriginalKernelHandle&) const;
     // Diagnostic fault seam: can reject/throw, never approve unknown gameplay.
     void setCityPublicationProbe(std::function<void(const char*)> p){publicationProbe_=std::move(p);}
+    bool placeInspectorTower(uint16_t x,uint16_t y);
     bool cityPlaybackPrepared() const { return playback_!=nullptr; }
     unsigned cityPlaybackUpdates() const;
     // Supply actual draw-cell observations before the first update. The same
