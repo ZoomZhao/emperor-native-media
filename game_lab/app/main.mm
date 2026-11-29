@@ -145,6 +145,7 @@ struct CityConstructionItem {
     bool clearing;
 };
 static constexpr CityConstructionItem cityConstructionItems[] = {
+    {22,"道路",1,&game_lab::AppCityPlayback::placeRoad,false},
     {2,"普通住宅",2,&game_lab::AppCityPlayback::placeHouse,false},
     {233,"劳工营",4,&game_lab::AppCityPlayback::placeLaborersCamp,false},
     {124,"巡检塔",2,&game_lab::AppCityPlayback::placeInspectorTower,false},

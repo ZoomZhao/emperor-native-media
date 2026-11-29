@@ -781,9 +781,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         OriginalBuildingFootprint f;f.type=type;f.slot=slot;f.x=x;f.y=y;f.size=uint8_t(side);
         f.imageInputs.emplace();f.imageInputs->gridIndex=uint32_t(at);f.imageInputs->randomByte=c.terrainRandom->at(at);
         // 426DF0/4BA6F0 feed the later ordered road and dispatch passes.
-        // HYPOTHESIS(player-building-road-cache-stable): reuse this selection
-        // at phase10 while the current App has no road-editing operation.
-        // Preserve initial zero road fields until that normal boundary.
+        // HYPOTHESIS(player-building-road-cache-refresh): placeRoad rebuilds
+        // the movement masks and network labels before a following building
+        // placement, so this selection sees the same pause's new road.
         const int64_t entry=int64_t(*c.cropBase)+c.roadEndpoints->at(0)+228LL*c.roadEndpoints->at(1);
         if(entry<0||entry>=51984||!c.terrainOwners)return false;
         const auto distance=originalBuildingRoadDistances(c.movement->cells,uint32_t(entry));
@@ -943,6 +943,73 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(!archives_.count(2))return false;
         const auto& archive=archives_.at(2);if(spriteCache_)spriteCache_->beginFrame();
         const auto view=renderOriginalBuildingScene(terrain,scene,archive.index,archive.companion,camera,-1,tiles,spriteCache_.get());
+        if(!view.image.valid()||view.bases.decodeFailures||view.overlayDecodeFailures||view.overlayInvalid||view.groundUnresolved||
+           !candidate->resourcesCurrent())return false;
+        if(publicationProbe_)publicationProbe_("before_publish");
+        candidate->playerConstruction=true;
+        ++candidate->worldRevision;playback_.swap(candidate);terrain_=std::move(terrain);*savedBuildings_=std::move(scene);
+        return true;
+    } catch(const std::exception&){return false;}
+}
+bool AppMapSurface::placeRoad(uint16_t x,uint16_t y){
+    try {
+        if(!playback_||!savedBuildings_||playback_->recordReplay||
+           playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
+        auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
+        if(!candidate->chained){
+            candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
+            candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;
+            candidate->chained=true;
+        }
+        auto& city=candidate->chainCombined;
+        if(!city.buildingContext||!city.rebuiltMovementTerrain||city.rebuiltMovementTerrain->size()!=51984||
+           city.figures.terrain.size()!=51984||city.figures.movementMasks.size()!=51984||
+           !scene.surface.valid()||!candidate->seed.surface.valid())return false;
+        auto& c=*city.buildingContext;
+        const auto& archive=candidate->terrainArchive;
+        // 53EC90 selects the 4B6F90 road word for the new cell and every
+        // adjacent road whose corner pattern changes. The scene image word is
+        // the archive index in the same minus-200 domain as the cleared tree.
+        const auto refusal=originalPlayerPlaceRoad(c,x,y,[&](const OriginalTerrainState& planned,size_t cell)->std::optional<uint32_t>{
+            auto request=groundCodeRequest(planned,cell);request.subTile&=0xe0;
+            const auto tile=selectGroundTileCode(request);size_t index=0;
+            if(!tile.known||tile.block||(tile.code>>9)!=3u||
+               !resolveGroundTileCode(archive,tile.code,tile.variant,index)||index<200||index-200>0x3fff)return std::nullopt;
+            return (3u<<14)|uint32_t(index-200);
+        });
+        if(refusal!=OriginalPlayerRoadRefusal::None)return false;
+        const size_t cell=size_t(*c.cropBase)+x+228u*y;
+        const auto& ground=c.resourceGrowth->surface;
+        city.figures.terrain[cell]=c.terrain->at(cell);
+        city.figures.passability=c.movement;
+        city.figures.movementMasks[cell]=4;
+        city.rebuiltMovementTerrain->at(cell)=city.figures.terrain[cell];
+        const auto networks=originalFigureRoadNetworks(city.figures);
+        const auto ranks=networks?originalBuildingRankedRoadNetworks(*networks):std::nullopt;
+        if(!networks||!ranks||networks->at(cell)==0)return false;
+        c.roadNetworks=*networks;c.rankedNetworks=*ranks;city.figures.roadNetworks=*networks;
+        candidate->chainInitial=city.figures;
+        std::vector<size_t> changedCells{cell};
+        for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
+            if(!dx&&!dy)continue;
+            const size_t n=size_t(int64_t(cell)+228*dy+dx);
+            if(c.terrain->at(n)&0x40)changedCells.push_back(n);
+        }
+        for(auto* shown:{&candidate->seed.surface,&scene.surface}){
+            shown->terrain[cell]=c.terrain->at(cell);
+            shown->subTile[cell]=ground.subTile[cell];shown->draw[cell]=ground.draw[cell];
+            for(size_t n:changedCells)shown->image[n]=ground.image[n];
+        }
+        auto terrain=terrain_;terrain.flags=city.figures.terrain;
+        if(!candidate->resourcesCurrent())return false;
+        OriginalMapCamera camera=lastPlaybackCamera_.value_or(OriginalMapCamera{});
+        if(!lastPlaybackCamera_||camera.width<1||camera.height<1){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(candidate->save.terrain.activeSide)/2;}
+        std::vector<MapImageGridTileset> tiles;
+        for(uint32_t id:{3u,5u,6u,16u,14u,17u,38u,39u,40u})if(archives_.count(id)){
+            const auto& a=archives_.at(id);tiles.push_back({id,&a.index,a.companion,201});}
+        if(!archives_.count(2))return false;
+        const auto& general=archives_.at(2);if(spriteCache_)spriteCache_->beginFrame();
+        const auto view=renderOriginalBuildingScene(terrain,scene,general.index,general.companion,camera,-1,tiles,spriteCache_.get());
         if(!view.image.valid()||view.bases.decodeFailures||view.overlayDecodeFailures||view.overlayInvalid||view.groundUnresolved||
            !candidate->resourcesCurrent())return false;
         if(publicationProbe_)publicationProbe_("before_publish");

@@ -72,7 +72,8 @@ int main(){
         r.surface.image.assign(51984,49880);r.surface.subTile.assign(51984,0x30);
         r.surface.draw.assign(51984,0x40);r.surface.gBEBF3A.assign(51984,1);
         c.irrigation.emplace();c.irrigation->image=r.surface.image;c.irrigation->subTile=r.surface.subTile;
-        c.irrigation->owners.assign(51984,0);c.movement.emplace();c.movement->cells.assign(51984,0x10);
+        c.irrigation->owners.assign(51984,0);c.movement.emplace();c.movement->cells.assign(51984,0);
+        for(unsigned y=0;y<20;++y)for(unsigned x=0;x<20;++x)c.movement->cells[x+228*y]=0x10;
         c.buildingModels.emplace();(*c.buildingModels)[23]={2};
         c.treasury=100;c.accounting.emplace();c.accounting->buckets.emplace();
         return c;
@@ -133,6 +134,76 @@ int main(){
      need(originalPlayerClearTree(c,5,5,[](const OriginalTerrainState&,size_t)->std::optional<uint32_t>{return std::nullopt;})==
           Refusal::Ground&&same(c,before),"unresolved ground refuses atomically");++clearChecks;}
     {auto c=forest();c.treasury=1;refuses(c,5,5,Refusal::Funds,"insufficient treasury");}
+    constexpr uint32_t roadCrop=((228u-20u)/2u)*229u;
+    const size_t roadTarget=size_t(roadCrop)+6+6*228,roadNeighbour=size_t(roadCrop)+5+6*228;
+    const auto roadCity=[&]{
+        OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        c.activeSide=20;c.cropBase=roadCrop;c.terrain=std::vector<uint32_t>(51984,0x80);
+        c.terrainOwners=std::vector<uint16_t>(51984);c.resourceGrowth.emplace();
+        auto& r=*c.resourceGrowth;r.surface.terrain=*c.terrain;r.owners=*c.terrainOwners;
+        r.surface.image.assign(51984,49880);r.surface.subTile.assign(51984,0x30);
+        r.surface.draw.assign(51984,0x40);r.surface.gBEBF3A.assign(51984,1);
+        c.irrigation.emplace();c.irrigation->image=r.surface.image;c.irrigation->subTile=r.surface.subTile;
+        c.irrigation->owners.assign(51984,0);c.movement.emplace();c.movement->cells.assign(51984,0);
+        for(unsigned y=0;y<20;++y)for(unsigned x=0;x<20;++x)c.movement->cells[roadCrop+x+228*y]=0x10;
+        c.buildingModels.emplace();(*c.buildingModels)[22]={2};
+        c.roadEndpoints=std::array<int16_t,4>{4,6,0,0};
+        c.terrain->at(roadNeighbour)=r.surface.terrain[roadNeighbour]=0xC0;c.movement->cells[roadNeighbour]=4;
+        c.treasury=100;c.accounting.emplace();c.accounting->buckets.emplace();
+        return c;
+    };
+    using RoadRefusal=OriginalPlayerRoadRefusal;
+    unsigned roadChecks=0;
+    const auto roadSame=[](const OriginalBuildingUpdateContext& a,const OriginalBuildingUpdateContext& b){
+        const auto& s=a.resourceGrowth->surface;const auto& t=b.resourceGrowth->surface;
+        return a.terrain==b.terrain&&s.terrain==t.terrain&&s.image==t.image&&s.subTile==t.subTile&&
+            s.draw==t.draw&&a.irrigation->image==b.irrigation->image&&
+            a.irrigation->subTile==b.irrigation->subTile&&a.movement->cells==b.movement->cells&&
+            a.treasury==b.treasury&&a.accounting->buckets->expense10534==b.accounting->buckets->expense10534;
+    };
+    const auto roadArt=[](const OriginalTerrainState&,size_t cell)->std::optional<uint32_t>{
+        return cell==roadTarget?0xC100u:0xC101u;
+    };
+    const auto roadRefuses=[&](OriginalBuildingUpdateContext c,uint16_t x,uint16_t y,RoadRefusal expected,const char* message){
+        const auto before=c;
+        need(originalPlayerPlaceRoad(c,x,y,roadArt)==expected&&roadSame(c,before),message);++roadChecks;
+    };
+    {
+        auto c=roadCity();const auto ownersBefore=*c.terrainOwners;
+        const auto& growthBefore=*c.resourceGrowth;
+        need(originalPlayerPlaceRoad(c,6,6,roadArt)==RoadRefusal::None,"connected plain road accepted");++roadChecks;
+        const auto& s=c.resourceGrowth->surface;
+        need(c.terrain->at(roadTarget)==0xC0&&s.terrain[roadTarget]==0xC0&&s.image[roadTarget]==0xC100&&
+             c.irrigation->image[roadTarget]==0xC100&&s.subTile[roadTarget]==0x20&&s.draw[roadTarget]==0x40&&
+             c.movement->cells[roadTarget]==4,"road sets terrain bit40 and installs selected art");++roadChecks;
+        need(s.image[roadNeighbour]==0xC101&&c.irrigation->image[roadNeighbour]==0xC101&&
+             *c.terrainOwners==ownersBefore&&c.resourceGrowth->owners==growthBefore.owners,
+             "adjacent road art is reselected without changing owners");++roadChecks;
+        need(*c.treasury==98&&c.accounting->buckets->expense10534==2,"road charges model 22 price");++roadChecks;
+        need(c.terrain->at(roadTarget+1)==0x80&&s.image[roadTarget+1]==49880,"unrelated neighbours untouched");++roadChecks;
+        roadRefuses(c,6,6,RoadRefusal::NotPlain,"built road cannot be built again");
+    }
+    {auto c=roadCity();c.resourceGrowth->surface.image[roadTarget]=0;c.irrigation->image[roadTarget]=0;
+     need(originalPlayerPlaceRoad(c,6,6,roadArt)==RoadRefusal::None&&
+          c.resourceGrowth->surface.image[roadTarget]==0xC100,"fresh road art overwrites a zero image");++roadChecks;}
+    {auto c=roadCity();c.buildingModels->clear();roadRefuses(c,6,6,RoadRefusal::MissingContext,"missing model 22");}
+    roadRefuses(roadCity(),0,6,RoadRefusal::OutsideMap,"map edge");
+    roadRefuses(roadCity(),19,6,RoadRefusal::OutsideMap,"far map edge");
+    {auto c=roadCity();c.terrain->at(roadTarget)=c.resourceGrowth->surface.terrain[roadTarget]=0x88;
+     roadRefuses(c,6,6,RoadRefusal::NotPlain,"owned building ground");}
+    {auto c=roadCity();c.terrain->at(roadTarget)=c.resourceGrowth->surface.terrain[roadTarget]=0x81;
+     roadRefuses(c,6,6,RoadRefusal::NotPlain,"tree is not plain");}
+    {auto c=roadCity();c.terrainOwners->at(roadTarget)=3;roadRefuses(c,6,6,RoadRefusal::NotPlain,"nonzero owner");}
+    {auto c=roadCity();c.movement->cells[roadTarget]=0;roadRefuses(c,6,6,RoadRefusal::NotPlain,"blocked movement");}
+    {auto c=roadCity();c.terrain->at(roadTarget+1)=0x880;roadRefuses(c,6,6,RoadRefusal::WaterOrWall,"adjacent water");}
+    {auto c=roadCity();c.resourceGrowth->surface.gBEBF3A[roadTarget+228]=2;
+     roadRefuses(c,6,6,RoadRefusal::Elevation,"non-flat neighbour");}
+    {auto c=roadCity();c.terrain->at(roadNeighbour)=c.resourceGrowth->surface.terrain[roadNeighbour]=0x80;
+     c.movement->cells[roadNeighbour]=0x10;roadRefuses(c,6,6,RoadRefusal::NotConnected,"no cardinal road");}
+    {auto c=roadCity();const auto before=c;
+     need(originalPlayerPlaceRoad(c,6,6,[](const OriginalTerrainState&,size_t)->std::optional<uint32_t>{return std::nullopt;})==
+          RoadRefusal::Ground&&roadSame(c,before),"unresolved road art refuses atomically");++roadChecks;}
+    {auto c=roadCity();c.treasury=1;roadRefuses(c,6,6,RoadRefusal::Funds,"insufficient road funds");}
     std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":8,\"identity_checks\":1,"
-               "\"placement_weight_checks\":4,\"tree_clear_checks\":"<<clearChecks<<"}\n";
+               "\"placement_weight_checks\":4,\"tree_clear_checks\":"<<clearChecks<<",\"road_checks\":"<<roadChecks<<"}\n";
 }

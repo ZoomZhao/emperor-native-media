@@ -250,6 +250,8 @@ A freshly compiled authored driver calls the existing native reader on these two
 
 After normal preservation reload,the world matches2,274,016/2,274,016 pixels and the original is paused. The24 pre-existing saves and both new trial files remain byte-identical to their recorded states24/24 and2/2. The load-start→pause-dispatch bound is2.238s within the declared5s operating limit;no current-memory or exact-clock rollback is claimed. The response's material gate fails,so usable causal interpretation stays0/1,unknown1/1;source correspondence remains0/1 and complete scenes0/167.
 
+A bounded native implementation reproduces this pair's terrain delta. The AppKit 道路 tool accepts one flat dry owner-free 0x80 cell with movement word 0x10 that cardinally touches the scenario-entry network, charges model 22's price, writes `(old&0x93872790)|0x40`, movement4 and 0x61E-family art for the new cell and adjacent 0x40 cells, then rebuilds network labels and ranks. The window test keeps the other five arrays equal, and a following house stores the new cell as its creation pool access with a real distance. `HYPOTHESIS(road-placement-checks)` covers the refusal surface beyond this delta. `Save/项羽/历史战役自动保存_1.sav` has no full 5AD440 mask, so every player tool remains refused there.
+
 
 ### Posterior visible-output field limit
 
