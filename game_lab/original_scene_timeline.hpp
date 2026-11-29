@@ -1216,7 +1216,12 @@ inline void originalCombinedCommitFigureArrivals(OriginalCombinedState& city,std
 // 56D56A compares the live building type with the requested guild before
 // reading its employment or distance. Houses never supply a type-10 worker.
 inline bool originalCanalWaitingBuildingType(uint16_t type){
-    return type==36 || type==40 || type==54 || type==83 || type==94 || type==124 || type==161 || type==233 || originalBuildingIsHouse(type);
+    // 235 Masons' Guild: 56D56A compares the record type with the requested
+    // guild 233 and skips any other type without reading its fields, and
+    // 562F70 rejects 235 (index 159 of the 193-byte table is one). A guild is
+    // therefore inert for the canal manager and does not change its wait state.
+    return type==36 || type==40 || type==54 || type==83 || type==94 || type==124 || type==161 ||
+           type==233 || type==235 || originalBuildingIsHouse(type);
 }
 inline std::optional<size_t> originalCombinedCanalRoot(const OriginalCombinedState& city,size_t slot){
     if(!city.buildingContext || !city.buildingContext->monumentRegistry)return std::nullopt;

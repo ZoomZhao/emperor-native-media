@@ -1371,7 +1371,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
     if(type==194||type==196){if(!i.industry)return OriginalBuildingUpdateBlocker::InvalidState;
         if(*c.monthPart==0&&*c.month==(type==194?8u:10u))originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));
         return OriginalBuildingUpdateBlocker::None;}
-    if(type==83||type==94||type==126||type==231||type==233||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
+    // +20 = 428F00 (xor al,al; ret 4). 235 takes the generic constructor
+    // 0x426C90 from 0x42D360, which installs vtable 0x7AB59C; its +0x20 slot
+    // is the same 428F00.
+    if(type==83||type==94||type==126||type==231||type==233||type==235||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
     if(type>=2&&type<=10)return OriginalBuildingUpdateBlocker::None; //519D60->518D90 false BEFORE road query
     unsigned figureType=0;
     switch(type){case 72:figureType=28;break;case 124:figureType=39;break;case 127:figureType=29;break;
@@ -2347,7 +2350,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
             if((int(*i.modelDesirability)<threshold&&upgraded)||(int(*i.modelDesirability)>=threshold&&!upgraded)){
                 i.model=int16_t(int(*i.modelDesirability)>=threshold);if(s.building.wellImageInputs)s.building.wellImageInputs->word16=i.model;
                 ++c.modelChanges;c.buildingRedraws.insert(s.building.slot);}}}
-    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=40&&type!=43&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=66&&type!=67&&type!=71&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=211&&type!=214&&type!=231)
+    // 235 reaches 428C40 through the same generic 0x7AB59C table as the types
+    // below: +0xB8 is 0x413A00 (false), so the 428DE6 removal arm is skipped
+    // and +0xA0 is 0x4E1C20 (ret). Lifecycle is a verified no-op.
+    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=40&&type!=43&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=66&&type!=67&&type!=71&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=211&&type!=214&&type!=231&&type!=235)
         return OriginalBuildingUpdateBlocker::UnclosedPhase;
     ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
 }
@@ -3734,7 +3740,7 @@ inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 59:case 126:case 231:return -1;
     case 33:case 192:case 193:case 194:case 196:return 0;
     case 35:case 36:case 40:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
-    case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 83:case 233:return 8;default:return std::nullopt;}
+    case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 83:case 233:case 235:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){
     if(c.employmentCategoryOverrides)for(const auto& entry:*c.employmentCategoryOverrides)

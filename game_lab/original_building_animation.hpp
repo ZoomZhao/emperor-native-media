@@ -75,6 +75,12 @@ inline std::optional<bool> originalBuildingAnimationEnabled(const OriginalBuildi
         // +C8=0x427180(-1) is false; +1B0 still enforces workers.
         case 0x7c:case 0x7f:case 0xcf:case 0xd3:case 0xd6:break;
         case 0xe9:break; // 5F0DF0(-1) is false, so 418C63 tests only the required workers.
+        // 235 takes the generic constructor 0x426C90 (0x42D360), vtable
+        // 0x7AB59C: +0xC8=0x427180 answers type==-1 false, so 418C38 falls
+        // straight to 418C63; +0x1B0=0x428EB0 is the required workers and
+        // +0x1BC=0x416B60 forwards to +0x1B4=0x428ED0. The row's +0x14 dword
+        // 0xA6 only feeds the draw profile 0x1312B08 (0x569014), not a vtable.
+        case 0xeb:break;
         default:return std::nullopt;
     }
     return !(a.workers<=0&&required!=0); //0x418C63..77.

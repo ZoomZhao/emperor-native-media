@@ -61,7 +61,7 @@ const std::vector<BaseFact> facts{
     {193,0x43a,3,793,"China_Husbandry.bmp"},{194,0x431,1,2458,"China_Fields.bmp"},
     {196,0x42c,1,2410,"China_Fields.bmp"},{207,0x484,2,1580,"China_Safety.bmp"},
      {211,0x412,2,589,"China_Entertainment.bmp"},{214,0x481,2,2232,"China_Religion.bmp"},
-     {231,0x4b5,1,370,"China_Aesthetic.bmp"}};
+     {235,0x4b2,2,2331,"China_Guilds.bmp"},{231,0x4b5,1,370,"China_Aesthetic.bmp"}};
 OriginalBuildingFootprint footprint(const BaseFact& fact){
     OriginalBuildingFootprint f;f.type=fact.type;f.size=fact.side;f.wellImageInputs=OriginalWellImageInputs{};
     OriginalBuildingImageInputs i;i.word20=1;i.randomByte=0;i.religiousCode=0x481;i.wallMask=0;i.savedView=0;f.imageInputs=i;
@@ -223,6 +223,10 @@ void original(){
     OriginalBuildingFootprint camp;camp.type=233;camp.size=4;
     const auto campBase=bindOriginalBuildingBaseImage(camp,archivePath,archive);
     need(campBase && campBase->physicalId==2373,"the installed guild sheet binds the four-tile laborers' camp");
+    OriginalBuildingFootprint guild;guild.type=235;guild.size=2;
+    const auto guildBase=bindOriginalBuildingBaseImage(guild,archivePath,archive);
+    need(guildBase&&guildBase->imageCode==0x4b2&&guildBase->physicalId==2331,
+         "the installed guild sheet binds the two-tile Masons' Guild row");
 
     // Independent on-disk contract from the exe-selected groups: both branches
     // must remain explicit. These are metadata assertions, not visual scoring.
@@ -260,7 +264,13 @@ void original(){
     size_t boundRecords=0;for(const auto& entry:bound)boundRecords+=entry.second;
     need(saves==6&&live==expected&&live.size()==27&&records==1065,"six-source distinct-type and live-record denominator lock");
     need(bound.size()==23&&boundRecords==1053&&genericPreviews==23&&genericNative==23,"corpus semantic type/live base-binding count lock");
-    for(const auto& fact:facts)need(bound[fact.type]==expected.at(fact.type),"every occurrence of each supported type binds");
+    for(const auto& fact:facts){
+        const auto at=expected.find(fact.type);
+        const auto seen=bound.find(fact.type);
+        const size_t occurrences=seen==bound.end()?0:seen->second;
+        need(at==expected.end()?occurrences==0:occurrences==at->second,
+             "every occurrence of each supported type binds");
+    }
     for(const auto& fact:facts){need(archive.imageIndex[fact.code&511]==fact.id,"independent physical header ID contract for every closed type");}
     const std::map<uint16_t,std::map<uint32_t,size_t>> expectedPhysical{
         {2,{{1509,6},{1510,4}}},{3,{{1509,4},{1510,4}}},{5,{{1513,17},{1514,9}}},{7,{{1517,17},{1518,9}}},

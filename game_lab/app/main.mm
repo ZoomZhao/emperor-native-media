@@ -148,6 +148,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {22,"道路",1,&game_lab::AppCityPlayback::placeRoad,false},
     {2,"普通住宅",2,&game_lab::AppCityPlayback::placeHouse,false},
     {233,"劳工营",4,&game_lab::AppCityPlayback::placeLaborersCamp,false},
+    {235,"石匠行会",2,&game_lab::AppCityPlayback::placeMasonsGuild,false},
     {124,"巡检塔",2,&game_lab::AppCityPlayback::placeInspectorTower,false},
     {40,"冶铁场",3,&game_lab::AppCityPlayback::placeIronworks,false},
     {36,"石料场",2,&game_lab::AppCityPlayback::placeStoneworks,false},

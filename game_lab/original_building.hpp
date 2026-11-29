@@ -195,6 +195,9 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
         if(!f.imageInputs||f.imageInputs->religiousCode!=0x481)return std::nullopt;
         out={0x481,0,2,"China_Religion.bmp"};break; // 0x5ABEF0 reads saved runtime+0x158
     case 0xe9:out={0x4b4,0,4,"China_Guilds.bmp"};break; // cLaborersGuild +100 -> 5F1EE0 -> 4F13F0
+    // 823598+235*24: side2, code0x4B2, variant0. Group0x4B2 resolves to
+    // physical2331 (158x120, tile2) in the installed China_Guilds sheet.
+    case 0xeb:out={0x4b2,0,2,"China_Guilds.bmp"};break;
     case 0xe7:{
         if(!f.imageInputs||!f.imageInputs->wallMask||!f.imageInputs->savedView||*f.imageInputs->savedView!=0)return std::nullopt;
         const auto variant=originalResidentialWallVariant(*f.imageInputs->wallMask,*f.imageInputs->savedView,f.x,f.y);

@@ -706,6 +706,7 @@ std::optional<AppIronworksInspection> AppMapSurface::inspectIronworks(int x,int 
     return AppIronworksInspection{b.inputs.workers,c.employmentModel->at(40),b.production->secondaryStock,b.inputs.stock,access};
 }
 bool AppMapSurface::placeLaborersCamp(uint16_t x,uint16_t y){return placePlayerBuilding(233,x,y);}
+bool AppMapSurface::placeMasonsGuild(uint16_t x,uint16_t y){return placePlayerBuilding(235,x,y);}
 bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlayerBuilding(124,x,y);}
 bool AppMapSurface::placeStoneworks(uint16_t x,uint16_t y){return placePlayerBuilding(36,x,y);}
 bool AppMapSurface::placeIronworks(uint16_t x,uint16_t y){return placePlayerBuilding(40,x,y);}
@@ -713,7 +714,7 @@ bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuil
 bool AppMapSurface::placeHouse(uint16_t x,uint16_t y){return placePlayerBuilding(2,x,y);}
 bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
     try {
-        if(type!=2&&type!=36&&type!=124&&type!=40&&type!=54&&type!=233)return false;
+        if(type!=2&&type!=36&&type!=124&&type!=40&&type!=54&&type!=233&&type!=235)return false;
         const unsigned side=type==233?4:(type==40||type==54)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -831,7 +832,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(type==2){
             // The new House object already holds 10 at +8C on return from 42D540.
             i.house.emplace();i.houseInUse=1;i.watchRisk=10;
-        }else if(type!=233){
+        }else if(type!=233&&type!=235){
             i.hookIndustry.emplace();
             // HYPOTHESIS(inspector-fresh-hook-enabled): the new inspector data's
             // +69 byte is initialized to one by the factory.

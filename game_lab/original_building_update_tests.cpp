@@ -441,6 +441,8 @@ void authored(){
         need(originalBuildingLifecycleStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None&&iron.inputs.alive==1,
              "ironworks lifecycle promotes construction using its no-op virtual A0");
         need(originalBuildingEmploymentCategory(40)==1,"ironworks uses the original industry employment row");
+        need(originalBuildingEmploymentCategory(233)==8&&originalBuildingEmploymentCategory(235)==8,
+             "laborers' and masons' guilds share the original guild employment row");
         ironContext.poolRoadSelected=std::map<size_t,bool>{{iron.building.slot,true}};
         ironContext.employmentModel=OriginalBuildingEmployment{{40,10}};
         iron.inputs.operational=0;iron.inputs.workers=0;
