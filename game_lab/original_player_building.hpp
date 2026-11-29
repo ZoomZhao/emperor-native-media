@@ -3,6 +3,11 @@
 #include "original_building_update.hpp"
 
 namespace game_lab {
+// 428AC0 stores the registry slot at +B4 and the allocation serial's low
+// word at +1A. The two counters can differ after slot reuse.
+inline void originalPlayerBuildingIdentity(OriginalBuildingUpdateInputs& input,size_t slot,uint32_t serial){
+    input.identity=uint32_t(slot);input.serialLowWord=uint16_t(serial);
+}
 // 4B72B0: dry two-cell-square placement, restricted to the observed
 // empty-ground domain. The image word is resolved from the installed assets
 // by the caller. All checks precede the first write.

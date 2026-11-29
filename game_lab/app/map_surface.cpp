@@ -668,7 +668,7 @@ bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
         if(!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image)||
            !originalPlayerBuildingCharge(c,c.buildingModels->at(124)[0]))return false;
-        OriginalBuildingUpdateInputs i;i.identity=uint32_t(slot);i.serialLowWord=uint16_t(serial);i.alive=3;i.faction=1;i.enabled=1;
+        OriginalBuildingUpdateInputs i;originalPlayerBuildingIdentity(i,slot,serial);i.alive=3;i.faction=1;i.enabled=1;
         i.random=i.fireDirection=c.terrainRandom->at(at)&127;i.direction=c.terrainRandom->at(at)&6;
         i.modelDesirability=0;i.modelDesirabilityBonus=0;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
         i.sentimentFoodDelay=0;i.sentimentBuildingWeight=1;i.hookIndustry.emplace(); // 4B25D9 writes common+A0

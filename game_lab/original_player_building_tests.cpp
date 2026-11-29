@@ -20,6 +20,9 @@ int main(){
     need(!originalPlayerBuildingCharge(city,1)&&city.treasury==money,"missing bucket is atomic");
     city.accounting->buckets.emplace();city.treasury=INT32_MIN;
     need(originalPlayerBuildingCharge(city,1)&&*city.treasury==INT32_MAX,"original 32-bit arithmetic wraps");
+    OriginalBuildingUpdateInputs identity;
+    originalPlayerBuildingIdentity(identity,73,0x10056);
+    need(identity.identity==73&&identity.serialLowWord==86,"allocation keeps slot distinct from the low serial word");
     OriginalBuildingUpdateContext ground(OriginalBuildingUpdateScope::AdmittedTicks,true);
     ground.activeSide=20;ground.cropBase=0;ground.terrain=std::vector<uint32_t>(51984,0x80);
     ground.terrainOwners=std::vector<uint16_t>(51984);ground.resourceGrowth.emplace();
@@ -35,5 +38,5 @@ int main(){
          g.surface.image[229]==321&&g.surface.subTile[0]==0x21&&g.surface.draw[0]==0&&
          g.surface.draw[1]==1&&g.surface.draw[228]==0x48&&g.surface.draw[229]==9&&
          ground.terrain->at(2)==0x80,"footprint writes all four cells and preserves neighbours");
-    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":3}\n";
+    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":3,\"identity_checks\":1}\n";
 }
