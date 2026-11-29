@@ -37,7 +37,7 @@ UNCOVERED = {
         'stationPartialReturnHypothesis stallParents marketClockReads marketClockCursor '
         'marketClockSample routeTerrainClasses canalWaitingParts canalAssignedJobs canalJobRoads canalCompletionRoots '
         'effectViewportCenter effectViewportRequired'),
-    'OriginalBuildingUpdateInputs': 'sentimentFoodDelay sentimentBuildingWeight',
+    'OriginalBuildingUpdateInputs': 'serialLowWord sentimentFoodDelay sentimentBuildingWeight',
     # Accounting::Buckets is a single omitted optional containing all of these
     # current and previous-year ledger values, including scratch/reset words.
     'OriginalBuildingUpdateContext::Accounting': 'buckets',

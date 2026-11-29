@@ -655,7 +655,6 @@ bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){
            c.buildingInputs->count(slot)||city.figures.buildings->count(slot))return false;
         const uint32_t serial=*c.disasters->buildingSerial;
         if(serial==UINT32_MAX)return false;
-        for(const auto& entry:city.buildings)if(entry.second.state.inputs.identity>serial)return false;
         const uint64_t at=uint64_t(*c.cropBase)+x+228u*y;if(at>=51984||c.terrainRandom->size()!=51984)return false;
         OriginalBuildingFootprint f;f.type=124;f.slot=slot;f.x=x;f.y=y;f.size=2;
         f.imageInputs.emplace();f.imageInputs->gridIndex=uint32_t(at);f.imageInputs->randomByte=c.terrainRandom->at(at);
@@ -669,7 +668,7 @@ bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
         if(!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image)||
            !originalPlayerBuildingCharge(c,c.buildingModels->at(124)[0]))return false;
-        OriginalBuildingUpdateInputs i;i.identity=serial;i.alive=3;i.faction=1;i.enabled=1;
+        OriginalBuildingUpdateInputs i;i.identity=uint32_t(slot);i.serialLowWord=uint16_t(serial);i.alive=3;i.faction=1;i.enabled=1;
         i.random=i.fireDirection=c.terrainRandom->at(at)&127;i.direction=c.terrainRandom->at(at)&6;
         i.modelDesirability=0;i.modelDesirabilityBonus=0;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
         i.sentimentFoodDelay=0;i.sentimentBuildingWeight=1;i.hookIndustry.emplace(); // 4B25D9 writes common+A0
