@@ -819,10 +819,20 @@ inline bool originalFigureRelink(OriginalFigure& f,uint32_t cell,OriginalFigureU
 inline bool originalFigureCellHeight(OriginalFigure& f,const OriginalFigureUpdateContext& context){
     if(f.cell>=51984||context.terrain.size()!=51984)return false;
     const uint32_t flags=context.terrain[f.cell];const auto prior=f.state85;
-    if(flags&4)return false; //bridge virtual+84/table remains separate.
+    // 424300 tests road+bridge terrain; 4242B0 tests a road owned by
+    // a canal part. Figure/Pheasant/Emissary virtual+84 is 4E1C40 (true).
     if((flags&0x40)&&context.buildings&&context.buildingOwners.size()==51984){
         const auto owner=context.buildings->find(context.buildingOwners[f.cell]);
-        if(owner!=context.buildings->end()&&owner->second.type==0x53)return false;}
+        const bool canal=owner!=context.buildings->end()&&owner->second.type==83;
+        if((flags&4)||canal){
+            if(f.runtimeClass!=OriginalFigureClass::Figure&&f.runtimeClass!=OriginalFigureClass::Pheasant&&
+               f.runtimeClass!=OriginalFigureClass::Emissary)return false;
+            f.water=1;f.state85=(flags&4)?100:101;f.drawClass=(flags&4)?0:1;f.cartStyle=0;
+            if(f.type==10&&owner!=context.buildings->end()&&owner->second.canalConstruction){
+                f.state85=20;f.cartStyle=f.height=owner->second.canalConstruction->crossingHeight;}
+            if(prior==100||prior==101)f.drawClass=0;
+            return true;}}
+    if(flags&4)return false; // Non-road bridge shapes remain unbound.
     f.water=bool(flags&0x40);
     if(flags&(0x800000|0x10000400)){
         if(context.elevation.size()!=51984||!context.cropBase)return false;
@@ -861,6 +871,35 @@ inline bool originalFigureCellHeight(OriginalFigure& f,const OriginalFigureUpdat
     }else {f.state85=0;f.height=0;}
     if(prior==100||prior==101)f.drawClass=0;
     return true;
+}
+// 4E9346 -> 568E30 -> 578EE0: a constructed canal part returns
+// subtype1, while phase zero leaves the prior height unchanged. 424EB0
+// indexes the four 816C28 profiles by connected road span and progress.
+inline bool originalFigureCanalBridgeHeight(OriginalFigure& f,const OriginalFigureUpdateContext& c){
+    if(f.state85!=101||f.cell>=51984||f.direction>7||f.progress>19||c.view>6||(c.view&1)||
+       c.terrain.size()!=51984||c.buildingOwners.size()!=51984||!c.buildings)return false;
+    const auto owner=c.buildings->find(c.buildingOwners[f.cell]);
+    if(owner==c.buildings->end()||owner->second.type!=83||!owner->second.canalConstruction)return false;
+    if(owner->second.canalConstruction->phase<=0)return true;
+    constexpr int delta[]={-228,-227,1,229,228,227,-1,-229};
+    int relative=int(f.direction)-int(c.view);if(relative<0)relative+=8;
+    int direction=int(f.direction);if(relative!=2&&relative!=4)direction=(direction+4)&7;
+    const auto kind=[&](size_t cell){if(!(c.terrain[cell]&0x40))return 0;
+        const auto part=c.buildings->find(c.buildingOwners[cell]);
+        if(part!=c.buildings->end()&&part->second.type==83)return 1;
+        return (c.terrain[cell]&4)?2:0;};
+    int64_t next=int64_t(f.cell)+delta[direction];if(next<0||next>=51984)return false;
+    const int wanted=kind(size_t(next));unsigned span=0;
+    if(wanted)while(next>=0&&next<51984&&kind(size_t(next))==wanted){++span;next+=delta[direction];}
+    if(next<0||next>=51984)return false;
+    if(span>=4){f.height=0;return true;}
+    constexpr uint8_t profiles[4][20]={
+        {15,16,17,18,19,19,20,21,22,23,0,2,4,6,8,9,11,13,14,15},
+        {28,29,29,30,30,30,30,30,30,30,25,26,27,27,28,28,29,29,29,29},
+        {28,28,28,27,27,26,26,25,25,24,31,31,31,33,31,31,30,30,30,30},
+        {15,14,12,11,10,9,8,6,5,3,25,24,24,23,22,21,20,19,18,17}};
+    const unsigned group=unsigned(relative)/2;const unsigned progress=(group==1||group==2)?19-f.progress:f.progress;
+    f.height=profiles[span][progress];return true;
 }
 inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,OriginalFigureUpdateContext& context){
     if(f.direction>7||context.terrain.size()!=51984||!context.cropBase||
@@ -974,7 +1013,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
         const auto word=[](int n){const unsigned bits=unsigned(n)&65535;return int16_t(bits>32767?int(bits)-65536:int(bits));};
         f.subX=word(int(f.subX)+dx[f.direction]);f.subY=word(int(f.subY)+dy[f.direction]);
         if(!f.state85){if(f.height)--f.height;}
-        else if(f.state85==100||f.state85==101)return {OriginalFigureUpdateStatus::MovementHeight,{}};
+        else if(f.state85==100||f.state85==101){if(!context||!originalFigureCanalBridgeHeight(f,*context))return {OriginalFigureUpdateStatus::MovementHeight,{}};}
         else {--f.state85;
             if(!f.state85){f.hidden=0;f.drawClass=0;}
             else {const auto approach=[&](){if(f.height<f.cartStyle)++f.height;else if(f.height>f.cartStyle)--f.height;};

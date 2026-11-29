@@ -152,6 +152,15 @@ inline std::optional<OriginalBuildingCityEmployment> originalBuildingSavedCityEm
     out.unemploymentPercent=originalBuildingI32(detail::u32(data.data()+population+10402));
     out.shortage=originalBuildingI32(detail::u32(data.data()+population+10410));return out;
 }
+// 592BB0 binds the six wage amounts. 592BE0 resolves saved values to
+// their nearest band, preferring the lower band at a midpoint.
+inline constexpr std::array<int32_t,6> originalCityWages{0,20,26,30,34,40};
+inline int originalCityWageBand(int32_t wage){
+    const auto delta=[wage](int32_t rate){return std::abs(int64_t(wage)-rate);};
+    const auto nearest=std::min_element(originalCityWages.begin(),originalCityWages.end(),
+        [&](int32_t a,int32_t b){return delta(a)<delta(b);});
+    return int(nearest-originalCityWages.begin());
+}
 //4AD850 workforce share of ordinary-house residents: difficulty847410 +
 //wage band847424 + health band84743C. Shared by the strict update and native v6.
 inline std::optional<int> originalBuildingLaborPercent(int32_t difficultyIndex,int32_t wageBand,int32_t health){
@@ -1655,6 +1664,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingServiceRatingStep(OriginalB
         if(ratings[n][band]+30<c.serviceRating)c.servicePenalty+=5;}
     c.serviceCombinedRating=std::clamp(c.serviceRating+c.servicePenalty,0,100);return OriginalBuildingUpdateBlocker::None;
 }
+// 591B50 and 591BC0 are also called directly by the wage buttons.
+inline void originalCityRefreshWages(OriginalBuildingUpdateContext::Accounting& a,int32_t employed,int32_t months){
+    a.wageTotal=a.wagesPaid;
+    const int32_t monthly=originalBuildingI32(uint32_t(a.wages)*uint32_t(employed))/120;
+    a.wageForecast=originalBuildingAdd32(originalBuildingI32(uint32_t(months)*uint32_t(monthly)),a.wagesPaid);
+    a.income=originalBuildingAdd32(a.incomeOther,a.taxTotal);a.expenses=originalBuildingAdd32(a.expensesOther,a.wageTotal);
+    a.profit=originalBuildingSub32(a.income,a.expenses);a.actualProfit=originalBuildingSub32(a.incomeReceived,a.expensesPaid);
+    a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);
+}
 inline OriginalBuildingUpdateBlocker originalBuildingAccountingStep(OriginalBuildingUpdateContext& c){
     if(!c.cityEmployment||!c.accounting||!c.formations||!c.figures||!c.figureModels||!c.figureStationary)
         return OriginalBuildingUpdateBlocker::CityPhase;
@@ -1683,12 +1701,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingAccountingStep(OriginalBuil
     a.ordinaryTax=originalBuildingPercent(a.taxableOrdinary,a.taxRate);a.eliteTax=originalBuildingPercent(a.taxableElite,a.taxRate);
     a.taxTotal=originalBuildingAdd32(a.taxReceived,a.taxOther);
     a.taxForecast=originalBuildingAdd32(originalBuildingI32(uint32_t(months)*uint32_t(originalBuildingAdd32(a.ordinaryTax,a.eliteTax))),a.taxTotal);
-    a.wageTotal=a.wagesPaid;
-    const int32_t monthly=originalBuildingI32(uint32_t(a.wages)*uint32_t(employment->state.employed))/120;
-    a.wageForecast=originalBuildingAdd32(originalBuildingI32(uint32_t(months)*uint32_t(monthly)),a.wagesPaid);
-    a.income=originalBuildingAdd32(a.incomeOther,a.taxTotal);a.expenses=originalBuildingAdd32(a.expensesOther,a.wageTotal);
-    a.profit=originalBuildingSub32(a.income,a.expenses);a.actualProfit=originalBuildingSub32(a.incomeReceived,a.expensesPaid);
-    a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);
+    originalCityRefreshWages(a,employment->state.employed,months);
     a.festivalCapacity=std::min(a.festivalCount,9);c.cityEmployment=employment->state;c.formations=formation->formations;c.formationResult=*formation;c.figureOrdinals=formation->figureOrdinals;
     if(employment->shortageNotification)c.notificationEffects.push_back(0x548210);
     if(employment->unemploymentNotification)c.notificationEffects.push_back(0x548270);
@@ -3751,8 +3764,7 @@ inline bool originalBuildingSavedCityContext(const std::vector<uint8_t>& data,si
     l.statisticsPending=value(9794);l.growthCursor=value(9798);l.deathCursor=detail::i16(data.data()+p+9802);l.lastPopulationDelta=value(9774);l.excessDepartureTotal=value(9770);
     l.arrivals=value(9806);l.departures=value(9810);
     l.unplaced=value(9814);l.migration=value(9818);l.outDelay=value(9826);l.inDelay=value(9830);l.yearArrivals=value(9834);
-    constexpr int wages[]={0,20,26,30,34,40};int64_t nearest=INT64_MAX;
-    for(unsigned n=0;n<6;++n){const int64_t delta=std::abs(int64_t(a.wages)-wages[n]);if(delta<nearest){nearest=delta;l.wageBand=int32_t(n);}}
+    l.wageBand=originalCityWageBand(a.wages);
     const auto difficulty=originalFigureSavedDifficulty(data,side);if(!difficulty)return false;l.difficulty=int32_t(*difficulty);
     //1192B04..B0D ARE saved by53153A at T+1363680; caller restores
     //them with the terrain anchor (not from Population7).

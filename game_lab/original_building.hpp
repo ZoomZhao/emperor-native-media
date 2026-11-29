@@ -162,6 +162,7 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
         out.variant=*i.randomByte&1u;out.side=2;out.bitmap="China_Housing.bmp";break;}
     case 0x21:out={0x437,0,2,"China_Husbandry.bmp"};break; // 0x5F1EE0 -> 0x4F13F0
     case 0x23:out={0x448,0,2,"China_Industry_2.bmp"};break;
+    case 0x24:out={0x43f,0,2,"China_Industry_2.bmp"};break; // 7B75E0+214 uses the default row at 823598+36*24.
     case 0x28:out={0x443,0,3,"China_Industry_1.bmp"};break; // 5F1EE0 -> 4F13F0, table row40
 
     case 0x2b:out={0x449,0,2,"China_Industry_2.bmp"};break;

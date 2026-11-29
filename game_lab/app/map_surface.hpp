@@ -109,8 +109,10 @@ public:
     // Diagnostic fault seam: can reject/throw, never approve unknown gameplay.
     void setCityPublicationProbe(std::function<void(const char*)> p){publicationProbe_=std::move(p);}
     bool placeInspectorTower(uint16_t x,uint16_t y);
+    bool placeStoneworks(uint16_t x,uint16_t y);
     bool placeIronworks(uint16_t x,uint16_t y);
     bool placeWarehouse(uint16_t x,uint16_t y);
+    std::optional<int32_t> adjustCityWages(int direction);
     bool placeHouse(uint16_t x,uint16_t y);
     bool cityPlaybackPrepared() const { return playback_!=nullptr; }
     unsigned cityPlaybackUpdates() const;

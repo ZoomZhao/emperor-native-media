@@ -137,6 +137,24 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     return p.accessibility?std::optional<OriginalCityPresentation>(p):std::nullopt;
 }
 
+struct CityConstructionItem {
+    NSInteger type;
+    const char* name;
+    unsigned side;
+    bool (game_lab::AppCityPlayback::*place)(uint16_t,uint16_t);
+};
+static constexpr CityConstructionItem cityConstructionItems[] = {
+    {2,"普通住宅",2,&game_lab::AppCityPlayback::placeHouse},
+    {124,"巡检塔",2,&game_lab::AppCityPlayback::placeInspectorTower},
+    {40,"冶铁场",3,&game_lab::AppCityPlayback::placeIronworks},
+    {36,"石料场",2,&game_lab::AppCityPlayback::placeStoneworks},
+    {54,"仓库",3,&game_lab::AppCityPlayback::placeWarehouse}
+};
+static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
+    for(const auto& item:cityConstructionItems)if(item.type==tool.selectedItem.tag)return &item;
+    return nullptr;
+}
+
 @interface OriginalCityMapView : NSImageView
 @property(nonatomic,readonly) NSPoint clickedPoint;
 @end
@@ -633,10 +651,18 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     // replacing it; both the buttons and these items call the same actions.
     NSMenu* mainMenu=NSApp.mainMenu;
     if(!mainMenu){game_lab::installApplicationMainMenu(@"皇帝：龙之崛起");mainMenu=NSApp.mainMenu;}
-    NSMenuItem* gameItem=[[NSMenuItem alloc]init];[mainMenu addItem:gameItem];
+    NSMenuItem* gameItem=[[NSMenuItem alloc] initWithTitle:@"游戏" action:nil keyEquivalent:@""];[mainMenu addItem:gameItem];
     NSMenu* game=[[NSMenu alloc]initWithTitle:@"游戏"];gameItem.submenu=game;
     NSArray* gameActions=@[@[@"新建原生城市…",@"onNativeNew:",@""],@[@"继续游戏…",@"onNativeContinue:",@""],@[@"保存会话…",@"onNativeSaveAs:",@"s"],@[@"返回当前城市",@"onNativeReturn:",@""],@[@"首页并暂停",@"onNativeClose:",@""],@[@"原生规则与兼容范围…",@"onNativeRules:",@""]];
     for(NSArray* action in gameActions){NSMenuItem* item=[[NSMenuItem alloc]initWithTitle:action[0] action:NSSelectorFromString(action[1]) keyEquivalent:action[2]];item.target=self;[game addItem:item];}
+    [game addItem:NSMenuItem.separatorItem];
+    NSMenuItem* original=[[NSMenuItem alloc] initWithTitle:@"打开原版城市" action:@selector(onDevelopmentPanel:) keyEquivalent:@""];
+    original.target=self;original.tag=7;[game addItem:original];
+    for(NSInteger direction:{-1,1}){
+        NSMenuItem* item=[[NSMenuItem alloc] initWithTitle:direction<0?@"降低城市工资":@"提高城市工资"
+            action:@selector(onCityAdjustWages:) keyEquivalent:@""];
+        item.target=self;item.tag=direction;[game addItem:item];
+    }
     NSMenuItem* developmentItem=[[NSMenuItem alloc]init];[mainMenu addItem:developmentItem];
     NSMenu* development=[[NSMenu alloc]initWithTitle:@"开发"];developmentItem.submenu=development;
     NSArray* diagnosticNames=@[@"首页",@"旧自写营建实验",@"图素与贴图",@"音乐预览",@"文本资料",@"影片音画预览",@"候选存档",@"原始数据与兼容性诊断"];
@@ -665,6 +691,13 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
 }
 - (BOOL)validateMenuItem:(NSMenuItem*)item {
     if(item.action==@selector(onNativeDiagnostics:)||item.action==@selector(onNativeSaveAs:)||item.action==@selector(onNativeReturn:)||item.action==@selector(onNativeRules:)||item.action==@selector(onNativeClose:))return bool(_nativeState);
+    if(item.action==@selector(onCityAdjustWages:)){
+        if(_navBar.selectedSegment!=7||![self cityPlaybackSourceSelected]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return NO;
+        const auto* city=_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
+        if(!city||!city->buildingContext||!city->buildingContext->accounting)return YES;
+        const int next=game_lab::originalCityWageBand(city->buildingContext->accounting->wages)+int(item.tag);
+        return next>=0&&next<int(game_lab::originalCityWages.size());
+    }
     if(item.action==@selector(onWorldOpen:))return _navBar.selectedSegment==7&&bool(_originalMapSurface);
     if(item.action==@selector(onWorldSave:))return _navBar.selectedSegment==7&&[self cityPlaybackSourceSelected]&&(!_cityPlayback||_originalMapSurface->canSaveWorldCheckpoint());
     if(item.action==@selector(onCityPlay:)||item.action==@selector(onCityPause:)||item.action==@selector(onCityStep:)){
@@ -1900,9 +1933,10 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     _cityPlayButton.frame=NSMakeRect(20,height-454,96,26);_cityPauseButton.frame=NSMakeRect(122,height-454,80,26);_cityStepButton.frame=NSMakeRect(208,height-454,88,26);
     _cityConstructionTool=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(304,height-454,178,26) pullsDown:NO];
     [_cityConstructionTool addItemWithTitle:@"查看地图"];
-    [_cityConstructionTool addItemWithTitle:@"建巡检塔"];_cityConstructionTool.lastItem.tag=124;
-    [_cityConstructionTool addItemWithTitle:@"建冶铁场"];_cityConstructionTool.lastItem.tag=40;
-    [_cityConstructionTool addItemWithTitle:@"建仓库"];_cityConstructionTool.lastItem.tag=54;
+    for(const auto& item:cityConstructionItems){
+        [_cityConstructionTool addItemWithTitle:[NSString stringWithFormat:@"建%s",item.name]];
+        _cityConstructionTool.lastItem.tag=item.type;
+    }
     _cityConstructionTool.autoresizingMask=NSViewMinYMargin;
     _cityConstructionTool.accessibilityIdentifier=@"original-city-construction";
     _cityConstructionTool.accessibilityLabel=@"城市建造工具";
@@ -2431,21 +2465,27 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     _cityPlaybackMessage="已进入下一城。";[self refreshCityGoalDiagnostics];
     [self renderCityPlaybackFrame];
 }
+- (void)onCityAdjustWages:(NSMenuItem*)sender {
+    if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const auto rate=_cityPlayback->adjustWages(int(sender.tag));
+    _cityPlaybackMessage=rate?"城市工资已调整为 "+std::to_string(*rate)+"。":"当前无法调整工资。";
+    [self updateCityPlaybackStatusText];
+}
 - (void)onCityConstructionTool:(NSPopUpButton*)tool {
     _cityPlaybackMessage.clear();
-    if(tool.selectedItem.tag){
+    if(const auto* item=selectedConstruction(tool)){
         if(![self prepareCityPlayback])[tool selectItemAtIndex:0];
         else {
-            _cityPlaybackMessage=tool.selectedItem.tag==124?"点击 2×2 空地放置巡检塔。":
-                tool.selectedItem.tag==40?"点击 3×3 空地放置冶铁场。":"点击 3×3 空地放置仓库。";
+            const auto size=std::to_string(item->side);
+            _cityPlaybackMessage="点击 "+size+"×"+size+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
         }
     }
     [self updateCityPlaybackStatusText];
 }
 - (void)onCityMapPlacement:(OriginalCityMapView*)view {
-    const NSInteger type=_cityConstructionTool.selectedItem.tag;
-    if(!type||!_cityImageCamera||!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const auto* item=selectedConstruction(_cityConstructionTool);
+    if(!item||!_cityImageCamera||!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     const auto& camera=*_cityImageCamera;
     const NSRect bounds=_originalMapImage.bounds;
     if(!camera.width||!camera.height||NSIsEmptyRect(bounds))return;
@@ -2457,14 +2497,8 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     const auto tile=game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,x,y);
     if(!tile)return;
     const auto [tx,ty]=*tile;
-    const std::string buildingName=type==124?"巡检塔":type==40?"冶铁场":"仓库";
-    bool placed=false;
-    switch(type){
-    case 124:placed=_cityPlayback->placeInspectorTower(uint16_t(tx),uint16_t(ty));break;
-    case 40:placed=_cityPlayback->placeIronworks(uint16_t(tx),uint16_t(ty));break;
-    case 54:placed=_cityPlayback->placeWarehouse(uint16_t(tx),uint16_t(ty));break;
-    default:return;
-    }
+    const std::string buildingName=item->name;
+    const bool placed=((*_cityPlayback).*(item->place))(uint16_t(tx),uint16_t(ty));
     if(!placed){
         _cityPlaybackMessage="无法在 ("+std::to_string(tx)+", "+std::to_string(ty)+") 建造"+buildingName+"。";
         [self updateCityPlaybackStatusText];

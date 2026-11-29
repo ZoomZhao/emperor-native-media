@@ -1841,6 +1841,25 @@ void authored(){
         context.terrain[slope.cell]=0x400;context.elevation[10229]=1;
         need(originalFigureCellHeight(slope,context)&&slope.state85==20&&slope.height==0&&slope.cartStyle==40,
             "ordinary slope replaces transition and uses one-cell lookahead with twenty-step duration");
+        {auto bridge=context;bridge.buildings.emplace();bridge.buildingOwners.assign(51984,0);
+            bridge.buildings->operator[](8).type=83;bridge.buildings->at(8).canalConstruction.emplace().crossingHeight=7;
+            auto worker=walker;worker.type=11;worker.cell=10000;worker.state85=0;worker.height=3;worker.drawClass=0;
+            bridge.buildingOwners[worker.cell]=8;bridge.terrain[worker.cell]=0x100000c8;
+            need(originalFigureCellHeight(worker,bridge)&&worker.state85==101&&worker.drawClass==1&&worker.height==3&&worker.water==1,
+                 "worker crossing a canal-owned road enters the original bridge draw state");
+            bridge.buildings->at(8).canalConstruction->phase=1;worker.direction=0;worker.progress=5;
+            need(originalFigureCanalBridgeHeight(worker,bridge)&&worker.height==19,
+                 "a completed canal road uses the connected-span and progress height profile");
+            bridge.buildings->at(8).canalConstruction->phase=0;worker.height=7;
+            need(originalFigureCanalBridgeHeight(worker,bridge)&&worker.height==7,
+                 "an unfinished canal road leaves its previous height unchanged");
+            worker.state85=101;need(originalFigureCellHeight(worker,bridge)&&worker.drawClass==0,
+                 "the previous bridge state clears the draw override in the common tail");
+            worker.type=10;worker.state85=0;need(originalFigureCellHeight(worker,bridge)&&worker.state85==20&&worker.height==7,
+                 "canal laborer retains its construction height override on a canal road");
+            worker.type=11;worker.state85=0;bridge.buildingOwners[worker.cell]=0;bridge.terrain[worker.cell]=0xc4;
+            need(originalFigureCellHeight(worker,bridge)&&worker.state85==100&&worker.drawClass==0,
+                 "road over bridge terrain uses the earlier bridge predicate");}
         context.elevation.clear();need(!originalFigureCellHeight(slope,context),"elevated height refuses missing same-source grid");
         context.terrain[slope.cell]=0xc0;
         context.movementMasks.clear();context.passability.emplace();context.passability->cells.assign(51984,4);
