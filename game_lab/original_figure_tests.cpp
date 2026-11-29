@@ -3562,6 +3562,19 @@ void authored(){
                  destroyedWarehouse.state->amount==18&&destroyedWarehouse.buildingBurning&&
                  destroyedWarehouse.buildingBurning->at(9)==0&&fighting.buildingBurning.at(9)==11,
                  "a destroyed warehouse with remaining fire completes its timer and clears the fire transactionally");
+            fighting.buildings->at(9).alive=1;fighting.buildingBurning[9]=0;
+            for(const auto type:{2,3,17,36,40,54,124,161,233,235}){
+                fighting.buildings->at(9).type=uint16_t(type);
+                const auto result=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
+                need(result.state&&result.state->action==9&&result.state->amount==18,
+                     "an unlinked known Qin building resolves its low-fire response to itself");
+            }
+            fighting.buildings->at(9).type=235;fighting.buildings->at(9).parent=10;
+            need(!originalFigureFirstUpdate(fighter,refs,&fighting,0xc0).state,
+                 "a reused Qin building with a parent still refuses the unported chain");
+            fighting.buildings->at(9).parent=0;fighting.buildings->at(9).type=71;
+            need(!originalFigureFirstUpdate(fighter,refs,&fighting,0xc0).state,
+                 "an unverified special target retains the original refusal");
             fighting.buildings->at(9).alive=1;
             fighting.buildings->at(9).type=161;fighting.buildings->at(9).x=4;fighting.buildingBurning[9]=10;
             fighting.buildings->at(9).nextBuilding=10;

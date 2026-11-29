@@ -3836,6 +3836,18 @@ inline std::optional<size_t> originalInspectorFireTarget(const OriginalFigure& i
         if(distance<bestDistance){bestDistance=distance;best=slot;}}
     return bestDistance<=25?best:size_t(0);
 }
+// 4B38C0 first follows +3C parents, then asks +C8(-2) and +C8(0x47).
+// With an unlinked record, both answers are false for the cited vtables:
+// 427180 (ruins, tower and guild), 5F0DF0 (camp), 557470
+// (ironworks), 5577F0 (stoneworks), and 5D4770 (warehouse). 4CD6F4
+// then clears the single record because +3E has no next building.
+// HYPOTHESIS(inspector-single-building-extinguish): retain the prior bounded
+// house result for types2..17 until their full virtual family is verified.
+inline bool originalInspectorUnlinkedFireTarget(const OriginalFigureBuildingLink& target){
+    const auto type=target.type;
+    return !target.parent&&target.nextBuilding&&*target.nextBuilding==0&&
+        ((type>=2&&type<=17)||type==36||type==40||type==54||type==124||type==161||type==233||type==235);
+}
 // HYPOTHESIS(inspector-fire-dispatch): 4E2DA0's represented civilian
 // inspector pool is complete; formations/type79 remain explicitly unbound.
 inline bool originalInspectorDispatchFire(OriginalFigure& caller,OriginalFigureUpdateContext& c,size_t target){
@@ -3928,16 +3940,9 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
                 const auto group=originalFigureImageGroup(0x4c0b,archives);
                 if(!group)return out;
                 if(f.amount>=int(group->second->animationSpriteCount)){
-                    // HYPOTHESIS(inspector-single-building-extinguish): 4B38C0
-                    // resolves an unlinked house to itself. Ruin's 7B65E4+C8
-                    // is 427180 (type equality); warehouse 7BE1BC+C8 is
-                    // 5D4770, which also returns false for -2 and 0x47.
-                    const auto type=target->second.type;
                     const bool highFire=burning->second>16;
                     if(!local.services)return out;
-                    if(!highFire && (!((type>=2 && type<=17) || type==161 || type==54) ||
-                       target->second.parent!=0 || !target->second.nextBuilding ||
-                       *target->second.nextBuilding!=0))return out;
+                    if(!highFire&&!originalInspectorUnlinkedFireTarget(target->second))return out;
                     const auto road=originalFigureMusicRoad(owner->second,local);if(!road || !*road)return out;
                     if(f.route>0){if(f.route>=1000)return out;
                         if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}
