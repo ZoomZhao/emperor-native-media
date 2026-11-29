@@ -65,6 +65,7 @@ public:
         return prepared_ && !status_.experiment && !status_.strictPremises && surface_.focusCityDrawOnCell(x,y);
     }
     bool placeHouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHouse(x,y); }
+    bool placeRoad(uint16_t x,uint16_t y) { return prepared_ && surface_.placeRoad(x,y); }
     bool clearTrees(uint16_t x,uint16_t y) { return prepared_ && surface_.clearTrees(x,y); }
     bool hasFireNotice() const {return pendingFireNotices_!=0;}
     size_t fireNoticeCount() const {return pendingFireNotices_;}

@@ -90,6 +90,81 @@ inline bool originalPlayerBuildingCharge(OriginalBuildingUpdateContext& city,int
 enum class OriginalPlayerTreeClearRefusal:uint8_t {
     None,MissingContext,OutsideMap,NotTree,RedrawExpands,WaterOrWall,Elevation,Normalisation,Ground,Funds
 };
+enum class OriginalPlayerRoadRefusal:uint8_t {
+    None,MissingContext,OutsideMap,NotPlain,WaterOrWall,Elevation,NotConnected,Ground,Funds
+};
+// 4B1250 type 22 uses the same 4B29C0(0) -> 4B2D00 single-cell transaction as
+// clearing. The supplied single-cell road pair changes only terrain 0x80->0xC0
+// and charges model 22's price (2); the other five parsed arrays are equal.
+// FUN_00540300/4B6F90 then selects 0x61E-family road art from the neighbouring
+// 0x40 bits, so the new cell and adjacent road cells are reselected together.
+// HYPOTHESIS(road-placement-checks): the dry 0x80 cell, zero owner, passable
+// 0x10 movement, flat 3x3 height, no water/wall ring and a cardinal connection
+// to the scenario-entry road network are the bounded player checks. The exact
+// original refusals beyond the saved terrain delta remain untraced.
+template<class SelectImage>
+inline OriginalPlayerRoadRefusal originalPlayerPlaceRoad(OriginalBuildingUpdateContext& city,
+        uint16_t x,uint16_t y,SelectImage&& selectImage){
+    using Refusal=OriginalPlayerRoadRefusal;
+    if(!city.activeSide||!city.cropBase||!city.terrain||!city.terrainOwners||!city.resourceGrowth||
+       !city.irrigation||!city.movement||!city.buildingModels||!city.buildingModels->count(22)||
+       !city.treasury||!city.accounting||!city.accounting->buckets||!city.roadEndpoints)return Refusal::MissingContext;
+    auto& growth=*city.resourceGrowth;auto& surface=growth.surface;auto& terrain=*city.terrain;
+    if(surface.terrain.size()!=51984||surface.image.size()!=51984||surface.subTile.size()!=51984||
+       surface.draw.size()!=51984||surface.gBEBF3A.size()!=51984||
+       terrain.size()!=51984||city.terrainOwners->size()!=51984||growth.owners.size()!=51984||
+       city.irrigation->image.size()!=51984||city.irrigation->subTile.size()!=51984||
+       city.irrigation->owners.size()!=51984||city.movement->cells.size()!=51984)return Refusal::MissingContext;
+    const unsigned side=*city.activeSide;
+    if(side>228||x==0||y==0||unsigned(x)+1>=side||unsigned(y)+1>=side)return Refusal::OutsideMap;
+    const size_t cell=size_t(*city.cropBase)+x+228u*y;
+    const uint32_t before=terrain[cell];
+    if(before!=0x80||surface.terrain[cell]!=before||city.terrainOwners->at(cell)||growth.owners[cell]||
+       city.irrigation->owners[cell]||city.movement->cells[cell]!=0x10)return Refusal::NotPlain;
+    const int height=int8_t(surface.gBEBF3A[cell]);
+    for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
+        if(!dx&&!dy)continue;
+        const size_t n=size_t(int64_t(cell)+228*dy+dx);
+        if(surface.gBEBF3A[n]!=uint8_t(height)||(terrain[n]&0x94800u))return
+            (terrain[n]&0x94800u)?Refusal::WaterOrWall:Refusal::Elevation;
+    }
+    const int64_t entry=int64_t(*city.cropBase)+city.roadEndpoints->at(0)+228LL*city.roadEndpoints->at(1);
+    if(entry<0||entry>=51984)return Refusal::MissingContext;
+    const auto distance=originalBuildingRoadDistances(city.movement->cells,uint32_t(entry));
+    if(!distance)return Refusal::MissingContext;
+    bool connected=false;
+    for(int delta:{-228,1,228,-1}){
+        const int64_t n=int64_t(cell)+delta;
+        if(n<0||n>=51984)return Refusal::OutsideMap;
+        if((terrain[size_t(n)]&0x40)&&distance->at(size_t(n)))connected=true;
+    }
+    if(!connected)return Refusal::NotConnected;
+    const uint32_t after=(before&0x93872790u)|0x40u;
+    auto planned=surface;planned.terrain[cell]=after;planned.subTile[cell]&=0xe0;
+    std::vector<std::pair<size_t,uint32_t>> images;
+    images.emplace_back(cell,0);
+    for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
+        if(!dx&&!dy)continue;
+        const size_t n=size_t(int64_t(cell)+228*dy+dx);
+        if(planned.terrain[n]&0x40)images.emplace_back(n,0);
+    }
+    for(auto& entryImage:images){
+        auto image=selectImage(static_cast<const OriginalTerrainState&>(planned),entryImage.first);
+        if(!image)return Refusal::Ground;
+        entryImage.second=*image;
+    }
+    const int32_t price=city.buildingModels->at(22)[0];
+    if(price<0||*city.treasury<price)return Refusal::Funds;
+    if(!originalPlayerBuildingCharge(city,price))return Refusal::MissingContext;
+    terrain[cell]=surface.terrain[cell]=after;
+    surface.subTile[cell]=city.irrigation->subTile[cell]=uint8_t(planned.subTile[cell]);
+    surface.draw[cell]|=0x40;
+    surface.image[cell]=city.irrigation->image[cell]=images.front().second;
+    for(size_t n=1;n<images.size();++n)
+        surface.image[images[n].first]=city.irrigation->image[images[n].first]=images[n].second;
+    city.movement->cells[cell]=4;
+    return Refusal::None;
+}
 // 4B1250 type 23 -> 4B29C0(0) -> 4B2D00 for one unowned dry tree cell:
 // 4B3640 clears the tree bit and adjusts the cell bytes, 53E870(rect,3)
 // redraws the cell through 53EAA0/53EC90, and 4B25CF charges
