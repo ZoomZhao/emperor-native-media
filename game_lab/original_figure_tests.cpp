@@ -2031,6 +2031,7 @@ void stoneMasonLifecycleTest(){
     auto& part=c.buildings->operator[](6);part.type=83;part.alive=1;part.x=9;part.y=8;
     part.canalPartWorker=0;part.canalConstruction.emplace();
     part.canalConstruction->phase=2;part.canalConstruction->materialBalance=400;
+    part.canalConstruction->remainingResetFieldsZero=false; // A supplied part loaded from a SAV.
     c.canalWaitingParts=std::vector<size_t>{6};
     c.canalAssignedJobs=std::map<size_t,size_t>{{6,9}};
     c.canalTravelJobs=std::map<size_t,size_t>{{9,6}};
@@ -2096,6 +2097,7 @@ void stoneMasonLifecycleTest(){
             running.hidden==0&&running.destinationX==11&&running.destinationY==8&&
             current.buildings->at(6).canalConstruction->phase==3&&
             current.buildings->at(6).canalConstruction->materialBalance==0&&
+            current.buildings->at(6).canalConstruction->remainingResetFieldsZero==true&&
             current.buildings->at(6).canalConstruction->workTicks==0&&
             current.buildings->at(6).canalConstruction->animationTick==0&&
             current.buildings->at(6).canalPartWorker==0&&

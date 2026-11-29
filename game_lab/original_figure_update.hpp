@@ -1836,6 +1836,7 @@ inline bool originalCanalCartUnload(OriginalFigureUpdateContext& context,Origina
     const int32_t balance=*part->second.canalConstruction->materialBalance;
     if(balance<0||balance>400||cart.amount>400-balance)return false;
     *part->second.canalConstruction->materialBalance=balance+cart.amount;
+    part->second.canalConstruction->remainingResetFieldsZero=false;
     if(cart.route>0){if(cart.route>=1000)return false;
         if(next.services->routeOwners[size_t(cart.route)]==int(cart.slot))next.services->routeOwners[size_t(cart.route)]=0;}
     cart.amount=0;cart.delivery=cart.owner;cart.destinationX=cart.homeX;cart.destinationY=cart.homeY;
@@ -2643,6 +2644,7 @@ inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFig
                 // +38 and is not a supply test.
                 work.animationTick=work.workTicks=0;
                 ++work.phase;work.materialBalance=0;
+                work.remainingResetFieldsZero=true; // 571090 clears every field covered by this predicate.
                 partSlot->second.canalPartWorker=0;
                 if(local.canalActiveJobs)local.canalActiveJobs->erase(f.slot);
                 // 57078A writes successor 0xB, 4D6585 clears the part record's
