@@ -378,6 +378,13 @@ void combinedAuthored(){
         need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"an ironworks is skipped by the canal camp search");
         site.postFigureRegistry[5].live0x04=1;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"an ironworks must match its live registry state");
+        site.postFigureRegistry[5].live0x04=3;site.buildings.at(5).state.building.type=54;
+        site.postFigureRegistry[5].type0x14=54;
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"warehouse54 is not a canal part or laborers camp");
+        site.postFigureRegistry[5].type0x14=55;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"warehouse54 requires its actual registry type");
+        site.buildings.at(5).state.building.type=55;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"unknown types remain refused");
         site.buildings.erase(5);site.postFigureRegistry[5]={};
         campInputs.workers=18;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the first eligible worker requires the dispatch path");
