@@ -196,12 +196,14 @@ void canalMaterialRequestTest(){
     finished.rebuiltMovementTerrain=std::vector<uint32_t>(51984,0);
     for(size_t i=0;i<33;++i){const auto slot=i+1;OriginalBuildingFootprint building;
         building.slot=slot;building.type=83;building.x=uint16_t(i*4);building.y=0;building.size=4;
-        OriginalBuildingUpdateInputs input;input.alive=1;input.model=int16_t(i);
+        OriginalBuildingUpdateInputs input;input.alive=1;input.identity=slot;input.model=int16_t(i);
         finished.buildings.emplace(slot,OriginalCombinedBuilding{{building,input,std::nullopt},
             OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)});
         for(unsigned y=0;y<4;++y)for(unsigned x=0;x<4;++x){const size_t at=i*4+x+y*228;
             surface.terrain[at]=ground.terrain->at(at)=finished.figures.terrain[at]=finished.rebuiltMovementTerrain->at(at)=0x10000088u;
             ground.terrainOwners->at(at)=finished.figures.buildingOwners[at]=ground.resourceGrowth->owners[at]=uint16_t(slot);}}
+    work.phaseOnePlan=work.containersBound=true;
+    need(originalCombinedTrackedCanal(finished)==1,"a month end between material rollover and automatic work recognizes the stage-three registry");
     auto rejected=finished;rejected.canalWork->roadParts.reset();
     need(!originalCombinedCanalAutomatic(rejected)&&rejected.buildingContext->monumentRegistry->front().phase==3&&
          rejected.buildingContext->resourceGrowth->surface.image[0]==55,

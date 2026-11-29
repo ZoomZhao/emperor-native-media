@@ -870,8 +870,9 @@ inline std::optional<uint32_t> originalCombinedTrackedCanal(const OriginalCombin
        defs==city.buildingContext->monumentDefinitions->end() || defs->second.size()!=parts.size())return std::nullopt;
     const size_t main=parts.front().slot;if(!main || main>=4000 || parts.size()>4000-main)return std::nullopt;
     const int stage=parts.front().stage;
-    if(stage<0||stage>2||(stage>=1&&!city.canalWork->phaseOnePlan)||
-       (stage==2&&!city.canalWork->containersBound))return std::nullopt;
+    const auto& work=*city.canalWork;
+    if(stage<0||stage>4||(stage>=1&&!work.phaseOnePlan)||(stage>=2&&!work.containersBound)||
+       (stage>=3&&(!work.phaseTwoPlan||!work.phaseThreePlan))||(stage==4&&!work.phaseFourPlan))return std::nullopt;
     for(size_t i=0;i<parts.size();++i){
         const auto& part=parts[i];const auto b=city.buildings.find(part.slot);
         const auto f=city.figures.buildings->find(part.slot);
@@ -882,7 +883,8 @@ inline std::optional<uint32_t> originalCombinedTrackedCanal(const OriginalCombin
            (b->second.state.inputs.alive!=1 && b->second.state.inputs.alive!=3) ||
            f==city.figures.buildings->end() || !f->second.canalConstruction ||
            f->second.canalConstruction->phase!=part.phase||
-           (stage==2&&!f->second.canalConstruction->materialBalance))return std::nullopt;
+           (stage==2&&!f->second.canalConstruction->materialBalance)||
+           (stage>=3&&(part.phase!=parts.front().phase||part.phase>4)))return std::nullopt;
     }
     return uint32_t(main);
 }
