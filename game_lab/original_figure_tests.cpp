@@ -1744,6 +1744,14 @@ void authored(){
             reverse.figures[2]=pheasant;reverse.figures[3].type=10;reverse.models=peaceful.models;
             need(originalFigureFollowRoute(pheasant,6,0xc0,&reverse).state.has_value(),
                 "pheasant enters a laborer cell through category6 to1 zero relation");}
+        {auto peaceful=context;auto miner=walker;miner.type=42;peaceful.figures[2]=miner;
+            peaceful.figures[3].type=76;peaceful.figures[3].runtimeClass=OriginalFigureClass::Pheasant;
+            peaceful.models[42]={};peaceful.models[42][0]=1;peaceful.models[76]={};peaceful.models[76][0]=6;
+            need(originalFigureFollowRoute(miner,6,0xc0,&peaceful).state.has_value(),
+                "a category1 miner crosses a category6 pheasant without combat");
+            auto other=context;other.figures[2]=miner;other.figures[3].type=18;other.models[42]=peaceful.models[42];other.models[18]={};other.models[18][0]=1;
+            need(originalFigureFollowRoute(miner,6,0xc0,&other).status==OriginalFigureUpdateStatus::CellCombat,
+                "miner crossing still refuses an unbound special-pair callback");}
         {auto peaceful=context;auto peddler=walker;peddler.type=23;peaceful.figures[2]=peddler;
             peaceful.figures[3].type=25;peaceful.models[23]={};peaceful.models[23][0]=1;peaceful.models[25]={};
             const auto share=originalFigureFollowRoute(peddler,6,0xc0,&peaceful);
@@ -2863,6 +2871,11 @@ void authored(){
         auto removed=*finished.state;context.figures[school.slot]=removed;
         need(originalFigureRemoveArrivedWorker(removed,context)&&!removed.alive&&*context.buildings->at(9).delegatedCount==0,
             "MusicSchool removal decrements its owner count and unlinks before resetting the figure");
+        {auto retire=context;auto miner=school;miner.type=42;miner.owner=9;miner.alive=2;miner.action=9;miner.route=0;miner.home=5;
+            retire.buildings->at(9).type=40;retire.buildings->at(9).delegatedCount=1;retire.buildings->at(9).worker=17;
+            retire.figures[miner.slot]=miner;retire.cellHeads[miner.cell]=uint16_t(miner.slot);
+            need(originalFigureRemoveArrivedWorker(miner,retire)&&!miner.alive&&*retire.buildings->at(9).delegatedCount==0&&retire.buildings->at(9).worker==0,
+                "returning iron miner decrements its owner's active count on removal");}
         auto inspector=school;inspector.type=39;inspector.action=7;inspector.alive=1;inspector.home=0;
         context.buildings->at(9).type=0x7c;context.buildings->at(9).primaryFigure=int16_t(inspector.slot);
         context.models[39]={};context.models[39][15]=30;context.modelSpeeds[39]=6;

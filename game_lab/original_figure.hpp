@@ -448,7 +448,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
                 int32_t(detail::u32(data.data()+tail+workOffset)),data[tail+88],
                 originalCanalRemainingResetFieldsZero(data.data()+tail)};
         }
-        if((type==0xd3||type==0xd6||type==0x21)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
+        if((type==0xd3||type==0xd6||type==0x21||type==0x28)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
             link.delegatedCount=data[tail+92];
         for(const auto& footprint:buildings.footprints)if(footprint.slot==b.first&&footprint.imageInputs&&footprint.imageInputs->compartments)
             link.storage=footprint.imageInputs->compartments;
