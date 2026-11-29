@@ -2414,15 +2414,29 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     if(![self prepareCityPlayback]){[self updateCityPlaybackStatusText];return;}
     if([self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     [self stopCityPlaybackTimer];
-    if(_cityPlayback->step([self cityPlaybackNowMs]))[self renderCityPlaybackFrame];
+    if(_cityPlayback->step([self cityPlaybackNowMs])){[self renderCityPlaybackFrame];[self showCityFireNotices];}
     else [self updateCityPlaybackStatusText];
 }
 - (void)onCityPlaybackTimer:(NSTimer*)timer {
     (void)timer;
     if(!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None){[self stopCityPlaybackTimer];return;}
-    if(_cityPlayback->tick([self cityPlaybackNowMs]))[self renderCityPlaybackFrame];
+    if(_cityPlayback->tick([self cityPlaybackNowMs])){[self renderCityPlaybackFrame];[self showCityFireNotices];}
     else [self updateCityPlaybackStatusText];
     if(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Playing)[self stopCityPlaybackTimer];
+}
+- (void)showCityFireNotices {
+    if(!_cityPlayback || !_cityPlayback->hasFireNotice())return;
+    [self stopCityPlaybackTimer];
+    // HYPOTHESIS(fire-notice-presentation): the observed message-220 OK
+    // dismisses the notice; the native alert presents the same interruption.
+    while(_cityPlayback && _cityPlayback->hasFireNotice()){
+        NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"发生火灾";
+        alert.informativeText=@"城市中有建筑起火。";[alert addButtonWithTitle:@"确定"];
+        if([alert runModal]!=NSAlertFirstButtonReturn)break;
+        _cityPlayback->acknowledgeFireNotice();
+    }
+    if(_cityPlayback && !_cityPlayback->hasFireNotice() &&
+       _cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing)[self startCityPlaybackTimer];
 }
 - (void)renderCityPlaybackFrame {
     if(!_cityPlayback||!_originalSaveBuildings){[self updateCityPlaybackStatusText];return;}

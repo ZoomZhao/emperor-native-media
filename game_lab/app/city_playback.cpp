@@ -354,6 +354,7 @@ std::unique_ptr<AppCityPlayback> AppCityPlayback::fromWorldSnapshot(AppMapSurfac
 }
 bool AppCityPlayback::restoreCheckpoint(const AppMapSurface::CityCheckpoint& checkpoint,uint64_t sourceRevision){
     if(!prepared_||!surface_.restoreCityCheckpoint(checkpoint,sourceRevision))return false;
+    pendingFireNotices_=0;
     const auto session=surface_.cityPlaybackSession();if(session){lastAdmission_=session->admissionClock;if(session_)*session_=*session;}
     status_.updates=surface_.cityPlaybackUpdates();status_.frames=status_.updates;status_.target=0;status_.continuous=false;status_.state=AppCityPlaybackState::Paused;
     status_.refusal.clear();status_.error.clear();status_.refusedUpdate=0;return true;
@@ -447,6 +448,9 @@ bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,
             const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
             const uint32_t value=now+uint32_t(elapsed);captured->emplace_back(task,value);return value;};
     }
+    const auto* before=surface_.cityPlaybackState();
+    const unsigned oldFireNotices=before&&before->buildingContext&&before->buildingContext->disasters?
+        before->buildingContext->disasters->fireNotices:0;
     const auto step = surface_.advanceCityPlayback(frame);
     if (!step.complete) {
         status_.state = AppCityPlaybackState::Refused;
@@ -457,6 +461,10 @@ bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,
         return false;
     }
     if (step.updates == status_.updates) return false; // cadence not admitted; keep the clock
+    const auto* after=surface_.cityPlaybackState();
+    if(after&&after->buildingContext&&after->buildingContext->disasters){
+        const auto count=after->buildingContext->disasters->fireNotices;
+        if(count>=oldFireNotices)pendingFireNotices_+=count-oldFireNotices;}
     if(session_)*session_=*surface_.cityPlaybackSession();
     lastAdmission_ = now;
     status_.updates = step.updates;

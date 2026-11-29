@@ -50,6 +50,8 @@ public:
     static bool admissionIntervalMs(int32_t speed, unsigned& out);
     bool prepared() const { return prepared_; }
     const AppCityPlaybackStatus& status() const { return status_; }
+    bool hasFireNotice() const {return pendingFireNotices_!=0;}
+    bool acknowledgeFireNotice(){if(!pendingFireNotices_)return false;--pendingFireNotices_;return true;}
     const AppCityNotifications* notifications() const {return prepared_?surface_.cityNotifications():nullptr;}
     std::optional<AppCityTributeFinances> tributeFinances() const {return prepared_?surface_.cityTributeFinances():std::nullopt;}
     AppCityTributeResult respondNotification(AppCityTributeId id,AppCityTributeDecision decision) {
@@ -97,6 +99,7 @@ private:
     AppCitySessionState* session_=nullptr;
     AppCityPlaybackStatus status_;
     bool prepared_ = false;
+    size_t pendingFireNotices_ = 0;
     uint32_t intervalMs_ = 0, lastAdmission_ = 0;
 };
 }

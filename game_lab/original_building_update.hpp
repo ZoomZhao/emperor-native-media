@@ -820,7 +820,7 @@ struct OriginalBuildingUpdateContext {
     //42A220 +134=42A700 ignites;+138=42AAA0 has separate burning/
     //debris arguments.42A3D9 uses(0,1);4AFA7F uses(1,1).
     struct DisasterServices {
-        unsigned ignitions=0,destructions=0,spreadCalls=0;
+        unsigned ignitions=0,destructions=0,spreadCalls=0,fireNotices=0;
         struct FigureEffect {size_t slot=0;int32_t animation=0;uint8_t sourceType=0;};
         std::vector<FigureEffect> figureEffects; //42A980 runtime+16C,not Figure7's ambient block.
         std::optional<std::vector<size_t>> freeBuildingSlots; //ascending saved alive0;42D540
@@ -2317,6 +2317,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingRiskStep(OriginalBuildingUp
         else if(i.residents>0)i.damageRisk=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(i.damageRisk))+uint32_t(m[6])*unsigned(damage)));
         else i.damageRisk=0;
         if(i.damageRisk>=1000){if(!c.disasters)return OriginalBuildingUpdateBlocker::RiskAndFire;
+            // 42A54F queues message 220 before the 42A584 ignition call.
+            c.notificationEffects.push_back(220);
+            ++c.disasters->fireNotices;
             i.suppression=i.burning=1;const auto blocker=originalBuildingIgnite(c,e.first);if(blocker!=OriginalBuildingUpdateBlocker::None)return blocker;}}
     ++c.riskCalls;return OriginalBuildingUpdateBlocker::None;
 }
