@@ -1989,13 +1989,14 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
     const OriginalFigure& worker,const OriginalFigureUpdateContext& c){
     if(worker.type!=10 || worker.subtype!=102 || worker.action!=12 || worker.alive!=1 ||
        !c.canalWaitingParts || c.canalWaitingParts->empty() || !c.canalAssignedJobs ||
-       c.canalAssignedJobs->empty() || c.canalAssignedJobs->size()>2 || !c.buildings || worker.delivery<=0)return std::nullopt;
+       c.canalAssignedJobs->empty() || c.canalAssignedJobs->size()>3 || !c.buildings || worker.delivery<=0)return std::nullopt;
     const auto assignment=c.canalAssignedJobs->find(size_t(worker.delivery));
     if(assignment==c.canalAssignedJobs->end() || assignment->second!=worker.slot ||
        std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),assignment->first)==c.canalWaitingParts->end())return std::nullopt;
+    std::set<size_t> linkedWorkers{worker.slot};
     for(const auto& other:*c.canalAssignedJobs){
         if(other.first==assignment->first)continue;
-        if(other.second==worker.slot)return std::nullopt;
+        if(!other.second || !linkedWorkers.insert(other.second).second)return std::nullopt;
         const auto figure=c.figures.find(other.second);
         if(figure==c.figures.end())return std::nullopt;
         // HYPOTHESIS(canal-arrival-recycled-association): 56D8A0 finds the
@@ -2017,6 +2018,12 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
             if(part==c.buildings->end() || part->second.type!=83 || (part->second.alive!=1 && part->second.alive!=3) || !part->second.canalConstruction ||
                part->second.canalConstruction->phase!=0 || part->second.canalPartWorker!=int32_t(other.second) ||
                std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),active)!=c.canalWaitingParts->end())return std::nullopt;
+        }else if(figure->second.action==16){
+            // 56D8A0 finds this worker's entry; a peer returning to its
+            // own camp does not occupy a phase-zero work part.
+            const auto camp=c.buildings->find(size_t(figure->second.owner));
+            if(figure->second.owner<=0 || figure->second.owner!=worker.owner ||
+               figure->second.delivery!=figure->second.owner || camp==c.buildings->end() || camp->second.type!=233)return std::nullopt;
         }else return std::nullopt;
     }
     std::optional<OriginalCanalArrivalSelection> best;int64_t bestDistance=INT64_MAX;

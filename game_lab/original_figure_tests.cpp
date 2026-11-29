@@ -1429,6 +1429,19 @@ void authored(){
                  "an active part remains claimed and the next arriving worker selects from waiting parts");
             c.buildings->at(2).canalPartWorker=20;
             need(!originalCanalArrivalSelection(worker,c),"a mismatched active claim withholds selection");
+            c.figures.at(21).action=16;c.figures.at(21).owner=worker.owner=30;c.figures.at(21).delivery=30;
+            (*c.buildings)[30].type=233;
+            need(originalCanalArrivalSelection(worker,c).has_value(),
+                 "an associated worker returning to the same camp does not block arrival selection");
+            c.figures.at(21).delivery=29;
+            need(!originalCanalArrivalSelection(worker,c),"a returning peer must target its own camp");
+            c.figures.at(21).delivery=30;c.canalWaitingParts=std::vector<size_t>{1,2,3};
+            auto third=worker;third.slot=22;third.delivery=2;c.figures[22]=third;c.canalAssignedJobs->emplace(2,22);
+            need(originalCanalArrivalSelection(worker,c).has_value(),
+                 "arrival accepts three distinct ordered job links with a returning peer");
+            c.canalAssignedJobs->at(2)=21;
+            need(!originalCanalArrivalSelection(worker,c),"other job links may not alias the same worker");
+            c.canalAssignedJobs->erase(2);c.figures.erase(22);c.canalWaitingParts=std::vector<size_t>{1,3};
             c.figures.at(21)=OriginalFigure{};c.figures.at(21).slot=21;c.freeSlots={21};
             const auto recycledPeer=originalCanalArrivalSelection(worker,c);
             need(recycledPeer && recycledPeer->assignedJob==1 && recycledPeer->part==3 &&
