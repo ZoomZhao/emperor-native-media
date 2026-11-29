@@ -685,7 +685,7 @@ inline bool originalCombinedCanalPhaseRedraw(OriginalCombinedState& city,
             --positive;--negative;}
         auto variant=originalCanalPhaseOneVariant(positive,negative,vertical,surface.randomByte[origin]);
         if(!variant)return false;
-        if(phase==2&&!*variant)return false; // 578E85 returns zero, not a group-relative image.
+        // 578EA8[0] jumps directly to the epilogue at 578E85, preserving the C09 base in EAX.
         if(phase==2&&*variant==10&&!vertical)*variant=11;
         const uint32_t base=phase==1?*city.canalWork->isolatedPhaseOneImage-10:*city.canalWork->phaseTwoImageBase;
         stamps.push_back({origin,f.size,base+*variant});

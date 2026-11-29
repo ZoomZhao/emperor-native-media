@@ -313,6 +313,17 @@ void combinedAuthored(){
         need(originalCombinedCanalPhaseRedraw(site,before,after)&&c.monumentRegistry->at(2).phase==2&&
              c.monumentRegistry->front().stage==1&&surface.image[changed]==((6u<<14)|111u),
              "phase-one completion publishes phase-two art without clearing the root stage");
+        for(auto& row:*c.monumentRegistry){
+            auto& foot=site.buildings.at(row.slot).state.building;
+            std::swap(foot.x,foot.y);
+            foot.imageInputs->gridIndex=foot.x+228*foot.y;
+            row.orientation=1;
+            row.phase=row.slot==2?2:1;
+            before.buildings->at(row.slot).canalConstruction->phase=row.phase;
+            after.buildings->at(row.slot).canalConstruction->phase=row.slot==3?2:row.phase;
+        }
+        need(originalCombinedCanalPhaseRedraw(site,before,after)&&surface.image[10+18*228]==*site.canalWork->phaseTwoImageBase,
+             "the phase-two vertical edge stamps the base image from group C09");
     }
     {
         std::array<uint8_t,141> tail{};
