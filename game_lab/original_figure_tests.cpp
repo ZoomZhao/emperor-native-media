@@ -2628,6 +2628,14 @@ void authored(){
         need(missing==0&&context.goods->storageSearch->at(25)==24&&context.goods->industrySearch->at(25)==1&&
             carrier.delivery==0&&carrier.watchCoverage==1&&carrier.routeCursor==0&&carrier.routeLength==0&&context.services->routeOwners[1]==0,
             "empty supplier search carries cache bits and allocator stale-owner cleanup despite no destination");
+        {auto ironSearch=context;ironSearch.goods->storageSearch->fill(0);ironSearch.goods->industrySearch->fill(0);
+            auto& iron=ironSearch.buildings->operator[](30);iron.type=40;iron.alive=1;iron.destinationEnabled=1;
+            auto output=carrier;output.subtype=11;output.delivery=0;
+            need(originalFigureGoodsSupplier(output,ironSearch)==size_t(0),
+                 "ironworks is skipped during iron output searches because both input virtuals return zero");
+            iron.type=41;ironSearch.goods->industrySearch->at(11)=0;
+            need(!originalFigureGoodsSupplier(output,ironSearch),
+                 "an unbound neighboring industry type remains guarded");}
         auto absent=context;absent.goods->storageSearch.reset();
         need(!originalFigureGoodsSupplier(carrier,absent),"unknown process cache is unavailable rather than a zeroed premise");
         {auto supply=context;supply.passability.emplace();supply.passability->fullMovementMasks=true;
