@@ -113,6 +113,7 @@ public:
     // Supply actual draw-cell observations before the first update. The same
     // list is used for each admitted frame until playback is reloaded.
     bool setCityObservedFigureDrawCells(const std::vector<uint32_t>& cells);
+    bool setCityEffectViewport(const std::optional<std::array<int32_t,2>>& center);
     // In-game calendar of the last admitted state: month (1..12) and the
     // month part the cycle tail advances. Absent until a frame is admitted.
     std::optional<std::pair<uint32_t,uint32_t>> cityPlaybackCalendar() const;

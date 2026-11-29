@@ -342,6 +342,8 @@ struct OriginalFigureUpdateFields {
     std::optional<std::array<OriginalFigureProfile::EmpireTraderSlots,22>> empireTraders;
     std::optional<bool> buildingEditMode; //D62408,4CA226:caller input,not a recovered SAV/reset value.
     std::optional<unsigned> visualEffectCount; //8900E8,417370 decrements on ambient removal
+    std::optional<std::array<int32_t,2>> effectViewportCenter; // active-grid centre for bounded view0/1024 policy
+    bool effectViewportRequired=false; // strict playback refuses an unbound 417460 check
     std::map<size_t,int16_t> buildingBurning; //4CE06F requires common+4E
     std::map<size_t,uint8_t> farmerTasks; //figure+89,1 grow/2 harvest
     std::optional<std::array<int32_t,359>> speechCounters;
@@ -3476,6 +3478,22 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
         // 4175E6 passes speed to 4E9620 and ignores its arrival result.
         const auto moved=originalFigureFreeStepCandidate(f,local,f.speed);if(!moved)return out;
         f=moved->first;
+        // 41791E -> 4179E0 checks only the matching allocation/phase nibble.
+        // HYPOTHESIS(saved-camera-effect-viewport): view0 uses the stationary
+        // saved camera and ordinary 1024 layout; runtime projection is pending
+        // independent capture. Strict playback withholds this input.
+        if(local.effectViewportRequired){
+            if(!local.goods)return out;
+            if((f.allocationSerial&15)==(local.goods->savedPhase&15)){
+                if(!local.effectViewportCenter)return out;
+                const int64_t dx=int64_t(f.x)-local.effectViewportCenter->at(0);
+                const int64_t dy=int64_t(f.y)-local.effectViewportCenter->at(1);
+                const int64_t x=40*(dx-dy),y=40+20*(dx+dy-1);
+                // 52B6C6/CC bind the full client width/height, not the
+                // narrower city-map panel, to 10DE008/10DE004.
+                if(x < -200 || x > 1024+200 || y < -200 || y > 768+200)f.alive=2;
+            }
+        }
         const uint32_t code=*f.effectAnimation?0x2200+uint32_t(*f.effectAnimation):0x220a;
         const auto group=originalFigureImageGroup(code,archives);if(!group)return out;
         f.frame=uint8_t(f.frame+1);f.raise=30;

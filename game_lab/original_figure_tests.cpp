@@ -940,6 +940,19 @@ void combinedAuthored(){
     auto stationaryDebris=debris;stationaryDebris.freeRemainingX=stationaryDebris.freeRemainingY=0;effectContext.figures[2]=stationaryDebris;
     const auto stationaryResult=originalFigureFirstUpdate(stationaryDebris,effects,&effectContext);
     need(stationaryResult.state&&stationaryResult.state->alive==1,"debris ignores free-movement arrival until animation expires");
+    {auto culled=effectContext;culled.effectViewportRequired=true;culled.effectViewportCenter=std::array<int32_t,2>{10,0};
+        culled.goods.emplace();culled.goods->savedPhase=15;auto f=stationaryDebris;f.allocationSerial=63;culled.figures[2]=f;
+        const auto offscreen=originalFigureFirstUpdate(f,effects,&culled);
+        need(offscreen.state&&offscreen.state->alive==2,"matching phase retires debris outside the effect viewport");
+        need(culled.figures.at(2).alive==1&&*culled.visualEffectCount==2,"viewport retirement remains transactional");
+        culled.effectViewportCenter=std::array<int32_t,2>{5,0};
+        const auto edge=originalFigureFirstUpdate(f,effects,&culled);
+        need(edge.state&&edge.state->alive==1,"effect viewport includes its 200 pixel boundary");
+        culled.effectViewportCenter=std::array<int32_t,2>{10,0};
+        culled.goods->savedPhase=14;const auto deferred=originalFigureFirstUpdate(f,effects,&culled);
+        need(deferred.state&&deferred.state->alive==1,"other phases retain the same offscreen debris");
+        culled.goods->savedPhase=15;culled.effectViewportCenter.reset();
+        need(!originalFigureFirstUpdate(f,effects,&culled).state,"strict effect viewport remains unbound");}
     debris.frame=17;effectContext.figures[2]=debris;const auto expiredDebris=originalFigureFirstUpdate(debris,effects,&effectContext);
     need(expiredDebris.state&&expiredDebris.state->alive==2,"combined debris expires at nine times explicit speed");
     auto removedDebris=*expiredDebris.state;effectContext.figures[2]=removedDebris;
