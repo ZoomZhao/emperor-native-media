@@ -582,6 +582,11 @@ void authored(){
     road.ownerTypes->at(7)=40;
     need(bool(originalBuildingRoadAccess(rf,road))&&bool(originalBuildingHouseRoadAccess(rf,road,false)),
          "ironworks owner uses ordinary D0, E4 and 190 road virtuals");
+    road.ownerTypes->at(7)=235;road.terrain[4352]=0x40;
+    access=originalBuildingRoadAccess(rf,road);
+    need(access&&access->selected&&access->x==20&&access->y==19,
+         "masons guild D0 leaves the neighbouring road probe unchanged");
+    road.terrain[4352]=0;
     road.ownerTypes->at(7)=161;need(!originalBuildingRoadAccess(rf,road),"strict road probe refuses an unbound saved ruin");
     road.savedRuinRoadIdentity=true;need(bool(originalBuildingRoadAccess(rf,road)),"normal road probe admits the labelled saved ruin hypothesis");
     {auto stallRoad=road;stallRoad.terrain.assign(51984,0);stallRoad.owners.assign(51984,0);stallRoad.ownerTypes->at(7)=71;
