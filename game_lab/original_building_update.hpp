@@ -2000,11 +2000,36 @@ inline std::optional<std::vector<OriginalBuildingMonumentRecord>> originalBuildi
     }
     return parts;
 }
+// 5A8A40 selects deities 0, 11 and 6 for a completed Grand Canal.
+// 5A8730 stops at the first disabled worship group and clamps 50FFC0's write.
+inline bool originalBuildingCanalCompletionReward(OriginalBuildingUpdateContext::Religion& religion,bool first){
+    for(const unsigned deity:{0u,11u,6u}){
+        if(!religion.scenarioEnabled[deity])continue;
+        int value=150;
+        if(!first){
+            // 5A87A0 reads the first matching entry across the four groups.
+            const auto group=std::find_if(religion.worship.begin(),religion.worship.end(),[&](const auto& w){
+                return std::any_of(w.entries.begin(),w.entries.end(),[&](const auto& e){return e.type==int(deity);});});
+            if(group==religion.worship.end())continue;
+            const auto entry=std::find_if(group->entries.begin(),group->entries.end(),[&](const auto& e){return e.type==int(deity);});
+            if(entry->value>=0)continue;
+            value=0;
+        }
+        for(auto& worship:religion.worship){
+            if(!worship.enabled)break;
+            for(auto& e:worship.entries)if(e.type==int(deity)){
+                if(e.minimum>e.maximum)return false;
+                e.value=std::clamp(value,e.minimum,e.maximum);break;
+            }
+        }
+    }
+    return true;
+}
 //5DBCC0:eligibility441690->441640/440470,resource classification
 //443E20/443E50->441590,then the first vacant reciprocal trader slot.
 //Positive creation remains an explicit refusal until its complete constructor
 //and three-figure caravan registration are supplied;nonempty quotas/timers run.
-inline OriginalBuildingUpdateBlocker originalBuildingTradeStep(OriginalBuildingUpdateContext& c){
+inline OriginalBuildingUpdateBlocker originalBuildingTradeStep(OriginalBuildingUpdateContext& c,bool* notificationPending=nullptr){
     if(!c.trade||!c.statistics||!c.figures||c.figures->size()!=2000||!c.buildings||!c.buildingInputs)
         return OriginalBuildingUpdateBlocker::Trade;
     const int faction=c.statistics->currentFaction;if(faction<0||faction>=22)return OriginalBuildingUpdateBlocker::InvalidState;
@@ -2070,7 +2095,20 @@ tradersDone:
                return row.slot==entry.first && row.state==1 && row.part==0;
            }))return OriginalBuildingUpdateBlocker::Trade;
         const auto percent=originalMonumentConstructionPercent(*parts,&*c.monumentDefinitions,entry.first);
-        if(!percent || *percent>=100)return OriginalBuildingUpdateBlocker::Trade;
+        if(!percent)return OriginalBuildingUpdateBlocker::Trade;
+        if(*percent<100)continue;
+        if(entry.second.type!=83 || !c.religion || !notificationPending)return OriginalBuildingUpdateBlocker::Trade;
+        auto head=std::find_if(c.monumentRegistry->begin(),c.monumentRegistry->end(),
+            [&](const auto& m){return m.slot==entry.first;});
+        if(head==c.monumentRegistry->end()||!head->completionAnnounced)return OriginalBuildingUpdateBlocker::Trade;
+        const bool first=!*head->completionAnnounced;
+        if(!originalBuildingCanalCompletionReward(*c.religion,first))return OriginalBuildingUpdateBlocker::Trade;
+        if(first){
+            head->completionAnnounced=true;input->second.laborDisabled=0;
+            // HYPOTHESIS(canal-completion-notice): 546EA0 posts message E0.
+            // 403920 refreshes construction menu availability after the scan.
+            *notificationPending=true;c.notificationEffects.push_back(0xe0);
+        }
     }
     ++t.calls;return OriginalBuildingUpdateBlocker::None;
 }

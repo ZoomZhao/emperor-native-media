@@ -865,7 +865,8 @@ inline std::optional<uint32_t> originalCombinedTrackedCanal(const OriginalCombin
        defs==city.buildingContext->monumentDefinitions->end() || defs->second.size()!=parts.size())return std::nullopt;
     const size_t main=parts.front().slot;if(!main || main>=4000 || parts.size()>4000-main)return std::nullopt;
     const int stage=parts.front().stage;
-    if(stage<0||stage>1||(stage==1&&!city.canalWork->phaseOnePlan))return std::nullopt;
+    if(stage<0||stage>2||(stage>=1&&!city.canalWork->phaseOnePlan)||
+       (stage==2&&!city.canalWork->containersBound))return std::nullopt;
     for(size_t i=0;i<parts.size();++i){
         const auto& part=parts[i];const auto b=city.buildings.find(part.slot);
         const auto f=city.figures.buildings->find(part.slot);
@@ -875,7 +876,8 @@ inline std::optional<uint32_t> originalCombinedTrackedCanal(const OriginalCombin
            b->second.state.inputs.identity!=part.slot || b->second.state.inputs.model!=int(i) ||
            (b->second.state.inputs.alive!=1 && b->second.state.inputs.alive!=3) ||
            f==city.figures.buildings->end() || !f->second.canalConstruction ||
-           f->second.canalConstruction->phase!=part.phase)return std::nullopt;
+           f->second.canalConstruction->phase!=part.phase||
+           (stage==2&&!f->second.canalConstruction->materialBalance))return std::nullopt;
     }
     return uint32_t(main);
 }
@@ -951,7 +953,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     case 27:result=originalBuildingIrrigationStep(c);break;
     case 28:result=originalBuildingWaterStep(c);break;
     case 31:result=originalBuildingHookPreamble(c);break;
-    case 32:result=originalBuildingTradeStep(c);break;
+    case 32:result=originalBuildingTradeStep(c,city.scenarioMessages?&city.scenarioMessages->notificationPending:nullptr);break;
     case 33:result=originalBuildingTotalsStep(c);break;
     case 37:result=originalBuildingDesirabilityStep(c);break;
     case 38:result=originalBuildingApplyDesirability(c);break;

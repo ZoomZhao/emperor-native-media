@@ -204,6 +204,11 @@ void canalMasonDispatchTest(){
     guild.workers=22;
     f.buildings->at(1).canalConstruction->materialBalance=400;
     std::vector<uint32_t> order;
+    work.phaseOnePlan=true;
+    need(originalCombinedTrackedCanal(city)==1,"the monthly goal check tracks a verified stage-two section registry");
+    f.buildings->at(2).canalConstruction->materialBalance.reset();
+    need(!originalCombinedTrackedCanal(city),"stage-two tracking requires each section's decoded balance");
+    f.buildings->at(2).canalConstruction->materialBalance=400;
     const auto error=originalCombinedAfterFigures(city,order);
     need(error.empty() && work.waitingParts==std::vector<size_t>({2,1}) &&
         work.travelJobs.size()==1 && work.travelJobs.at(8)==2 && work.assignedJobs.at(2)==8,

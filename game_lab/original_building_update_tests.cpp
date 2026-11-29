@@ -964,6 +964,24 @@ void authored(){
         city->monumentRegistry->at(0).phase=4;
         need(originalBuildingTradeStep(*city)==OriginalBuildingUpdateBlocker::Trade,
              "a finished state-one canal still requires the completion callback");
+        city->monumentRegistry->at(0).completionAnnounced=false;
+        city->buildingInputs->at(7).laborDisabled=1;
+        bool notice=false;
+        auto& gods=city->religion.emplace();gods.scenarioEnabled[0]=gods.scenarioEnabled[6]=1;
+        for(size_t group=0;group<4;++group){
+            gods.worship[group].enabled=true;
+            for(size_t n=0;n<3;++n)gods.worship[group].entries[n]={-50,100,1,int(group*3+n),-5};
+        }
+        need(originalBuildingTradeStep(*city,&notice)==OriginalBuildingUpdateBlocker::None&&notice&&
+             city->monumentRegistry->at(0).completionAnnounced==true&&city->buildingInputs->at(7).laborDisabled==0&&
+             city->notificationEffects.back()==224&&gods.worship[0].entries[0].value==100&&
+             gods.worship[2].entries[0].value==100&&gods.worship[3].entries[2].value==-5,
+             "the first completed canal sets its saved notice flag and rewards enabled deities 0 and 6");
+        const auto notices=city->notificationEffects.size();notice=false;
+        gods.worship[0].entries[0].value=-2;gods.worship[2].entries[0].value=71;
+        need(originalBuildingTradeStep(*city,&notice)==OriginalBuildingUpdateBlocker::None&&!notice&&
+             city->notificationEffects.size()==notices&&gods.worship[0].entries[0].value==0&&
+             gods.worship[2].entries[0].value==71,"later scans floor negative favor without repeating the completion notice");
         city->buildingInputs->at(7).alive=3;
         need(originalBuildingTradeStep(*city)==OriginalBuildingUpdateBlocker::None,
              "the monument completion notification examines only state one");
