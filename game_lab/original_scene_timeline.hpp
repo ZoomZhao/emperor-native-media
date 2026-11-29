@@ -1348,6 +1348,16 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
         if(!originalCanalWaitingBuildingType(uint16_t(slot.type0x14)))return false;
     }
     size_t laborers=0,returning=0,approaching=0,working=0;
+    // HYPOTHESIS(canal-returning-reload-queue): the manager's transient jobs
+    // are rebuilt after reload without inventing a link to a returning figure.
+    // Admit only a single camp occupant when no camp can dispatch another.
+    const auto unlinkedReloadReturn=[&](const OriginalFigure& f){
+        const auto camp=city.buildings.find(size_t(f.owner));
+        return !eligibleCamp && city.canalWork->assignedJobs.empty() && f.action==16 &&
+            f.alive==1 && f.type==10 && f.subtype==102 && f.owner>0 && f.delivery==f.owner &&
+            camp!=city.buildings.end() && camp->second.state.building.type==233 &&
+            camp->second.state.inputs.supplierStatus==1 && camp->second.state.inputs.primaryFigure==int(f.slot);
+    };
     for(const auto& entry:city.figures.figures){
         const auto& figure=entry.second;
         if(!figure.alive)continue;
@@ -1364,7 +1374,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             if(assignment==city.canalWork->assignedJobs.end()){
                 // HYPOTHESIS(canal-returning-worker-redispatch): job1's link
                 // may be overwritten while its former worker still returns.
-                if(!originalCanalActiveRetiredJob(city,figure,true) &&
+                if(!unlinkedReloadReturn(figure) && !originalCanalActiveRetiredJob(city,figure,true) &&
                    (figure.action!=16 || *camp->second.state.inputs.supplierStatus!=2 ||
                    city.canalWork->assignedJobs.size()!=1 ||
                    camp->second.state.inputs.primaryFigure!=int(city.canalWork->assignedJobs.begin()->second)))return false;
@@ -1431,7 +1441,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             if(f.alive!=1 || f.type!=10)continue;
             if(f.owner<=0 || (campId && campId!=size_t(f.owner)))return false;
             campId=size_t(f.owner);++live;
-            if(!linked.count(slot) && !originalCanalActiveRetiredJob(city,f,true)){
+            if(!linked.count(slot) && !unlinkedReloadReturn(f) && !originalCanalActiveRetiredJob(city,f,true)){
                 const auto camp=city.buildings.find(campId);
                 if(f.action!=16 || f.delivery!=f.owner || camp==city.buildings.end() ||
                    camp->second.state.inputs.supplierStatus.value_or(0)!=2 || city.canalWork->assignedJobs.size()!=1 ||

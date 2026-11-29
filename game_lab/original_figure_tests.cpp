@@ -425,6 +425,21 @@ void combinedAuthored(){
         site.canalWork->waitingParts.pop_back();site.canalWork->waitingPhases.erase(2);
         assigned.action=16;assigned.delivery=3;
         need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"the same association survives the return to camp");
+        auto reloaded=std::make_unique<OriginalCombinedState>(site);
+        reloaded->canalWork->waitingParts.clear();reloaded->canalWork->waitingPhases.clear();
+        reloaded->canalWork->assignedJobs.clear();
+        reloaded->buildings.at(3).state.inputs.workers=11;
+        reloaded->buildings.at(3).state.inputs.primaryFigure=9;
+        reloaded->process.wildlifeCounter=50;
+        need(originalCombinedAfterFigures(*reloaded,order).empty() &&
+             reloaded->canalWork->waitingParts==std::vector<size_t>({1}) &&
+             reloaded->canalWork->assignedJobs.empty(),
+             "reload reconstructs phase-zero jobs without linking the returning worker");
+        need(originalCombinedCanalWaiting(*reloaded,*reloaded->buildingContext->monumentRegistry),
+             "a later scan retains the unlinked return when the camp has no capacity");
+        reloaded->buildings.at(3).state.inputs.primaryFigure=10;
+        need(!originalCombinedCanalWaiting(*reloaded,*reloaded->buildingContext->monumentRegistry),
+             "an unlinked return requires its own camp association");
         assigned.delivery=1;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a returning worker must target its camp");
         assigned.action=15;assigned.delivery=2;site.canalWork->assignedJobs={{2,9}};
