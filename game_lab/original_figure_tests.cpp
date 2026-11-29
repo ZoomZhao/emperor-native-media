@@ -3549,6 +3549,14 @@ void authored(){
             const auto ruin=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
             need(ruin.state && ruin.state->action==9 && ruin.buildingBurning && ruin.buildingBurning->at(9)==0,
                  "an unlinked burning ruin uses its own type-equality virtual and is extinguished");
+            fighting.buildings->at(9).type=54;fighting.buildings->at(9).x=20;
+            fighting.buildingBurning[9]=0;fighter.counter=36;fighter.amount=17;
+            const auto reused=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
+            need(reused.state&&reused.state->action==9&&reused.state->counter==0&&
+                 reused.state->delivery==9&&reused.buildingBurning&&reused.buildingBurning->at(9)==0&&
+                 fighting.buildingBurning.at(9)==0,
+                 "a reused distant nonburning warehouse resolves to itself and returns the inspector");
+            fighting.buildings->at(9).type=161;fighting.buildings->at(9).x=4;fighting.buildingBurning[9]=10;
             fighting.buildings->at(9).nextBuilding=10;
             need(!originalFigureFirstUpdate(fighter,refs,&fighting,0xc0).state,
                  "a linked building fire requires the complete original chain");

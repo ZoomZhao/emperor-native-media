@@ -3930,11 +3930,12 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
                 if(f.amount>=int(group->second->animationSpriteCount)){
                     // HYPOTHESIS(inspector-single-building-extinguish): 4B38C0
                     // resolves an unlinked house to itself. Ruin's 7B65E4+C8
-                    // is 427180 (type equality), so neither redirect applies.
+                    // is 427180 (type equality); warehouse 7BE1BC+C8 is
+                    // 5D4770, which also returns false for -2 and 0x47.
                     const auto type=target->second.type;
                     const bool highFire=burning->second>16;
                     if(!local.services)return out;
-                    if(!highFire && (!((type>=2 && type<=17) || type==161) ||
+                    if(!highFire && (!((type>=2 && type<=17) || type==161 || type==54) ||
                        target->second.parent!=0 || !target->second.nextBuilding ||
                        *target->second.nextBuilding!=0))return out;
                     const auto road=originalFigureMusicRoad(owner->second,local);if(!road || !*road)return out;
