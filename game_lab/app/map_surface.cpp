@@ -709,9 +709,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         auto& city=candidate->chainCombined;
         if(!city.buildingContext||!city.figures.buildings)return false;
         auto& c=*city.buildingContext;
-        if(!c.disasters||!c.disasters->freeBuildingSlots||c.disasters->freeBuildingSlots->empty()||
-           !c.disasters->buildingSerial||!c.disasters->destroyedBuildings.empty()||!c.buildings||!c.buildingInputs||
-           !c.terrainRandom||!c.cropBase||!c.activeSide||!c.buildingModels||!c.buildingModels->count(type)||
+        if(!c.disasters||!c.disasters->freeBuildingSlots||
+           !c.disasters->buildingSerial||!c.buildings||!c.buildingInputs||
+           !c.terrainRandom||!c.terrainOwners||!c.cropBase||!c.activeSide||!c.buildingModels||!c.buildingModels->count(type)||
            !c.employmentModel||!c.employmentModel->count(type)||!c.movement||!c.irrigation||!c.roadEndpoints||
            !city.rebuiltMovementTerrain||city.rebuiltMovementTerrain->size()!=51984||c.roadNetworks.size()!=51984||
            !c.highestBuildingSlot||!c.poolRoadAccess||!c.poolRoadReachable||!c.poolRoadSelected||!c.poolHookRoadAccess||
@@ -720,10 +720,51 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
            c.irrigation->subTile.size()!=51984||c.irrigation->owners.size()!=51984||
            city.figures.terrain.size()!=51984||city.figures.buildingOwners.size()!=51984||
            !scene.surface.valid()||!candidate->seed.surface.valid())return false;
-        const size_t slot=c.disasters->freeBuildingSlots->front();
-        if(!slot||slot>=city.postFigureRegistry.size()||slot>=candidate->buildings.slotTypes.size()||
-           slot>=c.irrigation->ownerTypes.size()||city.buildings.count(slot)||c.buildings->count(slot)||
-           c.buildingInputs->count(slot)||city.figures.buildings->count(slot))return false;
+        const auto allocation=originalBuildingNextSlot(c);
+        if(!allocation)return false;
+        const auto [slot,reused]=*allocation;
+        if(slot>=city.postFigureRegistry.size()||slot>=candidate->buildings.slotTypes.size()||
+           slot>=c.irrigation->ownerTypes.size())return false;
+        if(reused){
+            // 42D70E replaces the dead object. Drop its cached services and
+            // original placement before installing the new identity at this slot.
+            const auto old=city.buildings.find(slot);
+            if(old==city.buildings.end()||old->second.state.inputs.alive!=0||
+               !c.buildings->count(slot)||!city.figures.buildings->count(slot))return false;
+            if(std::find(c.terrainOwners->begin(),c.terrainOwners->end(),slot)!=c.terrainOwners->end())return false;
+            city.buildings.erase(old);c.buildings->erase(slot);c.buildingInputs->erase(slot);
+            city.figures.buildings->erase(slot);city.figures.workerRoadExits.erase(slot);
+            if(c.productionInputs)c.productionInputs->erase(slot);
+            if(c.houses)c.houses->erase(slot);
+            if(c.storageRoadStatus)c.storageRoadStatus->erase(slot);
+            if(c.buildingUnavailable)c.buildingUnavailable->erase(slot);
+            if(c.stallHookRoadAccess)c.stallHookRoadAccess->erase(slot);
+            c.storageSupplierMismatch.erase(slot);
+            c.poolRoadAccess->erase(slot);c.poolRoadReachable->erase(slot);
+            c.poolRoadSelected->erase(slot);c.poolHookRoadAccess->erase(slot);
+            city.postFigureRegistry[slot]={};
+            candidate->chainPhases.erase(slot);
+            auto& draws=candidate->buildingDraws;
+            draws.erase(std::remove(draws.begin(),draws.end(),slot),draws.end());
+            auto& profile=candidate->buildings;
+            auto& footprints=profile.footprints;
+            for(auto it=footprints.begin();it!=footprints.end();){
+                if(it->slot!=slot){++it;continue;}
+                auto count=profile.liveTypeCounts.find(it->type);
+                if(count==profile.liveTypeCounts.end()||!count->second||!profile.liveSizedRecords)return false;
+                if(--count->second==0)profile.liveTypeCounts.erase(count);
+                --profile.liveSizedRecords;it=footprints.erase(it);
+            }
+            for(auto* layer:{&candidate->seed,&scene}){
+                auto& placed=layer->placed;
+                placed.erase(std::remove_if(placed.begin(),placed.end(),[&](const auto& q){
+                    return q.footprint.slot==slot;}),placed.end());
+                auto& overlays=layer->overlays;
+                overlays.erase(std::remove_if(overlays.begin(),overlays.end(),[&](const auto& q){
+                    return q.mode!=4&&q.sourceSlot==slot;}),overlays.end());
+            }
+        }else if(city.buildings.count(slot)||c.buildings->count(slot)||
+                 c.buildingInputs->count(slot)||city.figures.buildings->count(slot))return false;
         const uint32_t serial=*c.disasters->buildingSerial;
         if(serial==UINT32_MAX)return false;
         const uint64_t at=uint64_t(*c.cropBase)+x+228u*y;if(at>=51984||c.terrainRandom->size()!=51984)return false;
@@ -854,7 +895,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         city.figures.buildings->emplace(slot,link);city.figures.buildingBurning[slot]=0;
         c.buildingLinks=city.figures.buildings;city.postFigureRegistry[slot].type0x14=int16_t(type);
         city.postFigureRegistry[slot].live0x04=3;
-        c.disasters->freeBuildingSlots->erase(c.disasters->freeBuildingSlots->begin());
+        if(!reused)c.disasters->freeBuildingSlots->erase(c.disasters->freeBuildingSlots->begin());
         *c.disasters->buildingSerial=serial+1;*c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(slot));
         c.poolRoadAccess->emplace(slot,*road);c.poolRoadReachable->emplace(slot,road->distance!=0);
         c.poolRoadSelected->emplace(slot,adjacent->selected);c.poolHookRoadAccess->emplace(slot,*adjacent);

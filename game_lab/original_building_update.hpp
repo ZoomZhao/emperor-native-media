@@ -2340,6 +2340,24 @@ inline OriginalBuildingUpdateBlocker originalBuildingDebris(OriginalBuildingUpda
         c.disasters->figureEffects.push_back({*allocated,int32_t(originalFigureRandomNext(*c.figureServices)%5),0});}
     return OriginalBuildingUpdateBlocker::None;
 }
+// 42D606 scans the pool in ascending order. The saved free list predates
+// buildings removed in play. HYPOTHESIS(destroyed-building-slot-unreserved):
+// 5EF4F0 does not reserve those retired slots in normal city play.
+inline std::optional<std::pair<size_t,bool>> originalBuildingNextSlot(const OriginalBuildingUpdateContext& c){
+    if(!c.disasters||!c.disasters->freeBuildingSlots||!c.buildingInputs)return std::nullopt;
+    const auto& d=*c.disasters;
+    const auto& free=*d.freeBuildingSlots;
+    const size_t next=free.empty()?4000:free.front();
+    for(const auto& [slot,input]:*c.buildingInputs){
+        if(slot>=next)break;
+        if(slot&&input.alive==0&&std::find(d.destroyedBuildings.begin(),d.destroyedBuildings.end(),slot)!=d.destroyedBuildings.end()){
+            if(d.destroyedSlotUnreservedHypothesis!=true)return std::nullopt;
+            return std::make_pair(slot,true);
+        }
+    }
+    if(next==0||next>=4000)return std::nullopt;
+    return std::make_pair(next,false);
+}
 inline OriginalBuildingUpdateBlocker originalBuildingDestroy(OriginalBuildingUpdateContext& c,size_t slot,bool fire,bool debris=true){
     if(!c.disasters)return OriginalBuildingUpdateBlocker::RiskAndFire;auto& d=*c.disasters;
     if(!d.freeBuildingSlots||!d.buildingSerial||!d.effectPlacementCulled||!c.buildings||!c.buildingInputs||!c.terrain||!c.terrainOwners||!c.terrainRandom||!c.resourceGrowth||!c.irrigation||!c.cropBase)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -2354,16 +2372,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingDestroy(OriginalBuildingUpd
         //4B7870 has special water/river/tree restoration branches. Keep
         //this allocation service within its independently traced dry domain.
         if(flags&(0x100u|0x4000000u|0x10000u))return OriginalBuildingUpdateBlocker::RiskAndFire;
-        size_t next=d.freeBuildingSlots->empty()?4000:d.freeBuildingSlots->front();bool reuse=false;
-        // 42D606 scans current alive bytes, including tombstones removed since
-        // load. HYPOTHESIS(destroyed-building-slot-unreserved): 5EF4F0 does
-        // not reserve these destroyed slots in normal play; strict callers
-        // refuse when that unobserved reservation can change the selection.
-        for(const auto& entry:*c.buildingInputs){if(entry.first>=next)break;
-            if(entry.first&&entry.second.alive==0&&std::find(d.destroyedBuildings.begin(),d.destroyedBuildings.end(),entry.first)!=d.destroyedBuildings.end()){
-                if(d.destroyedSlotUnreservedHypothesis!=true)return OriginalBuildingUpdateBlocker::RiskAndFire;
-                next=entry.first;reuse=true;break;}}
-        if(next>=4000)return OriginalBuildingUpdateBlocker::RiskAndFire;
+        const auto allocation=originalBuildingNextSlot(c);
+        if(!allocation)return OriginalBuildingUpdateBlocker::RiskAndFire;
+        const auto [next,reuse]=*allocation;
         if(reuse){c.buildingInputs->erase(next);c.buildings->erase(next);if(c.buildingLinks)c.buildingLinks->erase(next);
             if(c.productionInputs)c.productionInputs->erase(next);
             // HYPOTHESIS(reused-house-registry-removal): 42D70E destroys the

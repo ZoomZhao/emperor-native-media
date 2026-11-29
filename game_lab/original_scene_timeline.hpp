@@ -2121,7 +2121,8 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
         if(c.disasters&&!c.disasters->destroyedBuildings.empty()){
             next.placed.erase(std::remove_if(next.placed.begin(),next.placed.end(),[&](const auto& p){
                 const auto& state=timeline.combinedState->buildings.at(p.footprint.slot).state;
-                return (state.inputs.alive!=1&&state.inputs.alive!=3)||state.building.type!=p.footprint.type;}),next.placed.end());
+                return (state.inputs.alive!=1&&state.inputs.alive!=3)||state.building.type!=p.footprint.type||
+                    state.building.x!=p.footprint.x||state.building.y!=p.footprint.y;}),next.placed.end());
             next.overlays.erase(std::remove_if(next.overlays.begin(),next.overlays.end(),[&](const auto& p){
                 return p.mode!=4&&std::find(c.disasters->destroyedBuildings.begin(),c.disasters->destroyedBuildings.end(),p.sourceSlot)!=c.disasters->destroyedBuildings.end();}),next.overlays.end());
             next.surface=c.resourceGrowth->surface;next.surface.terrain=timeline.context->terrain;
@@ -2174,6 +2175,7 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
         const auto& c=*timeline.combinedState->buildingContext;
         for(const auto& ruin:c.disasters->createdBuildings){if(!terrainArchive||!ruin.imageInputs||ruin.type!=161||ruin.size!=1)return false;
             const auto& state=timeline.combinedState->buildings.at(ruin.slot).state;if(state.inputs.alive!=1&&state.inputs.alive!=3)continue;
+            if(state.building.type!=161||state.building.x!=ruin.x||state.building.y!=ruin.y)continue;
             if(std::any_of(next.placed.begin(),next.placed.end(),[&](const auto& p){return p.footprint.slot==ruin.slot;}))continue;
             const uint32_t word=next.surface.image.at(ruin.imageInputs->gridIndex),id=(word&0x3fff)+201;
             if(word>>14!=3||id>terrainArchive->sprites.size())return false;
