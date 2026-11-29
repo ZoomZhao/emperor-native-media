@@ -3147,6 +3147,11 @@ void authored(){
             retire.figures[miner.slot]=miner;retire.cellHeads[miner.cell]=uint16_t(miner.slot);
             need(originalFigureRemoveArrivedWorker(miner,retire)&&!miner.alive&&*retire.buildings->at(9).delegatedCount==0&&retire.buildings->at(9).worker==0,
                 "returning iron miner decrements its owner's active count on removal");}
+        {auto retire=context;auto quarryman=school;quarryman.type=42;quarryman.owner=9;quarryman.alive=2;quarryman.action=9;quarryman.route=0;
+            retire.buildings->at(9).type=36;retire.buildings->at(9).delegatedCount=1;
+            retire.figures[quarryman.slot]=quarryman;retire.cellHeads[quarryman.cell]=uint16_t(quarryman.slot);
+            need(originalFigureRemoveArrivedWorker(quarryman,retire)&&!quarryman.alive&&*retire.buildings->at(9).delegatedCount==0,
+                "returning quarryman decrements the stoneworks active count on removal");}
         auto inspector=school;inspector.type=39;inspector.action=7;inspector.alive=1;inspector.home=0;
         context.buildings->at(9).type=0x7c;context.buildings->at(9).primaryFigure=int16_t(inspector.slot);
         context.models[39]={};context.models[39][15]=30;context.modelSpeeds[39]=6;

@@ -4023,7 +4023,9 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
     }else if(f.type==34||f.type==35||f.type==40||f.type==42){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
         // 4C8BBD/4C9110 map 34/35 to 4C8BD1 and 40/42 to 4C8C34:
         // decrement owner data+5C when nonzero, leaving the primary link intact.
-        if(owner==context.buildings->end()||owner->second.type!=(f.type==34?0xd3:f.type==35?0xd6:f.type==42?0x28:0x21)||!owner->second.delegatedCount)return false;
+        if(owner==context.buildings->end()||
+           (f.type==42?(owner->second.type!=0x28&&owner->second.type!=0x24):owner->second.type!=(f.type==34?0xd3:f.type==35?0xd6:0x21))||
+           !owner->second.delegatedCount)return false;
         if(*owner->second.delegatedCount)--*owner->second.delegatedCount;
         if(f.type==40){if(!context.hunterLinks||!context.hunterLinks->count(size_t(f.owner)))return false;
             context.hunterLinks->at(size_t(f.owner)).enabled=*owner->second.delegatedCount;}
