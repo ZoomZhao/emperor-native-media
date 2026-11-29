@@ -425,6 +425,17 @@ void playback(const std::string& path,const std::vector<std::string>& selected={
             effectCamera.centerX+=1;
             need(normalPlayback.render(effectCamera).image.valid()&&!normal.cityPlaybackState()->figures.effectViewportCenter,
                 "changed camera withdraws the effect viewport input");
+            const auto revision=normal.worldRevision();
+            need(!normalPlayback.focusDrawOnCell(-1,40)&&normal.worldRevision()==revision,
+                "an off-map camera target leaves the replay intact");
+            need(normalPlayback.focusDrawOnCell(46,63)&&normalPlayback.step(0),
+                "a player camera move between two updates is admitted");
+            const auto panned=normalPlayback.replayFrames();
+            const auto& next=panned.at(1).figureDrawCells;
+            const auto entry=uint32_t((origin+22)*228+origin+48);
+            const auto focus=uint32_t((origin+63)*228+origin+46);
+            need(panned.at(0).figureDrawCells==visited&&std::find(next.begin(),next.end(),entry)==next.end()&&
+                std::find(next.begin(),next.end(),focus)!=next.end(),"panning affects only subsequent draw visits");
         }
         if(observedOnly){std::cout<<"observed draw playback passed\n";return;}
         // Labelled experiment: the same App code path plays the city.

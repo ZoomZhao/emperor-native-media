@@ -2061,8 +2061,16 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 }
 - (void)onOriginalMapPlaneChanged:(id)sender {
     _cityImageCamera.reset();
-    (void)sender;
-    if(_cityPlayback&&_cityPlayback->prepared()){[self renderCityPlaybackFrame];return;}
+    if(_cityPlayback&&_cityPlayback->prepared()){
+        [self renderCityPlaybackFrame];
+        if(sender==_originalMapCameraApply&&_cityImageCamera){
+            const auto& camera=*_cityImageCamera;
+            const double side=_originalMapResult.terrain.activeSide;
+            if(camera.centerX>=0&&camera.centerX<side&&camera.centerY>=0&&camera.centerY<side)
+                _cityPlayback->focusDrawOnCell(int(std::floor(camera.centerX)),int(std::floor(camera.centerY)));
+        }
+        return;
+    }
     _originalMapImage.image = nil;
     _originalMapUnknowns.string=@"当前为数值视图；不提供已验证的原版地表覆盖。";
     _originalMapImage.accessibilityLabel = @"没有显示地形网格";

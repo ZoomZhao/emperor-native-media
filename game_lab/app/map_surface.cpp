@@ -966,6 +966,46 @@ bool AppMapSurface::setCityObservedFigureDrawCells(const std::vector<uint32_t>& 
         std::any_of(cells.begin(),cells.end(),[](uint32_t cell){return cell>=51984;}))return false;
     playback_->figureDrawCells=cells;++playback_->worldRevision;return true;
 }
+bool AppMapSurface::setCityView0DrawRegion(int64_t column,int64_t row){
+    if(!playback_||playback_->worldRevision==UINT64_MAX||!playback_->save.layers.ground||
+       playback_->save.layers.ground->savedView!=0||column<INT32_MIN||column>UINT32_MAX||
+       row<INT32_MIN||row>UINT32_MAX)return false;
+    const int side=int(playback_->save.terrain.activeSide),origin=(228-side)/2;
+    std::vector<uint32_t> cells;
+    for(int diagonal=0;diagonal<2*side-1;++diagonal){
+        const int gridRow=diagonal+2*origin+1;
+        if(gridRow<row-10||gridRow>row+56)continue;
+        for(int x=std::max(0,diagonal-side+1);x<=std::min(diagonal,side-1);++x){
+            const int y=diagonal-x,gridColumn=(230+x-y)/2;
+            if(gridColumn>=column-4&&gridColumn<=column+12)
+                cells.push_back(uint32_t((origin+y)*228+origin+x));
+        }
+    }
+    if(cells!=playback_->figureDrawCells){
+        playback_->figureDrawCells.swap(cells);
+        ++playback_->worldRevision;
+    }
+    return true;
+}
+bool AppMapSurface::focusCityDrawOnCell(int x,int y){
+    if(!playback_)return false;
+    const int side=int(playback_->save.terrain.activeSide),origin=(228-side)/2;
+    if(x<0||y<0||x>=side||y>=side)return false;
+    // 46A1C0 centres the 10-column, 37-row layout on the chosen table cell
+    // and rounds the starting row down to even. The camera rectangle is the
+    // same view0 hypothesis used at load. Native panning can reach map edges.
+    const int column=(230+x-y)/2-5,row=(2*origin+x+y+1-18)&~1;
+    const auto revision=playback_->worldRevision;
+    if(!setCityView0DrawRegion(column,row))return false;
+    if(revision!=playback_->worldRevision){
+        // Periodic debris culling needs its own projected screen coordinates.
+        playback_->initial.effectViewportCenter.reset();
+        playback_->combined.figures.effectViewportCenter.reset();
+        playback_->chainInitial.effectViewportCenter.reset();
+        playback_->chainCombined.figures.effectViewportCenter.reset();
+    }
+    return true;
+}
 bool AppMapSurface::setCityEffectViewport(const std::optional<std::array<int32_t,2>>& center){
     if(!playback_||playback_->updates||playback_->chained||playback_->worldRevision==UINT64_MAX)return false;
     playback_->initial.effectViewportRequired=playback_->combined.figures.effectViewportRequired=true;
