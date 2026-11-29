@@ -786,7 +786,8 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
     constexpr int delta[]={-228,-227,1,229,228,227,-1,-229};const int64_t cell=int64_t(f.cell)+delta[f.direction];
     if(cell<0||cell>=51984||context.terrain.size()!=51984||context.movementMasks.size()!=51984||f.effectDraw||
         (f.type>=58&&f.type<=62)||f.type==78||f.type==79)return false;
-    const auto mask=context.movementMasks[size_t(cell)];const auto t=context.terrain[size_t(cell)]&0xaffeef5fu;
+    const auto mask=context.movementMasks[size_t(cell)];
+    const auto terrain=context.terrain[size_t(cell)];const auto t=terrain&0xaffeef5fu;
     if(f.movementMode==19){ // 4E8CE1 -> 5221C0; 4E90E5 always tests terrain bit100.
         const auto derived=context.routeTerrainClasses?std::optional<std::vector<uint32_t>>{}:originalCanalMode19Classes(context);
         const auto* classes=context.routeTerrainClasses?&*context.routeTerrainClasses:derived?&*derived:nullptr;
@@ -809,7 +810,9 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
     }
     if(t&0xc000){f.direction=9;return true;}
     if(t&8){
-        if(t&0x10000000){f.direction=9;return true;}
+        // 4E8F5F rereads the raw terrain word. 4E8F6C admits all but
+        // type 78, which the special figure gate above already withholds.
+        if(terrain&0x10000000u)return true;
         if(context.buildingOwners.size()!=51984||!context.buildings)return false;
         const auto owner=context.buildingOwners[size_t(cell)];if(!owner)return true;
         const auto found=context.buildings->find(owner);if(found==context.buildings->end())return false;

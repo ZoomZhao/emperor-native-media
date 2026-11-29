@@ -4849,6 +4849,17 @@ void authored(){
         routeContext.buildings->at(7).type=0xc4;routed.direction=2;
         need(originalFigureValidateNextDirection(routed,routeContext)&&routed.direction==2,
             "mode3 hunter can follow engine route into a crop field through4C11B0");
+        {
+            auto stoneCart=routed;stoneCart.type=19;stoneCart.action=19;stoneCart.movementMode=7;
+            routeContext.buildings->at(7).type=83;routeContext.movementMasks[base+1]=0x20;
+            routeContext.terrain[base+1]=0x10000088;
+            need(originalFigureValidateNextDirection(stoneCart,routeContext)&&stoneCart.direction==2,
+                 "a loaded stone cart crosses the non-road cell of the Qin canal on its mode-7 route");
+            routeContext.terrain[base+1]|=0x100;
+            need(originalFigureValidateNextDirection(stoneCart,routeContext)&&stoneCart.direction==9,
+                 "the final terrain-100 gate still blocks a cart on the marked footprint");
+            routeContext.terrain[base+1]=8;routeContext.movementMasks[base+1]=0x10;
+        }
         routeContext.buildings->at(7).type=0x3b;
         need(!originalFigureValidateNextDirection(routed,routeContext),"market virtual pass-through needs its cited specialized predicate");
         routeContext.buildings->at(7).type=0xc1;
