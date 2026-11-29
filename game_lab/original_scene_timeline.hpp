@@ -328,6 +328,11 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
     if(!originalBuildingSavedCityContext(payload,side,c)||!originalBuildingSavedNoticeCountdown(payload,terrain,c)||
         !originalBuildingSavedHookContext(payload,terrain,c)||!ground.valid()||!scene.accepted)return false;
+    // During SAV load, 534F5F calls 5DC860. For food IDs with an existing
+    // resource flag, 5DC9A7 includes the ID and 5DCA39 sets its food flag.
+    // Other resource classifications still use the bounded warehouse path.
+    for(size_t resource=1;resource<c.warehouseFoodFlags->size();++resource)
+        if(c.warehouseResourceFlags->at(resource))c.warehouseFoodFlags->at(resource)=1;
     c.phase=city.phase;c.monthPart=detail::u32(payload.data()+terrain+original_save19::c82ef0);
     c.cycle=detail::u32(payload.data()+terrain+original_save19::c82ef4);c.month=detail::u32(payload.data()+side-176);
     c.formations=originalBuildingSavedFormations(payload,terrain);c.figureModels=city.figures.models;
