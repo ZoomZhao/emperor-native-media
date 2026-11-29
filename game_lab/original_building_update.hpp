@@ -1469,19 +1469,24 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             i.spawnCounter=1;++i.spawnAux;
             return OriginalBuildingUpdateBlocker::None;
         }
-        // 5587E0 returns true without production changes below 100 stored ore.
-        // Keep other capacities and delivery branches strict until traced.
-        if(percent<25||percent>=75||!s.production||s.production->secondaryStock!=0||!i.hookIndustry||
+        // 5587E0 leaves production untouched below 100 ore; 5589A0
+        // limits delegates by remaining 25-unit loads and 55751E by staffing.
+        if(!s.production||s.production->secondaryStock<0||s.production->secondaryStock>=100||!i.hookIndustry||
            !c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+        const int capacity=percent>=100?3:percent>=75?2:percent>=25?1:0;
+        const int wanted=std::min(capacity,(400-int(s.production->secondaryStock))/25);
         auto& active=i.hookIndustry->at(0x5c-4);if(active>5)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
-        if(active>=1)return OriginalBuildingUpdateBlocker::None;
+        if(int(active)>=wanted)return OriginalBuildingUpdateBlocker::None;
         const auto& road=c.poolHookRoadAccess->at(s.building.slot);
         const auto source=originalBuildingIronSourceReachable(c,road.x,road.y);
         if(!source||!*source)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
-        const auto slot=originalBuildingAllocateService(c,42,i.faction,road.x,road.y,0);
-        if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
-        if(*slot){auto& f=c.figures->at(*slot);f.action=6;f.owner=int16_t(s.building.slot);
-            f.counter=int16_t(originalFigureRandomNext(*c.figureServices)&31);++active;}
+        while(int(active)<wanted){
+            const auto slot=originalBuildingAllocateService(c,42,i.faction,road.x,road.y,0);
+            if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
+            if(!*slot)break;
+            auto& f=c.figures->at(*slot);f.action=6;f.owner=int16_t(s.building.slot);
+            f.counter=int16_t(originalFigureRandomNext(*c.figureServices)&31);++active;
+        }
         return OriginalBuildingUpdateBlocker::None;
     }
     if(type==35||type==43){ //5F1280,+29C=5F14A0

@@ -13,9 +13,9 @@ Full-source playback passes **30/30 recorded checkpoints**. Default runs have pa
 
 **Player branch.** The macOS window builds housing, towers, smelters, stoneworks and warehouses. Players can adjust wages from the Game menu. The operated N=213 save shows 26 employees. Raising wages from 30 to 34 gives an annual forecast of 76. On the N=80 smelter and warehouse playthrough, the miner begins quarrying at step 456 and starts home at 865. At 1164 a migrant's bridge-height check stops playback. Smelter stock and warehouse iron remain zero. Independent smelter reloads on `aea69e8` match all 13 checkpoints through N=438 on both clocks. [Construction and reference evidence](docs/SAV.md#qin-canal-phase-change)
 
-The operated original N=350 save has a warehouse, two staffed towers and a newly built stoneworks. One of 33 canal parts has reached phase 1. The original goals read 0/1 canals and 0/1800 annual iron. Native reload on `15d2125` reaches the canal manager at step 31.
+The operated original N=350 save has a warehouse, two staffed towers and a newly built stoneworks. One of 33 canal parts has reached phase 1. The original goals read 0/1 canals and 0/1800 annual iron. Native reload with the reconstructed pending queue runs 300 steps. The stoneworks has three of 15 workers and zero stock. Compare the pending queue with the scheduled independent reload.
 
-Player construction hypotheses include `stoneworks-initial-output` (resource 20 one update after building), `new-house-watch-risk` (10 on the first housing checkpoint), the serial cursor, fresh animation, initial industry bytes and cached road access. Verify construction-time writes with the queued same-source captures. The mine search uses `iron-source-witness` and warehouse policy uses `warehouse-policy-resource-availability`.
+Player construction hypotheses include `stoneworks-initial-output` (resource 20 one update after building), the serial cursor, fresh animation, initial industry bytes and cached road access. Verify construction-time writes with the queued same-source captures. The mine search uses `iron-source-witness` and warehouse policy uses `warehouse-policy-resource-availability`.
 
 <details>
 <summary>Campaign coverage and regression results</summary>

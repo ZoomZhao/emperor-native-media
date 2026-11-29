@@ -468,6 +468,15 @@ void authored(){
         ironContext.poolRoadSelected->at(iron.building.slot)=false;
         need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None,
              "ironworks without an adjacent road exits before miner selection");
+        ironContext.poolRoadSelected->at(iron.building.slot)=true;
+        ironContext.poolHookRoadAccess=std::map<size_t,OriginalBuildingRoadAccess>{{iron.building.slot,{}}};
+        iron.production.emplace().secondaryStock=25;iron.inputs.hookIndustry.emplace();
+        iron.inputs.workers=10;iron.inputs.hookIndustry->at(0x5c-4)=3;
+        need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None,
+             "three active miners satisfy fully staffed ironworks with a partial ore load");
+        iron.production->secondaryStock=100;
+        need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
+             "ore production remains guarded at its first 100-unit threshold");
         ironContext.terrain=std::vector<uint32_t>(51984);ironContext.movement.emplace();
         ironContext.movement->cells.assign(51984,0);ironContext.movement->fullMovementMasks=true;
         ironContext.resourceGrowth.emplace();ironContext.resourceGrowth->surface.gBEBF3A.assign(51984,0);

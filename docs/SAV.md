@@ -1867,6 +1867,8 @@ Check the original manager containers before and after both scans on reload.
 
 ### Qin canal phase change
 
+At N=60 the first ordinary house has watch risk 10 at object offset +8C when the allocator returns at 42D73C. The four dry cells at (52,64) initially have movement word 16. After the city refresh at 4B2588 all four have word 2, terrain 136 and owner 73, before the next update. The same dry occupied-ground branch of 5AD440 applies to the other supported player buildings.
+
 The original Qin economic saves record wage 30 at N=213 and 34 at N=275. The native window raises or lowers the wage through the six rates at 85CC74. The original menu handlers 406DBF/406DDF invoke the rate change and refresh the wage and budget forecasts. From N=213 the native Game menu raised the rate to 34 with 26 employees and produced a forecast of 76. The full upward and downward sequence preserved cash, stopped at 40 and 0, and retained the new wage on the next update.
 
 

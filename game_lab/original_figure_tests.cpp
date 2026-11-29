@@ -1850,6 +1850,10 @@ void authored(){
             bridge.buildings->at(8).canalConstruction->phase=1;worker.direction=0;worker.progress=5;
             need(originalFigureCanalBridgeHeight(worker,bridge)&&worker.height==19,
                  "a completed canal road uses the connected-span and progress height profile");
+            auto patrol=worker;patrol.type=39;patrol.roamState=1;patrol.progress=4;
+            const auto crossed=originalFigureRoam(patrol,6,bridge.terrain[worker.cell],bridge);
+            need(crossed.state&&crossed.state->progress==5&&crossed.state->height==19,
+                 "patrol samples its actual canal bridge height at the new substep");
             bridge.buildings->at(8).canalConstruction->phase=0;worker.height=7;
             need(originalFigureCanalBridgeHeight(worker,bridge)&&worker.height==7,
                  "an unfinished canal road leaves its previous height unchanged");
@@ -3838,6 +3842,13 @@ void authored(){
         inspector.watchCoverage=60;const auto inspectedAgain=originalFigureRoam(inspector,6,0x80,context);
         need(inspectedAgain.state&&inspectedAgain.state->watchCoverage==50&&context.inspectorMaximum==std::array<int32_t,2>{25,40}&&
             context.buildings->at(8).damageRisk==0,"Inspector maxima persist while figure coverage decays by10");
+        {auto deadEnd=context;auto stopped=inspector;stopped.direction=9;stopped.progress=20;
+            stopped.roamSteps=stopped.roamLimit=3840;stopped.action=9;
+            for(int offset:{-228,1,228,-1})deadEnd.terrain[stopped.cell+offset]&=~0x40u;
+            const auto retried=originalFigureRoam(stopped,6,0x80,deadEnd);
+            need(retried.state&&retried.state->progress==20&&retried.state->direction==9&&
+                 retried.state->roamSteps==3840&&retried.state->roamTurns==uint8_t(stopped.roamTurns+1),
+                 "tower patrol repeats the road check when due home at an isolated road");}
         {auto canal=context;canal.buildings->at(8).type=83;canal.buildings->at(8).parent=12;
             auto& main=(*canal.buildings)[12];main.type=83;main.fireRisk=25;main.damageRisk=40;
             canal.inspectorMaximum=std::array<int32_t,2>{0,0};const auto oldCount=canal.buildings->at(9).serviceCount;
