@@ -51,6 +51,7 @@ public:
     bool prepared() const { return prepared_; }
     const AppCityPlaybackStatus& status() const { return status_; }
     bool hasFireNotice() const {return pendingFireNotices_!=0;}
+    size_t fireNoticeCount() const {return pendingFireNotices_;}
     bool acknowledgeFireNotice(){if(!pendingFireNotices_)return false;--pendingFireNotices_;return true;}
     const AppCityNotifications* notifications() const {return prepared_?surface_.cityNotifications():nullptr;}
     std::optional<AppCityTributeFinances> tributeFinances() const {return prepared_?surface_.cityTributeFinances():std::nullopt;}
