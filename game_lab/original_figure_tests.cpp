@@ -519,6 +519,9 @@ void combinedAuthored(){
             need(originalCanalActiveRetiredJob(three,three.figures.figures.at(10),true)==size_t(1) &&
                  originalCombinedCanalWaiting(three,*three.buildingContext->monumentRegistry),
                  "a displaced builder keeps its part beside two separately linked travelers");
+            three.figures.figures.at(11).action=16;three.figures.figures.at(11).delivery=5;
+            need(originalCombinedCanalWaiting(three,*three.buildingContext->monumentRegistry),
+                 "a linked returning worker coexists with a displaced builder and a new traveler");
             three.figures.buildings->at(3).canalPartWorker=11;
             need(!originalCombinedCanalWaiting(three,*three.buildingContext->monumentRegistry),
                  "displaced construction still requires the reciprocal worker");

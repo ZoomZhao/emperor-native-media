@@ -1328,8 +1328,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
                    (figure.action!=16 || *camp->second.state.inputs.supplierStatus!=2 ||
                    city.canalWork->assignedJobs.size()!=1 ||
                    camp->second.state.inputs.primaryFigure!=int(city.canalWork->assignedJobs.begin()->second)))return false;
-            }else if((*camp->second.state.inputs.supplierStatus!=1 &&
-                       !(*camp->second.state.inputs.supplierStatus==2 && city.canalWork->assignedJobs.size()==2)) ||
+            }else if((*camp->second.state.inputs.supplierStatus<1 || *camp->second.state.inputs.supplierStatus>3) ||
                      phaseOneParts.count(assignment->first) || std::find(waiting.begin(),waiting.end(),assignment->first)==waiting.end() ||
                      (figure.action==15 && originalCombinedCanalRoot(city,assignment->first)!=size_t(figure.delivery)))return false;
             if(++returning>3)return false;
