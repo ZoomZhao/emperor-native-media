@@ -41,7 +41,7 @@ APP = [
     'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'game_lab/city_simulation.hpp', 'game_lab/city_state_io.hpp',
     'game_lab/city_game_state.hpp', 'game_lab/app/city_scenario.hpp', 'game_lab/app/city_scenario_checkpoint.hpp',
     'game_lab/app/city_warehouse_training.hpp', 'game_lab/app/city_warehouse_transfer.hpp', 'game_lab/app/city_warehouse_routes.hpp',
-    'game_lab/original_building_update.hpp', 'game_lab/original_city_clocks.hpp',
+    'game_lab/original_player_building.hpp', 'game_lab/original_building_update.hpp', 'game_lab/original_city_clocks.hpp',
     'game_lab/original_post_figure_pass.hpp', 'game_lab/original_figure_update.hpp',
     'game_lab/original_candidate_input.hpp', 'game_lab/original_scene_timeline.hpp',
     'file_io/include/city19_goods1_layout.hpp', 'file_io/include/city19_later7_layout.hpp',

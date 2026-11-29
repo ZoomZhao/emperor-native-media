@@ -30,6 +30,7 @@ sources = [
     'game_lab/original_figure_update.hpp',
     'game_lab/original_scene_timeline.hpp',
     'game_lab/original_building_update.hpp',
+    'game_lab/original_player_building.hpp',
     'game_lab/original_city_clocks.hpp',
     'game_lab/original_post_figure_pass.hpp',
     'file_io/include/city19_later7_layout.hpp',

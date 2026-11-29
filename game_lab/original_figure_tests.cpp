@@ -1488,6 +1488,10 @@ void authored(){
         const auto laborer=originalFigurePostLoadImages(1982,input);
         need(laborer.callbackVA==0x4d6cf0&&laborer.images==std::make_pair(0u,0u),
             "a live canal laborer clears both image words on load through its table callback");
+        input.type=42;input.action=7;
+        const auto miner=originalFigurePostLoadImages(1992,input);
+        need(miner.callbackVA==0x4d6cf0&&miner.images==std::make_pair(0u,0u),
+            "an iron miner clears both image words through the type42 load callback");
         input.type=12;need(!originalFigurePostLoadImages(4,input).images&&
             originalFigurePostLoadImages(4,input).status==OriginalFigurePostLoadStatus::TypeUnspecified,
             "uncited type does not inherit clearing from neighbouring callback entries");
