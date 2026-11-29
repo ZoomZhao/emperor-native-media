@@ -3966,6 +3966,18 @@ void authored(){
             destination.state->destinationCell==base+11*229&&destination.state->route==0&&destination.state->progress==bird.progress&&
             destination.state->frame==1&&destination.services->randomFirst==0x800001&&destination.services->routeOwners[3]==0&&context.services->randomFirst==1,
             "Pheasant destination uses first equidistant spawn, two RNG draws, releases route then advances frame without movement");
+        {auto trapped=context;trapped.animalRegion=1;
+            auto isolated=bird;isolated.action=30;isolated.x=isolated.y=4;
+            trapped.figures[isolated.slot]=isolated;trapped.passability->cells.assign(51984,0);
+            trapped.passability->spawn.spawns.fill({6,4});
+            const auto retire=originalFigureFirstUpdate(isolated,refs,&trapped);
+            need(retire.state&&retire.state->alive==2&&retire.state->action==30&&retire.state->image==0&&
+                 retire.services&&retire.services->randomFirst==trapped.services->randomFirst&&
+                 retire.services->routeOwners[3]==int(isolated.slot),
+                 "isolated regional pheasant retires before animation, route release or random destination draws");
+            trapped.animalRegion=2;
+            need(!originalFigureFirstUpdate(isolated,refs,&trapped).state,
+                 "isolated nonregional pheasant requires its distinct fallback");}
         auto choosing=bird;choosing.action=30;
         const auto repeatedDestination=originalFigureFirstUpdate(choosing,refs,&context);
         need(repeatedDestination.state&&repeatedDestination.state->action==32&&repeatedDestination.state->destinationX==11&&

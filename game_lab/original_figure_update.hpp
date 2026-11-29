@@ -341,6 +341,7 @@ struct OriginalFigureUpdateFields {
     std::vector<OriginalKernelAllocation> allocationEvents;
     std::set<size_t> allocatedSlots;
     size_t allocationCount=0,buildingAllocationCount=0;
+    std::optional<int32_t> animalRegion; // Scenario6 C5CD58, refreshed from the current city.
     // Process-local 59A330 animal pointer order, absent for strict callers.
     std::optional<std::vector<size_t>> animalRegistry;
     // Inputs at each primary image write. A later Hunter can turn an earlier
@@ -3929,7 +3930,13 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
             for(const auto& spawn:map.spawn.spawns){const int distance=std::max(std::abs(int(f.x)-spawn.first),std::abs(int(f.y)-spawn.second));
                 if(distance>=best)continue;
                 if(reachable(spawn.first,spawn.second)){best=distance;spawnX=spawn.first;spawnY=spawn.second;}}
-            if(best==500)return out;
+            if(best==500){
+                // 59F666 checks the region after both herd and spawn predicates.
+                // Region 1 admits type 76 at 59C9D0. Repeating the same spawn
+                // search at 59F6A7 cannot reach one, so 59F6B5 retires the bird.
+                if(context->animalRegion!=1 || (!nearSpawn&&!herdQualified))return out;
+                f.alive=2;originalFigurePublishUnchanged(out,f,*context);return out;
+            }
             auto services=*context->services;bool found=false;unsigned scale=3;
             for(unsigned attempt=0;attempt<=1000;++attempt){
                 if(attempt==500||attempt==750)++scale;
