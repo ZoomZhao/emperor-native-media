@@ -354,8 +354,7 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     NSButton* _cityPlayButton;
     NSButton* _cityPauseButton;
     NSButton* _cityStepButton;
-    NSButton* _cityInspectorTool;
-    NSButton* _cityIronworksTool;
+    NSPopUpButton* _cityConstructionTool;
     std::optional<game_lab::OriginalMapCamera> _cityImageCamera;
     NSButton* _cityProceedButton;
     NSButton* _cityEnterButton;
@@ -1899,16 +1898,16 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     _cityPauseButton=[NSButton buttonWithTitle:@"⏸ 暂停" target:self action:@selector(onCityPause:)];
     _cityStepButton=[NSButton buttonWithTitle:@"⏭ 单步 +1" target:self action:@selector(onCityStep:)];
     _cityPlayButton.frame=NSMakeRect(20,height-454,96,26);_cityPauseButton.frame=NSMakeRect(122,height-454,80,26);_cityStepButton.frame=NSMakeRect(208,height-454,88,26);
-    _cityInspectorTool=[NSButton checkboxWithTitle:@"建巡检塔" target:self action:@selector(onCityConstructionTool:)];
-    _cityInspectorTool.frame=NSMakeRect(304,height-454,100,26);
-    _cityInspectorTool.autoresizingMask=NSViewMinYMargin;
-    _cityInspectorTool.accessibilityIdentifier=@"original-city-build-inspector";
-    [_originalMapView addSubview:_cityInspectorTool];
-    _cityIronworksTool=[NSButton checkboxWithTitle:@"建冶铁场" target:self action:@selector(onCityConstructionTool:)];
-    _cityIronworksTool.frame=NSMakeRect(406,height-454,100,26);
-    _cityIronworksTool.autoresizingMask=NSViewMinYMargin;
-    _cityIronworksTool.accessibilityIdentifier=@"original-city-build-ironworks";
-    [_originalMapView addSubview:_cityIronworksTool];
+    _cityConstructionTool=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(304,height-454,178,26) pullsDown:NO];
+    [_cityConstructionTool addItemWithTitle:@"查看地图"];
+    [_cityConstructionTool addItemWithTitle:@"建巡检塔"];_cityConstructionTool.lastItem.tag=124;
+    [_cityConstructionTool addItemWithTitle:@"建冶铁场"];_cityConstructionTool.lastItem.tag=40;
+    [_cityConstructionTool addItemWithTitle:@"建仓库"];_cityConstructionTool.lastItem.tag=54;
+    _cityConstructionTool.autoresizingMask=NSViewMinYMargin;
+    _cityConstructionTool.accessibilityIdentifier=@"original-city-construction";
+    _cityConstructionTool.accessibilityLabel=@"城市建造工具";
+    _cityConstructionTool.target=self;_cityConstructionTool.action=@selector(onCityConstructionTool:);
+    [_originalMapView addSubview:_cityConstructionTool];
     for(NSButton* b in @[_cityPlayButton,_cityPauseButton,_cityStepButton]){b.autoresizingMask=NSViewMinYMargin;[_originalMapView addSubview:b];}
     _cityPlayButton.accessibilityIdentifier=@"original-city-play";_cityPauseButton.accessibilityIdentifier=@"original-city-pause";_cityStepButton.accessibilityIdentifier=@"original-city-step";
     _cityProceedButton=[NSButton buttonWithTitle:@"胜利 · 继续" target:self action:@selector(onCityProceed:)];
@@ -2139,7 +2138,7 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     if(inspect)[self onOriginalSaveCellChanged:nil];
     // A prepared timeline owns the picture: re-render the last admitted frame
     // instead of falling back to the saved snapshot.
-    if(_cityPlayback&&(_cityPlayback->status().updates>0||_cityInspectorTool.state==NSControlStateValueOn||_cityIronworksTool.state==NSControlStateValueOn))[self renderCityPlaybackFrame];
+    if(_cityPlayback&&(_cityPlayback->status().updates>0||_cityConstructionTool.selectedItem.tag!=0))[self renderCityPlaybackFrame];
 }
 // ----------------------------------------------------
 // Original-SAV city timeline playback (host-clock driven)
@@ -2171,7 +2170,7 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     [self stopCityPlaybackTimer];
     [_cityNoticesPanel orderOut:nil];
     _cityNoticesText.string=@"";_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
-    _cityInspectorTool.state=_cityIronworksTool.state=NSControlStateValueOff;_cityImageCamera.reset();
+    [_cityConstructionTool selectItemAtIndex:0];_cityImageCamera.reset();
     _cityPlayback.reset();_cityCampaignLabel.clear();_worldReceipt={};
     _cityPlaybackMessage.clear();
     [self updateCityPlaybackStatusText];
@@ -2432,23 +2431,21 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     _cityPlaybackMessage="已进入下一城。";[self refreshCityGoalDiagnostics];
     [self renderCityPlaybackFrame];
 }
-- (void)onCityConstructionTool:(NSButton*)button {
+- (void)onCityConstructionTool:(NSPopUpButton*)tool {
     _cityPlaybackMessage.clear();
-    if(button.state==NSControlStateValueOn){
-        NSButton* other=button==_cityInspectorTool?_cityIronworksTool:_cityInspectorTool;
-        other.state=NSControlStateValueOff;
-        if(![self prepareCityPlayback])button.state=NSControlStateValueOff;
-        else{
-            _cityPlaybackMessage=button==_cityInspectorTool?"点击 2×2 空地放置巡检塔。":"点击 3×3 空地放置冶铁场。";
+    if(tool.selectedItem.tag){
+        if(![self prepareCityPlayback])[tool selectItemAtIndex:0];
+        else {
+            _cityPlaybackMessage=tool.selectedItem.tag==124?"点击 2×2 空地放置巡检塔。":
+                tool.selectedItem.tag==40?"点击 3×3 空地放置冶铁场。":"点击 3×3 空地放置仓库。";
             [self renderCityPlaybackFrame];
         }
     }
     [self updateCityPlaybackStatusText];
 }
 - (void)onCityMapPlacement:(OriginalCityMapView*)view {
-    const bool ironworks=_cityIronworksTool.state==NSControlStateValueOn;
-    if((!ironworks&&_cityInspectorTool.state!=NSControlStateValueOn)||!_cityImageCamera||!_cityPlayback||
-       [self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const NSInteger type=_cityConstructionTool.selectedItem.tag;
+    if(!type||!_cityImageCamera||!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     const auto& camera=*_cityImageCamera;
     const NSRect bounds=_originalMapImage.bounds;
     if(!camera.width||!camera.height||NSIsEmptyRect(bounds))return;
@@ -2460,15 +2457,20 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     const auto tile=game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,x,y);
     if(!tile)return;
     const auto [tx,ty]=*tile;
-    const std::string buildingName=ironworks?"冶铁场":"巡检塔";
-    const bool placed=ironworks?_cityPlayback->placeIronworks(uint16_t(tx),uint16_t(ty)):
-        _cityPlayback->placeInspectorTower(uint16_t(tx),uint16_t(ty));
+    const std::string buildingName=type==124?"巡检塔":type==40?"冶铁场":"仓库";
+    bool placed=false;
+    switch(type){
+    case 124:placed=_cityPlayback->placeInspectorTower(uint16_t(tx),uint16_t(ty));break;
+    case 40:placed=_cityPlayback->placeIronworks(uint16_t(tx),uint16_t(ty));break;
+    case 54:placed=_cityPlayback->placeWarehouse(uint16_t(tx),uint16_t(ty));break;
+    default:return;
+    }
     if(!placed){
         _cityPlaybackMessage="无法在 ("+std::to_string(tx)+", "+std::to_string(ty)+") 建造"+buildingName+"。";
         [self updateCityPlaybackStatusText];
         return;
     }
-    _cityInspectorTool.state=_cityIronworksTool.state=NSControlStateValueOff;
+    [_cityConstructionTool selectItemAtIndex:0];
     _cityPlaybackMessage=buildingName+"已建在 ("+std::to_string(tx)+", "+std::to_string(ty)+")。";
     [self renderCityPlaybackFrame];
 }
@@ -2558,11 +2560,9 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     if(_cityPlayback&&!_cityPlaybackMessage.empty())text=[text stringByAppendingFormat:@"\n%@",[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()]];
     const auto choice=[self pendingCityChoice];
     const bool waiting=choice!=game_lab::AppCampaignChoice::None;
-    for(NSButton* tool : {_cityInspectorTool,_cityIronworksTool}){
-        tool.hidden=waiting;
-        tool.enabled=!waiting&&[self cityPlaybackSourceSelected];
-        if(!tool.enabled)tool.state=NSControlStateValueOff;
-    }
+    _cityConstructionTool.hidden=waiting;
+    _cityConstructionTool.enabled=!waiting&&[self cityPlaybackSourceSelected];
+    if(!_cityConstructionTool.enabled)[_cityConstructionTool selectItemAtIndex:0];
     _cityPlayButton.hidden=waiting;_cityPauseButton.hidden=waiting;_cityStepButton.hidden=waiting;
     _cityProceedButton.hidden=choice!=game_lab::AppCampaignChoice::Proceed;
     _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity;
