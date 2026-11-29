@@ -1135,6 +1135,13 @@ void combinedAuthored(){
         producerChain.allocationCount==2&&producerChain.linkedWrites.at(7).action==7&&producerChain.linkedWrites.at(6).action==9&&
         producerChain.linkedWrites.at(7).direction==0&&producerChain.linkedWrites.at(6).direction==0,
         "non-bulk carrier creates two followers with default direction before restoring action6 and wait30");
+    {auto quarryCarts=carts;quarryCarts.buildings->at(8).type=36;quarryCarts.buildings->at(8).primaryFigure=0;
+        auto worker=supplier;worker.slot=3;worker.type=42;worker.owner=8;worker.alive=1;quarryCarts.figures[3]=worker;
+        auto load=producer;load.action=17;load.counter=0;load.leaderLink=3;load.subtype=20;load.amount=800;quarryCarts.figures[2]=load;
+        const auto chain=originalFigureFirstUpdate(load,producerRefs,&quarryCarts);
+        need(chain.state&&chain.state->action==6&&chain.state->counter==30&&chain.state->leaderLink==3&&
+             chain.linkedWrites.at(7).action==6&&chain.linkedWrites.at(6).action==8&&chain.allocationCount==2,
+             "quarry bulk carrier initializes two attached carts before its caller selects action18");}
     auto noIndustry=carts;noIndustry.services->directions.assign(500000,0);noIndustry.goods=normal.goods;noIndustry.crops.emplace();noIndustry.roadNetworks.assign(51984,1);
     noIndustry.passability.emplace();noIndustry.passability->fullMovementMasks=true;noIndustry.passability->cells.assign(51984,4);
     OriginalFigureBuildingLink storage;storage.type=54;storage.alive=storage.roadAccess=1;storage.roadDistance=1;storage.workers=1;

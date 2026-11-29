@@ -1757,12 +1757,16 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     OriginalFigureFirstUpdate out;out.updaterVA=saved.type==19?0x4cbec0:saved.type==21?0x4cd8f0:0x4d13c0;out.status=OriginalFigureUpdateStatus::GoodsRouteAndOwner;
     if(!context||!context->figures.count(saved.slot))return out;OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.image=f.secondaryImage=0;
     const bool initializedCarrier=f.type==19&&(f.action==17||f.action==21);
+    const bool quarryCarrier=initializedCarrier&&f.action==17&&f.subtype==20&&f.leaderLink>0&&
+        local.figures.count(size_t(f.leaderLink))&&local.figures.at(size_t(f.leaderLink)).alive==1&&
+        local.figures.at(size_t(f.leaderLink)).type==42&&local.figures.at(size_t(f.leaderLink)).owner==f.owner;
     const bool initializedStation=f.type==21&&f.action==14&&f.resource==25;
     const bool initializedSupplier=(f.type==22&&(f.action==10||f.action==11))||initializedCarrier||initializedStation;
     if(initializedSupplier){ //4D1467..15B2->4CBC70/4CBA70.
         if(!local.buildings)return out;const auto owner=local.buildings->find(size_t(f.owner));
         if(owner==local.buildings->end()||owner->second.alive!=1||f.counter>30)return out;
-        if(initializedCarrier){if(owner->second.primaryFigure!=int(f.slot)||f.counter!=30)return out;}
+        if(initializedCarrier){if(quarryCarrier){if(owner->second.type!=36||f.counter!=0)return out;}
+            else if(owner->second.primaryFigure!=int(f.slot)||f.counter!=30)return out;}
         else if(initializedStation){if(owner->second.type!=58||f.counter!=0||
             std::find(owner->second.cargoFigures.begin(),owner->second.cargoFigures.end(),int(f.slot))==owner->second.cargoFigures.end())return out;}
         else if(owner->second.type!=54||owner->second.secondaryFigures[0]!=int(f.slot)||f.counter>1)return out;
@@ -1783,7 +1787,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
                 while(local.figures.at(tail).next){if(!seen.insert(tail).second)return std::nullopt;tail=local.figures.at(tail).next;}
                 local.figures.at(tail).next=uint16_t(slot);if(tail==f.slot)f.next=uint16_t(slot);}
             local.allocatedSlots.insert(slot);++local.allocationCount;local.highestLiveSlot=std::max(local.highestLiveSlot,slot);return slot;};
-        if(initializedCarrier){f.counter=originalFigureWord(int(f.counter)+1);f.movementMode=1;
+        if(initializedCarrier&&!quarryCarrier){f.counter=originalFigureWord(int(f.counter)+1);f.movementMode=1;
             const auto selected=originalFigureGoodsSupplier(f,local);if(!selected)return out;
             if(*selected){f.action=local.buildings->at(*selected).type==0x35?8:local.buildings->at(*selected).type==0x36?7:9;f.stationary=0;}
             else {f.action=6;f.stationary=1;}}
