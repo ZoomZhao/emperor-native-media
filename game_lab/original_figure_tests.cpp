@@ -1226,7 +1226,7 @@ void combinedAuthored(){
         }
         {auto returned=quarryCarts;returned.buildings->at(8).quarryCartCount=1;
             OriginalFigureBuildingLink warehouse;warehouse.type=54;returned.buildings->emplace(10,warehouse);
-            auto empty=returned.figures.at(7);empty.action=12;empty.amount=0;empty.delivery=10;
+            auto empty=returned.figures.at(7);empty.action=12;empty.alive=2;empty.amount=0;empty.delivery=10;
             returned.figures[7]=empty;
             need(originalFigureRemoveArrivedWorker(empty,returned)&&!empty.alive&&*returned.buildings->at(8).quarryCartCount==0,
                  "empty stone exporter releases the quarry cart count after warehouse delivery");}
