@@ -2130,6 +2130,15 @@ void authored(){
             bridge.buildings->at(8).canalConstruction->phase=1;worker.direction=0;worker.progress=5;
             need(originalFigureCanalBridgeHeight(worker,bridge)&&worker.height==19,
                  "a completed canal road uses the connected-span and progress height profile");
+            {auto trailer=worker;trailer.type=20;trailer.direction=8;trailer.previousDirection=4;
+                trailer.progress=3;bridge.view=0;
+                need(originalCartFollowHeight(trailer,bridge.terrain[trailer.cell],bridge)&&trailer.height==15&&trailer.direction==8,
+                     "returning stone trailer samples the arrival profile before its next tile");
+                trailer.progress=8;
+                need(originalCartFollowHeight(trailer,bridge.terrain[trailer.cell],bridge)&&trailer.height==20,
+                     "second iron trailer samples its own arrival substep after unloading");
+                trailer.progress=20;need(!originalCartFollowHeight(trailer,bridge.terrain[trailer.cell],bridge),
+                     "out-of-range trailer substep refuses before sampling an arrival height");}
             auto patrol=worker;patrol.type=39;patrol.roamState=1;patrol.progress=4;
             const auto crossed=originalFigureRoam(patrol,6,bridge.terrain[worker.cell],bridge);
             need(crossed.state&&crossed.state->progress==5&&crossed.state->height==19,

@@ -896,14 +896,17 @@ inline bool originalFigureCellHeight(OriginalFigure& f,const OriginalFigureUpdat
 // subtype1, while phase zero leaves the prior height unchanged. 424EB0
 // indexes the four 816C28 profiles by connected road span and progress.
 inline bool originalFigureCanalBridgeHeight(OriginalFigure& f,const OriginalFigureUpdateContext& c){
-    if(f.state85!=101||f.cell>=51984||f.direction>7||f.progress>19||c.view>6||(c.view&1)||
+    if(f.state85!=101||f.cell>=51984||(f.direction>7&&!(f.direction==8&&f.type==20))||f.progress>19||c.view>6||(c.view&1)||
        c.terrain.size()!=51984||c.buildingOwners.size()!=51984||!c.buildings)return false;
     const auto owner=c.buildings->find(c.buildingOwners[f.cell]);
     if(owner==c.buildings->end()||owner->second.type!=83||!owner->second.canalConstruction)return false;
     if(owner->second.canalConstruction->phase<=0)return true;
-    constexpr int delta[]={-228,-227,1,229,228,227,-1,-229};
+    // 424330 reverses the absolute direction only for a backward span scan.
+    // An arriving trailer retains direction 8. In a forward scan the next
+    // entry at 7AB4F4 supplies a cell displacement of 28.
+    constexpr int delta[]={-228,-227,1,229,228,227,-1,-229,28};
     int relative=int(f.direction)-int(c.view);if(relative<0)relative+=8;
-    int direction=int(f.direction);if(relative!=2&&relative!=4)direction=(direction+4)&7;
+    int direction=int(f.direction);if(relative!=2&&relative!=4)direction=direction>=4?direction-4:direction+4;
     const auto kind=[&](size_t cell){if(!(c.terrain[cell]&0x40))return 0;
         const auto part=c.buildings->find(c.buildingOwners[cell]);
         if(part!=c.buildings->end()&&part->second.type==83)return 1;
@@ -918,6 +921,19 @@ inline bool originalFigureCanalBridgeHeight(OriginalFigure& f,const OriginalFigu
         {28,29,29,30,30,30,30,30,30,30,25,26,27,27,28,28,29,29,29,29},
         {28,28,28,27,27,26,26,25,25,24,31,31,31,33,31,31,30,30,30,30},
         {15,14,12,11,10,9,8,6,5,3,25,24,24,23,22,21,20,19,18,17}};
+    // HYPOTHESIS(canal-trailer-arrival-height): DATA1024 at view zero
+    // indexes beyond the four direction permutations for arrival direction 8.
+    // These are the resulting height bytes for each span and substep.
+    // Keep the lookup bounded in native code. Verify the stored byte at
+    // 4E7707 during a warehouse turnaround on an original canal road.
+    if(relative==8){
+        constexpr uint8_t arrivalHeights[4][20]={
+            {0,0,16,15,25,19,15,15,20,255,252,15,25,0,252,15,10,8,15,15},
+            {224,0,26,28,31,2,4,28,25,0,252,28,31,0,252,28,27,26,4,28},
+            {150,255,11,28,25,19,22,28,5,0,252,28,25,190,252,28,18,20,22,28},
+            {56,0,0,15,0,26,24,15,255,0,252,15,0,62,252,15,0,0,24,15}};
+        f.height=arrivalHeights[span][f.progress];return true;
+    }
     const unsigned group=unsigned(relative)/2;const unsigned progress=(group==1||group==2)?19-f.progress:f.progress;
     f.height=profiles[span][progress];return true;
 }
