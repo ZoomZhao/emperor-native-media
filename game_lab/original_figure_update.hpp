@@ -1791,6 +1791,9 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(!local.buildings)return out;const auto owner=local.buildings->find(size_t(f.owner));
         if(owner==local.buildings->end()||owner->second.alive!=1||f.counter>30)return out;
         if(initializedCarrier){if(quarryCarrier){if(owner->second.type!=36||f.counter!=0)return out;}
+            else if(owner->second.type==36){ // 557D0B/557D1F: exported stone uses +5D, not common+2E.
+                if(f.action!=17||f.subtype!=20||f.leaderLink||f.counter!=30||
+                   !owner->second.quarryCartCount||!*owner->second.quarryCartCount)return out;}
             else if(owner->second.primaryFigure!=int(f.slot)||f.counter!=30)return out;}
         else if(initializedStation){if(owner->second.type!=58||f.counter!=0||
             std::find(owner->second.cargoFigures.begin(),owner->second.cargoFigures.end(),int(f.slot))==owner->second.cargoFigures.end())return out;}
@@ -4059,8 +4062,14 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         //Warehouse +DC/+D8 are false;there are no industrial reservations to debit.
     }else if(f.type==19||f.type==22){ //4C8D4C primary cleanup;zero cargo bypasses delivery counts.
         if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
-        if(f.type==19&&owner!=context.buildings->end()&&owner->second.type==36&&f.action==18&&f.subtype==20&&f.delivery==0){
+        const bool quarryLost=f.type==19&&f.action==18&&f.subtype==20&&f.delivery==0;
+        const auto destination=context.buildings->find(size_t(f.delivery));
+        const bool quarryReturned=f.type==19&&f.action==12&&f.subtype==20&&!f.amount&&
+            destination!=context.buildings->end()&&destination->second.type==54;
+        if(owner!=context.buildings->end()&&owner->second.type==36&&(quarryLost||quarryReturned)){
             if(!owner->second.quarryCartCount)return false;
+            if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
+            else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
             if(*owner->second.quarryCartCount)--*owner->second.quarryCartCount;
         }else {
         if(f.amount)return false;

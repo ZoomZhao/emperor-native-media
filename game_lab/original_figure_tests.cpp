@@ -982,6 +982,16 @@ void combinedAuthored(){
     stores.buildings->at(10).category=2;stores.goods->storageSearch->fill(0);cart.route=0;
     need(originalFigureGoodsSupplier(cart,stores)==11&&cart.delivery==11&&cart.destinationX==2,
         "combined ordinary Warehouse mode0 fallback follows complete mode2 network rejection");
+    {auto stone=stores;stone.buildings->erase(11);stone.goods->storageSearch->fill(0);stone.goods->industrySearch->fill(0);
+        stone.buildings->at(10).category=3;
+        stone.goods->policies[0].accept[20]=0;stone.goods->policies[0].limit[20]=400;
+        OriginalFigureBuildingLink quarry;quarry.type=36;quarry.alive=quarry.destinationEnabled=1;
+        stone.buildings->emplace(8,quarry);auto cargo=cart;cargo.subtype=20;cargo.amount=100;cargo.route=0;cargo.delivery=0;
+        need(originalFigureGoodsSupplier(cargo,stone)==10&&cargo.delivery==10&&cargo.destinationX==3,
+             "stone carrier skips inputless stoneworks and selects an accepting reachable warehouse");
+        const auto accepted=originalFigureWarehouseDeliver(stone.buildings->at(10),20,100,*stone.goods);
+        need(accepted&&*accepted==100&&stone.buildings->at(10).storage->at(0).amount==100&&stone.goods->warehouse[20]==100,
+             "warehouse records delivered stone in its bay and resource total");}
     OriginalBuildingUpdateContext annual(OriginalBuildingUpdateScope::AdmittedTicks,true);annual.month=1;annual.elapsedYears= -2050;annual.scenarioStartYears= -2050;
     OriginalBuildingScenarioMessages messages;const OriginalBuildingAnnualOffer demand{100,29};
     need(originalBuildingAnnualMessage(annual,messages,demand,5,std::nullopt)==OriginalBuildingUpdateBlocker::MonthlyCity&&messages.count==0,
@@ -1160,6 +1170,14 @@ void combinedAuthored(){
         producerChain.allocationCount==2&&producerChain.linkedWrites.at(7).action==7&&producerChain.linkedWrites.at(6).action==9&&
         producerChain.linkedWrites.at(7).direction==0&&producerChain.linkedWrites.at(6).direction==0,
         "non-bulk carrier creates two followers with default direction before restoring action6 and wait30");
+    {auto exporting=normal;exporting.buildings->at(8).type=36;exporting.buildings->at(8).primaryFigure=0;
+        exporting.buildings->at(8).quarryCartCount=1;exporting.buildings->at(8).outputResource=20;
+        exporting.goods->storageSearch->fill(0);exporting.goods->industrySearch->fill(0);
+        auto stone=producer;stone.action=17;stone.counter=30;stone.subtype=20;stone.amount=100;stone.leaderLink=0;
+        exporting.figures[2]=stone;const auto chain=originalFigureFirstUpdate(stone,producerRefs,&exporting);
+        need(chain.state&&chain.state->action==6&&chain.state->counter==30&&chain.state->amount==100&&
+             chain.linkedWrites.at(7).action==6&&chain.linkedWrites.at(6).action==8&&chain.allocationCount==2,
+             "stoneworks exporter uses its cart count and initializes bulk followers without a primary figure link");}
     {auto quarryCarts=carts;quarryCarts.buildings->at(8).type=36;quarryCarts.buildings->at(8).primaryFigure=0;
         auto worker=supplier;worker.slot=3;worker.type=42;worker.owner=8;worker.alive=1;quarryCarts.figures[3]=worker;
         auto load=producer;load.action=17;load.counter=0;load.leaderLink=3;load.subtype=20;load.amount=800;quarryCarts.figures[2]=load;
@@ -1206,14 +1224,21 @@ void combinedAuthored(){
             need(originalFigureFirstUpdate(carrier,producerRefs,&slope).status==OriginalFigureUpdateStatus::MovementHeight,
                  "cart slope movement requires the elevation of the adjacent tiles");
         }
+        {auto returned=quarryCarts;returned.buildings->at(8).quarryCartCount=1;
+            OriginalFigureBuildingLink warehouse;warehouse.type=54;returned.buildings->emplace(10,warehouse);
+            auto empty=returned.figures.at(7);empty.action=12;empty.amount=0;empty.delivery=10;
+            returned.figures[7]=empty;
+            need(originalFigureRemoveArrivedWorker(empty,returned)&&!empty.alive&&*returned.buildings->at(8).quarryCartCount==0,
+                 "empty stone exporter releases the quarry cart count after warehouse delivery");}
         auto recycled=quarryCarts;recycled.figures[3]=OriginalFigure{};recycled.figures[3].slot=3;
         recycled.freeSlots.push_back(3);recycled.cellHeads[10000]=7;recycled.buildings->at(8).alive=4;
-        recycled.buildings->at(8).quarryCartCount=1;
+        recycled.buildings->at(8).quarryCartCount=1;recycled.buildings->at(8).primaryFigure=7;
         const auto lost=originalFigureFirstUpdate(recycled.figures.at(7),producerRefs,&recycled);
         need(lost.state&&lost.state->alive==2&&lost.state->amount==800,
              "quarry carrier retires after following its recycled worker slot");
         if(lost.state){auto removed=*lost.state;recycled.figures[7]=removed;
-            need(originalFigureRemoveArrivedWorker(removed,recycled)&&!removed.alive&&*recycled.buildings->at(8).quarryCartCount==0,
+            need(originalFigureRemoveArrivedWorker(removed,recycled)&&!removed.alive&&*recycled.buildings->at(8).quarryCartCount==0&&
+                 recycled.buildings->at(8).primaryFigure==0,
                  "loaded quarry carrier removal decrements the owner's cart count");
             const auto orphan=originalCartFirstUpdate(recycled.figures.at(6),producerRefs,&recycled,0);
             need(orphan.state&&orphan.state->alive==2,"first attached cart retires after its cargo root is removed");
@@ -3279,6 +3304,14 @@ void authored(){
             need(delivered.state&&delivered.state->action==13&&delivered.state->amount==0&&delivered.state->counter==0&&
                 delivered.state->destinationX==4&&delivered.state->destinationY==7&&delivered.buildings->at(8).storage->at(2).amount==3,
                 "full warehouse delivery publishes credited compartments and zero-cargo home continuation together");
+            {auto quarryDelivery=context;quarryDelivery.buildings->at(9).type=36;quarryDelivery.buildings->at(9).quarryCartCount=1;
+                quarryDelivery.buildings->at(8).storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
+                quarryDelivery.goods->policies[0].limit[20]=400;auto stone=delivery;stone.subtype=20;stone.amount=100;
+                quarryDelivery.figures[stone.slot]=stone;
+                const auto deposited=originalFigureFirstUpdate(stone,refs,&quarryDelivery,0xc0);
+                need(deposited.state&&deposited.state->action==13&&!deposited.state->amount&&
+                     deposited.buildings->at(8).storage->at(0).amount==100&&deposited.goods->warehouse[20]==100,
+                     "stoneworks carrier deposits stone and starts its empty return in one update");}
             auto rejectedContext=context;rejectedContext.buildings->at(8).workers=0;
             rejectedContext.goods->industrySearch->fill(1);rejectedContext.goods->storageSearch->fill(1);
             const auto retainedCargo=originalFigureFirstUpdate(delivery,refs,&rejectedContext,0xc0);
