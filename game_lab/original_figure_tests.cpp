@@ -72,9 +72,10 @@ void marketGoodsPickupTest(){
         c.figures.at(1).resource==19&&c.figures.at(2).leaderLink==1,
         "goods stall takes bounded warehouse stock and creates the corresponding companion chain");
 }
-OriginalCombinedState canalMaterialCity(int savedStage,const std::vector<int32_t>& balances,
+std::unique_ptr<OriginalCombinedState> canalMaterialCity(int savedStage,const std::vector<int32_t>& balances,
     bool withBalances){
-    OriginalCombinedState city;
+    auto state=std::make_unique<OriginalCombinedState>();
+    auto& city=*state;
     city.figures.services.emplace();
     city.figures.buildings.emplace();
     city.process.cityMode=0;city.process.wildlifePause=0;city.process.wildlifeMode=1;
@@ -96,7 +97,7 @@ OriginalCombinedState canalMaterialCity(int savedStage,const std::vector<int32_t
         if(withBalances)link.canalConstruction->materialBalance=balances[i];
         city.figures.buildings->emplace(slot,link);
     }
-    return city;
+    return state;
 }
 void canalMaterialRequestTest(){
     // 5799B0: plan phases 0/1 ask for subtype102 and no material; the phase-two
@@ -126,15 +127,15 @@ void canalMaterialRequestTest(){
     std::vector<int32_t> balances(33,400);
     balances[0]=0;balances[1]=137;balances[2]=399;balances[4]=401;balances[5]=300;
     auto city=canalMaterialCity(2,balances,true);
-    const auto& parts=*city.buildingContext->monumentRegistry;
-    const auto plan=originalCanalPlanMaterialRequests({},parts,*city.figures.buildings);
+    const auto& parts=*city->buildingContext->monumentRegistry;
+    const auto plan=originalCanalPlanMaterialRequests({},parts,*city->figures.buildings);
     need(plan.status==OriginalCanalMaterialPlanStatus::Ok&&plan.added==4&&plan.pending==4&&
          plan.requests.size()==4&&plan.requests[0].part==1&&plan.requests[0].amount==400&&
          plan.requests[0].carts==1&&plan.requests[1].part==2&&plan.requests[1].amount==263&&
          plan.requests[2].part==3&&plan.requests[2].amount==1&&plan.requests[3].part==6&&
          plan.requests[3].amount==100,
          "the 33-part phase-two scan orders only parts below400 in each section's own balance");
-    const auto repeat=originalCanalPlanMaterialRequests(plan.requests,parts,*city.figures.buildings);
+    const auto repeat=originalCanalPlanMaterialRequests(plan.requests,parts,*city->figures.buildings);
     bool same=true;for(size_t i=0;i<plan.requests.size();++i){const auto& a=plan.requests[i];const auto& b=repeat.requests[i];
         same&=a.part==b.part&&a.stage==b.stage&&a.resource==b.resource&&a.amount==b.amount&&a.carts==b.carts;}
     need(repeat.status==OriginalCanalMaterialPlanStatus::Ok&&repeat.added==0&&
@@ -142,77 +143,77 @@ void canalMaterialRequestTest(){
          "a second scan leaves the four pending section orders unchanged");
     auto missing=canalMaterialCity(2,balances,false);
     const auto noBalance=originalCanalPlanMaterialRequests({},
-        *missing.buildingContext->monumentRegistry,*missing.figures.buildings);
+        *missing->buildingContext->monumentRegistry,*missing->figures.buildings);
     need(noBalance.status==OriginalCanalMaterialPlanStatus::MissingBalance&&noBalance.requests.empty()&&
          noBalance.added==0,"an undecoded tail+56 balance cannot stand in for the saved material count");
     auto wrongShape=canalMaterialCity(2,balances,true);
-    wrongShape.buildingContext->monumentRegistry->at(6).part=7;
-    need(originalCanalPlanMaterialRequests({},*wrongShape.buildingContext->monumentRegistry,
-         *wrongShape.figures.buildings).status==OriginalCanalMaterialPlanStatus::InconsistentPart,
+    wrongShape->buildingContext->monumentRegistry->at(6).part=7;
+    need(originalCanalPlanMaterialRequests({},*wrongShape->buildingContext->monumentRegistry,
+         *wrongShape->figures.buildings).status==OriginalCanalMaterialPlanStatus::InconsistentPart,
          "a part ordinal that no longer matches its section refuses the scan");
     std::vector<uint32_t> order;
     auto refused=canalMaterialCity(2,balances,true);
-    need(originalCombinedAfterFigures(refused,order).empty()&&
-         refused.canalWork->materialRequests.size()==4&&
-         refused.canalWork->cartOrders.empty()&&
-         refused.process.wildlifeCounter==0&&refused.process.wildlifePeriod==50&&
-         refused.buildingContext->monumentRegistry->size()==33&&
-         refused.buildingContext->monumentRegistry->front().stage==2,
+    need(originalCombinedAfterFigures(*refused,order).empty()&&
+         refused->canalWork->materialRequests.size()==4&&
+         refused->canalWork->cartOrders.empty()&&
+         refused->process.wildlifeCounter==0&&refused->process.wildlifePeriod==50&&
+         refused->buildingContext->monumentRegistry->size()==33&&
+         refused->buildingContext->monumentRegistry->front().stage==2,
          "the due phase-two pass publishes the four +30 jobs and waits without a stone source");
     auto covered=canalMaterialCity(2,std::vector<int32_t>(33,400),true);
-    need(originalCombinedAfterFigures(covered,order)=="canal_materials_complete_worker_unbound"&&
-         covered.canalWork->materialRequests.empty(),
+    need(originalCombinedAfterFigures(*covered,order)=="canal_materials_complete_worker_unbound"&&
+         covered->canalWork->materialRequests.empty(),
          "a fully delivered section boundary stops before any unmasked worker dispatch");
     auto rollover=canalMaterialCity(1,balances,true);
-    need(originalCombinedAfterFigures(rollover,order)=="canal_material_rollover_inputs"&&
-         rollover.canalWork->materialRequests.empty()&&rollover.process.wildlifeCounter==30&&
-         rollover.buildingContext->monumentRegistry->front().stage==1,
+    need(originalCombinedAfterFigures(*rollover,order)=="canal_material_rollover_inputs"&&
+         rollover->canalWork->materialRequests.empty()&&rollover->process.wildlifeCounter==30&&
+         rollover->buildingContext->monumentRegistry->front().stage==1,
          "a missing material plan keeps the previous stage and the due timer");
-    rollover.canalWork->phaseTwoPlan=true;
-    need(originalCombinedAfterFigures(rollover,order).empty()&&
-         rollover.canalWork->materialRequests.size()==4&&
-         rollover.buildingContext->monumentRegistry->front().stage==2&&rollover.process.wildlifeCounter==0,
+    rollover->canalWork->phaseTwoPlan=true;
+    need(originalCombinedAfterFigures(*rollover,order).empty()&&
+         rollover->canalWork->materialRequests.size()==4&&
+         rollover->buildingContext->monumentRegistry->front().stage==2&&rollover->process.wildlifeCounter==0,
          "the installed [2,3) row begins when all sections finish the labor interval");
     auto labor=canalMaterialCity(0,balances,true);
-    need(originalCombinedCanalMaterialBoundary(labor,*labor.buildingContext->monumentRegistry).empty(),
+    need(originalCombinedCanalMaterialBoundary(*labor,*labor->buildingContext->monumentRegistry).empty(),
          "the phase-zero worker scans are not intercepted by the material boundary");
     // Synthetic state: no original save has yet reached this stage.
-    auto finished=canalMaterialCity(2,balances,true);finished.canalWork->phaseTwoPlan=true;
-    finished.buildingContext->statistics.emplace();finished.buildingContext->statistics->religionBonusEnabled=false;
-    finished.buildingContext->statistics->religionBonus=0;
-    for(auto& row:*finished.buildingContext->monumentRegistry){row.phase=3;
-        auto& part=finished.figures.buildings->at(row.slot);part.canalConstruction->phase=3;
+    auto finished=canalMaterialCity(2,balances,true);finished->canalWork->phaseTwoPlan=true;
+    finished->buildingContext->statistics.emplace();finished->buildingContext->statistics->religionBonusEnabled=false;
+    finished->buildingContext->statistics->religionBonus=0;
+    for(auto& row:*finished->buildingContext->monumentRegistry){row.phase=3;
+        auto& part=finished->figures.buildings->at(row.slot);part.canalConstruction->phase=3;
         part.canalConstruction->materialBalance=0;part.canalConstruction->remainingResetFieldsZero=true;part.canalPartWorker=0;
-        finished.postFigureRegistry[row.slot].type0x14=83;}
-    auto blocked=finished;blocked.canalWork->travelJobs.emplace(9,1);
+        finished->postFigureRegistry[row.slot].type0x14=83;}
+    auto blocked=*finished;blocked.canalWork->travelJobs.emplace(9,1);
     need(!originalCombinedCanalMaterialStageComplete(blocked)&&
          blocked.buildingContext->monumentRegistry->front().stage==2,
          "a live process queue prevents the material rollover");
-    need(originalCombinedAfterFigures(finished,order).empty()&&
-         finished.buildingContext->monumentRegistry->front().stage==3,
+    need(originalCombinedAfterFigures(*finished,order).empty()&&
+         finished->buildingContext->monumentRegistry->front().stage==3,
          "the due pass advances the completed installed material row once");
-    auto& work=*finished.canalWork;work.phaseThreePlan=work.phaseFourPlan=true;
+    auto& work=*finished->canalWork;work.phaseThreePlan=work.phaseFourPlan=true;
     work.completedImageBase=(6u<<14)|100u;work.roadParts=std::vector<uint8_t>(33,0);work.roadParts->at(1)=1;
-    auto& ground=*finished.buildingContext;ground.resourceGrowth.emplace();auto& surface=ground.resourceGrowth->surface;
+    auto& ground=*finished->buildingContext;ground.resourceGrowth.emplace();auto& surface=ground.resourceGrowth->surface;
     surface.image.assign(51984,55);surface.draw.assign(51984,0);surface.subTile.assign(51984,0xa0);
     surface.terrain.assign(51984,0);ground.resourceGrowth->owners.assign(51984,0);
     ground.terrain=std::vector<uint32_t>(51984,0);ground.terrainOwners=std::vector<uint16_t>(51984,0);
-    ground.movement.emplace().cells.assign(51984,0);finished.figures.passability.emplace().cells.assign(51984,0);
-    ground.movement->fullMovementMasks=true;finished.figures.passability->fullMovementMasks=true;
-    finished.figures.cropBase=0;finished.figures.activeSide=228;finished.figures.terrain.assign(51984,0);
-    finished.figures.buildingOwners.assign(51984,0);finished.figures.movementMasks.assign(51984,0);
-    finished.rebuiltMovementTerrain=std::vector<uint32_t>(51984,0);
+    ground.movement.emplace().cells.assign(51984,0);finished->figures.passability.emplace().cells.assign(51984,0);
+    ground.movement->fullMovementMasks=true;finished->figures.passability->fullMovementMasks=true;
+    finished->figures.cropBase=0;finished->figures.activeSide=228;finished->figures.terrain.assign(51984,0);
+    finished->figures.buildingOwners.assign(51984,0);finished->figures.movementMasks.assign(51984,0);
+    finished->rebuiltMovementTerrain=std::vector<uint32_t>(51984,0);
     for(size_t i=0;i<33;++i){const auto slot=i+1;OriginalBuildingFootprint building;
         building.slot=slot;building.type=83;building.x=uint16_t(i*4);building.y=0;building.size=4;
         OriginalBuildingUpdateInputs input;input.alive=1;input.identity=slot;input.model=int16_t(i);
-        finished.buildings.emplace(slot,OriginalCombinedBuilding{{building,input,std::nullopt},
+        finished->buildings.emplace(slot,OriginalCombinedBuilding{{building,input,std::nullopt},
             OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)});
         for(unsigned y=0;y<4;++y)for(unsigned x=0;x<4;++x){const size_t at=i*4+x+y*228;
-            surface.terrain[at]=ground.terrain->at(at)=finished.figures.terrain[at]=finished.rebuiltMovementTerrain->at(at)=0x10000088u;
-            ground.terrainOwners->at(at)=finished.figures.buildingOwners[at]=ground.resourceGrowth->owners[at]=uint16_t(slot);}}
+            surface.terrain[at]=ground.terrain->at(at)=finished->figures.terrain[at]=finished->rebuiltMovementTerrain->at(at)=0x10000088u;
+            ground.terrainOwners->at(at)=finished->figures.buildingOwners[at]=ground.resourceGrowth->owners[at]=uint16_t(slot);}}
     work.phaseOnePlan=work.containersBound=true;
-    need(originalCombinedTrackedCanal(finished)==1,"a month end between material rollover and automatic work recognizes the stage-three registry");
-    auto rejected=finished;rejected.canalWork->roadParts.reset();
+    need(originalCombinedTrackedCanal(*finished)==1,"a month end between material rollover and automatic work recognizes the stage-three registry");
+    auto rejected=*finished;rejected.canalWork->roadParts.reset();
     need(!originalCombinedCanalAutomatic(rejected)&&rejected.buildingContext->monumentRegistry->front().phase==3&&
          rejected.buildingContext->resourceGrowth->surface.image[0]==55,
          "missing installed road inputs roll back the complete automatic batch");
@@ -221,26 +222,26 @@ void canalMaterialRequestTest(){
          rejected.process.wildlifeCounter==50&&rejected.buildingContext->monumentRegistry->front().phase==3&&
          rejected.buildingContext->resourceGrowth->surface.image[0]==55,
          "the normal due pass refuses missing redraw inputs before publishing any batch writes");
-    finished.process.wildlifeCounter=50;
-    need(originalCombinedAfterFigures(finished,order).empty()&&
-         finished.buildingContext->monumentRegistry->front().stage==3&&
-         finished.buildingContext->monumentRegistry->back().phase==4&&
-         finished.figures.buildings->at(33).canalConstruction->phase==4&&
-         finished.buildingContext->resourceGrowth->surface.image[0]==((6u<<14)|101u)&&
-         finished.figures.movementMasks[4+2]==4&&finished.figures.movementMasks[4]==0x20,
+    finished->process.wildlifeCounter=50;
+    need(originalCombinedAfterFigures(*finished,order).empty()&&
+         finished->buildingContext->monumentRegistry->front().stage==3&&
+         finished->buildingContext->monumentRegistry->back().phase==4&&
+         finished->figures.buildings->at(33).canalConstruction->phase==4&&
+         finished->buildingContext->resourceGrowth->surface.image[0]==((6u<<14)|101u)&&
+         finished->figures.movementMasks[4+2]==4&&finished->figures.movementMasks[4]==0x20,
          "the due automatic batch sets all 33 phases before stamping their installed road strips");
-    finished.process.wildlifeCounter=50;
-    need(originalCombinedAfterFigures(finished,order).empty()&&finished.buildingContext->monumentRegistry->front().stage==4,
+    finished->process.wildlifeCounter=50;
+    need(originalCombinedAfterFigures(*finished,order).empty()&&finished->buildingContext->monumentRegistry->front().stage==4,
          "the next due scan accepts the completed phase-three plan");
-    const auto completeImage=finished.buildingContext->resourceGrowth->surface.image;
-    finished.process.wildlifeCounter=50;
-    need(originalCombinedAfterFigures(finished,order).empty()&&finished.buildingContext->monumentRegistry->front().stage==4&&
-         finished.buildingContext->monumentRegistry->front().phase==4&&
-         finished.buildingContext->resourceGrowth->surface.image==completeImage,
+    const auto completeImage=finished->buildingContext->resourceGrowth->surface.image;
+    finished->process.wildlifeCounter=50;
+    need(originalCombinedAfterFigures(*finished,order).empty()&&finished->buildingContext->monumentRegistry->front().stage==4&&
+         finished->buildingContext->monumentRegistry->front().phase==4&&
+         finished->buildingContext->resourceGrowth->surface.image==completeImage,
          "the phase-four automatic row redraws without advancing to phase five");
 }
 void canalMasonDispatchTest(){
-    auto state=std::make_unique<OriginalCombinedState>(canalMaterialCity(2,{399,400},true));
+    auto state=canalMaterialCity(2,{399,400},true);
     auto& city=*state;auto& work=*city.canalWork;work.containersBound=true;
     auto& c=*city.buildingContext;auto& f=city.figures;
     c.cropBase=10000;c.scenarioFigurePlacementCheck=false;c.freshFigureHeapZero=true;
@@ -405,7 +406,7 @@ void canalMaterialBoundaryTest(){
          "a completed part leaves the +30 and +40 queues and stops before the unported worker stage");
 }
 void canalMaterialMasonOrderTest(){
-    auto state=std::make_unique<OriginalCombinedState>(canalMaterialCity(2,{0,400},true));
+    auto state=canalMaterialCity(2,{0,400},true);
     auto& city=*state;auto& work=*city.canalWork;work.containersBound=true;
     auto& c=*city.buildingContext;auto& f=city.figures;
     c.cropBase=10000;c.scenarioFigurePlacementCheck=false;c.freshFigureHeapZero=true;

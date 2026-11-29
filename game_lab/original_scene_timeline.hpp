@@ -2483,7 +2483,10 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
     if(!materialBlocker.empty())return materialBlocker;
     if(materialCity&&city.postFigureResult->status==OriginalPostFigurePassStatus::Ok){
         city.figures=std::move(materialCity->figures);
-        city.buildings=std::move(materialCity->buildings);
+        // Dispatch changes existing guilds and warehouses. Publish their
+        // values in place so callers can retain references to building slots.
+        for(auto& [slot,building]:materialCity->buildings)
+            city.buildings.at(slot)=std::move(building);
         city.canalWork=std::move(materialCity->canalWork);
         city.buildingContext=std::move(materialCity->buildingContext);
     }
