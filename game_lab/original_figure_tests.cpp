@@ -3094,6 +3094,15 @@ void authored(){
             quarry.buildings->at(7).type=41;
             need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).status==OriginalFigureUpdateStatus::SegmentService,
                  "an unknown industrial owner cannot use the quarry cart service chain");
+            quarry.buildings->at(7).type=161;quarry.buildings->at(7).alive=3;
+            quarry.buildings->at(7).serviceCount=301;
+            need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).state.has_value()&&
+                 quarry.buildings->at(7).serviceCount==300,
+                 "goods cart calls the ordinary service virtual after its quarry slot becomes a ruin");
+            quarry.buildings->at(7).alive=0;quarry.buildings->at(7).serviceCount=301;
+            need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).status==OriginalFigureUpdateStatus::SegmentService&&
+                 quarry.buildings->at(7).serviceCount==301,
+                 "unverified ruin lifecycle refuses without publishing service changes");
         }
         auto goods=one;goods.type=19;goods.slot=4;goods.action=7;goods.subtype=10;goods.amount=401;goods.frame=9;goods.progress=5;
         auto cart=one;cart.slot=5;cart.type=20;cart.action=6;cart.leaderLink=4;cart.progress=6;cart.priorProgress=6;cart.homeX=-1;

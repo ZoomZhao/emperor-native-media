@@ -1065,6 +1065,10 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                 if(owner==context->buildings->end()||(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&owner->second.type!=0x35&&
                     owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)&&
                     !(f.type==82&&owner->second.type==0xeb)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))&&
+                    // 7B65E4+28/+2C=429DF0/42A210: a cart whose
+                    // owner slot became an alive-3 ruin still invokes the
+                    // zero-return callback and applies the same signed cap.
+                    !(f.type==19&&owner->second.type==161&&owner->second.alive==3)&&
                     !(f.type==19&&f.subtype==20&&owner->second.type==54&&(f.action==19||f.action==13))))
                     return {OriginalFigureUpdateStatus::SegmentService,{}};
                 if(owner->second.serviceCount>300)owner->second.serviceCount=300;}
