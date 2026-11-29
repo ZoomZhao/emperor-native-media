@@ -1185,7 +1185,7 @@ inline std::optional<size_t> originalCanalActiveRetiredJob(const OriginalCombine
             for(const auto& [slot,figure]:city.figures.figures)if(figure.alive==1 && figure.type==10 && figure.owner==active.owner){
                 ++live;if(!linkedSlots.count(slot))++unlinked;
             }
-            if(valid && replacement && unlinked==1 && int(live)==camp->second.state.inputs.supplierStatus.value_or(-1) &&
+            if(valid && replacement && unlinked>0 && int(live)==camp->second.state.inputs.supplierStatus.value_or(-1) &&
                (active.action!=15 || originalCombinedCanalRoot(city,*replacement)==size_t(active.delivery)))return replacement;
         }
     }

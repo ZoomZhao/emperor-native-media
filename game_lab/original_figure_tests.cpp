@@ -747,6 +747,16 @@ void combinedAuthored(){
         unsupported.figures.services->routeOwners[1]=9;
         need(!originalCombinedCanalWaiting(unsupported,*uc.monumentRegistry),
              "the displaced worker must retain ownership of its part route");
+        unsupported.figures.services->routeOwners[1]=10;
+        auto multiple=std::make_unique<OriginalCombinedState>(unsupported);auto& many=*multiple;
+        auto newcomer=many.figures.figures.at(12);newcomer.slot=13;newcomer.action=12;newcomer.delivery=1;newcomer.route=3;
+        many.figures.services->routeOwners[3]=13;many.figures.figures[13]=newcomer;many.canalWork->assignedJobs[1]=13;
+        many.buildings.at(7).state.inputs.supplierStatus=3;many.buildings.at(7).state.inputs.primaryFigure=13;
+        need(originalCombinedCanalWaiting(many,*many.buildingContext->monumentRegistry),
+             "each displaced worker retains a separately validated part beside a new traveler");
+        many.figures.buildings->at(6).canalPartWorker=10;
+        need(!originalCombinedCanalWaiting(many,*many.buildingContext->monumentRegistry),
+             "each displaced construction claim must still identify its own worker");
         assigned.owner=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the unlinked return must still belong to the same camp");
         site.figures.figures.erase(10);assigned.owner=3;campInputs.primaryFigure=0;
