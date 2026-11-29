@@ -176,7 +176,11 @@ DecodedImage renderOriginalMapValues(const OriginalMapTerrain& grid,const std::v
 }
 std::optional<OriginalMapPoint> projectOriginalMapCell(const OriginalMapTerrain& grid,const OriginalMapCamera& camera,
                                                      uint32_t activeX,uint32_t activeY) {
-    const auto analysis=analyzeOriginalMap(grid);size_t count=0;
+    return projectOriginalMapCell(analyzeOriginalMap(grid),camera,activeX,activeY);
+}
+std::optional<OriginalMapPoint> projectOriginalMapCell(const OriginalMapAnalysis& analysis,const OriginalMapCamera& camera,
+                                                     uint32_t activeX,uint32_t activeY) {
+    size_t count=0;
     if(!validCamera(camera,analysis,count)||activeX>=analysis.cropSide||activeY>=analysis.cropSide)return std::nullopt;
     return projected(camera,activeX,activeY);
 }

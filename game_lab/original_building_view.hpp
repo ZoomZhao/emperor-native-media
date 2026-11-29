@@ -24,6 +24,7 @@ inline OriginalBuildingView renderOriginalBuildingFootprints(const OriginalMapTe
     const std::vector<OriginalBuildingMarker>& markers={}){
     OriginalBuildingView result;if(footprints.size()>4000||markers.size()>4000)return result;
     result.image=renderOriginalMapSpatialFlags(terrain,camera,bit);if(!result.image.valid())return result;
+    const auto crop=analyzeOriginalMap(terrain);
     auto line=[&](int x0,int y0,int x1,int y1){
         bool visible=false;const int dx=std::abs(x1-x0),sx=x0<x1?1:-1,dy=-std::abs(y1-y0),sy=y0<y1?1:-1;int error=dx+dy;
         while(true){if(x0>=0&&y0>=0&&x0<int(camera.width)&&y0<int(camera.height)){auto& pixel=result.image.pixelsBGRA[size_t(y0)*camera.width+size_t(x0)];if(pixel!=0xffffb000u){pixel=0xffffb000u;++result.outlinePixels;}visible=true;}if(x0==x1&&y0==y1)break;const int e2=2*error;if(e2>=dy){error+=dy;x0+=sx;}if(e2<=dx){error+=dx;y0+=sy;}}
@@ -31,7 +32,7 @@ inline OriginalBuildingView renderOriginalBuildingFootprints(const OriginalMapTe
     };
     for(const auto& f:footprints){
         if(!validOriginalBuildingFootprint(terrain,f)){++result.rejected;continue;}
-        const auto origin=projectOriginalMapCell(terrain,camera,f.x,f.y);if(!origin){++result.rejected;continue;}++result.valid;
+        const auto origin=projectOriginalMapCell(crop,camera,f.x,f.y);if(!origin){++result.rejected;continue;}++result.valid;
         // Grid-square boundaries under the existing40/20 centre basis.
         const double scale=camera.scale,w=originalFootprintWidth(f),h=originalFootprintHeight(f);
         const double px[]={origin->x,origin->x+40*w*scale,origin->x+40*(w-h)*scale,origin->x-40*h*scale};
@@ -41,7 +42,7 @@ inline OriginalBuildingView renderOriginalBuildingFootprints(const OriginalMapTe
     // A cross denotes only the saved common-record coordinate, never a guessed
     // entertainment-square footprint. Marker size is an authored UI choice.
     for(const auto& marker:markers){
-        const auto p=projectOriginalMapCell(terrain,camera,marker.x,marker.y);if(!p)continue;
+        const auto p=projectOriginalMapCell(crop,camera,marker.x,marker.y);if(!p)continue;
         const int x=int(std::floor(p->x+.5)),y=int(std::floor(p->y+.5)),r=4*int(camera.scale);
         line(x-r,y,x+r,y);line(x,y-r,x,y+r);
     }
