@@ -419,7 +419,11 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
         const bool loadMonument=(f.type==83||f.type==94)&&(b.state.inputs.alive==1||b.state.inputs.alive==3);
         // Pending smelters and inspector towers share load method +84,
         // 51CE50, which calls 426DF0 to refresh the road and activate them.
-        const bool loadRoad=loadMonument || ((f.type==40 || f.type==124) && b.state.inputs.alive==3);
+        // Warehouse54 directly dispatches 426DF0 at +84. Unlike the
+        // 51CE50 tower/smelter wrapper it returns the road result; 426DF0
+        // itself does not promote its alive byte.
+        const bool loadWarehouse=f.type==54 && b.state.inputs.alive==3;
+        const bool loadRoad=loadMonument || loadWarehouse || ((f.type==40 || f.type==124) && b.state.inputs.alive==3);
         if(loadRoad&&!roads)return false;
         c.buildings->emplace(e.first,f);
         if(b.state.production)c.productionInputs->emplace(e.first,*b.state.production);
@@ -450,8 +454,9 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
                 const auto found=city.figures.buildings->find(e.first);
                 if(found==city.figures.buildings->end())return false;
                 auto& input=b.state.inputs;auto& link=found->second;
-                // 4271A4 writes state one after road preparation on ordinary SAV loads.
-                link.alive=input.alive=1;
+                // 4271A4 writes state one for the previously bound load
+                // paths. 426DF0 leaves the warehouse state untouched.
+                if(!loadWarehouse)link.alive=input.alive=1;
                 link.roadDistance=input.distance=originalBuildingSignedWord(access->distance);
                 link.roadX=input.roadX=access->x;link.roadY=input.roadY=access->y;
                 if(access->selected){
