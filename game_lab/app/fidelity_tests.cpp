@@ -493,7 +493,7 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
                 if(partnerNotices&&choice.label=="ok"&&choice.message==224&&choice.record==0){--partnerNotices;continue;}
                 // HYPOTHESIS(dialog-ok-no-state-effect): the observed notices
                 // only dismiss UI; verify their callbacks and event state.
-                if(choice.label=="ok"&&choice.message==220&&choice.record==0){playback.acknowledgeFireNotice();continue;}
+                if(choice.label=="ok"&&choice.message==220){if(choice.record==0)playback.acknowledgeFireNotice();continue;}
                 if(choice.label=="ok"&&choice.message==224)continue;
                 if(choice.eventType=="GIFT"&&choice.record==0&&
                    ((choice.label=="permit-emissary"&&choice.message==224&&choice.eventState==4&&playback.replayCashGift(choice.event,true))||

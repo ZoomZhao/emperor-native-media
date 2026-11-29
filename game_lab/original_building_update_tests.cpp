@@ -1507,6 +1507,11 @@ void authored(){
     const auto ignited=originalBuildingStateAfterUpdates(riskBuilding,positiveRisk,1);
     need(ignited.state&&ignited.state->inputs.damageRisk==0&&ignited.state->inputs.fireRisk==0&&ignited.state->inputs.distance==0&&ignited.state->inputs.burning==6&&ignited.state->inputs.workers==0&&ignited.state->inputs.fireproof==1,"ignition counter threshold calls42A700 and initializes burning from saved direction low bits");
     need(ignited.context&&ignited.context->notificationEffects==std::vector<unsigned>{220}&&ignited.context->disasters->fireNotices==1,"risk-triggered ignition queues the fire notice");
+    auto fireNoticeHeap=std::make_unique<OriginalBuildingUpdateContext>(*ignited.context);auto& fireNoticeState=*fireNoticeHeap;
+    originalBuildingQueueFireNotice(fireNoticeState);
+    need(fireNoticeState.disasters->fireNotices==1&&fireNoticeState.disasters->fireNoticeCooldown==12&&fireNoticeState.notificationEffects==std::vector<unsigned>({220,220}),"a second fire is recorded without repeating the cooldown-gated popup");
+    fireNoticeState.disasters->fireNoticeCooldown=0;originalBuildingQueueFireNotice(fireNoticeState);
+    need(fireNoticeState.disasters->fireNotices==2&&fireNoticeState.disasters->fireNoticeCooldown==12,"fire popups become eligible after the countdown expires");
     need(ignited.context->createdFigureRecords.size()==1&&ignited.context->createdFigureRecords[0].slot==19&&ignited.context->createdFigureRecords[0].type==2&&ignited.context->createdFigureRecords[0].delivery==7&&ignited.context->createdFigureRecords[0].subtype==33&&ignited.context->createdFigureRecords[0].speed==1&&ignited.context->disasters->figureEffects[0].animation==1,"ignition publishes finalized type2 figure and separate16C animation without speech or CRT draws");
     {auto shared=std::make_unique<OriginalBuildingUpdateContext>(positiveRisk);auto& debris=shared->figures->at(18);
         debris.slot=18;debris.alive=1;debris.type=1;debris.effectKind=0;debris.cell=0;
