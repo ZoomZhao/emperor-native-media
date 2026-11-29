@@ -1152,6 +1152,29 @@ void combinedAuthored(){
         need(chain.state&&chain.state->action==6&&chain.state->counter==30&&chain.state->leaderLink==3&&
              chain.linkedWrites.at(7).action==6&&chain.linkedWrites.at(6).action==8&&chain.allocationCount==2,
              "quarry bulk carrier initializes two attached carts before its caller selects action18");}
+    {auto quarryCarts=carts;quarryCarts.buildings->at(8).type=36;quarryCarts.freeSlots={7,6,5};
+        quarryCarts.terrain.assign(51984,0);quarryCarts.quarryRoadDistance.assign(51984,255);
+        auto worker=supplier;worker.slot=3;worker.type=42;worker.owner=8;worker.alive=1;worker.x=worker.y=0;worker.cell=10000;worker.next=0;
+        quarryCarts.figures[3]=worker;quarryCarts.cellHeads[10000]=3;
+        need(originalFigureQuarryCreateCart(worker,quarryCarts,producerRefs)&&quarryCarts.figures.at(7).action==18&&
+             quarryCarts.figures.at(7).amount==800&&quarryCarts.figures.at(7).leaderLink==3&&
+             quarryCarts.figures.at(6).leaderLink==7&&quarryCarts.figures.at(5).leaderLink==6&&
+             quarryCarts.quarryRoadDistance[10000]==100&&quarryCarts.quarryExtractions&&quarryCarts.quarryExtractions->size()==1,
+             "quarry completion initializes the 800-unit carrier and both attached carts");}
+    {auto world=std::make_unique<OriginalCombinedState>();world->buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& growth=world->buildingContext->resourceGrowth.emplace();
+        auto& s=growth.surface;const size_t n=51984,center=72*229+40*228+40;
+        s.terrain.assign(n,0);s.image.assign(n,0);s.draw.assign(n,0x12);s.subTile.assign(n,0xab);
+        s.feature.assign(n,0);s.randomByte.assign(n,0);s.gF05160.assign(n,0);s.gEAC3F0.assign(n,0);
+        s.roadDistance.assign(n,255);s.fertility.assign(n,0);s.gBEBF3A.assign(n,0);s.gBF8A4A.assign(n,0);
+        for(int dy=-5;dy<=5;++dy)for(int dx=-5;dx<=5;++dx)s.terrain[size_t(int64_t(center)+228*dy+dx)]=0x20000;
+        OriginalFigureUpdateContext after;after.activeSide=84;after.quarryExtractions=std::make_shared<std::vector<std::pair<int16_t,int16_t>>>();
+        after.quarryExtractions->emplace_back(40,40);
+        need(!originalCombinedQuarryRedraw(*world,after)&&s.roadDistance[center]==255&&world->quarryRedraws==0,
+             "unbound quarry art refuses before publishing the scene");
+        growth.imageBases={{0x603,1000},{0x622,2000},{0x626,3000},{0x628,4000}};
+        need(originalCombinedQuarryRedraw(*world,after)&&growth.surface.roadDistance[center]==100&&
+             growth.surface.image[center]==3037&&growth.surface.draw[center]==0x52&&world->quarryRedraws==1,
+             "quarry extraction publishes its selected ground cells into the city scene");}
     auto noIndustry=carts;noIndustry.services->directions.assign(500000,0);noIndustry.goods=normal.goods;noIndustry.crops.emplace();noIndustry.roadNetworks.assign(51984,1);
     noIndustry.passability.emplace();noIndustry.passability->fullMovementMasks=true;noIndustry.passability->cells.assign(51984,4);
     OriginalFigureBuildingLink storage;storage.type=54;storage.alive=storage.roadAccess=1;storage.roadDistance=1;storage.workers=1;

@@ -139,6 +139,7 @@ struct OriginalFigureFirstUpdate {
     std::vector<OriginalInspectionVisit> inspectionVisits;
     std::optional<OriginalFigureGoodsServices> goods;
     std::shared_ptr<std::vector<std::pair<uint8_t,uint32_t>>> harvestProductionDelta;
+    std::shared_ptr<std::vector<std::pair<int16_t,int16_t>>> quarryExtractions;
     std::optional<OriginalFigureTradeBridge> tradeBridge;
     std::optional<std::vector<size_t>> freeSlots;
     std::optional<uint32_t> crtRandom;
@@ -311,6 +312,7 @@ struct OriginalFigureUpdateFields {
     std::optional<OriginalFigureCropServices> crops;
     std::vector<uint8_t> elevation;
     std::vector<uint8_t> quarryRoadDistance; // E92DD0, live stone-source input.
+    std::shared_ptr<std::vector<std::pair<int16_t,int16_t>>> quarryExtractions; // committed after ordered pass.
     bool stoneArrivalDestinationHypothesis=false; // strict callers may retain the arrival refusal.
     std::vector<uint16_t> buildingOwners;
     std::vector<uint8_t> feature;
@@ -1461,6 +1463,7 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
     out.inspectorMaximum=after.inspectorMaximum;out.inspectionVisits=after.inspectionVisits;
     out.goods=after.goods;
     out.harvestProductionDelta=after.harvestProductionDelta;
+    out.quarryExtractions=after.quarryExtractions;
     out.tradeBridge=after.tradeBridge;
     out.freeSlots=after.freeSlots;out.crtRandom=after.crtRandom;out.crtRandomCalls=after.crtRandomCalls;
     out.allocatedSlots=after.allocatedSlots;out.highestLiveSlot=after.highestLiveSlot;
@@ -1476,7 +1479,7 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
 // Equivalent publication when the update changed only its own figure.
 inline void originalFigurePublishUnchanged(OriginalFigureFirstUpdate& out,const OriginalFigure& f,const OriginalFigureUpdateContext& c){
     out.watchMaximum=c.watchMaximum;out.inspectorMaximum=c.inspectorMaximum;out.inspectionVisits=c.inspectionVisits;
-    out.goods=c.goods;out.harvestProductionDelta=c.harvestProductionDelta;out.tradeBridge=c.tradeBridge;out.freeSlots=c.freeSlots;out.crtRandom=c.crtRandom;out.crtRandomCalls=c.crtRandomCalls;
+    out.goods=c.goods;out.harvestProductionDelta=c.harvestProductionDelta;out.quarryExtractions=c.quarryExtractions;out.tradeBridge=c.tradeBridge;out.freeSlots=c.freeSlots;out.crtRandom=c.crtRandom;out.crtRandomCalls=c.crtRandomCalls;
     out.allocatedSlots=c.allocatedSlots;out.highestLiveSlot=c.highestLiveSlot;out.allocationEvents=c.allocationEvents;
     out.allocationCount=c.allocationCount;out.buildingAllocationCount=c.buildingAllocationCount;out.speechCounters=c.speechCounters;
     out.marketClockCursor=c.marketClockCursor;
@@ -2355,6 +2358,42 @@ inline std::optional<std::pair<int16_t,int16_t>> originalFigureStoneSource(
             const size_t next=size_t(n);if(!seen[next]&&(movement.cells[next]&0xb1d)){seen[next]=1;queue.push_back(next);}}}
     return std::nullopt;
 }
+// 4D4496 allocates a bulk cart, invokes its updater once, then attaches it
+// to the quarryman as action18. All effects remain in the figure candidate.
+inline bool originalFigureQuarryCreateCart(OriginalFigure& worker,OriginalFigureUpdateContext& c,
+    const std::map<uint32_t,const SG3Archive*>& archives){
+    if(!c.services||!c.services->allocationSerial||!c.speechCounters||!c.speechCounts||
+       !c.speechCounts->at(254)||!c.cropBase||c.cellHeads.size()!=51984||c.quarryRoadDistance.size()!=51984||
+       c.terrain.size()!=51984||worker.cell>=51984||c.quarryRoadDistance[worker.cell]!=255)return false;
+    size_t slot=0;for(unsigned attempt=0;attempt<6&&!c.freeSlots.empty();++attempt){const auto next=c.freeSlots.front();c.freeSlots.erase(c.freeSlots.begin());
+        if(attempt==5)break;if(next&&next<2000&&!c.figures.at(next).alive){slot=next;break;}}
+    if(!slot)return false; // Allocator exhaustion has a separate original continuation.
+    OriginalFigure cart;cart.slot=slot;cart.type=19;cart.alive=1;cart.progress=20;cart.direction=4;
+    cart.x=cart.priorX=cart.homeX=cart.destinationX=worker.x;cart.y=cart.priorY=cart.homeY=cart.destinationY=worker.y;cart.cell=worker.cell;
+    cart.subX=originalFigureWord(20*worker.x);cart.subY=originalFigureWord(20*worker.y);
+    cart.allocationSerial=uint16_t((*c.services->allocationSerial)++);cart.allocationPhase=cart.allocationPhaseCopy=uint8_t(originalFigureRandomNext(*c.services)&3);
+    auto& speech=c.speechCounters->at(254);const uint32_t next=uint32_t(speech)+1u;speech=next>INT32_MAX?int32_t(int64_t(next)-4294967296LL):int32_t(next);
+    cart.action=17;cart.subtype=20;cart.owner=worker.owner;cart.leaderLink=int16_t(worker.slot);cart.amount=800;
+    c.figures.at(slot)=cart;c.primaryImageInputs.erase(slot);auto& head=c.cellHeads[worker.cell];
+    if(!head)head=uint16_t(slot);else{size_t tail=head;std::set<size_t> seen;
+        while(c.figures.at(tail).next){if(!seen.insert(tail).second)return false;tail=c.figures.at(tail).next;}
+        c.figures.at(tail).next=uint16_t(slot);if(tail==worker.slot)worker.next=uint16_t(slot);}
+    c.figures.at(worker.slot)=worker;c.allocatedSlots.insert(slot);c.allocationEvents.push_back({slot,cart.allocationSerial});
+    ++c.allocationCount;c.highestLiveSlot=std::max(c.highestLiveSlot,slot);
+    const auto initialized=originalGoodsFirstUpdate(cart,archives,&c,c.terrain[cart.cell]);
+    if(!initialized.state||!initialized.services||!initialized.freeSlots)return false;
+    c.figures.at(slot)=*initialized.state;for(const auto& write:initialized.linkedWrites)c.figures.at(write.first)=write.second;
+    if(initialized.cellHeads)c.cellHeads=*initialized.cellHeads;
+    c.services=initialized.services;c.buildings=initialized.buildings;c.goods=initialized.goods;
+    c.freeSlots=*initialized.freeSlots;c.crtRandom=initialized.crtRandom;c.crtRandomCalls=initialized.crtRandomCalls;
+    c.allocatedSlots=initialized.allocatedSlots;c.highestLiveSlot=initialized.highestLiveSlot;c.allocationEvents=initialized.allocationEvents;
+    c.allocationCount=initialized.allocationCount;c.buildingAllocationCount=initialized.buildingAllocationCount;
+    c.speechCounters=initialized.speechCounters;c.figures.at(slot).action=18;
+    if(!c.quarryExtractions)c.quarryExtractions=std::make_shared<std::vector<std::pair<int16_t,int16_t>>>();
+    else if(c.quarryExtractions.use_count()!=1)c.quarryExtractions=std::make_shared<std::vector<std::pair<int16_t,int16_t>>>(*c.quarryExtractions);
+    c.quarryExtractions->emplace_back(worker.x,worker.y);c.quarryRoadDistance[worker.cell]=100;
+    return true;
+}
 // 4D4010: an iron miner waits at its road for the first ten ticks.
 inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0){
@@ -2413,10 +2452,13 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
                 if(!group||group->second->animationSpriteCount<1)return out;
                 f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));}
         }else if(f.action==8){
-            if(f.counter>=2040)return out; // Cart creation and terrain update remain transactional.
+            if(f.counter>=2040){
+                if(!originalFigureQuarryCreateCart(f,local,archives))return out;
+                f.action=9;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;
+            }
             f.counter=originalFigureWord(int(f.counter)+1);
             if(f.frame==1&&!originalFigureCrtRandomNext(local)){out.status=OriginalFigureUpdateStatus::CrtRandomRequired;return out;}
-            const auto group=originalFigureImageGroup(0x4cad,archives);if(!group||group->second->animationSpriteCount<1)return out;
+            const auto group=originalFigureImageGroup(f.action==8?0x4cad:0x4cac,archives);if(!group||group->second->animationSpriteCount<1)return out;
             f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
         }else return out;
         if(!originalFigureWriteWalkingImage(f,f.action==8?0x4cad:0x4cac,archives,context->view,false,false)){
@@ -4041,6 +4083,10 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                         if(context->captureInspectionVisits)context->inspectionVisits=result.inspectionVisits;
                         if(result.goods)context->goods=result.goods;
                         context->harvestProductionDelta=result.harvestProductionDelta;
+                        context->quarryExtractions=result.quarryExtractions;
+                        if(context->quarryExtractions&&context->cropBase&&context->quarryRoadDistance.size()==51984)
+                            for(const auto& [x,y]:*context->quarryExtractions){const int64_t cell=int64_t(*context->cropBase)+x+228LL*y;
+                                if(cell>=0&&cell<51984)context->quarryRoadDistance[size_t(cell)]=100;}
                         if(result.tradeBridge)context->tradeBridge=result.tradeBridge;
                         if(result.roadblockGate)context->roadblockGate=result.roadblockGate;
                         if(result.freeSlots){context->freeSlots=*result.freeSlots;context->crtRandom=result.crtRandom;context->crtRandomCalls=result.crtRandomCalls;

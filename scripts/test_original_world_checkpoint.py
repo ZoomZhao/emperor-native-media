@@ -26,7 +26,7 @@ UNCOVERED = {
     'OriginalFigureBuildingLink::CropDelivery': 'progress monthly harvestYield',
     'OriginalBuildingFormation': 'animalCenter',
     'OriginalBuildingUpdateContext::DisasterServices': 'fireNotices fireNoticeCooldown destroyedSlotUnreservedHypothesis',
-    'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork',
+    'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork quarryRedraws',
     'OriginalFigureBuildingLink': (
         'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction canalCampWorkers'),
     'OriginalFigureStoragePolicy': 'tradeCursor',
@@ -35,7 +35,7 @@ UNCOVERED = {
         'traderScenarioNetworkMode harvestProductionDelta house6RoadVirtualHypothesis '
         'flameSpeed3EligibleHypothesis animalRegistry traderExportLimitHypothesis '
         'stationPartialReturnHypothesis stallParents marketClockReads marketClockCursor '
-        'marketClockSample routeTerrainClasses quarryRoadDistance stoneArrivalDestinationHypothesis canalWaitingParts canalAssignedJobs canalJobRoads canalCompletionRoots '
+        'marketClockSample routeTerrainClasses quarryRoadDistance quarryExtractions stoneArrivalDestinationHypothesis canalWaitingParts canalAssignedJobs canalJobRoads canalCompletionRoots '
         'effectViewportCenter effectViewportRequired'),
     'OriginalBuildingUpdateInputs': 'serialLowWord sentimentFoodDelay sentimentBuildingWeight',
     # Accounting::Buckets is a single omitted optional containing all of these
