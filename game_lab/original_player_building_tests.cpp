@@ -53,5 +53,16 @@ int main(){
     const auto serialBefore=three.resourceGrowth->surface.image;
     need(!originalPlayerBuildingDryFootprint(three,1,1,14,801,3)&&three.resourceGrowth->surface.image==serialBefore,
          "overlapping three-cell footprint refuses atomically");
-    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":6,\"identity_checks\":1,\"placement_weight_checks\":4}\n";
+    auto camp=untouched;
+    const size_t farCorner=3*228+3;
+    camp.terrainOwners->at(farCorner)=7;
+    need(!originalPlayerBuildingDryFootprint(camp,0,0,8,321,4)&&camp.terrain==untouched.terrain&&
+         camp.resourceGrowth->surface.draw==untouched.resourceGrowth->surface.draw,
+         "occupied last camp cell leaves earlier cells untouched");
+    camp.terrainOwners->at(farCorner)=0;
+    need(originalPlayerBuildingDryFootprint(camp,0,0,8,321,4)&&camp.terrainOwners->at(farCorner)==8&&
+         camp.resourceGrowth->surface.draw[3*228]==0x58&&camp.resourceGrowth->surface.draw[farCorner]==27&&
+         camp.resourceGrowth->surface.subTile[farCorner]==0x23&&camp.terrainOwners->at(farCorner+1)==0,
+         "four-cell camp footprint writes the draw corner and preserves the neighboring cell");
+    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":8,\"identity_checks\":1,\"placement_weight_checks\":4}\n";
 }

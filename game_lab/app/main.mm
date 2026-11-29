@@ -145,6 +145,7 @@ struct CityConstructionItem {
 };
 static constexpr CityConstructionItem cityConstructionItems[] = {
     {2,"普通住宅",2,&game_lab::AppCityPlayback::placeHouse},
+    {233,"劳工营",4,&game_lab::AppCityPlayback::placeLaborersCamp},
     {124,"巡检塔",2,&game_lab::AppCityPlayback::placeInspectorTower},
     {40,"冶铁场",3,&game_lab::AppCityPlayback::placeIronworks},
     {36,"石料场",2,&game_lab::AppCityPlayback::placeStoneworks},
