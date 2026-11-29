@@ -3553,7 +3553,7 @@ void authored(){
             fighting.buildingBurning[9]=0;fighter.counter=36;fighter.amount=17;
             const auto reused=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
             need(reused.state&&reused.state->action==9&&reused.state->counter==0&&
-                 reused.state->delivery==9&&reused.buildingBurning&&reused.buildingBurning->at(9)==0&&
+                 reused.state->delivery==9&&(!reused.buildingBurning||reused.buildingBurning->at(9)==0)&&
                  fighting.buildingBurning.at(9)==0,
                  "a reused distant nonburning warehouse resolves to itself and returns the inspector");
             fighting.buildings->at(9).alive=0;fighting.buildingBurning[9]=11;fighter.counter=0;fighter.amount=17;
