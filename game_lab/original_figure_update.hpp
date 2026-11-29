@@ -866,7 +866,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     const int64_t cell=int64_t(f.cell)+dx[f.direction]+228*dy[f.direction];
     if(cell<0||cell>=51984)return OriginalFigureUpdateStatus::CellContext;
     if((f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
-         f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=45&&f.type!=47&&f.type!=76))
+         f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76))
         return OriginalFigureUpdateStatus::MovementHeight;
     auto next=f;next.priorX=f.x;next.priorY=f.y;
     next.x=originalFigureWord(int(f.x)+dx[f.direction]);next.y=originalFigureWord(int(f.y)+dy[f.direction]);
@@ -943,15 +943,16 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
             if(f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
-            else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=45&&f.type!=47&&f.type!=76)
+            else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
                 // Individually cited ordinary owner vtables:+28=429DF0,
                 // +2C=42A210 returns0;4EACD0 still caps signed+1C at300.
-                // Laborers’ Camp has the same +28/+2C pair at 7B5020.
+                // Laborers’ Camp and Ironworks have this pair at 7B5020
+                // and 7B7E24; miner42's segment service category is -1.
                 if(owner==context->buildings->end()||(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&owner->second.type!=0x35&&
-                    owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)))
+                    owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)&&!(f.type==42&&owner->second.type==40)))
                     return {OriginalFigureUpdateStatus::SegmentService,{}};
                 if(owner->second.serviceCount>300)owner->second.serviceCount=300;}
             if(!context->services)return {OriginalFigureUpdateStatus::NextDirection,{}};
@@ -2192,17 +2193,91 @@ inline std::optional<size_t> originalFigureHunterPrey(const OriginalFigure& hunt
                 distance[size_t(next)]=distance[cell]+1;queue.push_back(size_t(next));}}}
     return size_t(0);
 }
-// 4D4010: an iron miner waits at its road for the first ten ticks;
-// the following source-selection branch remains a separate boundary.
+struct OriginalIronSource {int16_t x,y,oreX,oreY;};
+// 4BC850 collects accessible neighbours in row/direction order. 5AE970
+// floods B1D in N,E,S,W order and scans the candidate list backwards at
+// each cell. A crowded or unsuccessful search retains strict refusal.
+// HYPOTHESIS(iron-source-witness): the bounded candidate list is below the
+// original pool limit; compare its selected ore against the live trace.
+template<class GetFigure>
+inline std::optional<OriginalIronSource> originalFigureIronSource(
+    const std::vector<uint32_t>& terrain,const OriginalFigurePassability& movement,const std::vector<uint8_t>& elevation,
+    unsigned side,uint32_t crop,const std::vector<uint16_t>& heads,GetFigure get,int16_t x,int16_t y){
+    if(!side||side>228||crop!=((228-side)/2)*229||terrain.size()!=51984||!movement.fullMovementMasks||
+       movement.cells.size()!=51984||elevation.size()!=51984||heads.size()!=51984||x<0||y<0||x>=int(side)||y>=int(side))return std::nullopt;
+    constexpr int around[]={-228,-227,1,229,228,227,-1,-229};
+    std::vector<int32_t> oreForApproach(51984,-1);size_t count=0;const uint32_t middle=(side-1)/2;
+    for(unsigned row=0;row<side;++row){const uint32_t inset=row<=middle?middle-row:row-middle-1;
+        const uint32_t width=2*middle+2-2*inset;
+        for(unsigned col=inset;col<inset+width;++col){const size_t ore=crop+row*228+col;const auto t=terrain[ore];
+            if((t&0x80000)||((t&0x300002)!=0x200002))continue;
+            const auto occupied=[&](size_t cell,bool onOre)->std::optional<bool>{size_t slot=heads[cell];std::set<size_t> seen;
+                while(slot){if(slot>=2000||!seen.insert(slot).second)return std::nullopt;const auto* f=get(slot);if(!f)return std::nullopt;
+                    if(f->type==42&&(onOre||f->action==8))return true;slot=f->next;}return false;};
+            const auto onOre=occupied(ore,true);if(!onOre)return std::nullopt;if(*onOre)continue;
+            bool busy=false;for(int delta:around){const int64_t cell=int64_t(ore)+delta;if(cell<0||cell>=51984)return std::nullopt;
+                const auto near=occupied(size_t(cell),false);if(!near)return std::nullopt;if(*near){busy=true;break;}}
+            if(busy)continue;
+            for(int delta:around){const int64_t cell=int64_t(ore)+delta;if(cell<0||cell>=51984)return std::nullopt;
+                const size_t at=size_t(cell);if(!(movement.cells[at]&0x1c)||heads[at]||elevation[at]!=elevation[ore])continue;
+                oreForApproach[at]=int32_t(ore);if(++count>512)return std::nullopt;}
+        }}
+    if(!count)return std::nullopt;
+    const size_t start=crop+size_t(y)*228+size_t(x);std::vector<uint8_t> seen(51984);std::vector<size_t> queue{start};seen[start]=1;
+    for(size_t h=0;h<queue.size();++h){const size_t cell=queue[h];if(oreForApproach[cell]>=0){const auto ore=size_t(oreForApproach[cell]);
+            const size_t a=cell-crop,b=ore-crop;return OriginalIronSource{int16_t(a%228),int16_t(a/228),int16_t(b%228),int16_t(b/228)};}
+        for(int d:{-228,1,228,-1}){const int64_t next=int64_t(cell)+d;if(next<0||next>=51984)return std::nullopt;
+            const size_t at=size_t(next);if(!seen[at]&&(movement.cells[at]&0xb1d)){seen[at]=1;queue.push_back(at);}}}
+    return std::nullopt;
+}
+// 4D4010: an iron miner waits at its road for the first ten ticks.
 inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigure& saved,
-    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context){
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d4010;out.status=OriginalFigureUpdateStatus::GoodsSearch;
-    if(!context||!context->buildings||saved.action!=6||saved.counter<0||saved.counter>=10)return out;
+    if(!context||!context->buildings||(saved.action!=6&&saved.action!=7&&saved.action!=8)||saved.counter<0)return out;
     const auto owner=context->buildings->find(size_t(saved.owner));
     if(owner==context->buildings->end()||owner->second.type!=40||owner->second.alive!=1)return out;
-    auto f=saved;f.movementMode=3;f.hidden=0;f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.movementMode=3;f.hidden=0;
+    if(f.action==6){f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
+    if(f.counter>10){
+        if(!context->activeSide||!context->cropBase||!context->passability)return out;
+        const auto get=[&](size_t slot)->const OriginalFigure*{const auto it=context->figures.find(slot);return it==context->figures.end()?nullptr:&it->second;};
+        const auto source=originalFigureIronSource(context->terrain,*context->passability,context->elevation,*context->activeSide,
+            *context->cropBase,context->cellHeads,get,f.x,f.y);if(!source)return out;
+        f.action=7;f.destinationX=source->x;f.destinationY=source->y;f.home=source->oreX;f.variant=source->oreY;
+        const auto group=originalFigureImageGroup(0x4c30,archives);if(!group||group->second->animationSpriteCount<1)return out;
+        f.frame=group->second->animationSpriteCount>1?1:0;
+    }}else if(f.action==8){
+        f.counter=originalFigureWord(int(f.counter)+1);if(f.counter>408)return out;
+        if(f.frame==1&&!originalFigureCrtRandomNext(local)){out.status=OriginalFigureUpdateStatus::CrtRandomRequired;return out;}
+        const auto group=originalFigureImageGroup(0x4c32,archives);if(!group||group->second->animationSpriteCount<1)return out;
+        f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
+        if(!originalFigureWriteWalkingImage(f,0x4c32,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }else{
+        const auto speed=context->modelSpeeds.find(42);if(speed==context->modelSpeeds.end())return out;
+        const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state)return out;
+        f=*moved.state;
+        if(f.direction==8){ // 4D4319: no other miner may already be working beside this deposit.
+            if(!context->activeSide||!context->cropBase||f.home<0||f.variant<0||
+               f.home>=int(*context->activeSide)||f.variant>=int(*context->activeSide)||local.cellHeads.size()!=51984)return out;
+            const size_t ore=*context->cropBase+size_t(f.variant)*228+size_t(f.home);
+            for(int d:{-228,-227,1,229,228,227,-1,-229}){const int64_t cell=int64_t(ore)+d;if(cell<0||cell>=51984)return out;
+                size_t slot=local.cellHeads[size_t(cell)];std::set<size_t> seen;
+                while(slot){if(!seen.insert(slot).second)return out;const auto other=local.figures.find(slot);if(other==local.figures.end())return out;
+                    if(other->second.type==42&&other->second.action==8)return out;slot=other->second.next;}}
+            f.action=8;f.counter=0;f.direction=originalFigureAttackDirection(f.x,f.y,f.home,f.variant);
+            const auto group=originalFigureImageGroup(0x4c32,archives);if(!group||group->second->animationSpriteCount<1)return out;
+            f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
+            if(!originalFigureWriteWalkingImage(f,0x4c32,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+            originalFigurePublishWrites(out,f,*context,local);return out;
+        }
+        if(f.direction>=8)return out; // failed route and retry remain separate boundaries
+        const auto group=originalFigureImageGroup(0x4c30,archives);if(!group||group->second->animationSpriteCount<1)return out;
+        f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
+    }
     if(!originalFigureWriteWalkingImage(f,0x4c30,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-    out.state=f;out.status=OriginalFigureUpdateStatus::Computed;return out;
+    originalFigurePublishWrites(out,f,*context,local);return out;
 }
 inline OriginalFigureFirstUpdate originalHunterFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
@@ -3530,7 +3605,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 10:return originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);
     case 11:return originalWorkerFirstUpdate(saved,archives,context,terrainFlags);
     case 40:return originalHunterFirstUpdate(saved,archives,context,terrainFlags);
-    case 42:return originalIronMinerFirstUpdate(saved,archives,context);
+    case 42:return originalIronMinerFirstUpdate(saved,archives,context,terrainFlags);
     case 54:return originalProjectileFirstUpdate(saved,archives,context);
     case 26:return originalSupplierFirstUpdate(saved,archives,context,terrainFlags);
     case 24:return originalStallSupplierFirstUpdate(saved,archives,context,terrainFlags);

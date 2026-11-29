@@ -1325,43 +1325,13 @@ inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildi
         }}
     ++c.cropDispatchCalls;return OriginalBuildingUpdateBlocker::None;
 }
-// 4AF0D0/4BC850: the miner constructor only needs the existence of a
-// reachable empty approach to an iron deposit; 4AF0D0 restores both global
-// selection coordinates after the search. HYPOTHESIS(iron-source-witness):
-// for a bounded candidate list, any reachable approach proves the boolean
-// result; compare the selected source and capacity against the live probe.
-// Unknown crowded lists retain the caller's refusal.
+// 4AF0D0 restores the caller's global coordinates after its source query.
 inline std::optional<bool> originalBuildingIronSourceReachable(const OriginalBuildingUpdateContext& c,int16_t x,int16_t y){
-    if(!c.terrain||c.terrain->size()!=51984||!c.movement||!c.movement->fullMovementMasks||c.movement->cells.size()!=51984||
-       !c.resourceGrowth||c.resourceGrowth->surface.gBEBF3A.size()!=51984||!c.cropBase||!c.activeSide||
-       !c.figures||c.figures->size()!=2000||!c.figureCellHeads||c.figureCellHeads->size()!=51984)return std::nullopt;
-    const auto rows=originalBuildingResourceRows(*c.activeSide,*c.cropBase);if(!rows)return std::nullopt;
-    const int64_t start=int64_t(*c.cropBase)+int64_t(y)*228+x;if(x<0||y<0||x>=int(*c.activeSide)||y>=int(*c.activeSide)||start<0||start>=51984)return std::nullopt;
-    constexpr int around[]={-228,-227,1,229,228,227,-1,-229};
-    std::vector<uint8_t> candidates(51984);size_t count=0;
-    for(const auto& row:*rows)for(uint32_t n=0;n<row.second;++n){const size_t ore=row.first+n;const auto t=c.terrain->at(ore);
-        if((t&0x80000)||((t&0x300002)!=0x200002))continue;
-        bool occupied=false;size_t here=c.figureCellHeads->at(ore);std::set<size_t> oreSeen;
-        while(here){if(here>=2000||!oreSeen.insert(here).second)return std::nullopt;
-            const auto& figure=c.figures->at(here);if(figure.type==42){occupied=true;break;}here=figure.next;}
-        if(occupied)continue;
-        for(int delta:around){const int64_t cell=int64_t(ore)+delta;if(cell<0||cell>=51984)return std::nullopt;
-            size_t slot=c.figureCellHeads->at(size_t(cell));std::set<size_t> seen;
-            while(slot){if(slot>=2000||!seen.insert(slot).second)return std::nullopt;const auto& f=c.figures->at(slot);
-                if(f.type==42&&f.action==8){occupied=true;break;}slot=f.next;}
-            if(occupied)break;}
-        if(occupied)continue;
-        for(int delta:around){const int64_t cell=int64_t(ore)+delta;if(cell<0||cell>=51984)return std::nullopt;
-            const size_t at=size_t(cell);if(!(c.movement->cells[at]&0x1c)||c.figureCellHeads->at(at)||
-               c.resourceGrowth->surface.gBEBF3A[at]!=c.resourceGrowth->surface.gBEBF3A[ore])continue;
-            candidates[at]=1;if(++count>512)return std::nullopt;}
-    }
-    if(!count)return std::nullopt; // negative source search remains unbound
-    std::vector<uint8_t> seen(51984);std::vector<size_t> queue{size_t(start)};seen[size_t(start)]=1;
-    for(size_t h=0;h<queue.size();++h){const size_t cell=queue[h];if(candidates[cell])return true;
-        for(int d:{-228,1,228,-1}){const int64_t next=int64_t(cell)+d;if(next<0||next>=51984)return std::nullopt;
-            const size_t at=size_t(next);if(!seen[at]&&(c.movement->cells[at]&0xb1d)){seen[at]=1;queue.push_back(at);}}}
-    return std::nullopt;
+    if(!c.terrain||!c.movement||!c.resourceGrowth||!c.cropBase||!c.activeSide||!c.figures||!c.figureCellHeads)return std::nullopt;
+    const auto get=[&](size_t slot)->const OriginalFigure*{return slot<c.figures->size()?&c.figures->at(slot):nullptr;};
+    const auto found=originalFigureIronSource(*c.terrain,*c.movement,c.resourceGrowth->surface.gBEBF3A,
+        *c.activeSide,*c.cropBase,*c.figureCellHeads,get,x,y);
+    if(!found)return std::nullopt;return true;
 }
 //Per-type+20 targets are individually cited in SAV.md. Guarded service/Hunter
 //allocation executes;unported positive dispatch retains the named refusal.
