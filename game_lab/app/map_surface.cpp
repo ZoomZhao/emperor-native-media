@@ -53,8 +53,10 @@ void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,con
         if(worker.action==12)city.canalWork->travelJobs.emplace(slot,size_t(worker.delivery));
         else if(worker.action==13||worker.action==14)city.canalWork->activeJobs.emplace(slot,size_t(worker.delivery));
     }
-    if(const auto plan=readMonumentSubs(root,"Mon_Grand_Canal_subs.txt"))
+    if(const auto plan=readMonumentSubs(root,"Mon_Grand_Canal_subs.txt")){
         city.canalWork->phaseOnePlan=originalCanalPhaseOnePlan(*plan,*canalParts);
+        city.canalWork->phaseTwoPlan=originalCanalPhasePlan(*plan,*canalParts,2);
+    }
     // 578C90 selects the Grand Canal phase-one group. Resolve its physical
     // record from the installed archive rather than a saved image word.
     const auto canal=loadSG3(root.resolve("DATA/China_Mon_Grand_Canal.sg3"));

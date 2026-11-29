@@ -86,17 +86,18 @@ inline std::optional<size_t> originalCanalInitialPlan(const std::string& text){
     }
     return count;
 }
-inline bool originalCanalPhaseOnePlan(const std::string& text,size_t count){
+inline bool originalCanalPhasePlan(const std::string& text,size_t count,int phase){
     if(!count || count>4000)return false;const auto end=std::min(text.size(),text.find('\0'));bool found=false;
     for(size_t at=0;at<end;){const auto open=text.find('<',at);if(open>=end)break;
         const auto close=text.find('>',open+1);if(close>=end||close-open>256)return false;
         std::istringstream row(text.substr(open+1,close-open-1));std::array<int,7> fields{};
         for(auto& value:fields){char comma;if(!(row>>value>>comma)||comma!=','||value<INT16_MIN||value>INT16_MAX)return false;}
         char extra;if(row>>extra)return false;
-        if(fields[0]==1){if(found||fields[1]!=0||fields[2]!=0||fields[3]!=0||fields[4]!=int(count-1)||fields[5]!=1||fields[6]!=2)return false;found=true;}
+        if(fields[0]==phase){if(found||fields[1]!=0||fields[2]!=0||fields[3]!=0||fields[4]!=int(count-1)||fields[5]!=phase||fields[6]!=phase+1)return false;found=true;}
         at=close+1;
     }return found;
 }
+inline bool originalCanalPhaseOnePlan(const std::string& text,size_t count){return originalCanalPhasePlan(text,count,1);}
 
 // 448AC0 sums the duration at +44 in each 22-integer animation row.
 inline std::optional<std::array<int,2>> originalCanalPhaseDurations(const std::string& text,int phase){
@@ -180,6 +181,7 @@ struct OriginalCanalWork {
     std::optional<std::array<int,2>> phaseZeroDurations;
     std::optional<std::array<int,2>> phaseOneDurations;
     bool phaseOnePlan=false; // installed [1,2) interval, not an inferred stage.
+    bool phaseTwoPlan=false; // installed [2,3) interval.
     bool phaseOneWorkerStage=false; // normalized validation only; process state.
     OriginalPostFigureRecordScalars profile;
     std::vector<size_t> waitingParts;
@@ -2007,6 +2009,25 @@ inline bool originalCombinedCanalAdvanceWorkerStage(OriginalCombinedState& city)
     for(const auto& row:rows){work.waitingParts.push_back(row.slot);work.waitingPhases.emplace(row.slot,1);}
     return true;
 }
+// HYPOTHESIS(canal-material-stage-rollover): for a fully settled installed
+// [2,3) row, 56B920 accepts phase 3 and 56CD18 increments the root. The
+// process-only queues must be empty; other lifecycle shapes remain refused.
+inline bool originalCombinedCanalMaterialStageComplete(const OriginalCombinedState& city){
+    if(!city.canalWork||!city.canalWork->phaseTwoPlan||!city.buildingContext||
+       !city.buildingContext->monumentRegistry||!city.buildingContext->statistics||
+       !city.buildingContext->statistics->religionBonusEnabled||!city.buildingContext->statistics->religionBonus||
+       !city.figures.buildings)return false;
+    const auto& work=*city.canalWork;const auto& rows=*city.buildingContext->monumentRegistry;
+    if(rows.empty()||rows.size()!=work.plannedParts||rows.front().stage!=2||
+       !work.waitingParts.empty()||!work.waitingPhases.empty()||!work.assignedJobs.empty()||
+       !work.travelJobs.empty()||!work.activeJobs.empty()||!work.materialRequests.empty())return false;
+    for(size_t i=0;i<rows.size();++i){const auto& row=rows[i];const auto link=city.figures.buildings->find(row.slot);
+        if(row.type!=83||row.slot!=rows.front().slot+i||row.part!=int(i)||row.stage!=(i?0:2)||row.phase!=3||
+           link==city.figures.buildings->end()||link->second.type!=83||!link->second.canalConstruction||
+           link->second.canalConstruction->phase!=3||link->second.canalConstruction->remainingResetFieldsZero!=true||
+           link->second.canalPartWorker!=int32_t(0))return false;}
+    return true;
+}
 inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std::vector<uint32_t>& order){
     auto& p=city.process;p.randomHistory=city.figures.services->randomHistory;
     order.push_back(0x564b50);
@@ -2042,22 +2063,36 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
         for(const auto& [type,parts]:*city.buildingContext->monumentDefinitions)
             records.push_back({type,static_cast<int32_t>(parts.size())});
     }
-    bool dispatchFailed=false;
+    bool dispatchFailed=false,materialRollover=false;
+    const bool activeMonumentPass=due&&*p.wildlifePause==0&&*p.wildlifeMode!=86;
+    const bool completedMaterial=activeMonumentPass&&monuments&&originalCombinedCanalMaterialStageComplete(city);
     bool masonScan=false;
     std::string masonBlocker;
     if(due&&monuments&&!monuments->empty()){
-        const auto material=originalCombinedCanalMaterialBoundary(city,*monuments);
+        const auto material=completedMaterial?std::string{}:originalCombinedCanalMaterialBoundary(city,*monuments);
         if(!material.empty()){
             masonScan=material=="canal_materials_complete_worker_unbound" &&
                 monuments->front().stage==2 && city.canalWork->containersBound &&
                 std::any_of(monuments->begin(),monuments->end(),[](const auto& part){return part.phase==2;});
             if(!masonScan)return material;
         }
+        if(activeMonumentPass&&city.canalWork&&monuments->front().type==83&&monuments->front().stage>=3)
+            return "canal_automatic_phase_redraw_unbound";
     }
     if(due&&monuments&&!monuments->empty()&&monuments->front().stage==0&&
        std::all_of(monuments->begin(),monuments->end(),[](const auto& p){return p.type==83&&p.phase==1;}))
         if(!originalCombinedCanalAdvanceWorkerStage(city))return "canal_worker_stage_rollover_inputs";
-    if(masonScan){
+    if(completedMaterial){
+        inputs.updateRecord0x56C880=[&](const void*,uint32_t slot){
+            if(slot!=monuments->front().slot){dispatchFailed=true;return;}
+            originalPostFigureRecordProfile0x56A910(city.canalWork->profile);
+            const auto& stats=*city.buildingContext->statistics;
+            if(*stats.religionBonusEnabled&&*stats.religionBonus==3)
+                originalPostFigureRecordProfile0x56A940(city.canalWork->profile);
+            materialRollover=true;
+        };
+        inputs.stepRecord0x56D170=[](const void*,uint32_t){return false;};
+    }else if(masonScan){
         const auto& stats=city.buildingContext->statistics;
         if(!stats||!stats->religionBonusEnabled||(*stats->religionBonusEnabled&&!stats->religionBonus))return "canal_mason_profile_inputs";
         inputs.updateRecord0x56C880=[&](const void*,uint32_t){
@@ -2109,6 +2144,8 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
     p.randomHistory=city.figures.services->randomHistory;
     if(!masonBlocker.empty())return masonBlocker;
     if(dispatchFailed)return "canal_first_dispatch_unbound";
+    if(city.postFigureResult->status==OriginalPostFigurePassStatus::Ok && materialRollover)
+        city.buildingContext->monumentRegistry->front().stage=3;
     return city.postFigureResult->status==OriginalPostFigurePassStatus::Ok?"":originalPostFigurePassStatusName(city.postFigureResult->status);
 }
 inline std::optional<OriginalFigurePassability> originalSceneMovementPassability(const OriginalBuildingScene& scene,
