@@ -1167,7 +1167,16 @@ void combinedAuthored(){
              quarryCarts.figures.at(7).amount==800&&quarryCarts.figures.at(7).leaderLink==3&&
              quarryCarts.figures.at(6).leaderLink==7&&quarryCarts.figures.at(5).leaderLink==6&&
              quarryCarts.quarryRoadDistance[10000]==100&&quarryCarts.quarryExtractions&&quarryCarts.quarryExtractions->size()==1,
-             "quarry completion initializes the 800-unit carrier and both attached carts");}
+             "quarry completion initializes the 800-unit carrier and both attached carts");
+        quarryCarts.figures[3].action=9;quarryCarts.figures[3].progress=20;
+        const auto following=originalFigureFirstUpdate(quarryCarts.figures.at(7),producerRefs,&quarryCarts);
+        need(following.state&&following.state->action==18&&following.state->progress==20&&
+             following.state->leaderLink==3&&following.state->amount==800,
+             "quarry carrier waits behind its returning worker at the shared origin");
+        quarryCarts.figures[3].progress=15;quarryCarts.figures[3].direction=2;
+        const auto moving=originalFigureFirstUpdate(quarryCarts.figures.at(7),producerRefs,&quarryCarts);
+        need(moving.state&&moving.state->progress==1&&moving.state->direction==2&&moving.state->amount==800,
+             "quarry carrier follows the worker at fourteen substeps and copies its direction");}
     {auto world=std::make_unique<OriginalCombinedState>();world->buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& growth=world->buildingContext->resourceGrowth.emplace();
         auto& s=growth.surface;const size_t n=51984,center=72*229+40*228+40;
         s.terrain.assign(n,0);s.image.assign(n,0);s.draw.assign(n,0x12);s.subTile.assign(n,0xab);

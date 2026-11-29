@@ -1838,6 +1838,33 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             if(!*source)f.alive=2;
             else {const auto& destination=local.buildings->at(*source);f.delivery=int16_t(*source);f.action=11;
                 f.destinationX=destination.roadX;f.destinationY=destination.roadY;f.movementMode=3;}}
+    }else if(f.type==19&&f.action==18){ // 4CC2BD -> 4E7520, fourteen substeps behind its quarryman.
+        out.status=OriginalFigureUpdateStatus::CartLeaderMovement;
+        if(f.leaderLink<=0||!local.figures.count(size_t(f.leaderLink)))return out;
+        const auto lead=local.figures.at(size_t(f.leaderLink));
+        if(lead.alive!=1||lead.type!=42||lead.owner!=f.owner||!local.buildings||!local.buildings->count(size_t(f.owner))||
+           local.buildings->at(size_t(f.owner)).type!=36)return out;
+        if(lead.action==4){f.alive=2;}
+        else {
+            if(lead.action!=9)return out; // Other quarryman lifecycle states remain unbound.
+            const bool home=f.x==f.homeX&&f.y==f.homeY;bool copyFrame=true;if(home)f.hidden=1;
+            if(f.progress==20&&home&&(lead.progress<14||lead.progress==20))copyFrame=false;
+            else {int progress=int(lead.progress)-14;if(progress<0)progress+=20;f.progress=uint8_t(progress);}
+            if((f.progress==10||f.progress==11)&&(f.x!=lead.x||f.y!=lead.y)){
+                if(!local.cropBase||local.terrain.size()!=51984||lead.cell>=51984||
+                   int64_t(*local.cropBase)+f.x+228LL*f.y!=f.cell||int64_t(*local.cropBase)+lead.x+228LL*lead.y!=lead.cell)return out;
+                terrainFlags=local.terrain[lead.cell];if(terrainFlags&(0x800000|0x10000400|0x1000000|4))return out;
+                f.priorX=f.x;f.priorY=f.y;f.priorCell=f.cell;f.x=lead.x;f.y=lead.y;
+                if(!originalFigureRelink(f,lead.cell,local))return out;
+                f.water=bool(terrainFlags&0x40);if(f.state85==100||f.state85==101)f.drawClass=0;f.state85=f.height=0;}
+            if(f.progress<2){f.previousDirection=f.direction;
+                f.direction=lead.direction<8?lead.direction:lead.previousDirection<8?lead.previousDirection:f.direction;}
+            if(!f.state85){if(f.height)--f.height;else f.hidden=0;}
+            else if(f.state85==100||f.state85==101)return out;
+            else {--f.state85;if(!f.state85)f.hidden=f.drawClass=0;
+                else {const auto approach=[&](){if(f.height<f.cartStyle)++f.height;else if(f.height>f.cartStyle)--f.height;};approach();if(!(terrainFlags&0x800000))approach();}}
+            if(copyFrame)f.frame=lead.frame;
+        }
     }else if(f.type==19&&f.action==6){if(!context->buildings)return out;const auto owner=context->buildings->find(size_t(f.owner));
         if(owner==context->buildings->end()||owner->second.alive!=1||!(terrainFlags&0x40)||
             (terrainFlags&(0x100|0x800|0x80000|0x10004)))return out;
