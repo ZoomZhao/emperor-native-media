@@ -1421,6 +1421,14 @@ void authored(){
                  "two approaching laborers retain both dispatch links and select by ordered distance");
             c.figures.at(21).action=13;
             need(!originalCanalArrivalSelection(worker,c),"an unsupported second-worker state remains unbound");
+            c.canalWaitingParts=std::vector<size_t>{1,3};c.buildings->at(2).canalPartWorker=0;
+            auto& travelingPeer=c.figures.at(21);travelingPeer.delivery=2;travelingPeer.route=2;
+            travelingPeer.destinationX=44;travelingPeer.destinationY=68;c.services.emplace();c.services->routeOwners[2]=21;
+            need(originalCanalArrivalSelection(worker,c).has_value(),
+                 "an associated worker may travel to a separately selected, removed part");
+            c.services->routeOwners[2]=20;
+            need(!originalCanalArrivalSelection(worker,c),"the peer must own its part route");
+            c.services->routeOwners[2]=21;
             c.figures.at(21).action=14;c.figures.at(21).delivery=2;
             c.buildings->at(2).canalPartWorker=21;c.canalWaitingParts=std::vector<size_t>{1,3};
             const auto workingPeer=originalCanalArrivalSelection(worker,c);

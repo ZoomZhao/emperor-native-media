@@ -2012,6 +2012,17 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
         if(figure->second.action==12){
             if(size_t(figure->second.delivery)!=other.first ||
                std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),other.first)==c.canalWaitingParts->end())return std::nullopt;
+        }else if(figure->second.action==13){
+            // A selected part leaves +50 while its worker travels on the
+            // independently owned mode-19 route to that part.
+            const size_t active=size_t(figure->second.delivery);const auto part=c.buildings->find(active);
+            if(figure->second.owner!=worker.owner || part==c.buildings->end() || part->second.type!=83 ||
+               (part->second.alive!=1 && part->second.alive!=3) || !part->second.canalConstruction ||
+               part->second.canalConstruction->phase!=0 || part->second.canalPartWorker!=int32_t(0) ||
+               std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),active)!=c.canalWaitingParts->end() ||
+               !c.services || figure->second.route<=0 || figure->second.route>=1000 ||
+               c.services->routeOwners[size_t(figure->second.route)]!=int(figure->second.slot) ||
+               figure->second.destinationX!=part->second.x || figure->second.destinationY!=part->second.y)return std::nullopt;
         }else if(figure->second.action==14){
             const size_t active=size_t(figure->second.delivery);
             const auto part=c.buildings->find(active);
