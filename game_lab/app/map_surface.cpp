@@ -737,6 +737,12 @@ bool AppMapSurface::setCityObservedFigureDrawCells(const std::vector<uint32_t>& 
         std::any_of(cells.begin(),cells.end(),[](uint32_t cell){return cell>=51984;}))return false;
     playback_->figureDrawCells=cells;++playback_->worldRevision;return true;
 }
+bool AppMapSurface::setCityEffectViewport(const std::optional<std::array<int32_t,2>>& center){
+    if(!playback_||playback_->updates||playback_->chained||playback_->worldRevision==UINT64_MAX)return false;
+    playback_->initial.effectViewportRequired=playback_->combined.figures.effectViewportRequired=true;
+    playback_->initial.effectViewportCenter=playback_->combined.figures.effectViewportCenter=center;
+    ++playback_->worldRevision;return true;
+}
 const OriginalCombinedState* AppMapSurface::cityPlaybackState()const{
     if(!playback_)return nullptr;const auto& p=*playback_;return p.chained?&p.chainCombined:&p.combined;
 }
