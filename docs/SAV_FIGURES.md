@@ -10,43 +10,55 @@ Farmer time1000 and CRT state1:
 
 |N|Pools /6|Installed outcomes|Allocations|Buildings /1,065|Placed|Components|Primaries|Frames /53|Reselections|
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|100|6→6|318/318→318/318|126→126|1,065→1,065|209→209|222→222|215→215|52→52|31→31|
-|120|5→6|312/319→319/319|127→127|1,065→1,065|172→179|185→192|176→183|52→52|31→31|
-|153|4→6|234/320→325/325|114→133|592→1,065|115→177|119→191|117→184|27→52|38→45|
-|180|3→6|184/320→326/326|110→134|24→1,065|75→168|75→183|75→169|5→52|0→54|
-|200|3→6|184/320→335/335|110→143|24→1,065|75→161|75→176|75→166|5→52|0→55|
+|100|6→6|318/318→318/318|126→126|1,065→1,065|209→238|222→251|215→244|52→52|31→27|
+|120|5→6|312/319→319/319|127→127|1,065→1,065|172→180|185→193|176→183|52→52|31→27|
+|153|4→6|234/320→325/325|114→133|592→1,065|115→181|119→195|117→189|27→52|38→40|
+|180|3→6|184/320→326/326|110→134|24→1,065|75→176|75→191|75→178|5→52|0→46|
+|200|3→6|184/320→335/335|110→143|24→1,065|75→169|75→184|75→172|5→52|0→47|
 
 Farmer time absent,CRT state1:
 
 |N|Pools /6|Installed outcomes|Allocations|Buildings /1,065|Placed|Components|Primaries|Frames /53|Reselections|
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|100|5→5|269/316→269/316|123→123|497→497|164→164|173→173|169→169|30→30|7→7|
-|120|4→5|263/317→270/317|124→124|497→497|129→136|138→145|132→139|30→30|7→7|
-|153|3→5|184/317→275/322|110→129|24→497|75→137|75→147|75→142|5→30|0→7|
-|180|3→5|184/317→275/322|110→129|24→497|75→131|75→141|75→132|5→30|0→7|
-|200|3→5|184/317→284/331|110→138|24→497|75→129|75→141|75→134|5→30|0→7|
+|100|5→5|269/316→269/316|123→123|497→497|164→193|173→202|169→198|30→30|7→7|
+|120|4→5|263/317→270/317|124→124|497→497|129→136|138→145|132→138|30→30|7→7|
+|153|3→5|184/317→275/322|110→129|24→497|75→137|75→147|75→143|5→30|0→7|
+|180|3→5|184/317→275/322|110→129|24→497|75→132|75→142|75→134|5→30|0→7|
+|200|3→5|184/317→284/331|110→138|24→497|75→130|75→142|75→133|5→30|0→7|
 
 Farmer time1000,CRT state absent:
 
 |N|Pools /6|Installed outcomes|Allocations|Buildings /1,065|Placed|Components|Primaries|Frames /53|Reselections|
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 |100|5→5|177/317→177/317|17→17|1,048→1,048|147→147|160→160|153→153|50→50|31→31|
-|120|4→5|170/317→177/317|17→17|1,048→1,048|140→147|153→160|143→150|50→50|31→31|
-|153|3→5|92/318→183/323|4→23|575→1,048|82→144|86→158|84→151|25→50|38→45|
-|180|2→4|42/318→133/323|0→19|7→480|42→98|42→108|42→99|3→28|0→7|
-|200|2→4|42/318→142/332|0→28|7→480|42→96|42→108|42→101|3→28|0→7|
+|120|4→5|170/317→177/317|17→17|1,048→1,048|140→148|153→161|143→150|50→50|31→31|
+|153|3→5|92/318→183/323|4→23|575→1,048|82→149|86→163|84→156|25→50|38→40|
+|180|2→4|42/318→133/323|0→19|7→480|42→99|42→109|42→101|3→28|0→7|
+|200|2→4|42/318→142/332|0→28|7→480|42→97|42→109|42→100|3→28|0→7|
 
 Both inputs absent:
 
 |N|Pools /6|Installed outcomes|Allocations|Buildings /1,065|Placed|Components|Primaries|Frames /53|Reselections|
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 |100|4→4|128/315→128/315|14→14|480→480|102→102|111→111|107→107|28→28|7→7|
-|120|3→4|121/315→128/315|14→14|480→480|97→104|106→113|99→106|28→28|7→7|
-|153|2→4|42/315→133/320|0→19|7→480|42→104|42→114|42→109|3→28|0→7|
-|180|2→4|42/315→133/320|0→19|7→480|42→98|42→108|42→99|3→28|0→7|
-|200|2→4|42/315→142/329|0→28|7→480|42→96|42→108|42→101|3→28|0→7|
+|120|3→4|121/315→128/315|14→14|480→480|97→104|106→113|99→105|28→28|7→7|
+|153|2→4|42/315→133/320|0→19|7→480|42→105|42→115|42→110|3→28|0→7|
+|180|2→4|42/315→133/320|0→19|7→480|42→99|42→109|42→101|3→28|0→7|
+|200|2→4|42/315→142/329|0→28|7→480|42→97|42→109|42→100|3→28|0→7|
 
-At supplied N200 the source allocation counts are0/5/28/110/0/0;building-created figures are0/4/22/109/0/0. The143 events include135 building constructors,six supplier followers andtwo Hunter projectiles. Unique allocated slots also total143. The335 installed outcomes partition into161 placed,5 hidden and169 removed;unsupported and zero-image outcomes are0. All176/176 primary/cargo components decode and166/166 surviving nonzero primaries agree with the independent selector. Source3 alone installs28 allocations,47 placed figures,59 components,52 primaries,25 building frames and7 reselections atN200 through the App consumer. The existing source4 N100 disaster/App installation check is retained. Supplied N100/120/153/180/200 building-created figure totals are123/124/130/130/135;all five horizons retain25 created ruins,one destroyed original and52/53 original animation candidates.
+At supplied N200 the source allocation counts are0/5/28/110/0/0;building-created figures are0/4/22/109/0/0. The143 events include135 building constructors,six supplier followers andtwo Hunter projectiles. Unique allocated slots also total143. The335 installed outcomes partition into169 placed,3 hidden and163 removed;unsupported and zero-image outcomes are0. All184/184 primary/cargo components decode and172/172 surviving nonzero primaries agree with the independent selector. Source3 alone installs28 allocations,48 placed figures,60 components,51 primaries,25 building frames and7 reselections atN200 through the App consumer. The existing source4 N100 disaster/App installation check is retained. Supplied N100/120/153/180/200 building-created figure totals are123/124/130/130/135;all five horizons retain25 created ruins,one destroyed original and52/53 original animation candidates.
+
+The right-hand values in the four tables above were re-measured after the original-supported
+figure fixes `4fb56db` (farmer arrival crop field, SAV `2026102802/281030 →
+281031` crop industry 884/884 and figure state 5136/5170), `0ec49bc` (pheasant
+`0x59F48D..496`; reference `N = 1..5` RNG 2/2, type-76 10/10, images 128/128),
+`8968432` (debris free step `0x4175E6` passes speed and ignores arrival; the
+original `N = 77` trace has 108 live type-1 effects) and `867a0e3` (grouped
+crop fields keep their farmer; building common 28386 → 28398 of the original
+28409, so +12 of the remaining 23 and still 11 open). The left-hand values
+remain the 2026-10-22 baseline at `2c14cbdb`; the fixed supplied locks now
+record 318/319/325/326/335 installed outcomes at N100/120/153/180/200, all
+complete.
 
 Final refusals are disjoint by source. `F`=`farmer_wall_clock_766da0_required`,source2/update32;`C4`=`crt_rand_state_required_wall_clock_seeded_not_in_sav_slot_1981_type_40_action_7`,source4/update85;`C2`=`crt_rand_state_required_wall_clock_seeded_not_in_sav_slot_1669_type_40_action_7`,source2/update178. F withholds47 outcomes/568 original buildings,C4 withholds140/17,andC2 withholds50/568. F precedes C2 when farmer time is absent. No supplied-input first refusal remains through200.
 
@@ -108,9 +120,9 @@ With farmer time1000 and CRT1;each cell is before→after. Figure outcomes inclu
 |22|6→6|192→192|0→0|1,065→1,065|183→184|200→201|187→187|53→53|12→11|
 |40|5→6|146→192|6→9|497→1,065|137→182|149→198|142→189|31→53|0→12|
 |51|5→6|146→192|6→9|497→1,065|134→179|143→192|139→186|31→53|3→15|
-|77|4→6|114→192|8→119|480→1,065|98→255|107→268|101→260|28→52|5→29|
-|83|3→6|49→192|0→125|7→1,065|49→257|49→270|49→264|3→52|0→30|
-|100|3→6|49→192|0→126|7→1,065|49→209|49→222|49→215|3→52|0→31|
+|77|4→6|114→192|8→119|480→1,065|98→283|107→296|101→288|28→52|5→25|
+|83|3→6|49→192|0→125|7→1,065|49→285|49→298|49→291|3→52|0→26|
+|100|3→6|49→192|0→126|7→1,065|49→238|49→251|49→244|3→52|0→27|
 
 With farmer time absent and explicit CRT1,the baseline's installed columns are identical but its source2 refusal is the missing-time boundary. No timestamp is synthesized.
 
@@ -119,9 +131,9 @@ With farmer time absent and explicit CRT1,the baseline's installed columns are i
 |22|6→6|192→192|0→0|1,065→1,065|183→184|200→201|187→187|53→53|12→11|
 |40|5→5|146→146|6→6|497→497|137→137|149→149|142→142|31→31|0→0|
 |51|5→5|146→146|6→6|497→497|134→134|143→143|139→139|31→31|3→3|
-|77|4→5|114→146|8→116|480→497|98→211|107→220|101→214|28→30|5→5|
-|83|3→5|49→146|0→122|7→497|49→213|49→222|49→218|3→30|0→6|
-|100|3→5|49→146|0→123|7→497|49→164|49→173|49→169|3→30|0→7|
+|77|4→5|114→146|8→116|480→497|98→238|107→247|101→242|28→30|5→5|
+|83|3→5|49→146|0→122|7→497|49→240|49→249|49→245|3→30|0→6|
+|100|3→5|49→146|0→123|7→497|49→193|49→202|49→198|3→30|0→7|
 
 The `N22/N40/N51` right-hand values above were re-measured after `4fb56db`
 (2026-11-03; original SAV `2026102802/281030 → 281031` gives crop industry
@@ -131,18 +143,26 @@ unless the cell carries terrain bit100) instead of the owner building, so one
 source2 outcome moves from removed to placed. The left-hand values remain the
 2026-10-22 baseline.
 
-`N77` is the first horizon that still mismatches, in the supplied and the
-missing-farmer modes alike, so its locked right-hand values are kept as
-measured. Current output reads 255/268/260/29/51 → 283/296/288/25/23 (placed,
-components, primaries, re-selections, removed) against the lock, at the same
-311 installed outcomes and 119 allocation events. Per source: source2
-44/48/46 → 45/49/46 with re-selections 24 → 20 and hidden 2 → 1 is `4fb56db`;
-source3 keeps 49/58 but consistent 52 → 53, hidden 3 → 4 and removed 21 → 20;
-source4 moves 113/113/113 → 140/140/140 and removed 27 → 0 although its 108
-building-created disaster figures and 25 type161 ruins are unchanged; sources
-1, 5 and 6 are identical. No located fix explains the source3/source4 delta
-yet, so no later lock is updated and the rows from `N77` on record the
-2026-10-22 measurement rather than current output.
+The `N77/N83/N100` right-hand values above were re-measured after three
+original-supported figure fixes that landed from 2026-11-03 to 2026-11-19.
+Every delta from the 2026-10-22 lock is attributed to one of them; no residual
+source or field is left unexplained.
+
+- `4fb56db` (original SAV `2026102802/281030 → 281031`: crop industry
+  884/884, figure state 5136/5170, images 92/94) moves source2 from
+  44/48/46 to 45/49/46 at `N77`, with re-selections 24 → 20 and hidden 2 → 1.
+- `0ec49bc` (same reference run: `N = 1..5` RNG 2/2, type-76 10/10, images
+  128/128 after the `0x59F48D..496` herd-predicate correction) keeps source3
+  at 49 placed and 58 components but moves primaries 52 → 53, hidden 3 → 4
+  and removed 21 → 20 at `N77`; it also acts at `N120/N180`.
+- `8968432` (`0x4175E6→0x4E9620` passes the figure speed as the movement
+  count and ignores the arrival result; the original `N = 77` reference trace
+  shows 108 live type-1 effects against 81 in the port) moves source4 from
+  113/113/113 to 140/140/140 and removed 27 → 0. Its 108 building-created
+  disaster figures and 25 type161 ruins are unchanged.
+
+Sources 1, 5 and 6 are identical, and the supplied `N77` totals stay at 311
+installed outcomes and 119 allocation events.
 
 Final supplied outcome totals at22/40/51/77/83/100 are192/201/201/311/317/318,all complete. Missing farmer time yields192/192,152/199,152/199,262/309,268/315,269/316 installed outcomes. The47 withheld source2 outcomes comprise46 originals plus one constructor reached before `766DA0` refuses. Diagnostic allocations inside refused prefixes never count as installed. Allocation events remain distinct from original saved identities because the original FIFO can reuse their slots;unique newly allocated slot counts are also emitted and equal0/9/9/119/125/126 in this supplied matrix. AtN83 two live followers have zero images because allocation occurs after their ascending pool cursor;they select images on their next visit. AtN100 all209 visible nonzero figures place,all222 components decode,6 figures hide and103 outcomes are removed;unsupported and zero-image counts are0.
 
