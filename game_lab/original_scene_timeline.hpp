@@ -1911,7 +1911,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                             animated->second=&base;
                         }}
                     out.buildingSelections[p.footprint.slot]=footprint;}
-                city->figures.animalRegion=city->buildingContext->engineRegion;
+                city->figures.animalRegion=city->buildingContext?city->buildingContext->engineRegion:std::nullopt;
                 if(city->canalWork && city->canalWork->phaseZeroDurations){
                     const auto& stats=city->buildingContext->statistics;
                     city->figures.canalWorkDuration.reset();
