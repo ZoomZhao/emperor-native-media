@@ -335,7 +335,7 @@ AppCityPlayback::AppCityPlayback(AppMapSurface& surface, const OriginalSaveResul
                 effectCenter=std::array<int32_t,2>{int32_t(x-origin),int32_t(y-origin)};
         }
     }
-    if(!surface_.setCityEffectViewport(effectCenter)){
+    if((!experiment||strictPremises)&&!surface_.setCityEffectViewport(effectCenter)){
         status_.state=AppCityPlaybackState::Refused;status_.error="effect_viewport_input";return;}
     if(!experiment&&!strictPremises&&save.layers.ground&&save.layers.ground->savedView==0){
         // HYPOTHESIS(saved-camera-draw-rectangle): at ordinary load the saved
