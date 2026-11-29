@@ -64,5 +64,75 @@ int main(){
          camp.resourceGrowth->surface.draw[3*228]==0x58&&camp.resourceGrowth->surface.draw[farCorner]==27&&
          camp.resourceGrowth->surface.subTile[farCorner]==0x23&&camp.terrainOwners->at(farCorner+1)==0,
          "four-cell camp footprint writes the draw corner and preserves the neighboring cell");
-    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":8,\"identity_checks\":1,\"placement_weight_checks\":4}\n";
+    const auto forest=[]{
+        OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        c.activeSide=20;c.cropBase=0;c.terrain=std::vector<uint32_t>(51984,0x80);c.terrain->at(5+5*228)=0x81;
+        c.terrainOwners=std::vector<uint16_t>(51984);c.resourceGrowth.emplace();
+        auto& r=*c.resourceGrowth;r.surface.terrain=*c.terrain;r.owners=*c.terrainOwners;
+        r.surface.image.assign(51984,49880);r.surface.subTile.assign(51984,0x30);
+        r.surface.draw.assign(51984,0x40);r.surface.gBEBF3A.assign(51984,1);
+        c.irrigation.emplace();c.irrigation->image=r.surface.image;c.irrigation->subTile=r.surface.subTile;
+        c.irrigation->owners.assign(51984,0);c.movement.emplace();c.movement->cells.assign(51984,0x10);
+        c.buildingModels.emplace();(*c.buildingModels)[23]={2};
+        c.treasury=100;c.accounting.emplace();c.accounting->buckets.emplace();
+        return c;
+    };
+    const auto same=[](const OriginalBuildingUpdateContext& a,const OriginalBuildingUpdateContext& b){
+        const auto& s=a.resourceGrowth->surface;const auto& t=b.resourceGrowth->surface;
+        return a.terrain==b.terrain&&s.terrain==t.terrain&&s.image==t.image&&s.subTile==t.subTile&&s.draw==t.draw&&
+            a.irrigation->image==b.irrigation->image&&a.irrigation->subTile==b.irrigation->subTile&&
+            a.treasury==b.treasury&&a.accounting->buckets->expense10534==b.accounting->buckets->expense10534;
+    };
+    const size_t tree=5+5*228;
+    const auto meadow=[](const OriginalTerrainState&,size_t)->std::optional<uint32_t>{return 0xC015u;};
+    using Refusal=OriginalPlayerTreeClearRefusal;
+    unsigned clearChecks=0;
+    const auto refuses=[&](OriginalBuildingUpdateContext c,uint16_t x,uint16_t y,Refusal expected,const char* message){
+        const auto before=c;
+        need(originalPlayerClearTree(c,x,y,meadow)==expected&&same(c,before),message);++clearChecks;
+    };
+    {
+        auto c=forest();bool sawCleared=false;
+        const auto refusal=originalPlayerClearTree(c,5,5,[&](const OriginalTerrainState& s,size_t cell)->std::optional<uint32_t>{
+            sawCleared=cell==tree&&s.terrain[cell]==0x80&&s.subTile[cell]==0x30&&s.draw[cell]==0x40&&s.terrain[cell+1]==0x80;
+            return 0xC015u;});
+        const auto& s=c.resourceGrowth->surface;
+        need(refusal==Refusal::None&&sawCleared,"selector sees the cleared cell");++clearChecks;
+        need(c.terrain->at(tree)==0x80&&s.terrain[tree]==0x80&&s.image[tree]==0xC015&&c.irrigation->image[tree]==0xC015&&
+             s.subTile[tree]==0x30&&c.irrigation->subTile[tree]==0x30&&s.draw[tree]==0x40&&c.movement->cells[tree]==0x10,
+             "4B3640 clears the tree bit and installs the meadow image");++clearChecks;
+        need(*c.treasury==98&&c.accounting->buckets->expense10534==2,"clearing charges model 23 price");++clearChecks;
+        need(s.image[tree+1]==49880&&s.image[tree-228]==49880&&c.terrain->at(tree+229)==0x80,"neighbours untouched");++clearChecks;
+        refuses(c,5,5,Refusal::NotTree,"cleared cell cannot be cleared again");
+    }
+    {
+        auto c=forest();c.terrain->at(tree)=c.resourceGrowth->surface.terrain[tree]=0x01;
+        c.resourceGrowth->surface.subTile[tree]=c.irrigation->subTile[tree]=0x93;c.resourceGrowth->surface.draw[tree]=0x05;
+        need(originalPlayerClearTree(c,5,5,meadow)==Refusal::None&&c.terrain->at(tree)==0&&
+             c.resourceGrowth->surface.subTile[tree]==0x10&&c.resourceGrowth->surface.draw[tree]==0x40,
+             "low subtile drops the old draw byte");++clearChecks;
+        auto d=forest();d.resourceGrowth->surface.draw[tree]=0x05;
+        need(originalPlayerClearTree(d,5,5,meadow)==Refusal::None&&d.resourceGrowth->surface.draw[tree]==0x45,
+             "zero low subtile keeps the old draw byte");++clearChecks;
+        auto e=forest();e.terrain->at(tree+229)=0x82;
+        need(originalPlayerClearTree(e,5,5,meadow)==Refusal::None,"diagonal rock does not grow the redraw");++clearChecks;
+    }
+    {auto c=forest();c.buildingModels->clear();refuses(c,5,5,Refusal::MissingContext,"missing model 23");}
+    refuses(forest(),0,5,Refusal::OutsideMap,"map edge");
+    refuses(forest(),19,5,Refusal::OutsideMap,"far map edge");
+    refuses(forest(),6,5,Refusal::NotTree,"meadow is not a tree");
+    {auto c=forest();c.terrainOwners->at(tree)=4;refuses(c,5,5,Refusal::NotTree,"owned tree");}
+    {auto c=forest();c.movement->cells[tree]=0;refuses(c,5,5,Refusal::NotTree,"blocked movement");}
+    {auto c=forest();c.terrain->at(tree)|=0x40;refuses(c,5,5,Refusal::NotTree,"tree with other terrain bits");}
+    {auto c=forest();c.terrain->at(tree+1)=0x82;refuses(c,5,5,Refusal::RedrawExpands,"orthogonal rock grows the redraw");}
+    {auto c=forest();c.terrain->at(tree-229)=0x880;refuses(c,5,5,Refusal::WaterOrWall,"diagonal wall");}
+    {auto c=forest();c.resourceGrowth->surface.gBEBF3A[tree+228]=2;refuses(c,5,5,Refusal::Elevation,"higher neighbour");}
+    {auto c=forest();c.resourceGrowth->surface.gBEBF3A[tree]=5;refuses(c,5,5,Refusal::Elevation,"clamped height");}
+    {auto c=forest();c.terrain->at(15+15*228)=0x480;refuses(c,5,5,Refusal::Normalisation,"whole-map normalisation");}
+    {auto c=forest();const auto before=c;
+     need(originalPlayerClearTree(c,5,5,[](const OriginalTerrainState&,size_t)->std::optional<uint32_t>{return std::nullopt;})==
+          Refusal::Ground&&same(c,before),"unresolved ground refuses atomically");++clearChecks;}
+    {auto c=forest();c.treasury=1;refuses(c,5,5,Refusal::Funds,"insufficient treasury");}
+    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":8,\"identity_checks\":1,"
+               "\"placement_weight_checks\":4,\"tree_clear_checks\":"<<clearChecks<<"}\n";
 }

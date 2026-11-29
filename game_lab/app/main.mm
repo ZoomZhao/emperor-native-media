@@ -142,14 +142,16 @@ struct CityConstructionItem {
     const char* name;
     unsigned side;
     bool (game_lab::AppCityPlayback::*place)(uint16_t,uint16_t);
+    bool clearing;
 };
 static constexpr CityConstructionItem cityConstructionItems[] = {
-    {2,"普通住宅",2,&game_lab::AppCityPlayback::placeHouse},
-    {233,"劳工营",4,&game_lab::AppCityPlayback::placeLaborersCamp},
-    {124,"巡检塔",2,&game_lab::AppCityPlayback::placeInspectorTower},
-    {40,"冶铁场",3,&game_lab::AppCityPlayback::placeIronworks},
-    {36,"石料场",2,&game_lab::AppCityPlayback::placeStoneworks},
-    {54,"仓库",3,&game_lab::AppCityPlayback::placeWarehouse}
+    {2,"普通住宅",2,&game_lab::AppCityPlayback::placeHouse,false},
+    {233,"劳工营",4,&game_lab::AppCityPlayback::placeLaborersCamp,false},
+    {124,"巡检塔",2,&game_lab::AppCityPlayback::placeInspectorTower,false},
+    {40,"冶铁场",3,&game_lab::AppCityPlayback::placeIronworks,false},
+    {36,"石料场",2,&game_lab::AppCityPlayback::placeStoneworks,false},
+    {54,"仓库",3,&game_lab::AppCityPlayback::placeWarehouse,false},
+    {23,"清除树木",1,&game_lab::AppCityPlayback::clearTrees,true}
 };
 static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     for(const auto& item:cityConstructionItems)if(item.type==tool.selectedItem.tag)return &item;
@@ -1945,7 +1947,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _cityConstructionTool=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(304,height-454,178,26) pullsDown:NO];
     [_cityConstructionTool addItemWithTitle:@"查看地图"];
     for(const auto& item:cityConstructionItems){
-        [_cityConstructionTool addItemWithTitle:[NSString stringWithFormat:@"建%s",item.name]];
+        [_cityConstructionTool addItemWithTitle:[NSString stringWithFormat:item.clearing?@"%s":@"建%s",item.name]];
         _cityConstructionTool.lastItem.tag=item.type;
     }
     _cityConstructionTool.autoresizingMask=NSViewMinYMargin;
@@ -2497,7 +2499,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         if(![self prepareCityPlayback])[tool selectItemAtIndex:0];
         else {
             const auto size=std::to_string(item->side);
-            _cityPlaybackMessage="点击 "+size+"×"+size+" 空地放置"+item->name+"。";
+            _cityPlaybackMessage=item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
         }
     }
@@ -2539,13 +2541,19 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const auto [tx,ty]=*tile;
     const std::string buildingName=item->name;
     const bool placed=((*_cityPlayback).*(item->place))(uint16_t(tx),uint16_t(ty));
+    const std::string where="("+std::to_string(tx)+", "+std::to_string(ty)+")";
+    if(item->clearing){
+        _cityPlaybackMessage=placed?"已清除 "+where+" 的树木。":"无法清除 "+where+" 的树木。";
+        if(placed)[self renderCityPlaybackFrame];else [self updateCityPlaybackStatusText];
+        return;
+    }
     if(!placed){
-        _cityPlaybackMessage="无法在 ("+std::to_string(tx)+", "+std::to_string(ty)+") 建造"+buildingName+"。";
+        _cityPlaybackMessage="无法在 "+where+" 建造"+buildingName+"。";
         [self updateCityPlaybackStatusText];
         return;
     }
     [_cityConstructionTool selectItemAtIndex:0];
-    _cityPlaybackMessage=buildingName+"已建在 ("+std::to_string(tx)+", "+std::to_string(ty)+")。";
+    _cityPlaybackMessage=buildingName+"已建在 "+where+"。";
     [self renderCityPlaybackFrame];
 }
 - (void)onCityPlay:(id)sender {

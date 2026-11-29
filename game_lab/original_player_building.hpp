@@ -87,4 +87,77 @@ inline bool originalPlayerBuildingCharge(OriginalBuildingUpdateContext& city,int
     *city.accounting=std::move(accounting);*city.treasury=treasury;
     return true;
 }
+enum class OriginalPlayerTreeClearRefusal:uint8_t {
+    None,MissingContext,OutsideMap,NotTree,RedrawExpands,WaterOrWall,Elevation,Normalisation,Ground,Funds
+};
+// 4B1250 type 23 -> 4B29C0(0) -> 4B2D00 for one unowned dry tree cell:
+// 4B3640 clears the tree bit and adjusts the cell bytes, 53E870(rect,3)
+// redraws the cell through 53EAA0/53EC90, and 4B25CF charges
+// count*44CC50(23) to the construction bucket. 5AD440 gives 0x10 to the
+// tree and the cleared cell alike, so movement is unchanged.
+// selectImage(cleared,cell) returns the 53EC90 image word for the cleared
+// surface or nullopt. Every check precedes the first write.
+// HYPOTHESIS(clear-land-snapshot-current): 4B2D00 first restores terrain,
+// feature, owners and unowned images from the 5EF2C0 drag snapshot and
+// redraws walls map-wide (4BC160/4B67B0); with no preview that snapshot is
+// the committed state, so those passes and the 8C7270/8C7258 manager
+// refresh write nothing. Neighbour redraw cases that would write beyond the
+// cleared cell are refused instead of approximated.
+// HYPOTHESIS(clear-land-funds-gate): like player placement, clearing is
+// refused when the treasury is below its price.
+template<class SelectImage>
+inline OriginalPlayerTreeClearRefusal originalPlayerClearTree(OriginalBuildingUpdateContext& city,
+        uint16_t x,uint16_t y,SelectImage&& selectImage){
+    using Refusal=OriginalPlayerTreeClearRefusal;
+    if(!city.activeSide||!city.cropBase||!city.terrain||!city.terrainOwners||!city.resourceGrowth||!city.irrigation||
+       !city.movement||!city.buildingModels||!city.buildingModels->count(23)||!city.treasury||
+       !city.accounting||!city.accounting->buckets)return Refusal::MissingContext;
+    auto& growth=*city.resourceGrowth;auto& surface=growth.surface;auto& terrain=*city.terrain;
+    if(surface.terrain.size()!=51984||surface.image.size()!=51984||surface.subTile.size()!=51984||
+       surface.draw.size()!=51984||surface.gBEBF3A.size()!=51984||
+       terrain.size()!=51984||city.terrainOwners->size()!=51984||growth.owners.size()!=51984||
+       city.irrigation->image.size()!=51984||city.irrigation->subTile.size()!=51984||
+       city.irrigation->owners.size()!=51984||city.movement->cells.size()!=51984)return Refusal::MissingContext;
+    const unsigned side=*city.activeSide;
+    if(side>228||x==0||y==0||unsigned(x)+1>=side||unsigned(y)+1>=side)return Refusal::OutsideMap;
+    const uint64_t at=uint64_t(*city.cropBase)+x+228u*y;
+    if(at<229||at+229>=51984||uint64_t(*city.cropBase)+229u*(side-1)>=51984)return Refusal::OutsideMap;
+    const size_t cell=size_t(at);const uint32_t before=terrain[cell];
+    if((before&~0x80u)!=1||city.terrainOwners->at(cell)||growth.owners[cell]||city.irrigation->owners[cell]||
+       city.movement->cells[cell]!=0x10)return Refusal::NotTree;
+    // 53E6C0 grows the redraw rectangle across an orthogonal edge cell.
+    for(const int offset:{-228,228,-1,1}){const size_t n=size_t(int64_t(cell)+offset);const uint32_t t=terrain[n];
+        if(!(t&0x80000)&&((t&0x80101022)||((t&0x200)&&(surface.draw[n]==1||(t&0x800000)))))return Refusal::RedrawExpands;}
+    // 5251D0 and 4B64F0 redraw channels and walls in the rectangle plus one.
+    for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx)
+        if(terrain[size_t(int64_t(cell)+228*dy+dx)]&0x4800)return Refusal::WaterOrWall;
+    // 53EAE0/4740D0/53EBFE leave a cell with no higher neighbour flat and
+    // keep its height when the default-mode clamp is already satisfied.
+    {
+        const int height=int8_t(surface.gBEBF3A[cell]);int low=16,high=0;
+        for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){if(!dx&&!dy)continue;
+            const int h=int8_t(surface.gBEBF3A[size_t(int64_t(cell)+228*dy+dx)]);
+            if(h>height)return Refusal::Elevation;low=std::min(low,h);high=std::max(high,h);}
+        if(std::max(std::min(height,low+2),high-2)!=height)return Refusal::Elevation;
+    }
+    // 53E870 flag 1 runs 473C00 over the whole active map first.
+    for(unsigned yy=0;yy<side;++yy)for(unsigned xx=0;xx<side;++xx){
+        const uint32_t t=terrain[size_t(*city.cropBase)+xx+228u*yy];
+        if((t&0x200)?(t&0x80):(t&0x800400))return Refusal::Normalisation;}
+    // 4B3640: tree mask, 471D20 is false without terrain bit 2.
+    const uint32_t after=before&0x93872792u;
+    const uint8_t subTile=uint8_t(surface.subTile[cell]&0x70);
+    const uint8_t draw=uint8_t(((surface.subTile[cell]&0xf)?0:surface.draw[cell])|0x40);
+    auto cleared=surface;cleared.terrain=terrain;cleared.terrain[cell]=after;
+    cleared.subTile[cell]=subTile;cleared.draw[cell]=draw;
+    const std::optional<uint32_t> image=selectImage(static_cast<const OriginalTerrainState&>(cleared),cell);
+    if(!image)return Refusal::Ground;
+    const int32_t price=city.buildingModels->at(23)[0];
+    if(price<0||*city.treasury<price)return Refusal::Funds;
+    if(!originalPlayerBuildingCharge(city,price))return Refusal::MissingContext;
+    terrain[cell]=surface.terrain[cell]=after;
+    surface.subTile[cell]=city.irrigation->subTile[cell]=subTile;surface.draw[cell]=draw;
+    surface.image[cell]=city.irrigation->image[cell]=*image;
+    return Refusal::None;
+}
 } // namespace game_lab

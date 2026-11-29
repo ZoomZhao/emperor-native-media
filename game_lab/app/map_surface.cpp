@@ -892,6 +892,56 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         return true;
     } catch(const std::exception&){return false;}
 }
+bool AppMapSurface::clearTrees(uint16_t x,uint16_t y){
+    try {
+        if(!playback_||!savedBuildings_||playback_->recordReplay||
+           playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
+        auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
+        if(!candidate->chained){
+            candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
+            candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;
+            candidate->chained=true;
+        }
+        auto& city=candidate->chainCombined;
+        if(!city.buildingContext||!city.rebuiltMovementTerrain||city.rebuiltMovementTerrain->size()!=51984||
+           city.figures.terrain.size()!=51984||!scene.surface.valid()||!candidate->seed.surface.valid())return false;
+        auto& c=*city.buildingContext;
+        const auto& archive=candidate->terrainArchive;
+        // 53EC90 on the cleared cell: single meadow or plain art in the
+        // scene's terrain image-word domain (archive index minus 200).
+        const auto refusal=originalPlayerClearTree(c,x,y,[&](const OriginalTerrainState& cleared,size_t cell)->std::optional<uint32_t>{
+            const auto tile=selectGroundTileCode(groundCodeRequest(cleared,cell));size_t index=0;
+            if(!tile.known||tile.block||(tile.code!=0x602&&tile.code!=0x603)||
+               !resolveGroundTileCode(archive,tile.code,tile.variant,index)||index<200||index-200>0x3fff)return std::nullopt;
+            return (3u<<14)|uint32_t(index-200);
+        });
+        if(refusal!=OriginalPlayerTreeClearRefusal::None)return false;
+        const size_t cell=size_t(*c.cropBase)+x+228u*y;
+        const auto& ground=c.resourceGrowth->surface;
+        city.rebuiltMovementTerrain->at(cell)=city.figures.terrain[cell]=c.terrain->at(cell);
+        for(auto* shown:{&candidate->seed.surface,&scene.surface}){
+            shown->terrain[cell]=c.terrain->at(cell);shown->image[cell]=ground.image[cell];
+            shown->subTile[cell]=ground.subTile[cell];shown->draw[cell]=ground.draw[cell];
+        }
+        candidate->chainInitial=city.figures;
+        auto terrain=terrain_;terrain.flags=city.figures.terrain;
+        if(!candidate->resourcesCurrent())return false;
+        OriginalMapCamera camera=lastPlaybackCamera_.value_or(OriginalMapCamera{});
+        if(!lastPlaybackCamera_||camera.width<1||camera.height<1){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(candidate->save.terrain.activeSide)/2;}
+        std::vector<MapImageGridTileset> tiles;
+        for(uint32_t id:{3u,5u,6u,16u,14u,17u,38u,39u,40u})if(archives_.count(id)){
+            const auto& a=archives_.at(id);tiles.push_back({id,&a.index,a.companion,201});}
+        if(!archives_.count(2))return false;
+        const auto& general=archives_.at(2);if(spriteCache_)spriteCache_->beginFrame();
+        const auto view=renderOriginalBuildingScene(terrain,scene,general.index,general.companion,camera,-1,tiles,spriteCache_.get());
+        if(!view.image.valid()||view.bases.decodeFailures||view.overlayDecodeFailures||view.overlayInvalid||view.groundUnresolved||
+           !candidate->resourcesCurrent())return false;
+        if(publicationProbe_)publicationProbe_("before_publish");
+        candidate->playerConstruction=true;
+        ++candidate->worldRevision;playback_.swap(candidate);terrain_=std::move(terrain);*savedBuildings_=std::move(scene);
+        return true;
+    } catch(const std::exception&){return false;}
+}
 uint64_t AppMapSurface::installedSceneDigest()const{
     uint64_t h=1469598103934665603ull;
     const auto mix=[&](uint64_t v){for(int i=0;i<8;++i){h^=uint8_t(v>>(8*i));h*=1099511628211ull;}};
