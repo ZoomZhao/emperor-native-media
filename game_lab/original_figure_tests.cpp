@@ -577,6 +577,14 @@ void combinedAuthored(){
         idle.buildings.at(6).state.inputs.workers=25;
         need(!originalCombinedCanalWaiting(idle,*idleContext.monumentRegistry,true),
              "idle retained links do not infer dispatch selection when capacity returns");
+        auto singleIdle=idle;auto& singleContext=*singleIdle.buildingContext;
+        singleIdle.canalWork->assignedJobs.erase(4);
+        need(originalCombinedCanalWaiting(singleIdle,*singleContext.monumentRegistry,true) &&
+             !originalCombinedCanalWaiting(singleIdle,*singleContext.monumentRegistry),
+             "a single cleared first job admits a capacity-backed dispatch scan");
+        singleIdle.figures.figures.at(10).alive=1;singleIdle.figures.figures.at(10).type=19;
+        need(!originalCombinedCanalWaiting(singleIdle,*singleContext.monumentRegistry,true),
+             "a recycled live slot cannot be overwritten as a retired job");
         idle.buildings.at(6).state.inputs.workers=0;
         idle.figures.figures.at(11).alive=1;idle.figures.figures.at(11).type=19;
         need(!originalCombinedCanalWaiting(idle,*idleContext.monumentRegistry,true),

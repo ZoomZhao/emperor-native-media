@@ -1373,10 +1373,14 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             const auto live=std::find_if(city.figures.figures.begin(),city.figures.figures.end(),
                 [](const auto& entry){return entry.second.alive==1 && entry.second.type==10;});
             if(live==city.figures.figures.end() || !originalCanalRetiredAssociation(city,live->second))return false;
-        }else if(laborers==0 && !eligibleCamp && !city.canalWork->assignedJobs.empty()){
+        }else if(laborers==0 && !city.canalWork->assignedJobs.empty()){
             // HYPOTHESIS(canal-retired-idle-queue): 56D170 cannot allocate
             // without an eligible camp; retained +50 links need not be cleared
-            // when the last worker retires. Refuse reused slots and capacity.
+            // when the last worker retires. The works46 reload N490 also
+            // retains this link with capacity, then overwrites the first job.
+            // Refuse recycled live slots and unsupported multiple links.
+            if(eligibleCamp && (city.canalWork->assignedJobs.size()!=1 ||
+               city.canalWork->assignedJobs.begin()->first!=waiting.front()))return false;
             std::set<size_t> retired;
             for(const auto& job:city.canalWork->assignedJobs){
                 const auto f=city.figures.figures.find(job.second);
@@ -1448,7 +1452,19 @@ inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
         if(next==city.canalWork->waitingParts.end())return false;
         job=*next;
     }
-    if(!redispatch){if(!city.canalWork->assignedJobs.empty() || *camp->state.inputs.supplierStatus!=0 || percent<50 || percent>=70)return false;}
+    if(!redispatch){
+        if(!city.canalWork->assignedJobs.empty()){
+            // 56D170/56D690, works46 reload N490: the pending job's cleared
+            // retired slot is replaced, without treating it as a live worker.
+            const auto old=city.canalWork->assignedJobs.find(job);
+            if(city.canalWork->assignedJobs.size()!=1 || old==city.canalWork->assignedJobs.end() || !old->second)return false;
+            const auto figure=f.figures.find(old->second);
+            if(figure==f.figures.end() || figure->second.alive!=0 || figure->second.type!=0 ||
+               figure->second.action!=0 || figure->second.owner!=0 || figure->second.delivery!=0 ||
+               std::count(f.freeSlots.begin(),f.freeSlots.end(),old->second)!=1)return false;
+        }
+        if(camp->state.inputs.primaryFigure!=0 || *camp->state.inputs.supplierStatus!=0 || percent<50 || percent>=70)return false;
+    }
     else { // Returning workers no longer occupy the +60 travel queue.
         // HYPOTHESIS(canal-retired-pending-job): 56D170 can therefore pick
         // the first pending job even while its old, cleared slot is linked.
