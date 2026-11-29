@@ -768,10 +768,18 @@ std::vector<OriginalSceneTimelineFrame> AppMapSurface::cityPlaybackReplayFrames(
     return frames;
 }
 OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapCamera& camera,int bit,SceneDrawCapture* capture,bool deferRaster)const{
+    bool movedCamera=false;
     if(playback_){
         const auto& old=lastPlaybackCamera_;
         const bool changed=!old||old->centerX!=camera.centerX||old->centerY!=camera.centerY||old->width!=camera.width||old->height!=camera.height||old->scale!=camera.scale||old->outlines!=camera.outlines;
-        if(changed){if(playback_->worldRevision==UINT64_MAX)return {};lastPlaybackCamera_=camera;++playback_->worldRevision;}
+        if(changed){if(playback_->worldRevision==UINT64_MAX)return {};
+            movedCamera=old&&(old->centerX!=camera.centerX||old->centerY!=camera.centerY||old->width!=camera.width||
+                              old->height!=camera.height||old->scale!=camera.scale);
+            if(!old){const auto& figures=playback_->chained?playback_->chainCombined.figures:playback_->combined.figures;
+                if(figures.effectViewportCenter){const auto& center=*figures.effectViewportCenter;
+                    movedCamera=camera.centerX!=center[0]||camera.centerY!=center[1]||camera.scale!=1||
+                                camera.width!=798||camera.height!=720;}}
+            lastPlaybackCamera_=camera;++playback_->worldRevision;}
     }
     if(capture)*capture={};
     if(!savedBuildings_||!archives_.count(2))return {};
@@ -784,7 +792,15 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
         const auto& a=archives_.at(slot);groundTilesets.push_back({slot,&a.index,a.companion,201});
     }
     if(spriteCache_)spriteCache_->beginFrame();
-    return renderOriginalBuildingScene(terrain_,*savedBuildings_,archive.index,archive.companion,camera,bit,groundTilesets,spriteCache_.get(),capture,deferRaster);
+    auto view=renderOriginalBuildingScene(terrain_,*savedBuildings_,archive.index,archive.companion,camera,bit,groundTilesets,spriteCache_.get(),capture,deferRaster);
+    if(movedCamera&&view.image.valid()){
+        // The saved-camera hypothesis cannot follow a changed native camera.
+        playback_->initial.effectViewportCenter.reset();
+        playback_->combined.figures.effectViewportCenter.reset();
+        playback_->chainInitial.effectViewportCenter.reset();
+        playback_->chainCombined.figures.effectViewportCenter.reset();
+    }
+    return view;
 }
 bool AppMapSurface::select(const std::string& relativeMap, const OriginalMapTerrain& expected) {
     clear();

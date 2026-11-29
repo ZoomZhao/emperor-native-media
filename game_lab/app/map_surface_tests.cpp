@@ -409,13 +409,22 @@ void playback(const std::string& path,const std::vector<std::string>& selected={
         if(observedOnly&&source.relativePath=="Save/zoom/历史战役自动保存_1.sav"){
             AppMapSurface normal(root);AppCitySessionState normalSession;normalSession.crtRandom=crtSeed;
             AppCityPlayback normalPlayback(normal,save,payload,preferences,crtSeed,farmerMs,false,&normalSession,true);
-            need(normalPlayback.prepared()&&normalPlayback.step(0),"edge-camera playback admits the first update");
+            need(normalPlayback.prepared()&&normal.setCityEffectViewport(std::array<int32_t,2>{10,10})&&normalPlayback.step(0),"edge-camera playback admits the first update");
             const auto frames=normalPlayback.replayFrames();const auto& visited=frames.at(0).figureDrawCells;
             const std::set<uint32_t> actual(visited.begin(),visited.end());
             std::set<uint32_t> expected;const int side=int(save.terrain.activeSide),origin=(228-side)/2;
             for(int y=0;y<side;++y)for(int x=0;x<side;++x){const int row=x+y+2*origin+1,col=(230+x-y)/2;
                 if(row>=202&&row<=268&&col>=104&&col<=120)expected.insert(uint32_t((origin+y)*228+origin+x));}
             need(actual==expected,"1024 camera uses the wider and taller scan for the second source");
+            auto effectCamera=camera;effectCamera.centerX=effectCamera.centerY=10;effectCamera.width=798;effectCamera.height=720;effectCamera.scale=1;
+            need(normalPlayback.render(effectCamera).image.valid()&&normal.cityPlaybackState()->figures.effectViewportCenter,
+                "matching first camera retains the effect viewport input");
+            auto invalid=effectCamera;invalid.width=2049;
+            need(!normalPlayback.render(invalid).image.valid()&&normal.cityPlaybackState()->figures.effectViewportCenter,
+                "failed draw retains the effect viewport input");
+            effectCamera.centerX+=1;
+            need(normalPlayback.render(effectCamera).image.valid()&&!normal.cityPlaybackState()->figures.effectViewportCenter,
+                "changed camera withdraws the effect viewport input");
         }
         if(observedOnly){std::cout<<"observed draw playback passed\n";return;}
         // Labelled experiment: the same App code path plays the city.
