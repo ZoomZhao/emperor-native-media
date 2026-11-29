@@ -394,6 +394,7 @@ void canalMaterialOrderedCartTest(){
     city.elevation.assign(51984,0);city.buildingOwners.assign(51984,0);
     city.modelSpeeds[19]=6;city.models[19][0]=0;city.models[20][0]=0;
     OriginalCanalCartOrder order;need(originalCanalDispatchCart(city,1,400,order).empty(),"ordered cart fixture dispatches normally");
+    city.buildings->at(order.warehouse).secondaryFigures[1]=int16_t(order.cart);
     SG3Archive group;group.version=214;group.numImages=512;group.sprites.resize(512);group.imageIndex.fill(1);
     group.bitmaps.emplace_back();
     group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;
@@ -414,7 +415,8 @@ void canalMaterialOrderedCartTest(){
                  "the credited cart returns with both companions alive");}
         if(credited&&leader.alive==1&&leader.action==12)returned=true;
         if(credited&&!leader.alive){retired=true;
-            need(!city.figures.at(21).alive&&!city.figures.at(22).alive&&balance==400,
+            need(!city.figures.at(21).alive&&!city.figures.at(22).alive&&balance==400&&
+                 city.buildings->at(order.warehouse).secondaryFigures[1]==0,
                  "return retirement releases the cart chain without another credit");}
     }
     need(credited&&returned&&retired,"mode7 delivery, empty return and ordered retirement complete");

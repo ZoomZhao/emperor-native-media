@@ -4618,7 +4618,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             if(f.type==22?type!=54:(!farm&&!smelter&&!canalReturn&&type!=0x21&&type!=0x23&&type!=0x2b))return false;
             if(f.type==19&&!farm&&!canalReturn&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
-            else if((f.type==22||farm)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
+            else if((f.type==22||farm||canalReturn)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
         }
         //4C8DB4..DF8 does not clear embedded6A.5D63FA/5D6401 validates
         //that supplier link on the next phase31 hook before allocating again.
