@@ -310,6 +310,7 @@ struct OriginalFigureUpdateFields {
     std::optional<int32_t> watchMaximum; //D95080 process input; retained between calls, absent refuses.
     std::optional<OriginalFigureCropServices> crops;
     std::vector<uint8_t> elevation;
+    std::vector<uint8_t> quarryRoadDistance; // E92DD0, live stone-source input.
     std::vector<uint16_t> buildingOwners;
     std::vector<uint8_t> feature;
     std::vector<uint8_t> randomByte; //F1E780,saved public terrain input;4E6690/4E6D80.
@@ -2277,13 +2278,62 @@ inline std::optional<OriginalIronSource> originalFigureIronSource(
             const size_t at=size_t(next);if(!seen[at]&&(movement.cells[at]&0xb1d)){seen[at]=1;queue.push_back(at);}}}
     return std::nullopt;
 }
+// 4BC850's first stone priority admits distance-255 cells surrounded by
+// stone; 5AE970 searches reachable cells in breadth-first order.
+// HYPOTHESIS(stone-source-witness): only this bounded positive priority is
+// modeled; crowded pools and lower priorities retain the original refusal.
+template<class GetFigure>
+inline std::optional<std::pair<int16_t,int16_t>> originalFigureStoneSource(
+    const std::vector<uint32_t>& terrain,const OriginalFigurePassability& movement,const std::vector<uint8_t>& roads,
+    unsigned side,uint32_t crop,const std::vector<uint16_t>& heads,GetFigure get,int16_t x,int16_t y){
+    if(!side||side>228||crop!=((228-side)/2)*229||terrain.size()!=51984||!movement.fullMovementMasks||
+       movement.cells.size()!=51984||roads.size()!=51984||heads.size()!=51984||x<0||y<0||x>=int(side)||y>=int(side))return std::nullopt;
+    std::vector<uint8_t> candidates(51984),seen(51984);size_t count=0;
+    constexpr int around[]={-228,-227,1,229,228,227,-1,-229};const uint32_t middle=(side-1)/2;
+    for(unsigned row=0;row<side;++row){const uint32_t inset=row<=middle?middle-row:row-middle-1;
+        const uint32_t width=2*middle+2-2*inset;
+        for(unsigned col=inset;col<inset+width;++col){const size_t cell=crop+row*228+col;
+            if(!(terrain[cell]&0x20000)||(terrain[cell]&0x80000)||roads[cell]!=255)continue;
+            bool interior=true;for(int d:around){const int64_t n=int64_t(cell)+d;
+                if(n<0||n>=51984)return std::nullopt;if(!(terrain[size_t(n)]&0x20000)){interior=false;break;}}
+            if(!interior)continue;
+            size_t slot=heads[cell];std::set<size_t> visited;bool occupied=false;
+            while(slot){if(slot>=2000||!visited.insert(slot).second)return std::nullopt;const auto* f=get(slot);
+                if(!f)return std::nullopt;if(f->type==42){occupied=true;break;}slot=f->next;}
+            if(!occupied){candidates[cell]=1;if(++count>512)return std::nullopt;}
+        }}
+    if(!count)return std::nullopt;const size_t start=crop+size_t(y)*228+size_t(x);
+    std::vector<size_t> queue{start};seen[start]=1;
+    for(size_t i=0;i<queue.size();++i){const size_t cell=queue[i];if(candidates[cell]){const size_t at=cell-crop;
+            return std::pair<int16_t,int16_t>{int16_t(at%228),int16_t(at/228)};}
+        for(int d:{-228,1,228,-1}){const int64_t n=int64_t(cell)+d;if(n<0||n>=51984)return std::nullopt;
+            const size_t next=size_t(n);if(!seen[next]&&(movement.cells[next]&0xb1d)){seen[next]=1;queue.push_back(next);}}}
+    return std::nullopt;
+}
 // 4D4010: an iron miner waits at its road for the first ten ticks.
 inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d4010;out.status=OriginalFigureUpdateStatus::GoodsSearch;
     if(!context||!context->buildings||(saved.action!=6&&saved.action!=7&&saved.action!=8&&saved.action!=9)||saved.counter<0)return out;
     const auto owner=context->buildings->find(size_t(saved.owner));
-    if(owner==context->buildings->end()||owner->second.type!=40||owner->second.alive!=1)return out;
+    if(owner==context->buildings->end()||owner->second.alive!=1)return out;
+    if(owner->second.type==36){ // 4D40EF: quarrymen use movement mode 11 and image group 4CAC.
+        if(saved.action!=6)return out;
+        OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+        f.movementMode=11;f.hidden=0;f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
+        if(f.counter>10){
+            if(!context->activeSide||!context->cropBase||!context->passability||!context->models.count(42))return out;
+            const auto get=[&](size_t slot)->const OriginalFigure*{const auto it=context->figures.find(slot);return it==context->figures.end()?nullptr:&it->second;};
+            const auto source=originalFigureStoneSource(context->terrain,*context->passability,context->quarryRoadDistance,
+                *context->activeSide,*context->cropBase,context->cellHeads,get,f.x,f.y);if(!source)return out;
+            f.action=7;f.destinationX=source->first;f.destinationY=source->second;
+            f.home=int16_t(context->models.at(42)[8]);f.variant=0; // 4EB9C0 and the zero low word of 0x20000.
+        }
+        if(!originalFigureWriteWalkingImage(f,0x4cac,archives,context->view,false,false)){
+            out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }
+    if(owner->second.type!=40)return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.movementMode=3;f.hidden=0;
     if(f.action==6){f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
     if(f.counter>10){
@@ -3954,6 +4004,7 @@ inline OriginalFigureOrderedPass originalFigurePostLoadContext(const OriginalFig
     if(additional){context->houseCapacities=additional->houseCapacities;context->buildingOwners=additional->buildingOwners;
         context->feature=additional->feature;context->randomByte=additional->randomByte;context->activeSide=additional->activeSide;context->festivalVenue=additional->festivalVenue;
         context->entertainmentAvailable=additional->entertainmentAvailable;context->elevation=additional->elevation;
+        context->quarryRoadDistance=additional->quarryRoadDistance;
         context->waterOverride=additional->waterOverride;
          context->houseWatchFloors=additional->houseWatchFloors;context->watchtowerReduction=additional->watchtowerReduction;
          context->houseMarketModels=additional->houseMarketModels;

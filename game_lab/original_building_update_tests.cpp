@@ -493,6 +493,13 @@ void authored(){
                 quarry.terrain->at(size_t(int64_t(road)+dy*228+dx))=0x20000;
             need(originalBuildingStoneSourceReachable(quarry,5,5)==true,
                  "the first stone-source priority accepts a reachable unoccupied interior");
+            quarry.poolHookRoadAccess->at(stone.building.slot).x=5;
+            quarry.poolHookRoadAccess->at(stone.building.slot).y=5;
+            stone.production->secondaryStock=0;stone.inputs.workers=4;stone.inputs.spawnAux=5;
+            need(originalBuildingHookStep(stone,quarry)==OriginalBuildingUpdateBlocker::None && stone.inputs.spawnAux==6,
+                 "stone dispatch waits through the original strict counter threshold");
+            need(originalBuildingHookStep(stone,quarry)==OriginalBuildingUpdateBlocker::MissingContext,
+                 "stone dispatch requires real figure-allocation inputs after the threshold");
             quarry.figures->at(10).type=42;quarry.figureCellHeads->at(road)=10;
             need(!originalBuildingStoneSourceReachable(quarry,5,5),
                  "a miner on the only interior refuses the bounded stone witness");
