@@ -1444,12 +1444,40 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             i.spawnCounter=1;++i.spawnAux;
             return OriginalBuildingUpdateBlocker::None;
         }
-        // 5587E0 leaves production untouched below 100 ore; 5589A0
-        // limits delegates by remaining 25-unit loads and 55751E by staffing.
-        if(!s.production||s.production->secondaryStock<0||s.production->secondaryStock>=100||!i.hookIndustry||
+        // 5587E0 converts 100 ore into an output cart after the work
+        // progress reaches 100; 5589A0 limits miners by remaining capacity.
+        if(!s.production||s.production->secondaryStock<0||!i.hookIndustry||
            !c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+        auto& production=*s.production;
+        if(production.industry[0]!=i.hookIndustry->at(0) || production.industry[1]!=i.hookIndustry->at(1))return OriginalBuildingUpdateBlocker::MissingContext;
+        if(production.secondaryStock>=100){
+            const int progress=detail::i16(production.industry.data());
+            if(progress<100){
+                const int rate=percent>=100?6:percent>=75?4:percent>=50?3:percent>=25?1:0;
+                const int16_t next=int16_t(std::min(100,int(originalBuildingSignedWord(uint16_t(uint16_t(progress)+unsigned(rate))))));
+                production.industry[0]=i.hookIndustry->at(0)=uint8_t(next);
+                production.industry[1]=i.hookIndustry->at(1)=uint8_t(uint16_t(next)>>8);
+            }else{
+                const auto present=originalBuildingHookFigure(i.primaryFigure,19,s.building.slot,c);
+                if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
+                if(!*present){
+                    if(!c.industryCarts||!*c.industryCarts||i.output>=36)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+                    const auto& road=c.poolHookRoadAccess->at(s.building.slot);
+                    const auto slot=originalBuildingAllocateService(c,19,i.faction,road.x,road.y,4);
+                    if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
+                    if(*slot){auto& cart=c.figures->at(*slot);cart.action=6;cart.counter=30;cart.subtype=i.output;
+                        cart.owner=int16_t(s.building.slot);cart.amount=100;i.primaryFigure=int16_t(*slot);
+                        production.secondaryStock=originalBuildingSignedWord(uint16_t(uint16_t(production.secondaryStock)-100u));
+                        production.industry[0]=production.industry[1]=i.hookIndustry->at(0)=i.hookIndustry->at(1)=0;
+                        c.dispatchedProduction[i.output]=originalBuildingAdd32(c.dispatchedProduction[i.output],100);
+                        if(i.output==10||i.output==18||i.output==20)cart.action=17;
+                        else if(i.output==11||(i.output>=14&&i.output<=17)||i.output==21||i.output==23||(i.output>=25&&i.output<=27))cart.action=21;
+                    }
+                }
+            }
+        }
         const int capacity=percent>=100?3:percent>=75?2:percent>=25?1:0;
-        const int wanted=std::min(capacity,(400-int(s.production->secondaryStock))/25);
+        const int wanted=std::min(capacity,std::max(0,(400-int(production.secondaryStock))/25));
         auto& active=i.hookIndustry->at(0x5c-4);if(active>5)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         if(int(active)>=wanted)return OriginalBuildingUpdateBlocker::None;
         const auto& road=c.poolHookRoadAccess->at(s.building.slot);

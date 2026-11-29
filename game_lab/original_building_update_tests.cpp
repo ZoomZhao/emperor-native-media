@@ -475,8 +475,15 @@ void authored(){
         need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None,
              "three active miners satisfy fully staffed ironworks with a partial ore load");
         iron.production->secondaryStock=100;
+        need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None &&
+             detail::i16(iron.production->industry.data())==6 && detail::i16(iron.inputs.hookIndustry->data())==6,
+             "one hundred ore advances fully staffed smelting by six without consuming ore");
+        iron.production->industry[0]=iron.inputs.hookIndustry->at(0)=99;
+        need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None &&
+             detail::i16(iron.production->industry.data())==100 && iron.production->secondaryStock==100,
+             "smelting caps progress at one hundred before output allocation");
         need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
-             "ore production remains guarded at its first 100-unit threshold");
+             "completed smelting keeps the cart allocation gate");
         ironContext.terrain=std::vector<uint32_t>(51984);ironContext.movement.emplace();
         ironContext.movement->cells.assign(51984,0);ironContext.movement->fullMovementMasks=true;
         ironContext.resourceGrowth.emplace();ironContext.resourceGrowth->surface.gBEBF3A.assign(51984,0);
@@ -1027,6 +1034,22 @@ void authored(){
     harvesting.buildings->at(7)=allocatingHunter.building;harvesting.buildingInputs->at(7)=allocatingHunter.inputs;
     created=originalBuildingStateAfterUpdates(allocatingHunter,harvesting,1);
     need(created.state&&created.state->inputs.hookIndustry->at(0x5c-4)==3&&created.context->allocatedFigures==std::vector<size_t>({19,18,17})&&created.context->figures->at(17).type==40&&created.context->figures->at(17).action==12&&created.context->figures->at(17).counter>=20&&created.context->figures->at(17).counter<=51,"Hunter staffing100 creates three hunters below executable400 capacity with independent engine delays");
+    {auto smeltContext=std::make_unique<OriginalBuildingUpdateContext>(harvesting);auto& smelt=*smeltContext;
+        smelt.employmentModel=OriginalBuildingEmployment{{40,8}};smelt.industryCarts=true;smelt.freeFigureSlots={19};
+        auto iron=field();iron.building.type=40;iron.inputs.alive=1;iron.inputs.operational=100;iron.inputs.workers=8;
+        iron.inputs.output=11;iron.inputs.hookIndustry.emplace();iron.inputs.hookIndustry->at(0)=100;
+        iron.inputs.hookIndustry->at(0x5c-4)=3;iron.production.emplace();iron.production->secondaryStock=100;
+        iron.production->industry[0]=100;
+        {auto noSlotContext=std::make_unique<OriginalBuildingUpdateContext>(smelt);noSlotContext->freeFigureSlots.clear();auto noSlot=iron;
+            need(originalBuildingHookStep(noSlot,*noSlotContext)==OriginalBuildingUpdateBlocker::None &&
+                 noSlot.production->secondaryStock==100 && noSlot.production->industry[0]==100 && noSlot.inputs.primaryFigure==0,
+                 "failed output allocation preserves both ore and completed smelting progress");}
+        need(originalBuildingHookStep(iron,smelt)==OriginalBuildingUpdateBlocker::None &&
+             iron.production->secondaryStock==0 && iron.production->industry[0]==0 && iron.inputs.hookIndustry->at(0)==0 &&
+             iron.inputs.primaryFigure==19 && smelt.figures->at(19).type==19 && smelt.figures->at(19).action==21 &&
+             smelt.figures->at(19).amount==100 && smelt.figures->at(19).subtype==11 && smelt.dispatchedProduction[11]==100,
+             "completed iron smelting consumes one hundred ore only after allocating its output cart");
+    }
     auto heap_dispatch=std::make_unique<OriginalBuildingUpdateContext>(harvesting); auto& dispatch=*heap_dispatch;dispatch.industryCarts=true;auto stockedHunter=allocatingHunter;stockedHunter.production->secondaryStock=100;
     stockedHunter.inputs.output=4;stockedHunter.inputs.upgrade=1;stockedHunter.inputs.hookIndustry->at(0x5c-4)=3;
     dispatch.freeFigureSlots={19};
