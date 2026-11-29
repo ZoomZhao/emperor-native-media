@@ -600,6 +600,21 @@ void combinedAuthored(){
             three.figures.figures.at(11).action=16;three.figures.figures.at(11).delivery=5;
             need(originalCombinedCanalWaiting(three,*three.buildingContext->monumentRegistry),
                  "a linked returning worker coexists with a displaced builder and a new traveler");
+            {auto detached=three;auto& returning=detached.figures.figures.at(12);
+                detached.canalWork->assignedJobs={{1,10},{4,11}};detached.canalWork->waitingParts={1};
+                detached.canalWork->waitingPhases={{1,0}};detached.buildings.at(5).state.inputs.primaryFigure=11;
+                auto& own=detached.figures.figures.at(11);own.action=13;own.delivery=4;own.route=2;
+                auto& ownPart=detached.figures.buildings->operator[](4);ownPart.type=83;ownPart.canalPartWorker=0;
+                own.destinationX=ownPart.x;own.destinationY=ownPart.y;
+                returning.action=15;returning.delivery=1;returning.route=3;
+                if(!detached.figures.services)detached.figures.services.emplace();
+                detached.figures.services->routeOwners[2]=11;detached.figures.services->routeOwners[3]=12;
+                need(originalCanalActiveRetiredJob(detached,returning,true)==size_t(4) &&
+                     originalCombinedCanalWaiting(detached,*detached.buildingContext->monumentRegistry),
+                     "an unlinked return coexists with a live worker on its own removed job");
+                detached.figures.services->routeOwners[2]=12;
+                need(!originalCombinedCanalWaiting(detached,*detached.buildingContext->monumentRegistry),
+                     "the detached peer must own its route");}
             three.figures.buildings->at(3).canalPartWorker=11;
             need(!originalCombinedCanalWaiting(three,*three.buildingContext->monumentRegistry),
                  "displaced construction still requires the reciprocal worker");

@@ -1243,9 +1243,9 @@ inline std::optional<size_t> originalCanalActiveRetiredJob(const OriginalCombine
             std::set<size_t> linkedSlots;std::optional<size_t> replacement;bool valid=true;size_t live=0,unlinked=0;
             for(const auto& [job,slot]:city.canalWork->assignedJobs){
                 const auto f=city.figures.figures.find(slot);
-                if(!slot || slot==active.slot || !linkedSlots.insert(slot).second ||
-                   std::find(city.canalWork->waitingParts.begin(),city.canalWork->waitingParts.end(),job)==city.canalWork->waitingParts.end() ||
-                   f==city.figures.figures.end()){valid=false;break;}
+                if(!slot || slot==active.slot || !linkedSlots.insert(slot).second || f==city.figures.figures.end() ||
+                   (std::find(city.canalWork->waitingParts.begin(),city.canalWork->waitingParts.end(),job)==city.canalWork->waitingParts.end() &&
+                    !originalCanalDetachedJobValid(city,job,f->second))){valid=false;break;}
                 if(f->second.alive==0 && f->second.type==0 && f->second.action==0 && f->second.owner==0 &&
                    f->second.delivery==0 && f->second.route==0 &&
                    std::count(city.figures.freeSlots.begin(),city.figures.freeSlots.end(),slot)==1)continue;
