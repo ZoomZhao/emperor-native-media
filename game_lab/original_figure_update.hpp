@@ -2484,8 +2484,10 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
             const auto speed=context->modelSpeeds.find(42);if(speed==context->modelSpeeds.end())return out;
             const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state)return out;
             f=*moved.state;
-            if(f.direction==8)return out; // 4D457C stock and retirement must commit together on arrival.
-            if(f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
+            if(f.direction==8){ // 4D457C..4599: empty quarry stock receives 800 as the worker retires.
+                auto b=local.buildings->find(size_t(f.owner));if(b==local.buildings->end()||b->second.hunterReturnGoods!=0)return out;
+                b->second.hunterReturnGoods=800;f.alive=2;
+            }else if(f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
                 if(f.route>0){if(local.services->routeOwners[size_t(f.route)]==int(f.slot))local.services->routeOwners[size_t(f.route)]=0;f.route=0;}
                 f.direction=f.previousDirection;
             }else if(f.direction==10)f.alive=2;

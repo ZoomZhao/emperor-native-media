@@ -3640,7 +3640,18 @@ void authored(){
                 quarryman.action=9;quarryRoad.modelSpeeds[42]=6;quarryRoad.figures[quarryman.slot]=quarryman;
                 const auto returning=originalIronMinerFirstUpdate(quarryman,quarryRefs,&quarryRoad,0x40);
                 need(returning.state&&returning.state->action==9&&returning.state->routeCursor==1&&returning.state->subX==1,
-                     "returning quarryman advances through the ordinary route updater");}
+                     "returning quarryman advances through the ordinary route updater");
+                auto arrived=quarryman;arrived.destinationX=arrived.x;arrived.destinationY=arrived.y;
+                arrived.route=1;arrived.routeCursor=arrived.routeLength=2;arrived.progress=20;
+                quarryRoad.services->routeOwners[1]=int(arrived.slot);
+                quarryRoad.figures[arrived.slot]=arrived;
+                const auto delivered=originalIronMinerFirstUpdate(arrived,quarryRefs,&quarryRoad,0x40);
+                need(delivered.state&&delivered.state->alive==2&&delivered.buildings->at(9).hunterReturnGoods==800&&
+                     quarryRoad.buildings->at(9).hunterReturnGoods==0,
+                     "arriving quarryman publishes stock and retirement in one candidate");
+                quarryRoad.buildings->at(9).hunterReturnGoods=1;
+                need(!originalIronMinerFirstUpdate(arrived,quarryRefs,&quarryRoad,0x40).state&&quarryRoad.buildings->at(9).hunterReturnGoods==1,
+                     "occupied quarry stock refuses without publishing a partial arrival");}
             roadContext.services->routeOwners.fill(0);roadContext.passability->cells[base+1]=0x10;walker.route=0;
             need(originalFigureGenerateRoute(walker,roadContext)&&walker.route==0&&walker.direction==10,
                 "mode1 refuses plain-land51C shortcuts excluded by its B0C road mask");
