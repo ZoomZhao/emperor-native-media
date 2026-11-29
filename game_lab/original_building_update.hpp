@@ -2195,7 +2195,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
             if((int(*i.modelDesirability)<threshold&&upgraded)||(int(*i.modelDesirability)>=threshold&&!upgraded)){
                 i.model=int16_t(int(*i.modelDesirability)>=threshold);if(s.building.wellImageInputs)s.building.wellImageInputs->word16=i.model;
                 ++c.modelChanges;c.buildingRedraws.insert(s.building.slot);}}}
-    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=40&&type!=43&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=66&&type!=67&&type!=71&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=211&&type!=214&&type!=231)
+    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=40&&type!=43&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=66&&type!=67&&type!=71&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=211&&type!=214&&type!=231)
         return OriginalBuildingUpdateBlocker::UnclosedPhase;
     ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
 }
@@ -4128,7 +4128,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     // the generic production timer after its read-only qualification gates.
     if(type==40)return OriginalBuildingUpdateBlocker::None;
     if(type!=194&&type!=196){
-        if(type!=33&&type!=35&&type!=43)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
+        // Stoneworks 7B75E0 shares the production gates and caps progress at 160 (+204).
+        if(type!=33&&type!=35&&type!=36&&type!=43)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
         if(!s.production)return OriginalBuildingUpdateBlocker::MissingContext;
         auto& p=*s.production;
         //+198=416AE0 ->+F8=416A90; +78=4289F0. These precede

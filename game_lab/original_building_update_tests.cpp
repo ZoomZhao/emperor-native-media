@@ -479,7 +479,7 @@ void authored(){
         ironContext.figures->at(10).type=42;ironContext.figures->at(10).action=8;ironContext.figureCellHeads->at(road)=10;
         need(!originalBuildingIronSourceReachable(ironContext,5,5),
              "a miner occupying the deposit approach prevents this source from being claimed");}
-    for(uint16_t type:{uint16_t(33),uint16_t(35),uint16_t(43)}){
+    for(uint16_t type:{uint16_t(33),uint16_t(35),uint16_t(36),uint16_t(43)}){
         auto industrial=field();industrial.building.type=type;industrial.inputs.industry.reset();industrial.production.emplace();
         auto& ip=*industrial.production;ip.operational=1;ip.workers=8;ip.enabled=1;
         auto heap_pc=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::ProductionPasses)); auto& pc=*heap_pc;pc.unavailable=0;pc.requiredWorkers=8;pc.festivalProductionBoost=false;
