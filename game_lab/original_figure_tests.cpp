@@ -462,6 +462,16 @@ void combinedAuthored(){
             need(!originalCombinedCanalWaiting(*early,parts),
                  "the replacement cannot claim the displaced worker's part");
         }
+        {auto detached=site;auto& labor=detached.figures.figures.at(9);labor.action=13;labor.route=2;
+            labor.destinationX=detached.figures.buildings->at(2).x;labor.destinationY=detached.figures.buildings->at(2).y;
+            detached.figures.buildings->at(2).canalPartWorker=0;
+            if(!detached.figures.services)detached.figures.services.emplace();detached.figures.services->routeOwners[2]=9;
+            need(originalCanalDetachedJobValid(detached,2,labor),"a worker may keep its own selected job while travelling to the part");
+            detached.figures.services->routeOwners[2]=8;
+            need(!originalCanalDetachedJobValid(detached,2,labor),"a detached job requires the worker's own route");
+            labor.action=14;detached.figures.buildings->at(2).canalPartWorker=9;
+            need(originalCanalDetachedJobValid(detached,2,labor),"a selected own job remains associated with its claimed part");
+            labor.alive=0;need(!originalCanalDetachedJobValid(detached,2,labor),"a recycled worker cannot retain a detached live job");}
         claimed.canalPartWorker=8;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a working figure requires the reciprocal part claim");
         claimed.canalPartWorker=9;campInputs.workers=25;
