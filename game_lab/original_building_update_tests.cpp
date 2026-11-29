@@ -487,6 +487,9 @@ void authored(){
     road.owners[4352]=7;access=originalBuildingRoadAccess(rf,road);need(!access,"unknown owner virtual D0 refuses even before fallback");
     road.ownerTypes.emplace();road.ownerTypes->at(7)=231;access=originalBuildingRoadAccess(rf,road);
     need(access&&access->distance==1,"cited wall owner rejects ranked candidate while fallback remains independent");
+    road.ownerTypes->at(7)=40;
+    need(bool(originalBuildingRoadAccess(rf,road))&&bool(originalBuildingHouseRoadAccess(rf,road,false)),
+         "ironworks owner uses ordinary D0, E4 and 190 road virtuals");
     road.ownerTypes->at(7)=161;need(!originalBuildingRoadAccess(rf,road),"strict road probe refuses an unbound saved ruin");
     road.savedRuinRoadIdentity=true;need(bool(originalBuildingRoadAccess(rf,road)),"normal road probe admits the labelled saved ruin hypothesis");
     {auto stallRoad=road;stallRoad.terrain.assign(51984,0);stallRoad.owners.assign(51984,0);stallRoad.ownerTypes->at(7)=71;
