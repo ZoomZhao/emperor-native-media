@@ -454,6 +454,14 @@ void authored(){
         stone.inputs.workers=4;
         need(originalBuildingHookStep(stone,ironContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
              "staffed stoneworks requires its quarry selection virtual");
+        stone.inputs.workers=2;stone.inputs.hookIndustry.emplace();stone.production.emplace();
+        stone.inputs.spawnCounter=7;stone.inputs.spawnAux=9;
+        need(originalBuildingHookStep(stone,ironContext)==OriginalBuildingUpdateBlocker::None &&
+             stone.inputs.spawnCounter==1 && stone.inputs.spawnAux==10,
+             "empty stoneworks advances both counters before the zero-capacity exit");
+        stone.production->secondaryStock=1;
+        need(originalBuildingHookStep(stone,ironContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
+             "positive stone stock remains unbound");
         iron.inputs.workers=7;
         need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
              "staffed ironworks preserves the unbound miner selection guard");
@@ -577,7 +585,7 @@ void authored(){
     std::vector<uint8_t> festival(3355+10*6+2+17+51984+83);const size_t festivalAt=3355+60+2+17+51984;
     for(unsigned n=0;n<10;++n)festival[3355+6*n]=1;festival[3355+60]=1;festival[festivalAt]=4;festival[festivalAt+2]=1;
     festival[festivalAt+66]=1;festival[festivalAt+67]=3;festival[festivalAt+71]=2;
-    need(originalBuildingSavedProductionBoost(festival,35)==true&&originalBuildingSavedProductionBoost(festival,43)==true&&originalBuildingSavedProductionBoost(festival,33)==false,"festival production deity2 accepts clay and kiln but never Hunter");
+    need(originalBuildingSavedProductionBoost(festival,35)==true&&originalBuildingSavedProductionBoost(festival,36)==true&&originalBuildingSavedProductionBoost(festival,43)==true&&originalBuildingSavedProductionBoost(festival,33)==false,"festival production deity2 accepts clay, stone and kiln but never Hunter");
     festival[festivalAt+71]=4;need(originalBuildingSavedProductionBoost(festival,35)==false,"Well water override deity4 cannot be substituted for production deity2");
     need(originalBuildingSavedCropFestival(festival)==true,"crop festival restores saved enabled mode3 deity4 rather than production deity2");
     need(originalBuildingSavedHarvestFestival(festival)==4,"harvest festival preserves the saved active deity");

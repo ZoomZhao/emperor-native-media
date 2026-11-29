@@ -1405,7 +1405,16 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         const int required=i.laborDisabled?0:c.employmentModel->at(type);
         const int percent=required>0?int(i.workers)*100/required:0;
         if(percent<1)return OriginalBuildingUpdateBlocker::None;
-        if(type==36)return OriginalBuildingUpdateBlocker::BuildingVirtual20; // Stoneworks +2B4 = 557C20.
+        if(type==36){ // 557C20/557DE0: empty stock and no available worker slot.
+            if(!s.production || !i.hookIndustry || s.production->secondaryStock!=0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+            const auto active=i.hookIndustry->at(0x5c-4);
+            const int limit=percent>=25?1:0;
+            if(active>5 || int(active)<limit)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+            // With no capacity, 5575F2 leaves before the stone-source query.
+            // 557C55 resets +36 then increments it; +37 increments on empty stock.
+            i.spawnCounter=1;++i.spawnAux;
+            return OriginalBuildingUpdateBlocker::None;
+        }
         // 5587E0 returns true without production changes below 100 stored ore.
         // Keep other capacities and delivery branches strict until traced.
         if(percent<25||percent>=75||!s.production||s.production->secondaryStock!=0||!i.hookIndustry||
@@ -3998,7 +4007,7 @@ inline std::optional<int16_t> originalBuildingSavedUnavailable(const std::vector
 //not date-qualified48ED00;608620 reads+50,48E680 deity2 accepts35/43.
 inline std::optional<bool> originalBuildingSavedProductionBoost(const std::vector<uint8_t>& data,uint16_t type,size_t* end=nullptr){
     if(type==33)return false; //48E680 has no Hunter entry in any deity row.
-    if((type!=35&&type!=43)||data.size()<3355||data.size()>8u*1024u*1024u)return std::nullopt;
+    if((type!=35&&type!=36&&type!=43)||data.size()<3355||data.size()>8u*1024u*1024u)return std::nullopt;
     size_t at=3355;std::vector<std::string> cache(1);
     const auto take=[&](size_t n){if(at>data.size()||n>data.size()-at)return false;at+=n;return true;};
     const auto version=[&](unsigned v){return take(2)&&detail::u16(data.data()+at-2)==v;};
