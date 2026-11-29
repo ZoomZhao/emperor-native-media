@@ -25,7 +25,7 @@ UNCOVERED = {
     'OriginalFigurePopulation': 'rehousedExcess',
     'OriginalFigureBuildingLink::CropDelivery': 'progress monthly harvestYield',
     'OriginalBuildingFormation': 'animalCenter',
-    'OriginalBuildingUpdateContext::DisasterServices': 'destroyedSlotUnreservedHypothesis',
+    'OriginalBuildingUpdateContext::DisasterServices': 'fireNotices fireNoticeCooldown destroyedSlotUnreservedHypothesis',
     'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork',
     'OriginalFigureBuildingLink': (
         'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction canalCampWorkers'),
