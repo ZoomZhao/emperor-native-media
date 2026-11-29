@@ -3551,6 +3551,32 @@ void authored(){
                 const auto retry=originalIronMinerFirstUpdate(arriving,minerRefs,&crowded);
                 need(retry.state&&retry.state->action==6&&retry.state->counter==0&&retry.state->frame==1&&retry.state->direction==8,
                      "a miner arriving at occupied ore resets its wait without advancing the saved frame");}
+            {
+                auto blocked=minerContext;
+                blocked.services.emplace().directions.assign(500000,2);
+                blocked.modelSpeeds[42]=6;
+                auto traveler=miner;
+                traveler.action=7;traveler.direction=2;traveler.previousDirection=3;
+                traveler.cell=10000;traveler.progress=19;traveler.route=3;traveler.routeCursor=0;traveler.routeLength=3;
+                blocked.terrain.assign(51984,0x80);blocked.terrain[10001]=0x108;
+                blocked.movementMasks.assign(51984,0x10);
+                blocked.services->routeOwners[3]=int(traveler.slot);blocked.figures[traveler.slot]=traveler;
+                const auto retry=originalIronMinerFirstUpdate(traveler,minerRefs,&blocked);
+                need(retry.state&&retry.state->action==7&&retry.state->direction==3&&retry.state->route==0&&
+                     retry.services&&retry.services->routeOwners[3]==0,
+                     "an outbound miner releases its route when the next cell is blocked");
+                traveler.action=9;traveler.direction=9;
+                blocked.services->routeOwners[3]=80;blocked.figures[traveler.slot]=traveler;
+                const auto home=originalIronMinerFirstUpdate(traveler,minerRefs,&blocked);
+                need(home.state&&home.state->direction==3&&home.state->route==0&&
+                     (!home.services||home.services->routeOwners[3]==80),
+                     "a returning miner retries before moving and preserves another route owner");
+                traveler.direction=10;blocked.figures[traveler.slot]=traveler;
+                const auto lost=originalIronMinerFirstUpdate(traveler,minerRefs,&blocked);
+                need(lost.state&&lost.state->alive==2&&lost.state->direction==10&&lost.state->progress==19&&
+                     (!lost.buildings||lost.buildings->at(9).hunterReturnGoods==blocked.buildings->at(9).hunterReturnGoods),
+                     "a failed return retires without crediting ore");
+            }
             minerContext.buildings->at(9).type=36;
             for(unsigned n=0;n<0xae;++n)minerArchive.imageIndex[n]=1;
             const auto quarryWait=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);

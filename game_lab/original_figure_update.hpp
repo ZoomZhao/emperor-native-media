@@ -2569,6 +2569,22 @@ inline bool originalFigureQuarryCreateCart(OriginalFigure& worker,OriginalFigure
     c.quarryExtractions->emplace_back(worker.x,worker.y);c.quarryRoadDistance[worker.cell]=100;
     return true;
 }
+// 4D43D4 and 4D45A2 share the blocked-route and retirement branches.
+inline bool originalMinerRouteFailure(OriginalFigure& miner,OriginalFigureUpdateContext& context){
+    if(miner.direction==10){
+        miner.alive=2;
+        return true;
+    }
+    if(miner.direction!=9)return false;
+    if(miner.route>0){
+        if(!context.services||size_t(miner.route)>=context.services->routeOwners.size())return false;
+        auto& owner=context.services->routeOwners[size_t(miner.route)];
+        if(owner==int(miner.slot))owner=0;
+        miner.route=0;
+    }
+    miner.direction=miner.previousDirection;
+    return true;
+}
 // 4D4010: an iron miner waits at its road for the first ten ticks.
 inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0){
@@ -2620,12 +2636,7 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
                     if(!context->stoneArrivalDestinationHypothesis||f.x!=f.destinationX||f.y!=f.destinationY)return out;
                     f.action=8;f.counter=0;f.direction=0; // 5B2910 returns 0 for identical coordinates.
                 }
-            }else if(f.direction==9){ // 4D43E9 releases a reciprocal route and retries its previous direction.
-                if(!local.services||f.route<0||f.route>=1000)return out;
-                if(f.route>0){if(local.services->routeOwners[size_t(f.route)]==int(f.slot))local.services->routeOwners[size_t(f.route)]=0;f.route=0;}
-                f.direction=f.previousDirection;
-            }else if(f.direction==10)f.alive=2;
-            else if(f.direction>10)return out;
+            }else if(f.direction>8&&!originalMinerRouteFailure(f,local))return out;
             if(f.action!=6){const auto group=originalFigureImageGroup(f.action==8?0x4cad:0x4cac,archives);
                 if(!group||group->second->animationSpriteCount<1)return out;
                 f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));}
@@ -2639,15 +2650,8 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
                     // 4D4587 resets the frame before the shared action-9 animation.
                     f.frame=0;
                 }
-            }else if(f.direction==9){
-                if(!local.services||f.route<0||f.route>=1000)return out;
-                if(f.route>0){
-                    if(local.services->routeOwners[size_t(f.route)]==int(f.slot))local.services->routeOwners[size_t(f.route)]=0;
-                    f.route=0;
-                }
-                f.direction=f.previousDirection;
-            }else if(f.direction==10){
-                f.alive=2;
+            }else if(f.direction>8){
+                if(!originalMinerRouteFailure(f,local))return out;
             }else{
                 if(f.direction>7)return out;
                 const auto speed=context->modelSpeeds.find(42);
@@ -2701,10 +2705,14 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
             if(!originalFigureWriteWalkingImage(f,0x4c31,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
             originalFigurePublishWrites(out,f,*context,local);return out;
         }
-        if(f.action==9&&f.direction>8)return out; // failed route and retry remain separate boundaries
-        const auto speed=context->modelSpeeds.find(42);if(speed==context->modelSpeeds.end())return out;
-        const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state)return out;
-        f=*moved.state;
+        if(f.action==9&&f.direction>8){
+            if(!originalMinerRouteFailure(f,local))return out;
+        }else{
+            const auto speed=context->modelSpeeds.find(42);if(speed==context->modelSpeeds.end())return out;
+            const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state)return out;
+            f=*moved.state;
+            if(f.action==7&&f.direction>8&&!originalMinerRouteFailure(f,local))return out;
+        }
         if(f.action==7&&f.direction==8){ // 4D4319: no other miner may already be working beside this deposit.
             if(!context->activeSide||!context->cropBase||f.home<0||f.variant<0||
                f.home>=int(*context->activeSide)||f.variant>=int(*context->activeSide)||local.cellHeads.size()!=51984)return out;
@@ -2720,11 +2728,9 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
                 originalFigurePublishWrites(out,f,*context,local);return out;
             }
         }
-        if(f.direction>=8 && f.action==7)return out; // failed route remains a separate boundary
         const uint32_t code=f.action==9?0x4c31:0x4c30;
         const auto group=originalFigureImageGroup(code,archives);if(!group||group->second->animationSpriteCount<1)return out;
         if(f.action!=6)f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
-        if(f.direction>8)return out; // failed return routes still need their retry behavior
         auto draw=f;if(f.action==6)draw.frame=0; // 4D484E uses the base image without changing the saved frame.
         if(!originalFigureWriteWalkingImage(draw,code,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         f.image=draw.image;originalFigurePublishWrites(out,f,*context,local);return out;
