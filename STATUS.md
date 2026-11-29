@@ -48,7 +48,7 @@ In a separate six-smelter game, the first two annual settlements were **600 and 
 - `stone-arrival-scratch` takes the quarry worker’s destination as the shared coordinates used to choose its facing on arrival. Capture those coordinates and the occupant list at the first original arrival.
 
 - `canal-returning-reload-queue` rebuilds pending phase-zero work when one unlinked laborer is returning to a camp with no free dispatch capacity. Compare the first manager sweep after reloading the warehouse save at N=31.
-- `saved-camera-effect-viewport` uses the stationary view-0, 1024 projection. `panned-camera-effect-viewport` uses the top-left draw-table entry after a player pan through 46A1C0. Verify edge clamping and projected debris positions at 417460 on the next operated original run.
+- `saved-camera-effect-viewport` uses the stationary view-0, 1024 projection. `panned-camera-effect-viewport` uses the top-left draw-table entry after a player pan through 46A1C0. The 5A0E70 fallback yields a signed crop-local origin at the west edge. Verify edge clamping and projected debris positions at 417460 on the next operated original run.
 
 - `canal-retired-idle-queue` retains pending links to distinct cleared worker slots when no camp can dispatch. Verify both retired slots, the six lists and the supplier result in the original after the last worker returns.
 - `fresh-ramp-road-mode` assumes the ordinary process value at D6240C is zero for a narrow road on a single elevation ramp. The stored material and original image uniquely select the +4 branch in Qin. Trace the live value during reload and verify other process modes.

@@ -196,6 +196,10 @@ void preferenceChecks(const std::filesystem::path& path){
 }
 void authored(const std::filesystem::path& root){
     preferenceChecks(root/"preferences");
+    const auto westOrigin=game_lab::cityView0EffectOrigin(75,148,140);
+    need(westOrigin&&*westOrigin==std::array<int32_t,2>{-10,69},
+        "effects retain their signed draw origin when the west edge of the view crosses the city crop");
+    need(!game_lab::cityView0EffectOrigin(0,0,140),"an unbound storage origin still refuses projection");
     using namespace game_lab;fixture(root);const auto configured=ResourceRoot::fromAbsolute(root.string());AppMapSurface app(configured);
     auto map=loadOriginalMapTerrain((root/"Cities/own.map").string());need(map.status==OriginalMapStatus::LoadedTerrain,"owned MAP parses");
     need(app.select("Cities/own.map",map.terrain),"App selects same complete MAP");OriginalMapCamera c;c.centerX=c.centerY=42;c.width=256;c.height=192;

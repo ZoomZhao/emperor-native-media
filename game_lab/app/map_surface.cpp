@@ -1219,7 +1219,9 @@ std::optional<std::array<int32_t,2>> cityView0EffectOrigin(int64_t column,int64_
     const int64_t numerator=2*column+row-230;
     if(numerator<0||numerator%2)return std::nullopt;
     const int64_t origin=(228-side)/2,x=numerator/2-origin,y=row-2*origin-x-1;
-    if(x<0||x>=side||y<0||y>=side)return std::nullopt;
+    // 5A0F60 projects relative to the draw-table origin. Its 5A0E70
+    // fallback in view 0 also yields storage coordinates outside the city crop.
+    if(x+origin<0||x+origin>=228||y+origin<0||y+origin>=228)return std::nullopt;
     return std::array<int32_t,2>{int32_t(x),int32_t(y)};
 }
 bool AppMapSurface::focusCityDrawOnCell(int x,int y){
