@@ -430,6 +430,8 @@ void playback(const std::string& path,const std::vector<std::string>& selected={
                 "an off-map camera target leaves the replay intact");
             need(normalPlayback.focusDrawOnCell(46,63)&&normalPlayback.step(0),
                 "a player camera move between two updates is admitted");
+            need(normal.cityPlaybackState()->figures.effectViewportCenter==std::optional<std::array<int32_t,2>>({{32,59}}),
+                "debris projects from the top-left table cell of the panned 1024 view");
             const auto panned=normalPlayback.replayFrames();
             const auto& next=panned.at(1).figureDrawCells;
             const auto entry=uint32_t((origin+22)*228+origin+48);

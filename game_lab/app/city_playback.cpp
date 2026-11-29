@@ -326,14 +326,8 @@ AppCityPlayback::AppCityPlayback(AppMapSurface& surface, const OriginalSaveResul
     // mappings are admitted; strict/other views retain a missing-input refusal.
     std::optional<std::array<int32_t,2>> effectCenter;
     if(!experiment&&!strictPremises&&save.layers.ground&&save.layers.ground->savedView==0){
-        const auto& ground=*save.layers.ground;const int64_t col=ground.state.g101D0AC,row=ground.state.g101D0B0;
-        const int64_t side=save.terrain.activeSide,origin=(228-side)/2;
-        const int64_t numerator=2*col+row-230;
-        if(side>0&&side<=228&&col<231&&row<457&&numerator>=0&&numerator%2==0){
-            const int64_t x=numerator/2,y=row-x-1;
-            if(x>=origin&&x<origin+side&&y>=origin&&y<origin+side)
-                effectCenter=std::array<int32_t,2>{int32_t(x-origin),int32_t(y-origin)};
-        }
+        const auto& state=save.layers.ground->state;
+        effectCenter=cityView0EffectOrigin(state.g101D0AC,state.g101D0B0,save.terrain.activeSide);
     }
     if((!experiment||strictPremises)&&!surface_.setCityEffectViewport(effectCenter)){
         status_.state=AppCityPlaybackState::Refused;status_.error="effect_viewport_input";return;}

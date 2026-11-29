@@ -12,6 +12,9 @@
 #include <functional>
 
 namespace game_lab {
+// Convert the view-0 draw rectangle's top-left table entry to an active
+// map cell for the 5A0F60 effect projection. Edge-table fallbacks are unbound.
+std::optional<std::array<int32_t,2>> cityView0EffectOrigin(int64_t column,int64_t row,int64_t side);
 struct OriginalMapSource;
 // The native transaction must reject failures in either rendered layer.
 inline bool nativeSceneResourcesReady(const OriginalBuildingSceneView& view,size_t expectedObjects){

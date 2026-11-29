@@ -1078,6 +1078,14 @@ bool AppMapSurface::setCityView0DrawRegion(int64_t column,int64_t row){
     }
     return true;
 }
+std::optional<std::array<int32_t,2>> cityView0EffectOrigin(int64_t column,int64_t row,int64_t side){
+    if(side<1||side>228||column<0||column>=231||row<0||row>=457)return std::nullopt;
+    const int64_t numerator=2*column+row-230;
+    if(numerator<0||numerator%2)return std::nullopt;
+    const int64_t origin=(228-side)/2,x=numerator/2-origin,y=row-2*origin-x-1;
+    if(x<0||x>=side||y<0||y>=side)return std::nullopt;
+    return std::array<int32_t,2>{int32_t(x),int32_t(y)};
+}
 bool AppMapSurface::focusCityDrawOnCell(int x,int y){
     if(!playback_)return false;
     const int side=int(playback_->save.terrain.activeSide),origin=(228-side)/2;
@@ -1088,13 +1096,15 @@ bool AppMapSurface::focusCityDrawOnCell(int x,int y){
     const int column=(230+x-y)/2-5,row=(2*origin+x+y+1-18)&~1;
     const auto revision=playback_->worldRevision;
     if(!setCityView0DrawRegion(column,row))return false;
-    if(revision!=playback_->worldRevision){
-        // Periodic debris culling needs its own projected screen coordinates.
-        playback_->initial.effectViewportCenter.reset();
-        playback_->combined.figures.effectViewportCenter.reset();
-        playback_->chainInitial.effectViewportCenter.reset();
-        playback_->chainCombined.figures.effectViewportCenter.reset();
-    }
+    // HYPOTHESIS(panned-camera-effect-viewport): 46A1C0 updates the draw
+    // origin from the clicked tile. 417460 projects through the entry for
+    // that origin. Confirm the effective bounds at the edges in the original.
+    const auto anchor=cityView0EffectOrigin(column,row,side);
+    auto& p=*playback_;
+    const auto& previous=p.chained?p.chainCombined.figures:p.combined.figures;
+    if(revision==p.worldRevision&&previous.effectViewportCenter!=anchor)++p.worldRevision;
+    p.initial.effectViewportCenter=p.combined.figures.effectViewportCenter=anchor;
+    p.chainInitial.effectViewportCenter=p.chainCombined.figures.effectViewportCenter=anchor;
     return true;
 }
 bool AppMapSurface::setCityEffectViewport(const std::optional<std::array<int32_t,2>>& center){
