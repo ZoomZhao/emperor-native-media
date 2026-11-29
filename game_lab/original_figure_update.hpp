@@ -1186,9 +1186,9 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
                     context.inspectionVisits.push_back({f.slot,targetSlot,beforeCollapse,beforeIgnition,target->fireRisk,target->damageRisk});}
                 //House+B8=42DD40 reads accepting+9; cited ordinary vtables use413A00.
                 if(target->type>=2&&target->type<18){if(target->accepting&&target->residents>0)++count;}
-                // Monument constructor 5630B0 installs vtable 7B887C;
-                // its +B8 is 413A00 (false), so it contributes no houses.
-                else if(target->type!=83&&!originalFigureBuildingPassThroughFalse(target->type)&&target->type!=0x3b)return false;
+                // The canal and its type-94 construction sites (7B887C and
+                // 7B8AD4) both use 413A00 at +B8 after the risk writes.
+                else if(target->type!=83&&target->type!=94&&!originalFigureBuildingPassThroughFalse(target->type)&&target->type!=0x3b)return false;
                 continue;}
             if(market){if(!originalFigureMarketHouse(owner->second,h,context,count))return false;continue;}
             if(shrine){if((h.alive!=1&&h.alive!=3)||h.type<2||h.type>=18||!h.accepting||(h.residents<1&&h.type<11)||
