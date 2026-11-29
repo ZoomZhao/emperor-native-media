@@ -162,6 +162,8 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
         out.variant=*i.randomByte&1u;out.side=2;out.bitmap="China_Housing.bmp";break;}
     case 0x21:out={0x437,0,2,"China_Husbandry.bmp"};break; // 0x5F1EE0 -> 0x4F13F0
     case 0x23:out={0x448,0,2,"China_Industry_2.bmp"};break;
+    case 0x28:out={0x443,0,3,"China_Industry_1.bmp"};break; // 5F1EE0 -> 4F13F0, table row40
+
     case 0x2b:out={0x449,0,2,"China_Industry_2.bmp"};break;
     case 0x35:out={0x423,0,5,"China_StorNDist.bmp"};break; // 0x5566C0
     case 0x3e:
@@ -654,7 +656,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         }
         //All these separately cited class serializers start with51CE00->
         //51C3A0;the126-byte data payload is contiguous after outer/data1.
-        switch(type){case 33:case 35:case 43:case 53:case 54:case 58:case 59:
+        switch(type){case 33:case 35:case 40:case 43:case 53:case 54:case 58:case 59:
         case 62:case 66:case 67:case 71:case 72:case 124:case 126:case 127:
         case 161:case 192:case 193:case 207:case 211:case 214:
             if(data.size()-tail<130||detail::u16(data.data()+tail)!=1||detail::u16(data.data()+tail+2)!=1)return std::nullopt;
@@ -690,13 +692,13 @@ inline std::optional<std::map<size_t,OriginalBuildingProductionInputs>> original
     const std::vector<uint8_t>& data,const OriginalBuildingProfile& profile){
     if(data.size()>8u*1024u*1024u||profile.status!=OriginalBuildingStatus::Complete||profile.parsedRecords!=4000)return std::nullopt;
     std::map<size_t,OriginalBuildingProductionInputs> out;
-    for(const auto& f:profile.footprints){if(f.type!=33&&f.type!=35&&f.type!=43)continue;
+    for(const auto& f:profile.footprints){if(f.type!=33&&f.type!=35&&f.type!=40&&f.type!=43)continue;
         size_t at=f.recordOffset;if(at>data.size()||data.size()-at<2)return std::nullopt;
         const auto tag=detail::u16(data.data()+at);at+=2;
         if(tag==0xffff){if(data.size()-at<4)return std::nullopt;const size_t n=detail::u16(data.data()+at+2);
             if(n>data.size()-at-4)return std::nullopt;at+=4+n;}
         else if(tag<0x8000)return std::nullopt;
-        const size_t tailBytes=f.type==35?136:134;
+        const size_t tailBytes=f.type==35||f.type==40?136:134;
         if(data.size()-at<182+tailBytes||detail::u16(data.data()+at)!=5||detail::u16(data.data()+at+16)!=f.type||
             detail::u32(data.data()+at+162)!=f.slot)return std::nullopt;
         const auto* p=data.data()+at;const auto* tail=p+182;

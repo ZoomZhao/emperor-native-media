@@ -38,5 +38,14 @@ int main(){
          g.surface.image[229]==321&&g.surface.subTile[0]==0x21&&g.surface.draw[0]==0&&
          g.surface.draw[1]==1&&g.surface.draw[228]==0x48&&g.surface.draw[229]==9&&
          ground.terrain->at(2)==0x80,"footprint writes all four cells and preserves neighbours");
-    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":3,\"identity_checks\":1}\n";
+    auto three=untouched;
+    need(originalPlayerBuildingDryFootprint(three,2,2,13,800,3),"dry three-cell footprint accepted");
+    const auto& surface=three.resourceGrowth->surface;const size_t origin=2+2*228;
+    need(surface.draw[origin]==0&&surface.draw[origin+2]==2&&surface.draw[origin+456]==0x50&&
+         surface.draw[origin+458]==18&&surface.subTile[origin]==0x22&&three.terrainOwners->at(origin+458)==13,
+         "three-cell footprint matches original offsets and low subtile");
+    const auto serialBefore=three.resourceGrowth->surface.image;
+    need(!originalPlayerBuildingDryFootprint(three,1,1,14,801,3)&&three.resourceGrowth->surface.image==serialBefore,
+         "overlapping three-cell footprint refuses atomically");
+    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":6,\"identity_checks\":1}\n";
 }

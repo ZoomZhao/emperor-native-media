@@ -626,8 +626,12 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
     terrain_.flags.swap(nextTerrain);*savedBuildings_=std::move(shown);
     ++p.worldRevision;out.complete=true;out.updates=p.updates;return out;
 }
-bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){
+bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlayerBuilding(124,x,y);}
+bool AppMapSurface::placeIronworks(uint16_t x,uint16_t y){return placePlayerBuilding(40,x,y);}
+bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
     try {
+        if(type!=124&&type!=40)return false;
+        const unsigned side=type==40?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -641,10 +645,10 @@ bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){
         auto& c=*city.buildingContext;
         if(!c.disasters||!c.disasters->freeBuildingSlots||c.disasters->freeBuildingSlots->empty()||
            !c.disasters->buildingSerial||!c.disasters->destroyedBuildings.empty()||!c.buildings||!c.buildingInputs||
-           !c.terrainRandom||!c.cropBase||!c.activeSide||!c.buildingModels||!c.buildingModels->count(124)||
-           !c.employmentModel||!c.employmentModel->count(124)||!c.movement||!c.irrigation||
+           !c.terrainRandom||!c.cropBase||!c.activeSide||!c.buildingModels||!c.buildingModels->count(type)||
+           !c.employmentModel||!c.employmentModel->count(type)||!c.movement||!c.irrigation||
            !c.highestBuildingSlot||!c.poolRoadAccess||!c.poolRoadReachable||!c.poolRoadSelected||!c.poolHookRoadAccess||
-           !c.treasury||*c.treasury<c.buildingModels->at(124)[0]||
+           !c.treasury||*c.treasury<c.buildingModels->at(type)[0]||
            c.movement->cells.size()!=51984||c.irrigation->image.size()!=51984||
            c.irrigation->subTile.size()!=51984||c.irrigation->owners.size()!=51984||
            city.figures.terrain.size()!=51984||city.figures.buildingOwners.size()!=51984||
@@ -656,9 +660,9 @@ bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){
         const uint32_t serial=*c.disasters->buildingSerial;
         if(serial==UINT32_MAX)return false;
         const uint64_t at=uint64_t(*c.cropBase)+x+228u*y;if(at>=51984||c.terrainRandom->size()!=51984)return false;
-        OriginalBuildingFootprint f;f.type=124;f.slot=slot;f.x=x;f.y=y;f.size=2;
+        OriginalBuildingFootprint f;f.type=type;f.slot=slot;f.x=x;f.y=y;f.size=uint8_t(side);
         f.imageInputs.emplace();f.imageInputs->gridIndex=uint32_t(at);f.imageInputs->randomByte=c.terrainRandom->at(at);
-        f.wellImageInputs=OriginalWellImageInputs{0,0};
+        if(type==124)f.wellImageInputs=OriginalWellImageInputs{0,0};
         // HYPOTHESIS(player-building-animation-zero): the created footprint's
         // fresh draw-corner animation byte starts at zero.
         f.animationInputs=OriginalBuildingAnimationInputs{0,0,0,uint8_t(0),uint8_t(0),uint16_t(slot)};
@@ -666,8 +670,8 @@ bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){
         if(!components||components->size()!=1||components->front().binding.physicalId<201)return false;
         const auto& binding=components->front().binding;
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
-        if(!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image)||
-           !originalPlayerBuildingCharge(c,c.buildingModels->at(124)[0]))return false;
+        if(!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side)||
+           !originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
         OriginalBuildingUpdateInputs i;originalPlayerBuildingIdentity(i,slot,serial);i.alive=3;i.faction=1;i.enabled=1;
         i.random=i.fireDirection=c.terrainRandom->at(at)&127;i.direction=c.terrainRandom->at(at)&6;
         i.modelDesirability=0;i.modelDesirabilityBonus=0;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
@@ -675,27 +679,36 @@ bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){
         // HYPOTHESIS(inspector-fresh-hook-enabled): the new inspector data's
         // +69 byte is initialized to one by the factory.
         i.hookIndustry->at(0x69-4)=1;
+        // HYPOTHESIS(ironworks-initial-output): the post-creation record's
+        // resource15 is initialized at construction, before the next pass.
+        // Its data1 payload is shared with the industrial production view.
+        if(type==40)i.output=15;
+        std::optional<OriginalBuildingProductionInputs> production;
+        if(type==40){production.emplace();production->enabled=1;production->industry=*i.hookIndustry;}
         OriginalBuildingUpdateContext local(OriginalBuildingUpdateScope::AdmittedTicks,true);
         local.phase=city.phase;local.month=c.month;local.monthPart=c.monthPart;local.cycle=c.cycle;
-        local.requiredWorkers=c.employmentModel->at(124);
-        if(c.unavailableResources)local.unavailable=c.unavailableResources->at(0);
-        city.buildings.emplace(slot,OriginalCombinedBuilding{{f,i,std::nullopt},local});
+        local.requiredWorkers=c.employmentModel->at(type);
+        if(c.unavailableResources)local.unavailable=c.unavailableResources->at(i.output);
+        if(production&&!c.productionInputs)return false;
+        city.buildings.emplace(slot,OriginalCombinedBuilding{{f,i,production},local});
         c.buildings->emplace(slot,f);c.buildingInputs->emplace(slot,i);
-        OriginalFigureBuildingLink link;link.type=124;link.alive=3;link.x=x;link.y=y;link.cell=uint32_t(at);link.size=2;
+        if(production)c.productionInputs->emplace(slot,*production);
+        OriginalFigureBuildingLink link;link.type=type;link.alive=3;link.x=x;link.y=y;link.cell=uint32_t(at);link.size=uint8_t(side);
+        link.outputResource=i.output;
         link.destinationEnabled=1;link.laborDisabled=0;link.roamDirection=i.direction;
         city.figures.buildings->emplace(slot,link);city.figures.buildingBurning[slot]=0;
-        c.buildingLinks=city.figures.buildings;city.postFigureRegistry[slot].type0x14=124;
+        c.buildingLinks=city.figures.buildings;city.postFigureRegistry[slot].type0x14=int16_t(type);
         city.postFigureRegistry[slot].live0x04=3;
         c.disasters->freeBuildingSlots->erase(c.disasters->freeBuildingSlots->begin());
         *c.disasters->buildingSerial=serial+1;*c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(slot));
         c.poolRoadAccess->emplace(slot,OriginalBuildingRoadAccess{});c.poolRoadReachable->emplace(slot,false);
         c.poolRoadSelected->emplace(slot,false);c.poolHookRoadAccess->emplace(slot,OriginalBuildingRoadAccess{});
-        candidate->buildings.slotTypes[slot]=124;candidate->buildings.footprints.push_back(f);
-        ++candidate->buildings.liveTypeCounts[124];++candidate->buildings.liveSizedRecords;
+        candidate->buildings.slotTypes[slot]=type;candidate->buildings.footprints.push_back(f);
+        ++candidate->buildings.liveTypeCounts[type];++candidate->buildings.liveSizedRecords;
         OriginalBuildingPlacement placed{f,binding,x,y,*components};
         candidate->seed.placed.push_back(placed);scene.placed.push_back(placed);
         ++candidate->seed.liveRecords;++scene.liveRecords;
-        for(unsigned dy=0;dy<2;++dy)for(unsigned dx=0;dx<2;++dx){const size_t cell=at+dx+228*dy;
+        for(unsigned dy=0;dy<side;++dy)for(unsigned dx=0;dx<side;++dx){const size_t cell=at+dx+228*dy;
             c.irrigation->image[cell]=image;c.irrigation->subTile[cell]=c.resourceGrowth->surface.subTile[cell];
             c.irrigation->owners[cell]=uint16_t(slot);
             c.movement->cells[cell]=0x4000;city.figures.terrain[cell]=c.terrain->at(cell);
@@ -707,7 +720,7 @@ bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){
             if(cell<candidate->seed.buildingOccupancy.size())candidate->seed.buildingOccupancy[cell]=1;
             if(cell<scene.buildingOccupancy.size())scene.buildingOccupancy[cell]=1;
         }
-        c.irrigation->ownerTypes[slot]=124;city.figures.passability=c.movement;city.figures.movementMasks=c.movement->cells;
+        c.irrigation->ownerTypes[slot]=type;city.figures.passability=c.movement;city.figures.movementMasks=c.movement->cells;
         candidate->chainInitial=city.figures;candidate->chainSelections[slot]=placed;
         auto terrain=terrain_;terrain.flags=city.figures.terrain;
         if(!candidate->resourcesCurrent())return false;
