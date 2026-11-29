@@ -2093,6 +2093,18 @@ void authored(){
             context.services->routeOwners[3]==0&&exhausted.state->subY==120,"segment exhaustion releases owner and returns before subcoordinate movement");
         walker.owner=7;need(originalFigureFollowRoute(walker,6,0xc0,&context).status==OriginalFigureUpdateStatus::SegmentService,
             "segment refuses owner virtual service even when route exhaustion is otherwise known");
+        {
+            auto quarry=context;quarry.buildings.emplace();
+            auto& owner=(*quarry.buildings)[7];owner.type=36;owner.serviceCount=301;
+            auto outbound=walker;outbound.type=19;outbound.action=7;outbound.subtype=20;
+            quarry.services->routeOwners[3]=int(outbound.slot);
+            need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).state.has_value() &&
+                 quarry.buildings->at(7).serviceCount==300,
+                 "a loaded quarry cart applies the ordinary owner service cap on a route segment");
+            quarry.buildings->at(7).type=41;
+            need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).status==OriginalFigureUpdateStatus::SegmentService,
+                 "an unknown industrial owner cannot use the quarry cart service chain");
+        }
         auto goods=one;goods.type=19;goods.slot=4;goods.action=7;goods.subtype=10;goods.amount=401;goods.frame=9;goods.progress=5;
         auto cart=one;cart.slot=5;cart.type=20;cart.action=6;cart.leaderLink=4;cart.progress=6;cart.priorProgress=6;cart.homeX=-1;
         context.figures[4]=goods;context.figures[5]=cart;context.figures[4].secondaryImage=123;

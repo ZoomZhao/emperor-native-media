@@ -1025,9 +1025,10 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                 // Individually cited ordinary owner vtables:+28=429DF0,
                 // +2C=42A210 returns0;4EACD0 still caps signed+1C at300.
                 // Laborers’ Camp, Ironworks and Stoneworks have this pair at
-                // 7B5020, 7B7E24 and 7B75E0; miner42's category is -1.
+                // 7B5020, 7B7E24 and 7B75E0. Both the mine worker and
+                // goods cart read -1 from the service grid category table.
                 if(owner==context->buildings->end()||(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&owner->second.type!=0x35&&
-                    owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)&&!(f.type==42&&(owner->second.type==36||owner->second.type==40))))
+                    owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))))
                     return {OriginalFigureUpdateStatus::SegmentService,{}};
                 if(owner->second.serviceCount>300)owner->second.serviceCount=300;}
             if(!context->services)return {OriginalFigureUpdateStatus::NextDirection,{}};
