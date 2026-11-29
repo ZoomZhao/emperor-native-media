@@ -78,6 +78,7 @@ void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,con
     if(detail::readFile(root.resolve("Model/SB_CANAL.txt"),1048576,script)){
         city.canalWork->phaseZeroDurations=originalCanalPhaseZeroDurations(std::string(script.begin(),script.end()));
         city.canalWork->phaseOneDurations=originalCanalPhaseDurations(std::string(script.begin(),script.end()),1);
+        city.canalWork->phaseTwoDurations=originalCanalPhaseDurations(std::string(script.begin(),script.end()),2);
     }
 }
 bool normalizeVacantHouses(OriginalCombinedState& combined,OriginalFigureUpdateContext& initial,

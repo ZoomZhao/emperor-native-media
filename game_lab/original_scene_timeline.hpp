@@ -101,7 +101,7 @@ inline bool originalCanalPhaseOnePlan(const std::string& text,size_t count){retu
 
 // 448AC0 sums the duration at +44 in each 22-integer animation row.
 inline std::optional<std::array<int,2>> originalCanalPhaseDurations(const std::string& text,int phase){
-    if(phase<0||phase>1)return std::nullopt;
+    if(phase<0||phase>2)return std::nullopt;
     std::istringstream file(text);std::string line;int remaining=-1,current=-1;
     std::array<int,2> total{};
     while(std::getline(file,line)){
@@ -180,6 +180,7 @@ struct OriginalCanalWork {
     size_t plannedParts=0;
     std::optional<std::array<int,2>> phaseZeroDurations;
     std::optional<std::array<int,2>> phaseOneDurations;
+    std::optional<std::array<int,2>> phaseTwoDurations;
     bool phaseOnePlan=false; // installed [1,2) interval, not an inferred stage.
     bool phaseTwoPlan=false; // installed [2,3) interval.
     bool phaseThreePlan=false,phaseFourPlan=false;
@@ -682,23 +683,49 @@ inline bool originalCombinedCanalPhaseRedraw(OriginalCombinedState& city,
     if(!city.canalWork || !before.buildings || !after.buildings)return true;
     auto& c=*city.buildingContext;
     if(!c.monumentRegistry || !c.resourceGrowth || !after.cropBase)return false;
-    std::optional<size_t> changed;
+    std::optional<size_t> changed;int changedPhase=-1;
     for(const auto& row:*c.monumentRegistry){
         const auto old=before.buildings->find(row.slot),now=after.buildings->find(row.slot);
         if(old==before.buildings->end() || now==after.buildings->end() ||
            !old->second.canalConstruction || !now->second.canalConstruction)continue;
         const int phase=now->second.canalConstruction->phase;
         if(old->second.canalConstruction->phase==phase)continue;
-        if(changed || row.type!=83 || row.phase<0 || row.phase>1 || phase!=row.phase+1)return false;
-        changed=row.slot;
+        if(changed || row.type!=83 || row.phase<0 || row.phase>2 || phase!=row.phase+1)return false;
+        changed=row.slot;changedPhase=phase;
     }
     if(!changed)return true;
-    if(!city.canalWork->isolatedPhaseOneImage || (*city.canalWork->isolatedPhaseOneImage&0x3fff)<10)return false;
     auto& surface=c.resourceGrowth->surface;
     if(surface.image.size()!=51984 || surface.draw.size()!=51984 || surface.subTile.size()!=51984 || surface.randomByte.size()!=51984 ||
        (c.irrigation && c.irrigation->image.size()!=51984))return false;
     const auto changedBuilding=city.buildings.find(*changed);if(changedBuilding==city.buildings.end())return false;
     const auto& changedFoot=changedBuilding->second.state.building;
+    if(changedPhase==3){
+        // HYPOTHESIS(stone-mason-phase-three-stamp): 566B30 -> 571090 -> 563FD0
+        // restamps the completed part with the installed phase-three group.
+        // Terrain, movement masks and the road strip stay with the stage-three
+        // batch pass. Neighbors do not change because they were already past
+        // phase 2 when this part completed.
+        if(!city.canalWork->completedImageBase || !city.canalWork->phaseThreePlan)return false;
+        int orientation=-1;
+        for(const auto& row:*c.monumentRegistry)if(row.slot==*changed){orientation=row.orientation;break;}
+        if(orientation<0||orientation>1||!changedFoot.size||changedFoot.size>6 ||
+           unsigned(changedFoot.x)+changedFoot.size>228 || unsigned(changedFoot.y)+changedFoot.size>228)return false;
+        const size_t origin=size_t(*after.cropBase)+size_t(changedFoot.y)*228+changedFoot.x;
+        if(origin>=51984 || origin%228+changedFoot.size>228 ||
+           origin+size_t(changedFoot.size-1)*228+changedFoot.size>51984)return false;
+        const uint32_t image=*city.canalWork->completedImageBase+((orientation&1)?0u:1u);
+        for(unsigned y=0;y<changedFoot.size;++y)for(unsigned x=0;x<changedFoot.size;++x){
+            const size_t cell=origin+y*228+x;
+            surface.image[cell]=image;
+            surface.subTile[cell]=uint8_t((surface.subTile[cell]&0xe0)|(changedFoot.size-1));
+            surface.draw[cell]=uint8_t(x+8*y+(x==0&&y==changedFoot.size-1?0x40:0));
+            if(c.irrigation)c.irrigation->image[cell]=image;
+        }
+        for(auto& row:*c.monumentRegistry)if(row.slot==*changed){++row.phase;break;}
+        ++city.canalWork->redraws;
+        return true;
+    }
+    if(!city.canalWork->isolatedPhaseOneImage || (*city.canalWork->isolatedPhaseOneImage&0x3fff)<10)return false;
     struct Stamp {size_t origin;unsigned size;uint32_t image;};std::vector<Stamp> stamps;
     for(const auto& row:*c.monumentRegistry){
         if(row.type!=83)return false;
@@ -1765,7 +1792,10 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
 // road. The represented stage-zero queue and a single camp bound this path.
 inline std::optional<std::pair<int16_t,int16_t>> originalCombinedCanalCompletionRoad(
     const OriginalCombinedState& city,const OriginalFigure& worker){
-    if(worker.action!=14 || worker.delivery<=0 || !city.buildingContext ||
+    // 56E290 also resolves this road for the phase-two type-82 successors.
+    const bool mason=worker.type==kOriginalCanalMasonType&&
+        (worker.action==7||worker.action==8||worker.action==10||worker.action==11);
+    if(!(worker.action==14||mason) || worker.delivery<=0 || !city.buildingContext ||
        !city.buildingContext->monumentRegistry || !city.buildingContext->poolHookRoadAccess)return std::nullopt;
     const auto active=city.buildings.find(size_t(worker.delivery));
     if(active==city.buildings.end())return std::nullopt;
@@ -2403,9 +2433,11 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                     const auto& stats=city->buildingContext->statistics;
                     city->figures.canalWorkDuration.reset();
                     const auto& rows=city->buildingContext->monumentRegistry;
-                    const bool second=rows&&!rows->empty()&&rows->front().stage==1;
-                    city->figures.canalWorkPhase=second?1:0;
-                    const auto& durations=second?city->canalWork->phaseOneDurations:city->canalWork->phaseZeroDurations;
+                    const int stage=rows&&!rows->empty()?rows->front().stage:0;
+                    const bool second=stage==1,third=stage==2;
+                    city->figures.canalWorkPhase=third?2:second?1:0;
+                    const auto& durations=third?city->canalWork->phaseTwoDurations:
+                        second?city->canalWork->phaseOneDurations:city->canalWork->phaseZeroDurations;
                     if(durations && stats && stats->religionBonusEnabled && (!*stats->religionBonusEnabled || stats->religionBonus))
                         city->figures.canalWorkDuration=durations->at(
                             *stats->religionBonusEnabled && *stats->religionBonus==3);
@@ -2441,6 +2473,15 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                         const auto root=worker.delivery>0?originalCombinedCanalRoot(*city,size_t(worker.delivery)):std::nullopt;
                         if(road && root){city->figures.canalJobRoads[worker.slot]=*road;
                             city->figures.canalCompletionRoots[worker.slot]=*root;}
+                    }
+                    // 56E290 resolves the phase-two successor road for type 82;
+                    // the work action keeps the completed part as its delivery.
+                    for(const auto& entry:city->figures.figures){
+                        const auto& worker=entry.second;
+                        if(worker.alive!=1 || worker.type!=kOriginalCanalMasonType || worker.delivery<=0)continue;
+                        if(worker.action!=7 && worker.action!=8 && worker.action!=10 && worker.action!=11)continue;
+                        const auto road=originalCombinedCanalCompletionRoad(*city,worker);
+                        if(road)city->figures.canalJobRoads[worker.slot]=*road;
                     }
                 }
                 auto& fireFields=city->figures.inspectorFireFields.emplace();

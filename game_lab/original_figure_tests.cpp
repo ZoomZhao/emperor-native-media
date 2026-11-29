@@ -540,6 +540,34 @@ void combinedAuthored(){
              "the phase-two vertical edge stamps the base image from group C09");
     }
     {
+        // 566B30 -> 563FD0 restamps the completed part at the group the
+        // installed phase-three images use; no neighbor or terrain cell moves.
+        auto site=countdown;site.buildings.clear();
+        auto& work=site.canalWork.emplace();
+        work.completedImageBase=(6u<<14)|200u;work.phaseThreePlan=true;
+        auto& c=*site.buildingContext;c.monumentRegistry.emplace();c.resourceGrowth.emplace();
+        c.irrigation.reset();
+        auto& surface=c.resourceGrowth->surface;
+        surface.image.assign(51984,0);surface.draw.assign(51984,0);
+        surface.subTile.assign(51984,0x20);surface.randomByte.assign(51984,0);
+        auto building=countdown.buildings.at(8);auto& foot=building.state.building;
+        foot.type=83;foot.slot=1;foot.size=4;foot.x=20;foot.y=30;
+        site.buildings.emplace(1,std::move(building));
+        c.monumentRegistry->push_back({1,83,1,0,1,2,0,0});
+        OriginalFigureUpdateContext before,after;before.cropBase=after.cropBase=0;
+        before.buildings.emplace();after.buildings.emplace();
+        OriginalFigureBuildingLink link;link.type=83;link.canalConstruction.emplace().phase=2;
+        before.buildings->emplace(1,link);
+        link.canalConstruction->phase=3;after.buildings->emplace(1,link);
+        const size_t origin=20+30*228;
+        need(originalCombinedCanalPhaseRedraw(site,before,after)&&c.monumentRegistry->at(0).phase==3&&
+             surface.image[origin]==((6u<<14)|201u)&&surface.image[origin+3*228+3]==((6u<<14)|201u)&&
+             surface.subTile[origin]==0x23&&surface.draw[origin+3*228]==0x58,
+             "a phase-two part completion stamps the phase-three group and advances the registry row");
+        need(!originalCombinedCanalPhaseRedraw(site,before,after)&&c.monumentRegistry->at(0).phase==3,
+             "an already advanced registry row refuses a second phase-two stamp");
+    }
+    {
         std::array<uint8_t,141> tail{};
         need(originalCanalRemainingResetFieldsZero(tail.data()),"zero canal reset fields admit the bounded phase setter");
         for(const size_t offset:{16u,20u,44u,48u,52u,56u,60u,64u,68u,72u,76u,80u}){
@@ -556,6 +584,11 @@ void combinedAuthored(){
         const auto secondDuration=originalCanalPhaseDurations("{1}(@)\n"+row+"\n{2}(@)\n"+row+"\n"+row,1);
         need(secondDuration && *secondDuration==std::array<int,2>{10,4} &&
              !originalCanalPhaseDurations("{1}(@)\n"+row,1),"the second installed animation phase has its own duration");
+        const auto thirdDuration=originalCanalPhaseDurations(
+            "{1}(@)\n"+row+"\n{1}(@)\n"+row+"\n{2}(@)\n"+row+"\n"+row,2);
+        need(thirdDuration && *thirdDuration==std::array<int,2>{10,4} &&
+             !originalCanalPhaseDurations("{1}(@)\n"+row+"\n{1}(@)\n"+row,2),
+             "the installed phase-two work duration sums its own five-row block");
         need(originalCanalInitialPlan("<0,0,0,0,1,0,1,>\n<1,0,0,0,1,1,2,>")==2 &&
              !originalCanalInitialPlan("<0,1,0,0,1,0,1,>") && !originalCanalInitialPlan("<0,0,0,0,99999,0,1,>"),
              "only a complete phase-zero ungrouped canal interval enters the waiting queue");
@@ -1703,57 +1736,111 @@ void stoneMasonLifecycleTest(){
     const std::map<uint32_t,const SG3Archive*> refs{{38,&walking}};
     OriginalFigureUpdateContext c;
     c.services.emplace();c.services->directions.resize(500000);
-    c.passability.emplace().cells.assign(51984,0x10);c.passability->fullMovementMasks=true;
+    // 0xB0C (mode1), 0x51C (default) and the mode19 class mask all admit 0xFF.
+    c.passability.emplace().cells.assign(51984,0xff);c.passability->fullMovementMasks=true;
     c.routeTerrainClasses=std::vector<uint32_t>(51984,2);
-    c.terrain.assign(51984,0);c.movementMasks.assign(51984,0xffff);c.cellHeads.assign(51984,0);
+    c.terrain.assign(51984,0);c.elevation.assign(51984,0);c.movementMasks.assign(51984,0);
+    c.cellHeads.assign(51984,0);c.cropBase=0; // cells are x+228*y; 4E57A0 needs a bound base.
     c.modelSpeeds[82]=6;
     c.buildings.emplace();
-    auto& guild=c.buildings->operator[](5);guild.type=235;guild.alive=1;guild.x=3;guild.y=4;
+    auto& guild=c.buildings->operator[](5);guild.type=235;guild.alive=1;guild.x=5;guild.y=8;
     guild.primaryFigure=9;guild.canalCampWorkers=1;
-    auto& part=c.buildings->operator[](6);part.type=83;part.alive=1;part.x=7;part.y=8;
-    part.canalPartWorker=0;part.canalConstruction.emplace().phase=2;
+    auto& part=c.buildings->operator[](6);part.type=83;part.alive=1;part.x=9;part.y=8;
+    part.canalPartWorker=0;part.canalConstruction.emplace();
+    part.canalConstruction->phase=2;part.canalConstruction->materialBalance=400;
+    part.canalConstruction->remainingResetFieldsZero=true;
     c.canalWaitingParts=std::vector<size_t>{6};
     c.canalAssignedJobs=std::map<size_t,size_t>{{6,9}};
     c.canalTravelJobs=std::map<size_t,size_t>{{9,6}};
     c.canalActiveJobs=std::map<size_t,size_t>{};
     c.canalWorkPhase=2;
+    c.canalWorkDuration=3;
+    c.canalJobRoads=std::map<size_t,std::pair<int16_t,int16_t>>{{9,{11,8}}};
     OriginalFigure worker;worker.slot=9;worker.type=82;worker.alive=1;worker.subtype=0;worker.action=7;
-    worker.owner=5;worker.delivery=6;worker.x=7;worker.y=8;worker.homeX=7;worker.homeY=8;
+    worker.owner=5;worker.delivery=6;worker.x=5;worker.y=8;worker.homeX=5;worker.homeY=8;
     worker.destinationX=7;worker.destinationY=8;worker.movementMode=1;
-    worker.cell=7+228*8;worker.direction=8;worker.previousDirection=0;
+    worker.cell=5+228*8;worker.direction=8;worker.previousDirection=0;
     c.figures[9]=worker;c.cellHeads[worker.cell]=9;
     {
-        const auto arrived=originalFigureFirstUpdate(worker,refs,&c);
-        need(arrived.state&&arrived.state->action==11&&arrived.state->delivery==6&&
-            arrived.state->destinationX==7&&arrived.state->destinationY==8&&
-            arrived.state->frame==1&&arrived.state->image==((38u<<14)+8)&&
-            arrived.canalTravelJobs&&arrived.canalTravelJobs->empty()&&
-            arrived.canalActiveJobs&&arrived.canalActiveJobs->at(9)==6&&
-            arrived.canalWaitingParts&&arrived.canalWaitingParts->size()==1,
-            "the mason keeps its dispatched section, records +70 and selects action11");
-        auto returning=*arrived.state;returning.movementMode=19;returning.route=0;returning.routeLength=0;
-        auto rc=c;rc.figures[9]=returning;if(arrived.canalTravelJobs)rc.canalTravelJobs=*arrived.canalTravelJobs;
-        if(arrived.canalActiveJobs)rc.canalActiveJobs=*arrived.canalActiveJobs;
-        if(arrived.canalWaitingParts)rc.canalWaitingParts=*arrived.canalWaitingParts;
-        const auto home=originalFigureFirstUpdate(returning,refs,&rc);
-        need(home.state&&home.state->action==12&&home.state->delivery==5&&
-            home.state->destinationX==3&&home.state->destinationY==4&&
-            home.canalActiveJobs&&home.canalActiveJobs->at(9)==6,
-            "arrival at the section road sends the mason home to the guild");
-        auto retired=*home.state;retired.x=3;retired.y=4;retired.cell=3+228*4;retired.route=0;retired.routeLength=0;
-        retired.progress=0;retired.direction=8;retired.movementMode=1;
-        auto tc=c;tc.figures[9]=retired;tc.cellHeads.assign(51984,0);tc.cellHeads[retired.cell]=9;
-        if(home.buildings)tc.buildings=*home.buildings;
-        if(home.services)tc.services=*home.services;
-        const auto done=originalFigureFirstUpdate(retired,refs,&tc);
-        need(done.state&&done.state->alive==2&&done.state->action==12&&
-            done.buildings&&done.buildings->at(5).primaryFigure==0&&done.buildings->at(5).canalCampWorkers==0,
-            "the guild road point retires the mason and clears the primary link and busy count");
-        auto removal=tc;removal.figures[9]=*done.state;removal.buildings=*done.buildings;
-        OriginalFigure removing=*done.state;
-        need(originalFigureRemoveArrivedWorker(removing,removal)&&removal.figures.at(9).alive==0&&
-            removal.figures.at(9).type==0&&std::count(removal.freeSlots.begin(),removal.freeSlots.end(),9)==1,
+        OriginalFigureUpdateContext current=c;
+        OriginalFigure running=worker;
+        const auto apply=[&](const OriginalFigureFirstUpdate& update){
+            current.figures[9]=*update.state;current.buildings=*update.buildings;
+            if(update.services)current.services=*update.services;
+            current.canalTravelJobs=*update.canalTravelJobs;current.canalActiveJobs=*update.canalActiveJobs;
+            current.canalWaitingParts=*update.canalWaitingParts;current.canalAssignedJobs=*update.canalAssignedJobs;
+            if(update.cellHeads)current.cellHeads=*update.cellHeads;};
+        // Drives the ordinary first-update entry until the predicate holds. The
+        // walking fixtures give speed 6 one substep per update, so one cell
+        // takes twenty updates.
+        const auto runUntil=[&](const auto& done,int limit){
+            for(int i=0;i<limit;++i){
+                if(done(running))return true;
+                const auto update=originalFigureFirstUpdate(running,refs,&current);
+                if(!update.state)return false;
+                running=*update.state;apply(update);}
+            return done(running);};
+        need(runUntil([](const OriginalFigure& f){return f.action==8;},200),
+            "the mason walks from the guild to its dispatch road and selects the supplied section");
+        need(running.delivery==6&&running.destinationX==9&&running.destinationY==8&&
+            running.x==7&&running.y==8&&running.cell==7+228*8&&running.movementMode==19&&
+            (running.image>>14)==38u&&
+            (running.image&0x3fff)==unsigned(running.frame)*8+
+                unsigned(running.direction<8?running.direction:running.previousDirection),
+            "56DD30 starts action8 toward the part cell, releases the old route and draws 4C5E with the advanced frame");
+        need(current.canalTravelJobs->empty()&&current.canalActiveJobs->at(9)==6&&
+            current.canalWaitingParts->empty()&&current.canalAssignedJobs->empty(),
+            "the dispatch link leaves the manager +60 list, the +50 entry is consumed and +70 holds the active job");
+        need(runUntil([](const OriginalFigure& f){return f.action==9;},200)&&
+            current.buildings->at(6).canalPartWorker==9,
+            "arriving at the supplied section writes the part +18 claim and starts action9");
+        {
+            const auto direction=unsigned(running.direction<8?running.direction:running.previousDirection);
+            need(running.image==((38u<<14)+10*8+direction),
+                "action9 draws group 4C5E at frame 10 without touching the walk frame");
+        }
+        need(runUntil([](const OriginalFigure& f){return f.action==10;},3)&&
+            current.buildings->at(6).canalConstruction->workTicks==0&&
+            current.buildings->at(6).canalConstruction->phase==2,
+            "4D64E0 admits the claimed, supplied section and starts the hidden work action");
+        need(runUntil([&](const OriginalFigure&){return current.buildings->at(6).canalConstruction->workTicks==1;},3)&&
+            running.action==10&&running.hidden==1&&
+            current.buildings->at(6).canalConstruction->phase==2,
+            "the first 570670 tick marks the worker hidden and increments the part work counter");
+        need(runUntil([&](const OriginalFigure&){return current.buildings->at(6).canalConstruction->workTicks==2;},3)&&
+            running.action==10&&current.buildings->at(6).canalConstruction->phase==2,
+            "the second tick stays below the installed phase-two duration");
+        need(runUntil([&](const OriginalFigure& f){return f.action==11;},3)&&
+            running.hidden==0&&running.destinationX==11&&running.destinationY==8&&
+            current.buildings->at(6).canalConstruction->phase==3&&
+            current.buildings->at(6).canalConstruction->materialBalance==0&&
+            current.buildings->at(6).canalConstruction->workTicks==0&&
+            current.buildings->at(6).canalConstruction->animationTick==0&&
+            current.buildings->at(6).canalPartWorker==0&&
+            current.canalActiveJobs->empty(),
+            "the installed duration advances the supplied section from phase 2 to 3, clears the +38 stone balance and the +18 claim");
+        need(runUntil([](const OriginalFigure& f){return f.action==12;},200)&&
+            running.delivery==5&&running.destinationX==5&&running.destinationY==8&&
+            running.movementMode==1,
+            "the completed section road sends the mason home to the guild point");
+        need(runUntil([](const OriginalFigure& f){return f.alive==2;},300)&&
+            running.action==12&&current.buildings->at(5).primaryFigure==0&&
+            current.buildings->at(5).canalCampWorkers==0,
+            "the guild point retires the mason and clears the primary link and busy count");
+        OriginalFigure removing=running;
+        need(originalFigureRemoveArrivedWorker(removing,current)&&current.figures.at(9).alive==0&&
+            current.figures.at(9).type==0&&std::count(current.freeSlots.begin(),current.freeSlots.end(),9)==1,
             "the generic type82 cleanup releases the cell list and pool slot");
+        {
+            // 56D8A0 finds no +60 entry for this slot and falls to 56E390.
+            auto idle=c;idle.canalTravelJobs->clear();
+            auto w=worker;w.x=7;w.y=8;w.cell=7+228*8;w.destinationX=7;w.destinationY=8;
+            idle.figures[9]=w;idle.cellHeads.assign(51984,0);idle.cellHeads[w.cell]=9;
+            const auto home=originalFigureFirstUpdate(w,refs,&idle);
+            need(home.state&&home.state->action==12&&home.state->delivery==5&&
+                home.state->destinationX==5&&home.state->destinationY==8,
+                "a mason with no +60 dispatch link goes home instead of taking a queued part");
+        }
     }
     {
         auto action4=c;auto w=worker;w.action=4;w.counter=0;action4.figures[9]=w;
@@ -1766,22 +1853,22 @@ void stoneMasonLifecycleTest(){
         auto wrong=c;wrong.buildings->at(5).type=0xec;auto w=worker;w.action=6;wrong.figures[9]=w;
         const auto retired=originalFigureFirstUpdate(w,refs,&wrong);
         need(retired.state&&retired.state->alive==2&&retired.state->action==6&&
-            retired.state->image!=0&&retired.canalTravelJobs&&retired.canalTravelJobs->empty(),
-            "a non-guild owner retires the mason through the action6 release branch");
+            retired.state->image!=0&&retired.canalTravelJobs&&retired.canalTravelJobs->size()==1,
+            "a non-guild owner retires without the alive!=2 manager release");
         auto orphan=c;auto o=worker;o.owner=0;orphan.figures[9]=o;
         const auto gone=originalFigureFirstUpdate(o,refs,&orphan);
         need(gone.state&&gone.state->alive==2&&gone.state->image==0&&gone.state->hidden==0,
             "owner zero retires without selecting an image");
         auto unbound=c;unbound.canalWaitingParts.reset();unbound.canalTravelJobs.reset();unbound.canalActiveJobs.reset();
-        const auto blocked=originalFigureFirstUpdate(worker,refs,&unbound);
+        auto atRoad=worker;atRoad.x=7;atRoad.y=8;atRoad.cell=7+228*8;
+        unbound.figures[9]=atRoad;unbound.cellHeads.assign(51984,0);unbound.cellHeads[atRoad.cell]=9;
+        const auto blocked=originalFigureFirstUpdate(atRoad,refs,&unbound);
         need(!blocked.state&&blocked.status==OriginalFigureUpdateStatus::StoneMasonManager,
             "an unbound manager container withholds action7 arrival");
-        for(uint8_t action:{uint8_t{8},uint8_t{9},uint8_t{10}}){
-            auto unproven=c;auto w2=worker;w2.action=action;unproven.figures[9]=w2;
-            const auto refused=originalFigureFirstUpdate(w2,refs,&unproven);
-            need(!refused.state&&refused.status==OriginalFigureUpdateStatus::StoneMasonUnprovenAction,
-                "actions 8/9/10 remain named refusals outside the type82 dispatch path");
-        }
+        auto unproven=c;auto w2=worker;w2.action=5;unproven.figures[9]=w2;
+        const auto refused=originalFigureFirstUpdate(w2,refs,&unproven);
+        need(!refused.state&&refused.status==OriginalFigureUpdateStatus::StoneMasonUnprovenAction,
+            "action5 remains a named refusal outside the type80/type81 branch");
     }
 }
 void authored(){

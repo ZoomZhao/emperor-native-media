@@ -953,7 +953,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     const int64_t cell=int64_t(f.cell)+dx[f.direction]+228*dy[f.direction];
     if(cell<0||cell>=51984)return OriginalFigureUpdateStatus::CellContext;
     if((f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
-         f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76))
+         f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=82))
         return OriginalFigureUpdateStatus::MovementHeight;
     auto next=f;next.priorX=f.x;next.priorY=f.y;
     next.x=originalFigureWord(int(f.x)+dx[f.direction]);next.y=originalFigureWord(int(f.y)+dy[f.direction]);
@@ -2307,24 +2307,37 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
 // 0x4D6620 is shared by worker types 0x50/0x51/0x52. Only type 82 (the Qin
-// mason, owner type 0xEB) is dispatched today. 0x56D690 starts action 7,
-// 0x56E290 selects a manager job and enters action 11, 0x56E390 sends the
-// worker home on arrival, and 0x4D65D0 retires it at the guild road point.
+// mason, owner type 0xEB) is dispatched today. 0x56D690 starts action 7 toward
+// the job road; 0x56D8A0 -> 0x56DB50 removes the +50 job and starts action 8
+// toward the part cell; 0x4D6470 writes the part claim, 0x4D64E0 admits it and
+// 0x4D6530 -> 0x564E00 -> 0x570670 advances the work counter; the successor 11
+// walks to the part road, 0x4D6410 -> 0x56E390 sends the worker home and
+// 0x4D65D0 retires it at the owner point.
 // HYPOTHESIS(stone-mason-guild-service): 0x4EACD0 admits the type-235 guild
 // through the same zero-return owner virtual used by the cited ordinary
 // buildings. 562F70 accepts job types 76..86, 92, 93 and 253..268; the Qin
 // canal part 83 is in that range. Verify the guild service count during an
 // original update.
+inline bool originalStoneMasonJobType(uint16_t type){
+    return (type>=76&&type<=86)||type==92||type==93||(type>=253&&type<=268);
+}
 // 0x564AE0 -> 0x56DE00 removes only the manager's +60/+70 entries for a slot.
 inline void originalStoneMasonReleaseManagerJob(OriginalFigureUpdateContext& c,size_t slot){
     if(c.canalTravelJobs)c.canalTravelJobs->erase(slot);
     if(c.canalActiveJobs)c.canalActiveJobs->erase(slot);
+}
+// 4E83E0 rebuilds the route; the previous owner slot is released first.
+inline void originalStoneMasonReleaseRoute(OriginalFigure& f,OriginalFigureUpdateContext& c){
+    if(f.route>0&&f.route<1000&&c.services&&c.services->routeOwners.size()>size_t(f.route)&&
+       c.services->routeOwners[size_t(f.route)]==int(f.slot))c.services->routeOwners[size_t(f.route)]=0;
+    f.route=f.routeCursor=f.routeLength=0;
 }
 // 0x56E390: home is the owner's +2A/+2C point, action 12 for types 0x4F..0x52.
 inline OriginalFigureUpdateStatus originalStoneMasonGoHome(OriginalFigure& f,OriginalFigureUpdateContext& c){
     if(!c.buildings)return OriginalFigureUpdateStatus::StoneMasonManager;
     const auto owner=c.buildings->find(size_t(f.owner));
     if(owner==c.buildings->end())return OriginalFigureUpdateStatus::StoneMasonManager;
+    originalStoneMasonReleaseRoute(f,c);
     f.delivery=f.owner;f.destinationX=owner->second.x;f.destinationY=owner->second.y;
     f.counter=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;f.roamState=0;
     f.movementMode=1;f.action=12;
@@ -2333,11 +2346,16 @@ inline OriginalFigureUpdateStatus originalStoneMasonGoHome(OriginalFigure& f,Ori
     return OriginalFigureUpdateStatus::Computed;
 }
 // 0x564AC0 -> 0x56D8A0/0x56DB50. A missing +60 entry sends the worker home.
-// HYPOTHESIS(stone-mason-manager-containers): the +50 queue is shared with the
-// canal manager and scanned in order with a strict squared-distance comparison;
-// a selected part is recorded in +70 while the +50 entry remains for the
-// building pass. The destination is the part cell unless canalJobRoads already
-// carries a worker-specific road point (0x567540's output).
+// 56D8A0 erases the matching +60 entry, increments [figure+0x164] when the slot
+// is instead in +70, and 56DB50 scans +50 from the figure's cell (+0x1C/+0x1E),
+// keeping the nearest (manager+0xC true) or farthest entry; it then erases the
+// chosen +50 entry and every +50 entry with the same 56F9E0 id. 56DD30 starts
+// action 8 toward the job building cell (job+0xA/+0xC), not the dispatch road
+// point, and stores the job id (job+0xB4) in +0x68.
+// HYPOTHESIS(stone-mason-dispatch-link-preference): the +60 entry is the parent
+// dispatch 56D690 writes and the port prefers it before the distance scan so a
+// mason keeps the section it was sent to. This preference is not yet proven
+// against an original type-82 trace. The port also writes +70 at this point.
 inline OriginalFigureUpdateStatus originalStoneMasonManagerArrival(OriginalFigure& f,OriginalFigureUpdateContext& c){
     if(!c.buildings||!c.canalWaitingParts||!c.canalTravelJobs||!c.canalActiveJobs)
         return OriginalFigureUpdateStatus::StoneMasonManager;
@@ -2367,31 +2385,39 @@ inline OriginalFigureUpdateStatus originalStoneMasonManagerArrival(OriginalFigur
         if(distance<bestDistance){bestDistance=distance;best=slot;}
     }
     if(!best)return originalStoneMasonGoHome(f,c);
+    // 56DB50 removes the chosen +50 entry; the port also drops the +50 figure
+    // field so the dispatch scan cannot re-add a part that is now active.
+    const auto queued=std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),*best);
+    if(queued==c.canalWaitingParts->end())return OriginalFigureUpdateStatus::StoneMasonManager;
+    c.canalWaitingParts->erase(queued);
+    if(c.canalAssignedJobs)c.canalAssignedJobs->erase(*best);
     const auto& part=c.buildings->at(*best);
-    int16_t destinationX=part.x,destinationY=part.y;
-    if(*best==size_t(f.delivery)){destinationX=f.destinationX;destinationY=f.destinationY;}
-    const auto road=c.canalJobRoads.find(f.slot);
-    if(road!=c.canalJobRoads.end()){destinationX=road->second.first;destinationY=road->second.second;}
-    f.delivery=int16_t(*best);f.destinationX=destinationX;f.destinationY=destinationY;
-    f.route=f.routeCursor=f.routeLength=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
-    f.movementMode=19;f.action=11;
+    originalStoneMasonReleaseRoute(f,c);
+    f.delivery=int16_t(*best);f.destinationX=part.x;f.destinationY=part.y;
+    f.counter=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;f.roamState=0;
+    f.movementMode=19;f.action=8;
     if(!originalFigureGenerateRoute(f,c))return OriginalFigureUpdateStatus::RouteGeneration;
     if(!c.canalActiveJobs->emplace(f.slot,*best).second)return OriginalFigureUpdateStatus::StoneMasonManager;
     return OriginalFigureUpdateStatus::Computed;
 }
-// 0x4D6809 draw tail. Type 82 uses groups 0x4C62 (action 4), 0x4C60
-// (actions 5/10) and 0x4C5E (all other actions); 0x5CFDF0 uses the group's
-// +20 direction stride, which is 8 for every admitted group.
+// 0x4D6809 draw tail. The action jump table at 0x4D69D8 selects 0x4D684D for
+// action 4, 0x4D6891 for actions 5/10, 0x4D68DC for action 9 and 0x4D6920 for
+// every other action. Type 82 maps to groups 0x4C62, 0x4C60, 0x4C5E and
+// 0x4C5E; the frames are 7, counter/2, 10 and counter/2. Only 0x4D6920
+// increments the separate +5 frame and it stores the image again with the
+// incremented frame (0x4D6988..0x4D6999), so the visible image is the new
+// frame. 0x5CFDF0 uses the group's +20 direction stride, which is 8 for every
+// admitted group.
 inline bool originalStoneMasonWriteImage(OriginalFigure& f,uint32_t code,unsigned frame,bool advanceFrame,
     const std::map<uint32_t,const SG3Archive*>& archives,unsigned view){
     const auto group=originalFigureImageGroup(code,archives);
     if(!group||group->second->animationSpriteCount<1||group->second->animationDirections!=8||
        view>6||(view&1)||f.direction>127||f.previousDirection>127)return false;
-    if(advanceFrame){f.frame=uint8_t(f.frame+1);if(f.frame>=group->second->animationSpriteCount)f.frame=0;frame=f.frame;}
     int direction=f.direction<8?f.direction:f.previousDirection;
     direction-=int(view);if(direction<0)direction+=8;
     if(direction<0||direction>7)return false;
     const unsigned frames=group->second->animationSpriteCount;
+    if(advanceFrame){f.frame=uint8_t(f.frame+1);if(f.frame>=frames)f.frame=0;frame=f.frame;}
     if(frame>=frames)frame=frames-1;
     const uint64_t image=uint64_t(group->first)+uint64_t(frame)*8+unsigned(direction);
     const auto archive=archives.find(code>>9);
@@ -2399,10 +2425,9 @@ inline bool originalStoneMasonWriteImage(OriginalFigure& f,uint32_t code,unsigne
        (image&0x3fff)>=archive->second->sprites.size())return false;
     f.image=uint32_t(image);return true;
 }
-// 0x4D6620 ordered update. Actions 8/9/10 belong to the shared 0x50/0x51
-// monument-worker branches; static evidence places the type-82 dispatch on
-// 7 -> 11 -> 12, so those branches stay named refusals until a type-82 trace
-// reaches 0x4D6470/0x4D64E0/0x4D6530.
+// 0x4D6620 ordered update. Actions 7/8/9/10 implement the static type-82
+// chain; action 5 (0x4D679D) stays a named refusal because it calls the
+// shared 0x4E6280 branch without a type-82 trace.
 inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d6620;out.status=OriginalFigureUpdateStatus::StoneMasonWork;
@@ -2423,17 +2448,17 @@ inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFig
     }
     if(f.action==1||f.action==2||f.action==3||f.action>12){f.alive=2;f.action=4;}
     if(f.action==0||f.action==6){
-        originalStoneMasonReleaseManagerJob(local,f.slot);
+        if(f.alive!=2)originalStoneMasonReleaseManagerJob(local,f.slot);
         f.alive=2;
     }else if(f.action==4){ // 0x4D6759: guild busy count, then the signed counter clamp.
         auto owner=local.buildings->find(size_t(f.owner));
         if(owner==local.buildings->end()||!owner->second.canalCampWorkers)return out;
         owner->second.canalCampWorkers=0;
-        originalStoneMasonReleaseManagerJob(local,f.slot);
+        if(f.alive!=2)originalStoneMasonReleaseManagerJob(local,f.slot);
         if(f.counter<0)f.counter=0;
         f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>=0x80){f.counter=0x7f;f.alive=2;}
-    }else if(f.action==5||f.action==8||f.action==9||f.action==10){
+    }else if(f.action==5){
         out.status=OriginalFigureUpdateStatus::StoneMasonUnprovenAction;return out;
     }else if(f.action==7){ // 0x4D63B0: travel to the guild, then select a job.
         f.drawClass=0;
@@ -2442,6 +2467,73 @@ inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFig
         if(f.x==f.destinationX&&f.y==f.destinationY){
             const auto status=originalStoneMasonManagerArrival(f,local);
             if(status!=OriginalFigureUpdateStatus::Computed){out.status=status;return out;}
+        }
+    }else if(f.action==8){ // 0x4D6470: walk to the selected part cell and claim it.
+        f.drawClass=1;
+        const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+        if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
+        if(f.x==f.destinationX&&f.y==f.destinationY){
+            const auto part=local.buildings->find(size_t(f.delivery));
+            if(part==local.buildings->end())return out;
+            // 4D64D1 stores the figure slot in part+0x18 as the work claim.
+            part->second.canalPartWorker=int32_t(f.slot);
+            f.action=9;
+        }
+    }else if(f.action==9){ // 0x4D64E0: 562F70 and the part's +84 admit the work.
+        f.drawClass=1;
+        const auto part=local.buildings->find(size_t(f.delivery));
+        if(part==local.buildings->end())return out;
+        // 4D6522 rejects only on 562F70's job type or 568B40's part check; the
+        // +18 claim is compared later by 570670, not here.
+        const bool admitted=originalStoneMasonJobType(part->second.type)&&part->second.canalConstruction&&
+            part->second.canalConstruction->phase==local.canalWorkPhase;
+        if(!admitted){f.alive=2;f.action=4;} // 4D6522: reject and retire through action 4.
+        else f.action=10;
+    }else if(f.action==10){ // 0x4D6530 -> 0x564E00 -> 0x570670.
+        f.drawClass=1;
+        const auto partSlot=local.buildings->find(size_t(f.delivery));
+        if(partSlot==local.buildings->end())return out;
+        if(!originalStoneMasonJobType(partSlot->second.type)){f.alive=2;f.action=4;}
+        else if(!partSlot->second.canalConstruction||!local.canalWorkDuration)return out;
+        else{
+            auto& work=*partSlot->second.canalConstruction;
+            const int duration=*local.canalWorkDuration;
+            if(partSlot->second.canalPartWorker!=int32_t(f.slot)||work.phase!=local.canalWorkPhase){
+                f.alive=2; // 57079B: a stale claim or phase removes the worker.
+            }else if(duration<=0||work.workTicks<0||work.workTicks>=duration||
+                     work.animationTick<0||work.animationTick>=duration)return out;
+            else{
+                // 570706 marks the hidden work frame; 570719 advances the
+                // animation tick and 570771 the +0x90 work counter.
+                f.hidden=1;
+                if(++work.animationTick==duration)work.animationTick=0;
+                if(++work.workTicks==duration){
+                    // 5707D2 clears +1C/+90, then 566B30 advances the part's
+                    // phase through the canal object's setter and restamps
+                    // 563FD0; 571090's reset covers +0xC, +0x10 and
+                    // +0x2C..+0x50, including the real +38 stone balance. The
+                    // +18 claim is cleared by 4D6585 below.
+                    if(work.remainingResetFieldsZero!=true||!work.materialBalance)return out;
+                    work.animationTick=work.workTicks=0;
+                    ++work.phase;work.materialBalance=0;
+                    partSlot->second.canalPartWorker=0;
+                    if(local.canalActiveJobs)local.canalActiveJobs->erase(f.slot);
+                    // 57078A writes successor 0xB, 4D6585 clears the part
+                    // record's +18 claim and 4D65AF calls 564AC0. That rescan
+                    // can pick another +50 job when the slot is still in +70
+                    // (56DA31 checks the manager limits); this port's single-job
+                    // model erases +70 above and follows the 56E290 road home
+                    // instead. HYPOTHESIS(stone-mason-job-reselection).
+                    const auto road=local.canalJobRoads.find(f.slot);
+                    originalStoneMasonReleaseRoute(f,local);
+                    f.delivery=int16_t(partSlot->first);
+                    f.destinationX=road!=local.canalJobRoads.end()?road->second.first:partSlot->second.x;
+                    f.destinationY=road!=local.canalJobRoads.end()?road->second.second:partSlot->second.y;
+                    f.counter=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;f.roamState=0;
+                    f.movementMode=19;f.action=11;f.hidden=0;
+                    if(!originalFigureGenerateRoute(f,local))return out;
+                }
+            }
         }
     }else if(f.action==11){ // 0x4D6410: reach the job road, then return home.
         f.drawClass=1;
@@ -2461,10 +2553,10 @@ inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFig
             f.alive=2;owner->second.primaryFigure=0;--*owner->second.canalCampWorkers;
         }
     }else {out.status=OriginalFigureUpdateStatus::StoneMasonUnprovenAction;return out;}
-    uint32_t code=0x4c5e;unsigned frame=0;bool advanceFrame=true;
+    uint32_t code=0x4c5e;unsigned frame=unsigned(int(f.counter)/2)&0xffu;bool advanceFrame=true;
     if(f.action==4){code=0x4c62;frame=7;advanceFrame=false;}
     else if(f.action==5||f.action==10){code=0x4c60;frame=unsigned(int(f.counter)/2)&0xffu;advanceFrame=false;}
-    else if(f.action==9){frame=unsigned(int(f.counter)/2)&0xffu;advanceFrame=false;}
+    else if(f.action==9){frame=10;advanceFrame=false;}
     if(!originalStoneMasonWriteImage(f,code,frame,advanceFrame,archives,context->view)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
