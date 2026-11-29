@@ -1618,8 +1618,10 @@ inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
     // Retained +50 links may refer to a working or returning worker. Their
     // independent figure/part or return route must survive overwriting the job.
     for(const auto& assignment:city.canalWork->assignedJobs){
-        if(!assignment.second || std::find(city.canalWork->waitingParts.begin(),city.canalWork->waitingParts.end(),assignment.first)==city.canalWork->waitingParts.end())return false;
+        if(!assignment.second)return false;
         const auto old=f.figures.find(assignment.second);if(old==f.figures.end())return false;
+        if(std::find(city.canalWork->waitingParts.begin(),city.canalWork->waitingParts.end(),assignment.first)==city.canalWork->waitingParts.end() &&
+           !originalCanalDetachedJobValid(city,assignment.first,old->second))return false;
         if(old->second.alive==1){if(old->second.type!=10 || old->second.owner!=int(campId) || old->second.subtype!=102)return false;}
         else if(old->second.alive!=0 || old->second.type!=0 || old->second.action!=0 || old->second.owner!=0 ||
                 old->second.delivery!=0 || std::count(f.freeSlots.begin(),f.freeSlots.end(),assignment.second)!=1)return false;
