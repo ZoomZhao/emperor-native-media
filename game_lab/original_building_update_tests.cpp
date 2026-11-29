@@ -446,6 +446,14 @@ void authored(){
         iron.inputs.operational=0;iron.inputs.workers=0;
         need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None&&iron.inputs.roadFailure==2,
              "unstaffed ironworks records road failure before workforce exit");
+        auto stone=iron;stone.building.type=36;stone.inputs.roadFailure=0;
+        ironContext.employmentModel->emplace(36,10);
+        need(originalBuildingEmploymentCategory(36)==1 &&
+             originalBuildingHookStep(stone,ironContext)==OriginalBuildingUpdateBlocker::None && stone.inputs.roadFailure==2,
+             "unstaffed stoneworks uses its industry employment row and road gate");
+        stone.inputs.workers=4;
+        need(originalBuildingHookStep(stone,ironContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
+             "staffed stoneworks requires its quarry selection virtual");
         iron.inputs.workers=7;
         need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
              "staffed ironworks preserves the unbound miner selection guard");

@@ -404,7 +404,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
             if(c.ownerTypes&&owner<4000){const auto type=c.ownerTypes->at(owner);
                 //Individually cited+D0=426D80;415700 walls and7E reject.
                 if(type==126||type==231||type==89||type==90||type==91||type==104||type==105||type==106||type==232)continue;
-                switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 40:case 43:case 53:case 54:case 58:
+                switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 36:case 40:case 43:case 53:case 54:case 58:
                 case 62:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
                 // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
                 // 426DBB with the relative offset unchanged.
@@ -454,7 +454,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                     const auto distance=[&](uint32_t at){const int a=int(cell)-int(c.cropBase),b=int(at)-int(c.cropBase);
                         return std::abs(a%228-b%228)+std::abs(a/228-b/228);};
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
-            }else switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 40:case 43:case 53:case 54:case 58:
+            }else switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 36:case 40:case 43:case 53:case 54:case 58:
             case 62:case 66:case 67:case 72:case 124:case 126:case 127:case 192:case 193:case 194:case 196:
             case 94:case 207:case 211:case 214:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
@@ -1397,7 +1397,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         }
         return OriginalBuildingUpdateBlocker::None;
     }
-    if(type==40){ // 5574E0: road and workforce gates precede miner selection.
+    if(type==36||type==40){ // 5574E0: shared road and employment gates precede virtual +2B4.
         if(i.operational<=0)i.roadFailure=2;
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
         if(!c.poolRoadSelected->at(s.building.slot))return OriginalBuildingUpdateBlocker::None;
@@ -1405,6 +1405,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         const int required=i.laborDisabled?0:c.employmentModel->at(type);
         const int percent=required>0?int(i.workers)*100/required:0;
         if(percent<1)return OriginalBuildingUpdateBlocker::None;
+        if(type==36)return OriginalBuildingUpdateBlocker::BuildingVirtual20; // Stoneworks +2B4 = 557C20.
         // 5587E0 returns true without production changes below 100 stored ore.
         // Keep other capacities and delivery branches strict until traced.
         if(percent<25||percent>=75||!s.production||s.production->secondaryStock!=0||!i.hookIndustry||
@@ -3562,7 +3563,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 59:case 126:case 231:return -1;
     case 33:case 192:case 193:case 194:case 196:return 0;
-    case 35:case 40:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
+    case 35:case 36:case 40:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
     case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 83:case 233:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){

@@ -417,13 +417,13 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
             c.roadRefreshOrdinaryExit=exit>=0&&exit<51984&&distance->at(size_t(exit))!=0;}}
     for(auto& e:city.buildings){auto& b=e.second;const auto& f=b.state.building;
         const bool loadMonument=(f.type==83||f.type==94)&&(b.state.inputs.alive==1||b.state.inputs.alive==3);
-        // Pending smelters and inspector towers share load method +84,
+        // Pending stoneworks (7B75E0), smelters and inspector towers share load method +84,
         // 51CE50, which calls 426DF0 to refresh the road and activate them.
         // Warehouse54 directly dispatches 426DF0 at +84. Unlike the
         // 51CE50 tower/smelter wrapper it returns the road result; 426DF0
         // itself does not promote its alive byte.
         const bool loadWarehouse=f.type==54 && b.state.inputs.alive==3;
-        const bool loadRoad=loadMonument || loadWarehouse || ((f.type==40 || f.type==124) && b.state.inputs.alive==3);
+        const bool loadRoad=loadMonument || loadWarehouse || ((f.type==36 || f.type==40 || f.type==124) && b.state.inputs.alive==3);
         if(loadRoad&&!roads)return false;
         c.buildings->emplace(e.first,f);
         if(b.state.production)c.productionInputs->emplace(e.first,*b.state.production);
@@ -1085,7 +1085,7 @@ inline void originalCombinedCommitFigureArrivals(OriginalCombinedState& city,std
 // 56D56A compares the live building type with the requested guild before
 // reading its employment or distance. Houses never supply a type-10 worker.
 inline bool originalCanalWaitingBuildingType(uint16_t type){
-    return type==40 || type==54 || type==83 || type==94 || type==124 || type==161 || type==233 || originalBuildingIsHouse(type);
+    return type==36 || type==40 || type==54 || type==83 || type==94 || type==124 || type==161 || type==233 || originalBuildingIsHouse(type);
 }
 inline std::optional<size_t> originalCombinedCanalRoot(const OriginalCombinedState& city,size_t slot){
     if(!city.buildingContext || !city.buildingContext->monumentRegistry)return std::nullopt;
@@ -1227,9 +1227,9 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     for(const auto& [id,b]:city.buildings){
         const auto& inputs=b.state.inputs;
         if(inputs.alive!=1 && inputs.alive!=3)continue;
-        // 562F70 rejects ironworks, warehouses, inspectors and ruins; 56D56A skips non-camp
+        // 562F70 rejects stoneworks, ironworks, warehouses, inspectors and ruins; 56D56A skips non-camp
         // types before capacity reads. Require live slot identity as well.
-        if(b.state.building.type==40 || b.state.building.type==54 || b.state.building.type==124 || b.state.building.type==161){
+        if(b.state.building.type==36 || b.state.building.type==40 || b.state.building.type==54 || b.state.building.type==124 || b.state.building.type==161){
             if(inputs.identity!=id || id>=city.postFigureRegistry.size() ||
                city.postFigureRegistry[id].type0x14!=b.state.building.type || city.postFigureRegistry[id].live0x04!=inputs.alive)return false;
             continue;
