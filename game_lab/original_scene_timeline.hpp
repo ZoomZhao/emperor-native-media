@@ -388,6 +388,13 @@ inline bool originalCombinedPendingVacantHouse(const OriginalBuildingUpdateState
     return input.alive==2 && !input.residents && originalBuildingIsHouse(state.building.type) &&
         state.roadFailureCount.value_or(0)>4;
 }
+// 53EC90 uses the terrain archive's one-cell farmland group after a house is removed.
+inline void originalBindVacantHouseGround(OriginalBuildingUpdateContext::ResourceGrowth& growth,const SG3Archive& archive){
+    if(growth.imageBases.count(0x602))return;
+    size_t base=0;
+    if(resolveGroundTileCode(archive,0x602,base)&&base>=200&&base-200<=0x3fff)
+        growth.imageBases.emplace(0x602,(3u<<14)|uint32_t(base-200));
+}
 // Complete saved city services are shared, not independently replayed for each
 // record. Archive/model inputs are supplied by the caller; no file/environment IO.
 inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,const OriginalBuildingProfile& profile,
@@ -582,13 +589,8 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     for(uint16_t code:{uint16_t(0x603),uint16_t(0x622),uint16_t(0x626),uint16_t(0x628)}){size_t index=0;
         if(resolveGroundTileCode(terrainArchive,code,index))growth.imageBases.emplace(code,(3u<<14)|uint32_t(index));}
     if(general.imageIndex.size()<=0x35||general.imageIndex[0x35]<201)return false;
-    // The vacant-house lifecycle redraw uses single farmland images in the
-    // scene's image-word domain (physical ID minus 201).
-    if(std::any_of(city.buildings.begin(),city.buildings.end(),[](const auto& b){return b.second.state.roadFailureCount.has_value();})){
-        size_t base=0;
-        if(resolveGroundTileCode(terrainArchive,0x602,base) && base>=200 && base-200<=0x3fff)
-            growth.imageBases.emplace(0x602,(3u<<14)|uint32_t(base-200));
-    }
+    if(std::any_of(city.buildings.begin(),city.buildings.end(),[](const auto& b){return b.second.state.roadFailureCount.has_value();}))
+        originalBindVacantHouseGround(growth,terrainArchive);
     c.irrigation.emplace();c.irrigation->image=scene.surface.image;c.irrigation->subTile=scene.surface.subTile;
     c.irrigation->owners=ground.owner;c.irrigation->ownerTypes=profile.slotTypes;c.irrigation->baseImage=(2u<<14)|uint32_t(general.imageIndex[0x35]-201);
     for(const auto& e:city.buildings)if(e.second.state.building.type==57)return false; //524360 registry needs its source descriptor

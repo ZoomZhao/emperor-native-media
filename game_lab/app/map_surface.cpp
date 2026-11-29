@@ -891,7 +891,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(production&&!c.productionInputs)return false;
         if(type==2&&(!c.houses||!c.houseModelCapacity||!c.houseModelCapacity->count(0)))return false;
         OriginalBuildingUpdateState created{f,i,production};
-        if(type==2){created.roadFailureCount=0;created.houseCapacity=OriginalBuildingHouseCapacityInputs{2,0,0,0,0,0,0};
+        if(type==2){
+            originalBindVacantHouseGround(*c.resourceGrowth,candidate->terrainArchive);
+            created.roadFailureCount=0;created.houseCapacity=OriginalBuildingHouseCapacityInputs{2,0,0,0,0,0,0};
             c.houses->emplace(slot,*created.houseCapacity);}
         city.buildings.emplace(slot,OriginalCombinedBuilding{created,local});
         c.buildings->emplace(slot,f);c.buildingInputs->emplace(slot,i);

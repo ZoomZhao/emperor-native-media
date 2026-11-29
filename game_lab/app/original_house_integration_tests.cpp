@@ -29,6 +29,9 @@ int main(int argc,char**argv){const char* rootPath=std::getenv("EMPEROR_GAMEDATA
     !link.waterService||!link.herbalist||!link.foodQuality||!city.buildingContext->houses->count(slot)||
     !city.figures.workerRoadExits.count(slot)||*city.buildingContext->treasury!=money-price||
     city.buildingContext->accounting->buckets->expense10534!=expense+price||city.buildingContext->accounting->expensesOther!=other+price){std::cerr<<"house record/registry/ledger mismatch\n";return 8;}
+ if(!city.buildingContext->resourceGrowth||!city.buildingContext->resourceGrowth->imageBases.count(0x602)){
+  std::cerr<<"new house lacks the terrain group for its vacant footprint\n";return 8;
+ }
  if(made.inputs.watchRisk!=10||link.watchRisk!=10)return 8;
  for(unsigned dy=0;dy<2;++dy)for(unsigned dx=0;dx<2;++dx){
   const size_t cell=*city.figures.cropBase+228*(64+dy)+52+dx;
