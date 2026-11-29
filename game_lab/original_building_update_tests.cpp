@@ -786,6 +786,18 @@ void authored(){
     auto heap_chain=std::make_unique<OriginalBuildingUpdateContext>(lc); auto& chain=*heap_chain;chain.figures->at(5).alive=1;chain.figures->at(5).type=11;chain.figures->at(5).cell=1144;chain.figureCellHeads->at(1144)=5;
     auto chained=originalBuildingStateAfterUpdates(migrantHouse,chain,1);
     need(chained.state&&chained.context->figureCellHeads->at(1144)==5&&chained.context->figures->at(5).next==19&&chained.context->figures->at(19).next==0,"migrant registration appends to existing same-cell list");
+    {
+        auto& debris=chain.figures->at(5);
+        debris.type=1;debris.effectKind=1;debris.cell=1144-229;
+        auto behindDebris=originalBuildingStateAfterUpdates(migrantHouse,chain,1);
+        need(behindDebris.state&&behindDebris.context->figureCellHeads->at(1144)==5&&
+             behindDebris.context->figures->at(5).next==19&&behindDebris.state->inputs.migrant==19,
+             "immigration appends behind debris on its drawing cell");
+        debris.effectKind=18;
+        auto wrongCell=originalBuildingStateAfterUpdates(migrantHouse,chain,1);
+        need(!wrongCell.state&&debris.next==0&&chain.freeFigureSlots.front()==19,
+             "unrelated debris cell refuses the labor step without consuming the migrant slot");
+    }
     auto heap_leaving=std::make_unique<OriginalBuildingUpdateContext>(lc); auto& leaving=*heap_leaving;leaving.labor->sentiment=25;leaving.labor->outRemainder=3;leaving.populationTotal=200;leaving.populationPeak=200;
     auto leftHouse=originalBuildingStateAfterUpdates(migrantHouse,leaving,1);
     need(leftHouse.state&&leftHouse.state->inputs.residents==4&&leftHouse.context->populationTotal==194&&leftHouse.context->labor->lastPopulationDelta==-6&&leftHouse.context->labor->departures==6&&

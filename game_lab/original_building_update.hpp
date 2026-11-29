@@ -959,6 +959,20 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookPreamble(OriginalBuildi
         ++i->second.hookIndustry->at(0x5c-4);}
     c.stallHookOrdinal=0;++c.hookPreambleCalls;return OriginalBuildingUpdateBlocker::None;
 }
+// 4EA050 appends new figures to the existing tile list. Debris starts
+// on its logical cell and can later be linked on its offset drawing cell.
+inline bool originalBuildingAppendFigureToCell(OriginalBuildingUpdateContext& c,uint32_t cell,uint16_t slot){
+    auto* link=&c.figureCellHeads->at(cell);
+    std::set<size_t> seen;
+    while(*link){
+        if(*link>=c.figures->size()||!seen.insert(*link).second)return false;
+        auto& prior=c.figures->at(*link);
+        if(prior.cell!=cell&&originalFigureDrawCell(prior)!=cell)return false;
+        link=&prior.next;
+    }
+    *link=slot;
+    return true;
+}
 inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpdateContext& c,uint8_t type,uint8_t faction,int16_t x,int16_t y,uint8_t direction){
     if(!c.figures||c.figures->size()!=2000||!c.figureServices||!c.figureServices->allocationSerial||!c.cropBase||
         !c.figureCellHeads||c.figureCellHeads->size()!=51984||!c.figureStationary||!c.scenarioFigurePlacementCheck||*c.scenarioFigurePlacementCheck)return std::nullopt;
@@ -997,11 +1011,7 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     f.allocationSerial=uint16_t((*c.figureServices->allocationSerial)++);c.allocationEvents.push_back({slot,f.allocationSerial});f.allocationPhase=f.allocationPhaseCopy=uint8_t(originalFigureRandomNext(*c.figureServices)&3);
     if(!fireEffect&&!animal){auto& counter=c.figureSpeechCounters->at(unsigned(speech));c.figureSpeechChoices[slot]=originalBuildingSignedWord(uint16_t(counter%int32_t(divisor)));
         counter=originalBuildingAdd32(counter,1);}
-    auto& head=c.figureCellHeads->at(size_t(cell));if(!head)head=uint16_t(slot);else{size_t tail=head;std::set<size_t> seen;
-        // Newly allocated debris is linked at its saved cell; after movement
-        // it can be linked at its offset drawing cell instead.
-        for(;;){if(tail>=2000||!seen.insert(tail).second)return std::nullopt;auto& prior=c.figures->at(tail);if(prior.cell!=uint32_t(cell)&&originalFigureDrawCell(prior)!=uint32_t(cell))return std::nullopt;
-            if(!prior.next){prior.next=uint16_t(slot);break;}tail=prior.next;}}
+    if(!originalBuildingAppendFigureToCell(c,uint32_t(cell),uint16_t(slot)))return std::nullopt;
     c.figures->at(slot)=f;c.figureStationary->operator[](slot)=0;c.allocatedFigures.push_back(slot);
     c.highestFigureSlot=std::max(c.highestFigureSlot,slot);c.highestEverFigureSlot=std::max(c.highestEverFigureSlot,slot);return slot;
 }
@@ -3957,9 +3967,7 @@ inline std::optional<size_t> originalBuildingAllocateMigrant(OriginalBuildingUpd
     //4EA3B0 and4C92D0 leave constructor speed+61 at0.
     auto& speechCounter=c.figureSpeechCounters->at(speech);c.figureSpeechChoices[slot]=originalBuildingSignedWord(uint16_t(speechCounter%int32_t(divisor)));
     speechCounter=originalBuildingAdd32(speechCounter,1);
-    auto& head=c.figureCellHeads->at(size_t(cell));if(!head)head=uint16_t(slot);
-    else {size_t tail=head;std::set<size_t> seen;for(;;){if(tail>=2000||!seen.insert(tail).second)return std::nullopt;auto& prior=c.figures->at(tail);
-        if(prior.cell!=uint32_t(cell))return std::nullopt;if(!prior.next){prior.next=uint16_t(slot);break;}tail=prior.next;}}
+    if(!originalBuildingAppendFigureToCell(c,uint32_t(cell),uint16_t(slot)))return std::nullopt;
     //4E1420 itself never calls4EA120;unlike Hunter projectile creation,
     //4ADE10/4ADED0/4AE150 do not make that separate sound/CRT call.
     c.figures->at(slot)=f;c.figureStationary->operator[](slot)=0;c.allocatedFigures.push_back(slot);
