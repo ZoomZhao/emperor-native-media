@@ -2012,8 +2012,21 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         }
         if(recycled||lead.action==4)f.alive=2; // 4CC303..315, after 4E7520.
     }else if(f.type==19&&f.action==6){if(!context->buildings)return out;const auto owner=context->buildings->find(size_t(f.owner));
-        if(owner==context->buildings->end()||owner->second.alive!=1||!(terrainFlags&0x40)||
-            (terrainFlags&(0x100|0x800|0x80000|0x10004)))return out;
+        if(owner==context->buildings->end())return out;
+        // 4CBFA0..BFBB tests the actual movement word only without a linked
+        // leader, then marks the cart for removal if that test or owner+4
+        // fails. The following counter and image writes still occur.
+        bool remove=owner->second.alive!=1;
+        if(!f.leaderLink&&!remove){
+            if(context->movementMasks.size()==51984&&f.cell<context->movementMasks.size()){
+                const auto mask=context->movementMasks[f.cell];if(mask==0xffff)return out;
+                remove=(mask&0x8c)==0;
+            }else if(!(terrainFlags&0x40)||(terrainFlags&(0x100|0x800|0x80000|0x10004)))return out;
+        }
+        // A retiring cart reaching the search threshold still calls 4E2960;
+        // its owner-dependent side effects are not bound by this wait case.
+        if(remove&&f.counter>=30)return out;
+        if(remove)f.alive=2;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);if(f.counter>30){out.status=OriginalFigureUpdateStatus::GoodsSearch;
             //4CBFFC: unavailable output retains its old route;otherwise
             //4E8A30 releases only a reciprocal owner before the next query.

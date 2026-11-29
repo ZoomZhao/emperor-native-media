@@ -3735,6 +3735,24 @@ void authored(){
                 accepted.buildings->at(9).storage->front().amount==100&&accepted.buildings->at(9).incomingFigures==0&&
                 accepted.buildings->at(9).incomingAmount==0,
                 "Mill arrival at sixth call accepts food,debits both original-cargo reservation words and returns carrier home");
+            {auto waiting=delivery;waiting.action=6;waiting.counter=7;waiting.alive=1;waiting.leaderLink=0;
+                auto waitContext=millContext;waitContext.figures[waiting.slot]=waiting;
+                auto& owner=(*waitContext.buildings)[8];owner.type=36;owner.alive=4;
+                waitContext.movementMasks.assign(51984,4);
+                const auto deadOwner=originalFigureFirstUpdate(waiting,millRefs,&waitContext,0xc0);
+                need(deadOwner.state&&deadOwner.state->alive==2&&deadOwner.state->counter==8&&deadOwner.state->frame==0,
+                    "waiting cargo cart marks a destroyed owner for removal and retains the counter tail");
+                owner.alive=1;waitContext.movementMasks[waiting.cell]=0;
+                const auto noRoad=originalFigureFirstUpdate(waiting,millRefs,&waitContext,0x80);
+                need(noRoad.state&&noRoad.state->alive==2&&noRoad.state->counter==8,
+                    "unlinked waiting cargo cart marks an invalid movement cell for removal");
+                waiting.leaderLink=3;waitContext.figures[waiting.slot]=waiting;
+                const auto linked=originalFigureFirstUpdate(waiting,millRefs,&waitContext,0x80);
+                need(linked.state&&linked.state->alive==1&&linked.state->counter==8,
+                    "linked waiting cargo cart skips the unlinked movement-cell check");
+                waiting.leaderLink=0;waiting.counter=30;waitContext.figures[waiting.slot]=waiting;
+                need(!originalFigureFirstUpdate(waiting,millRefs,&waitContext,0x80).state,
+                    "retiring cargo at the supplier-search threshold remains guarded");}
             auto partialMill=millContext;partialMill.cropBase=0;partialMill.services.emplace();
             partialMill.services->directions.assign(500000,0);partialMill.goods->storageSearch=std::array<uint8_t,36>{};
             partialMill.goods->industrySearch=std::array<uint8_t,36>{};partialMill.goods->storageSearch->fill(1);
