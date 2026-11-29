@@ -1616,6 +1616,17 @@ void authored(){
                      "phase-one worker selects from the current-phase job list");
                 stageOne.buildings->at(2).canalConstruction->phase=2;
                 need(!originalCanalArrivalSelection(worker,stageOne),"completed phase-two parts cannot remain in the phase-one queue");}
+            {auto retired=c;retired.canalAssignedJobs->emplace(3,21);OriginalFigure old;old.slot=21;
+                retired.figures.emplace(21,old);retired.freeSlots.push_back(21);
+                need(originalCanalRemoveSelectedJob(retired,3,1)&&retired.canalAssignedJobs->count(1)==1&&
+                     !retired.canalAssignedJobs->count(3)&&retired.canalWaitingParts==std::vector<size_t>({1,2}),
+                     "removing a selected job also removes only its fully recycled association");
+                auto reused=c;reused.canalAssignedJobs->emplace(3,21);old.alive=1;old.type=42;reused.figures.emplace(21,old);
+                need(!originalCanalRemoveSelectedJob(reused,3,1)&&reused.canalWaitingParts->size()==3&&reused.canalAssignedJobs->size()==2,
+                     "a reused figure refuses selected-job removal without writes");
+                auto live=c;live.canalAssignedJobs->emplace(3,21);old.type=10;old.subtype=102;live.figures.emplace(21,old);
+                need(originalCanalRemoveSelectedJob(live,3,1)&&live.canalAssignedJobs->at(3)==21,
+                     "a separate live worker keeps its independent association");}
             c.canalAssignedJobs->emplace(3,21);
             auto other=worker;other.slot=21;other.delivery=3;c.figures.emplace(other.slot,other);
             const auto two=originalCanalArrivalSelection(worker,c);

@@ -2062,6 +2062,24 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         f.secondaryImage=cargo.image-cargo.direction+unsigned(direction);f.extraX=f.extraY=0;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
+// HYPOTHESIS(canal-selected-retired-link): 56DCC5 removes the selected
+// +50 entry. A cleared recycled worker stored on that entry cannot remain a
+// pending association after removal; live +60 associations stay independent.
+inline bool originalCanalRemoveSelectedJob(OriginalFigureUpdateContext& c,size_t part,size_t dispatchedJob){
+    if(!c.canalWaitingParts || !c.canalAssignedJobs)return false;
+    const auto queued=std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),part);
+    if(queued==c.canalWaitingParts->end())return false;
+    const auto link=c.canalAssignedJobs->find(part);
+    if(link!=c.canalAssignedJobs->end() && part!=dispatchedJob){
+        const auto worker=c.figures.find(link->second);
+        if(worker==c.figures.end())return false;
+        const auto& f=worker->second;
+        if(f.alive==0 && f.type==0 && f.subtype==0 && f.action==0 && f.owner==0 && f.delivery==0 && f.route==0 &&
+           std::count(c.freeSlots.begin(),c.freeSlots.end(),link->second)==1)c.canalAssignedJobs->erase(link);
+        else if(f.alive!=1 || f.type!=10 || f.subtype!=102)return false;
+    }
+    c.canalWaitingParts->erase(queued);return true;
+}
 struct OriginalCanalArrivalSelection {size_t assignedJob=0,part=0;int16_t x=0,y=0;};
 // 56D8A0 -> 56DB50 scans the ordered phase-zero worker jobs. The caller
 // removes the selected part from that queue but retains the dispatch job's
@@ -2212,9 +2230,7 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
                 const auto direction=f.direction;
                 if(!originalFigureGenerateRoute(f,local))return out;
                 f.direction=direction;
-                const auto queued=std::find(local.canalWaitingParts->begin(),local.canalWaitingParts->end(),selected->part);
-                if(queued==local.canalWaitingParts->end())return out;
-                local.canalWaitingParts->erase(queued);
+                if(!originalCanalRemoveSelectedJob(local,selected->part,selected->assignedJob))return out;
             }else if(f.action==16){ // 4D6010: retire at the camp road exit.
                 auto owner=local.buildings->find(size_t(f.owner));
                 if(owner==local.buildings->end() || owner->second.type!=233 ||
