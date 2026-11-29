@@ -1794,7 +1794,17 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                     city->figures.canalCompletionRoots.clear();
                     for(const auto& entry:city->figures.figures){
                         const auto& worker=entry.second;
-                        if(worker.alive!=1 || worker.type!=10 || worker.subtype!=102 || worker.action!=14)continue;
+                        if(worker.alive!=1 || worker.type!=10 || worker.subtype!=102)continue;
+                        if(worker.action==15){
+                            const auto assignment=std::find_if(city->canalWork->assignedJobs.begin(),city->canalWork->assignedJobs.end(),
+                                [&](const auto& item){return item.second==worker.slot;});
+                            if(assignment!=city->canalWork->assignedJobs.end()){
+                                const auto root=originalCombinedCanalRoot(*city,assignment->first);
+                                if(root)city->figures.canalCompletionRoots[worker.slot]=*root;
+                            }
+                            continue;
+                        }
+                        if(worker.action!=14)continue;
                         const bool linked=std::any_of(city->canalWork->assignedJobs.begin(),city->canalWork->assignedJobs.end(),
                             [&](const auto& assignment){return assignment.second==worker.slot;});
                         // HYPOTHESIS(canal-independent-active-job): +70 keeps

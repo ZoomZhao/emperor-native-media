@@ -2029,6 +2029,11 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
             if(part==c.buildings->end() || part->second.type!=83 || (part->second.alive!=1 && part->second.alive!=3) || !part->second.canalConstruction ||
                part->second.canalConstruction->phase!=0 || part->second.canalPartWorker!=int32_t(other.second) ||
                std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),active)!=c.canalWaitingParts->end())return std::nullopt;
+        }else if(figure->second.action==15){
+            const auto root=c.canalCompletionRoots.find(figure->second.slot);
+            if(figure->second.owner!=worker.owner || root==c.canalCompletionRoots.end() ||
+               root->second!=size_t(figure->second.delivery) || !c.services || figure->second.route<=0 ||
+               figure->second.route>=1000 || c.services->routeOwners[size_t(figure->second.route)]!=int(figure->second.slot))return std::nullopt;
         }else if(figure->second.action==16){
             // 56D8A0 finds this worker's entry; a peer returning to its
             // own camp does not occupy a phase-zero work part.

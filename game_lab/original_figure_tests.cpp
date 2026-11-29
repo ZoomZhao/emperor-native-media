@@ -1437,7 +1437,13 @@ void authored(){
                  "an active part remains claimed and the next arriving worker selects from waiting parts");
             c.buildings->at(2).canalPartWorker=20;
             need(!originalCanalArrivalSelection(worker,c),"a mismatched active claim withholds selection");
-            c.figures.at(21).action=16;c.figures.at(21).owner=worker.owner=30;c.figures.at(21).delivery=30;
+            c.figures.at(21).owner=worker.owner=30;c.figures.at(21).action=15;c.figures.at(21).delivery=1;
+            c.canalCompletionRoots[21]=1;
+            need(originalCanalArrivalSelection(worker,c).has_value(),
+                 "an associated worker returning to the monument root does not block arrival selection");
+            c.canalCompletionRoots[21]=3;
+            need(!originalCanalArrivalSelection(worker,c),"a peer must return to its job's monument root");
+            c.figures.at(21).action=16;c.figures.at(21).delivery=30;
             (*c.buildings)[30].type=233;
             need(originalCanalArrivalSelection(worker,c).has_value(),
                  "an associated worker returning to the same camp does not block arrival selection");
