@@ -1730,6 +1730,17 @@ inline OriginalFigureUpdateStatus originalCartCrossToLeader(OriginalFigure& f,co
     if(!originalFigureCellHeight(f,local))return OriginalFigureUpdateStatus::MovementHeight;
     return OriginalFigureUpdateStatus::Computed;
 }
+// 4E7664 applies height at the follower's own tile and progress. It
+// uses the same 424EB0 canal profile as an independent walker at 4E9346.
+inline bool originalCartFollowHeight(OriginalFigure& f,uint32_t terrainFlags,const OriginalFigureUpdateContext& context){
+    if(!f.state85){if(f.height)--f.height;else f.hidden=0;return true;}
+    if(f.state85==100||f.state85==101)return originalFigureCanalBridgeHeight(f,context);
+    if(!--f.state85){f.hidden=f.drawClass=0;return true;}
+    const int step=(terrainFlags&0x800000)?1:2;
+    if(f.height<f.cartStyle)f.height=uint8_t(std::min(int(f.cartStyle),int(f.height)+step));
+    else if(f.height>f.cartStyle)f.height=uint8_t(std::max(int(f.cartStyle),int(f.height)-step));
+    return true;
+}
 inline OriginalFigureFirstUpdate originalCartFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d4c70;out.status=OriginalFigureUpdateStatus::CartLeaderMovement;
@@ -1762,10 +1773,7 @@ inline OriginalFigureFirstUpdate originalCartFirstUpdate(const OriginalFigure& s
         }
         if(f.progress<2){f.previousDirection=f.direction;
             f.direction=lead.direction<8?lead.direction:lead.previousDirection<8?lead.previousDirection:f.direction;}
-        if(!f.state85){if(f.height)--f.height;else f.hidden=0;}
-        else if(f.state85==100||f.state85==101){out.status=OriginalFigureUpdateStatus::MovementHeight;return out;}
-        else {--f.state85;if(!f.state85)f.hidden=f.drawClass=0;
-            else {const auto approach=[&](){if(f.height<f.cartStyle)++f.height;else if(f.height>f.cartStyle)--f.height;};approach();if(!(terrainFlags&0x800000))approach();}}
+        if(!originalCartFollowHeight(f,terrainFlags,local)){out.status=OriginalFigureUpdateStatus::MovementHeight;return out;}
         if(copyFrame)f.frame=lead.frame;
     }
     const bool indirect=goods->first!=size_t(saved.leaderLink),bulk=originalFigureBulkGoods(goods->second);
@@ -1884,10 +1892,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
                 if(crossed!=OriginalFigureUpdateStatus::Computed){out.status=crossed;return out;}}
             if(f.progress<2){f.previousDirection=f.direction;
                 f.direction=lead.direction<8?lead.direction:lead.previousDirection<8?lead.previousDirection:f.direction;}
-            if(!f.state85){if(f.height)--f.height;else f.hidden=0;}
-            else if(f.state85==100||f.state85==101)return out;
-            else {--f.state85;if(!f.state85)f.hidden=f.drawClass=0;
-                else {const auto approach=[&](){if(f.height<f.cartStyle)++f.height;else if(f.height>f.cartStyle)--f.height;};approach();if(!(terrainFlags&0x800000))approach();}}
+            if(!originalCartFollowHeight(f,terrainFlags,local)){out.status=OriginalFigureUpdateStatus::MovementHeight;return out;}
             if(copyFrame)f.frame=lead.frame;
         }
         if(recycled||lead.action==4)f.alive=2; // 4CC303..315, after 4E7520.

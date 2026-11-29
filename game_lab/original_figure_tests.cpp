@@ -1239,6 +1239,16 @@ void combinedAuthored(){
             slope.elevation.clear();
             need(originalFigureFirstUpdate(carrier,producerRefs,&slope).status==OriginalFigureUpdateStatus::MovementHeight,
                  "cart slope movement requires the elevation of the adjacent tiles");
+            slope.terrain[10001]=0x100000c8;slope.buildingOwners.assign(51984,0);slope.buildingOwners[10001]=9;
+            auto& part=(*slope.buildings)[9];part.type=83;part.canalConstruction.emplace().phase=1;
+            const auto crossing=originalFigureFirstUpdate(carrier,producerRefs,&slope);
+            need(crossing.state && crossing.state->progress==10 && crossing.state->state85==101 &&
+                 crossing.state->height==23,"quarry carrier uses its own progress on the first canal span");
+            auto follower=carrier;follower.type=20;follower.cell=10001;follower.state85=101;
+            follower.direction=2;follower.progress=10;
+            need(originalCartFollowHeight(follower,slope.terrain[10001],slope) && follower.height==23,
+                 "outbound trailer follows the same canal height profile");
+
         }
         {auto returned=quarryCarts;returned.buildings->at(8).quarryCartCount=1;
             OriginalFigureBuildingLink warehouse;warehouse.type=54;returned.buildings->emplace(10,warehouse);
