@@ -3733,6 +3733,12 @@ void authored(){
         inspector.watchCoverage=60;const auto inspectedAgain=originalFigureRoam(inspector,6,0x80,context);
         need(inspectedAgain.state&&inspectedAgain.state->watchCoverage==50&&context.inspectorMaximum==std::array<int32_t,2>{25,40}&&
             context.buildings->at(8).damageRisk==0,"Inspector maxima persist while figure coverage decays by10");
+        {auto canal=context;canal.buildings->at(8).type=83;canal.buildings->at(8).parent=12;
+            auto& main=(*canal.buildings)[12];main.type=83;main.fireRisk=25;main.damageRisk=40;
+            canal.inspectorMaximum=std::array<int32_t,2>{0,0};const auto oldCount=canal.buildings->at(9).serviceCount;
+            need(originalFigureEntertainmentSegment(inspector,canal)&&main.fireRisk==0&&main.damageRisk==7&&
+                canal.inspectorMaximum==std::array<int32_t,2>{25,40}&&canal.buildings->at(9).serviceCount==oldCount,
+                "inspector follows a canal part to its parent and reduces its risks without counting a house");}
         {auto stall=context;stall.buildings->at(8).type=66;stall.buildings->at(8).fireRisk=90;
             auto& market=(*stall.buildings)[12];market.type=59;market.fireRisk=25;market.damageRisk=40;
             stall.stallParents[8]=12;stall.inspectorMaximum=std::array<int32_t,2>{0,0};
