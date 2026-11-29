@@ -1386,6 +1386,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         }
         return OriginalBuildingUpdateBlocker::None;
     }
+    if(type==40){ // 5574E0: road and workforce gates precede miner selection.
+        if(i.operational<=0)i.roadFailure=2;
+        if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
+        if(!c.poolRoadSelected->at(s.building.slot))return OriginalBuildingUpdateBlocker::None;
+        if(!c.employmentModel||!c.employmentModel->count(type))return OriginalBuildingUpdateBlocker::MissingContext;
+        const int required=i.laborDisabled?0:c.employmentModel->at(type);
+        if(required<=0||int(i.workers)*100/required<1)return OriginalBuildingUpdateBlocker::None;
+        return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+    }
     if(type==35||type==43){ //5F1280,+29C=5F14A0
         if(i.operational<=0)i.roadFailure=2;
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
@@ -2160,7 +2169,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
             if((int(*i.modelDesirability)<threshold&&upgraded)||(int(*i.modelDesirability)>=threshold&&!upgraded)){
                 i.model=int16_t(int(*i.modelDesirability)>=threshold);if(s.building.wellImageInputs)s.building.wellImageInputs->word16=i.model;
                 ++c.modelChanges;c.buildingRedraws.insert(s.building.slot);}}}
-    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=43&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=66&&type!=67&&type!=71&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=211&&type!=214&&type!=231)
+    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=40&&type!=43&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=66&&type!=67&&type!=71&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=211&&type!=214&&type!=231)
         return OriginalBuildingUpdateBlocker::UnclosedPhase;
     ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
 }
@@ -3528,7 +3537,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 59:case 126:case 231:return -1;
     case 33:case 192:case 193:case 194:case 196:return 0;
-    case 35:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
+    case 35:case 40:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
     case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 83:case 233:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){
@@ -4086,6 +4095,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
         originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));
     }
     if((i.alive!=1&&i.alive!=3)||!i.output)return OriginalBuildingUpdateBlocker::None;
+    // Ironworks 7B7E24+208 -> 4E1C40 returns true; 51E553 skips
+    // the generic production timer after its read-only qualification gates.
+    if(type==40)return OriginalBuildingUpdateBlocker::None;
     if(type!=194&&type!=196){
         if(type!=33&&type!=35&&type!=43)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
         if(!s.production)return OriginalBuildingUpdateBlocker::MissingContext;

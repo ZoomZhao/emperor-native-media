@@ -422,6 +422,29 @@ void authored(){
     parsed=originalBuildingUpdateInputs(bytes,p);need(parsed&&parsed->at(7).stock==-3&&parsed->at(7).faction==4&&parsed->at(7).direction==6&&parsed->at(7).houseInUse==1&&parsed->at(7).desirability==-128&&parsed->at(7).desirabilityBonus==11&&parsed->at(7).fireSuppressed==99,"common5 desirability and bonus use runtime +5E/+60 independently of neighboring fire suppression");
     need(originalBuildingCropProgress(parsed->at(7))==4321&&originalBuildingCropFlags(parsed->at(7))==0x8021&&parsed->at(7).industry->at(95)==17,"industrial1 byte mapping exact tail4/99/106");
     bytes.pop_back();need(!originalBuildingUpdateInputs(bytes,p),"late crop tail truncation refuses all update inputs");
+    {auto iron=field();iron.building.type=40;iron.inputs.alive=1;iron.inputs.output=1;
+        iron.inputs.operational=100;iron.inputs.workers=12;iron.inputs.enabled=1;
+        auto ironContext=context(OriginalBuildingUpdateScope::ProductionPasses);
+        need(originalBuildingProductionStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None,
+             "ironworks virtual 208 prevents generic production writes even when staffed");
+        iron.building.type=41;
+        need(originalBuildingProductionStep(iron,ironContext)==OriginalBuildingUpdateBlocker::ProductionVirtuals,
+             "an unbound industry still refuses generic production");
+        iron.building.type=40;iron.inputs.alive=3;
+        need(originalBuildingLifecycleStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None&&iron.inputs.alive==1,
+             "ironworks lifecycle promotes construction using its no-op virtual A0");
+        need(originalBuildingEmploymentCategory(40)==1,"ironworks uses the original industry employment row");
+        ironContext.poolRoadSelected=std::map<size_t,bool>{{iron.building.slot,true}};
+        ironContext.employmentModel=OriginalBuildingEmployment{{40,10}};
+        iron.inputs.operational=0;iron.inputs.workers=0;
+        need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None&&iron.inputs.roadFailure==2,
+             "unstaffed ironworks records road failure before workforce exit");
+        iron.inputs.workers=7;
+        need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
+             "staffed ironworks preserves the unbound miner selection guard");
+        ironContext.poolRoadSelected->at(iron.building.slot)=false;
+        need(originalBuildingHookStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None,
+             "ironworks without an adjacent road exits before miner selection");}
     for(uint16_t type:{uint16_t(33),uint16_t(35),uint16_t(43)}){
         auto industrial=field();industrial.building.type=type;industrial.inputs.industry.reset();industrial.production.emplace();
         auto& ip=*industrial.production;ip.operational=1;ip.workers=8;ip.enabled=1;

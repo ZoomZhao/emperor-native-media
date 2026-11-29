@@ -106,6 +106,7 @@ static bool presentPixels(NSImageView* view, uint32_t width, uint32_t height,
 
 // CPU pixels, source identity and statistics are prepared before publication.
 struct OriginalCityPresentation {
+    game_lab::OriginalMapCamera camera;
     NSImage* image=nil;
     NSString* accessibility=nil;
     NSString* info=nil;
@@ -128,13 +129,32 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
         "，人物放置 "+std::to_string(view.figurePlaced)+"/"+std::to_string(view.figureLive)+
         "；建筑动画帧 "+std::to_string(view.animationDecoded)+"/"+std::to_string(view.animationSelected)+"。\n";
     NSString* relative=[NSString stringWithUTF8String:source.c_str()];
-    OriginalCityPresentation p;p.image=image;p.info=[NSString stringWithUTF8String:info.c_str()];p.detail=[NSString stringWithUTF8String:detail.c_str()];
+    OriginalCityPresentation p;p.camera=camera;p.image=image;p.info=[NSString stringWithUTF8String:info.c_str()];p.detail=[NSString stringWithUTF8String:detail.c_str()];
     if(!relative||!p.info||!p.detail)return std::nullopt;
     p.accessibility=[NSString stringWithFormat:@"%@，城市时序 N=%u，绘制帧 %llu，CPU %u×%u，相机 %.17g,%.17g，%@",relative,
         status.updates,status.frames,view.image.width,view.image.height,camera.centerX,camera.centerY,
         status.refusal.empty()?@"已安装当前获准画面":@"保留最后获准状态画面"];
     return p.accessibility?std::optional<OriginalCityPresentation>(p):std::nullopt;
 }
+
+@interface OriginalCityMapView : NSImageView
+@property(nonatomic,readonly) NSPoint clickedPoint;
+@end
+
+@implementation OriginalCityMapView {
+    BOOL _pressed;
+}
+- (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event;return YES; }
+- (void)mouseDown:(NSEvent*)event {
+    _pressed=NSPointInRect([self convertPoint:event.locationInWindow fromView:nil],self.bounds);
+}
+- (void)mouseUp:(NSEvent*)event {
+    _clickedPoint=[self convertPoint:event.locationInWindow fromView:nil];
+    BOOL inside=_pressed && NSPointInRect(_clickedPoint,self.bounds);
+    _pressed=NO;
+    if(inside)[self sendAction:self.action to:self.target];
+}
+@end
 
 @interface InteractiveMapView : NSImageView {
     std::vector<size_t> _routeRoads, _routeWarehouses;
@@ -334,6 +354,8 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     NSButton* _cityPlayButton;
     NSButton* _cityPauseButton;
     NSButton* _cityStepButton;
+    NSButton* _cityInspectorTool;
+    std::optional<game_lab::OriginalMapCamera> _cityImageCamera;
     NSButton* _cityProceedButton;
     NSButton* _cityEnterButton;
     std::string _cityCampaignLabel;
@@ -1875,7 +1897,12 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     _cityPlayButton=[NSButton buttonWithTitle:@"▶ 播放" target:self action:@selector(onCityPlay:)];
     _cityPauseButton=[NSButton buttonWithTitle:@"⏸ 暂停" target:self action:@selector(onCityPause:)];
     _cityStepButton=[NSButton buttonWithTitle:@"⏭ 单步 +1" target:self action:@selector(onCityStep:)];
-    _cityPlayButton.frame=NSMakeRect(20,height-454,160,26);_cityPauseButton.frame=NSMakeRect(188,height-454,90,26);_cityStepButton.frame=NSMakeRect(286,height-454,110,26);
+    _cityPlayButton.frame=NSMakeRect(20,height-454,96,26);_cityPauseButton.frame=NSMakeRect(122,height-454,80,26);_cityStepButton.frame=NSMakeRect(208,height-454,88,26);
+    _cityInspectorTool=[NSButton checkboxWithTitle:@"建巡检塔" target:self action:@selector(onCityInspectorTool:)];
+    _cityInspectorTool.frame=NSMakeRect(304,height-454,100,26);
+    _cityInspectorTool.autoresizingMask=NSViewMinYMargin;
+    _cityInspectorTool.accessibilityIdentifier=@"original-city-build-inspector";
+    [_originalMapView addSubview:_cityInspectorTool];
     for(NSButton* b in @[_cityPlayButton,_cityPauseButton,_cityStepButton]){b.autoresizingMask=NSViewMinYMargin;[_originalMapView addSubview:b];}
     _cityPlayButton.accessibilityIdentifier=@"original-city-play";_cityPauseButton.accessibilityIdentifier=@"original-city-pause";_cityStepButton.accessibilityIdentifier=@"original-city-step";
     _cityProceedButton=[NSButton buttonWithTitle:@"胜利 · 继续" target:self action:@selector(onCityProceed:)];
@@ -1900,9 +1927,10 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     _cityPlaybackStatus.frame=NSMakeRect(20,height-498,980,40);_cityPlaybackStatus.maximumNumberOfLines=3;
     _cityPlaybackStatus.font=[NSFont systemFontOfSize:11];_cityPlaybackStatus.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
     _cityPlaybackStatus.accessibilityIdentifier=@"original-city-status";[_originalMapView addSubview:_cityPlaybackStatus];
-    _originalMapImage = [[NSImageView alloc] initWithFrame:NSMakeRect(20, 20, 980, height - 520)];
+    _originalMapImage = [[OriginalCityMapView alloc] initWithFrame:NSMakeRect(20, 20, 980, height - 520)];
     _originalMapImage.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     _originalMapImage.imageScaling = NSImageScaleProportionallyUpOrDown;
+    _originalMapImage.target=self;_originalMapImage.action=@selector(onCityMapPlacement:);
     _originalMapImage.accessibilityIdentifier = @"original-map-grid"; [_originalMapView addSubview:_originalMapImage];
     [self onOriginalMapChanged:nil];
 }
@@ -1993,6 +2021,7 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     [self onOriginalMapPlaneChanged:nil];
 }
 - (void)onOriginalMapPlaneChanged:(id)sender {
+    _cityImageCamera.reset();
     (void)sender;
     if(_cityPlayback&&_cityPlayback->prepared()){[self renderCityPlaybackFrame];return;}
     _originalMapImage.image = nil;
@@ -2104,7 +2133,7 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     if(inspect)[self onOriginalSaveCellChanged:nil];
     // A prepared timeline owns the picture: re-render the last admitted frame
     // instead of falling back to the saved snapshot.
-    if(_cityPlayback&&_cityPlayback->status().updates>0)[self renderCityPlaybackFrame];
+    if(_cityPlayback&&(_cityPlayback->status().updates>0||_cityInspectorTool.state==NSControlStateValueOn))[self renderCityPlaybackFrame];
 }
 // ----------------------------------------------------
 // Original-SAV city timeline playback (host-clock driven)
@@ -2136,6 +2165,7 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     [self stopCityPlaybackTimer];
     [_cityNoticesPanel orderOut:nil];
     _cityNoticesText.string=@"";_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
+    _cityInspectorTool.state=NSControlStateValueOff;_cityImageCamera.reset();
     _cityPlayback.reset();_cityCampaignLabel.clear();_worldReceipt={};
     _cityPlaybackMessage.clear();
     [self updateCityPlaybackStatusText];
@@ -2197,6 +2227,7 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
 }
 - (void)publishCityPresentation:(const OriginalCityPresentation&)p {
     // No event-loop yield between publishing pixels and their matching labels.
+    _cityImageCamera=p.camera;
     _originalMapImage.image=p.image;_originalMapImage.accessibilityLabel=p.accessibility;
     _originalMapInfo.stringValue=p.info;_originalMapUnknowns.string=p.detail;
 }
@@ -2395,6 +2426,40 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     _cityPlaybackMessage="已进入下一城。";[self refreshCityGoalDiagnostics];
     [self renderCityPlaybackFrame];
 }
+- (void)onCityInspectorTool:(NSButton*)button {
+    _cityPlaybackMessage.clear();
+    if(button.state==NSControlStateValueOn){
+        if(![self prepareCityPlayback])button.state=NSControlStateValueOff;
+        else{
+            _cityPlaybackMessage="点击城市场景里的空地放置巡检塔。";
+            [self renderCityPlaybackFrame];
+        }
+    }
+    [self updateCityPlaybackStatusText];
+}
+- (void)onCityMapPlacement:(OriginalCityMapView*)view {
+    if(_cityInspectorTool.state!=NSControlStateValueOn||!_cityImageCamera||!_cityPlayback||
+       [self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const auto& camera=*_cityImageCamera;
+    const NSRect bounds=_originalMapImage.bounds;
+    if(!camera.width||!camera.height||NSIsEmptyRect(bounds))return;
+    const CGFloat scale=std::min(NSWidth(bounds)/camera.width,NSHeight(bounds)/camera.height);
+    const NSPoint point=view.clickedPoint;
+    const double x=camera.width/2.0+(point.x-NSMidX(bounds))/scale;
+    const double dy=(point.y-NSMidY(bounds))/scale;
+    const double y=camera.height/2.0+(_originalMapImage.isFlipped?dy:-dy);
+    const auto tile=game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,x,y);
+    if(!tile)return;
+    const auto [tx,ty]=*tile;
+    if(!_cityPlayback->placeInspectorTower(uint16_t(tx),uint16_t(ty))){
+        _cityPlaybackMessage="无法在 ("+std::to_string(tx)+", "+std::to_string(ty)+") 建造巡检塔。";
+        [self updateCityPlaybackStatusText];
+        return;
+    }
+    _cityInspectorTool.state=NSControlStateValueOff;
+    _cityPlaybackMessage="巡检塔已建在 ("+std::to_string(tx)+", "+std::to_string(ty)+")。";
+    [self renderCityPlaybackFrame];
+}
 - (void)onCityPlay:(id)sender {
     (void)sender;
     if(![self prepareCityPlayback]){[self updateCityPlaybackStatusText];return;}
@@ -2481,6 +2546,9 @@ static std::optional<OriginalCityPresentation> originalCityPresentation(
     if(_cityPlayback&&!_cityPlaybackMessage.empty())text=[text stringByAppendingFormat:@"\n%@",[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()]];
     const auto choice=[self pendingCityChoice];
     const bool waiting=choice!=game_lab::AppCampaignChoice::None;
+    _cityInspectorTool.hidden=waiting;
+    _cityInspectorTool.enabled=!waiting&&[self cityPlaybackSourceSelected];
+    if(!_cityInspectorTool.enabled)_cityInspectorTool.state=NSControlStateValueOff;
     _cityPlayButton.hidden=waiting;_cityPauseButton.hidden=waiting;_cityStepButton.hidden=waiting;
     _cityProceedButton.hidden=choice!=game_lab::AppCampaignChoice::Proceed;
     _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity;

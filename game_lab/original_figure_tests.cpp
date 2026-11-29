@@ -373,6 +373,11 @@ void combinedAuthored(){
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"an inspector tower must match the live registry type");
         site.postFigureRegistry[5].type0x14=124;site.buildings.at(5).state.inputs.identity=4;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"an inspector tower must retain its slot identity");
+        site.buildings.at(5).state.inputs.identity=5;site.buildings.at(5).state.building.type=40;
+        site.postFigureRegistry[5].type0x14=40;
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"an ironworks is skipped by the canal camp search");
+        site.postFigureRegistry[5].live0x04=1;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"an ironworks must match its live registry state");
         site.buildings.erase(5);site.postFigureRegistry[5]={};
         campInputs.workers=18;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the first eligible worker requires the dispatch path");
@@ -572,6 +577,14 @@ void combinedAuthored(){
         idle.buildings.at(6).state.inputs.workers=25;
         need(!originalCombinedCanalWaiting(idle,*idleContext.monumentRegistry,true),
              "idle retained links do not infer dispatch selection when capacity returns");
+        auto singleIdle=idle;auto& singleContext=*singleIdle.buildingContext;
+        singleIdle.canalWork->assignedJobs.erase(4);
+        need(originalCombinedCanalWaiting(singleIdle,*singleContext.monumentRegistry,true) &&
+             !originalCombinedCanalWaiting(singleIdle,*singleContext.monumentRegistry),
+             "a single cleared first job admits a capacity-backed dispatch scan");
+        singleIdle.figures.figures.at(10).alive=1;singleIdle.figures.figures.at(10).type=19;
+        need(!originalCombinedCanalWaiting(singleIdle,*singleContext.monumentRegistry,true),
+             "a recycled live slot cannot be overwritten as a retired job");
         idle.buildings.at(6).state.inputs.workers=0;
         idle.figures.figures.at(11).alive=1;idle.figures.figures.at(11).type=19;
         need(!originalCombinedCanalWaiting(idle,*idleContext.monumentRegistry,true),
@@ -3733,6 +3746,12 @@ void authored(){
         inspector.watchCoverage=60;const auto inspectedAgain=originalFigureRoam(inspector,6,0x80,context);
         need(inspectedAgain.state&&inspectedAgain.state->watchCoverage==50&&context.inspectorMaximum==std::array<int32_t,2>{25,40}&&
             context.buildings->at(8).damageRisk==0,"Inspector maxima persist while figure coverage decays by10");
+        {auto canal=context;canal.buildings->at(8).type=83;canal.buildings->at(8).parent=12;
+            auto& main=(*canal.buildings)[12];main.type=83;main.fireRisk=25;main.damageRisk=40;
+            canal.inspectorMaximum=std::array<int32_t,2>{0,0};const auto oldCount=canal.buildings->at(9).serviceCount;
+            need(originalFigureEntertainmentSegment(inspector,canal)&&main.fireRisk==0&&main.damageRisk==7&&
+                canal.inspectorMaximum==std::array<int32_t,2>{25,40}&&canal.buildings->at(9).serviceCount==oldCount,
+                "inspector follows a canal part to its parent and reduces its risks without counting a house");}
         {auto stall=context;stall.buildings->at(8).type=66;stall.buildings->at(8).fireRisk=90;
             auto& market=(*stall.buildings)[12];market.type=59;market.fireRisk=25;market.damageRisk=40;
             stall.stallParents[8]=12;stall.inspectorMaximum=std::array<int32_t,2>{0,0};

@@ -417,9 +417,9 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
             c.roadRefreshOrdinaryExit=exit>=0&&exit<51984&&distance->at(size_t(exit))!=0;}}
     for(auto& e:city.buildings){auto& b=e.second;const auto& f=b.state.building;
         const bool loadMonument=(f.type==83||f.type==94)&&(b.state.inputs.alive==1||b.state.inputs.alive==3);
-        // A newly placed Inspector's Tower has pending state 3 and no saved
-        // road. Its +84 method 51CE50 runs the same 426DF0 load pass.
-        const bool loadRoad=loadMonument || (f.type==124 && b.state.inputs.alive==3);
+        // Pending smelters and inspector towers share load method +84,
+        // 51CE50, which calls 426DF0 to refresh the road and activate them.
+        const bool loadRoad=loadMonument || ((f.type==40 || f.type==124) && b.state.inputs.alive==3);
         if(loadRoad&&!roads)return false;
         c.buildings->emplace(e.first,f);
         if(b.state.production)c.productionInputs->emplace(e.first,*b.state.production);
@@ -1080,7 +1080,7 @@ inline void originalCombinedCommitFigureArrivals(OriginalCombinedState& city,std
 // 56D56A compares the live building type with the requested guild before
 // reading its employment or distance. Houses never supply a type-10 worker.
 inline bool originalCanalWaitingBuildingType(uint16_t type){
-    return type==83 || type==94 || type==124 || type==161 || type==233 || originalBuildingIsHouse(type);
+    return type==40 || type==83 || type==94 || type==124 || type==161 || type==233 || originalBuildingIsHouse(type);
 }
 inline std::optional<size_t> originalCombinedCanalRoot(const OriginalCombinedState& city,size_t slot){
     if(!city.buildingContext || !city.buildingContext->monumentRegistry)return std::nullopt;
@@ -1222,9 +1222,9 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     for(const auto& [id,b]:city.buildings){
         const auto& inputs=b.state.inputs;
         if(inputs.alive!=1 && inputs.alive!=3)continue;
-        // 562F70 rejects inspectors and ruins; 56D56A skips non-camp
+        // 562F70 rejects ironworks, inspectors and ruins; 56D56A skips non-camp
         // types before capacity reads. Require live slot identity as well.
-        if(b.state.building.type==124 || b.state.building.type==161){
+        if(b.state.building.type==40 || b.state.building.type==124 || b.state.building.type==161){
             if(inputs.identity!=id || id>=city.postFigureRegistry.size() ||
                city.postFigureRegistry[id].type0x14!=b.state.building.type || city.postFigureRegistry[id].live0x04!=inputs.alive)return false;
             continue;
@@ -1249,7 +1249,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     for(size_t id=0;id<city.postFigureRegistry.size();++id){
         const auto& slot=city.postFigureRegistry[id];
         if(slot.live0x04!=1 && slot.live0x04!=3)continue;
-        if(slot.type0x14==124 || slot.type0x14==161){
+        if(slot.type0x14==40 || slot.type0x14==124 || slot.type0x14==161){
             const auto live=city.buildings.find(id);
             if(live==city.buildings.end() || live->second.state.building.type!=slot.type0x14 ||
                live->second.state.inputs.identity!=id || live->second.state.inputs.alive!=slot.live0x04)return false;
@@ -1373,10 +1373,14 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             const auto live=std::find_if(city.figures.figures.begin(),city.figures.figures.end(),
                 [](const auto& entry){return entry.second.alive==1 && entry.second.type==10;});
             if(live==city.figures.figures.end() || !originalCanalRetiredAssociation(city,live->second))return false;
-        }else if(laborers==0 && !eligibleCamp && !city.canalWork->assignedJobs.empty()){
+        }else if(laborers==0 && !city.canalWork->assignedJobs.empty()){
             // HYPOTHESIS(canal-retired-idle-queue): 56D170 cannot allocate
             // without an eligible camp; retained +50 links need not be cleared
-            // when the last worker retires. Refuse reused slots and capacity.
+            // when the last worker retires. The works46 reload N490 also
+            // retains this link with capacity, then overwrites the first job.
+            // Refuse recycled live slots and unsupported multiple links.
+            if(eligibleCamp && (city.canalWork->assignedJobs.size()!=1 ||
+               city.canalWork->assignedJobs.begin()->first!=waiting.front()))return false;
             std::set<size_t> retired;
             for(const auto& job:city.canalWork->assignedJobs){
                 const auto f=city.figures.figures.find(job.second);
@@ -1448,7 +1452,19 @@ inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
         if(next==city.canalWork->waitingParts.end())return false;
         job=*next;
     }
-    if(!redispatch){if(!city.canalWork->assignedJobs.empty() || *camp->state.inputs.supplierStatus!=0 || percent<50 || percent>=70)return false;}
+    if(!redispatch){
+        if(!city.canalWork->assignedJobs.empty()){
+            // 56D170/56D690, works46 reload N490: the pending job's cleared
+            // retired slot is replaced, without treating it as a live worker.
+            const auto old=city.canalWork->assignedJobs.find(job);
+            if(city.canalWork->assignedJobs.size()!=1 || old==city.canalWork->assignedJobs.end() || !old->second)return false;
+            const auto figure=f.figures.find(old->second);
+            if(figure==f.figures.end() || figure->second.alive!=0 || figure->second.type!=0 ||
+               figure->second.action!=0 || figure->second.owner!=0 || figure->second.delivery!=0 ||
+               std::count(f.freeSlots.begin(),f.freeSlots.end(),old->second)!=1)return false;
+        }
+        if(camp->state.inputs.primaryFigure!=0 || *camp->state.inputs.supplierStatus!=0 || percent<50 || percent>=70)return false;
+    }
     else { // Returning workers no longer occupy the +60 travel queue.
         // HYPOTHESIS(canal-retired-pending-job): 56D170 can therefore pick
         // the first pending job even while its old, cleared slot is linked.

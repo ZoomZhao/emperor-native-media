@@ -157,8 +157,10 @@ struct OriginalFigurePassability {
     bool fullMovementMasks=false;
 };
 // +CC=416A50 in the individually cited building vtables (SAV_FIGURES).
+// Ironworks 5590A0 installs 7B7E24: +B8=413A00, +CC=416A50,
+// +D0=426D80, +E4=416A60, +E8=416A70 and +190=426D30.
 inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
-    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x2b:case 0x35:case 0x36:case 0x3a:
+    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x28:case 0x2b:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x7c:case 0x7e:case 0x7f:
     case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc4:case 0xcf:case 0xd3:case 0xd6:case 0xe7:case 0xe9:return true;
     default:return false;}
@@ -1115,7 +1117,9 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
                     context.inspectionVisits.push_back({f.slot,targetSlot,beforeCollapse,beforeIgnition,target->fireRisk,target->damageRisk});}
                 //House+B8=42DD40 reads accepting+9; cited ordinary vtables use413A00.
                 if(target->type>=2&&target->type<18){if(target->accepting&&target->residents>0)++count;}
-                else if(!originalFigureBuildingPassThroughFalse(target->type)&&target->type!=0x3b)return false;
+                // Monument constructor 5630B0 installs vtable 7B887C;
+                // its +B8 is 413A00 (false), so it contributes no houses.
+                else if(target->type!=83&&!originalFigureBuildingPassThroughFalse(target->type)&&target->type!=0x3b)return false;
                 continue;}
             if(market){if(!originalFigureMarketHouse(owner->second,h,context,count))return false;continue;}
             if(shrine){if((h.alive!=1&&h.alive!=3)||h.type<2||h.type>=18||!h.accepting||(h.residents<1&&h.type<11)||
