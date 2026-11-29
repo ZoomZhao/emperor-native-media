@@ -29,6 +29,13 @@ int main(int argc,char**argv){const char* rootPath=std::getenv("EMPEROR_GAMEDATA
     !link.waterService||!link.herbalist||!link.foodQuality||!city.buildingContext->houses->count(slot)||
     !city.figures.workerRoadExits.count(slot)||*city.buildingContext->treasury!=money-price||
     city.buildingContext->accounting->buckets->expense10534!=expense+price||city.buildingContext->accounting->expensesOther!=other+price){std::cerr<<"house record/registry/ledger mismatch\n";return 8;}
+ if(made.inputs.watchRisk!=10||link.watchRisk!=10)return 8;
+ for(unsigned dy=0;dy<2;++dy)for(unsigned dx=0;dx<2;++dx){
+  const size_t cell=*city.figures.cropBase+228*(64+dy)+52+dx;
+  if(city.buildingContext->movement->cells.at(cell)!=2||city.figures.movementMasks.at(cell)!=2||
+     city.figures.passability->cells.at(cell)!=2||city.rebuiltMovementTerrain->at(cell)!=0x88){
+   std::cerr<<"new house movement grid differs at "<<cell<<'\n';return 8;}
+ }
  const auto after=surface.installedSceneDigest(),rev=surface.worldRevision();
  if(after==digest||player.placeHouse(52,64)||surface.installedSceneDigest()!=after||surface.worldRevision()!=rev)return 9;
  const std::array<std::array<unsigned,3>,5> later{{{{72,49,65}},{{75,47,65}},{{76,54,65}},{{77,45,65}},{{78,47,72}}}};

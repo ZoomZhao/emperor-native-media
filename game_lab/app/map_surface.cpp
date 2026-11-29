@@ -724,8 +724,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         i.modelDesirability=0;i.modelDesirabilityBonus=0;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
         i.sentimentFoodDelay=0;i.sentimentBuildingWeight=*weight;
         if(type==2){
-            // HYPOTHESIS(new-house-watch-risk): six freshly built Qin houses
-            // carry 10; the queued create probe will isolate the first write.
+            // The new House object already holds 10 at +8C on return from 42D540.
             i.house.emplace();i.houseInUse=1;i.watchRisk=10;
         }else{
             i.hookIndustry.emplace();
@@ -817,7 +816,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
             const uint32_t cellImage=c.resourceGrowth->surface.image[cell];
             c.irrigation->image[cell]=cellImage;c.irrigation->subTile[cell]=c.resourceGrowth->surface.subTile[cell];
             c.irrigation->owners[cell]=uint16_t(slot);
-            c.movement->cells[cell]=0x4000;city.figures.terrain[cell]=c.terrain->at(cell);
+            // 5AD440 gives a dry occupied cell with a false +CC the word 2.
+            // The placement transaction admits only empty, dry 0x80 ground.
+            c.movement->cells[cell]=2;
+            city.rebuiltMovementTerrain->at(cell)=city.figures.terrain[cell]=c.terrain->at(cell);
             city.figures.buildingOwners[cell]=uint16_t(slot);
             candidate->seed.surface.terrain[cell]=scene.surface.terrain[cell]=c.terrain->at(cell);
             candidate->seed.surface.image[cell]=scene.surface.image[cell]=cellImage;
