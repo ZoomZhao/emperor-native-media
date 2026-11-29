@@ -105,9 +105,9 @@ With farmer time1000 and CRT1;each cell is before→after. Figure outcomes inclu
 
 |N|Pools /6|Original figures /192|Installed allocation events|Buildings /1,065|Placed and decoded|Components decoded|Primaries consistent|Frames /53|Re-selections|
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|22|6→6|192→192|0→0|1,065→1,065|183→183|200→200|187→187|53→53|12→12|
-|40|5→6|146→192|6→9|497→1,065|137→182|149→198|142→189|31→53|0→13|
-|51|5→6|146→192|6→9|497→1,065|134→178|143→191|139→186|31→53|3→16|
+|22|6→6|192→192|0→0|1,065→1,065|183→184|200→201|187→187|53→53|12→11|
+|40|5→6|146→192|6→9|497→1,065|137→182|149→198|142→189|31→53|0→12|
+|51|5→6|146→192|6→9|497→1,065|134→179|143→192|139→186|31→53|3→15|
 |77|4→6|114→192|8→119|480→1,065|98→255|107→268|101→260|28→52|5→29|
 |83|3→6|49→192|0→125|7→1,065|49→257|49→270|49→264|3→52|0→30|
 |100|3→6|49→192|0→126|7→1,065|49→209|49→222|49→215|3→52|0→31|
@@ -116,12 +116,33 @@ With farmer time absent and explicit CRT1,the baseline's installed columns are i
 
 |N|Pools /6|Original figures /192|Installed allocation events|Buildings /1,065|Placed and decoded|Components decoded|Primaries consistent|Frames /53|Re-selections|
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|22|6→6|192→192|0→0|1,065→1,065|183→183|200→200|187→187|53→53|12→12|
+|22|6→6|192→192|0→0|1,065→1,065|183→184|200→201|187→187|53→53|12→11|
 |40|5→5|146→146|6→6|497→497|137→137|149→149|142→142|31→31|0→0|
 |51|5→5|146→146|6→6|497→497|134→134|143→143|139→139|31→31|3→3|
 |77|4→5|114→146|8→116|480→497|98→211|107→220|101→214|28→30|5→5|
 |83|3→5|49→146|0→122|7→497|49→213|49→222|49→218|3→30|0→6|
 |100|3→5|49→146|0→123|7→497|49→164|49→173|49→169|3→30|0→7|
+
+The `N22/N40/N51` right-hand values above were re-measured after `4fb56db`
+(2026-11-03; original SAV `2026102802/281030 → 281031` gives crop industry
+884/884, images 92/94 and figure state 5136/5170): the farmer arrival branch
+now counts down against the `f.delivery` crop field (type194/196, 51 updates
+unless the cell carries terrain bit100) instead of the owner building, so one
+source2 outcome moves from removed to placed. The left-hand values remain the
+2026-10-22 baseline.
+
+`N77` is the first horizon that still mismatches, in the supplied and the
+missing-farmer modes alike, so its locked right-hand values are kept as
+measured. Current output reads 255/268/260/29/51 → 283/296/288/25/23 (placed,
+components, primaries, re-selections, removed) against the lock, at the same
+311 installed outcomes and 119 allocation events. Per source: source2
+44/48/46 → 45/49/46 with re-selections 24 → 20 and hidden 2 → 1 is `4fb56db`;
+source3 keeps 49/58 but consistent 52 → 53, hidden 3 → 4 and removed 21 → 20;
+source4 moves 113/113/113 → 140/140/140 and removed 27 → 0 although its 108
+building-created disaster figures and 25 type161 ruins are unchanged; sources
+1, 5 and 6 are identical. No located fix explains the source3/source4 delta
+yet, so no later lock is updated and the rows from `N77` on record the
+2026-10-22 measurement rather than current output.
 
 Final supplied outcome totals at22/40/51/77/83/100 are192/201/201/311/317/318,all complete. Missing farmer time yields192/192,152/199,152/199,262/309,268/315,269/316 installed outcomes. The47 withheld source2 outcomes comprise46 originals plus one constructor reached before `766DA0` refuses. Diagnostic allocations inside refused prefixes never count as installed. Allocation events remain distinct from original saved identities because the original FIFO can reuse their slots;unique newly allocated slot counts are also emitted and equal0/9/9/119/125/126 in this supplied matrix. AtN83 two live followers have zero images because allocation occurs after their ascending pool cursor;they select images on their next visit. AtN100 all209 visible nonzero figures place,all222 components decode,6 figures hide and103 outcomes are removed;unsupported and zero-image counts are0.
 
