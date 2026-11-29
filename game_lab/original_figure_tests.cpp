@@ -3446,6 +3446,10 @@ void authored(){
             roadContext.services->routeOwners.fill(0);roadContext.passability->cells[base+1]=0x10;walker.route=0;
             need(originalFigureGenerateRoute(walker,roadContext)&&walker.route==0&&walker.direction==10,
                 "mode1 refuses plain-land51C shortcuts excluded by its B0C road mask");
+            roadContext.services->routeOwners.fill(0);walker.movementMode=11;walker.route=0;
+            need(originalFigureGenerateRoute(walker,roadContext)&&walker.routeLength==2&&
+                 roadContext.services->directions[500]==2&&roadContext.services->directions[501]==2,
+                 "quarry mode11 uses its B9C fallback when the road flood fails");
             roadContext.passability->cells[base+1]=0x20;walker.movementMode=7;walker.route=0;
             need(originalFigureGenerateRoute(walker,roadContext)&&walker.routeLength==2,
                 "mode7 delegated return flood admits forest20 through the cited12C mask");

@@ -694,11 +694,17 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
     return result;
 }
 inline bool originalFigureGenerateRoute(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=17&&f.movementMode!=18&&f.movementMode!=19)||f.effectDraw||!context.services||context.services->directions.size()!=500000||!context.passability)return false;
+    if((f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=11&&f.movementMode!=17&&f.movementMode!=18&&f.movementMode!=19)||f.effectDraw||!context.services||context.services->directions.size()!=500000||!context.passability)return false;
     auto route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY);if(!route)return false;
     if(f.movementMode==1){ //4E8523/5B00D0(1)/5B0360:B0C flood,4 then8 backtrack.
         bool reached=false;route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0xb0c,4,&reached);
         if(reached&&route&&route->empty())route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0xb0c);
+    }
+    if(f.movementMode==11){ // 4E8839: road flood first, then 5AFD70's B9C flood.
+        bool reached=false;route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0xb0c,4,&reached);
+        if(reached){if(route&&route->empty())route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0xb0c);}
+        else {route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0xb9c,8,&reached);
+            if(!reached)return false;} // Unsuccessful fallback retains its strict boundary.
     }
     if(f.movementMode==7){ //5AFB00->5AFC00,then4E8940's4/8 backtrack.
         bool reached=false;route=originalFigureEngineRoute(*context.passability,f.x,f.y,f.destinationX,f.destinationY,0x12c,4,&reached);
@@ -764,7 +770,7 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
         return true;
     }
     if(mask==0xffff||(mask&0x200)||(t&4)||
-        (f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=17&&f.movementMode!=18))return false;
+        (f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=11&&f.movementMode!=17&&f.movementMode!=18))return false;
     if(t&0x100){f.direction=9;return true;}
     if(mask&0x800)return true; //4E8D7F jumps to final terrain100 test
     if(t&(0x40|0x400)){
@@ -2318,9 +2324,9 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
     const auto owner=context->buildings->find(size_t(saved.owner));
     if(owner==context->buildings->end()||owner->second.alive!=1)return out;
     if(owner->second.type==36){ // 4D40EF: quarrymen use movement mode 11 and image group 4CAC.
-        if(saved.action!=6)return out;
         OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
-        f.movementMode=11;f.hidden=0;f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
+        f.movementMode=11;f.hidden=0;
+        if(f.action==6){f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>10){
             if(!context->activeSide||!context->cropBase||!context->passability||!context->models.count(42))return out;
             const auto get=[&](size_t slot)->const OriginalFigure*{const auto it=context->figures.find(slot);return it==context->figures.end()?nullptr:&it->second;};
@@ -2328,7 +2334,15 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
                 *context->activeSide,*context->cropBase,context->cellHeads,get,f.x,f.y);if(!source)return out;
             f.action=7;f.destinationX=source->first;f.destinationY=source->second;
             f.home=int16_t(context->models.at(42)[8]);f.variant=0; // 4EB9C0 and the zero low word of 0x20000.
-        }
+            const auto group=originalFigureImageGroup(0x4cac,archives);if(!group||group->second->animationSpriteCount<1)return out;
+            f.frame=group->second->animationSpriteCount>1?1:0;
+        }}else if(f.action==7){
+            const auto speed=context->modelSpeeds.find(42);if(speed==context->modelSpeeds.end())return out;
+            const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state)return out;
+            f=*moved.state;if(f.direction>=8)return out; // 4D4302 quarry-arrival checks remain unbound.
+            const auto group=originalFigureImageGroup(0x4cac,archives);if(!group||group->second->animationSpriteCount<1)return out;
+            f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
+        }else return out;
         if(!originalFigureWriteWalkingImage(f,0x4cac,archives,context->view,false,false)){
             out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;
