@@ -3524,7 +3524,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 59:case 126:case 231:return -1;
     case 33:case 192:case 193:case 194:case 196:return 0;
-    case 35:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
+    case 35:case 40:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
     case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 83:case 233:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){

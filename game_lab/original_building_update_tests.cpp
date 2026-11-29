@@ -432,7 +432,8 @@ void authored(){
              "an unbound industry still refuses generic production");
         iron.building.type=40;iron.inputs.alive=3;
         need(originalBuildingLifecycleStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None&&iron.inputs.alive==1,
-             "ironworks lifecycle promotes construction using its no-op virtual A0");}
+             "ironworks lifecycle promotes construction using its no-op virtual A0");
+        need(originalBuildingEmploymentCategory(40)==1,"ironworks uses the original industry employment row");}
     for(uint16_t type:{uint16_t(33),uint16_t(35),uint16_t(43)}){
         auto industrial=field();industrial.building.type=type;industrial.inputs.industry.reset();industrial.production.emplace();
         auto& ip=*industrial.production;ip.operational=1;ip.workers=8;ip.enabled=1;
