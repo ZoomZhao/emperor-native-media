@@ -221,6 +221,25 @@ int main(){try{
   need(originalCampaignProceedCityStatus(old)&&old.scenarioMessages->records[0][40]==4&&old.scenarioMessages->records[1][40]==4&&
        old.buildingContext->trade->partners[3].blocked==0&&old.buildingContext->trade->partners[4].enabled==1,
        "victory proceed dispatches supported city-status events before carry");
+  // Qin victory dispatches 20 to one city, then 19 and 21 to another.
+  auto qin=old;
+  auto& events=*qin.scenarioMessages;
+  events.count=3;
+  events.records[1][96]=19;events.records[1][40]=0;
+  events.records[2]=events.records[1];events.records[2][96]=21;
+  events.records[2][40]=0x80;events.records[2][41]=1;events.records[2][42]=0;
+  auto& target=qin.buildingContext->trade->partners[4];
+  target.enabled=1;target.blocked=8;
+  auto invalid=qin;invalid.scenarioMessages->records[2][28]=22;
+  need(!originalCampaignProceedCityStatus(invalid)&&invalid.buildingContext->trade->partners[4].enabled==1&&
+       invalid.scenarioMessages->records[1][40]==0,"invalid later victory target rolls back earlier city event");
+  need(originalCampaignProceedCityStatus(qin)&&qin.buildingContext->trade->partners[4].enabled==0&&
+       qin.buildingContext->trade->partners[4].blocked==12&&detail::u32(qin.scenarioMessages->records[2].data()+40)==0x20004,
+       "Qin city events disable a partner and block access in record order");
+  auto hidden=old;hidden.scenarioMessages->count=1;hidden.scenarioMessages->records[0][96]=21;
+  hidden.buildingContext->trade->partners[3].kind=6;
+  need(originalCampaignProceedCityStatus(hidden)&&hidden.buildingContext->trade->partners[3].blocked==0,
+       "completed pending event leaves kind-six city unchanged");
   old.scenarioMessages->records[0][40]=0;old.scenarioMessages->records[0][96]=99;old.buildingContext->trade->partners[3].blocked=4;
   need(!originalCampaignProceedCityStatus(old)&&old.buildingContext->trade->partners[3].blocked==4,"unbound proceed event preserves outgoing state");
   empire[marker]=0;need(!originalCampaignRandomSeeds(empire),"missing mission dump marker refuses RNG seeds");}

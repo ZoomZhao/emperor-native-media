@@ -18,23 +18,41 @@ inline std::optional<std::vector<OriginalScenarioGoal>> originalCampaignActiveGo
 // Notice history and downstream UI callbacks remain unbound.
 inline bool originalCampaignProceedCityStatus(OriginalCombinedState& city){
     if(!city.goalCompletionObserved||!city.scenarioMessages||!city.buildingContext||!city.buildingContext->trade)return false;
-    auto candidate=city;auto& messages=*candidate.scenarioMessages;auto& trade=*candidate.buildingContext->trade;
+    auto messages=*city.scenarioMessages;
+    auto trade=*city.buildingContext->trade;
     if(messages.count>messages.records.size())return false;
-    for(unsigned n=0;n<messages.count;++n){auto& record=messages.records[n];const uint32_t flags=detail::u32(record.data()+40);
-        if((flags&0x100)&&!(flags&4))return false; //unbound 4933B0 conversion/global gate
-        if(!(flags&0x20000))continue;
-        if(record[2]!=22||(flags&4)||(record[96]!=18&&record[96]!=20))return false;
-        const int target=detail::i16(record.data()+28);if(target<0||target>=22)return false;
-        auto& partner=trade.partners[size_t(target)];
-        if(partner.kind!=6&&((partner.blocked&4)||(record[96]==18&&partner.enabled!=1))){
-            partner.blocked&=uint8_t(~4u);
-            if(record[96]==18)partner.enabled=1;
-            const auto& stats=candidate.buildingContext->statistics;
-            originalBuildingRefreshCityAccess(trade,size_t(target),stats?stats->currentFaction:-1);
+    for(unsigned n=0;n<messages.count;++n){
+        auto& record=messages.records[n];
+        uint32_t flags=detail::u32(record.data()+40);
+        // 4933E4 replaces the whole flags word on an unfinished on-victory
+        // city event. Ordinary local play uses the clear 10DE043 override.
+        if(record[2]==22&&(flags&0x100)&&!(flags&4)){
+            flags=0x20000;
+            record[40]=record[41]=record[43]=0;
+            record[42]=2;
         }
+        if(!(flags&0x20000))continue;
+        const unsigned subtype=record[96];
+        if(record[2]!=22||subtype<18||subtype>21)return false;
+        const int target=detail::i16(record.data()+28);
+        if(target<0||size_t(target)>=trade.partners.size())return false;
+        // 4A0BE0 admits pending records during 4933B0, including records
+        // already marked complete. 497990 sets completion before city effects.
         record[40]|=4;
+        auto& partner=trade.partners[size_t(target)];
+        if(partner.kind==6)continue;
+        const int32_t enabled=subtype==18?1:subtype==19?0:partner.enabled;
+        const bool blocked=subtype==21||(subtype==19&&(partner.blocked&4));
+        if(enabled==partner.enabled&&blocked==bool(partner.blocked&4))continue;
+        partner.enabled=enabled;
+        if(blocked)partner.blocked|=4;
+        else partner.blocked&=uint8_t(~4u);
+        const auto& stats=city.buildingContext->statistics;
+        originalBuildingRefreshCityAccess(trade,size_t(target),stats?stats->currentFaction:-1);
     }
-    city=std::move(candidate);return true;
+    city.scenarioMessages=std::move(messages);
+    city.buildingContext->trade=std::move(trade);
+    return true;
 }
 inline std::optional<OriginalFigureProfile> originalCampaignFreshFigureProfile(const OriginalCampaignFreshCity& fresh){
     if(fresh.startup.fish.cellHeads.size()!=51984||fresh.startup.fish.figures.size()>=2000)return std::nullopt;
