@@ -3395,9 +3395,11 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
                 if(!group)return out;
                 if(f.amount>=int(group->second->animationSpriteCount)){
                     // HYPOTHESIS(inspector-single-building-extinguish): 4B38C0
-                    // resolves an unlinked ordinary building to itself; the
-                    // linked-building and high-fire sound paths remain guarded.
-                    if(burning->second>16 || target->second.type<2 || target->second.type>17 ||
+                    // resolves an unlinked house to itself. Ruin's 7B65E4+C8
+                    // is 427180 (type equality), so neither redirect applies.
+                    // Linked buildings and the high-fire sound path stay guarded.
+                    const auto type=target->second.type;
+                    if(burning->second>16 || !((type>=2 && type<=17) || type==161) ||
                        target->second.parent!=0 || !target->second.nextBuilding ||
                        *target->second.nextBuilding!=0 || !local.services)return out;
                     const auto road=originalFigureMusicRoad(owner->second,local);if(!road || !*road)return out;

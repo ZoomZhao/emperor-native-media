@@ -2567,6 +2567,10 @@ void authored(){
                  destroyed.buildingBurning->at(9)==0,
                  "a destroyed target forces the timer to its completion boundary");
             fighting.buildings->at(9).alive=1;fighter.counter=1;
+            fighting.buildings->at(9).type=161;
+            const auto ruin=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
+            need(ruin.state && ruin.state->action==9 && ruin.buildingBurning && ruin.buildingBurning->at(9)==0,
+                 "an unlinked burning ruin uses its own type-equality virtual and is extinguished");
             fighting.buildings->at(9).nextBuilding=10;
             need(!originalFigureFirstUpdate(fighter,refs,&fighting,0xc0).state,
                  "a linked building fire requires the complete original chain");
