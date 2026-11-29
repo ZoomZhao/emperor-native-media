@@ -722,7 +722,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
            !scene.surface.valid()||!candidate->seed.surface.valid())return false;
         const auto allocation=originalBuildingNextSlot(c);
         if(!allocation)return false;
-        const auto [slot,reused]=*allocation;
+        const size_t slot=allocation->first;
+        const bool reused=allocation->second;
         if(slot>=city.postFigureRegistry.size()||slot>=candidate->buildings.slotTypes.size()||
            slot>=c.irrigation->ownerTypes.size())return false;
         if(reused){
