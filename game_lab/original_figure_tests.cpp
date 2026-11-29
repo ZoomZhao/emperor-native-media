@@ -367,6 +367,12 @@ void combinedAuthored(){
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"an unrelated building type remains unbound");
         site.buildings.at(5).state.building.type=161;site.postFigureRegistry[5].type0x14=3;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a ruin registry must identify the ruin type");
+        site.buildings.at(5).state.building.type=124;site.postFigureRegistry[5].type0x14=124;
+        need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"an inspector tower is skipped by the canal camp search");
+        site.postFigureRegistry[5].type0x14=125;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"an inspector tower must match the live registry type");
+        site.postFigureRegistry[5].type0x14=124;site.buildings.at(5).state.inputs.identity=4;
+        need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"an inspector tower must retain its slot identity");
         site.buildings.erase(5);site.postFigureRegistry[5]={};
         campInputs.workers=18;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"the first eligible worker requires the dispatch path");
