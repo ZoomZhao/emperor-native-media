@@ -409,6 +409,22 @@ void combinedAuthored(){
         auto& claimed=(*site.figures.buildings)[2];
         claimed.type=83;claimed.canalPartWorker=9;
         need(originalCombinedCanalWaiting(site,*c.monumentRegistry),"a staffed camp at its one-worker limit preserves the claimed part");
+        {
+            auto early=std::make_unique<OriginalCombinedState>(site);
+            auto& inputs=early->buildings.at(3).state.inputs;
+            inputs.workers=26;inputs.supplierStatus=2;inputs.primaryFigure=10;
+            early->canalWork->waitingParts={1};early->canalWork->waitingPhases={{1,0}};
+            early->canalWork->assignedJobs={{1,10}};
+            auto& incoming=early->figures.figures[10];incoming=assigned;
+            incoming.slot=10;incoming.action=12;incoming.delivery=1;
+            if(!early->figures.services)early->figures.services.emplace();
+            const auto& parts=*early->buildingContext->monumentRegistry;
+            need(originalCombinedCanalWaiting(*early,parts),
+                 "before the first completed part the displaced worker keeps its active claim");
+            early->figures.buildings->at(2).canalPartWorker=10;
+            need(!originalCombinedCanalWaiting(*early,parts),
+                 "the replacement cannot claim the displaced worker's part");
+        }
         claimed.canalPartWorker=8;
         need(!originalCombinedCanalWaiting(site,*c.monumentRegistry),"a working figure requires the reciprocal part claim");
         claimed.canalPartWorker=9;campInputs.workers=25;

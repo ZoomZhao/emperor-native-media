@@ -1288,10 +1288,14 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
            (worker->second.action==14 || (!phaseOneParts.empty() && worker->second.action==13)))
             activeParts.insert(size_t(worker->second.delivery));
     }
-    if(!phaseOneParts.empty())for(const auto& entry:city.figures.figures){
+    for(const auto& entry:city.figures.figures){
         const auto& worker=entry.second;
-        if(worker.alive==1 && worker.type==10 && worker.subtype==102 && (worker.action==13 || worker.action==14))
-            activeParts.insert(size_t(worker.delivery));
+        if(worker.alive!=1 || worker.type!=10 || worker.subtype!=102 ||
+           (worker.action!=13 && worker.action!=14))continue;
+        // HYPOTHESIS(canal-live-job-lifecycle): a replaced job can leave
+        // its former worker on a claimed part before the first completion.
+        if(!phaseOneParts.empty() || (worker.action==14 && !activeParts.count(size_t(worker.delivery)) &&
+           originalCanalActiveRetiredJob(city,worker,true)))activeParts.insert(size_t(worker.delivery));
     }
     if(!phaseOneParts.empty() && ((!city.canalWork->assignedJobs.empty() && waiting.empty()) ||
        city.canalWork->assignedJobs.size()>3 || activeParts.size()>3))return false;
