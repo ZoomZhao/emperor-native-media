@@ -962,8 +962,22 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     }
     f=next;context.figures.at(f.slot)=f;return OriginalFigureUpdateStatus::Computed;
 }
-//0x4E7EB0/0x4E92C0: bounded route following with explicit crossing context.
-// Owner services, unresolved next-cell validation and bridge tables refuse.
+// 4E92C0 moves one substep and applies the height profile at the current
+// progress. Route following and patrols call it on opposite sides of the
+// progress-10 cell crossing.
+inline bool originalFigureMoveSubstep(OriginalFigure& f,uint32_t terrainFlags,const OriginalFigureUpdateContext* context){
+    constexpr int dx[]={0,1,1,1,0,-1,-1,-1},dy[]={-1,-1,0,1,1,1,0,-1};
+    f.subX=originalFigureWord(int(f.subX)+dx[f.direction]);f.subY=originalFigureWord(int(f.subY)+dy[f.direction]);
+    if(!f.state85){if(f.height)--f.height;}
+    else if(f.state85==100||f.state85==101){if(!context||!originalFigureCanalBridgeHeight(f,*context))return false;}
+    else {--f.state85;
+        if(!f.state85){f.hidden=0;f.drawClass=0;}
+        else {const auto approach=[&](){if(f.height<f.cartStyle)++f.height;else if(f.height>f.cartStyle)--f.height;};
+            approach();if(!(terrainFlags&0x800000))approach();}
+    }
+    return true;
+}
+// 4E7EB0 follows the route with explicit cell crossing and owner service context.
 inline bool originalFigureEntertainmentSegment(OriginalFigure&,OriginalFigureUpdateContext&);
 inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalFigure& saved,unsigned speed,uint32_t terrainFlags,
     OriginalFigureUpdateContext* context=nullptr){
@@ -1009,16 +1023,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
         if(f.progress==10){if(!context)return {OriginalFigureUpdateStatus::RouteBoundary,{}};
             const auto crossed=originalFigureCrossCell(f,*context);if(crossed!=OriginalFigureUpdateStatus::Computed)return {crossed,{}};
             terrainFlags=context->terrain[f.cell];}
-        constexpr int dx[]={0,1,1,1,0,-1,-1,-1},dy[]={-1,-1,0,1,1,1,0,-1};
-        const auto word=[](int n){const unsigned bits=unsigned(n)&65535;return int16_t(bits>32767?int(bits)-65536:int(bits));};
-        f.subX=word(int(f.subX)+dx[f.direction]);f.subY=word(int(f.subY)+dy[f.direction]);
-        if(!f.state85){if(f.height)--f.height;}
-        else if(f.state85==100||f.state85==101){if(!context||!originalFigureCanalBridgeHeight(f,*context))return {OriginalFigureUpdateStatus::MovementHeight,{}};}
-        else {--f.state85;
-            if(!f.state85){f.hidden=0;f.drawClass=0;}
-            else {const auto approach=[&](){if(f.height<f.cartStyle)++f.height;else if(f.height>f.cartStyle)--f.height;};
-                approach();if(!(terrainFlags&0x800000))approach();}
-        }
+        if(!originalFigureMoveSubstep(f,terrainFlags,context))return {OriginalFigureUpdateStatus::MovementHeight,{}};
     }
     f.routePhase=schedule.second;
     return {OriginalFigureUpdateStatus::Computed,f};
@@ -1296,7 +1301,10 @@ inline bool originalFigureBeginRoam(OriginalFigure& f,OriginalFigureUpdateContex
 //0x4E6B70 ->0x4E6D80, including the bounded entertainment segment.
 inline OriginalFigureMovement originalFigureRoamCandidate(const OriginalFigure& saved,unsigned speed,uint32_t terrainFlags,
     OriginalFigureUpdateContext& context){
-    if(!saved.roamState||saved.direction>7||saved.progress>20)return {OriginalFigureUpdateStatus::RouteBoundary,{}};
+    // 4E71B0 ends a dead-end patrol with direction 9 at progress 20.
+    // Its next call still performs segment service and samples the roads.
+    const bool deadEnd=saved.direction==9&&saved.progress==20&&saved.roamSteps>=saved.roamLimit;
+    if(!saved.roamState||(saved.direction>7&&!deadEnd)||saved.progress>20)return {OriginalFigureUpdateStatus::RouteBoundary,{}};
     auto& local=context;auto f=saved;const auto schedule=originalFigureMovementSteps(speed,f.routePhase);
     f.roamSteps=originalFigureWord(int(f.roamSteps)+int(speed));
     for(unsigned n=0;n<schedule.first;++n){if(f.progress>=19){
@@ -1309,7 +1317,7 @@ inline OriginalFigureMovement originalFigureRoamCandidate(const OriginalFigure& 
             else if(count==2){int reverse=(f.previousDirection+4u)&7;
                 if(f.roamCountdown==255){if(!originalFigureRoamTargetTurn(f,local))return {OriginalFigureUpdateStatus::NextDirection,{}};reverse=-1;}
                 if(!f.roamTurn)f.roamTurn=2;unsigned attempt=0;
-                for(;attempt<4;++attempt){if((*roads)[f.direction]&&f.direction!=reverse)break;
+                for(;attempt<4;++attempt){if(f.direction<8&&(*roads)[f.direction]&&f.direction!=reverse)break;
                     int d=int(f.direction)+int(int8_t(f.roamTurn));if(d>6)d=0;if(d<0)d=6;f.direction=uint8_t(d);}
                 if(attempt==4)return {OriginalFigureUpdateStatus::NextDirection,{}};
             }else {if(local.randomByte.size()!=51984)return {OriginalFigureUpdateStatus::NextDirection,{}};
@@ -1321,10 +1329,7 @@ inline OriginalFigureMovement originalFigureRoamCandidate(const OriginalFigure& 
             f.routeCursor=originalFigureWord(int(f.routeCursor)+1);f.previousDirection=f.direction;f.progress=0;
         }else ++f.progress;
         //0x4E6D80 moves subcoordinates/height BEFORE the progress10 crossing.
-        auto interior=f;interior.progress=0;interior.route=1;interior.routePhase=0;
-        const auto step=originalFigureFollowRoute(interior,6,terrainFlags);if(!step.state)return step;
-        f.subX=step.state->subX;f.subY=step.state->subY;f.height=step.state->height;f.state85=step.state->state85;
-        f.hidden=step.state->hidden;f.drawClass=step.state->drawClass;
+        if(!originalFigureMoveSubstep(f,terrainFlags,&local))return {OriginalFigureUpdateStatus::MovementHeight,{}};
         if(f.progress==10){const auto crossed=originalFigureCrossCell(f,local);if(crossed!=OriginalFigureUpdateStatus::Computed)return {crossed,{}};
             terrainFlags=local.terrain[f.cell];}
     }
