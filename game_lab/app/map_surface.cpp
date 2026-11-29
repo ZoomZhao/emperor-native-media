@@ -56,6 +56,9 @@ void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,con
     if(const auto plan=readMonumentSubs(root,"Mon_Grand_Canal_subs.txt")){
         city.canalWork->phaseOnePlan=originalCanalPhaseOnePlan(*plan,*canalParts);
         city.canalWork->phaseTwoPlan=originalCanalPhasePlan(*plan,*canalParts,2);
+        city.canalWork->phaseThreePlan=originalCanalPhasePlan(*plan,*canalParts,3);
+        city.canalWork->phaseFourPlan=originalCanalPhasePlan(*plan,*canalParts,4);
+        city.canalWork->roadParts=originalCanalRoadParts(*plan);
     }
     // 578C90 selects the Grand Canal phase-one group. Resolve its physical
     // record from the installed archive rather than a saved image word.
@@ -67,6 +70,9 @@ void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,con
         const size_t phaseTwo=canal.imageIndex[9];
         if(phaseTwo>=201 && phaseTwo+11<=canal.sprites.size())
             city.canalWork->phaseTwoImageBase=(6u<<14)|uint32_t(phaseTwo-201);
+        const size_t complete=canal.imageIndex[2];
+        if(complete>=201 && complete+1<=canal.sprites.size() && complete+1-201<=0x3fff)
+            city.canalWork->completedImageBase=(6u<<14)|uint32_t(complete-201);
     }
     std::vector<uint8_t> script;
     if(detail::readFile(root.resolve("Model/SB_CANAL.txt"),1048576,script)){

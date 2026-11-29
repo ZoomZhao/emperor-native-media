@@ -183,10 +183,51 @@ void canalMaterialRequestTest(){
     need(originalCombinedAfterFigures(finished,order).empty()&&
          finished.buildingContext->monumentRegistry->front().stage==3,
          "the due pass advances the completed installed material row once");
+    auto& work=*finished.canalWork;work.phaseThreePlan=work.phaseFourPlan=true;
+    work.completedImageBase=(6u<<14)|100u;work.roadParts=std::vector<uint8_t>(33,0);work.roadParts->at(1)=1;
+    auto& ground=*finished.buildingContext;ground.resourceGrowth.emplace();auto& surface=ground.resourceGrowth->surface;
+    surface.image.assign(51984,55);surface.draw.assign(51984,0);surface.subTile.assign(51984,0xa0);
+    surface.terrain.assign(51984,0);ground.resourceGrowth->owners.assign(51984,0);
+    ground.terrain=std::vector<uint32_t>(51984,0);ground.terrainOwners=std::vector<uint16_t>(51984,0);
+    ground.movement.emplace().cells.assign(51984,0);finished.figures.passability.emplace().cells.assign(51984,0);
+    ground.movement->fullMovementMasks=true;finished.figures.passability->fullMovementMasks=true;
+    finished.figures.cropBase=0;finished.figures.activeSide=228;finished.figures.terrain.assign(51984,0);
+    finished.figures.buildingOwners.assign(51984,0);finished.figures.movementMasks.assign(51984,0);
+    finished.rebuiltMovementTerrain=std::vector<uint32_t>(51984,0);
+    for(size_t i=0;i<33;++i){const auto slot=i+1;OriginalBuildingFootprint building;
+        building.slot=slot;building.type=83;building.x=uint16_t(i*4);building.y=0;building.size=4;
+        OriginalBuildingUpdateInputs input;input.alive=1;input.model=int16_t(i);
+        finished.buildings.emplace(slot,OriginalCombinedBuilding{{building,input,std::nullopt},
+            OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)});
+        for(unsigned y=0;y<4;++y)for(unsigned x=0;x<4;++x){const size_t at=i*4+x+y*228;
+            surface.terrain[at]=ground.terrain->at(at)=finished.figures.terrain[at]=finished.rebuiltMovementTerrain->at(at)=0x10000088u;
+            ground.terrainOwners->at(at)=finished.figures.buildingOwners[at]=ground.resourceGrowth->owners[at]=uint16_t(slot);}}
+    auto rejected=finished;rejected.canalWork->roadParts.reset();
+    need(!originalCombinedCanalAutomatic(rejected)&&rejected.buildingContext->monumentRegistry->front().phase==3&&
+         rejected.buildingContext->resourceGrowth->surface.image[0]==55,
+         "missing installed road inputs roll back the complete automatic batch");
+    rejected.process.wildlifeCounter=50;
+    need(originalCombinedAfterFigures(rejected,order)=="canal_automatic_phase_redraw_unbound"&&
+         rejected.process.wildlifeCounter==50&&rejected.buildingContext->monumentRegistry->front().phase==3&&
+         rejected.buildingContext->resourceGrowth->surface.image[0]==55,
+         "the normal due pass refuses missing redraw inputs before publishing any batch writes");
     finished.process.wildlifeCounter=50;
-    need(originalCombinedAfterFigures(finished,order)=="canal_automatic_phase_redraw_unbound"&&
-         finished.buildingContext->monumentRegistry->front().stage==3,
-         "the following automatic row refuses until its terrain redraw is bound");
+    need(originalCombinedAfterFigures(finished,order).empty()&&
+         finished.buildingContext->monumentRegistry->front().stage==3&&
+         finished.buildingContext->monumentRegistry->back().phase==4&&
+         finished.figures.buildings->at(33).canalConstruction->phase==4&&
+         finished.buildingContext->resourceGrowth->surface.image[0]==((6u<<14)|101u)&&
+         finished.figures.movementMasks[4+2]==4&&finished.figures.movementMasks[4]==0x20,
+         "the due automatic batch sets all 33 phases before stamping their installed road strips");
+    finished.process.wildlifeCounter=50;
+    need(originalCombinedAfterFigures(finished,order).empty()&&finished.buildingContext->monumentRegistry->front().stage==4,
+         "the next due scan accepts the completed phase-three plan");
+    const auto completeImage=finished.buildingContext->resourceGrowth->surface.image;
+    finished.process.wildlifeCounter=50;
+    need(originalCombinedAfterFigures(finished,order).empty()&&finished.buildingContext->monumentRegistry->front().stage==4&&
+         finished.buildingContext->monumentRegistry->front().phase==4&&
+         finished.buildingContext->resourceGrowth->surface.image==completeImage,
+         "the phase-four automatic row redraws without advancing to phase five");
 }
 void canalMasonDispatchTest(){
     auto state=std::make_unique<OriginalCombinedState>(canalMaterialCity(2,{399,400},true));

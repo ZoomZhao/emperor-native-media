@@ -182,6 +182,7 @@ struct OriginalCanalWork {
     std::optional<std::array<int,2>> phaseOneDurations;
     bool phaseOnePlan=false; // installed [1,2) interval, not an inferred stage.
     bool phaseTwoPlan=false; // installed [2,3) interval.
+    bool phaseThreePlan=false,phaseFourPlan=false;
     bool phaseOneWorkerStage=false; // normalized validation only; process state.
     OriginalPostFigureRecordScalars profile;
     std::vector<size_t> waitingParts;
@@ -197,6 +198,8 @@ struct OriginalCanalWork {
     std::vector<OriginalCanalMaterialRequest> materialRequests;
     std::optional<uint32_t> isolatedPhaseOneImage;
     std::optional<uint32_t> phaseTwoImageBase;
+    std::optional<uint32_t> completedImageBase;
+    std::optional<std::vector<uint8_t>> roadParts;
     unsigned redraws=0;
 };
 struct OriginalCombinedState {
@@ -2028,6 +2031,69 @@ inline bool originalCombinedCanalMaterialStageComplete(const OriginalCombinedSta
            link->second.canalPartWorker!=int32_t(0))return false;}
     return true;
 }
+// HYPOTHESIS(canal-automatic-completion): the installed straight SB_CANAL
+// rows use 56D170's two ordered +80 traversals. The setter runs for every
+// part first; 563FD0 then stamps C02 and restores each installed road strip.
+// Other terrain, partial queues and undecoded reset words remain unbound.
+inline bool originalCombinedCanalAutomatic(OriginalCombinedState& city){
+    if(!city.canalWork||!city.buildingContext||!city.buildingContext->monumentRegistry||!city.figures.buildings)return false;
+    auto candidate=city;auto& work=*candidate.canalWork;auto& c=*candidate.buildingContext;
+    auto& rows=*c.monumentRegistry;auto& f=candidate.figures;
+    if(rows.empty()||rows.size()!=work.plannedParts||!work.phaseThreePlan||!work.phaseFourPlan||
+       !work.roadParts||work.roadParts->size()!=rows.size()||!work.completedImageBase||
+       !work.waitingParts.empty()||!work.waitingPhases.empty()||!work.assignedJobs.empty()||
+       !work.travelJobs.empty()||!work.activeJobs.empty()||!work.materialRequests.empty())return false;
+    const int stage=rows.front().stage,phase=rows.front().phase;
+    if((stage!=3&&stage!=4)||(stage==3&&phase!=3&&phase!=4)||(stage==4&&phase!=4))return false;
+    for(size_t i=0;i<rows.size();++i){const auto& row=rows[i];const auto link=f.buildings->find(row.slot);
+        if(row.type!=83||row.slot!=rows.front().slot+i||row.part!=int(i)||row.stage!=(i?0:stage)||row.phase!=phase||
+           link==f.buildings->end()||link->second.type!=83||!link->second.canalConstruction||
+           link->second.canalConstruction->phase!=phase||
+           (stage==3&&link->second.canalConstruction->remainingResetFieldsZero!=true)||
+           link->second.canalPartWorker!=int32_t(0))return false;}
+    // 56C880 accepts the completed row on the next due scan. Its same-value
+    // setter is a no-op only under the zero-reset guard above.
+    if(stage==3&&phase==4){rows.front().stage=4;city=std::move(candidate);return true;}
+    if(f.view!=0||!c.resourceGrowth||!c.terrain||!c.terrainOwners||!f.cropBase||!f.activeSide||
+       !f.passability||!f.passability->fullMovementMasks||!c.movement||!c.movement->fullMovementMasks||
+       !candidate.rebuiltMovementTerrain)return false;
+    auto& surface=c.resourceGrowth->surface;
+    if(surface.image.size()!=51984||surface.draw.size()!=51984||surface.subTile.size()!=51984||
+       surface.terrain.size()!=51984||c.terrain->size()!=51984||c.terrainOwners->size()!=51984||
+       c.resourceGrowth->owners.size()!=51984||f.terrain.size()!=51984||f.buildingOwners.size()!=51984||
+       f.movementMasks.size()!=51984||f.passability->cells.size()!=51984||c.movement->cells.size()!=51984||
+       candidate.rebuiltMovementTerrain->size()!=51984||
+       (c.irrigation&&(c.irrigation->image.size()!=51984||c.irrigation->subTile.size()!=51984)))return false;
+    struct Cell {size_t index,slot;uint32_t terrain,image;uint8_t draw,sub;uint16_t mask;};std::vector<Cell> cells;
+    for(size_t i=0;i<rows.size();++i){const auto& row=rows[i];const auto building=candidate.buildings.find(row.slot);
+        if(building==candidate.buildings.end()||row.orientation>3||row.slot>UINT16_MAX)return false;
+        const auto& b=building->second.state.building;
+        if(b.size!=4||unsigned(b.x)+4>*f.activeSide||unsigned(b.y)+4>*f.activeSide)return false;
+        const size_t origin=size_t(*f.cropBase)+size_t(b.y)*228+b.x;
+        for(unsigned y=0;y<4;++y)for(unsigned x=0;x<4;++x){const size_t at=origin+y*228+x;if(at>=51984)return false;
+            uint32_t t=c.terrain->at(at);
+            if(t!=f.terrain[at]||t!=candidate.rebuiltMovementTerrain->at(at)||
+               c.terrainOwners->at(at)!=row.slot||f.buildingOwners[at]!=row.slot)return false;
+            if(work.roadParts->at(i)){
+                const bool strip=(row.orientation&1)?y==2:x==2;
+                t=(t&~uint32_t(0x40))|(strip?0x40u:0u);
+            }
+            t=(t&0x938727d0u)|8u;const bool road=(t&0x40)!=0;
+            if(!(t&0x10000000u)||(t&(0x100u|0x800u|0x80000u|0x10004u|0x400u|0x20u|0x200u)))return false;
+            const uint32_t image=*work.completedImageBase+((row.orientation&1)?0u:1u);
+            cells.push_back({at,row.slot,t,image,uint8_t(x+8*y+(x==0&&y==3?0x40:0)),
+                uint8_t((surface.subTile[at]&0xe0)|3),uint16_t(road?4:0x20)});
+        }
+    }
+    if(stage==3)for(auto& row:rows){row.phase=4;f.buildings->at(row.slot).canalConstruction->phase=4;}
+    for(const auto& cell:cells){const auto at=cell.index;
+        surface.image[at]=cell.image;surface.draw[at]=cell.draw;surface.subTile[at]=cell.sub;surface.terrain[at]=cell.terrain;
+        c.terrain->at(at)=f.terrain[at]=candidate.rebuiltMovementTerrain->at(at)=cell.terrain;
+        c.terrainOwners->at(at)=f.buildingOwners[at]=c.resourceGrowth->owners[at]=uint16_t(cell.slot);
+        f.movementMasks[at]=f.passability->cells[at]=c.movement->cells[at]=cell.mask;
+        if(c.irrigation){c.irrigation->image[at]=cell.image;c.irrigation->subTile[at]=cell.sub;}}
+    f.routeTerrainClasses.reset();work.redraws+=unsigned(rows.size());city=std::move(candidate);return true;
+}
 inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std::vector<uint32_t>& order){
     auto& p=city.process;p.randomHistory=city.figures.services->randomHistory;
     order.push_back(0x564b50);
@@ -2063,9 +2129,13 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
         for(const auto& [type,parts]:*city.buildingContext->monumentDefinitions)
             records.push_back({type,static_cast<int32_t>(parts.size())});
     }
-    bool dispatchFailed=false,materialRollover=false;
+    bool dispatchFailed=false,materialRollover=false,automaticPending=false;
     const bool activeMonumentPass=due&&*p.wildlifePause==0&&*p.wildlifeMode!=86;
     const bool completedMaterial=activeMonumentPass&&monuments&&originalCombinedCanalMaterialStageComplete(city);
+    if(activeMonumentPass&&monuments&&!monuments->empty()&&city.canalWork&&
+       monuments->front().type==83&&monuments->front().stage>=3){
+        auto probe=city;if(!originalCombinedCanalAutomatic(probe))return "canal_automatic_phase_redraw_unbound";
+    }
     bool masonScan=false;
     std::string masonBlocker;
     if(due&&monuments&&!monuments->empty()){
@@ -2076,13 +2146,22 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
                 std::any_of(monuments->begin(),monuments->end(),[](const auto& part){return part.phase==2;});
             if(!masonScan)return material;
         }
-        if(activeMonumentPass&&city.canalWork&&monuments->front().type==83&&monuments->front().stage>=3)
-            return "canal_automatic_phase_redraw_unbound";
     }
     if(due&&monuments&&!monuments->empty()&&monuments->front().stage==0&&
        std::all_of(monuments->begin(),monuments->end(),[](const auto& p){return p.type==83&&p.phase==1;}))
         if(!originalCombinedCanalAdvanceWorkerStage(city))return "canal_worker_stage_rollover_inputs";
-    if(completedMaterial){
+    if(activeMonumentPass&&monuments&&!monuments->empty()&&city.canalWork&&
+       monuments->front().type==83&&monuments->front().stage>=3){
+        inputs.updateRecord0x56C880=[&](const void*,uint32_t slot){
+            if(slot!=monuments->front().slot){dispatchFailed=true;return;}
+            originalPostFigureRecordProfile0x56A910(city.canalWork->profile);
+            if(city.buildingContext->statistics&&city.buildingContext->statistics->religionBonusEnabled&&
+               city.buildingContext->statistics->religionBonus&&*city.buildingContext->statistics->religionBonusEnabled&&
+               *city.buildingContext->statistics->religionBonus==3)originalPostFigureRecordProfile0x56A940(city.canalWork->profile);
+            automaticPending=true;
+        };
+        inputs.stepRecord0x56D170=[](const void*,uint32_t){return false;};
+    }else if(completedMaterial){
         inputs.updateRecord0x56C880=[&](const void*,uint32_t slot){
             if(slot!=monuments->front().slot){dispatchFailed=true;return;}
             originalPostFigureRecordProfile0x56A910(city.canalWork->profile);
@@ -2144,6 +2223,8 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
     p.randomHistory=city.figures.services->randomHistory;
     if(!masonBlocker.empty())return masonBlocker;
     if(dispatchFailed)return "canal_first_dispatch_unbound";
+    if(city.postFigureResult->status==OriginalPostFigurePassStatus::Ok && automaticPending &&
+       !originalCombinedCanalAutomatic(city))return "canal_automatic_phase_redraw_unbound";
     if(city.postFigureResult->status==OriginalPostFigurePassStatus::Ok && materialRollover)
         city.buildingContext->monumentRegistry->front().stage=3;
     return city.postFigureResult->status==OriginalPostFigurePassStatus::Ok?"":originalPostFigurePassStatusName(city.postFigureResult->status);
