@@ -2216,6 +2216,19 @@ void authored(){
         const auto immigrated=originalFigureFirstUpdate(worker,refs,&context,0xc0);
         need(immigrated.state&&immigrated.state->frame==0&&immigrated.state->progress==4&&immigrated.state->movementMode==3&&
             immigrated.state->secondaryImage==0,"worker validates house live3, reciprocal home link and accepting byte before movement and frame wrap");
+        {auto blocked=context;auto traveler=worker;
+            blocked.modelSpeeds[11]=1;traveler.routePhase=0;traveler.direction=9;
+            blocked.services.emplace().routeOwners[3]=int(traveler.slot);
+            blocked.buildings->at(8).roadDistance=42;
+            const auto retry=originalFigureFirstUpdate(traveler,refs,&blocked,0xc0);
+            need(retry.state&&retry.state->action==6&&retry.state->counter==1&&retry.state->route==0&&
+                 retry.services&&retry.services->routeOwners[3]==0&&retry.buildings->at(8).roadDistance==42,
+                 "migrant retries a temporarily blocked road after releasing its own route");
+            traveler.direction=10;
+            const auto failed=originalFigureFirstUpdate(traveler,refs,&blocked,0xc0);
+            need(failed.state&&failed.state->alive==2&&failed.buildings->at(8).worker==0&&
+                 failed.buildings->at(8).roadDistance==0&&blocked.buildings->at(8).worker==int(traveler.slot),
+                 "failed migrant route clears the target house distance and reservation transactionally");}
         context.buildings->at(8).worker=77;
         const auto rejectedWorker=originalFigureFirstUpdate(worker,refs,&context,0xc0);
         need(rejectedWorker.state&&rejectedWorker.state->alive==2&&rejectedWorker.state->frame==11&&rejectedWorker.state->progress==3,

@@ -2316,7 +2316,18 @@ inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure&
         if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
         if(f.direction==8){f.action=8;f.destinationX=home->second.x;f.destinationY=home->second.y;f.roamSteps=0;
             originalFigureFreeTarget(f);
-        }else if(f.direction>=8)return out;}
+        }else if(f.direction==9){ // 4CA12E retries the road lookup on the next update.
+            f.action=6;f.counter=1;
+            if(f.route>0){
+                if(!local.services||size_t(f.route)>=local.services->routeOwners.size())return out;
+                auto& owner=local.services->routeOwners[size_t(f.route)];
+                if(owner==int(f.slot))owner=0;
+                f.route=0;
+            }
+        }else if(f.direction==10){ // 4CA151 clears the house migrant and entry distance together.
+            auto& house=local.buildings->at(size_t(f.home));
+            house.worker=0;house.roadDistance=0;f.alive=2;
+        }else if(f.direction>10)return out;}
     if(!originalFigureWriteWalkingImage(f,f.subtype?0x4c13:0x4c15,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
