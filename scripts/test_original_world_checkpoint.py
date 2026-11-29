@@ -49,7 +49,7 @@ UNCOVERED = {
     'OriginalBuildingUpdateContext::Trade::Partner': 'quotaUsed basePrice access',
     'OriginalBuildingUpdateContext::CycleTail': 'populationHistory healthHighPopulation healthHerbalistPopulation healthScratch11392 healthScratch12067 monthlyProduction previousMonthArrivals monthlyStatistics annualUiFlag annualManagerFlag annualHouseRegistryFlag annualHousePopulation annualElitePopulation',
     'OriginalBuildingUpdateContext': (
-        'freshFigureHeapZero farmerClockReads farmerClockCursor serviceCombinedRating '
+        'freshFigureHeapZero farmerClockReads farmerClockCursor serviceCombinedRating warehouseFoodFlags warehouseResourceFlags '
         'monthlyRolloverHypotheses partnerEventHypotheses landTraderDispatch scenarioPartnerConflict '
         'previousYearProduction sentimentHypotheses sentimentTaxTable scenarioMonthCounter '
         'inactiveHouseRegistryHypothesis farmerClockSample stationNetworkMode harvestFestivalDeity '
