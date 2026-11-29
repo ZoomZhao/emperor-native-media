@@ -2574,6 +2574,14 @@ void authored(){
             fighting.buildings->at(9).nextBuilding=10;
             need(!originalFigureFirstUpdate(fighter,refs,&fighting,0xc0).state,
                  "a linked building fire requires the complete original chain");
+            fighting.buildingBurning[9]=17;fighting.buildingBurning[10]=5;
+            const auto high=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
+            need(high.state && high.state->action==9 && high.state->searchCounter==20 &&
+                 high.buildingBurning && high.buildingBurning->at(9)==32 &&
+                 fighting.buildingBurning.at(9)==17 &&
+                 (!high.buildingBurning->count(10)||high.buildingBurning->at(10)==5),
+                 "high fire sets only the target to 32 before the inspector returns");
+
         }
         inspector.searchCounter=255;const auto wrappedFire=originalFigureFirstUpdate(inspector,refs,&context,0xc0);
         need(wrappedFire.state&&wrappedFire.state->searchCounter==0,"Inspector search counter wraps as a byte before the unsigned20 comparison");

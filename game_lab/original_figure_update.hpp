@@ -3397,15 +3397,18 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
                     // HYPOTHESIS(inspector-single-building-extinguish): 4B38C0
                     // resolves an unlinked house to itself. Ruin's 7B65E4+C8
                     // is 427180 (type equality), so neither redirect applies.
-                    // Linked buildings and the high-fire sound path stay guarded.
                     const auto type=target->second.type;
-                    if(burning->second>16 || !((type>=2 && type<=17) || type==161) ||
+                    const bool highFire=burning->second>16;
+                    if(!local.services)return out;
+                    if(!highFire && (!((type>=2 && type<=17) || type==161) ||
                        target->second.parent!=0 || !target->second.nextBuilding ||
-                       *target->second.nextBuilding!=0 || !local.services)return out;
+                       *target->second.nextBuilding!=0))return out;
                     const auto road=originalFigureMusicRoad(owner->second,local);if(!road || !*road)return out;
                     if(f.route>0){if(f.route>=1000)return out;
                         if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}
-                    burning->second=0;f.searchCounter=20;
+                    // 4CD6B1 sets the target itself to 32 and skips the chain.
+                    // DATA1024's 40E630(157) returns zero with no side effects.
+                    burning->second=highFire?32:0;f.searchCounter=20;
                     f.action=9;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;
                 }
             }
