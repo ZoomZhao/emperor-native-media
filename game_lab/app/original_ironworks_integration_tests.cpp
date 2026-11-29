@@ -56,7 +56,10 @@ int main(int argc,char** argv){
     const auto& ground=*reference.layers.ground;const auto& surfaceState=city.buildingContext->resourceGrowth->surface;
     for(unsigned dy=0;dy<3;++dy)for(unsigned dx=0;dx<3;++dx){auto cell=*city.figures.cropBase+228*(73+dy)+43+dx;
         if(surfaceState.image[cell]!=35265||city.figures.terrain[cell]!=reference.terrain.flags[cell]||ground.owner[cell]!=found->slot||city.figures.buildingOwners[cell]!=slot||
-           surfaceState.draw[cell]!=ground.state.draw[cell]||surfaceState.subTile[cell]!=ground.state.subTile[cell])++mismatch;}
+           surfaceState.draw[cell]!=ground.state.draw[cell]||surfaceState.subTile[cell]!=ground.state.subTile[cell]||
+           surfaceState.feature[cell]!=ground.state.feature[cell]||surfaceState.randomByte[cell]!=ground.state.randomByte[cell]||
+           surfaceState.fertility[cell]!=ground.state.fertility[cell]||surfaceState.roadDistance[cell]!=ground.state.roadDistance[cell]){
+            std::cerr<<"footprint cell "<<cell<<" differs\n";++mismatch;}}
     const auto interval=std::max(1u,player.status().intervalMs);
     const unsigned steps=argc==4?unsigned(std::stoul(argv[3])):3;
     for(unsigned n=1;n<=steps;++n)if(!player.step(uint64_t(n)*interval)){std::cerr<<"later playback refusal "<<n<<" "<<player.status().refusal<<'\n';return 10;}
