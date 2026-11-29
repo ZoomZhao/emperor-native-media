@@ -70,6 +70,8 @@ def add_dialog_policy(script, save):
         data["events"].append({"screen": 80, "mode": 5, "stable_ms": 1000,
                                "click": [763, 738], "choice": "ok"})
     later = {
+        # The staffed Qin construction reference opens a notice when house 63 ignites.
+        "qinthreshold": [(1805, "ok", 763, 220, 0)],
         # HYPOTHESIS(dialog-choice-policy): acknowledge the late notice;
         # verify its callback effects on the restarted reference.
         "xiang1": [(638, "ok", 763), (2302, "ok", 763, 224, 0)],
@@ -166,6 +168,7 @@ def validate_results(out, experiments, check_dialogs=True, require_mission_clock
         if check_dialogs and exp["updates"] >= 200:
             save = exp["name"].rsplit("_n", 1)[0]
             expected = {
+                "qinthreshold": ["ok"] if exp["updates"] >= 1805 else [],
                 "xiang1": (["ok"] + (["ok"] if exp["updates"] >= 638 else []) +
                            (["ok"] if exp["updates"] >= 2302 else [])),
                 "xiang2": ["accept-cash-gift", "accept-cash-gift"],
@@ -191,6 +194,7 @@ def validate_results(out, experiments, check_dialogs=True, require_mission_clock
                 r"^DIALOG_CHOICE update=(\d+) message=(\d+) record=(\d+) choice=(\S+)$",
                 log, re.M)
             signatures = {
+                "qinthreshold": [("1805", "220", "0", "ok")] if exp["updates"] >= 1805 else [],
                 "xiang1": ([("77", "220", "0", "ok")] +
                            ([("638", "220", "1", "ok")]
                             if exp["updates"] >= 638 else []) +
