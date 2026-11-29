@@ -2,6 +2,7 @@
 #include "map_surface.hpp"
 #include "../original_pak.hpp"
 #include "../original_campaign_runtime.hpp"
+#include "../original_player_building.hpp"
 #include "../original_campaign_trade.hpp"
 #include "../original_kernel_checkpoint.hpp"
 #include "../original_world_checkpoint_codec.hpp"
@@ -283,6 +284,7 @@ struct AppMapSurface::Playback {
     std::vector<uint32_t> figureDrawCells;
     std::vector<OriginalSceneTimelineFrame> frames;
     bool recordReplay=false;
+    bool playerConstruction=false; // existing frozen world codec cannot rebuild the changed source profile
     OriginalCombinedProcessInputs process;
     AppCitySessionState session;
     OriginalKernelIdentities identities;
@@ -377,6 +379,7 @@ bool AppMapSurface::prepareBoundCityPlayback(const OriginalWorldBoundSource& sou
 std::optional<OriginalWorldSnapshot> AppMapSurface::worldSnapshot(std::string& error)const{
     try{
         if(!playback_||!savedBuildings_||!playback_->worldSource||!playback_->worldPolicy){error="world_source_context_required";return std::nullopt;}
+        if(playback_->playerConstruction){error="world_player_construction_unsupported";return std::nullopt;}
         const auto& p=*playback_;if(!verifyOriginalWorldBinding(root_,*p.worldSource,error))return std::nullopt;
         OriginalWorldSnapshot out;out.commitRevision=p.worldRevision;out.source=*p.worldSource;out.policy=*p.worldPolicy;
         out.city=p.chained?p.chainCombined:p.combined;
@@ -623,6 +626,108 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
     terrain_.flags.swap(nextTerrain);*savedBuildings_=std::move(shown);
     ++p.worldRevision;out.complete=true;out.updates=p.updates;return out;
 }
+bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){
+    try {
+        if(!playback_||!savedBuildings_||playback_->recordReplay||
+           playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
+        auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
+        if(!candidate->chained){
+            candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
+            candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;
+            candidate->chained=true;
+        }
+        auto& city=candidate->chainCombined;
+        if(!city.buildingContext||!city.figures.buildings)return false;
+        auto& c=*city.buildingContext;
+        if(!c.disasters||!c.disasters->freeBuildingSlots||c.disasters->freeBuildingSlots->empty()||
+           !c.disasters->buildingSerial||!c.disasters->destroyedBuildings.empty()||!c.buildings||!c.buildingInputs||
+           !c.terrainRandom||!c.cropBase||!c.activeSide||!c.buildingModels||!c.buildingModels->count(124)||
+           !c.employmentModel||!c.employmentModel->count(124)||!c.movement||!c.irrigation||
+           !c.highestBuildingSlot||!c.poolRoadAccess||!c.poolRoadReachable||!c.poolRoadSelected||!c.poolHookRoadAccess||
+           !c.treasury||*c.treasury<c.buildingModels->at(124)[0]||
+           c.movement->cells.size()!=51984||c.irrigation->image.size()!=51984||
+           c.irrigation->subTile.size()!=51984||c.irrigation->owners.size()!=51984||
+           city.figures.terrain.size()!=51984||city.figures.buildingOwners.size()!=51984||
+           !scene.surface.valid()||!candidate->seed.surface.valid())return false;
+        const size_t slot=c.disasters->freeBuildingSlots->front();
+        if(!slot||slot>=city.postFigureRegistry.size()||slot>=candidate->buildings.slotTypes.size()||
+           slot>=c.irrigation->ownerTypes.size()||city.buildings.count(slot)||c.buildings->count(slot)||
+           c.buildingInputs->count(slot)||city.figures.buildings->count(slot))return false;
+        const uint32_t serial=*c.disasters->buildingSerial;
+        if(serial==UINT32_MAX)return false;
+        for(const auto& entry:city.buildings)if(entry.second.state.inputs.identity>serial)return false;
+        const uint64_t at=uint64_t(*c.cropBase)+x+228u*y;if(at>=51984||c.terrainRandom->size()!=51984)return false;
+        OriginalBuildingFootprint f;f.type=124;f.slot=slot;f.x=x;f.y=y;f.size=2;
+        f.imageInputs.emplace();f.imageInputs->gridIndex=uint32_t(at);f.imageInputs->randomByte=c.terrainRandom->at(at);
+        f.wellImageInputs=OriginalWellImageInputs{0,0};
+        // HYPOTHESIS(player-building-animation-zero): the created footprint's
+        // fresh draw-corner animation byte starts at zero.
+        f.animationInputs=OriginalBuildingAnimationInputs{0,0,0,uint8_t(0),uint8_t(0),uint16_t(slot)};
+        const auto components=bindOriginalBuildingComponents(f,"DATA/China_General.sg3",candidate->general);
+        if(!components||components->size()!=1||components->front().binding.physicalId<201)return false;
+        const auto& binding=components->front().binding;
+        const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
+        if(!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image)||
+           !originalPlayerBuildingCharge(c,c.buildingModels->at(124)[0]))return false;
+        OriginalBuildingUpdateInputs i;i.identity=serial;i.alive=3;i.faction=1;i.enabled=1;
+        i.random=i.fireDirection=c.terrainRandom->at(at)&127;i.direction=c.terrainRandom->at(at)&6;
+        i.modelDesirability=0;i.modelDesirabilityBonus=0;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
+        i.sentimentFoodDelay=0;i.sentimentBuildingWeight=1;i.hookIndustry.emplace(); // 4B25D9 writes common+A0
+        // HYPOTHESIS(inspector-fresh-hook-enabled): the new inspector data's
+        // +69 byte is initialized to one by the factory.
+        i.hookIndustry->at(0x69-4)=1;
+        OriginalBuildingUpdateContext local(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        local.phase=city.phase;local.month=c.month;local.monthPart=c.monthPart;local.cycle=c.cycle;
+        local.requiredWorkers=c.employmentModel->at(124);
+        if(c.unavailableResources)local.unavailable=c.unavailableResources->at(0);
+        city.buildings.emplace(slot,OriginalCombinedBuilding{{f,i,std::nullopt},local});
+        c.buildings->emplace(slot,f);c.buildingInputs->emplace(slot,i);
+        OriginalFigureBuildingLink link;link.type=124;link.alive=3;link.x=x;link.y=y;link.cell=uint32_t(at);link.size=2;
+        link.destinationEnabled=1;link.laborDisabled=0;link.roamDirection=i.direction;
+        city.figures.buildings->emplace(slot,link);city.figures.buildingBurning[slot]=0;
+        c.buildingLinks=city.figures.buildings;city.postFigureRegistry[slot].type0x14=124;
+        city.postFigureRegistry[slot].live0x04=3;
+        c.disasters->freeBuildingSlots->erase(c.disasters->freeBuildingSlots->begin());
+        *c.disasters->buildingSerial=serial+1;*c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(slot));
+        c.poolRoadAccess->emplace(slot,OriginalBuildingRoadAccess{});c.poolRoadReachable->emplace(slot,false);
+        c.poolRoadSelected->emplace(slot,false);c.poolHookRoadAccess->emplace(slot,OriginalBuildingRoadAccess{});
+        candidate->buildings.slotTypes[slot]=124;candidate->buildings.footprints.push_back(f);
+        ++candidate->buildings.liveTypeCounts[124];++candidate->buildings.liveSizedRecords;
+        OriginalBuildingPlacement placed{f,binding,x,y,*components};
+        candidate->seed.placed.push_back(placed);scene.placed.push_back(placed);
+        ++candidate->seed.liveRecords;++scene.liveRecords;
+        for(unsigned dy=0;dy<2;++dy)for(unsigned dx=0;dx<2;++dx){const size_t cell=at+dx+228*dy;
+            c.irrigation->image[cell]=image;c.irrigation->subTile[cell]=c.resourceGrowth->surface.subTile[cell];
+            c.irrigation->owners[cell]=uint16_t(slot);
+            c.movement->cells[cell]=0x4000;city.figures.terrain[cell]=c.terrain->at(cell);
+            city.figures.buildingOwners[cell]=uint16_t(slot);
+            candidate->seed.surface.terrain[cell]=scene.surface.terrain[cell]=c.terrain->at(cell);
+            candidate->seed.surface.image[cell]=scene.surface.image[cell]=image;
+            candidate->seed.surface.subTile[cell]=scene.surface.subTile[cell]=c.resourceGrowth->surface.subTile[cell];
+            candidate->seed.surface.draw[cell]=scene.surface.draw[cell]=c.resourceGrowth->surface.draw[cell];
+            if(cell<candidate->seed.buildingOccupancy.size())candidate->seed.buildingOccupancy[cell]=1;
+            if(cell<scene.buildingOccupancy.size())scene.buildingOccupancy[cell]=1;
+        }
+        c.irrigation->ownerTypes[slot]=124;city.figures.passability=c.movement;city.figures.movementMasks=c.movement->cells;
+        candidate->chainInitial=city.figures;candidate->chainSelections[slot]=placed;
+        auto terrain=terrain_;terrain.flags=city.figures.terrain;
+        if(!candidate->resourcesCurrent())return false;
+        OriginalMapCamera camera=lastPlaybackCamera_.value_or(OriginalMapCamera{});
+        if(!lastPlaybackCamera_||camera.width<1||camera.height<1){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(candidate->save.terrain.activeSide)/2;}
+        std::vector<MapImageGridTileset> tiles;
+        for(uint32_t id:{3u,5u,6u,16u,14u,17u,38u,39u,40u})if(archives_.count(id)){
+            const auto& a=archives_.at(id);tiles.push_back({id,&a.index,a.companion,201});}
+        if(!archives_.count(2))return false;
+        const auto& archive=archives_.at(2);if(spriteCache_)spriteCache_->beginFrame();
+        const auto view=renderOriginalBuildingScene(terrain,scene,archive.index,archive.companion,camera,-1,tiles,spriteCache_.get());
+        if(!view.image.valid()||view.bases.decodeFailures||view.overlayDecodeFailures||view.overlayInvalid||view.groundUnresolved||
+           !candidate->resourcesCurrent())return false;
+        if(publicationProbe_)publicationProbe_("before_publish");
+        candidate->playerConstruction=true;
+        ++candidate->worldRevision;playback_.swap(candidate);terrain_=std::move(terrain);*savedBuildings_=std::move(scene);
+        return true;
+    } catch(const std::exception&){return false;}
+}
 uint64_t AppMapSurface::installedSceneDigest()const{
     uint64_t h=1469598103934665603ull;
     const auto mix=[&](uint64_t v){for(int i=0;i<8;++i){h^=uint8_t(v>>(8*i));h*=1099511628211ull;}};
@@ -676,7 +781,7 @@ bool AppMapSurface::replayCityCashGift(unsigned eventSlot,bool permit){
     ++playback_->worldRevision;return true;
 }
 bool AppMapSurface::canSaveWorldCheckpoint() const {
-    return playback_ && playback_->worldSource && playback_->worldPolicy && pendingCampaignChoice()==AppCampaignChoice::None;
+    return playback_ && !playback_->playerConstruction && playback_->worldSource && playback_->worldPolicy && pendingCampaignChoice()==AppCampaignChoice::None;
 }
 AppCampaignChoice AppMapSurface::pendingCampaignChoice() const {
     if (!playback_ || !playback_->campaign || !playback_->chained ||
