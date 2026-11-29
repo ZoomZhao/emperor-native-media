@@ -497,13 +497,33 @@ void combinedAuthored(){
         auto& workPart=(*mixed.figures.buildings)[3];workPart.type=83;workPart.canalPartWorker=0;
         need(originalCombinedCanalWaiting(mixed,*mc.monumentRegistry),
              "the active part is omitted while its linked worker approaches and another job remains assigned");
+        need(originalCombinedCanalDispatchJob(mixed)==size_t(1),
+             "ordered pending selection retains a working job while skipping a separate traveling job");
+        mixed.canalWork->waitingParts={4,1};
+        need(originalCombinedCanalDispatchJob(mixed)==size_t(1),
+             "pending selection skips the active travel entry before choosing the next job");
+        mixed.canalWork->assignedJobs[4]=10;
+        need(!originalCombinedCanalDispatchJob(mixed),"a travel entry with the wrong worker link is rejected");
+        mixed.canalWork->assignedJobs[4]=11;mixed.canalWork->waitingParts={1,4};
         working.action=14;workPart.canalPartWorker=10;
         need(originalCombinedCanalWaiting(mixed,*mc.monumentRegistry),
              "the same queue survives the worker's transition to construction");
         workPart.canalPartWorker=11;
         need(!originalCombinedCanalWaiting(mixed,*mc.monumentRegistry),
              "the active part must reciprocally identify its working laborer");
-        workPart.canalPartWorker=10;mixed.buildings.at(5).state.inputs.workers=28;
+        workPart.canalPartWorker=10;
+        {auto threeState=std::make_unique<OriginalCombinedState>(mixed);auto& three=*threeState;
+            auto& camp3=three.buildings.at(5).state.inputs;camp3.workers=28;camp3.supplierStatus=3;camp3.primaryFigure=12;
+            auto newest=three.figures.figures.at(11);newest.slot=12;newest.delivery=1;
+            three.figures.figures[12]=newest;three.canalWork->assignedJobs[1]=12;
+            need(originalCanalActiveRetiredJob(three,three.figures.figures.at(10),true)==size_t(1) &&
+                 originalCombinedCanalWaiting(three,*three.buildingContext->monumentRegistry),
+                 "a displaced builder keeps its part beside two separately linked travelers");
+            three.figures.buildings->at(3).canalPartWorker=11;
+            need(!originalCombinedCanalWaiting(three,*three.buildingContext->monumentRegistry),
+                 "displaced construction still requires the reciprocal worker");
+        }
+        mixed.buildings.at(5).state.inputs.workers=28;
         need(!originalCombinedCanalWaiting(mixed,*mc.monumentRegistry) &&
              originalCombinedCanalWaiting(mixed,*mc.monumentRegistry,true),
              "a fully staffed camp requests another dispatch instead of silently waiting");

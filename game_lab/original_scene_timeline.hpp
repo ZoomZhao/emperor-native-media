@@ -1140,6 +1140,37 @@ inline bool originalCanalActivePartValid(const OriginalCombinedState& city,const
 }
 inline std::optional<size_t> originalCanalActiveRetiredJob(const OriginalCombinedState& city,
     const OriginalFigure& active,bool dispatched){
+    // HYPOTHESIS(canal-displaced-active): +50 may overwrite a job link
+    // while its worker retains a reciprocal part or return route. Validate
+    // all live links and camp occupancy before accepting this relationship.
+    if(dispatched && city.canalWork && !city.canalWork->waitingParts.empty() &&
+       active.alive==1 && active.type==10 && active.subtype==102 && active.owner>0 && city.figures.services){
+        const auto camp=city.buildings.find(size_t(active.owner));
+        const bool partValid=(active.action==13 || active.action==14) && originalCanalActivePartValid(city,active);
+        const bool returning=(active.action==15 || active.action==16) && active.route>0 && active.route<1000 &&
+            city.figures.services->routeOwners[size_t(active.route)]==int(active.slot) &&
+            (active.action!=16 || active.delivery==active.owner);
+        if(camp!=city.buildings.end() && camp->second.state.building.type==233 && (partValid || returning)){
+            std::set<size_t> linkedSlots;std::optional<size_t> replacement;bool valid=true;size_t live=0,unlinked=0;
+            for(const auto& [job,slot]:city.canalWork->assignedJobs){
+                const auto f=city.figures.figures.find(slot);
+                if(!slot || slot==active.slot || !linkedSlots.insert(slot).second ||
+                   std::find(city.canalWork->waitingParts.begin(),city.canalWork->waitingParts.end(),job)==city.canalWork->waitingParts.end() ||
+                   f==city.figures.figures.end() || f->second.alive!=1 || f->second.type!=10 ||
+                   f->second.subtype!=102 || f->second.owner!=active.owner){valid=false;break;}
+                if(!(f->second.action==12 && size_t(f->second.delivery)==job) &&
+                   !originalCanalActivePartValid(city,f->second) &&
+                   !(f->second.action==15 && originalCombinedCanalRoot(city,job)==size_t(f->second.delivery)) &&
+                   !(f->second.action==16 && f->second.delivery==active.owner)){valid=false;break;}
+                if(camp->second.state.inputs.primaryFigure==int(slot))replacement=job;
+            }
+            for(const auto& [slot,figure]:city.figures.figures)if(figure.alive==1 && figure.type==10 && figure.owner==active.owner){
+                ++live;if(!linkedSlots.count(slot))++unlinked;
+            }
+            if(valid && replacement && unlinked==1 && int(live)==camp->second.state.inputs.supplierStatus.value_or(-1) &&
+               (active.action!=15 || originalCombinedCanalRoot(city,*replacement)==size_t(active.delivery)))return replacement;
+        }
+    }
     if(!city.canalWork || city.canalWork->waitingParts.empty() || city.canalWork->assignedJobs.size()!=2 ||
        active.alive!=1 || active.type!=10 || active.subtype!=102 ||
        active.owner<=0 || active.delivery<=0 || !city.figures.services)return {};
@@ -1213,7 +1244,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             activeParts.insert(size_t(worker.delivery));
     }
     if(!phaseOneParts.empty() && ((!city.canalWork->assignedJobs.empty() && waiting.empty()) ||
-       city.canalWork->assignedJobs.size()>2 || activeParts.size()>2))return false;
+       city.canalWork->assignedJobs.size()>3 || activeParts.size()>3))return false;
     if(!waiting.empty()){
         std::vector<size_t> expected;
         // The bound stage-zero interval is [0,1), independently for each part.
@@ -1273,7 +1304,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
         if(!figure.alive)continue;
         if(figure.type>=80 && figure.type<=82)return false;
         if(figure.type!=10)continue;
-        if(!phaseOneParts.empty() && ++laborers>2)return false;
+        if(!phaseOneParts.empty() && ++laborers>3)return false;
         const auto assignment=std::find_if(city.canalWork->assignedJobs.begin(),city.canalWork->assignedJobs.end(),
             [&](const auto& item){return item.second==figure.slot;});
         if((figure.action==15 || figure.action==16) && !phaseOneParts.empty()){
@@ -1292,7 +1323,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
                        !(*camp->second.state.inputs.supplierStatus==2 && city.canalWork->assignedJobs.size()==2)) ||
                      phaseOneParts.count(assignment->first) || std::find(waiting.begin(),waiting.end(),assignment->first)==waiting.end() ||
                      (figure.action==15 && originalCombinedCanalRoot(city,assignment->first)!=size_t(figure.delivery)))return false;
-            if(++returning>2)return false;
+            if(++returning>3)return false;
             continue;
         }
         if((figure.action==12 || (figure.action==13 && phaseOneParts.empty())) && assignment!=city.canalWork->assignedJobs.end()){
@@ -1303,7 +1334,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
                std::find(waiting.begin(),waiting.end(),assignment->first)==waiting.end() ||
                camp->second.state.building.type!=233 ||
                camp->second.state.inputs.supplierStatus.value_or(0)<=0)return false;
-            if(!phaseOneParts.empty() && ++approaching>2)return false;
+            if(!phaseOneParts.empty() && ++approaching>3)return false;
             continue;
         }
         if(!phaseOneParts.empty()){
@@ -1322,7 +1353,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
                !part->second.canalPartWorker ||
                (figure.action==13 && *part->second.canalPartWorker!=0) ||
                (figure.action==14 && *part->second.canalPartWorker!=int32_t(figure.slot)) ||
-               camp==city.buildings.end() || camp->second.state.building.type!=233 || ++working>2)return false;
+               camp==city.buildings.end() || camp->second.state.building.type!=233 || ++working>3)return false;
             continue;
         }
         // HYPOTHESIS(canal-assigned-work-scan): a laborer already working on
@@ -1347,6 +1378,11 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
                  unlinked!=city.figures.figures.end()){
             // HYPOTHESIS(canal-independent-worker-lifecycle): the unlinked
             // worker may return while the newly linked worker reaches its part.
+        }else if(laborers==3 && returning+working+approaching==laborers && activeParts.size()==working &&
+                 unlinked!=city.figures.figures.end()){
+            // A displaced worker retains its part/route while all remaining
+            // job links identify live workers in the same occupied camp.
+            if(!originalCanalActiveRetiredJob(city,unlinked->second,true))return false;
         }else if(returning==0 && approaching==1 && laborers==1){
             // The approach queue identifies the worker. 56D5B4 checks
             // busy count against staffing capacity; 56D7B7 overwrites +2E
@@ -1410,10 +1446,8 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     }
     return true;
 }
-// HYPOTHESIS(canal-first-dispatch): the observed phase-zero queue selects its
-// first unassigned job, and 567540 selects the nearest part with a road.
-// Restrict the port to one camp, including the isolated redispatch while one
-// previous worker returns. Other queue and multi-source shapes still refuse.
+// HYPOTHESIS(canal-first-dispatch): 567540 selects the nearest part with a
+// road. The represented stage-zero queue and a single camp bound this path.
 inline std::optional<std::pair<int16_t,int16_t>> originalCombinedCanalCompletionRoad(
     const OriginalCombinedState& city,const OriginalFigure& worker){
     if(worker.action!=14 || worker.delivery<=0 || !city.buildingContext ||
@@ -1434,65 +1468,65 @@ inline std::optional<std::pair<int16_t,int16_t>> originalCombinedCanalCompletion
     }
     return result;
 }
+// 56D170 walks the ordered +50 queue and skips jobs already present in
+// +60. Action-12 workers represent that admitted travel queue here.
+inline std::optional<size_t> originalCombinedCanalDispatchJob(const OriginalCombinedState& city){
+    if(!city.canalWork)return std::nullopt;
+    for(size_t job:city.canalWork->waitingParts){
+        const auto phase=city.canalWork->waitingPhases.find(job);
+        if(phase==city.canalWork->waitingPhases.end()||phase->second!=0)return std::nullopt;
+        bool traveling=false;
+        for(const auto& entry:city.figures.figures){const auto& worker=entry.second;
+            if(worker.alive==1&&worker.type==10&&worker.action==12&&size_t(worker.delivery)==job){
+                const auto link=city.canalWork->assignedJobs.find(job);
+                if(worker.subtype!=102||link==city.canalWork->assignedJobs.end()||link->second!=worker.slot)return std::nullopt;
+                traveling=true;
+            }}
+        if(!traveling)return job;
+    }
+    return std::nullopt;
+}
 inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts){
     auto& c=*city.buildingContext;auto& f=city.figures;
     if(!city.canalWork || city.canalWork->waitingParts.empty() || !c.employmentModel ||
        !c.poolHookRoadAccess || !f.services || !f.passability || !f.buildings || !f.speechCounters || !f.speechCounts ||
        f.figures.size()!=2000 || f.cellHeads.size()!=51984)return false;
-    const OriginalFigure* existingWorker=nullptr;
-    for(const auto& e:f.figures)if(e.second.alive && e.second.type==10){
-        if(existingWorker || e.second.alive!=1 || (e.second.action!=16 && e.second.action!=12 &&
-           !originalCanalActiveRetiredJob(city,e.second,false)) || e.second.subtype!=102)return false;
-        existingWorker=&e.second;
-    }
     OriginalCombinedBuilding* camp=nullptr;size_t campId=0;
     for(auto& e:city.buildings)if(e.second.state.building.type==233 &&
         (e.second.state.inputs.alive==1 || e.second.state.inputs.alive==3)){
         if(camp)return false;camp=&e.second;campId=e.first;
     }
     if(!camp || !camp->state.inputs.enabled || camp->state.inputs.laborDisabled ||
-       !camp->state.inputs.supplierStatus)return false;
-    if(!f.buildings->count(campId))return false;
-    auto model=c.employmentModel->find(233);if(model==c.employmentModel->end() || model->second<=0)return false;
+       !camp->state.inputs.supplierStatus || !f.buildings->count(campId))return false;
+    const auto model=c.employmentModel->find(233);if(model==c.employmentModel->end() || model->second<=0)return false;
     const int percent=int(int64_t(camp->state.inputs.workers)*100/model->second);
-    size_t job=city.canalWork->waitingParts.front();
-    const bool redispatch=existingWorker!=nullptr;
-    if(redispatch && existingWorker->action==12){
-        // HYPOTHESIS(canal-active-job-skip): 56D170 skips the existing
-        // worker's +60 part and takes the first remaining pending job.
-        const auto next=std::find_if(city.canalWork->waitingParts.begin(),city.canalWork->waitingParts.end(),
-            [&](size_t part){return part!=size_t(existingWorker->delivery);});
-        if(next==city.canalWork->waitingParts.end())return false;
-        job=*next;
+    const int limit=percent>=80?3:percent>=70?2:percent>=50?1:0;
+    const int busy=*camp->state.inputs.supplierStatus;
+    if(busy<0 || busy>=limit)return false;
+    size_t live=0;bool primaryValid=camp->state.inputs.primaryFigure==0;
+    for(const auto& e:f.figures){const auto& worker=e.second;
+        if(!worker.alive || worker.type!=10)continue;
+        if(worker.alive!=1 || worker.subtype!=102 || worker.owner!=int(campId) ||
+           (worker.action!=12 && worker.action!=13 && worker.action!=14 && worker.action!=15 && worker.action!=16))return false;
+        if(worker.action==12){const auto assigned=city.canalWork->assignedJobs.find(size_t(worker.delivery));
+            if(worker.delivery<=0 || assigned==city.canalWork->assignedJobs.end() || assigned->second!=worker.slot)return false;}
+        if((worker.action==13 || worker.action==14) && !originalCanalActivePartValid(city,worker))return false;
+        if(worker.action==16 && worker.delivery!=int(campId))return false;
+        if(camp->state.inputs.primaryFigure==int(worker.slot))primaryValid=true;
+        ++live;
     }
-    if(!redispatch){
-        if(!city.canalWork->assignedJobs.empty()){
-            // 56D170/56D690, works46 reload N490: the pending job's cleared
-            // retired slot is replaced, without treating it as a live worker.
-            const auto old=city.canalWork->assignedJobs.find(job);
-            if(city.canalWork->assignedJobs.size()!=1 || old==city.canalWork->assignedJobs.end() || !old->second)return false;
-            const auto figure=f.figures.find(old->second);
-            if(figure==f.figures.end() || figure->second.alive!=0 || figure->second.type!=0 ||
-               figure->second.action!=0 || figure->second.owner!=0 || figure->second.delivery!=0 ||
-               std::count(f.freeSlots.begin(),f.freeSlots.end(),old->second)!=1)return false;
-        }
-        if(camp->state.inputs.primaryFigure!=0 || *camp->state.inputs.supplierStatus!=0 || percent<50 || percent>=70)return false;
-    }
-    else { // Returning workers no longer occupy the +60 travel queue.
-        // HYPOTHESIS(canal-retired-pending-job): 56D170 can therefore pick
-        // the first pending job even while its old, cleared slot is linked.
-        const auto retired=originalCanalRetiredPendingJob(city,*existingWorker);
-        const auto active=originalCanalActiveRetiredJob(city,*existingWorker,false);
-        const size_t linkedJob=existingWorker->action==12?size_t(existingWorker->delivery):job;
-        const auto assignment=city.canalWork->assignedJobs.find(linkedJob);
-        if((!retired && !active && (city.canalWork->assignedJobs.size()!=1 || assignment==city.canalWork->assignedJobs.end() ||
-             assignment->second!=existingWorker->slot)) || (retired && *retired!=job) || existingWorker->owner!=int(campId) ||
-           (existingWorker->action==16 && existingWorker->delivery!=int(campId)) ||
-           (existingWorker->action==12 && (linkedJob!=city.canalWork->waitingParts.front() ||
-             (camp->state.inputs.primaryFigure!=0 && camp->state.inputs.primaryFigure!=int(existingWorker->slot)))) || *camp->state.inputs.supplierStatus!=1 || percent<70 || percent>=80 ||
-           city.canalWork->waitingPhases.find(job)==city.canalWork->waitingPhases.end() ||
-           city.canalWork->waitingPhases.at(job)!=0)return false;
+    if(int(live)!=busy || !primaryValid)return false;
+    const auto selected=originalCombinedCanalDispatchJob(city);if(!selected)return false;
+    const size_t job=*selected;
+    // Retained +50 links may refer to a working or returning worker. Their
+    // independent figure/part or return route must survive overwriting the job.
+    for(const auto& assignment:city.canalWork->assignedJobs){
+        if(!assignment.second || std::find(city.canalWork->waitingParts.begin(),city.canalWork->waitingParts.end(),assignment.first)==city.canalWork->waitingParts.end())return false;
+        const auto old=f.figures.find(assignment.second);if(old==f.figures.end())return false;
+        if(old->second.alive==1){if(old->second.type!=10 || old->second.owner!=int(campId) || old->second.subtype!=102)return false;}
+        else if(old->second.alive!=0 || old->second.type!=0 || old->second.action!=0 || old->second.owner!=0 ||
+                old->second.delivery!=0 || std::count(f.freeSlots.begin(),f.freeSlots.end(),assignment.second)!=1)return false;
     }
     auto jobBuilding=city.buildings.find(job);if(jobBuilding==city.buildings.end())return false;
     int best=INT32_MAX;std::optional<OriginalBuildingRoadAccess> target;
@@ -1515,9 +1549,8 @@ inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
     const size_t before=c.allocatedFigures.size();
     auto allocated=originalBuildingAllocateService(c,10,1,inputs.roadX,inputs.roadY,4);
     if(!allocated || !*allocated)return false;
-    if(existingWorker && originalCanalActiveRetiredJob(city,*existingWorker,false))
-        for(const auto& assignment:city.canalWork->assignedJobs)
-            if(assignment.first!=job && assignment.second==*allocated)return false; // Reused stale pointer is unbound.
+    for(const auto& assignment:city.canalWork->assignedJobs)
+        if(assignment.first!=job && assignment.second==*allocated)return false; // A retained pointer cannot alias a reused slot.
     const size_t slot=*allocated;f.services=c.figureServices;f.cellHeads=*c.figureCellHeads;
     f.freeSlots=c.freeFigureSlots;f.highestLiveSlot=c.highestFigureSlot;f.speechCounters=c.figureSpeechCounters;
     for(const auto& figure:*c.figures)f.figures.at(figure.slot)=figure;
@@ -1525,7 +1558,7 @@ inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
     worker.destinationX=target->x;worker.destinationY=target->y;worker.roamLimit=1000;
     worker.roamTurn=2;worker.movementMode=1;worker.action=12;worker.subtype=102;
     if(!originalFigureGenerateRoute(worker,f) || !worker.route)return false;
-    inputs.primaryFigure=int16_t(slot);inputs.supplierStatus=redispatch?2:1;f.buildings->at(campId).primaryFigure=int16_t(slot);
+    inputs.primaryFigure=int16_t(slot);inputs.supplierStatus=busy+1;f.buildings->at(campId).primaryFigure=int16_t(slot);
     f.buildings->at(campId).canalCampWorkers=*inputs.supplierStatus;
     city.canalWork->assignedJobs[job]=slot;
     f.allocationEvents.insert(f.allocationEvents.end(),c.allocationEvents.begin(),c.allocationEvents.end());
