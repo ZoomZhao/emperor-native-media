@@ -435,16 +435,27 @@ void combinedAuthored(){
         campInputs.workers=25;campInputs.supplierStatus=2;campInputs.primaryFigure=10;
         need(originalCombinedCanalWaiting(site,*c.monumentRegistry),
              "an overwritten job link retains one returning worker beside its new approaching worker");
-        auto afterReturn=site;afterReturn.figures.figures.erase(9);
+        auto afterReturnState=std::make_unique<OriginalCombinedState>(site);
+        auto& afterReturn=*afterReturnState;afterReturn.figures.figures.erase(9);
         afterReturn.buildings.at(3).state.inputs.supplierStatus=1;
         afterReturn.buildings.at(3).state.inputs.primaryFigure=0;
         need(originalCombinedCanalWaiting(afterReturn,*afterReturn.buildingContext->monumentRegistry,true) &&
              !originalCombinedCanalWaiting(afterReturn,*afterReturn.buildingContext->monumentRegistry),
              "after the first return, the linked approaching worker remains and a free camp slot needs dispatch");
         afterReturn.buildings.at(3).state.inputs.primaryFigure=10;
+        need(originalCombinedCanalWaiting(afterReturn,*afterReturn.buildingContext->monumentRegistry,true)&&
+             !originalCombinedCanalWaiting(afterReturn,*afterReturn.buildingContext->monumentRegistry),
+             "the linked traveling worker permits a second dispatch when staffing allows it");
+        afterReturn.buildings.at(3).state.inputs.workers=20;
+        need(originalCombinedCanalWaiting(afterReturn,*afterReturn.buildingContext->monumentRegistry),
+             "a camp with one slot keeps its traveling worker as primary");
+        afterReturn.buildings.at(3).state.inputs.primaryFigure=11;
         need(!originalCombinedCanalWaiting(afterReturn,*afterReturn.buildingContext->monumentRegistry,true),
-             "the post-return shape requires the cleared camp link");
-        auto twoApproaching=afterReturn;
+             "a primary pointing to an unrelated worker remains unbound");
+        afterReturn.buildings.at(3).state.inputs.workers=25;
+        afterReturn.buildings.at(3).state.inputs.primaryFigure=10;
+        auto twoApproachingState=std::make_unique<OriginalCombinedState>(afterReturn);
+        auto& twoApproaching=*twoApproachingState;
         auto& tc=*twoApproaching.buildingContext;
         // Move the camp away from the contiguous three-part registry.
         twoApproaching.buildings.erase(4);
@@ -472,7 +483,8 @@ void combinedAuthored(){
         twoApproaching.figures.figures.at(11).owner=3;
         need(!originalCombinedCanalWaiting(twoApproaching,*tc.monumentRegistry),
              "the second approaching worker must belong to the same camp");
-        auto mixed=twoApproaching;auto& mc=*mixed.buildingContext;
+        auto mixedState=std::make_unique<OriginalCombinedState>(twoApproaching);
+        auto& mixed=*mixedState;auto& mc=*mixed.buildingContext;
         mixed.buildings.emplace(5,mixed.buildings.at(4));mixed.buildings.at(5).state.inputs.identity=5;
         mixed.buildings.erase(4);auto fourth=mixed.buildings.at(3);
         fourth.state.inputs.identity=4;fourth.state.inputs.model=3;mixed.buildings.emplace(4,fourth);

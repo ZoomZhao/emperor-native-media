@@ -1349,14 +1349,16 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
             // HYPOTHESIS(canal-independent-worker-lifecycle): the unlinked
             // worker may return while the newly linked worker reaches its part.
         }else if(returning==0 && approaching==1 && laborers==1){
-            // HYPOTHESIS(canal-post-return-scan): 4D6010 retires the earlier
-            // worker and clears the camp link while the replacement walks.
-            // Verify the queue and link against the N541 original trace.
+            // The approach queue identifies the worker. 56D5B4 checks
+            // busy count against staffing capacity; 56D7B7 overwrites +2E
+            // on dispatch. Retirement can previously have cleared +2E.
+            if(city.canalWork->assignedJobs.size()!=1)return false;
             const auto worker=city.figures.figures.find(city.canalWork->assignedJobs.begin()->second);
             if(worker==city.figures.figures.end())return false;
             const auto camp=city.buildings.find(size_t(worker->second.owner));
-            if(camp==city.buildings.end() || camp->second.state.inputs.primaryFigure!=0 ||
-               camp->second.state.inputs.supplierStatus.value_or(0)!=1)return false;
+            if(camp==city.buildings.end() || camp->second.state.inputs.supplierStatus.value_or(0)!=1)return false;
+            const int primary=camp->second.state.inputs.primaryFigure;
+            if(primary!=0 && primary!=int(worker->second.slot))return false;
         }else if(returning+approaching+working==2 && laborers==2 &&
                  city.canalWork->assignedJobs.size()==2 && activeParts.size()==working){
             // HYPOTHESIS(canal-two-worker-scan): linked jobs remain ordered
@@ -1489,7 +1491,7 @@ inline bool originalCombinedCanalFirstDispatch(OriginalCombinedState& city,
              assignment->second!=existingWorker->slot)) || (retired && *retired!=job) || existingWorker->owner!=int(campId) ||
            (existingWorker->action==16 && existingWorker->delivery!=int(campId)) ||
            (existingWorker->action==12 && (linkedJob!=city.canalWork->waitingParts.front() ||
-             camp->state.inputs.primaryFigure!=0)) || *camp->state.inputs.supplierStatus!=1 || percent<70 || percent>=80 ||
+             (camp->state.inputs.primaryFigure!=0 && camp->state.inputs.primaryFigure!=int(existingWorker->slot)))) || *camp->state.inputs.supplierStatus!=1 || percent<70 || percent>=80 ||
            city.canalWork->waitingPhases.find(job)==city.canalWork->waitingPhases.end() ||
            city.canalWork->waitingPhases.at(job)!=0)return false;
     }
