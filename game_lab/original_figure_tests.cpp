@@ -1156,6 +1156,13 @@ void combinedAuthored(){
         quarryCarts.terrain.assign(51984,0);quarryCarts.quarryRoadDistance.assign(51984,255);
         auto worker=supplier;worker.slot=3;worker.type=42;worker.owner=8;worker.alive=1;worker.x=worker.y=0;worker.cell=10000;worker.next=0;
         quarryCarts.figures[3]=worker;quarryCarts.cellHeads[10000]=3;
+        auto completion=quarryCarts;auto finishing=worker;finishing.action=8;finishing.counter=2040;
+        completion.figures[3]=finishing;
+        const auto completed=originalFigureFirstUpdate(finishing,producerRefs,&completion);
+        need(completed.state&&completed.state->action==9&&completed.state->counter==2041&&
+             completed.linkedWrites.at(7).action==18&&completed.linkedWrites.at(7).amount==800&&
+             completed.quarryExtractions&&completed.quarryExtractions->size()==1,
+             "quarry work threshold publishes the returning worker and attached cargo together");
         need(originalFigureQuarryCreateCart(worker,quarryCarts,producerRefs)&&quarryCarts.figures.at(7).action==18&&
              quarryCarts.figures.at(7).amount==800&&quarryCarts.figures.at(7).leaderLink==3&&
              quarryCarts.figures.at(6).leaderLink==7&&quarryCarts.figures.at(5).leaderLink==6&&
