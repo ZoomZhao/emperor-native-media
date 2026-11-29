@@ -474,6 +474,7 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
                     if(r[2]==1&&detail::i16(r.data()+46)==1&&detail::i16(r.data()+48)==1&&r[50]==1)expiring.push_back(i);}}
             if(prior&&prior->scenarioMessages){const auto& m=*prior->scenarioMessages;
                 for(unsigned i=0;i<m.count;++i)priorEventTypes.push_back(m.records[i][2]);}
+            const auto fireNoticesBefore=playback.fireNoticeCount();
             if(!playback.step(uint64_t(n)*interval,clocks,market))break;
             unsigned partnerNotices=0;
             if(const auto* after=surface.cityPlaybackState();after&&after->scenarioMessages)
@@ -493,7 +494,9 @@ int explicitPairs(const game_lab::ResourceRoot& root,const game_lab::AppCityPlay
                 if(partnerNotices&&choice.label=="ok"&&choice.message==224&&choice.record==0){--partnerNotices;continue;}
                 // HYPOTHESIS(dialog-ok-no-state-effect): the observed notices
                 // only dismiss UI; verify their callbacks and event state.
-                if(choice.label=="ok"&&choice.message==220){if(choice.record==0)playback.acknowledgeFireNotice();continue;}
+                if(choice.label=="ok"&&choice.message==220){
+                    if(choice.record==0&&playback.fireNoticeCount()>fireNoticesBefore)playback.acknowledgeFireNotice();
+                    continue;}
                 if(choice.label=="ok"&&choice.message==224)continue;
                 if(choice.eventType=="GIFT"&&choice.record==0&&
                    ((choice.label=="permit-emissary"&&choice.message==224&&choice.eventState==4&&playback.replayCashGift(choice.event,true))||
