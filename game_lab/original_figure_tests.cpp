@@ -2923,6 +2923,15 @@ void authored(){
             reverse.figures[2]=pheasant;reverse.figures[3].type=10;reverse.models=peaceful.models;
             need(originalFigureFollowRoute(pheasant,6,0xc0,&reverse).state.has_value(),
                 "pheasant enters a laborer cell through category6 to1 zero relation");}
+        for(const auto moving:{42,82}){
+            auto road=context;auto worker=walker;worker.type=uint8_t(moving);worker.action=7;
+            road.figures[2]=worker;road.figures[3].type=uint8_t(moving==42?82:42);road.figures[3].action=7;
+            road.models[42][0]=road.models[82][0]=1;
+            const auto cross=originalFigureFollowRoute(worker,6,0xc0,&road);
+            need(cross.state&&cross.state->cell==10001&&road.figures.at(3).next==2&&
+                 road.figures.at(3).damage==0&&road.figures.at(3).action==7,
+                 "a miner and a dispatched mason can cross into the same road cell in either order");
+        }
         {auto peaceful=context;auto miner=walker;miner.type=42;peaceful.figures[2]=miner;
             peaceful.figures[3].type=76;peaceful.figures[3].runtimeClass=OriginalFigureClass::Pheasant;
             peaceful.models[42]={};peaceful.models[42][0]=1;peaceful.models[76]={};peaceful.models[76][0]=6;

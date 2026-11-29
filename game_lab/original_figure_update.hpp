@@ -997,9 +997,9 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 if(next.type==23&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
                    model->second[0]==1&&otherModel->second[0]==0)continue;
                 const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
-                    case 28:case 29:case 30:case 34:case 35:case 36:case 39:case 40:case 42:case 45:case 47:return true;default:return false;}};
+                    case 28:case 29:case 30:case 34:case 35:case 36:case 39:case 40:case 42:case 45:case 47:case 82:return true;default:return false;}};
                 // The same zero relation applies to every ordinary type in
-                // these categories, including canal laborer10. Neither
+                // these categories, including canal laborer 10 and stone mason 82. Neither
                 // side has a special-pair callback at 4E5958.
                 if(model!=context.models.end()&&otherModel!=context.models.end()&&
                     ((next.type==76&&ordinary(other.type)&&model->second[0]==6&&otherModel->second[0]>=0&&otherModel->second[0]<=2)||
@@ -3010,7 +3010,7 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
             f.frame=group->second->animationSpriteCount>1?1:0;
         }}else if(f.action==7){
             const auto speed=context->modelSpeeds.find(42);if(speed==context->modelSpeeds.end())return out;
-            const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state)return out;
+            const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state){out.status=moved.status;return out;}
             f=*moved.state;
             if(f.direction==8){ // 4D4302/4D6B60 checks this cell, unlike the adjacent iron-ore check.
                 if(f.cell>=local.cellHeads.size())return out;size_t slot=local.cellHeads[f.cell];std::set<size_t> seen;bool busy=false;
@@ -3045,7 +3045,7 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
                 const auto speed=context->modelSpeeds.find(42);
                 if(speed==context->modelSpeeds.end())return out;
                 const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
-                if(!moved.state)return out;
+                if(!moved.state){out.status=moved.status;return out;}
                 f=*moved.state;
             }
             const auto group=originalFigureImageGroup(0x4cac,archives);if(!group||group->second->animationSpriteCount<1)return out;
@@ -3097,7 +3097,7 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
             if(!originalMinerRouteFailure(f,local))return out;
         }else{
             const auto speed=context->modelSpeeds.find(42);if(speed==context->modelSpeeds.end())return out;
-            const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state)return out;
+            const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state){out.status=moved.status;return out;}
             f=*moved.state;
             if(f.action==7&&f.direction>8&&!originalMinerRouteFailure(f,local))return out;
         }
