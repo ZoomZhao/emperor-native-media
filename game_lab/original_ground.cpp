@@ -594,7 +594,9 @@ GroundSelection selectGroundTileCode(const GroundCodeRequest& request) {
         if((request.randomByte&0xF8u)==0u) {
             // b<2 attempts no rectangle (0x53EF4B/93, 0x53EFE8) and reaches
             // 0x53F03B directly, so this outcome needs no whole-map context.
-            if((request.randomByte&6u)==0u)return farmSingle(request,"0x80-farm-block-fallback");
+            // 4B7F27 rejects every candidate rectangle when its origin is below 100.
+            if((request.randomByte&6u)==0u||(request.hasLayers&&request.fertility<100u))
+                return farmSingle(request,"0x80-farm-block-fallback");
             return {0,false,false,"0x80-farm-block"};
         }
         return farmSingle(request,"0x80-farm");

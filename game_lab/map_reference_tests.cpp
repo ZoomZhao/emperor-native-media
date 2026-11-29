@@ -411,7 +411,10 @@ void groundSelectorTests() {
      need(selectGroundTileCode(river).known&&selectGroundTileCode(river).code==0x61B&&
           selectGroundTileCode(river).variant==6&&std::string(selectGroundTileCode(river).branch)=="0x80-farm-river",
           "the in-call farm-river table maps the north monument neighbour to C+6");
-     const auto block=selectGroundTileCode(farmRequest(0u,2u));
+     const auto single=selectGroundTileCode(farmRequest(80u,4u));
+     need(single.known&&!single.block&&single.code==0x602&&single.variant==40,
+          "low fertility at the cleared plot origin rejects both eligible block sizes");
+     const auto block=selectGroundTileCode(farmRequest(100u,2u));
      need(!block.known&&!block.chainNoWrite&&std::string(block.branch)=="0x80-farm-block",
           "random&0xF8==0 selects the farm whole-plot block arm, left unknown");
      const auto noNeighbours=selectGroundTileCode(GroundCodeRequest{0x80u,0x08u});
