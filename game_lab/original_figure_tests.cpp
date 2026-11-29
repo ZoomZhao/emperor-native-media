@@ -2031,7 +2031,6 @@ void stoneMasonLifecycleTest(){
     auto& part=c.buildings->operator[](6);part.type=83;part.alive=1;part.x=9;part.y=8;
     part.canalPartWorker=0;part.canalConstruction.emplace();
     part.canalConstruction->phase=2;part.canalConstruction->materialBalance=400;
-    part.canalConstruction->remainingResetFieldsZero=true;
     c.canalWaitingParts=std::vector<size_t>{6};
     c.canalAssignedJobs=std::map<size_t,size_t>{{6,9}};
     c.canalTravelJobs=std::map<size_t,size_t>{{9,6}};
@@ -2123,6 +2122,68 @@ void stoneMasonLifecycleTest(){
             need(home.state&&home.state->action==12&&home.state->delivery==5&&
                 home.state->destinationX==5&&home.state->destinationY==8,
                 "a mason with no +60 dispatch link goes home instead of taking a queued part");
+        }
+        {
+            // 56DB50 compares every +50 entry; the first list position does
+            // not win when the applied scan starts with a farther part.
+            auto g=c;g.canalWaitingParts=std::vector<size_t>{7,6};
+            g.canalAssignedJobs->clear();g.canalActiveJobs->clear();
+            g.canalTravelJobs=std::map<size_t,size_t>{{9,7}};
+            auto& far=g.buildings->operator[](7);far.type=83;far.alive=1;far.x=20;far.y=8;
+            far.canalConstruction.emplace().phase=2;
+            auto w=worker;w.action=7;w.x=7;w.y=8;w.cell=7+228*8;w.destinationX=7;w.destinationY=8;
+            g.figures[9]=w;g.cellHeads.assign(51984,0);g.cellHeads[w.cell]=9;
+            const auto nearest=originalFigureFirstUpdate(w,refs,&g);
+            need(nearest.state&&nearest.state->action==8&&nearest.state->delivery==6&&
+                 nearest.state->destinationX==9&&nearest.state->destinationY==8,
+                 "the +50 scan keeps the nearest part instead of the first list entry");
+            auto pref=g;pref.buildings->at(7).x=8;pref.buildings->at(7).y=8;
+            pref.canalAssignedJobs=std::map<size_t,size_t>{{6,9}};
+            pref.canalTravelJobs=std::map<size_t,size_t>{{9,6}};
+            pref.figures[9]=w;
+            const auto preferred=originalFigureFirstUpdate(w,refs,&pref);
+            need(preferred.state&&preferred.state->action==8&&preferred.state->delivery==6,
+                 "the 56D690 dispatch link keeps its section against a nearer neighbour");
+        }
+        {
+            // 568B40 -> 571C00: 5799B0 returns 400.0 - [+38] and 571C00
+            // subtracts [+38] again, so 199 waits and 200 admits.
+            const auto gate=[&](std::optional<int32_t> balance,uint8_t action){
+                OriginalFigureUpdateContext g=c;
+                g.canalWaitingParts->clear();g.canalAssignedJobs->clear();g.canalActiveJobs->clear();
+                auto& link=g.buildings->at(6);
+                link.canalConstruction->materialBalance=balance;
+                link.canalConstruction->workTicks=0;link.canalConstruction->animationTick=0;
+                link.canalPartWorker=9;
+                auto w=worker;w.action=action;w.delivery=6;w.counter=0;w.hidden=0;
+                w.x=9;w.y=8;w.cell=9+228*8;w.destinationX=9;w.destinationY=8;
+                w.route=w.routeCursor=w.routeLength=0;w.direction=8;w.previousDirection=0;
+                g.figures[9]=w;g.cellHeads.assign(51984,0);g.cellHeads[w.cell]=9;
+                return originalFigureFirstUpdate(w,refs,&g);};
+            const auto wait=gate(199,9);
+            need(wait.state&&wait.state->action==9&&
+                 wait.state->image==((38u<<14)+10*8+
+                     unsigned(wait.state->direction<8?wait.state->direction:wait.state->previousDirection))&&
+                 wait.state->counter==0&&wait.state->hidden==0&&
+                 wait.buildings->at(6).canalConstruction->workTicks==0,
+                 "action9 waits below the 571C00 half-load threshold and keeps frame 10");
+            const auto half=gate(200,9);
+            need(half.state&&half.state->action==10,"200 stone admits the phase-two work");
+            const auto almost=gate(399,9);
+            need(almost.state&&almost.state->action==10,"399 stone still admits the phase-two work");
+            const auto full=gate(400,9);
+            need(full.state&&full.state->action==10,"the full 400 stone load admits the phase-two work");
+            const auto missing=gate(std::nullopt,9);
+            need(!missing.state&&missing.status==OriginalFigureUpdateStatus::StoneMasonMaterialField,
+                 "a missing part +38 is a missing field, not short supply");
+            const auto idle=gate(199,10);
+            need(idle.state&&idle.state->action==10&&idle.state->counter==1&&
+                 idle.buildings->at(6).canalConstruction->workTicks==0&&
+                 idle.buildings->at(6).canalConstruction->animationTick==1,
+                 "action10 with too little stone idles on +3E without advancing the work counter");
+            const auto absent=gate(std::nullopt,10);
+            need(!absent.state&&absent.status==OriginalFigureUpdateStatus::StoneMasonMaterialField,
+                 "action10 without a +38 field refuses instead of idling");
         }
     }
     {

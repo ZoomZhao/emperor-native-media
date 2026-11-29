@@ -75,12 +75,13 @@ enum class OriginalFigureUpdateStatus {Computed,DispatchGate,UnsupportedType,Eff
     MovementModel,RouteGeneration,RouteBoundary,MovementHeight,EarlierSlot,PoolRemoval,LaterSlotEffects,
     CellContext,CellCombat,SegmentService,NextDirection,InspectorFireContext,InspectorFireSearch,WorkerEmployment,SupplierArrival,SupplierSearch,
     GoodsSearch,GoodsArrival,Projectile,CrtRandomRequired,MigrantHouseSearch,WellReturnDestination,TraderImportAfterExport,CanalWorkAssignment,
-    StoneMasonWork,StoneMasonManager,StoneMasonUnprovenAction};
+    StoneMasonWork,StoneMasonManager,StoneMasonMaterialField,StoneMasonUnprovenAction};
 inline const char* originalFigureUpdateStatusName(OriginalFigureUpdateStatus status){
     switch(status){case OriginalFigureUpdateStatus::Computed:return "computed";
     case OriginalFigureUpdateStatus::CanalWorkAssignment:return "canal_work_assignment_564ac0_564e00";
     case OriginalFigureUpdateStatus::StoneMasonWork:return "stone_mason_4d6620_owner235";
     case OriginalFigureUpdateStatus::StoneMasonManager:return "stone_mason_manager_56d8a0_unbound";
+    case OriginalFigureUpdateStatus::StoneMasonMaterialField:return "stone_mason_material_field_568b40_571c00";
     case OriginalFigureUpdateStatus::StoneMasonUnprovenAction:return "stone_mason_action_4d6470_4d64e0_4d6530_unproven";
     case OriginalFigureUpdateStatus::DispatchGate:return "dispatch_gate";
     case OriginalFigureUpdateStatus::UnsupportedType:return "ordered_type_update";
@@ -2407,6 +2408,29 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
 inline bool originalStoneMasonJobType(uint16_t type){
     return (type>=76&&type<=86)||type==92||type==93||(type>=253&&type<=268);
 }
+// 568B40 -> 563550(part) -> vtable+0x84 = 571C00. 5799B0 (the part's +0x54)
+// writes resource 20 with 400.0 - [part+0x38] for the phase-two row; the
+// resource-20 entry of 571C00's jump table is 0x571C6F, which subtracts
+// [part+0x38] a second time and compares against 0.0 (0x7AC8C0), so the
+// original admits the work at 2*balance >= 400: 199 waits, 200 starts it.
+// Rows whose phase is not two return resource 0x66 with 0.0 and pass the
+// 0x571CAE default, and a missing part record makes 563550 null so 568B40 is
+// false and 4D6519 returns the figure unchanged. Neither a missing +38, a
+// non-canal building nor a non-83 delivery can be decided from the ported
+// record, so those stay missing fields instead of short supply. The manager
+// still dispatches only at +38 >= 400.
+// HYPOTHESIS(stone-mason-material-gate): the double subtraction is static
+// fact, but a dispatched type-82 mason at 199 and 200 stones is not covered
+// by the corpus and needs an original trace.
+inline constexpr int32_t kStoneMasonStoneRequirement=400;
+enum class OriginalStoneMasonMaterial {Missing,Short,Ready};
+inline OriginalStoneMasonMaterial originalStoneMasonMaterialState(const OriginalFigureBuildingLink& part){
+    if(part.type!=83||!part.canalConstruction||!part.canalConstruction->materialBalance)
+        return OriginalStoneMasonMaterial::Missing;
+    const int64_t balance=*part.canalConstruction->materialBalance;
+    return 2*balance>=int64_t(kStoneMasonStoneRequirement)?OriginalStoneMasonMaterial::Ready:
+        OriginalStoneMasonMaterial::Short;
+}
 // 0x564AE0 -> 0x56DE00 removes only the manager's +60/+70 entries for a slot.
 inline void originalStoneMasonReleaseManagerJob(OriginalFigureUpdateContext& c,size_t slot){
     if(c.canalTravelJobs)c.canalTravelJobs->erase(slot);
@@ -2460,11 +2484,14 @@ inline OriginalFigureUpdateStatus originalStoneMasonManagerArrival(OriginalFigur
         if(assigned!=c.canalAssignedJobs->end()&&assigned->second==f.slot&&eligible(assigned->first)&&
            std::find(c.canalWaitingParts->begin(),c.canalWaitingParts->end(),assigned->first)!=c.canalWaitingParts->end())
             best=assigned->first;}
+    // 56DB50 keeps scanning: a dispatch preference only skips the distance
+    // comparison, it must not stop the scan after the first list entry.
+    const bool dispatched=best.has_value();
     int64_t bestDistance=INT64_MAX;std::set<size_t> seen;
     for(size_t slot:*c.canalWaitingParts){
         if(!seen.insert(slot).second)return OriginalFigureUpdateStatus::StoneMasonManager;
         if(!eligible(slot))return OriginalFigureUpdateStatus::StoneMasonManager;
-        if(best)continue;
+        if(dispatched)continue;
         const auto& part=c.buildings->at(slot);
         const int64_t dx=int64_t(f.x)-part.x,dy=int64_t(f.y)-part.y;
         const int64_t distance=dx*dx+dy*dy;
@@ -2565,60 +2592,73 @@ inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFig
             part->second.canalPartWorker=int32_t(f.slot);
             f.action=9;
         }
-    }else if(f.action==9){ // 0x4D64E0: 562F70 and the part's +84 admit the work.
+    }else if(f.action==9){ // 0x4D64E0: 562F70 and 568B40 gate the work.
         f.drawClass=1;
         const auto part=local.buildings->find(size_t(f.delivery));
-        if(part==local.buildings->end())return out;
-        // 4D6522 rejects only on 562F70's job type or 568B40's part check; the
-        // +18 claim is compared later by 570670, not here.
-        const bool admitted=originalStoneMasonJobType(part->second.type)&&part->second.canalConstruction&&
-            part->second.canalConstruction->phase==local.canalWorkPhase;
-        if(!admitted){f.alive=2;f.action=4;} // 4D6522: reject and retire through action 4.
-        else f.action=10;
+        if(part==local.buildings->end()){out.status=OriginalFigureUpdateStatus::StoneMasonMaterialField;return out;}
+        const auto material=originalStoneMasonMaterialState(part->second);
+        if(material==OriginalStoneMasonMaterial::Missing){
+            out.status=OriginalFigureUpdateStatus::StoneMasonMaterialField;return out;}
+        // 571C00 passes rows whose phase is not two, so retiring a part this
+        // port cannot work is a guard, not static original behavior.
+        // HYPOTHESIS(stone-mason-phase-guard).
+        if(!originalStoneMasonJobType(part->second.type)||part->second.canalConstruction->phase!=local.canalWorkPhase){
+            f.alive=2;f.action=4; // 4D6522: a non-job type retires through action 4.
+        }else if(material==OriginalStoneMasonMaterial::Ready){
+            f.action=10; // 4D651B.
+        }
+        // 4D6519 returns the figure unchanged while 568B40 reports too little
+        // stone: it retries this branch and keeps drawing frame 10.
     }else if(f.action==10){ // 0x4D6530 -> 0x564E00 -> 0x570670.
         f.drawClass=1;
         const auto partSlot=local.buildings->find(size_t(f.delivery));
         if(partSlot==local.buildings->end())return out;
         if(!originalStoneMasonJobType(partSlot->second.type)){f.alive=2;f.action=4;}
-        else if(!partSlot->second.canalConstruction||!local.canalWorkDuration)return out;
+        else if(!partSlot->second.canalConstruction||!local.canalWorkDuration){
+            out.status=OriginalFigureUpdateStatus::StoneMasonMaterialField;return out;}
         else{
             auto& work=*partSlot->second.canalConstruction;
             const int duration=*local.canalWorkDuration;
-            if(partSlot->second.canalPartWorker!=int32_t(f.slot)||work.phase!=local.canalWorkPhase){
+            if(duration<=0||work.workTicks<0||work.workTicks>=duration||
+               work.animationTick<0||work.animationTick>=duration)return out;
+            // 570706 marks the hidden work frame and 570719 advances the
+            // installed phase row; both run before the +0x84 gate.
+            f.hidden=1;
+            if(++work.animationTick==duration)work.animationTick=0;
+            const auto material=originalStoneMasonMaterialState(partSlot->second);
+            if(material==OriginalStoneMasonMaterial::Missing){
+                out.status=OriginalFigureUpdateStatus::StoneMasonMaterialField;return out;}
+            if(material==OriginalStoneMasonMaterial::Short){
+                // 570736: too little stone idles the figure on its +3E counter.
+                f.counter=originalFigureWord(int(f.counter)+1);
+                if(f.counter>0x1e)f.counter=0;
+            }else if(partSlot->second.canalPartWorker!=int32_t(f.slot)||work.phase!=local.canalWorkPhase){
                 f.alive=2; // 57079B: a stale claim or phase removes the worker.
-            }else if(duration<=0||work.workTicks<0||work.workTicks>=duration||
-                     work.animationTick<0||work.animationTick>=duration)return out;
-            else{
-                // 570706 marks the hidden work frame; 570719 advances the
-                // animation tick and 570771 the +0x90 work counter.
-                f.hidden=1;
-                if(++work.animationTick==duration)work.animationTick=0;
-                if(++work.workTicks==duration){
-                    // 5707D2 clears +1C/+90, then 566B30 advances the part's
-                    // phase through the canal object's setter and restamps
-                    // 563FD0; 571090's reset covers +0xC, +0x10 and
-                    // +0x2C..+0x50, including the real +38 stone balance. The
-                    // +18 claim is cleared by 4D6585 below.
-                    if(work.remainingResetFieldsZero!=true||!work.materialBalance)return out;
-                    work.animationTick=work.workTicks=0;
-                    ++work.phase;work.materialBalance=0;
-                    partSlot->second.canalPartWorker=0;
-                    if(local.canalActiveJobs)local.canalActiveJobs->erase(f.slot);
-                    // 57078A writes successor 0xB, 4D6585 clears the part
-                    // record's +18 claim and 4D65AF calls 564AC0. That rescan
-                    // can pick another +50 job when the slot is still in +70
-                    // (56DA31 checks the manager limits); this port's single-job
-                    // model erases +70 above and follows the 56E290 road home
-                    // instead. HYPOTHESIS(stone-mason-job-reselection).
-                    const auto road=local.canalJobRoads.find(f.slot);
-                    originalStoneMasonReleaseRoute(f,local);
-                    f.delivery=int16_t(partSlot->first);
-                    f.destinationX=road!=local.canalJobRoads.end()?road->second.first:partSlot->second.x;
-                    f.destinationY=road!=local.canalJobRoads.end()?road->second.second:partSlot->second.y;
-                    f.counter=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;f.roamState=0;
-                    f.movementMode=19;f.action=11;f.hidden=0;
-                    if(!originalFigureGenerateRoute(f,local))return out;
-                }
+            }else if(++work.workTicks==duration){
+                // 5707D2 clears +1C/+90, then 566B30 advances the part's
+                // phase through the canal object's setter and restamps
+                // 563FD0; 571090's reset covers +0xC, +0x10 and +0x2C..+0x50,
+                // including the real +38 stone balance. The +18 claim is
+                // cleared by 4D6585 below. The saved-tail zero guard includes
+                // +38 and is not a supply test.
+                work.animationTick=work.workTicks=0;
+                ++work.phase;work.materialBalance=0;
+                partSlot->second.canalPartWorker=0;
+                if(local.canalActiveJobs)local.canalActiveJobs->erase(f.slot);
+                // 57078A writes successor 0xB, 4D6585 clears the part record's
+                // +18 claim and 4D65AF calls 564AC0. That rescan can pick
+                // another +50 job when the slot is still in +70 (56DA31 checks
+                // the manager limits); this port's single-job model erases +70
+                // above and follows the 56E290 road home instead.
+                // HYPOTHESIS(stone-mason-job-reselection).
+                const auto road=local.canalJobRoads.find(f.slot);
+                originalStoneMasonReleaseRoute(f,local);
+                f.delivery=int16_t(partSlot->first);
+                f.destinationX=road!=local.canalJobRoads.end()?road->second.first:partSlot->second.x;
+                f.destinationY=road!=local.canalJobRoads.end()?road->second.second:partSlot->second.y;
+                f.counter=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;f.roamState=0;
+                f.movementMode=19;f.action=11;f.hidden=0;
+                if(!originalFigureGenerateRoute(f,local))return out;
             }
         }
     }else if(f.action==11){ // 0x4D6410: reach the job road, then return home.
