@@ -161,8 +161,8 @@ int main(){
             a.irrigation->subTile==b.irrigation->subTile&&a.movement->cells==b.movement->cells&&
             a.treasury==b.treasury&&a.accounting->buckets->expense10534==b.accounting->buckets->expense10534;
     };
-    const auto roadArt=[](const OriginalTerrainState&,size_t cell)->std::optional<uint32_t>{
-        return cell==roadTarget?0xC100u:0xC101u;
+    const auto roadArt=[](const OriginalTerrainState&,size_t cell)->OriginalPlayerRoadArt{
+        return {cell==roadTarget?0xC100u:0xC101u,false};
     };
     const auto roadRefuses=[&](OriginalBuildingUpdateContext c,uint16_t x,uint16_t y,RoadRefusal expected,const char* message){
         const auto before=c;
@@ -201,8 +201,23 @@ int main(){
     {auto c=roadCity();c.terrain->at(roadNeighbour)=c.resourceGrowth->surface.terrain[roadNeighbour]=0x80;
      c.movement->cells[roadNeighbour]=0x10;roadRefuses(c,6,6,RoadRefusal::NotConnected,"no cardinal road");}
     {auto c=roadCity();const auto before=c;
-     need(originalPlayerPlaceRoad(c,6,6,[](const OriginalTerrainState&,size_t)->std::optional<uint32_t>{return std::nullopt;})==
+     need(originalPlayerPlaceRoad(c,6,6,[](const OriginalTerrainState&,size_t)->OriginalPlayerRoadArt{return {};})==
           RoadRefusal::Ground&&roadSame(c,before),"unresolved road art refuses atomically");++roadChecks;}
+    {auto c=roadCity();
+     need(originalPlayerPlaceRoad(c,6,6,[](const OriginalTerrainState&,size_t)->OriginalPlayerRoadArt{
+         return {std::nullopt,true};})==RoadRefusal::Ground,
+         "the new road itself may not decline its art");++roadChecks;}
+    {auto c=roadCity();
+     const size_t wall=size_t(roadCrop)+7+7*228; // diagonally adjacent wall-road
+     c.terrain->at(wall)=c.resourceGrowth->surface.terrain[wall]=0x100000C8;
+     c.movement->cells[wall]=4;const uint32_t wallImage=c.resourceGrowth->surface.image[wall];
+     need(originalPlayerPlaceRoad(c,6,6,[&](const OriginalTerrainState&,size_t cell)->OriginalPlayerRoadArt{
+         if(cell==roadTarget)return {0xC100u,false};
+         if(cell==wall)return {std::nullopt,true}; // 53ECB2 determinate no-write
+         return {0xC101u,false};})==RoadRefusal::None&&
+         c.resourceGrowth->surface.image[wall]==wallImage&&c.irrigation->image[wall]==wallImage&&
+         c.resourceGrowth->surface.image[roadTarget]==0xC100&&*c.treasury==98,
+         "a gated neighbour road keeps its art instead of refusing");++roadChecks;}
     {auto c=roadCity();c.treasury=1;roadRefuses(c,6,6,RoadRefusal::Funds,"insufficient road funds");}
     std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":8,\"identity_checks\":1,"
                "\"placement_weight_checks\":4,\"tree_clear_checks\":"<<clearChecks<<",\"road_checks\":"<<roadChecks<<"}\n";

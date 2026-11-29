@@ -93,11 +93,20 @@ enum class OriginalPlayerTreeClearRefusal:uint8_t {
 enum class OriginalPlayerRoadRefusal:uint8_t {
     None,MissingContext,OutsideMap,NotPlain,WaterOrWall,Elevation,NotConnected,Ground,Funds
 };
+// 53EC90 outcome for one cell of the road redraw rectangle. `image` is a new
+// 0x00FE9880 word; `keep` is the proven determinate no-write gate (0x8C008
+// skip, 4B6F90's subTile-0x80 decline), which leaves the loaded art in place.
+struct OriginalPlayerRoadArt {
+    std::optional<uint32_t> image;
+    bool keep=false;
+};
 // 4B1250 type 22 uses the same 4B29C0(0) -> 4B2D00 single-cell transaction as
 // clearing. The supplied single-cell road pair changes only terrain 0x80->0xC0
 // and charges model 22's price (2); the other five parsed arrays are equal.
 // FUN_00540300/4B6F90 then selects 0x61E-family road art from the neighbouring
 // 0x40 bits, so the new cell and adjacent road cells are reselected together.
+// A neighbour whose own 53ECB2 gate declines keeps its art; that is not a
+// placement refusal (observed at Qin (46,71) and (46,68), 0x100000C8).
 // HYPOTHESIS(road-placement-checks): the dry 0x80 cell, zero owner, passable
 // 0x10 movement, flat 3x3 height, no water/wall ring and a cardinal connection
 // to the scenario-entry road network are the bounded player checks. The exact
@@ -141,17 +150,19 @@ inline OriginalPlayerRoadRefusal originalPlayerPlaceRoad(OriginalBuildingUpdateC
     if(!connected)return Refusal::NotConnected;
     const uint32_t after=(before&0x93872790u)|0x40u;
     auto planned=surface;planned.terrain[cell]=after;planned.subTile[cell]&=0xe0;
-    std::vector<std::pair<size_t,uint32_t>> images;
-    images.emplace_back(cell,0);
+    std::vector<std::pair<size_t,OriginalPlayerRoadArt>> images;
+    images.emplace_back(cell,OriginalPlayerRoadArt{});
     for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
         if(!dx&&!dy)continue;
         const size_t n=size_t(int64_t(cell)+228*dy+dx);
-        if(planned.terrain[n]&0x40)images.emplace_back(n,0);
+        if(planned.terrain[n]&0x40)images.emplace_back(n,OriginalPlayerRoadArt{});
     }
     for(auto& entryImage:images){
-        auto image=selectImage(static_cast<const OriginalTerrainState&>(planned),entryImage.first);
-        if(!image)return Refusal::Ground;
-        entryImage.second=*image;
+        auto art=selectImage(static_cast<const OriginalTerrainState&>(planned),entryImage.first);
+        // The new road itself must receive art. An adjacent road whose 53EC90
+        // chain determinately writes nothing keeps the art it already has.
+        if(!art.image&&(!art.keep||entryImage.first==cell))return Refusal::Ground;
+        entryImage.second=art;
     }
     const int32_t price=city.buildingModels->at(22)[0];
     if(price<0||*city.treasury<price)return Refusal::Funds;
@@ -159,9 +170,9 @@ inline OriginalPlayerRoadRefusal originalPlayerPlaceRoad(OriginalBuildingUpdateC
     terrain[cell]=surface.terrain[cell]=after;
     surface.subTile[cell]=city.irrigation->subTile[cell]=uint8_t(planned.subTile[cell]);
     surface.draw[cell]|=0x40;
-    surface.image[cell]=city.irrigation->image[cell]=images.front().second;
-    for(size_t n=1;n<images.size();++n)
-        surface.image[images[n].first]=city.irrigation->image[images[n].first]=images[n].second;
+    surface.image[cell]=city.irrigation->image[cell]=*images.front().second.image;
+    for(size_t n=1;n<images.size();++n)if(images[n].second.image)
+        surface.image[images[n].first]=city.irrigation->image[images[n].first]=*images[n].second.image;
     city.movement->cells[cell]=4;
     return Refusal::None;
 }

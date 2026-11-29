@@ -982,12 +982,15 @@ bool AppMapSurface::placeRoad(uint16_t x,uint16_t y){
         // 53EC90 selects the 4B6F90 road word for the new cell and every
         // adjacent road whose corner pattern changes. The scene image word is
         // the archive index in the same minus-200 domain as the cleared tree.
-        const auto refusal=originalPlayerPlaceRoad(c,x,y,[&](const OriginalTerrainState& planned,size_t cell)->std::optional<uint32_t>{
+        // A neighbour's own 0x8C008 gate or 4B6F90 subTile-0x80 decline writes
+        // nothing and keeps its art; that is not a placement refusal.
+        const auto refusal=originalPlayerPlaceRoad(c,x,y,[&](const OriginalTerrainState& planned,size_t cell)->OriginalPlayerRoadArt{
             auto request=groundCodeRequest(planned,cell);request.subTile&=0xe0;
             const auto tile=selectGroundTileCode(request);size_t index=0;
+            if(tile.chainNoWrite)return {std::nullopt,true};
             if(!tile.known||tile.block||(tile.code>>9)!=3u||
-               !resolveGroundTileCode(archive,tile.code,tile.variant,index)||index<200||index-200>0x3fff)return std::nullopt;
-            return (3u<<14)|uint32_t(index-200);
+               !resolveGroundTileCode(archive,tile.code,tile.variant,index)||index<200||index-200>0x3fff)return {};
+            return {(3u<<14)|uint32_t(index-200),false};
         });
         if(refusal!=OriginalPlayerRoadRefusal::None)return false;
         const size_t cell=size_t(*c.cropBase)+x+228u*y;
