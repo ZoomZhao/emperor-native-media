@@ -3556,6 +3556,13 @@ void authored(){
                  reused.state->delivery==9&&reused.buildingBurning&&reused.buildingBurning->at(9)==0&&
                  fighting.buildingBurning.at(9)==0,
                  "a reused distant nonburning warehouse resolves to itself and returns the inspector");
+            fighting.buildings->at(9).alive=0;fighting.buildingBurning[9]=11;fighter.counter=0;fighter.amount=17;
+            const auto destroyedWarehouse=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
+            need(destroyedWarehouse.state&&destroyedWarehouse.state->action==9&&destroyedWarehouse.state->counter==0&&
+                 destroyedWarehouse.state->amount==18&&destroyedWarehouse.buildingBurning&&
+                 destroyedWarehouse.buildingBurning->at(9)==0&&fighting.buildingBurning.at(9)==11,
+                 "a destroyed warehouse with remaining fire completes its timer and clears the fire transactionally");
+            fighting.buildings->at(9).alive=1;
             fighting.buildings->at(9).type=161;fighting.buildings->at(9).x=4;fighting.buildingBurning[9]=10;
             fighting.buildings->at(9).nextBuilding=10;
             need(!originalFigureFirstUpdate(fighter,refs,&fighting,0xc0).state,
