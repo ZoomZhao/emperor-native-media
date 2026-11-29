@@ -2482,6 +2482,19 @@ void authored(){
             response.figures[22]=dispatched;response.figures[22].slot=22;response.figures[22].type=79;
             need(!originalInspectorDispatchFire(dispatched,response,8),"an unbound formation inspector refuses selection");
         }
+        {
+            auto fighting=context;auto target=fighting.buildings->at(8);
+            target.alive=1;target.x=4;target.y=4;fighting.buildings->operator[](9)=target;
+            fighting.buildingBurning[9]=10;
+            auto fighter=inspector;fighter.action=11;fighter.delivery=9;fighter.counter=36;fighter.amount=0;
+            const auto tick=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
+            need(tick.state && tick.state->counter==35 && tick.state->amount==1 &&
+                 tick.state->attackDirection==7 && tick.state->direction==fighter.direction,
+                 "inspector faces the fire and advances the extinguishing timer without changing movement direction");
+            fighter.counter=1;
+            need(!originalFigureFirstUpdate(fighter,refs,&fighting,0xc0).state,
+                 "the as-yet unbound extinguishing completion remains transactional");
+        }
         inspector.searchCounter=255;const auto wrappedFire=originalFigureFirstUpdate(inspector,refs,&context,0xc0);
         need(wrappedFire.state&&wrappedFire.state->searchCounter==0,"Inspector search counter wraps as a byte before the unsigned20 comparison");
         inspector.searchCounter=19;context.services->fireCount=-1;

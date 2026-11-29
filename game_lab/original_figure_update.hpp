@@ -3374,6 +3374,16 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
             if(f.direction==8){f.action=11;f.roamSteps=0;f.counter=36;f.amount=0;f.frame=0;}
             else if(f.direction==9 || f.direction==10)f.alive=2;
             else if(f.direction>7)return out;
+        }else if(f.action==11){ // 4CD5BB..67A: face the fire and count the extinguishing animation.
+            if(f.delivery<=0 || !local.buildings)return out;
+            const auto target=local.buildings->find(size_t(f.delivery));
+            const auto burning=local.buildingBurning.find(size_t(f.delivery));
+            if(target==local.buildings->end() || burning==local.buildingBurning.end() ||
+               target->second.alive!=1 || burning->second==0 || f.counter<=1 ||
+               std::max(std::abs(int(f.x)-int(target->second.x)),std::abs(int(f.y)-int(target->second.y)))>=6)return out;
+            const int dx=int(target->second.x)-f.x,dy=int(target->second.y)-f.y;
+            f.attackDirection=dx<0?(dy<0?7:dy==0?6:5):dx>0?(dy<0?1:dy==0?2:3):(dy<0?0:dy>0?4:0);
+            f.amount=originalFigureWord(int(f.amount)+1);f.counter=originalFigureWord(int(f.counter)-1);
         }else if(f.action==9){const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
             if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
             if(f.direction==8){f.action=7;f.destinationX=owner->second.x;f.destinationY=owner->second.y;
@@ -3388,7 +3398,10 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
                 else {f.action=8;if(!originalFigureBeginRoam(f,local))return out;}}
         }else return out;
         const uint32_t imageCode=f.action==10?0x4c0a:f.action==11?0x4c0b:0x4c09;
-        if(!originalFigureWriteWalkingImage(f,imageCode,archives,context->view,true,true,true)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        auto imageFigure=f;
+        if(f.action==11)imageFigure.direction=f.attackDirection;
+        if(!originalFigureWriteWalkingImage(imageFigure,imageCode,archives,context->view,true,true,true)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        f.frame=imageFigure.frame;f.image=imageFigure.image;
         originalFigurePublishWrites(out,f,*context,local);return out;
     }
     if(f.type==29&&(f.action==6||f.action==7||f.action==9||(f.action==8&&f.roamSteps>=f.roamLimit))){ //4D3B50 action6/7/8/9 continuations.
