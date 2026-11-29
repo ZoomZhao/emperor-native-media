@@ -716,8 +716,9 @@ void combinedAuthored(){
         need(originalCombinedCanalWaiting(idle,*idleContext.monumentRegistry),
              "an ineligible camp retains two cleared pending links after its last worker retires");
         idle.buildings.at(6).state.inputs.workers=25;
-        need(!originalCombinedCanalWaiting(idle,*idleContext.monumentRegistry,true),
-             "idle retained links do not infer dispatch selection when capacity returns");
+        need(originalCombinedCanalWaiting(idle,*idleContext.monumentRegistry,true) &&
+             !originalCombinedCanalWaiting(idle,*idleContext.monumentRegistry),
+             "two independently cleared pending links allow an eligible dispatch scan");
         auto singleIdle=idle;auto& singleContext=*singleIdle.buildingContext;
         singleIdle.canalWork->assignedJobs.erase(4);
         need(originalCombinedCanalWaiting(singleIdle,*singleContext.monumentRegistry,true) &&
