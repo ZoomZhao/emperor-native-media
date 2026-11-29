@@ -1712,6 +1712,21 @@ inline std::optional<size_t> originalFigureGoodsSupplier(OriginalFigure& f,Origi
     const auto retryMill=mill(true);if(!retryMill)return std::nullopt;if(*retryMill)return retryMill;
     if(cache==28)cache=1;f.delivery=0;f.watchCoverage=noLabor?2:1;return size_t(0);
 }
+// 4E75DE..4E7635 moves a follower into its leader's tile, then calls
+// the same 4E77C0 height update used by independent walkers.
+inline OriginalFigureUpdateStatus originalCartCrossToLeader(OriginalFigure& f,const OriginalFigure& lead,
+    OriginalFigureUpdateContext& local,uint32_t& terrainFlags){
+    if(!local.cropBase||local.terrain.size()!=51984||lead.cell>=51984||
+       int64_t(*local.cropBase)+f.x+228LL*f.y!=f.cell||
+       int64_t(*local.cropBase)+lead.x+228LL*lead.y!=lead.cell)return OriginalFigureUpdateStatus::CellContext;
+    terrainFlags=local.terrain[lead.cell];
+    if(terrainFlags&(0x1000000|4))return OriginalFigureUpdateStatus::MovementHeight;
+    f.priorX=f.x;f.priorY=f.y;f.priorCell=f.cell;
+    f.x=lead.x;f.y=lead.y;
+    if(!originalFigureRelink(f,lead.cell,local))return OriginalFigureUpdateStatus::CellContext;
+    if(!originalFigureCellHeight(f,local))return OriginalFigureUpdateStatus::MovementHeight;
+    return OriginalFigureUpdateStatus::Computed;
+}
 inline OriginalFigureFirstUpdate originalCartFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d4c70;out.status=OriginalFigureUpdateStatus::CartLeaderMovement;
@@ -1739,14 +1754,8 @@ inline OriginalFigureFirstUpdate originalCartFirstUpdate(const OriginalFigure& s
         if(f.progress==20&&atHome&&(lead.progress<distance||lead.progress==20))copyFrame=false;
         else {int progress=int(lead.progress)-int(distance);if(progress<0)progress=uint8_t(progress+20);f.progress=uint8_t(progress);}
         if((f.progress==10||f.progress==11)&&(f.x!=lead.x||f.y!=lead.y)){
-            if(local.terrain.size()!=51984||lead.cell>=51984||!local.cropBase||
-                int64_t(*local.cropBase)+f.x+228LL*f.y!=f.cell||
-                int64_t(*local.cropBase)+lead.x+228LL*lead.y!=lead.cell){out.status=OriginalFigureUpdateStatus::CellContext;return out;}
-            terrainFlags=local.terrain[lead.cell];
-            if(terrainFlags&(0x800000|0x10000400|0x1000000|4)){out.status=OriginalFigureUpdateStatus::MovementHeight;return out;}
-            f.priorX=f.x;f.priorY=f.y;f.priorCell=uint32_t(int64_t(*local.cropBase)+f.x+228LL*f.y);f.x=lead.x;f.y=lead.y;
-            if(!originalFigureRelink(f,lead.cell,local)){out.status=OriginalFigureUpdateStatus::CellContext;return out;}
-            f.water=bool(terrainFlags&0x40);if(f.state85==100||f.state85==101)f.drawClass=0;f.state85=f.height=0;
+            const auto crossed=originalCartCrossToLeader(f,lead,local,terrainFlags);
+            if(crossed!=OriginalFigureUpdateStatus::Computed){out.status=crossed;return out;}
         }
         if(f.progress<2){f.previousDirection=f.direction;
             f.direction=lead.direction<8?lead.direction:lead.previousDirection<8?lead.previousDirection:f.direction;}
@@ -1865,12 +1874,8 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             if(f.progress==20&&home&&(lead.progress<14||lead.progress==20))copyFrame=false;
             else {int progress=int(lead.progress)-14;if(progress<0)progress+=20;f.progress=uint8_t(progress);}
             if((f.progress==10||f.progress==11)&&(f.x!=lead.x||f.y!=lead.y)){
-                if(!local.cropBase||local.terrain.size()!=51984||lead.cell>=51984||
-                   int64_t(*local.cropBase)+f.x+228LL*f.y!=f.cell||int64_t(*local.cropBase)+lead.x+228LL*lead.y!=lead.cell)return out;
-                terrainFlags=local.terrain[lead.cell];if(terrainFlags&(0x800000|0x10000400|0x1000000|4))return out;
-                f.priorX=f.x;f.priorY=f.y;f.priorCell=f.cell;f.x=lead.x;f.y=lead.y;
-                if(!originalFigureRelink(f,lead.cell,local))return out;
-                f.water=bool(terrainFlags&0x40);if(f.state85==100||f.state85==101)f.drawClass=0;f.state85=f.height=0;}
+                const auto crossed=originalCartCrossToLeader(f,lead,local,terrainFlags);
+                if(crossed!=OriginalFigureUpdateStatus::Computed){out.status=crossed;return out;}}
             if(f.progress<2){f.previousDirection=f.direction;
                 f.direction=lead.direction<8?lead.direction:lead.previousDirection<8?lead.previousDirection:f.direction;}
             if(!f.state85){if(f.height)--f.height;else f.hidden=0;}

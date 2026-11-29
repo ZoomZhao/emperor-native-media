@@ -1177,6 +1177,20 @@ void combinedAuthored(){
         const auto moving=originalFigureFirstUpdate(quarryCarts.figures.at(7),producerRefs,&quarryCarts);
         need(moving.state&&moving.state->progress==1&&moving.state->direction==2&&moving.state->amount==800,
              "quarry carrier follows the worker at fourteen substeps and copies its direction");
+        {
+            auto slope=quarryCarts;
+            auto leader=slope.figures.at(3);leader.x=1;leader.progress=4;
+            need(originalFigureRelink(leader,10001,slope),"quarry worker enters the adjacent road slope");
+            auto& carrier=slope.figures.at(7);carrier.progress=1;carrier.direction=2;
+            slope.terrain[10001]=0x640;slope.elevation.assign(51984,0);slope.elevation[10002]=1;
+            const auto onSlope=originalFigureFirstUpdate(carrier,producerRefs,&slope);
+            need(onSlope.state&&onSlope.state->cell==10001&&onSlope.state->priorCell==10000&&
+                 onSlope.state->progress==10&&onSlope.state->state85==19&&onSlope.state->height==2&&
+                 onSlope.state->amount==800,"a loaded quarry cart crosses its leader's sloped road and rises two units");
+            slope.elevation.clear();
+            need(originalFigureFirstUpdate(carrier,producerRefs,&slope).status==OriginalFigureUpdateStatus::MovementHeight,
+                 "cart slope movement requires the elevation of the adjacent tiles");
+        }
         auto recycled=quarryCarts;recycled.figures[3]=OriginalFigure{};recycled.figures[3].slot=3;
         recycled.freeSlots.push_back(3);recycled.cellHeads[10000]=7;recycled.buildings->at(8).alive=4;
         recycled.buildings->at(8).quarryCartCount=1;
