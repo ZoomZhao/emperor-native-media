@@ -275,6 +275,13 @@ int main(){try{
   need(next&&next->production[2]&&next->trade.partners[1].quota[2]==12&&next->trade.partners[1].kind==0&&
        next->trade.partners[0].kind==2&&next->trade.partners[0].sea&&next->trade.partners[0].reserves[0]==12&&
        next->trade.partners[0].traders[1]==0&&old.partners[0].traders[1]==71,"campaign trade carries the old grid and applies the new mission");
+  auto neutral=old;auto& d=neutral.partners[0].relations[1];auto& reverse=neutral.partners[1].relations[0];
+  d.state=0;d.previousState=2;d.annualFlag=1;reverse.state=1;reverse.previousState=2;reverse.annualFlag=1;
+  const auto reset=originalCampaignTradeStart(m,neutral,2);
+  need(reset&&reset->trade.partners[0].relations[1].state==0&&reset->trade.partners[1].relations[0].state==0&&
+       reset->trade.partners[0].relations[1].previousState==0&&reset->trade.partners[1].relations[0].previousState==0&&
+       reset->trade.partners[0].relations[1].annualFlag==0&&reset->trade.partners[1].relations[0].annualFlag==0&&
+       neutral.partners[0].relations[1].previousState==2,"campaign trade resets neutral relations on both sides without mutating the source");
   e.pop_back();need(!originalCampaignTradeStart(m,old,2),"truncated route table fails before city publication");}
  {constexpr size_t scenario=1479,events=2+150*263+4,start=4688;Bytes settings(start+10*(scenario+events)+27374,0);
   settings[0]=16;for(unsigned i=0;i<10;++i){const size_t p=start+i*(scenario+events);settings[p]=6;settings[p+scenario]=2;

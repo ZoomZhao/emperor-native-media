@@ -88,9 +88,18 @@ inline std::optional<OriginalCampaignTrade> originalCampaignTradeStart(
         if(n==current)p.kind=0;
         else if(!p.kind)p.kind=2; // 43ABA8..43ABD9
         p.relationship=p.relations[current].previousState;
-        const auto& direct=p.relations[current];
+        auto& direct=p.relations[current];
         const bool allied=(direct.state==2||trade.partners[current].relations[n].state==2)&&direct.war!=2;
-        if(allied||(n!=current&&direct.state==0))return std::nullopt; // 481DF4/481E1D diplomacy callback
+        if(allied)return std::nullopt; // 481DF4 alliance callback remains unbound
+        if(n!=current&&direct.state==0){
+            // 481E1D -> 440C10(state 1, silent), then state 0 with
+            // updates: 441250 clears the previous state and 444320 clears
+            // the annual flag on both sides. 481DBF excludes network mode,
+            // so 444320's network-only notices cannot run here.
+            auto& reverse=trade.partners[current].relations[n];
+            direct.state=reverse.state=0;direct.previousState=reverse.previousState=0;
+            direct.annualFlag=reverse.annualFlag=0;
+        }
         p.blocked&=uint8_t(~1u); // 42EF3F..42EF51, ordinary non-allied branch
         if(active[n]){
             if(p.faction!=n)return std::nullopt;
