@@ -4124,6 +4124,18 @@ void authored(){
             roam.terrain[9999]=0x80;arrival=priest;arrival.previousDirection=0;
             need(originalFigureBeginRoam(arrival,roam)&&arrival.direction==4&&roam.buildings->at(9).roamDirection==4,
                 "single initial roam road accepts the reverse direction without an RNG draw");
+            {auto canal=roam;auto inspector=arrival;inspector.type=39;
+                canal.buildings->at(8).type=83;canal.buildingOwners[10228]=8;
+                canal.terrain[9772]=canal.terrain[10001]=canal.terrain[9999]=0x80;
+                canal.terrain[10228]=0xc8;
+                need(originalFigureInitialRoamDirection(inspector,canal)==4,
+                    "an inspector can start along the road bit of a canal-owned neighbor");
+                canal.terrain[10228]=0x88;canal.terrain[10001]=0xc0;
+                need(originalFigureInitialRoamDirection(inspector,canal)==2,
+                    "a canal without road bits leaves the inspector on the adjoining road");
+                canal.buildings->at(8).type=250;
+                need(!originalFigureInitialRoamDirection(inspector,canal),
+                    "an unbound neighbor virtual still refuses the initial patrol");}
             roam.terrain[9772]=roam.terrain[10001]=roam.terrain[9999]=0xc0;
             roam.services->serviceGrid.assign(51984,7u<<15);roam.services->serviceGrid[10001]=0;
             arrival=priest;arrival.destinationX=5;arrival.destinationY=6;auto random=*roam.services;originalFigureRandomNext(random);
