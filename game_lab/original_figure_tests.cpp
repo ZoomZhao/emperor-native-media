@@ -398,9 +398,54 @@ void canalMaterialBoundaryTest(){
          city.canalWork->materialRequests.empty()&&city.canalWork->cartOrders.empty(),
          "a completed part leaves the +30 and +40 queues and stops before the unported worker stage");
 }
+void canalMaterialMasonOrderTest(){
+    auto state=std::make_unique<OriginalCombinedState>(canalMaterialCity(2,{0,400},true));
+    auto& city=*state;auto& work=*city.canalWork;work.containersBound=true;
+    auto& c=*city.buildingContext;auto& f=city.figures;
+    c.cropBase=10000;c.scenarioFigurePlacementCheck=false;c.freshFigureHeapZero=true;
+    c.statistics.emplace().religionBonusEnabled=false;
+    c.employmentModel.emplace()[235]=27;c.poolHookRoadAccess.emplace();
+    city.postFigureRegistry.resize(4);
+    OriginalBuildingUpdateContext context(OriginalBuildingUpdateScope::AdmittedTicks,true);
+    for(size_t slot=1;slot<=3;++slot){
+        OriginalBuildingFootprint footprint;footprint.slot=slot;footprint.type=slot==3?235:83;
+        footprint.x=int16_t(slot+1);footprint.y=5;
+        OriginalBuildingUpdateInputs input;input.alive=1;input.enabled=1;input.identity=slot;
+        input.model=slot==2?1:0;input.roadX=footprint.x;input.roadY=5;
+        city.buildings.emplace(slot,OriginalCombinedBuilding{{footprint,input,std::nullopt},context});
+        if(slot<=2)(*c.poolHookRoadAccess)[slot]={1,int16_t(footprint.x),5,1,true};
+    }
+    auto& guild=city.buildings.at(3).state.inputs;guild.workers=22;guild.supplierStatus=0;
+    f.buildings->operator[](3).type=235;
+    f.services->allocationSerial=61;f.services->directions.resize(500000);
+    f.speechCounters.emplace();f.speechCounts.emplace().at(254)=1;
+    f.cellHeads.resize(51984);f.freeSlots={6,7,8,9,10,11};
+    for(size_t n=0;n<2000;++n)f.figures[n].slot=n;
+    auto& map=f.passability.emplace();map.fullMovementMasks=true;map.spawn.cropBase=*c.cropBase;
+    map.cells.resize(51984);
+    for(unsigned x=2;x<=4;++x)map.cells.at(*c.cropBase+5*228+x)=0xb0c;
+    f.cropBase=10000;f.activeSide=10;f.roadNetworks.assign(51984,0);
+    for(unsigned x=2;x<=4;++x)f.roadNetworks[size_t(*c.cropBase)+5*228+x]=1;
+    for(size_t slot=1;slot<=2;++slot){auto& part=f.buildings->at(slot);part.roadX=int16_t(slot+1);part.roadY=5;}
+    f.goods.emplace();f.goods->policies.resize(1);f.goods->warehouse[20]=700;
+    OriginalFigureBuildingLink warehouse;warehouse.type=54;warehouse.alive=1;warehouse.roadAccess=1;
+    warehouse.roadX=4;warehouse.roadY=5;warehouse.storagePolicy=0;
+    warehouse.storage=std::vector<OriginalStorageCompartment>{{20,400,400},{20,300,400}};
+    f.buildings->emplace(10,warehouse);
+    std::vector<uint32_t> order;
+    need(originalCombinedAfterFigures(city,order).empty()&&work.travelJobs.size()==1&&
+         work.travelJobs.at(6)==2&&work.assignedJobs.at(2)==6&&
+         work.cartOrders.size()==1&&work.cartOrders.at(1).warehouse==10&&
+         work.cartOrders.at(1).loaded==400,
+         "the due scan admits the supplied section's mason before it orders its neighbor's cart");
+    need(originalCombinedAfterFigures(city,order).empty()&&work.travelJobs.size()==1&&
+         work.cartOrders.size()==1&&f.figures.at(6).alive==1&&f.figures.at(7).alive==1,
+         "a second due scan neither duplicates the mason nor orders the live cart again");
+}
 void combinedAuthored(){
     marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();canalMasonDispatchTest();
     canalMaterialWarehouseTest();canalMaterialDispatchTest();canalMaterialBoundaryTest();
+    canalMaterialMasonOrderTest();
     {OriginalCombinedState city;city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
         city.figures.harvestProductionDelta=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>();
         city.figures.harvestProductionDelta->emplace_back(5,57);

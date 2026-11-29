@@ -2371,18 +2371,63 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
     bool masonScan=false;
     std::string masonBlocker;
     if(due&&monuments&&!monuments->empty()){
-        const auto material=completedMaterial?std::string{}:originalCombinedCanalMaterialBoundary(city,*monuments);
-        if(!material.empty()){
-            // The due material pass publishes its +0x30 jobs and may dispatch
-            // one cart chain per part. A dispatched or in-flight cart is a
-            // successful update; the remaining post-figure passes are skipped
-            // for this tick exactly as the traced 56D35E branch ends.
-            if(!completedMaterial&&(material=="canal_material_dispatched"||
-               material=="canal_material_transport_pending"||material=="canal_material_source_wait"))return {};
-            masonScan=material=="canal_materials_complete_worker_unbound" &&
-                monuments->front().stage==2 && city.canalWork->containersBound &&
-                std::any_of(monuments->begin(),monuments->end(),[](const auto& part){return part.phase==2;});
-            if(!masonScan)return material;
+        // 56D170 admits at most one supplied section's worker before it walks
+        // the material records at 56D35E. Stage the whole due scan so a hard
+        // material refusal cannot leave a mason allocation committed.
+        const bool mixedMason=!completedMaterial&&monuments->front().stage==2&&city.canalWork&&
+            city.canalWork->containersBound&&std::any_of(monuments->begin(),monuments->end(),
+                [](const auto& part){return part.phase==2;});
+        if(mixedMason){
+            const auto& stats=city.buildingContext->statistics;
+            if(!stats||!stats->religionBonusEnabled||(*stats->religionBonusEnabled&&!stats->religionBonus))
+                return "canal_mason_profile_inputs";
+            auto probe=city;
+            const auto preflight=originalCombinedCanalMaterialBoundary(probe,*monuments);
+            const bool pending=preflight=="canal_material_dispatched"||
+                preflight=="canal_material_transport_pending"||preflight=="canal_material_source_wait";
+            if(!preflight.empty()&&!pending&&preflight!="canal_materials_complete_worker_unbound")
+                return preflight;
+            auto beforeFigures=city.figures;auto beforeWork=city.canalWork;
+            auto beforeBuildings=city.buildings;
+            originalPostFigureRecordProfile0x56A910(city.canalWork->profile);
+            if(*stats->religionBonusEnabled&&*stats->religionBonus==3)
+                originalPostFigureRecordProfile0x56A940(city.canalWork->profile);
+            const auto mason=originalCombinedCanalMasonDispatch(city,*monuments);
+            if(!mason.empty()){
+                city.figures=std::move(beforeFigures);city.canalWork=std::move(beforeWork);
+                city.buildings=std::move(beforeBuildings);return mason;
+            }
+            const auto material=originalCombinedCanalMaterialBoundary(city,*monuments);
+            if(!material.empty()&&material!="canal_material_dispatched"&&
+               material!="canal_material_transport_pending"&&material!="canal_material_source_wait"&&
+               material!="canal_materials_complete_worker_unbound"){
+                city.figures=std::move(beforeFigures);city.canalWork=std::move(beforeWork);
+                city.buildings=std::move(beforeBuildings);return material;
+            }
+            if(pending)return {};
+            masonScan=false; // the direct scan above already admitted a worker
+            inputs.updateRecord0x56C880=[&](const void*,uint32_t){
+                originalPostFigureRecordProfile0x56A910(city.canalWork->profile);
+                const auto& stats=*city.buildingContext->statistics;
+                if(*stats.religionBonusEnabled&&*stats.religionBonus==3)
+                    originalPostFigureRecordProfile0x56A940(city.canalWork->profile);
+            };
+            inputs.stepRecord0x56D170=[&](const void*,uint32_t){
+                return !city.canalWork->waitingParts.empty();};
+        }else{
+            const auto material=completedMaterial?std::string{}:originalCombinedCanalMaterialBoundary(city,*monuments);
+            if(!material.empty()){
+                // The due material pass publishes its +0x30 jobs and may dispatch
+                // one cart chain per part. A dispatched or in-flight cart is a
+                // successful update; the remaining post-figure passes are skipped
+                // for this tick exactly as the traced 56D35E branch ends.
+                if(!completedMaterial&&(material=="canal_material_dispatched"||
+                   material=="canal_material_transport_pending"||material=="canal_material_source_wait"))return {};
+                masonScan=material=="canal_materials_complete_worker_unbound" &&
+                    monuments->front().stage==2 && city.canalWork->containersBound &&
+                    std::any_of(monuments->begin(),monuments->end(),[](const auto& part){return part.phase==2;});
+                if(!masonScan)return material;
+            }
         }
     }
     if(due&&monuments&&!monuments->empty()&&monuments->front().stage==0&&
