@@ -586,6 +586,29 @@ void combinedAuthored(){
         working.action=14;workPart.canalPartWorker=10;
         need(originalCombinedCanalWaiting(mixed,*mc.monumentRegistry),
              "the same queue survives the worker's transition to construction");
+        {auto separate=mixed;auto& work=*separate.canalWork;work.containersBound=true;
+            work.travelJobs={{11,4}};work.activeJobs={{10,3}};
+            if(!separate.figures.services)separate.figures.services.emplace();
+            auto& travel=separate.figures.figures.at(11);travel.route=2;separate.figures.services->routeOwners[2]=11;
+            for(const auto& row:*separate.buildingContext->monumentRegistry){auto& link=separate.figures.buildings->operator[](row.slot);
+                link.type=83;link.canalConstruction.emplace().phase=row.phase;}
+            need(originalCombinedCanalWaiting(separate,*separate.buildingContext->monumentRegistry,true),
+                 "separate pending, travel and active records admit independent worker links");
+            separate.buildingContext->monumentRegistry->at(2).phase=1;
+            separate.figures.buildings->at(3).canalConstruction->phase=1;
+            separate.figures.buildings->at(3).canalPartWorker=0;
+            separate.canalWork->activeJobs[10]=4;separate.figures.figures.at(10).delivery=4;
+            separate.figures.buildings->at(4).canalPartWorker=10;
+            separate.canalWork->waitingParts={1};separate.canalWork->waitingPhases={{1,0}};
+            separate.canalWork->assignedJobs.erase(4);
+            need(originalCombinedCanalWaiting(separate,*separate.buildingContext->monumentRegistry,true),
+                 "a copied +60 job remains in transit when its +50 part is active for another worker");
+            separate.figures.services->routeOwners[2]=10;
+            need(!originalCombinedCanalWaiting(separate,*separate.buildingContext->monumentRegistry,true),
+                 "the copied in-transit record still requires its worker's route");
+            separate.figures.services->routeOwners[2]=11;separate.canalWork->travelJobs[11]=99;travel.delivery=99;
+            need(!originalCombinedCanalWaiting(separate,*separate.buildingContext->monumentRegistry,true),
+                 "a copied job cannot refer outside this monument");}
         workPart.canalPartWorker=11;
         need(!originalCombinedCanalWaiting(mixed,*mc.monumentRegistry),
              "the active part must reciprocally identify its working laborer");
@@ -1653,6 +1676,14 @@ void authored(){
                 auto live=c;live.canalAssignedJobs->emplace(3,21);old.type=10;old.subtype=102;live.figures.emplace(21,old);
                 need(originalCanalRemoveSelectedJob(live,3,1)&&live.canalAssignedJobs->at(3)==21,
                      "a separate live worker keeps its independent association");}
+            {auto separate=c;separate.canalTravelJobs=std::map<size_t,size_t>{{20,1},{21,2}};
+                separate.canalActiveJobs=std::map<size_t,size_t>{};
+                need(originalCanalArrivalSelection(worker,separate)->part==2,"+60 selection is independent of stored +50 figure fields");
+                separate.canalWaitingParts=std::vector<size_t>{1,3};separate.canalAssignedJobs->erase(2);
+                separate.canalTravelJobs->erase(20);separate.canalActiveJobs->emplace(20,2);
+                auto peer=worker;peer.slot=21;peer.delivery=2;
+                const auto next=originalCanalArrivalSelection(peer,separate);
+                need(next&&next->assignedJob==2&&next->part==3,"another worker keeps its copied +60 job after that part leaves +50");}
             c.canalAssignedJobs->emplace(3,21);
             auto other=worker;other.slot=21;other.delivery=3;c.figures.emplace(other.slot,other);
             const auto two=originalCanalArrivalSelection(worker,c);
@@ -1782,6 +1813,18 @@ void authored(){
                  assigned.canalWaitingParts && assigned.canalWaitingParts->empty() &&
                  assigned.canalAssignedJobs->at(8)==worker.slot && ctx->canalWaitingParts->size()==1,
                  "the dispatched worker takes a part and publishes queue removal transactionally");
+            {auto split=*ctx;split.canalTravelJobs=std::map<size_t,size_t>{{worker.slot,8}};
+                split.canalActiveJobs=std::map<size_t,size_t>{};
+                const auto moved=originalFigureFirstUpdate(worker,supplied,&split);
+                need(moved.state&&moved.state->action==13&&moved.canalWaitingParts&&moved.canalWaitingParts->empty()&&
+                     moved.canalAssignedJobs&&moved.canalAssignedJobs->empty()&&moved.canalTravelJobs&&moved.canalTravelJobs->empty()&&
+                     moved.canalActiveJobs&&moved.canalActiveJobs->at(worker.slot)==8&&split.canalTravelJobs->at(worker.slot)==8,
+                     "+60 arrival atomically removes the selected +50 record and publishes the +70 copy");
+                split.canalTravelJobs->clear();split.canalActiveJobs->emplace(worker.slot,8);
+                split.buildings->at(8).canalPartWorker=int32_t(worker.slot);
+                const auto done=originalFigureFirstUpdate(working,supplied,&split);
+                need(done.state&&done.state->action==15&&done.canalActiveJobs&&done.canalActiveJobs->empty()&&
+                     split.canalActiveJobs->at(worker.slot)==8,"completion removes the +70 record transactionally");}
             worker.action=16;worker.delivery=worker.owner;
             camp.primaryFigure=int16_t(worker.slot);camp.canalCampWorkers=1;
             const auto returning=originalFigureFirstUpdate(worker,supplied,ctx.get());

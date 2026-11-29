@@ -134,6 +134,8 @@ struct OriginalFigureFirstUpdate {
     std::optional<std::map<size_t,OriginalFigureBuildingLink>> buildings;
     std::optional<std::vector<size_t>> canalWaitingParts;
     std::optional<std::map<size_t,size_t>> canalAssignedJobs;
+    std::optional<std::map<size_t,size_t>> canalTravelJobs; // +60: worker -> original job part
+    std::optional<std::map<size_t,size_t>> canalActiveJobs; // +70: worker -> selected part
     std::optional<std::map<size_t,std::pair<uint8_t,int16_t>>> inspectorFireFields;
     std::optional<std::map<size_t,int16_t>> buildingBurning;
     std::optional<int32_t> watchMaximum;
@@ -372,6 +374,8 @@ struct OriginalFigureUpdateFields {
     // Process-only manager state, copied into each transactional figure pass.
     std::optional<std::vector<size_t>> canalWaitingParts;
     std::optional<std::map<size_t,size_t>> canalAssignedJobs;
+    std::optional<std::map<size_t,size_t>> canalTravelJobs; // +60: worker -> original job part
+    std::optional<std::map<size_t,size_t>> canalActiveJobs; // +70: worker -> selected part
     // 567540's road selection for the manager job, keyed by worker slot.
     std::map<size_t,std::pair<int16_t,int16_t>> canalJobRoads;
     std::map<size_t,size_t> canalCompletionRoots; // 56D8C4: active slot minus part ordinal, keyed by worker
@@ -1504,6 +1508,7 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
     out.roadblockGate=after.roadblockGate;
     out.services=after.services;out.buildings=after.buildings;
     out.canalWaitingParts=after.canalWaitingParts;out.canalAssignedJobs=after.canalAssignedJobs;
+    out.canalTravelJobs=after.canalTravelJobs;out.canalActiveJobs=after.canalActiveJobs;
     if(after.inspectorFireFields!=before.inspectorFireFields)out.inspectorFireFields=after.inspectorFireFields;
     if(after.buildingBurning!=before.buildingBurning)out.buildingBurning=after.buildingBurning;
     out.state=f;out.status=OriginalFigureUpdateStatus::Computed;
@@ -2089,6 +2094,23 @@ struct OriginalCanalArrivalSelection {size_t assignedJob=0,part=0;int16_t x=0,y=
 // keeps the first queued entry on ties.
 inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelection(
     const OriginalFigure& worker,const OriginalFigureUpdateContext& c){
+    if(c.canalTravelJobs && c.canalActiveJobs){
+        if(worker.type!=10||worker.subtype!=102||worker.action!=12||worker.alive!=1||!c.buildings||
+           !c.canalWaitingParts||c.canalWaitingParts->empty())return {};
+        const auto travel=c.canalTravelJobs->find(worker.slot);
+        if(travel==c.canalTravelJobs->end()||worker.delivery<=0||travel->second!=size_t(worker.delivery)||
+           c.canalActiveJobs->count(worker.slot))return {};
+        std::optional<OriginalCanalArrivalSelection> best;int64_t distanceBest=INT64_MAX;std::set<size_t> seen;
+        for(size_t slot:*c.canalWaitingParts){
+            if(!seen.insert(slot).second)return {};
+            const auto part=c.buildings->find(slot);
+            if(part==c.buildings->end()||part->second.type!=83||(part->second.alive!=1&&part->second.alive!=3)||
+               !part->second.canalConstruction||part->second.canalConstruction->phase!=c.canalWorkPhase)return {};
+            const int64_t dx=int64_t(worker.x)-part->second.x,dy=int64_t(worker.y)-part->second.y;
+            const int64_t distance=dx*dx+dy*dy;
+            if(distance<distanceBest){distanceBest=distance;best=OriginalCanalArrivalSelection{travel->second,slot,part->second.x,part->second.y};}
+        }return best;
+    }
     if(worker.type!=10 || worker.subtype!=102 || worker.action!=12 || worker.alive!=1 ||
        !c.canalWaitingParts || c.canalWaitingParts->empty() || !c.canalAssignedJobs ||
        c.canalAssignedJobs->empty() || c.canalAssignedJobs->size()>3 || !c.buildings || worker.delivery<=0)return std::nullopt;
@@ -2189,6 +2211,8 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
         auto part=local.buildings->find(size_t(f.delivery));
         if(part==local.buildings->end() || part->second.type!=83 || !part->second.canalConstruction ||
            part->second.canalPartWorker!=int32_t(f.slot) || !context->canalWorkDuration)return out;
+        if(local.canalActiveJobs){const auto active=local.canalActiveJobs->find(f.slot);
+            if(active==local.canalActiveJobs->end()||active->second!=size_t(f.delivery))return out;}
         auto& work=*part->second.canalConstruction;
         const int duration=*context->canalWorkDuration;
         if((work.phase!=0 && work.phase!=1) || work.phase!=context->canalWorkPhase || duration<=0 || work.workTicks<0 || work.workTicks>=duration ||
@@ -2204,6 +2228,7 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
             // The remaining 571090 reset fields were guarded as zero at load;
             // nonzero inputs keep the transactional refusal.
             ++work.phase;work.animationTick=work.workTicks=0;part->second.canalPartWorker=0;
+            if(local.canalActiveJobs)local.canalActiveJobs->erase(f.slot);
             if(f.route>0 && f.route<1000 && local.services->routeOwners[f.route]==int(f.slot))
                 local.services->routeOwners[f.route]=0;
             f.delivery=int16_t(root->second);f.destinationX=road->second.first;f.destinationY=road->second.second;
@@ -2231,7 +2256,13 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
                 const auto direction=f.direction;
                 if(!originalFigureGenerateRoute(f,local))return out;
                 f.direction=direction;
-                if(!originalCanalRemoveSelectedJob(local,selected->part,selected->assignedJob))return out;
+                if(local.canalTravelJobs && local.canalActiveJobs){
+                    const auto queued=std::find(local.canalWaitingParts->begin(),local.canalWaitingParts->end(),selected->part);
+                    if(queued==local.canalWaitingParts->end()||!local.canalAssignedJobs||
+                       local.canalTravelJobs->erase(f.slot)!=1||local.canalActiveJobs->count(f.slot))return out;
+                    local.canalWaitingParts->erase(queued);local.canalAssignedJobs->erase(selected->part);
+                    local.canalActiveJobs->emplace(f.slot,selected->part);
+                }else if(!originalCanalRemoveSelectedJob(local,selected->part,selected->assignedJob))return out;
             }else if(f.action==16){ // 4D6010: retire at the camp road exit.
                 auto owner=local.buildings->find(size_t(f.owner));
                 if(owner==local.buildings->end() || owner->second.type!=233 ||
@@ -4329,6 +4360,8 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                         if(result.buildings)context->buildings=result.buildings;
                         if(result.canalWaitingParts)context->canalWaitingParts=result.canalWaitingParts;
                         if(result.canalAssignedJobs)context->canalAssignedJobs=result.canalAssignedJobs;
+                        if(result.canalTravelJobs)context->canalTravelJobs=result.canalTravelJobs;
+                        if(result.canalActiveJobs)context->canalActiveJobs=result.canalActiveJobs;
                         if(result.inspectorFireFields)context->inspectorFireFields=result.inspectorFireFields;
                         if(result.buildingBurning)context->buildingBurning=*result.buildingBurning;
                         if(result.watchMaximum)context->watchMaximum=*result.watchMaximum;

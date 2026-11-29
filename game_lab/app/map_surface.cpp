@@ -44,6 +44,15 @@ void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,con
     for(const auto& entry:profile.liveTypeCounts)
         if(!originalCanalWaitingBuildingType(entry.first))return;
     city.canalWork.emplace().plannedParts=*canalParts;
+    // HYPOTHESIS(canal-container-reload): these process-only containers are
+    // reconstructed from live worker actions when an ordinary SAV is opened.
+    // The normal pass validates route ownership and reciprocal part claims.
+    city.canalWork->containersBound=true;
+    for(const auto& [slot,worker]:city.figures.figures){
+        if(worker.alive!=1||worker.type!=10||worker.subtype!=102||worker.delivery<=0)continue;
+        if(worker.action==12)city.canalWork->travelJobs.emplace(slot,size_t(worker.delivery));
+        else if(worker.action==13||worker.action==14)city.canalWork->activeJobs.emplace(slot,size_t(worker.delivery));
+    }
     if(const auto plan=readMonumentSubs(root,"Mon_Grand_Canal_subs.txt"))
         city.canalWork->phaseOnePlan=originalCanalPhaseOnePlan(*plan,*canalParts);
     // 578C90 selects the Grand Canal phase-one group. Resolve its physical
