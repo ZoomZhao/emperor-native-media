@@ -4767,8 +4767,34 @@ void authored(){
         need(full&&full->fullMovementMasks&&full->cells[base]==0x10&&full->cells[base+1]==2&&full->cells[base+2]==0x400&&
             full->cells[base+3]==2&&full->cells[base+4]==0x100&&full->cells[base+5]==0x80&&full->cells[base+6]==2,
             "full movement words preserve blocked, elevation, transport and forest bits from rebuilt public layers");
-        rebuilt.terrain[base]=0x10000;need(!originalFigureMovementPassability(rebuilt,buildings,owners,*spawn),
-            "full masks refuse missing river object state instead of using saved image words");rebuilt.terrain[base]=0;
+        // 0x5AD7F8: the 41F400 rebuild stores +0x18=1 objects for own river
+        // cells, so 5AD440 never reaches its image arm and exactly 0x10080
+        // selects A00 bit 0x10. The grid has no other writer, so a saved MAP
+        // object record over the same cell cannot change that word.
+        rebuilt.terrain[base]=0x10080;
+        need(!originalFigureMovementPassability(rebuilt,buildings,owners,*spawn),
+            "saved-city playback keeps the river refusal until a saved trace exists");
+        auto river=originalFigureMovementPassability(rebuilt,buildings,owners,*spawn,nullptr,true);
+        need(river&&river->fullMovementMasks&&river->cells[base]==0x10&&river->cells[base+1]==2&&river->cells[base+5]==0x80,
+            "fresh MAP 0x10080 inside the crop selects the 0x10000 arm without changing neighbour words");
+        OriginalBuildingObjectSource record;record.type=0x61b;record.size=1;record.slot=3000;
+        buildings.objectBuildings.push_back(record);
+        river=originalFigureMovementPassability(rebuilt,buildings,owners,*spawn,nullptr,true);
+        need(river&&river->cells[base]==0x10,"saved MAP object records never write the 0x890210 grid");
+        buildings.objectBuildings.clear();
+        rebuilt.terrain[base+10]=0x10080;
+        river=originalFigureMovementPassability(rebuilt,buildings,owners,*spawn,nullptr,true);
+        need(river&&river->cells[base]==0x10&&river->cells[base+10]==0x10,"every fresh 0x10080 cell in the crop shares the 0x10 arm");
+        rebuilt.terrain[base+10]=0;
+        rebuilt.terrain[228*5+5]=0x10080;need(!originalFigureMovementPassability(rebuilt,buildings,owners,*spawn,nullptr,true),
+            "a river cell outside the active rectangle keeps the prior refusal");rebuilt.terrain[228*5+5]=0;
+        owners[base]=2;need(!originalFigureMovementPassability(rebuilt,buildings,owners,*spawn,nullptr,true),
+            "a river cell carrying a building owner keeps the prior refusal");owners[base]=0;
+        rebuilt.terrain[base]=0x10004;need(!originalFigureMovementPassability(rebuilt,buildings,owners,*spawn,nullptr,true),
+            "mixed river bits stay refused rather than widening past the traced 0x10080 word");
+        rebuilt.terrain[base]=0x10080|0x400;need(!originalFigureMovementPassability(rebuilt,buildings,owners,*spawn,nullptr,true),
+            "a stacked 0x10080 word keeps the prior refusal");
+        rebuilt.terrain[base]=0;
         buildings.slotTypes[1]=83;buildings.monuments={{1,83,3,0,1,0,0}};
         const OriginalMonumentPartDefinitions canal{{83,{9}}},other{{83,{14}}};
         need(!originalFigureMovementPassability(rebuilt,buildings,owners,*spawn)&&

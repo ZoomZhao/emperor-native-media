@@ -109,7 +109,12 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
     if(!outgoing.buildingContext||!scene.accepted||!scene.groundRebuilt)return std::nullopt;
     auto figures=originalCampaignFreshFigures(fresh,mission,outgoing.figures);if(!figures)return std::nullopt;
     const auto spawn=originalFigureSpawnServices(mission.mapPayload,56+28);if(!spawn)return std::nullopt;
-    auto movement=originalSceneMovementPassability(scene,fresh.buildings,fresh.ground,*spawn);if(!movement)return std::nullopt;
+    // The fresh MAP word is the input that carries the traced 0x10080 river
+    // shape (Qin mission1: 60 cells). Saved-city playback stays on the
+    // historical refusal until a saved trace exists.
+    constexpr bool freshMapRiver=true;
+    auto movement=originalSceneMovementPassability(scene,fresh.buildings,fresh.ground,*spawn,nullptr,freshMapRiver);
+    if(!movement)return std::nullopt;
     figures->passability=*movement;figures->movementMasks=movement->cells;figures->terrain=scene.rebuiltMovementTerrain;
     const auto networks=originalFigureRoadNetworks(*figures);if(!networks)return std::nullopt;figures->roadNetworks=*networks;
     figures->animationFlags=outgoing.figures.animationFlags;

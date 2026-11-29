@@ -178,17 +178,64 @@ inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
     case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc4:case 0xcf:case 0xd3:case 0xd6:case 0xe7:case 0xe9:case 235:return true;
     default:return false;}
 }
+// 0x5344BD runs FUN_0041F400 after the ground prepass. It clears the whole
+// 0x890210 pointer grid (0x41F414 -> 0x41F3B0) and, for a cell whose stored
+// word carries 0x10000, creates one 28-byte object (0x41F54E..0x41F57C),
+// stores it in that grid (0x41F59F) and writes +0x18=1 (`push 1` at
+// 0x41F58A -> 0x41F25F). A scan of the image finds no other writer of
+// 0x890210: 0x41F130/0x41F150 clear it and 0x41F59F is the only store.
+// 0x5AD440 reads the grid at 0x5AD79F: a null pointer (0x5AD7A8) or an
+// object whose +0x18 is non-zero (0x5AD7AF) both fall through to 0x5AD7F8,
+// where a masked word that still carries 0x10000 sets A00 bit 0x10
+// (0x5AD800). Only a live +0x18=0 object reaches the image-dependent arm at
+// 0x5AD7B1..0x5AD7EE, and no traced writer allocates one. Saved MAP object
+// records never touch 0x890210, so they cannot select that arm.
+// HYPOTHESIS(river-object-movement-mask): the 41F400 rebuild covers the same
+// rectangle before every figure movement pass, so no later path leaves a
+// +0x18=0 object on an own 0x10000 crop cell. Verify by tracing one figure on
+// the Qin mission-1 map and by comparing the six-save whole masks before and
+// after this rule.
+// Bounded admission of the one shape proven so far: the exact MAP farm-river
+// word 0x10080 (0x10000|0x80, nothing stacked), inside the active rectangle,
+// with no building owner on the cell. 41F584 rewrites that word as
+// (old&0x7FF9FF7F)|0x80, which keeps exactly 0x10080, and 5AD7F8 then sets
+// A00 0x10. Any other own-0x10000 word, any building owner, or a river cell
+// outside the crop keeps the prior refusal; 5AD440 never visits outside
+// cells and this port does not model the mixed words (0x10004 and friends)
+// without a per-cell trace. Return nullopt for a refused terrain, true when
+// at least one cell was admitted and false when the terrain has no 0x10000.
+inline std::optional<bool> originalFigureRiverMovementBound(const OriginalTerrainState& terrain,
+    const std::vector<uint16_t>& owners,unsigned side){
+    if(!side||side>228||terrain.terrain.size()!=51984||owners.size()!=51984)return std::nullopt;
+    const unsigned origin=(228-side)/2;
+    bool river=false;
+    for(size_t cell=0;cell<terrain.terrain.size();++cell){
+        if(!(terrain.terrain[cell]&0x10000))continue;
+        river=true;
+        const unsigned x=unsigned(cell%228),y=unsigned(cell/228);
+        if(x<origin||y<origin||x>=origin+side||y>=origin+side)return std::nullopt;
+        if(terrain.terrain[cell]!=0x10080||owners[cell])return std::nullopt;
+    }
+    return river;
+}
 // Full 5AD920/5AD440 words, after the caller's public ground/building rebuild.
-// Pointer-grid consumers need the unported 41F400 object state whenever 10000
-// exists. Unknown virtual+CC and D2's final+270 are refused, never flattened.
+// Unknown virtual+CC and D2's final+270 are refused, never flattened. The
+// river word is admitted only through originalFigureRiverMovementBound.
 inline std::optional<OriginalFigurePassability> originalFigureMovementPassability(
     const OriginalTerrainState& rebuilt,const OriginalBuildingProfile& buildings,
     const std::vector<uint16_t>& owners,const OriginalFigureSpawnServices& spawn,
-    const OriginalMonumentPartDefinitions* definitions=nullptr){
+    const OriginalMonumentPartDefinitions* definitions=nullptr,bool freshMapRiver=false){
     if(!rebuilt.valid()||owners.size()!=51984||buildings.status!=OriginalBuildingStatus::Complete||buildings.parsedRecords!=4000||
         spawn.side<1||spawn.side>228||spawn.cropBase!=((228-spawn.side)/2)*229||
-        std::find(buildings.slotTypes.begin(),buildings.slotTypes.end(),0xd2)!=buildings.slotTypes.end()||
-        std::any_of(rebuilt.terrain.begin(),rebuilt.terrain.end(),[](uint32_t t){return (t&0x10000)!=0;}))return std::nullopt;
+        std::find(buildings.slotTypes.begin(),buildings.slotTypes.end(),0xd2)!=buildings.slotTypes.end())return std::nullopt;
+    // Saved-city playback keeps the historical refusal; only the fresh
+    // campaign path opts into the bounded 0x10080 admission.
+    // HYPOTHESIS(fresh-map-river-opt-in): the traced 41F400/5AD440 state also
+    // holds for a saved city, but no saved trace exists yet. Verify by
+    // running one saved river city with freshMapRiver=true and comparing the
+    // full masks against the original.
+    const auto river=originalFigureRiverMovementBound(rebuilt,owners,spawn.side);
+    if(!river||(!freshMapRiver&&*river))return std::nullopt;
     OriginalFigurePassability out;out.spawn=spawn;out.cells.assign(51984,0);out.fullMovementMasks=true;
     for(unsigned y=0;y<spawn.side;++y)for(unsigned x=0;x<spawn.side;++x){
         const size_t cell=spawn.cropBase+y*228+x;const uint32_t t=rebuilt.terrain[cell],plain=t&0xafffde6f;uint16_t mask=0;
@@ -227,7 +274,8 @@ inline std::optional<OriginalFigurePassability> originalFigureMovementPassabilit
             else if(type==0x7e)mask=4;
             else if(type==0xc2||type==0xc4)mask=0x10; //4C11B0
             else mask=t&0x1000?0x4000:2;
-        }else if(plain&0x80061001)mask=(plain&0x4000)&&!(plain&0x1000)?2:0x10;
+        }else if(plain&0x10000)mask=0x10; // 0x5AD7F8/0x5AD800 null or +0x18!=0 river object
+        else if(plain&0x80061001)mask=(plain&0x4000)&&!(plain&0x1000)?2:0x10;
         else mask=plain?2:0x10;
         out.cells[cell]=mask;
     }

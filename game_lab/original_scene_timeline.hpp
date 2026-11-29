@@ -2546,11 +2546,15 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
 }
 inline std::optional<OriginalFigurePassability> originalSceneMovementPassability(const OriginalBuildingScene& scene,
     const OriginalBuildingProfile& buildings,const OriginalSavedGround& saved,const OriginalFigureSpawnServices& spawn,
-    const OriginalMonumentPartDefinitions* definitions=nullptr){
-    if(!scene.accepted||!scene.groundRebuilt||scene.rebuiltMovementTerrain.size()!=51984||!saved.valid()||
-        std::any_of(saved.state.terrain.begin(),saved.state.terrain.end(),[](uint32_t t){return (t&0x10000)!=0;}))return std::nullopt;
+    const OriginalMonumentPartDefinitions* definitions=nullptr,bool freshMapRiver=false){
+    if(!scene.accepted||!scene.groundRebuilt||scene.rebuiltMovementTerrain.size()!=51984||!saved.valid())return std::nullopt;
+    // Saved-city playback keeps the historical refusal on the saved words
+    // before the rebuild; the fresh campaign path instead validates the
+    // rebuilt words it will actually use (originalFigureRiverMovementBound).
+    if(!freshMapRiver&&std::any_of(saved.state.terrain.begin(),saved.state.terrain.end(),
+        [](uint32_t t){return (t&0x10000)!=0;}))return std::nullopt;
     auto surface=scene.surface;surface.terrain=scene.rebuiltMovementTerrain;
-    return originalFigureMovementPassability(surface,buildings,saved.owner,spawn,definitions);
+    return originalFigureMovementPassability(surface,buildings,saved.owner,spawn,definitions,freshMapRiver);
 }
 // One frame-loop iteration: 536B4D captures animation time,418AA0 computes
 // flags,53A130 separately samples admission,then0..10000 ordered updates,
