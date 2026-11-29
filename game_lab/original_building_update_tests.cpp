@@ -413,9 +413,9 @@ void authored(){
     OriginalBuildingProfile p;p.status=OriginalBuildingStatus::Complete;p.parsedRecords=4000;p.liveTypeCounts[194]=1;p.slotTypes[7]=194;
     auto f=field().building;f.recordOffset=0;p.footprints.push_back(f);
     std::vector<uint8_t> bytes(2+182+140);bytes[0]=1;bytes[1]=128;auto w=[&](size_t at,uint16_t v){bytes.at(at)=uint8_t(v);bytes.at(at+1)=uint8_t(v>>8);};
-    w(2,5);w(18,194);bytes[4]=1;bytes[66]=253;bytes[67]=19;bytes[131]=9;bytes[132]=201;w(2+162,7);
+    w(2,5);w(18,194);bytes[4]=1;bytes[66]=253;bytes[67]=19;bytes[131]=9;bytes[132]=201;w(2+162,7);w(2+21,0x3456);
     w(184,1);w(186,1);w(188,4321);w(314,1);w(316,1);w(322,1);bytes[184+99]=17;w(184+106,0x8021);
-    auto parsed=originalBuildingUpdateInputs(bytes,p);need(parsed&&parsed->size()==1&&parsed->at(7).output==19&&parsed->at(7).identity==7,"common5 exact wire65/162 parsed independently");
+    auto parsed=originalBuildingUpdateInputs(bytes,p);need(parsed&&parsed->size()==1&&parsed->at(7).output==19&&parsed->at(7).identity==7&&parsed->at(7).serialLowWord==0x3456,"common5 slot and serial wire fields parsed independently");
     bytes[2+49]=17;bytes[2+50]=18;bytes[2+89]=99;bytes[2+91]=19;w(2+41,123);w(2+43,124);w(2+47,125);
     parsed=originalBuildingUpdateInputs(bytes,p);need(parsed&&parsed->at(7).spawnCounter==17&&parsed->at(7).spawnAux==18&&parsed->at(7).roadFailure==19&&parsed->at(7).primaryFigure==123&&parsed->at(7).word30==124&&parsed->at(7).word34==125,"hook common5 literal bytes avoid adjacent policy and road fields");
     w(2+58,0xfffd);bytes[2+3]=4;bytes[2+51]=6;bytes[2+7]=1;bytes[2+84]=99;bytes[2+85]=0x80;bytes[2+86]=9;bytes[2+87]=11;

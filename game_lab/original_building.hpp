@@ -542,7 +542,8 @@ inline OriginalBuildingProfile parseOriginalMapBuildings(const std::vector<uint8
 // tail+4..129 after two version headers, including +4/+63/+6A.
 struct OriginalBuildingUpdateInputs {
     uint8_t alive=0,output=0,byte52=0,upgrade=0;
-    uint32_t identity=0;
+    uint32_t identity=0; // common+B4, registry slot
+    std::optional<uint16_t> serialLowWord; // common+1A, wire21; absent in frozen checkpoints
     std::optional<std::array<uint8_t,126>> industry; // data+4..81 inclusive
     std::optional<std::array<uint8_t,61>> house; // serialized tail+4..64,0x517410
     // Common5:427DA5/DB2/DF3/E00/8072 restore road fields,
@@ -618,7 +619,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         if(!body)return std::nullopt;
         at=*body;
         const auto* p=data.data()+at;OriginalBuildingUpdateInputs v;
-        v.alive=p[2];v.output=p[65];v.byte52=p[76];v.upgrade=p[99];v.identity=detail::u32(p+162);
+        v.alive=p[2];v.output=p[65];v.byte52=p[76];v.upgrade=p[99];v.identity=detail::u32(p+162);v.serialLowWord=detail::u16(p+21);
         v.model=detail::i16(p+18);v.residents=detail::i16(p+27);v.free=detail::i16(p+29);v.distance=detail::i16(p+31);
         v.roadX=detail::i16(p+37);v.roadY=detail::i16(p+39);v.migrant=detail::i16(p+45);v.workers=detail::i16(p+62);
         v.available=p[66];v.random=p[75];v.network=p[20];v.laborCountdown=int32_t(int64_t(detail::u32(p+137))-(detail::u32(p+137)>INT32_MAX?4294967296LL:0));
