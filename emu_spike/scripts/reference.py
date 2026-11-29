@@ -72,6 +72,7 @@ def add_dialog_policy(script, save):
     later = {
         # The staffed Qin construction reference opens a notice when house 63 ignites.
         "qinthreshold": [(1805, "ok", 763, 220, 0)],
+        "qinfirereload": [(5, "ok", 763, 220, 0)],
         # HYPOTHESIS(dialog-choice-policy): acknowledge the late notice;
         # verify its callback effects on the restarted reference.
         "xiang1": [(638, "ok", 763), (2302, "ok", 763, 224, 0)],
@@ -165,10 +166,11 @@ def validate_results(out, experiments, check_dialogs=True, require_mission_clock
         path = folder / "fs" / "save" / exp["player"] / (exp["save"] + ".sav")
         if not path.is_file():
             raise RuntimeError("missing output SAV: %s" % path)
-        if check_dialogs and exp["updates"] >= 200:
-            save = exp["name"].rsplit("_n", 1)[0]
+        save = exp["name"].rsplit("_n", 1)[0]
+        if check_dialogs and (exp["updates"] >= 200 or save == "qinfirereload"):
             expected = {
                 "qinthreshold": ["ok"] if exp["updates"] >= 1805 else [],
+                "qinfirereload": ["ok"] if exp["updates"] >= 5 else [],
                 "xiang1": (["ok"] + (["ok"] if exp["updates"] >= 638 else []) +
                            (["ok"] if exp["updates"] >= 2302 else [])),
                 "xiang2": ["accept-cash-gift", "accept-cash-gift"],
@@ -195,6 +197,7 @@ def validate_results(out, experiments, check_dialogs=True, require_mission_clock
                 log, re.M)
             signatures = {
                 "qinthreshold": [("1805", "220", "0", "ok")] if exp["updates"] >= 1805 else [],
+                "qinfirereload": [("5", "220", "0", "ok")] if exp["updates"] >= 5 else [],
                 "xiang1": ([("77", "220", "0", "ok")] +
                            ([("638", "220", "1", "ok")]
                             if exp["updates"] >= 638 else []) +
