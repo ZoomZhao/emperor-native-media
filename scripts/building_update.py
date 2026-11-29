@@ -81,7 +81,7 @@ def main():
             'supplier-speech': ('speech=originalBuildingAdd32(speech,1)', 'speech=originalBuildingAdd32(speech,2)', 'Stall supplier applies constructor254 then descriptor266 speech rotation'),
             'ruin-owner': ('c.terrainOwners->at(size_t(cell))=uint16_t(next)', 'c.terrainOwners->at(size_t(cell))=uint16_t(slot)', 'ruin terrain612 image and owner use threshold argument0 without flames while viewport culling skips debris'),
             'annual-child': ('auto& r=p.relations[size_t(current)]', 'auto& r=p.relations[20]', 'annual false444160 branch clears only current faction annual flag and preserves other children'),
-            'saved-serial': ('serial=original_save19::criminalCount+24', 'serial=original_save19::criminalCount+28', 'saved building allocation serial follows hook countdown at53167D and excludes following decoy'),
+            'saved-serial': ('serial=original_save19::criminalCount+24-8000', 'serial=original_save19::criminalCount+24', 'saved building allocation serial restores the earlier cursor and excludes the old projected offset'),
             'saved-production': ('c.dispatchedProduction[n]=value(10722+4*n)', 'c.dispatchedProduction[n]=value(10578+4*n)', 'nested Population7 production array reads59487B wire10722 independently of prior trade7 array'),
             'threshold-ruins': ('originalBuildingDestroy(c,e.first,false)', 'originalBuildingDestroy(c,e.first,true)', 'collapse counter threshold replaces original with ascending free-slot ruin161 and retains original tombstone identity'),
             'fortification': ('p.fortified=uint8_t(count>=100)', 'p.fortified=uint8_t(count>100)', 'part4 inclusive100 terrain wall cells sets fortified using full228 row scan'),

@@ -1615,8 +1615,8 @@ void authored(){
     need(originalBuildingCycleTailStep(annual)==OriginalBuildingUpdateBlocker::None&&annual.trade->partners[0].relations[21].annualFlag==0&&annual.trade->partners[0].relations[20].annualFlag==7,"annual false444160 branch clears only current faction annual flag and preserves other children");
     auto heap_annualWar=std::make_unique<OriginalBuildingUpdateContext>(savedPart2); auto& annualWar=*heap_annualWar;annualWar.month=1;annualWar.monthlyServices=true;annualWar.trade->partners[0].faction=1;annualWar.trade->partners[0].relations[21].state=2;annualWar.trade->partners[0].relations[21].war=0;
     need(originalBuildingCycleTailStep(annualWar)==OriginalBuildingUpdateBlocker::MonthlyCity,"positive annual offer or war service remains refused rather than inferred from absent event state");
-    hookBytes[hookAt+4]=0x34;hookBytes[hookAt+5]=0x12;hookBytes[hookAt+8]=99;
-    need(originalBuildingSavedDisasterContext(hookBytes,0,restoredHook)&&restoredHook.disasters->buildingSerial==0x1234,"saved building allocation serial follows hook countdown at53167D and excludes following decoy");
+    hookBytes[hookAt+4-8000]=0x34;hookBytes[hookAt+5-8000]=0x12;hookBytes[hookAt+4]=99;
+    need(originalBuildingSavedDisasterContext(hookBytes,0,restoredHook)&&restoredHook.disasters->buildingSerial==0x1234,"saved building allocation serial restores the earlier cursor and excludes the old projected offset");
     exact.resize(184+140);exact16(18,194);exact16(184+130,1);exact16(184+132,1);exact16(184+138,1);exact16(2+56,0x1234);bay32(2+105,0xfffffffd);
     exact[2+83]=3;bay32(2+144,0xfffffffe);
     const auto extraCommon=originalBuildingUpdateInputs(exact,p);
