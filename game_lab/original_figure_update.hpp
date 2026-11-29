@@ -700,7 +700,10 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // 7B7E24+CC is the same 416A50 false predicate.
                 // Warehouse 54 indexes 52272C[0] directly to 52253A.
                 // Stoneworks 36 reaches the same false +CC as ironworks.
-                if(type==36||type==40||type==54||type==124){category=4;result[cell]=category;continue;}
+                // 52272C[235-54] selects 52260E. The Masons' Guild uses
+                // generic vtable 7AB59C, whose +CC is 416A50 (false), so
+                // 522670 enters the same class-4 branch as the tower.
+                if(type==36||type==40||type==54||type==124||type==235){category=4;result[cell]=category;continue;}
                 // 52272C indexes type 161 to 522676, which writes class 2.
                 if(type!=83 && type!=94 && type!=161 && type!=233 && type!=2 && type!=3)return std::nullopt;
                 if(type==83 && !b->second.canalConstruction)return std::nullopt;

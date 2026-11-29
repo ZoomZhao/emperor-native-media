@@ -4394,6 +4394,16 @@ void authored(){
             mode19.buildings->at(7).type=40;
             const auto ironworks=originalCanalMode19Classes(mode19);
             need(ironworks && ironworks->at(base)==4,"ironworks take the original blocked mode19 owner branch");
+            mode19.buildings->at(7).type=235;
+            const auto guild=originalCanalMode19Classes(mode19);
+            need(guild&&guild->at(base)==4,"the installed masons' guild takes the generic false-virtual mode19 branch");
+            mode19.terrain[base]=0;mode19.buildingOwners[base]=0;
+            const size_t guildCell=base+4+4*228;mode19.terrain[guildCell]=0x1008;mode19.buildingOwners[guildCell]=7;
+            worker.type=10;worker.action=13;worker.cell=uint32_t(base);worker.direction=2;
+            need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==2,
+                 "an en-route canal worker validates its next cell when a guild exists elsewhere in the city");
+            mode19.terrain[guildCell]=0;mode19.buildingOwners[guildCell]=0;
+            mode19.terrain[base]=0x1008;mode19.buildingOwners[base]=7;
             for(auto type:{36,54}){
                 mode19.buildings->at(7).type=type;
                 auto occupied=originalCanalMode19Classes(mode19);
