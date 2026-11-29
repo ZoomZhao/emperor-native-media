@@ -606,6 +606,9 @@ struct OriginalBuildingUpdateContext {
     std::optional<std::map<size_t,bool>> poolRoadSelected;
     std::optional<std::map<size_t,OriginalBuildingProductionInputs>> productionInputs;
     std::optional<std::array<int16_t,36>> unavailableResources;
+    // 5DC860 saved classification flags; not part of the frozen checkpoint wire.
+    std::optional<std::array<uint8_t,10>> warehouseFoodFlags;
+    std::optional<std::array<uint8_t,36>> warehouseResourceFlags;
     std::optional<OriginalBuildingEmployment> employmentModel;
     // Explicit native adaptation only; absent preserves strict type mapping.
     std::optional<std::map<uint16_t,int>> employmentCategoryOverrides;
@@ -3737,6 +3740,9 @@ inline bool originalBuildingSavedCityContext(const std::vector<uint8_t>& data,si
     c.scenarioMonths=originalBuildingI32(detail::u32(data.data()+side-28+1449)); //52D5B4
     c.scenarioMonthCounter=detail::i16(data.data()+side-28+12); //52D242
     c.unavailableResources.emplace();for(unsigned n=0;n<36;++n)c.unavailableResources->at(n)=detail::i16(data.data()+p+9904+2*n);
+    c.warehouseFoodFlags.emplace();c.warehouseResourceFlags.emplace();
+    std::copy_n(data.begin()+p+9984,10,c.warehouseFoodFlags->begin());
+    std::copy_n(data.begin()+p+9994,36,c.warehouseResourceFlags->begin());
     OriginalBuildingUpdateContext::Accounting a;a.taxRate=value(10);a.taxReceived=value(10458);a.taxOther=value(10462);
     a.wages=value(10414);a.wagesPaid=value(10426);a.treasuryStart=value(10570);a.festivalCount=value(11177);
     a.incomeReceived=value(10546);a.expensesPaid=value(10554);a.tributeIncomeComponent=value(12027);

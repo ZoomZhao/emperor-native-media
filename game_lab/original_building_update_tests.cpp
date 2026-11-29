@@ -764,6 +764,10 @@ void authored(){
     auto heap_restoredCity=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& restoredCity=*heap_restoredCity;
     need(originalBuildingSavedCityContext(savedInputs,anchor,restoredCity)&&restoredCity.elapsedYears==1234&&restoredCity.scenarioStartYears==0x1234&&restoredCity.engineRegion==2,"saved city years and animal region use literal outer and Scenario6 wire offsets");
     need(restoredCity.labor->excessDepartureTotal==71&&restoredCity.labor->lastPopulationDelta==-3,"saved departure total and signed last arrival retain distinct adjacent Population7 words");
+    {auto flags=savedInputs;flags[anchor-12287+9984+8]=7;flags[anchor-12287+9994+15]=9;
+        auto flagCity=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks));
+        need(originalBuildingSavedCityContext(flags,anchor,*flagCity)&&flagCity->warehouseFoodFlags->at(8)==7&&
+             flagCity->warehouseResourceFlags->at(15)==9,"warehouse availability arrays restore separate Population7 wire spans");}
     {auto ledgerData=savedInputs;const auto put=[&](size_t wire,uint32_t v){for(unsigned n=0;n<4;++n)ledgerData.at(anchor-12287+wire+n)=uint8_t(v>>(8*n));};
         const std::array<size_t,9> wires{12027,11440,11061,10498,11400,11161,10534,10514,10506};
         for(size_t n=0;n<wires.size();++n)put(wires[n],uint32_t(n+1));auto heap_ledgerCity=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& ledgerCity=*heap_ledgerCity;
