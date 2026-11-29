@@ -2355,6 +2355,24 @@ void authored(){
             need(arrived.state&&arrived.state->action==14&&arrived.state->x==5&&arrived.state->frame==3&&
                 arrived.state->roamLimit==2304&&arrived.buildings&&arrived.buildings->at(8).canalPartWorker==int(worker.slot)&&
                 part.canalPartWorker==0,"the arriving canal laborer claims its part and selects the work animation");
+            {auto blocked=*ctx;auto traveling=worker;const size_t crop=((228-20)/2)*229;
+                traveling.movementMode=19;traveling.progress=19;traveling.route=1;traveling.routeLength=2;
+                traveling.routeCursor=0;traveling.previousDirection=2;traveling.destinationX=9;
+                traveling.cell=uint32_t(crop+4+4*228);blocked.activeSide=20;blocked.cropBase=uint32_t(crop);
+                blocked.figures[traveling.slot]=traveling;blocked.cellHeads.assign(51984,0);
+                blocked.cellHeads[traveling.cell]=uint16_t(traveling.slot);blocked.terrain.assign(51984,0);
+                blocked.movementMasks.assign(51984,0x10);blocked.buildingOwners.assign(51984,0);
+                blocked.services.emplace().directions.assign(500000,255);
+                blocked.services->routeOwners[1]=int(traveling.slot);blocked.services->directions[500]=2;
+                blocked.terrain[traveling.cell+1]=0x100;
+                const size_t guildCell=crop+1+228;blocked.terrain[guildCell]=8;blocked.buildingOwners[guildCell]=7;
+                blocked.buildings->operator[](7).type=235;blocked.canalActiveJobs=std::map<size_t,size_t>{{traveling.slot,8}};
+                const auto stopped=originalFigureFirstUpdate(traveling,supplied,&blocked);
+                need(stopped.state&&stopped.state->direction==9&&stopped.state->route==1&&stopped.state->routeCursor==0&&
+                     stopped.services&&stopped.services->routeOwners[1]==int(traveling.slot)&&stopped.canalActiveJobs&&
+                     stopped.canalActiveJobs->at(traveling.slot)==8,
+                     "a blocked action13 preserves its route and active construction claim through 4D5E50");
+            }
             ctx->terrain[917]=0x10000088;ctx->elevation.assign(51984,0);ctx->buildingOwners.assign(51984,0);
             ctx->buildingOwners[917]=8;part.canalConstruction.emplace().crossingHeight=7;
             const auto elevated=originalFigureFirstUpdate(worker,supplied,ctx.get());
