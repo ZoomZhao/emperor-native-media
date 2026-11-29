@@ -836,7 +836,7 @@ inline OriginalBuildingUpdateBlocker originalCombinedRemoveVacantFarmHouse(Origi
     std::array<size_t,4> cells{origin,origin+1,origin+228,origin+229};
     for(auto cell:cells){
         if(cell>=51984||c.terrain->at(cell)!=0x88||c.terrainOwners->at(cell)!=b.slot ||
-           surface.terrain[cell]!=0x88||surface.feature[cell]!=0)return refused;
+           surface.terrain[cell]!=0x88||(surface.feature[cell]&~1u)!=0)return refused;
     }
     // Compute all selectors on the cleared rectangle before publishing a tile.
     auto cleared=surface;

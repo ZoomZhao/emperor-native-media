@@ -462,6 +462,7 @@ void combinedAuthored(){
         for(auto cell:cells){surface.terrain[cell]=0x88;surface.randomByte[cell]=8;surface.subTile[cell]=0x21;growth.owners[cell]=8;}
         c.terrain=surface.terrain;c.terrainOwners=growth.owners;c.movement.emplace().cells.resize(51984);
         c.irrigation.emplace().owners=growth.owners;c.irrigation->image.resize(51984);
+        surface.feature[cells.back()]=1;
         c.terrainOwners->at(cells.back())=9;
         need(originalCombinedRemoveVacantFarmHouse(state,c)==OriginalBuildingUpdateBlocker::UnclosedPhase &&
             state.inputs.alive==2 && surface.terrain[origin]==0x88 && c.houses->count(8),
@@ -471,6 +472,7 @@ void combinedAuthored(){
             state.inputs.alive==0 && !c.houses->count(8) && c.disasters->destroyedBuildings==std::vector<size_t>{8} &&
             std::all_of(cells.begin(),cells.end(),[&](size_t n){return surface.terrain[n]==0x80 &&
                 surface.draw[n]==0x40 && surface.subTile[n]==0x20 && surface.image[n]==0xc018 &&
+                surface.feature[n]==unsigned(n==cells.back()) &&
                 c.terrainOwners->at(n)==0 && c.movement->cells[n]==0x10;}),
             "phase 40 clears each owned farm tile and retires the vacant house");
     }
