@@ -3,6 +3,33 @@
 #include "original_building_update.hpp"
 
 namespace game_lab {
+// 4B72B0: dry two-cell-square placement, restricted to the observed
+// empty-ground domain. The image word is resolved from the installed assets
+// by the caller. All checks precede the first write.
+inline bool originalPlayerBuildingDryFootprint(OriginalBuildingUpdateContext& city,
+        uint16_t x,uint16_t y,uint16_t slot,uint32_t image){
+    if(!slot||!image||!city.activeSide||!city.cropBase||!city.terrain||
+       !city.terrainOwners||!city.resourceGrowth||x+1>=*city.activeSide||y+1>=*city.activeSide)return false;
+    auto& surface=city.resourceGrowth->surface;
+    if(city.terrain->size()!=51984||city.terrainOwners->size()!=51984||
+       surface.terrain.size()!=51984||surface.image.size()!=51984||
+       surface.subTile.size()!=51984||surface.draw.size()!=51984||
+       city.resourceGrowth->owners.size()!=51984)return false;
+    std::array<size_t,4> cells{};
+    for(unsigned dy=0;dy<2;++dy)for(unsigned dx=0;dx<2;++dx){
+        const uint64_t cell=uint64_t(*city.cropBase)+x+dx+228u*(y+dy);
+        if(cell>=51984||city.terrain->at(cell)!=0x80||city.terrainOwners->at(cell)!=0)return false;
+        cells[dy*2+dx]=size_t(cell);
+    }
+    for(unsigned dy=0;dy<2;++dy)for(unsigned dx=0;dx<2;++dx){
+        const auto cell=cells[dy*2+dx];
+        city.terrain->at(cell)|=8;surface.terrain[cell]=city.terrain->at(cell);
+        city.terrainOwners->at(cell)=slot;city.resourceGrowth->owners[cell]=slot;
+        surface.image[cell]=image;surface.subTile[cell]=uint8_t((surface.subTile[cell]&0xe0)|1);
+        surface.draw[cell]=uint8_t(dx+8*dy+(dy==1&&dx==0?0x40:0));
+    }
+    return true;
+}
 // 4B25CF -> 591AC0(price,4) -> 591BC0. The caller determines the price
 // from the installed building model and applies this to a private candidate.
 // Missing ledger inputs and negative prices publish no writes.

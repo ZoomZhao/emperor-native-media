@@ -20,5 +20,20 @@ int main(){
     need(!originalPlayerBuildingCharge(city,1)&&city.treasury==money,"missing bucket is atomic");
     city.accounting->buckets.emplace();city.treasury=INT32_MIN;
     need(originalPlayerBuildingCharge(city,1)&&*city.treasury==INT32_MAX,"original 32-bit arithmetic wraps");
-    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4}\n";
+    OriginalBuildingUpdateContext ground(OriginalBuildingUpdateScope::AdmittedTicks,true);
+    ground.activeSide=20;ground.cropBase=0;ground.terrain=std::vector<uint32_t>(51984,0x80);
+    ground.terrainOwners=std::vector<uint16_t>(51984);ground.resourceGrowth.emplace();
+    auto& g=*ground.resourceGrowth;g.surface.terrain=*ground.terrain;g.owners=*ground.terrainOwners;
+    g.surface.image.resize(51984);g.surface.subTile.resize(51984,0x30);g.surface.draw.resize(51984,0x40);
+    const auto untouched=ground;
+    ground.terrainOwners->at(229)=7;
+    need(!originalPlayerBuildingDryFootprint(ground,0,0,8,321)&&ground.terrain==untouched.terrain&&
+         g.surface.image==untouched.resourceGrowth->surface.image,"occupied footprint refuses without partial writes");
+    ground.terrainOwners->at(229)=0;
+    need(originalPlayerBuildingDryFootprint(ground,0,0,8,321),"dry footprint accepted");
+    need(ground.terrain->at(0)==0x88&&ground.terrainOwners->at(229)==8&&g.owners[228]==8&&
+         g.surface.image[229]==321&&g.surface.subTile[0]==0x21&&g.surface.draw[0]==0&&
+         g.surface.draw[1]==1&&g.surface.draw[228]==0x48&&g.surface.draw[229]==9&&
+         ground.terrain->at(2)==0x80,"footprint writes all four cells and preserves neighbours");
+    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":3}\n";
 }
