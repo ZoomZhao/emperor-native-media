@@ -1836,7 +1836,7 @@ inline bool originalCanalCartUnload(OriginalFigureUpdateContext& context,Origina
     const int32_t balance=*part->second.canalConstruction->materialBalance;
     if(balance<0||balance>400||cart.amount>400-balance)return false;
     *part->second.canalConstruction->materialBalance=balance+cart.amount;
-    part->second.canalConstruction->remainingResetFieldsZero=false;
+    if(cart.amount>0)part->second.canalConstruction->remainingResetFieldsZero=false;
     if(cart.route>0){if(cart.route>=1000)return false;
         if(next.services->routeOwners[size_t(cart.route)]==int(cart.slot))next.services->routeOwners[size_t(cart.route)]=0;}
     cart.amount=0;cart.delivery=cart.owner;cart.destinationX=cart.homeX;cart.destinationY=cart.homeY;

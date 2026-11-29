@@ -375,6 +375,11 @@ void canalMaterialDispatchTest(){
         need(!originalCanalCartUnload(unbound,rollback)&&rollback.action==20&&rollback.amount==400&&
              unbound.buildings->at(1).canalConstruction->materialBalance==0,
              "a missing return-route pool rolls back both the stone credit and cart fields");}
+    {auto empty=city;auto returning=arriving;returning.amount=0;
+        empty.buildings->at(1).canalConstruction->remainingResetFieldsZero=true;
+        need(originalCanalCartUnload(empty,returning)&&
+             empty.buildings->at(1).canalConstruction->remainingResetFieldsZero==true,
+             "an empty cart preserves the section's reset fields");}
     need(originalCanalCartUnload(city,arriving)&&arriving.amount==0&&arriving.alive==1&&arriving.action==13&&
          arriving.delivery==10&&arriving.route>0&&arriving.counter==1&&arriving.direction==4&&
          city.buildings->at(1).canalConstruction->materialBalance==400,
