@@ -2478,6 +2478,18 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
             if(f.action!=6){const auto group=originalFigureImageGroup(f.action==8?0x4cad:0x4cac,archives);
                 if(!group||group->second->animationSpriteCount<1)return out;
                 f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));}
+        }else if(f.action==9){ // 4D4575: return to the quarry road on mode 11.
+            const auto speed=context->modelSpeeds.find(42);if(speed==context->modelSpeeds.end())return out;
+            const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!moved.state)return out;
+            f=*moved.state;
+            if(f.direction==8)return out; // 4D457C stock and retirement must commit together on arrival.
+            if(f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
+                if(f.route>0){if(local.services->routeOwners[size_t(f.route)]==int(f.slot))local.services->routeOwners[size_t(f.route)]=0;f.route=0;}
+                f.direction=f.previousDirection;
+            }else if(f.direction==10)f.alive=2;
+            else if(f.direction>10)return out;
+            const auto group=originalFigureImageGroup(0x4cac,archives);if(!group||group->second->animationSpriteCount<1)return out;
+            f.frame=uint8_t((unsigned(f.frame)+1)%unsigned(group->second->animationSpriteCount));
         }else if(f.action==8){
             if(f.counter>=2040){
                 if(!originalFigureQuarryCreateCart(f,local,archives))return out;

@@ -3627,12 +3627,20 @@ void authored(){
             const auto restarted=originalFigureFollowRoute(walker,6,0x40,&roadContext);
             need(restarted.state&&restarted.state->direction==2&&restarted.state->progress==0&&restarted.state->routeCursor==1&&
                 restarted.state->subX==1,"query-installed route replaces prior arrival direction at progress20 before first substep");
-            {auto quarryRoad=roadContext;quarryRoad.buildings.emplace();(*quarryRoad.buildings)[9].type=36;
+            {auto quarryRoad=roadContext;quarryRoad.buildings.emplace();(*quarryRoad.buildings)[9].type=36;(*quarryRoad.buildings)[9].alive=1;
                 auto quarryman=walker;quarryman.type=42;quarryman.owner=9;quarryman.movementMode=11;
                 quarryRoad.figures[quarryman.slot]=quarryman;
                 const auto moved=originalFigureFollowRoute(quarryman,6,0x40,&quarryRoad);
                 need(moved.state&&moved.state->routeCursor==1&&moved.state->subX==1,
-                     "stoneworks owner admits a quarryman's ordinary route segment");}
+                     "stoneworks owner admits a quarryman's ordinary route segment");
+                auto quarryArt=archive;quarryArt.numImages=32;quarryArt.sprites.resize(32);
+                for(unsigned n=0;n<0xae;++n)quarryArt.imageIndex[n]=1;
+                quarryArt.sprites[0].animationSpriteCount=2;
+                const std::map<uint32_t,const SG3Archive*> quarryRefs{{0x4cac>>9,&quarryArt}};
+                quarryman.action=9;quarryRoad.modelSpeeds[42]=6;quarryRoad.figures[quarryman.slot]=quarryman;
+                const auto returning=originalIronMinerFirstUpdate(quarryman,quarryRefs,&quarryRoad,0x40);
+                need(returning.state&&returning.state->action==9&&returning.state->routeCursor==1&&returning.state->subX==1,
+                     "returning quarryman advances through the ordinary route updater");}
             roadContext.services->routeOwners.fill(0);roadContext.passability->cells[base+1]=0x10;walker.route=0;
             need(originalFigureGenerateRoute(walker,roadContext)&&walker.route==0&&walker.direction==10,
                 "mode1 refuses plain-land51C shortcuts excluded by its B0C road mask");
