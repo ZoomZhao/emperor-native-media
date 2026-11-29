@@ -169,8 +169,56 @@ void canalMaterialRequestTest(){
     need(originalCombinedCanalMaterialBoundary(labor,*labor.buildingContext->monumentRegistry).empty(),
          "the phase-zero worker scans are not intercepted by the material boundary");
 }
+void canalMasonDispatchTest(){
+    auto state=std::make_unique<OriginalCombinedState>(canalMaterialCity(2,{399,400},true));
+    auto& city=*state;auto& work=*city.canalWork;work.containersBound=true;
+    auto& c=*city.buildingContext;auto& f=city.figures;
+    c.cropBase=10000;c.scenarioFigurePlacementCheck=false;c.freshFigureHeapZero=true;
+    c.statistics.emplace().religionBonusEnabled=false;
+    c.employmentModel.emplace()[235]=27;c.poolHookRoadAccess.emplace();
+    city.postFigureRegistry.resize(4);
+    OriginalBuildingUpdateContext context(OriginalBuildingUpdateScope::AdmittedTicks,true);
+    for(size_t slot=1;slot<=3;++slot){
+        OriginalBuildingFootprint footprint;footprint.slot=slot;footprint.type=slot==3?235:83;
+        footprint.x=int16_t(slot+1);footprint.y=5;
+        OriginalBuildingUpdateInputs input;input.alive=1;input.enabled=1;input.identity=slot;
+        input.model=slot==2?1:0;input.roadX=footprint.x;input.roadY=5;
+        city.buildings.emplace(slot,OriginalCombinedBuilding{{footprint,input,std::nullopt},context});
+        if(slot<=2)(*c.poolHookRoadAccess)[slot]={1,int16_t(footprint.x),5,1,true};
+    }
+    auto& guild=city.buildings.at(3).state.inputs;
+    guild.workers=21;guild.supplierStatus=0;
+    f.buildings->operator[](3).type=235;
+    originalPostFigureRecordProfile0x56A910(work.profile);
+    const auto& parts=*c.monumentRegistry;
+    need(originalCombinedCanalMasonDispatch(city,parts).empty() &&
+        work.waitingParts==std::vector<size_t>{2} && work.travelJobs.empty(),
+        "a fully supplied section waits for guild staffing while its neighbor still needs a stone");
+    f.services->allocationSerial=61;f.services->directions.resize(500000);
+    f.speechCounters.emplace();f.speechCounts.emplace().at(254)=1;
+    f.cellHeads.resize(51984);f.freeSlots={8,9};
+    for(size_t n=0;n<2000;++n)f.figures[n].slot=n;
+    auto& map=f.passability.emplace();map.fullMovementMasks=true;map.spawn.cropBase=*c.cropBase;
+    map.cells.resize(51984);
+    for(unsigned x=2;x<=4;++x)map.cells.at(*c.cropBase+5*228+x)=0xb0c;
+    guild.workers=22;
+    f.buildings->at(1).canalConstruction->materialBalance=400;
+    std::vector<uint32_t> order;
+    const auto error=originalCombinedAfterFigures(city,order);
+    need(error.empty() && work.waitingParts==std::vector<size_t>({2,1}) &&
+        work.travelJobs.size()==1 && work.travelJobs.at(8)==2 && work.assignedJobs.at(2)==8,
+        "the due manager admits one specialist, preserving the order in which sections were supplied");
+    const auto& worker=f.figures.at(8);
+    need(worker.type==82 && worker.alive==1 && worker.action==7 && worker.subtype==0 &&
+        worker.owner==3 && worker.delivery==2 && worker.destinationX==3 && worker.destinationY==5 &&
+        worker.route>0 && f.services->routeOwners.at(worker.route)==8 && guild.primaryFigure==8 &&
+        guild.supplierStatus==1 && f.speechCounters->at(254)==1 && f.freeSlots==std::vector<size_t>{9},
+        "the guild allocates a routed mason, consumes one speech choice and links the worker");
+    need(originalCombinedCanalMasonDispatch(city,parts).empty() && f.freeSlots==std::vector<size_t>{9} &&
+        work.travelJobs.size()==1,"a busy guild cannot dispatch a second mason");
+}
 void combinedAuthored(){
-    marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();
+    marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();canalMasonDispatchTest();
     {OriginalCombinedState city;city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
         city.figures.harvestProductionDelta=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>();
         city.figures.harvestProductionDelta->emplace_back(5,57);
