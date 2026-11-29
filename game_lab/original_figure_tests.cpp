@@ -2873,6 +2873,24 @@ void authored(){
                 const auto retry=originalIronMinerFirstUpdate(arriving,minerRefs,&crowded);
                 need(retry.state&&retry.state->action==6&&retry.state->counter==0&&retry.state->frame==1&&retry.state->direction==8,
                      "a miner arriving at occupied ore resets its wait without advancing the saved frame");}
+            minerContext.buildings->at(9).type=36;
+            for(unsigned n=0;n<0xae;++n)minerArchive.imageIndex[n]=1;
+            const auto quarryWait=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);
+            need(quarryWait.state&&quarryWait.state->counter==5&&quarryWait.state->movementMode==11&&quarryWait.state->hidden==0,
+                 "quarryman waits using its own movement and image group");
+            {
+                auto quarry=minerContext;quarry.activeSide=10;quarry.cropBase=109*229;quarry.terrain.assign(51984,0);
+                quarry.quarryRoadDistance.assign(51984,255);quarry.cellHeads.assign(51984,0);
+                quarry.passability.emplace();quarry.passability->cells.assign(51984,0);quarry.passability->fullMovementMasks=true;
+                quarry.models[42]={};quarry.models[42][8]=8;miner.x=5;miner.y=5;miner.counter=10;
+                const size_t center=*quarry.cropBase+5*228+5;
+                for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx)
+                    quarry.terrain[size_t(int64_t(center)+dy*228+dx)]=0x20000;
+                const auto chosen=originalIronMinerFirstUpdate(miner,minerRefs,&quarry);
+                need(chosen.state&&chosen.state->action==7&&chosen.state->destinationX==5&&chosen.state->destinationY==5&&
+                     chosen.state->home==8&&chosen.state->variant==0,"quarryman binds the first stone-source witness after waiting");
+            }
+            minerContext.buildings->at(9).type=40;
             miner.counter=10;
             need(!originalIronMinerFirstUpdate(miner,minerRefs,&minerContext).state,
                  "iron miner source selection refuses without a complete terrain service");
@@ -3466,9 +3484,19 @@ void authored(){
             const auto restarted=originalFigureFollowRoute(walker,6,0x40,&roadContext);
             need(restarted.state&&restarted.state->direction==2&&restarted.state->progress==0&&restarted.state->routeCursor==1&&
                 restarted.state->subX==1,"query-installed route replaces prior arrival direction at progress20 before first substep");
+            {auto quarryRoad=roadContext;quarryRoad.buildings.emplace();(*quarryRoad.buildings)[9].type=36;
+                auto quarryman=walker;quarryman.type=42;quarryman.owner=9;quarryman.movementMode=11;
+                quarryRoad.figures[quarryman.slot]=quarryman;
+                const auto moved=originalFigureFollowRoute(quarryman,6,0x40,&quarryRoad);
+                need(moved.state&&moved.state->routeCursor==1&&moved.state->subX==1,
+                     "stoneworks owner admits a quarryman's ordinary route segment");}
             roadContext.services->routeOwners.fill(0);roadContext.passability->cells[base+1]=0x10;walker.route=0;
             need(originalFigureGenerateRoute(walker,roadContext)&&walker.route==0&&walker.direction==10,
                 "mode1 refuses plain-land51C shortcuts excluded by its B0C road mask");
+            roadContext.services->routeOwners.fill(0);walker.movementMode=11;walker.route=0;
+            need(originalFigureGenerateRoute(walker,roadContext)&&walker.routeLength==2&&
+                 roadContext.services->directions[500]==2&&roadContext.services->directions[501]==2,
+                 "quarry mode11 uses its B9C fallback when the road flood fails");
             roadContext.passability->cells[base+1]=0x20;walker.movementMode=7;walker.route=0;
             need(originalFigureGenerateRoute(walker,roadContext)&&walker.routeLength==2,
                 "mode7 delegated return flood admits forest20 through the cited12C mask");

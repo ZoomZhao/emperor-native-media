@@ -978,6 +978,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     f.allocationCount+=c.createdFigureRecords.size();f.buildingAllocationCount+=c.createdFigureRecords.size();
     f.farmerTasks=c.farmerTasks;
     for(const auto& e:*c.buildingInputs)f.buildingBurning[e.first]=e.second.burning;
+    if(c.resourceGrowth)f.quarryRoadDistance=c.resourceGrowth->surface.roadDistance;
     if(c.disasters){for(const auto& effect:c.disasters->figureEffects){auto& record=f.figures.at(effect.slot);
             record.effectAnimation=effect.animation;c.figures->at(effect.slot)=record;}
         f.visualEffectCount=c.disasters->visualEffectCount;city.process.windDirection=c.disasters->windDirection;

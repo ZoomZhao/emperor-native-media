@@ -1345,6 +1345,14 @@ inline std::optional<bool> originalBuildingIronSourceReachable(const OriginalBui
         *c.activeSide,*c.cropBase,*c.figureCellHeads,get,x,y);
     if(!found)return std::nullopt;return true;
 }
+// 4AF0D0 restores the caller's coordinates after its stone-source query.
+inline std::optional<bool> originalBuildingStoneSourceReachable(const OriginalBuildingUpdateContext& c,int16_t x,int16_t y){
+    if(!c.terrain||!c.movement||!c.resourceGrowth||!c.cropBase||!c.activeSide||!c.figures||!c.figureCellHeads)return std::nullopt;
+    const auto get=[&](size_t slot)->const OriginalFigure*{return slot<c.figures->size()?&c.figures->at(slot):nullptr;};
+    const auto found=originalFigureStoneSource(*c.terrain,*c.movement,c.resourceGrowth->surface.roadDistance,
+        *c.activeSide,*c.cropBase,*c.figureCellHeads,get,x,y);
+    if(!found)return std::nullopt;return true;
+}
 //Per-type+20 targets are individually cited in SAV.md. Guarded service/Hunter
 //allocation executes;unported positive dispatch retains the named refusal.
 inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,bool stationCargoDeniedHypothesis=false){
@@ -1418,7 +1426,19 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             if(!s.production || !i.hookIndustry || s.production->secondaryStock!=0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
             const auto active=i.hookIndustry->at(0x5c-4);
             const int limit=percent>=25?1:0;
-            if(active>5 || int(active)<limit)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+            if(active>5)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+            if(int(active)<limit){
+                if(!c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
+                const auto& road=c.poolHookRoadAccess->at(s.building.slot);
+                if(originalBuildingStoneSourceReachable(c,road.x,road.y)!=true)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+                const unsigned old=i.spawnAux;i.spawnCounter=1;++i.spawnAux;
+                if(old<=unsigned((1600/percent)/8))return OriginalBuildingUpdateBlocker::None;
+                const auto slot=originalBuildingAllocateService(c,42,i.faction,road.x,road.y,0);
+                if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
+                if(*slot){auto& f=c.figures->at(*slot);f.action=6;f.owner=int16_t(s.building.slot);
+                    f.counter=int16_t(originalFigureRandomNext(*c.figureServices)&31);++i.hookIndustry->at(0x5c-4);}
+                return OriginalBuildingUpdateBlocker::None;
+            }
             // With no capacity, 5575F2 leaves before the stone-source query.
             // 557C55 resets +36 then increments it; +37 increments on empty stock.
             i.spawnCounter=1;++i.spawnAux;
