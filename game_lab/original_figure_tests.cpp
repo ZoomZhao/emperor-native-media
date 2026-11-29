@@ -2630,10 +2630,11 @@ void authored(){
             "empty supplier search carries cache bits and allocator stale-owner cleanup despite no destination");
         {auto ironSearch=context;ironSearch.goods->storageSearch->fill(0);ironSearch.goods->industrySearch->fill(0);
             auto& iron=ironSearch.buildings->operator[](30);iron.type=40;iron.alive=1;iron.destinationEnabled=1;
-            auto output=carrier;output.subtype=11;output.delivery=0;
+            auto& quarry=ironSearch.buildings->operator[](31);quarry.type=36;quarry.alive=1;quarry.destinationEnabled=1;
+            auto output=carrier;output.subtype=15;output.delivery=0;
             need(originalFigureGoodsSupplier(output,ironSearch)==size_t(0),
-                 "ironworks is skipped during iron output searches because both input virtuals return zero");
-            iron.type=41;ironSearch.goods->industrySearch->at(11)=0;
+                 "finished iron skips both the ironworks and quarry when looking for an industry that consumes it");
+            iron.type=41;ironSearch.goods->industrySearch->at(15)=0;
             need(!originalFigureGoodsSupplier(output,ironSearch),
                  "an unbound neighboring industry type remains guarded");}
         auto absent=context;absent.goods->storageSearch.reset();

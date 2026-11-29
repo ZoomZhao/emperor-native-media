@@ -1659,7 +1659,9 @@ inline std::optional<size_t> originalFigureGoodsSupplier(OriginalFigure& f,Origi
         auto& industry=goods.industrySearch->at(resource);if(industry!=1){industry=1;size_t best=0;int64_t bestScore=0;
             for(const auto& e:*context.buildings){const auto& b=e.second;
                 if(b.type>=0x21&&b.type<=0x2e&&b.alive==1&&b.destinationEnabled){
-                    if(b.type!=0x21&&b.type!=0x23&&b.type!=0x28&&b.type!=0x2b)return std::nullopt;
+                    // At 7B75E0 the quarry's two input-resource virtuals
+                    // (+264/+268) both use 4FA3F0 and return zero.
+                    if(b.type!=0x21&&b.type!=0x23&&b.type!=0x24&&b.type!=0x28&&b.type!=0x2b)return std::nullopt;
                     if(b.type==0x2b&&resource==18){
                         const auto required=context.buildingEmployment.find(b.type);if(required==context.buildingEmployment.end()||!context.crops)return std::nullopt;
                         if(b.outputResource>=context.crops->unavailable.size())return std::nullopt;
