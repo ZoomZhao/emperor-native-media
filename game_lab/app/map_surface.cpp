@@ -686,12 +686,14 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(!components||components->size()!=1||components->front().binding.physicalId<201)return false;
         const auto& binding=components->front().binding;
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
-        if(!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side)||
+        if(!c.terrain)return false;
+        const auto weight=originalPlayerPlacementWeight(*c.terrain,size_t(at),side,c.buildingModels->at(type)[12]);
+        if(!weight||!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side)||
            !originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
         OriginalBuildingUpdateInputs i;originalPlayerBuildingIdentity(i,slot,serial);i.alive=3;i.faction=1;i.enabled=1;
         i.random=i.fireDirection=c.terrainRandom->at(at)&127;i.direction=c.terrainRandom->at(at)&6;
         i.modelDesirability=0;i.modelDesirabilityBonus=0;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
-        i.sentimentFoodDelay=0;i.sentimentBuildingWeight=1;i.hookIndustry.emplace(); // 4B25D9 writes common+A0
+        i.sentimentFoodDelay=0;i.sentimentBuildingWeight=*weight;i.hookIndustry.emplace();
         // HYPOTHESIS(inspector-fresh-hook-enabled): the new inspector data's
         // +69 byte is initialized to one by the factory.
         i.hookIndustry->at(0x69-4)=1;
