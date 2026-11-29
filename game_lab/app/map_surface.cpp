@@ -628,10 +628,11 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
 }
 bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlayerBuilding(124,x,y);}
 bool AppMapSurface::placeIronworks(uint16_t x,uint16_t y){return placePlayerBuilding(40,x,y);}
+bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
 bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
     try {
-        if(type!=124&&type!=40)return false;
-        const unsigned side=type==40?3:2;
+        if(type!=124&&type!=40&&type!=54)return false;
+        const unsigned side=type==124?2:3;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -679,19 +680,29 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         const auto adjacent=originalBuildingHouseRoadAccess(f,roads,false);
         if(!road||!adjacent)return false;
         if(type==124)f.wellImageInputs=OriginalWellImageInputs{0,0};
+        if(type==54)f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(8,{0,0,400});
         // HYPOTHESIS(player-building-animation-zero): the created footprint's
         // fresh draw-corner animation byte starts at zero.
         f.animationInputs=OriginalBuildingAnimationInputs{0,0,0,uint8_t(0),uint8_t(0),uint16_t(slot)};
         const auto components=bindOriginalBuildingComponents(f,"DATA/China_General.sg3",candidate->general);
-        if(!components||components->size()!=1||components->front().binding.physicalId<201)return false;
+        if(!components||components->size()!=(type==54?9u:1u)||components->front().binding.physicalId<201)return false;
         const auto& binding=components->front().binding;
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
         if(!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side)||
            !originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
+        if(type==54)for(const auto& component:*components){
+            if(component.side!=1||component.binding.physicalId<201)return false;
+            const size_t cell=size_t(at)+component.x+228*component.y;
+            auto& ground=c.resourceGrowth->surface;
+            ground.image[cell]=(component.binding.tileset<<14)|(component.binding.physicalId-201);
+            ground.draw[cell]|=0x40;ground.subTile[cell]=0; // 5D6B14/5D6095
+        }
         OriginalBuildingUpdateInputs i;originalPlayerBuildingIdentity(i,slot,serial);i.alive=3;i.faction=1;i.enabled=1;
         i.random=i.fireDirection=c.terrainRandom->at(at)&127;i.direction=c.terrainRandom->at(at)&6;
         i.modelDesirability=0;i.modelDesirabilityBonus=0;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
-        i.sentimentFoodDelay=0;i.sentimentBuildingWeight=1;i.hookIndustry.emplace(); // 4B25D9 writes common+A0
+        // HYPOTHESIS(warehouse-initial-weight): the observed pending
+        // warehouse retains -1; other player buildings use 4B25D9's 1.
+        i.sentimentFoodDelay=0;i.sentimentBuildingWeight=type==54?-1:1;i.hookIndustry.emplace();
         // HYPOTHESIS(inspector-fresh-hook-enabled): the new inspector data's
         // +69 byte is initialized to one by the factory.
         i.hookIndustry->at(0x69-4)=1;
@@ -699,6 +710,39 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // resource15 is initialized at construction, before the next pass.
         // Its data1 payload is shared with the industrial production view.
         if(type==40)i.output=15;
+        std::optional<size_t> storagePolicy;
+        if(type==54){
+            if(!c.goodsRecords||!city.figures.goods||!c.empireProduction||!c.trade||!c.unavailableResources||
+               !c.warehouseFoodFlags||!c.warehouseResourceFlags||
+               !city.scenarioMessages||city.scenarioMessages->count>city.scenarioMessages->records.size()||
+               c.goodsRecords->size()!=city.figures.goods->policies.size())return false;
+            // 5DC790 consults type-26 resource events. Cash events use a
+            // distinct selector and do not affect this guard.
+            for(size_t n=0;n<city.scenarioMessages->count;++n){const auto& event=city.scenarioMessages->records[n];
+                const int resource=detail::i16(event.data()+4);
+                if(event[2]==26&&resource>=1&&resource<=28)return false;}
+            auto& records=*c.goodsRecords;auto& policies=city.figures.goods->policies;
+            for(size_t n=1;n<records.size();++n)if(!records[n].alive){storagePolicy=n;break;}
+            if(!storagePolicy)return false; // 506610 can append; that path is unbound.
+            OriginalFigureStoragePolicy policy;
+            // HYPOTHESIS(warehouse-policy-resource-availability): 5DC860's
+            // resource classification is represented by this city's local
+            // production and saved partner buy/sell access. Food remains
+            // accepted through 5DB4C0. Event-dependent classifications are
+            // not yet bound; see the pending creation trace.
+            for(unsigned r=0;r<=28;++r){
+                bool accessible=c.empireProduction->at(r)||c.unavailableResources->at(r)!=0;
+                for(const auto& partner:c.trade->partners)accessible|=partner.access.buy[r]||partner.access.sell[r];
+                // Admit only already-settled classification flags, so the
+                // 5DC860 refresh would not need to publish new city flags.
+                if(r>=1&&r<=27&&c.warehouseResourceFlags->at(r)!=uint8_t(accessible))return false;
+                if(r>=1&&r<=9&&c.warehouseFoodFlags->at(r)!=uint8_t(accessible))return false;
+                policy.accept[r]=uint8_t(r<=9||r==28||!accessible);
+                policy.trade[r]=9;policy.limit[r]=int16_t(8*400);
+            }
+            records[*storagePolicy]={int16_t(slot),1,policy.accept};policies[*storagePolicy]=policy;
+            c.goods=city.figures.goods;
+        }
         std::optional<OriginalBuildingProductionInputs> production;
         if(type==40){production.emplace();production->enabled=1;production->industry=*i.hookIndustry;}
         OriginalBuildingUpdateContext local(OriginalBuildingUpdateScope::AdmittedTicks,true);
@@ -711,6 +755,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(production)c.productionInputs->emplace(slot,*production);
         OriginalFigureBuildingLink link;link.type=type;link.alive=3;link.x=x;link.y=y;link.cell=uint32_t(at);link.size=uint8_t(side);
         link.outputResource=i.output;
+        if(type==54){link.storage=f.imageInputs->compartments;link.storagePolicy=storagePolicy;}
         link.destinationEnabled=1;link.laborDisabled=0;link.roamDirection=i.direction;
         city.figures.buildings->emplace(slot,link);city.figures.buildingBurning[slot]=0;
         c.buildingLinks=city.figures.buildings;city.postFigureRegistry[slot].type0x14=int16_t(type);
@@ -719,18 +764,20 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         *c.disasters->buildingSerial=serial+1;*c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(slot));
         c.poolRoadAccess->emplace(slot,*road);c.poolRoadReachable->emplace(slot,road->distance!=0);
         c.poolRoadSelected->emplace(slot,adjacent->selected);c.poolHookRoadAccess->emplace(slot,*adjacent);
+        if(type==54){if(!c.storageRoadStatus)return false;c.storageRoadStatus->emplace(slot,adjacent->selected?1:0);}
         candidate->buildings.slotTypes[slot]=type;candidate->buildings.footprints.push_back(f);
         ++candidate->buildings.liveTypeCounts[type];++candidate->buildings.liveSizedRecords;
         OriginalBuildingPlacement placed{f,binding,x,y,*components};
         candidate->seed.placed.push_back(placed);scene.placed.push_back(placed);
         ++candidate->seed.liveRecords;++scene.liveRecords;
         for(unsigned dy=0;dy<side;++dy)for(unsigned dx=0;dx<side;++dx){const size_t cell=at+dx+228*dy;
-            c.irrigation->image[cell]=image;c.irrigation->subTile[cell]=c.resourceGrowth->surface.subTile[cell];
+            const uint32_t cellImage=c.resourceGrowth->surface.image[cell];
+            c.irrigation->image[cell]=cellImage;c.irrigation->subTile[cell]=c.resourceGrowth->surface.subTile[cell];
             c.irrigation->owners[cell]=uint16_t(slot);
             c.movement->cells[cell]=0x4000;city.figures.terrain[cell]=c.terrain->at(cell);
             city.figures.buildingOwners[cell]=uint16_t(slot);
             candidate->seed.surface.terrain[cell]=scene.surface.terrain[cell]=c.terrain->at(cell);
-            candidate->seed.surface.image[cell]=scene.surface.image[cell]=image;
+            candidate->seed.surface.image[cell]=scene.surface.image[cell]=cellImage;
             candidate->seed.surface.subTile[cell]=scene.surface.subTile[cell]=c.resourceGrowth->surface.subTile[cell];
             candidate->seed.surface.draw[cell]=scene.surface.draw[cell]=c.resourceGrowth->surface.draw[cell];
             if(cell<candidate->seed.buildingOccupancy.size())candidate->seed.buildingOccupancy[cell]=1;
