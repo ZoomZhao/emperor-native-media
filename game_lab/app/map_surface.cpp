@@ -629,10 +629,11 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
 bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlayerBuilding(124,x,y);}
 bool AppMapSurface::placeIronworks(uint16_t x,uint16_t y){return placePlayerBuilding(40,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
+bool AppMapSurface::placeHouse(uint16_t x,uint16_t y){return placePlayerBuilding(2,x,y);}
 bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
     try {
-        if(type!=124&&type!=40&&type!=54)return false;
-        const unsigned side=type==124?2:3;
+        if(type!=2&&type!=124&&type!=40&&type!=54)return false;
+        const unsigned side=(type==2||type==124)?2:3;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -676,9 +677,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         OriginalBuildingRoadInputs roads;roads.cropBase=*c.cropBase;roads.terrain=*city.rebuiltMovementTerrain;
         roads.owners=*c.terrainOwners;roads.distance=*distance;roads.networks=c.roadNetworks;roads.rankedNetworks=*ranks;
         roads.ownerTypes=candidate->buildings.slotTypes;roads.savedRuinRoadIdentity=city.process.savedRuinRoadIdentity==true;
-        const auto road=originalBuildingRoadAccess(f,roads);
+        const auto road=type==2?originalBuildingHouseRoadAccess(f,roads,false):originalBuildingRoadAccess(f,roads);
         const auto adjacent=originalBuildingHouseRoadAccess(f,roads,false);
         if(!road||!adjacent)return false;
+        if(type==2)f.imageInputs->savedView=0;
         if(type==124)f.wellImageInputs=OriginalWellImageInputs{0,0};
         if(type==54)f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(8,{0,0,400});
         // HYPOTHESIS(player-building-animation-zero): the created footprint's
@@ -702,10 +704,17 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         OriginalBuildingUpdateInputs i;originalPlayerBuildingIdentity(i,slot,serial);i.alive=3;i.faction=1;i.enabled=1;
         i.random=i.fireDirection=c.terrainRandom->at(at)&127;i.direction=c.terrainRandom->at(at)&6;
         i.modelDesirability=0;i.modelDesirabilityBonus=0;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
-        i.sentimentFoodDelay=0;i.sentimentBuildingWeight=*weight;i.hookIndustry.emplace();
-        // HYPOTHESIS(inspector-fresh-hook-enabled): the new inspector data's
-        // +69 byte is initialized to one by the factory.
-        i.hookIndustry->at(0x69-4)=1;
+        i.sentimentFoodDelay=0;i.sentimentBuildingWeight=*weight;
+        if(type==2){
+            // HYPOTHESIS(new-house-watch-risk): six freshly built Qin houses
+            // carry 10; the queued create probe will isolate the first write.
+            i.house.emplace();i.houseInUse=1;i.watchRisk=10;
+        }else{
+            i.hookIndustry.emplace();
+            // HYPOTHESIS(inspector-fresh-hook-enabled): the new inspector data's
+            // +69 byte is initialized to one by the factory.
+            i.hookIndustry->at(0x69-4)=1;
+        }
         // HYPOTHESIS(ironworks-initial-output): the post-creation record's
         // resource15 is initialized at construction, before the next pass.
         // Its data1 payload is shared with the industrial production view.
@@ -750,12 +759,24 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         local.requiredWorkers=c.employmentModel->at(type);
         if(c.unavailableResources)local.unavailable=c.unavailableResources->at(i.output);
         if(production&&!c.productionInputs)return false;
-        city.buildings.emplace(slot,OriginalCombinedBuilding{{f,i,production},local});
+        if(type==2&&(!c.houses||!c.houseModelCapacity||!c.houseModelCapacity->count(0)))return false;
+        OriginalBuildingUpdateState created{f,i,production};
+        if(type==2){created.roadFailureCount=0;created.houseCapacity=OriginalBuildingHouseCapacityInputs{2,0,0,0,0,0,0};
+            c.houses->emplace(slot,*created.houseCapacity);}
+        city.buildings.emplace(slot,OriginalCombinedBuilding{created,local});
         c.buildings->emplace(slot,f);c.buildingInputs->emplace(slot,i);
         if(production)c.productionInputs->emplace(slot,*production);
         OriginalFigureBuildingLink link;link.type=type;link.alive=3;link.x=x;link.y=y;link.cell=uint32_t(at);link.size=uint8_t(side);
         if(type==40)link.delegatedCount=0;
         link.outputResource=i.output;
+        if(type==2){
+            link.accepting=1;link.watchRisk=i.watchRisk;
+            link.houseGoods=std::array<int16_t,12>{};link.foodQuality=0;
+            link.religion=std::array<uint8_t,4>{};link.entertainment=std::array<uint8_t,3>{};
+            link.herbalist=0;link.waterService=std::array<uint8_t,2>{};
+            city.figures.workerRoadExits[slot]=adjacent->selected?
+                std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt;
+        }
         if(type==54){link.storage=f.imageInputs->compartments;link.storagePolicy=storagePolicy;}
         link.destinationEnabled=1;link.laborDisabled=0;link.roamDirection=i.direction;
         city.figures.buildings->emplace(slot,link);city.figures.buildingBurning[slot]=0;
