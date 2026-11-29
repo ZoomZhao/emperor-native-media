@@ -4101,6 +4101,43 @@ inline bool originalBuildingSynchronizePool(OriginalBuildingUpdateContext& c){
     if(c.figureServices&&c.figureServices->population&&c.populationTotal&&c.populationPeak){c.figureServices->population->total=*c.populationTotal;c.figureServices->population->peak=*c.populationPeak;}
     return true;
 }
+// 590E00 -> 4AE120 -> 517E90, ordinary housing (second argument zero).
+// HYPOTHESIS(annual-death-house-order): the live registry is reconstructed
+// in slot order. Compare its indices and the saved death cursor after reuse.
+inline bool originalBuildingAnnualPopulationLoss(OriginalBuildingUpdateContext& c){
+    auto& labor=*c.labor;
+    const int rate=labor.health>30?1:labor.health>20?2:labor.health>10?3:5;
+    const int requested=originalBuildingPercent(*c.populationTotal,rate);
+    if(requested<=0)return true;
+    if(!c.houses||!c.houseModelCapacity)return false;
+    std::vector<size_t> registry;
+    for(const auto& entry:*c.houses)registry.push_back(entry.first);
+    if(registry.empty())return true;
+    if(registry.size()==1)return false; // 517EFA wraps to index one.
+    size_t cursor=size_t(std::clamp(int(labor.deathCursor),0,int(registry.size())-1));
+    int removed=0;
+    size_t skipped=0;
+    while(removed<requested&&skipped<registry.size()){
+        if(++cursor==registry.size())cursor=1;
+        const auto slot=registry[cursor];
+        const auto record=c.buildings->find(slot);
+        const auto inputs=c.buildingInputs->find(slot);
+        if(record==c.buildings->end()||inputs==c.buildingInputs->end())return false;
+        auto& house=inputs->second;
+        ++skipped;
+        if((house.alive!=1&&house.alive!=3)||!house.houseInUse||house.residents<=0||
+           record->second.type<2||record->second.type>10)continue;
+        const auto model=c.houseModelCapacity->find(house.model);
+        if(model==c.houseModelCapacity->end())return false;
+        labor.deathCursor=int16_t(cursor);
+        --house.residents;
+        house.free=originalBuildingSignedWord(uint16_t(model->second-house.residents));
+        ++removed;
+        skipped=0;
+    }
+    *c.populationTotal=std::max(0,originalBuildingSub32(*c.populationTotal,removed));
+    return true;
+}
 inline OriginalBuildingUpdateBlocker originalBuildingCityLaborStep(OriginalBuildingUpdateContext& c){
     if(!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.figures||!c.cityEmployment||!c.formations||!c.figureModels||!c.figureStationary||!c.labor->populationNotices)
         return OriginalBuildingUpdateBlocker::CityLabor;
@@ -4138,7 +4175,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCityLaborStep(OriginalBuild
                 l.growthCursor=int32_t(position);h.residents=originalBuildingSignedWord(uint16_t(int(h.residents)+amount));
                 h.free=originalBuildingSignedWord(uint16_t(model->second-int(h.residents)));left-=amount;added+=amount;}
             *c.populationTotal=std::max(0,originalBuildingAdd32(*c.populationTotal,added));
-        }else if(l.health>0&&l.health<=40)return OriginalBuildingUpdateBlocker::CityLabor;
+        }else if(l.health>0&&l.health<=40&&!originalBuildingAnnualPopulationLoss(c))return OriginalBuildingUpdateBlocker::CityLabor;
         l.populationSum=originalBuildingAdd32(l.populationSum,*c.populationTotal);l.sampleCount=originalBuildingAdd32(l.sampleCount,1);
         if(!l.sampleCount||(l.populationSum==INT32_MIN&&l.sampleCount==-1))return OriginalBuildingUpdateBlocker::CityLabor;
         l.statisticsPending=0;l.averagePopulation=l.populationSum/l.sampleCount;

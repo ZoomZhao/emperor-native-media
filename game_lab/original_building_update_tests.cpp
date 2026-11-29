@@ -836,6 +836,23 @@ void authored(){
     need(grown.state&&grown.state->inputs.residents==12&&grown.state->inputs.free==10&&grown.context->populationTotal==102&&grown.context->labor->growthCursor==1&&grown.context->labor->statisticsPending==0&&grown.context->labor->averagePopulation==58,"pending population statistics grows index 1 of the zero-based house registry before sample average");
     growing.labor->growthCursor=99;auto growthWrapped=originalBuildingStateAfterUpdates(migrantHouse,growing,1);
     need(growthWrapped.state&&growthWrapped.state->inputs.residents==12&&growthWrapped.context->buildingInputs->at(6).residents==10&&growthWrapped.context->labor->growthCursor==1,"growth clamps the cursor and wraps to index 1 without visiting index 0");
+    {
+        auto loss=std::make_unique<OriginalBuildingUpdateContext>(growing);
+        loss->labor->health=23;loss->labor->deathCursor=9;
+        loss->houses.emplace();loss->houses->emplace(6,OriginalBuildingHouseCapacityInputs{});
+        loss->houses->emplace(7,OriginalBuildingHouseCapacityInputs{});
+        auto occupied=migrantHouse;occupied.inputs.houseInUse=1;
+        loss->buildingInputs->at(7).houseInUse=1;
+        auto annual=originalBuildingStateAfterUpdates(occupied,*loss,1);
+        need(annual.state&&annual.state->inputs.residents==8&&annual.state->inputs.free==14&&
+            annual.context->populationTotal==98&&annual.context->labor->averagePopulation==56&&
+            annual.context->labor->deathCursor==1&&annual.context->labor->statisticsPending==0&&
+            annual.context->buildingInputs->at(6).residents==10,
+            "health 23 removes two percent through the wrapped housing cursor before the annual sample");
+        loss->buildingInputs->at(7).houseInUse=0;loss->labor->deathCursor=0;
+        need(originalBuildingAnnualPopulationLoss(*loss)&&*loss->populationTotal==100&&
+            loss->labor->deathCursor==0,"a full scan without an accepting home leaves the population unchanged");
+    }
     auto heap_broken=std::make_unique<OriginalBuildingUpdateContext>(lc); auto& broken=*heap_broken;broken.figureSpeechCounters.reset();auto absent=originalBuildingStateAfterUpdates(migrantHouse,broken,1);
     need(!absent.state&&!absent.context&&lc.freeFigureSlots==std::vector<size_t>({19,3})&&lc.figureServices->allocationSerial==37,"missing speech provenance refuses migration without consuming caller queue or RNG");
     auto heap_storage=std::make_unique<OriginalBuildingUpdateContext>(ac); auto& storage=*heap_storage;storage.goodsRecords=std::vector<OriginalBuildingGoodsRecord>(2);storage.goodsRecords->at(1).alive=1;storage.goodsRecords->at(1).owner=8;
