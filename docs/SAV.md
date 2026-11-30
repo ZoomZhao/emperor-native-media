@@ -1420,6 +1420,18 @@ monthly-service algorithms, health weights, quality recipes or undecoded FSA
 semantics. C1 isolation, old modes, fixed Apps and the warehouse repair remain.
 
 
+### Replacement fixtures for missing historical saves
+
+The fixture generator reads three saves from the standard `Save/zoom` corpus and copies the model, text and graphics files needed by the native tests. Give it a new output directory outside the owned data root. Its `fixture-manifest.json` identifies the templates and records each generated file's field changes and SHA-256.
+
+```sh
+EMPEROR_GAMEDATA_ROOT=/absolute/owned/GameData python3 scripts/make_replacement_saves.py /absolute/new/fixture-root
+EMPEROR_GAMEDATA_ROOT=/absolute/new/fixture-root make native-population-test native-city-context-test original-evidence-test
+EMPEROR_GAMEDATA_ROOT=/absolute/new/fixture-root make native-population-test-undefined native-city-context-test-undefined original-evidence-test-undefined
+```
+
+The empty-city fixture provides funds and a nine-cell entry road. The tests build their own connecting roads, housing and well, then exercise immigration and employment. The three default export candidates cover an empty city and two inhabited cities with mills, markets and food shops. In the inhabited fixtures, an authored population-goal list preserves the archive ID count used by subsequent building and figure records. An additional 16 snapshots cover all month parts at phase 50. Another 32 exercise four amounts in each of eight mill bays. To export a matrix case, pass its manifest path to `scripts/original_evidence.py --source` with the generated root in the environment. These are independent field-reading examples. Original gameplay comparisons still require original captures.
+
 ## Evidence route and capture path contract (2026-10-28)
 
 The evidence-only `original_evidence_route.hpp` corrects an observational
