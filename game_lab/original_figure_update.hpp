@@ -1176,6 +1176,11 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                     // owner slot became an alive-3 ruin still invokes the
                     // zero-return callback and applies the same signed cap.
                     !(f.type==19&&owner->second.type==161&&owner->second.alive==3)&&
+                    // HYPOTHESIS(player-fishing-quay-owner-service): the
+                    // Fishing Quay (0x7C0C68) shares the 51C9A0 industry
+                    // base whose +28/+2C pair is the ordinary 429DF0/42A210,
+                    // so its fish cart crosses segments like 36/40 carts.
+                    !(f.type==19&&owner->second.type==31)&&
                     !(f.type==19&&f.subtype==20&&owner->second.type==54&&(f.action==19||f.action==13))))
                     return {OriginalFigureUpdateStatus::SegmentService,{}};
                 if(owner->second.serviceCount>300)owner->second.serviceCount=300;}
@@ -3506,6 +3511,123 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureMa
     if(!candidates.empty()){const auto found=search();if(found)return found;}
     return std::optional<std::pair<int16_t,int16_t>>{};
 }
+// 0x4000004 water cells are the raft's only sailing surface: 0x4BA9E0 picks
+// the berth at the quay's footprint edge and 0x4BAB00 the live fish targets.
+inline bool originalRaftWaterCell(const std::vector<uint32_t>& terrain,uint32_t cell){
+    return cell<terrain.size()&&(terrain[cell]&0x4000004u)&&!(terrain[cell]&8u);
+}
+// HYPOTHESIS(player-fishing-quay-water-route): 0x4E47A0's water step is not
+// fully traced, so the port joins berth and fish spot with the same
+// 0x4000004 lake cells the berth search uses. Returns cells after `from`.
+inline std::vector<uint32_t> originalRaftWaterPath(const std::vector<uint32_t>& terrain,
+    uint32_t from,uint32_t to){
+    std::vector<uint32_t> path;
+    if(terrain.size()!=51984||from>=51984||to>=51984)return path;
+    if(!originalRaftWaterCell(terrain,from)||!originalRaftWaterCell(terrain,to))return path;
+    std::vector<int> previous(51984,-2);std::vector<size_t> queue{from};previous[from]=-1;
+    constexpr int offsets[]={-228,1,228,-1};
+    for(size_t at=0;at<queue.size()&&previous[to]==-2;++at)
+        for(int delta:offsets){const int64_t next=int64_t(queue[at])+delta;
+            if(next<0||next>=51984||previous[size_t(next)]!=-2||
+               !originalRaftWaterCell(terrain,uint32_t(next)))continue;
+            previous[size_t(next)]=int(queue[at]);queue.push_back(size_t(next));}
+    if(previous[to]==-2)return path;
+    for(int cell=int(to);cell>=0&&cell!=int(from);cell=previous[size_t(cell)])path.push_back(uint32_t(cell));
+    std::reverse(path.begin(),path.end());return path;
+}
+// 0x4CFBC0: the Fishing Quay's raft figure.
+// Proven: action6 waits 51 ticks (`cmp word [esi+3e],0x33`) then picks the
+// next 0x4BAB00 fish target and enters action7; action8's 0x4CFEEE tiers are
+// 408/816/1224/1632/2040 ticks for staffing100/75/50/25/1%, and completion
+// writes owner word +0x40=100 (0x4CFEEC) before returning to action6.
+// HYPOTHESIS(player-fishing-quay-raft): the voyage itself runs one 0x4000004
+// water cell per update and the return leg is action9 rather than the
+// untraced 0x4CFB70 return route.
+inline OriginalFigureFirstUpdate originalRaftFirstUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,
+    uint32_t terrainFlags=0){
+    (void)terrainFlags;
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4cfbc0;out.status=OriginalFigureUpdateStatus::GoodsSearch;
+    if(!context||!context->buildings||!context->figures.count(saved.slot)||!context->cropBase||
+       context->terrain.size()!=51984||context->cellHeads.size()!=51984)return out;
+    const auto owner=context->buildings->find(size_t(saved.owner));
+    if(owner==context->buildings->end()||owner->second.type!=31)return out;
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+    f.movementMode=3;f.hidden=0;
+    if(owner->second.alive!=1){f.alive=2;out.state=f;out.status=OriginalFigureUpdateStatus::Computed;return out;}
+    const auto* ownerLink=&owner->second;
+    if(saved.action!=6&&saved.action!=7&&saved.action!=8&&saved.action!=9){
+        if(saved.action==4||saved.action==5)return out;
+        f.action=6;f.counter=10;
+    }
+    const auto cellAt=[&](int x,int y)->uint32_t{return uint32_t(int64_t(*context->cropBase)+x+228LL*y);};
+    const auto stepTo=[&](uint32_t next)->bool{
+        const int nx=int((next-*context->cropBase)%228),ny=int((next-*context->cropBase)/228);
+        f.priorX=f.x;f.priorY=f.y;f.priorCell=f.cell;
+        f.x=int16_t(nx);f.y=int16_t(ny);
+        const int dx=nx-int(f.priorX),dy=ny-int(f.priorY);
+        constexpr int vx[]={0,1,1,1,0,-1,-1,-1},vy[]={-1,-1,0,1,1,1,0,-1};
+        for(unsigned n=0;n<8;++n)if(vx[n]==dx&&vy[n]==dy){f.previousDirection=f.direction;f.direction=uint8_t(n);break;}
+        return originalFigureRelink(f,next,local);};
+    const auto water=[&](uint32_t cell){return originalRaftWaterCell(context->terrain,cell);};
+    if(f.action==6){ // 0x4CFDA1: 51-tick wait, then the next fish target.
+        f.counter=originalFigureWord(int(f.counter)+1);
+        if(f.counter>=51){
+            f.counter=0;f.frame=0;
+            const auto home=cellAt(f.homeX,f.homeY);
+            uint32_t best=51984;size_t bestLength=SIZE_MAX;
+            for(const auto& spot:context->figures){
+                const auto& other=spot.second;
+                if(other.alive!=1||other.type!=1||other.effectKind!=13)continue;
+                const auto target=uint32_t(other.cell);
+                if(!water(target))continue;
+                const auto path=originalRaftWaterPath(context->terrain,home,target);
+                if(path.empty()||path.size()>=bestLength)continue;
+                best=target;bestLength=path.size();
+            }
+            // No 0x4BAB00 target this cycle: stay berthed and try again.
+            if(best>=51984)f.counter=0;
+            else{
+            f.action=7;f.destinationX=int16_t((best-*context->cropBase)%228);f.destinationY=int16_t((best-*context->cropBase)/228);
+            }
+        }
+    }else if(f.action==7||f.action==9){
+        const auto destination=cellAt(f.action==7?f.destinationX:f.homeX,f.action==7?f.destinationY:f.homeY);
+        const auto here=cellAt(f.x,f.y);
+        if(!water(here)||!water(destination))return out;
+        if(here==destination){
+            if(f.action==7){f.action=8;f.counter=0;}
+            else {f.action=6;f.counter=0;f.destinationX=f.homeX;f.destinationY=f.homeY;}
+        }else{
+            const auto path=originalRaftWaterPath(context->terrain,here,destination);
+            if(path.empty())return out;
+            if(!stepTo(path.front()))return out;
+        }
+    }else if(f.action==8){ // 0x4CFEEE: staff-tiered harvest.
+        const auto required=context->buildingEmployment.find(31);
+        if(required==context->buildingEmployment.end()||required->second<=0)return out;
+        const int percent=int(ownerLink->workers)*100/int(required->second);
+        const int threshold=percent>=100?408:percent>=75?816:percent>=50?1224:percent>=25?1632:2040;
+        f.counter=originalFigureWord(int(f.counter)+1);
+        if(f.counter>=threshold){
+            auto& building=local.buildings->at(size_t(f.owner));
+            building.raftLoad=int16_t(100); // 0x4CFEEC owner+0x40=100
+            // 0x4CFB70 picks the return route home, so the berth is the
+            // target as soon as the load word is written.
+            f.action=9;f.counter=0;f.frame=0;
+            f.destinationX=f.homeX;f.destinationY=f.homeY;
+        }
+    }
+    auto draw=f;
+    const uint32_t code=f.action==8?0x4ca9:(f.action==5||f.action==6||f.action==10?0x4caa:0x4ca8);
+    const bool advance=f.action==7||f.action==9;
+    if(f.action==6)draw.frame=0;
+    if(!originalFigureWriteWalkingImage(draw,code,archives,context->view,advance,false,true)){
+        out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    f.image=draw.image;if(advance)f.frame=draw.frame;
+    originalFigurePublishWrites(out,f,*context,local);
+    return out;
+}
 inline OriginalFigureFirstUpdate originalWoodcutterFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0,
     uint8_t* treeAvailability=nullptr){
@@ -5326,6 +5448,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 11:return originalWorkerFirstUpdate(saved,archives,context,terrainFlags);
     case 40:return originalHunterFirstUpdate(saved,archives,context,terrainFlags);
     case 41:return originalWoodcutterFirstUpdate(saved,archives,context,terrainFlags,treeAvailability);
+    case 49:return originalRaftFirstUpdate(saved,archives,context,terrainFlags);
     case 42:return originalIronMinerFirstUpdate(saved,archives,context,terrainFlags);
     case 54:return originalProjectileFirstUpdate(saved,archives,context);
     case 26:return originalSupplierFirstUpdate(saved,archives,context,terrainFlags);

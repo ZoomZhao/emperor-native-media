@@ -4993,6 +4993,10 @@ void authored(){
             auto timber=outbound;timber.subtype=10;
             need(originalFigureFollowRoute(timber,6,0xc0,&woodRoad).state.has_value()&&woodRoad.buildings->at(7).serviceCount==300,
                  "timber cart caps its logging shed service count before advancing");
+            auto fishRoad=quarry;fishRoad.buildings->at(7).type=31;fishRoad.buildings->at(7).serviceCount=301;
+            auto fish=outbound;fish.subtype=2;
+            need(originalFigureFollowRoute(fish,6,0xc0,&fishRoad).state.has_value()&&fishRoad.buildings->at(7).serviceCount==300,
+                 "the fishing quay cart applies the ordinary owner service cap on its route segment");
             auto supplier=outbound;supplier.type=24;supplier.action=6;
             quarry.buildings->at(7).type=65;quarry.buildings->at(7).serviceCount=301;
             need(originalFigureFollowRoute(supplier,6,0xc0,&quarry).state.has_value()&&quarry.buildings->at(7).serviceCount==300,

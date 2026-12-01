@@ -251,6 +251,14 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
         if(f.action==4){frame=f.counter/2;direction=0;clamp=true;linear=true;}
         else clamp=true;
         break;
+    case 49: // 0x4CFBC0 tail 0x4D0145/0173/0190/020D pick the raft groups.
+        out.selectorVA=0x4cfbc0;
+        code=f.action==8?0x4ca9:(f.action==5||f.action==6||f.action==10?0x4caa:0x4ca8);
+        if(direction>=8)direction=f.previousDirection;
+        if(f.action==4){code=0x4cab;frame=f.counter;linear=true;clamp=true;direction=0;}
+        else if(f.action==8){frame=f.counter;linear=true;}
+        clamp=true;
+        break;
     case 54:{ //5E6200->5E670F/5CFE60/5CFDF0;32-direction projectile.
         out.selectorVA=0x5e6200;code=0x1c6d;
         const auto shooter=linked(f.owner);if(!shooter||shooter->type!=40)return refuse(OriginalFigureImageStatus::ExternalState);

@@ -724,6 +724,13 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
         if(s.production){s.production->workers=link.workers;s.production->primaryStock=link.industryInput;
             s.production->secondaryStock=link.hunterReturnGoods;s.production->operational=link.serviceCount;
             s.production->enabled=link.destinationEnabled;}
+        // 0x4CFEEC writes the Fishing Quay's +0x40 word; the raft keeps that
+        // one-shot write in its link.  Consume it here so a later sync cannot
+        // replay a finished load over the quay's own word.
+        if(link.raftLoad&&s.building.type==31&&s.production){
+            const uint16_t value=uint16_t(*link.raftLoad);
+            s.production->industry[0]=uint8_t(value);s.production->industry[1]=uint8_t(value>>8);
+            city.figures.buildings->at(entry.first).raftLoad.reset();}
         if(s.inputs.industry&&link.cropDelivery){originalBuildingSetCropFlags(s.inputs,link.cropDelivery->flags);
             if(link.cropDelivery->progress){const auto value=uint16_t(*link.cropDelivery->progress);s.inputs.industry->at(0)=uint8_t(value);s.inputs.industry->at(1)=uint8_t(value>>8);
                 if(s.building.imageInputs)s.building.imageInputs->cropWord4=*link.cropDelivery->progress;}

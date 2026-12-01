@@ -46,6 +46,17 @@ void representedCases(){
   restored.importExpense=60;Writer x;x.v2=true;x.value(restored);
   Reader y(x.bytes);y.v2=true;OriginalFigureTradeBridge loaded;y.value(loaded);
   need(uint8_t(x.bytes[0])==6&&loaded.importExpense==60,"pending import expense survives the extension");}
+ // The Fishing Quay's raft load rides building-link record 62. A v1 section
+ // has no such field, so a non-empty load must refuse rather than vanish.
+ {using namespace original_world_codec_detail;OriginalFigureBuildingLink link;link.raftLoad=100;
+  Writer v1;v1.v2=false;bool refused=false;try{v1.value(link);}catch(const Failure&){refused=true;}
+  need(refused,"v1 checkpoint refuses a non-empty raft load instead of dropping it");
+  Writer v2;v2.v2=true;v2.value(link);
+  Reader r(v2.bytes);r.v2=true;OriginalFigureBuildingLink loaded;r.value(loaded);
+  need(loaded.raftLoad&&*loaded.raftLoad==100,"v2 checkpoint keeps the raft load word");
+  OriginalFigureBuildingLink empty;Writer plain;plain.v2=true;plain.value(empty);
+  Reader pr(plain.bytes);pr.v2=true;OriginalFigureBuildingLink restored;pr.value(restored);
+  need(!restored.raftLoad,"an unwritten load word stays unknown");}
  // d28d565 wrote five-field palace records with an in-flight batch. The
  // six-field extension must decode those exact bytes and keep them canonical.
  {using namespace original_world_codec_detail;

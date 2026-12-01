@@ -396,6 +396,11 @@ struct OriginalFigureBuildingLink {
     std::optional<size_t> currentTrader; //building+160:5DDBDC constructs null;station serializers do not restore it.
     int16_t industryInput=0; //common runtime+40,wire58;Kiln main input stock.
     std::optional<uint8_t> acupuncture; //house embedded+2A,517410 wire tail+41.
+    // 0x4CFEEC in the Fishing Quay's raft updater writes owner word +0x40=100
+    // when the 0x4CFEEE harvest tier completes. The owner saves it as a plain
+    // word; this optional carries that one-shot write through the figure link.
+    // Absent keeps older checkpoints and non-quay owners unknown rather than 0.
+    std::optional<int16_t> raftLoad;
     std::optional<std::array<uint8_t,2>> taxService; // common+52 and house data+3B.
 };
 inline void originalFigureBindCropRegistry(const std::array<uint16_t,4000>& types,
