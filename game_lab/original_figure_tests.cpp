@@ -7032,11 +7032,18 @@ void authored(){
                  "an en-route canal worker validates its next cell when a guild exists elsewhere in the city");
             mode19.terrain[guildCell]=0;mode19.buildingOwners[guildCell]=0;
             mode19.terrain[base]=0x1008;mode19.buildingOwners[base]=7;
-            for(auto type:{36,54,58}){
+            for(auto type:{31,36,54,58}){
                 mode19.buildings->at(7).type=type;
                 auto occupied=originalCanalMode19Classes(mode19);
-                need(occupied&&occupied->at(base)==4,"stoneworks, warehouse and station take the class 4 branch");
+                need(occupied&&occupied->at(base)==4,"fishing quay, stoneworks, warehouse and station take the class 4 branch");
             }
+            mode19.terrain[base]=0;mode19.buildingOwners[base]=0;
+            mode19.terrain[guildCell]=0x1008;mode19.buildingOwners[guildCell]=7;mode19.buildings->at(7).type=31;
+            worker.type=80;worker.action=12;worker.cell=uint32_t(base);worker.direction=2;worker.movementMode=19;
+            need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==2,
+                 "a returning palace carpenter validates its route with a fishing quay elsewhere");
+            mode19.terrain[guildCell]=0;mode19.buildingOwners[guildCell]=0;
+            mode19.terrain[base]=0x1008;mode19.buildingOwners[base]=7;
             for(auto type:{2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,28,35,38,43,44,47,52,53,59,60,62,65,66,67,68,69,71,82,122,192,193,194,196,207,208,211,212,214,215,219,239}){
                 mode19.buildings->at(7).type=uint16_t(type);
                 const auto playerCity=originalCanalMode19Classes(mode19);
