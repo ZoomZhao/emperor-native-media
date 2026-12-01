@@ -1045,7 +1045,25 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
                 mismatch=true;}}
         c.storageSupplierMismatch[s.building.slot]=mismatch?1:0;}
     const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
-    if(*output>=0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;return OriginalBuildingUpdateBlocker::None;
+    if(*output==0){
+        if(!c.movement||!c.cropBase||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return OriginalBuildingUpdateBlocker::MissingContext;
+        const auto selected=originalWarehouseGetSource(*c.buildingLinks,*c.goods,*c.movement,*c.cropBase,s.building.slot,false);
+        if(!selected)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+        const auto resource=selected->first;if(!resource)return OriginalBuildingUpdateBlocker::None;
+        int stock=0;for(const auto& bay:*b.storage)if(bay.resource==resource)stock+=int(bay.amount);
+        const int limit=c.goods->policies[*b.storagePolicy].limit[resource];
+        const unsigned wanted=stock*100/limit<50?2:1;
+        for(unsigned n=0;n<wanted;++n){const unsigned off=0x6c-4;
+            const int16_t present=n?detail::i16(s.inputs.hookIndustry->data()+off):s.inputs.primaryFigure;
+            if(present)continue;
+            const auto id=originalBuildingAllocateService(c,21,s.inputs.faction,s.inputs.roadX,s.inputs.roadY,4);
+            if(!id)return OriginalBuildingUpdateBlocker::MissingContext;if(!*id)continue;
+            auto& cart=c.figures->at(*id);cart.owner=int16_t(s.building.slot);cart.action=resource==25?14:6;cart.resource=uint8_t(resource);
+            if(!n){s.inputs.primaryFigure=int16_t(*id);b.primaryFigure=int16_t(*id);}
+            else {s.inputs.hookIndustry->at(off)=uint8_t(*id);s.inputs.hookIndustry->at(off+1)=uint8_t(*id>>8);b.secondaryFigures[1]=int16_t(*id);}}
+        return OriginalBuildingUpdateBlocker::None;
+    }
+    if(*output>0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;return OriginalBuildingUpdateBlocker::None;
 }
 inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts,bool allowEligible=false);

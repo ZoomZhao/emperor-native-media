@@ -1723,6 +1723,36 @@ inline bool originalFigureSpecialGoods(const OriginalFigure& f){const unsigned r
 // candidate rather than running 5B04A0. HYPOTHESIS(station-export-registry):
 // each live warehouse has one goods record, whose index is its storage policy;
 // legacy orphan records need separate cleanup. Route finding happens later.
+// 5D4B10 / 5D3730: bounded single-resource warehouse get. The first
+// query asks only for existence; the later cart query uses 5B04A0's road BFS.
+inline std::optional<std::pair<unsigned,size_t>> originalWarehouseGetSource(
+    const std::map<size_t,OriginalFigureBuildingLink>& buildings,const OriginalFigureGoodsServices& goods,
+    const OriginalFigurePassability& movement,size_t cropBase,size_t home,bool nearest){
+    const auto h=buildings.find(home);if(h==buildings.end()||h->second.type!=54||!h->second.storage||
+       !h->second.storagePolicy||*h->second.storagePolicy>=goods.policies.size()||movement.cells.size()!=51984)return std::nullopt;
+    const auto& policy=goods.policies[*h->second.storagePolicy];unsigned resource=0;
+    for(unsigned r=1;r<29;++r)if(policy.accept[r]==2){if((r!=19&&r!=25)||resource)return std::nullopt;resource=r;}
+    if(!resource)return std::pair<unsigned,size_t>{0,0};
+    int stock=0;for(const auto& bay:*h->second.storage)if(bay.resource==resource)stock+=int(bay.amount);
+    const int limit=policy.limit[resource];if(limit<=0||stock>=limit)return std::pair<unsigned,size_t>{0,0};
+    std::vector<std::pair<size_t,size_t>> choices;
+    for(const auto& e:buildings){const auto& b=e.second;if(e.first==home||(b.type!=54&&b.type!=58)||b.alive!=1||!b.roadAccess||b.roadDistance<=0||b.category!=h->second.category)continue;
+        if(!b.storage||!b.storagePolicy||*b.storagePolicy>=goods.policies.size())return std::nullopt;
+        if(b.type==58&&(goods.policies[*b.storagePolicy].trade[resource]==7||goods.policies[*b.storagePolicy].trade[resource]==9))continue;
+        if(goods.policies[*b.storagePolicy].accept[resource]==2)continue;
+        if(std::none_of(b.storage->begin(),b.storage->end(),[&](const auto& bay){return bay.resource==resource&&bay.amount;}))continue;
+        const int64_t cell=int64_t(cropBase)+b.roadX+228LL*b.roadY;if(cell<0||cell>=51984)return std::nullopt;
+        choices.emplace_back(*b.storagePolicy,e.first);}
+    if(choices.empty())return std::pair<unsigned,size_t>{0,0};
+    std::sort(choices.begin(),choices.end());if(!nearest)return std::pair<unsigned,size_t>{resource,choices.front().second};
+    const int64_t start=int64_t(cropBase)+h->second.roadX+228LL*h->second.roadY;if(start<0||start>=51984)return std::nullopt;
+    std::vector<uint8_t> seen(51984);std::vector<size_t> queue{size_t(start)};seen[size_t(start)]=1;
+    for(size_t n=0;n<queue.size();++n){for(const auto& choice:choices){const auto& b=buildings.at(choice.second);
+            if(queue[n]==size_t(int64_t(cropBase)+b.roadX+228LL*b.roadY))return std::pair<unsigned,size_t>{resource,choice.second};}
+        for(int d:{-228,1,228,-1}){const int64_t next=int64_t(queue[n])+d;if(next>=0&&next<51984&&!seen[size_t(next)]&&(movement.cells[size_t(next)]&0xb0c)){
+            seen[size_t(next)]=1;queue.push_back(size_t(next));}}}
+    return std::pair<unsigned,size_t>{0,0};
+}
 inline std::optional<size_t> originalFigureStationImportSource(
     const std::map<size_t,OriginalFigureBuildingLink>& buildings,const OriginalFigureGoodsServices& goods,
     const OriginalFigurePassability& movement,const std::vector<uint8_t>& networks,size_t cropBase,
@@ -2152,8 +2182,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
                 if(f.action!=17||f.subtype!=20||f.leaderLink||f.counter!=30||
                    !owner->second.quarryCartCount||!*owner->second.quarryCartCount)return out;}
             else if(owner->second.primaryFigure!=int(f.slot)||f.counter!=30)return out;}
-        else if(initializedStation){if(owner->second.type!=58||f.counter!=0||
-            std::find(owner->second.cargoFigures.begin(),owner->second.cargoFigures.end(),int(f.slot))==owner->second.cargoFigures.end())return out;}
+        else if(initializedStation){if(f.counter!=0)return out;
+            if(owner->second.type==58){if(std::find(owner->second.cargoFigures.begin(),owner->second.cargoFigures.end(),int(f.slot))==owner->second.cargoFigures.end())return out;}
+            else if(owner->second.type==54){if(owner->second.primaryFigure!=int(f.slot)&&owner->second.secondaryFigures[1]!=int(f.slot))return out;}
+            else return out;}
         else if(owner->second.type!=54||owner->second.secondaryFigures[0]!=int(f.slot)||f.counter>1)return out;
         if(!local.services||!local.services->allocationSerial)return out;
         const bool bulk=f.action==10||f.action==17||(initializedOutbound&&f.action==15);
@@ -2182,8 +2214,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     }
     f.movementMode=1;f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
     if(f.type==21){if(!context->buildings)return out;const auto owner=context->buildings->find(size_t(f.owner));
-        if(owner==context->buildings->end()||owner->second.type!=0x3a||owner->second.alive!=1||
-            std::find(owner->second.cargoFigures.begin(),owner->second.cargoFigures.end(),int(f.slot))==owner->second.cargoFigures.end())return out;}
+        if(owner==context->buildings->end()||owner->second.alive!=1)return out;
+        if(owner->second.type==0x3a){if(std::find(owner->second.cargoFigures.begin(),owner->second.cargoFigures.end(),int(f.slot))==owner->second.cargoFigures.end())return out;}
+        else if(owner->second.type==0x36){if(owner->second.primaryFigure!=int(f.slot)&&owner->second.secondaryFigures[1]!=int(f.slot))return out;}
+        else return out;}
     //0x4CB6B0 precedes movement in these branches. Preserve its old cart style;
     //0x4CB910 adds the resulting direction only after movement.
     OriginalFigureImageSelection cargo;
@@ -2222,6 +2256,15 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         else {if(!local.services||f.route<0||f.route>=1000)return out;
             if(f.route&&local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;
             f.route=f.routeCursor=f.routeLength=0;f.action=10;f.destinationX=f.homeX;f.destinationY=f.homeY;}
+    }else if(f.type==21&&f.action==6&&local.buildings&&local.buildings->at(size_t(f.owner)).type==54){
+        if(!local.goods||!local.passability||!local.cropBase)return out;
+        f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
+        if(f.counter>2){f.counter=0;
+            const auto selected=originalWarehouseGetSource(*local.buildings,*local.goods,*local.passability,*local.cropBase,size_t(f.owner),true);
+            if(!selected)return out;
+            if(!selected->first)f.alive=2;
+            else {const auto& destination=local.buildings->at(selected->second);f.resource=uint8_t(selected->first);f.amount=0;
+                f.delivery=int16_t(selected->second);f.action=11;f.destinationX=destination.roadX;f.destinationY=destination.roadY;f.movementMode=3;}}
     }else if(f.type==21&&f.action==6&&(f.resource==19||f.resource==24||f.resource==25)){ //4CDA86..B23, station import search.
         if(!local.buildings||!local.goods||!local.passability||!local.cropBase)return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
@@ -5665,12 +5708,19 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
     }else if(f.type==21){ //4C8D7E..4C8DB0 clears all matching station cargo entries.
         if(!context.buildings)return false;auto owner=context.buildings->find(size_t(f.owner));
         const auto destination=context.buildings->find(size_t(f.delivery));
-        if(owner==context.buildings->end()||owner->second.type!=0x3a)return false;
+        if(owner==context.buildings->end())return false;
+        if(owner->second.type==54){
+            if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
+            else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
+            else return false;
+        }else {
+        if(owner->second.type!=0x3a)return false;
         const bool outbound=f.resource==0&&(f.subtype==14||f.subtype==20);
         const bool returnedWithoutRecipient=outbound&&f.action==10&&!f.delivery;
         if(!returnedWithoutRecipient&&(destination==context.buildings->end()||
            (destination->second.type!=0x36&&!(outbound&&f.action==9&&!f.amount&&f.subtype==14&&destination->second.type==44))))return false;
         for(auto& slot:owner->second.cargoFigures)if(slot==int(f.slot))slot=0;
+        }
         //Warehouse +DC/+D8 are false;there are no industrial reservations to debit.
     }else if(f.type==19||f.type==22){ //4C8D4C primary cleanup;zero cargo bypasses delivery counts.
         if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));

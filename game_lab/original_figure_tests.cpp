@@ -5929,6 +5929,19 @@ void authored(){
             source.roadX=7;source.roadY=6;source.storagePolicy=0;source.storage=std::vector<OriginalStorageCompartment>{{25,100,400}};
             std::map<size_t,OriginalFigureBuildingLink> links{{7,station},{8,source}};
             OriginalFigureGoodsServices importGoods;importGoods.policies.resize(1);
+            {auto getLinks=links;getLinks.at(7).type=54;getLinks.at(7).alive=1;getLinks.at(7).category=3;
+                getLinks.at(7).storagePolicy=1;getLinks.at(7).storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
+                auto getGoods=importGoods;getGoods.policies.resize(2);getGoods.policies[1].accept[25]=2;getGoods.policies[1].limit[25]=400;
+                need(originalWarehouseGetSource(getLinks,getGoods,roads,0,7,false)==std::make_pair(25u,size_t(8))&&
+                    originalWarehouseGetSource(getLinks,getGoods,roads,0,7,true)==std::make_pair(25u,size_t(8)),
+                    "warehouse get uses existence then reachable source selection");
+                getGoods.policies[0].accept[25]=2;
+                need(originalWarehouseGetSource(getLinks,getGoods,roads,0,7,true)==std::make_pair(0u,size_t(0)),
+                    "a source also requesting the goods is excluded");
+                getGoods.policies[0].accept[25]=0;roads.cells[6+228*6]=0;
+                need(originalWarehouseGetSource(getLinks,getGoods,roads,0,7,false)==std::make_pair(25u,size_t(8))&&
+                    originalWarehouseGetSource(getLinks,getGoods,roads,0,7,true)==std::make_pair(0u,size_t(0)),
+                    "initial existence check does not promise a reachable source");roads.cells[6+228*6]=4;}
             need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25)==8,
                 "station import finds a stocked warehouse on the same reachable road network");
             links.at(8).storage->at(0)={19,100,400};
