@@ -4018,7 +4018,7 @@ inline OriginalMarketPickup originalFigureMarketGoodsPickup(OriginalFigure& f,Or
        !c.stallParents.count(size_t(f.owner))||f.marketPickupCount||f.marketPickupAmounts[0]||f.threat!=category||
        f.threatDistance!=UINT32_MAX||f.herdTarget!=UINT32_MAX||f.herdDistance!=UINT32_MAX)return OriginalMarketPickup::Unsupported;
     auto market=c.buildings->find(c.stallParents.at(size_t(f.owner)));auto source=c.buildings->find(size_t(f.delivery));
-    if(market==c.buildings->end()||source==c.buildings->end()||market->second.type!=59||source->second.type!=54||
+    if(market==c.buildings->end()||source==c.buildings->end()||(market->second.type!=59&&market->second.type!=60)||source->second.type!=54||
        !market->second.marketStorage||!source->second.storage||!market->second.storagePolicy||
        *market->second.storagePolicy>=c.goods->policies.size()||!c.speechCounts->at(260))return OriginalMarketPickup::Unsupported;
     int stock=0,available=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==resource)stock+=int(bay.amount);
