@@ -181,6 +181,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {38,"伐木场",2,&game_lab::AppCityPlayback::placeLoggingShed,false},
     {52,"木匠行会",2,&game_lab::AppCityPlayback::placeCarpentersGuild,false},
     {54,"仓库",3,&game_lab::AppCityPlayback::placeWarehouse,false},
+    {59,"集市",4,&game_lab::AppCityPlayback::placeMarket,false},
     {23,"清除树木",1,&game_lab::AppCityPlayback::clearTrees,true}
 };
 static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {

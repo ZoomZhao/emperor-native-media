@@ -114,12 +114,14 @@ int main(){
         need(!originalPlayerMarketStamp(market,2,2,10,stalls,orientation,art)&&market.terrain==before.terrain&&
              market.resourceGrowth->surface.image==before.resourceGrowth->surface.image,"occupied market site is atomic");
         market.terrainOwners->at(3+3*228)=0;
+        const size_t entrance=orientation?(5+2*228):(2+5*228);
+        market.terrain->at(entrance)=market.resourceGrowth->surface.terrain[entrance]=0xc0;
         need(originalPlayerMarketStamp(market,2,2,10,stalls,orientation,art),"dry market rectangle is stamped");
         unsigned pavement=0;std::array<unsigned,4> cells{};
         for(unsigned y=0;y<layout->height;++y)for(unsigned x=0;x<layout->width;++x){
             const size_t at=(2+x)+228*(2+y);const auto owner=market.terrainOwners->at(at);
             if(owner==10)++pavement;else for(unsigned n=0;n<4;++n)cells[n]+=owner==stalls[n];
-            need(market.terrain->at(at)==0x88&&market.resourceGrowth->surface.image[at]==321,"market cells own terrain and art");}
+            need(market.terrain->at(at)==(at==entrance?0xc8u:0x88u)&&market.resourceGrowth->surface.image[at]==321,"market cells preserve road, ownership and art");}
         need(pavement==12&&cells==std::array<unsigned,4>{4,4,4,4},"four stalls and twelve pavement cells have correct ownership");
     }
     need(!originalPlayerMarketLayout(2),"unsupported market orientation refuses");

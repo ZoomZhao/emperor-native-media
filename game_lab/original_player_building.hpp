@@ -156,7 +156,10 @@ inline bool originalPlayerMarketStamp(OriginalBuildingUpdateContext& city,uint16
         for(size_t j=0;j<n;++j)if(stalls[n]==stalls[j])return false;}
     for(unsigned dy=0;dy<layout->height;++dy)for(unsigned dx=0;dx<layout->width;++dx){
         const size_t at=size_t(*city.cropBase)+x+dx+228u*(y+dy);
-        if(at>=51984||terrain[at]!=0x80||owners[at]||!images[dy*layout->width+dx])return false;}
+        bool pavement=true;for(const auto& [sx,sy]:layout->stalls)
+            if(dx>=sx&&dx<sx+2&&dy>=sy&&dy<sy+2){pavement=false;break;}
+        // 542BCB keeps existing terrain bits on the market pavement.
+        if(at>=51984||(terrain[at]!=0x80&&(!pavement||terrain[at]!=0xc0))||owners[at]||!images[dy*layout->width+dx])return false;}
     for(unsigned dy=0;dy<layout->height;++dy)for(unsigned dx=0;dx<layout->width;++dx){
         const size_t at=size_t(*city.cropBase)+x+dx+228u*(y+dy);unsigned child=4,localX=0,localY=0;
         for(unsigned n=0;n<4;++n){const auto [sx,sy]=layout->stalls[n];

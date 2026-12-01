@@ -66,6 +66,7 @@ public:
     bool placeKiln(uint16_t x,uint16_t y) { return prepared_ && surface_.placeKiln(x,y); }
     bool placeClayPit(uint16_t x,uint16_t y) { return prepared_ && surface_.placeClayPit(x,y); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }
+    bool placeMarket(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMarket(x,y); }
     std::optional<int32_t> adjustWages(int direction) {
         return prepared_ ? surface_.adjustCityWages(direction) : std::nullopt;
     }

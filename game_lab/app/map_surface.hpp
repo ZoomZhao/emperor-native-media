@@ -135,6 +135,7 @@ public:
     bool placeKiln(uint16_t x,uint16_t y);
     bool placeClayPit(uint16_t x,uint16_t y);
     bool placeWarehouse(uint16_t x,uint16_t y);
+    bool placeMarket(uint16_t x,uint16_t y);
     std::optional<int32_t> adjustCityWages(int direction);
     bool placeHouse(uint16_t x,uint16_t y);
     bool placePalace(uint16_t x,uint16_t y);
