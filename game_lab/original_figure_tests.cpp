@@ -2456,6 +2456,15 @@ void combinedAuthored(){
     {auto raw=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto weaverWarehouse=warehouse;
         raw->buildingLinks->at(5).type=47;raw->buildingLinks->at(4).storage->front().resource=12;
         raw->goods->warehouse[12]=100;raw->goods->warehouse[18]=0;
+        raw->poolRoadSelected=std::map<size_t,bool>{{4,true}};
+        raw->buildings.emplace();OriginalBuildingFootprint weaverFootprint;weaverFootprint.slot=5;weaverFootprint.type=47;
+        raw->buildings->emplace(5,weaverFootprint);
+        raw->buildingInputs->at(5).stock=400;
+        need(originalBuildingStorageHook(weaverWarehouse,*raw)==OriginalBuildingUpdateBlocker::None,
+             "a full weaver does not request raw silk");
+        raw->buildingInputs->at(5).stock=200;
+        need(originalBuildingStorageHook(weaverWarehouse,*raw)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
+             "raw silk demand enters the combined warehouse supplier path");
         need(originalCombinedWarehouseHook(weaverWarehouse,*raw)==OriginalBuildingUpdateBlocker::None&&
              raw->figures->at(7).type==22&&raw->figures->at(7).subtype==12&&raw->figures->at(7).amount==100&&
              raw->goods->warehouse[12]==0,"warehouse dispatches a raw silk cart to the weaver without creating stock");}

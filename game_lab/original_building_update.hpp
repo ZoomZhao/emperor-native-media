@@ -1102,7 +1102,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
             for(const auto& bay:*b.storage)if(bay.resource&&bay.amount&&!c.goods->unavailable[bay.resource]){
                 for(const auto& e:*c.buildingInputs){const auto& target=e.second;const auto targetType=c.buildings->at(e.first).type;
                     if((target.alive==1||target.alive==3)&&target.workers&&target.enabled&&
-                       ((targetType==43&&bay.resource==18)||(targetType==219&&target.model==int(bay.resource)))&&target.stock<400)
+                       ((targetType==43&&bay.resource==18)||(targetType==47&&bay.resource==12)||(targetType==219&&target.model==int(bay.resource)))&&target.stock<400)
                         return OriginalBuildingUpdateBlocker::BuildingVirtual20;}}}
         const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
         if(*output>0||*output==0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
