@@ -53,14 +53,15 @@ std::optional<std::string> readMonumentSubs(const ResourceRoot& root,const std::
 }
 bool bindPalaceFoundationDurations(const ResourceRoot& root,OriginalCombinedState& city){
     if(!city.palaceWork)return true;auto& work=*city.palaceWork;
-    if(!work.foundationDurations||!work.stageOneDurations){const auto text=readMonumentSubs(root,"SB_TEMPLE_STEPS.txt");if(!text)return false;
+    if(!work.foundationDurations||!work.stageOneDurations||!work.stageTwoDurations){const auto text=readMonumentSubs(root,"SB_TEMPLE_STEPS.txt");if(!text)return false;
         if(!work.foundationDurations)work.foundationDurations=originalCanalPhaseZeroDurations(*text);
         if(!work.stageOneDurations)work.stageOneDurations=originalCanalPhaseDurations(*text,1);
-        if(!work.foundationDurations||!work.stageOneDurations)return false;}
+        if(!work.stageTwoDurations)work.stageTwoDurations=originalCanalPhaseDurations(*text,2);
+        if(!work.foundationDurations||!work.stageOneDurations||!work.stageTwoDurations)return false;}
     if(!work.foundationPositions){const auto text=readMonumentSubs(root,"Mon_Palace_Subs.txt");
         const auto parts=text?originalPlayerPalaceParts(*text):std::nullopt;if(!parts)return false;
         auto& positions=work.foundationPositions.emplace();for(const auto& part:*parts)positions.push_back(part.position);}
-    if(!work.foundationPhaseOneImages||!work.foundationCenterImage||!work.stageOnePhaseTwoImages){const auto archive=loadSG3(root.resolve("DATA/China_Mon_Temple.sg3"));
+    if(!work.foundationPhaseOneImages||!work.foundationCenterImage||!work.stageOnePhaseTwoImages||!work.stageOnePhaseThreeImages){const auto archive=loadSG3(root.resolve("DATA/China_Mon_Temple.sg3"));
         if((archive.version!=213&&archive.version!=214)||!archive.numImages||archive.numImages!=archive.sprites.size())return false;
         std::array<uint32_t,2> bases{};for(unsigned i=0;i<2;++i){const auto first=archive.imageIndex.at(1+i);
             if(first<201||first+3>archive.sprites.size()||first-201>0x3fff)return false;
@@ -72,7 +73,12 @@ bool bindPalaceFoundationDurations(const ResourceRoot& root,OriginalCombinedStat
             for(unsigned i=0;i<3;++i){const auto first=archive.imageIndex.at(4+i);
                 if(first<201||first+(i==2?2:3)>archive.sprites.size()||first-201>0x3fff)return false;
                 bases[i]=(4u<<14)|uint32_t(first-201);}
-            work.stageOnePhaseTwoImages=bases;}}
+            work.stageOnePhaseTwoImages=bases;}
+        if(!work.stageOnePhaseThreeImages){std::array<uint32_t,3> bases{};
+            for(unsigned i=0;i<3;++i){const auto first=archive.imageIndex.at(7+i);
+                if(first<201||first+(i==2?2:3)>archive.sprites.size()||first-201>0x3fff)return false;
+                bases[i]=(4u<<14)|uint32_t(first-201);}
+            work.stageOnePhaseThreeImages=bases;}}
     return true;
 }
 
