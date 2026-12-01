@@ -1221,7 +1221,33 @@ void palaceFoundationWaitTest(){
           stageOneSnapshot.world.ledger=doneIds->persistent();const auto bodyDoneBytes=encodeOriginalAppWorld(stageOneSnapshot,error);
           if(!bodyDoneBytes)throw std::runtime_error(error);auto done=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*bodyDoneBytes,error));
           if(!*done)throw std::runtime_error(error);need((*done)->world.city.buildingContext->monumentRegistry->at(67).phase==1,
-               "finished body main part survives cold recovery");}
+               "finished body main part survives cold recovery");
+          auto companions=std::make_unique<OriginalCombinedState>((*done)->world.city);
+          auto missingCompanions=std::make_unique<OriginalCombinedState>(*companions);missingCompanions->palaceWork->bodyPhaseOneImage.reset();
+          need(!originalCombinedPalaceBodyCompanions(*missingCompanions)&&
+               missingCompanions->buildingContext->monumentRegistry->at(64).phase==0,"missing companion art leaves all parts unchanged");
+          companions->process.wildlifeCounter=companions->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*companions,rolloverOrder).empty()&&
+               companions->buildingContext->monumentRegistry->front().stage==5&&
+               std::all_of(companions->buildingContext->monumentRegistry->begin()+64,
+                   companions->buildingContext->monumentRegistry->begin()+70,[](const auto& row){return row.phase==1;}),
+               "stage-five scan advances all five body companions");
+          stageOneSnapshot.world.city=*companions;stageOneSnapshot.world.continuation.initialFigures=companions->figures;
+          const auto companionsBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!companionsBytes)throw std::runtime_error(error);
+          auto companionsWorld=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*companionsBytes,error));
+          if(!*companionsWorld)throw std::runtime_error(error);auto stage6=std::make_unique<OriginalCombinedState>((*companionsWorld)->world.city);
+          stage6->process.wildlifeCounter=stage6->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*stage6,rolloverOrder).empty()&&
+               stage6->buildingContext->monumentRegistry->front().stage==6&&
+               originalPalaceFoundationBound(*stage6->palaceWork,*stage6->buildingContext->monumentRegistry),
+               "recovered completed body group advances to stage six");
+          stageOneSnapshot.world.city=*stage6;stageOneSnapshot.world.continuation.initialFigures=stage6->figures;
+          const auto stage6Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!stage6Bytes)throw std::runtime_error(error);
+          auto stage6World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stage6Bytes,error));
+          if(!*stage6World)throw std::runtime_error(error);*stage6=(*stage6World)->world.city;
+          need(stage6->buildingContext->monumentRegistry->front().stage==6,"stage-six entry survives cold recovery");
+          stage6->process.wildlifeCounter=stage6->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*stage6,rolloverOrder)=="palace_stage_six_unbound","stage six remains an explicit boundary");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
