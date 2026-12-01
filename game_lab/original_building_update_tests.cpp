@@ -1012,6 +1012,21 @@ void authored(){
     storage.goods->warehouse[1]=999;storage.goods->warehouse[35]=77;
     need(originalBuildingStorageStep(storage)==OriginalBuildingUpdateBlocker::None&&storage.goods->warehouse[1]==300&&storage.goods->warehouse[2]==200&&storage.goods->warehouse[30]==90&&storage.goods->warehouse[35]==77&&storage.buildingInputs->at(8).available==2,"storage resets29 counters and preserves high resources while using availability status2");
     need(originalBuildingFoodStep(storage)==OriginalBuildingUpdateBlocker::None&&storage.cityDerived->food==550&&storage.buildingInputs->at(8).available==1&&storage.foodCalls==1,"food rescan overwrites Mill availability with adjacent-road bool and adds house plus nine foods");
+    {auto station=std::make_unique<OriginalBuildingUpdateContext>(storage);
+        station->goodsRecords->push_back({});station->goodsRecords->at(2).alive=1;station->goodsRecords->at(2).owner=9;
+        auto b=mill;b.type=58;b.storagePolicy=1;b.storage=std::vector<OriginalStorageCompartment>{{25,100,400}};
+        station->buildingLinks->emplace(9,b);station->buildingInputs->emplace(9,OriginalBuildingUpdateInputs{});
+        OriginalBuildingFootprint f;f.slot=9;f.type=58;station->buildings->emplace(9,f);
+        station->goods->policies.resize(2);station->goods->policies[1].trade[25]=5;station->poolRoadSelected->emplace(9,true);
+        need(originalBuildingStorageStep(*station)==OriginalBuildingUpdateBlocker::CityPhase,"legacy station without road cache refuses accounting");
+        originalBuildingRepairPlayerStationRoad(*station,9);
+        need(originalBuildingStorageStep(*station)==OriginalBuildingUpdateBlocker::None&&station->storageRoadStatus->at(9)==1&&station->goods->trade5[25]==100,
+             "restored player station uses saved road selection and accounts its cargo");
+        station->poolRoadSelected->at(9)=false;originalBuildingRepairPlayerStationRoad(*station,9);
+        need(station->storageRoadStatus->at(9)==1,"station repair preserves an existing checkpoint status");
+        station->storageRoadStatus->erase(9);originalBuildingRepairPlayerStationRoad(*station,9);
+        need(station->storageRoadStatus->at(9)==0&&originalBuildingStorageStep(*station)==OriginalBuildingUpdateBlocker::None&&station->goods->trade5[25]==0,
+             "unconnected station is retained without inventing a road or cargo availability");}
     auto savedInputs=population;savedInputs.resize(14000);const auto saved32=[&](size_t at,uint32_t v){for(unsigned k=0;k<4;++k)savedInputs.at(at+k)=uint8_t(v>>(8*k));};
     saved32(anchor-180,1234);saved32(9770,71);saved32(9774,0xfffffffd);savedInputs[anchor-28+2]=0x34;savedInputs[anchor-28+3]=0x12;savedInputs[anchor-28+632]=2;savedInputs[anchor-28+905]=0x34;savedInputs[anchor-28+906]=0x12;savedInputs[anchor+1433]=1;saved32(anchor+1452,2);
     auto heap_restoredCity=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& restoredCity=*heap_restoredCity;

@@ -1980,6 +1980,14 @@ inline std::optional<std::array<int32_t,359>> originalBuildingSavedSpeechCounter
     if(terrain>data.size()||offset+1436>data.size()-terrain)return std::nullopt;std::array<int32_t,359> out{};
     for(unsigned n=0;n<359;++n)out[n]=originalBuildingI32(detail::u32(data.data()+terrain+offset+4*n));return out;
 }
+// Older player-built Trading Stations omitted the 5D3CB0 road-cache entry.
+// Reconstruct only a missing entry from the same adjacent-road selection used
+// at placement and original-city load; existing checkpoint values win.
+inline void originalBuildingRepairPlayerStationRoad(OriginalBuildingUpdateContext& c,size_t slot){
+    if(!c.buildings||!c.buildings->count(slot)||c.buildings->at(slot).type!=58||
+       !c.storageRoadStatus||c.storageRoadStatus->count(slot)||!c.poolRoadSelected||!c.poolRoadSelected->count(slot))return;
+    c.storageRoadStatus->emplace(slot,c.poolRoadSelected->at(slot)?1:0);
+}
 //5D3CB0 resets29 entries,then visits active Goods records from1.
 inline OriginalBuildingUpdateBlocker originalBuildingStorageStep(OriginalBuildingUpdateContext& c){
     if(!c.goodsRecords||!c.buildingLinks||!c.buildingInputs||!c.storageRoadStatus||!c.goods)return OriginalBuildingUpdateBlocker::CityPhase;

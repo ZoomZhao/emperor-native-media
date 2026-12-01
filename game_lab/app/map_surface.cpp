@@ -695,8 +695,10 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         if(!bindPalaceFoundationDurations(root_,p->combined)||
            (p->combined.palaceWork&&!candidate.loadPalaceArchive())){error="palace_foundation_asset_inputs";return false;}
         if(a.construction){
-            if(p->combined.buildingContext)for(const auto& b:a.construction->footprints)
+            if(p->combined.buildingContext){for(const auto& b:a.construction->footprints){
                 if(b.type==53)originalBuildingRepairDuplicateMillGoods(*p->combined.buildingContext,b.slot);
+                else if(b.type==58)originalBuildingRepairPlayerStationRoad(*p->combined.buildingContext,b.slot);
+            }}
             if(a.opening)restorePlayerMarketLimits(p->combined,p->buildings);
             restorePlayerMarketMovement(p->combined,p->initial,p->buildings,a.construction->footprints);
             const auto& built=*a.construction;p->playerConstruction=true;p->seed=built.seed;
@@ -1749,7 +1751,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         *c.disasters->buildingSerial=serial+1;*c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(slot));
         c.poolRoadAccess->emplace(slot,*road);c.poolRoadReachable->emplace(slot,road->distance!=0);
         c.poolRoadSelected->emplace(slot,adjacent->selected);c.poolHookRoadAccess->emplace(slot,*adjacent);
-        if(type==53||type==54){if(!c.storageRoadStatus)return false;c.storageRoadStatus->emplace(slot,adjacent->selected?1:0);}
+        if(type==53||type==54||type==58){if(!c.storageRoadStatus)return false;c.storageRoadStatus->emplace(slot,adjacent->selected?1:0);}
         candidate->buildings.slotTypes[slot]=type;candidate->buildings.footprints.push_back(f);
         if(cropFarm||cropField){
             originalFigureBindCropRegistry(candidate->buildings.slotTypes,*city.figures.buildings);
