@@ -6368,6 +6368,13 @@ void authored(){
         need(inspectionFinished.state&&inspectionFinished.state->alive==2&&inspectionFinished.state->action==7&&
             inspectionFinished.buildings->at(9).primaryFigure==int(inspector.slot),
             "Inspector owner-cell arrival marks state2 before dispatcher cleanup, preserving action7 and owner link");
+        for(bool secondary:{false,true}){auto tax=context;auto returning=*inspectionFinished.state;returning.type=27;
+            auto& owner=tax.buildings->at(9);owner.type=125;owner.primaryFigure=secondary?777:int16_t(returning.slot);
+            owner.secondaryFigures={778,secondary?int16_t(returning.slot):int16_t(779)};tax.figures[returning.slot]=returning;
+            need(originalFigureRemoveArrivedWorker(returning,tax)&&!returning.alive&&
+                tax.buildings->at(9).primaryFigure==(secondary?777:0)&&tax.buildings->at(9).secondaryFigures[1]==(secondary?0:779)&&
+                tax.cellHeads[inspector.cell]==0&&tax.freeSlots.back()==inspector.slot,
+                "returning tax official clears its matching office link and frees its pool slot");}
         {auto clinic=context;auto returning=*inspectionFinished.state;returning.type=31;
             clinic.buildings->at(9).type=208;clinic.figures[returning.slot]=returning;
             need(originalFigureRemoveArrivedWorker(returning,clinic)&&!returning.alive&&
