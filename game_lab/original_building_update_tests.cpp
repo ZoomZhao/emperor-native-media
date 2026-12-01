@@ -970,6 +970,17 @@ void authored(){
     preamble.buildingInputs->at(7).hookIndustry.emplace();preamble.buildingInputs->at(7).hookIndustry->at(0x5c-4)=255;
     preamble.buildingHookCountdown=2;preamble.highestBuildingSlot=7;preamble.figures->at(13).type=57;preamble.figures->at(13).owner=7;
     need(originalBuildingHookPreamble(preamble)==OriginalBuildingUpdateBlocker::None&&preamble.buildingHookCountdown==1&&preamble.buildingInputs->at(7).hookIndustry->at(0x5c-4)==0,"hook preamble decrements saved countdown and wraps serialized delivery count byte");
+    preamble.buildings->at(7).type=52;
+    auto& firstCourier=preamble.figures->at(13);firstCourier.action=6;firstCourier.hidden=0;
+    auto& excessCourier=preamble.figures->at(14);excessCourier=firstCourier;excessCourier.slot=14;
+    need(originalBuildingHookPreamble(preamble)==OriginalBuildingUpdateBlocker::None&&
+         preamble.buildingInputs->at(7).hookIndustry->at(0x5c-4)==2&&
+         firstCourier.action==6&&!firstCourier.hidden&&excessCourier.action==4&&excessCourier.hidden,
+         "guild recount keeps its first courier and retires the excess courier in slot order");
+    excessCourier.alive=0;
+    need(originalBuildingHookPreamble(preamble)==OriginalBuildingUpdateBlocker::None&&
+         preamble.buildingInputs->at(7).hookIndustry->at(0x5c-4)==1,"next guild pass clears the previous courier count");
+
     auto hunter=field();hunter.building.type=33;hunter.inputs.industry.reset();hunter.inputs.workers=8;hunter.inputs.operational=100;
     auto heap_hunting=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& hunting=*heap_hunting;hunting.phase=31;hunting.poolRoadSelected=std::map<size_t,bool>{{7,true}};hunting.employmentModel=OriginalBuildingEmployment{{33,8}};
     const auto hunterCounter=originalBuildingStateAfterUpdates(hunter,hunting,1);

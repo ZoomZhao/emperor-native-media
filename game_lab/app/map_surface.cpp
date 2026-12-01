@@ -1066,7 +1066,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(production)c.productionInputs->emplace(slot,*production);
         OriginalFigureBuildingLink link;link.type=type;link.alive=3;link.x=x;link.y=y;link.cell=uint32_t(at);link.size=uint8_t(side);
         if(type==233)link.canalCampWorkers=0;
-        if(type==40||type==36)link.delegatedCount=0;
+        if(type==40||type==36||type==38)link.delegatedCount=0;
         if(type==36)link.quarryCartCount=0;
         link.outputResource=i.output;
         if(house){

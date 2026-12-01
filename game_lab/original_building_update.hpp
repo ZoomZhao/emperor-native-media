@@ -417,7 +417,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
             if(c.ownerTypes&&owner<4000){const auto type=c.ownerTypes->at(owner);
                 //Individually cited+D0=426D80;415700 walls and7E reject.
                 if(type==126||type==231||type==89||type==90||type==91||type==104||type==105||type==106||type==232)continue;
-                switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 36:case 38:case 40:case 43:case 53:case 54:case 58:
+                switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 36:case 38:case 40:case 43:case 52:case 53:case 54:case 58:
                 case 62:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
                 // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
                 // 426DBB with the relative offset unchanged.
@@ -468,7 +468,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                     const auto distance=[&](uint32_t at){const int a=int(cell)-int(c.cropBase),b=int(at)-int(c.cropBase);
                         return std::abs(a%228-b%228)+std::abs(a/228-b/228);};
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
-            }else switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 36:case 38:case 40:case 43:case 53:case 54:case 58:
+            }else switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 36:case 38:case 40:case 43:case 52:case 53:case 54:case 58:
             case 62:case 66:case 67:case 72:case 124:case 126:case 127:case 192:case 193:case 194:case 196:
             case 94:case 207:case 211:case 214:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
@@ -972,10 +972,20 @@ inline std::optional<bool> originalBuildingHookFigure(int16_t& id,unsigned type,
 inline OriginalBuildingUpdateBlocker originalBuildingHookPreamble(OriginalBuildingUpdateContext& c){
     if(!c.buildingInputs||!c.buildings||!c.figures||c.figures->size()!=2000||!c.buildingHookCountdown||!c.highestBuildingSlot)return OriginalBuildingUpdateBlocker::MissingContext;
     if(*c.buildingHookCountdown>0)--*c.buildingHookCountdown;
-    for(const auto& b:*c.buildings)if(b.second.type==52)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
-    for(size_t slot=1;slot<c.figures->size();++slot){const auto& f=c.figures->at(slot);if(!f.alive||f.type!=57||f.owner<=0||f.owner>int(*c.highestBuildingSlot))continue;
+    // 416D64 resets every carpenters' guild before recounting figure 57.
+    for(const auto& [slot,building]:*c.buildings)if(building.type==52){
+        auto input=c.buildingInputs->find(slot);
+        if(input==c.buildingInputs->end()||!input->second.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;
+        input->second.hookIndustry->at(0x5c-4)=0;
+    }
+    for(size_t slot=1;slot<c.figures->size();++slot){auto& f=c.figures->at(slot);if(!f.alive||f.type!=57||f.owner<=0||f.owner>int(*c.highestBuildingSlot))continue;
         const auto i=c.buildingInputs->find(size_t(f.owner));if(i==c.buildingInputs->end()||!i->second.hookIndustry)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
-        ++i->second.hookIndustry->at(0x5c-4);}
+        const auto building=c.buildings->find(size_t(f.owner));
+        if(building==c.buildings->end())return OriginalBuildingUpdateBlocker::MissingContext;
+        const uint8_t count=++i->second.hookIndustry->at(0x5c-4);
+        // 416E32 compares the recounted byte with the installed limit at 847398.
+        if(building->second.type==52&&count>1){f.action=4;f.hidden=1;}
+    }
     c.stallHookOrdinal=0;++c.hookPreambleCalls;return OriginalBuildingUpdateBlocker::None;
 }
 // 4EA050 appends new figures to the existing tile list. Debris starts

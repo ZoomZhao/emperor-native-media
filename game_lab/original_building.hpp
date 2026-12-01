@@ -678,7 +678,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         }
         //All these separately cited class serializers start with51CE00->
         //51C3A0;the126-byte data payload is contiguous after outer/data1.
-        switch(type){case 33:case 35:case 36:case 38:case 40:case 43:case 53:case 54:case 58:case 59:
+        switch(type){case 33:case 35:case 36:case 38:case 40:case 43:case 52:case 53:case 54:case 58:case 59:
         case 62:case 66:case 67:case 71:case 72:case 124:case 126:case 127:
         case 161:case 192:case 193:case 207:case 211:case 214:
             if(data.size()-tail<130||detail::u16(data.data()+tail)!=1||detail::u16(data.data()+tail+2)!=1)return std::nullopt;

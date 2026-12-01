@@ -1132,7 +1132,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
             for(unsigned n=0;n<12;++n)link.cropDelivery->monthly->at(n)=detail::i16(i.industry->data()+2+2*n);
             link.cropDelivery->harvestYield.reset();}
         if(i.hookIndustry){const auto& data=*i.hookIndustry;
-            if(link.delegatedCount)link.delegatedCount=data.at(0x5c-4);
+            if(link.delegatedCount||link.type==38)link.delegatedCount=data.at(0x5c-4);
             if(link.quarryCartCount)link.quarryCartCount=data.at(0x5d-4);
             if(link.type==71&&link.entertainment)for(unsigned n=0;n<3;++n)link.entertainment->at(n)=data.at(0x5d-4+n);
             if(link.type==54||link.type==58||link.type==59||link.type==71||link.type==124||link.type==192||link.type==193)
