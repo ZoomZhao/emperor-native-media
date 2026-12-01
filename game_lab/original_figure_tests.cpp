@@ -1706,7 +1706,64 @@ void palaceFoundationWaitTest(){
           const size_t stepCell=*masonContext.cropBase+stepFoot.x+228*stepFoot.y;
           const size_t ordinal=finalPart-suppliedStone->buildingContext->monumentRegistry->front().slot;
           need(suppliedStone->buildingContext->resourceGrowth->surface.image.at(stepCell)==((4u<<14)|3100)+(ordinal==85||ordinal==87?2:3),
-               "final step selects its directional entrance image");}
+               "final step selects its directional entrance image");
+          originalCombinedCommitPalaceCarpenters(*suppliedStone,finalContext);suppliedStone->figures=std::move(finalContext);
+          const auto goalCount=[&](){auto goalContext=*suppliedStone->buildingContext;
+              auto& kinds=goalContext.monumentDefinitions->at(82);kinds.assign(153,1);
+              std::fill(kinds.begin()+64,kinds.begin()+76,9);std::fill(kinds.begin()+76,kinds.begin()+79,13);
+              std::fill(kinds.begin()+79,kinds.begin()+89,3);
+              goalContext.buildings.emplace();goalContext.buildingInputs.emplace();
+              OriginalScenarioGoal goal;goal.kind=OriginalScenarioGoal::Kind::Monument;goal.selector=82;
+              bool satisfied=false;const auto status=originalBuildingMonumentGoalResult(goalContext,goal,satisfied,2);
+              need(status==OriginalBuildingUpdateBlocker::None,"palace goal is computable");return goal.current;};
+          for(int completed=1;completed<4;++completed){
+              auto& ctx=suppliedStone->figures;const size_t previous=completed==1?mason:size_t(suppliedStone->buildings.at(190).state.inputs.primaryFigure);
+              bool retired=false;for(int tick=0;tick<300&&!retired;++tick){const auto update=originalStoneMasonFirstUpdate(ctx.figures.at(previous),archives,&ctx,0x40);
+                  need(bool(update.state),"final mason returns to its guild");ctx.figures.at(previous)=*update.state;
+                  if(update.buildings)ctx.buildings=update.buildings;if(update.services)ctx.services=update.services;
+                  if(update.cellHeads)ctx.cellHeads=*update.cellHeads;for(const auto& write:update.linkedWrites)ctx.figures.at(write.first)=write.second;
+                  retired=update.state->alive==2;}
+              need(retired&&originalFigureRemoveArrivedWorkerWrites(ctx.figures.at(previous),ctx),"returned mason releases its figure slot");
+              suppliedStone->buildings.at(190).state.inputs.supplierStatus=0;suppliedStone->buildings.at(190).state.inputs.primaryFigure=0;
+              suppliedStone->process.wildlifeCounter=suppliedStone->process.wildlifePeriod;rolloverOrder.clear();
+              need(originalCombinedAfterFigures(*suppliedStone,rolloverOrder).empty()&&suppliedStone->palaceWork->carpenterTravel.size()==1,
+                   "remaining supplied step dispatches a mason");
+              const size_t next=suppliedStone->palaceWork->carpenterTravel.begin()->first;
+              const size_t nextPart=suppliedStone->palaceWork->carpenterTravel.begin()->second;
+              if(completed==3)need(goalCount()==0,"a palace missing one step does not satisfy its goal");
+              need(originalCombinedPreparePalaceCarpenters(*suppliedStone),"remaining mason manager binds");
+              bool arrived=false;for(int tick=0;tick<300&&!arrived;++tick){const auto update=originalStoneMasonFirstUpdate(ctx.figures.at(next),archives,&ctx,0x40);
+                  need(bool(update.state),"remaining mason reaches its step");ctx.figures.at(next)=*update.state;
+                  if(update.buildings)ctx.buildings=update.buildings;if(update.services)ctx.services=update.services;
+                  if(update.cellHeads)ctx.cellHeads=*update.cellHeads;if(update.canalWaitingParts)ctx.canalWaitingParts=update.canalWaitingParts;
+                  if(update.canalAssignedJobs)ctx.canalAssignedJobs=update.canalAssignedJobs;
+                  if(update.canalTravelJobs)ctx.canalTravelJobs=update.canalTravelJobs;if(update.canalActiveJobs)ctx.canalActiveJobs=update.canalActiveJobs;
+                  for(const auto& write:update.linkedWrites)ctx.figures.at(write.first)=write.second;arrived=update.state->action==9;}
+              need(arrived,"remaining mason claims its step");originalCombinedCommitPalaceCarpenters(*suppliedStone,ctx);
+              need(originalCombinedPreparePalaceCarpenters(*suppliedStone),"remaining active step binds");
+              for(int tick=0;tick<160;++tick){const auto update=originalStoneMasonFirstUpdate(ctx.figures.at(next),archives,&ctx,0x40);
+                  need(bool(update.state),"remaining mason completes work");ctx.figures.at(next)=*update.state;if(update.buildings)ctx.buildings=update.buildings;}
+              auto before=std::make_unique<OriginalFigureUpdateContext>(ctx);
+              const auto done=originalStoneMasonFirstUpdate(ctx.figures.at(next),archives,&ctx,0x40);
+              need(done.state&&done.buildings&&done.state->action==11,"remaining step completes");
+              auto after=std::make_unique<OriginalFigureUpdateContext>(ctx);after->figures.at(next)=*done.state;after->buildings=done.buildings;
+              if(done.services)after->services=done.services;if(done.canalActiveJobs)after->canalActiveJobs=done.canalActiveJobs;
+              need(originalCombinedPalacePhaseRedraw(*suppliedStone,*before,*after)&&
+                   after->buildings->at(nextPart).canalConstruction->palaceStoneBalance==0,"remaining step consumes and redraws");
+              originalCombinedCommitPalaceCarpenters(*suppliedStone,*after);suppliedStone->figures=*after;
+          }
+          suppliedStone->process.wildlifeCounter=suppliedStone->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*suppliedStone,rolloverOrder).empty()&&
+               suppliedStone->buildingContext->monumentRegistry->front().stage==16&&goalCount()==1,
+               "four completed steps advance the palace manager and satisfy the goal");
+          stageOneSnapshot.world.city=*suppliedStone;stageOneSnapshot.world.continuation.initialFigures=suppliedStone->figures;
+          const auto completeIds=OriginalKernelIdentities::loaded(suppliedStone->figures.figures,error);need(bool(completeIds),"completed palace identities");
+          stageOneSnapshot.world.ledger=completeIds->persistent();const auto completeBytes=encodeOriginalAppWorld(stageOneSnapshot,error);
+          if(!completeBytes)throw std::runtime_error(error);auto completeWorld=decodeOriginalAppWorld(*completeBytes,error);
+          if(!completeWorld)throw std::runtime_error(error);auto completeCity=std::make_unique<OriginalCombinedState>(completeWorld->world.city);
+          completeCity->process.wildlifeCounter=completeCity->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*completeCity,rolloverOrder).empty()&&completeCity->buildingContext->monumentRegistry->front().stage==16,
+               "completed palace manager survives recovery and its next scan");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
