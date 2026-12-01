@@ -2885,7 +2885,9 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
             if(step==0){context.marketClockReads=frame.marketClockReads;context.marketClockCursor=0;context.marketClockSample=frame.marketClockSample;}
             const auto priorArrival=city?originalCombinedBeginFigureArrivals(context):std::optional<uint32_t>{};
             context.animationFlags=out.animationClock.flags;context.flameSpeed3EligibleHypothesis=frame.flameSpeed3EligibleHypothesis;
-            out.lastPass=originalFigureOrderedNextPass(context,archives);
+            auto* growth=city&&city->buildingContext&&city->buildingContext->resourceGrowth?
+                &*city->buildingContext->resourceGrowth:nullptr;
+            out.lastPass=originalFigureOrderedNextPass(context,archives,growth?&growth->flags[0]:nullptr);
             if(city){out.figureAllocations=out.lastPass.allocationCount;out.buildingFigureAllocations=out.lastPass.buildingAllocationCount;}
             if(!out.lastPass.complete||!out.lastPass.context){out.refusedUpdate=out.updates+1;
                 out.refusal=out.lastPass.firstBlockedSlot?originalFigureUpdateStatusName(out.lastPass.figures.at(out.lastPass.firstBlockedSlot).status):"ordered_pool_inputs";

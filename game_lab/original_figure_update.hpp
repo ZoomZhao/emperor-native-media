@@ -3082,7 +3082,8 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureMa
     return std::optional<std::pair<int16_t,int16_t>>{};
 }
 inline OriginalFigureFirstUpdate originalWoodcutterFirstUpdate(const OriginalFigure& saved,
-    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0){
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0,
+    uint8_t* treeAvailability=nullptr){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d3710;out.status=OriginalFigureUpdateStatus::GoodsSearch;
     if(!context||!context->buildings||!context->figures.count(saved.slot))return out;
     const auto owner=context->buildings->find(size_t(saved.owner));if(owner==context->buildings->end())return out;
@@ -3090,14 +3091,22 @@ inline OriginalFigureFirstUpdate originalWoodcutterFirstUpdate(const OriginalFig
     if(owner->second.alive!=1){f.alive=2;out.state=f;out.status=OriginalFigureUpdateStatus::Computed;return out;}
     if(owner->second.type!=38)return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();
+    bool exhaustedTrees=false;
     if(f.action!=6&&f.action!=7){
         if(f.action==4||f.action==5||f.action==8||f.action==9)return out;
         f.action=6;f.counter=10;
     }else if(f.action==6){
         f.counter=originalFigureWord(int(f.counter)-1);f.frame=0;
-        if(f.counter<=0){const auto target=originalFigureMatureTree(f,local);if(!target)return out;
-            if(*target){f.action=7;f.destinationX=(*target)->first;f.destinationY=(*target)->second;}
-            else f.alive=2;}
+        if(f.counter<=0){
+            if(!treeAvailability)return out;
+            // 4BC9D7 skips the entire search when the shared D62438 flag is clear.
+            if(!*treeAvailability)f.alive=2;
+            else {
+                const auto target=originalFigureMatureTree(f,local);if(!target)return out;
+                if(*target){f.action=7;f.destinationX=(*target)->first;f.destinationY=(*target)->second;}
+                else {f.alive=2;exhaustedTrees=true;}
+            }
+        }
     }else {
         const auto speed=context->modelSpeeds.find(41);if(speed==context->modelSpeeds.end())return out;
         const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
@@ -3109,7 +3118,9 @@ inline OriginalFigureFirstUpdate originalWoodcutterFirstUpdate(const OriginalFig
     if(f.action==6)draw.frame=0;
     if(!originalFigureWriteWalkingImage(draw,0x4c38,archives,context->view,advance,false)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-    f.image=draw.image;if(advance)f.frame=draw.frame;originalFigurePublishWrites(out,f,*context,local);return out;
+    f.image=draw.image;if(advance)f.frame=draw.frame;originalFigurePublishWrites(out,f,*context,local);
+    if(exhaustedTrees)*treeAvailability=0; // 4BCDF7, after all candidate batches fail.
+    return out;
 }
 inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0){
@@ -4639,7 +4650,8 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
 // with no cell crossing has no world, RNG, speed or owner dependency. Crossing
 // needs the cell-list mutations at0x4EA610/0x4EA3B0 and is explicitly refused.
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
-    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0){
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
+    uint8_t* treeAvailability=nullptr){
     OriginalFigureFirstUpdate out;
     if(!saved.slot||saved.slot>=2000||(saved.alive!=1&&!(saved.alive==2&&saved.type==76))||saved.updateOwner){out.status=OriginalFigureUpdateStatus::DispatchGate;return out;}
     if(saved.runtimeClass==OriginalFigureClass::Pheasant)return originalPheasantFirstUpdate(saved,archives,context,terrainFlags);
@@ -4697,7 +4709,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 82:return originalStoneMasonFirstUpdate(saved,archives,context,terrainFlags);
     case 11:return originalWorkerFirstUpdate(saved,archives,context,terrainFlags);
     case 40:return originalHunterFirstUpdate(saved,archives,context,terrainFlags);
-    case 41:return originalWoodcutterFirstUpdate(saved,archives,context,terrainFlags);
+    case 41:return originalWoodcutterFirstUpdate(saved,archives,context,terrainFlags,treeAvailability);
     case 42:return originalIronMinerFirstUpdate(saved,archives,context,terrainFlags);
     case 54:return originalProjectileFirstUpdate(saved,archives,context);
     case 26:return originalSupplierFirstUpdate(saved,archives,context,terrainFlags);
@@ -4901,7 +4913,7 @@ inline bool originalFigureRemoveArrivedWorker(OriginalFigure& f,OriginalFigureUp
 // changing Figure fields read by the currently supported virtual updates.
 // No completed city/world pass is asserted when any virtual call is refused.
 inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFigureUpdateContext& prior,
-    const std::map<uint32_t,const SG3Archive*>& archives){
+    const std::map<uint32_t,const SG3Archive*>& archives,uint8_t* treeAvailability=nullptr){
     OriginalFigureOrderedPass out;
     if(prior.figures.size()!=2000||prior.terrain.size()!=51984)return out;
     for(size_t slot=0;slot<2000;++slot){const auto found=prior.figures.find(slot);
@@ -4910,6 +4922,7 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
     if(context->goods&&context->goods->savedPhase==2){
         if(context->goods->storageSearch)context->goods->storageSearch->fill(0);
         if(context->goods->industrySearch)context->goods->industrySearch->fill(0);}
+    uint8_t pendingTreeAvailability=treeAvailability?*treeAvailability:0;
     const auto& terrainFlags=context->terrain;
     out.accepted=true;bool priorBlocked=false;
     for(size_t slot=1;slot<2000;++slot){auto f=context->figures.at(slot);if(!f.alive)continue;
@@ -4945,7 +4958,8 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                     context->figures.at(slot)=f;
                     if(f.leaderLink){context->figures.at(size_t(f.leaderLink)).follower=int16_t(slot);
                         if(f.leaderLink==int(slot))f.follower=int16_t(slot);}
-                    result=originalFigureFirstUpdate(f,archives,&*context,terrainFlags[f.cell]);
+                    result=originalFigureFirstUpdate(f,archives,&*context,terrainFlags[f.cell],
+                        treeAvailability?&pendingTreeAvailability:nullptr);
                     if(result.state){
                         // Removal may write several pools before refusing; keep
                         // its full rollback candidate only on that rare path.
@@ -5003,7 +5017,7 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
         else {entry.second.state.reset();entry.second.services.reset();entry.second.buildings.reset();entry.second.goods.reset();entry.second.cellHeads.reset();entry.second.linkedWrites.clear();
             entry.second.freeSlots.reset();entry.second.crtRandom.reset();entry.second.roadblockGate.reset();entry.second.allocatedSlots.clear();entry.second.allocationEvents.clear();entry.second.highestLiveSlot=0;
             entry.second.status=OriginalFigureUpdateStatus::LaterSlotEffects;}}
-    if(out.complete)out.context=std::move(context);
+    if(out.complete){out.context=std::move(context);if(treeAvailability)*treeAvailability=pendingTreeAvailability;}
     else {out.blocked+=out.computed;out.computed=0;}
     return out;
 }
