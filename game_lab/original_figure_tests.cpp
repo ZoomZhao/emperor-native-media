@@ -5524,6 +5524,15 @@ void authored(){
                 auto occupied=originalCanalMode19Classes(mode19);
                 need(occupied&&occupied->at(base)==4,"stoneworks and warehouse take the class 4 branch");
             }
+            for(auto type:{12,13,35,38,43,52,59,62,65,67,69,82,122,192,194,207,208,211,214}){
+                mode19.buildings->at(7).type=uint16_t(type);
+                const auto playerCity=originalCanalMode19Classes(mode19);
+                need(playerCity&&(playerCity->at(base)&0x4c001cceU)!=0,
+                     "player-city owner permits mode19 flood");
+                worker.x=0;worker.y=0;worker.cell=uint32_t(base-1);worker.direction=2;worker.movementMode=19;
+                need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==2,
+                     "player-city owner permits mode19 next step");
+            }
             mode19.buildings->at(7).type=58;
             need(!originalCanalMode19Classes(mode19),"uncited building types withhold the mode19 grid");
         }

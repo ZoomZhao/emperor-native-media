@@ -1,5 +1,7 @@
 # Original city fidelity
 
+**Carpenter route.** `player-city-mode19-classes` represents the listed Qin player-building categories by a route-decision-equivalent class 2. DATA1024's 52272C table and 52260E/52255A branches leave the admitted flood and next-cell decisions equal for their possible classes; the raw classes and palace callback remain unverified. On the N98693 city copy, carpenter 1541 now changes action 7→8 at N98694 and reaches action 10 at N98714 after reopening in another process. The no-school N98500 control reaches the same action by N98720. Compare the full class grid and worker route against an original trace.
+
 **Music school.** `player-music-school-initial-state` uses fresh common Industrial defaults, with an empty entertainment-school payload; compare the complete new record with an original player placement.
 
 **Acrobat school.** `player-acrobat-school-initial-state` uses the same common entertainment-school initialization as music; compare the fresh type-212 record with an original placement.
