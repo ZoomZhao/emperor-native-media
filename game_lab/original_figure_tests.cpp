@@ -5490,6 +5490,10 @@ void authored(){
                 canal.inspectorMaximum==std::array<int32_t,2>{25,40}&&canal.buildings->at(9).serviceCount==oldCount,
                 "inspector follows a canal part to its parent and reduces its risks without counting a house");
             auto& site=canal.buildings->at(8);
+            site.type=main.type=82;main.fireRisk=25;main.damageRisk=40;
+            need(originalFigureEntertainmentSegment(inspector,canal)&&main.fireRisk==0&&main.damageRisk==7&&
+                canal.buildings->at(9).serviceCount==oldCount,
+                "inspector follows palace foundations to their common head");
             site.type=94;site.parent=0;site.fireRisk=25;site.damageRisk=40;
             need(originalFigureEntertainmentSegment(inspector,canal)&&site.fireRisk==0&&site.damageRisk==7&&
                 canal.buildings->at(9).serviceCount==oldCount,
