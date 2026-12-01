@@ -5283,7 +5283,10 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant))||f.updateOwner||(f.linkedBuilding&&f.type!=76)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
     if(f.type==10){ // 4D6010 has already cleared the camp link and count.
-        if(f.subtype!=102 || f.action!=16 || !context.buildings)return false;
+        const bool returned=(f.subtype==100&&f.action==11) ||
+                            (f.subtype==101&&f.action==21) ||
+                            (f.subtype==102&&f.action==16);
+        if(!returned||!context.buildings)return false;
         const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end() || owner->second.type!=233 || !owner->second.canalCampWorkers)return false;
     }else if(f.type==80||f.type==82){ // 4C8D4C generic specialist cleanup.

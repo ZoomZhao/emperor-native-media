@@ -3880,6 +3880,13 @@ void authored(){
             auto retired=*ctx;retired.buildings=returning.buildings;retired.services=returning.services;
             if(returning.cellHeads)retired.cellHeads=*returning.cellHeads;
             auto retireFigure=*returning.state;retired.figures.at(worker.slot)=retireFigure;
+            for(const auto& [resource,action]:std::array<std::pair<int,int>,2>{{{100,11},{101,21}}}){
+                auto palace=retired;auto laborer=retireFigure;
+                laborer.subtype=resource;laborer.action=action;palace.figures.at(worker.slot)=laborer;
+                need(originalFigureRemoveArrivedWorker(laborer,palace)&&!laborer.alive&&
+                     palace.freeSlots.back()==worker.slot&&palace.buildings->at(3).canalCampWorkers==0,
+                     "returning palace laborer recycles its slot after the camp count was released");
+            }
             need(originalFigureRemoveArrivedWorker(retireFigure,retired) && !retireFigure.alive &&
                  retired.freeSlots.back()==worker.slot,"the arrived canal worker is recycled from its cell and route");
             part.canalPartWorker.reset();
