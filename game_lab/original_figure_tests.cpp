@@ -241,7 +241,31 @@ void palaceFoundationWaitTest(){
              restored.timberJobs==committed.palaceWork->timberJobs,
              "traveling carpenter and pending jobs survive checkpoint encoding");
         need(originalCombinedPalaceCarpenterDispatch(committed,rows).empty()&&
-             committed.palaceWork->carpenterTravel.size()==1,"a busy guild cannot duplicate a worker");}
+             committed.palaceWork->carpenterTravel.size()==1,"a busy guild cannot duplicate a worker");
+        committed.figures.modelSpeeds[80]=6;
+        need(originalCombinedPreparePalaceCarpenters(committed),"cold carpenter manager state is reconstructed");
+        auto moving=committed.figures;bool reached=false;
+        for(int tick=0;tick<200&&!reached;++tick){
+            const auto update=originalPalaceCarpenterFirstUpdate(moving.figures.at(worker),archives,&moving,0x40);
+            need(bool(update.state),"carpenter movement is computable");moving.figures.at(worker)=*update.state;
+            if(update.services)moving.services=update.services;if(update.buildings)moving.buildings=update.buildings;
+            if(update.cellHeads)moving.cellHeads=*update.cellHeads;
+            if(update.canalWaitingParts)moving.canalWaitingParts=update.canalWaitingParts;
+            if(update.canalAssignedJobs)moving.canalAssignedJobs=update.canalAssignedJobs;
+            if(update.canalTravelJobs)moving.canalTravelJobs=update.canalTravelJobs;
+            if(update.canalActiveJobs)moving.canalActiveJobs=update.canalActiveJobs;
+            reached=moving.figures.at(worker).action==9;
+        }
+        need(reached&&moving.buildings->at(job).canalPartWorker==int32_t(worker),
+             "carpenter reaches and claims the supplied palace part");
+        originalCombinedCommitPalaceCarpenters(committed,moving);
+        need(committed.palaceWork->carpenterTravel.empty()&&committed.palaceWork->carpenterActive.at(worker)==job&&
+             std::find(committed.palaceWork->timberJobs->begin(),committed.palaceWork->timberJobs->end(),job)==committed.palaceWork->timberJobs->end(),
+             "claimed job moves from waiting and traveling to the persisted active queue");
+        original_world_codec_detail::Writer activeWriter;activeWriter.v2=true;activeWriter.value(*committed.palaceWork);
+        original_world_codec_detail::Reader activeReader(activeWriter.bytes);activeReader.v2=true;OriginalPalaceWork resumed;
+        activeReader.value(resumed);need(resumed.carpenterActive==committed.palaceWork->carpenterActive,
+             "active carpenter assignment survives checkpoint encoding");}
     work.timberQueue.back()=work.timberOrders.front().parts.front();
     need(!originalPalaceFoundationBound(work,rows),"duplicate in-flight timber request rejected");
 }

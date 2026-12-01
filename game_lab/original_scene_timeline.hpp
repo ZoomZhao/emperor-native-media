@@ -242,6 +242,7 @@ struct OriginalPalaceWork {
     std::map<size_t,int32_t> timberBalances; // 56F100 part +2C, including completed parts
     std::optional<std::vector<size_t>> timberJobs; // ordered 56ED10/56C880 +50 carpenter requests
     std::map<size_t,size_t> carpenterTravel; // +60 worker -> dispatched part
+    std::map<size_t,size_t> carpenterActive; // +70 worker -> selected part
 };
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
@@ -983,6 +984,11 @@ inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
     for(const auto& [worker,part]:work.carpenterTravel){
         if(!worker||worker>=2000||!work.timberJobs||
            std::find(work.timberJobs->begin(),work.timberJobs->end(),part)==work.timberJobs->end())return false;
+    }
+    for(const auto& [worker,part]:work.carpenterActive){
+        if(!worker||worker>=2000||work.carpenterTravel.count(worker)||!work.timberBalances.count(part)||
+           work.timberBalances.at(part)!=25||(work.timberJobs&&
+           std::find(work.timberJobs->begin(),work.timberJobs->end(),part)!=work.timberJobs->end()))return false;
     }
     if(work.timberJobs){std::set<size_t> seen;
         for(size_t job:*work.timberJobs)if(!seen.insert(job).second||!work.timberBalances.count(job)||
@@ -2528,7 +2534,7 @@ inline void originalPalaceBindTimberJobs(OriginalPalaceWork& work){
 inline std::string originalCombinedPalaceCarpenterDispatch(OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts){
     auto& work=*city.palaceWork;originalPalaceBindTimberJobs(work);
-    if(int(work.carpenterTravel.size())>=work.profile.field0x14)return {};
+    if(int(work.carpenterTravel.size()+work.carpenterActive.size())>=work.profile.field0x14)return {};
     for(size_t job:*work.timberJobs){
         if(std::any_of(work.carpenterTravel.begin(),work.carpenterTravel.end(),
             [job](const auto& entry){return entry.second==job;}))continue;
@@ -2553,6 +2559,34 @@ inline std::string originalCombinedPalaceCarpenterDispatch(OriginalCombinedState
         *city.palaceWork=std::move(*next.palaceWork);return {};
     }
     return {};
+}
+// The shared specialist manager's transient containers are rebuilt from the
+// palace's separately persisted +50/+60/+70 records on every figure pass.
+inline bool originalCombinedPreparePalaceCarpenters(OriginalCombinedState& city){
+    if(!city.palaceWork)return true;auto& work=*city.palaceWork;
+    originalPalaceBindTimberJobs(work);
+    if(work.carpenterTravel.empty()&&work.carpenterActive.empty())return true;
+    if(city.canalWork||!city.figures.buildings||!city.buildingContext||
+       !city.buildingContext->monumentRegistry)return false;
+    auto& f=city.figures;f.canalWaitingParts=*work.timberJobs;f.canalTravelJobs=work.carpenterTravel;
+    f.canalActiveJobs=work.carpenterActive;auto& assigned=f.canalAssignedJobs.emplace();
+    for(const auto& [worker,part]:work.carpenterTravel)if(!assigned.emplace(part,worker).second)return false;
+    for(size_t part:work.timberParts){
+        const auto balance=work.timberBalances.find(part);if(balance==work.timberBalances.end())continue;
+        const auto link=f.buildings->find(part);if(link==f.buildings->end()||link->second.type!=82)return false;
+        if(!link->second.canalConstruction){link->second.canalConstruction.emplace();
+            link->second.canalConstruction->phase=0;link->second.canalPartWorker=0;}
+        link->second.canalConstruction->materialBalance=balance->second;
+    }
+    f.canalWorkPhase=0;return true;
+}
+inline void originalCombinedCommitPalaceCarpenters(OriginalCombinedState& city,OriginalFigureUpdateContext& f){
+    if(!city.palaceWork||(city.palaceWork->carpenterTravel.empty()&&city.palaceWork->carpenterActive.empty())||
+       (!f.canalWaitingParts&&!f.canalTravelJobs&&!f.canalActiveJobs))return;
+    if(f.canalWaitingParts)city.palaceWork->timberJobs=*f.canalWaitingParts;
+    if(f.canalTravelJobs)city.palaceWork->carpenterTravel=*f.canalTravelJobs;
+    if(f.canalActiveJobs)city.palaceWork->carpenterActive=*f.canalActiveJobs;
+    f.canalWaitingParts.reset();f.canalAssignedJobs.reset();f.canalTravelJobs.reset();f.canalActiveJobs.reset();
 }
 inline bool originalCombinedPreparePalaceTimber(OriginalCombinedState& city){
     if(!city.palaceWork)return true;
@@ -2997,6 +3031,9 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                         if(road)city->figures.canalJobRoads[worker.slot]=*road;
                     }
                 }
+                if(!originalCombinedPreparePalaceCarpenters(*city)){
+                    out.refusal="palace_carpenter_transit_inputs";out.refusedUpdate=out.updates+1;return out;
+                }
                 if(!originalCombinedPreparePalaceTimber(*city)){
                     out.refusal="palace_timber_transit_inputs";out.refusedUpdate=out.updates+1;return out;
                 }
@@ -3053,6 +3090,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 if(!originalCombinedCanalPhaseRedraw(*city,context,*out.lastPass.context)){
                     out.refusal="canal_phase_redraw_inputs";out.refusedUpdate=out.updates+1;return out;
                 }
+                if(city->palaceWork&&!city->canalWork)originalCombinedCommitPalaceCarpenters(*city,*out.lastPass.context);
                 originalCombinedCommitPalaceTimber(*city,*out.lastPass.context);
                 city->figures=*out.lastPass.context;city->figures.flameSpeed3EligibleHypothesis=false;
                 for(const auto& [slot,burning]:city->figures.buildingBurning){
