@@ -129,6 +129,7 @@ public:
     bool placeInspectorTower(uint16_t x,uint16_t y);
     bool placeAncestralShrine(uint16_t x,uint16_t y);
     bool placeDaoistShrine(uint16_t x,uint16_t y);
+    bool placeConfucianAcademy(uint16_t x,uint16_t y);
     bool placeStoneworks(uint16_t x,uint16_t y);
     bool placeLoggingShed(uint16_t x,uint16_t y);
     bool placeCarpentersGuild(uint16_t x,uint16_t y);

@@ -190,7 +190,7 @@ inline bool originalFigureUsesStallParent(uint16_t type){
 inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
-    case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc4:case 0xef:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xe7:case 0xe9:case 235:return true;
+    case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc4:case 0xef:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:case 0xe7:case 0xe9:case 235:return true;
     default:return false;}
 }
 // 0x5344BD runs FUN_0041F400 after the ground prepass. It clears the whole
@@ -783,7 +783,7 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // trace verifies the raw classes and monument callback state.
                 switch(type){case 12:case 13:case 35:case 38:case 43:case 44:case 47:case 52:
                     case 59:case 62:case 65:case 66:case 67:case 68:case 69:case 82:case 122:
-                    case 192:case 194:case 207:case 208:case 211:case 212:case 214:case 215:
+                    case 192:case 194:case 207:case 208:case 211:case 212:case 214:case 215:case 219:
                         category=2;result[cell]=category;continue;default:break;}
                 // 52272C indexes type 161 to 522676, which writes class 2.
                 if(type!=83 && type!=94 && type!=161 && type!=233 && type!=2 && type!=3)return std::nullopt;
@@ -1563,7 +1563,7 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
                 const auto owner=context.buildingOwners[cell];if(owner){const auto found=context.buildings->find(owner);if(found==context.buildings->end())return std::nullopt;
                     switch(found->second.type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 44:case 47:case 53:case 54:case 58:
                     case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 127:case 28:case 192:case 193:case 194:case 196:case 239:
-                    case 207:case 208:case 211:case 212:case 214:case 215:case 231:break;
+                    case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 231:break;
                     default:
                         // HYPOTHESIS(house6-road-virtual): a type-7 house
                         // downgraded to type 6 in place; assume the road

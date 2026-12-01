@@ -22,6 +22,8 @@ Full-source playback passes **30/30 recorded checkpoints**. Default runs have pa
 
 **Acupuncture.** `player-acupuncture-initial-state` uses the common fresh service-building payload: type 208 constructor 51C0D0 calls 51BA50, as does Herbalist. Compare its complete fresh payload with an original player placement.
 
+**Confucian academy.** Type 219 requires religion index 3. In a Qin copy a 3×3 academy cost 80 and retained its lumber input across a save and a fresh process. Under `academy-paper-source-conservative`, wood is available when neither the city nor a trading partner supplies paper. Full material selection, deliveries and teaching remain open.
+
 **Campaign religion flags.** The empire Scenario6 record ends with a version-1 structure containing four religion flags and twelve deity flags (52D1B5 → 52C480). Qin's second mission enables ancestor worship, Daoism and Confucianism. Its Buddhist flag is zero. PAK restoration repairs the old flag set only when it exactly matches the first MAP's misplaced bytes and contains an impossible deity value. A reopened Qin city retained its Daoist house service after the repair. Compare player-changed religion settings with an original save.
 
 **Shrines.** `player-shrine-elite` copies the elite-only flag from a live shrine of the same type, or assumes ordinary-house service when none exists. Constructor 5AB0D0 reads the religion manager's flag through 5A7EA0; verify the manager value on a fresh placement and bind it directly before treating this fallback as original behavior.

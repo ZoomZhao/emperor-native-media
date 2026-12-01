@@ -58,6 +58,7 @@ public:
     bool placeInspectorTower(uint16_t x,uint16_t y) { return prepared_ && surface_.placeInspectorTower(x,y); }
     bool placeAncestralShrine(uint16_t x,uint16_t y) { return prepared_ && surface_.placeAncestralShrine(x,y); }
     bool placeDaoistShrine(uint16_t x,uint16_t y) { return prepared_ && surface_.placeDaoistShrine(x,y); }
+    bool placeConfucianAcademy(uint16_t x,uint16_t y) { return prepared_ && surface_.placeConfucianAcademy(x,y); }
     bool placeStoneworks(uint16_t x,uint16_t y) { return prepared_ && surface_.placeStoneworks(x,y); }
     bool placeLoggingShed(uint16_t x,uint16_t y) { return prepared_ && surface_.placeLoggingShed(x,y); }
     bool placeCarpentersGuild(uint16_t x,uint16_t y) { return prepared_ && surface_.placeCarpentersGuild(x,y); }

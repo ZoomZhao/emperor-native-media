@@ -472,7 +472,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
                 int32_t(detail::u32(data.data()+tail+56)),
                 originalCanalRemainingResetFieldsZero(data.data()+tail),detail::u32(data.data()+tail+32)};
         }
-        if((type==0xd3||type==0xd4||type==0xd6||type==0xd7||type==0x21||type==0x24||type==0x26||type==0x28)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
+        if((type==0xd3||type==0xd4||type==0xd6||type==0xd7||type==0xdb||type==0x21||type==0x24||type==0x26||type==0x28)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
             link.delegatedCount=data[tail+92];
         if(type==0x24&&link.delegatedCount)link.quarryCartCount=data[tail+93];
         for(const auto& footprint:buildings.footprints)if(footprint.slot==b.first&&footprint.imageInputs&&footprint.imageInputs->compartments)
@@ -496,7 +496,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
             link.houseGoods.emplace();for(unsigned n=0;n<12;++n)link.houseGoods->at(n)=detail::i16(data.data()+tail+17+2*n);
             link.foodQuality=data[tail+53];link.waterService=std::array<uint8_t,2>{data[tail+49],data[tail+51]};}
         if(type>=2&&type<18&&link.houseGoods)link.religion=std::array<uint8_t,4>{data[tail+13],data[tail+14],data[tail+15],data[tail+16]};
-        if((type==0xd6||type==0xd7)&&data.size()-tail>=165&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1&&
+        if((type==0xd6||type==0xd7||type==0xdb)&&data.size()-tail>=165&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1&&
             detail::u16(data.data()+tail+130)==1&&detail::u16(data.data()+tail+132)==1&&detail::u16(data.data()+tail+134)==1){
             link.shrineReligion=detail::u32(data.data()+tail+152);link.shrineElite=data[tail+164];}
         if(type==0x47&&data.size()-tail>=352&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)

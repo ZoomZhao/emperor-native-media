@@ -73,6 +73,13 @@ void generalized(){
     elite.imageInputs->randomByte=1;const auto lot=originalBuildingBaseSelection(elite);
     need(lot&&lot->code==0x479&&lot->variant==0,"vacant elite housing uses the four-tile image without a random variant");
     elite.size=2;need(!originalBuildingBaseSelection(elite),"elite footprint must cover four tiles per side");
+    OriginalBuildingFootprint academy;academy.type=219;academy.size=3;academy.imageInputs.emplace();
+    academy.imageInputs->religiousCode=0x49f;
+    const auto school=originalBuildingBaseSelection(academy);
+    need(school&&school->code==0x49f&&school->side==3,"Confucian academy uses the three-tile religious image");
+    academy.size=2;need(!originalBuildingBaseSelection(academy),"academy rejects a two-tile footprint");
+    academy.size=3;academy.imageInputs->religiousCode=0x481;
+    need(!originalBuildingBaseSelection(academy),"academy requires its saved religious image code");
     OriginalBuildingFootprint camp;camp.type=233;camp.size=4;
     const auto selected=originalBuildingBaseSelection(camp);
     need(selected && selected->code==0x4b4 && selected->variant==0,"the four-tile laborers' camp selects its static guild base");
@@ -238,6 +245,13 @@ void original(){
     const auto quarryBase=bindOriginalBuildingBaseImage(quarry,archivePath,archive);
     need(quarryBase&&quarryBase->imageCode==0x43f&&quarryBase->physicalId==2741,
          "stoneworks uses the installed two-cell industrial sprite selected by the type 36 row");
+    OriginalBuildingFootprint academy;academy.type=219;academy.size=3;academy.imageInputs.emplace();
+    academy.imageInputs->religiousCode=0x49f;
+    const auto school=originalBuildingBaseSelection(academy);
+    need(school&&school->code==0x49f&&school->side==3,"Confucian academy uses the three-tile religious image");
+    academy.size=2;need(!originalBuildingBaseSelection(academy),"academy rejects a two-tile footprint");
+    academy.size=3;academy.imageInputs->religiousCode=0x481;
+    need(!originalBuildingBaseSelection(academy),"academy requires its saved religious image code");
     OriginalBuildingFootprint camp;camp.type=233;camp.size=4;
     const auto campBase=bindOriginalBuildingBaseImage(camp,archivePath,archive);
     need(campBase && campBase->physicalId==2373,"the installed guild sheet binds the four-tile laborers' camp");
