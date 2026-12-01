@@ -241,6 +241,7 @@ struct OriginalPalaceWork {
     std::vector<OriginalPalaceTimberOrder> timberOrders;
     std::map<size_t,int32_t> timberBalances; // 56F100 part +2C, including completed parts
     std::optional<std::vector<size_t>> timberJobs; // ordered 56ED10/56C880 +50 carpenter requests
+    std::map<size_t,size_t> carpenterTravel; // +60 worker -> dispatched part
 };
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
@@ -978,6 +979,10 @@ inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
         if(balance==25)all.push_back(part);
         else {const size_t slot=part;if(std::none_of(work.timberOrders.begin(),work.timberOrders.end(),[slot](const auto& order){
             return std::find(order.parts.begin(),order.parts.end(),slot)!=order.parts.end();}))return false;}
+    }
+    for(const auto& [worker,part]:work.carpenterTravel){
+        if(!worker||worker>=2000||!work.timberJobs||
+           std::find(work.timberJobs->begin(),work.timberJobs->end(),part)==work.timberJobs->end())return false;
     }
     if(work.timberJobs){std::set<size_t> seen;
         for(size_t job:*work.timberJobs)if(!seen.insert(job).second||!work.timberBalances.count(job)||
@@ -2154,7 +2159,7 @@ inline std::optional<size_t> originalCombinedCanalDispatchJob(const OriginalComb
 }
 // 56D703..56D7ED initializes the shared construction worker and then selects
 // action 7 for a specialist or 12/subtype 102 for a canal laborer.
-inline bool originalCombinedCanalAllocateWorker(OriginalCombinedState& city,size_t job,size_t campId,
+inline bool originalCombinedAllocateConstructionWorker(OriginalCombinedState& city,size_t job,size_t campId,
     int busy,const OriginalBuildingRoadAccess& target,uint8_t type){
     auto& c=*city.buildingContext;
     auto& f=city.figures;
@@ -2168,29 +2173,35 @@ inline bool originalCombinedCanalAllocateWorker(OriginalCombinedState& city,size
     const size_t before=c.allocatedFigures.size();
     auto allocated=originalBuildingAllocateService(c,type,1,inputs.roadX,inputs.roadY,4);
     if(!allocated || !*allocated)return false;
-    if(!city.canalWork->containersBound)for(const auto& assignment:city.canalWork->assignedJobs)
-        if(assignment.first!=job && assignment.second==*allocated)return false; // Legacy inferred links cannot alias a reused slot.
+    if(type!=80&&city.canalWork&&!city.canalWork->containersBound)
+        for(const auto& assignment:city.canalWork->assignedJobs)
+            if(assignment.first!=job&&assignment.second==*allocated)return false;
     const size_t slot=*allocated;f.services=c.figureServices;f.cellHeads=*c.figureCellHeads;
     f.freeSlots=c.freeFigureSlots;f.highestLiveSlot=c.highestFigureSlot;f.speechCounters=c.figureSpeechCounters;
     for(const auto& figure:*c.figures)f.figures.at(figure.slot)=figure;
     auto& worker=f.figures.at(slot);worker.owner=int16_t(campId);worker.delivery=int16_t(job);
     worker.destinationX=target.x;worker.destinationY=target.y;worker.roamLimit=1000;
-    worker.roamTurn=2;worker.movementMode=1;worker.action=type==kOriginalCanalMasonType?7:12;
+    worker.roamTurn=2;worker.movementMode=1;worker.action=type==kOriginalCanalLaborerType?12:7;
     if(type==kOriginalCanalLaborerType)worker.subtype=102;
     if(!originalFigureGenerateRoute(worker,f))return false;
     if(!worker.route){
-        if(type!=kOriginalCanalMasonType)return false;
+        if(type==kOriginalCanalLaborerType)return false;
         worker.movementMode=19;
         if(!originalFigureGenerateRoute(worker,f))return false;
     }
     inputs.primaryFigure=int16_t(slot);inputs.supplierStatus=std::max(busy,0)+1;f.buildings->at(campId).primaryFigure=int16_t(slot);
     f.buildings->at(campId).canalCampWorkers=*inputs.supplierStatus;
-    city.canalWork->assignedJobs[job]=slot;
-    if(city.canalWork->containersBound && !city.canalWork->travelJobs.emplace(slot,job).second)return false;
     f.allocationEvents.insert(f.allocationEvents.end(),c.allocationEvents.begin(),c.allocationEvents.end());
     for(size_t n=before;n<c.allocatedFigures.size();++n)f.allocatedSlots.insert(c.allocatedFigures[n]);
     ++f.allocationCount;++f.buildingAllocationCount;f.primaryImageInputs.erase(slot);
     return true;
+}
+inline bool originalCombinedCanalAllocateWorker(OriginalCombinedState& city,size_t job,size_t campId,
+    int busy,const OriginalBuildingRoadAccess& target,uint8_t type){
+    if(!originalCombinedAllocateConstructionWorker(city,job,campId,busy,target,type))return false;
+    const size_t slot=size_t(city.buildings.at(campId).state.inputs.primaryFigure);
+    city.canalWork->assignedJobs[job]=slot;
+    return !city.canalWork->containersBound||city.canalWork->travelJobs.emplace(slot,job).second;
 }
 inline std::optional<OriginalBuildingRoadAccess> originalCombinedCanalJobRoad(
     const OriginalCombinedState& city,const std::vector<OriginalBuildingMonumentRecord>& parts,size_t job){
@@ -2208,15 +2219,15 @@ inline std::optional<OriginalBuildingRoadAccess> originalCombinedCanalJobRoad(
 }
 // 56D4D0 starts at capacity three for camp 233 and one for guild 235.
 // The staffing adjustment carries forward as it scans buildings in slot order.
-inline std::optional<size_t> originalCombinedCanalWorkerSource(const OriginalCombinedState& city,
-    const OriginalBuildingRoadAccess& target,int ownerType){
+inline std::optional<size_t> originalCombinedWorkerSource(const OriginalCombinedState& city,
+    const OriginalBuildingRoadAccess& target,int ownerType,const OriginalPostFigureRecordScalars& profile){
     const auto& c=*city.buildingContext;
     size_t campId=0;
     int limit=ownerType==233?3:1,distanceBest=INT32_MAX;
     for(const auto& [id,b]:city.buildings){const auto& in=b.state.inputs;
         if(b.state.building.type!=ownerType||(in.alive!=1&&in.alive!=3)||!in.enabled)continue;
         if(!in.supplierStatus||*in.supplierStatus<0)return std::nullopt;
-        if(city.canalWork->profile.field0x20<500){
+        if(profile.field0x20<500){
             if(!c.employmentModel)return std::nullopt;
             const auto model=c.employmentModel->find(ownerType);
             if(model==c.employmentModel->end()||model->second<=0)return std::nullopt;
@@ -2228,6 +2239,11 @@ inline std::optional<size_t> originalCombinedCanalWorkerSource(const OriginalCom
         if(distance<distanceBest){distanceBest=distance;campId=id;}
     }
     return campId;
+}
+
+inline std::optional<size_t> originalCombinedCanalWorkerSource(const OriginalCombinedState& city,
+    const OriginalBuildingRoadAccess& target,int ownerType){
+    return originalCombinedWorkerSource(city,target,ownerType,city.canalWork->profile);
 }
 
 // 56BB40 appends a worker job for each supplied part. 56D170 admits at most
@@ -2506,6 +2522,38 @@ inline void originalPalaceBindTimberJobs(OriginalPalaceWork& work){
     auto& jobs=work.timberJobs.emplace();for(const auto& [part,balance]:work.timberBalances)
         if(balance==25)jobs.push_back(part);
 }
+// 56D170 tries at most one type-80 job before the material search.
+// HYPOTHESIS(palace-carpenter-dispatch): the installed type-52 guild uses
+// the shared 56D690 allocation and 567540 access selection; compare a live trace.
+inline std::string originalCombinedPalaceCarpenterDispatch(OriginalCombinedState& city,
+    const std::vector<OriginalBuildingMonumentRecord>& parts){
+    auto& work=*city.palaceWork;originalPalaceBindTimberJobs(work);
+    if(int(work.carpenterTravel.size())>=work.profile.field0x14)return {};
+    for(size_t job:*work.timberJobs){
+        if(std::any_of(work.carpenterTravel.begin(),work.carpenterTravel.end(),
+            [job](const auto& entry){return entry.second==job;}))continue;
+        if(!city.buildingContext||!city.buildingContext->poolHookRoadAccess||!city.figures.buildings)
+            return "palace_carpenter_inputs";
+        for(const auto& part:parts)if(!city.buildings.count(part.slot)||
+            !city.buildingContext->poolHookRoadAccess->count(part.slot))return "palace_carpenter_access_inputs";
+        const auto road=originalCombinedCanalJobRoad(city,parts,job);if(!road)continue;
+        const auto source=originalCombinedWorkerSource(city,*road,52,work.profile);
+        if(!source)return "palace_carpenter_guild_inputs";
+        if(!*source)continue;
+        if(!city.figures.services||!city.figures.speechCounters||!city.figures.speechCounts||!city.figures.passability||
+           !city.figures.buildings->count(*source)||city.figures.figures.size()!=2000||city.figures.cellHeads.size()!=51984)
+            return "palace_carpenter_allocation_inputs";
+        auto next=city;const int busy=*next.buildings.at(*source).state.inputs.supplierStatus;
+        if(!originalCombinedAllocateConstructionWorker(next,job,*source,busy,*road,80))
+            return "palace_carpenter_allocation_inputs";
+        const size_t worker=size_t(next.buildings.at(*source).state.inputs.primaryFigure);
+        if(!next.palaceWork->carpenterTravel.emplace(worker,job).second)return "palace_carpenter_allocation_inputs";
+        city.figures=std::move(next.figures);*city.buildingContext=std::move(*next.buildingContext);
+        for(auto& [slot,building]:next.buildings)city.buildings.at(slot)=std::move(building);
+        *city.palaceWork=std::move(*next.palaceWork);return {};
+    }
+    return {};
+}
 inline bool originalCombinedPreparePalaceTimber(OriginalCombinedState& city){
     if(!city.palaceWork)return true;
     originalPalaceBindTimberJobs(*city.palaceWork);
@@ -2614,8 +2662,10 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
             if(*stats->religionBonusEnabled&&*stats->religionBonus==3)originalPostFigureRecordProfile0x56A940(work.profile);
         };
         inputs.stepRecord0x56D170=[&](const void*,uint32_t){
-            materialBlocker=originalPalaceWaitForTimber(city,*monuments);
-            return materialBlocker.empty();
+            materialBlocker=originalCombinedPalaceCarpenterDispatch(city,*monuments);
+            if(materialBlocker.empty())materialBlocker=originalPalaceWaitForTimber(city,*monuments);
+            return materialBlocker.empty()&&(!city.palaceWork->timberQueue.empty()||
+                (city.palaceWork->timberJobs&&!city.palaceWork->timberJobs->empty()));
         };
     }else if(completedMaterial){
         inputs.updateRecord0x56C880=[&](const void*,uint32_t slot){

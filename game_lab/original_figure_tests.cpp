@@ -212,7 +212,36 @@ void palaceFoundationWaitTest(){
              committed.palaceWork->timberJobs->size()==16&&
              *committed.palaceWork->timberJobs==ready&&
              originalPalaceFoundationBound(*committed.palaceWork,rows)&&!delivered.palaceTimberRequests,
-             "completed parts persist without reordering or duplicating requests");}
+             "completed parts persist without reordering or duplicating requests");
+        committed.figures=delivered;auto& c=*committed.buildingContext;auto& f=committed.figures;
+        c.cropBase=*f.cropBase;c.scenarioFigurePlacementCheck=false;c.freshFigureHeapZero=true;
+        c.employmentModel.emplace()[52]=25;originalPostFigureRecordProfile0x56A910(committed.palaceWork->profile);
+        f.speechCounters.emplace();f.speechCounts.emplace().at(254)=1;
+        OriginalBuildingFootprint guild;guild.slot=190;guild.type=52;guild.x=4;guild.y=4;
+        OriginalBuildingUpdateInputs input;input.alive=1;input.enabled=1;input.identity=190;
+        input.roadX=4;input.roadY=4;input.supplierStatus=0;
+        committed.buildings.emplace(190,OriginalCombinedBuilding{{guild,input,std::nullopt},
+            OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)});
+        auto& link=(*f.buildings)[190];link.type=52;link.alive=1;link.x=4;link.y=4;
+        need(originalCombinedPalaceCarpenterDispatch(committed,rows).empty()&&
+             committed.palaceWork->carpenterTravel.empty(),"unemployed guild keeps supplied jobs waiting");
+        committed.buildings.at(190).state.inputs.workers=25;f.buildings->at(190).workers=25;
+        need(originalCombinedPalaceCarpenterDispatch(committed,rows).empty()&&
+             committed.palaceWork->carpenterTravel.size()==1,
+             "staffed carpenters' guild dispatches one supplied job");
+        const auto [worker,job]=*committed.palaceWork->carpenterTravel.begin();
+        need(job==ready.front()&&committed.figures.figures.at(worker).type==80&&
+             committed.figures.figures.at(worker).action==7&&committed.figures.figures.at(worker).owner==190&&
+             committed.figures.figures.at(worker).delivery==int(job)&&
+             committed.buildings.at(190).state.inputs.supplierStatus==1,
+             "56D690 creates a type-80 worker and retains its job while traveling");
+        original_world_codec_detail::Writer writer;writer.v2=true;writer.value(*committed.palaceWork);
+        original_world_codec_detail::Reader reader(writer.bytes);reader.v2=true;OriginalPalaceWork restored;
+        reader.value(restored);need(restored.carpenterTravel==committed.palaceWork->carpenterTravel&&
+             restored.timberJobs==committed.palaceWork->timberJobs,
+             "traveling carpenter and pending jobs survive checkpoint encoding");
+        need(originalCombinedPalaceCarpenterDispatch(committed,rows).empty()&&
+             committed.palaceWork->carpenterTravel.size()==1,"a busy guild cannot duplicate a worker");}
     work.timberQueue.back()=work.timberOrders.front().parts.front();
     need(!originalPalaceFoundationBound(work,rows),"duplicate in-flight timber request rejected");
 }
