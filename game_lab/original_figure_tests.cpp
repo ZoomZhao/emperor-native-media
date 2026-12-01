@@ -5721,7 +5721,7 @@ void authored(){
                 auto occupied=originalCanalMode19Classes(mode19);
                 need(occupied&&occupied->at(base)==4,"stoneworks and warehouse take the class 4 branch");
             }
-            for(auto type:{12,13,35,38,43,44,47,52,59,62,65,66,67,68,69,82,122,192,194,207,208,211,212,214,215}){
+            for(auto type:{12,13,28,35,38,43,44,47,52,53,59,62,65,66,67,68,69,82,122,192,193,194,196,207,208,211,212,214,215,219,239}){
                 mode19.buildings->at(7).type=uint16_t(type);
                 const auto playerCity=originalCanalMode19Classes(mode19);
                 need(playerCity&&(playerCity->at(base)&0x4c001cceU)!=0,
