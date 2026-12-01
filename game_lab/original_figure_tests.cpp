@@ -3473,6 +3473,10 @@ void authored(){
             auto timber=outbound;timber.subtype=10;
             need(originalFigureFollowRoute(timber,6,0xc0,&woodRoad).state.has_value()&&woodRoad.buildings->at(7).serviceCount==300,
                  "timber cart caps its logging shed service count before advancing");
+            auto supplier=outbound;supplier.type=24;supplier.action=6;
+            quarry.buildings->at(7).type=65;quarry.buildings->at(7).serviceCount=301;
+            need(originalFigureFollowRoute(supplier,6,0xc0,&quarry).state.has_value()&&quarry.buildings->at(7).serviceCount==300,
+                 "pottery supplier applies the stall service cap at its route boundary");
             quarry.buildings->at(7).type=41;
             need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).status==OriginalFigureUpdateStatus::SegmentService,
                  "an unknown industrial owner cannot use the quarry cart service chain");

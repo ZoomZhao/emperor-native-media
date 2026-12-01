@@ -1119,6 +1119,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
+                // All four supported stalls use 7B6C5C+28/+2C=429DF0/42A210.
                 // Individually cited ordinary owner vtables:+28=429DF0,
                 // +2C=42A210 returns0;4EACD0 still caps signed+1C at300.
                 // Laborers’ Camp, Ironworks and Stoneworks have this pair at
@@ -1129,7 +1130,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                 // 5F5260 -> 5F5230: woodcutter vtable 7C06FC has
                 // +28=429DF0 and +2C=42A210, the ordinary service pair.
                 if(owner==context->buildings->end()||(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&owner->second.type!=0x35&&
-                    owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)&&
+                    owner->second.type!=0x36&&owner->second.type!=0x3a&&!originalFigureUsesStallParent(owner->second.type)&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)&&
                     !(f.type==82&&owner->second.type==0xeb)&&!(f.type==80&&owner->second.type==52)&&!((f.type==41||(f.type==19&&f.subtype==10))&&owner->second.type==38)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))&&
                     // 7B65E4+28/+2C=429DF0/42A210: a cart whose
                     // owner slot became an alive-3 ruin still invokes the
