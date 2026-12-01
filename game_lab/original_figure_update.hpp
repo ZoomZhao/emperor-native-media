@@ -5337,7 +5337,11 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             if(f.amount||owner==context.buildings->end())return false;
             const auto type=owner->second.type;
             const bool farm=type==0xc0||type==0xc1||type==0xef;
-            const bool returnedExport=delivered&&((type==40&&f.subtype==15)||(type==38&&f.subtype==10));
+            // 4CC493 removes an empty returning cart. 4C8D4C clears its
+            // owner link for both warehouse and direct academy deliveries.
+            const bool academyReturn=f.type==19&&f.action==12&&type==38&&f.subtype==10&&
+                destination!=context.buildings->end()&&destination->second.type==219;
+            const bool returnedExport=academyReturn||(delivered&&((type==40&&f.subtype==15)||(type==38&&f.subtype==10)));
             if(f.type==22?type!=54:(!farm&&!returnedExport&&!monumentReturn&&type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f))return false;
             if(f.type==19&&!farm&&!monumentReturn&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;

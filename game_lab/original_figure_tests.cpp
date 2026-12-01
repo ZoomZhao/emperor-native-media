@@ -2982,6 +2982,16 @@ void combinedAuthored(){
             need(originalFigureRemoveArrivedWorker(timberCart,timberReturned)&&!timberCart.alive&&
                  timberReturned.buildings->at(8).primaryFigure==0&&timberReturned.buildings->at(8).delegatedCount==1,
                  "returned timber cart releases its primary link while the logging worker stays dispatched");
+            auto academyReturned=returned;
+            academyReturned.buildings->at(10).type=219;
+            academyReturned.buildings->at(10).incomingFigures=2;
+            academyReturned.buildings->at(8).type=38;
+            academyReturned.buildings->at(8).primaryFigure=7;
+            auto academyCart=empty;academyCart.subtype=10;
+            academyReturned.figures[7]=academyCart;
+            need(originalFigureRemoveArrivedWorker(academyCart,academyReturned)&&!academyCart.alive&&
+                 !academyReturned.buildings->at(8).primaryFigure&&academyReturned.buildings->at(10).incomingFigures==2,
+                 "empty direct timber cart releases the shed without debiting the academy reservation twice");
             need(originalFigureRemoveArrivedWorker(empty,returned)&&!empty.alive&&*returned.buildings->at(8).quarryCartCount==0,
                  "empty stone exporter releases the quarry cart count after warehouse delivery");}
         {auto ordered=quarryCarts;ordered.figures.clear();ordered.cellHeads.assign(51984,0);
