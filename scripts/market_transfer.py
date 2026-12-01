@@ -63,7 +63,7 @@ def main():
             label = name.replace('/', '-')
             obj, dep = out/(label+'.o'), out/(label+'.d')
             run(['/usr/bin/clang++', *flags, '-MMD', '-MF', str(dep), '-c',
-                 str(ROOT/'game_lab'/(name+'.cpp')), '-o', str(obj)], 'compile-'+label)
+                 str(ROOT/'game_lab'/(name+'.cpp')), '-o', str(obj)], 'compile-'+label, timeout=None)
             objects[name] = obj
             for token in shlex.split(dep.read_text().replace('\\\n', ' ').split(':', 1)[1]):
                 path = Path(token).resolve()
