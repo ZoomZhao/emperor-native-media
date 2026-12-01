@@ -22,6 +22,18 @@ int main(){
         plan.replace(plan.rfind("{8,4,"),5,"{7,4,");
         need(!originalPlayerPalaceParts(plan),"duplicate visible foundation tile rejects the site");
     }
+    {
+        OriginalBuildingScenarioMessages events;
+        events.count=2;
+        auto& options=events.records[0];options[2]=26;
+        options[4]=28;options[6]=10;options[8]=12;options[10]=11;
+        auto& selected=events.records[1];selected[2]=26;selected[41]=1;
+        selected[4]=20;selected[6]=14;
+        const auto resources=originalPlayerEventResources(events);
+        need(resources[10]&&resources[11]&&resources[12]&&resources[20]&&resources[21]&&resources[22]&&resources[24],
+             "warehouse refresh sees pending choices, selected resources and dependent goods");
+        need(!resources[14]&&!resources[23]&&!resources[28],"inactive alternatives do not grant storage access");
+    }
     OriginalBuildingUpdateContext city(OriginalBuildingUpdateScope::AdmittedTicks,true);
     city.treasury=100;city.accounting.emplace();auto& a=*city.accounting;a.buckets.emplace();
     a.buckets->expense10534=7;a.expensesOther=12;a.wagesPaid=3;a.incomeOther=20;

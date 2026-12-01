@@ -864,6 +864,8 @@ bool AppMapSurface::placeLaborersCamp(uint16_t x,uint16_t y){return placePlayerB
 bool AppMapSurface::placeMasonsGuild(uint16_t x,uint16_t y){return placePlayerBuilding(235,x,y);}
 bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlayerBuilding(124,x,y);}
 bool AppMapSurface::placeStoneworks(uint16_t x,uint16_t y){return placePlayerBuilding(36,x,y);}
+bool AppMapSurface::placeLoggingShed(uint16_t x,uint16_t y){return placePlayerBuilding(38,x,y);}
+bool AppMapSurface::placeCarpentersGuild(uint16_t x,uint16_t y){return placePlayerBuilding(52,x,y);}
 bool AppMapSurface::placeIronworks(uint16_t x,uint16_t y){return placePlayerBuilding(40,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
 bool AppMapSurface::placeHouse(uint16_t x,uint16_t y){return placePlayerBuilding(2,x,y);}
@@ -872,7 +874,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
     try {
         const bool house=type==2||type==11;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=36&&type!=124&&type!=40&&type!=54&&type!=233&&type!=235)return false;
+        if(!house&&type!=36&&type!=38&&type!=52&&type!=124&&type!=40&&type!=54&&type!=233&&type!=235)return false;
         const unsigned side=(type==233||type==11)?4:(type==40||type==54)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1005,33 +1007,34 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // HYPOTHESIS(stoneworks-initial-output): the pending quarry in the
         // original Qin save one update after placement has output 20.
         if(type==36)i.output=20;
+        if(type==38)i.output=10; // 7C06FC+260 = 4F14E0
         std::optional<size_t> storagePolicy;
         if(type==54){
             if(!c.goodsRecords||!city.figures.goods||!c.empireProduction||!c.trade||!c.unavailableResources||
                !c.warehouseFoodFlags||!c.warehouseResourceFlags||
                !city.scenarioMessages||city.scenarioMessages->count>city.scenarioMessages->records.size()||
                c.goodsRecords->size()!=city.figures.goods->policies.size())return false;
-            // 5DC790 consults type-26 resource events. Cash events use a
-            // distinct selector and do not affect this guard.
-            for(size_t n=0;n<city.scenarioMessages->count;++n){const auto& event=city.scenarioMessages->records[n];
-                const int resource=detail::i16(event.data()+4);
-                if(event[2]==26&&resource>=1&&resource<=28)return false;}
+            const auto eventResources=originalPlayerEventResources(*city.scenarioMessages);
             auto& records=*c.goodsRecords;auto& policies=city.figures.goods->policies;
             for(size_t n=1;n<records.size();++n)if(!records[n].alive){storagePolicy=n;break;}
             if(!storagePolicy)return false; // 506610 can append; that path is unbound.
             OriginalFigureStoragePolicy policy;
-            // HYPOTHESIS(warehouse-policy-resource-availability): 5DC860's
-            // resource classification is represented by this city's local
-            // production and saved partner buy/sell access. Food remains
-            // accepted through 5DB4C0. Event-dependent classifications are
-            // not yet bound; see the pending creation trace.
+            // HYPOTHESIS(warehouse-policy-resource-availability): the bound
+            // production and partner access fields stand in for the empire
+            // queries. 5DCA16/5DCA39 set available flags without clearing
+            // an earlier city's or an earlier year's retained values.
+            const auto traded=[&](unsigned resource){
+                return std::any_of(c.trade->partners.begin(),c.trade->partners.end(),[&](const auto& partner){
+                    return partner.access.buy[resource]||partner.access.sell[resource];
+                });
+            };
             for(unsigned r=0;r<=28;++r){
-                bool accessible=c.empireProduction->at(r)||c.unavailableResources->at(r)!=0;
-                for(const auto& partner:c.trade->partners)accessible|=partner.access.buy[r]||partner.access.sell[r];
-                // Admit only already-settled classification flags, so the
-                // 5DC860 refresh would not need to publish new city flags.
-                if(r>=1&&r<=27&&c.warehouseResourceFlags->at(r)!=uint8_t(accessible))return false;
-                if(r>=1&&r<=9&&c.warehouseFoodFlags->at(r)!=uint8_t(accessible))return false;
+                const bool known=c.warehouseResourceFlags->at(r)||c.empireProduction->at(r)||
+                    c.unavailableResources->at(r)!=0;
+                bool accessible=known||traded(r)||eventResources[r];
+                if((r==15&&traded(16))||(r==23&&traded(22)))accessible=false;
+                if(r>=1&&r<=27&&accessible)c.warehouseResourceFlags->at(r)=1;
+                if(r>=1&&r<=9&&known)c.warehouseFoodFlags->at(r)=1;
                 policy.accept[r]=uint8_t(r<=9||r==28||!accessible);
                 policy.trade[r]=9;policy.limit[r]=int16_t(8*400);
             }
@@ -1039,15 +1042,16 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
             c.goods=city.figures.goods;
         }
         std::optional<OriginalBuildingProductionInputs> production;
-        if(type==36||type==40){production.emplace();production->enabled=1;production->industry=*i.hookIndustry;}
+        if(type==36||type==38||type==40){production.emplace();production->enabled=1;production->industry=*i.hookIndustry;}
         OriginalBuildingUpdateContext local(OriginalBuildingUpdateScope::AdmittedTicks,true);
         local.phase=city.phase;local.month=c.month;local.monthPart=c.monthPart;local.cycle=c.cycle;
         local.requiredWorkers=c.employmentModel->at(type);
         // 5F1440 uses the active Festival4 mode and deity also decoded
-        // for the city's harvest service. A newly placed quarry joins it.
-        if(type==36){
+        // for the city's harvest service. 48E680 selects deity 0 for
+        // logging sheds and deity 2 for stoneworks.
+        if(type==36||type==38){
             if(!c.harvestFestivalDeity)return false;
-            local.festivalProductionBoost=*c.harvestFestivalDeity==2;
+            local.festivalProductionBoost=*c.harvestFestivalDeity==(type==38?0:2);
         }
         if(c.unavailableResources)local.unavailable=c.unavailableResources->at(i.output);
         if(production&&!c.productionInputs)return false;

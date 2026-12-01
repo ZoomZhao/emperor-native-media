@@ -173,6 +173,10 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     case 0x21:out={0x437,0,2,"China_Husbandry.bmp"};break; // 0x5F1EE0 -> 0x4F13F0
     case 0x23:out={0x448,0,2,"China_Industry_2.bmp"};break;
     case 0x24:out={0x43f,0,2,"China_Industry_2.bmp"};break; // 7B75E0+214 uses the default row at 823598+36*24.
+    // 5F5230 (logging) and 50A750 (carpenters) both install the default
+    // image selector. 823598 + type*24 supplies the side and image group.
+    case 38:out={0x43e,0,2,"China_Industry_2.bmp"};break;
+    case 52:out={0x4b1,0,2,"China_Guilds.bmp"};break;
     case 0x28:out={0x443,0,3,"China_Industry_1.bmp"};break; // 5F1EE0 -> 4F13F0, table row40
 
     case 0x2b:out={0x449,0,2,"China_Industry_2.bmp"};break;
@@ -710,7 +714,7 @@ inline std::optional<std::map<size_t,OriginalBuildingProductionInputs>> original
     const std::vector<uint8_t>& data,const OriginalBuildingProfile& profile){
     if(data.size()>8u*1024u*1024u||profile.status!=OriginalBuildingStatus::Complete||profile.parsedRecords!=4000)return std::nullopt;
     std::map<size_t,OriginalBuildingProductionInputs> out;
-    for(const auto& f:profile.footprints){if(f.type!=33&&f.type!=35&&f.type!=36&&f.type!=40&&f.type!=43)continue;
+    for(const auto& f:profile.footprints){if(f.type!=33&&f.type!=35&&f.type!=36&&f.type!=38&&f.type!=40&&f.type!=43)continue;
         size_t at=f.recordOffset;if(at>data.size()||data.size()-at<2)return std::nullopt;
         const auto tag=detail::u16(data.data()+at);at+=2;
         if(tag==0xffff){if(data.size()-at<4)return std::nullopt;const size_t n=detail::u16(data.data()+at+2);

@@ -3,6 +3,25 @@
 #include "original_building_update.hpp"
 
 namespace game_lab {
+// 5DC790 uses the chosen type-26 resource after flag 0x100 is set.
+// Earlier records expose all three resource choices at +6, +8 and +A.
+inline std::array<bool,29> originalPlayerEventResources(const OriginalBuildingScenarioMessages& events){
+    std::array<bool,29> resources{};
+    for(size_t n=0;n<events.count;++n){
+        const auto& event=events.records.at(n);
+        if(event[2]!=26)continue;
+        const auto record=[&](unsigned offset){
+            const int resource=detail::i16(event.data()+offset);
+            if(resource>0&&size_t(resource)<resources.size())resources[resource]=true;
+        };
+        if(detail::u32(event.data()+40)&0x100)record(4);
+        else {record(6);record(8);record(10);}
+    }
+    // 5DC84C redirects the four manufactured goods to their inputs.
+    resources[21]=resources[21]||resources[11];resources[22]=resources[22]||resources[11];
+    resources[23]=resources[23]||resources[14];resources[24]=resources[24]||resources[12];
+    return resources;
+}
 // 56B270 reads relative coordinates and a descriptor per part. In view zero
 // 570180/568D94 applies the offsets directly to the player's chosen center.
 struct OriginalPalacePart { int x=0,y=0; uint8_t size=0; bool foundation=false,requiresTimber=false; };

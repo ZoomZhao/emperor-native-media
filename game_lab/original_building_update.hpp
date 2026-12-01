@@ -1379,7 +1379,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
     // +20 = 428F00 (xor al,al; ret 4). 235 takes the generic constructor
     // 0x426C90 from 0x42D360, which installs vtable 0x7AB59C; its +0x20 slot
     // is the same 428F00.
-    if(type==82||type==83||type==94||type==126||type==231||type==233||type==235||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
+    if(type==52||type==82||type==83||type==94||type==126||type==231||type==233||type==235||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
     if(type>=2&&type<=10)return OriginalBuildingUpdateBlocker::None; //519D60->518D90 false BEFORE road query
     if(type>=11&&type<=17){ // 519D9D..519E47, elite house walker (figure 38).
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
@@ -2362,7 +2362,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
             i.alive=0;return OriginalBuildingUpdateBlocker::None;}
         return OriginalBuildingUpdateBlocker::UnclosedPhase;}
     // 428C40: live canal and marker +B8 returns false; +A0 is 4E1C20 (ret).
-    if(type==82||type==83||type==94||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
+    if(type==38||type==52||type==82||type==83||type==94||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(originalBuildingIsHouse(type)&&i.houseInUse){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(type==72||type==124||type==127){
         if(!c.buildingModels||!c.buildingModels->count(type)||!i.modelDesirability||!i.modelUpgrade)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -3760,8 +3760,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 126:case 231:return -1;
     case 33:case 192:case 193:case 194:case 196:return 0;
-    case 35:case 36:case 40:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
-    case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 82:case 83:case 233:case 235:return 8;default:return std::nullopt;}
+    case 35:case 36:case 38:case 40:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
+    case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 52:case 82:case 83:case 233:case 235:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){
     if(c.employmentCategoryOverrides)for(const auto& entry:*c.employmentCategoryOverrides)
@@ -4235,7 +4235,7 @@ inline std::optional<int16_t> originalBuildingSavedUnavailable(const std::vector
 //not date-qualified48ED00;608620 reads+50,48E680 deity2 accepts35/43.
 inline std::optional<bool> originalBuildingSavedProductionBoost(const std::vector<uint8_t>& data,uint16_t type,size_t* end=nullptr){
     if(type==33)return false; //48E680 has no Hunter entry in any deity row.
-    if((type!=35&&type!=36&&type!=43)||data.size()<3355||data.size()>8u*1024u*1024u)return std::nullopt;
+    if((type!=35&&type!=36&&type!=38&&type!=43)||data.size()<3355||data.size()>8u*1024u*1024u)return std::nullopt;
     size_t at=3355;std::vector<std::string> cache(1);
     const auto take=[&](size_t n){if(at>data.size()||n>data.size()-at)return false;at+=n;return true;};
     const auto version=[&](unsigned v){return take(2)&&detail::u16(data.data()+at-2)==v;};
@@ -4257,7 +4257,7 @@ inline std::optional<bool> originalBuildingSavedProductionBoost(const std::vecto
             if(!take(bytes))return std::nullopt;}}
     if(!version(1)||!take(4+1+4+4+4+51984))return std::nullopt;
     const size_t festival=at;if(!version(4)||!version(1)||!take(16+32+8+1+1+4+1+4+4+4+4))return std::nullopt;
-    if(end)*end=at;return data[festival+66]&&detail::u32(data.data()+festival+67)==3&&detail::u32(data.data()+festival+71)==2;
+    if(end)*end=at;return data[festival+66]&&detail::u32(data.data()+festival+67)==3&&detail::u32(data.data()+festival+71)==(type==38?0u:2u);
 }
 //48E110 calls608620 then checks saved+54==3,+58==4. Reuse the
 //bounded goal/Flood1/Festival4 framing above;the deity differs from5F1440.
@@ -4366,7 +4366,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     if(type==40)return OriginalBuildingUpdateBlocker::None;
     if(type!=194&&type!=196){
         // Stoneworks 7B75E0 shares the production gates and caps progress at 160 (+204).
-        if(type!=33&&type!=35&&type!=36&&type!=43)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
+        if(type!=33&&type!=35&&type!=36&&type!=38&&type!=43)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
         if(!s.production)return OriginalBuildingUpdateBlocker::MissingContext;
         auto& p=*s.production;
         //+198=416AE0 ->+F8=416A90; +78=4289F0. These precede

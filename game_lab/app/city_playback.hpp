@@ -57,6 +57,8 @@ public:
     bool placeMasonsGuild(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMasonsGuild(x,y); }
     bool placeInspectorTower(uint16_t x,uint16_t y) { return prepared_ && surface_.placeInspectorTower(x,y); }
     bool placeStoneworks(uint16_t x,uint16_t y) { return prepared_ && surface_.placeStoneworks(x,y); }
+    bool placeLoggingShed(uint16_t x,uint16_t y) { return prepared_ && surface_.placeLoggingShed(x,y); }
+    bool placeCarpentersGuild(uint16_t x,uint16_t y) { return prepared_ && surface_.placeCarpentersGuild(x,y); }
     std::optional<AppIronworksInspection> inspectIronworks(int x,int y) {
         return prepared_ ? surface_.inspectIronworks(x,y) : std::nullopt;
     }
