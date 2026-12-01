@@ -51,6 +51,13 @@ void marketCheckpoint(){OriginalKernelCheckpoint cp;cp.sourceRevision=99;cp.mode
     middle.follower=3;last.leaderLink=2;last.owner=middle.owner;
     convoy.identities=*OriginalKernelIdentities::loaded(convoy.city.figures.figures,error);
     need(originalKernelCheckpointIssue(convoy,true).empty(),"a second load follows the first market companion");
+    {auto firstFrame=convoy;
+     auto& child=firstFrame.city.figures.figures.at(3);
+     firstFrame.city.figures.figures.at(2).follower=0;child.progress=20;
+     firstFrame.city.figures.allocationEvents.push_back({3,child.allocationSerial});
+     need(originalKernelCheckpointIssue(firstFrame,true).empty(),"a newly allocated load can save before its first dispatch");
+     ++firstFrame.city.figures.allocationEvents.back().serial;
+     need(originalKernelCheckpointIssue(firstFrame,true)=="kernel_checkpoint_market_pair","slot reuse cannot supply the missing reverse link");}
     last.owner=67;
     need(originalKernelCheckpointIssue(convoy,true)=="kernel_checkpoint_market_pair","market convoy members must share the stall");
     last.owner=middle.owner;convoy.city.figures.figures.at(1).follower=0;middle.leaderLink=3;last.follower=2;

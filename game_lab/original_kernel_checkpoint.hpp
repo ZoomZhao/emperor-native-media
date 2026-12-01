@@ -19,6 +19,7 @@ struct OriginalKernelCheckpoint {
 inline std::string originalKernelCheckpointIssue(const OriginalKernelCheckpoint& s,bool campaignPackage=false){
     if(s.version!=1||!s.sourceRevision||!s.modelRevision)return "kernel_checkpoint_header";
     if(auto e=originalKernelAuthorityIssue(s.city);!e.empty())return e;
+    std::set<int16_t> marketLeaders;
     for(const auto& [slot,f]:s.city.figures.figures)if(f.alive&&(f.type==24||f.type==25)){
         // A campaign MAP starts with a fresh figure registry. Its runtime
         // suppliers have a complete typed state and no original SAV record.
@@ -38,13 +39,25 @@ inline std::string originalKernelCheckpointIssue(const OriginalKernelCheckpoint&
         // Each 100-unit load creates a type-25 companion behind the preceding
         // actor. The ordered update writes that actor's reciprocal follower.
         if(f.alive==1&&f.type==25){
+            if(f.leaderLink&&s.city.figures.figures.at(size_t(f.leaderLink)).alive==1&&
+               !marketLeaders.insert(f.leaderLink).second)return "kernel_checkpoint_market_pair";
             const auto* child=&f;
             for(size_t hops=0;child->leaderLink;++hops){
                 if(child->leaderLink<0||child->leaderLink>=2000)return "kernel_checkpoint_market_actor_reference";
                 const auto& parent=s.city.figures.figures.at(size_t(child->leaderLink));
                 if(parent.alive!=1)break;
-                if(hops>=s.city.figures.figures.size()||(parent.type!=24&&parent.type!=25)||
-                   parent.follower!=int(child->slot)||parent.owner!=f.owner)return "kernel_checkpoint_market_pair";
+                if(hops>=s.city.figures.figures.size()||(parent.type!=24&&parent.type!=25)||parent.owner!=f.owner)
+                    return "kernel_checkpoint_market_pair";
+                if(parent.follower!=int(child->slot)){
+                    // A supplier can allocate a companion in a slot that has
+                    // already run. Its first dispatch writes the reverse link.
+                    const auto& events=s.city.figures.allocationEvents;
+                    if(parent.follower||child->age||child->action||child->progress!=20||
+                       child->x!=child->homeX||child->y!=child->homeY||
+                       std::none_of(events.begin(),events.end(),[&](const auto& e){
+                           return e.slot==child->slot&&e.serial==child->allocationSerial;}))
+                        return "kernel_checkpoint_market_pair";
+                }
                 if(parent.type==24)break;
                 child=&parent;
             }
