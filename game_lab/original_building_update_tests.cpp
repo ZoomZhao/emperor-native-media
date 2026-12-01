@@ -1282,6 +1282,25 @@ void authored(){
     service.poolRoadAccess=std::map<size_t,OriginalBuildingRoadAccess>{{7,{}}};service.poolRoadAccess->at(7).x=9;service.poolRoadAccess->at(7).y=9;
     service.buildingInputs=std::map<size_t,OriginalBuildingUpdateInputs>{{7,well.inputs}};service.buildings=std::map<size_t,OriginalBuildingFootprint>{{7,well.building}};
     service.buildingLinks=std::map<size_t,OriginalFigureBuildingLink>{{7,{}}};service.buildingLinks->at(7).type=72;service.buildingLinks->at(7).roadX=3;service.buildingLinks->at(7).roadY=4;
+    {auto initial=std::make_unique<OriginalBuildingUpdateContext>(service);
+        initial->statistics.emplace();initial->statistics->religionBonusEnabled=false;
+        initial->figureSpeechCounts->at(256)=3;initial->figureSpeechCounters->at(256)=7;
+        initial->figureModels.emplace();initial->figureModels->operator[](14)[15]=12;
+        auto& h=initial->buildingInputs->at(7);h.identity=7;h.primaryFigure=0;h.random=0xab;h.roadX=3;h.roadY=4;
+        initial->buildingLinks->at(7).type=11;initial->freeFigureSlots={19,18};
+        for(unsigned type=14;type<=17;++type){auto c=std::make_unique<OriginalBuildingUpdateContext>(*initial);
+            need(originalBuildingSpawnHouseOffender(7,type,*c)==OriginalBuildingUpdateBlocker::None,"house offender allocation succeeds");
+            const auto& f=c->figures->at(19);
+            need(f.type==type&&f.action==6&&f.owner==7&&f.x==3&&f.y==4&&f.counter==21&&f.roamState==1&&f.roamSteps==0&&
+                 (type!=14||f.roamLimit==1152)&&c->buildingInputs->at(7).primaryFigure==19&&c->buildingLinks->at(7).primaryFigure==19&&
+                 c->figureSpeechChoices.at(19)==1&&c->figureSpeechCounters->at(256)==8,"house offender initializes reciprocal links, road roam and speech");
+            need(originalBuildingSpawnHouseOffender(7,type,*c)==OriginalBuildingUpdateBlocker::None&&c->allocatedFigures.size()==1,"existing primary prevents duplicate");}
+        auto forced=std::make_unique<OriginalBuildingUpdateContext>(*initial);forced->statistics->religionBonusEnabled=true;forced->statistics->religionBonus=5;
+        need(originalBuildingSpawnHouseOffender(7,17,*forced)==OriginalBuildingUpdateBlocker::None&&forced->figures->at(19).type==14,"active deity five forces offender type14");
+        auto full=std::make_unique<OriginalBuildingUpdateContext>(*initial);full->freeFigureSlots.clear();
+        need(originalBuildingSpawnHouseOffender(7,14,*full)==OriginalBuildingUpdateBlocker::None&&full->buildingInputs->at(7).primaryFigure==0,"full figure pool leaves house unchanged");
+        auto missing=std::make_unique<OriginalBuildingUpdateContext>(*initial);missing->figureModels.reset();
+        need(originalBuildingSpawnHouseOffender(7,14,*missing)==OriginalBuildingUpdateBlocker::MissingContext&&missing->freeFigureSlots==initial->freeFigureSlots&&missing->allocatedFigures.empty(),"missing model refuses without partial allocation");}
     auto allocatingWell=well;allocatingWell.inputs.primaryFigure=0;allocatingWell.inputs.spawnCounter=1;service.buildingInputs->at(7)=allocatingWell.inputs;
     auto created=originalBuildingStateAfterUpdates(allocatingWell,service,1);
     need(created.state&&created.state->inputs.primaryFigure==19&&created.state->inputs.spawnCounter==0&&created.context->allocatedFigures==std::vector<size_t>{19}&&created.context->figures->at(19).type==28&&created.context->figures->at(19).action==6&&created.context->figures->at(19).owner==7&&created.context->figures->at(19).counter==30,"Well positive allocation publishes reciprocal identity action and delay after strict counter gate");

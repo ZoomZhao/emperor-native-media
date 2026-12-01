@@ -1086,7 +1086,7 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     // 84E798+40*49 is -1 as well: the raft's 4C92F6..FE skips speech.
     const bool silent=type==49;
     const bool additional=c.additionalWalkers&&*c.additionalWalkers;
-    const int speech=type==44?272:(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==27?277:additional&&type==30?263:additional&&type==31?264:
+    const int speech=(type>=14&&type<=17)?256:type==44?272:(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==27?277:additional&&type==30?263:additional&&type==31?264:
         additional&&(type==32||type==34)?276:
         (type==10||type==80||type==81||type==82||type==26||type==40||type==41||type==42||(type==24&&c.stallSuppliers&&*c.stallSuppliers)||(type==19&&c.industryCarts&&*c.industryCarts)||
          (type==21&&c.stationNetworkMode&&!*c.stationNetworkMode)||(additional&&(type==35||type==36)))?254:-1;
@@ -1125,6 +1125,40 @@ inline bool originalBuildingBeginServiceRoam(OriginalFigure& f,OriginalBuildingU
     OriginalFigureUpdateContext roam;roam.terrain=*c.terrain;roam.buildingOwners=*c.terrainOwners;roam.randomByte=*c.terrainRandom;
     roam.buildings=c.buildingLinks;roam.activeSide=c.activeSide;roam.services=c.figureServices;
     if(!originalFigureBeginRoam(f,roam))return false;c.figureServices=roam.services;i.direction=roam.buildings->at(size_t(f.owner)).roamDirection;return true;
+}
+// 5F03F0: callers select the house and offender; this does not perform 5F02C0's scan.
+inline OriginalBuildingUpdateBlocker originalBuildingSpawnHouseOffender(size_t slot,unsigned type,OriginalBuildingUpdateContext& c){
+    if(!c.buildingInputs)return OriginalBuildingUpdateBlocker::MissingContext;
+    const auto found=c.buildingInputs->find(slot);
+    if(found==c.buildingInputs->end())return OriginalBuildingUpdateBlocker::MissingContext;
+    if(found->second.primaryFigure)return OriginalBuildingUpdateBlocker::None;
+    if(type<14||type>17)return OriginalBuildingUpdateBlocker::InvalidState;
+    if(!c.statistics||!c.statistics->religionBonusEnabled||
+       (*c.statistics->religionBonusEnabled&&!c.statistics->religionBonus))return OriginalBuildingUpdateBlocker::MissingContext;
+    if(*c.statistics->religionBonusEnabled&&*c.statistics->religionBonus==5)type=14;
+    // Keep all allocator, tile-chain and roam writes transactional on a refusal.
+    auto next=std::make_unique<OriginalBuildingUpdateContext>(c);
+    auto& input=next->buildingInputs->at(slot);
+    const auto id=originalBuildingAllocateService(*next,uint8_t(type),input.faction,input.roadX,input.roadY,4);
+    if(!id)return OriginalBuildingUpdateBlocker::MissingContext;
+    if(!*id){c.freeFigureSlots=std::move(next->freeFigureSlots);return OriginalBuildingUpdateBlocker::None;}
+    if(!next->buildingLinks||!next->buildingLinks->count(slot))return OriginalBuildingUpdateBlocker::MissingContext;
+    if(type==14&&(!next->figureModels||!next->figureModels->count(14)||next->figureModels->at(14)[15]==INT32_MIN))
+        return OriginalBuildingUpdateBlocker::MissingContext;
+    auto& f=next->figures->at(*id);f.action=6;f.owner=int16_t(input.identity);
+    input.primaryFigure=int16_t(*id);next->buildingLinks->at(slot).primaryFigure=int16_t(*id);
+    f.counter=int16_t((input.random&15)+10);
+    if(!originalBuildingBeginServiceRoam(f,input,*next))return OriginalBuildingUpdateBlocker::MissingContext;
+    f.roamSteps=0;
+    if(type==14)f.roamLimit=originalFigureWord(int((int64_t(next->figureModels->at(14)[15])*96)%65536));
+    // Preserve the building-map iterators held by the calling city scan.
+    c.buildingInputs->at(slot)=input;c.buildingLinks->at(slot)=next->buildingLinks->at(slot);
+    c.figures=std::move(next->figures);c.figureServices=std::move(next->figureServices);
+    c.figureCellHeads=std::move(next->figureCellHeads);c.figureStationary=std::move(next->figureStationary);
+    c.freeFigureSlots=std::move(next->freeFigureSlots);c.allocatedFigures=std::move(next->allocatedFigures);
+    c.allocationEvents=std::move(next->allocationEvents);c.figureSpeechCounters=std::move(next->figureSpeechCounters);
+    c.figureSpeechChoices=std::move(next->figureSpeechChoices);c.highestFigureSlot=next->highestFigureSlot;
+    c.highestEverFigureSlot=next->highestEverFigureSlot;return OriginalBuildingUpdateBlocker::None;
 }
 //53166F reads1032658 after the four saved10AEE* dwords following
 //criminalCount;both gates are serialized,not additional process premises.
