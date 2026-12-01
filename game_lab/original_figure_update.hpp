@@ -4894,7 +4894,9 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         const auto destination=context.buildings->find(size_t(f.delivery));
         const bool delivered=f.type==19&&f.action==12&&!f.amount&&
             destination!=context.buildings->end()&&destination->second.type==54;
-        const bool canalReturn=f.type==19&&f.subtype==20&&!f.amount&&f.delivery==f.owner&&
+        // 56F065 returns both monument cargoes to their warehouse. 4C8D4C
+        // releases its matching link without a reservation write on empty return.
+        const bool monumentReturn=f.type==19&&(f.subtype==20||f.subtype==10)&&!f.amount&&f.delivery==f.owner&&
             (f.action==12||f.action==13)&&owner!=context.buildings->end()&&owner->second.type==54;
         if(owner!=context.buildings->end()&&owner->second.type==36&&(quarryLost||quarryDeadWaiting||(delivered&&f.subtype==20))){
             if(!owner->second.quarryCartCount)return false;
@@ -4906,10 +4908,10 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             const auto type=owner->second.type;
             const bool farm=type==0xc0||type==0xc1;
             const bool returnedExport=delivered&&((type==40&&f.subtype==15)||(type==38&&f.subtype==10));
-            if(f.type==22?type!=54:(!farm&&!returnedExport&&!canalReturn&&type!=0x21&&type!=0x23&&type!=0x2b))return false;
-            if(f.type==19&&!farm&&!canalReturn&&owner->second.primaryFigure!=int(f.slot))return false;
+            if(f.type==22?type!=54:(!farm&&!returnedExport&&!monumentReturn&&type!=0x21&&type!=0x23&&type!=0x2b))return false;
+            if(f.type==19&&!farm&&!monumentReturn&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
-            else if((f.type==22||farm||canalReturn)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
+            else if((f.type==22||farm||monumentReturn)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
         }
         //4C8DB4..DF8 does not clear embedded6A.5D63FA/5D6401 validates
         //that supplier link on the next phase31 hook before allocating again.

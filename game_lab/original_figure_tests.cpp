@@ -569,7 +569,18 @@ void canalMaterialOrderedCartTest(){
             need(leader.alive==1&&leader.action==13&&leader.delivery==10&&leader.amount==0&&leader.direction==4&&
                  city.figures.at(21).alive==1&&city.figures.at(22).alive==1,
                  "the credited cart returns with both companions alive");}
-        if(credited&&leader.alive==1&&leader.action==12)returned=true;
+        if(credited&&leader.alive==1&&leader.action==12){
+            returned=true;
+            auto timber=city;
+            timber.figures.at(order.cart).subtype=10;
+            timber.figures.at(22).subtype=10;
+            const auto removed=originalFigureOrderedNextPass(timber,archives);
+            need(removed.complete&&removed.context&&!removed.context->figures.at(order.cart).alive&&
+                 !removed.context->figures.at(21).alive&&!removed.context->figures.at(22).alive&&
+                 removed.context->buildings->at(order.warehouse).secondaryFigures[1]==0&&
+                 removed.context->goods->warehouse==timber.goods->warehouse,
+                 "empty palace convoy releases its warehouse link and both companions without changing inventory");
+        }
         if(credited&&!leader.alive){retired=true;
             need(!city.figures.at(21).alive&&!city.figures.at(22).alive&&balance==400&&
                  city.buildings->at(order.warehouse).secondaryFigures[1]==0,
