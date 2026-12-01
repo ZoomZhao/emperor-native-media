@@ -1248,7 +1248,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
         const auto& policy=c.goods->policies[n];if(stock<=0||policy.accept[resource]==9||(b.type!=54&&policy.trade[resource]==7)||parentStock>=20000)continue;
         candidates.push_back(size_t(g.owner));}
     size_t selected=0;
-    if(resource==28){
+    // 541375 skips mills at distance 40 and beyond before adding a grade candidate.
+    if(resource==28&&!candidates.empty()){
         // HYPOTHESIS(single-mill-food-qualifies): 544480 accepts grade 1
         // when one Mill meets the cited 541220 gates and has >=100 available
         // food. The saved Market grade bounds are not yet retained here.

@@ -2047,6 +2047,15 @@ void authored(){
     foodSupplier.buildingLinks->at(6).storagePolicy=0;foodSupplier.goods->policies[0].limit[28]=800;
     auto heap_strictFood=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier); auto& strictFood=*heap_strictFood;auto strictStall=foodStall;
     need(originalBuildingStallSupplier(strictStall,strictFood,28)==OriginalBuildingUpdateBlocker::BuildingVirtual20,"food supplier remains refused without the explicit grade hypothesis");
+    {
+        auto distant=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier);
+        auto stall=foodStall;stall.inputs.spawnCounter=8;
+        distant->buildings->at(8).x=stall.building.x+40;
+        need(originalBuildingStallSupplier(stall,*distant,28,true)==OriginalBuildingUpdateBlocker::None&&
+            !stall.inputs.spawnCounter&&stall.inputs.supplierStatus==1&&distant->allocatedFigures.empty()&&
+            distant->buildingLinks->at(8).storage->front().amount==400,
+            "a stocked mill at distance forty leaves the food stall without an eligible supplier");
+    }
     auto heap_twoMills=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier); auto& twoMills=*heap_twoMills;auto secondMill=twoMills.buildings->at(8);secondMill.slot=9;twoMills.buildings->emplace(9,secondMill);
     twoMills.buildingLinks->emplace(9,twoMills.buildingLinks->at(8));twoMills.goodsRecords->push_back({});twoMills.goodsRecords->back().alive=1;twoMills.goodsRecords->back().owner=9;
     auto competingStall=foodStall;need(originalBuildingStallSupplier(competingStall,twoMills,28,true)==OriginalBuildingUpdateBlocker::BuildingVirtual20,"two food Mills retain the unported ranking refusal");
