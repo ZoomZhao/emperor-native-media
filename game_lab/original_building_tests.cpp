@@ -47,14 +47,14 @@ int main(){try{
  }
  for(unsigned v:{3u,4u,5u}){
   auto bytes=table(v);auto root=parseOriginalSavedBuildings(bytes,bytes.size(),grid);bytes.resize(root.footprints[0].recordOffset);
-  const size_t header=6+std::string("AuthoredSpan").size(),common=v==3?179:v==4?181:182;auto m=authoredSpan(0x101,v,141);
+  const size_t header=6+std::string("AuthoredSpan").size(),common=v==3?179:v==4?181:182;auto m=authoredSpan(82,v,141);
   m[header+2]=3;word(m,header+18,0xfffe);word(m,header+common,1);word(m,header+common+2,10);
   word(m,header+common-20,0x0201);word(m,header+common-18,0);word(m,header+common+8,0xfffd);word(m,header+common+10,0xffff);
-  word(m,header+common+12,9);word(m,header+common+14,0);m[header+common+36]=uint8_t(v==4);
+  word(m,header+common+12,9);word(m,header+common+14,0);m[header+common+36]=uint8_t(v==4);word(m,header+common+40,0xfffe);word(m,header+common+42,0xffff);
   append(bytes,m);append(bytes,record(0x1234,"UnknownTail",v));
   const auto q=parseOriginalSavedBuildings(bytes,bytes.size(),grid);
-  need(q.monuments.size()==1&&q.monuments[0].slot==1&&q.monuments[0].type==0x101&&q.monuments[0].state==3&&q.monuments[0].part==-2&&
-       q.monuments[0].identity==0x0201&&q.monuments[0].phase==-3&&q.monuments[0].stage==9&&q.monuments[0].completionAnnounced==(v==4),
+  need(q.monuments.size()==1&&q.monuments[0].slot==1&&q.monuments[0].type==82&&q.monuments[0].state==3&&q.monuments[0].part==-2&&
+       q.monuments[0].identity==0x0201&&q.monuments[0].phase==-3&&q.monuments[0].stage==9&&q.monuments[0].completionAnnounced==(v==4)&&q.monuments[0].baseElevation==-2,
        "monument registry rows keep slot, type, wire+2 state, signed wire+18 part, common-20 identity, tail+8 phase and tail+12 stage");
  }
  need(!originalBuildingSquareType(0x82)&&!originalBuildingSquareType(0x3b)&&!originalBuildingSquareType(0xd2)&&!originalBuildingSquareType(0xdc),"nonsquare and dock layouts never become size-square annotations");

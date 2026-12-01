@@ -1052,13 +1052,15 @@ void palaceFoundationWaitTest(){
                automatic4->buildingContext->resourceGrowth->surface.image==entryImage&&
                automatic4->process.wildlifeCounter==entryCounter&&rolloverOrder.empty(),
                "stage-five entry refuses before changing the frame");
+          automatic4->buildingContext->monumentRegistry->front().baseElevation=-2;
           stageOneSnapshot.world.city=*automatic4;stageOneSnapshot.world.continuation.initialFigures=automatic4->figures;
           const auto ids5=OriginalKernelIdentities::loaded(automatic4->figures.figures,error);need(bool(ids5),"stage-five identities");
           stageOneSnapshot.world.ledger=ids5->persistent();
           const auto bytes5=encodeOriginalAppWorld(stageOneSnapshot,error);if(!bytes5)throw std::runtime_error(error);
           auto world5=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*bytes5,error));
           if(!*world5)throw std::runtime_error(error);auto stage5=std::make_unique<OriginalCombinedState>((*world5)->world.city);
-          need(stage5->buildingContext->monumentRegistry->front().stage==4,"stage-four boundary survives cold recovery");
+          need(stage5->buildingContext->monumentRegistry->front().stage==4&&
+               stage5->buildingContext->monumentRegistry->front().baseElevation==-2,"stage-four boundary and signed base elevation survive cold recovery");
           stage5->process.wildlifeCounter=stage5->process.wildlifePeriod;rolloverOrder.clear();
           need(originalCombinedAfterFigures(*stage5,rolloverOrder)=="palace_stage_five_entry_unbound",
                "cold recovery refuses the same stage-five entry frame");}

@@ -1666,6 +1666,11 @@ bool AppMapSurface::placePalace(uint16_t x,uint16_t y){
         auto& palace=city.palaceWork.emplace();
         if(!bindPalaceFoundationDurations(root_,city))return false;
         auto& ground=c.resourceGrowth->surface;
+        // 563BF0..563C3B copies the root tile's signed elevation to every part.
+        const auto& rootPart=parts->front();
+        const size_t rootCell=base+size_t(int(x)+rootPart.x)+228u*size_t(int(y)+rootPart.y);
+        if(ground.gBEBF3A.size()!=51984||rootCell>=ground.gBEBF3A.size())return false;
+        const int32_t palaceElevation=int8_t(ground.gBEBF3A[rootCell]);
         for(size_t n=0;n<parts->size();++n){
             const auto& part=parts->at(n);const size_t slot=first+n;
             OriginalBuildingFootprint f;f.slot=slot;f.type=82;f.x=x+part.x;f.y=y+part.y;f.size=part.size;
@@ -1694,7 +1699,7 @@ bool AppMapSurface::placePalace(uint16_t x,uint16_t y){
             if(c.unavailableResources)local.unavailable=c.unavailableResources->at(0);
             city.buildings.emplace(slot,OriginalCombinedBuilding{{f,i,std::nullopt},std::move(local)});
             c.buildings->emplace(slot,f);c.buildingInputs->emplace(slot,i);
-            c.monumentRegistry->push_back({slot,82,3,int16_t(n),uint32_t(slot),0,0,0,false});
+            c.monumentRegistry->push_back({slot,82,3,int16_t(n),uint32_t(slot),0,0,0,false,palaceElevation});
             city.postFigureRegistry.at(slot)={82,int16_t(n),3};
             c.irrigation->ownerTypes.at(slot)=82;candidate->buildings.slotTypes.at(slot)=82;
             if(!part.foundation)continue;

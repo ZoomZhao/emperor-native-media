@@ -66,6 +66,7 @@ struct OriginalBuildingMarker {uint16_t type=0,x=0,y=0;size_t slot=0;};
 using OriginalMonumentPartDefinitions=std::map<uint16_t,std::vector<int8_t>>;
 struct OriginalBuildingMonumentRecord {size_t slot=0;uint16_t type=0;uint8_t state=0;int16_t part=0;uint32_t identity=0;int32_t phase=0,stage=0;uint8_t orientation=0; // 561F94: runtime +84, tail +125
     std::optional<bool> completionAnnounced=std::nullopt; // 561EC3: part +24, tail +36
+    std::optional<int32_t> baseElevation=std::nullopt; // 561EE3: part +28, tail +40
 };
 // Positioned object writer, deliberately separate from an occupied square.
 struct OriginalBuildingObjectSource {
@@ -429,7 +430,8 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
                 tail=originalBuildingMonumentTailBytes(subversion);if(!tail){result.status=OriginalBuildingStatus::UnsupportedTail;return result;}
                 if(*tail>terrainOffset-at-common)return failure(OriginalBuildingStatus::Malformed);
                 result.monuments.push_back({slot,type,data[at+2],detail::i16(data.data()+at+18),detail::u32(data.data()+at+common-20),
-                    int32_t(detail::u32(data.data()+at+common+8)),int32_t(detail::u32(data.data()+at+common+12)),data[at+common+125],data[at+common+36]!=0});
+                    int32_t(detail::u32(data.data()+at+common+8)),int32_t(detail::u32(data.data()+at+common+12)),data[at+common+125],data[at+common+36]!=0,
+                    type==82?std::optional<int32_t>(int32_t(detail::u32(data.data()+at+common+40))):std::nullopt});
             }
             if(type==0&&(resolvedClass=="cResWall"||resolvedClass=="cResGate")){
                 if(data[at+2]||data[at+5]){result.status=OriginalBuildingStatus::UnsupportedTail;return result;}tail=132;++result.clearedClassRecords;
