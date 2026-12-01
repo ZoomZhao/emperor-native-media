@@ -181,6 +181,7 @@ inline bool originalFigureUsesStallParent(uint16_t type){
     return type==62||type==65||type==66||type==67||type==68||type==69;
 }
 // +CC=416A50 in the individually cited building vtables (SAV_FIGURES).
+// Fishing quay 7C0C68 shares all six entries listed for the ironworks below.
 // Stoneworks 558F50 installs 7B75E0 with the same road virtuals listed below.
 // Ironworks 5590A0 installs 7B7E24: +B8=413A00, +CC=416A50,
 // +D0=426D80, +E4=416A60, +E8=416A70 and +190=426D30.
@@ -188,7 +189,7 @@ inline bool originalFigureUsesStallParent(uint16_t type){
 // The private garden constructor at 415280 installs 7AA5C0 with the same six entries.
 // HYPOTHESIS(lacquerware-maker-inspection): type 44 uses the ordinary industrial identity and no-house service virtuals.
 inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
-    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
+    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 31:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x77:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
     case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc3:case 0xc4:case 0xc5:case 0xc6:case 0xc7:case 0xef:case 0xd1:case 0x7d:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:case 0xe7:case 0xe9:case 235:case 236:return true;
     default:return false;}

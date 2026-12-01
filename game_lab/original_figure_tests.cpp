@@ -7661,6 +7661,10 @@ void authored(){
             need(originalFigureEntertainmentSegment(inspector,guild)&&target.fireRisk==0&&target.damageRisk==7&&
                 guild.buildings->at(9).serviceCount==oldCount,
                 "inspector reduces private garden risks without counting a served house");
+            target.type=31;target.fireRisk=25;target.damageRisk=40;
+            need(originalFigureEntertainmentSegment(inspector,guild)&&target.fireRisk==0&&target.damageRisk==7&&
+                guild.buildings->at(9).serviceCount==oldCount,
+                "inspector reduces fishing quay risks without counting a served house");
             auto unknown=context;unknown.buildings->at(8).type=234;
             need(!originalFigureEntertainmentSegment(inspector,unknown),"inspector retains refusal for unknown target virtuals");}
         for(unsigned stallType:{62u,65u,66u,67u}){auto stall=context;stall.buildings->at(8).type=stallType;stall.buildings->at(8).fireRisk=90;
