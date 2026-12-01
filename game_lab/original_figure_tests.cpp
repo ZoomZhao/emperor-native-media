@@ -4820,6 +4820,10 @@ void authored(){
             const auto entered=originalFigureFollowRoute(pheasant,6,0xc0,&hunt);
             need(entered.state&&entered.state->cell==10001&&hunt.figures.at(3).next==2&&hunt.figures.at(3).damage==0,
                  "Pheasant category6 enters Hunter category2 cell through the zero reverse relation");}
+        {auto taxContext=context;auto tax=walker;tax.type=27;tax.action=8;taxContext.figures[2]=tax;taxContext.models[27]={};
+            const auto crossedTax=originalFigureFollowRoute(tax,6,0xc0,&taxContext);
+            need(crossedTax.state&&crossedTax.state->cell==10001&&crossedTax.state->progress==10,
+                "tax official crosses an ordinary road cell through the common movement height path");}
         // A model0 walker has the original combat early exit.
         const auto crossed=originalFigureFollowRoute(walker,6,0xc0,&context);
         need(crossed.state&&crossed.state->x==6&&crossed.state->y==6&&crossed.state->cell==10001&&crossed.state->progress==10&&
