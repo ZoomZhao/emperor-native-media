@@ -378,6 +378,7 @@ void palaceFoundationWaitTest(){
                plan.stageOneJobs->back()==154&&plan.stageOneTravel.empty(),
                "stage one publishes 128 ordered labor jobs and waits without a camp");
           plan.stageOneDurations=std::array<int,2>{20,10};
+          plan.stageOnePhaseTwoImages=std::array<uint32_t,3>{(4u<<14)|400,(4u<<14)|500,(4u<<14)|600};
           auto& laborContext=*automatic.buildingContext;auto& laborFigures=automatic.figures;
           laborContext.employmentModel->operator[](233)=25;
           OriginalBuildingFootprint camp;camp.slot=191;camp.type=233;camp.x=4;camp.y=4;
@@ -400,7 +401,16 @@ void palaceFoundationWaitTest(){
           automatic.figures.modelSpeeds[10]=6;automatic.figures.models[10][0]=1;automatic.figures.models[10][15]=50;
           auto stageOneSnapshot=snapshot;stageOneSnapshot.world.city.palaceWork=plan;
           stageOneSnapshot.world.city.buildingContext=automatic.buildingContext;
-          stageOneSnapshot.world.city.figures=automatic.figures;stageOneSnapshot.world.continuation.initialFigures=automatic.figures;
+          stageOneSnapshot.world.city.buildings=automatic.buildings;
+          stageOneSnapshot.world.city.figures=automatic.figures;
+          for(const auto& [slot,building]:stageOneSnapshot.world.city.buildings){
+              const auto& in=building.state.inputs;auto& link=stageOneSnapshot.world.city.figures.buildings->at(slot);
+              link.type=building.state.building.type;link.alive=in.alive;link.primaryFigure=in.primaryFigure;
+              link.worker=in.migrant;link.workers=in.workers;link.roadDistance=in.distance;link.roadX=in.roadX;link.roadY=in.roadY;
+              link.upgrade=in.upgrade;link.fireRisk=in.fireRisk;link.damageRisk=in.damageRisk;link.watchRisk=in.watchRisk;
+              link.industryInput=in.stock;link.roamDirection=in.direction;link.serviceCount=in.operational;
+              link.destinationEnabled=in.enabled;link.outputResource=in.output;link.roadAccess=in.available;link.category=in.network;}
+          stageOneSnapshot.world.continuation.initialFigures=stageOneSnapshot.world.city.figures;
           const auto laborIds=OriginalKernelIdentities::loaded(automatic.figures.figures,error);
           need(bool(laborIds),"stage-one checkpoint identities");stageOneSnapshot.world.ledger=laborIds->persistent();
           const auto laborBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!laborBytes)throw std::runtime_error(error);
@@ -463,10 +473,44 @@ void palaceFoundationWaitTest(){
                   working=workingWorld->world.city;need(originalCombinedPreparePalaceLaborers(working),
                       "mid-work checkpoint rebinds the worker and duration");}
           }
-          const auto workBoundary=originalPalaceLaborerFirstUpdate(working.figures.figures.at(labor),archives,&working.figures,0x40);
-          need(!workBoundary.state&&workBoundary.status==OriginalFigureUpdateStatus::PalaceLaborerWork&&
-               working.figures.buildings->at(part).canalConstruction->workTicks==19,
-               "the unbound completion update leaves work and claim unchanged");}
+          const auto beforeFinish=working.figures;
+          const auto finished=originalPalaceLaborerFirstUpdate(beforeFinish.figures.at(labor),archives,&beforeFinish,0x40);
+          need(bool(finished.state)&&bool(finished.buildings)&&finished.state->action==10&&
+               finished.buildings->at(part).canalConstruction->phase==2&&
+               finished.buildings->at(part).canalConstruction->palaceRedrawDelay==30&&
+               finished.buildings->at(part).canalPartWorker==0&&finished.state->palaceCompletedJobs==1&&finished.canalActiveJobs->empty(),
+               "twentieth update completes the part and sends the laborer toward the road");
+          auto afterFinish=beforeFinish;afterFinish.figures.at(labor)=*finished.state;afterFinish.buildings=finished.buildings;
+          if(finished.services)afterFinish.services=finished.services;if(finished.cellHeads)afterFinish.cellHeads=*finished.cellHeads;
+          afterFinish.canalActiveJobs=finished.canalActiveJobs;afterFinish.canalTravelJobs=finished.canalTravelJobs;
+          afterFinish.canalWaitingParts=finished.canalWaitingParts;
+          auto noArt=working;noArt.palaceWork->stageOnePhaseTwoImages.reset();
+          need(!originalCombinedPalacePhaseRedraw(noArt,beforeFinish,afterFinish)&&
+               noArt.buildingContext->monumentRegistry->at(part-2).phase==1,
+               "missing phase-two art rolls back the phase stamp");
+          need(originalCombinedPalacePhaseRedraw(working,beforeFinish,afterFinish)&&
+               working.buildingContext->monumentRegistry->at(part-2).phase==2&&
+               working.buildingContext->resourceGrowth->surface.image.at(*afterFinish.cropBase+2+2*228)==((4u<<14)|501),
+               "phase-two edge redraw advances the correct part and group");
+          originalCombinedCommitPalaceLaborers(working,afterFinish);working.figures=afterFinish;
+          need(working.palaceWork->stageOneActive.empty()&&originalPalaceFoundationBound(*working.palaceWork,
+               *working.buildingContext->monumentRegistry),"completed phase remains bound without duplicating timber");
+          stageOneSnapshot.world.city=working;stageOneSnapshot.world.continuation.initialFigures=working.figures;
+          const auto phaseBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!phaseBytes)throw std::runtime_error(error);
+          const auto phaseWorld=decodeOriginalAppWorld(*phaseBytes,error);if(!phaseWorld)throw std::runtime_error(error);
+          need(phaseWorld->world.city.buildingContext->monumentRegistry->at(part-2).phase==2&&
+               phaseWorld->world.city.figures.buildings->at(part).canalConstruction->palaceRedrawDelay==30&&
+               phaseWorld->world.city.figures.figures.at(labor).palaceCompletedJobs==1,
+               "phase-two image metadata and delay survive cold recovery");
+          auto nextManager=phaseWorld->world.city;nextManager.postFigureRegistry.resize(192);
+          nextManager.process=automatic.process;nextManager.process.wildlifeCounter=nextManager.process.wildlifePeriod;
+          std::vector<uint32_t> nextOrder;
+          need(originalCombinedAfterFigures(nextManager,nextOrder)=="palace_stage_one_phase_two_requirements_unbound",
+               "the next due manager scan explicitly refuses unbound resource-101 scheduling");
+          const auto returnBoundary=originalPalaceLaborerFirstUpdate(phaseWorld->world.city.figures.figures.at(labor),
+              archives,&phaseWorld->world.city.figures,0x40);
+          need(!returnBoundary.state&&returnBoundary.status==OriginalFigureUpdateStatus::PalaceLaborerReturn,
+               "the next unbound return action is explicit");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;

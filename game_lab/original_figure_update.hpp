@@ -75,7 +75,7 @@ enum class OriginalFigureUpdateStatus {Computed,DispatchGate,UnsupportedType,Eff
     MovementModel,RouteGeneration,RouteBoundary,MovementHeight,EarlierSlot,PoolRemoval,LaterSlotEffects,
     CellContext,CellCombat,SegmentService,NextDirection,InspectorFireContext,InspectorFireSearch,WorkerEmployment,SupplierArrival,SupplierSearch,
     GoodsSearch,GoodsArrival,Projectile,CrtRandomRequired,MigrantHouseSearch,WellReturnDestination,TraderImportAfterExport,CanalWorkAssignment,
-    StoneMasonWork,StoneMasonManager,StoneMasonMaterialField,StoneMasonUnprovenAction,PalacePhaseRedraw,PalaceLaborerArrival,PalaceLaborerWork};
+    StoneMasonWork,StoneMasonManager,StoneMasonMaterialField,StoneMasonUnprovenAction,PalacePhaseRedraw,PalaceLaborerArrival,PalaceLaborerWork,PalaceLaborerReturn};
 inline const char* originalFigureUpdateStatusName(OriginalFigureUpdateStatus status){
     switch(status){case OriginalFigureUpdateStatus::Computed:return "computed";
     case OriginalFigureUpdateStatus::CanalWorkAssignment:return "canal_work_assignment_564ac0_564e00";
@@ -86,6 +86,7 @@ inline const char* originalFigureUpdateStatusName(OriginalFigureUpdateStatus sta
     case OriginalFigureUpdateStatus::PalacePhaseRedraw:return "palace_foundation_phase_redraw_unbound";
     case OriginalFigureUpdateStatus::PalaceLaborerArrival:return "palace_stage_one_laborer_arrival_unbound";
     case OriginalFigureUpdateStatus::PalaceLaborerWork:return "palace_stage_one_laborer_work_unbound";
+    case OriginalFigureUpdateStatus::PalaceLaborerReturn:return "palace_stage_one_laborer_return_unbound";
     case OriginalFigureUpdateStatus::DispatchGate:return "dispatch_gate";
     case OriginalFigureUpdateStatus::UnsupportedType:return "ordered_type_update";
     case OriginalFigureUpdateStatus::EffectState:return "inline_effect_state";
@@ -2414,7 +2415,8 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
 // 4D5F60/570670 advances work until the completion and reselection boundary.
 inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
-    OriginalFigureFirstUpdate out;out.updaterVA=0x4d6060;out.status=saved.action==9?OriginalFigureUpdateStatus::PalaceLaborerWork:OriginalFigureUpdateStatus::PalaceLaborerArrival;
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4d6060;out.status=saved.action==9?OriginalFigureUpdateStatus::PalaceLaborerWork:
+        saved.action==10?OriginalFigureUpdateStatus::PalaceLaborerReturn:OriginalFigureUpdateStatus::PalaceLaborerArrival;
     if(saved.type!=10||saved.subtype!=100||(saved.action!=7&&saved.action!=8&&saved.action!=9)||!context||!context->buildings||
        !context->figures.count(saved.slot))return out;
     const auto owner=context->buildings->find(size_t(saved.owner));
@@ -2435,7 +2437,22 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
            duration<=0||work.animationTick<0||work.animationTick>=duration||work.workTicks<0||work.workTicks>=duration)return out;
         f.hidden=1;if(++work.animationTick==duration)work.animationTick=0;
         if(2*int64_t(*work.palaceLaborBalance)<100){f.counter=originalFigureWord(int(f.counter)+1);if(f.counter>30)f.counter=0;}
-        else if(++work.workTicks==duration)return out; // phase change and manager reselection are atomic.
+        else if(++work.workTicks==duration){
+            const auto road=local.canalJobRoads.find(f.slot);const auto root=local.canalCompletionRoots.find(f.slot);
+            if(road==local.canalJobRoads.end()||root==local.canalCompletionRoots.end()||
+               !root->second||root->second>INT16_MAX||!local.services)return out;
+            // 5707D2 resets the completed work; 573A07 writes +58=30.
+            work.phase=2;work.animationTick=work.workTicks=0;work.palaceLaborBalance=0;
+            if(work.materialBalance)work.materialBalance=0;work.remainingResetFieldsZero=true;
+            work.palaceRedrawDelay=30;part->second.canalPartWorker=0;
+            local.canalActiveJobs->erase(f.slot);++f.palaceCompletedJobs;
+            if(f.route>0&&f.route<1000&&local.services->routeOwners[f.route]==int(f.slot))
+                local.services->routeOwners[f.route]=0;
+            f.delivery=int16_t(root->second);f.destinationX=road->second.first;f.destinationY=road->second.second;
+            f.route=f.routeCursor=f.routeLength=0;f.counter=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
+            f.movementMode=19;f.hidden=0;f.action=10;
+            const auto direction=f.direction;if(!originalFigureGenerateRoute(f,local))return out;f.direction=direction;
+        }
     }else{
     const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
     if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
@@ -2478,10 +2495,11 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
         }
     }
     }
-    const auto group=originalFigureImageGroup(0x4c59,archives);
+    const uint32_t imageCode=f.action==10?0x4c58:0x4c59;
+    const auto group=originalFigureImageGroup(imageCode,archives);
     if(!group||group->second->animationSpriteCount<=0){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     f.frame=uint8_t(f.frame+1);if(f.frame>=group->second->animationSpriteCount)f.frame=0;
-    if(!originalFigureWriteWalkingImage(f,0x4c59,archives,context->view)){
+    if(!originalFigureWriteWalkingImage(f,imageCode,archives,context->view)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }

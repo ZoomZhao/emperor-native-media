@@ -38,6 +38,7 @@ struct OriginalFigure {
     uint32_t threat=0,threatDistance=0,herdTarget=0,herdDistance=0,idleCounter=0;
     std::array<int32_t,3> cooldowns{}; //+D0/+D4/+D8; positive values decrement.
     uint8_t marketPickupCount=0; //+A1, 4E3D44.
+    uint8_t palaceCompletedJobs=0; // +164, 56D96C increments on completed labor jobs.
     std::array<uint32_t,7> marketPickupSources{},marketPickupAmounts{}; //+C8/+E4.
     uint32_t linkedBuilding=0;
     uint8_t movementMode=0,attackerCount=0;
@@ -332,6 +333,7 @@ struct OriginalFigureBuildingLink {
         std::optional<bool> remainingResetFieldsZero;
         std::optional<uint32_t> resourceFlags; // 5688F0 root +20, serialized tail+32.
         std::optional<int32_t> palaceLaborBalance=std::nullopt; // palace part data +30, requirement 100
+        std::optional<int32_t> palaceRedrawDelay=std::nullopt; // palace part data +58
     };
     std::optional<CanalConstruction> canalConstruction;
     std::optional<int32_t> canalPartWorker; // 561EA2 reads embedded +18, the sixth serialized dword.
