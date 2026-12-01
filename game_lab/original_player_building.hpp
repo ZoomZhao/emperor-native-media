@@ -111,6 +111,23 @@ inline std::optional<int> originalPlayerPlacementWeight(const std::vector<uint32
     }
     return 1;
 }
+// 4B204B -> 5AC450: the clay-pit 2x2 footprint needs at least one
+// fertility byte equal to 100, and no cell may fail the terrain mask.
+// HYPOTHESIS(player-clay-dry-subset): placement currently admits only the
+// already-supported dry 0x80 subset of that broader original mask.
+inline bool originalPlayerClaySite(const OriginalBuildingUpdateContext& city,uint16_t x,uint16_t y){
+    if(!city.activeSide||!city.cropBase||!city.terrain||!city.terrainOwners||!city.resourceGrowth||
+       unsigned(x)+2>*city.activeSide||unsigned(y)+2>*city.activeSide)return false;
+    const auto& fertility=city.resourceGrowth->surface.fertility;
+    if(city.terrain->size()!=51984||city.terrainOwners->size()!=51984||fertility.size()!=51984)return false;
+    bool clay=false;
+    for(unsigned dy=0;dy<2;++dy)for(unsigned dx=0;dx<2;++dx){
+        const uint64_t cell=uint64_t(*city.cropBase)+x+dx+228u*(y+dy);
+        if(cell>=51984||city.terrain->at(cell)!=0x80||city.terrainOwners->at(cell))return false;
+        clay|=fertility[cell]==100;
+    }
+    return clay;
+}
 // 4B72B0: observed dry square placements. The image word is resolved
 // from installed assets by the caller. Checks precede every write.
 inline bool originalPlayerBuildingDryFootprint(OriginalBuildingUpdateContext& city,

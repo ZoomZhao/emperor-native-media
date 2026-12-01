@@ -868,6 +868,7 @@ bool AppMapSurface::placeLoggingShed(uint16_t x,uint16_t y){return placePlayerBu
 bool AppMapSurface::placeCarpentersGuild(uint16_t x,uint16_t y){return placePlayerBuilding(52,x,y);}
 bool AppMapSurface::placeIronworks(uint16_t x,uint16_t y){return placePlayerBuilding(40,x,y);}
 bool AppMapSurface::placeKiln(uint16_t x,uint16_t y){return placePlayerBuilding(43,x,y);}
+bool AppMapSurface::placeClayPit(uint16_t x,uint16_t y){return placePlayerBuilding(35,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
 bool AppMapSurface::placeHouse(uint16_t x,uint16_t y){return placePlayerBuilding(2,x,y);}
 bool AppMapSurface::placeEliteHouse(uint16_t x,uint16_t y){return placePlayerBuilding(11,x,y);}
@@ -875,7 +876,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
     try {
         const bool house=type==2||type==11;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=36&&type!=38&&type!=40&&type!=43&&type!=52&&type!=54&&type!=124&&type!=233&&type!=235)return false;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=52&&type!=54&&type!=124&&type!=233&&type!=235)return false;
         const unsigned side=(type==233||type==11)?4:(type==40||type==54)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -899,6 +900,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
            c.irrigation->subTile.size()!=51984||c.irrigation->owners.size()!=51984||
            city.figures.terrain.size()!=51984||city.figures.buildingOwners.size()!=51984||
            !scene.surface.valid()||!candidate->seed.surface.valid())return false;
+        if(type==35&&!originalPlayerClaySite(c,x,y))return false;
         const auto allocation=originalBuildingNextSlot(c);
         if(!allocation)return false;
         const size_t slot=allocation->first;
@@ -1008,6 +1010,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // HYPOTHESIS(player-kiln-initial-state): a fresh kiln consumes clay
         // (18) and produces ceramics (25); compare its constructor in DATA1024.
         if(type==43)i.output=25;
+        // HYPOTHESIS(player-clay-initial-state): fresh Clay produces resource
+        // 18 without input stock, as in the saved Clay records.
+        if(type==35)i.output=18;
         // HYPOTHESIS(stoneworks-initial-output): the pending quarry in the
         // original Qin save one update after placement has output 20.
         if(type==36)i.output=20;
@@ -1046,7 +1051,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
             c.goods=city.figures.goods;
         }
         std::optional<OriginalBuildingProductionInputs> production;
-        if(type==36||type==38||type==40||type==43){
+        if(type==35||type==36||type==38||type==40||type==43){
             production.emplace();
             production->enabled=1;
             production->industry=*i.hookIndustry;
@@ -1057,8 +1062,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         local.requiredWorkers=c.employmentModel->at(type);
         // 5F1440 uses the active Festival4 mode and deity also decoded
         // for the city's harvest service. 48E680 selects deity 0 for
-        // logging sheds and deity 2 for stoneworks and pottery kilns.
-        if(type==36||type==38||type==43){
+        // logging sheds and deity 2 for clay pits, stoneworks and pottery kilns.
+        if(type==35||type==36||type==38||type==43){
             if(!c.harvestFestivalDeity)return false;
             local.festivalProductionBoost=*c.harvestFestivalDeity==(type==38?0:2);
         }

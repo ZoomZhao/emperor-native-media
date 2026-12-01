@@ -62,6 +62,18 @@ int main(){
     ground.terrainOwners=std::vector<uint16_t>(51984);ground.resourceGrowth.emplace();
     auto& g=*ground.resourceGrowth;g.surface.terrain=*ground.terrain;g.owners=*ground.terrainOwners;
     g.surface.image.resize(51984);g.surface.subTile.resize(51984,0x30);g.surface.draw.resize(51984,0x40);
+    g.surface.fertility.resize(51984);
+    need(!originalPlayerClaySite(ground,0,0),"clay requires a real fertility 100 cell");
+    g.surface.fertility[229]=99;
+    need(!originalPlayerClaySite(ground,0,0),"nearby fertility below 100 is not clay");
+    g.surface.fertility[229]=100;
+    need(originalPlayerClaySite(ground,0,0),"one qualifying corner permits a dry clay site");
+    ground.terrainOwners->at(1)=7;
+    need(!originalPlayerClaySite(ground,0,0),"clay site refuses occupied cells");
+    ground.terrainOwners->at(1)=0;
+    ground.terrain->at(1)=0x81;
+    need(!originalPlayerClaySite(ground,0,0),"clay site refuses unimplemented terrain");
+    ground.terrain->at(1)=0x80;
     const auto untouched=ground;
     ground.terrainOwners->at(229)=7;
     need(!originalPlayerBuildingDryFootprint(ground,0,0,8,321)&&ground.terrain==untouched.terrain&&
