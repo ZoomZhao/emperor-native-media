@@ -226,8 +226,8 @@ inline std::string checkBuildingPhaseInputs(const OriginalCombinedState& city,ui
         if(s.building.slot!=slot||fp->second.slot!=slot)return "native_building_slot_identity_"+std::to_string(slot);
         if(!f.buildings->count(slot))return "combined_building_link_required";
         if(s.production&&(!c.productionInputs||!c.productionInputs->count(slot)))return "native_production_pool_slot_missing_"+std::to_string(slot);
-        // Phase31 crop hooks dereference month/monthPart for these types only.
-        if(phase==31&&(s.building.type==194||s.building.type==196)&&(!c.monthPart||!c.month))return "native_crop_hook_calendar_required";
+        // Phase31 crop hooks dereference month/monthPart for every field type.
+        if(phase==31&&(s.building.type==28||(s.building.type>=194&&s.building.type<=199))&&(!c.monthPart||!c.month))return "native_crop_hook_calendar_required";
         if(phase==39&&originalBuildingIsHouse(s.building.type)&&!c.monthPart)return "house_cycle_unmapped";}
     return {};
 }

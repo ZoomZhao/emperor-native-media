@@ -60,7 +60,9 @@ const std::vector<BaseFact> facts{
     {124,0x486,2,1618,"China_Safety.bmp"},{125,0x48b,2,1908,"China_Government1.bmp"},{126,0x492,1,2046,"China_Government2.bmp"},
     {127,0x488,2,1680,"China_Safety.bmp"},{192,0x4ad,2,825,"China_Husbandry.bmp"},
     {193,0x43a,3,793,"China_Husbandry.bmp"},{194,0x431,1,2458,"China_Fields.bmp"},
-    {196,0x42c,1,2410,"China_Fields.bmp"},{207,0x484,2,1580,"China_Safety.bmp"},
+    {195,0x42e,1,2422,"China_Fields.bmp"},{196,0x42c,1,2410,"China_Fields.bmp"},
+    {197,0x42d,1,2506,"China_Fields.bmp"},{198,0x42f,1,2434,"China_Fields.bmp"},
+    {199,0x430,1,2446,"China_Fields.bmp"},{207,0x484,2,1580,"China_Safety.bmp"},
      {211,0x412,2,589,"China_Entertainment.bmp"},{214,0x481,2,2232,"China_Religion.bmp"},
      {235,0x4b2,2,2331,"China_Guilds.bmp"},{231,0x4b5,1,370,"China_Aesthetic.bmp"}};
 OriginalBuildingFootprint footprint(const BaseFact& fact){
@@ -157,10 +159,15 @@ void generalized(){
     // Literal threshold expectations differ between solo hemp and ordinary millet.
     struct Stage {int16_t word;uint16_t solo,field;};
     const Stage stages[]={{0,0,0},{99,0,0},{100,0,1},{1999,0,1},{2000,1,2},{3999,1,2},{4000,2,3},{5999,2,3},{6000,3,4},{7999,3,4},{8000,4,5},{9999,4,5},{10000,5,5},{32767,5,5}};
-    for(const auto& stage:stages)for(uint16_t type:{uint16_t(194),uint16_t(196)})for(uint8_t random:{uint8_t(0),uint8_t(1),uint8_t(2),uint8_t(255)}){
+    const auto fieldCode=[](uint16_t type){return type==195?0x42e:type==196?0x42c:type==198?0x42f:type==199?0x430:0x431;};
+    for(const auto& stage:stages)for(uint16_t type:{uint16_t(194),uint16_t(195),uint16_t(196),uint16_t(198),uint16_t(199)})for(uint8_t random:{uint8_t(0),uint8_t(1),uint8_t(2),uint8_t(255)}){
         OriginalBuildingFootprint f;f.type=type;f.size=1;OriginalBuildingImageInputs i;i.cropWord4=stage.word;i.randomByte=random;f.imageInputs=i;
-        auto s=originalBuildingBaseSelection(f);need(s&&s->code==(type==194?0x431:0x42c)&&s->variant==(type==194?stage.solo:stage.field)+((random&1u)?6:0),"crop stage boundaries and random halves");
+        auto s=originalBuildingBaseSelection(f);need(s&&s->code==fieldCode(type)&&s->variant==(type==194?stage.solo:stage.field)+((random&1u)?6:0),"crop stage boundaries and random halves");
     }
+    // HYPOTHESIS(rice-paddy-image): 4C2360's rice arm adds a paddy overlay
+    // that is unbound; the 7AE2BC row2 base image must still resolve.
+    {OriginalBuildingFootprint f;f.type=197;f.size=1;OriginalBuildingImageInputs i;i.cropWord4=0;i.randomByte=1;f.imageInputs=i;
+     const auto s=originalBuildingBaseSelection(f);need(s&&s->code==0x42d&&s->variant==6,"rice base crop image uses row2 while its paddy overlay stays open");}
     for(int16_t progress:{int16_t(0),int16_t(499),int16_t(500),int16_t(2499),int16_t(2500),int16_t(10000)}){
         OriginalBuildingFootprint f;f.type=28;f.size=1;f.imageInputs.emplace();f.imageInputs->cropWord4=progress;f.imageInputs->randomByte=1;
         const auto s=originalBuildingBaseSelection(f);need(s&&s->code==0x433&&s->variant==6+std::min(5,(progress*100/10000)/5),"mulberry image uses two seasonal intervals and saved random bit");}
@@ -177,11 +184,11 @@ void generalized(){
      need(s&&s->code==0x420&&s->variant==0&&s->side==2,"lacquerware stall uses its DATA1024 descriptor image");}
     for(const auto& fact:facts){
         auto f=footprint(fact);
-        if(fact.type==2||fact.type==3||fact.type==5||fact.type==7||fact.type==62||fact.type==194||fact.type==196){
+        if(fact.type==2||fact.type==3||fact.type==5||fact.type==7||fact.type==62||(fact.type>=194&&fact.type<=199)){
             f.imageInputs->randomByte.reset();need(!originalBuildingBaseSelection(f),"random selectors refuse an unavailable saved byte");
             f.imageInputs.reset();need(!originalBuildingBaseSelection(f),"random selectors refuse unavailable serialized fields");
         }
-        if(fact.type==194||fact.type==196){f=footprint(fact);f.imageInputs->cropWord4=-1;need(!originalBuildingBaseSelection(f),"negative crop stage is outside supported domain");}
+        if(fact.type>=194&&fact.type<=199){f=footprint(fact);f.imageInputs->cropWord4=-1;need(!originalBuildingBaseSelection(f),"negative crop stage is outside supported domain");}
         if(fact.type==214){f.imageInputs->religiousCode=0;need(!originalBuildingBaseSelection(f),"shrine requires its saved code rather than constructor assumption");f.imageInputs.reset();need(!originalBuildingBaseSelection(f),"shrine refuses missing serialized code");}
     }
     for(uint16_t type:{uint16_t(54),uint16_t(58),uint16_t(59),uint16_t(71),uint16_t(231),uint16_t(0x1234)}){OriginalBuildingFootprint f;f.type=type;f.size=2;need(!originalBuildingBaseSelection(f),"multipart and unknown types do not fall back to default row");}
