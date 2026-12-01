@@ -1721,8 +1721,22 @@ void combinedAuthored(){
         cleanupContext.buildings->at(8).worker==0&&cleanupContext.cellHeads[229]==0,
         "combined emigrant cleanup retains arrival release and clears owner62 under nonzero home64");
     arrivingContext.figures[2]=arriving;arrivingContext.cellHeads[229]=2;arrivalHouse.residents=0;
-    need(!originalFigureFirstUpdate(arriving,walkingRefs,&arrivingContext).state,
-        "combined emigrant empty house conversion refuses its unported virtual230 before publishing");
+    for(unsigned type:{3u,11u}){
+        auto empty=arrivingContext;
+        auto& home=empty.buildings->at(12);
+        home.type=type;
+        empty.houseCapacities[11]=3;
+        const auto settled=originalFigureFirstUpdate(arriving,walkingRefs,&empty);
+        need(settled.state&&settled.state->alive==2&&settled.buildings&&settled.services,
+            "rehousing publishes an empty house arrival");
+        const auto& occupied=settled.buildings->at(12);
+        const int amount=type==3?5:3;
+        need(occupied.type==(type==3?2:13)&&occupied.houseModel==(type==3?0:10)&&
+            occupied.residents==amount&&occupied.freeSlots==(type==3?3:0)&&!occupied.worker&&
+            settled.services->population->rehousedExcess==uint32_t(amount)&&settled.services->population->total==10+amount&&
+            !settled.services->population->lastArrival&&home.residents==0,
+            "empty house arrival selects the family conversion and credits its prior capacity once");
+    }
     arrivalHouse.alive=0;const auto invalidArrival=originalFigureFirstUpdate(arriving,walkingRefs,&arrivingContext);
     need(invalidArrival.state&&invalidArrival.state->action==6&&invalidArrival.state->alive==1&&
         invalidArrival.state->cell==229,"combined emigrant invalid house returns to action6 without moving");

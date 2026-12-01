@@ -4305,7 +4305,12 @@ inline OriginalFigureFirstUpdate originalMigratingFirstUpdate(const OriginalFigu
             if(house.type>=2&&house.type<18){if(!house.laborDisabled)return out;if(!*house.laborDisabled){
                 const auto capacity=local.houseCapacities.find(house.type==11?11:house.houseModel);if(capacity==local.houseCapacities.end()||!local.services||!local.services->population)return out;
                 f.employmentAmount=uint8_t(std::min<int>(f.employmentAmount,std::max(0,capacity->second-house.residents)));
-                if(!house.residents)return out; //4CB18A->5188F0->virtual230 empty-house conversion is not closed.
+                if(!house.residents){
+                    // 4CB18A..1B5 calls virtual +230 with 2 for common housing and 13 for elite housing.
+                    // 518DE0 stores max(type - 3, 0). The vacancy calculation uses the previous model.
+                    house.type=house.type<=10?2:13;
+                    house.houseModel=house.type==2?0:10;
+                }
                 house.residents=originalFigureWord(int(house.residents)+f.employmentAmount);house.freeSlots=originalFigureWord(capacity->second-house.residents);
                 auto& population=*local.services->population;
                 population.rehousedExcess+=f.employmentAmount; //4CB1F4->591930; this is not the 591900 last-arrival write.
