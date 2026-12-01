@@ -131,6 +131,16 @@ bool AppMapSurface::loadGeneralArchive(){
     }
     return true;
 }
+std::vector<MapImageGridTileset> AppMapSurface::buildingSceneTilesets(bool includeGround) const {
+    std::vector<MapImageGridTileset> tiles;
+    auto append=[&](uint32_t slot){
+        const auto found=archives_.find(slot);
+        if(found!=archives_.end())tiles.push_back({slot,&found->second.index,found->second.companion,201});
+    };
+    if(includeGround)for(uint32_t slot:{3u,4u,5u,6u,16u})append(slot);
+    for(uint32_t slot:{14u,17u,38u,39u,40u})append(slot);
+    return tiles;
+}
 bool AppMapSurface::loadPalaceArchive(){
     if(archives_.count(4))return true;
     auto index=loadSG3(root_.resolve("DATA/China_Mon_Temple.sg3"));
@@ -812,7 +822,7 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
     if(publicationProbe_)publicationProbe_("before_pixels");
     OriginalMapCamera camera=lastPlaybackCamera_.value_or(OriginalMapCamera{});if(!lastPlaybackCamera_||camera.width<1||camera.height<1){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(p.save.terrain.activeSide)/2;}
     auto nextMap=terrain_;nextMap.flags=nextTerrain;
-    std::vector<MapImageGridTileset> tiles;for(uint32_t slot:{3u,5u,6u,16u,14u,17u,38u,39u,40u})if(archives_.count(slot)){const auto& a=archives_.at(slot);tiles.push_back({slot,&a.index,a.companion,201});}
+    const auto tiles=buildingSceneTilesets(true);
     const auto& a=archives_.at(2);if(spriteCache_)spriteCache_->beginFrame();
     const auto view=renderOriginalBuildingScene(nextMap,shown,a.index,a.companion,camera,-1,tiles,spriteCache_.get());
     if(!view.image.valid()||view.bases.decodeFailures||view.overlayDecodeFailures||view.overlayInvalid||view.groundUnresolved){out.updates=p.updates;out.refusedUpdate=p.updates+1;out.refusal="kernel_candidate_pixels_refused";return out;}
@@ -1442,9 +1452,7 @@ bool AppMapSurface::publishBuiltScene(std::unique_ptr<Playback> candidate,Origin
     if(!candidate->resourcesCurrent())return false;
     OriginalMapCamera camera=lastPlaybackCamera_.value_or(OriginalMapCamera{});
     if(!lastPlaybackCamera_||camera.width<1||camera.height<1){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(candidate->save.terrain.activeSide)/2;}
-    std::vector<MapImageGridTileset> tiles;
-    for(uint32_t id:{3u,5u,6u,16u,14u,17u,38u,39u,40u})if(archives_.count(id)){
-        const auto& a=archives_.at(id);tiles.push_back({id,&a.index,a.companion,201});}
+    const auto tiles=buildingSceneTilesets(true);
     if(!archives_.count(2))return false;
     const auto& archive=archives_.at(2);if(spriteCache_)spriteCache_->beginFrame();
     const auto view=renderOriginalBuildingScene(terrain,scene,archive.index,archive.companion,camera,-1,tiles,spriteCache_.get());
@@ -1511,9 +1519,7 @@ bool AppMapSurface::placeRoad(uint16_t x,uint16_t y){
         if(!candidate->resourcesCurrent())return false;
         OriginalMapCamera camera=lastPlaybackCamera_.value_or(OriginalMapCamera{});
         if(!lastPlaybackCamera_||camera.width<1||camera.height<1){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(candidate->save.terrain.activeSide)/2;}
-        std::vector<MapImageGridTileset> tiles;
-        for(uint32_t id:{3u,5u,6u,16u,14u,17u,38u,39u,40u})if(archives_.count(id)){
-            const auto& a=archives_.at(id);tiles.push_back({id,&a.index,a.companion,201});}
+        const auto tiles=buildingSceneTilesets(true);
         if(!archives_.count(2))return false;
         const auto& general=archives_.at(2);if(spriteCache_)spriteCache_->beginFrame();
         const auto view=renderOriginalBuildingScene(terrain,scene,general.index,general.companion,camera,-1,tiles,spriteCache_.get());
@@ -1561,9 +1567,7 @@ bool AppMapSurface::clearTrees(uint16_t x,uint16_t y){
         if(!candidate->resourcesCurrent())return false;
         OriginalMapCamera camera=lastPlaybackCamera_.value_or(OriginalMapCamera{});
         if(!lastPlaybackCamera_||camera.width<1||camera.height<1){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(candidate->save.terrain.activeSide)/2;}
-        std::vector<MapImageGridTileset> tiles;
-        for(uint32_t id:{3u,5u,6u,16u,14u,17u,38u,39u,40u})if(archives_.count(id)){
-            const auto& a=archives_.at(id);tiles.push_back({id,&a.index,a.companion,201});}
+        const auto tiles=buildingSceneTilesets(true);
         if(!archives_.count(2))return false;
         const auto& general=archives_.at(2);if(spriteCache_)spriteCache_->beginFrame();
         const auto view=renderOriginalBuildingScene(terrain,scene,general.index,general.companion,camera,-1,tiles,spriteCache_.get());
@@ -1807,13 +1811,7 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
     if(capture)*capture={};
     if(!savedBuildings_||!archives_.count(2))return {};
     const auto& archive=archives_.at(2);
-    std::vector<MapImageGridTileset> groundTilesets;
-    if(savedBuildings_->groundRebuilt)for(uint32_t slot:{3u,5u,6u,16u})if(archives_.count(slot)) {
-        const auto& a=archives_.at(slot);groundTilesets.push_back({slot,&a.index,a.companion,201});
-    }
-    for(uint32_t slot:{14u,17u,38u,39u,40u})if(archives_.count(slot)){
-        const auto& a=archives_.at(slot);groundTilesets.push_back({slot,&a.index,a.companion,201});
-    }
+    const auto groundTilesets=buildingSceneTilesets(savedBuildings_->groundRebuilt);
     if(spriteCache_)spriteCache_->beginFrame();
     auto view=renderOriginalBuildingScene(terrain_,*savedBuildings_,archive.index,archive.companion,camera,bit,groundTilesets,spriteCache_.get(),capture,deferRaster);
     if(movedCamera&&view.image.valid()){

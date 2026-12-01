@@ -194,6 +194,7 @@ private:
     struct Playback;
     bool publishBuiltScene(std::unique_ptr<Playback>,OriginalBuildingScene);
     bool bindCampaignFigureArchives(Playback&);
+    std::vector<MapImageGridTileset> buildingSceneTilesets(bool includeGround) const;
     bool loadPalaceArchive();
     bool loadGroundArchives();
     bool loadGeneralArchive();
