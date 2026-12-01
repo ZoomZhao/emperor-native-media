@@ -4503,14 +4503,14 @@ inline std::optional<size_t> originalInspectorFireTarget(const OriginalFigure& i
 // 4B38C0 first follows +3C parents, then asks +C8(-2) and +C8(0x47).
 // With an unlinked record, both answers are false for the cited vtables:
 // 427180 (ruins, tower and guild), 5F0DF0 (camp), 557470
-// (ironworks), 5577F0 (stoneworks), and 5D4770 (warehouse). 4CD6F4
+// (ironworks), 5577F0 (stoneworks), and 5D4770 (mill and warehouse). 4CD6F4
 // then clears the single record because +3E has no next building.
 // HYPOTHESIS(inspector-single-building-extinguish): retain the prior bounded
 // house result for types2..17 until their full virtual family is verified.
 inline bool originalInspectorUnlinkedFireTarget(const OriginalFigureBuildingLink& target){
     const auto type=target.type;
     return !target.parent&&target.nextBuilding&&*target.nextBuilding==0&&
-        ((type>=2&&type<=17)||type==36||type==40||type==54||type==124||type==161||type==233||type==235);
+        ((type>=2&&type<=17)||type==36||type==40||type==53||type==54||type==124||type==161||type==233||type==235);
 }
 // HYPOTHESIS(inspector-fire-dispatch): 4E2DA0's represented civilian
 // inspector pool is complete; formations/type79 remain explicitly unbound.

@@ -5173,7 +5173,7 @@ void authored(){
                  destroyedWarehouse.buildingBurning->at(9)==0&&fighting.buildingBurning.at(9)==11,
                  "a destroyed warehouse with remaining fire completes its timer and clears the fire transactionally");
             fighting.buildings->at(9).alive=1;fighting.buildingBurning[9]=0;
-            for(const auto type:{2,3,17,36,40,54,124,161,233,235}){
+            for(const auto type:{2,3,17,36,40,53,54,124,161,233,235}){
                 fighting.buildings->at(9).type=uint16_t(type);
                 const auto result=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
                 need(result.state&&result.state->action==9&&result.state->amount==18,
