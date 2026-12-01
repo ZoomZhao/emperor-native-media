@@ -4284,7 +4284,7 @@ void authored(){
                         for(unsigned x=inset;x<100-inset&&first.size()<3999;++x)first.push_back(*large.cropBase+y*228+x);}
                     const auto source=originalFigureMatureTree(seeker,large);
                     need(source&&*source&&first.size()==3999&&
-                         std::find(first.begin(),first.end(),*large.cropBase+size_t((*source)->second)*228+size_t((*source)->first)!=first.end(),
+                         std::find(first.begin(),first.end(),*large.cropBase+size_t((*source)->second)*228+size_t((*source)->first))!=first.end(),
                          "woodcutter searches the first 3999 candidates before a nearer later batch");
                 }
                 wc.quarryRoadDistance[tree]=254;
