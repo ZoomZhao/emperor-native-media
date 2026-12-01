@@ -155,6 +155,8 @@ void generalized(){
         auto s=originalBuildingBaseSelection(f);need(s&&s->code==(type==194?0x431:0x42c)&&s->variant==(type==194?stage.solo:stage.field)+((random&1u)?6:0),"crop stage boundaries and random halves");
     }
     for(unsigned random=0;random<256;++random){OriginalBuildingFootprint f;f.type=62;f.size=2;OriginalBuildingImageInputs i;i.randomByte=uint8_t(random);f.imageInputs=i;auto s=originalBuildingBaseSelection(f);need(s&&s->code==0x42a&&s->variant==random%3,"empty-stall modulo truth table");}
+    {OriginalBuildingFootprint f;f.type=65;f.size=2;const auto s=originalBuildingBaseSelection(f);
+     need(s&&s->code==0x41a&&s->variant==0&&s->side==2,"pottery stall uses its DATA1024 descriptor image");}
     for(const auto& fact:facts){
         auto f=footprint(fact);
         if(fact.type==2||fact.type==3||fact.type==5||fact.type==7||fact.type==62||fact.type==194||fact.type==196){

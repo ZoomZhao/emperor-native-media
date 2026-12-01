@@ -184,6 +184,7 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     case 0x3e:
         if(!f.imageInputs||!f.imageInputs->randomByte)return std::nullopt;
         out={0x42a,uint16_t(*f.imageInputs->randomByte%3),2,"China_StorNDist.bmp"};break; // 0x541CAD
+    case 0x41:out={0x41a,0,2,"China_StorNDist.bmp"};break; // 0x5416A0 / descriptor0x8573A8
     case 0x42:out={0x414,0,2,"China_StorNDist.bmp"};break; // 0x5416A0 / table0x8572E8
     case 0x43:out={0x416,0,2,"China_StorNDist.bmp"};break;
     case 0x48:case 0x7c:case 0x7f:{
