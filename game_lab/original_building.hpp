@@ -363,9 +363,10 @@ inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildin
     return out;
 }
 inline bool validOriginalBuildingFootprint(const OriginalMapTerrain& terrain,const OriginalBuildingFootprint& f){
-    const auto w=originalFootprintWidth(f),h=originalFootprintHeight(f);const bool market=f.type==0x3b||f.type==0x3c;
-    if(!terrain.valid()||(!originalBuildingSquareType(f.type)&&!market)||!f.size||f.size>8||!w||!h||w>8||h>8||uint32_t(f.x)+w>terrain.activeSide||uint32_t(f.y)+h>terrain.activeSide)return false;
+    const auto w=originalFootprintWidth(f),h=originalFootprintHeight(f);const bool market=f.type==0x3b||f.type==0x3c;const bool admin=f.type==0xd1;
+    if(!terrain.valid()||(!originalBuildingSquareType(f.type)&&!market&&!admin)||!f.size||f.size>8||!w||!h||w>8||h>8||uint32_t(f.x)+w>terrain.activeSide||uint32_t(f.y)+h>terrain.activeSide)return false;
     if(market){const uint8_t side=f.type==0x3b?4:6;if(!((w==7&&h==side)||(w==side&&h==7)))return false;}
+    else if(admin){if(!((w==4&&h==8)||(w==8&&h==4)))return false;}
     else if(w!=f.size||h!=f.size)return false;
     const size_t origin=(228-terrain.activeSide)/2;
     for(size_t y=0;y<h;++y)for(size_t x=0;x<w;++x){const auto v=terrain.flags[(origin+f.y+y)*228+origin+f.x+x];if((v&0x80000u)||!(v&8u))return false;}
@@ -479,7 +480,7 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
             if(namedOriginalBuilding(type,name)){if(type==0x48)++result.namedWellRecords;else if(type==0x7c)++result.namedInspectorRecords;else ++result.namedWatchtowerRecords;}
             if(type&&data[at+2]&&data[at+5]){
                 ++result.liveSizedRecords;++result.liveTypeCounts[type];
-                if(!originalBuildingSquareType(type)&&type!=0x3b&&type!=0x3c){
+                if(!originalBuildingSquareType(type)&&type!=0x3b&&type!=0x3c&&!(type==0xd1&&version==5)){
                     ++result.unsupportedFootprintRecords;
                     result.unplacedMarkers.push_back({type,detail::u16(data.data()+at+8),detail::u16(data.data()+at+10),slot});
                     if(originalBuildingMonument(type)){
@@ -501,6 +502,11 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
                 }
                 OriginalBuildingFootprint f;f.type=type;f.x=detail::u16(data.data()+at+8);f.y=detail::u16(data.data()+at+10);f.size=data[at+5];f.slot=slot;f.recordOffset=begin;
                 f.animationInputs=OriginalBuildingAnimationInputs{detail::i16(data.data()+at+62),detail::i16(data.data()+at+72),data[at+(version==5?98:97)],std::nullopt,std::nullopt,std::nullopt};
+                if(type==0xd1){ // 427FF3..428025 serializes runtime+80 at Common5+105.
+                    const auto rotation=detail::u32(data.data()+at+105);
+                    if(rotation>1){++result.unsupportedFootprintRecords;at+=common+*tail;++result.parsedRecords;continue;}
+                    f.width=rotation?8:4;f.height=rotation?4:8;
+                }
                 if(type==0x3b||type==0x3c){const auto rotation=data[at+common+96];if(rotation>1){++result.unsupportedFootprintRecords;at+=common+*tail;++result.parsedRecords;continue;}const uint8_t side=type==0x3b?4:6;f.width=rotation?7:side;f.height=rotation?side:7;}
                 if(type==0x48||type==0x7c||type==0x7f){OriginalWellImageInputs inputs;inputs.word16=detail::i16(data.data()+at+18);inputs.byte6f=data[at+(version==5?100:99)];f.wellImageInputs=inputs;}
                 OriginalBuildingImageInputs inputs;inputs.gridIndex=detail::u32(data.data()+at+12);inputs.word20=detail::i16(data.data()+at+27);
@@ -592,6 +598,8 @@ inline OriginalBuildingProfile parseOriginalSavedBuildings(const std::vector<uin
             }
             for(auto& object:result.objectBuildings)if(view<=6&&!(view&1)&&object.x<terrain.activeSide&&object.y<terrain.activeSide&&
                 object.gridIndex==(origin+object.y)*228+origin+object.x)object.savedView=uint8_t(view);
+            for(auto& f:result.footprints)if(f.type==0xd1&&f.imageInputs&&view==0&&
+                f.imageInputs->gridIndex==(origin+f.y)*228+origin+f.x)f.imageInputs->savedView=0;
             for(auto& f:result.footprints)if(f.type==0x3b&&f.imageInputs&&f.imageInputs->marketOrientation&&view==0&&f.imageInputs->gridIndex==(origin+f.y)*228+origin+f.x){
                 const bool rotated=*f.imageInputs->marketOrientation==1;bool valid=*f.imageInputs->marketOrientation<=1;std::vector<uint8_t> random,draw;
                 for(unsigned y=0;y<7;++y)for(unsigned x=0;x<4;++x){

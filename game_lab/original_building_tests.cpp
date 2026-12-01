@@ -82,6 +82,16 @@ int main(){try{
   need(parsed.footprints.size()==1,"market closes exact266-byte tail andvalidates every rectangle cell");const auto& f=parsed.footprints[0];const uint8_t side=type==0x3b?4:6;need(originalFootprintWidth(f)==(rotation?7:side)&&originalFootprintHeight(f)==(rotation?side:7)&&f.size==1,"tail+96 controls rectangle;common rotation andraw size do not");
   OriginalMapCamera c;c.width=800;c.height=600;c.centerX=f.x+(originalFootprintWidth(f)-1)/2.0;c.centerY=f.y+(originalFootprintHeight(f)-1)/2.0;auto view=renderOriginalBuildingFootprints(marketGrid,{f},c);need(view.valid==1&&view.visible==1&&view.outlinePixels==80u*(7+side),"independent rectangular lattice perimeter oracle");auto missing=marketGrid;missing.flags[(67+originalFootprintHeight(f)-1)*228+65+originalFootprintWidth(f)-1]=0;need(!validOriginalBuildingFootprint(missing,f),"market refuses a missing far-corner terrain cell");auto focus=originalBuildingFocusCamera({f},c);need(focus.width>=40u*(7+side)+40&&focus.height>=20u*(7+side)+40&&renderOriginalBuildingFootprints(marketGrid,{f},focus).outlinePixels==80u*(7+side),"focused viewport includes the entire rectangular outline with margin");
  }
+ for(unsigned rotation:{0u,1u}){
+  auto adminGrid=grid;for(size_t y=67;y<75;++y)for(size_t x=65;x<73;++x)adminGrid.flags[y*228+x]=8;
+  auto bytes=table();auto closed=parseOriginalSavedBuildings(bytes,bytes.size(),grid);bytes.resize(closed.footprints[0].recordOffset);
+  auto admin=record(209,"cAdminCity",5,7,9,2,1);const size_t header=6+std::string("cAdminCity").size();admin.resize(header+182+132);
+  admin[header+105]=rotation;admin[header+104]=1-rotation;append(bytes,admin);append(bytes,record(0x1234,"UnknownTail",5));
+  const auto parsed=parseOriginalSavedBuildings(bytes,bytes.size(),adminGrid);
+  need(parsed.footprints.size()==1&&parsed.footprints[0].width==(rotation?8:4)&&parsed.footprints[0].height==(rotation?4:8),"administrative city Common5 orientation selects its rectangular descriptor");
+  auto missing=adminGrid;missing.flags[(67+parsed.footprints[0].height-1)*228+65+parsed.footprints[0].width-1]=0;
+  need(!validOriginalBuildingFootprint(missing,parsed.footprints[0]),"administrative city validates the far corner");
+ }
  // Independent MAP-local TN002 class/object PID fixture. Class IDs are1,3,6;
  // object IDs2,4,5,7,8 must never be treated as class IDs or building slots.
  for(unsigned v:{3u,4u,5u}){
