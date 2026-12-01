@@ -210,6 +210,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {54,"仓库",3,&game_lab::AppCityPlayback::placeWarehouse,false},
     {58,"贸易站",4,nullptr,false},
     {270,"设置进口商品",4,nullptr,false},
+    {271,"设置出口商品",4,nullptr,false},
     {53,"粮仓",5,&game_lab::AppCityPlayback::placeMill,false},
     {59,"集市",4,&game_lab::AppCityPlayback::placeMarket,false},
     {60,"大集市",6,&game_lab::AppCityPlayback::placeGrandMarket,false},
@@ -2695,7 +2696,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
                 _cityTradePartner=int(choices.selectedItem.tag);
             }
             const auto size=std::to_string(item->side);
-            _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209?"点击 4×8 空地放置行政城。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
+            _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==271?"点击贸易站，选择出口商品。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209?"点击 4×8 空地放置行政城。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
         }
     }
@@ -2738,8 +2739,11 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(!tile)return;
     const auto [tx,ty]=*tile;
     const std::string buildingName=item->name;
-    int importResource=-1;
-    if(item->type==270){
+    const bool exportGoods=item->type==271;
+    const bool stationPolicy=exportGoods||item->type==270;
+    const auto direction=exportGoods?game_lab::AppTradeDirection::Export:game_lab::AppTradeDirection::Import;
+    int tradeResource=-1;
+    if(stationPolicy){
         const auto* city=_originalMapSurface->cityPlaybackState();
         if(!city||!city->buildingContext||!city->buildingContext->trade||!city->buildingContext->cropBase||
            !city->buildingContext->terrainOwners||!city->figures.buildings)return;
@@ -2749,18 +2753,18 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         if(station==city->figures.buildings->end()||station->second.type!=58||station->second.traderFaction<0||station->second.traderFaction>=22){
             _cityPlaybackMessage="请选择贸易站。";[self updateCityPlaybackStatusText];return;}
         const auto& partner=city->buildingContext->trade->partners[size_t(station->second.traderFaction)];
-        NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"选择进口商品";
-        alert.informativeText=@"设置贸易站进口上限为 400 单位。";
+        NSAlert* alert=[[NSAlert alloc] init];alert.messageText=exportGoods?@"选择出口商品":@"选择进口商品";
+        alert.informativeText=exportGoods?@"设置贸易站出口上限为 400 单位。":@"设置贸易站进口上限为 400 单位。";
         NSPopUpButton* choices=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,280,26) pullsDown:NO];
-        for(unsigned resource:partner.sells){if(!resource||resource>=29)continue;
-            NSString* name=resource==14?@"原漆":resource==20?@"石材":@"商品";
+        for(unsigned resource:(exportGoods?partner.buys:partner.sells)){if(!resource||resource>=29)continue;
+            NSString* name=resource==14?@"原漆":resource==20?@"石材":resource==25?@"陶器":resource==24?@"丝绸":resource==19?@"麻布":@"商品";
             [choices addItemWithTitle:[NSString stringWithFormat:@"%@ (%u)",name,resource]];choices.lastItem.tag=NSInteger(resource);}
-        if(!choices.numberOfItems){_cityPlaybackMessage="此伙伴没有可进口商品。";[self updateCityPlaybackStatusText];return;}
+        if(!choices.numberOfItems){_cityPlaybackMessage=exportGoods?"此伙伴没有可出口商品。":"此伙伴没有可进口商品。";[self updateCityPlaybackStatusText];return;}
         alert.accessoryView=choices;[alert addButtonWithTitle:@"选择"];[alert addButtonWithTitle:@"取消"];
         if([alert runModal]!=NSAlertFirstButtonReturn)return;
-        importResource=int(choices.selectedItem.tag);
+        tradeResource=int(choices.selectedItem.tag);
     }
-    const bool placed=item->type==270?(importResource>0&&_cityPlayback->configureTradeImport(uint16_t(tx),uint16_t(ty),unsigned(importResource))):
+    const bool placed=stationPolicy?(tradeResource>0&&_cityPlayback->configureStationTrade(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),direction)):
         item->type==58?(_cityTradePartner>=0&&_cityPlayback->placeTradingStation(uint16_t(tx),uint16_t(ty),unsigned(_cityTradePartner))):
         ((*_cityPlayback).*(item->place))(uint16_t(tx),uint16_t(ty));
     const std::string where="("+std::to_string(tx)+", "+std::to_string(ty)+")";
@@ -2770,12 +2774,12 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         return;
     }
     if(!placed){
-        _cityPlaybackMessage="无法在 "+where+" 建造"+buildingName+"。";
+        _cityPlaybackMessage=stationPolicy?"该贸易站当前无法调整此商品。":"无法在 "+where+" 建造"+buildingName+"。";
         [self updateCityPlaybackStatusText];
         return;
     }
     [_cityConstructionTool selectItemAtIndex:0];
-    _cityPlaybackMessage=item->type==270?"已设置进口商品。":buildingName+"已建在 "+where+"。";
+    _cityPlaybackMessage=exportGoods?"已设置出口商品。":item->type==270?"已设置进口商品。":buildingName+"已建在 "+where+"。";
     [self renderCityPlaybackFrame];
 }
 - (void)onCityPlay:(id)sender {

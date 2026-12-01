@@ -1171,7 +1171,7 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
 }
 bool AppMapSurface::placeWaysidePavilion(uint16_t x,uint16_t y){return placePlayerBuilding(119,x,y);}
 bool AppMapSurface::configureLacquerImport(uint16_t x,uint16_t y){return configureTradeImport(x,y,14);}
-bool AppMapSurface::configureTradeImport(uint16_t x,uint16_t y,unsigned resource){
+bool AppMapSurface::configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction){
     try {
         if(!resource||resource>=29)return false;
         if(!playback_||!savedBuildings_||playback_->recordReplay||!playback_->resourcesCurrent()||playback_->worldRevision==UINT64_MAX)return false;
@@ -1185,13 +1185,15 @@ bool AppMapSurface::configureTradeImport(uint16_t x,uint16_t y,unsigned resource
         if(found==city.figures.buildings->end()||found->second.type!=58||(found->second.alive!=1&&found->second.alive!=3)||!found->second.storagePolicy||
            *found->second.storagePolicy>=city.figures.goods->policies.size()||found->second.traderFaction<0||found->second.traderFaction>=22)return false;
         const auto& partner=c.trade->partners[size_t(found->second.traderFaction)];
-        if(std::find(partner.sells.begin(),partner.sells.end(),resource)==partner.sells.end())return false;
+        const auto& offered=direction==AppTradeDirection::Import?partner.sells:partner.buys;
+        if(std::find(offered.begin(),offered.end(),resource)==offered.end())return false;
+        const uint8_t mode=direction==AppTradeDirection::Import?5:7;
         auto& policy=city.figures.goods->policies[*found->second.storagePolicy];
         if(!found->second.storage)return false;
-        if(policy.trade[resource]!=5)for(const auto& bay:*found->second.storage)if(bay.resource==resource&&bay.amount)return false;
+        if(policy.trade[resource]!=mode)for(const auto& bay:*found->second.storage)if(bay.resource==resource&&bay.amount)return false;
         // HYPOTHESIS(player-import-policy): selecting 400 units in the station
-        // UI writes mode5 and its quantity limit; it never adds stock.
-        policy.trade[resource]=5;policy.limit[resource]=400;c.goods=city.figures.goods;c.buildingLinks=city.figures.buildings;
+        // UI sets the quantity limit. 5DE6A0 selects export mode 7 for sale.
+        policy.trade[resource]=mode;policy.limit[resource]=400;c.goods=city.figures.goods;c.buildingLinks=city.figures.buildings;
         candidate->chainInitial=city.figures;return publishBuiltScene(std::move(candidate),std::move(scene));
     }catch(const std::exception&){return false;}
 }

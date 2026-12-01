@@ -93,6 +93,7 @@ public:
     bool placeHempField(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHempField(x,y); }
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner) { return prepared_ && surface_.placeTradingStation(x,y,partner); }
     bool configureLacquerImport(uint16_t x,uint16_t y) { return prepared_ && surface_.configureLacquerImport(x,y); }
+    bool configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction) { return prepared_ && surface_.configureStationTrade(x,y,resource,direction); }
     bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource) { return prepared_ && surface_.configureTradeImport(x,y,resource); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }
     bool placeMill(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMill(x,y); }

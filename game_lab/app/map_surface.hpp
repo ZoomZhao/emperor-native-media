@@ -24,6 +24,7 @@ inline bool nativeSceneResourcesReady(const OriginalBuildingSceneView& view,size
 
 inline bool nativeSceneReady(const OriginalBuildingSceneView& view,size_t expectedObjects){return !view.pixelsDeferred&&nativeSceneResourcesReady(view,expectedObjects);}
 
+enum class AppTradeDirection { Import, Export };
 enum class AppSurfaceIssueKind { GroupSideConflict, BlockGeometryUnsupported, ArchiveUnavailable, IndexUnresolved };
 struct AppSurfaceIssue {
     uint32_t x=0,y=0,storedWord=0,recordSide=0,groupSide=0;
@@ -163,7 +164,8 @@ public:
     bool placeWarehouse(uint16_t x,uint16_t y);
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner);
     bool configureLacquerImport(uint16_t x,uint16_t y);
-    bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource);
+    bool configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction);
+    bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource) { return configureStationTrade(x,y,resource,AppTradeDirection::Import); }
     bool placeMill(uint16_t x,uint16_t y);
     bool placeMarket(uint16_t x,uint16_t y);
     bool placeGrandMarket(uint16_t x,uint16_t y);
