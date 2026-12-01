@@ -4944,6 +4944,9 @@ inline std::optional<bool> originalTraderExportCandidates(const OriginalFigure& 
     if(!c.tradeBridge||!c.goods||!c.buildings||f.faction>=22||f.delivery<=0)return std::nullopt;
     const auto station=c.buildings->find(size_t(f.delivery));if(station==c.buildings->end())return std::nullopt;
     const auto& b=station->second;if(b.type!=58||b.traderFaction!=f.faction||!b.storage)return std::nullopt;
+    const auto employment=c.buildingEmployment.find(58);
+    if(employment==c.buildingEmployment.end()||employment->second<=0)return std::nullopt;
+    if(int(b.workers)*100/employment->second<50)return false; // 5DE6D3..5DE70D
     if(f.traderSold>=8)return false;const auto& p=c.tradeBridge->partners[f.faction];
     // 5DE7AD -> 443A00 -> 441690 -> 440470 rejects trading when
     // the saved previous relation state (+74) is nonzero.
@@ -4958,7 +4961,10 @@ inline std::optional<bool> originalTraderExportCandidates(const OriginalFigure& 
                 !b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return std::nullopt;
             if(c.goods->policies[*b.storagePolicy].limit[r]<=int(c.services->traderLedgers->at(f.traderLedgerIndex).soldGoods[r])*100)continue;}
         uint64_t stock=0;for(const auto& bay:*b.storage)if(bay.resource==r)stock+=bay.amount;
-        if(stock>=100)return true;}
+        if(stock<100)continue;
+        if(!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return std::nullopt;
+        if(c.goods->policies[*b.storagePolicy].trade[r]!=8)return true; // 5DE7C1
+    }
     return false;
 }
 //5DEB80 counts candidates through station virtual+260 before advancing either
@@ -4970,8 +4976,13 @@ inline std::optional<bool> originalTraderImportCandidates(const OriginalFigure& 
     const auto& b=station->second;if(b.type!=58||!b.storage||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return std::nullopt;
     const auto& p=c.tradeBridge->partners[f.faction];const auto& policy=c.goods->policies[*b.storagePolicy];
     const auto& ledger=c.services->traderLedgers->at(f.traderLedgerIndex);
-    if(f.amount>=8)return false;
-    for(unsigned r=1;r<29;++r){if(policy.trade[r]==6||c.goods->unavailable[r]||
+    const auto employment=c.buildingEmployment.find(58);
+    if(employment==c.buildingEmployment.end()||employment->second<=0)return std::nullopt;
+    if(f.amount>=8||int(b.workers)*100/employment->second<50)return false; // 5DEB9E..5DEBDB
+    for(unsigned r=1;r<29;++r){
+        // 5D49F3/5D4A0D call +290 with zero and 100. 5DE33E..5DE34C
+        // reports a full store for every mode except active buying or selling.
+        if((policy.trade[r]!=5&&policy.trade[r]!=7)||c.goods->unavailable[r]||
         std::find(p.sells.begin(),p.sells.end(),r)==p.sells.end())continue;
         const unsigned quota=p.quotaBonus[r]?(p.quota[r]?(p.quota[r]==12?24:36):0):p.quota[r];
         if(p.quotaUsed[r]>=quota||policy.limit[r]<=int(ledger.purchasedGoods[r])*100)continue;

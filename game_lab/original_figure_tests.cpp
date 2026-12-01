@@ -5196,6 +5196,21 @@ void authored(){
                     "strict station selection still refuses the no-goods hypothesis");}
             tc.tradeBridge->partners[1].quotaUsed[25]=0;
             tc.tradeBridge->partners[1].sells[0]=26;tc.tradeBridge->partners[1].quota[26]=12;tc.goods->policies[0].limit[26]=400;
+            {auto unopened=tc;
+                unopened.goods->policies[0].trade[26]=9; // 5DEFFD: newly built station
+                const auto candidates=originalTraderImportCandidates(sale,unopened);
+                need(candidates&&!*candidates,"a newly built station does not buy an unconfigured commodity");
+                unopened.goods->policies[0].trade[25]=8;
+                const auto paused=originalTraderExportCandidates(sale,unopened);
+                need(paused&&!*paused,"a paused sale does not attract a trader to its stored goods");
+                unopened.goods->policies[0].trade[25]=7;
+                unopened.goods->policies[0].trade[26]=5;
+                unopened.buildings->at(7).workers=4;
+                const auto buys=originalTraderImportCandidates(sale,unopened);
+                const auto sells=originalTraderExportCandidates(sale,unopened);
+                need(buys&&!*buys&&sells&&!*sells,"a station below half staffing cannot buy or sell");
+            }
+            tc.goods->policies[0].trade[26]=5;
             const auto importRefusal=originalFigureFirstUpdate(sale,crewRefs,&tc,0xc0);
             need(!importRefusal.state&&importRefusal.status==OriginalFigureUpdateStatus::TraderImportAfterExport&&
                 tc.buildings->at(7).storage->at(0).amount==200,"a possible import keeps both sides of the transaction uncommitted");
