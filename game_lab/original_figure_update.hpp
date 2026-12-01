@@ -2988,10 +2988,6 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
         else {f.hidden=1;if(++state.animationTick==duration)state.animationTick=0;
             if(!supplied){f.counter=originalFigureWord(int(f.counter)+1);if(f.counter>30)f.counter=0;}
             else if(++state.workTicks==duration){
-                // The body phase-one stamp covers six 2x2 components. Keep
-                // the completion frame transactional until that redraw exists.
-                if(state.phase==0&&(part->second.traderFaction==67||part->second.traderFaction==73)){
-                    out.status=OriginalFigureUpdateStatus::PalacePhaseRedraw;return out;}
                 const auto road=local.canalJobRoads.find(f.slot);if(road==local.canalJobRoads.end())return out;
                 state.animationTick=state.workTicks=0;++state.phase;state.materialBalance=0;
                 state.remainingResetFieldsZero=true;

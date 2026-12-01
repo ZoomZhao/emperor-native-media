@@ -1146,6 +1146,7 @@ void palaceFoundationWaitTest(){
                "body delivery credits all 400 timber");
           arrival->figures.figures.at(bodyCart)=arrivalCart;originalCombinedCommitPalaceTimber(*arrival,arrival->figures);
           arrival->palaceWork->bodyPhaseZeroDurations=std::array<int,2>{970,485};
+          arrival->palaceWork->bodyPhaseOneImage=(6u<<14)|3000;
           auto& bodyGuild=arrival->buildings.at(190).state.inputs;bodyGuild.supplierStatus=0;bodyGuild.primaryFigure=0;
           arrival->figures.buildings->at(190).canalCampWorkers=0;arrival->figures.buildings->at(190).primaryFigure=0;
           arrival->process.wildlifeCounter=arrival->process.wildlifePeriod;rolloverOrder.clear();
@@ -1197,11 +1198,30 @@ void palaceFoundationWaitTest(){
                   if(!saved)throw std::runtime_error(error);auto restored=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*saved,error));
                   if(!*restored)throw std::runtime_error(error);*bodyWorking=(*restored)->world.city;
                   need(originalCombinedPreparePalaceCarpenters(*bodyWorking),"body work resumes its counter after cold recovery");}}
-          const auto& beforeEnd=bodyWorking->figures.buildings->at(body).canalConstruction;
-          const auto endBody=originalPalaceCarpenterFirstUpdate(bodyWorking->figures.figures.at(bodyWorker),archives,&bodyWorking->figures,0x40);
-          need(beforeEnd->workTicks==969&&!endBody.state&&endBody.status==OriginalFigureUpdateStatus::PalacePhaseRedraw&&
-               bodyWorking->buildingContext->monumentRegistry->at(67).phase==0,
-               "the 970th update refuses before the unbound body redraw");}
+          auto beforeEnd=std::make_unique<OriginalFigureUpdateContext>(bodyWorking->figures);
+          const auto endBody=originalPalaceCarpenterFirstUpdate(beforeEnd->figures.at(bodyWorker),archives,beforeEnd.get(),0x40);
+          need(beforeEnd->buildings->at(body).canalConstruction->workTicks==969&&endBody.state&&endBody.state->action==11&&
+               endBody.buildings&&endBody.buildings->at(body).canalConstruction->phase==1,"the 970th update finishes the body main part");
+          auto afterEnd=std::make_unique<OriginalFigureUpdateContext>(*beforeEnd);afterEnd->figures.at(bodyWorker)=*endBody.state;
+          afterEnd->buildings=endBody.buildings;if(endBody.services)afterEnd->services=endBody.services;
+          if(endBody.canalActiveJobs)afterEnd->canalActiveJobs=endBody.canalActiveJobs;
+          auto missingBody=std::make_unique<OriginalCombinedState>(*bodyWorking);missingBody->palaceWork->bodyPhaseOneImage.reset();
+          need(!originalCombinedPalacePhaseRedraw(*missingBody,*beforeEnd,*afterEnd)&&
+               missingBody->buildingContext->monumentRegistry->at(67).phase==0&&missingBody->palaceWork->timberBalances.at(body)==400,
+               "missing body phase-one art rolls back phase and timber consumption");
+          const auto& bodyFoot=bodyWorking->buildings.at(body).state.building;
+          const size_t finishedCell=*afterEnd->cropBase+bodyFoot.x+228*bodyFoot.y;
+          need(originalCombinedPalacePhaseRedraw(*bodyWorking,*beforeEnd,*afterEnd)&&
+               bodyWorking->buildingContext->monumentRegistry->at(67).phase==1&&!bodyWorking->palaceWork->timberBalances.count(body)&&
+               bodyWorking->buildingContext->resourceGrowth->surface.image[finishedCell]==((6u<<14)|3018),
+               "body phase-one redraw and timber consumption commit together");
+          originalCombinedCommitPalaceCarpenters(*bodyWorking,*afterEnd);bodyWorking->figures=*afterEnd;
+          stageOneSnapshot.world.city=*bodyWorking;stageOneSnapshot.world.continuation.initialFigures=*afterEnd;
+          const auto doneIds=OriginalKernelIdentities::loaded(afterEnd->figures,error);need(bool(doneIds),"finished body identities");
+          stageOneSnapshot.world.ledger=doneIds->persistent();const auto bodyDoneBytes=encodeOriginalAppWorld(stageOneSnapshot,error);
+          if(!bodyDoneBytes)throw std::runtime_error(error);auto done=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*bodyDoneBytes,error));
+          if(!*done)throw std::runtime_error(error);need((*done)->world.city.buildingContext->monumentRegistry->at(67).phase==1,
+               "finished body main part survives cold recovery");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;

@@ -81,6 +81,10 @@ bool bindPalaceFoundationDurations(const ResourceRoot& root,OriginalCombinedStat
     if(!work.bodyPhaseZeroDurations){const auto text=readMonumentSubs(root,"SB_PALACE.txt");
         if(!text)return false;work.bodyPhaseZeroDurations=originalCanalPhaseZeroDurations(*text);
         if(!work.bodyPhaseZeroDurations)return false;}
+    if(!work.bodyPhaseOneImage){const auto archive=loadSG3(root.resolve("DATA/China_Mon_Grand_Canal.sg3"));
+        if((archive.version!=213&&archive.version!=214)||!archive.numImages||archive.numImages!=archive.sprites.size())return false;
+        const auto first=archive.imageIndex.at(4);if(first<201||first+36>archive.sprites.size()||first-201>0x3fff)return false;
+        work.bodyPhaseOneImage=(6u<<14)|uint32_t(first-201);}
     if(!work.foundationDurations||!work.stageOneDurations||!work.stageTwoDurations||!work.stageThreeDurations||!work.stageFourDurations||!work.stageFiveDurations||!work.stageSixDurations){const auto text=readMonumentSubs(root,"SB_TEMPLE_STEPS.txt");if(!text)return false;
         if(!work.foundationDurations)work.foundationDurations=originalCanalPhaseZeroDurations(*text);
         if(!work.stageOneDurations)work.stageOneDurations=originalCanalPhaseDurations(*text,1);
@@ -232,10 +236,13 @@ std::vector<MapImageGridTileset> AppMapSurface::buildingSceneTilesets(bool inclu
     return tiles;
 }
 bool AppMapSurface::loadPalaceArchive(){
-    if(archives_.count(4))return true;
-    auto index=loadSG3(root_.resolve("DATA/China_Mon_Temple.sg3"));
-    if((index.version!=213&&index.version!=214)||!index.numImages||index.numImages!=index.sprites.size())return false;
-    archives_.emplace(4,Archive{std::move(index),root_.resolve("DATA/China_Mon_Temple.555")});return true;
+    for(const auto& item:std::array<std::pair<uint32_t,const char*>,2>{{{4,"China_Mon_Temple"},{6,"China_Mon_Grand_Canal"}}}){
+        if(archives_.count(item.first))continue;
+        const std::string path=std::string("DATA/")+item.second;
+        auto index=loadSG3(root_.resolve(path+".sg3"));
+        if((index.version!=213&&index.version!=214)||!index.numImages||index.numImages!=index.sprites.size())return false;
+        archives_.emplace(item.first,Archive{std::move(index),root_.resolve(path+".555")});}
+    return true;
 }
 bool AppMapSurface::loadGroundArchives(){
     for(uint32_t slot:{3u,16u})if(!archives_.count(slot)) {
