@@ -65,7 +65,13 @@ inline std::optional<OriginalCampaignStartupEffects> originalCampaignStartupEffe
     auto candidate=services;candidate.randomFirst=empire->seeds[0];candidate.randomSecond=empire->seeds[1];
     auto fish=originalCampaignFishFromMap(mission.mapPayload,side,candidate);if(!fish)return std::nullopt;
     OriginalCampaignStartupEffects result;result.pool=std::move(*fish);
-    if(qinCanalEntry&&!originalCampaignInitializePheasants(mission.mapPayload,result,candidate))return std::nullopt;
+    // HYPOTHESIS(campaign-temperate-flocks): every fishless temperate MAP with
+    // spawn points takes the pheasant table (Qin, Xia and Shang openings);
+    // fish maps keep the existing no-flock path.
+    const auto spawn=originalFigureSpawnServices(mission.mapPayload,56+28);
+    const bool flocks=qinCanalEntry||(result.pool.figures.empty()&&spawn&&detail::i16(mission.mapPayload.data()+56+632)==1&&
+        std::any_of(spawn->spawns.begin(),spawn->spawns.end(),[](const auto& c){return c.first>0&&c.second>0;}));
+    if(flocks&&!originalCampaignInitializePheasants(mission.mapPayload,result,candidate))return std::nullopt;
     for(unsigned n=0;n<(missionClock&15);++n)originalFigureRandomNext(candidate);
     auto preliminary=originalInitializeCampaignEvents(empire->events,candidate);if(!preliminary)return std::nullopt;
     auto events=originalInitializeCampaignEvents(mission.events,candidate);if(!events)return std::nullopt;

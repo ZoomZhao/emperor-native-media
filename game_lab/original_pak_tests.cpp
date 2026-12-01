@@ -266,18 +266,18 @@ int main(){try{
   need(fresh&&fresh->finance.treasury==8000&&fresh->buildings.parsedRecords==4000&&fresh->buildings.inactiveSlots.size()==3999&&fresh->ground.material[40]==0&&
        fresh->figureServices.serviceGrid[40]==123&&fresh->figureServices.directions.size()==500000&&fresh->goodsPolicies.size()==200,
        "fresh empty city rebuilds asset terrain and resets independent pools while carrying services");
-  {
+  for(uint8_t markerType:{0xad,0xa2,0xa3,0xa5}){
    auto marked=m;
    const size_t firstSlot=OriginalTerrainState::flatEnd+20+182;
    Bytes marker={0xff,0xff,0,0,15,0,'c','I','n','d','u','s','t','r','i','a','l','B','l','d','g'};
    const auto bodyAt=marker.size();marker.resize(bodyAt+181+130);
-   marker[bodyAt]=4;marker[bodyAt+2]=3;marker[bodyAt+16]=0xad;put(marker,bodyAt+161,1);
+   marker[bodyAt]=4;marker[bodyAt+2]=3;marker[bodyAt+16]=markerType;put(marker,bodyAt+161,1);
    auto& map=marked.mapPayload;map.erase(map.begin()+firstSlot,map.begin()+firstSlot+184);
    map.insert(map.begin()+firstSlot,marker.begin(),marker.end());
    const auto archived=parseOriginalMapBuildings(map,parseOriginalMapPayload(map).terrain);
    const auto reset=originalCampaignFreshCity(marked,2,2,0,rng);
    need(archived.mapEditorMarkerSlots==std::vector<size_t>{1}&&archived.inactiveSlots.size()==3998&&
-        archived.slotTypes[1]==0xad&&reset&&reset->buildings.slotTypes[1]==0&&
+        archived.slotTypes[1]==markerType&&reset&&reset->buildings.slotTypes[1]==0&&
         reset->buildings.inactiveSlots.size()==3999&&reset->buildings.inactiveSlots.front()==1,
         "fresh campaign resets the editor marker while the authored MAP retains its occupied slot");
   }
