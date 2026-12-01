@@ -962,10 +962,11 @@ bool AppMapSurface::placeClayPit(uint16_t x,uint16_t y){return placePlayerBuildi
 bool AppMapSurface::placePotteryStall(uint16_t x,uint16_t y){return convertPlayerStall(65,x,y);}
 bool AppMapSurface::placeFoodStall(uint16_t x,uint16_t y){return convertPlayerStall(66,x,y);}
 bool AppMapSurface::placeLinenStall(uint16_t x,uint16_t y){return convertPlayerStall(67,x,y);}
+bool AppMapSurface::placeLacquerwareStall(uint16_t x,uint16_t y){return convertPlayerStall(68,x,y);}
 bool AppMapSurface::placeSilkStall(uint16_t x,uint16_t y){return convertPlayerStall(69,x,y);}
 bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
     try {
-        if((type!=65&&type!=66&&type!=67&&type!=69)||!playback_||!savedBuildings_||playback_->recordReplay||
+        if((type!=65&&type!=66&&type!=67&&type!=68&&type!=69)||!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
         if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
@@ -1008,7 +1009,7 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
         if(!originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
         input.stallResourceIndex=int32_t(bay);input.spawnCounter=0;input.word30=0;input.supplierStatus=0;
-        const unsigned resource=type==65?25:type==66?28:type==69?24:19;
+        const unsigned resource=type==65?25:type==66?28:type==69?24:type==68?22:19;
         if(!city.figures.goods||!marketLink.storagePolicy||*marketLink.storagePolicy>=city.figures.goods->policies.size())return false;
         auto& limit=city.figures.goods->policies[*marketLink.storagePolicy].limit[resource];
         const auto capacity=stallCapacity(resource);

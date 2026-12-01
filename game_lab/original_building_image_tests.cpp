@@ -161,6 +161,8 @@ void generalized(){
      need(s&&s->code==0x446&&s->variant==0&&s->side==2,"weaver uses DATA1024 model image group");}
     {OriginalBuildingFootprint f;f.type=69;f.size=2;const auto s=originalBuildingBaseSelection(f);
      need(s&&s->code==0x41c&&s->variant==0&&s->side==2,"silk stall uses its DATA1024 descriptor image");}
+    {OriginalBuildingFootprint f;f.type=68;f.size=2;auto s=originalBuildingBaseSelection(f);
+     need(s&&s->code==0x420&&s->variant==0&&s->side==2,"lacquerware stall uses its DATA1024 descriptor image");}
     for(const auto& fact:facts){
         auto f=footprint(fact);
         if(fact.type==2||fact.type==3||fact.type==5||fact.type==7||fact.type==62||fact.type==194||fact.type==196){

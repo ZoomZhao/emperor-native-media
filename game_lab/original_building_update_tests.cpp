@@ -1899,6 +1899,12 @@ void authored(){
              silk.figures->at(19).delivery==8&&silk.figures->at(19).action==6&&
              silk.supplierRequests.at(19)==std::array<int32_t,7>{3,-1,-1,-1,-1,-1,-1}&&
              silk.figureSpeechCounters->at(259)==8,"silk stall dispatches to stocked warehouse with category3 and descriptor speech");}
+    {auto lacquerHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& lacquer=*lacquerHeap;
+        auto stall=hempStall;stall.building.type=68;lacquer.buildingLinks->at(8).storage->at(0).resource=22;
+        lacquer.figureSpeechCounts->at(259)=5;lacquer.figureSpeechCounters->at(259)=7;
+        need(originalBuildingStallSupplier(stall,lacquer,22)==OriginalBuildingUpdateBlocker::None&&stall.inputs.word30==19&&
+             lacquer.figures->at(19).delivery==8&&lacquer.supplierRequests.at(19)==std::array<int32_t,7>{5,-1,-1,-1,-1,-1,-1}&&
+             lacquer.figureSpeechCounters->at(259)==8,"lacquerware stall selects stocked warehouse and descriptor category5");}
     {auto potteryHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& pottery=*potteryHeap;
         auto stall=hempStall;stall.building.type=65;pottery.buildingLinks->at(8).storage->at(0).resource=25;
         pottery.figureSpeechCounts->at(267)=5;pottery.figureSpeechCounters->at(267)=7;
