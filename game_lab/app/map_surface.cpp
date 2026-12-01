@@ -89,6 +89,8 @@ bool bindPalaceFoundationDurations(const ResourceRoot& root,OriginalCombinedStat
     if(!work.causewayDurations){const auto text=readMonumentSubs(root,"SB_PALACE_CAUSEWAY.txt");if(!text)return false;
         std::array<std::array<int,2>,3> durations{};for(int phase=0;phase<3;++phase){const auto value=originalCanalPhaseDurations(*text,phase);
             if(!value)return false;durations[size_t(phase)]=*value;}work.causewayDurations=durations;}
+    if(!work.finalStepDurations){const auto text=readMonumentSubs(root,"SB_PALACE_STEPS.txt");if(!text)return false;
+        work.finalStepDurations=originalCanalPhaseZeroDurations(*text);if(!work.finalStepDurations)return false;}
     if(!work.bodyPhaseOneImage){const auto archive=loadSG3(root.resolve("DATA/China_Mon_Grand_Canal.sg3"));
         if((archive.version!=213&&archive.version!=214)||!archive.numImages||archive.numImages!=archive.sprites.size())return false;
         const auto first=archive.imageIndex.at(4);if(first<201||first+50>archive.sprites.size()||first-201>0x3fff)return false;

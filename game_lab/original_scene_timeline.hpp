@@ -267,6 +267,7 @@ struct OriginalPalaceWork {
     std::optional<uint32_t> bodyPhaseOneImage; // group C04
     std::optional<std::array<int,2>> bodyPhaseOneDurations,bodyPhaseTwoDurations,bodyPhaseThreeDurations;
     std::optional<std::array<std::array<int,2>,3>> causewayDurations;
+    std::optional<std::array<int,2>> finalStepDurations; // SB_PALACE_STEPS phase zero
 };
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
@@ -3069,6 +3070,7 @@ inline bool originalCombinedPreparePalaceCarpenters(OriginalCombinedState& city)
        (*city.buildingContext->statistics->religionBonusEnabled&&!city.buildingContext->statistics->religionBonus))return false;
     const auto& stats=*city.buildingContext->statistics;
     const int stage=city.buildingContext->monumentRegistry->front().stage;
+    const bool finalSteps=stage==15;if(finalSteps&&!work.finalStepDurations)return false;
     const bool stageTwo=stage==2,stageFour=stage==4,stageFive=stage>=5&&stage<=13,causeway=stage==13;
     const int bodyPhase=causeway?city.buildingContext->monumentRegistry->at(77).phase:stageFive?(stage-5)/2:0;
     if(causeway&&(bodyPhase<0||bodyPhase>2||!work.causewayDurations))return false;
@@ -3076,7 +3078,7 @@ inline bool originalCombinedPreparePalaceCarpenters(OriginalCombinedState& city)
         bodyPhase==2?work.bodyPhaseTwoDurations:work.bodyPhaseThreeDurations;
     if(stageFive&&!causeway&&!bodyDuration)return false;
     if(stageFour&&!work.stageFourJobs)return false;
-    city.figures.canalWorkDuration=(causeway?work.causewayDurations->at(size_t(bodyPhase)):stageFive?*bodyDuration:stageFour?*work.stageSixDurations:stageTwo?*work.stageThreeDurations:*work.foundationDurations).at(
+    city.figures.canalWorkDuration=(finalSteps?*work.finalStepDurations:causeway?work.causewayDurations->at(size_t(bodyPhase)):stageFive?*bodyDuration:stageFour?*work.stageSixDurations:stageTwo?*work.stageThreeDurations:*work.foundationDurations).at(
         *stats.religionBonusEnabled&&*stats.religionBonus==3);
     auto& f=city.figures;f.canalWaitingParts=stageFour?*work.stageFourJobs:*work.timberJobs;f.canalTravelJobs=work.carpenterTravel;
     f.canalActiveJobs=work.carpenterActive;auto& assigned=f.canalAssignedJobs.emplace();

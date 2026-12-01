@@ -2843,6 +2843,8 @@ inline bool originalStoneMasonJobType(uint16_t type){
 inline constexpr int32_t kStoneMasonStoneRequirement=400;
 enum class OriginalStoneMasonMaterial {Missing,Short,Ready};
 inline OriginalStoneMasonMaterial originalStoneMasonMaterialState(const OriginalFigureBuildingLink& part){
+    if(part.type==82){if(!part.canalConstruction||!part.canalConstruction->palaceStoneBalance)return OriginalStoneMasonMaterial::Missing;
+        return 2*int64_t(*part.canalConstruction->palaceStoneBalance)>=25?OriginalStoneMasonMaterial::Ready:OriginalStoneMasonMaterial::Short;}
     if(part.type!=83||!part.canalConstruction||!part.canalConstruction->materialBalance)
         return OriginalStoneMasonMaterial::Missing;
     const int64_t balance=*part.canalConstruction->materialBalance;
@@ -3127,6 +3129,9 @@ inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFig
             }else if(partSlot->second.canalPartWorker!=int32_t(f.slot)||work.phase!=local.canalWorkPhase){
                 f.alive=2; // 57079B: a stale claim or phase removes the worker.
             }else if(++work.workTicks==duration){
+                // The palace setter also redraws a directional two-cell step.
+                // Keep the final tick transactional until that setter is bound.
+                if(partSlot->second.type==82){out.status=OriginalFigureUpdateStatus::StoneMasonWork;return out;}
                 // 5707D2 clears +1C/+90, then 566B30 advances the part's
                 // phase through the canal object's setter and restamps
                 // 563FD0; 571090's reset covers +0xC, +0x10 and +0x2C..+0x50,

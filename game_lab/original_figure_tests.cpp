@@ -1649,6 +1649,7 @@ void palaceFoundationWaitTest(){
           auto& masonLink=suppliedStone->figures.buildings->at(190);masonLink.type=235;masonLink.workers=27;
           masonLink.canalCampWorkers=0;masonLink.primaryFigure=0;
           suppliedStone->buildingContext->employmentModel->operator[](235)=27;suppliedStone->figures.modelSpeeds[82]=6;
+          suppliedStone->palaceWork->finalStepDurations=std::array<int,2>{160,80};
           suppliedStone->process.wildlifeCounter=suppliedStone->process.wildlifePeriod;rolloverOrder.clear();
           need(originalCombinedAfterFigures(*suppliedStone,rolloverOrder).empty()&&suppliedStone->palaceWork->carpenterTravel.size()==1,
                "supplied final stone dispatches a mason from the staffed guild");
@@ -1667,7 +1668,30 @@ void palaceFoundationWaitTest(){
               if(update.canalAssignedJobs)masonContext.canalAssignedJobs=update.canalAssignedJobs;
               if(update.canalTravelJobs)masonContext.canalTravelJobs=update.canalTravelJobs;if(update.canalActiveJobs)masonContext.canalActiveJobs=update.canalActiveJobs;
               for(const auto& write:update.linkedWrites)masonContext.figures.at(write.first)=write.second;masonClaimed=update.state->action==9;}
-          need(masonClaimed&&masonContext.buildings->at(finalPart).canalPartWorker==int32_t(mason),"final mason claims its part");}
+          need(masonClaimed&&masonContext.buildings->at(finalPart).canalPartWorker==int32_t(mason),"final mason claims its part");
+          originalCombinedCommitPalaceCarpenters(*suppliedStone,masonContext);
+          need(originalCombinedPreparePalaceCarpenters(*suppliedStone)&&masonContext.canalWorkDuration==160,
+               "final mason uses the installed step duration");
+          auto startMason=originalStoneMasonFirstUpdate(masonContext.figures.at(mason),archives,&masonContext,0x40);
+          need(startMason.state&&startMason.state->action==10,"supplied final step starts masonry");
+          masonContext.figures.at(mason)=*startMason.state;if(startMason.buildings)masonContext.buildings=startMason.buildings;
+          for(int tick=0;tick<159;++tick){const auto update=originalStoneMasonFirstUpdate(masonContext.figures.at(mason),archives,&masonContext,0x40);
+              need(bool(update.state),"final masonry advances its model timer");masonContext.figures.at(mason)=*update.state;
+              if(update.buildings)masonContext.buildings=update.buildings;}
+          const auto& unfinished=*masonContext.buildings->at(finalPart).canalConstruction;
+          need(unfinished.workTicks==159&&unfinished.phase==0&&unfinished.palaceStoneBalance==25,
+               "unfinished final step retains its stone and phase");
+          stageOneSnapshot.world.city=*suppliedStone;stageOneSnapshot.world.continuation.initialFigures=masonContext;
+          const auto masonIds=OriginalKernelIdentities::loaded(masonContext.figures,error);need(bool(masonIds),"final mason identities");
+          stageOneSnapshot.world.ledger=masonIds->persistent();const auto masonBytes=encodeOriginalAppWorld(stageOneSnapshot,error);
+          if(!masonBytes)throw std::runtime_error(error);auto masonWorld=decodeOriginalAppWorld(*masonBytes,error);
+          if(!masonWorld)throw std::runtime_error(error);auto recoveredMason=std::make_unique<OriginalCombinedState>(masonWorld->world.city);
+          need(originalCombinedPreparePalaceCarpenters(*recoveredMason)&&
+               recoveredMason->figures.buildings->at(finalPart).canalConstruction->workTicks==159&&
+               recoveredMason->figures.canalWorkDuration==160,"final masonry timer and manager survive cold recovery");
+          const auto finalTick=originalStoneMasonFirstUpdate(masonContext.figures.at(mason),archives,&masonContext,0x40);
+          need(!finalTick.state&&masonContext.buildings->at(finalPart).canalConstruction->workTicks==159,
+               "unbound final redraw leaves the final work tick transactional");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
