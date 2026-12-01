@@ -171,7 +171,7 @@ public:
     std::optional<int> tradeRequestPrice(unsigned partner) const;
     bool requestTrade(unsigned partner);
     bool configureLacquerImport(uint16_t x,uint16_t y);
-    bool configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction);
+    bool configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction,unsigned limit=400,bool enabled=true);
     bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource) { return configureStationTrade(x,y,resource,AppTradeDirection::Import); }
     bool placeMill(uint16_t x,uint16_t y);
     bool placeMarket(uint16_t x,uint16_t y);

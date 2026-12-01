@@ -3,6 +3,22 @@
 #include "original_building_update.hpp"
 
 namespace game_lab {
+// 5D3FD0/5D5380: station limit arrows use 100 up to 1200 and
+// 400 above it, clamped to the station's fifteen 400-unit bays.
+inline bool originalPlayerStationLimitValid(unsigned amount){
+    return amount<=6000&&(amount<=1200?amount%100==0:amount%400==0);
+}
+inline bool originalPlayerStationSetTrade(OriginalFigureGoodsServices& goods,size_t index,
+    const std::vector<OriginalStorageCompartment>& bays,unsigned resource,uint8_t mode,unsigned limit){
+    if(index>=goods.policies.size()||!resource||resource>=29||mode<5||mode>8||!originalPlayerStationLimitValid(limit))return false;
+    auto& p=goods.policies[index];const uint8_t old=p.trade[resource];uint32_t stock=0;
+    for(const auto& bay:bays)if(bay.resource==resource){if(bay.amount>UINT32_MAX-stock)return false;stock+=bay.amount;}
+    const bool sameDirection=mode<=6?(old==5||old==6):(old==7||old==8);
+    if(old!=mode&&!sameDirection&&stock)return false;
+    // 5D4200 calls station +288 (5DEF20) before changing the mode.
+    if(old!=mode){if(old==5)goods.trade5[resource]-=stock;else if(old==7)goods.trade7[resource]-=stock;}
+    p.trade[resource]=mode;p.limit[resource]=int16_t(limit);return true;
+}
 // 5DB960 -> 441640/440470 lists a live non-player partner with an
 // established relation. 5DB9C0 -> 443E80 disables the station entry when
 // none of its offered resources has a positive quota. This local-city path

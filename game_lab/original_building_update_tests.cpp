@@ -233,6 +233,25 @@ __attribute__((noinline)) void singleCropCarrierTest(const OriginalBuildingUpdat
          "silkworm shed dispatches stored raw silk as resource 12");
 }
 void authored(){
+    {OriginalFigureGoodsServices goods;goods.policies.resize(1);auto& p=goods.policies[0];
+        std::vector<OriginalStorageCompartment> bays{{20,100,400},{0,0,400}};p.trade[20]=5;p.limit[20]=400;goods.trade5[20]=100;
+        need(originalPlayerStationLimitValid(0)&&originalPlayerStationLimitValid(100)&&originalPlayerStationLimitValid(1200)&&
+             originalPlayerStationLimitValid(1600)&&originalPlayerStationLimitValid(6000)&&!originalPlayerStationLimitValid(1300)&&
+             !originalPlayerStationLimitValid(6100),"station limits follow the original two arrow step sizes and capacity");
+        need(originalPlayerStationSetTrade(goods,0,bays,20,5,100)&&p.limit[20]==100&&goods.trade5[20]==100&&bays[0].amount==100,
+             "changing the import limit preserves stock and its active aggregate");
+        need(originalPlayerStationSetTrade(goods,0,bays,20,6,100)&&p.trade[20]==6&&p.limit[20]==100&&
+             goods.trade5[20]==0&&bays[0].amount==100,"pausing import debits its aggregate but preserves physical stock");
+        need(originalPlayerStationSetTrade(goods,0,bays,20,5,100)&&p.trade[20]==5&&bays[0].amount==100,
+             "resuming import preserves the existing stock and selected limit");
+        need(!originalPlayerStationSetTrade(goods,0,bays,20,7,100)&&p.trade[20]==5&&bays[0].amount==100,
+             "switching direction with stock is refused atomically");
+        bays[0]={0,0,400};p.trade[25]=7;goods.trade7[25]=0;
+        need(originalPlayerStationSetTrade(goods,0,bays,25,8,100)&&p.trade[25]==8&&p.limit[25]==100&&
+             originalPlayerStationSetTrade(goods,0,bays,25,7,100)&&p.trade[25]==7,
+             "export mode toggles between selling and paused");
+        need(!originalPlayerStationSetTrade(goods,0,bays,25,7,1300)&&p.limit[25]==100,
+             "invalid station limit leaves the existing policy intact");}
     {auto heap=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& c=*heap;
         c.trade.emplace();c.statistics.emplace();c.statistics->currentFaction=0;c.stationNetworkMode=0;
         auto& p=c.trade->partners[13];p.alive=1;p.kind=2;p.faction=13;p.enabled=1;p.relationship=0;p.sells[0]=20;

@@ -1210,9 +1210,9 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
 }
 bool AppMapSurface::placeWaysidePavilion(uint16_t x,uint16_t y){return placePlayerBuilding(119,x,y);}
 bool AppMapSurface::configureLacquerImport(uint16_t x,uint16_t y){return configureTradeImport(x,y,14);}
-bool AppMapSurface::configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction){
+bool AppMapSurface::configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction,unsigned limit,bool enabled){
     try {
-        if(!resource||resource>=29)return false;
+        if(!resource||resource>=29||!originalPlayerStationLimitValid(limit))return false;
         if(!playback_||!savedBuildings_||playback_->recordReplay||!playback_->resourcesCurrent()||playback_->worldRevision==UINT64_MAX)return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
         if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
@@ -1226,13 +1226,10 @@ bool AppMapSurface::configureStationTrade(uint16_t x,uint16_t y,unsigned resourc
         const auto& partner=c.trade->partners[size_t(found->second.traderFaction)];
         const auto& offered=direction==AppTradeDirection::Import?partner.sells:partner.buys;
         if(std::find(offered.begin(),offered.end(),resource)==offered.end())return false;
-        const uint8_t mode=direction==AppTradeDirection::Import?5:7;
-        auto& policy=city.figures.goods->policies[*found->second.storagePolicy];
+        const uint8_t mode=direction==AppTradeDirection::Import?(enabled?5:6):(enabled?7:8);
         if(!found->second.storage)return false;
-        if(policy.trade[resource]!=mode)for(const auto& bay:*found->second.storage)if(bay.resource==resource&&bay.amount)return false;
-        // HYPOTHESIS(player-import-policy): selecting 400 units in the station
-        // UI sets the quantity limit. 5DE6A0 selects export mode 7 for sale.
-        policy.trade[resource]=mode;policy.limit[resource]=400;c.goods=city.figures.goods;c.buildingLinks=city.figures.buildings;
+        if(!originalPlayerStationSetTrade(*city.figures.goods,*found->second.storagePolicy,*found->second.storage,resource,mode,limit))return false;
+        c.goods=city.figures.goods;c.buildingLinks=city.figures.buildings;
         candidate->chainInitial=city.figures;return publishBuiltScene(std::move(candidate),std::move(scene));
     }catch(const std::exception&){return false;}
 }

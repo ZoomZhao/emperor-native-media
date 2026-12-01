@@ -326,6 +326,32 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 
 #include "native_session_canvas.hpp"
 
+@interface TradePolicyControls : NSView {
+    std::array<uint8_t,29> _modes;
+    std::array<int16_t,29> _limits;
+    BOOL _exporting;
+}
+@property(nonatomic,strong) NSPopUpButton* resourceChoice;
+@property(nonatomic,strong) NSTextField* quantity;
+@property(nonatomic,strong) NSButton* active;
+- (void)loadPolicy:(const game_lab::OriginalFigureStoragePolicy&)policy exporting:(BOOL)exporting;
+- (void)resourceChanged:(id)sender;
+@end
+@implementation TradePolicyControls
+- (void)loadPolicy:(const game_lab::OriginalFigureStoragePolicy&)policy exporting:(BOOL)exporting {
+    for(size_t i=0;i<_modes.size();++i){_modes[i]=policy.trade[i];_limits[i]=policy.limit[i];}
+    _exporting=exporting;[self resourceChanged:nil];
+}
+- (void)resourceChanged:(id)sender {
+    (void)sender;const NSInteger resource=self.resourceChoice.selectedItem.tag;
+    if(resource<=0||resource>=NSInteger(_modes.size()))return;
+    const uint8_t mode=_modes[size_t(resource)];
+    const bool known=_exporting?(mode==7||mode==8):(mode==5||mode==6);
+    self.quantity.integerValue=known?_limits[size_t(resource)]:400;
+    self.active.state=known&&((_exporting&&mode==8)||(!_exporting&&mode==6))?NSControlStateValueOff:NSControlStateValueOn;
+}
+@end
+
 @interface EmperorAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTableViewDelegate, NSTableViewDataSource, NSPopoverDelegate> {
     NSWindow* _window;
     NSPanel* _nativePanel;
@@ -2782,7 +2808,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const bool exportGoods=item->type==271;
     const bool stationPolicy=exportGoods||item->type==270;
     const auto direction=exportGoods?game_lab::AppTradeDirection::Export:game_lab::AppTradeDirection::Import;
-    int tradeResource=-1;
+    int tradeResource=-1;unsigned tradeLimit=400;bool tradeEnabled=true;
     if(stationPolicy){
         const auto* city=_originalMapSurface->cityPlaybackState();
         if(!city||!city->buildingContext||!city->buildingContext->trade||!city->buildingContext->cropBase||
@@ -2794,17 +2820,34 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
             _cityPlaybackMessage="请选择贸易站。";[self updateCityPlaybackStatusText];return;}
         const auto& partner=city->buildingContext->trade->partners[size_t(station->second.traderFaction)];
         NSAlert* alert=[[NSAlert alloc] init];alert.messageText=exportGoods?@"选择出口商品":@"选择进口商品";
-        alert.informativeText=exportGoods?@"设置贸易站出口上限为 400 单位。":@"设置贸易站进口上限为 400 单位。";
+        alert.informativeText=@"上限 0–1200 按 100 调整，之后按 400 调整，最多 6000。";
         NSPopUpButton* choices=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,280,26) pullsDown:NO];
         for(unsigned resource:(exportGoods?partner.buys:partner.sells)){if(!resource||resource>=29)continue;
             NSString* name=resource==14?@"原漆":resource==20?@"石材":resource==25?@"陶器":resource==24?@"丝绸":resource==19?@"麻布":@"商品";
             [choices addItemWithTitle:[NSString stringWithFormat:@"%@ (%u)",name,resource]];choices.lastItem.tag=NSInteger(resource);}
         if(!choices.numberOfItems){_cityPlaybackMessage=exportGoods?"此伙伴没有可出口商品。":"此伙伴没有可进口商品。";[self updateCityPlaybackStatusText];return;}
-        alert.accessoryView=choices;[alert addButtonWithTitle:@"选择"];[alert addButtonWithTitle:@"取消"];
+        TradePolicyControls* controls=[[TradePolicyControls alloc] initWithFrame:NSMakeRect(0,0,300,92)];
+        choices.frame=NSMakeRect(0,64,280,26);[controls addSubview:choices];
+        NSTextField* label=[NSTextField labelWithString:@"库存上限"];
+        label.frame=NSMakeRect(0,34,80,22);[controls addSubview:label];
+        NSTextField* quantity=[[NSTextField alloc] initWithFrame:NSMakeRect(85,34,90,24)];
+        quantity.stringValue=@"400";quantity.accessibilityLabel=@"库存上限";[controls addSubview:quantity];
+        NSButton* active=[NSButton checkboxWithTitle:@"进行交易" target:nil action:nil];
+        active.frame=NSMakeRect(0,4,120,24);active.state=NSControlStateValueOn;[controls addSubview:active];
+        if(!station->second.storagePolicy||!city->figures.goods||*station->second.storagePolicy>=city->figures.goods->policies.size())return;
+        controls.resourceChoice=choices;controls.quantity=quantity;controls.active=active;
+        choices.target=controls;choices.action=@selector(resourceChanged:);
+        [controls loadPolicy:city->figures.goods->policies.at(*station->second.storagePolicy) exporting:exportGoods];
+        alert.accessoryView=controls;[alert addButtonWithTitle:@"选择"];[alert addButtonWithTitle:@"取消"];
         if([alert runModal]!=NSAlertFirstButtonReturn)return;
         tradeResource=int(choices.selectedItem.tag);
+        NSScanner* scanner=[NSScanner scannerWithString:quantity.stringValue];NSInteger requested=0;
+        if(![scanner scanInteger:&requested]||!scanner.isAtEnd||requested<0||requested>6000||
+           !game_lab::originalPlayerStationLimitValid(unsigned(requested))){
+            _cityPlaybackMessage="库存上限不在允许的档位。";[self updateCityPlaybackStatusText];return;}
+        tradeLimit=unsigned(requested);tradeEnabled=active.state==NSControlStateValueOn;
     }
-    const bool placed=stationPolicy?(tradeResource>0&&_cityPlayback->configureStationTrade(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),direction)):
+    const bool placed=stationPolicy?(tradeResource>0&&_cityPlayback->configureStationTrade(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),direction,tradeLimit,tradeEnabled)):
         item->type==58?(_cityTradePartner>=0&&_cityPlayback->placeTradingStation(uint16_t(tx),uint16_t(ty),unsigned(_cityTradePartner))):
         ((*_cityPlayback).*(item->place))(uint16_t(tx),uint16_t(ty));
     const std::string where="("+std::to_string(tx)+", "+std::to_string(ty)+")";
@@ -2819,7 +2862,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         return;
     }
     [_cityConstructionTool selectItemAtIndex:0];
-    _cityPlaybackMessage=exportGoods?"已设置出口商品。":item->type==270?"已设置进口商品。":buildingName+"已建在 "+where+"。";
+    _cityPlaybackMessage=stationPolicy?(tradeEnabled?"已启用交易，上限 ":"已暂停交易，上限 ")+std::to_string(tradeLimit)+"。":buildingName+"已建在 "+where+"。";
     [self renderCityPlaybackFrame];
 }
 - (void)onCityPlay:(id)sender {
