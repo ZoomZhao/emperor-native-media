@@ -22,7 +22,7 @@ inline bool saveSourcePath(const std::string& relative) {
 }
 struct FD{int n=-1;explicit FD(int value):n(value){}~FD(){if(n>=0)::close(n);}FD(const FD&)=delete;};
 inline bool same(const struct stat& a,const struct stat& b){return a.st_dev==b.st_dev&&a.st_ino==b.st_ino&&a.st_size==b.st_size&&a.st_mtimespec.tv_sec==b.st_mtimespec.tv_sec&&a.st_mtimespec.tv_nsec==b.st_mtimespec.tv_nsec;}
-inline std::optional<OriginalWorldFileBinding> file(const ResourceRoot& root,const std::string& relative,std::string& error,std::vector<uint8_t>* copy=nullptr){
+inline std::optional<OriginalWorldFileBinding> file(const ResourceRoot& root,const std::string& relative,std::string& error,std::vector<uint8_t>* copy=nullptr,uint64_t copyBudget=4194304){
  if(!originalWorldRelative(relative)){error="world_binding_relative_path";return std::nullopt;}const auto path=root.resolve(relative);if(path.empty()){error="world_binding_missing_file";return std::nullopt;}
  // Walk the named relative path through directory descriptors. Root::resolve
  // alone canonicalizes symlinks and therefore cannot enforce this boundary.
@@ -35,7 +35,7 @@ inline std::optional<OriginalWorldFileBinding> file(const ResourceRoot& root,con
  }
  FD fd(::openat(parent.n,leaf.c_str(),O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_NOFOLLOW));struct stat before{},after{},named{};
  if(fd.n<0||fstat(fd.n,&before)||!S_ISREG(before.st_mode)||before.st_size<0||uint64_t(before.st_size)>uint64_t(2)*1024*1024*1024){error="world_binding_file_bounds";return std::nullopt;}
- if(copy&&before.st_size>4194304){error="world_binding_source_budget";return std::nullopt;}
+ if(copy&&uint64_t(before.st_size)>copyBudget){error="world_binding_source_budget";return std::nullopt;}
  OriginalWorldFileBinding out;out.relative=relative;out.bytes=uint64_t(before.st_size);std::array<uint8_t,65536> buffer;std::array<OriginalWorldDigest,2> digests;
  if(copy)copy->clear();
  for(unsigned pass=0;pass<2;++pass){if(pass&&lseek(fd.n,0,SEEK_SET)<0){error="world_binding_seek";return std::nullopt;}CC_SHA256_CTX ctx;CC_SHA256_Init(&ctx);uint64_t count=0;
