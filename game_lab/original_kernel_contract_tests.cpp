@@ -46,6 +46,15 @@ void marketCheckpoint(){OriginalKernelCheckpoint cp;cp.sourceRevision=99;cp.mode
     auto fresh=cp;fresh.marketBases.clear();
     need(originalKernelCheckpointIssue(fresh,true).empty()&&originalKernelCheckpointIssue(fresh)=="kernel_checkpoint_market_base_missing",
         "campaign-created suppliers and companions have no original SAV wire base");
+    auto convoy=fresh;live(convoy.city,3,20,25);
+    auto& middle=convoy.city.figures.figures.at(2);auto& last=convoy.city.figures.figures.at(3);
+    middle.follower=3;last.leaderLink=2;last.owner=middle.owner;
+    convoy.identities=*OriginalKernelIdentities::loaded(convoy.city.figures.figures,error);
+    need(originalKernelCheckpointIssue(convoy,true).empty(),"a second load follows the first market companion");
+    last.owner=67;
+    need(originalKernelCheckpointIssue(convoy,true)=="kernel_checkpoint_market_pair","market convoy members must share the stall");
+    last.owner=middle.owner;convoy.city.figures.figures.at(1).follower=0;middle.leaderLink=3;last.follower=2;
+    need(originalKernelCheckpointIssue(convoy,true)=="kernel_checkpoint_market_pair","a reciprocal companion cycle has no supplier");
     fresh.city.figures.figures.at(2).leaderLink=0;
     need(originalKernelCheckpointIssue(fresh,true)=="kernel_checkpoint_market_pair","fresh campaign suppliers still require reciprocal companions");
     auto restored=prepareOriginalKernelLoad(OriginalKernelLoadKind::CompleteValueCheckpoint,cp,99,88,error);need(bool(restored)&&restored->city.figures.figures.at(2).delivery==0,"companion zero delivery remains raw zero");

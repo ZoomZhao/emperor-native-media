@@ -33,10 +33,22 @@ inline std::string originalKernelCheckpointIssue(const OriginalKernelCheckpoint&
         for(int ref:{int(f.follower),int(f.leaderLink)})if(ref<0||ref>=2000)return "kernel_checkpoint_market_actor_reference";
         for(int ref:{int(f.owner),int(f.delivery)})if(ref<0||ref>=4000)return "kernel_checkpoint_market_building_reference";
         if(evidenceRouteCheck(f,s.city.figures.services?&*s.city.figures.services:nullptr).referenceValid==false)return "kernel_checkpoint_market_route";
-        if(f.alive==1&&f.type==24&&f.follower){const auto& follower=s.city.figures.figures.at(size_t(f.follower));
+        if(f.alive==1&&f.follower){const auto& follower=s.city.figures.figures.at(size_t(f.follower));
             if(follower.alive==1&&(follower.type!=25||follower.leaderLink!=int(slot)||follower.owner!=f.owner))return "kernel_checkpoint_market_pair";}
-        if(f.alive==1&&f.type==25&&f.leaderLink){const auto& leader=s.city.figures.figures.at(size_t(f.leaderLink));
-            if(leader.alive==1&&(leader.type!=24||leader.follower!=int(slot)||leader.owner!=f.owner))return "kernel_checkpoint_market_pair";}
+        // Each 100-unit load creates a type-25 companion behind the preceding
+        // actor. The ordered update writes that actor's reciprocal follower.
+        if(f.alive==1&&f.type==25){
+            const auto* child=&f;
+            for(size_t hops=0;child->leaderLink;++hops){
+                if(child->leaderLink<0||child->leaderLink>=2000)return "kernel_checkpoint_market_actor_reference";
+                const auto& parent=s.city.figures.figures.at(size_t(child->leaderLink));
+                if(parent.alive!=1)break;
+                if(hops>=s.city.figures.figures.size()||(parent.type!=24&&parent.type!=25)||
+                   parent.follower!=int(child->slot)||parent.owner!=f.owner)return "kernel_checkpoint_market_pair";
+                if(parent.type==24)break;
+                child=&parent;
+            }
+        }
 
     }
     for(const auto& [slot,b]:s.marketBases){(void)b;const auto f=s.city.figures.figures.find(slot);if(f==s.city.figures.figures.end()||!f->second.alive||(f->second.type!=24&&f->second.type!=25))return "kernel_checkpoint_extra_market_base";}
