@@ -5863,6 +5863,11 @@ void authored(){
                 canal.terrain[10228]=0x88;canal.terrain[10001]=0xc0;
                 need(originalFigureInitialRoamDirection(inspector,canal)==2,
                     "a canal without road bits leaves the inspector on the adjoining road");
+                for(unsigned house=2;house<=17;++house){
+                    canal.buildings->at(8).type=house;
+                    need(originalFigureInitialRoamDirection(inspector,canal)==2,
+                         "a patrol starts down its road beside a house at any occupied or vacant level");
+                }
                 canal.buildings->at(8).type=250;
                 need(!originalFigureInitialRoamDirection(inspector,canal),
                     "an unbound neighbor virtual still refuses the initial patrol");}
