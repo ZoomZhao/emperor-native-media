@@ -5580,11 +5580,21 @@ void authored(){
                 "station importer selects a reachable warehouse for resource 19 and respects the requested resource");
             links.at(8).storage->at(0)={25,100,400};
             roads.cells[6+228*6]=0;
-            need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25)==0,
-                "station import does not dispatch across a disconnected road");
+            need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25)==8,
+                "station flag-one search does not perform a route flood");
             roads.cells[6+228*6]=4;links.emplace(9,source);
-            need(!originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25),
-                "station import withholds an unverified choice between multiple sources");
+            need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25)==8,
+                "station flag-one search takes the first eligible registry entry");
+            links.at(8).storage->at(0)={24,100,400};links.at(9).storage->at(0)={24,200,400};
+            need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,24)==8,
+                "silk export selects the first stocked warehouse");
+            importGoods.policies.resize(2);links.at(8).storagePolicy=1;
+            need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,24)==9,
+                "recycled building slots follow goods registry order rather than building slot order");
+            importGoods.policies[0].accept[24]=2;
+            importGoods.policies[1].accept[24]=2;
+            need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,24)==0,
+                "getting-mode warehouses do not export their reserved silk");
         }
         auto carrier=one;carrier.type=19;carrier.subtype=25;carrier.movementMode=1;carrier.routeCursor=8;carrier.routeLength=20;
         context.figures[carrier.slot]=carrier;context.services->routeOwners[1]=99;

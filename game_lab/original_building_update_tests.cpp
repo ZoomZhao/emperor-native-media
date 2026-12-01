@@ -1921,6 +1921,23 @@ void authored(){
             ctx->allocatedFigures.size()==1&&ctx->goods->trade5[resource]==100,
             "occupied station cargo slot prevents a second withdrawal");
     }
+    {auto state=hookStation;auto ctx=std::make_unique<OriginalBuildingUpdateContext>(stationContext);
+        ctx->stationNetworkMode=0;ctx->figureSpeechCounts->at(254)=1;ctx->freeFigureSlots={19,18};
+        ctx->trade->partners[0].buys.fill(0);ctx->trade->partners[0].sells.fill(0);
+        ctx->trade->partners[0].buys[0]=19;ctx->trade->partners[0].buys[1]=24;
+        ctx->goods->policies.resize(2);ctx->goods->policies[0].trade[24]=7;ctx->goods->policies[0].limit[24]=400;
+        auto& station=ctx->buildingLinks->at(7);station.type=58;station.roadX=5;station.roadY=6;
+        station.storage=std::vector<OriginalStorageCompartment>(15,{0,0,400});
+        auto& warehouse=(*ctx->buildingLinks)[8];warehouse.type=54;warehouse.alive=1;warehouse.roadAccess=1;
+        warehouse.roadDistance=1;warehouse.category=3;warehouse.storagePolicy=1;warehouse.roadX=7;warehouse.roadY=6;
+        warehouse.storage=std::vector<OriginalStorageCompartment>{{24,400,400}};
+        ctx->cropBase=0;ctx->movement.emplace();ctx->movement->cells.assign(51984,0);ctx->roadNetworks.assign(51984,3);
+        need(originalBuildingStorageHook(state,*ctx,true)==OriginalBuildingUpdateBlocker::None&&
+             ctx->allocatedFigures==std::vector<size_t>{19}&&station.cargoFigures[1]==19,
+             "silk export dispatches on the second partner resource ordinal");
+        const auto& cart=ctx->figures->at(19);
+        need(cart.type==21&&cart.resource==24&&cart.action==6&&cart.effectAnimation==1&&cart.amount==0&&
+             warehouse.storage->at(0).amount==400,"silk export records ordinal and leaves source stock until arrival");}
     auto millHook=well;millHook.building.type=53;millHook.inputs.hookIndustry.emplace();millHook.inputs.hookIndustry->fill(0);
     millHook.inputs.primaryFigure=0;millHook.inputs.workers=8;
     auto millContext=service;millContext.employmentModel=OriginalBuildingEmployment{{53,8}};

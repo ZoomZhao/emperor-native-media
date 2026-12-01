@@ -5,6 +5,7 @@
 #include <memory>
 #include <type_traits>
 #include <functional>
+#include <limits>
 
 namespace game_lab {
 // Load0x534C78..91 restores the personal speed unless network play is active.
@@ -1659,29 +1660,27 @@ inline void originalFigurePublishUnchanged(OriginalFigureFirstUpdate& out,const 
 inline bool originalFigureBulkGoods(const OriginalFigure& f){const unsigned r=f.subtype?f.subtype:f.resource;return r==10||r==18||r==20;}
 inline bool originalFigureSpecialGoods(const OriginalFigure& f){const unsigned r=f.subtype?f.subtype:f.resource;
     return originalFigureBulkGoods(f)||r==11||r==14||r==15||r==16||r==17||r==21||r==23||r==25||r==26||r==27;}
-// HYPOTHESIS(station-import-unique-warehouse): the observed 5D3730 search
-// has one eligible, reachable Warehouse. Multiple candidates retain refusal
-// until registry order and 5B04A0 tie handling are independently checked.
+// Both station calls pass flag 1 to 5D3730: 5D39B1 chooses the first
+// candidate rather than running 5B04A0. HYPOTHESIS(station-export-registry):
+// each live warehouse has one goods record, whose index is its storage policy;
+// legacy orphan records need separate cleanup. Route finding happens later.
 inline std::optional<size_t> originalFigureStationImportSource(
     const std::map<size_t,OriginalFigureBuildingLink>& buildings,const OriginalFigureGoodsServices& goods,
     const OriginalFigurePassability& movement,const std::vector<uint8_t>& networks,size_t cropBase,
     size_t station,unsigned resource){
     const auto origin=buildings.find(station);
-    if(origin==buildings.end()||origin->second.type!=58||(resource!=19&&resource!=25)||
+    if(origin==buildings.end()||origin->second.type!=58||(resource!=19&&resource!=24&&resource!=25)||
         movement.cells.size()!=51984||networks.size()!=51984||goods.unavailable[resource])return std::nullopt;
     const auto& home=origin->second;const int64_t start=int64_t(cropBase)+home.roadX+228LL*home.roadY;
     if(start<0||start>=51984)return std::nullopt;
-    const auto network=networks[size_t(start)];std::vector<size_t> candidates;
+    const auto network=networks[size_t(start)];size_t selected=0,firstPolicy=std::numeric_limits<size_t>::max();
     for(const auto& entry:buildings){const auto& b=entry.second;if(entry.first==station||b.type!=54||b.alive!=1||
         !b.roadAccess||b.roadDistance<=0||b.category!=network)continue;
         if(!b.storage||!b.storagePolicy||*b.storagePolicy>=goods.policies.size())return std::nullopt;
         if(goods.policies[*b.storagePolicy].accept[resource]==2)continue;
         bool stocked=false;for(const auto& bay:*b.storage)if(bay.resource==resource&&bay.amount)stocked=true;
-        if(stocked)candidates.push_back(entry.first);}
-    if(candidates.empty())return size_t(0);if(candidates.size()!=1)return std::nullopt;
-    const auto& b=buildings.at(candidates.front());bool reached=false;
-    const auto route=originalFigureEngineRoute(movement,home.roadX,home.roadY,b.roadX,b.roadY,0xb0c,4,&reached);
-    if(!route)return std::nullopt;return reached?candidates.front():size_t(0);
+        if(stocked&&*b.storagePolicy<firstPolicy){selected=entry.first;firstPolicy=*b.storagePolicy;}}
+    return selected;
 }
 //5D50C0 returns the amount NOT removed. Smallest positive compartment,
 //first tie, then repeat. 5D2760 clears identity only when clear is true.
@@ -2161,7 +2160,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         else {if(!local.services||f.route<0||f.route>=1000)return out;
             if(f.route&&local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;
             f.route=f.routeCursor=f.routeLength=0;f.action=10;f.destinationX=f.homeX;f.destinationY=f.homeY;}
-    }else if(f.type==21&&f.action==6&&(f.resource==19||f.resource==25)){ //4CDA86..B23, station import search.
+    }else if(f.type==21&&f.action==6&&(f.resource==19||f.resource==24||f.resource==25)){ //4CDA86..B23, station import search.
         if(!local.buildings||!local.goods||!local.passability||!local.cropBase)return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>2){f.counter=0;

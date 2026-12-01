@@ -1205,11 +1205,11 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
             if(policy.trade[r]==7&&stock<policy.limit[r]){
                 // HYPOTHESIS(station-import-resource-19): the observed resource-19
                 // importer uses the same source search and dispatch as resource 25.
-                if((r==19||r==25)&&c.stationNetworkMode&&!*c.stationNetworkMode&&c.movement&&c.cropBase){
+                if((r==19||r==24||r==25)&&c.stationNetworkMode&&!*c.stationNetworkMode&&c.movement&&c.cropBase){
                     const auto source=originalFigureStationImportSource(*c.buildingLinks,*c.goods,*c.movement,c.roadNetworks,*c.cropBase,slot,r);
                     if(source&&*source){const auto allocated=originalBuildingAllocateService(c,21,i.faction,b.roadX,b.roadY,4);
                         if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;if(!*allocated)continue;
-                        auto& f=c.figures->at(*allocated);f.owner=int16_t(slot);f.resource=uint8_t(r);f.action=r==25?14:6;
+                        auto& f=c.figures->at(*allocated);f.owner=int16_t(slot);f.resource=uint8_t(r);f.action=r==25?14:6;f.effectAnimation=int32_t(ordinal-1);
                         const unsigned offset=0x70+2*(ordinal-1)-4;i.hookIndustry->at(offset)=uint8_t(*allocated);
                         i.hookIndustry->at(offset+1)=uint8_t(*allocated>>8);b.cargoFigures[ordinal-1]=int16_t(*allocated);continue;}}
                 for(const auto& e:*c.buildingLinks)if(e.first!=slot&&e.second.type!=193&&e.second.storage)for(const auto& bay:*e.second.storage)if(bay.resource==r&&bay.amount&&!stationCargoDeniedHypothesis)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}}
