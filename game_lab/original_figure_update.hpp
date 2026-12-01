@@ -2891,8 +2891,10 @@ inline OriginalFigureUpdateStatus originalStoneMasonManagerArrival(OriginalFigur
     if(travel==c.canalTravelJobs->end())return originalStoneMasonGoHome(f,c);
     c.canalTravelJobs->erase(travel);c.canalActiveJobs->erase(f.slot);
     if(c.canalWaitingParts->empty())return originalStoneMasonGoHome(f,c);
+    const auto delivery=c.buildings->find(size_t(f.delivery));
+    const bool palace=f.type==80||f.type==81||(f.type==82&&delivery!=c.buildings->end()&&delivery->second.type==82);
     const auto eligible=[&](size_t slot){const auto part=c.buildings->find(slot);
-        return part!=c.buildings->end()&&part->second.type==((f.type==80||f.type==81)?82:83)&&
+        return part!=c.buildings->end()&&part->second.type==(palace?82:83)&&
             (part->second.alive==1||part->second.alive==3)&&part->second.canalConstruction&&
             part->second.canalConstruction->phase==c.canalWorkPhase;};
     std::optional<size_t> best;

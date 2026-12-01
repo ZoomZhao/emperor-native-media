@@ -1644,8 +1644,30 @@ void palaceFoundationWaitTest(){
           const auto stoneDoneBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!stoneDoneBytes)throw std::runtime_error(error);
           auto stoneDone=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stoneDoneBytes,error));
           if(!*stoneDone)throw std::runtime_error(error);auto suppliedStone=std::make_unique<OriginalCombinedState>((*stoneDone)->world.city);
+          auto& masonGuild=suppliedStone->buildings.at(190).state;masonGuild.building.type=235;
+          masonGuild.inputs.supplierStatus=0;masonGuild.inputs.primaryFigure=0;masonGuild.inputs.workers=27;
+          auto& masonLink=suppliedStone->figures.buildings->at(190);masonLink.type=235;masonLink.workers=27;
+          masonLink.canalCampWorkers=0;masonLink.primaryFigure=0;
+          suppliedStone->buildingContext->employmentModel->operator[](235)=27;suppliedStone->figures.modelSpeeds[82]=6;
           suppliedStone->process.wildlifeCounter=suppliedStone->process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(*suppliedStone,rolloverOrder)=="palace_final_mason_unbound","supplied stone reaches the final mason boundary");}
+          need(originalCombinedAfterFigures(*suppliedStone,rolloverOrder).empty()&&suppliedStone->palaceWork->carpenterTravel.size()==1,
+               "supplied final stone dispatches a mason from the staffed guild");
+          const auto mason=suppliedStone->palaceWork->carpenterTravel.begin()->first;
+          const auto finalPart=suppliedStone->palaceWork->carpenterTravel.begin()->second;
+          need(suppliedStone->figures.figures.at(mason).type==82&&originalCombinedPreparePalaceCarpenters(*suppliedStone),
+               "final mason and manager are bound");
+          auto& masonContext=suppliedStone->figures;masonContext.cellHeads.assign(51984,0);
+          auto& isolatedMason=masonContext.figures.at(mason);isolatedMason.next=0;
+          masonContext.cellHeads.at(originalFigureDrawCell(isolatedMason))=uint16_t(mason);
+          bool masonClaimed=false;for(int tick=0;tick<300&&!masonClaimed;++tick){
+              const auto update=originalStoneMasonFirstUpdate(masonContext.figures.at(mason),archives,&masonContext,0x40);
+              need(bool(update.state),"final mason approaches the supplied part");masonContext.figures.at(mason)=*update.state;
+              if(update.services)masonContext.services=update.services;if(update.buildings)masonContext.buildings=update.buildings;
+              if(update.cellHeads)masonContext.cellHeads=*update.cellHeads;if(update.canalWaitingParts)masonContext.canalWaitingParts=update.canalWaitingParts;
+              if(update.canalAssignedJobs)masonContext.canalAssignedJobs=update.canalAssignedJobs;
+              if(update.canalTravelJobs)masonContext.canalTravelJobs=update.canalTravelJobs;if(update.canalActiveJobs)masonContext.canalActiveJobs=update.canalActiveJobs;
+              for(const auto& write:update.linkedWrites)masonContext.figures.at(write.first)=write.second;masonClaimed=update.state->action==9;}
+          need(masonClaimed&&masonContext.buildings->at(finalPart).canalPartWorker==int32_t(mason),"final mason claims its part");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;

@@ -2958,16 +2958,19 @@ inline std::string originalCombinedPalaceCarpenterDispatch(OriginalCombinedState
         for(const auto& part:parts)if(!city.buildings.count(part.slot)||
             !city.buildingContext->poolHookRoadAccess->count(part.slot))return "palace_carpenter_access_inputs";
         const auto road=originalCombinedCanalJobRoad(city,parts,job);if(!road)continue;
+        // HYPOTHESIS(palace-final-mason-source): use the shared 56D4D0
+        // specialist guild search; compare the first original dispatch.
+        const bool mason=parts.front().stage==15;
         const bool potter=parts.front().stage==11||parts.front().stage==12||
             (parts.front().stage==13&&parts[77].phase==2);
-        const auto source=originalCombinedWorkerSource(city,*road,potter?236:52,work.profile);
+        const auto source=originalCombinedWorkerSource(city,*road,mason?235:potter?236:52,work.profile);
         if(!source)return "palace_carpenter_guild_inputs";
         if(!*source)continue;
         if(!city.figures.services||!city.figures.speechCounters||!city.figures.speechCounts||!city.figures.passability||
            !city.figures.buildings->count(*source)||city.figures.figures.size()!=2000||city.figures.cellHeads.size()!=51984)
             return "palace_carpenter_allocation_inputs";
         auto next=city;const int busy=*next.buildings.at(*source).state.inputs.supplierStatus;
-        if(!originalCombinedAllocateConstructionWorker(next,job,*source,busy,*road,potter?81:80))
+        if(!originalCombinedAllocateConstructionWorker(next,job,*source,busy,*road,mason?82:potter?81:80))
             return "palace_carpenter_allocation_inputs";
         const size_t worker=size_t(next.buildings.at(*source).state.inputs.primaryFigure);
         if(!next.palaceWork->carpenterTravel.emplace(worker,job).second)return "palace_carpenter_allocation_inputs";
@@ -3463,7 +3466,8 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
             originalPostFigureRecordProfile0x56A910(work.profile);
             if(*stats->religionBonusEnabled&&*stats->religionBonus==3)originalPostFigureRecordProfile0x56A940(work.profile);};
         inputs.stepRecord0x56D170=[&](const void*,uint32_t){
-            if(work.timberJobs&&!work.timberJobs->empty()){materialBlocker="palace_final_mason_unbound";return false;}
+            if(work.timberJobs&&!work.timberJobs->empty()){
+                materialBlocker=originalCombinedPalaceCarpenterDispatch(city,*monuments);return false;}
             materialBlocker=originalPalaceFinalStone(city,*monuments);return false;};
     }else if(activeMonumentPass&&city.palaceWork&&monuments&&originalPalaceFoundationBound(*city.palaceWork,*monuments)){
         auto& work=*city.palaceWork;
