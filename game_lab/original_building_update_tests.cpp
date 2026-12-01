@@ -501,8 +501,9 @@ void authored(){
         need(originalBuildingEmploymentCategory(40)==1,"ironworks uses the original industry employment row");
         need(originalBuildingEmploymentCategory(125)==4&&originalBuildingEmploymentCategory(209)==4,"tax office and administrative city use government employment row");
         auto office=iron;office.building.type=125;office.inputs.stock=0;office.inputs.primaryFigure=0;
-        need(originalBuildingHookStep(office,ironContext)==OriginalBuildingUpdateBlocker::None,"empty tax office does not dispatch");
-        office.inputs.stock=100;need(originalBuildingHookStep(office,ironContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,"stocked tax office retains explicit unimplemented dispatch boundary");
+        ironContext.walkersDisabled=false;ironContext.poolRoadSelected=std::map<size_t,bool>{{office.building.slot,true}};
+        ironContext.employmentModel=OriginalBuildingEmployment{{125,8}};office.inputs.workers=8;
+        need(originalBuildingHookStep(office,ironContext)==OriginalBuildingUpdateBlocker::None&&office.inputs.spawnCounter==0,"empty tax office does not dispatch");
         need(originalBuildingEmploymentCategory(233)==8&&originalBuildingEmploymentCategory(235)==8,
              "laborers' and masons' guilds share the original guild employment row");
         ironContext.poolRoadSelected=std::map<size_t,bool>{{iron.building.slot,true}};
@@ -1054,6 +1055,20 @@ void authored(){
         t.buildingInputs->at(7).roadX=2;
         need(originalBuildingResourceGrowthStep(t)==OriginalBuildingUpdateBlocker::None&&t.resourceGrowth->flags[0]==0,
              "disconnected mature trees do not set the timber availability flag");
+    }
+    {
+        OriginalBuildingUpdateContext tax(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        tax.accounting.emplace();tax.accounting->buckets.emplace();tax.accounting->taxRate=9;tax.treasury=100;
+        tax.houseModels.emplace();tax.houseModels->operator[](0).fill(0);tax.houseModels->at(0)[18]=10;
+        tax.employmentModel=OriginalBuildingEmployment{{209,40}};tax.desirability=std::vector<int8_t>(51984);
+        auto h=house;h.inputs.alive=1;h.inputs.residents=10;h.inputs.model=0;h.inputs.byte52=50;h.inputs.house.emplace();h.inputs.house->fill(0);h.building.imageInputs.emplace();h.building.imageInputs->gridIndex=10;
+        auto admin=field();admin.building.type=209;admin.building.slot=8;admin.inputs.alive=1;admin.inputs.workers=40;
+        tax.buildings=std::map<size_t,OriginalBuildingFootprint>{{7,h.building},{8,admin.building}};
+        tax.buildingInputs=std::map<size_t,OriginalBuildingUpdateInputs>{{7,h.inputs},{8,admin.inputs}};
+        need(originalBuildingMonthlyTaxes(tax)==OriginalBuildingUpdateBlocker::None&&*tax.treasury==109&&tax.accounting->taxReceived==9&&
+             detail::u32(tax.buildingInputs->at(7).house->data()+57)==90000,"staffed administrative city credits only visited house tax and retains fractional accumulator");
+        tax.buildingInputs->at(8).workers=10;need(originalBuildingMonthlyTaxes(tax)==OriginalBuildingUpdateBlocker::None&&*tax.treasury==114&&
+             tax.accounting->taxReceived==14&&tax.accounting->buckets->taxScratchA==5,"quarter staffing pays half and records the uncollected portion");
     }
     auto heap_hook=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& hook=*heap_hook;hook.phase=31;auto ordinary=house;ordinary.building.type=5;
     auto houseHook=originalBuildingStateAfterUpdates(ordinary,hook,1);need(houseHook.state&&houseHook.virtual20Calls==1,"ordinary house hook exits518D90 before road or wall-clock inputs");

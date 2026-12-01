@@ -7456,6 +7456,12 @@ void authored(){
         need(originalFigureRoam(priest,6,0x80,context).state&&
             context.buildings->at(8).religion==std::array<uint8_t,4>{1,2,3,40},
             "academy teacher serves only the Confucian religion byte");
+        {auto tax=context;auto official=entertainer;official.type=27;tax.buildings->at(9).type=125;
+            tax.buildings->at(8).taxService=std::array<uint8_t,2>{1,9};
+            need(originalFigureRoam(official,6,0x80,tax).state&&tax.buildings->at(8).taxService==std::array<uint8_t,2>{50,0}&&
+                (tax.services->serviceGrid[10000]&(7u<<18))==(7u<<18),"tax official marks inhabited houses and government service grid");
+            tax.buildings->at(8).residents=0;tax.buildings->at(8).taxService=std::array<uint8_t,2>{1,9};
+            need(originalFigureRoam(official,6,0x80,tax).state&&tax.buildings->at(8).taxService==std::array<uint8_t,2>{1,9},"tax official skips vacant houses");}
         {auto water=context;auto carrier=entertainer;carrier.type=28;
             water.buildings->at(9).type=0x48;water.buildings->at(9).houseModel=0;water.buildings->at(9).upgrade=0;
             water.buildings->at(8).waterService=std::array<uint8_t,2>{3,4};water.waterOverride=false;

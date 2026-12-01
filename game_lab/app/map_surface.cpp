@@ -1592,7 +1592,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
             link.accepting=1;link.watchRisk=i.watchRisk;link.houseModel=initialHouseModel;
             link.houseGoods=std::array<int16_t,12>{};link.foodQuality=0;
             link.religion=std::array<uint8_t,4>{};link.entertainment=std::array<uint8_t,3>{};
-            link.herbalist=0;link.acupuncture=0;link.waterService=std::array<uint8_t,2>{};
+            link.taxService=std::array<uint8_t,2>{};link.herbalist=0;link.acupuncture=0;link.waterService=std::array<uint8_t,2>{};
             city.figures.workerRoadExits[slot]=adjacent->selected?
                 std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt;
         }

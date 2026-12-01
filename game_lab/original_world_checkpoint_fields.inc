@@ -471,7 +471,7 @@ template<class V> void worldFields(V& v,OriginalBuildingImageInputs& x){v.record
     v.field(12,x.marketRandom);
     v.field(13,x.marketDraw);
 }
-template<class V> void worldFields(V& v,OriginalBuildingAnimationInputs& x){const auto count=v.v2?v.evolvingRecord(6,7,x.stock?7:6):(v.record(6),6);
+template<class V> void worldFields(V& v,OriginalBuildingAnimationInputs& x){if(!v.v2&&x.stock)throw Failure("world_checkpoint_v1_animation_stock");const auto count=v.v2?v.evolvingRecord(6,7,x.stock?7:6):(v.record(6),6);
     v.field(1,x.workers);
     v.field(2,x.suppress);
     v.field(3,x.laborDisabled);

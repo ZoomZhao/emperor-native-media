@@ -18,6 +18,7 @@ import subprocess
 # encoded or restored; adding them requires a separately reviewed wire version.
 UNCOVERED = {
     'OriginalBuildingImageInputs': 'fillArt',
+    'OriginalBuildingAnimationInputs': 'stock',
     'OriginalFigure': (
         'traderTransactionMode traderTransactionTimer traderSold traderLedgerIndex marketPickupCount '
         'marketPickupSources marketPickupAmounts palaceCompletedJobs emissaryPayload'),
@@ -28,7 +29,7 @@ UNCOVERED = {
     'OriginalBuildingUpdateContext::DisasterServices': 'fireNotices fireNoticeCooldown destroyedSlotUnreservedHypothesis',
     'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork resourceRedraws palaceWork',
     'OriginalFigureBuildingLink': (
-        'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction canalCampWorkers quarryCartCount nextBuilding'),
+        'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction canalCampWorkers quarryCartCount nextBuilding taxService'),
     'OriginalFigureStoragePolicy': 'tradeCursor',
     'OriginalFigureUpdateContext': (
         'tradeBridge wellRankedReturn traderStationGoodsHypothesis canalWorkDuration stallFoodPickupEmptyHypothesis '
@@ -174,6 +175,8 @@ def main():
                         stack[-1]['fields'].append(name)
         schema = (repo / 'game_lab/original_world_checkpoint_fields.inc').read_text()
         expected = {m[1]: re.findall(r'v.field\(\d+,x\.(\w+)\)', m[2]) for m in re.finditer(r'worldFields\(V& v,([\w:]+)& x\)\{(.*?)\n\}', schema, re.S)}
+        # Animation stock is an optional field in the v2 direct record; v1 remains six fields.
+        expected['OriginalBuildingAnimationInputs'].remove('stock')
         uncovered = {name: fields.split() for name, fields in UNCOVERED.items()}
         mismatches = {}
         for name, fields in expected.items():
@@ -225,7 +228,11 @@ def main():
                 actual = actual + (records.get('OriginalFigureUpdateFields', {}).get('fields') or [])
             transient = V2_TRANSIENT.get(name, [])
             want = [f for f in actual if f in excluded and f not in transient]
-            if v2.get(('worldExtra', name)) != want or any(f not in excluded for f in transient):
+            if name == 'OriginalBuildingAnimationInputs':
+                want.remove('stock')
+                if not re.search(r'if\(count>=7\)v\.field\(7,x\.stock\)', schema):
+                    mismatches['v2-animation-stock'] = 'guarded direct field is absent'
+            if v2.get(('worldExtra', name), []) != want or any(f not in excluded for f in transient):
                 mismatches['v2-extra:' + name] = dict(expected=want, actual=v2.get(('worldExtra', name)))
         for (kind, name), fields in v2.items():
             if kind == 'worldFields' and (name in expected or records.get(name, {}).get('fields') != fields):

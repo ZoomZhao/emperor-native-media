@@ -1100,7 +1100,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 if(next.type==23&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
                    model->second[0]==1&&otherModel->second[0]==0)continue;
                 const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
-                    case 28:case 29:case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 45:case 47:case 80:case 81:case 82:return true;default:return false;}};
+                    case 27:case 28:case 29:case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 45:case 47:case 80:case 81:case 82:return true;default:return false;}};
                 // The same zero relation applies to every ordinary type in
                 // these categories, including canal laborer 10 and stone mason 82. Neither
                 // side has a special-pair callback at 4E5958.
@@ -1152,7 +1152,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             if(!context)return {OriginalFigureUpdateStatus::RouteBoundary,{}};
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
-            if(f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
+            if(f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
             else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
@@ -1292,12 +1292,12 @@ inline bool originalFigureMarketHouse(OriginalFigureBuildingLink& market,Origina
 // Full clipped radius1 box then radius2 box, preserving repeated callbacks,
 // wall shadow sectors and signed service cap (429E10/42A1A0).
 inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    const bool watch=f.type==29,herb=f.type==30,acu=f.type==31,market=f.type==23,inspector=f.type==39,shrine=f.type==35,well=f.type==28,school=f.type==34||f.type==32;
-    if((f.type!=36&&!watch&&!herb&&!acu&&!market&&!inspector&&!shrine&&!well&&!school)||!context.buildings||!context.services||context.services->serviceGrid.size()!=51984||
+    const bool tax=f.type==27,watch=f.type==29,herb=f.type==30,acu=f.type==31,market=f.type==23,inspector=f.type==39,shrine=f.type==35,well=f.type==28,school=f.type==34||f.type==32;
+    if((f.type!=36&&!tax&&!watch&&!herb&&!acu&&!market&&!inspector&&!shrine&&!well&&!school)||!context.buildings||!context.services||context.services->serviceGrid.size()!=51984||
         context.buildingOwners.size()!=51984||context.feature.size()!=51984||context.terrain.size()!=51984||
-        !context.cropBase||!context.activeSide||(!watch&&!herb&&!acu&&!market&&!inspector&&!shrine&&!well&&!school&&!context.festivalVenue))return false;
+        !context.cropBase||!context.activeSide||(!tax&&!watch&&!herb&&!acu&&!market&&!inspector&&!shrine&&!well&&!school&&!context.festivalVenue))return false;
     auto owner=context.buildings->find(size_t(f.owner));if(owner==context.buildings->end()||
-        (watch?(owner->second.type!=0x7f||!context.watchtowerReduction||!context.watchMaximum):herb?owner->second.type!=0xcf:acu?owner->second.type!=0xd0:market?(owner->second.type!=0x3b&&owner->second.type!=0x3c):
+        (tax?owner->second.type!=125:watch?(owner->second.type!=0x7f||!context.watchtowerReduction||!context.watchMaximum):herb?owner->second.type!=0xcf:acu?owner->second.type!=0xd0:market?(owner->second.type!=0x3b&&owner->second.type!=0x3c):
             inspector?(owner->second.type!=0x7c||!context.inspectorReduction||!context.inspectorMaximum):
              shrine?((owner->second.type!=0xd6&&owner->second.type!=0xd7&&owner->second.type!=0xdb)||!owner->second.shrineReligion||!owner->second.shrineElite||*owner->second.shrineReligion>=4):well?owner->second.type!=0x48:
              school?owner->second.type!=(f.type==34?211:212):(owner->second.type!=0x47||!owner->second.entertainment)))return false;
@@ -1345,6 +1345,7 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
                     (*owner->second.shrineElite&&h.type<11))continue;
                 if(!h.religion)return false;h.religion->at(*owner->second.shrineReligion)=40;++count;continue;}
             if((h.alive!=1&&h.alive!=3)||h.type<2||h.type>=18||!h.accepting||h.residents<1)continue;
+            if(tax){if(!h.taxService)return false;h.taxService->at(0)=50;h.taxService->at(1)=0;++count;continue;} // 507F80
             if(well){if(!h.waterService)return false;unsigned index=1;
                 if(owner->second.houseModel<=0&&!owner->second.upgrade){if(!context.waterOverride)return false;index=*context.waterOverride?1:0;}
                 h.waterService->at(index)=96;++count;continue;}
@@ -1369,7 +1370,8 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
     if(inspector){const int32_t maximum=std::max(context.inspectorMaximum->at(0),context.inspectorMaximum->at(1));
         if(maximum>f.watchCoverage)f.watchCoverage=uint8_t(maximum);else f.watchCoverage=f.watchCoverage>10?uint8_t(f.watchCoverage-10):0;}
     if(f.cell>=51984)return false;
-    if(watch)context.services->serviceGrid[f.cell]|=7u<<6;
+    if(tax)context.services->serviceGrid[f.cell]|=7u<<18;
+    else if(watch)context.services->serviceGrid[f.cell]|=7u<<6;
     else if(herb||acu||well)context.services->serviceGrid[f.cell]|=7u;
     else if(inspector)context.services->serviceGrid[f.cell]|=7u<<3;
     else if(market)context.services->serviceGrid[f.cell]|=7u<<21;
@@ -1398,7 +1400,7 @@ inline bool originalFigureEntertainmentSegment(OriginalFigure& f,OriginalFigureU
 inline std::optional<std::array<bool,8>> originalFigureRoamRoads(const OriginalFigure& f,const OriginalFigureUpdateContext& context){
     if(context.terrain.size()!=51984||!context.services||context.services->serviceGrid.size()!=51984)return std::nullopt;
     std::array<bool,8> roads{};constexpr int delta[]={-228,-227,1,229,228,227,-1,-229};unsigned count=0,min=7;
-    const unsigned shift=f.type==29?6:(f.type==28||f.type==30||f.type==31)?0:f.type==39?3:f.type==23?21:f.type==35?15:9; //84E78C:2,0,1,7,5,3.
+    const unsigned shift=f.type==29?6:(f.type==28||f.type==30||f.type==31)?0:f.type==39?3:f.type==23?21:f.type==27?18:f.type==35?15:9; //84E78C:2,0,1,7,5,3.
     for(unsigned d=0;d<8;d+=2){const int64_t cell=int64_t(f.cell)+delta[d];if(cell<0||cell>=51984)return std::nullopt;
         const uint32_t t=context.terrain[size_t(cell)];
         roads[d]=(t&0x40)!=0;
@@ -1418,8 +1420,8 @@ inline std::optional<std::array<bool,8>> originalFigureRoamRoads(const OriginalF
 //score, original nonzero-remainder tie replacement, then one turn-sign draw.
 inline bool originalFigureRoamTargetTurn(OriginalFigure& f,OriginalFigureUpdateContext& context){
     if(!context.services||context.services->serviceGrid.size()!=51984||context.terrain.size()!=51984)return false;
-    const unsigned shift=f.type==29?6:(f.type==28||f.type==30||f.type==31)?0:f.type==39?3:f.type==23?21:f.type==35?15:9;
-    if(f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=39&&f.type!=23&&f.type!=35&&f.type!=36)return false;
+    const unsigned shift=f.type==29?6:(f.type==28||f.type==30||f.type==31)?0:f.type==39?3:f.type==23?21:f.type==27?18:f.type==35?15:9;
+    if(f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=39&&f.type!=23&&f.type!=35&&f.type!=36)return false;
     constexpr int delta[]={-228,1,228,-1};unsigned minimum=8,ties=1;f.direction=0;
     for(unsigned k=0;k<4;++k){const int64_t cell=int64_t(f.cell)+delta[k];if(cell<0||cell>=51984)return false;
         if(!(context.terrain[size_t(cell)]&0x40))continue;
@@ -4368,7 +4370,13 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         }
         return out;
     }
-    if(type==0xd3&&saved.type==34)code=0x4c67;
+    if(type==125&&saved.type==27){
+        const auto admin=std::find_if(context->buildings->begin(),context->buildings->end(),[](const auto& entry){const auto& b=entry.second;return b.type==209&&(b.alive==1||b.alive==3)&&b.workers>0;});
+        if(admin==context->buildings->end()){auto retired=saved;retired.alive=2;out.state=retired;out.status=OriginalFigureUpdateStatus::Computed;return out;}
+        // HYPOTHESIS(tax-official-image-era): choose the normal China group;
+        // 507DE0's A4F41B alternate group remains unbound.
+        code=0x4c41;
+    }else     if(type==0xd3&&saved.type==34)code=0x4c67;
     else if(type==0xd4&&saved.type==32)code=0x4c94;
     else if(type==0xd0&&saved.type==31)code=0x4c03;
     else if(type==0xcf)code=0x4c1e;else if(type==0xdb)code=0x4c3c;else if(type==0xd7)code=0x4c70;else if(type==0xd6)code=0x4c11;else if(type==0x47)code=0x4ca0;else return out;
@@ -4386,7 +4394,7 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         const auto moved=originalFigureFreeStepCandidate(f,local);if(!moved)return out;f=moved->first;f.hidden=1;
         if(moved->second){if(!local.buildings)return out;
             if(!school){
-                if(type==0xcf||type==0xd0||type==0xd6||type==0xd7||type==0xdb){if(local.buildingOwners.size()!=51984||f.cell>=51984)return out;
+                if(type==125||type==0xcf||type==0xd0||type==0xd6||type==0xd7||type==0xdb){if(local.buildingOwners.size()!=51984||f.cell>=51984)return out;
                     if(local.buildingOwners[f.cell]==f.owner)f.alive=2;
                     else {f.action=8;if(!originalFigureBeginRoam(f,local))return out;f.roamSteps=0;}}
                 else {f.action=8;if(!originalFigureBeginRoam(f,local))return out;f.roamSteps=0;}} //47 +238=428F00 false.
@@ -4405,7 +4413,7 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         else if(f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
         else if(f.direction==10)f.alive=2;
     }else if(!school&&f.action==8){if(f.roamSteps>=f.roamLimit){ //51D13C..19D still roams after choosing the return road.
-            if(type!=0xcf&&type!=0xd0&&type!=0xd6&&type!=0xd7&&type!=0xdb&&type!=0x47)return out;
+            if(type!=125&&type!=0xcf&&type!=0xd0&&type!=0xd6&&type!=0xd7&&type!=0xdb&&type!=0x47)return out;
             const auto road=originalFigureMusicRoad(owner->second,local);if(!road)return out;
             if(!*road)f.alive=2;
             else {if(!local.services||f.route<0||f.route>=1000)return out;
@@ -4414,7 +4422,7 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         const auto movement=originalFigureRoamCandidate(f,6,terrainFlags,local);if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
     }else if(!school&&f.action==9){const auto movement=originalFigureFollowRouteCandidate(f,6,terrainFlags,local);
         if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
-        if(f.direction==8&&(type==0xcf||type==0xd0||type==0xd6||type==0xd7||type==0xdb||type==0x47)){
+        if(f.direction==8&&(type==125||type==0xcf||type==0xd0||type==0xd6||type==0xd7||type==0xdb||type==0x47)){
             //47 +23C=48B9B0 returns true for type36;51D31B removes on road arrival.
             if(type==0x47&&f.type==36)f.alive=2;
             else {f.action=7;f.destinationX=owner->second.x;f.destinationY=owner->second.y;originalFigureFreeTarget(f);f.roamSteps=0;}}
@@ -5288,7 +5296,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 24:return originalStallSupplierFirstUpdate(saved,archives,context,terrainFlags);
     case 25:return originalMarketCompanionFirstUpdate(saved,archives,context,terrainFlags);
     case 13:return originalMigratingFirstUpdate(saved,archives,context,terrainFlags);
-    case 30:case 31:case 32:case 34:case 35:case 36:return originalDelegatedFirstUpdate(saved,archives,context,terrainFlags);
+    case 27:case 30:case 31:case 32:case 34:case 35:case 36:return originalDelegatedFirstUpdate(saved,archives,context,terrainFlags);
     case 23:case 28:case 29:case 39:return originalServiceFirstUpdate(saved,archives,context,terrainFlags);
     case 45:case 47:return originalTraderFirstUpdate(saved,archives,context,terrainFlags);
     default:return out;
@@ -5420,6 +5428,12 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
     }else if(f.type==26){ //4CC9CF/4CCA07 then4C8BFA->4BFDC0.
         if(!context.buildings)return false;
         for(auto& e:*context.buildings)if(e.second.alive==1&&(e.second.type==0x1c||(e.second.type>=0xc2&&e.second.type<=0xc7))&&e.second.primaryFigure==int(f.slot))e.second.primaryFigure=0;
+    }else if(f.type==27){ // 4C8D4C clears primary or the embedded second walker.
+        if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
+        if(owner==context.buildings->end()||owner->second.type!=125)return false;
+        if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
+        else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
+        // 4C8DD6 checks +6C, leaving +6A to the next stale-link check.
     }else if(f.type==28||f.type==30||f.type==31||f.type==36){ //ordinary primary-first/embedded+6C cleanup.
         if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end()||owner->second.type!=(f.type==28?0x48:f.type==30?0xcf:f.type==31?0xd0:0x47))return false;

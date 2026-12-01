@@ -10,6 +10,18 @@ void representedCases(){
   need(!originalCampaignRestoreLegacyDiplomacy(*target,*prior,{},false)&&!q,"strict legacy diplomacy leaves unknown queue untouched");
   target->loadHypotheses=true;need(!originalCampaignRestoreLegacyDiplomacy(*target,*prior,{},true)&&!q,
        "missing predecessor evidence leaves unknown queue untouched");}
+ // v1 keeps the frozen six-field layout; v2 adds stock only when present.
+ {using namespace original_world_codec_detail;OriginalBuildingAnimationInputs old;
+  Writer v1;v1.value(old);need(uint8_t(v1.bytes[0])==6,"v1 animation stays six fields");
+  Reader legacy(v1.bytes);OriginalBuildingAnimationInputs restored;legacy.value(restored);
+  need(!restored.stock,"v1 animation leaves stock unknown");Writer stable;stable.value(restored);
+  need(stable.bytes==v1.bytes,"v1 animation field bytes round trip unchanged");
+  Writer oldV2;oldV2.v2=true;oldV2.value(old);need(uint8_t(oldV2.bytes[0])==6,"old v2 animation remains six fields");
+  restored.stock=100;bool refused=false;try{Writer invalid;invalid.value(restored);}catch(const Failure&){refused=true;}
+  need(refused,"v1 refuses an unrepresentable stock field instead of dropping it");
+  Writer next;next.v2=true;next.value(restored);Reader reader(next.bytes);reader.v2=true;
+  OriginalBuildingAnimationInputs loaded;reader.value(loaded);
+  need(uint8_t(next.bytes[0])==7&&loaded.stock==100,"v2 animation stock survives its optional seventh field");}
  {using namespace original_world_codec_detail;OriginalBuildingUpdateContext::Trade::Partner::Relation old;
   Writer w;w.v2=true;w.value(old);Reader r(w.bytes);r.v2=true;decltype(old) restored;r.value(restored);
   need(!restored.pendingRequests,"legacy relation leaves request queue unknown");

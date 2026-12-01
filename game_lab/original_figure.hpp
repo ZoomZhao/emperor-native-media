@@ -395,6 +395,7 @@ struct OriginalFigureBuildingLink {
     std::optional<size_t> currentTrader; //building+160:5DDBDC constructs null;station serializers do not restore it.
     int16_t industryInput=0; //common runtime+40,wire58;Kiln main input stock.
     std::optional<uint8_t> acupuncture; //house embedded+2A,517410 wire tail+41.
+    std::optional<std::array<uint8_t,2>> taxService; // common+52 and house data+3B.
 };
 inline void originalFigureBindCropRegistry(const std::array<uint16_t,4000>& types,
         std::map<size_t,OriginalFigureBuildingLink>& buildings){
@@ -494,6 +495,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
             detail::u16(data.data()+tail+130)==1&&detail::u16(data.data()+tail+140)==1){
             const auto n=detail::u32(data.data()+tail+136);link.suppliers=int32_t(n>INT32_MAX?int64_t(n)-4294967296LL:n);}
         if(type>=2&&type<18&&data.size()-tail>=64&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1){
+            link.taxService=std::array<uint8_t,2>{data[at+76],data[tail+58]};
             link.acupuncture=data[tail+41];link.laborDisabled=data[tail+59];link.entertainment=std::array<uint8_t,3>{data[tail+42],data[tail+43],data[tail+45]};link.herbalist=data[tail+44];
             link.houseGoods.emplace();for(unsigned n=0;n<12;++n)link.houseGoods->at(n)=detail::i16(data.data()+tail+17+2*n);
             link.foodQuality=data[tail+53];link.waterService=std::array<uint8_t,2>{data[tail+49],data[tail+51]};}
@@ -504,7 +506,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
         if(type==0x47&&data.size()-tail>=352&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
             {link.entertainment=std::array<uint8_t,3>{data[tail+93],data[tail+94],data[tail+95]};link.inspectorParent=detail::u32(data.data()+tail+348);
              link.entertainmentRoad=data[tail+105];}
-        if((type==0x36||type==0x3a||type==0x3b||type==0x3c||type==0x47||type==0x7c||type==0xc0||type==0xc1||type==0xef)&&data.size()-at>=312&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1){
+        if((type==0x36||type==0x3a||type==0x3b||type==0x3c||type==0x47||type==0x7c||type==0x7d||type==0xc0||type==0xc1||type==0xef)&&data.size()-at>=312&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1){
             for(unsigned n=0;n<2;++n)link.secondaryFigures[n]=detail::i16(data.data()+tail+106+2*n);
             for(unsigned n=0;n<8;++n)link.cargoFigures[n]=detail::i16(data.data()+tail+112+2*n);
             if((type==0x3b||type==0x3c)&&data.size()-tail>=266&&detail::u16(data.data()+tail+130)==2&&detail::u16(data.data()+tail+216)==6){

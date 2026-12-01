@@ -735,12 +735,13 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
             if(link.delegatedCount)data.at(0x5c-4)=*link.delegatedCount;
             if(link.quarryCartCount)data.at(0x5d-4)=*link.quarryCartCount;
             if(link.type==71&&link.entertainment)for(unsigned n=0;n<3;++n)data.at(0x5d-4+n)=link.entertainment->at(n);
-            if(link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==192||link.type==193||link.type==239)
+            if(link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==125||link.type==192||link.type==193||link.type==239)
                 for(unsigned n=0;n<2;++n){const uint16_t id=uint16_t(link.secondaryFigures[n]);data.at(0x6a-4+2*n)=uint8_t(id);data.at(0x6b-4+2*n)=uint8_t(id>>8);}}
         if(!s.inputs.house)continue;
         if(!link.religion||!link.entertainment||!link.herbalist||!link.waterService||!link.houseGoods||!link.foodQuality)
             return "shared_house_service_fields_required";
         auto& h=*s.inputs.house;
+        if(link.taxService){s.inputs.byte52=link.taxService->at(0);h.at(54)=link.taxService->at(1);}
         if(link.laborDisabled)h.at(55)=*link.laborDisabled;
         for(unsigned n=0;n<4;++n)h.at(13-4+n)=link.religion->at(n);
         if(!originalHouseGoodsToPayload(h,*link.houseGoods))return "shared_house_goods_payload_required";
@@ -1428,7 +1429,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
             if(link.delegatedCount||link.type==38)link.delegatedCount=data.at(0x5c-4);
             if(link.quarryCartCount)link.quarryCartCount=data.at(0x5d-4);
             if(link.type==71&&link.entertainment)for(unsigned n=0;n<3;++n)link.entertainment->at(n)=data.at(0x5d-4+n);
-            if(link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==192||link.type==193||link.type==239)
+            if(link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==125||link.type==192||link.type==193||link.type==239)
                 for(unsigned n=0;n<2;++n)link.secondaryFigures[n]=detail::i16(data.data()+0x6a-4+2*n);}}
     // Prepare only the crop fields whose harvest countdown expires in the
     // following figure pass; their inputs are owned by the building context.

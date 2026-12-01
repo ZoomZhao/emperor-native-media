@@ -1081,7 +1081,7 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     const bool fireEffect=(type==1||type==2)&&c.disasters.has_value(); //4C92D0 skips speech for1/2.
     const bool animal=type==76; //84E798 metadata selects speech group -1.
     const bool additional=c.additionalWalkers&&*c.additionalWalkers;
-    const int speech=(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==30?263:additional&&type==31?264:
+    const int speech=(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==27?277:additional&&type==30?263:additional&&type==31?264:
         additional&&(type==32||type==34)?276:
         (type==10||type==80||type==81||type==82||type==26||type==40||type==41||type==42||(type==24&&c.stallSuppliers&&*c.stallSuppliers)||(type==19&&c.industryCarts&&*c.industryCarts)||
          (type==21&&c.stationNetworkMode&&!*c.stationNetworkMode)||(additional&&(type==35||type==36)))?254:-1;
@@ -1543,12 +1543,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         if(i.house->at(0x2e - 1 - 4)==0)return OriginalBuildingUpdateBlocker::None;
         return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     }
-    if(type==125){ // 508160 gates dispatch on supplies; positive-stock dispatch is not yet closed.
-        if(i.stock>0||i.primaryFigure>0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
-        return OriginalBuildingUpdateBlocker::None;
-    }
     unsigned figureType=0;
-    switch(type){case 72:figureType=28;break;case 124:figureType=39;break;case 127:figureType=29;break;
+    switch(type){case 72:figureType=28;break;case 124:figureType=39;break;case 125:figureType=27;break;case 127:figureType=29;break;
     case 207:figureType=30;break;case 208:figureType=31;break;case 211:figureType=34;break;case 212:figureType=32;break;case 214:case 215:case 219:figureType=35;break;case 71:figureType=36;break;
     default:break;}
     bool grandEntertainment=false;
@@ -1562,7 +1558,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         if(i.operational<=0)i.roadFailure=2;
         auto present=originalBuildingHookFigure(i.primaryFigure,figureType,s.building.slot,c);if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
         bool full=*present,secondPresent=false;
-        const bool extra=type==124?(i.model>0||i.modelUpgrade.value_or(0)!=0):type==127&&(i.model>0||i.upgrade!=0);
+        const bool extra=type==124?(i.model>0||i.modelUpgrade.value_or(0)!=0):type==125?i.model==27:type==127&&(i.model>0||i.upgrade!=0);
         // Inspector cleanup/serialized secondary ownership uses +6C, not the
         // Warehouse exporter +6A. Keep other type contracts unchanged.
         const size_t secondaryOffset=type==124?0x6c-4:0x6a-4;
@@ -1584,10 +1580,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             for(unsigned off:{0x5du,0x5eu,0x5fu})if(i.hookIndustry->at(off-4))percent=100;
         }else {if(!c.employmentModel||!c.employmentModel->count(type))return OriginalBuildingUpdateBlocker::MissingContext;
             const int required=i.laborDisabled?0:c.employmentModel->at(type);percent=required>0?int(i.workers)*100/required:0;}
-        if(percent<1||(type==219&&i.stock<=0))return OriginalBuildingUpdateBlocker::None;
+        if(percent<1||((type==219||type==125)&&i.stock<=0))return OriginalBuildingUpdateBlocker::None;
         if(type==72&&(i.model>0||i.upgrade))percent*=2;
-        if(extra)percent=percent*120/100;
-        const int limit=type==219?(percent>=100?6:percent>=75?12:percent>=50?24:percent>=25?32:48):type==71||type==211||type==212||type==214||type==215?(percent>=100?3:percent>=75?6:percent>=50?12:percent>=25?24:32):
+        if(extra&&type!=125)percent=percent*120/100;
+        const int limit=type==125?(percent>=100?1:percent>=75?3:percent>=50?5:percent>=25?10:16):type==219?(percent>=100?6:percent>=75?12:percent>=50?24:percent>=25?32:48):type==71||type==211||type==212||type==214||type==215?(percent>=100?3:percent>=75?6:percent>=50?12:percent>=25?24:32):
             percent>=100?1:percent>=75?3:percent>=50?5:percent>=25?10:15;
         ++i.spawnCounter;if(i.spawnCounter>limit){
             if(type!=72&&type!=124&&(!c.additionalWalkers||!*c.additionalWalkers))return OriginalBuildingUpdateBlocker::BuildingVirtual20;
@@ -2611,7 +2607,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
     if(type==125){ // 508250 updates its chosen input while staffed.
         if(i.workers>0){const auto input=originalBuildingPaperInput(c);if(!input)return OriginalBuildingUpdateBlocker::MissingContext;
             if(i.model!=*input){i.model=*input;i.stock=0;if(c.buildingLinks&&c.buildingLinks->count(s.building.slot))c.buildingLinks->at(s.building.slot).traderFaction=*input;}}
-        if(i.stock>0)return OriginalBuildingUpdateBlocker::UnclosedPhase; // consumption is not yet bound.
+        if(i.workers>0&&i.stock>0){if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;
+            int16_t progress=originalBuildingSignedWord(uint16_t(int(detail::i16(i.hookIndustry->data()))+1));
+            if(progress>=100){progress=0;i.stock=std::max<int16_t>(0,int16_t(i.stock-100));}
+            i.hookIndustry->at(0)=uint8_t(progress);i.hookIndustry->at(1)=uint8_t(uint16_t(progress)>>8);}
         ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
     }
     if(type==219){ // 5ABAA0 uses the first Industrial data word as consumption progress.
@@ -3116,6 +3115,48 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonthlyHouseFood(OriginalBu
     }
     c.labor->monthlyFoodConsumed=consumed;return OriginalBuildingUpdateBlocker::None;
 }
+// 4AE900 -> 5180E0: accumulate each visited home's fractional tax in
+// data+40, then credit the rounded difference via 5919F0(0x400).
+// HYPOTHESIS(tax-no-confucius-bonus): the unbound hero query 5A8420 is
+// false. Verify a city while Confucius is present and bind that query.
+inline OriginalBuildingUpdateBlocker originalBuildingMonthlyTaxes(OriginalBuildingUpdateContext& c){
+    if(!c.buildingInputs||!c.buildings)return OriginalBuildingUpdateBlocker::MonthlyCity;
+    const bool covered=std::any_of(c.buildingInputs->begin(),c.buildingInputs->end(),[&](const auto& e){
+        const auto b=c.buildings->find(e.first);return b!=c.buildings->end()&&originalBuildingIsHouse(b->second.type)&&e.second.byte52;});
+    if(!covered)return OriginalBuildingUpdateBlocker::None; // Existing no-tax recount hypothesis remains unchanged.
+    if(!c.accounting||!c.accounting->buckets||!c.treasury||!c.houseModels||!c.desirability||c.desirability->size()!=51984)
+        return OriginalBuildingUpdateBlocker::MonthlyCity;
+    int percent=0;for(const auto& entry:*c.buildings)if(entry.second.type==209){
+        const auto it=c.buildingInputs->find(entry.first);if(it==c.buildingInputs->end())return OriginalBuildingUpdateBlocker::MonthlyCity;
+        if(it->second.alive!=1&&it->second.alive!=3)continue;
+        if(!c.employmentModel||!c.employmentModel->count(209))return OriginalBuildingUpdateBlocker::MonthlyCity;
+        const int required=it->second.laborDisabled?0:c.employmentModel->at(209);
+        if(required>0)percent=std::max(0,int(it->second.workers)*100/required);break;
+    }
+    auto& a=*c.accounting;auto& buckets=*a.buckets;int32_t creditTotal=0;
+    const long double factor=std::sqrt((long double)percent)*0.1L;
+    const float storedFactor=float(factor);
+    const auto rounded=[](int32_t n){return originalBuildingAdd32(n,5000)/10000;};
+    for(auto& entry:*c.buildingInputs){auto b=c.buildings->find(entry.first);if(b==c.buildings->end())return OriginalBuildingUpdateBlocker::MonthlyCity;
+        auto& h=entry.second;if(!originalBuildingIsHouse(b->second.type)||(h.alive!=1&&h.alive!=3))continue;
+        const auto model=c.houseModels->find(h.model);if(model==c.houseModels->end()||!h.house||!b->second.imageInputs||b->second.imageInputs->gridIndex>=51984)return OriginalBuildingUpdateBlocker::MonthlyCity;
+        const int delta=int(c.desirability->at(b->second.imageInputs->gridIndex))-model->second[0];const int rate=a.taxRate;
+        int multiplier=rate==0?0:rate*10+(delta>50?25:delta>40?20:delta>30?15:delta>20?10:delta>10?5:0);
+        const int32_t gross=originalBuildingI32(uint32_t(multiplier)*uint32_t(h.residents)*uint32_t(model->second[18])*10u);
+        int32_t missed=gross,credit=0;
+        if(h.byte52){missed=int32_t(std::trunc((1.0L-factor)*gross));
+            auto& bytes=*h.house;const int32_t before=originalBuildingI32(detail::u32(bytes.data()+57));
+            const int32_t addition=int32_t(std::trunc((long double)storedFactor*gross));const int32_t after=originalBuildingAdd32(before,addition);
+            for(unsigned n=0;n<4;++n)bytes[57+n]=uint8_t(uint32_t(after)>>(8*n));
+            credit=originalBuildingSub32(rounded(after),rounded(before));creditTotal=originalBuildingAdd32(creditTotal,credit);
+            auto& collected=b->second.type>10?a.taxOther:a.taxReceived;collected=originalBuildingAdd32(collected,credit);
+        }
+        if(missed>0){auto& uncollected=b->second.type>10?buckets.taxScratchB:buckets.taxScratchA;
+            uncollected=originalBuildingAdd32(uncollected,rounded(missed));}
+    }
+    if(creditTotal>=0)*c.treasury=originalBuildingAdd32(*c.treasury,creditTotal);
+    return OriginalBuildingUpdateBlocker::None;
+}
 // 4AE950 -> 591AC0(8): charge one twelfth of annual wages for the
 // current employed count, then refresh the saved accounting summaries.
 inline OriginalBuildingUpdateBlocker originalBuildingMonthlyWages(OriginalBuildingUpdateContext& c,bool editorMode){
@@ -3618,9 +3659,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         // HYPOTHESIS(rollover-manager-empty): 4BFF20/4BFE10's process registry has no monthly action.
         // HYPOTHESIS(rollover-primary-building-inactive): 592060's special type110 monthly hook is inactive.
         auto health=originalBuildingMonthlyHealth(c);if(health!=OriginalBuildingUpdateBlocker::None)return health;
-        // HYPOTHESIS(rollover-tax-recount-stable): 4AE900's house-tax recount leaves the last computed tax inputs unchanged.
         // HYPOTHESIS(rollover-normal-finance-mode): 591AC0's process editor-mode gate is clear in normal play.
-        auto result=originalBuildingMonthlyWages(c,false);if(result!=OriginalBuildingUpdateBlocker::None)return result;
+        auto result=originalBuildingMonthlyTaxes(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
+        result=originalBuildingMonthlyWages(c,false);if(result!=OriginalBuildingUpdateBlocker::None)return result;
         result=originalBuildingMonthlyDebt(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
         result=originalBuildingMonthlyProduction(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
         // HYPOTHESIS(rollover-food-prelude-neutral): 4AEDF0's other food-registry effects and 5482E0's notice are absent.
@@ -4412,7 +4453,7 @@ inline bool originalBuildingSynchronizePool(OriginalBuildingUpdateContext& c){
             // Entertainment +78/+80 (48B950/48B960) read/write the same
             // Industrial data+69 byte retained in the building payload.
             if(b.type==71&&i.hookIndustry)b.entertainmentRoad=i.hookIndustry->at(0x69-4);
-            if(i.house){b.laborDisabled=i.house->at(55);b.religion=std::array<uint8_t,4>{i.house->at(9),i.house->at(10),i.house->at(11),i.house->at(12)};
+            if(i.house){b.taxService=std::array<uint8_t,2>{i.byte52,i.house->at(54)};b.laborDisabled=i.house->at(55);b.religion=std::array<uint8_t,4>{i.house->at(9),i.house->at(10),i.house->at(11),i.house->at(12)};
                 b.entertainment=std::array<uint8_t,3>{i.house->at(38),i.house->at(39),i.house->at(41)};b.herbalist=i.house->at(40);b.acupuncture=i.house->at(37);
                 b.waterService=std::array<uint8_t,2>{i.house->at(45),i.house->at(47)};}}
         if(c.productionInputs){const auto found=c.productionInputs->find(e.first);if(found!=c.productionInputs->end()){found->second.workers=i.workers;found->second.operational=i.operational;}}
