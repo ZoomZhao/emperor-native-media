@@ -1028,6 +1028,7 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
 }
 bool AppMapSurface::placePrivateGarden(uint16_t x,uint16_t y){return placePlayerBuilding(122,x,y);}
 bool AppMapSurface::placeHerbalist(uint16_t x,uint16_t y){return placePlayerBuilding(207,x,y);}
+bool AppMapSurface::placeAcupuncturist(uint16_t x,uint16_t y){return placePlayerBuilding(208,x,y);}
 bool AppMapSurface::placeHempFarm(uint16_t x,uint16_t y){return placePlayerBuilding(192,x,y);}
 bool AppMapSurface::placeHempField(uint16_t x,uint16_t y){return placePlayerBuilding(194,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
@@ -1038,7 +1039,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         const bool house=type==2||type==11;
         const bool hempFarm=type==192,hempField=type==194;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=52&&type!=54&&type!=122&&type!=124&&type!=192&&type!=194&&type!=207&&type!=214&&type!=233&&type!=235)return false;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=52&&type!=54&&type!=122&&type!=124&&type!=192&&type!=194&&type!=207&&type!=208&&type!=214&&type!=233&&type!=235)return false;
         const unsigned side=hempField?1:type==122?5:(type==233||type==11)?4:(type==40||type==54)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1138,6 +1139,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // are used for a freshly placed type 122; compare an original placement.
         // HYPOTHESIS(player-herbalist-initial-state): 51C0B0 uses the common
         // service constructor. Compare a player-built type 207 before its first update.
+        // HYPOTHESIS(player-acupuncture-initial-state): 51C0D0 uses the same
+        // base constructor; compare the fresh type 208 payload to an original placement.
         if(type==124)f.wellImageInputs=OriginalWellImageInputs{0,0};
         if(type==214)f.imageInputs->religiousCode=0x481; // 5AAEA0 -> 5AB0D0
         if(type==54)f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(8,{0,0,400});
@@ -1285,7 +1288,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
             link.accepting=1;link.watchRisk=i.watchRisk;link.houseModel=initialHouseModel;
             link.houseGoods=std::array<int16_t,12>{};link.foodQuality=0;
             link.religion=std::array<uint8_t,4>{};link.entertainment=std::array<uint8_t,3>{};
-            link.herbalist=0;link.waterService=std::array<uint8_t,2>{};
+            link.herbalist=0;link.acupuncture=0;link.waterService=std::array<uint8_t,2>{};
             city.figures.workerRoadExits[slot]=adjacent->selected?
                 std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt;
         }

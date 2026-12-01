@@ -5900,6 +5900,15 @@ void authored(){
         const auto treated=originalFigureRoam(herbalist,6,0x80,context);
         need(treated.state&&context.buildings->at(8).herbalist==96&&context.services->serviceGrid[10000]==0x80000fc7,
             "herbalist writes house service96 and grid category0 preserving entertainment and watchtower categories");
+        {auto clinic=context;clinic.buildings->at(9).type=208;clinic.buildings->at(8).acupuncture=0;
+            auto practitioner=entertainer;practitioner.type=31;
+            need(originalFigureRoam(practitioner,6,0x80,clinic).state&&clinic.buildings->at(8).acupuncture==96&&
+                clinic.buildings->at(8).herbalist==96,
+                "acupuncturist writes its own house service byte and preserves herbalist service");
+            practitioner.next=0;clinic.figures.clear();clinic.figures[practitioner.slot]=practitioner;
+            clinic.cellHeads.assign(51984,0);clinic.cellHeads[practitioner.cell]=uint16_t(practitioner.slot);
+            need(originalFigureCrossCell(practitioner,clinic)==OriginalFigureUpdateStatus::Computed&&practitioner.cell==10001,
+                "acupuncturist crosses into the next ordinary road cell");}
         context.buildings->at(9).type=0x7c;context.inspectorReduction=11;context.inspectorMaximum=std::array<int32_t,2>{0,0};
         context.buildings->at(8).fireRisk=25;context.buildings->at(8).damageRisk=40;
         auto inspector=entertainer;inspector.type=39;inspector.watchCoverage=3;

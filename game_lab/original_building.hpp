@@ -205,6 +205,7 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
         const int pct=word*100/10000;
         const int stage=std::min(5,pct/20+(f.type==0xc4&&pct>0));
         out={uint16_t(f.type==0xc2?0x431:0x42c),uint16_t(stage+((*f.imageInputs->randomByte&1u)?6:0)),1,"China_Fields.bmp"};break;}
+    case 0xd0:out={0x485,0,2,"China_Safety.bmp"};break; // 0x51BD70
     case 0xcf:out={0x484,0,2,"China_Safety.bmp"};break; // 0x51BCB0
     case 0xd3:out={0x412,0,2,"China_Entertainment.bmp"};break; // zero override0x416B80 -> default row
     case 0xd6:
@@ -684,7 +685,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         //51C3A0;the126-byte data payload is contiguous after outer/data1.
         switch(type){case 33:case 35:case 36:case 38:case 40:case 43:case 52:case 53:case 54:case 58:case 59:
         case 62:case 65:case 66:case 67:case 69:case 71:case 72:case 124:case 126:case 127:
-        case 161:case 192:case 193:case 207:case 211:case 214:
+        case 161:case 192:case 193:case 207:case 208:case 211:case 214:
             if(data.size()-tail<130||detail::u16(data.data()+tail)!=1||detail::u16(data.data()+tail+2)!=1)return std::nullopt;
             v.hookIndustry.emplace();std::copy_n(data.begin()+tail+4,126,v.hookIndustry->begin());break;default:break;}
         //Stall541DE0: industrial130,own4,word150 then parent154.

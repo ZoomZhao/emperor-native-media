@@ -355,6 +355,7 @@ struct OriginalFigureBuildingLink {
     std::optional<uint8_t> laborDisabled;
     std::optional<std::array<uint8_t,3>> entertainment; //house+2B/+2C/+2E; owner+5D/+5E/+5F.
     std::optional<uint8_t> herbalist; //house embedded+2D,517410 wire tail+44.
+    std::optional<uint8_t> acupuncture; //house embedded+2A,517410 wire tail+41.
     std::optional<std::array<uint8_t,2>> waterService; //embedded+32/+34,517410 tail49/51.
     uint8_t upgrade=0; //common+6F,427430 wire99;Well+224=5B3AD0.
     int32_t watchRisk=0; //common+8C,427430; mutable5B3ED0.
@@ -488,7 +489,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
             detail::u16(data.data()+tail+130)==1&&detail::u16(data.data()+tail+140)==1){
             const auto n=detail::u32(data.data()+tail+136);link.suppliers=int32_t(n>INT32_MAX?int64_t(n)-4294967296LL:n);}
         if(type>=2&&type<18&&data.size()-tail>=64&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1){
-            link.laborDisabled=data[tail+59];link.entertainment=std::array<uint8_t,3>{data[tail+42],data[tail+43],data[tail+45]};link.herbalist=data[tail+44];
+            link.acupuncture=data[tail+41];link.laborDisabled=data[tail+59];link.entertainment=std::array<uint8_t,3>{data[tail+42],data[tail+43],data[tail+45]};link.herbalist=data[tail+44];
             link.houseGoods.emplace();for(unsigned n=0;n<12;++n)link.houseGoods->at(n)=detail::i16(data.data()+tail+17+2*n);
             link.foodQuality=data[tail+53];link.waterService=std::array<uint8_t,2>{data[tail+49],data[tail+51]};}
         if(type>=2&&type<18&&link.houseGoods)link.religion=std::array<uint8_t,4>{data[tail+13],data[tail+14],data[tail+15],data[tail+16]};

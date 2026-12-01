@@ -1,5 +1,7 @@
 # Original city fidelity
 
+**Acupuncture.** `player-acupuncture-initial-state` uses the common fresh service-building payload: type 208 constructor 51C0D0 calls 51BA50, as does Herbalist. Compare its complete fresh payload with an original player placement.
+
 | Stage | Recorded saves | Default saves |
 |---|---:|---:|
 | 1 | 6/6 | 6/6 |

@@ -720,6 +720,7 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
         for(unsigned n=0;n<4;++n)h.at(13-4+n)=link.religion->at(n);
         if(!originalHouseGoodsToPayload(h,*link.houseGoods))return "shared_house_goods_payload_required";
         for(unsigned n=0;n<3;++n)h.at((n==2?45:42+n)-4)=link.entertainment->at(n);
+        if(link.acupuncture)h.at(41-4)=*link.acupuncture;
         h.at(44-4)=*link.herbalist;h.at(49-4)=link.waterService->at(0);h.at(51-4)=link.waterService->at(1);
         h.at(53-4)=*link.foodQuality;
     }
