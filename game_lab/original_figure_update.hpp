@@ -1306,15 +1306,16 @@ inline bool originalFigureMarketHouse(OriginalFigureBuildingLink& market,Origina
 // Full clipped radius1 box then radius2 box, preserving repeated callbacks,
 // wall shadow sectors and signed service cap (429E10/42A1A0).
 inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
+    const bool criminal=f.type==14||f.type==15;
     const bool tax=f.type==27,watch=f.type==29,herb=f.type==30,acu=f.type==31,market=f.type==23,inspector=f.type==39,shrine=f.type==35,well=f.type==28,school=f.type==34||f.type==32;
-    if((f.type!=36&&!tax&&!watch&&!herb&&!acu&&!market&&!inspector&&!shrine&&!well&&!school)||!context.buildings||!context.services||context.services->serviceGrid.size()!=51984||
+    if((f.type!=36&&!criminal&&!tax&&!watch&&!herb&&!acu&&!market&&!inspector&&!shrine&&!well&&!school)||!context.buildings||!context.services||context.services->serviceGrid.size()!=51984||
         context.buildingOwners.size()!=51984||context.feature.size()!=51984||context.terrain.size()!=51984||
-        !context.cropBase||!context.activeSide||(!tax&&!watch&&!herb&&!acu&&!market&&!inspector&&!shrine&&!well&&!school&&!context.festivalVenue))return false;
+        !context.cropBase||!context.activeSide||(!criminal&&!tax&&!watch&&!herb&&!acu&&!market&&!inspector&&!shrine&&!well&&!school&&!context.festivalVenue))return false;
     auto owner=context.buildings->find(size_t(f.owner));if(owner==context.buildings->end()||
         (tax?owner->second.type!=125:watch?(owner->second.type!=0x7f||!context.watchtowerReduction||!context.watchMaximum):herb?owner->second.type!=0xcf:acu?owner->second.type!=0xd0:market?(owner->second.type!=0x3b&&owner->second.type!=0x3c):
             inspector?(owner->second.type!=0x7c||!context.inspectorReduction||!context.inspectorMaximum):
              shrine?((owner->second.type!=0xd6&&owner->second.type!=0xd7&&owner->second.type!=0xdb)||!owner->second.shrineReligion||!owner->second.shrineElite||*owner->second.shrineReligion>=4):well?owner->second.type!=0x48:
-             school?owner->second.type!=(f.type==34?211:212):(owner->second.type!=0x47||!owner->second.entertainment)))return false;
+             school?owner->second.type!=(f.type==34?211:212):criminal?(owner->second.type<2||owner->second.type>17):(owner->second.type!=0x47||!owner->second.entertainment)))return false;
     int count=0;std::array<int,16> shadows{};
     for(int radius=1;radius<=2;++radius)for(int y=std::max(0,int(f.y)-radius);y<=std::min(int(*context.activeSide)-1,int(f.y)+radius);++y)
         for(int x=std::max(0,int(f.x)-radius);x<=std::min(int(*context.activeSide)-1,int(f.x)+radius);++x){
@@ -1331,6 +1332,9 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
                     if(shadows[size_t((sector+14)&15)]==1)shadows[size_t((sector+15)&15)]=1;}
                 continue;}
             if(sector>=0&&shadows[size_t(sector)]&&std::abs(dx)+std::abs(dy)>shadows[size_t(sector)])continue;
+            // 4EACD0 -> house+28/429DF0 -> 429E10 invokes the generic
+            // figure+2C/4C7590, which returns one for these figure types.
+            if(criminal){++count;continue;}
             if(inspector){auto* target=&h;size_t targetSlot=slot;unsigned hops=0;
                 while(target->parent>0){auto parent=context.buildings->find(size_t(target->parent));if(parent==context.buildings->end()||++hops>=500)return false;targetSlot=parent->first;target=&parent->second;}
                 if(originalFigureUsesStallParent(target->type)){ //4B38C0->490700 redirects a stall to its Market.
@@ -1384,7 +1388,8 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
     if(inspector){const int32_t maximum=std::max(context.inspectorMaximum->at(0),context.inspectorMaximum->at(1));
         if(maximum>f.watchCoverage)f.watchCoverage=uint8_t(maximum);else f.watchCoverage=f.watchCoverage>10?uint8_t(f.watchCoverage-10):0;}
     if(f.cell>=51984)return false;
-    if(tax)context.services->serviceGrid[f.cell]|=7u<<18;
+    if(criminal){if(f.type==15)context.services->serviceGrid[f.cell]|=7u<<15;} // 84E78C: -1 for 14, 5 for 15.
+    else if(tax)context.services->serviceGrid[f.cell]|=7u<<18;
     else if(watch)context.services->serviceGrid[f.cell]|=7u<<6;
     else if(herb||acu||well)context.services->serviceGrid[f.cell]|=7u;
     else if(inspector)context.services->serviceGrid[f.cell]|=7u<<3;
@@ -1414,7 +1419,7 @@ inline bool originalFigureEntertainmentSegment(OriginalFigure& f,OriginalFigureU
 inline std::optional<std::array<bool,8>> originalFigureRoamRoads(const OriginalFigure& f,const OriginalFigureUpdateContext& context){
     if(context.terrain.size()!=51984||!context.services||context.services->serviceGrid.size()!=51984)return std::nullopt;
     std::array<bool,8> roads{};constexpr int delta[]={-228,-227,1,229,228,227,-1,-229};unsigned count=0,min=7;
-    const unsigned shift=f.type==29?6:(f.type==28||f.type==30||f.type==31)?0:f.type==39?3:f.type==23?21:f.type==27?18:f.type==35?15:9; //84E78C:2,0,1,7,5,3.
+    const unsigned shift=f.type==29?6:(f.type==28||f.type==30||f.type==31)?0:f.type==39?3:f.type==23?21:f.type==27?18:(f.type==35||f.type==15)?15:9; //84E78C:2,0,1,7,5,3.
     for(unsigned d=0;d<8;d+=2){const int64_t cell=int64_t(f.cell)+delta[d];if(cell<0||cell>=51984)return std::nullopt;
         const uint32_t t=context.terrain[size_t(cell)];
         roads[d]=(t&0x40)!=0;
@@ -1425,17 +1430,17 @@ inline std::optional<std::array<bool,8>> originalFigureRoamRoads(const OriginalF
             else if(type==0xe8||type==0x68||type==0x69||type==0x6a)return std::nullopt; //415770/+278.
         }
         if(t&0x100)roads[d]=false;
-        count+=roads[d];if(roads[d])min=std::min(min,(context.services->serviceGrid[size_t(cell)]>>shift)&7);}
+        count+=roads[d];if(roads[d])min=std::min(min,f.type==14?0u:(context.services->serviceGrid[size_t(cell)]>>shift)&7);}
     if(count>2)for(unsigned d=0;d<8;d+=2)if(roads[d]){
-        const auto cell=size_t(int64_t(f.cell)+delta[d]);if(((context.services->serviceGrid[cell]>>shift)&7)>min)roads[d]=false;}
+        const auto cell=size_t(int64_t(f.cell)+delta[d]);if((f.type==14?0u:(context.services->serviceGrid[cell]>>shift)&7)>min)roads[d]=false;}
     return roads;
 }
 //4E71D0 service-category branch: raw cardinal road bits, minimum grid
 //score, original nonzero-remainder tie replacement, then one turn-sign draw.
 inline bool originalFigureRoamTargetTurn(OriginalFigure& f,OriginalFigureUpdateContext& context){
     if(!context.services||context.services->serviceGrid.size()!=51984||context.terrain.size()!=51984)return false;
-    const unsigned shift=f.type==29?6:(f.type==28||f.type==30||f.type==31)?0:f.type==39?3:f.type==23?21:f.type==27?18:f.type==35?15:9;
-    if(f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=39&&f.type!=23&&f.type!=35&&f.type!=36)return false;
+    const unsigned shift=f.type==29?6:(f.type==28||f.type==30||f.type==31)?0:f.type==39?3:f.type==23?21:f.type==27?18:(f.type==35||f.type==15)?15:9;
+    if(f.type!=15&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=39&&f.type!=23&&f.type!=35&&f.type!=36)return false;
     constexpr int delta[]={-228,1,228,-1};unsigned minimum=8,ties=1;f.direction=0;
     for(unsigned k=0;k<4;++k){const int64_t cell=int64_t(f.cell)+delta[k];if(cell<0||cell>=51984)return false;
         if(!(context.terrain[size_t(cell)]&0x40))continue;

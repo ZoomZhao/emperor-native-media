@@ -4119,6 +4119,18 @@ void criminalUpdateTest(){
         auto missing=refs;missing.clear();const auto denied=originalFigureFirstUpdate(f,missing,&c);
         need(!denied.state&&denied.status==OriginalFigureUpdateStatus::MissingGroup&&c.figures.at(7).action==6,
              "missing criminal walking art rejects the update without publishing it");
+        const size_t base=((228-20)/2)*229,cell=base+3+3*228;
+        c.cropBase=base;c.activeSide=20;c.terrain.assign(51984,0);c.feature.assign(51984,0);
+        c.buildingOwners.assign(51984,0);c.services.emplace();c.services->serviceGrid.assign(51984,0);
+        c.terrain[cell]=c.terrain[cell-1]=c.terrain[cell+1]=0x40;c.buildingOwners[cell]=4;
+        c.buildings->at(4).serviceCount=10;
+        f=*start.state;f.x=f.y=3;f.subX=f.subY=60;f.cell=uint32_t(cell);f.roamState=1;f.roamOriginX=f.roamOriginY=0;
+        f.progress=20;f.previousDirection=f.direction=2;f.roamTurn=2;f.roamSteps=9;c.figures[7]=f;
+        const auto moving=originalFigureFirstUpdate(f,refs,&c,0x40);
+        need(moving.state&&moving.state->action==1&&moving.state->progress==0&&moving.state->roamSteps==18&&
+             moving.buildings&&moving.buildings->at(4).serviceCount==12&&moving.services&&
+             moving.services->serviceGrid[cell]==(type==15?(7u<<15):0),
+             "criminal roaming publishes home service and its original road coverage");
         f.action=2;c.figures[7]=f;const auto refused=originalFigureFirstUpdate(f,refs,&c);
         need(!refused.state&&refused.status==OriginalFigureUpdateStatus::CriminalService,
              "criminal return stays refused until its actual effects are bound");
