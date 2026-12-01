@@ -371,8 +371,48 @@ void palaceFoundationWaitTest(){
                stageWorld->world.city.palaceWork->foundationCenterImage==plan.foundationCenterImage,
                "stage-one foundation and its installed center image survive full cold recovery");
           automatic.process.wildlifeCounter=automatic.process.wildlifePeriod;
-          managerOrder.clear();need(originalCombinedAfterFigures(automatic,managerOrder)=="palace_stage_one_unbound",
-               "the next unported stage has an explicit transactional boundary");}
+          managerOrder.clear();need(originalCombinedAfterFigures(automatic,managerOrder).empty()&&plan.stageOneJobs&&
+               plan.stageOneJobs->size()==128&&plan.stageOneJobs->front()==2&&plan.stageOneJobs->at(64)==91&&
+               plan.stageOneJobs->back()==154&&plan.stageOneTravel.empty(),
+               "stage one publishes 128 ordered labor jobs and waits without a camp");
+          auto& laborContext=*automatic.buildingContext;auto& laborFigures=automatic.figures;
+          laborContext.employmentModel->operator[](233)=25;
+          OriginalBuildingFootprint camp;camp.slot=191;camp.type=233;camp.x=4;camp.y=4;
+          OriginalBuildingUpdateInputs campInput;campInput.alive=1;campInput.enabled=1;campInput.identity=191;
+          campInput.roadX=4;campInput.roadY=4;campInput.supplierStatus=0;campInput.workers=25;
+          automatic.buildings.emplace(191,OriginalCombinedBuilding{{camp,campInput,std::nullopt},
+              OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)});
+          auto& campLink=(*laborFigures.buildings)[191];campLink.type=233;campLink.alive=1;campLink.x=4;campLink.y=4;
+          campLink.roadX=4;campLink.roadY=4;campLink.workers=25;
+          need(originalCombinedPalaceStageOneDispatch(automatic,registry).empty()&&plan.stageOneTravel.size()==1,
+               "a staffed labor camp dispatches one stage-one job");
+          const auto labor=plan.stageOneTravel.begin()->first;const auto part=plan.stageOneTravel.begin()->second;
+          need(part==2&&automatic.figures.figures.at(labor).type==10&&automatic.figures.figures.at(labor).action==7&&
+               automatic.figures.figures.at(labor).subtype==100&&automatic.figures.figures.at(labor).amount==100,
+               "stage-one laborer starts the original requirement-100 approach");
+          original_world_codec_detail::Writer jobsWriter;jobsWriter.v2=true;jobsWriter.value(plan);
+          original_world_codec_detail::Reader jobsReader(jobsWriter.bytes);jobsReader.v2=true;OriginalPalaceWork resumedJobs;
+          jobsReader.value(resumedJobs);need(resumedJobs.stageOneJobs==plan.stageOneJobs&&
+               resumedJobs.stageOneTravel==plan.stageOneTravel,"stage-one waiting and travel queues survive checkpoint encoding");
+          automatic.figures.modelSpeeds[10]=6;automatic.figures.models[10][0]=1;automatic.figures.models[10][15]=50;
+          auto stageOneSnapshot=snapshot;stageOneSnapshot.world.city.palaceWork=plan;
+          stageOneSnapshot.world.city.buildingContext=automatic.buildingContext;
+          stageOneSnapshot.world.city.figures=automatic.figures;stageOneSnapshot.world.continuation.initialFigures=automatic.figures;
+          const auto laborIds=OriginalKernelIdentities::loaded(automatic.figures.figures,error);
+          need(bool(laborIds),"stage-one checkpoint identities");stageOneSnapshot.world.ledger=laborIds->persistent();
+          const auto laborBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!laborBytes)throw std::runtime_error(error);
+          const auto laborWorld=decodeOriginalAppWorld(*laborBytes,error);if(!laborWorld)throw std::runtime_error(error);
+          need(laborWorld->world.city.palaceWork->stageOneTravel==plan.stageOneTravel,
+               "full cold recovery retains the stage-one laborer assignment");
+          auto walking=laborWorld->world.city.figures;bool arrived=false;for(int tick=0;tick<200&&!arrived;++tick){
+              const auto update=originalPalaceLaborerFirstUpdate(walking.figures.at(labor),archives,&walking,0x40);
+              if(!update.state){need(update.status==OriginalFigureUpdateStatus::PalaceLaborerArrival,
+                  "laborer reaches the explicitly unbound manager arrival");arrived=true;break;}
+              walking.figures.at(labor)=*update.state;if(update.services)walking.services=update.services;
+              if(update.buildings)walking.buildings=update.buildings;if(update.cellHeads)walking.cellHeads=*update.cellHeads;
+              for(const auto& write:update.linkedWrites)walking.figures.at(write.first)=write.second;
+          }
+          need(arrived&&plan.stageOneTravel.at(labor)==part,"the first stage-one boundary retains its in-flight assignment");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
