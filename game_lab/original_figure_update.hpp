@@ -1993,9 +1993,10 @@ inline bool originalPalaceCartUnload(OriginalFigureUpdateContext& context,Origin
         if(amount<requests[best].second)return false;
         const auto part=requests[best].first;const int credit=requests[best].second;
         const auto& link=next.buildings->at(part);
-        const bool body=link.type==82&&(link.traderFaction==67||link.traderFaction==73);
-        if(cart.subtype==18&&(!body||!link.canalConstruction||link.canalConstruction->phase!=3))return false;
-        const int capacity=cart.subtype==18?50:body?400:25;
+        const bool body=link.type==82&&(link.traderFaction==67||link.traderFaction==73||link.traderFaction==77);
+        if(cart.subtype==18&&(!body||!link.canalConstruction||
+           link.canalConstruction->phase!=(link.traderFaction==77?2:3)))return false;
+        const int capacity=cart.subtype==18?(link.traderFaction==77?25:50):body?400:25;
         const int prior=balances.count(part)?balances.at(part):0;
         if(prior<0||prior>capacity||credit>capacity-prior)return false;
         balances[part]=prior+credit;amount-=credit;requests[best].second-=credit;
@@ -2983,14 +2984,15 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
         if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||!part->second.canalPartWorker||
            !local.canalWorkDuration)return out;
         auto& state=*part->second.canalConstruction;const int duration=*local.canalWorkDuration;
-        const bool body=part->second.traderFaction==67||part->second.traderFaction==73;
+        const bool causeway=part->second.traderFaction==77;
+        const bool body=part->second.traderFaction==67||part->second.traderFaction==73||causeway;
         const auto& balance=potter?state.palaceClayBalance:state.materialBalance;if(!balance)return out;
-        if(duration<=0||(potter?(!body||state.phase!=3):body?(state.phase<0||state.phase>2):(state.phase!=0&&state.phase!=3&&state.phase!=6))||state.phase!=local.canalWorkPhase||
+        if(duration<=0||(potter?(!body||state.phase!=(causeway?2:3)):body?(state.phase<0||state.phase>(causeway?1:2)):(state.phase!=0&&state.phase!=3&&state.phase!=6))||state.phase!=local.canalWorkPhase||
            state.workTicks<0||state.workTicks>=duration||state.animationTick<0||state.animationTick>=duration||
            *part->second.canalPartWorker!=int32_t(f.slot))return out;
         // 571C00 subtracts the +2C timber balance twice from the descriptor
         // requirement (25 on steps, 400 on the body). Dispatch requires it full.
-        const bool supplied=(!body&&state.phase==6)||2*int64_t(*balance)>=(potter?50:body?400:25);
+        const bool supplied=(!body&&state.phase==6)||2*int64_t(*balance)>=(potter?(causeway?25:50):body?400:25);
         if(f.action==9){if(supplied)f.action=10;}
         // HYPOTHESIS(palace-body-work-animation): the aggregate model timer
         // advances here; the body animation's intermediate presentation is unbound.

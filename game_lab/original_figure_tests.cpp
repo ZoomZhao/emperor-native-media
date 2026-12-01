@@ -1514,8 +1514,74 @@ void palaceFoundationWaitTest(){
           stageOneSnapshot.world.ledger=stage13Ids->persistent();const auto stage13Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);
           if(!stage13Bytes)throw std::runtime_error(error);auto stage13World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stage13Bytes,error));
           if(!*stage13World)throw std::runtime_error(error);auto stage13=std::make_unique<OriginalCombinedState>((*stage13World)->world.city);
+          stage13->palaceWork->causewayDurations=std::array<std::array<int,2>,3>{{{{1060,530}},{{1240,620}},{{600,300}}}};
+          const size_t causeway=stage13->buildingContext->monumentRegistry->front().slot+77;
+          for(int phase=0;phase<3;++phase){const bool clay=phase==2;const int amount=clay?25:400,duration=phase==0?1060:phase==1?1240:600;
+              auto& stock=*stage13->figures.buildings->at(180).storage;for(auto& bay:stock)bay.amount=0;
+              stock.front().resource=clay?18:10;stock.front().amount=amount;stage13->figures.goods->warehouse[clay?18:10]=amount;
+              stage13->process.wildlifeCounter=stage13->process.wildlifePeriod;rolloverOrder.clear();
+              need(originalCombinedAfterFigures(*stage13,rolloverOrder).empty()&&stage13->palaceWork->timberOrders.size()==1&&
+                   stage13->palaceWork->timberOrders.front().parts==std::vector<size_t>{causeway},"causeway phase requests its real material");
+              const auto cartSlot=stage13->palaceWork->timberOrders.front().cart;
+              stageOneSnapshot.world.city=*stage13;stageOneSnapshot.world.continuation.initialFigures=stage13->figures;
+              const auto ids=OriginalKernelIdentities::loaded(stage13->figures.figures,error);need(bool(ids),"causeway cart identities");
+              stageOneSnapshot.world.ledger=ids->persistent();const auto bytes=encodeOriginalAppWorld(stageOneSnapshot,error);
+              if(!bytes)throw std::runtime_error(error);auto loaded=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*bytes,error));
+              if(!*loaded)throw std::runtime_error(error);*stage13=(*loaded)->world.city;
+              need(originalCombinedPreparePalaceTimber(*stage13)&&stage13->figures.palaceTimberRequests->front().second==amount,
+                   "causeway material request survives cold recovery");
+              auto delivered=stage13->figures.figures.at(cartSlot);delivered.action=20;
+              need(originalPalaceCartUnload(stage13->figures,delivered)&&delivered.amount==0&&
+                   stage13->figures.palaceTimberBalances->at(causeway)==amount,"causeway arrival conserves its cargo");
+              stage13->figures.figures.at(cartSlot)=delivered;originalCombinedCommitPalaceTimber(*stage13,stage13->figures);
+              auto& guild=stage13->buildings.at(190).state;guild.building.type=clay?236:52;guild.inputs.supplierStatus=0;guild.inputs.primaryFigure=0;
+              auto& guildLink=stage13->figures.buildings->at(190);guildLink.type=clay?236:52;guildLink.canalCampWorkers=0;guildLink.primaryFigure=0;
+              stage13->process.wildlifeCounter=stage13->process.wildlifePeriod;rolloverOrder.clear();
+              need(originalCombinedAfterFigures(*stage13,rolloverOrder).empty()&&stage13->palaceWork->carpenterTravel.size()==1,
+                   "causeway material dispatches its specialist");
+              const auto worker=stage13->palaceWork->carpenterTravel.begin()->first;
+              need(stage13->figures.figures.at(worker).type==(clay?81:80)&&originalCombinedPreparePalaceCarpenters(*stage13)&&
+                   stage13->figures.canalWorkDuration==duration,"causeway specialist uses the installed model duration");
+              stage13->figures.cellHeads.assign(51984,0);auto& isolated=stage13->figures.figures.at(worker);isolated.next=0;
+              stage13->figures.cellHeads.at(originalFigureDrawCell(isolated))=uint16_t(worker);
+              bool claimedCauseway=false;for(int tick=0;tick<300&&!claimedCauseway;++tick){auto& context=stage13->figures;
+                  const auto update=originalPalaceCarpenterFirstUpdate(context.figures.at(worker),archives,&context,0x40);
+                  need(bool(update.state),"causeway specialist approaches");context.figures.at(worker)=*update.state;
+                  if(update.services)context.services=update.services;if(update.buildings)context.buildings=update.buildings;
+                  if(update.cellHeads)context.cellHeads=*update.cellHeads;if(update.canalWaitingParts)context.canalWaitingParts=update.canalWaitingParts;
+                  if(update.canalAssignedJobs)context.canalAssignedJobs=update.canalAssignedJobs;
+                  if(update.canalTravelJobs)context.canalTravelJobs=update.canalTravelJobs;if(update.canalActiveJobs)context.canalActiveJobs=update.canalActiveJobs;
+                  for(const auto& write:update.linkedWrites)context.figures.at(write.first)=write.second;claimedCauseway=update.state->action==9;}
+              need(claimedCauseway,"causeway part is claimed");originalCombinedCommitPalaceCarpenters(*stage13,stage13->figures);
+              need(originalCombinedPreparePalaceCarpenters(*stage13),"causeway claim restores its return road");
+              const auto start=originalPalaceCarpenterFirstUpdate(stage13->figures.figures.at(worker),archives,&stage13->figures,0x40);
+              need(start.state&&start.state->action==10,"causeway specialist starts");stage13->figures.figures.at(worker)=*start.state;
+              if(start.buildings)stage13->figures.buildings=start.buildings;
+              for(int tick=0;tick<duration-1;++tick){auto& context=stage13->figures;
+                  const auto update=originalPalaceCarpenterFirstUpdate(context.figures.at(worker),archives,&context,0x40);
+                  need(bool(update.state)&&bool(update.buildings),"causeway work advances");context.figures.at(worker)=*update.state;context.buildings=update.buildings;}
+              auto before=std::make_unique<OriginalFigureUpdateContext>(stage13->figures);
+              const auto finish=originalPalaceCarpenterFirstUpdate(before->figures.at(worker),archives,before.get(),0x40);
+              need(finish.state&&finish.buildings&&finish.buildings->at(causeway).canalConstruction->phase==phase+1,"causeway main phase completes");
+              auto after=std::make_unique<OriginalFigureUpdateContext>(*before);after->figures.at(worker)=*finish.state;after->buildings=finish.buildings;
+              if(finish.services)after->services=finish.services;if(finish.canalActiveJobs)after->canalActiveJobs=finish.canalActiveJobs;
+              need(originalCombinedPalacePhaseRedraw(*stage13,*before,*after),"causeway main phase redraws");
+              originalCombinedCommitPalaceCarpenters(*stage13,*after);stage13->figures=*after;
+              stage13->process.wildlifeCounter=stage13->process.wildlifePeriod;rolloverOrder.clear();
+              need(originalCombinedAfterFigures(*stage13,rolloverOrder).empty()&&
+                   std::all_of(stage13->buildingContext->monumentRegistry->begin()+76,
+                       stage13->buildingContext->monumentRegistry->begin()+79,[phase](const auto& row){return row.phase==phase+1;}),
+                   "causeway companion phases advance");}
           stage13->process.wildlifeCounter=stage13->process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(*stage13,rolloverOrder)=="palace_stage_thirteen_unbound","stage-thirteen causeway boundary survives cold recovery");}
+          need(originalCombinedAfterFigures(*stage13,rolloverOrder).empty()&&stage13->buildingContext->monumentRegistry->front().stage==14,
+               "completed causeway reaches stage fourteen");
+          stageOneSnapshot.world.city=*stage13;stageOneSnapshot.world.continuation.initialFigures=stage13->figures;
+          const auto stage14Ids=OriginalKernelIdentities::loaded(stage13->figures.figures,error);need(bool(stage14Ids),"stage-fourteen identities");
+          stageOneSnapshot.world.ledger=stage14Ids->persistent();const auto stage14Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);
+          if(!stage14Bytes)throw std::runtime_error(error);auto stage14World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stage14Bytes,error));
+          if(!*stage14World)throw std::runtime_error(error);auto stage14=std::make_unique<OriginalCombinedState>((*stage14World)->world.city);
+          stage14->process.wildlifeCounter=stage14->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*stage14,rolloverOrder)=="palace_stage_fourteen_unbound","stage-fourteen courtyard boundary survives cold recovery");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
