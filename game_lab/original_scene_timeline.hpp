@@ -265,7 +265,7 @@ struct OriginalPalaceWork {
     std::optional<std::array<uint32_t,3>> stageFourPhaseSevenImages; // groups 813, 814, 815
     std::optional<std::array<int,2>> bodyPhaseZeroDurations; // SB_PALACE phase zero
     std::optional<uint32_t> bodyPhaseOneImage; // group C04
-    std::optional<std::array<int,2>> bodyPhaseOneDurations,bodyPhaseTwoDurations;
+    std::optional<std::array<int,2>> bodyPhaseOneDurations,bodyPhaseTwoDurations,bodyPhaseThreeDurations;
 };
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
@@ -879,7 +879,7 @@ inline bool originalCombinedPalacePhaseRedraw(OriginalCombinedState& city,
            (c.monumentRegistry->front().stage<5&&row.phase>=1&&now->second.canalConstruction->palaceRedrawDelay!=(row.phase>=4?50:30)))return false;
         changed.push_back(row.slot);}
     if(changed.empty())return true;
-    if(c.monumentRegistry->front().stage>=5&&c.monumentRegistry->front().stage<=10){
+    if(c.monumentRegistry->front().stage>=5&&c.monumentRegistry->front().stage<=12){
         const int stage=c.monumentRegistry->front().stage,phase=(stage-5)/2;
         const size_t bodyIndex=(stage&1)?67:73;
         if(changed.size()!=1||changed.front()!=c.monumentRegistry->front().slot+bodyIndex||!work.bodyPhaseOneImage||
@@ -2737,7 +2737,7 @@ inline std::string originalPalaceWaitForTimber(OriginalCombinedState& city,
 inline bool originalCombinedPalaceBodyCompanions(OriginalCombinedState& city){
     if(!city.palaceWork||!city.buildingContext||!city.buildingContext->monumentRegistry||!city.figures.buildings)return false;
     auto& work=*city.palaceWork;auto& c=*city.buildingContext;auto& rows=*c.monumentRegistry;auto& f=city.figures;
-    if(rows.size()!=153||rows.front().stage<5||rows.front().stage>10||!work.bodyPhaseOneImage||
+    if(rows.size()!=153||rows.front().stage<5||rows.front().stage>12||!work.bodyPhaseOneImage||
        !work.foundationPositions||work.foundationPositions->size()!=153||!c.resourceGrowth||!f.cropBase||f.view>6||(f.view&1)||
        !work.timberQueue.empty()||!work.timberOrders.empty()||!work.timberBalances.empty()||
        (work.timberJobs&&!work.timberJobs->empty())||!work.carpenterTravel.empty()||!work.carpenterActive.empty())return false;
@@ -2765,7 +2765,7 @@ inline bool originalCombinedPalaceBodyCompanions(OriginalCombinedState& city){
     for(const auto& stamp:stamps){auto& row=rows[stamp.row];auto& link=f.buildings->at(row.slot);
         if(!link.canalConstruction)link.canalConstruction.emplace();auto& state=*link.canalConstruction;
         row.phase=state.phase=phase+1;state.animationTick=state.workTicks=0;state.materialBalance=0;
-        state.palaceLaborBalance=0;state.remainingResetFieldsZero=true;
+        state.palaceLaborBalance=0;if(state.palaceClayBalance)state.palaceClayBalance=0;state.remainingResetFieldsZero=true;
         for(unsigned y=0;y<2;++y)for(unsigned x=0;x<2;++x){const size_t at=stamp.origin+y*228+x;
             s.image[at]=stamp.image;s.subTile[at]=uint8_t((s.subTile[at]&0xe0)|1);
             s.draw[at]=uint8_t(x+8*y+((x==anchorX&&y==anchorY)?0x40:0));
@@ -2820,14 +2820,15 @@ inline std::string originalCombinedPalaceCarpenterDispatch(OriginalCombinedState
         for(const auto& part:parts)if(!city.buildings.count(part.slot)||
             !city.buildingContext->poolHookRoadAccess->count(part.slot))return "palace_carpenter_access_inputs";
         const auto road=originalCombinedCanalJobRoad(city,parts,job);if(!road)continue;
-        const auto source=originalCombinedWorkerSource(city,*road,52,work.profile);
+        const bool potter=parts.front().stage==11||parts.front().stage==12;
+        const auto source=originalCombinedWorkerSource(city,*road,potter?236:52,work.profile);
         if(!source)return "palace_carpenter_guild_inputs";
         if(!*source)continue;
         if(!city.figures.services||!city.figures.speechCounters||!city.figures.speechCounts||!city.figures.passability||
            !city.figures.buildings->count(*source)||city.figures.figures.size()!=2000||city.figures.cellHeads.size()!=51984)
             return "palace_carpenter_allocation_inputs";
         auto next=city;const int busy=*next.buildings.at(*source).state.inputs.supplierStatus;
-        if(!originalCombinedAllocateConstructionWorker(next,job,*source,busy,*road,80))
+        if(!originalCombinedAllocateConstructionWorker(next,job,*source,busy,*road,potter?81:80))
             return "palace_carpenter_allocation_inputs";
         const size_t worker=size_t(next.buildings.at(*source).state.inputs.primaryFigure);
         if(!next.palaceWork->carpenterTravel.emplace(worker,job).second)return "palace_carpenter_allocation_inputs";
@@ -2926,9 +2927,10 @@ inline bool originalCombinedPreparePalaceCarpenters(OriginalCombinedState& city)
        (*city.buildingContext->statistics->religionBonusEnabled&&!city.buildingContext->statistics->religionBonus))return false;
     const auto& stats=*city.buildingContext->statistics;
     const int stage=city.buildingContext->monumentRegistry->front().stage;
-    const bool stageTwo=stage==2,stageFour=stage==4,stageFive=stage>=5&&stage<=10;
+    const bool stageTwo=stage==2,stageFour=stage==4,stageFive=stage>=5&&stage<=12;
     const int bodyPhase=stageFive?(stage-5)/2:0;
-    const auto& bodyDuration=bodyPhase==0?work.bodyPhaseZeroDurations:bodyPhase==1?work.bodyPhaseOneDurations:work.bodyPhaseTwoDurations;
+    const auto& bodyDuration=bodyPhase==0?work.bodyPhaseZeroDurations:bodyPhase==1?work.bodyPhaseOneDurations:
+        bodyPhase==2?work.bodyPhaseTwoDurations:work.bodyPhaseThreeDurations;
     if(stageFive&&!bodyDuration)return false;
     if(stageFour&&!work.stageFourJobs)return false;
     city.figures.canalWorkDuration=(stageFive?*bodyDuration:stageFour?*work.stageSixDurations:stageTwo?*work.stageThreeDurations:*work.foundationDurations).at(
@@ -2945,9 +2947,11 @@ inline bool originalCombinedPreparePalaceCarpenters(OriginalCombinedState& city)
     }
     if(stageFive){const size_t part=city.buildingContext->monumentRegistry->front().slot+((stage&1)?67:73);
         const auto balance=work.timberBalances.find(part);const auto link=f.buildings->find(part);
-        if(balance==work.timberBalances.end()||balance->second!=400||link==f.buildings->end()||link->second.type!=82)return false;
+        if(balance==work.timberBalances.end()||balance->second!=(bodyPhase==3?50:400)||link==f.buildings->end()||link->second.type!=82)return false;
         if(!link->second.canalConstruction)link->second.canalConstruction.emplace();
-        link->second.canalConstruction->phase=bodyPhase;link->second.canalConstruction->materialBalance=400;
+        link->second.canalConstruction->phase=bodyPhase;
+        if(bodyPhase==3)link->second.canalConstruction->palaceClayBalance=50;
+        else link->second.canalConstruction->materialBalance=400;
         if(!link->second.canalPartWorker)link->second.canalPartWorker=0;}
     f.canalJobRoads.clear();
     for(const auto& [worker,part]:work.carpenterActive){
@@ -3287,8 +3291,6 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
         inputs.stepRecord0x56D170=[&,stage,phase,body](const void*,uint32_t){
             if(monuments->front().stage!=stage)return false;
             if(monuments->at(body).phase==phase+1){if(!originalCombinedPalaceBodyCompanions(city))materialBlocker="palace_body_companions_unbound";return false;}
-            if(phase==3&&work.timberJobs&&!work.timberJobs->empty()){materialBlocker="palace_body_potter_unbound";return false;}
-            if(phase==3){materialBlocker=originalPalaceStageFiveTimber(city,*monuments);return false;}
             materialBlocker=originalCombinedPalaceCarpenterDispatch(city,*monuments);
             if(materialBlocker.empty())materialBlocker=originalPalaceStageFiveTimber(city,*monuments);
             return materialBlocker.empty()&&work.timberJobs&&!work.timberJobs->empty();};

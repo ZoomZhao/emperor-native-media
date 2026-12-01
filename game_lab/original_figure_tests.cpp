@@ -1441,9 +1441,81 @@ void palaceFoundationWaitTest(){
           if(!*clayDone)throw std::runtime_error(error);auto suppliedClay=std::make_unique<OriginalCombinedState>((*clayDone)->world.city);
           need(suppliedClay->figures.buildings->at(clayPart).canalConstruction->palaceClayBalance==50,
                "credited clay survives cold recovery");
-          suppliedClay->process.wildlifeCounter=suppliedClay->process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(*suppliedClay,rolloverOrder)=="palace_body_potter_unbound",
-               "supplied clay reaches the explicit pottery-worker boundary");}
+          suppliedClay->palaceWork->bodyPhaseThreeDurations=std::array<int,2>{310,155};
+          suppliedClay->figures.modelSpeeds[81]=suppliedClay->figures.modelSpeeds.at(80);
+          suppliedClay->figures.models[81]=suppliedClay->figures.models.at(80);
+          suppliedClay->buildingContext->employmentModel->operator[](236)=suppliedClay->buildingContext->employmentModel->at(52);
+          suppliedClay->buildings.at(190).state.building.type=236;suppliedClay->figures.buildings->at(190).type=236;
+          for(int stage=11;stage<=12;++stage){const size_t group=(stage&1)?64:70,part=suppliedClay->buildingContext->monumentRegistry->front().slot+group+3;
+              if(stage==12){auto& stock=*suppliedClay->figures.buildings->at(180).storage;for(auto& bay:stock)bay.amount=0;
+                  stock.front().resource=18;stock.front().amount=50;suppliedClay->figures.goods->warehouse[18]=50;
+                  suppliedClay->process.wildlifeCounter=suppliedClay->process.wildlifePeriod;rolloverOrder.clear();
+                  need(originalCombinedAfterFigures(*suppliedClay,rolloverOrder).empty()&&suppliedClay->palaceWork->timberOrders.size()==1,
+                       "second body group requests its own clay");
+                  const auto cartSlot=suppliedClay->palaceWork->timberOrders.front().cart;
+                  need(originalCombinedPreparePalaceTimber(*suppliedClay),"second clay request binds to its cart");
+                  auto cartState=suppliedClay->figures.figures.at(cartSlot);cartState.action=20;
+                  need(originalPalaceCartUnload(suppliedClay->figures,cartState)&&cartState.amount==0&&
+                       suppliedClay->figures.palaceTimberBalances->at(part)==50,"second clay delivery credits its part");
+                  suppliedClay->figures.figures.at(cartSlot)=cartState;originalCombinedCommitPalaceTimber(*suppliedClay,suppliedClay->figures);}
+              auto& guild=suppliedClay->buildings.at(190).state.inputs;guild.supplierStatus=0;guild.primaryFigure=0;
+              suppliedClay->figures.buildings->at(190).canalCampWorkers=0;suppliedClay->figures.buildings->at(190).primaryFigure=0;
+              suppliedClay->process.wildlifeCounter=suppliedClay->process.wildlifePeriod;rolloverOrder.clear();
+              need(originalCombinedAfterFigures(*suppliedClay,rolloverOrder).empty()&&suppliedClay->palaceWork->carpenterTravel.size()==1,
+                   "supplied clay dispatches a specialist");
+              const auto potter=suppliedClay->palaceWork->carpenterTravel.begin()->first;
+              need(suppliedClay->figures.figures.at(potter).type==81&&suppliedClay->figures.figures.at(potter).owner==190,
+                   "type-81 potter comes from the type-236 guild");
+              stageOneSnapshot.world.city=*suppliedClay;stageOneSnapshot.world.continuation.initialFigures=suppliedClay->figures;
+              const auto ids=OriginalKernelIdentities::loaded(suppliedClay->figures.figures,error);need(bool(ids),"potter identities");
+              stageOneSnapshot.world.ledger=ids->persistent();const auto bytes=encodeOriginalAppWorld(stageOneSnapshot,error);
+              if(!bytes)throw std::runtime_error(error);auto loaded=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*bytes,error));
+              if(!*loaded)throw std::runtime_error(error);*suppliedClay=(*loaded)->world.city;
+              need(originalCombinedPreparePalaceCarpenters(*suppliedClay)&&suppliedClay->figures.canalWorkDuration==310&&
+                   suppliedClay->figures.buildings->at(part).canalConstruction->palaceClayBalance==50,
+                   "potter and clay recover with the installed work duration");
+              suppliedClay->figures.cellHeads.assign(51984,0);auto& isolated=suppliedClay->figures.figures.at(potter);isolated.next=0;
+              suppliedClay->figures.cellHeads.at(originalFigureDrawCell(isolated))=uint16_t(potter);
+              bool claimedPotter=false;for(int tick=0;tick<300&&!claimedPotter;++tick){auto& context=suppliedClay->figures;
+                  const auto update=originalPalaceCarpenterFirstUpdate(context.figures.at(potter),archives,&context,0x40);
+                  need(bool(update.state),"potter walks to the supplied body part");context.figures.at(potter)=*update.state;
+                  if(update.services)context.services=update.services;if(update.buildings)context.buildings=update.buildings;
+                  if(update.cellHeads)context.cellHeads=*update.cellHeads;if(update.canalWaitingParts)context.canalWaitingParts=update.canalWaitingParts;
+                  if(update.canalAssignedJobs)context.canalAssignedJobs=update.canalAssignedJobs;
+                  if(update.canalTravelJobs)context.canalTravelJobs=update.canalTravelJobs;if(update.canalActiveJobs)context.canalActiveJobs=update.canalActiveJobs;
+                  for(const auto& write:update.linkedWrites)context.figures.at(write.first)=write.second;claimedPotter=update.state->action==9;}
+              need(claimedPotter,"potter claims its body part");originalCombinedCommitPalaceCarpenters(*suppliedClay,suppliedClay->figures);
+              need(originalCombinedPreparePalaceCarpenters(*suppliedClay),"potter claim restores its return road");
+              const auto startPotter=originalPalaceCarpenterFirstUpdate(suppliedClay->figures.figures.at(potter),archives,&suppliedClay->figures,0x40);
+              need(startPotter.state&&startPotter.state->action==10,"potter starts with delivered clay");
+              suppliedClay->figures.figures.at(potter)=*startPotter.state;if(startPotter.buildings)suppliedClay->figures.buildings=startPotter.buildings;
+              for(int tick=0;tick<309;++tick){auto& context=suppliedClay->figures;
+                  const auto update=originalPalaceCarpenterFirstUpdate(context.figures.at(potter),archives,&context,0x40);
+                  need(bool(update.state)&&bool(update.buildings),"potter advances model-timed work");context.figures.at(potter)=*update.state;context.buildings=update.buildings;}
+              auto beforePotter=std::make_unique<OriginalFigureUpdateContext>(suppliedClay->figures);
+              const auto finishPotter=originalPalaceCarpenterFirstUpdate(beforePotter->figures.at(potter),archives,beforePotter.get(),0x40);
+              need(finishPotter.state&&finishPotter.buildings&&finishPotter.buildings->at(part).canalConstruction->phase==4&&
+                   finishPotter.buildings->at(part).canalConstruction->palaceClayBalance==0,"310th potter update consumes clay and finishes the part");
+              auto afterPotter=std::make_unique<OriginalFigureUpdateContext>(*beforePotter);afterPotter->figures.at(potter)=*finishPotter.state;
+              afterPotter->buildings=finishPotter.buildings;if(finishPotter.services)afterPotter->services=finishPotter.services;
+              if(finishPotter.canalActiveJobs)afterPotter->canalActiveJobs=finishPotter.canalActiveJobs;
+              need(originalCombinedPalacePhaseRedraw(*suppliedClay,*beforePotter,*afterPotter),"potter-completed body part redraws");
+              originalCombinedCommitPalaceCarpenters(*suppliedClay,*afterPotter);suppliedClay->figures=*afterPotter;
+              suppliedClay->process.wildlifeCounter=suppliedClay->process.wildlifePeriod;rolloverOrder.clear();
+              need(originalCombinedAfterFigures(*suppliedClay,rolloverOrder).empty()&&
+                   std::all_of(suppliedClay->buildingContext->monumentRegistry->begin()+group,
+                       suppliedClay->buildingContext->monumentRegistry->begin()+group+6,[](const auto& row){return row.phase==4;}),
+                   "pottery-stage companions advance");
+              suppliedClay->process.wildlifeCounter=suppliedClay->process.wildlifePeriod;rolloverOrder.clear();
+              need(originalCombinedAfterFigures(*suppliedClay,rolloverOrder).empty()&&
+                   suppliedClay->buildingContext->monumentRegistry->front().stage==stage+1,"pottery body group reaches its next stage");}
+          stageOneSnapshot.world.city=*suppliedClay;stageOneSnapshot.world.continuation.initialFigures=suppliedClay->figures;
+          const auto stage13Ids=OriginalKernelIdentities::loaded(suppliedClay->figures.figures,error);need(bool(stage13Ids),"stage-thirteen identities");
+          stageOneSnapshot.world.ledger=stage13Ids->persistent();const auto stage13Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);
+          if(!stage13Bytes)throw std::runtime_error(error);auto stage13World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stage13Bytes,error));
+          if(!*stage13World)throw std::runtime_error(error);auto stage13=std::make_unique<OriginalCombinedState>((*stage13World)->world.city);
+          stage13->process.wildlifeCounter=stage13->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*stage13,rolloverOrder)=="palace_stage_thirteen_unbound","stage-thirteen causeway boundary survives cold recovery");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;

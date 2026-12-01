@@ -1063,7 +1063,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     const int64_t cell=int64_t(f.cell)+dx[f.direction]+228*dy[f.direction];
     if(cell<0||cell>=51984)return OriginalFigureUpdateStatus::CellContext;
     if((f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
-         f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=82))
+         f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82))
         return OriginalFigureUpdateStatus::MovementHeight;
     auto next=f;next.priorX=f.x;next.priorY=f.y;
     next.x=originalFigureWord(int(f.x)+dx[f.direction]);next.y=originalFigureWord(int(f.y)+dy[f.direction]);
@@ -1101,7 +1101,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 if(next.type==23&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
                    model->second[0]==1&&otherModel->second[0]==0)continue;
                 const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
-                    case 28:case 29:case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 45:case 47:case 80:case 82:return true;default:return false;}};
+                    case 28:case 29:case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 45:case 47:case 80:case 81:case 82:return true;default:return false;}};
                 // The same zero relation applies to every ordinary type in
                 // these categories, including canal laborer 10 and stone mason 82. Neither
                 // side has a special-pair callback at 4E5958.
@@ -1154,7 +1154,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
             if(f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
-            else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=82)
+            else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
@@ -1166,11 +1166,13 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                 // goods cart read -1 from the service grid category table.
                 // HYPOTHESIS(palace-carpenter-guild-service): type 52 has
                 // the same zero-return service virtual as the mason guild.
+                // HYPOTHESIS(palace-potter-guild-service): type 236 has the
+                // same zero-return service pair; compare an original walker.
                 // 5F5260 -> 5F5230: woodcutter vtable 7C06FC has
                 // +28=429DF0 and +2C=42A210, the ordinary service pair.
                 if(owner==context->buildings->end()||(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&owner->second.type!=0x2f&&owner->second.type!=0x35&&
                     owner->second.type!=0x36&&owner->second.type!=0x3a&&!originalFigureUsesStallParent(owner->second.type)&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&owner->second.type!=0xef&&!(f.type==10&&owner->second.type==233)&&
-                    !(f.type==82&&owner->second.type==0xeb)&&!(f.type==80&&owner->second.type==52)&&!((f.type==41||(f.type==19&&f.subtype==10))&&owner->second.type==38)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))&&
+                    !(f.type==82&&owner->second.type==0xeb)&&!(f.type==80&&owner->second.type==52)&&!(f.type==81&&owner->second.type==236)&&!((f.type==41||(f.type==19&&f.subtype==10))&&owner->second.type==38)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))&&
                     // 7B65E4+28/+2C=429DF0/42A210: a cart whose
                     // owner slot became an alive-3 ruin still invokes the
                     // zero-return callback and applies the same signed cap.
@@ -2887,7 +2889,7 @@ inline OriginalFigureUpdateStatus originalStoneMasonManagerArrival(OriginalFigur
     c.canalTravelJobs->erase(travel);c.canalActiveJobs->erase(f.slot);
     if(c.canalWaitingParts->empty())return originalStoneMasonGoHome(f,c);
     const auto eligible=[&](size_t slot){const auto part=c.buildings->find(slot);
-        return part!=c.buildings->end()&&part->second.type==(f.type==80?82:83)&&
+        return part!=c.buildings->end()&&part->second.type==((f.type==80||f.type==81)?82:83)&&
             (part->second.alive==1||part->second.alive==3)&&part->second.canalConstruction&&
             part->second.canalConstruction->phase==c.canalWorkPhase;};
     std::optional<size_t> best;
@@ -2959,12 +2961,12 @@ inline bool originalStoneMasonWriteImage(OriginalFigure& f,uint32_t code,unsigne
 inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d6620;out.status=OriginalFigureUpdateStatus::StoneMasonWork;
-    if(saved.type!=80||!context||!context->buildings||!context->figures.count(saved.slot))return out;
-    const auto speed=context->modelSpeeds.find(80);if(speed==context->modelSpeeds.end()){
+    if((saved.type!=80&&saved.type!=81)||!context||!context->buildings||!context->figures.count(saved.slot))return out;
+    const bool potter=saved.type==81;const auto speed=context->modelSpeeds.find(saved.type);if(speed==context->modelSpeeds.end()){
         out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
     const auto owner=local.buildings->find(size_t(f.owner));
-    if(f.owner<=0||owner==local.buildings->end()||owner->second.type!=52||owner->second.alive!=1)return out;
+    if(f.owner<=0||owner==local.buildings->end()||owner->second.type!=(potter?236:52)||owner->second.alive!=1)return out;
     f.hidden=0;f.image=f.secondaryImage=0;
     if(f.action==7||f.action==8){
         f.drawClass=f.action==8;const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
@@ -2978,17 +2980,17 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
         }
     }else if(f.action==9||f.action==10){
         f.drawClass=1;const auto part=local.buildings->find(size_t(f.delivery));
-        if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
-           !part->second.canalConstruction->materialBalance||!part->second.canalPartWorker||
+        if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||!part->second.canalPartWorker||
            !local.canalWorkDuration)return out;
         auto& state=*part->second.canalConstruction;const int duration=*local.canalWorkDuration;
         const bool body=part->second.traderFaction==67||part->second.traderFaction==73;
-        if(duration<=0||(body?(state.phase<0||state.phase>2):(state.phase!=0&&state.phase!=3&&state.phase!=6))||state.phase!=local.canalWorkPhase||
+        const auto& balance=potter?state.palaceClayBalance:state.materialBalance;if(!balance)return out;
+        if(duration<=0||(potter?(!body||state.phase!=3):body?(state.phase<0||state.phase>2):(state.phase!=0&&state.phase!=3&&state.phase!=6))||state.phase!=local.canalWorkPhase||
            state.workTicks<0||state.workTicks>=duration||state.animationTick<0||state.animationTick>=duration||
            *part->second.canalPartWorker!=int32_t(f.slot))return out;
         // 571C00 subtracts the +2C timber balance twice from the descriptor
         // requirement (25 on steps, 400 on the body). Dispatch requires it full.
-        const bool supplied=(!body&&state.phase==6)||2*int64_t(*state.materialBalance)>=(body?400:25);
+        const bool supplied=(!body&&state.phase==6)||2*int64_t(*balance)>=(potter?50:body?400:25);
         if(f.action==9){if(supplied)f.action=10;}
         // HYPOTHESIS(palace-body-work-animation): the aggregate model timer
         // advances here; the body animation's intermediate presentation is unbound.
@@ -2996,9 +2998,9 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
             if(!supplied){f.counter=originalFigureWord(int(f.counter)+1);if(f.counter>30)f.counter=0;}
             else if(++state.workTicks==duration){
                 const auto road=local.canalJobRoads.find(f.slot);if(road==local.canalJobRoads.end())return out;
-                state.animationTick=state.workTicks=0;++state.phase;state.materialBalance=0;
+                state.animationTick=state.workTicks=0;++state.phase;if(potter)state.palaceClayBalance=0;else state.materialBalance=0;
                 state.remainingResetFieldsZero=true;
-                if(state.phase==4||state.phase==7)state.palaceRedrawDelay=state.phase==7?50:30;
+                if(!body&&(state.phase==4||state.phase==7))state.palaceRedrawDelay=state.phase==7?50:30;
                 part->second.canalPartWorker=0;
                 if(local.canalActiveJobs)local.canalActiveJobs->erase(f.slot);
                 // HYPOTHESIS(palace-carpenter-job-reselection): retire this
@@ -3019,7 +3021,7 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
                 f.alive=2;guild->second.primaryFigure=0;--*guild->second.canalCampWorkers;}
         }
     }else return out;
-    const uint32_t imageCode=f.action==10?0x4e96:0x4e94;
+    const uint32_t imageCode=potter?(f.action==10?0x4e86:0x4e83):(f.action==10?0x4e96:0x4e94);
     const unsigned imageFrame=f.action==9?10:f.action==10?unsigned(int(f.counter)/2)&0xffu:0;
     if(!originalStoneMasonWriteImage(f,imageCode,imageFrame,f.action!=9&&f.action!=10,archives,context->view)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
@@ -5276,7 +5278,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 10:return saved.subtype==100?originalPalaceLaborerFirstUpdate(saved,archives,context,terrainFlags):
         saved.subtype==101?originalPalaceLaborer101FirstUpdate(saved,archives,context,terrainFlags):
         originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);
-    case 80:return originalPalaceCarpenterFirstUpdate(saved,archives,context,terrainFlags);
+    case 80:case 81:return originalPalaceCarpenterFirstUpdate(saved,archives,context,terrainFlags);
     case 82:return originalStoneMasonFirstUpdate(saved,archives,context,terrainFlags);
     case 11:return originalWorkerFirstUpdate(saved,archives,context,terrainFlags);
     case 40:return originalHunterFirstUpdate(saved,archives,context,terrainFlags);
@@ -5341,7 +5343,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(!returned||!context.buildings)return false;
         const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end() || owner->second.type!=233 || !owner->second.canalCampWorkers)return false;
-    }else if(f.type==80||f.type==82){ // 4C8D4C generic specialist cleanup.
+    }else if(f.type==80||f.type==81||f.type==82){ // 4C8D4C generic specialist cleanup.
         // HYPOTHESIS(stone-mason-cleanup): owner primaryFigure +2E and the
         // delivery part's embedded +18 worker are the only retained links.
         // The +DC/+D8 incoming counters are not written because a mason

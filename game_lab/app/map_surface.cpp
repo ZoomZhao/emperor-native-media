@@ -81,10 +81,11 @@ bool bindPalaceFoundationDurations(const ResourceRoot& root,OriginalCombinedStat
     if(!work.bodyPhaseZeroDurations){const auto text=readMonumentSubs(root,"SB_PALACE.txt");
         if(!text)return false;work.bodyPhaseZeroDurations=originalCanalPhaseZeroDurations(*text);
         if(!work.bodyPhaseZeroDurations)return false;}
-    if(!work.bodyPhaseOneDurations||!work.bodyPhaseTwoDurations){const auto text=readMonumentSubs(root,"SB_PALACE.txt");
+    if(!work.bodyPhaseOneDurations||!work.bodyPhaseTwoDurations||!work.bodyPhaseThreeDurations){const auto text=readMonumentSubs(root,"SB_PALACE.txt");
         if(!text)return false;if(!work.bodyPhaseOneDurations)work.bodyPhaseOneDurations=originalCanalPhaseDurations(*text,1);
         if(!work.bodyPhaseTwoDurations)work.bodyPhaseTwoDurations=originalCanalPhaseDurations(*text,2);
-        if(!work.bodyPhaseOneDurations||!work.bodyPhaseTwoDurations)return false;}
+        if(!work.bodyPhaseThreeDurations)work.bodyPhaseThreeDurations=originalCanalPhaseDurations(*text,3);
+        if(!work.bodyPhaseOneDurations||!work.bodyPhaseTwoDurations||!work.bodyPhaseThreeDurations)return false;}
     if(!work.bodyPhaseOneImage){const auto archive=loadSG3(root.resolve("DATA/China_Mon_Grand_Canal.sg3"));
         if((archive.version!=213&&archive.version!=214)||!archive.numImages||archive.numImages!=archive.sprites.size())return false;
         const auto first=archive.imageIndex.at(4);if(first<201||first+36>archive.sprites.size()||first-201>0x3fff)return false;
