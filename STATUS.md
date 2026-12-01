@@ -1,7 +1,5 @@
 # Original city fidelity
 
-**Acupuncture.** `player-acupuncture-initial-state` uses the common fresh service-building payload: type 208 constructor 51C0D0 calls 51BA50, as does Herbalist. Compare its complete fresh payload with an original player placement.
-
 | Stage | Recorded saves | Default saves |
 |---|---:|---:|
 | 1 | 6/6 | 6/6 |
@@ -10,6 +8,13 @@
 | 4 | **6/6** | **4/6** |
 
 Full-source playback passes **30/30 recorded checkpoints**. Default runs have passed **22–23/30** at N=2000, 4000, 6000, 8000 and 9792. Across all 30 recorded checkpoints, the additional diagnostics also match every one of the 484 diplomatic values and all 150 decoded event records per checkpoint. At N=9792 all six compared diplomatic fields agree across all six saves. Earlier regression outcomes remain 89/89 recorded and 80/89 default. The Release and UBSan N=9792 progress gates each pass 6/6.
+
+**Qin campaign.** The same PAK city won mission 0 at N=77520 and entered mission 1 at N=77521. In the second city 32 palace parts have timber, and the warehouse received its first 100 pottery. The goals remain 0/1 palaces and 0/200 qualifying residents. At N=95642 an inspector encountered two new private gardens. Their type-122 constructor installs the ordinary inspection virtual. Resume that disk checkpoint to verify the visit and follow the pottery supplier back to the market.
+
+<details>
+<summary>Campaign construction and service evidence</summary>
+
+**Acupuncture.** `player-acupuncture-initial-state` uses the common fresh service-building payload: type 208 constructor 51C0D0 calls 51BA50, as does Herbalist. Compare its complete fresh payload with an original player placement.
 
 **Ancestral shrine.** `player-shrine-elite` copies the elite-only flag from an existing ancestral shrine, or assumes ordinary-house service when none exists. Constructor 5AB0D0 reads the religion manager's flag through 5A7EA0; verify the manager value on a fresh placement and bind it directly before treating this fallback as original behavior.
 
@@ -30,6 +35,8 @@ Full-source playback passes **30/30 recorded checkpoints**. Default runs have pa
 **Campaign entry and resume.** The regular App opens Qin and Shang mission 0 directly from the selected PAK at normal difficulty and displays both goals at N=100. At mission-clock low nibble 15 (inferred from the original endpoint), the Qin opening and N=100 each match all 62,864 scored values in the corresponding original save. The city reconstructs 33 canal sections, 28 bank tiles and 21 pheasants. Both end views and a crossing match the original entry render. The same Qin city resumed in a new process from N=200, won at N=77520 (canal 1/1, iron 2200/1800), and entered mission 1 at N=77521. At N=82821 the player had placed the large palace and two elite homes. The palace queued 44 timber requests and held 84 other parts. The player added a logging shed, carpenters’ guild, warehouse and kiln. At N=83675 the first logger returned 25 timber. At N=85611 a cart left the shed with 100. The player added 16 common houses, two inspector towers and a second logging shed. At N=85711 the warehouse held 100 timber and the city had 76 residents and 116 vacant beds. A new process reopened that checkpoint and ran through N=85800, with 80 residents, 100 timber in storage, and all 44 palace requests waiting. At N=88000 the player built a clay pit at (106,142) for 75. By N=89201 the warehouse had dispatched a 400-timber convoy for 16 requests. At N=89501 the unloaded convoy was returning, the palace had credited all 16 parts and queued 16 carpenter jobs; 28 timber requests remained. The city had 192 residents. By N=91000 the player had added eight elite lots and a second housing district. A market built across the road at (98,134) cost 40 and registered four empty stalls and one entertainment building. A new process resumed that checkpoint for 100 updates. At N=91118 the inspector at (78,136) needed the house +E8 road check beside two vacant elite lots. The goals remained 0/1 and 0/200. Under `warehouse-policy-resource-availability`, compare the retained resource flags and partner access against a Qin second-city warehouse in the original.
 
 **Market placement hypotheses.** `player-market-orientation` initially selects descriptor orientation 0; `player-market-fresh-common` uses the ordinary fresh-building defaults for the six created records. Verify both against an original player placement, including the goods policy and first reload.
+
+</details>
 
 <details>
 <summary>Earlier Qin player and construction evidence</summary>
