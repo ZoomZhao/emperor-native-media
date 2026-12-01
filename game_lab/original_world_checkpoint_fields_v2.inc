@@ -35,6 +35,7 @@ template<class V> void worldFields(V& v,OriginalBuildingSentimentTaxTable& x);
 template<class V> void worldFields(V& v,OriginalPostFigureRecordScalars& x);
 template<class V> void worldFields(V& v,OriginalCanalMaterialRequest& x);
 template<class V> void worldFields(V& v,OriginalCanalCartOrder& x);
+template<class V> void worldFields(V& v,OriginalPalaceTimberOrder& x);
 template<class V> void worldFields(V& v,OriginalPalaceWork& x);
 template<class V> void worldFields(V& v,OriginalCanalWork& x);
 template<class V> void worldFields(V& v,OriginalScenarioGoal& x);
@@ -77,4 +78,5 @@ template<class V> void worldFields(V& v,OriginalCampaignIdentity& x){v.record(2)
 template<class V> void worldFields(V& v,OriginalCampaignEntryServices& x){v.record(3);v.field(1,x.waterMode);v.field(2,x.allocationSerial);v.field(3,x.serviceGrid);}
 template<class V> void worldFields(V& v,OriginalCampaignOpeningBinding& x){v.record(6);v.field(1,x.assets);v.field(2,x.mission);v.field(3,x.difficulty);v.field(4,x.missionClock);v.field(5,x.initialSession);v.field(6,x.transition);}
 template<class V> void worldFields(V& v,OriginalPlayerBuiltScene& x){v.record(5);v.field(1,x.seed);v.field(2,x.footprints);v.field(3,x.liveTypeCounts);v.field(4,x.slotTypes);v.field(5,x.liveSizedRecords);}
-template<class V> void worldFields(V& v,OriginalPalaceWork& x){v.record(4);v.field(1,x.timberParts);v.field(2,x.automaticParts);v.field(3,x.timberQueue);v.field(4,x.profile);}
+template<class V> void worldFields(V& v,OriginalPalaceTimberOrder& x){v.record(3);v.field(1,x.cart);v.field(2,x.warehouse);v.field(3,x.parts);}
+template<class V> void worldFields(V& v,OriginalPalaceWork& x){const bool extended=v.extendedRecord(4,!x.timberOrders.empty());v.field(1,x.timberParts);v.field(2,x.automaticParts);v.field(3,x.timberQueue);v.field(4,x.profile);if(extended)v.field(5,x.timberOrders);}

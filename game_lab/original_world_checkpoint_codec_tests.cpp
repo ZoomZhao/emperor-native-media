@@ -58,6 +58,8 @@ void malformedTypes(){using namespace original_world_codec_detail;
 int main(){try{
  representedCases();malformedTypes();
  size_t visited=0;
+ visited+=typedRoundtrip<OriginalPalaceTimberOrder>(true);
+ visited+=typedRoundtrip<OriginalPalaceWork>(true);
  visited+=typedRoundtrip<OriginalFigure>();
  visited+=typedRoundtrip<OriginalFigureSavedServices::FormationImpact>();
  visited+=typedRoundtrip<OriginalFigureRandomHistory>();

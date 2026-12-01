@@ -100,28 +100,54 @@ std::unique_ptr<OriginalCombinedState> canalMaterialCity(int savedStage,const st
     return state;
 }
 void palaceFoundationWaitTest(){
-    OriginalPalaceWork work;
+    OriginalCombinedState city;auto& work=city.palaceWork.emplace();
+    city.figures.buildings.emplace();city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+    auto& roads=city.buildingContext->poolHookRoadAccess.emplace();
     std::vector<OriginalBuildingMonumentRecord> rows;
     for(size_t i=0;i<153;++i){
-        rows.push_back({i+2,82,3,int16_t(i),uint32_t(i+2),0,0,0,false});
-        if(i<44)work.timberParts.push_back(i+2);
-        else if(i<64||i>88)work.automaticParts.push_back(i+2);
+        const size_t slot=i+2;rows.push_back({slot,82,3,int16_t(i),uint32_t(slot),0,0,0,false});
+        if(i<44)work.timberParts.push_back(slot);else if(i<64||i>88)work.automaticParts.push_back(slot);
+        OriginalFigureBuildingLink link;link.type=82;link.alive=3;city.figures.buildings->emplace(slot,link);
+        OriginalBuildingFootprint footprint;footprint.x=2;footprint.y=2;
+        city.buildings.emplace(slot,OriginalCombinedBuilding{{footprint,{},std::nullopt},
+            OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)});
+        roads[slot]={0,2,2,uint8_t(1),true};
     }
     need(originalPalaceFoundationBound(work,rows),"opening palace plan covers each foundation once");
-    OriginalFigureUpdateContext figures;figures.buildings.emplace();
-    auto& warehouse=(*figures.buildings)[180];warehouse.type=54;warehouse.alive=1;
-    warehouse.storage=std::vector<OriginalStorageCompartment>{{10,399,400}};
-    need(originalPalaceWaitForTimber(figures,work).empty()&&work.timberQueue.size()==44&&
+    auto& f=city.figures;auto& warehouse=(*f.buildings)[180];warehouse.type=54;warehouse.alive=1;
+    warehouse.roadX=4;warehouse.roadY=4;warehouse.storagePolicy=0;
+    warehouse.storage=std::vector<OriginalStorageCompartment>{{10,399,400},{10,0,400}};
+    need(originalPalaceWaitForTimber(city,rows).empty()&&work.timberQueue.size()==44&&
          work.timberQueue.front()==18&&work.timberQueue.back()==17,"short warehouse requeues the first 400 timber in order");
-    need(originalPalaceWaitForTimber(figures,work).empty()&&work.timberQueue.size()==44&&
-         work.timberQueue.front()==34,"next search starts after the previous group without duplicating requests");
-    const auto before=work.timberQueue;
+    need(originalPalaceWaitForTimber(city,rows).empty()&&work.timberQueue.front()==34,
+         "next search starts after the previous group without duplicating requests");
+    f.goods.emplace();f.goods->policies.resize(1);f.goods->warehouse[10]=400;
+    f.activeSide=10;f.cropBase=((228-10)/2)*229;f.passability.emplace();
+    f.passability->fullMovementMasks=true;f.passability->cells.assign(51984,4);f.passability->spawn.cropBase=*f.cropBase;
+    f.roadNetworks.assign(51984,1);f.services.emplace();f.services->allocationSerial=1;
+    f.cellHeads.assign(51984,0);f.freeSlots={20,21,22,23,24,25};
+    for(size_t n:f.freeSlots)f.figures[n]=OriginalFigure{};
     warehouse.storage->front().amount=400;
-    need(originalPalaceWaitForTimber(figures,work)=="palace_timber_delivery"&&work.timberQueue==before&&
-         warehouse.storage->front().amount==400,"available stock reaches delivery before changing the queue or warehouse");
-    work.timberQueue.back()=work.timberQueue.front();
-    need(!originalPalaceFoundationBound(work,rows),"duplicate saved timber request rejected");
+    const auto before=work.timberQueue;
+    {auto failed=city;failed.figures.freeSlots={20,21};
+        need(!originalPalaceWaitForTimber(failed,rows).empty()&&failed.palaceWork->timberQueue==before&&
+             failed.palaceWork->timberOrders.empty()&&failed.figures.buildings->at(180).storage->front().amount==400&&
+             failed.figures.figures.at(20).alive==0,"failed companion allocation rolls back the batch and warehouse");}
+    need(originalPalaceWaitForTimber(city,rows).empty()&&work.timberOrders.size()==1&&
+         work.timberOrders[0].parts==std::vector<size_t>(before.begin(),before.begin()+16)&&
+         work.timberQueue==std::vector<size_t>(before.begin()+16,before.end())&&
+         city.figures.buildings->at(180).storage->front().amount==0&&city.figures.goods->warehouse[10]==0,
+         "funded group moves in order to an in-flight cart and debits real timber");
+    const auto& cart=city.figures.figures.at(work.timberOrders[0].cart);
+    need(cart.type==19&&cart.subtype==10&&cart.amount==400&&cart.delivery==int(before.front())&&
+         city.figures.figures.at(cart.follower).type==20&&originalPalaceFoundationBound(work,rows),
+         "timber leader and companions preserve all outstanding palace requests");
+    need(originalPalaceWaitForTimber(city,rows).empty()&&work.timberOrders.size()==1,
+         "the in-flight requests cannot be ordered twice");
+    work.timberQueue.back()=work.timberOrders.front().parts.front();
+    need(!originalPalaceFoundationBound(work,rows),"duplicate in-flight timber request rejected");
 }
+
 void canalMaterialRequestTest(){
     // 5799B0: plan phases 0/1 ask for subtype102 and no material; the phase-two
     // row asks for resource20 and 400.0 minus the saved integer balance.

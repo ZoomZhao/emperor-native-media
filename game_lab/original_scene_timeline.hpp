@@ -230,10 +230,15 @@ struct OriginalCanalWork {
     std::optional<std::vector<uint8_t>> roadParts;
     unsigned redraws=0;
 };
+struct OriginalPalaceTimberOrder {
+    size_t cart=0,warehouse=0;
+    std::vector<size_t> parts;
+};
 struct OriginalPalaceWork {
     std::vector<size_t> timberParts,automaticParts;
     std::vector<size_t> timberQueue;
     OriginalPostFigureRecordScalars profile;
+    std::vector<OriginalPalaceTimberOrder> timberOrders;
 };
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
@@ -938,8 +943,14 @@ inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
         else return false;
     }
     if(timber!=work.timberParts.size()||automatic!=work.automaticParts.size())return false;
-    return work.timberQueue.empty()||(work.timberQueue.size()==timber&&
-        std::is_permutation(work.timberQueue.begin(),work.timberQueue.end(),work.timberParts.begin()));
+    if(work.timberQueue.empty()&&work.timberOrders.empty())return true;
+    auto all=work.timberQueue;std::set<size_t> carts;
+    for(const auto& order:work.timberOrders){
+        if(!order.cart||!order.warehouse||order.parts.empty()||order.parts.size()>16||
+           !carts.insert(order.cart).second)return false;
+        all.insert(all.end(),order.parts.begin(),order.parts.end());
+    }
+    return all.size()==timber&&std::is_permutation(all.begin(),all.end(),work.timberParts.begin());
 }
 inline std::optional<uint32_t> originalCombinedTrackedCanal(const OriginalCombinedState& city){
     if(!city.canalWork || !city.buildingContext || !city.buildingContext->monumentRegistry ||
@@ -1607,16 +1618,16 @@ inline OriginalCanalMaterialPlan originalCanalPlanMaterialRequests(
 // road point. HYPOTHESIS(canal-material-part-road): 5D3730's +1A4 virtual is
 // the same access point the worker dispatch uses; verify the query on a live
 // mixed-reachability trajectory.
-inline std::optional<OriginalCanalStoneSource> originalCanalStoneSource(
-    const OriginalFigureUpdateContext& figures,size_t partSlot,int32_t amount,
+inline std::optional<OriginalCanalStoneSource> originalMonumentMaterialSource(
+    const OriginalFigureUpdateContext& figures,size_t partSlot,int32_t amount,int resource,int partType,
     const std::optional<OriginalBuildingRoadAccess>& access=std::nullopt){
     if(amount<=0||!figures.buildings||!figures.goods||!figures.passability||!figures.cropBase||
        figures.activeSide==0||*figures.activeSide>228||figures.roadNetworks.size()!=51984||
        figures.passability->cells.size()!=51984)return std::nullopt;
     const auto part=figures.buildings->find(partSlot);
-    if(part==figures.buildings->end()||part->second.type!=83||!part->second.canalConstruction)
-        return std::nullopt;
-    if(figures.goods->unavailable[kOriginalCanalStoneResource])return std::nullopt;
+    if(part==figures.buildings->end()||part->second.type!=partType||
+       (partType==83&&!part->second.canalConstruction))return std::nullopt;
+    if(figures.goods->unavailable[size_t(resource)])return std::nullopt;
     const int16_t originX=access?access->x:part->second.roadX;
     const int16_t originY=access?access->y:part->second.roadY;
     const int64_t partCell=int64_t(*figures.cropBase)+originX+228LL*originY;
@@ -1640,7 +1651,7 @@ inline std::optional<OriginalCanalStoneSource> originalCanalStoneSource(
         for(const auto& bay:*b.storage){
             if(bay.capacity!=400||bay.amount>400||bay.resource>28||(!bay.resource&&bay.amount))
                 return std::nullopt;
-            if(bay.resource==kOriginalCanalStoneResource)stock+=bay.amount;
+            if(bay.resource==unsigned(resource))stock+=bay.amount;
         }
         if(stock<amount)continue;
         const int64_t cell=int64_t(*figures.cropBase)+b.roadX+228LL*b.roadY;
@@ -1657,6 +1668,11 @@ inline std::optional<OriginalCanalStoneSource> originalCanalStoneSource(
         }
     }
     return best;
+}
+inline std::optional<OriginalCanalStoneSource> originalCanalStoneSource(
+    const OriginalFigureUpdateContext& figures,size_t partSlot,int32_t amount,
+    const std::optional<OriginalBuildingRoadAccess>& access=std::nullopt){
+    return originalMonumentMaterialSource(figures,partSlot,amount,kOriginalCanalStoneResource,83,access);
 }
 // 4EA050/4C9250 slot reuse for the cart figures. The caller keeps the whole
 // context on refusal, so a failed follower allocation never publishes a leader.
@@ -1700,17 +1716,17 @@ inline std::optional<size_t> originalCanalAllocateFigure(OriginalFigureUpdateCon
 // the port takes the nonzero branch (6,8) because that is the pair its existing
 // type-20 image/action table covers. The exact saved direction byte remains
 // open for a player-trajectory comparison.
-inline std::string originalCanalDispatchCart(OriginalFigureUpdateContext& figures,size_t partSlot,
-    int32_t amount,OriginalCanalCartOrder& order,
+inline std::string originalMonumentDispatchCart(OriginalFigureUpdateContext& figures,size_t partSlot,
+    int32_t amount,OriginalCanalCartOrder& order,int resource,int partType,
     const std::optional<OriginalBuildingRoadAccess>& access=std::nullopt){
     if(amount<=0)return "canal_material_empty_request";
-    const auto source=originalCanalStoneSource(figures,partSlot,amount,access);
+    const auto source=originalMonumentMaterialSource(figures,partSlot,amount,resource,partType,access);
     if(!source)return "canal_material_no_stone_source";
     const auto part=figures.buildings->find(partSlot);
-    if(part==figures.buildings->end()||part->second.type!=83||!part->second.canalConstruction)
-        return "canal_material_inconsistent_part";
+    if(part==figures.buildings->end()||part->second.type!=partType||
+       (partType==83&&!part->second.canalConstruction))return "canal_material_inconsistent_part";
     auto& warehouse=figures.buildings->at(source->warehouse);
-    OriginalFigure leader;leader.type=19;leader.action=19;leader.subtype=20;
+    OriginalFigure leader;leader.type=19;leader.action=19;leader.subtype=uint8_t(resource);
     leader.owner=int16_t(source->warehouse);leader.counter=30;leader.delivery=int16_t(partSlot);
     leader.movementMode=7;leader.destinationX=access?access->x:part->second.roadX;
     leader.destinationY=access?access->y:part->second.roadY;
@@ -1719,12 +1735,12 @@ inline std::string originalCanalDispatchCart(OriginalFigureUpdateContext& figure
     OriginalFigure second;second.type=20;second.action=6;second.leaderLink=int16_t(*cart);
     const auto secondSlot=originalCanalAllocateFigure(figures,second,source->roadX,source->roadY);
     if(!secondSlot)return "canal_material_figure_pool";
-    OriginalFigure third;third.type=20;third.action=8;third.subtype=20;third.leaderLink=int16_t(*secondSlot);
+    OriginalFigure third;third.type=20;third.action=8;third.subtype=uint8_t(resource);third.leaderLink=int16_t(*secondSlot);
     const auto thirdSlot=originalCanalAllocateFigure(figures,third,source->roadX,source->roadY);
     if(!thirdSlot)return "canal_material_figure_pool";
     figures.figures.at(*cart).follower=int16_t(*secondSlot);
     figures.figures.at(*secondSlot).follower=int16_t(*thirdSlot);
-    const auto remaining=originalFigureStorageWithdraw(warehouse,kOriginalCanalStoneResource,
+    const auto remaining=originalFigureStorageWithdraw(warehouse,unsigned(resource),
         unsigned(amount),true,*figures.goods);
     if(!remaining)return "canal_material_storage_unbound";
     const int loaded=amount-int(*remaining);
@@ -1732,6 +1748,11 @@ inline std::string originalCanalDispatchCart(OriginalFigureUpdateContext& figure
     figures.figures.at(*cart).amount=int16_t(loaded);
     order=OriginalCanalCartOrder{*cart,source->warehouse,loaded};
     return {};
+}
+inline std::string originalCanalDispatchCart(OriginalFigureUpdateContext& figures,size_t partSlot,
+    int32_t amount,OriginalCanalCartOrder& order,
+    const std::optional<OriginalBuildingRoadAccess>& access=std::nullopt){
+    return originalMonumentDispatchCart(figures,partSlot,amount,order,kOriginalCanalStoneResource,83,access);
 }
 // The figure link is the storage writer. Mirror a cart withdrawal into the
 // saved building record so a checkpoint or the next building-phase republish
@@ -2400,26 +2421,50 @@ inline bool originalCombinedCanalAutomatic(OriginalCombinedState& city){
 // Installed palace, stage zero. Each unsupplied edge or entrance stays in
 // +30 with a 25-unit timber request (574360, constant 7B8F58). The center
 // jobs stay in +80. 56D371 cannot run them while material is outstanding.
-inline std::string originalPalaceWaitForTimber(const OriginalFigureUpdateContext& figures,OriginalPalaceWork& work){
-    if(!figures.buildings||work.timberParts.empty())return "palace_foundation_inputs";
-    // 56E600 gathers matching requests up to 400, then 5D3730 searches for
-    // that entire load. On a miss 56E90A appends the group at the tail.
-    // HYPOTHESIS(palace-timber-source): bay totals bound the +264 stock
-    // query for timber. A funded source still requires the road selection.
-    constexpr size_t perPart=25,cart=400;
-    const size_t count=std::min(work.timberParts.size(),cart/perPart);
-    for(const auto& [slot,b]:*figures.buildings){
-        if((b.type!=54&&b.type!=56&&b.type!=58)||b.alive!=1)continue;
+inline std::string originalPalaceWaitForTimber(OriginalCombinedState& city,
+    const std::vector<OriginalBuildingMonumentRecord>& parts){
+    auto& work=*city.palaceWork;
+    if(!city.figures.buildings||work.timberParts.empty())return "palace_foundation_inputs";
+    if(work.timberQueue.empty()&&work.timberOrders.empty())work.timberQueue=work.timberParts;
+    if(work.timberQueue.empty())return {};
+    size_t inFlight=0;for(const auto& batch:work.timberOrders)inFlight+=batch.parts.size();
+    if(inFlight>size_t(std::max(work.profile.field0x10,0)))return {}; // 56E66F: +40 request count
+    const size_t count=std::min<size_t>(work.timberQueue.size(),16);
+    const size_t first=work.timberQueue.front();
+    bool enough=false;
+    for(const auto& [slot,b]:*city.figures.buildings){
+        (void)slot;if((b.type!=54&&b.type!=56&&b.type!=58)||b.alive!=1)continue;
         if(!b.storage)return "palace_warehouse_inputs";
-        uint64_t timber=0;
-        for(const auto& bay:*b.storage){
+        uint64_t stock=0;for(const auto& bay:*b.storage){
             if(bay.amount>bay.capacity)return "palace_warehouse_inputs";
-            if(bay.resource==10)timber+=bay.amount;
+            if(bay.resource==10)stock+=bay.amount;
         }
-        if(timber>=count*perPart)return "palace_timber_delivery";
+        if(stock>=count*25)enough=true;
     }
-    if(work.timberQueue.empty())work.timberQueue=work.timberParts;
-    std::rotate(work.timberQueue.begin(),work.timberQueue.begin()+count,work.timberQueue.end());
+    if(!enough){std::rotate(work.timberQueue.begin(),work.timberQueue.begin()+count,work.timberQueue.end());return {};}
+    if(!city.buildingContext||!city.buildingContext->poolHookRoadAccess)
+        return "palace_timber_access_inputs";
+    for(const auto& part:parts)if(!city.buildings.count(part.slot)||
+        !city.buildingContext->poolHookRoadAccess->count(part.slot))return "palace_timber_access_inputs";
+    const auto access=originalCombinedCanalJobRoad(city,parts,first);
+    if(!access){std::rotate(work.timberQueue.begin(),work.timberQueue.begin()+count,work.timberQueue.end());return {};}
+    // HYPOTHESIS(palace-timber-source): the shared 5D3730 selector uses the
+    // same reachable-warehouse ordering as the canal; verify a live trace.
+    // HYPOTHESIS(palace-timber-road): use the first request's nearest project
+    // road for the group; compare 56EA60's selected point in the original.
+    if(!city.figures.goods||!city.figures.passability||!city.figures.cropBase||
+       city.figures.roadNetworks.size()!=51984)return "palace_timber_source_inputs";
+    auto next=city.figures;OriginalCanalCartOrder order;
+    const auto status=originalMonumentDispatchCart(next,first,int32_t(count*25),order,10,82,access);
+    if(status=="canal_material_no_stone_source"){
+        std::rotate(work.timberQueue.begin(),work.timberQueue.begin()+count,work.timberQueue.end());return {};
+    }
+    if(!status.empty())return "palace_timber_"+status;
+    OriginalPalaceTimberOrder batch;batch.cart=order.cart;batch.warehouse=order.warehouse;
+    batch.parts.assign(work.timberQueue.begin(),work.timberQueue.begin()+count);
+    work.timberQueue.erase(work.timberQueue.begin(),work.timberQueue.begin()+count);
+    work.timberOrders.push_back(std::move(batch));city.figures=std::move(next);
+    originalCombinedCanalPublishWarehouseDebit(city,order.warehouse);
     return {};
 }
 inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std::vector<uint32_t>& order){
@@ -2495,7 +2540,7 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
             if(*stats->religionBonusEnabled&&*stats->religionBonus==3)originalPostFigureRecordProfile0x56A940(work.profile);
         };
         inputs.stepRecord0x56D170=[&](const void*,uint32_t){
-            materialBlocker=originalPalaceWaitForTimber(city.figures,*city.palaceWork);
+            materialBlocker=originalPalaceWaitForTimber(city,*monuments);
             return materialBlocker.empty();
         };
     }else if(completedMaterial){
