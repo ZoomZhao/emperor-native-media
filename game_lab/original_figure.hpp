@@ -704,7 +704,7 @@ inline OriginalFigureProfile parseOriginalSavedFigures(const std::vector<uint8_t
         f.attackers={detail::i16(r+154),detail::i16(r+156)};
         f.damage=detail::u32(r+168);f.projectileHits=r[160];
         f.formation=detail::i16(r+106);
-        if(kind==Class::Emissary)f.emissaryPayload={detail::u32(r+308),detail::u32(r+312)};
+        if(kind==Class::Emissary||f.type==43)f.emissaryPayload={detail::u32(r+308),detail::u32(r+312)};
         f.formationOrdinal=r[108];f.formationStationary=r[109];
         f.employmentAmount=r[110];f.watchCoverage=r[112];
         f.flags120=detail::u32(r+288);

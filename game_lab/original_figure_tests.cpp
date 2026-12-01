@@ -3524,6 +3524,16 @@ void authored(){
     auto bad=bytes;bad.back()=1;need(parseOriginalSavedFigures(bad,0,bad.size(),17,0).status==OriginalFigureStatus::Unsupported,"FSA does not guess a variable extension length");
     bad=bytes;bad.pop_back();need(parseOriginalSavedFigures(bad,0,bad.size(),17,0).status==OriginalFigureStatus::Malformed,"last byte truncation publishes no figures");
     bad=bytes;bad[18]=6;need(parseOriginalSavedFigures(bad,0,bad.size(),17,0).status==OriginalFigureStatus::Unsupported,"unknown Figure version fails closed");
+    {auto outgoing=bytes;size_t wire=20;
+        for(const auto& field:emperor::file_io::research::figure7_fields){
+            if(field.receiver_offset==18)outgoing[wire]=43;
+            if(field.receiver_offset==308)outgoing[wire]=5;
+            if(field.receiver_offset==312)outgoing[wire]=9;
+            wire+=field.bytes;
+        }
+        const auto parsed=parseOriginalSavedFigures(outgoing,0,outgoing.size(),17,0);
+        need(parsed.status==OriginalFigureStatus::Complete&&parsed.slots[0].type==43&&
+             parsed.slots[0].emissaryPayload==std::array<uint32_t,2>{5,9},"outgoing diplomat retains its target and argument");}
     {
         auto multiple=bytes;multiple[2]=3;multiple.insert(multiple.end(),{17,128});multiple.insert(multiple.end(),bytes.begin()+18,bytes.end());multiple.insert(multiple.end(),{18,0});
         const auto read=parseOriginalSavedFigures(multiple,0,multiple.size(),17,0);
