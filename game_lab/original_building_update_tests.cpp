@@ -233,6 +233,20 @@ __attribute__((noinline)) void singleCropCarrierTest(const OriginalBuildingUpdat
          "silkworm shed dispatches stored raw silk as resource 12");
 }
 void authored(){
+    {auto heap=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& c=*heap;
+        c.trade.emplace();c.statistics.emplace();c.statistics->currentFaction=0;c.stationNetworkMode=0;
+        auto& p=c.trade->partners[13];p.alive=1;p.kind=2;p.faction=13;p.enabled=1;p.relationship=0;p.sells[0]=20;
+        need(originalPlayerLandTradePartnerListed(c,13)&&!originalPlayerLandTradePartnerHasQuota(c,13),
+             "trade partner without a positive offer quota is listed but disabled");
+        p.quota[20]=12;need(originalPlayerLandTradePartnerHasQuota(c,13),"positive stone quota enables land trade station");
+        p.relations[0].state=1;p.relations[0].previousState=0;c.trade->partners[0].relations[13].previousState=1;
+        need(originalPlayerLandTradePartnerHasQuota(c,13),"trade gate uses the partner-to-player projected previous state");
+        p.relationship=1;need(!originalPlayerLandTradePartnerListed(c,13),"closed partner relation excludes the station entry");
+        p.relationship=0;p.sea=1;need(!originalPlayerLandTradePartnerListed(c,13),"sea route is excluded from the land station menu");
+        p.sea=0;p.blocked=4;need(!originalPlayerLandTradePartnerListed(c,13),"blocked trade partner is excluded");
+        p.blocked=0;p.kind=5;need(!originalPlayerLandTradePartnerListed(c,13),"non-city partner is excluded");
+        p.kind=0;need(originalPlayerLandTradePartnerHasQuota(c,13),"a non-player kind-zero partner follows the original self check");
+        c.stationNetworkMode=1;need(!originalPlayerLandTradePartnerHasQuota(c,13),"unbound network-mode quota gate refuses");}
     {auto state=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& c=*state;
         c.empireProduction=std::array<bool,36>{};c.trade.emplace();c.stationNetworkMode=0;
         need(originalPlayerAcademyInput(c)==10,"academy selects timber when no paper is produced or advertised");

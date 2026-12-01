@@ -8,6 +8,7 @@
 #include "../sg3_sequence.hpp"
 #include "../original_building_view.hpp"
 #include "building_candidate_config.hpp"
+#include "../original_player_building.hpp"
 #include "../resource_root.hpp"
 #include "../audio_policy.hpp"
 #include "../image_presentation.hpp"
@@ -2715,12 +2716,15 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
                 NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"选择贸易伙伴";
                 alert.informativeText=@"选择陆路贸易站所属伙伴。外交关系可能暂时阻止贸易。";
                 NSPopUpButton* choices=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,280,26) pullsDown:NO];
-                const auto& partners=city->buildingContext->trade->partners;
+                const auto& context=*city->buildingContext;const auto& partners=context.trade->partners;
                 for(size_t n=0;n<partners.size();++n){const auto& p=partners[n];
-                    if(!p.alive||!p.enabled||p.sea==1||p.kind==0||p.kind==5||p.kind==6||(p.blocked&4)||p.relationship)continue;
+                    if(!game_lab::originalPlayerLandTradePartnerListed(context,n))continue;
                     const bool lacquer=std::find(p.sells.begin(),p.sells.end(),14)!=p.sells.end();
                     [choices addItemWithTitle:[NSString stringWithFormat:@"伙伴 %zu%@",n,lacquer?@" · 出售原漆":@""]];
                     choices.lastItem.tag=NSInteger(n);
+                    bool already=false;for(const auto& [_,b]:city->buildings)if(b.state.building.type==58&&
+                        (b.state.inputs.alive==1||b.state.inputs.alive==3)&&b.state.inputs.model==int(n)){already=true;break;}
+                    choices.lastItem.enabled=!already&&game_lab::originalPlayerLandTradePartnerHasQuota(context,n);
                 }
                 if(!choices.numberOfItems){_cityPlaybackMessage="请先与陆路城市建立贸易关系。";[tool selectItemAtIndex:0];[self updateCityPlaybackStatusText];return;}
                 alert.accessoryView=choices;[alert addButtonWithTitle:@"选择"];[alert addButtonWithTitle:@"取消"];

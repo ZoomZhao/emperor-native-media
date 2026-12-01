@@ -3,6 +3,23 @@
 #include "original_building_update.hpp"
 
 namespace game_lab {
+// 5DB960 -> 441640/440470 lists a live non-player partner with an
+// established relation. 5DB9C0 -> 443E80 disables the station entry when
+// none of its offered resources has a positive quota. This local-city path
+// covers land stations; sea routes use a different building type.
+inline bool originalPlayerLandTradePartnerListed(const OriginalBuildingUpdateContext& c,size_t index){
+    if(!c.trade||!c.statistics||c.statistics->currentFaction<0||c.statistics->currentFaction>=22||index>=c.trade->partners.size())return false;
+    const auto& p=c.trade->partners[index];const int current=c.statistics->currentFaction;
+    return p.alive&&p.enabled&&p.sea!=1&&p.kind!=5&&p.kind!=6&&
+        !(p.kind==0&&p.faction==current)&&int(index)!=current&&!(p.blocked&4)&&p.relationship==0;
+}
+inline bool originalPlayerLandTradePartnerHasQuota(const OriginalBuildingUpdateContext& c,size_t index){
+    if(!originalPlayerLandTradePartnerListed(c,index)||!c.stationNetworkMode||*c.stationNetworkMode!=0)return false;
+    const auto& p=c.trade->partners[index];
+    for(unsigned r:p.buys)if(r>0&&r<p.quota.size()&&p.quota[r])return true;
+    for(unsigned r:p.sells)if(r>0&&r<p.quota.size()&&p.quota[r])return true;
+    return false;
+}
 // Academy and Tax Office use the same empire paper availability selector.
 inline std::optional<int16_t> originalPlayerAcademyInput(const OriginalBuildingUpdateContext& c){return originalBuildingPaperInput(c);}
 // 5DC790 uses the chosen type-26 resource after flag 0x100 is set.

@@ -1329,12 +1329,11 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         auto& city=candidate->chainCombined;
         if(!city.buildingContext||!city.figures.buildings)return false;
         auto& c=*city.buildingContext;
-        // HYPOTHESIS(player-trading-station-access): the manual requires an
-        // established trade relation before constructing a station.
+        // 5DB960/5DB9C0: listed partner and at least one positive trade quota.
+        // HYPOTHESIS(player-trading-station-access): the scenario's station
+        // availability and route topology still require live-original comparison.
         if(type==58){
-            if(!c.trade||partner<0||partner>=22||!c.trade->partners[size_t(partner)].alive||
-               !c.trade->partners[size_t(partner)].enabled||c.trade->partners[size_t(partner)].sea==1||
-               (c.trade->partners[size_t(partner)].blocked&4)||c.trade->partners[size_t(partner)].relationship!=0)return false;
+            if(partner<0||!originalPlayerLandTradePartnerHasQuota(c,size_t(partner)))return false;
             for(const auto& [_,existing]:city.buildings)if(existing.state.building.type==58&&
                 (existing.state.inputs.alive==1||existing.state.inputs.alive==3)&&existing.state.inputs.model==partner)return false;
         }
