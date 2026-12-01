@@ -5817,7 +5817,7 @@ void authored(){
                 "inspector applies ordinary risk reduction to a masons guild without counting it as a house");
             auto unknown=context;unknown.buildings->at(8).type=234;
             need(!originalFigureEntertainmentSegment(inspector,unknown),"inspector retains refusal for unknown target virtuals");}
-        {auto stall=context;stall.buildings->at(8).type=66;stall.buildings->at(8).fireRisk=90;
+        for(unsigned stallType:{62u,65u,66u,67u}){auto stall=context;stall.buildings->at(8).type=stallType;stall.buildings->at(8).fireRisk=90;
             auto& market=(*stall.buildings)[12];market.type=59;market.fireRisk=25;market.damageRisk=40;
             stall.stallParents[8]=12;stall.inspectorMaximum=std::array<int32_t,2>{0,0};
             need(originalFigureEntertainmentSegment(inspector,stall)&&stall.buildings->at(12).fireRisk==0&&
@@ -6080,7 +6080,7 @@ void corpus(){
         const auto buildingInputs=originalBuildingUpdateInputs(payload,save.buildings);
         need(bool(buildingInputs),"same-source framed building inputs provide stall parent links");
         for(const auto& entry:*buildingInputs){const auto& link=buildingLinks->at(entry.first);
-            if(entry.second.parentSlot&&(link.type==62||link.type==66||link.type==67))
+            if(entry.second.parentSlot&&originalFigureUsesStallParent(link.type))
                 updateContext->stallParents[entry.first]=decoyUpdateContext->stallParents[entry.first]=*entry.second.parentSlot;}
         need(originalFigurePopulationAfterLoad(*updateContext->services,*buildingLinks)&&
             originalFigurePopulationAfterLoad(*decoyUpdateContext->services,*buildingLinks),"individual context uses post-load population recount before any worker update");

@@ -226,7 +226,7 @@ bool AppMapSurface::preparePostLoadInputs(const OriginalSaveResult& save,const s
     // 4B38C0 -> 490700 visits a stall's serialized Market parent.
     if(const auto inputs=originalBuildingUpdateInputs(payload,save.buildings))for(const auto& entry:*inputs){
         const auto& link=buildings->at(entry.first);
-        if(entry.second.parentSlot&&(link.type==62||link.type==65||link.type==66||link.type==67))context.stallParents[entry.first]=*entry.second.parentSlot;}
+        if(entry.second.parentSlot&&originalFigureUsesStallParent(link.type))context.stallParents[entry.first]=*entry.second.parentSlot;}
     context.houseWatchFloors=*watchFloors;context.watchtowerReduction=watchReduction;context.elevation=ground.state.gBEBF3A;
     context.quarryRoadDistance=ground.state.roadDistance;
     context.stoneArrivalDestinationHypothesis=true;

@@ -1206,7 +1206,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     f.allocationEvents.insert(f.allocationEvents.end(),c.allocationEvents.begin(),c.allocationEvents.end());
     f.services=c.figureServices;f.buildings=c.buildingLinks;f.goods=c.goods;f.crtRandom=c.crtRandom;f.crtRandomCalls=c.crtRandomCalls;
     f.stallParents.clear();for(const auto& e:*c.buildingInputs)if(e.second.parentSlot&&
-        (c.buildings->at(e.first).type==62||c.buildings->at(e.first).type==65||c.buildings->at(e.first).type==66||c.buildings->at(e.first).type==67))f.stallParents[e.first]=*e.second.parentSlot;
+        originalFigureUsesStallParent(c.buildings->at(e.first).type))f.stallParents[e.first]=*e.second.parentSlot;
     if(c.trade&&f.empireTraders)for(size_t n=0;n<c.trade->partners.size();++n)f.empireTraders->at(n).figures=c.trade->partners[n].traders;
     f.speechCounters=c.figureSpeechCounters;f.speechCounts=c.figureSpeechCounts;
     if(city.phase==43)f.services->fireCount=c.fireTotals[2];

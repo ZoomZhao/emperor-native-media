@@ -171,6 +171,11 @@ struct OriginalFigurePassability {
     std::vector<uint16_t> cells;
     bool fullMovementMasks=false;
 };
+// The represented stalls use 7B6C5C+C8 = 5408D0. A query for -2
+// selects the parent's slot at +154 through 4B38C0 -> 490700.
+inline bool originalFigureUsesStallParent(uint16_t type){
+    return type==62||type==65||type==66||type==67;
+}
 // +CC=416A50 in the individually cited building vtables (SAV_FIGURES).
 // Stoneworks 558F50 installs 7B75E0 with the same road virtuals listed below.
 // Ironworks 5590A0 installs 7B7E24: +B8=413A00, +CC=416A50,
@@ -1273,7 +1278,7 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
             if(sector>=0&&shadows[size_t(sector)]&&std::abs(dx)+std::abs(dy)>shadows[size_t(sector)])continue;
             if(inspector){auto* target=&h;size_t targetSlot=slot;unsigned hops=0;
                 while(target->parent>0){auto parent=context.buildings->find(size_t(target->parent));if(parent==context.buildings->end()||++hops>=500)return false;targetSlot=parent->first;target=&parent->second;}
-                if(target->type==0x3e||target->type==0x42||target->type==0x43){ //4B38C0->490700 redirects a stall to its Market.
+                if(originalFigureUsesStallParent(target->type)){ //4B38C0->490700 redirects a stall to its Market.
                     const auto link=context.stallParents.find(targetSlot);if(link==context.stallParents.end())return false;
                     auto parent=context.buildings->find(link->second);if(parent==context.buildings->end()||parent->second.type!=0x3b)return false;
                     targetSlot=parent->first;target=&parent->second;}
