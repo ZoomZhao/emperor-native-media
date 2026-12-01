@@ -203,6 +203,8 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {38,"伐木场",2,&game_lab::AppCityPlayback::placeLoggingShed,false},
     {52,"木匠行会",2,&game_lab::AppCityPlayback::placeCarpentersGuild,false},
     {54,"仓库",3,&game_lab::AppCityPlayback::placeWarehouse,false},
+    {58,"贸易站",4,nullptr,false},
+    {270,"设置进口原漆",4,&game_lab::AppCityPlayback::configureLacquerImport,false},
     {53,"粮仓",5,&game_lab::AppCityPlayback::placeMill,false},
     {59,"集市",4,&game_lab::AppCityPlayback::placeMarket,false},
     {23,"清除树木",1,&game_lab::AppCityPlayback::clearTrees,true}
@@ -440,6 +442,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     NSButton* _cityPauseButton;
     NSButton* _cityStepButton;
     NSPopUpButton* _cityConstructionTool;
+    int _cityTradePartner;
     std::optional<game_lab::OriginalMapCamera> _cityImageCamera;
     NSButton* _cityProceedButton;
     NSButton* _cityEnterButton;
@@ -2633,8 +2636,26 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(const auto* item=selectedConstruction(tool)){
         if(![self prepareCityPlayback])[tool selectItemAtIndex:0];
         else {
+            if(item->type==58){
+                const auto* city=_originalMapSurface->cityPlaybackState();
+                if(!city||!city->buildingContext||!city->buildingContext->trade){[tool selectItemAtIndex:0];return;}
+                NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"选择贸易伙伴";
+                alert.informativeText=@"选择陆路贸易站所属伙伴。外交关系可能暂时阻止贸易。";
+                NSPopUpButton* choices=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,280,26) pullsDown:NO];
+                const auto& partners=city->buildingContext->trade->partners;
+                for(size_t n=0;n<partners.size();++n){const auto& p=partners[n];
+                    if(!p.alive||!p.enabled||p.sea==1||p.kind==0||p.kind==5||p.kind==6)continue;
+                    const bool lacquer=std::find(p.sells.begin(),p.sells.end(),14)!=p.sells.end();
+                    [choices addItemWithTitle:[NSString stringWithFormat:@"伙伴 %zu%@%@",n,lacquer?@" · 出售原漆":@"",(p.blocked&4)||p.relationship?@" · 暂无法贸易":@""]];
+                    choices.lastItem.tag=NSInteger(n);
+                }
+                if(!choices.numberOfItems){_cityPlaybackMessage="没有可选的陆路贸易伙伴。";[tool selectItemAtIndex:0];[self updateCityPlaybackStatusText];return;}
+                alert.accessoryView=choices;[alert addButtonWithTitle:@"选择"];[alert addButtonWithTitle:@"取消"];
+                if([alert runModal]!=NSAlertFirstButtonReturn){[tool selectItemAtIndex:0];return;}
+                _cityTradePartner=int(choices.selectedItem.tag);
+            }
             const auto size=std::to_string(item->side);
-            _cityPlaybackMessage=item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
+            _cityPlaybackMessage=item->type==270?"点击贸易站，设置进口 400 单位原漆。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
         }
     }
@@ -2677,7 +2698,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(!tile)return;
     const auto [tx,ty]=*tile;
     const std::string buildingName=item->name;
-    const bool placed=((*_cityPlayback).*(item->place))(uint16_t(tx),uint16_t(ty));
+    const bool placed=item->type==58?(_cityTradePartner>=0&&_cityPlayback->placeTradingStation(uint16_t(tx),uint16_t(ty),unsigned(_cityTradePartner))):
+        ((*_cityPlayback).*(item->place))(uint16_t(tx),uint16_t(ty));
     const std::string where="("+std::to_string(tx)+", "+std::to_string(ty)+")";
     if(item->clearing){
         _cityPlaybackMessage=placed?"已清除 "+where+" 的树木。":"无法清除 "+where+" 的树木。";
@@ -2690,7 +2712,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         return;
     }
     [_cityConstructionTool selectItemAtIndex:0];
-    _cityPlaybackMessage=buildingName+"已建在 "+where+"。";
+    _cityPlaybackMessage=item->type==270?"已设置进口原漆。":buildingName+"已建在 "+where+"。";
     [self renderCityPlaybackFrame];
 }
 - (void)onCityPlay:(id)sender {

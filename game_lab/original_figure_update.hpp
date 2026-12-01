@@ -769,12 +769,12 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // Ironworks type40 also reaches 52260E (below the jump
                 // table), is neither a field nor a monument, and its
                 // 7B7E24+CC is the same 416A50 false predicate.
-                // Warehouse 54 indexes 52272C[0] directly to 52253A.
+                // Warehouse 54 and trading station 58 index 52272C to 52253A.
                 // Stoneworks 36 reaches the same false +CC as ironworks.
                 // 52272C[235-54] selects 52260E. The Masons' Guild uses
                 // generic vtable 7AB59C, whose +CC is 416A50 (false), so
                 // 522670 enters the same class-4 branch as the tower.
-                if(type==36||type==40||type==54||type==124||type==235){category=4;result[cell]=category;continue;}
+                if(type==36||type==40||type==54||type==58||type==124||type==235){category=4;result[cell]=category;continue;}
                 // 52260E -> 4C11B0 identifies mulberry, hemp and millet
                 // plots before the building virtual and writes class 2.
                 if(type==28||type==194||type==196){result[cell]=2;continue;}
@@ -4799,6 +4799,38 @@ inline std::optional<bool> originalTraderImportCandidates(const OriginalFigure& 
     }
     return false;
 }
+// HYPOTHESIS(trader-single-import): 5DE880's first cursor scan admits one
+// qualifying imported commodity with unchanged quoted price and no deity
+// adjustment. Multiple candidates or unsupported conditions retain refusal.
+inline bool originalTraderStationPurchase(OriginalFigure& f,OriginalFigureUpdateContext& c){
+    if(c.traderStationGoodsHypothesis!=true||!c.tradeBridge||!c.tradeBridge->noGodPriceEffects||!c.goods||!c.buildings||!c.services||
+       !c.services->traderLedgers||f.traderLedgerIndex>=100||f.faction>=22||f.delivery<=0||f.amount<0||f.amount>=8)return false;
+    auto& trade=*c.tradeBridge;if(trade.currentFaction>=22)return false;auto& partner=trade.partners[f.faction];
+    if(partner.kind==5||partner.kind==6||!partner.enabled||(partner.blocked&4)||
+       (partner.kind==0&&partner.faction==trade.currentFaction)||partner.relationState!=0)return false;
+    auto it=c.buildings->find(size_t(f.delivery));if(it==c.buildings->end())return false;auto& b=it->second;
+    if(b.type!=58||b.alive!=1||b.traderFaction!=f.faction||!b.storage||b.storage->size()!=15||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return false;
+    const auto employment=c.buildingEmployment.find(58);if(employment==c.buildingEmployment.end()||employment->second<=0||int(b.workers)*100/employment->second<50)return false;
+    auto& policy=c.goods->policies[*b.storagePolicy];auto& ledger=c.services->traderLedgers->at(f.traderLedgerIndex);
+    unsigned chosen=0,count=0;
+    for(unsigned r=1;r<29;++r){if(policy.trade[r]!=5||c.goods->unavailable[r]||std::find(partner.sells.begin(),partner.sells.end(),r)==partner.sells.end())continue;
+        const unsigned quota=partner.quotaBonus[r]?(partner.quota[r]?(partner.quota[r]==12?24:36):0):partner.quota[r];
+        if(partner.quotaUsed[r]>=quota||policy.limit[r]<=int(ledger.purchasedGoods[r])*100||partner.price[r]<0||
+           partner.price[r]>partner.basePrice[r]||partner.previousPrice[r]!=partner.price[r])continue;
+        uint64_t stock=0,room=0;for(const auto& bay:*b.storage){if(bay.resource==r)stock+=bay.amount;
+            if((bay.resource==r||(!bay.resource&&!bay.amount))&&bay.capacity>=bay.amount)room+=bay.capacity-bay.amount;}
+        if(stock+100>uint64_t(std::max(0,int(policy.limit[r])))||room<100)continue;chosen=r;++count;
+    }
+    if(count!=1)return false;
+    auto& cursor=policy.tradeCursor[0];for(unsigned n=0;n<28;++n){cursor=uint8_t(cursor+1);if(cursor>=29)cursor=1;if(cursor==chosen)break;}
+    if(cursor!=chosen)return false;cursor=uint8_t(cursor+1);if(cursor>=29)cursor=1;
+    const auto delivered=originalFigureWarehouseDeliver(b,chosen,100,*c.goods);if(!delivered||*delivered!=100)return false;
+    int32_t price=partner.price[chosen];if(b.traderPriceBonus)price=int32_t(int64_t(price)*70/100);
+    trade.importExpense=int32_t(uint32_t(trade.importExpense)+uint32_t(price));trade.changed=true;
+    ++partner.quotaUsed[chosen];++trade.partners[trade.currentFaction].quotaUsed[chosen];
+    ++ledger.purchased;++ledger.purchasedGoods[chosen];ledger.expense+=uint32_t(price);
+    f.amount=originalFigureWord(int(f.amount)+1);return true;
+}
 inline OriginalFigureFirstUpdate originalTraderFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.status=OriginalFigureUpdateStatus::CombatRouteAndTarget;
@@ -4854,8 +4886,10 @@ inline OriginalFigureFirstUpdate originalTraderFirstUpdate(const OriginalFigure&
             if(next>10){const bool sold=originalTraderStationSale(f,local);if(!sold){
                     const auto exports=originalTraderExportCandidates(f,local);if(!exports||*exports)return out;}
                 const auto imports=originalTraderImportCandidates(f,local);
-                if(!imports||*imports){out.status=OriginalFigureUpdateStatus::TraderImportAfterExport;return out;}
-                if(!sold){if(!local.migrationRoadEndpoints){out.status=OriginalFigureUpdateStatus::TraderImportAfterExport;return out;}
+                if(!imports){out.status=OriginalFigureUpdateStatus::TraderImportAfterExport;return out;}
+                const bool bought=*imports&&originalTraderStationPurchase(f,local);
+                if(*imports&&!bought){out.status=OriginalFigureUpdateStatus::TraderImportAfterExport;return out;}
+                if(!sold&&!bought){if(!local.migrationRoadEndpoints){out.status=OriginalFigureUpdateStatus::TraderImportAfterExport;return out;}
                     f.action=9;f.counter=0;f.destinationX=local.migrationRoadEndpoints->at(2);f.destinationY=local.migrationRoadEndpoints->at(3);
                     //4CE912 leaves only when both trade attempts failed; movement begins next update.
                     returnedFromTrade=true;}}

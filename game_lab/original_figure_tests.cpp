@@ -2503,8 +2503,12 @@ void combinedAuthored(){
     {auto raw=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto makerWarehouse=warehouse;
         raw->buildingLinks->at(5).type=44;raw->buildingLinks->at(4).storage->front().resource=14;
         raw->goods->warehouse[14]=100;raw->goods->warehouse[18]=0;
+        raw->buildings=std::map<size_t,OriginalBuildingFootprint>{{4,{}},{5,{}}};raw->buildings->at(5).type=44;
+        raw->poolRoadSelected=std::map<size_t,bool>{{4,true}};
+        need(originalBuildingStorageHook(makerWarehouse,*raw)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
+             "warehouse hook forwards staffed lacquerware maker demand to the combined dispatcher");
         need(originalCombinedWarehouseHook(makerWarehouse,*raw)==OriginalBuildingUpdateBlocker::None&&
-             raw->figures->at(7).type==22&&raw->figures->at(7).subtype==14&&raw->figures->at(7).amount==100&&
+             raw->figures->at(7).type==22&&raw->figures->at(7).subtype==14&&raw->figures->at(7).action==11&&raw->figures->at(7).amount==100&&
              raw->goods->warehouse[14]==0,"warehouse dispatches raw lacquer without creating stock");}
     {auto academy=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto source=warehouse;
         academy->buildingLinks->at(5).type=219;academy->buildingInputs->at(5).model=10;
@@ -4084,6 +4088,28 @@ void authored(){
             const auto importRefusal=originalFigureFirstUpdate(sale,crewRefs,&tc,0xc0);
             need(!importRefusal.state&&importRefusal.status==OriginalFigureUpdateStatus::TraderImportAfterExport&&
                 tc.buildings->at(7).storage->at(0).amount==200,"a possible import keeps both sides of the transaction uncommitted");
+            {auto purchase=tc;auto& p=purchase.tradeBridge->partners[1];p.quotaUsed[25]=12;p.sells={14,0,0,0};
+                p.quota[14]=12;p.basePrice[14]=120;p.price[14]=p.previousPrice[14]=60;
+                auto& policy=purchase.goods->policies[0];policy.trade[14]=5;policy.limit[14]=400;
+                purchase.buildings->at(7).storage=std::vector<OriginalStorageCompartment>(15,{0,0,400});
+                auto buyer=sale;buyer.amount=0;purchase.figures[3]=buyer;
+                auto strict=purchase;strict.traderStationGoodsHypothesis.reset();
+                const auto withheld=originalFigureFirstUpdate(buyer,crewRefs,&strict,0xc0);
+                need(!withheld.state&&withheld.status==OriginalFigureUpdateStatus::TraderImportAfterExport&&strict.goods->trade5[14]==0,
+                    "strict caller retains the positive import refusal without writing stock");
+                const auto received=originalFigureFirstUpdate(buyer,crewRefs,&purchase,0xc0);
+                need(received.state&&received.state->action==8&&received.state->amount==1&&
+                    received.buildings->at(7).storage->at(0).resource==14&&received.buildings->at(7).storage->at(0).amount==100&&
+                    received.goods->trade5[14]==100&&received.tradeBridge->importExpense==60&&
+                    received.tradeBridge->partners[1].quotaUsed[14]==1&&received.tradeBridge->partners[0].quotaUsed[14]==1&&
+                    received.services->traderLedgers->at(3).purchasedGoods[14]==1&&purchase.goods->trade5[14]==0,
+                    "single eligible import credits the station, debits its ledger and preserves the input context");
+                OriginalCombinedState imported;imported.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+                imported.buildingContext->trade=bc.trade;imported.buildingContext->accounting.emplace();imported.buildingContext->accounting->buckets.emplace();
+                imported.buildingContext->treasury=500;imported.figures=purchase;imported.figures.tradeBridge=received.tradeBridge;
+                need(originalCombinedCommitTrader(imported)&&*imported.buildingContext->treasury==440&&
+                    imported.buildingContext->accounting->expensesOther==60&&imported.buildingContext->accounting->buckets->imports==60,
+                    "import transaction publishes its expense and both partner quotas with the completed pass");}
             bc.accounting->buckets.emplace();city.figures=std::move(candidate);need(originalCombinedCommitTrader(city)&&*bc.treasury==530&&
                 bc.accounting->incomeOther==30&&bc.accounting->income==30&&bc.trade->partners[1].quotaUsed[25]==1&&
                 bc.trade->partners[0].quotaUsed[25]==1&&bc.accounting->buckets->exports==30,"completed figure pass publishes trade quota and accounting together");
@@ -5824,10 +5850,10 @@ void authored(){
                  "an en-route canal worker validates its next cell when a guild exists elsewhere in the city");
             mode19.terrain[guildCell]=0;mode19.buildingOwners[guildCell]=0;
             mode19.terrain[base]=0x1008;mode19.buildingOwners[base]=7;
-            for(auto type:{36,54}){
+            for(auto type:{36,54,58}){
                 mode19.buildings->at(7).type=type;
                 auto occupied=originalCanalMode19Classes(mode19);
-                need(occupied&&occupied->at(base)==4,"stoneworks and warehouse take the class 4 branch");
+                need(occupied&&occupied->at(base)==4,"stoneworks, warehouse and station take the class 4 branch");
             }
             for(auto type:{2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,28,35,38,43,44,47,52,53,59,62,65,66,67,68,69,82,122,192,193,194,196,207,208,211,212,214,215,219,239}){
                 mode19.buildings->at(7).type=uint16_t(type);
@@ -5838,7 +5864,7 @@ void authored(){
                 need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==2,
                      "player-city owner permits mode19 next step");
             }
-            mode19.buildings->at(7).type=58;
+            mode19.buildings->at(7).type=60;
             need(!originalCanalMode19Classes(mode19),"uncited building types withhold the mode19 grid");
         }
         need(originalFigureValidateNextDirection(routed,routeContext)&&routed.direction==2,"mode5 accepts flat land through full movement validation");

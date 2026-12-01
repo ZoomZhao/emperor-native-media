@@ -3,6 +3,15 @@
 using namespace game_lab;using namespace game_lab::world_test;
 namespace {
 void representedCases(){
+ // The original five-field trade bridge remains canonical, while an
+ // uncommitted import expense survives a six-field checkpoint.
+ {using namespace original_world_codec_detail;OriginalFigureTradeBridge old;
+  Writer w;w.v2=true;w.value(old);need(uint8_t(w.bytes[0])==5,"empty trade bridge retains five-field encoding");
+  Reader r(w.bytes);r.v2=true;OriginalFigureTradeBridge restored;r.value(restored);
+  need(restored.importExpense==0,"legacy bridge restores zero import expense");
+  restored.importExpense=60;Writer x;x.v2=true;x.value(restored);
+  Reader y(x.bytes);y.v2=true;OriginalFigureTradeBridge loaded;y.value(loaded);
+  need(uint8_t(x.bytes[0])==6&&loaded.importExpense==60,"pending import expense survives the extension");}
  // d28d565 wrote five-field palace records with an in-flight batch. The
  // six-field extension must decode those exact bytes and keep them canonical.
  {using namespace original_world_codec_detail;

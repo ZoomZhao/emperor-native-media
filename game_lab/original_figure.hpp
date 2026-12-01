@@ -132,7 +132,7 @@ struct OriginalFigureTradeBridge {
         std::array<int16_t,36> basePrice{},price{},previousPrice{};
     };
     std::array<Partner,22> partners{};unsigned currentFaction=0;
-    int32_t exportIncome=0;bool changed=false,noGodPriceEffects=false;
+    int32_t exportIncome=0;bool changed=false,noGodPriceEffects=false;int32_t importExpense=0;
 };
 //5312CB Scenario6 starts at S-28:2 version bytes+1459 requested body,
 //embedded52C480 own1+16 bytes,then5312D9 byte and5312E7 difficulty.

@@ -322,12 +322,15 @@ inline bool originalCombinedCommitTrader(OriginalCombinedState& city){
         to.quotaUsed=from.quotaUsed;to.relations[bridge.currentFaction].price=from.price;
         to.relations[bridge.currentFaction].previousPrice=from.previousPrice;}
     auto& a=*c.accounting;*c.treasury=originalBuildingAdd32(*c.treasury,bridge.exportIncome);
+    *c.treasury=originalBuildingSub32(*c.treasury,bridge.importExpense);
     a.incomeOther=originalBuildingAdd32(a.incomeOther,bridge.exportIncome);
-    if(a.buckets)a.buckets->exports=originalBuildingAdd32(a.buckets->exports,bridge.exportIncome);
+    a.expensesOther=originalBuildingAdd32(a.expensesOther,bridge.importExpense);
+    if(a.buckets){a.buckets->exports=originalBuildingAdd32(a.buckets->exports,bridge.exportIncome);
+        a.buckets->imports=originalBuildingAdd32(a.buckets->imports,bridge.importExpense);}
     a.income=originalBuildingAdd32(a.incomeOther,originalBuildingAdd32(a.taxReceived,a.taxOther));
     a.expenses=originalBuildingAdd32(a.expensesOther,a.wagesPaid);a.profit=originalBuildingSub32(a.income,a.expenses);
     a.actualProfit=originalBuildingSub32(a.incomeReceived,a.expensesPaid);
-    a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);bridge.changed=false;bridge.exportIncome=0;
+    a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);bridge.changed=false;bridge.exportIncome=0;bridge.importExpense=0;
     return true;
 }
 // Opt-in diagnostic only. A census records speculative continuations separately
@@ -958,7 +961,7 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
                     if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
                     if(*slot){auto& figure=c.figures->at(*slot);figure.type=22;figure.action=6;figure.owner=int16_t(s.building.slot);figure.subtype=uint8_t(raw);
                         unsigned amount=0;for(const auto& stock:*b.storage)if(stock.resource==raw)amount+=stock.amount;
-                        figure.amount=originalFigureWord(int(std::min(400u,amount)));figure.action=(raw==10||raw==18||raw==20)?10:raw==27?11:6; // 4D6A40 bulk; 4D6A00 selects paper companion carts.
+                        figure.amount=originalFigureWord(int(std::min(400u,amount)));figure.action=(raw==10||raw==18||raw==20)?10:(raw==14||raw==27)?11:6; // 4D6A40 bulk; 4D6A00 selects lacquer and paper companion carts.
                         const auto remaining=originalFigureStorageWithdraw(b,raw,unsigned(figure.amount),true,*c.goods);
                         if(!remaining||*remaining)return OriginalBuildingUpdateBlocker::MissingContext;
                         s.inputs.hookIndustry->at(0x6a-4)=uint8_t(*slot);s.inputs.hookIndustry->at(0x6b-4)=uint8_t(*slot>>8);

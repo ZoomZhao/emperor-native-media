@@ -88,6 +88,8 @@ public:
     bool placeFoodFarm(uint16_t x,uint16_t y) { return prepared_ && surface_.placeFoodFarm(x,y); }
     bool placeMilletField(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMilletField(x,y); }
     bool placeHempField(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHempField(x,y); }
+    bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner) { return prepared_ && surface_.placeTradingStation(x,y,partner); }
+    bool configureLacquerImport(uint16_t x,uint16_t y) { return prepared_ && surface_.configureLacquerImport(x,y); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }
     bool placeMill(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMill(x,y); }
     bool placeMarket(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMarket(x,y); }

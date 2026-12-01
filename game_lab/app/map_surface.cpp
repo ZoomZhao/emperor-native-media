@@ -1082,6 +1082,29 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
     }catch(const std::exception&){return false;}
 }
 bool AppMapSurface::placeWaysidePavilion(uint16_t x,uint16_t y){return placePlayerBuilding(119,x,y);}
+bool AppMapSurface::configureLacquerImport(uint16_t x,uint16_t y){
+    try {
+        if(!playback_||!savedBuildings_||playback_->recordReplay||!playback_->resourcesCurrent()||playback_->worldRevision==UINT64_MAX)return false;
+        auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
+        if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
+            candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
+        auto& city=candidate->chainCombined;if(!city.buildingContext||!city.figures.buildings||!city.figures.goods)return false;
+        auto& c=*city.buildingContext;if(!c.cropBase||!c.activeSide||!c.terrainOwners||!c.trade||x>=*c.activeSide||y>=*c.activeSide)return false;
+        const size_t cell=size_t(*c.cropBase)+x+228u*y;if(cell>=c.terrainOwners->size())return false;
+        const auto slot=c.terrainOwners->at(cell);auto found=city.figures.buildings->find(slot);
+        if(found==city.figures.buildings->end()||found->second.type!=58||(found->second.alive!=1&&found->second.alive!=3)||!found->second.storagePolicy||
+           *found->second.storagePolicy>=city.figures.goods->policies.size()||found->second.traderFaction<0||found->second.traderFaction>=22)return false;
+        const auto& partner=c.trade->partners[size_t(found->second.traderFaction)];
+        if(std::find(partner.sells.begin(),partner.sells.end(),14)==partner.sells.end())return false;
+        auto& policy=city.figures.goods->policies[*found->second.storagePolicy];
+        if(!found->second.storage)return false;
+        if(policy.trade[14]!=5)for(const auto& bay:*found->second.storage)if(bay.resource==14&&bay.amount)return false;
+        // HYPOTHESIS(player-import-policy): selecting 400 units in the station
+        // UI writes mode5 and its quantity limit; it never adds stock.
+        policy.trade[14]=5;policy.limit[14]=400;c.goods=city.figures.goods;c.buildingLinks=city.figures.buildings;
+        candidate->chainInitial=city.figures;return publishBuiltScene(std::move(candidate),std::move(scene));
+    }catch(const std::exception&){return false;}
+}
 bool AppMapSurface::placePrivateGarden(uint16_t x,uint16_t y){return placePlayerBuilding(122,x,y);}
 bool AppMapSurface::placeHerbalist(uint16_t x,uint16_t y){return placePlayerBuilding(207,x,y);}
 bool AppMapSurface::placeAcupuncturist(uint16_t x,uint16_t y){return placePlayerBuilding(208,x,y);}
@@ -1094,10 +1117,11 @@ bool AppMapSurface::placeFoodFarm(uint16_t x,uint16_t y){return placePlayerBuild
 bool AppMapSurface::placeMilletField(uint16_t x,uint16_t y){return placePlayerBuilding(196,x,y);}
 bool AppMapSurface::placeHempField(uint16_t x,uint16_t y){return placePlayerBuilding(194,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
+bool AppMapSurface::placeTradingStation(uint16_t x,uint16_t y,unsigned partner){return partner<22&&placePlayerBuilding(58,x,y,int(partner));}
 bool AppMapSurface::placeMill(uint16_t x,uint16_t y){return placePlayerBuilding(53,x,y);}
 bool AppMapSurface::placeHouse(uint16_t x,uint16_t y){return placePlayerBuilding(2,x,y);}
 bool AppMapSurface::placeEliteHouse(uint16_t x,uint16_t y){return placePlayerBuilding(11,x,y);}
-bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
+bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int partner){
     try {
         const bool house=type==2||type==11;
         const bool hempFarm=type==192,hempField=type==194;
@@ -1105,8 +1129,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         const bool silkFarm=type==239,silkField=type==28;
         const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||foodField||silkField;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=119&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=196&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235)return false;
-        const unsigned side=cropField?1:(type==53||type==122)?5:(type==233||type==11)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=119&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=196&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235)return false;
+        const unsigned side=cropField?1:(type==53||type==122)?5:(type==233||type==11||type==58)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -1118,6 +1142,12 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         auto& city=candidate->chainCombined;
         if(!city.buildingContext||!city.figures.buildings)return false;
         auto& c=*city.buildingContext;
+        if(type==58){
+            if(!c.trade||partner<0||partner>=22||!c.trade->partners[size_t(partner)].alive||
+               !c.trade->partners[size_t(partner)].enabled||c.trade->partners[size_t(partner)].sea==1)return false;
+            for(const auto& [_,existing]:city.buildings)if(existing.state.building.type==58&&
+                (existing.state.inputs.alive==1||existing.state.inputs.alive==3)&&existing.state.inputs.model==partner)return false;
+        }
         if((type==215||type==219)&&(!c.religion||!c.religion->worship[type==215?1:3].enabled))return false;
         // HYPOTHESIS(academy-paper-source-conservative): admit only cities with no paper production
         // or advertised paper sale. 4812E0 cannot then find a paper source.
@@ -1227,12 +1257,12 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // same base constructor; compare its fresh saved payload.
         if(type==124)f.wellImageInputs=OriginalWellImageInputs{0,0};
         if(type==214||type==215||type==219)f.imageInputs->religiousCode=type==214?0x481:type==215?0x49b:0x49f; // 5AAEA0 -> 5AB0D0
-        if(type==54)f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(8,{0,0,400});
+        if(type==54||type==58)f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(type==58?15:8,{0,0,400});
         // HYPOTHESIS(player-building-animation-zero): the created footprint's
         // fresh draw-corner animation byte starts at zero.
         f.animationInputs=OriginalBuildingAnimationInputs{0,0,0,uint8_t(0),uint8_t(0),uint16_t(slot)};
         const auto components=bindOriginalBuildingComponents(f,"DATA/China_General.sg3",candidate->general);
-        if(!components||components->size()!=(type==54?9u:1u)||components->front().binding.physicalId<201)return false;
+        if(!components||components->size()!=(type==58?16u:type==54?9u:1u)||components->front().binding.physicalId<201)return false;
         const auto& binding=components->front().binding;
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
         if(!c.terrain)return false;
@@ -1241,7 +1271,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         const auto weight=originalPlayerPlacementWeight(*c.terrain,size_t(at),side,c.buildingModels->at(type)[12]);
         if(!weight||!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side)||
            !originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
-        if(type==54)for(const auto& component:*components){
+        if(type==54||type==58)for(const auto& component:*components){
             if(component.side!=1||component.binding.physicalId<201)return false;
             const size_t cell=size_t(at)+component.x+228*component.y;
             auto& ground=c.resourceGrowth->surface;
@@ -1252,6 +1282,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         i.random=i.fireDirection=c.terrainRandom->at(at)&127;i.direction=c.terrainRandom->at(at)&6;
         i.modelDesirability=0;i.modelDesirabilityBonus=0;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
         i.sentimentFoodDelay=0;i.sentimentBuildingWeight=*weight;
+        if(type==58)i.model=int16_t(partner);
         if(house){
             // The new House object already holds 10 at +8C on return from 42D540.
             i.house.emplace();i.houseInUse=1;i.watchRisk=10;
@@ -1340,6 +1371,18 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
             records[*storagePolicy]={int16_t(slot),1,policy.accept};policies[*storagePolicy]=policy;
             c.goods=city.figures.goods;
         }
+        if(type==58){
+            if(!c.goodsRecords||!city.figures.goods||!c.trade||c.goodsRecords->size()!=city.figures.goods->policies.size())return false;
+            auto& records=*c.goodsRecords;auto& policies=city.figures.goods->policies;
+            for(size_t n=1;n<records.size();++n)if(!records[n].alive){storagePolicy=n;break;}
+            if(!storagePolicy)return false;
+            // HYPOTHESIS(player-trading-station-policy): 5DEF80 initializes
+            // trade modes to 9 and limits from the selected partner's quotas.
+            OriginalFigureStoragePolicy policy;const auto& p=c.trade->partners[size_t(partner)];
+            for(unsigned r=0;r<29;++r){policy.accept[r]=uint8_t(!p.access.buy[r]&&!p.access.sell[r]);policy.trade[r]=9;
+                policy.limit[r]=int16_t(p.quota[r]?std::min(32767,int(p.quota[r])*100):3200);}
+            records[*storagePolicy]={int16_t(slot),1,policy.accept};policies[*storagePolicy]=policy;c.goods=city.figures.goods;
+        }
         std::optional<OriginalBuildingProductionInputs> production;
         if(type==35||type==36||type==38||type==40||type==43||type==44||type==47){
             production.emplace();
@@ -1405,7 +1448,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
             city.figures.workerRoadExits[slot]=adjacent->selected?
                 std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt;
         }
-        if(type==54){link.storage=f.imageInputs->compartments;link.storagePolicy=storagePolicy;}
+        if(type==54||type==58){link.storage=f.imageInputs->compartments;link.storagePolicy=storagePolicy;}
+        if(type==58)link.traderFaction=partner;
         if(type==53){link.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});link.storagePolicy=storagePolicy;}
         link.destinationEnabled=1;link.laborDisabled=0;link.roamDirection=i.direction;
         city.figures.buildings->emplace(slot,link);city.figures.buildingBurning[slot]=0;

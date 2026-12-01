@@ -158,6 +158,8 @@ public:
     bool placeMilletField(uint16_t x,uint16_t y);
     bool placeHempField(uint16_t x,uint16_t y);
     bool placeWarehouse(uint16_t x,uint16_t y);
+    bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner);
+    bool configureLacquerImport(uint16_t x,uint16_t y);
     bool placeMill(uint16_t x,uint16_t y);
     bool placeMarket(uint16_t x,uint16_t y);
     std::optional<int32_t> adjustCityWages(int direction);
@@ -206,7 +208,7 @@ public:
     AppSurfaceDiagnostics diagnostics(const MapImageGridStats&) const;
 private:
     std::optional<AppIronworksInspection> inspectIndustrial(int x,int y,uint16_t type);
-    bool placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y);
+    bool placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int partner=-1);
     bool convertPlayerStall(uint16_t type,uint16_t x,uint16_t y);
     bool prepareCityPlaybackCandidate(const OriginalSaveResult&,const std::vector<uint8_t>&,const OriginalCombinedProcessInputs&,const AppCitySessionState*,bool,bool);
     AppCityTimelineStep advanceCityPlaybackCandidate(const OriginalSceneTimelineFrame&);
