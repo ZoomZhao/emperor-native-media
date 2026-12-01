@@ -612,6 +612,10 @@ void authored(){
     access=originalBuildingRoadAccess(rf,road);
     need(access&&access->selected&&access->x==22&&access->y==20,
          "private garden beside a ruin preserves the perimeter scan and nearest reachable cell");
+    road.terrain[4582]=0x40;
+    const auto towerRoad=originalBuildingHouseRoadAccess(rf,road);
+    need(towerRoad&&towerRoad->selected&&towerRoad->x==22&&towerRoad->y==20,
+         "player placement beside a private garden selects the adjoining road for service walkers");
     road.terrain[4352]=0;
     road.ownerTypes->at(7)=161;need(!originalBuildingRoadAccess(rf,road),"strict road probe refuses an unbound saved ruin");
     road.savedRuinRoadIdentity=true;need(bool(originalBuildingRoadAccess(rf,road)),"normal road probe admits the labelled saved ruin hypothesis");

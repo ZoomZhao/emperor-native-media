@@ -475,7 +475,8 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
             }else switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
                 case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:
             case 62:case 65:case 66:case 67:case 68:case 69:case 72:case 124:case 126:case 127:case 28:case 192:case 193:case 194:case 196:case 239:
-            case 94:case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
+            // Private garden 7AA5C0 uses the ordinary E4 and 190 callbacks.
+            case 94:case 122:case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
         const auto found=std::find(c.rankedNetworks.begin(),c.rankedNetworks.end(),c.networks[size_t(cell)]);
         const int rank=found==c.rankedNetworks.end()?11:int(found-c.rankedNetworks.begin());
