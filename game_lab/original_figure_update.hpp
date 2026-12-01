@@ -70,7 +70,7 @@ inline std::optional<OriginalFigureFrameAdvance> originalFigureAdvanceFrame(uint
     if(out.advanced){out.counter=uint8_t(out.counter+1);if(int(out.counter)>=frames)out.counter=0;}
     return out;
 }
-enum class OriginalFigureUpdateStatus {Computed,DispatchGate,UnsupportedType,EffectState,CellListMutation,MissingGroup,
+enum class OriginalFigureUpdateStatus {Computed,DispatchGate,UnsupportedType,CriminalService,EffectState,CellListMutation,MissingGroup,
     PheasantPredicates,CartLeaderMovement,GoodsRouteAndOwner,WorkerOwnerMovement,BuildingVirtualUpdate,CombatRouteAndTarget,
     PheasantContext,PheasantThreat,PheasantRoute,PheasantDestination,PheasantBuilding,OrderedPoolPass,
     MovementModel,RouteGeneration,RouteBoundary,MovementHeight,EarlierSlot,PoolRemoval,LaterSlotEffects,
@@ -90,6 +90,7 @@ inline const char* originalFigureUpdateStatusName(OriginalFigureUpdateStatus sta
     case OriginalFigureUpdateStatus::PalaceLaborerReturn:return "palace_stage_one_laborer_return_unbound";
     case OriginalFigureUpdateStatus::DispatchGate:return "dispatch_gate";
     case OriginalFigureUpdateStatus::UnsupportedType:return "ordered_type_update";
+    case OriginalFigureUpdateStatus::CriminalService:return "criminal_roam_service_4e3a80_unbound";
     case OriginalFigureUpdateStatus::EffectState:return "inline_effect_state";
     case OriginalFigureUpdateStatus::CellListMutation:return "effect_cell_list_mutation";
     case OriginalFigureUpdateStatus::MissingGroup:return "missing_sg_group";
@@ -5428,6 +5429,32 @@ inline OriginalFigureFirstUpdate originalTradeEmissaryFirstUpdate(const Original
     if(!originalFigureWriteWalkingImage(f,0x4c17,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
+// 4C7580 dispatches types 14..17 to 4D0390. 5F04A0 changes a freshly
+// allocated beggar/mugger from action 6 to 1 without target selection.
+// The shared criminal effects at 4EACD0 and home/cleanup paths remain strict.
+inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4d0390;out.status=OriginalFigureUpdateStatus::CriminalService;
+    if((saved.type!=14&&saved.type!=15)||!context||!context->figures.count(saved.slot)||!context->buildings||saved.owner<=0)return out;
+    const auto owner=context->buildings->find(size_t(saved.owner));
+    if(owner==context->buildings->end()||owner->second.type<2||owner->second.type>17)return out;
+    const auto model=context->models.find(saved.type);const auto speed=context->modelSpeeds.find(saved.type);
+    if(model==context->models.end()||model->second[15]==INT32_MIN||speed==context->modelSpeeds.end()||speed->second<0||speed->second>255){
+        out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+    f.movementMode=1;f.secondaryImage=0;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
+    if(f.action==6)f.action=1;
+    else if(f.action==1){
+        if(f.roamSteps>=f.roamLimit||(int(f.roamSteps)>=int(f.roamLimit)*4/5&&f.x==f.roamOriginX&&f.y==f.roamOriginY))return out;
+        f.hidden=0;const auto moved=originalFigureRoamCandidate(f,unsigned(speed->second),terrainFlags,local);
+        if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
+        f.roamSteps=originalFigureWord(int(f.roamSteps)+1);if(f.roamSteps>=f.roamLimit)return out;
+    }else return out;
+    const uint32_t code=f.type==14?0x4c05:0x4c28;
+    if(!originalFigureWriteWalkingImage(f,code,archives,context->view,true,false,true)){
+        out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    originalFigurePublishWrites(out,f,*context,local);return out;
+}
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
     uint8_t* treeAvailability=nullptr){
@@ -5486,6 +5513,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 1:break;
     case 20:return originalCartFirstUpdate(saved,archives,context,terrainFlags);
     case 19:case 21:case 22:return originalGoodsFirstUpdate(saved,archives,context,terrainFlags);
+    case 14:case 15:return originalCriminalFirstUpdate(saved,archives,context,terrainFlags);
     case 10:return saved.subtype==100?originalPalaceLaborerFirstUpdate(saved,archives,context,terrainFlags):
         saved.subtype==101?originalPalaceLaborer101FirstUpdate(saved,archives,context,terrainFlags):
         originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);

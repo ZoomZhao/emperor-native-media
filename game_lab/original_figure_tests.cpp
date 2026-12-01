@@ -4102,6 +4102,28 @@ void stoneMasonLifecycleTest(){
             "action5 remains a named refusal outside the type80/type81 branch");
     }
 }
+void criminalUpdateTest(){
+    SG3Archive archive;archive.version=214;archive.numImages=512;archive.sprites.resize(512);archive.imageIndex.fill(1);
+    archive.bitmaps.emplace_back();archive.bitmaps[0].filename="China_Figure.bmp";
+    archive.sprites[0].animationSpriteCount=4;archive.sprites[0].animationDirections=8;
+    const std::map<uint32_t,const SG3Archive*> refs{{38,&archive}};
+    OriginalFigureUpdateContext c;c.buildings.emplace();c.buildings->operator[](4).type=3;
+    for(unsigned type:{14u,15u}){OriginalFigure f;f.slot=7;f.type=uint8_t(type);f.alive=1;f.action=6;f.owner=4;
+        f.direction=2;f.frame=2;f.counter=23;f.roamSteps=9;f.secondaryImage=123;
+        c.figures[7]=f;c.models[type][15]=40;c.modelSpeeds[type]=8;
+        const auto start=originalFigureFirstUpdate(f,refs,&c);
+        need(start.state&&start.state->action==1&&start.state->movementMode==1&&start.state->roamLimit==3840&&
+             start.state->roamSteps==9&&start.state->counter==23&&start.state->secondaryImage==0&&
+             start.state->frame==3&&start.state->image==((38u<<14)+26),
+             "a spawned beggar or mugger enters roaming and advances its walking image");
+        auto missing=refs;missing.clear();const auto denied=originalFigureFirstUpdate(f,missing,&c);
+        need(!denied.state&&denied.status==OriginalFigureUpdateStatus::MissingGroup&&c.figures.at(7).action==6,
+             "missing criminal walking art rejects the update without publishing it");
+        f.action=2;c.figures[7]=f;const auto refused=originalFigureFirstUpdate(f,refs,&c);
+        need(!refused.state&&refused.status==OriginalFigureUpdateStatus::CriminalService,
+             "criminal return stays refused until its actual effects are bound");
+    }
+}
 void authored(){
     {auto city=std::make_unique<OriginalCombinedState>();city->process.partnerEventHypotheses=true;
      city->process.diplomacyShortRoutes.emplace().at(5)=3;city->scenarioMessages.emplace();
@@ -4121,6 +4143,7 @@ void authored(){
      const auto& g=city->scenarioMessages->records[1];
      need(g[2]==1&&g[96]==10&&detail::i16(g.data()+4)==10&&detail::i16(g.data()+12)==8&&
           detail::i16(g.data()+46)==2&&detail::i16(g.data()+48)==3,"wood gift keeps its real quantity and travel countdown");}
+    criminalUpdateTest();
     {SG3Archive group;group.version=214;group.numImages=512;group.sprites.resize(512);group.imageIndex.fill(1);group.bitmaps.emplace_back();
         group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;
         const std::map<uint32_t,const SG3Archive*> archives{{40,&group}};
