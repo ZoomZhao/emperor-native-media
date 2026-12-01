@@ -806,6 +806,14 @@ void palaceFoundationWaitTest(){
                   moving2=(*restored)->world.city.figures;*delivered2.palaceWork=*(*restored)->world.city.palaceWork;
                   need(originalCombinedPreparePalaceCarpenters(delivered2),"stage-two carpenter resumes after cold recovery");}
           }
+          // A second real warehouse batch can remain in flight while the first
+          // carpenter finishes. Its transient balance snapshot must not restore
+          // the first part's consumed timber after the phase redraw.
+          delivered2.figures.buildings->at(180).storage->front().amount=400;
+          delivered2.figures.goods->warehouse[10]=400;
+          need(originalPalaceWaitForTimber(delivered2,*delivered2.buildingContext->monumentRegistry).empty()&&
+               delivered2.palaceWork->timberOrders.size()==1&&originalCombinedPreparePalaceTimber(delivered2),
+               "a second stage-two batch remains in flight during carpenter work");
           const auto before2=std::make_unique<OriginalFigureUpdateContext>(moving2);
           const auto finish2=originalPalaceCarpenterFirstUpdate(before2->figures.at(worker2),archives,before2.get(),0x40);
           need(finish2.state&&finish2.state->action==11&&finish2.buildings&&
@@ -817,7 +825,11 @@ void palaceFoundationWaitTest(){
           need(originalCombinedPalacePhaseRedraw(delivered2,*before2,*after2)&&
                delivered2.buildingContext->monumentRegistry->at(job2-2).phase==4&&
                !delivered2.palaceWork->timberBalances.count(job2),"phase-four redraw and timber consumption commit together");
-          originalCombinedCommitPalaceCarpenters(delivered2,*after2);delivered2.figures=*after2;
+          originalCombinedCommitPalaceCarpenters(delivered2,*after2);originalCombinedCommitPalaceTimber(delivered2,*after2);
+          delivered2.figures=*after2;
+          need(!delivered2.palaceWork->timberBalances.count(job2)&&delivered2.palaceWork->timberOrders.size()==1&&
+               originalPalaceFoundationBound(*delivered2.palaceWork,*delivered2.buildingContext->monumentRegistry),
+               "in-flight cart state cannot restore consumed stage-two timber");
           // Synthetic completed edge jobs exercise the original automatic
           // center pass and the following stage transition independently.
           auto automatic2=std::make_unique<OriginalCombinedState>(delivered2);auto& auto2=*automatic2;

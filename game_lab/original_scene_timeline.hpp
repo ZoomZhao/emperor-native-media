@@ -872,11 +872,11 @@ inline bool originalCombinedCanalPhaseRedraw(OriginalCombinedState& city,
 }
 // 57392F/5739D1/573A74 select the palace phase images.
 inline bool originalCombinedPalacePhaseRedraw(OriginalCombinedState& city,
-    const OriginalFigureUpdateContext& before,const OriginalFigureUpdateContext& after){
+    const OriginalFigureUpdateContext& before,OriginalFigureUpdateContext& after){
     if(!city.palaceWork||!before.buildings||!after.buildings)return true;
     auto& work=*city.palaceWork;if(!city.buildingContext||!city.buildingContext->monumentRegistry)return false;
     auto& c=*city.buildingContext;std::vector<size_t> changed;
-    for(const auto& row:*c.monumentRegistry){const auto old=before.buildings->find(row.slot),now=after.buildings->find(row.slot);
+    for(const auto& row:*c.monumentRegistry){const auto old=before.buildings->find(row.slot);const auto now=after.buildings->find(row.slot);
         if(old==before.buildings->end()||now==after.buildings->end()||!old->second.canalConstruction||!now->second.canalConstruction)continue;
         if(old->second.canalConstruction->phase==now->second.canalConstruction->phase)continue;
         if(row.part<0||old->second.canalConstruction->phase!=row.phase||
@@ -916,7 +916,9 @@ inline bool originalCombinedPalacePhaseRedraw(OriginalCombinedState& city,
             surface.image[at]=*work.bodyPhaseOneImage+offset;surface.subTile[at]=uint8_t((surface.subTile[at]&0xe0)|1);
             surface.draw[at]=uint8_t(x+8*y+((x==anchorX&&y==anchorY)?0x40:0));
             if(c.irrigation)c.irrigation->image[at]=surface.image[at];}
-        ++row.phase;work.timberBalances.erase(row.slot);++city.resourceRedraws;return true;
+        ++row.phase;work.timberBalances.erase(row.slot);
+        if(after.palaceTimberBalances)after.palaceTimberBalances->erase(row.slot);
+        ++city.resourceRedraws;return true;
     }
     if(!work.foundationPositions||work.foundationPositions->size()!=153||!work.foundationPhaseOneImages||
        !c.resourceGrowth||!after.cropBase||after.view>6||(after.view&1))return false;
@@ -952,7 +954,8 @@ inline bool originalCombinedPalacePhaseRedraw(OriginalCombinedState& city,
         stamps.push_back({slot,cell,size_t(row-rows.begin()),image,row->phase+1});}
     for(const auto& stamp:stamps){surface.image[stamp.cell]=stamp.image;surface.draw[stamp.cell]=0x40;
         surface.subTile[stamp.cell]&=0xe0;if(c.irrigation)c.irrigation->image[stamp.cell]=stamp.image;
-        rows[stamp.row].phase=stamp.phase;if(stamp.phase==1||stamp.phase==4)work.timberBalances.erase(stamp.slot);}
+        rows[stamp.row].phase=stamp.phase;if(stamp.phase==1||stamp.phase==4){work.timberBalances.erase(stamp.slot);
+            if(after.palaceTimberBalances)after.palaceTimberBalances->erase(stamp.slot);}}
     return true;
 }
 inline bool originalCombinedQuarryRedraw(OriginalCombinedState& city,const OriginalFigureUpdateContext& after){
