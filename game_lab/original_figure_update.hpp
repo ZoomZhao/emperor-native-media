@@ -2489,7 +2489,8 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
             const auto part=local.buildings->find(slot);
             if(!seen.insert(slot).second||part==local.buildings->end()||part->second.type!=82||
                (part->second.alive!=1&&part->second.alive!=3)||!part->second.canalConstruction||
-               part->second.canalConstruction->phase!=1)return out;
+               (part->second.canalConstruction->phase!=1&&part->second.canalConstruction->phase!=2))return out;
+            if(part->second.canalConstruction->phase!=1)continue;
             const int64_t dx=int64_t(f.x)-part->second.x,dy=int64_t(f.y)-part->second.y;
             const int64_t distance=dx*dx+dy*dy;
             if(distance<nearest){nearest=distance;selected=slot;}
@@ -2515,6 +2516,63 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
     f.frame=uint8_t(f.frame+1);if(f.frame>=group->second->animationSpriteCount)f.frame=0;
     if(!originalFigureWriteWalkingImage(f,imageCode,archives,context->view)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    originalFigurePublishWrites(out,f,*context,local);return out;
+}
+// 574360 phase two requests resource 101 with quantity zero. 56D690
+// dispatches the same camp laborer with actions 17/18; 4D5E50 only writes
+// the part claim, without creating a warehouse delivery or a material balance.
+inline OriginalFigureFirstUpdate originalPalaceLaborer101FirstUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4d6060;
+    out.status=saved.action==19?OriginalFigureUpdateStatus::PalaceLaborerWork:OriginalFigureUpdateStatus::PalaceLaborerArrival;
+    if(saved.type!=10||saved.subtype!=101||(saved.action!=17&&saved.action!=18)||!context||!context->buildings||
+       !context->figures.count(saved.slot))return out;
+    const auto camp=context->buildings->find(size_t(saved.owner));
+    const auto model=context->models.find(10);const auto speed=context->modelSpeeds.find(10);
+    if(camp==context->buildings->end()||camp->second.type!=233||camp->second.alive!=1)return out;
+    if(model==context->models.end()||model->second[15]==INT32_MIN||speed==context->modelSpeeds.end()){
+        out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+    f.freeMovement=0;f.drawClass=f.action==18;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
+    const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+    if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
+    if(f.x==f.destinationX&&f.y==f.destinationY){
+        if(f.action==18){
+            if(!local.canalActiveJobs||!local.canalActiveJobs->count(f.slot)||
+               local.canalActiveJobs->at(f.slot)!=size_t(f.delivery))return out;
+            auto part=local.buildings->find(size_t(f.delivery));
+            if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
+               part->second.canalConstruction->phase!=2||!part->second.canalPartWorker||
+               *part->second.canalPartWorker!=0)return out;
+            part->second.canalPartWorker=int32_t(f.slot);f.action=19;
+        }else{
+            if(!local.canalWaitingParts||!local.canalTravelJobs||!local.canalActiveJobs||!local.services||
+               !local.canalTravelJobs->count(f.slot)||local.canalActiveJobs->count(f.slot))return out;
+            std::optional<size_t> selected;int64_t nearest=INT64_MAX;std::set<size_t> seen;
+            for(size_t slot:*local.canalWaitingParts){const auto part=local.buildings->find(slot);
+                if(!seen.insert(slot).second||part==local.buildings->end()||part->second.type!=82||
+                   (part->second.alive!=1&&part->second.alive!=3)||!part->second.canalConstruction||
+                   (part->second.canalConstruction->phase!=1&&part->second.canalConstruction->phase!=2))return out;
+                if(part->second.canalConstruction->phase!=2)continue;
+                const int64_t dx=int64_t(f.x)-part->second.x,dy=int64_t(f.y)-part->second.y;
+                const int64_t distance=dx*dx+dy*dy;if(distance<nearest){nearest=distance;selected=slot;}}
+            if(!selected)return out;const auto& part=local.buildings->at(*selected);
+            if(f.route>0&&f.route<1000&&local.services->routeOwners[f.route]==int(f.slot))
+                local.services->routeOwners[f.route]=0;
+            f.delivery=int16_t(*selected);f.destinationX=part.x;f.destinationY=part.y;
+            f.route=f.routeCursor=f.routeLength=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
+            f.movementMode=19;f.action=18;const auto direction=f.direction;
+            if(!originalFigureGenerateRoute(f,local))return out;f.direction=direction;
+            const auto queued=std::find(local.canalWaitingParts->begin(),local.canalWaitingParts->end(),*selected);
+            if(queued==local.canalWaitingParts->end()||local.canalTravelJobs->erase(f.slot)!=1||
+               !local.canalActiveJobs->emplace(f.slot,*selected).second)return out;
+            local.canalWaitingParts->erase(queued);
+        }
+    }
+    const uint32_t code=f.action==19?0x4c5a:0x4c57;const auto group=originalFigureImageGroup(code,archives);
+    if(!group||group->second->animationSpriteCount<=0){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    f.frame=uint8_t(f.frame+1);if(f.frame>=group->second->animationSpriteCount)f.frame=0;
+    if(!originalFigureWriteWalkingImage(f,code,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
 // 4D6060 dispatches the canal laborer's approach (12) and walk to its
@@ -4983,6 +5041,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 20:return originalCartFirstUpdate(saved,archives,context,terrainFlags);
     case 19:case 21:case 22:return originalGoodsFirstUpdate(saved,archives,context,terrainFlags);
     case 10:return saved.subtype==100?originalPalaceLaborerFirstUpdate(saved,archives,context,terrainFlags):
+        saved.subtype==101?originalPalaceLaborer101FirstUpdate(saved,archives,context,terrainFlags):
         originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);
     case 80:return originalPalaceCarpenterFirstUpdate(saved,archives,context,terrainFlags);
     case 82:return originalStoneMasonFirstUpdate(saved,archives,context,terrainFlags);
