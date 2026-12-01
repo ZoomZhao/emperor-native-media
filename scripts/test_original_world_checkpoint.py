@@ -62,7 +62,7 @@ UNCOVERED = {
         'sentimentHypotheses partnerEventHypotheses landTraderDispatch monthlyRolloverHypotheses '
         'savedFlameAnimationFromCell savedRuinRoadIdentity animalRegistryOrderHypothesis '
         'house6RoadVirtualHypothesis traderExportLimitHypothesis stationPartialReturnHypothesis '
-        'destroyedSlotUnreservedHypothesis inactiveHouseRegistryHypothesis'),
+        'destroyedSlotUnreservedHypothesis inactiveHouseRegistryHypothesis diplomacyShortRoutes'),
 }
 
 # App world v2 appends every UNCOVERED field except these. Callbacks are host

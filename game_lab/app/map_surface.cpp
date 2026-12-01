@@ -640,6 +640,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         AppMapSurface candidate(root_,spriteCache_);
         bool v1Eligible=false;
         std::optional<OriginalCampaignReligionFlags> campaignReligion;
+        std::optional<std::array<uint8_t,22>> diplomacyRoutes;
         std::optional<std::vector<uint8_t>> legacyReligionSource;
         if(a.opening){
             if(!verifyOriginalCampaignOpening(root_,*a.opening,error))return false;
@@ -648,6 +649,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
             if(!detail::readFile(root_.resolve(binding.assets.source.relative),128u<<20,bytes)){error="campaign_asset_read";return false;}
             const auto mission=originalCampaignMission(bytes,binding.mission);
             if(!mission){error="world_restore_campaign_mission";return false;}
+            if(a.loadHypotheses)diplomacyRoutes=originalCampaignShortDiplomacyRoutes(*mission);
             const auto empire=originalCampaignEmpireStartupData(mission->empirePayload);
             campaignReligion=empire?originalCampaignReligionFlags(empire->scenario):std::nullopt;
             const auto first=originalCampaignMission(bytes,0);
@@ -687,6 +689,8 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         auto p=std::move(candidate.playback_);const auto& id=p->campaign;
         if(id.has_value()!=a.campaign.has_value()||(id&&(id->relativePath!=a.campaign->relativePath||id->currentMission!=a.campaign->currentMission))){error="world_restore_campaign_identity";return false;}
         p->initial=s.continuation.initialFigures?*s.continuation.initialFigures:s.city.figures;p->combined=s.city;p->chained=s.continuation.chained;
+        if(p->combined.process.diplomacyShortRoutes&&diplomacyRoutes&&*p->combined.process.diplomacyShortRoutes!=*diplomacyRoutes){error="campaign_diplomacy_routes_changed";return false;}
+        p->combined.process.diplomacyShortRoutes=diplomacyRoutes;
         if(campaignReligion&&legacyReligionSource&&p->combined.buildingContext&&p->combined.buildingContext->religion)
             originalCampaignRepairLegacyReligion(*p->combined.buildingContext->religion,*legacyReligionSource,*campaignReligion);
         if(p->combined.buildingContext&&p->combined.buildingContext->resourceGrowth&&
@@ -833,6 +837,7 @@ bool AppMapSurface::prepareCampaignOpening(const OriginalMapSource& source,unsig
         }
         auto city=originalCampaignColdCombined(*start,*mission,difficulty,*candidate.savedBuildings_,error_);
         if(!city)return false;
+        city->process.diplomacyShortRoutes=originalCampaignShortDiplomacyRoutes(*mission);
         if(!city->buildingContext||city->figures.buildingEmployment.empty()||!city->scenarioMessages){error_="campaign_city_services";return false;}
         const auto notifications=AppCityNotifications::fromSaved(*city->scenarioMessages);
         if(!notifications){error_="campaign_notifications";return false;}
@@ -2341,6 +2346,7 @@ bool AppMapSurface::startNextCampaignCity(uint32_t missionClock,bool allowHypoth
         if(!candidate.selectSavedBuildings(fresh->terrain,fresh->buildings,&fresh->ground,0,&*profile)||!candidate.savedBuildings_)return fail("campaign_scene");
         auto combined=originalCampaignFreshCombined(*fresh,*mission,unsigned(difficulty),*candidate.savedBuildings_,city,trade->trade,trade->states,*goals);
         if(!combined||!combined->buildingContext)return fail("campaign_combined_state");combined->buildingContext->empireProduction=trade->production;
+        if(old.loadHypotheses)combined->process.diplomacyShortRoutes=originalCampaignShortDiplomacyRoutes(*mission);
         combined->figures.factionModels=profile->factionModels;combined->figures.empireTraders=profile->empireTraders;
         const auto notices=AppCityNotifications::fromSaved(*combined->scenarioMessages);if(!notices)return fail("campaign_notifications");
         std::string identityError;const auto identities=OriginalKernelIdentities::loaded(combined->figures.figures,identityError);if(!identities)return fail("campaign_identities");

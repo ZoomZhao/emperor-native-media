@@ -1863,6 +1863,32 @@ void authored(){
              "monthly unblock completes the event, preserves other target flags and emits OK");
         originalBuildingMonthlyEventCounters(c,&messages);
         need(c.notificationEffects.size()==notices+1,"completed status does not emit a second notice");}
+    {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*eventContext;c.trade.emplace();
+        c.monthlyRolloverHypotheses=true;c.statistics->currentFaction=0;c.labor->difficulty=2;
+        auto& partner=c.trade->partners[5];partner.alive=1;partner.enabled=1;partner.kind=2;partner.faction=5;
+        auto& relation=partner.relations[0];relation.state=1;relation.previousState=1;relation.value=50;
+        c.trade->partners[0].relations[5].previousState=1;
+        OriginalBuildingScenarioMessages m;m.count=1;auto& r=m.records[0];r[2]=40;r[46]=1;r[60]=5;r[96]=1;
+        need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::None&&(r[40]&4)&&
+             relation.previousState==1&&m.notificationPending,"trade reply at relation 50 is refused and event completes");
+        r[40]=0;r[46]=1;relation.value=51;m.notificationPending=false;
+        need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::None&&relation.previousState==0&&
+             c.trade->partners[0].relations[5].previousState==0&&partner.relationship==0&&m.notificationPending,
+             "trade reply above 50 opens both relations and emits its notice");
+        r[40]=0;r[46]=1;relation.value=5;relation.tribute=41;
+        need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::MonthlyCity&&r[46]==1&&!(r[40]&4),
+             "unbound low-relation random reply remains atomic");}
+    {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*eventContext;
+     c.trade.emplace();c.statistics->currentFaction=0;c.labor->difficulty=2;
+     auto& p=c.trade->partners[10];p.alive=1;p.enabled=1;p.kind=2;p.faction=10;p.relationTimers.resize(22);
+     auto& rel=p.relations[0];rel.state=1;rel.value=50;rel.previousState=1;c.trade->partners[0].relations[10].previousState=1;
+     OriginalBuildingScenarioMessages m;m.count=2;auto& gift=m.records[0];gift[2]=1;gift[4]=10;gift[12]=8;gift[46]=1;gift[48]=3;gift[60]=10;gift[96]=10;
+     auto& trade=m.records[1];trade[2]=40;trade[46]=1;trade[60]=10;trade[96]=1;
+     need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::None&&rel.value==52&&
+          p.relationTimers[0][1][10]==12&&rel.previousState==0&&(gift[40]&4)&&(trade[40]&4),
+          "an 800-wood gift changes the later same-month trade decision in event order");
+     need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::None&&rel.value==52,
+          "completed wood gift and trade reply do not repeat");}
     {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;events.trade.emplace();
         events.trade->partners[3].enabled=1;OriginalBuildingScenarioMessages messages;messages.count=4;
         auto& request=messages.records[0];request[2]=1;request[4]=25;request[28]=3;request[46]=2;request[48]=1;request[50]=1;

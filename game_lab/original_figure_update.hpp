@@ -138,6 +138,7 @@ struct OriginalFigureFirstUpdate {
     OriginalFigureUpdateStatus status=OriginalFigureUpdateStatus::UnsupportedType;
     uint32_t updaterVA=0;
     std::optional<OriginalFigure> state;
+    std::optional<OriginalFigure> diplomacyDeparture; // transient 4891C6 callback, before pool removal
     std::optional<OriginalFigureSavedServices> services;
     std::map<size_t,OriginalFigure> linkedWrites;
     std::optional<std::vector<uint16_t>> cellHeads;
@@ -5394,7 +5395,8 @@ inline OriginalFigureFirstUpdate originalTradeEmissaryFirstUpdate(const Original
         if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
         const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
-        if(f.direction==8)return out; // 494D20 event creation remains unbound.
+        if(f.direction==8){if((f.linkedBuilding!=4&&f.linkedBuilding!=1)||f.emissaryPayload[0]>=22)return out;
+            out.diplomacyDeparture=f;f.alive=2;}
         if(f.direction==9||f.direction==10)f.alive=2;
     }
     if(!originalFigureWriteWalkingImage(f,0x4c17,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
@@ -5517,8 +5519,8 @@ struct OriginalFigureOrderedPass {
 // releases the route, unlinks and clears target references, then+E8=4C72B0
 // resets represented fields. The inline17C state and priorProgress190 survive.
 inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=80&&f.type!=82)||f.alive!=2||
-        (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant))||f.updateOwner||(f.linkedBuilding&&f.type!=76)||
+    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=80&&f.type!=82)||f.alive!=2||
+        (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant)&&!(f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary))||f.updateOwner||(f.linkedBuilding&&f.type!=76&&f.type!=44)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
     if(f.type==10){ // 4D6010 has already cleared the camp link and count.
         const bool returned=(f.subtype==100&&f.action==11) ||
@@ -5626,6 +5628,10 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
     }else if(f.type==39||f.type==29){ //4C8D4C..4C8E08: primary first, then embedded+6C.
         if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end()||owner->second.type!=(f.type==39?0x7c:0x7f))return false;
+        if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
+        else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
+    }else if(f.type==44){ // 488BF0 -> 4C8B70: clear matching primary/auxiliary owner links.
+        if(!context.buildings)return false;auto owner=context.buildings->find(size_t(f.owner));if(owner==context.buildings->end())return false;
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
         else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
     }else if(f.type==45||f.type==47){ //4C8CA9..4C8D42:station pointer then serialized empire active/three figure slots.

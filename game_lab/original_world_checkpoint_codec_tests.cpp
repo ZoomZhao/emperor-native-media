@@ -4,6 +4,12 @@
 using namespace game_lab;using namespace game_lab::world_test;
 namespace {
 void representedCases(){
+ {using namespace original_world_codec_detail;OriginalCombinedProcessInputs old;
+  Writer w;w.v2=true;w.value(old);Reader r(w.bytes);r.v2=true;decltype(old) loaded;r.value(loaded);
+  need(!loaded.diplomacyShortRoutes,"old process leaves diplomatic routes unknown");
+  loaded.diplomacyShortRoutes.emplace().at(5)=3;Writer nw;nw.v2=true;nw.value(loaded);
+  Reader nr(nw.bytes);nr.v2=true;decltype(old) restored;nr.value(restored);
+  need(restored.diplomacyShortRoutes&&restored.diplomacyShortRoutes->at(5)==3,"bound diplomatic routes survive checkpoint");}
  {using namespace original_world_codec_detail;OriginalBuildingUpdateContext::Accounting old;
   Writer w;w.v2=true;w.value(old);Reader r(w.bytes);r.v2=true;decltype(old) restored;r.value(restored);
   need(!restored.diplomaticFeeRaised,"legacy account preserves unknown diplomatic fee state");

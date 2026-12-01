@@ -11,6 +11,26 @@ struct OriginalCampaignTrade {
     std::array<bool,36> production{};
 };
 
+// 494D20 -> 483410 -> 483450. For these short routes even the largest
+// DATA1024 multiplier (9.0) yields less than three after division by 900;
+// 494E04 therefore selects three regardless of the unavailable mode index.
+// HYPOTHESIS(campaign-diplomacy-route-carry): normal campaign transitions keep
+// the authored route geometry; strict callers withhold this projection.
+inline std::optional<std::array<uint8_t,22>> originalCampaignShortDiplomacyRoutes(const OriginalCampaignMission& mission){
+    constexpr size_t routeBytes=0x144,routeCount=232,routeTail=routeCount*routeBytes+0x90+4;
+    const auto& data=mission.empirePayload;if(mission.faction>=22||data.size()<routeTail+0x2260+4)return std::nullopt;
+    const size_t marker=data.size()-routeTail-0x2260-4;if(detail::u32(data.data()+marker)!=0x818)return std::nullopt;
+    const auto* routes=data.data()+marker+4+0x2260;std::array<uint8_t,22> result{};std::array<bool,22> found{};
+    for(size_t n=1;n<routeCount;++n){const auto* r=routes+n*routeBytes;if(r[0x141]<=1||!r[0x142])continue;
+        const int a=detail::i16(r+0x13c),b=detail::i16(r+0x13e);
+        const int target=a==mission.faction?b:b==mission.faction?a:-1;
+        if(target<0||target>=22||found[size_t(target)])continue;found[size_t(target)]=true;
+        const int32_t length=originalBuildingI32(detail::u32(r+0x134));
+        if(length>=0&&int64_t(r[0])*length*9<2700)result[size_t(target)]=3;
+    }
+    return result;
+}
+
 // HYPOTHESIS(campaign-trade-carry): ordinary local missions retain the outgoing
 // live Grid15 records and use the unchanged authored places and route geometry.
 // A changed place/route topology or an active diplomacy callback needs its own binding.

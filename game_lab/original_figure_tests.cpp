@@ -4089,6 +4089,24 @@ void stoneMasonLifecycleTest(){
     }
 }
 void authored(){
+    {auto city=std::make_unique<OriginalCombinedState>();city->process.partnerEventHypotheses=true;
+     city->process.diplomacyShortRoutes.emplace().at(5)=3;city->scenarioMessages.emplace();
+     city->buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& c=*city->buildingContext;
+     c.trade.emplace();c.statistics.emplace();c.statistics->currentFaction=0;c.month=9;c.elapsedYears=-213;c.scenarioStartYears=-221;
+     auto& p=c.trade->partners[5];p.alive=1;p.enabled=1;p.kind=2;p.faction=5;
+     OriginalFigure f;f.type=44;f.faction=0;f.linkedBuilding=4;f.emissaryPayload[0]=5;
+     auto strict=*city;strict.process.partnerEventHypotheses=false;
+     need(!originalCombinedDiplomacyDeparture(strict,f)&&strict.scenarioMessages->count==0,"strict outgoing event preserves the event table");
+     need(originalCombinedDiplomacyDeparture(*city,f)&&city->scenarioMessages->count==1,"outgoing trade creates one event");
+     const auto& r=city->scenarioMessages->records[0];
+     need(r[2]==40&&r[3]==9&&detail::i16(r.data()+20)==8&&detail::i16(r.data()+46)==2&&
+          detail::i16(r.data()+58)==0&&detail::i16(r.data()+60)==5&&r[96]==1,
+          "trade departure preserves sender, destination and immediate travel countdown");
+     p.relationTimers.resize(22);f.linkedBuilding=1;f.variant=10;f.emissaryPayload[1]=800;
+     need(originalCombinedDiplomacyDeparture(*city,f)&&city->scenarioMessages->count==2,"wood gift creates a second outgoing event");
+     const auto& g=city->scenarioMessages->records[1];
+     need(g[2]==1&&g[96]==10&&detail::i16(g.data()+4)==10&&detail::i16(g.data()+12)==8&&
+          detail::i16(g.data()+46)==2&&detail::i16(g.data()+48)==3,"wood gift keeps its real quantity and travel countdown");}
     {SG3Archive group;group.version=214;group.numImages=512;group.sprites.resize(512);group.imageIndex.fill(1);group.bitmaps.emplace_back();
         group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;
         const std::map<uint32_t,const SG3Archive*> archives{{40,&group}};

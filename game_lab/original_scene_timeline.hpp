@@ -54,6 +54,7 @@ struct OriginalCombinedProcessInputs {
     std::optional<bool> monthlyRolloverHypotheses;
     std::optional<bool> savedFlameAnimationFromCell; //process-only flame+16C; strict loads withhold
     std::optional<bool> savedRuinRoadIdentity; //saved ruin owner probe; strict loads withhold
+    std::optional<std::array<uint8_t,22>> diplomacyShortRoutes; // PAK-bound minimum travel; zero means unknown.
 };
 struct OriginalCombinedBuilding {
     OriginalBuildingUpdateState state;
@@ -3706,6 +3707,42 @@ inline bool originalFigureSortDrawCell(OriginalFigureUpdateContext& context,uint
     for(size_t n=0;n<order.size();++n)context.figures.at(order[n].second).next=n+1<order.size()?uint16_t(order[n+1].second):0;
     return true;
 }
+// 4891C6 -> 494D20 and 489134 -> 494920 install outgoing events.
+// HYPOTHESIS(trade-departure-after-pool): these bounded initial event calls
+// do not affect later figures in the same pass. Strict mode withholds them.
+inline bool originalCombinedDiplomacyDeparture(OriginalCombinedState& city,const OriginalFigure& envoy){
+    if(city.process.partnerEventHypotheses!=true||!city.process.diplomacyShortRoutes||!city.scenarioMessages||
+       !city.buildingContext||!city.buildingContext->trade||!city.buildingContext->statistics||
+       !city.buildingContext->month||!city.buildingContext->elapsedYears||!city.buildingContext->scenarioStartYears)return false;
+    auto& c=*city.buildingContext;auto& messages=*city.scenarioMessages;const int current=c.statistics->currentFaction;
+    const unsigned target=envoy.emissaryPayload[0];if(current<0||current>=22||target>=22||target==unsigned(current)||
+       envoy.faction!=current||(envoy.linkedBuilding!=4&&envoy.linkedBuilding!=1)||city.process.diplomacyShortRoutes->at(target)!=3||
+       messages.count>=140||messages.count>=messages.records.size())return false;
+    const auto& partner=c.trade->partners[target];if(!partner.alive||!partner.enabled||(partner.blocked&4)||partner.kind==6||partner.faction!=target)return false;
+    const bool gift=envoy.linkedBuilding==1;const unsigned resource=uint16_t(envoy.variant),amount=envoy.emissaryPayload[1];
+    if(gift&&(resource!=10||(amount!=400&&amount!=800&&amount!=1600)||partner.relationTimers.size()!=22||
+        partner.relationTimers[size_t(current)][1][resource]<0||partner.relationTimers[size_t(current)][1][resource]>=40))return false;
+    // 491E70 reuses a completed record first; that allocator branch remains
+    // strict until its full eligibility checks are represented.
+    for(unsigned n=0;n<messages.count;++n){const auto& r=messages.records[n];
+        if((detail::u32(r.data()+40)&0x104)==0x104&&!r[50])return false;}
+    const int year=originalBuildingSub32(*c.elapsedYears,*c.scenarioStartYears);
+    auto& r=messages.records[messages.count];const auto word=[&](size_t at,int v){const uint16_t x=uint16_t(v);r[at]=uint8_t(x);r[at+1]=uint8_t(x>>8);};
+    const auto fixed=[&](size_t at,int v){word(at+2,v);word(at+4,-1);word(at+6,-1);};
+    word(0,int(messages.count));r[2]=gift?1:40;r[3]=uint8_t(*c.month);fixed(4,gift?int(resource):1);
+    word(14,-1);word(16,5);word(18,10);word(20,year);fixed(20,year);
+    if(gift){word(4,int(resource));word(12,int(amount/100));fixed(12,int(amount/100));word(28,target);fixed(28,target);}
+    else {word(30,-1);word(32,1);word(34,8);}
+    word(36,-1);word(38,-1);
+    for(unsigned n=0;n<4;++n)r[40+n]=uint8_t(0x100u>>(8*n));
+    word(44,2);word(46,2);word(48,gift?3:0);r[50]=r[51]=0;word(52,-1);r[54]=0;word(56,-1);
+    for(unsigned at:{58u,60u,62u,64u,66u,68u,70u,74u,76u})word(at,0);
+    word(58,current);word(60,target);word(78,5);word(80,-1);word(82,-1);word(84,-1);
+    fixed(88,0);r[96]=gift?10:1;word(114,target);r[116]=0;r[120]=255;r[121]=0;
+    for(unsigned at:{124u,128u,136u,140u,144u})for(unsigned n=0;n<4;++n)
+        r[at+n]=(at==128||at==136||at==140)?255:0;
+    r[132]=r[133]=0;std::fill(r.begin()+148,r.begin()+258,0);++messages.count;return true;
+}
 inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdateContext& initial,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalBuildingScene& scene,const SG3Archive& general,
     const OriginalBuildingEmployment* employment,uint32_t previousAdmission,OriginalAnimationClock animationClock,
@@ -3888,6 +3925,9 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 if(city&&out.lastPass.firstBlockedSlot){const auto& blocked=context.figures.at(out.lastPass.firstBlockedSlot);
                     out.refusal+="_slot_"+std::to_string(blocked.slot)+"_type_"+std::to_string(blocked.type)+"_action_"+std::to_string(blocked.action);}
                 return out;}
+            if(city)for(const auto& entry:out.lastPass.figures)if(entry.second.diplomacyDeparture&&
+                !originalCombinedDiplomacyDeparture(*city,*entry.second.diplomacyDeparture)){
+                out.refusal="diplomacy_departure_event_inputs";out.refusedUpdate=out.updates+1;return out;}
             for(const auto& e:context.figures){const auto& before=e.second;const auto& after=out.lastPass.context->figures.at(e.first);
                 if(before.type==76&&before.alive==1&&before.action!=10&&after.action==10)++out.preyDeaths;
                 if(before.type==40&&before.action==9&&after.type==40&&after.action==8&&before.target>0){
