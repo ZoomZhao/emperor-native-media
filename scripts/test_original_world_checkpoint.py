@@ -26,7 +26,7 @@ UNCOVERED = {
     'OriginalFigureBuildingLink::CropDelivery': 'progress monthly harvestYield',
     'OriginalBuildingFormation': 'animalCenter',
     'OriginalBuildingUpdateContext::DisasterServices': 'fireNotices fireNoticeCooldown destroyedSlotUnreservedHypothesis',
-    'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork quarryRedraws palaceWork',
+    'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork resourceRedraws palaceWork',
     'OriginalFigureBuildingLink': (
         'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction canalCampWorkers quarryCartCount nextBuilding'),
     'OriginalFigureStoragePolicy': 'tradeCursor',
@@ -35,7 +35,7 @@ UNCOVERED = {
         'traderScenarioNetworkMode harvestProductionDelta house6RoadVirtualHypothesis '
         'flameSpeed3EligibleHypothesis animalRegistry traderExportLimitHypothesis '
         'stationPartialReturnHypothesis stallParents marketClockReads marketClockCursor '
-        'marketClockSample routeTerrainClasses quarryRoadDistance quarryExtractions stoneArrivalDestinationHypothesis canalWaitingParts canalAssignedJobs canalJobRoads canalCompletionRoots canalWorkPhase canalTravelJobs canalActiveJobs animalRegion '
+        'marketClockSample routeTerrainClasses quarryRoadDistance quarryExtractions treeExtractions stoneArrivalDestinationHypothesis canalWaitingParts canalAssignedJobs canalJobRoads canalCompletionRoots canalWorkPhase canalTravelJobs canalActiveJobs animalRegion '
         'effectViewportCenter effectViewportRequired inspectorFireRegistry inspectorFireFields'),
     'OriginalBuildingUpdateInputs': 'serialLowWord sentimentFoodDelay sentimentBuildingWeight',
     # Accounting::Buckets is a single omitted optional containing all of these
@@ -64,11 +64,11 @@ UNCOVERED = {
 }
 
 # App world v2 appends every UNCOVERED field except these. Callbacks are host
-# process state; the two pass scratch pointers are reset when a pass commits,
+# process state; the pass scratch pointers are reset when a pass commits,
 # and v2 refuses a world in which they are still set.
 V2_TRANSIENT = {
     'OriginalBuildingUpdateContext': ['farmerClockSample'],
-    'OriginalFigureUpdateContext': ['marketClockSample', 'harvestProductionDelta', 'quarryExtractions'],
+    'OriginalFigureUpdateContext': ['marketClockSample', 'harvestProductionDelta', 'quarryExtractions', 'treeExtractions'],
 }
 V2_APP_FIELDS = ['world', 'sourceKind', 'loadHypotheses', 'campaign', 'victoryProceeded', 'opening', 'construction', 'pendingFireNotices']
 

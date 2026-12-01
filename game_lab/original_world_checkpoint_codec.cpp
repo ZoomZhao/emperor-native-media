@@ -90,7 +90,7 @@ template<class V>void section(V& v,unsigned id,OriginalWorldSnapshot& s,Original
         bool extended=bool(s.city.palaceWork);
         if constexpr(std::is_same_v<V,Reader>){extended=v.raw(2)!=4;v.pos-=2;}
         if(extended)worldExtra(v,s.city);
-        else {v.record(4);v.field(1,s.city.canalWork);v.field(2,s.city.quarryRedraws);
+        else {v.record(4);v.field(1,s.city.canalWork);v.field(2,s.city.resourceRedraws);
               v.field(3,s.city.activeGoals);v.field(4,s.city.goalCompletionObserved);}
     }
     break;}
@@ -175,7 +175,7 @@ inline std::string originalAppWorldIssue(const OriginalAppWorld& a){
  if(a.campaign&&(a.campaign->currentMission>=10||!originalWorldRelative(a.campaign->relativePath)||a.campaign->relativePath.rfind("Campaigns/",0)||std::filesystem::path(a.campaign->relativePath).extension()!=".pak"))return "world_app_campaign_identity";
  if(a.victoryProceeded&&(!a.campaign||!s.city.goalCompletionObserved))return "world_app_victory_unobserved";
  if(a.loadHypotheses&&s.policy.experimental)return "world_app_policy";
- const auto pending=[](const OriginalFigureUpdateContext& f){return f.harvestProductionDelta||f.quarryExtractions;};
+ const auto pending=[](const OriginalFigureUpdateContext& f){return f.harvestProductionDelta||f.quarryExtractions||f.treeExtractions;};
  if(pending(s.city.figures)||(s.continuation.initialFigures&&pending(*s.continuation.initialFigures)))return "world_app_uncommitted_pass";
  if(s.continuation.initialFigures){
     original_world_codec_detail::Writer initial,active;initial.v2=active.v2=true;

@@ -5021,9 +5021,10 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                         if(result.goods)context->goods=result.goods;
                         context->harvestProductionDelta=result.harvestProductionDelta;
                         context->quarryExtractions=result.quarryExtractions;
-                        context->treeExtractions=result.treeExtractions;
-                        if(context->treeExtractions&&context->quarryRoadDistance.size()==51984)
-                            for(size_t cell:*context->treeExtractions)if(cell<51984)context->quarryRoadDistance[cell]=0;
+                        if(result.treeExtractions&&result.treeExtractions!=context->treeExtractions){
+                            context->treeExtractions=result.treeExtractions;
+                            for(size_t cell:*result.treeExtractions)context->quarryRoadDistance.at(cell)=0;
+                        }
                         if(context->quarryExtractions&&context->cropBase&&context->quarryRoadDistance.size()==51984)
                             for(const auto& [x,y]:*context->quarryExtractions){const int64_t cell=int64_t(*context->cropBase)+x+228LL*y;
                                 if(cell>=0&&cell<51984)context->quarryRoadDistance[size_t(cell)]=100;}

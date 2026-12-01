@@ -155,10 +155,14 @@ int main(){try{
  campaign.world.city.activeGoals=std::vector<OriginalScenarioGoal>{{OriginalScenarioGoal::Kind::TradingPartners,0,4,2}};
  campaign.world.city.goalCompletionObserved=true;campaign.victoryProceeded=true;
  campaign.world.city.canalWork.emplace().plannedParts=33;
+ campaign.world.city.resourceRedraws=3;
+ campaign.world.city.figures.treeExtractions=std::make_shared<std::vector<size_t>>(1,500);
+ need(!encodeOriginalAppWorld(campaign,error)&&error=="world_app_uncommitted_pass","pending tree redraw cannot enter a checkpoint");
+ campaign.world.city.figures.treeExtractions.reset();
  auto appBytes=encodeOriginalAppWorld(campaign,error);need(bool(appBytes),error.c_str());
  auto app=decodeOriginalAppWorld(*appBytes,error);need(bool(app),error.c_str());
  need(app->victoryProceeded&&app->world.city.goalCompletionObserved&&app->world.city.activeGoals&&
-      app->world.city.activeGoals->at(0).current==2&&app->world.city.canalWork->plannedParts==33,
+      app->world.city.activeGoals->at(0).current==2&&app->world.city.canalWork->plannedParts==33&&app->world.city.resourceRedraws==3,
       "campaign continuation retains live goal progress and the canal manager");
  need(!decodeOriginalWorldCheckpoint(*appBytes,error)&&!decodeOriginalAppWorld(*encoded,error),"versions retain distinct headers");
  campaign.loadHypotheses=true;campaign.world.city.process.managerGate8=1;

@@ -248,8 +248,7 @@ struct OriginalCombinedState {
     std::vector<OriginalPostFigureRegistryObject> postFigureRegistry;
     std::optional<OriginalPostFigurePassResult> postFigureResult;
     std::optional<OriginalCanalWork> canalWork;
-    unsigned quarryRedraws=0; // process-only 4B3A00 scene publication marker.
-    unsigned treeRedraws=0; // 4BC6A0 figure-phase image publication marker.
+    unsigned resourceRedraws=0; // Figure-phase quarry and tree edits published to the scene.
     std::optional<std::vector<uint32_t>> rebuiltMovementTerrain; //53D630 before41F400,never snapshot-restored flags
     std::optional<std::array<OriginalBuildingAnnualOffer,22>> annualOffers;
     std::optional<OriginalBuildingScenarioMessages> scenarioMessages;
@@ -826,7 +825,7 @@ inline bool originalCombinedQuarryRedraw(OriginalCombinedState& city,const Origi
         if(!next)return false;surface=*next;}
     growth.surface=std::move(surface);
     if(c.irrigation){c.irrigation->image=growth.surface.image;c.irrigation->subTile=growth.surface.subTile;}
-    city.quarryRedraws+=unsigned(after.quarryExtractions->size());return true;
+    city.resourceRedraws+=unsigned(after.quarryExtractions->size());return true;
 }
 // 4D38C7 clears the growth byte before 4BC6A0 redraws the same tree.
 inline bool originalCombinedTreeRedraw(OriginalCombinedState& city,const OriginalFigureUpdateContext& after){
@@ -847,7 +846,7 @@ inline bool originalCombinedTreeRedraw(OriginalCombinedState& city,const Origina
         if(irrigation){if(irrigation->image.size()!=51984)return false;irrigation->image[cell]=s.image[cell];}
     }
     g.surface=std::move(s);c.irrigation=std::move(irrigation);
-    city.treeRedraws+=unsigned(after.treeExtractions->size());return true;
+    city.resourceRedraws+=unsigned(after.treeExtractions->size());return true;
 }
 //4AC78F -> 4EB850 rebuilds monthly incoming reservations from active figures.
 // HYPOTHESIS(monthly-kiln-reservations): type 43 uses only the main-input
@@ -3068,7 +3067,7 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
             next.buildingOccupancy.assign(51984,0);for(size_t cell=0;cell<51984;++cell)next.buildingOccupancy[cell]=timeline.context->buildingOwners.at(cell)!=0;}
         if(c.resourceGrowth&&(c.resourceGrowth->calls||c.desirabilityCalls)){const auto& s=c.resourceGrowth->surface;
             if(s.image.size()!=51984||s.subTile.size()!=51984)return false;next.surface.image=s.image;next.surface.subTile=s.subTile;}
-        if((timeline.combinedState->canalWork && timeline.combinedState->canalWork->redraws)||timeline.combinedState->quarryRedraws||timeline.combinedState->treeRedraws){
+        if((timeline.combinedState->canalWork && timeline.combinedState->canalWork->redraws)||timeline.combinedState->resourceRedraws){
             if(!c.resourceGrowth)return false;
             const auto& s=c.resourceGrowth->surface;
             if(s.image.size()!=51984 || s.draw.size()!=51984 || s.subTile.size()!=51984)return false;

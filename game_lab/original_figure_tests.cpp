@@ -2014,11 +2014,11 @@ void combinedAuthored(){
         for(int dy=-5;dy<=5;++dy)for(int dx=-5;dx<=5;++dx)s.terrain[size_t(int64_t(center)+228*dy+dx)]=0x20000;
         OriginalFigureUpdateContext after;after.activeSide=84;after.quarryExtractions=std::make_shared<std::vector<std::pair<int16_t,int16_t>>>();
         after.quarryExtractions->emplace_back(40,40);
-        need(!originalCombinedQuarryRedraw(*world,after)&&s.roadDistance[center]==255&&world->quarryRedraws==0,
+        need(!originalCombinedQuarryRedraw(*world,after)&&s.roadDistance[center]==255&&world->resourceRedraws==0,
              "unbound quarry art refuses before publishing the scene");
         growth.imageBases={{0x603,1000},{0x622,2000},{0x626,3000},{0x628,4000}};
         need(originalCombinedQuarryRedraw(*world,after)&&growth.surface.roadDistance[center]==100&&
-             growth.surface.image[center]==3037&&growth.surface.draw[center]==0x52&&world->quarryRedraws==1,
+             growth.surface.image[center]==3037&&growth.surface.draw[center]==0x52&&world->resourceRedraws==1,
              "quarry extraction publishes its selected ground cells into the city scene");
         growth.owners.assign(n,0);growth.surface.terrain[center]=1;growth.surface.randomByte[center]=5;
         after.treeExtractions=std::make_shared<std::vector<size_t>>(1,center);
@@ -2027,7 +2027,7 @@ void combinedAuthored(){
              "missing tree art rolls back the depletion");
         growth.imageBases[0x627]=5000;
         need(originalCombinedTreeRedraw(*world,after)&&growth.surface.roadDistance[center]==0&&
-             growth.surface.image[center]==5005&&world->treeRedraws==1,"tree extraction publishes growth and immature art");}
+             growth.surface.image[center]==5005&&world->resourceRedraws==2,"tree extraction publishes growth and immature art");}
     auto noIndustry=carts;noIndustry.services->directions.assign(500000,0);noIndustry.goods=normal.goods;noIndustry.crops.emplace();noIndustry.roadNetworks.assign(51984,1);
     noIndustry.passability.emplace();noIndustry.passability->fullMovementMasks=true;noIndustry.passability->cells.assign(51984,4);
     OriginalFigureBuildingLink storage;storage.type=54;storage.alive=storage.roadAccess=1;storage.roadDistance=1;storage.workers=1;
