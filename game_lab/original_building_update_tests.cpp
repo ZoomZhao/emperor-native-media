@@ -1,4 +1,5 @@
 #include "original_building_update.hpp"
+#include "original_player_building.hpp"
 #include "original_goal_walk.hpp"
 #include "original_save.hpp"
 #include "original_pak.hpp"
@@ -231,6 +232,23 @@ __attribute__((noinline)) void singleCropCarrierTest(const OriginalBuildingUpdat
          "silkworm shed dispatches stored raw silk as resource 12");
 }
 void authored(){
+    {auto state=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& c=*state;
+        c.empireProduction=std::array<bool,36>{};c.trade.emplace();c.stationNetworkMode=0;
+        need(originalPlayerAcademyInput(c)==10,"academy selects timber when no paper is produced or advertised");
+        c.statistics.emplace();c.statistics->currentFaction=2;c.stationNetworkMode=0;
+        auto& own=c.trade->partners[2];own.kind=0;own.faction=2;own.access.production[0]=27;
+        c.empireProduction->at(27)=true;own.access.placeVisible=1;c.academyPaperEnabled=0;
+        need(originalPlayerAcademyInput(c)==10,"own paper production obeys the scenario paper flag");
+        c.academyPaperEnabled=1;
+        need(originalPlayerAcademyInput(c)==27,"visible local paper production with scenario permission selects paper");
+        own.access.placeVisible=0;auto& foreign=c.trade->partners[3];foreign.kind=2;foreign.faction=3;foreign.enabled=1;
+        foreign.sells[0]=27;foreign.access.placeVisible=1;c.academyPaperEnabled=0;
+        need(originalPlayerAcademyInput(c)==27,"visible enabled external paper seller selects paper independently of the local flag");
+        foreign.blocked=4;need(originalPlayerAcademyInput(c)==10,"blocked external seller does not supply paper");
+        foreign.blocked=0;foreign.access.placeVisible=0;need(originalPlayerAcademyInput(c)==10,"hidden seller is excluded");
+        foreign.access.placeVisible.reset();need(!originalPlayerAcademyInput(c),"unknown seller visibility is not guessed");
+        foreign.access.placeVisible=1;c.stationNetworkMode=1;need(!originalPlayerAcademyInput(c),"unbound network-mode paper query is refused");}
+
     { // Saved trade fields use independent Grid15 and child5 wire requests.
         using namespace emperor::file_io::research;std::vector<uint8_t> bytes;
         const auto word=[&](uint16_t v){bytes.push_back(uint8_t(v));bytes.push_back(uint8_t(v>>8));};
@@ -260,7 +278,7 @@ void authored(){
              c.trade->partners[2].relations[1].price[7]==0x1234&&c.trade->partners[2].relations[1].previousPrice[7]==-3,
              "Empire Grid15 and child5 retain used quota and signed resource prices");
         auto& target=c.trade->partners[2];auto& source=c.trade->partners[3];
-        need(target.access.buy[28]&&target.access.sell[8]&&target.access.sourceGrid==3&&source.access.production[28]==17,
+        need(target.access.buy[28]&&target.access.sell[8]&&target.access.sourceGrid==3&&source.access.production[28]==17&&source.access.placeVisible==1,
              "Grid15 preserves both permission tables and resolves the place to its resource grid");
         target.faction=1;target.enabled=1;source.buys[0]=28;source.sells[0]=14;
         target.access.sell[35]=9;target.access.buy[0]=7;
@@ -897,9 +915,9 @@ void authored(){
     need(originalBuildingStorageStep(storage)==OriginalBuildingUpdateBlocker::None&&storage.goods->warehouse[1]==300&&storage.goods->warehouse[2]==200&&storage.goods->warehouse[30]==90&&storage.goods->warehouse[35]==77&&storage.buildingInputs->at(8).available==2,"storage resets29 counters and preserves high resources while using availability status2");
     need(originalBuildingFoodStep(storage)==OriginalBuildingUpdateBlocker::None&&storage.cityDerived->food==550&&storage.buildingInputs->at(8).available==1&&storage.foodCalls==1,"food rescan overwrites Mill availability with adjacent-road bool and adds house plus nine foods");
     auto savedInputs=population;savedInputs.resize(14000);const auto saved32=[&](size_t at,uint32_t v){for(unsigned k=0;k<4;++k)savedInputs.at(at+k)=uint8_t(v>>(8*k));};
-    saved32(anchor-180,1234);saved32(9770,71);saved32(9774,0xfffffffd);savedInputs[anchor-28+2]=0x34;savedInputs[anchor-28+3]=0x12;savedInputs[anchor-28+632]=2;savedInputs[anchor+1433]=1;saved32(anchor+1452,2);
+    saved32(anchor-180,1234);saved32(9770,71);saved32(9774,0xfffffffd);savedInputs[anchor-28+2]=0x34;savedInputs[anchor-28+3]=0x12;savedInputs[anchor-28+632]=2;savedInputs[anchor-28+905]=0x34;savedInputs[anchor-28+906]=0x12;savedInputs[anchor+1433]=1;saved32(anchor+1452,2);
     auto heap_restoredCity=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& restoredCity=*heap_restoredCity;
-    need(originalBuildingSavedCityContext(savedInputs,anchor,restoredCity)&&restoredCity.elapsedYears==1234&&restoredCity.scenarioStartYears==0x1234&&restoredCity.engineRegion==2,"saved city years and animal region use literal outer and Scenario6 wire offsets");
+    need(originalBuildingSavedCityContext(savedInputs,anchor,restoredCity)&&restoredCity.elapsedYears==1234&&restoredCity.scenarioStartYears==0x1234&&restoredCity.engineRegion==2&&restoredCity.academyPaperEnabled==0x1234,"saved city years and animal region use literal outer and Scenario6 wire offsets");
     need(restoredCity.labor->excessDepartureTotal==71&&restoredCity.labor->lastPopulationDelta==-3,"saved departure total and signed last arrival retain distinct adjacent Population7 words");
     {auto flags=savedInputs;flags[anchor-12287+9984+8]=7;flags[anchor-12287+9994+15]=9;
         auto flagCity=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks));

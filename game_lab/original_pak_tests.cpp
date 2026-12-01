@@ -348,7 +348,7 @@ int main(){try{
   const auto next=originalCampaignTradeStart(m,old,2);
   need(next&&next->production[2]&&next->trade.partners[1].quota[2]==12&&next->trade.partners[1].kind==0&&
        next->trade.partners[0].kind==2&&next->trade.partners[0].sea&&next->trade.partners[0].reserves[0]==12&&
-       next->trade.partners[0].traders[1]==0&&old.partners[0].traders[1]==71,"campaign trade carries the old grid and applies the new mission");
+       next->trade.partners[0].traders[1]==0&&next->trade.partners[0].access.placeVisible==1&&next->trade.partners[2].access.placeVisible==0&&old.partners[0].traders[1]==71,"campaign trade carries the old grid and applies the new mission");
   auto neutral=old;auto& d=neutral.partners[0].relations[1];auto& reverse=neutral.partners[1].relations[0];
   d.state=0;d.previousState=2;d.annualFlag=1;reverse.state=1;reverse.previousState=2;reverse.annualFlag=1;
   const auto reset=originalCampaignTradeStart(m,neutral,2);
@@ -376,7 +376,7 @@ int main(){try{
        c.accounting->wages==30&&c.labor->sentiment==60&&c.cycleTail->healthTarget==80&&c.statistics->currentFaction==3&&
        c.cityEmployment->rows[0].priority==3&&c.cityEmployment->rows[9].priority==0,"fresh population resets old city and applies campaign settings");
   auto bad=*mission;bad.faction=255;need(!originalCampaignBindFreshPopulation(bad,2,c)&&*c.treasury==1234,"invalid population faction publishes no partial reset");
-  Bytes mapScenario(56+1479,0);mapScenario[56]=6;mapScenario[56+632]=2;put(mapScenario,56+704,7);mapScenario[56+794]=11;
+  Bytes mapScenario(56+1479,0);mapScenario[56]=6;mapScenario[56+632]=2;put(mapScenario,56+704,7);mapScenario[56+794]=11;mapScenario[56+905]=9;
   constexpr size_t empireGoal=4+1760+88+88+1320;auto& empire=mission->empirePayload;
   empire.assign(empireGoal+60+2+1479+14+2+150*263+4,0);empire[0]=3;empire[2]=4;
   for(unsigned n=0;n<10;++n)empire[empireGoal+6*n]=1;const size_t empireMission=empireGoal+60;
@@ -385,7 +385,7 @@ int main(){try{
   empire[empireMission+2+1467]=1;const size_t empireMarker=empireMission+2+1479;
   put(empire,empireMarker,0x737);empire[empireMarker+12]=3;empire[empireMarker+14]=2;
   c.religion.emplace();c.religion->worship[0].entries[0].value=42;c.religion->previousRating=7;
-  need(originalCampaignBindMapScenario(mapScenario,*mission,c)&&*c.engineRegion==2&&*c.scenarioFoodOverride==7&&*c.scenarioPartnerConflict==1&&c.roadEndpoints->at(0)==11&&
+  need(originalCampaignBindMapScenario(mapScenario,*mission,c)&&*c.engineRegion==2&&*c.scenarioFoodOverride==7&&c.academyPaperEnabled==9&&*c.scenarioPartnerConflict==1&&c.roadEndpoints->at(0)==11&&
        c.religion->worship[0].enabled&&c.religion->worship[1].enabled&&!c.religion->worship[2].enabled&&c.religion->worship[3].enabled&&
        c.religion->scenarioEnabled[0]==1&&c.religion->worship[0].entries[0].value==42&&c.religion->previousRating==7,
        "map entry uses nested empire religion flags and preserves other religious state");

@@ -748,6 +748,7 @@ struct OriginalBuildingUpdateContext {
                 std::array<uint8_t,36> buy{},sell{}; // Grid15 +80/+116
                 std::array<uint8_t,29> production{};
                 int sourceGrid=-1; // place referenced by Grid15 +42
+                std::optional<uint8_t> placeVisible; // 4812E0: a live, visible Empire place for this faction.
             } access;
             uint8_t reserveCountdown=0,reserveAmount=0;
             std::array<int32_t,5> reserves{}; //3ADC/E0/E4/E8,3AB8
@@ -863,6 +864,7 @@ struct OriginalBuildingUpdateContext {
     //Per-call deltas are finalized after caller-specific constructor writes.
     //The old allocatedFigures FIFO bookkeeping remains cumulative.
     std::vector<OriginalFigure> createdFigureRecords,removedFigureRecords;
+    std::optional<int16_t> academyPaperEnabled; // Scenario6 runtime+390, wire905 (C5CE70).
     OriginalBuildingUpdateContext(OriginalBuildingUpdateScope operation,bool isolated)
         :scope(operation),isolateBuildingWrites(isolated){}
 };
@@ -2062,6 +2064,9 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
             const auto& place=places[size_t(placeID)];
             if(place.alive==1&&place.faction<22)trade->partners[n].access.sourceGrid=place.faction;
         }
+        for(auto& partner:trade->partners)partner.access.placeVisible=0;
+        for(const auto& place:places)if(place.alive==1&&place.visible&&place.faction<22)
+            trade->partners[place.faction].access.placeVisible=1;
         if(afterLoad)for(const auto& place:places){
             if(place.alive==1&&place.visible&&place.faction<22)
                 originalBuildingInitializePlaceAccess(trade->partners[place.faction],city->statistics->currentFaction);
@@ -4012,6 +4017,7 @@ inline bool originalBuildingSavedCityContext(const std::vector<uint8_t>& data,si
     c.scenarioStartYears=detail::i16(data.data()+side-28+2); //52D201 C5CAE0
     c.engineRegion=detail::i16(data.data()+side-28+632); //52D301 C5CD58
     c.scenarioFoodOverride=originalBuildingI32(detail::u32(data.data()+side-28+704));
+    c.academyPaperEnabled=detail::i16(data.data()+side-28+905); // 52D516 bulk runtime+37C, offset14.
     c.scenarioPartnerConflict=data[side-28+1460];
     c.scenarioMonths=originalBuildingI32(detail::u32(data.data()+side-28+1449)); //52D5B4
     c.scenarioMonthCounter=detail::i16(data.data()+side-28+12); //52D242

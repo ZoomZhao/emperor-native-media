@@ -1173,11 +1173,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
                 (existing.state.inputs.alive==1||existing.state.inputs.alive==3)&&existing.state.inputs.model==partner)return false;
         }
         if((type==215||type==219)&&(!c.religion||!c.religion->worship[type==215?1:3].enabled))return false;
-        // HYPOTHESIS(academy-paper-source-conservative): admit only cities with no paper production
-        // or advertised paper sale. 4812E0 cannot then find a paper source.
-        if(type==219){if(!c.empireProduction||!c.trade||c.empireProduction->at(27))return false;
-            for(const auto& partner:c.trade->partners)
-                if(std::find(partner.sells.begin(),partner.sells.end(),27)!=partner.sells.end())return false;}
+        std::optional<int16_t> academyInput;
+        if(type==219){academyInput=originalPlayerAcademyInput(c);if(!academyInput)return false;}
         if(!c.disasters||!c.disasters->freeBuildingSlots||
            !c.disasters->buildingSerial||!c.buildings||!c.buildingInputs||
            !c.terrainRandom||!c.terrainOwners||!c.cropBase||!c.activeSide||!c.buildingModels||!c.buildingModels->count(type)||
@@ -1335,7 +1332,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // HYPOTHESIS(stoneworks-initial-output): the pending quarry in the
         // original Qin save one update after placement has output 20.
         if(type==36)i.output=20;
-        if(type==219)i.model=10; // 5AB8C0: absent paper source selects wood.
+        if(type==219)i.model=*academyInput; // 5AB8C0: selected paper or wood input.
         if(type==38)i.output=10; // 7C06FC+260 = 4F14E0
         // HYPOTHESIS(player-hemp-initial-state): new crop payload and the
         // two farm worker counts start empty; only the field produces resource 19.

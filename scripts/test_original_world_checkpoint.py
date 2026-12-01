@@ -54,7 +54,7 @@ UNCOVERED = {
         'monthlyRolloverHypotheses partnerEventHypotheses landTraderDispatch scenarioPartnerConflict '
         'previousYearProduction sentimentHypotheses sentimentTaxTable scenarioMonthCounter '
         'inactiveHouseRegistryHypothesis farmerClockSample stationNetworkMode harvestFestivalDeity '
-        'harvestYieldHostRounding houseRegistry monumentRegistry monumentDefinitions'),
+        'harvestYieldHostRounding houseRegistry monumentRegistry monumentDefinitions academyPaperEnabled'),
     'OriginalCombinedProcessInputs': (
         'freshFigureHeapZero animalSpawnMissHypothesis singleMillFoodHypothesis '
         'stationCargoDeniedHypothesis stallFoodPickupEmptyHypothesis wellRankedReturn '

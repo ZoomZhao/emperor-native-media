@@ -57,7 +57,7 @@ inline bool originalCampaignBindMapScenario(const std::vector<uint8_t>& map,cons
     const auto empire=originalCampaignEmpireStartupData(mission.empirePayload);if(!empire)return false;
     const auto religion=originalCampaignReligionFlags(empire->scenario);if(!religion)return false;
     if(c.religion)originalCampaignApplyReligionFlags(*c.religion,*religion);
-    const auto* p=map.data()+start;c.engineRegion=detail::i16(p+632);c.scenarioFoodOverride=originalBuildingI32(detail::u32(p+704));
+    const auto* p=map.data()+start;c.engineRegion=detail::i16(p+632);c.scenarioFoodOverride=originalBuildingI32(detail::u32(p+704));c.academyPaperEnabled=detail::i16(p+905);
     c.scenarioPartnerConflict=empire->scenario[1460];std::array<int16_t,4> roads{};
     for(unsigned n=0;n<4;++n)roads[n]=detail::i16(p+794+2*n);c.roadEndpoints=roads;
     return true;

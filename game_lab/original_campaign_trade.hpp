@@ -84,7 +84,7 @@ inline std::optional<OriginalCampaignTrade> originalCampaignTradeStart(
     const long double factor=std::sqrt(std::min(30.L,elapsed/12.L+0.5L))*factors[difficulty];
     trade.counters.fill(0);
     for(unsigned n=0;n<22;++n){
-        auto& p=trade.partners[n];
+        auto& p=trade.partners[n];p.access.placeVisible=uint8_t(active[n]);
         if(n==current)p.kind=0;
         else if(!p.kind)p.kind=2; // 43ABA8..43ABD9
         p.relationship=p.relations[current].previousState;

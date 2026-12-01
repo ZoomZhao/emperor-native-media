@@ -3,6 +3,32 @@
 #include "original_building_update.hpp"
 
 namespace game_lab {
+// 5AB8C0 -> 4812E0(27). In ordinary local mode, visible live
+// places map to faction grids; active external sellers win immediately.
+// HYPOTHESIS(academy-place-visibility-static): loaded place visibility is
+// retained until the currently unbound place-reveal events are represented.
+inline std::optional<int16_t> originalPlayerAcademyInput(const OriginalBuildingUpdateContext& c){
+    if(!c.empireProduction||!c.trade||!c.stationNetworkMode||*c.stationNetworkMode!=0)return std::nullopt;
+    const auto hasPaper=[](const auto& list){return std::find(list.begin(),list.end(),27)!=list.end();};
+    bool possible=c.empireProduction->at(27);
+    for(const auto& p:c.trade->partners)possible=possible||hasPaper(p.sells);
+    if(!possible)return int16_t(10);
+    if(!c.statistics||c.statistics->currentFaction<0||c.statistics->currentFaction>=22)return std::nullopt;
+    const int own=c.statistics->currentFaction;bool ownPaper=false,ownFound=false,unknown=false;
+    for(const auto& p:c.trade->partners){
+        const bool current=p.kind==0&&p.faction==own;
+        if(current){ownFound=true;if(!hasPaper(p.access.production))continue;}
+        else if(!p.enabled||(p.blocked&4)||p.kind==6||!hasPaper(p.sells))continue;
+        if(!p.access.placeVisible){unknown=true;continue;}
+        if(!*p.access.placeVisible)continue;
+        if(!current)return int16_t(27);
+        ownPaper=true;
+    }
+    if(ownPaper){if(!c.academyPaperEnabled)return std::nullopt;
+        if(*c.academyPaperEnabled)return int16_t(27);}
+    if(unknown||(c.empireProduction->at(27)&&!ownFound))return std::nullopt;
+    return int16_t(10);
+}
 // 5DC790 uses the chosen type-26 resource after flag 0x100 is set.
 // Earlier records expose all three resource choices at +6, +8 and +A.
 inline std::array<bool,29> originalPlayerEventResources(const OriginalBuildingScenarioMessages& events){
