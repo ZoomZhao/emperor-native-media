@@ -380,10 +380,26 @@ int main(){try{
   constexpr size_t empireGoal=4+1760+88+88+1320;auto& empire=mission->empirePayload;
   empire.assign(empireGoal+60+2+1479+14+2+150*263+4,0);empire[0]=3;empire[2]=4;
   for(unsigned n=0;n<10;++n)empire[empireGoal+6*n]=1;const size_t empireMission=empireGoal+60;
-  empire[empireMission]=2;empire[empireMission+2]=6;empire[empireMission+2+1460]=1;const size_t empireMarker=empireMission+2+1479;
+  empire[empireMission]=2;empire[empireMission+2]=6;empire[empireMission+2+1460]=1;
+  empire[empireMission+2+1461]=1;empire[empireMission+2+1463]=1;empire[empireMission+2+1464]=1;empire[empireMission+2+1466]=1;
+  empire[empireMission+2+1467]=1;const size_t empireMarker=empireMission+2+1479;
   put(empire,empireMarker,0x737);empire[empireMarker+12]=3;empire[empireMarker+14]=2;
-  need(originalCampaignBindMapScenario(mapScenario,*mission,c)&&*c.engineRegion==2&&*c.scenarioFoodOverride==7&&*c.scenarioPartnerConflict==1&&c.roadEndpoints->at(0)==11,
-       "map scenario binds region, food policy and road endpoints");
+  c.religion.emplace();c.religion->worship[0].entries[0].value=42;c.religion->previousRating=7;
+  need(originalCampaignBindMapScenario(mapScenario,*mission,c)&&*c.engineRegion==2&&*c.scenarioFoodOverride==7&&*c.scenarioPartnerConflict==1&&c.roadEndpoints->at(0)==11&&
+       c.religion->worship[0].enabled&&c.religion->worship[1].enabled&&!c.religion->worship[2].enabled&&c.religion->worship[3].enabled&&
+       c.religion->scenarioEnabled[0]==1&&c.religion->worship[0].entries[0].value==42&&c.religion->previousRating==7,
+       "map entry uses nested empire religion flags and preserves other religious state");
+  const auto startup=originalCampaignEmpireStartupData(empire);const auto flags=originalCampaignReligionFlags(startup->scenario);
+  need(flags&&flags->worship==std::array<uint8_t,4>{1,1,0,1},"Scenario6 nested version1 selects four religion flags");
+  auto malformed=startup->scenario;malformed[1461]=2;need(!originalCampaignReligionFlags(malformed),"unknown nested religion version refuses");
+  Bytes first(1479,0);first[0]=6;first[14]=3;first[16]=4;
+  OriginalBuildingUpdateContext::Religion legacy;legacy.scenarioEnabled[4]=3;legacy.scenarioEnabled[6]=4;
+  legacy.worship[0].entries[0].value=42;legacy.previousRating=7;
+  need(originalCampaignRepairLegacyReligion(legacy,first,*flags)&&legacy.worship[3].enabled&&legacy.scenarioEnabled[0]==1&&
+       legacy.worship[0].entries[0].value==42&&legacy.previousRating==7,"proven corrupt legacy PAK signature repairs flags only");
+  legacy.scenarioEnabled[4]=3;legacy.scenarioEnabled[6]=4;legacy.worship[1].enabled=true;
+  need(!originalCampaignRepairLegacyReligion(legacy,first,*flags)&&legacy.worship[1].enabled,
+       "a changed legacy flag signature is preserved");
   need(!originalCampaignMission(source,1),"missing selected footer slot refuses");
   settings[start+scenario+2]=8;need(!originalCampaignMission(pak({settings,b,payload}),0),"unsupported event record refuses campaign mission");
   Bytes saved(1479,0);saved[0]=6;saved[1031]=2;const std::string stem="Authored campaign";

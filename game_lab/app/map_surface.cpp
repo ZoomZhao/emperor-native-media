@@ -567,6 +567,8 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         error=originalAppWorldIssue(a);if(!error.empty())return false;const auto& s=a.world;
         AppMapSurface candidate(root_,spriteCache_);
         bool v1Eligible=false;
+        std::optional<OriginalCampaignReligionFlags> campaignReligion;
+        std::optional<std::vector<uint8_t>> legacyReligionSource;
         if(a.opening){
             if(!verifyOriginalCampaignOpening(root_,*a.opening,error))return false;
             const auto& binding=*a.opening;
@@ -574,6 +576,11 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
             if(!detail::readFile(root_.resolve(binding.assets.source.relative),128u<<20,bytes)){error="campaign_asset_read";return false;}
             const auto mission=originalCampaignMission(bytes,binding.mission);
             if(!mission){error="world_restore_campaign_mission";return false;}
+            const auto empire=originalCampaignEmpireStartupData(mission->empirePayload);
+            campaignReligion=empire?originalCampaignReligionFlags(empire->scenario):std::nullopt;
+            const auto first=originalCampaignMission(bytes,0);
+            if(!campaignReligion||!first||first->mapPayload.size()<56+1479){error="world_restore_campaign_religion";return false;}
+            legacyReligionSource=std::vector<uint8_t>(first->mapPayload.begin()+56,first->mapPayload.begin()+56+1479);
             if(!binding.transition){
                 OriginalMapSource source{OriginalMapSourceKind::PakCity,binding.assets.source.relative,"",mission->mapPart,binding.mission};
                 if(!candidate.prepareCampaignOpening(source,binding.difficulty,binding.missionClock,played,binding.initialSession,s.policy)){
@@ -608,6 +615,8 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         auto p=std::move(candidate.playback_);const auto& id=p->campaign;
         if(id.has_value()!=a.campaign.has_value()||(id&&(id->relativePath!=a.campaign->relativePath||id->currentMission!=a.campaign->currentMission))){error="world_restore_campaign_identity";return false;}
         p->initial=s.continuation.initialFigures?*s.continuation.initialFigures:s.city.figures;p->combined=s.city;p->chained=s.continuation.chained;
+        if(campaignReligion&&legacyReligionSource&&p->combined.buildingContext&&p->combined.buildingContext->religion)
+            originalCampaignRepairLegacyReligion(*p->combined.buildingContext->religion,*legacyReligionSource,*campaignReligion);
         if(p->combined.buildingContext&&p->combined.buildingContext->resourceGrowth&&
            !originalBindResourceImageBases(*p->combined.buildingContext->resourceGrowth,p->terrainArchive,true)){
             error="world_restore_resource_image_bases";return false;}
@@ -1070,6 +1079,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         auto& city=candidate->chainCombined;
         if(!city.buildingContext||!city.figures.buildings)return false;
         auto& c=*city.buildingContext;
+        if(type==215&&(!c.religion||!c.religion->worship[1].enabled))return false;
         if(!c.disasters||!c.disasters->freeBuildingSlots||
            !c.disasters->buildingSerial||!c.buildings||!c.buildingInputs||
            !c.terrainRandom||!c.terrainOwners||!c.cropBase||!c.activeSide||!c.buildingModels||!c.buildingModels->count(type)||

@@ -8,6 +8,16 @@
 namespace game_lab {
 struct OriginalCampaignFinanceStart {int32_t treasury=0,year=0;};
 struct OriginalCampaignEmpireStartup {std::array<uint32_t,2> seeds{};std::vector<uint8_t> scenario,events;size_t eventEnd=0;};
+struct OriginalCampaignReligionFlags {std::array<uint8_t,4> worship{};std::array<uint8_t,12> deity{};};
+// Scenario6 ends in the nested version1 record read by 52D1B5 -> 52C480.
+inline std::optional<OriginalCampaignReligionFlags> originalCampaignReligionFlags(const std::vector<uint8_t>& scenario){
+    if(scenario.size()!=1479||detail::u16(scenario.data())!=6||detail::u16(scenario.data()+1461)!=1)return std::nullopt;
+    OriginalCampaignReligionFlags flags;std::copy_n(scenario.begin()+1463,4,flags.worship.begin());
+    std::copy_n(scenario.begin()+1467,12,flags.deity.begin());
+    if(std::any_of(flags.worship.begin(),flags.worship.end(),[](uint8_t v){return v>1;})||
+       std::any_of(flags.deity.begin(),flags.deity.end(),[](uint8_t v){return v>1;}))return std::nullopt;
+    return flags;
+}
 // 53D592..5D1 applies the difficulty table to Scenario6's starting funds,
 // then copies the resulting treasury and signed start year into city state.
 inline std::optional<OriginalCampaignFinanceStart> originalCampaignFinanceStart(

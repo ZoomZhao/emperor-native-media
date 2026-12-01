@@ -29,11 +29,11 @@ inline std::optional<std::vector<uint8_t>> originalCampaignColdEmpireStream(cons
     return out;
 }
 // HYPOTHESIS(campaign-cold-religion): 5A7B90 constructs zero worship entries;
-// Scenario6 +6/+10 enable gods and types exactly as the 5A7DE0 load pass.
-inline OriginalBuildingUpdateContext::Religion originalCampaignColdReligion(const std::vector<uint8_t>& scenario){
+// 5A7DE0 reads the nested Scenario6 religion flags after empire loading.
+inline OriginalBuildingUpdateContext::Religion originalCampaignColdReligion(const OriginalCampaignReligionFlags& flags){
     OriginalBuildingUpdateContext::Religion r;
-    for(unsigned n=0;n<12;++n)r.scenarioEnabled[n]=scenario[10+n];
-    for(unsigned n=0;n<4;++n){auto& w=r.worship[n];w.enabled=scenario[6+n]!=0;
+    originalCampaignApplyReligionFlags(r,flags);
+    for(unsigned n=0;n<4;++n){auto& w=r.worship[n];
         for(auto& e:w.entries){if(!w.enabled||!r.scenarioEnabled[unsigned(e.type)]){e.status=0;e.value=std::clamp(0,e.minimum,e.maximum);}
             else if(e.status!=2)e.status=1;}}
     return r;
@@ -119,7 +119,10 @@ inline std::optional<OriginalCampaignColdStart> originalCampaignColdStart(
         if(resource<c.warehouseFoodFlags->size())c.warehouseFoodFlags->at(resource)=available;
     }
     c.walkersDisabled=false;c.cropFestival=false;c.harvestFestivalDeity=-1;
-    c.religion=originalCampaignColdReligion(std::vector<uint8_t>(mission.mapPayload.begin()+56,mission.mapPayload.begin()+56+1479));
+    const auto scenario=originalCampaignEmpireStartupData(mission.empirePayload);
+    const auto religionFlags=scenario?originalCampaignReligionFlags(scenario->scenario):std::nullopt;
+    if(!religionFlags)return fail("cold_religion_flags");
+    c.religion=originalCampaignColdReligion(*religionFlags);
     c.religion->previousRating=process.religionPreviousRating;c.religion->selected=process.religionSelected;
     c.figureModels=f.models;c.houseTaxModel=*taxModel;c.houseModelCapacity=*capacities;c.employmentModel=*employment;
     c.buildingModels=*buildingModels;c.houseModels=*houseModels;

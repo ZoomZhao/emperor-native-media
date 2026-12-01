@@ -3,6 +3,22 @@
 #include "original_building_update.hpp"
 
 namespace game_lab {
+inline void originalCampaignApplyReligionFlags(OriginalBuildingUpdateContext::Religion& religion,const OriginalCampaignReligionFlags& flags){
+    religion.scenarioEnabled=flags.deity;
+    for(unsigned n=0;n<4;++n)religion.worship[n].enabled=flags.worship[n]!=0;
+}
+// Older PAK openings copied bytes 6..21 of the first MAP Scenario6 instead
+// of the nested record. Repair only the impossible (>1) signature exactly
+// matching that bound source. All values, ratings and counters stay intact.
+inline bool originalCampaignRepairLegacyReligion(OriginalBuildingUpdateContext::Religion& religion,
+    const std::vector<uint8_t>& firstMapScenario,const OriginalCampaignReligionFlags& flags){
+    if(firstMapScenario.size()!=1479||detail::u16(firstMapScenario.data())!=6)return false;
+    bool impossible=false;
+    for(unsigned n=0;n<4;++n)if(religion.worship[n].enabled!=(firstMapScenario[6+n]!=0))return false;
+    for(unsigned n=0;n<12;++n){if(religion.scenarioEnabled[n]!=firstMapScenario[10+n])return false;
+        impossible|=religion.scenarioEnabled[n]>1;}
+    if(!impossible)return false;originalCampaignApplyReligionFlags(religion,flags);return true;
+}
 // HYPOTHESIS(campaign-population-reset): the represented Population7 values
 // start from 590A70's reset, followed by campaign finance, 592240 priorities
 // and the empty-house 53BB30 branch. Other city services are caller-owned.
@@ -39,6 +55,8 @@ inline bool originalCampaignBindFreshPopulation(const OriginalCampaignMission& m
 inline bool originalCampaignBindMapScenario(const std::vector<uint8_t>& map,const OriginalCampaignMission& mission,OriginalBuildingUpdateContext& c){
     constexpr size_t start=56,bytes=1479;if(map.size()<start+bytes||detail::u16(map.data()+start)!=6)return false;
     const auto empire=originalCampaignEmpireStartupData(mission.empirePayload);if(!empire)return false;
+    const auto religion=originalCampaignReligionFlags(empire->scenario);if(!religion)return false;
+    if(c.religion)originalCampaignApplyReligionFlags(*c.religion,*religion);
     const auto* p=map.data()+start;c.engineRegion=detail::i16(p+632);c.scenarioFoodOverride=originalBuildingI32(detail::u32(p+704));
     c.scenarioPartnerConflict=empire->scenario[1460];std::array<int16_t,4> roads{};
     for(unsigned n=0;n<4;++n)roads[n]=detail::i16(p+794+2*n);c.roadEndpoints=roads;
