@@ -690,6 +690,8 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         if(!bindPalaceFoundationDurations(root_,p->combined)||
            (p->combined.palaceWork&&!candidate.loadPalaceArchive())){error="palace_foundation_asset_inputs";return false;}
         if(a.construction){
+            if(p->combined.buildingContext)for(const auto& b:a.construction->footprints)
+                if(b.type==53)originalBuildingRepairDuplicateMillGoods(*p->combined.buildingContext,b.slot);
             if(a.opening)restorePlayerMarketLimits(p->combined,p->buildings);
             restorePlayerMarketMovement(p->combined,p->initial,p->buildings,a.construction->footprints);
             const auto& built=*a.construction;p->playerConstruction=true;p->seed=built.seed;

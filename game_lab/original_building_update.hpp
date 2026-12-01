@@ -2542,6 +2542,17 @@ inline OriginalBuildingUpdateBlocker originalBuildingHouseEvolutionStep(Original
 }
 //4ACC40 ->428C40. Active ordinary+ A0=4E1C20 is RET; houses
 //with accepting+9 return before+A0. Service+A0=51BBC0->51CEC0.
+// Repair checkpoints made before the mill lifecycle released its Goods record.
+// The currently bound policy identifies the replacement; only duplicate records
+// for that same player-built mill are retired.
+inline void originalBuildingRepairDuplicateMillGoods(OriginalBuildingUpdateContext& c,size_t slot){
+    if(!c.goodsRecords||!c.buildingLinks||!c.buildingLinks->count(slot))return;
+    const auto& b=c.buildingLinks->at(slot);
+    if(b.type!=53||!b.storagePolicy||!*b.storagePolicy||*b.storagePolicy>=c.goodsRecords->size())return;
+    const auto& current=c.goodsRecords->at(*b.storagePolicy);
+    if(!current.alive||current.owner!=int(slot))return;
+    for(size_t n=1;n<c.goodsRecords->size();++n)if(n!=*b.storagePolicy){auto& r=c.goodsRecords->at(n);if(r.alive&&r.owner==int(slot))r.alive=0;}
+}
 inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c){
     auto& i=s.inputs;const auto type=s.building.type;
     if(i.alive==3)i.alive=1;
@@ -2554,6 +2565,16 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
                 // lifecycle removes the house from 5177B0 as it becomes inactive.
                 if(c.inactiveHouseRegistryHypothesis!=true)return OriginalBuildingUpdateBlocker::UnclosedPhase;
                 c.houses->erase(s.building.slot);}
+            if(type==53){
+                // 428C8A -> +C4 -> +AC -> 554EF0 -> 5D47A0:
+                // release the mill's Goods record and clear its +62 index.
+                if(!c.buildingLinks||!c.buildingLinks->count(s.building.slot)||!c.goodsRecords)return OriginalBuildingUpdateBlocker::MissingContext;
+                auto& link=c.buildingLinks->at(s.building.slot);
+                if(!link.storagePolicy)return OriginalBuildingUpdateBlocker::MissingContext;
+                const size_t policy=*link.storagePolicy;
+                if(policy>=c.goodsRecords->size())return OriginalBuildingUpdateBlocker::InvalidState;
+                if(policy){c.goodsRecords->at(policy).alive=0;link.storagePolicy=0;}
+            }
             i.alive=0;return OriginalBuildingUpdateBlocker::None;}
         return OriginalBuildingUpdateBlocker::UnclosedPhase;}
     // 428C40: live canal and marker +B8 returns false; +A0 is 4E1C20 (ret).

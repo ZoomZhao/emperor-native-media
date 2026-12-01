@@ -900,6 +900,17 @@ void authored(){
         need(originalBuildingLifecycleStep(tombstone,*cleanup)==OriginalBuildingUpdateBlocker::None&&
             tombstone.inputs.alive==0&&!cleanup->houses->count(7),
             "house lifecycle removes its registry entry when the tombstone becomes inactive");}
+    {auto cleanup=std::make_unique<OriginalBuildingUpdateContext>(lc);cleanup->disasters.emplace();
+        cleanup->goodsRecords=std::vector<OriginalBuildingGoodsRecord>(4);cleanup->buildingLinks.emplace();
+        OriginalFigureBuildingLink mill;mill.type=53;mill.storagePolicy=2;cleanup->buildingLinks->emplace(7,mill);
+        cleanup->goodsRecords->at(1)={7,1,{}};cleanup->goodsRecords->at(2)={7,1,{}};cleanup->goodsRecords->at(3)={8,1,{}};
+        originalBuildingRepairDuplicateMillGoods(*cleanup,7);
+        need(!cleanup->goodsRecords->at(1).alive&&cleanup->goodsRecords->at(2).alive&&cleanup->goodsRecords->at(3).alive,
+            "legacy mill duplicate repair preserves its bound record and unrelated goods");
+        auto tombstone=migrantHouse;tombstone.building.type=53;tombstone.inputs.alive=4;
+        need(originalBuildingLifecycleStep(tombstone,*cleanup)==OriginalBuildingUpdateBlocker::None&&
+            tombstone.inputs.alive==0&&!cleanup->goodsRecords->at(2).alive&&*cleanup->buildingLinks->at(7).storagePolicy==0&&cleanup->goodsRecords->at(3).alive,
+            "destroyed mill releases its own Goods record on lifecycle removal");}
     need(migrated.context->figureSpeechChoices.at(19)==1&&migrated.context->figureSpeechCounters->at(265)==8&&migrated.context->crtRandom==123&&migrated.context->crtRandomCalls==0,"migrant speech rotation advances saved counter without separate CRT sound call");
     auto heap_chain=std::make_unique<OriginalBuildingUpdateContext>(lc); auto& chain=*heap_chain;chain.figures->at(5).alive=1;chain.figures->at(5).type=11;chain.figures->at(5).cell=1144;chain.figureCellHeads->at(1144)=5;
     auto chained=originalBuildingStateAfterUpdates(migrantHouse,chain,1);
