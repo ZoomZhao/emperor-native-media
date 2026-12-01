@@ -937,6 +937,16 @@ void authored(){
     auto houseHook=originalBuildingStateAfterUpdates(ordinary,hook,1);need(houseHook.state&&houseHook.virtual20Calls==1,"ordinary house hook exits518D90 before road or wall-clock inputs");
     auto well=field();well.building.type=72;well.inputs.industry.reset();well.inputs.operational=100;well.inputs.workers=8;well.inputs.spawnCounter=1;
     hook.figures=std::vector<OriginalFigure>(2000);hook.walkersDisabled=false;hook.poolRoadSelected=std::map<size_t,bool>{{7,true}};hook.employmentModel=OriginalBuildingEmployment{{72,8}};
+    {
+        auto elite=ordinary;elite.building.type=11;elite.inputs.house.emplace();elite.inputs.spawnCounter=39;
+        need(originalBuildingEmploymentCategory(11)==-1&&originalBuildingHookStep(elite,hook)==OriginalBuildingUpdateBlocker::None&&
+             elite.inputs.spawnCounter==40,"elite lot is outside employment and reaches its walker threshold");
+        need(originalBuildingHookStep(elite,hook)==OriginalBuildingUpdateBlocker::None&&elite.inputs.spawnCounter==41,
+             "empty elite house service byte keeps the counter and allocates no walker");
+        elite.inputs.house->at(0x2e - 1 - 4)=1;
+        need(originalBuildingHookStep(elite,hook)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
+             "served elite house reaches the separate walker allocation");
+    }
     auto wellHook=originalBuildingStateAfterUpdates(well,hook,1);need(!wellHook.state&&wellHook.blocker==OriginalBuildingUpdateBlocker::BuildingVirtual20,"Well strict counter greater than1 refuses positive allocation atomically");
     well.inputs.spawnCounter=0;wellHook=originalBuildingStateAfterUpdates(well,hook,1);need(wellHook.state&&wellHook.state->inputs.spawnCounter==1,"Well exact counter boundary advances without premature allocation");
     well.inputs.primaryFigure=13;hook.figures->at(13).alive=1;hook.figures->at(13).type=28;hook.figures->at(13).owner=7;hook.walkersDisabled.reset();hook.employmentModel.reset();

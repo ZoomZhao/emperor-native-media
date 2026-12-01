@@ -68,6 +68,10 @@ OriginalBuildingFootprint footprint(const BaseFact& fact){
     if(fact.type==231)f.x=2;return f;
 }
 void generalized(){
+    OriginalBuildingFootprint elite;elite.type=11;elite.size=4;elite.imageInputs.emplace();
+    elite.imageInputs->randomByte=1;const auto lot=originalBuildingBaseSelection(elite);
+    need(lot&&lot->code==0x479&&lot->variant==0,"vacant elite housing uses the four-tile image without a random variant");
+    elite.size=2;need(!originalBuildingBaseSelection(elite),"elite footprint must cover four tiles per side");
     OriginalBuildingFootprint camp;camp.type=233;camp.size=4;
     const auto selected=originalBuildingBaseSelection(camp);
     need(selected && selected->code==0x4b4 && selected->variant==0,"the four-tile laborers' camp selects its static guild base");

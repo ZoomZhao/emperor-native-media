@@ -163,6 +163,9 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
         // 0x519F30 -> 0x519060 (empty-house branch), otherwise 0x518DE0.
         out.code=(f.type==2||(!i.houseByte3c&&!i.word20))?0x471:uint16_t(0x471+f.type-3);
         out.variant=*i.randomByte&1u;out.side=2;out.bitmap="China_Housing.bmp";break;}
+    // 519F30's +204 distinguishes elite housing. 518E97 selects the
+    // 85410C row, and 518EA4 skips the random variant for vacant type 11.
+    case 11:out={0x479,0,4,"China_Housing.bmp"};break;
     case 0x21:out={0x437,0,2,"China_Husbandry.bmp"};break; // 0x5F1EE0 -> 0x4F13F0
     case 0x23:out={0x448,0,2,"China_Industry_2.bmp"};break;
     case 0x24:out={0x43f,0,2,"China_Industry_2.bmp"};break; // 7B75E0+214 uses the default row at 823598+36*24.

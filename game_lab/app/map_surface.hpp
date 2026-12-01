@@ -133,6 +133,7 @@ public:
     bool placeWarehouse(uint16_t x,uint16_t y);
     std::optional<int32_t> adjustCityWages(int direction);
     bool placeHouse(uint16_t x,uint16_t y);
+    bool placeEliteHouse(uint16_t x,uint16_t y);
     bool placeRoad(uint16_t x,uint16_t y);
     bool clearTrees(uint16_t x,uint16_t y);
     bool cityPlaybackPrepared() const { return playback_!=nullptr; }

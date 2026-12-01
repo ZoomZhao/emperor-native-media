@@ -867,10 +867,13 @@ bool AppMapSurface::placeStoneworks(uint16_t x,uint16_t y){return placePlayerBui
 bool AppMapSurface::placeIronworks(uint16_t x,uint16_t y){return placePlayerBuilding(40,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
 bool AppMapSurface::placeHouse(uint16_t x,uint16_t y){return placePlayerBuilding(2,x,y);}
+bool AppMapSurface::placeEliteHouse(uint16_t x,uint16_t y){return placePlayerBuilding(11,x,y);}
 bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
     try {
-        if(type!=2&&type!=36&&type!=124&&type!=40&&type!=54&&type!=233&&type!=235)return false;
-        const unsigned side=type==233?4:(type==40||type==54)?3:2;
+        const bool house=type==2||type==11;
+        const int16_t initialHouseModel=type==11?8:0;
+        if(!house&&type!=36&&type!=124&&type!=40&&type!=54&&type!=233&&type!=235)return false;
+        const unsigned side=(type==233||type==11)?4:(type==40||type==54)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -956,10 +959,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         OriginalBuildingRoadInputs roads;roads.cropBase=*c.cropBase;roads.terrain=*city.rebuiltMovementTerrain;
         roads.owners=*c.terrainOwners;roads.distance=*distance;roads.networks=c.roadNetworks;roads.rankedNetworks=*ranks;
         roads.ownerTypes=c.irrigation->ownerTypes;roads.savedRuinRoadIdentity=city.process.savedRuinRoadIdentity==true;
-        const auto road=type==2?originalBuildingHouseRoadAccess(f,roads,false):originalBuildingRoadAccess(f,roads);
+        const auto road=house?originalBuildingHouseRoadAccess(f,roads,false):originalBuildingRoadAccess(f,roads);
         const auto adjacent=originalBuildingHouseRoadAccess(f,roads,false);
         if(!road||!adjacent)return false;
-        if(type==2)f.imageInputs->savedView=0;
+        if(house)f.imageInputs->savedView=0;
         if(type==124)f.wellImageInputs=OriginalWellImageInputs{0,0};
         if(type==54)f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(8,{0,0,400});
         // HYPOTHESIS(player-building-animation-zero): the created footprint's
@@ -984,9 +987,13 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         i.random=i.fireDirection=c.terrainRandom->at(at)&127;i.direction=c.terrainRandom->at(at)&6;
         i.modelDesirability=0;i.modelDesirabilityBonus=0;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
         i.sentimentFoodDelay=0;i.sentimentBuildingWeight=*weight;
-        if(type==2){
+        if(house){
             // The new House object already holds 10 at +8C on return from 42D540.
             i.house.emplace();i.houseInUse=1;i.watchRisk=10;
+            // HYPOTHESIS(player-elite-house-initial-state): 518E0F..518E1E
+            // selects max(0,type-3). Compare the remaining default
+            // initial inputs against an originally placed unoccupied lot.
+            i.model=initialHouseModel;
         }else if(type!=233&&type!=235){
             i.hookIndustry.emplace();
             // HYPOTHESIS(inspector-fresh-hook-enabled): the new inspector data's
@@ -1044,11 +1051,11 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         }
         if(c.unavailableResources)local.unavailable=c.unavailableResources->at(i.output);
         if(production&&!c.productionInputs)return false;
-        if(type==2&&(!c.houses||!c.houseModelCapacity||!c.houseModelCapacity->count(0)))return false;
+        if(house&&(!c.houses||!c.houseModelCapacity||!c.houseModelCapacity->count(initialHouseModel)))return false;
         OriginalBuildingUpdateState created{f,i,production};
-        if(type==2){
+        if(house){
             originalBindVacantHouseGround(*c.resourceGrowth,candidate->terrainArchive);
-            created.roadFailureCount=0;created.houseCapacity=OriginalBuildingHouseCapacityInputs{2,0,0,0,0,0,0};
+            created.roadFailureCount=0;created.houseCapacity=OriginalBuildingHouseCapacityInputs{type,initialHouseModel,0,0,0,0,0};
             c.houses->emplace(slot,*created.houseCapacity);}
         city.buildings.emplace(slot,OriginalCombinedBuilding{created,local});
         c.buildings->emplace(slot,f);c.buildingInputs->emplace(slot,i);
@@ -1058,8 +1065,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(type==40||type==36)link.delegatedCount=0;
         if(type==36)link.quarryCartCount=0;
         link.outputResource=i.output;
-        if(type==2){
-            link.accepting=1;link.watchRisk=i.watchRisk;
+        if(house){
+            link.accepting=1;link.watchRisk=i.watchRisk;link.houseModel=initialHouseModel;
             link.houseGoods=std::array<int16_t,12>{};link.foodQuality=0;
             link.religion=std::array<uint8_t,4>{};link.entertainment=std::array<uint8_t,3>{};
             link.herbalist=0;link.waterService=std::array<uint8_t,2>{};

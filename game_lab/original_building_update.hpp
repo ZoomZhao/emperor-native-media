@@ -1377,6 +1377,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
     // is the same 428F00.
     if(type==83||type==94||type==126||type==231||type==233||type==235||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
     if(type>=2&&type<=10)return OriginalBuildingUpdateBlocker::None; //519D60->518D90 false BEFORE road query
+    if(type==11){ // 519D9D..519E47, elite house walker (figure 38).
+        if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
+        if(!c.poolRoadSelected->at(s.building.slot)||++i.spawnCounter<=40)return OriginalBuildingUpdateBlocker::None;
+        if(!c.walkersDisabled)return OriginalBuildingUpdateBlocker::MissingContext;
+        if(*c.walkersDisabled)return OriginalBuildingUpdateBlocker::None;
+        if(!i.house)return OriginalBuildingUpdateBlocker::MissingContext;
+        if(i.house->at(0x2e - 1 - 4)==0)return OriginalBuildingUpdateBlocker::None;
+        return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+    }
     unsigned figureType=0;
     switch(type){case 72:figureType=28;break;case 124:figureType=39;break;case 127:figureType=29;break;
     case 207:figureType=30;break;case 211:figureType=34;break;case 214:figureType=35;break;case 71:figureType=36;break;
@@ -2290,7 +2299,7 @@ inline bool originalBuildingLoadVacantHouse(OriginalBuildingUpdateState& state){
 //house geometry is a separate allocation/merge path and remains refused.
 inline OriginalBuildingUpdateBlocker originalBuildingHouseEvolutionStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c){
     auto& i=s.inputs;auto& b=s.building;if(!originalBuildingIsHouse(b.type)||(i.alive!=1&&i.alive!=3))return OriginalBuildingUpdateBlocker::None;
-    if(b.type!=2&&b.type!=3&&b.type!=4&&b.type!=5&&b.type!=6&&b.type!=7&&b.type!=8)return OriginalBuildingUpdateBlocker::HousingEvolution;
+    if((b.type<2||b.type>8)&&b.type!=11)return OriginalBuildingUpdateBlocker::HousingEvolution;
     if(!c.cropBase||!c.activeSide||!c.terrainOwners||c.terrainOwners->size()!=51984||!b.imageInputs||!i.house)return OriginalBuildingUpdateBlocker::HousingEvolution;
     auto& image=*b.imageInputs;const uint64_t expected=uint64_t(*c.cropBase)+b.x+228u*b.y;
     if(image.gridIndex>=51984)return OriginalBuildingUpdateBlocker::InvalidState;
@@ -2299,7 +2308,11 @@ inline OriginalBuildingUpdateBlocker originalBuildingHouseEvolutionStep(Original
             if(c.terrainOwners->at(size_t(cell))==b.slot){image.gridIndex=uint32_t(cell);b.x=uint16_t(x);b.y=uint16_t(y);found=true;break;}}
         if(!found){++c.ownershipRepairs[2];i.alive=4;return OriginalBuildingUpdateBlocker::None;}}
     c.houseEvolutionResult=0;
-    if((b.type==2||b.type==3)&&i.residents<=0){} //519180/519200 early return
+    if(b.type==11){
+        // 8541BC[11] -> 519870 calls 51A3F0 with 2 and discards its result.
+        // The unoccupied elite lot keeps its model and footprint here.
+        if(i.model!=8||!originalBuildingHouseRequirements(s,c,true).has_value())return OriginalBuildingUpdateBlocker::HousingEvolution;
+    }else if((b.type==2||b.type==3)&&i.residents<=0){} //519180/519200 early return
     else{
         if(!c.evolutionDisabled)return OriginalBuildingUpdateBlocker::HousingEvolution;
         if(!*c.evolutionDisabled){if(!c.forceHouseEvolution||!c.houseModels||!i.modelDesirability)return OriginalBuildingUpdateBlocker::HousingEvolution;
@@ -3738,7 +3751,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
 }
 //8235A8 type rows;only independently traced dispatch types are admitted.
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
-    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 59:case 126:case 231:return -1;
+    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 59:case 126:case 231:return -1;
     case 33:case 192:case 193:case 194:case 196:return 0;
     case 35:case 36:case 40:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
     case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 83:case 233:case 235:return 8;default:return std::nullopt;}
