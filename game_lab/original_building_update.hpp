@@ -607,8 +607,8 @@ struct OriginalBuildingUpdateContext {
             int32_t reset11109=0,reset11113=0,reset11133=0,reset11137=0,reset10526=0;
         };
         std::optional<Buckets> buckets;
-        std::optional<int16_t> goodsWithdrawalSlot; // Population+2682, 4AECFB/4AED92.
         std::optional<uint8_t> diplomaticFeeRaised; // Population+2C24, 592D30; absent in legacy checkpoints.
+        std::optional<int16_t> goodsWithdrawalSlot; // Population+2682, 4AECFB/4AED92.
         int32_t taxRate=0,taxableOrdinary=0,taxableElite=0,taxReceived=0,taxOther=0;
         int32_t wages=0,wagesPaid=0,incomeOther=0,expensesOther=0,treasuryStart=0;
         int32_t incomeReceived=0,expensesPaid=0,actualProfit=0;
