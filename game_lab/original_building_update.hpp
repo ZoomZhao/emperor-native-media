@@ -774,7 +774,7 @@ struct OriginalBuildingUpdateContext {
             std::vector<std::array<std::array<int32_t,34>,2>> relationTimers; //22 saved children+10C/+194;entry33 survives
             struct Relation {uint8_t annualFlag=0;int32_t value=0,gift=0,tribute=0,state=0,previousState=0,war=0;
                 std::array<int16_t,36> price{},previousPrice{}; //child5 +7C/+C4,440670/4406A0.
-                std::optional<std::array<uint8_t,84>> pendingRequests;}; // child5 +4: three 28-byte diplomatic requests,4443D0.
+                std::optional<std::array<uint8_t,84>> pendingRequests{};}; // child5 +4: three 28-byte diplomatic requests,4443D0.
             std::array<Relation,22> relations{}; //child5+5D/+64/+68/+6C/+70/+74/+78
             uint8_t state=0,fortified=0;
         };
