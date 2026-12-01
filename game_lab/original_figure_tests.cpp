@@ -1045,18 +1045,23 @@ void palaceFoundationWaitTest(){
                    return automatic4->buildingContext->monumentRegistry->at(slot-2).phase==7;}),
                "stage-four centers advance after the zero-material carpenter queue clears");
           automatic4->process.wildlifeCounter=automatic4->process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(*automatic4,rolloverOrder).empty()&&
-               automatic4->buildingContext->monumentRegistry->front().stage==5,"finished foundation advances to stage five");
+          const auto entryImage=automatic4->buildingContext->resourceGrowth->surface.image;
+          const auto entryCounter=automatic4->process.wildlifeCounter;
+          need(originalCombinedAfterFigures(*automatic4,rolloverOrder)=="palace_stage_five_entry_unbound"&&
+               automatic4->buildingContext->monumentRegistry->front().stage==4&&
+               automatic4->buildingContext->resourceGrowth->surface.image==entryImage&&
+               automatic4->process.wildlifeCounter==entryCounter&&rolloverOrder.empty(),
+               "stage-five entry refuses before changing the frame");
           stageOneSnapshot.world.city=*automatic4;stageOneSnapshot.world.continuation.initialFigures=automatic4->figures;
           const auto ids5=OriginalKernelIdentities::loaded(automatic4->figures.figures,error);need(bool(ids5),"stage-five identities");
           stageOneSnapshot.world.ledger=ids5->persistent();
           const auto bytes5=encodeOriginalAppWorld(stageOneSnapshot,error);if(!bytes5)throw std::runtime_error(error);
           auto world5=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*bytes5,error));
           if(!*world5)throw std::runtime_error(error);auto stage5=std::make_unique<OriginalCombinedState>((*world5)->world.city);
-          need(stage5->buildingContext->monumentRegistry->front().stage==5,"stage-five entry survives cold recovery");
+          need(stage5->buildingContext->monumentRegistry->front().stage==4,"stage-four boundary survives cold recovery");
           stage5->process.wildlifeCounter=stage5->process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(*stage5,rolloverOrder)=="palace_stage_five_unbound",
-               "stage-five body construction remains an explicit boundary");}
+          need(originalCombinedAfterFigures(*stage5,rolloverOrder)=="palace_stage_five_entry_unbound",
+               "cold recovery refuses the same stage-five entry frame");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;

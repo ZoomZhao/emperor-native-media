@@ -2917,7 +2917,21 @@ inline void originalCombinedCommitPalaceTimber(OriginalCombinedState& city,Origi
 }
 
 inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std::vector<uint32_t>& order){
-    auto& p=city.process;p.randomHistory=city.figures.services->randomHistory;
+    auto& p=city.process;
+    // 56CEA9 changes phases 89..152 and redraws the revealed body on entry
+    // to stage five. Refuse before changing the frame until both are bound.
+    if(p.cityMode&&*p.cityMode==0&&p.wildlifeCounter&&p.wildlifePeriod&&p.wildlifePause&&p.wildlifeMode&&
+       originalBuildingI32(*p.wildlifeCounter+1u)>originalBuildingI32(*p.wildlifePeriod)&&
+       *p.wildlifePause==0&&*p.wildlifeMode!=86&&city.palaceWork&&city.buildingContext&&
+       city.buildingContext->monumentRegistry){
+        const auto& rows=*city.buildingContext->monumentRegistry;const auto& work=*city.palaceWork;
+        if(!rows.empty()&&rows.front().stage==4&&originalPalaceFoundationBound(work,rows)&&
+           work.stageFourJobs&&work.stageFourJobs->empty()&&work.carpenterTravel.empty()&&work.carpenterActive.empty()&&
+           std::all_of(work.timberParts.begin(),work.timberParts.end(),[&](size_t slot){return rows.at(slot-rows.front().slot).phase==7;})&&
+           std::all_of(work.automaticParts.begin(),work.automaticParts.end(),[&](size_t slot){return rows.at(slot-rows.front().slot).phase==7;}))
+            return "palace_stage_five_entry_unbound";
+    }
+    p.randomHistory=city.figures.services->randomHistory;
     order.push_back(0x564b50);
     OriginalPostFigurePassInputs inputs;inputs.gate0x88EC38=p.cityMode&&*p.cityMode<=255?std::optional<uint8_t>(uint8_t(*p.cityMode)):std::nullopt;
     inputs.pause0x10DE0D0=p.wildlifePause;inputs.mode0x10DE045=p.wildlifeMode;
