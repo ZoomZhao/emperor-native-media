@@ -1142,6 +1142,7 @@ bool AppMapSurface::placeHempFarm(uint16_t x,uint16_t y){return placePlayerBuild
 bool AppMapSurface::placeFoodFarm(uint16_t x,uint16_t y){return placePlayerBuilding(193,x,y);}
 bool AppMapSurface::placeMilletField(uint16_t x,uint16_t y){return placePlayerBuilding(196,x,y);}
 bool AppMapSurface::placeWheatField(uint16_t x,uint16_t y){return placePlayerBuilding(195,x,y);}
+bool AppMapSurface::placeSoybeanField(uint16_t x,uint16_t y){return placePlayerBuilding(199,x,y);}
 bool AppMapSurface::placeHempField(uint16_t x,uint16_t y){return placePlayerBuilding(194,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
 bool AppMapSurface::placeTradingStation(uint16_t x,uint16_t y,unsigned partner){return partner<22&&placePlayerBuilding(58,x,y,int(partner));}
@@ -1152,11 +1153,11 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
     try {
         const bool house=type==2||type==11;
         const bool hempFarm=type==192,hempField=type==194;
-        const bool foodFarm=type==193,wheatField=type==195,foodField=type==196;
+        const bool foodFarm=type==193,wheatField=type==195,foodField=type==196,soybeanField=type==199;
         const bool silkFarm=type==239,silkField=type==28;
-        const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||wheatField||foodField||silkField;
+        const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||wheatField||foodField||soybeanField||silkField;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=119&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235)return false;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=119&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235)return false;
         const unsigned side=cropField?1:(type==53||type==122)?5:(type==233||type==11||type==58)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1205,6 +1206,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // local wheat resource 7 (DATA1024 4C18C0 maps type195 to 7).
         if(wheatField&&(!c.empireProduction||!c.unavailableResources||
            !c.empireProduction->at(7)||c.unavailableResources->at(7)))return false;
+        // HYPOTHESIS(player-soybean-availability): mirror the millet and wheat
+        // gates for local soybean resource 1 (DATA1024 4C18C0 maps 199 to 1).
+        if(soybeanField&&(!c.empireProduction||!c.unavailableResources||
+           !c.empireProduction->at(1)||c.unavailableResources->at(1)))return false;
         // HYPOTHESIS(player-silk-availability): use the local raw silk gate for both tools.
         // HYPOTHESIS(player-silk-availability): match local resource 12 availability.
         if((silkFarm||silkField)&&(!c.empireProduction||!c.unavailableResources||
@@ -1350,7 +1355,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // HYPOTHESIS(player-food-farm-initial-state): fresh MultipleCropHold
         // starts with five empty 400-unit bays and no workers.
         if(foodFarm)i.cropBays=std::array<OriginalStorageCompartment,5>{{{0,0,400},{0,0,400},{0,0,400},{0,0,400},{0,0,400}}};
-        if(cropField){i.output=silkField?12:hempField?19:wheatField?7:5;i.industry.emplace();}
+        if(cropField){i.output=silkField?12:hempField?19:wheatField?7:soybeanField?1:5;i.industry.emplace();}
         std::optional<size_t> storagePolicy;
         if(type==53){
             if(!c.goodsRecords||!city.figures.goods||!c.warehouseFoodFlags||

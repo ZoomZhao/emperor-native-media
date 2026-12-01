@@ -199,6 +199,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {193,"粮食农舍",3,&game_lab::AppCityPlayback::placeFoodFarm,false},
     {195,"小麦田",1,&game_lab::AppCityPlayback::placeWheatField,false},
     {196,"粟田",1,&game_lab::AppCityPlayback::placeMilletField,false},
+    {199,"大豆田",1,&game_lab::AppCityPlayback::placeSoybeanField,false},
     {194,"麻种植地",1,&game_lab::AppCityPlayback::placeHempField,false},
     {36,"石料场",2,&game_lab::AppCityPlayback::placeStoneworks,false},
     {38,"伐木场",2,&game_lab::AppCityPlayback::placeLoggingShed,false},

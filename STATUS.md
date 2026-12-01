@@ -11,6 +11,8 @@ Full-source playback passes **30/30 recorded checkpoints**. Default runs have pa
 
 **Qin campaign.** The player won the first Qin PAK mission at N=77520 and entered the second at N=77521. In that city the mill received 500 locally grown millet by N=136000. A market held 220 locally woven silk at N=124000 and eight elite houses had 10 each. At N=126501, all ten houses on the eastern street had Confucian coverage after the new academy received timber and sent a teacher. The 44 timber foundations reached phase one by N=137000. At N=138002 a fresh process reopened the palace at stage one with three of the 128 visible base tiles already at phase two. The player added a second laborers’ camp for 45, 27 ordinary homes and three inspection towers. Mission goals remain 0/1 palaces and 0/200 qualifying residents. The next city checks are labor progress and delivery of several locally grown foods to the eastern market.
 
+**Soybean fields.** DATA1024 maps type 199 to resource 1, with planting in month 4 and harvest in month 8. The player menu checks local soybean availability under `player-soybean-availability`, following the millet and wheat controls. Verify the first local harvest and its delivery to the mill.
+
 **Administrative city.** `admin-city-dry-stamp` reuses the ordinary 4×4 dry-cell stamp for each of the two original administrative-city descriptor pieces. Verify the terrain, draw and sub-tile writes against an original placement before treating them as proven.
 
 <details>
