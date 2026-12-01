@@ -50,6 +50,15 @@ void marketPickupOddRoomTest(){
     OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;
     buyer.threatDistance=buyer.herdTarget=buyer.herdDistance=UINT32_MAX;c.figures[10]=buyer;c.cellHeads[1000]=10;
     c.freeSlots={1,2,3,4};for(size_t n:c.freeSlots)c.figures[n]=OriginalFigure{};
+    {auto extra=c;auto twoBuyer=buyer;
+     extra.buildings->at(31).storage->push_back({7,50,400});extra.goods->warehouse[7]=50;
+     need(originalFigureMarketFoodPickup(twoBuyer,extra)==OriginalMarketPickup::Completed&&
+          twoBuyer.marketPickupAmounts[0]==400&&extra.figures.at(1).subtype==2&&extra.figures.at(4).subtype==2&&
+          extra.buildings->at(31).storage->at(2).amount==50&&extra.goods->warehouse[7]==50,
+          "two selected foods retain grade two when a third is below the grade-three threshold");
+     auto higher=c;auto higherBuyer=buyer;higher.buildings->at(31).storage->push_back({7,100,400});
+     need(originalFigureMarketFoodPickup(higherBuyer,higher)==OriginalMarketPickup::Unsupported,
+          "third food that can select grade three retains refusal");}
     {auto single=c;auto oneBuyer=buyer;
      single.buildings->at(32).marketStorage->at(0).amount=0;
      single.buildings->at(31).storage=std::vector<OriginalStorageCompartment>{{5,100,400}};
@@ -58,6 +67,29 @@ void marketPickupOddRoomTest(){
           oneBuyer.marketPickupAmounts[0]==100&&single.goods->warehouse[5]==0&&
           single.buildings->at(31).storage->at(0).amount==0&&single.allocationCount==1&&single.figures.at(1).subtype==1,
           "single 100-unit millet stock produces one food companion");}
+    {auto three=c;auto threeBuyer=buyer;
+     three.buildings->at(32).marketStorage->at(0).amount=0;
+     three.buildings->at(31).storage=std::vector<OriginalStorageCompartment>{{1,200,400},{5,200,400},{7,200,400}};
+     three.goods->warehouse[1]=three.goods->warehouse[5]=three.goods->warehouse[7]=200;
+     three.marketClockReads=std::vector<uint32_t>{1,2,3,4,5,6};three.freeSlots={1,2,3,4,5,6};
+     for(size_t n:three.freeSlots)three.figures[n]=OriginalFigure{};
+     need(originalFigureMarketFoodPickup(threeBuyer,three)==OriginalMarketPickup::Completed&&
+          threeBuyer.marketPickupAmounts[0]==600&&three.allocationCount==6&&three.figures.at(1).subtype==3&&
+          three.goods->warehouse[1]==0&&three.goods->warehouse[5]==0&&three.goods->warehouse[7]==0,
+          "three 200-unit foods create six grade-three companions");}
+    {auto four=c;auto fourBuyer=buyer;
+     four.buildings->at(32).type=60;four.buildings->at(32).marketFoodPolicy=5;
+     four.buildings->at(32).marketStorage->at(0).amount=0;
+     four.buildings->at(31).storage=std::vector<OriginalStorageCompartment>{{1,100,400},{2,100,400},{5,100,400},{7,100,400}};
+     for(unsigned r:{1u,2u,5u,7u})four.goods->warehouse[r]=100;
+     four.marketClockReads=std::vector<uint32_t>{1,2,3,4};
+     {auto toppings=four;auto untouched=fourBuyer;toppings.buildings->at(31).storage->push_back({8,100,400});
+      need(originalFigureMarketFoodPickup(untouched,toppings)==OriginalMarketPickup::Unsupported,
+           "unmodeled food-eight topping retains refusal");}
+     need(originalFigureMarketFoodPickup(fourBuyer,four)==OriginalMarketPickup::Completed&&
+          fourBuyer.marketPickupAmounts[0]==400&&four.allocationCount==4&&four.figures.at(1).subtype==4&&
+          four.goods->warehouse[1]==0&&four.goods->warehouse[2]==0&&four.goods->warehouse[5]==0&&four.goods->warehouse[7]==0,
+          "grand market buys four distinct foods at grade four");}
     need(originalFigureMarketFoodPickup(buyer,c)==OriginalMarketPickup::Completed&&c.marketClockCursor==4&&
         buyer.marketPickupAmounts[0]==400&&buyer.marketPickupSources[0]==31&&buyer.marketPickupCount==1&&
         c.buildings->at(31).storage->at(0).amount==200&&c.buildings->at(31).storage->at(1).amount==200&&
@@ -4089,7 +4121,17 @@ void authored(){
             const auto credited=originalFigureFirstUpdate(companion,refs,&food,0x88);
             need(credited.state&&credited.state->alive==2&&credited.buildings->at(10).marketStorage->at(0).amount==100&&
                  credited.buildings->at(10).marketQuality==20&&credited.buildings->at(10).marketGoods==100,
-                 "first grade-one food companion credits an empty market with quality20");}
+                 "first grade-one food companion credits an empty market with quality20");
+            companion.subtype=2;food.figures[companion.slot]=companion;
+            food.buildings->at(10).marketStorage->at(0).amount=100;food.buildings->at(10).marketQuality=20;
+            const auto mixed=originalFigureFirstUpdate(companion,refs,&food,0x88);
+            need(mixed.state&&mixed.buildings->at(10).marketStorage->at(0).amount==200&&
+                 mixed.buildings->at(10).marketQuality==30,"mixed grade-one and grade-two food weights quality by stock");
+            companion.subtype=4;food.figures[companion.slot]=companion;food.buildings->at(10).type=60;
+            food.buildings->at(10).marketStorage->at(0).amount=0;food.buildings->at(10).marketQuality=0;
+            const auto grand=originalFigureFirstUpdate(companion,refs,&food,0x88);
+            need(grand.state&&grand.buildings->at(10).marketStorage->at(0).amount==100&&grand.buildings->at(10).marketQuality==80,
+                 "first grade-four food companion credits the grand market at quality80");}
         {auto food=context;auto buyer=supplier;buyer.type=24;buyer.action=6;buyer.delivery=9;buyer.direction=2;buyer.progress=19;
             buyer.route=1;buyer.routeCursor=buyer.routeLength=0;buyer.homeX=4;buyer.homeY=5;
             food.figures[buyer.slot]=buyer;food.buildings->at(8).type=66;food.buildings->at(8).stallSupplier=int16_t(buyer.slot);

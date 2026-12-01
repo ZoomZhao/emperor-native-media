@@ -58,6 +58,15 @@ void leaf(){
     need(originalFigureMarketHouse(full.market,full.house,full.context,full.count)&&stock(full.market,28)==10000&&full.house.houseGoods->at(0)==40,"saturated demand needs no transfer and is not rejected by a guessed bay capacity");
     Case last;last.house.residents=2;last.market.marketStorage->at(0)={28,1,800};
     need(originalFigureMarketHouse(last.market,last.house,last.context,last.count)&&*last.market.marketQuality==0&&*last.house.foodQuality==60&&last.house.houseGoods->at(0)==1,"last food clears market quality but retains entry quality for this house");
+    Case elite;elite.house.type=13;elite.market.marketStorage->at(0)={28,100,800};elite.market.marketQuality=49;
+    need(originalFigureMarketHouse(elite.market,elite.house,elite.context,elite.count)&&elite.house.houseGoods->at(0)==0&&stock(elite.market,28)==100,
+         "elite house refuses market food below quality50");
+    elite.market.marketQuality=60;
+    need(originalFigureMarketHouse(elite.market,elite.house,elite.context,elite.count)&&elite.house.houseGoods->at(0)>0&&
+         *elite.house.foodQuality>=50&&stock(elite.market,28)<100,"quality60 market food reaches elite house with matching debit");
+    Case high;high.house.type=13;high.market.type=60;high.market.marketQuality=80;high.market.marketStorage->at(0)={28,100,800};
+    need(originalFigureMarketHouse(high.market,high.house,high.context,high.count)&&high.house.houseGoods->at(0)>0&&
+         *high.house.foodQuality>=70&&stock(high.market,28)<100,"quality80 food reaches an elite house across the 70 threshold");
     Case wrap;for(auto& col:wrap.context.houseMarketModels)col.second[1]=0;wrap.market.marketDemand->at(1)=INT16_MIN;
     need(originalFigureMarketHouse(wrap.market,wrap.house,wrap.context,wrap.count)&&wrap.market.marketDemand->at(1)==INT16_MAX,"non-stock demand retains existing signed16 decrement wrap");
     Case credit;credit.house.residents=32767;credit.house.houseGoods->at(0)=32760;credit.market.marketStorage->at(0)={28,9999,10001};

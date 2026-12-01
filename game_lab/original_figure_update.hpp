@@ -3896,15 +3896,20 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
         !c.stallParents.count(size_t(f.owner))||f.marketPickupCount||f.marketPickupAmounts[0]||f.threat!=0||
         f.threatDistance!=UINT32_MAX||f.herdTarget!=UINT32_MAX||f.herdDistance!=UINT32_MAX)return OriginalMarketPickup::Unsupported;
     auto market=c.buildings->find(c.stallParents.at(size_t(f.owner)));auto source=c.buildings->find(size_t(f.delivery));
-    if(market==c.buildings->end()||source==c.buildings->end()||market->second.type!=59||source->second.type!=53||
-        market->second.marketFoodPolicy!=3||market->second.marketFoodGrade!=1||!market->second.marketStorage||
+    if(market==c.buildings->end()||source==c.buildings->end()||source->second.type!=53||
+        !((market->second.type==59&&market->second.marketFoodPolicy==3)||(market->second.type==60&&market->second.marketFoodPolicy==5))||
+        market->second.marketFoodGrade!=1||!market->second.marketStorage||
         !source->second.storage||!market->second.storagePolicy||*market->second.storagePolicy>=c.goods->policies.size())return OriginalMarketPickup::Unsupported;
+    // 5558D0/555410 can add foods 8 and 9 to a grade. Their distribution
+    // is outside the equal-basic-food cases admitted below.
+    for(const auto& bay:*source->second.storage)if((bay.resource==8||bay.resource==9)&&bay.amount)return OriginalMarketPickup::Unsupported;
     int stock=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==28)stock+=int(bay.amount);
     const int room=std::min(1000,int(c.goods->policies[*market->second.storagePolicy].limit[28])-stock);
-    std::vector<std::pair<unsigned,unsigned>> foods;unsigned nonempty=0;unsigned singleResource=0;
+    std::vector<std::pair<unsigned,unsigned>> foods;unsigned nonempty=0;unsigned singleResource=0,smallAmount=0;bool exactTwoHundred=true,exactHundred=true,unavailableFood=false;
     for(unsigned resource=1;resource<=7;++resource){int amount=0;
         for(const auto& bay:*source->second.storage)if(bay.resource==resource)amount+=int(bay.amount);
-        if(amount>0){++nonempty;if(!c.goods->unavailable[resource])singleResource=resource;}
+        if(amount>0){++nonempty;exactTwoHundred&=amount==200;exactHundred&=amount==100;
+            if(amount<200)smallAmount=unsigned(amount);if(c.goods->unavailable[resource])unavailableFood=true;else singleResource=resource;}
         if(amount>=200&&!c.goods->unavailable[resource])foods.emplace_back(resource,2);}
     // 555330 -> 5558D0(1) -> 555E40(1) selects the only food's stock;
     // 555410(1) -> 5557D0 rounds the selected amount down to 100.
@@ -3912,8 +3917,21 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
     if(nonempty==1&&singleResource&&foods.empty()&&room>=100){int amount=0;
         for(const auto& bay:*source->second.storage)if(bay.resource==singleResource)amount+=int(bay.amount);
         if(amount==100)foods.emplace_back(singleResource,1);}
+    // The grand market's 543450 constructor permits grade 4; with four
+    // distinct 100-unit foods 555330/555410 select one load of each.
+    if(market->second.type==60&&nonempty==4&&exactHundred&&foods.empty()&&room>=400)
+        for(unsigned resource=1;resource<=7;++resource)for(const auto& bay:*source->second.storage)
+            if(bay.resource==resource&&bay.amount==100&&!c.goods->unavailable[resource])foods.emplace_back(resource,1);
+    // With no other basic foods, 555330 selects grade 2 or 3 when its
+    // equal 200-unit shares fit the requested room; 5557D0 enumerates them.
+    // With a third small food, grade 3 has at most three times that stock.
+    // 555330 keeps grade 2 when that does not exceed a third of the request.
     if(!((nonempty==1&&foods.size()==1&&foods[0].second==1)||
-         (foods.size()==2&&(room/100==4||room/100==5))))return OriginalMarketPickup::Unsupported;
+         (nonempty==3&&!unavailableFood&&foods.size()==2&&(room/100==4||room/100==5)&&smallAmount*3<=unsigned((room/100*100)/3))||
+         ((nonempty==2||nonempty==3)&&foods.size()==nonempty&&room>=int(nonempty*200)&&
+          (exactTwoHundred||(nonempty==2&&room<600)))||
+         (market->second.type==60&&nonempty==4&&exactHundred&&foods.size()==4&&room>=400)))return OriginalMarketPickup::Unsupported;
+    const unsigned selectedGrade=unsigned(foods.size());
     const auto count=c.speechCounts->at(260);if(!count||count>INT32_MAX)return OriginalMarketPickup::Unsupported;
     size_t leader=f.slot;
     unsigned pickedAmount=0;
@@ -3928,7 +3946,7 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
             companion.x=companion.priorX=companion.homeX=companion.destinationX=f.x;
             companion.y=companion.priorY=companion.homeY=companion.destinationY=f.y;companion.cell=f.cell;
             companion.subX=originalFigureWord(20*f.x);companion.subY=originalFigureWord(20*f.y);
-            companion.owner=f.owner;companion.leaderLink=int16_t(leader);companion.resource=28;companion.subtype=nonempty==1?1:2;
+            companion.owner=f.owner;companion.leaderLink=int16_t(leader);companion.resource=28;companion.subtype=uint8_t(selectedGrade);
             companion.allocationSerial=uint16_t((*c.services->allocationSerial)++);
             companion.allocationPhase=companion.allocationPhaseCopy=uint8_t(originalFigureRandomNext(*c.services)&3);
             //546A40 samples after the allocation and its constructor RNG.
@@ -4028,25 +4046,24 @@ inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const Origin
             else {const auto approach=[&](){if(f.height<f.cartStyle)++f.height;else if(f.height>f.cartStyle)--f.height;};approach();if(!(terrainFlags&0x800000))approach();}}
         if(copyFrame)f.frame=lead.frame;
     }else {
-        // HYPOTHESIS(stall-companion-credit): the observed grade-2 food
-        // companion returns 100 units to an existing same-quality Market bay.
-        // Trace 4D2AF9->Market+260 for mixed grades and partial capacity.
+        // HYPOTHESIS(stall-companion-credit): 4D2AF9 -> 541760 credits
+        // the reserved bay; compare full/partial-capacity handling in-game.
         if(context->stallFoodPickupEmptyHypothesis!=true||!local.stallParents.count(size_t(f.owner))||
-           !((f.resource==28&&(f.subtype==1||f.subtype==2))||((f.resource==19||f.resource==22||f.resource==24||f.resource==25)&&f.subtype==0)))return out;
+           !((f.resource==28&&f.subtype>=1&&f.subtype<=4)||((f.resource==19||f.resource==22||f.resource==24||f.resource==25)&&f.subtype==0)))return out;
         auto market=local.buildings->find(local.stallParents.at(size_t(f.owner)));
-        if(market==local.buildings->end()||market->second.type!=59||
+        if(market==local.buildings->end()||(market->second.type!=59&&market->second.type!=60)||
             !market->second.marketStorage||!market->second.marketGoods)return out;
-        if(f.resource==28){if(!market->second.marketQuality)return out;
-            unsigned stock=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==28)stock+=bay.amount;
-            // 541760 weights existing food quality and the incoming grade*20.
-            // Admit the first grade-1 load and the previously observed grade-2 case.
-            if(f.subtype==1){if(stock||*market->second.marketQuality!=0)return out;}
-            else if(*market->second.marketQuality!=40)return out;}
+        unsigned foodStock=0;int foodQuality=0;
+        if(f.resource==28){if(!market->second.marketQuality||*market->second.marketQuality<0||*market->second.marketQuality>100)return out;
+            for(const auto& bay:*market->second.marketStorage)if(bay.resource==28){if(bay.amount>10000||foodStock>10000-bay.amount)return out;foodStock+=bay.amount;}
+            // 541760 weights the existing quantity and incoming grade*20;
+            // 541730 rounds the positive result to nearest, ties upward.
+            foodQuality=int((uint64_t(*market->second.marketQuality)*foodStock+uint64_t(f.subtype)*20*100+(foodStock+100)/2)/(foodStock+100));}
         // HYPOTHESIS(market-goods-companion-credit): a 100-unit goods
         // companion fills a compatible Market compartment, as for food.
         bool credited=false;for(auto& bay:*market->second.marketStorage)if(bay.resource==f.resource&&bay.amount+100<=bay.capacity){bay.amount+=100;credited=true;break;}
         if(!credited&&(f.resource==19||f.resource==22||f.resource==24||f.resource==25))for(auto& bay:*market->second.marketStorage)if(!bay.resource&&bay.capacity>=100){bay.resource=f.resource;bay.amount=100;credited=true;break;}
-        if(!credited)return out;if(f.resource==28&&f.subtype==1)*market->second.marketQuality=20;
+        if(!credited)return out;if(f.resource==28)*market->second.marketQuality=foodQuality;
         *market->second.marketGoods+=100;f.alive=2;
     }
     if(lead.hidden||f.direction>=8)f.hidden=1; //4D2B1F reads leader+6F.
