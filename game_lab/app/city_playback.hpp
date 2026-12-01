@@ -79,8 +79,11 @@ public:
     bool placeMusicSchool(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMusicSchool(x,y); }
     bool placeAcrobatSchool(uint16_t x,uint16_t y) { return prepared_ && surface_.placeAcrobatSchool(x,y); }
     bool placeHempFarm(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHempFarm(x,y); }
+    bool placeFoodFarm(uint16_t x,uint16_t y) { return prepared_ && surface_.placeFoodFarm(x,y); }
+    bool placeMilletField(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMilletField(x,y); }
     bool placeHempField(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHempField(x,y); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }
+    bool placeMill(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMill(x,y); }
     bool placeMarket(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMarket(x,y); }
     std::optional<int32_t> adjustWages(int direction) {
         return prepared_ ? surface_.adjustCityWages(direction) : std::nullopt;

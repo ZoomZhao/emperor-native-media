@@ -191,11 +191,14 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {211,"音乐学校",2,&game_lab::AppCityPlayback::placeMusicSchool,false},
     {212,"杂技学校",3,&game_lab::AppCityPlayback::placeAcrobatSchool,false},
     {192,"麻农",2,&game_lab::AppCityPlayback::placeHempFarm,false},
+    {193,"粮食农舍",3,&game_lab::AppCityPlayback::placeFoodFarm,false},
+    {196,"粟田",1,&game_lab::AppCityPlayback::placeMilletField,false},
     {194,"麻种植地",1,&game_lab::AppCityPlayback::placeHempField,false},
     {36,"石料场",2,&game_lab::AppCityPlayback::placeStoneworks,false},
     {38,"伐木场",2,&game_lab::AppCityPlayback::placeLoggingShed,false},
     {52,"木匠行会",2,&game_lab::AppCityPlayback::placeCarpentersGuild,false},
     {54,"仓库",3,&game_lab::AppCityPlayback::placeWarehouse,false},
+    {53,"粮仓",5,&game_lab::AppCityPlayback::placeMill,false},
     {59,"集市",4,&game_lab::AppCityPlayback::placeMarket,false},
     {23,"清除树木",1,&game_lab::AppCityPlayback::clearTrees,true}
 };
