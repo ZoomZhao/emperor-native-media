@@ -189,7 +189,7 @@ inline bool originalFigureUsesStallParent(uint16_t type){
 // HYPOTHESIS(lacquerware-maker-inspection): type 44 uses the ordinary industrial identity and no-house service virtuals.
 inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
-    case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
+    case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x77:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
     case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc4:case 0xef:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:case 0xe7:case 0xe9:case 235:return true;
     default:return false;}
 }
@@ -789,7 +789,7 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // class 2 or 4. Both admit the same mode-19 movement.
                 if(type>=2&&type<=17){result[cell]=2;continue;}
                 switch(type){case 35:case 38:case 43:case 44:case 47:case 52:case 53:
-                    case 59:case 62:case 65:case 66:case 67:case 68:case 69:case 82:case 122:
+                    case 59:case 62:case 65:case 66:case 67:case 68:case 69:case 82:case 119:case 122:
                     case 192:case 193:case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 239:
                         category=2;result[cell]=category;continue;default:break;}
                 // 52272C indexes type 161 to 522676, which writes class 2.

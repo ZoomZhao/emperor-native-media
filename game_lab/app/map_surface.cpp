@@ -1081,6 +1081,7 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
         return publishBuiltScene(std::move(candidate),std::move(scene));
     }catch(const std::exception&){return false;}
 }
+bool AppMapSurface::placeWaysidePavilion(uint16_t x,uint16_t y){return placePlayerBuilding(119,x,y);}
 bool AppMapSurface::placePrivateGarden(uint16_t x,uint16_t y){return placePlayerBuilding(122,x,y);}
 bool AppMapSurface::placeHerbalist(uint16_t x,uint16_t y){return placePlayerBuilding(207,x,y);}
 bool AppMapSurface::placeAcupuncturist(uint16_t x,uint16_t y){return placePlayerBuilding(208,x,y);}
@@ -1104,7 +1105,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         const bool silkFarm=type==239,silkField=type==28;
         const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||foodField||silkField;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=196&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235)return false;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=119&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=196&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235)return false;
         const unsigned side=cropField?1:(type==53||type==122)?5:(type==233||type==11)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1215,7 +1216,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(!road||!adjacent)return false;
         if(house)f.imageInputs->savedView=0;
         // HYPOTHESIS(player-garden-initial-state): generic Industrial defaults
-        // are used for a freshly placed type 122; compare an original placement.
+        // are used for freshly placed pavilions and private gardens; compare an original placement.
         // HYPOTHESIS(player-herbalist-initial-state): 51C0B0 uses the common
         // service constructor. Compare a player-built type 207 before its first update.
         // HYPOTHESIS(player-acupuncture-initial-state): 51C0D0 uses the same

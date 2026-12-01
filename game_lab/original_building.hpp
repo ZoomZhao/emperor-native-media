@@ -182,6 +182,9 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     case 0x2b:out={0x449,0,2,"China_Industry_2.bmp"};break;
     case 0x2c:out={0x445,0,2,"China_Industry_2.bmp"};break; // DATA1024 model row 44
     case 0x2f:out={0x446,0,2,"China_Industry_2.bmp"};break; // 5F1EE0 / row47
+    // 415190 installs 7A9E4C. Its 414830 selector reads row 8240C0;
+    // +25C (40E630) adds zero to the group base.
+    case 119:out={0x405,0,2,"China_Aesthetic.bmp"};break;
     // DATA1024 type 122: generic selector reads row 823598 + 122*24.
     case 122:out={0x409,0,5,"China_Aesthetic.bmp"};break;
     case 0x35:out={0x423,0,5,"China_StorNDist.bmp"};break; // 0x5566C0
