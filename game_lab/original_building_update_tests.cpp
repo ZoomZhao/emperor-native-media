@@ -1872,6 +1872,13 @@ void authored(){
     foodSupplier.buildingInputs->at(7)=foodStall.inputs;
     need(originalBuildingSynchronizePool(foodSupplier)&&foodSupplier.buildingLinks->at(7).stallSupplier==19,
          "stall supplier link is visible to the figure pool after allocation");
+    {auto potteryHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& pottery=*potteryHeap;
+        auto stall=hempStall;stall.building.type=65;pottery.buildingLinks->at(8).storage->at(0).resource=25;
+        pottery.figureSpeechCounts->at(267)=5;pottery.figureSpeechCounters->at(267)=7;
+        need(originalBuildingStallSupplier(stall,pottery,25)==OriginalBuildingUpdateBlocker::None&&stall.inputs.word30==19&&
+             pottery.figures->at(19).delivery==8&&pottery.figures->at(19).action==6&&
+             pottery.supplierRequests.at(19)==std::array<int32_t,7>{2,-1,-1,-1,-1,-1,-1}&&
+             pottery.figureSpeechCounters->at(267)==8,"pottery stall dispatches to stocked warehouse with category2 and descriptor speech");}
     need(originalBuildingStallSupplier(hempStall,supplier,19)==OriginalBuildingUpdateBlocker::None&&hempStall.inputs.word30==19&&supplier.figures->at(19).delivery==8&&supplier.figures->at(19).destinationX==4&&supplier.figures->at(19).action==6&&supplier.supplierRequests.at(19)==std::array<int32_t,7>{1,-1,-1,-1,-1,-1,-1},"positive supplier flood chooses stocked Warehouse and publishes type24 delivery request category1");
     need(supplier.figures->at(19).threat==1&&supplier.figures->at(19).projectileDistance==1&&
          supplier.figures->at(19).threatDistance==UINT32_MAX&&supplier.figures->at(19).projectileTargetHeight==-1&&

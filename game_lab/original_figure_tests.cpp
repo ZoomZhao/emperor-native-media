@@ -57,22 +57,35 @@ void marketPickupOddRoomTest(){
         "five-load room selects two 200-unit foods and creates four companions");
 }
 void marketGoodsPickupTest(){
+  for(const unsigned resource:{19u,25u}){
+    const unsigned category=resource==25?2:1;
     OriginalFigureUpdateContext c;c.buildings.emplace();c.goods.emplace();c.goods->policies.resize(3);
-    c.goods->policies[2].limit[19]=800;c.goods->warehouse[19]=250;
+    c.goods->policies[2].limit[resource]=800;c.goods->warehouse[resource]=250;
     OriginalFigureBuildingLink market;market.type=59;market.storagePolicy=2;
-    market.marketStorage=std::vector<OriginalStorageCompartment>{{19,100,400}};c.buildings->emplace(32,market);
+    market.marketStorage=std::vector<OriginalStorageCompartment>{{resource,100,400}};c.buildings->emplace(32,market);
+    OriginalFigureBuildingLink stall;stall.type=resource==25?65:67;c.buildings->emplace(33,stall);
     OriginalFigureBuildingLink source;source.type=54;source.storagePolicy=0;
-    source.storage=std::vector<OriginalStorageCompartment>{{19,250,400}};c.buildings->emplace(31,source);
+    source.storage=std::vector<OriginalStorageCompartment>{{resource,250,400}};c.buildings->emplace(31,source);
     c.stallParents[33]=32;c.services.emplace();c.services->allocationSerial=1;c.speechCounters.emplace();c.speechCounts.emplace();
     c.speechCounts->at(260)=1;c.marketClockReads=std::vector<uint32_t>{1,2};c.cellHeads.assign(51984,0);
-    OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;buyer.threat=1;
+    OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;buyer.threat=category;
     buyer.threatDistance=buyer.herdTarget=buyer.herdDistance=UINT32_MAX;c.figures[10]=buyer;c.cellHeads[1000]=10;
     c.freeSlots={1,2,3};for(size_t n:c.freeSlots)c.figures[n]=OriginalFigure{};
     need(originalFigureMarketGoodsPickup(buyer,c)==OriginalMarketPickup::Completed&&c.marketClockCursor==2&&
         buyer.marketPickupAmounts[0]==200&&buyer.marketPickupSources[0]==31&&buyer.marketPickupCount==1&&
-        c.buildings->at(31).storage->at(0).amount==50&&c.goods->warehouse[19]==50&&c.allocationCount==2&&
-        c.figures.at(1).resource==19&&c.figures.at(2).leaderLink==1,
+        c.buildings->at(31).storage->at(0).amount==50&&c.goods->warehouse[resource]==50&&c.allocationCount==2&&
+        c.figures.at(1).resource==resource&&c.figures.at(2).leaderLink==1,
         "goods stall takes bounded warehouse stock and creates the corresponding companion chain");
+    c.stallFoodPickupEmptyHypothesis=true;c.figures.at(10).alive=2;c.buildings->at(32).marketGoods=100;
+    SG3Archive archive;archive.version=214;archive.numImages=512;archive.sprites.resize(512);archive.bitmaps.resize(1);archive.imageIndex.fill(1);
+    archive.sprites[0].animationSpriteCount=12;archive.sprites[0].animationDirections=8;
+    const std::map<uint32_t,const SG3Archive*> refs{{39,&archive}};
+    const auto delivered=originalMarketCompanionFirstUpdate(c.figures.at(1),refs,&c,0);
+    need(delivered.state&&delivered.state->alive==2&&delivered.buildings&&
+         delivered.buildings->at(32).marketStorage->at(0).amount==200&&
+         *delivered.buildings->at(32).marketGoods==200,
+         "returning goods companion credits 100 units to its parent market");
+  }
 }
 std::unique_ptr<OriginalCombinedState> canalMaterialCity(int savedStage,const std::vector<int32_t>& balances,
     bool withBalances){
@@ -3770,6 +3783,11 @@ void authored(){
         market.marketStorage=std::vector<OriginalStorageCompartment>{{28,3,400},{28,20,400},{19,7,400},{19,30,400},{13,40,400},{0,0,400}};
         house.type=7;house.residents=10;house.accepting=1;house.size=1;house.houseModel=4;house.foodQuality=20;house.houseGoods=std::array<int16_t,12>{};
         for(unsigned col=9;col<=13;++col)context.houseMarketModels[col][5]=col==9?12:0;
+        {auto potteryMarket=market,potteryHouse=house;auto potteryContext=context;
+            potteryMarket.marketStorage->at(5)={25,100,400};potteryContext.houseMarketModels[10][5]=8;int count=0;
+            need(originalFigureMarketHouse(potteryMarket,potteryHouse,potteryContext,count)&&count==1&&
+                 potteryHouse.houseGoods->at(2)==10&&potteryMarket.marketStorage->at(5).amount==90,
+                 "market walker delivers pottery to the house and debits the market");}
         int served=0;need(originalFigureMarketHouse(market,house,context,served)&&served==1&&house.houseGoods->at(0)==5&&house.houseGoods->at(1)==12&&
             *house.foodQuality==60&&market.marketStorage->at(0).amount==0&&market.marketStorage->at(0).resource==28&&market.marketStorage->at(1).amount==18&&
             market.marketStorage->at(2).amount==0&&market.marketStorage->at(3).amount==25&&market.marketDemand->at(1)==2000&&*market.marketGoods==83,

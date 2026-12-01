@@ -1144,7 +1144,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
 inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,unsigned resource,bool singleMillFoodHypothesis=false){
     if(!c.stallSuppliers||!*c.stallSuppliers)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     if(!c.goodsRecords||!c.goods||!c.buildingLinks||!c.buildings||!c.buildingInputs||!c.movement||!c.cropBase||!c.stallHookRoadAccess||!c.stallHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
-    if((resource!=19&&resource!=28)||!s.inputs.parentSlot)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+    if((resource!=19&&resource!=25&&resource!=28)||!s.inputs.parentSlot)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     if(!c.buildingLinks->count(*s.inputs.parentSlot))return OriginalBuildingUpdateBlocker::MissingContext;
     auto& parent=c.buildingLinks->at(*s.inputs.parentSlot);const auto& road=c.stallHookRoadAccess->at(s.building.slot);
     std::vector<size_t> candidates;bool selectedFoodGrade=false;
@@ -1198,11 +1198,12 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
     s.inputs.supplierStatus=0;const auto allocated=originalBuildingAllocateService(c,24,s.inputs.faction,road.x,road.y,0);
     if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;if(!*allocated)return OriginalBuildingUpdateBlocker::None;
     auto& f=c.figures->at(*allocated);f.action=6;f.owner=int16_t(s.building.slot);f.delivery=int16_t(selected);s.inputs.word30=int16_t(*allocated);
-    //540D00->4EA8C0 dispatches a SECOND speech rotation,descriptor857328+30=266.
-    if(!c.figureSpeechCounters||!c.figureSpeechCounts||!c.figureSpeechCounts->at(266)||c.figureSpeechCounts->at(266)>INT32_MAX)return OriginalBuildingUpdateBlocker::MissingContext;
-    auto& speech=c.figureSpeechCounters->at(266);
-    c.figureSpeechChoices[*allocated]=originalBuildingSignedWord(uint16_t(speech%int32_t(c.figureSpeechCounts->at(266))));speech=originalBuildingAdd32(speech,1);
-    c.supplierRequests[*allocated]={resource==28?0:1,-1,-1,-1,-1,-1,-1}; //544390 first eligible category,not array[category].
+    // 540D00 reads the selected stall descriptor's +30 speech group.
+    const unsigned group=resource==25?267:266;
+    if(!c.figureSpeechCounters||!c.figureSpeechCounts||!c.figureSpeechCounts->at(group)||c.figureSpeechCounts->at(group)>INT32_MAX)return OriginalBuildingUpdateBlocker::MissingContext;
+    auto& speech=c.figureSpeechCounters->at(group);
+    c.figureSpeechChoices[*allocated]=originalBuildingSignedWord(uint16_t(speech%int32_t(c.figureSpeechCounts->at(group))));speech=originalBuildingAdd32(speech,1);
+    c.supplierRequests[*allocated]={resource==28?0:resource==25?2:1,-1,-1,-1,-1,-1,-1}; //544390 first eligible category,not array[category].
     // 540D24..3D copies these dwords to Figure+AC..C4. The same bytes
     // are exposed by Figure7 as threat/herd fields and projectile words.
     f.threat=uint32_t(c.supplierRequests[*allocated][0]);f.projectileDistance=int16_t(f.threat);f.projectileStartHeight=0;
