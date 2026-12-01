@@ -1560,13 +1560,14 @@ inline std::optional<bool> originalFigureMusicRoad(const OriginalFigureBuildingL
 // 4BA580/4BA370: first radius with a road, lowest network rank, row-major ties.
 // The outer optional distinguishes an unbound owner virtual from no road.
 inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRankedRoadTarget(
-    const OriginalFigureBuildingLink& b,const OriginalFigureUpdateContext& context){
+    const OriginalFigureBuildingLink& b,const OriginalFigureUpdateContext& context,int maximumRadius=2){
     if(!context.cropBase||!context.activeSide||!b.size||context.terrain.size()!=51984||
        context.buildingOwners.size()!=51984||context.roadNetworks.size()!=51984||!context.buildings)return std::nullopt;
     std::array<unsigned,256> counts{};for(auto label:context.roadNetworks)if(label)++counts[label];
     std::vector<unsigned> labels;for(unsigned n=1;n<256;++n)if(counts[n])labels.push_back(n);
     std::stable_sort(labels.begin(),labels.end(),[&](unsigned a,unsigned d){return counts[a]>counts[d];});
-    for(int radius=0;radius<=2;++radius){int best=12;std::optional<std::pair<int16_t,int16_t>> selected;
+    if(maximumRadius<0||maximumRadius>5)return std::nullopt;
+    for(int radius=0;radius<=maximumRadius;++radius){int best=12;std::optional<std::pair<int16_t,int16_t>> selected;
         for(int y=std::max(0,int(b.y)-radius);y<=std::min(int(*context.activeSide)-1,int(b.y)+b.size-1+radius);++y)
             for(int x=std::max(0,int(b.x)-radius);x<=std::min(int(*context.activeSide)-1,int(b.x)+b.size-1+radius);++x){
                 const size_t cell=*context.cropBase+size_t(y)*228+size_t(x);if(cell>=51984)return std::nullopt;
@@ -5165,6 +5166,33 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
 // premise. This does not claim to run the entire figure-pool/city pass. Kind13
 // with no cell crossing has no world, RNG, speed or owner dependency. Crossing
 // needs the cell-list mutations at0x4EA610/0x4EA3B0 and is explicitly refused.
+// 5C8330: local outgoing diplomat's initial wait and free walk to a road.
+// The road-following and 495A50 empire event remain separate strict boundaries.
+inline OriginalFigureFirstUpdate originalDiplomatFirstUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x5c8330;
+    if(!context||saved.type!=43||saved.runtimeClass!=OriginalFigureClass::Figure||!context->figures.count(saved.slot)||
+       !context->buildings||!context->buildings->count(size_t(saved.owner))||!context->tradeBridge||
+       saved.faction!=context->tradeBridge->currentFaction||(saved.action!=6&&saved.action!=7))return out;
+    const auto model=context->models.find(43);if(model==context->models.end()||model->second[15]==INT32_MIN)return out;
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+    f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
+    f.movementMode=3;f.secondaryImage=0;f.frame=uint8_t((unsigned(f.frame)+1)%12);
+    if(f.action==6){f.counter=originalFigureWord(int(f.counter)+1);f.hidden=1;f.frame=0;
+        if(f.counter>=100){OriginalFigureBuildingLink point;point.x=f.x;point.y=f.y;point.size=1;
+            const auto road=originalFigureRankedRoadTarget(point,local,5);if(!road||!*road)return out;
+            f.action=7;f.destinationX=(**road).first;f.destinationY=(**road).second;
+            originalFigureFreeTarget(f);f.roamSteps=0;}
+    }else {f.freeMovement=1;f.hidden=1;const auto moved=originalFigureFreeStepCandidate(f,local);
+        if(!moved)return out;f=moved->first;
+        if(moved->second){if(!local.migrationRoadEndpoints)return out;
+            f.action=8;f.destinationX=local.migrationRoadEndpoints->at(0);f.destinationY=local.migrationRoadEndpoints->at(1);
+            f.roamSteps=0;f.progress=20;}
+        f.hidden=bool(f.cellMovement);
+    }
+    if(!originalFigureWriteWalkingImage(f,0x5004,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    originalFigurePublishWrites(out,f,*context,local);return out;
+}
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
     uint8_t* treeAvailability=nullptr){
@@ -5218,6 +5246,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
         if(f.alive==1)f.image=group->first+f.frame/f.speed;
         originalFigurePublishWrites(out,f,*context,local);return out;}
     switch(saved.type){
+    case 43:return originalDiplomatFirstUpdate(saved,archives,context);
     case 1:break;
     case 20:return originalCartFirstUpdate(saved,archives,context,terrainFlags);
     case 19:case 21:case 22:return originalGoodsFirstUpdate(saved,archives,context,terrainFlags);

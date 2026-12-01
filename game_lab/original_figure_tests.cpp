@@ -3456,6 +3456,28 @@ void stoneMasonLifecycleTest(){
     }
 }
 void authored(){
+    {SG3Archive group;group.version=214;group.numImages=512;group.sprites.resize(512);group.imageIndex.fill(1);group.bitmaps.emplace_back();
+        group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;
+        const std::map<uint32_t,const SG3Archive*> archives{{40,&group}};
+        OriginalFigureUpdateContext c;c.cropBase=0;c.activeSide=228;c.terrain.assign(51984,0);c.buildingOwners.assign(51984,0);
+        c.roadNetworks.assign(51984,0);c.cellHeads.assign(51984,0);c.buildings.emplace();c.buildings->emplace(8,OriginalFigureBuildingLink{});
+        c.tradeBridge.emplace();c.tradeBridge->currentFaction=1;c.models[43][15]=2;
+        OriginalFigure e;e.slot=7;e.type=43;e.alive=1;e.action=6;e.counter=98;e.owner=8;e.faction=1;
+        e.x=e.y=10;e.subX=e.subY=200;e.cell=2290;c.figures.emplace(7,e);c.cellHeads[e.cell]=7;
+        auto wait=originalFigureFirstUpdate(e,archives,&c);
+        need(wait.state&&wait.state->counter==99&&wait.state->hidden&&wait.state->action==6,"outgoing diplomat waits until counter 100");
+        c.terrain[2291]=0x40;c.roadNetworks[2291]=1;e=*wait.state;c.figures[7]=e;
+        auto road=originalFigureFirstUpdate(e,archives,&c);
+        need(road.state&&road.state->action==7&&road.state->destinationX==11&&road.state->destinationY==10,
+             "outgoing diplomat selects a road after waiting");
+        c.figures[7]=*road.state;auto walking=originalFigureFirstUpdate(*road.state,archives,&c);
+        need(walking.state&&walking.state->action==7&&walking.state->subX==201,"outgoing diplomat walks toward the selected road");
+        e=*road.state;e.x=11;e.subX=220;e.cell=2291;e.freeRemainingX=e.freeRemainingY=0;
+        c.cellHeads[2290]=0;c.cellHeads[2291]=7;c.figures[7]=e;c.migrationRoadEndpoints=std::array<int16_t,4>{3,4,5,6};
+        auto departure=originalFigureFirstUpdate(e,archives,&c);
+        need(departure.state&&departure.state->action==8&&departure.state->destinationX==3&&departure.state->destinationY==4,
+             "outgoing diplomat starts toward the city exit");
+        need(!originalFigureFirstUpdate(*departure.state,archives,&c).state,"empire travel remains a strict boundary");}
     stoneMasonLifecycleTest();
     canalMaterialBalanceLoadTest();
     // Explicit independent frame-major truth tables: 0x5CFDF0 uses metadata
