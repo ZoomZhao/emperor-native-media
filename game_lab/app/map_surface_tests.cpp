@@ -832,6 +832,20 @@ int main(int argc,char** argv){try{if(argc==3&&(std::string(argv[1])=="--stall-t
         for(const auto& entry:state->buildings)if(entry.second.state.building.type==62)empty.push_back(entry.second.state.building);
         emptyCount+=unsigned(empty.size());if(empty.size()<2)continue;
         const auto a=empty[0],b=empty[1];
+        { // A separate control leaves the two existing stall checks unchanged.
+            AppMapSurface foodSurface(root);AppCitySessionState foodSession;foodSession.crtRandom=17;
+            AppCityPlayback food(foodSurface,bound->save,bound->payload,prefs,17,0,false,&foodSession,false,&*bound);
+            need(food.prepared(),"food stall source prepared");
+            const auto& before=*foodSurface.cityPlaybackState();const auto money=*before.buildingContext->treasury;
+            const auto price=before.buildingContext->buildingModels->at(66)[0];
+            need(food.placeFoodStall(a.x,a.y),"convert empty stall to food");
+            const auto& after=*foodSurface.cityPlaybackState();const auto& input=after.buildings.at(a.slot).state.inputs;
+            need(input.parentSlot&&input.stallResourceIndex&&*after.buildingContext->treasury==money-price,"food stall retains parent and charges price");
+            const auto& bay=after.figures.buildings->at(*input.parentSlot).marketStorage->at(size_t(*input.stallResourceIndex));
+            need(bay.resource==28&&bay.amount==0,"food stall reserves an empty food compartment");
+            const auto revision=foodSurface.worldRevision();
+            need(!food.placeFoodStall(a.x,a.y)&&foodSurface.worldRevision()==revision,"repeat food conversion is atomic");
+        }
         need(state->buildingContext&&state->buildingContext->treasury&&state->buildingContext->buildingModels,"construction ledger inputs");
         const auto treasury=*state->buildingContext->treasury;
         const auto potteryPrice=state->buildingContext->buildingModels->at(65)[0];

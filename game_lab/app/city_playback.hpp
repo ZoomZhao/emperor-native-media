@@ -66,6 +66,7 @@ public:
     bool placeKiln(uint16_t x,uint16_t y) { return prepared_ && surface_.placeKiln(x,y); }
     bool placeClayPit(uint16_t x,uint16_t y) { return prepared_ && surface_.placeClayPit(x,y); }
     bool placePotteryStall(uint16_t x,uint16_t y) { return prepared_ && surface_.placePotteryStall(x,y); }
+    bool placeFoodStall(uint16_t x,uint16_t y) { return prepared_ && surface_.placeFoodStall(x,y); }
     bool placeLinenStall(uint16_t x,uint16_t y) { return prepared_ && surface_.placeLinenStall(x,y); }
     bool placePrivateGarden(uint16_t x,uint16_t y) { return prepared_ && surface_.placePrivateGarden(x,y); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }
