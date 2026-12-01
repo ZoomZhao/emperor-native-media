@@ -260,7 +260,7 @@ template<class V> void worldFields(V& v,OriginalFigureBuildingLink::CropDelivery
     v.field(1,x.flags);
     v.field(2,x.pending);
 }
-template<class V> void worldFields(V& v,OriginalFigureBuildingLink& x){const auto count=v.v2?v.evolvingRecord(60,x.acupuncture?61:60):(v.record(60),60);
+template<class V> void worldFields(V& v,OriginalFigureBuildingLink& x){const auto count=v.v2?v.evolvingRecord(60,61,x.acupuncture?61:60):(v.record(60),60);
     v.field(1,x.type);
     v.field(2,x.alive);
     v.field(3,x.worker);

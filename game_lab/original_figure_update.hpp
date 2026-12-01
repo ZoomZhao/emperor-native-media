@@ -75,7 +75,7 @@ enum class OriginalFigureUpdateStatus {Computed,DispatchGate,UnsupportedType,Eff
     MovementModel,RouteGeneration,RouteBoundary,MovementHeight,EarlierSlot,PoolRemoval,LaterSlotEffects,
     CellContext,CellCombat,SegmentService,NextDirection,InspectorFireContext,InspectorFireSearch,WorkerEmployment,SupplierArrival,SupplierSearch,
     GoodsSearch,GoodsArrival,Projectile,CrtRandomRequired,MigrantHouseSearch,WellReturnDestination,TraderImportAfterExport,CanalWorkAssignment,
-    StoneMasonWork,StoneMasonManager,StoneMasonMaterialField,StoneMasonUnprovenAction,PalacePhaseRedraw};
+    StoneMasonWork,StoneMasonManager,StoneMasonMaterialField,StoneMasonUnprovenAction,PalacePhaseRedraw,PalaceLaborerArrival,PalaceLaborerWork,PalaceLaborerReturn};
 inline const char* originalFigureUpdateStatusName(OriginalFigureUpdateStatus status){
     switch(status){case OriginalFigureUpdateStatus::Computed:return "computed";
     case OriginalFigureUpdateStatus::CanalWorkAssignment:return "canal_work_assignment_564ac0_564e00";
@@ -84,6 +84,9 @@ inline const char* originalFigureUpdateStatusName(OriginalFigureUpdateStatus sta
     case OriginalFigureUpdateStatus::StoneMasonMaterialField:return "stone_mason_material_field_568b40_571c00";
     case OriginalFigureUpdateStatus::StoneMasonUnprovenAction:return "stone_mason_action_4d6470_4d64e0_4d6530_unproven";
     case OriginalFigureUpdateStatus::PalacePhaseRedraw:return "palace_foundation_phase_redraw_unbound";
+    case OriginalFigureUpdateStatus::PalaceLaborerArrival:return "palace_stage_one_laborer_arrival_unbound";
+    case OriginalFigureUpdateStatus::PalaceLaborerWork:return "palace_stage_one_laborer_work_unbound";
+    case OriginalFigureUpdateStatus::PalaceLaborerReturn:return "palace_stage_one_laborer_return_unbound";
     case OriginalFigureUpdateStatus::DispatchGate:return "dispatch_gate";
     case OriginalFigureUpdateStatus::UnsupportedType:return "ordered_type_update";
     case OriginalFigureUpdateStatus::EffectState:return "inline_effect_state";
@@ -2408,6 +2411,100 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
             assignment->first,slot,part->second.x,part->second.y};}
     }
     return best;
+}
+// 4D6060 action 7 walks a requirement-100 laborer toward the project road.
+// 564AC0 selects the nearest waiting phase-one part and records it in +70.
+// 4D5E50 sets the part's resource-100 balance and claim on arrival.
+// 4D5F60/570670 advances work until the completion and reselection boundary.
+inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4d6060;out.status=saved.action==9?OriginalFigureUpdateStatus::PalaceLaborerWork:
+        saved.action==10?OriginalFigureUpdateStatus::PalaceLaborerReturn:OriginalFigureUpdateStatus::PalaceLaborerArrival;
+    if(saved.type!=10||saved.subtype!=100||(saved.action!=7&&saved.action!=8&&saved.action!=9)||!context||!context->buildings||
+       !context->figures.count(saved.slot))return out;
+    const auto owner=context->buildings->find(size_t(saved.owner));
+    const auto speed=context->modelSpeeds.find(10);const auto model=context->models.find(10);
+    if(owner==context->buildings->end()||owner->second.type!=233||owner->second.alive!=1)return out;
+    if(speed==context->modelSpeeds.end()||model==context->models.end()||model->second[15]==INT32_MIN){
+        out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+    f.freeMovement=0;f.drawClass=f.action==8||f.action==9;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
+    if(f.action==9){
+        if(!local.canalActiveJobs||!local.canalActiveJobs->count(f.slot)||
+           local.canalActiveJobs->at(f.slot)!=size_t(f.delivery)||!local.canalWorkDuration)return out;
+        auto part=local.buildings->find(size_t(f.delivery));
+        if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
+           !part->second.canalPartWorker||*part->second.canalPartWorker!=int32_t(f.slot))return out;
+        auto& work=*part->second.canalConstruction;const int duration=*local.canalWorkDuration;
+        if(work.phase!=1||!work.palaceLaborBalance||*work.palaceLaborBalance<0||*work.palaceLaborBalance>100||
+           duration<=0||work.animationTick<0||work.animationTick>=duration||work.workTicks<0||work.workTicks>=duration)return out;
+        f.hidden=1;if(++work.animationTick==duration)work.animationTick=0;
+        if(2*int64_t(*work.palaceLaborBalance)<100){f.counter=originalFigureWord(int(f.counter)+1);if(f.counter>30)f.counter=0;}
+        else if(++work.workTicks==duration){
+            const auto road=local.canalJobRoads.find(f.slot);const auto root=local.canalCompletionRoots.find(f.slot);
+            if(road==local.canalJobRoads.end()||root==local.canalCompletionRoots.end()||
+               !root->second||root->second>INT16_MAX||!local.services)return out;
+            // 5707D2 resets the completed work; 573A07 writes +58=30.
+            work.phase=2;work.animationTick=work.workTicks=0;work.palaceLaborBalance=0;
+            if(work.materialBalance)work.materialBalance=0;work.remainingResetFieldsZero=true;
+            work.palaceRedrawDelay=30;part->second.canalPartWorker=0;
+            local.canalActiveJobs->erase(f.slot);++f.palaceCompletedJobs;
+            if(f.route>0&&f.route<1000&&local.services->routeOwners[f.route]==int(f.slot))
+                local.services->routeOwners[f.route]=0;
+            f.delivery=int16_t(root->second);f.destinationX=road->second.first;f.destinationY=road->second.second;
+            f.route=f.routeCursor=f.routeLength=0;f.counter=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
+            f.movementMode=19;f.hidden=0;f.action=10;
+            const auto direction=f.direction;if(!originalFigureGenerateRoute(f,local))return out;f.direction=direction;
+        }
+    }else{
+    const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+    if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
+    if(f.x==f.destinationX&&f.y==f.destinationY){
+        if(f.action==8){
+            if(!local.canalActiveJobs||local.canalActiveJobs->find(f.slot)==local.canalActiveJobs->end()||
+               local.canalActiveJobs->at(f.slot)!=size_t(f.delivery))return out;
+            auto part=local.buildings->find(size_t(f.delivery));
+            if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
+               part->second.canalConstruction->phase!=1||!part->second.canalConstruction->palaceLaborBalance||
+               !part->second.canalPartWorker||*part->second.canalPartWorker!=0)return out;
+            auto& balance=*part->second.canalConstruction->palaceLaborBalance;
+            if(balance<0||balance>100)return out;balance=100-balance;
+            part->second.canalPartWorker=int32_t(f.slot);f.action=9;
+        }else{
+        if(!local.canalWaitingParts||!local.canalTravelJobs||!local.canalActiveJobs||
+           !local.canalTravelJobs->count(f.slot)||local.canalActiveJobs->count(f.slot)||!local.services)return out;
+        std::optional<size_t> selected;int64_t nearest=INT64_MAX;std::set<size_t> seen;
+        for(size_t slot:*local.canalWaitingParts){
+            const auto part=local.buildings->find(slot);
+            if(!seen.insert(slot).second||part==local.buildings->end()||part->second.type!=82||
+               (part->second.alive!=1&&part->second.alive!=3)||!part->second.canalConstruction||
+               part->second.canalConstruction->phase!=1)return out;
+            const int64_t dx=int64_t(f.x)-part->second.x,dy=int64_t(f.y)-part->second.y;
+            const int64_t distance=dx*dx+dy*dy;
+            if(distance<nearest){nearest=distance;selected=slot;}
+        }
+        if(!selected)return out;
+        const auto& part=local.buildings->at(*selected);
+        if(f.route>0&&f.route<1000&&local.services->routeOwners[f.route]==int(f.slot))
+            local.services->routeOwners[f.route]=0;
+        f.delivery=int16_t(*selected);f.destinationX=part.x;f.destinationY=part.y;
+        f.route=f.routeCursor=f.routeLength=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
+        f.movementMode=19;f.action=8;
+        const auto direction=f.direction;if(!originalFigureGenerateRoute(f,local))return out;f.direction=direction;
+        const auto queued=std::find(local.canalWaitingParts->begin(),local.canalWaitingParts->end(),*selected);
+        if(queued==local.canalWaitingParts->end()||local.canalTravelJobs->erase(f.slot)!=1||
+           !local.canalActiveJobs->emplace(f.slot,*selected).second)return out;
+        local.canalWaitingParts->erase(queued);
+        }
+    }
+    }
+    const uint32_t imageCode=f.action==10?0x4c58:0x4c59;
+    const auto group=originalFigureImageGroup(imageCode,archives);
+    if(!group||group->second->animationSpriteCount<=0){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    f.frame=uint8_t(f.frame+1);if(f.frame>=group->second->animationSpriteCount)f.frame=0;
+    if(!originalFigureWriteWalkingImage(f,imageCode,archives,context->view)){
+        out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    originalFigurePublishWrites(out,f,*context,local);return out;
 }
 // 4D6060 dispatches the canal laborer's approach (12) and walk to its
 // assigned part (13). Reaching the destination invokes the monument manager.
@@ -4874,7 +4971,8 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 1:break;
     case 20:return originalCartFirstUpdate(saved,archives,context,terrainFlags);
     case 19:case 21:case 22:return originalGoodsFirstUpdate(saved,archives,context,terrainFlags);
-    case 10:return originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);
+    case 10:return saved.subtype==100?originalPalaceLaborerFirstUpdate(saved,archives,context,terrainFlags):
+        originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);
     case 80:return originalPalaceCarpenterFirstUpdate(saved,archives,context,terrainFlags);
     case 82:return originalStoneMasonFirstUpdate(saved,archives,context,terrainFlags);
     case 11:return originalWorkerFirstUpdate(saved,archives,context,terrainFlags);

@@ -20,7 +20,7 @@ UNCOVERED = {
     'OriginalBuildingImageInputs': 'fillArt',
     'OriginalFigure': (
         'traderTransactionMode traderTransactionTimer traderSold traderLedgerIndex marketPickupCount '
-        'marketPickupSources marketPickupAmounts'),
+        'marketPickupSources marketPickupAmounts palaceCompletedJobs'),
     'OriginalFigureSavedServices': 'traderLedgers',
     'OriginalFigurePopulation': 'rehousedExcess',
     'OriginalFigureBuildingLink::CropDelivery': 'progress monthly harvestYield',
@@ -197,10 +197,22 @@ def main():
             mismatches['section5-remainder'] = dict(actual=remainder_fields)
         v2 = {}
         for line in (repo / 'game_lab/original_world_checkpoint_fields_v2.inc').read_text().splitlines():
-            m = re.match(r'template<class V> void (worldExtra|worldFields)\(V& v,([\w:]+)& x\)\{v\.record\((\d+)\);(.*)\}$', line)
+            m = re.fullmatch(r'template<class V> void (worldExtra|worldFields)\(V& v,([\w:]+)& x\)\{(.*)\}', line)
             if m:
-                fields = re.findall(r'v\.field\((\d+),x\.(\w+)\);', m[4])
-                if [int(n) for n, _ in fields] != list(range(1, len(fields) + 1)) or int(m[3]) != len(fields):
+                body = m[3]
+                fixed = re.match(r'v\.record\((\d+)\);', body)
+                evolving = re.match(r'const auto fields=v\.evolvingRecord\((\d+),(\d+),[^;]+\);', body)
+                fields = re.findall(r'v\.field\((\d+),x\.(\w+)\);', body)
+                if fixed:
+                    count = int(fixed[1])
+                elif evolving:
+                    count = int(evolving[2])
+                    guarded = [int(n) for n in re.findall(r'if\(fields>=(\d+)\)v\.field', body)]
+                    if guarded != list(range(int(evolving[1]) + 1, count + 1)):
+                        mismatches['v2-extensions:' + m[2]] = dict(actual=guarded)
+                else:
+                    count = None
+                if [int(n) for n, _ in fields] != list(range(1, len(fields) + 1)) or count != len(fields):
                     mismatches['v2:' + m[2]] = dict(error='field ids or count')
                 v2[(m[1], m[2])] = [f for _, f in fields]
         if not re.search(r'case 3:.*?if\(v.v2\).*?worldExtra\(v,s.city\);.*?break;', implementation, re.S):
