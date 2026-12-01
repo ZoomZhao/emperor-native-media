@@ -442,6 +442,7 @@ struct OriginalFigureUpdateFields {
     std::optional<std::array<int16_t,4>> migrationRoadEndpoints; //C5CDFC..CE02,serialized Scenario6
     std::optional<int> canalWorkDuration; // current stage animation, including the 564E80 modifier
     std::optional<int> palaceStageTwoDuration,palaceLaborerLimit,palaceJobsPerWorkerLimit; // rebuilt each figure pass
+    int palaceLaborFirstPhase=1; // stage 1: 1/2; stage 3: 4/5
     int canalWorkPhase=0; // current installed worker stage; strict default is phase zero.
     // Process-only manager state, copied into each transactional figure pass.
     std::optional<std::vector<size_t>> canalWaitingParts;
@@ -2465,7 +2466,7 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
         if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
            !part->second.canalPartWorker||*part->second.canalPartWorker!=int32_t(f.slot))return out;
         auto& work=*part->second.canalConstruction;const int duration=*local.canalWorkDuration;
-        if(work.phase!=1||!work.palaceLaborBalance||*work.palaceLaborBalance<0||*work.palaceLaborBalance>100||
+        if(work.phase!=local.palaceLaborFirstPhase||!work.palaceLaborBalance||*work.palaceLaborBalance<0||*work.palaceLaborBalance>100||
            duration<=0||work.animationTick<0||work.animationTick>=duration||work.workTicks<0||work.workTicks>=duration)return out;
         f.hidden=1;if(++work.animationTick==duration)work.animationTick=0;
         if(2*int64_t(*work.palaceLaborBalance)<100){f.counter=originalFigureWord(int(f.counter)+1);if(f.counter>30)f.counter=0;}
@@ -2473,10 +2474,10 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
             const auto road=local.canalJobRoads.find(f.slot);const auto root=local.canalCompletionRoots.find(f.slot);
             if(road==local.canalJobRoads.end()||root==local.canalCompletionRoots.end()||
                !root->second||root->second>INT16_MAX||!local.services)return out;
-            // 5707D2 resets the completed work; 573A07 writes +58=30.
-            work.phase=2;work.animationTick=work.workTicks=0;work.palaceLaborBalance=0;
+            // 5707D2 resets the completed work; 573A07/573BD1 write the phase image delay.
+            ++work.phase;work.animationTick=work.workTicks=0;work.palaceLaborBalance=0;
             if(work.materialBalance)work.materialBalance=0;work.remainingResetFieldsZero=true;
-            work.palaceRedrawDelay=30;part->second.canalPartWorker=0;
+            work.palaceRedrawDelay=work.phase==5?50:30;part->second.canalPartWorker=0;
             local.canalActiveJobs->erase(f.slot);++f.palaceCompletedJobs;
             if(f.route>0&&f.route<1000&&local.services->routeOwners[f.route]==int(f.slot))
                 local.services->routeOwners[f.route]=0;
@@ -2508,7 +2509,7 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
                local.canalActiveJobs->at(f.slot)!=size_t(f.delivery))return out;
             auto part=local.buildings->find(size_t(f.delivery));
             if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
-               part->second.canalConstruction->phase!=1||!part->second.canalConstruction->palaceLaborBalance||
+               part->second.canalConstruction->phase!=local.palaceLaborFirstPhase||!part->second.canalConstruction->palaceLaborBalance||
                !part->second.canalPartWorker||*part->second.canalPartWorker!=0)return out;
             auto& balance=*part->second.canalConstruction->palaceLaborBalance;
             if(balance<0||balance>100)return out;balance=100-balance;
@@ -2521,8 +2522,9 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
             const auto part=local.buildings->find(slot);
             if(!seen.insert(slot).second||part==local.buildings->end()||part->second.type!=82||
                (part->second.alive!=1&&part->second.alive!=3)||!part->second.canalConstruction||
-               (part->second.canalConstruction->phase!=1&&part->second.canalConstruction->phase!=2))return out;
-            if(part->second.canalConstruction->phase!=1)continue;
+               (part->second.canalConstruction->phase!=local.palaceLaborFirstPhase&&
+                part->second.canalConstruction->phase!=local.palaceLaborFirstPhase+1))return out;
+            if(part->second.canalConstruction->phase!=local.palaceLaborFirstPhase)continue;
             const int64_t dx=int64_t(f.x)-part->second.x,dy=int64_t(f.y)-part->second.y;
             const int64_t distance=dx*dx+dy*dy;
             if(distance<nearest){nearest=distance;selected=slot;}
@@ -2580,8 +2582,9 @@ inline OriginalFigureFirstUpdate originalPalaceLaborer101FirstUpdate(const Origi
         for(size_t slot:*local.canalWaitingParts){const auto part=local.buildings->find(slot);
             if(!seen.insert(slot).second||part==local.buildings->end()||part->second.type!=82||
                (part->second.alive!=1&&part->second.alive!=3)||!part->second.canalConstruction||
-               (part->second.canalConstruction->phase!=1&&part->second.canalConstruction->phase!=2))return false;
-            if(part->second.canalConstruction->phase!=2)continue;
+               (part->second.canalConstruction->phase!=local.palaceLaborFirstPhase&&
+                part->second.canalConstruction->phase!=local.palaceLaborFirstPhase+1))return false;
+            if(part->second.canalConstruction->phase!=local.palaceLaborFirstPhase+1)continue;
             const int64_t dx=int64_t(f.x)-part->second.x,dy=int64_t(f.y)-part->second.y;
             const int64_t distance=dx*dx+dy*dy;if(distance<nearest){nearest=distance;selected=slot;}}
         return true;};
@@ -2602,15 +2605,15 @@ inline OriginalFigureFirstUpdate originalPalaceLaborer101FirstUpdate(const Origi
         if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
            !part->second.canalPartWorker||*part->second.canalPartWorker!=int32_t(f.slot))return out;
         auto& work=*part->second.canalConstruction;const int duration=*local.palaceStageTwoDuration;
-        if(work.phase!=2||duration<=0||work.animationTick<0||work.animationTick>=duration||
+        if(work.phase!=local.palaceLaborFirstPhase+1||duration<=0||work.animationTick<0||work.animationTick>=duration||
            work.workTicks<0||work.workTicks>=duration)return out;
         f.hidden=1;if(++work.animationTick==duration)work.animationTick=0;
         if(++work.workTicks==duration){
             const auto road=local.canalJobRoads.find(f.slot);const auto root=local.canalCompletionRoots.find(f.slot);
             if(road==local.canalJobRoads.end()||root==local.canalCompletionRoots.end()||
                !root->second||root->second>INT16_MAX||!local.services)return out;
-            work.phase=3;work.animationTick=work.workTicks=0;work.palaceLaborBalance=0;
-            if(work.materialBalance)work.materialBalance=0;work.remainingResetFieldsZero=true;work.palaceRedrawDelay=30;
+            ++work.phase;work.animationTick=work.workTicks=0;work.palaceLaborBalance=0;
+            if(work.materialBalance)work.materialBalance=0;work.remainingResetFieldsZero=true;work.palaceRedrawDelay=work.phase==6?50:30;
             part->second.canalPartWorker=0;local.canalActiveJobs->erase(f.slot);++f.palaceCompletedJobs;f.hidden=0;
             std::optional<size_t> next;if(!select(next))return out;
             const size_t laborers=local.canalTravelJobs->size()+local.canalActiveJobs->size();
@@ -2629,7 +2632,7 @@ inline OriginalFigureFirstUpdate originalPalaceLaborer101FirstUpdate(const Origi
                    local.canalActiveJobs->at(f.slot)!=size_t(f.delivery))return out;
                 auto part=local.buildings->find(size_t(f.delivery));
                 if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
-                   part->second.canalConstruction->phase!=2||!part->second.canalPartWorker||*part->second.canalPartWorker!=0)return out;
+                   part->second.canalConstruction->phase!=local.palaceLaborFirstPhase+1||!part->second.canalPartWorker||*part->second.canalPartWorker!=0)return out;
                 part->second.canalPartWorker=int32_t(f.slot);f.action=19;
             }else if(f.action==20){if(!sendHome())return out;
             }else if(f.action==21){auto owner=local.buildings->find(size_t(f.owner));
@@ -2942,8 +2945,9 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
            !part->second.canalConstruction->materialBalance||!part->second.canalPartWorker||
            !local.canalWorkDuration)return out;
         auto& state=*part->second.canalConstruction;const int duration=*local.canalWorkDuration;
-        if(duration<=0||state.phase!=0||state.workTicks<0||state.workTicks>=duration||
-           state.animationTick<0||state.animationTick>=duration||*part->second.canalPartWorker!=int32_t(f.slot))return out;
+        if(duration<=0||(state.phase!=0&&state.phase!=3)||state.phase!=local.canalWorkPhase||
+           state.workTicks<0||state.workTicks>=duration||state.animationTick<0||state.animationTick>=duration||
+           *part->second.canalPartWorker!=int32_t(f.slot))return out;
         // 571C00 subtracts the +2C timber balance twice from the phase-zero
         // requirement (25). The normal manager dispatch requires the full 25.
         const bool supplied=2*int64_t(*state.materialBalance)>=25;
@@ -2952,8 +2956,9 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
             if(!supplied){f.counter=originalFigureWord(int(f.counter)+1);if(f.counter>30)f.counter=0;}
             else if(++state.workTicks==duration){
                 const auto road=local.canalJobRoads.find(f.slot);if(road==local.canalJobRoads.end())return out;
-                state.animationTick=state.workTicks=0;state.phase=1;state.materialBalance=0;
-                state.remainingResetFieldsZero=true;part->second.canalPartWorker=0;
+                state.animationTick=state.workTicks=0;++state.phase;state.materialBalance=0;
+                state.remainingResetFieldsZero=true;if(state.phase==4)state.palaceRedrawDelay=30;
+                part->second.canalPartWorker=0;
                 if(local.canalActiveJobs)local.canalActiveJobs->erase(f.slot);
                 // HYPOTHESIS(palace-carpenter-job-reselection): retire this
                 // assignment and walk home; 56DA31 may instead reselect +50.

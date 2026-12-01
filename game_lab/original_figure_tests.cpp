@@ -632,7 +632,8 @@ void palaceFoundationWaitTest(){
               need(bool(update.state)&&bool(update.buildings),"resource-101 work advances");
               context.figures.at(worker101)=*update.state;context.buildings=update.buildings;
               need(context.buildings->at(part).canalConstruction->workTicks==tick+1,"resource-101 work advances once");
-              if(tick==24){stageOneSnapshot.world.city=working101;stageOneSnapshot.world.continuation.initialFigures=context;
+              if(tick==24){originalCombinedCommitPalaceLaborers(working101,context);
+                  stageOneSnapshot.world.city=working101;stageOneSnapshot.world.continuation.initialFigures=context;
                   const auto bytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!bytes)throw std::runtime_error(error);
                   const auto cold=decodeOriginalAppWorld(*bytes,error);if(!cold)throw std::runtime_error(error);
                   working101=cold->world.city;need(originalCombinedPreparePalaceLaborers(working101),"resource-101 mid-work cold recovery");}
@@ -742,9 +743,227 @@ void palaceFoundationWaitTest(){
           need(delivered2.palaceWork->timberJobs&&delivered2.palaceWork->timberJobs->size()==16&&
                delivered2.palaceWork->timberOrders.empty()&&originalPalaceFoundationBound(*delivered2.palaceWork,
                    *delivered2.buildingContext->monumentRegistry),"stage-two credits bind the carpenter queue");
-          delivered2.process.wildlifeCounter=delivered2.process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(delivered2,rolloverOrder)=="palace_stage_two_carpenter_unbound",
-               "the next unsupported stage-two carpenter step is explicit");}
+          delivered2.palaceWork->stageThreeDurations=std::array<int,2>{50,25};
+          delivered2.palaceWork->stageTwoPhaseFourImages=std::array<uint32_t,3>{(4u<<14)|1000,(4u<<14)|1100,(4u<<14)|1200};
+          auto& guild2=delivered2.buildings.at(190).state.inputs;guild2.supplierStatus=0;guild2.primaryFigure=0;
+          delivered2.figures.buildings->at(190).canalCampWorkers=0;delivered2.figures.buildings->at(190).primaryFigure=0;
+          need(originalCombinedPalaceCarpenterDispatch(delivered2,*delivered2.buildingContext->monumentRegistry).empty()&&
+               delivered2.palaceWork->carpenterTravel.size()==1,"stage-two supplied job dispatches a carpenter");
+          const auto [worker2,job2]=*delivered2.palaceWork->carpenterTravel.begin();
+          need(originalCombinedPreparePalaceCarpenters(delivered2)&&delivered2.figures.canalWorkPhase==3&&
+               delivered2.figures.canalWorkDuration==50,"stage-two carpenter binds the phase-three duration");
+          auto& moving2=delivered2.figures;bool reached2=false;
+          for(int tick=0;tick<300&&!reached2;++tick){
+              const auto update=originalPalaceCarpenterFirstUpdate(moving2.figures.at(worker2),archives,&moving2,0x40);
+              need(bool(update.state),"stage-two carpenter walks to the supplied part");moving2.figures.at(worker2)=*update.state;
+              if(update.services)moving2.services=update.services;if(update.buildings)moving2.buildings=update.buildings;
+              if(update.cellHeads)moving2.cellHeads=*update.cellHeads;
+              if(update.canalWaitingParts)moving2.canalWaitingParts=update.canalWaitingParts;
+              if(update.canalAssignedJobs)moving2.canalAssignedJobs=update.canalAssignedJobs;
+              if(update.canalTravelJobs)moving2.canalTravelJobs=update.canalTravelJobs;
+              if(update.canalActiveJobs)moving2.canalActiveJobs=update.canalActiveJobs;
+              for(const auto& write:update.linkedWrites)moving2.figures.at(write.first)=write.second;
+              reached2=update.state->action==9;
+          }
+          need(reached2&&moving2.buildings->at(job2).canalPartWorker==int32_t(worker2),"stage-two carpenter claims the part");
+          originalCombinedCommitPalaceCarpenters(delivered2,moving2);
+          need(originalCombinedPreparePalaceCarpenters(delivered2),"stage-two active manager binds its return road");
+          const auto start2=originalPalaceCarpenterFirstUpdate(moving2.figures.at(worker2),archives,&moving2,0x40);
+          need(start2.state&&start2.state->action==10,"stage-two carpenter starts with delivered timber");
+          moving2.figures.at(worker2)=*start2.state;if(start2.buildings)moving2.buildings=start2.buildings;
+          for(int tick=0;tick<49;++tick){
+              const auto update=originalPalaceCarpenterFirstUpdate(moving2.figures.at(worker2),archives,&moving2,0x40);
+              need(bool(update.state)&&bool(update.buildings),"stage-two carpenter advances its work");
+              moving2.figures.at(worker2)=*update.state;moving2.buildings=update.buildings;
+              if(tick==24){stageOneSnapshot.world.city=delivered2;stageOneSnapshot.world.continuation.initialFigures=moving2;
+                  const auto identities=OriginalKernelIdentities::loaded(moving2.figures,error);need(bool(identities),"stage-two carpenter identities");
+                  stageOneSnapshot.world.ledger=identities->persistent();
+                  const auto bytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!bytes)throw std::runtime_error(error);
+                  auto restored=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*bytes,error));
+                  if(!*restored)throw std::runtime_error(error);
+                  moving2=(*restored)->world.city.figures;*delivered2.palaceWork=*(*restored)->world.city.palaceWork;
+                  need(originalCombinedPreparePalaceCarpenters(delivered2),"stage-two carpenter resumes after cold recovery");}
+          }
+          const auto before2=std::make_unique<OriginalFigureUpdateContext>(moving2);
+          const auto finish2=originalPalaceCarpenterFirstUpdate(before2->figures.at(worker2),archives,before2.get(),0x40);
+          need(finish2.state&&finish2.state->action==11&&finish2.buildings&&
+               finish2.buildings->at(job2).canalConstruction->phase==4&&
+               finish2.buildings->at(job2).canalConstruction->palaceRedrawDelay==30,"stage-two carpenter completes phase four");
+          auto after2=std::make_unique<OriginalFigureUpdateContext>(*before2);after2->figures.at(worker2)=*finish2.state;
+          after2->buildings=finish2.buildings;if(finish2.services)after2->services=finish2.services;
+          if(finish2.canalActiveJobs)after2->canalActiveJobs=finish2.canalActiveJobs;
+          need(originalCombinedPalacePhaseRedraw(delivered2,*before2,*after2)&&
+               delivered2.buildingContext->monumentRegistry->at(job2-2).phase==4&&
+               !delivered2.palaceWork->timberBalances.count(job2),"phase-four redraw and timber consumption commit together");
+          originalCombinedCommitPalaceCarpenters(delivered2,*after2);delivered2.figures=*after2;
+          // Synthetic completed edge jobs exercise the original automatic
+          // center pass and the following stage transition independently.
+          auto automatic2=std::make_unique<OriginalCombinedState>(delivered2);auto& auto2=*automatic2;
+          for(size_t edge:auto2.palaceWork->timberParts){auto2.buildingContext->monumentRegistry->at(edge-2).phase=4;
+              auto2.figures.buildings->at(edge).canalConstruction->phase=4;}
+          auto2.palaceWork->timberQueue.clear();auto2.palaceWork->timberOrders.clear();auto2.palaceWork->timberBalances.clear();
+          auto2.palaceWork->timberJobs->clear();auto2.palaceWork->carpenterTravel.clear();auto2.palaceWork->carpenterActive.clear();
+          const size_t center2=auto2.palaceWork->automaticParts.front();
+          auto2.figures.buildings->at(center2).canalConstruction->workTicks=5;
+          auto2.figures.buildings->at(center2).canalConstruction->materialBalance=7;
+          auto missing2=std::make_unique<OriginalCombinedState>(auto2);missing2->palaceWork->stageTwoPhaseFourImages.reset();
+          need(originalCombinedPalaceAutomaticFoundation(*missing2)=="palace_automatic_foundation_inputs"&&
+               missing2->buildingContext->monumentRegistry->at(auto2.palaceWork->automaticParts.front()-2).phase==3,
+               "missing phase-four art rolls back automatic center work");
+          need(originalCombinedPalaceAutomaticFoundation(auto2).empty()&&
+               std::all_of(auto2.palaceWork->automaticParts.begin(),auto2.palaceWork->automaticParts.end(),[&](size_t slot){
+                   return auto2.buildingContext->monumentRegistry->at(slot-2).phase==4;})&&
+               auto2.figures.buildings->at(center2).canalConstruction->workTicks==5&&
+               auto2.figures.buildings->at(center2).canalConstruction->materialBalance==0,
+               "stage-two automatic parts reset material while preserving the untouched work counter");
+          auto2.process.wildlifeCounter=auto2.process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(auto2,rolloverOrder).empty()&&auto2.buildingContext->monumentRegistry->front().stage==3,
+               "the next scan advances the complete phase-four interval to stage three");
+          stageOneSnapshot.world.city=auto2;stageOneSnapshot.world.continuation.initialFigures=auto2.figures;
+          const auto finalIds=OriginalKernelIdentities::loaded(auto2.figures.figures,error);need(bool(finalIds),"stage-three identities");
+          stageOneSnapshot.world.ledger=finalIds->persistent();
+          const auto stage3Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!stage3Bytes)throw std::runtime_error(error);
+          auto stage3World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stage3Bytes,error));
+          if(!*stage3World)throw std::runtime_error(error);
+          auto stage3=std::make_unique<OriginalCombinedState>((*stage3World)->world.city);
+          need(stage3->buildingContext->monumentRegistry->front().stage==3&&
+               stage3->palaceWork->stageTwoPhaseFourImages==auto2.palaceWork->stageTwoPhaseFourImages,
+               "stage-three rollover and installed image bases survive cold recovery");
+          stage3->palaceWork->stageFourDurations=std::array<int,2>{30,15};
+          stage3->palaceWork->stageFiveDurations=std::array<int,2>{50,25};
+          stage3->palaceWork->stageThreePhaseFiveImages=std::array<uint32_t,3>{(4u<<14)|1300,(4u<<14)|1400,(4u<<14)|1500};
+          stage3->palaceWork->stageThreePhaseSixImages=std::array<uint32_t,3>{(4u<<14)|1600,(4u<<14)|1700,(4u<<14)|1800};
+          stage3->process.wildlifeCounter=stage3->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*stage3,rolloverOrder).empty()&&stage3->palaceWork->stageOneJobs&&
+               stage3->palaceWork->stageOneJobs->size()==128&&stage3->palaceWork->stageOneTravel.size()==1,
+               "stage three queues 128 phase-four labor jobs and dispatches a worker");
+          const auto labor3=stage3->palaceWork->stageOneTravel.begin()->first;
+          const auto part3=stage3->palaceWork->stageOneTravel.begin()->second;
+          need(stage3->figures.figures.at(labor3).subtype==100&&stage3->figures.figures.at(labor3).action==7,
+               "stage-three phase four requests a requirement-100 laborer");
+          stageOneSnapshot.world.city=*stage3;stageOneSnapshot.world.continuation.initialFigures=stage3->figures;
+          const auto ids3=OriginalKernelIdentities::loaded(stage3->figures.figures,error);need(bool(ids3),"stage-three labor identities");
+          stageOneSnapshot.world.ledger=ids3->persistent();
+          const auto bytes3=encodeOriginalAppWorld(stageOneSnapshot,error);if(!bytes3)throw std::runtime_error(error);
+          auto cold3=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*bytes3,error));if(!*cold3)throw std::runtime_error(error);
+          auto travel3=std::make_unique<OriginalCombinedState>((*cold3)->world.city);
+          need(originalCombinedPreparePalaceLaborers(*travel3)&&travel3->figures.palaceLaborFirstPhase==4,
+               "stage-three cold recovery reconstructs phase-four manager bindings");
+          bool claimed3=false;for(int tick=0;tick<300&&!claimed3;++tick){auto& context=travel3->figures;
+              const auto update=originalPalaceLaborerFirstUpdate(context.figures.at(labor3),archives,&context,0x40);
+              need(bool(update.state),"stage-three laborer approaches and claims a phase-four part");
+              context.figures.at(labor3)=*update.state;if(update.services)context.services=update.services;
+              if(update.buildings)context.buildings=update.buildings;if(update.cellHeads)context.cellHeads=*update.cellHeads;
+              if(update.canalWaitingParts)context.canalWaitingParts=update.canalWaitingParts;
+              if(update.canalTravelJobs)context.canalTravelJobs=update.canalTravelJobs;
+              if(update.canalActiveJobs)context.canalActiveJobs=update.canalActiveJobs;
+              for(const auto& write:update.linkedWrites)context.figures.at(write.first)=write.second;
+              claimed3=update.state->action==9;
+          }
+          need(claimed3&&travel3->figures.buildings->at(part3).canalPartWorker==int32_t(labor3)&&
+               travel3->figures.buildings->at(part3).canalConstruction->palaceLaborBalance==100,
+               "stage-three laborer claims the phase-four part without warehouse material");
+          originalCombinedCommitPalaceLaborers(*travel3,travel3->figures);
+          need(originalCombinedPreparePalaceLaborers(*travel3)&&travel3->figures.canalWorkDuration==30,
+               "stage-three laborer binds the installed 30-update work duration");
+          for(int tick=0;tick<29;++tick){auto& context=travel3->figures;
+              const auto update=originalPalaceLaborerFirstUpdate(context.figures.at(labor3),archives,&context,0x40);
+              need(bool(update.state)&&bool(update.buildings),"stage-three laborer advances phase-four work");
+              context.figures.at(labor3)=*update.state;context.buildings=update.buildings;
+              if(tick==14){originalCombinedCommitPalaceLaborers(*travel3,context);
+                  stageOneSnapshot.world.city=*travel3;stageOneSnapshot.world.continuation.initialFigures=context;
+                  const auto bytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!bytes)throw std::runtime_error(error);
+                  auto saved=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*bytes,error));
+                  if(!*saved)throw std::runtime_error(error);*travel3=(*saved)->world.city;
+                  need(originalCombinedPreparePalaceLaborers(*travel3),"phase-four work survives cold recovery");}
+          }
+          auto before3=std::make_unique<OriginalFigureUpdateContext>(travel3->figures);
+          const auto finish3=originalPalaceLaborerFirstUpdate(before3->figures.at(labor3),archives,before3.get(),0x40);
+          need(finish3.state&&finish3.state->action==10&&finish3.buildings&&
+               finish3.buildings->at(part3).canalConstruction->phase==5&&
+               finish3.buildings->at(part3).canalConstruction->palaceRedrawDelay==50,
+               "30th stage-three labor update advances the part to phase five");
+          auto after3=std::make_unique<OriginalFigureUpdateContext>(*before3);after3->figures.at(labor3)=*finish3.state;
+          after3->buildings=finish3.buildings;if(finish3.services)after3->services=finish3.services;
+          if(finish3.canalActiveJobs)after3->canalActiveJobs=finish3.canalActiveJobs;
+          need(originalCombinedPalacePhaseRedraw(*travel3,*before3,*after3)&&
+               travel3->buildingContext->monumentRegistry->at(part3-2).phase==5,
+               "phase-five redraw publishes the completed part");
+          originalCombinedCommitPalaceLaborers(*travel3,*after3);travel3->figures=*after3;
+          travel3->process.wildlifeCounter=travel3->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*travel3,rolloverOrder).empty()&&
+               std::find(travel3->palaceWork->stageOneJobs->begin(),travel3->palaceWork->stageOneJobs->end(),part3)!=
+                   travel3->palaceWork->stageOneJobs->end(),"the next scan queues the phase-five resource-101 job");
+          auto phase5=std::make_unique<OriginalCombinedState>(*travel3);
+          // Isolate this job and a free camp slot in the authored fixture.
+          phase5->buildings.at(191).state.inputs.supplierStatus=0;phase5->buildings.at(191).state.inputs.primaryFigure=0;
+          phase5->figures.buildings->at(191).canalCampWorkers=0;phase5->figures.buildings->at(191).primaryFigure=0;
+          *phase5->palaceWork->stageOneJobs={part3};phase5->palaceWork->stageOneTravel.clear();
+          phase5->palaceWork->stageOneActive.clear();
+          need(originalCombinedPalaceStageOneDispatch(*phase5,*phase5->buildingContext->monumentRegistry).empty()&&
+               phase5->palaceWork->stageOneTravel.size()==1,"phase-five resource-101 work dispatches");
+          const size_t labor5=phase5->palaceWork->stageOneTravel.begin()->first;
+          need(phase5->figures.figures.at(labor5).subtype==101&&phase5->figures.figures.at(labor5).amount==0&&
+               originalCombinedPreparePalaceLaborers(*phase5),"phase-five worker has zero cargo and phase-four manager bindings");
+          bool claimed5=false;for(int tick=0;tick<300&&!claimed5;++tick){auto& context=phase5->figures;
+              const auto update=originalPalaceLaborer101FirstUpdate(context.figures.at(labor5),archives,&context,0x40);
+              need(bool(update.state),"phase-five laborer approaches its part");context.figures.at(labor5)=*update.state;
+              if(update.services)context.services=update.services;if(update.buildings)context.buildings=update.buildings;
+              if(update.cellHeads)context.cellHeads=*update.cellHeads;
+              if(update.canalWaitingParts)context.canalWaitingParts=update.canalWaitingParts;
+              if(update.canalTravelJobs)context.canalTravelJobs=update.canalTravelJobs;
+              if(update.canalActiveJobs)context.canalActiveJobs=update.canalActiveJobs;
+              for(const auto& write:update.linkedWrites)context.figures.at(write.first)=write.second;
+              claimed5=update.state->action==19;
+          }
+          need(claimed5&&phase5->figures.buildings->at(part3).canalPartWorker==int32_t(labor5),
+               "phase-five laborer claims the matching part");
+          originalCombinedCommitPalaceLaborers(*phase5,phase5->figures);
+          need(originalCombinedPreparePalaceLaborers(*phase5)&&phase5->figures.palaceStageTwoDuration==50,
+               "phase-five laborer binds the installed 50-update duration");
+          for(int tick=0;tick<49;++tick){auto& context=phase5->figures;
+              const auto update=originalPalaceLaborer101FirstUpdate(context.figures.at(labor5),archives,&context,0x40);
+              need(bool(update.state)&&bool(update.buildings),"phase-five laborer advances work");
+              context.figures.at(labor5)=*update.state;context.buildings=update.buildings;
+              if(tick==24){originalCombinedCommitPalaceLaborers(*phase5,context);
+                  stageOneSnapshot.world.city=*phase5;stageOneSnapshot.world.continuation.initialFigures=context;
+                  const auto ids=OriginalKernelIdentities::loaded(context.figures,error);need(bool(ids),"phase-five identities");
+                  stageOneSnapshot.world.ledger=ids->persistent();
+                  const auto bytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!bytes)throw std::runtime_error(error);
+                  auto saved=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*bytes,error));
+                  if(!*saved)throw std::runtime_error(error);*phase5=(*saved)->world.city;
+                  need(originalCombinedPreparePalaceLaborers(*phase5),"phase-five work restores after cold recovery");}
+          }
+          auto before5=std::make_unique<OriginalFigureUpdateContext>(phase5->figures);
+          const auto finish5=originalPalaceLaborer101FirstUpdate(before5->figures.at(labor5),archives,before5.get(),0x40);
+          need(finish5.state&&finish5.state->action==20&&finish5.buildings&&
+               finish5.buildings->at(part3).canalConstruction->phase==6&&
+               finish5.buildings->at(part3).canalConstruction->palaceRedrawDelay==50,
+               "phase-five completion advances to phase six and starts return");
+          auto after5=std::make_unique<OriginalFigureUpdateContext>(*before5);after5->figures.at(labor5)=*finish5.state;
+          after5->buildings=finish5.buildings;if(finish5.services)after5->services=finish5.services;
+          if(finish5.canalActiveJobs)after5->canalActiveJobs=finish5.canalActiveJobs;
+          need(originalCombinedPalacePhaseRedraw(*phase5,*before5,*after5)&&
+               phase5->buildingContext->monumentRegistry->at(part3-2).phase==6,"phase-six image stamp advances the part");
+          originalCombinedCommitPalaceLaborers(*phase5,*after5);phase5->figures=*after5;
+          // Authored completed parts exercise the interval rollover without
+          // changing the state of an actual played city.
+          for(auto& row:*phase5->buildingContext->monumentRegistry)if(row.part<64||row.part>88){
+              row.phase=6;phase5->figures.buildings->at(row.slot).canalConstruction->phase=6;}
+          phase5->palaceWork->stageOneJobs->clear();phase5->palaceWork->stageOneTravel.clear();phase5->palaceWork->stageOneActive.clear();
+          phase5->process.wildlifeCounter=phase5->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*phase5,rolloverOrder).empty()&&
+               phase5->buildingContext->monumentRegistry->front().stage==4,"finished phase-six parts advance stage three to four");
+          stageOneSnapshot.world.city=*phase5;stageOneSnapshot.world.continuation.initialFigures=phase5->figures;
+          const auto stage4Ids=OriginalKernelIdentities::loaded(phase5->figures.figures,error);need(bool(stage4Ids),"stage-four identities");
+          stageOneSnapshot.world.ledger=stage4Ids->persistent();
+          const auto stage4Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!stage4Bytes)throw std::runtime_error(error);
+          auto stage4World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stage4Bytes,error));
+          if(!*stage4World)throw std::runtime_error(error);auto stage4=std::make_unique<OriginalCombinedState>((*stage4World)->world.city);
+          need(stage4->buildingContext->monumentRegistry->front().stage==4,"stage-four entrance survives cold recovery");
+          stage4->process.wildlifeCounter=stage4->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*stage4,rolloverOrder)=="palace_stage_four_carpenter_unbound",
+               "stage-four zero-material carpenter work is the next explicit boundary");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
