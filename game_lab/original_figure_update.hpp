@@ -439,6 +439,7 @@ struct OriginalFigureUpdateFields {
     std::map<size_t,std::optional<std::pair<int16_t,int16_t>>> workerRoadExits;
     std::optional<std::array<int16_t,4>> migrationRoadEndpoints; //C5CDFC..CE02,serialized Scenario6
     std::optional<int> canalWorkDuration; // current stage animation, including the 564E80 modifier
+    std::optional<int> palaceStageTwoDuration,palaceLaborerLimit,palaceJobsPerWorkerLimit; // rebuilt each figure pass
     int canalWorkPhase=0; // current installed worker stage; strict default is phase zero.
     // Process-only manager state, copied into each transactional figure pass.
     std::optional<std::vector<size_t>> canalWaitingParts;
@@ -2519,13 +2520,13 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
 // 574360 phase two requests resource 101 with quantity zero. 56D690
-// dispatches the same camp laborer with actions 17/18; 4D5E50 only writes
-// the part claim, without creating a warehouse delivery or a material balance.
+// dispatches the camp laborer with actions 17/18; 4D5E50 only writes the
+// part claim. On completion 56D8A0 can select another resource-101 job.
 inline OriginalFigureFirstUpdate originalPalaceLaborer101FirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d6060;
     out.status=saved.action==19?OriginalFigureUpdateStatus::PalaceLaborerWork:OriginalFigureUpdateStatus::PalaceLaborerArrival;
-    if(saved.type!=10||saved.subtype!=101||(saved.action!=17&&saved.action!=18)||!context||!context->buildings||
+    if(saved.type!=10||saved.subtype!=101||saved.action<17||saved.action>21||!context||!context->buildings||
        !context->figures.count(saved.slot))return out;
     const auto camp=context->buildings->find(size_t(saved.owner));
     const auto model=context->models.find(10);const auto speed=context->modelSpeeds.find(10);
@@ -2533,40 +2534,83 @@ inline OriginalFigureFirstUpdate originalPalaceLaborer101FirstUpdate(const Origi
     if(model==context->models.end()||model->second[15]==INT32_MIN||speed==context->modelSpeeds.end()){
         out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
-    f.freeMovement=0;f.drawClass=f.action==18;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
-    const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
-    if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
-    if(f.x==f.destinationX&&f.y==f.destinationY){
-        if(f.action==18){
-            if(!local.canalActiveJobs||!local.canalActiveJobs->count(f.slot)||
-               local.canalActiveJobs->at(f.slot)!=size_t(f.delivery))return out;
-            auto part=local.buildings->find(size_t(f.delivery));
-            if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
-               part->second.canalConstruction->phase!=2||!part->second.canalPartWorker||
-               *part->second.canalPartWorker!=0)return out;
-            part->second.canalPartWorker=int32_t(f.slot);f.action=19;
-        }else{
-            if(!local.canalWaitingParts||!local.canalTravelJobs||!local.canalActiveJobs||!local.services||
-               !local.canalTravelJobs->count(f.slot)||local.canalActiveJobs->count(f.slot))return out;
-            std::optional<size_t> selected;int64_t nearest=INT64_MAX;std::set<size_t> seen;
-            for(size_t slot:*local.canalWaitingParts){const auto part=local.buildings->find(slot);
-                if(!seen.insert(slot).second||part==local.buildings->end()||part->second.type!=82||
-                   (part->second.alive!=1&&part->second.alive!=3)||!part->second.canalConstruction||
-                   (part->second.canalConstruction->phase!=1&&part->second.canalConstruction->phase!=2))return out;
-                if(part->second.canalConstruction->phase!=2)continue;
-                const int64_t dx=int64_t(f.x)-part->second.x,dy=int64_t(f.y)-part->second.y;
-                const int64_t distance=dx*dx+dy*dy;if(distance<nearest){nearest=distance;selected=slot;}}
-            if(!selected)return out;const auto& part=local.buildings->at(*selected);
-            if(f.route>0&&f.route<1000&&local.services->routeOwners[f.route]==int(f.slot))
-                local.services->routeOwners[f.route]=0;
-            f.delivery=int16_t(*selected);f.destinationX=part.x;f.destinationY=part.y;
-            f.route=f.routeCursor=f.routeLength=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
-            f.movementMode=19;f.action=18;const auto direction=f.direction;
-            if(!originalFigureGenerateRoute(f,local))return out;f.direction=direction;
-            const auto queued=std::find(local.canalWaitingParts->begin(),local.canalWaitingParts->end(),*selected);
-            if(queued==local.canalWaitingParts->end()||local.canalTravelJobs->erase(f.slot)!=1||
-               !local.canalActiveJobs->emplace(f.slot,*selected).second)return out;
-            local.canalWaitingParts->erase(queued);
+    f.freeMovement=0;f.drawClass=f.action==18||f.action==19||f.action==20;
+    f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
+    auto releaseRoute=[&](){if(f.route>0&&f.route<1000&&local.services&&local.services->routeOwners[f.route]==int(f.slot))
+        local.services->routeOwners[f.route]=0;f.route=f.routeCursor=f.routeLength=0;};
+    auto sendHome=[&](){if(!local.services)return false;releaseRoute();
+        f.delivery=f.owner;f.destinationX=camp->second.roadX;f.destinationY=camp->second.roadY;
+        f.counter=f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;f.movementMode=1;f.action=21;
+        const auto direction=f.direction;if(!originalFigureGenerateRoute(f,local))return false;
+        if(!f.route){f.movementMode=19;if(!originalFigureGenerateRoute(f,local))return false;}f.direction=direction;return true;};
+    auto select=[&](std::optional<size_t>& selected){
+        if(!local.canalWaitingParts||!local.canalActiveJobs||!local.services)return false;
+        int64_t nearest=INT64_MAX;std::set<size_t> seen;
+        for(size_t slot:*local.canalWaitingParts){const auto part=local.buildings->find(slot);
+            if(!seen.insert(slot).second||part==local.buildings->end()||part->second.type!=82||
+               (part->second.alive!=1&&part->second.alive!=3)||!part->second.canalConstruction||
+               (part->second.canalConstruction->phase!=1&&part->second.canalConstruction->phase!=2))return false;
+            if(part->second.canalConstruction->phase!=2)continue;
+            const int64_t dx=int64_t(f.x)-part->second.x,dy=int64_t(f.y)-part->second.y;
+            const int64_t distance=dx*dx+dy*dy;if(distance<nearest){nearest=distance;selected=slot;}}
+        return true;};
+    auto startJob=[&](size_t slot){const auto& part=local.buildings->at(slot);releaseRoute();
+        f.delivery=int16_t(slot);f.destinationX=part.x;f.destinationY=part.y;
+        f.route=f.routeCursor=f.routeLength=0;f.counter=f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
+        f.movementMode=19;f.action=18;const auto direction=f.direction;
+        if(!originalFigureGenerateRoute(f,local))return false;f.direction=direction;
+        const auto queued=std::find(local.canalWaitingParts->begin(),local.canalWaitingParts->end(),slot);
+        if(queued==local.canalWaitingParts->end()||!local.canalActiveJobs->emplace(f.slot,slot).second)return false;
+        local.canalWaitingParts->erase(queued);return true;};
+    if(f.action==19){
+        if(!local.canalActiveJobs||!local.canalTravelJobs||!local.canalActiveJobs->count(f.slot)||
+           local.canalActiveJobs->at(f.slot)!=size_t(f.delivery)||!local.palaceStageTwoDuration||
+           !local.palaceLaborerLimit||!local.palaceJobsPerWorkerLimit||
+           *local.palaceLaborerLimit<=0||*local.palaceJobsPerWorkerLimit<=0)return out;
+        auto part=local.buildings->find(size_t(f.delivery));
+        if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
+           !part->second.canalPartWorker||*part->second.canalPartWorker!=int32_t(f.slot))return out;
+        auto& work=*part->second.canalConstruction;const int duration=*local.palaceStageTwoDuration;
+        if(work.phase!=2||duration<=0||work.animationTick<0||work.animationTick>=duration||
+           work.workTicks<0||work.workTicks>=duration)return out;
+        f.hidden=1;if(++work.animationTick==duration)work.animationTick=0;
+        if(++work.workTicks==duration){
+            const auto road=local.canalJobRoads.find(f.slot);const auto root=local.canalCompletionRoots.find(f.slot);
+            if(road==local.canalJobRoads.end()||root==local.canalCompletionRoots.end()||
+               !root->second||root->second>INT16_MAX||!local.services)return out;
+            work.phase=3;work.animationTick=work.workTicks=0;work.palaceLaborBalance=0;
+            if(work.materialBalance)work.materialBalance=0;work.remainingResetFieldsZero=true;work.palaceRedrawDelay=30;
+            part->second.canalPartWorker=0;local.canalActiveJobs->erase(f.slot);++f.palaceCompletedJobs;f.hidden=0;
+            std::optional<size_t> next;if(!select(next))return out;
+            const size_t laborers=local.canalTravelJobs->size()+local.canalActiveJobs->size();
+            if(next&&laborers<size_t(*local.palaceLaborerLimit)&&int(f.palaceCompletedJobs)<*local.palaceJobsPerWorkerLimit){
+                if(!startJob(*next))return out;
+            }else{releaseRoute();f.delivery=int16_t(root->second);f.destinationX=road->second.first;f.destinationY=road->second.second;
+                f.counter=f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;f.movementMode=19;f.action=20;
+                const auto direction=f.direction;if(!originalFigureGenerateRoute(f,local))return out;f.direction=direction;}
+        }
+    }else{
+        const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+        if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
+        if(f.x==f.destinationX&&f.y==f.destinationY){
+            if(f.action==18){
+                if(!local.canalActiveJobs||!local.canalActiveJobs->count(f.slot)||
+                   local.canalActiveJobs->at(f.slot)!=size_t(f.delivery))return out;
+                auto part=local.buildings->find(size_t(f.delivery));
+                if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
+                   part->second.canalConstruction->phase!=2||!part->second.canalPartWorker||*part->second.canalPartWorker!=0)return out;
+                part->second.canalPartWorker=int32_t(f.slot);f.action=19;
+            }else if(f.action==20){if(!sendHome())return out;
+            }else if(f.action==21){auto owner=local.buildings->find(size_t(f.owner));
+                if(owner==local.buildings->end()||!owner->second.canalCampWorkers||*owner->second.canalCampWorkers<=0)return out;
+                owner->second.primaryFigure=0;--*owner->second.canalCampWorkers;f.alive=2;
+            }else{
+                if(!local.canalTravelJobs||!local.canalTravelJobs->count(f.slot)||!local.canalActiveJobs||
+                   local.canalActiveJobs->count(f.slot))return out;
+                std::optional<size_t> selected;if(!select(selected))return out;
+                local.canalTravelJobs->erase(f.slot);
+                if(selected){if(!startJob(*selected))return out;}else if(!sendHome())return out;
+            }
         }
     }
     const uint32_t code=f.action==19?0x4c5a:0x4c57;const auto group=originalFigureImageGroup(code,archives);

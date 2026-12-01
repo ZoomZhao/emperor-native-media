@@ -377,7 +377,8 @@ void palaceFoundationWaitTest(){
                plan.stageOneJobs->size()==128&&plan.stageOneJobs->front()==2&&plan.stageOneJobs->at(64)==91&&
                plan.stageOneJobs->back()==154&&plan.stageOneTravel.empty(),
                "stage one publishes 128 ordered labor jobs and waits without a camp");
-          plan.stageOneDurations=std::array<int,2>{20,10};
+          plan.stageOneDurations=std::array<int,2>{20,10};plan.stageTwoDurations=std::array<int,2>{50,25};
+          plan.stageOnePhaseThreeImages=std::array<uint32_t,3>{(4u<<14)|700,(4u<<14)|800,(4u<<14)|900};
           plan.stageOnePhaseTwoImages=std::array<uint32_t,3>{(4u<<14)|400,(4u<<14)|500,(4u<<14)|600};
           auto& laborContext=*automatic.buildingContext;auto& laborFigures=automatic.figures;
           laborContext.employmentModel->operator[](233)=25;
@@ -569,10 +570,79 @@ void palaceFoundationWaitTest(){
           need(claim101->world.city.palaceWork->stageOneActive.at(worker101)==part&&
                claim101->world.city.figures.buildings->at(part).canalPartWorker==int32_t(worker101),
                "resource-101 claim survives cold recovery");
-          const auto boundary101=originalPalaceLaborer101FirstUpdate(claim101->world.city.figures.figures.at(worker101),
-              archives,&claim101->world.city.figures,0x40);
-          need(!boundary101.state&&boundary101.status==OriginalFigureUpdateStatus::PalaceLaborerWork,
-               "resource-101 work is the next explicit boundary");}
+          auto working101=claim101->world.city;need(originalCombinedPreparePalaceLaborers(working101),
+               "resource-101 work restores its installed duration and manager limits");
+          for(int tick=0;tick<49;++tick){auto& context=working101.figures;
+              const auto update=originalPalaceLaborer101FirstUpdate(context.figures.at(worker101),archives,&context,0x40);
+              need(bool(update.state)&&bool(update.buildings),"resource-101 work advances");
+              context.figures.at(worker101)=*update.state;context.buildings=update.buildings;
+              need(context.buildings->at(part).canalConstruction->workTicks==tick+1,"resource-101 work advances once");
+              if(tick==24){stageOneSnapshot.world.city=working101;stageOneSnapshot.world.continuation.initialFigures=context;
+                  const auto bytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!bytes)throw std::runtime_error(error);
+                  const auto cold=decodeOriginalAppWorld(*bytes,error);if(!cold)throw std::runtime_error(error);
+                  working101=cold->world.city;need(originalCombinedPreparePalaceLaborers(working101),"resource-101 mid-work cold recovery");}
+          }
+          {auto reselection=working101.figures;
+              reselection.buildings->at(part+1).canalConstruction->phase=2;
+              const auto next=originalPalaceLaborer101FirstUpdate(reselection.figures.at(worker101),archives,&reselection,0x40);
+              need(bool(next.state)&&next.state->action==18&&next.state->delivery==int(part+1)&&
+                   next.canalActiveJobs->at(worker101)==part+1,"resource-101 completion reselects a matching queued part");
+              reselection.figures.at(worker101).palaceCompletedJobs=6;
+              const auto limit=originalPalaceLaborer101FirstUpdate(reselection.figures.at(worker101),archives,&reselection,0x40);
+              need(bool(limit.state)&&limit.state->action==20&&limit.state->palaceCompletedJobs==7,
+                   "resource-101 worker returns after the original seven-job limit");}
+          const auto before101=working101.figures;
+          const auto done101=originalPalaceLaborer101FirstUpdate(before101.figures.at(worker101),archives,&before101,0x40);
+          need(bool(done101.state)&&bool(done101.buildings)&&done101.state->action==20&&
+               done101.state->palaceCompletedJobs==1&&done101.buildings->at(part).canalConstruction->phase==3&&
+               done101.buildings->at(part).canalPartWorker==0,"resource-101 completion advances the part and returns to road");
+          auto after101=before101;after101.figures.at(worker101)=*done101.state;after101.buildings=done101.buildings;
+          if(done101.services)after101.services=done101.services;if(done101.cellHeads)after101.cellHeads=*done101.cellHeads;
+          after101.canalWaitingParts=done101.canalWaitingParts;after101.canalTravelJobs=done101.canalTravelJobs;
+          after101.canalActiveJobs=done101.canalActiveJobs;
+          auto noPhaseThreeArt=working101;noPhaseThreeArt.palaceWork->stageOnePhaseThreeImages.reset();
+          need(!originalCombinedPalacePhaseRedraw(noPhaseThreeArt,before101,after101)&&
+               noPhaseThreeArt.buildingContext->monumentRegistry->at(part-2).phase==2,
+               "missing phase-three images rolls back the stage stamp");
+          need(originalCombinedPalacePhaseRedraw(working101,before101,after101)&&
+               working101.buildingContext->monumentRegistry->at(part-2).phase==3&&
+               working101.buildingContext->resourceGrowth->surface.image.at(*after101.cropBase+2+2*228)==((4u<<14)|801),
+               "resource-101 completion stamps the phase-three edge image");
+          originalCombinedCommitPalaceLaborers(working101,after101);working101.figures=after101;
+          stageOneSnapshot.world.city=working101;stageOneSnapshot.world.continuation.initialFigures=working101.figures;
+          const auto doneBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!doneBytes)throw std::runtime_error(error);
+          const auto doneWorld=decodeOriginalAppWorld(*doneBytes,error);if(!doneWorld)throw std::runtime_error(error);
+          need(doneWorld->world.city.buildingContext->monumentRegistry->at(part-2).phase==3&&
+               doneWorld->world.city.figures.figures.at(worker101).action==20,
+               "phase-three part and returning resource-101 worker survive cold recovery");
+          auto returning101=doneWorld->world.city;bool retired101=false;
+          for(int tick=0;tick<300&&!retired101;++tick){auto& context=returning101.figures;
+              const auto update=originalPalaceLaborer101FirstUpdate(context.figures.at(worker101),archives,&context,0x40);
+              need(bool(update.state),"resource-101 worker returns");context.figures.at(worker101)=*update.state;
+              if(update.services)context.services=update.services;if(update.buildings)context.buildings=update.buildings;
+              if(update.cellHeads)context.cellHeads=*update.cellHeads;retired101=update.state->alive==2;}
+          need(retired101&&returning101.figures.buildings->at(191).canalCampWorkers==0,
+               "resource-101 return releases the camp worker");
+          // Synthetic full-stage state: all visible model parts reached phase 3.
+          auto rollover=doneWorld->world.city;for(auto& row:*rollover.buildingContext->monumentRegistry)
+              if(row.part<64||row.part>88){row.phase=3;auto& link=rollover.figures.buildings->at(row.slot);
+                  if(!link.canalConstruction)link.canalConstruction.emplace();link.canalConstruction->phase=3;}
+          rollover.palaceWork->stageOneJobs->clear();rollover.palaceWork->stageOneTravel.clear();rollover.palaceWork->stageOneActive.clear();
+          rollover.postFigureRegistry.resize(192);rollover.process=automatic.process;
+          rollover.process.wildlifeCounter=rollover.process.wildlifePeriod;std::vector<uint32_t> rolloverOrder;
+          need(originalCombinedAfterFigures(rollover,rolloverOrder).empty()&&
+               rollover.buildingContext->monumentRegistry->front().stage==2&&
+               originalPalaceFoundationBound(*rollover.palaceWork,*rollover.buildingContext->monumentRegistry),
+               "the next due scan advances the fully completed model interval to stage two");
+          stageOneSnapshot.world.city=rollover;stageOneSnapshot.world.continuation.initialFigures=rollover.figures;
+          const auto rolloverBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!rolloverBytes)throw std::runtime_error(error);
+          const auto rolloverWorld=decodeOriginalAppWorld(*rolloverBytes,error);if(!rolloverWorld)throw std::runtime_error(error);
+          auto resumedStageTwo=rolloverWorld->world.city;need(resumedStageTwo.buildingContext->monumentRegistry->front().stage==2&&
+               resumedStageTwo.palaceWork->stageOnePhaseThreeImages==rollover.palaceWork->stageOnePhaseThreeImages,
+               "stage-two rollover and phase-three metadata survive cold recovery");
+          resumedStageTwo.process.wildlifeCounter=resumedStageTwo.process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(resumedStageTwo,rolloverOrder)=="palace_stage_two_unbound",
+               "the next stage retains a named refusal after cold recovery");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
