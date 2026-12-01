@@ -961,9 +961,50 @@ void palaceFoundationWaitTest(){
           auto stage4World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stage4Bytes,error));
           if(!*stage4World)throw std::runtime_error(error);auto stage4=std::make_unique<OriginalCombinedState>((*stage4World)->world.city);
           need(stage4->buildingContext->monumentRegistry->front().stage==4,"stage-four entrance survives cold recovery");
+          // Isolate an available guild in the authored fixture; no stock is added.
+          stage4->buildings.at(190).state.inputs.supplierStatus=0;stage4->buildings.at(190).state.inputs.primaryFigure=0;
+          stage4->figures.buildings->at(190).canalCampWorkers=0;stage4->figures.buildings->at(190).primaryFigure=0;
+          const auto stockBefore=stage4->figures.goods->warehouse[10];
           stage4->process.wildlifeCounter=stage4->process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(*stage4,rolloverOrder)=="palace_stage_four_carpenter_unbound",
-               "stage-four zero-material carpenter work is the next explicit boundary");}
+          need(originalCombinedAfterFigures(*stage4,rolloverOrder).empty()&&stage4->palaceWork->stageFourJobs&&
+               stage4->palaceWork->stageFourJobs->size()==44&&stage4->palaceWork->carpenterTravel.size()==1&&
+               stage4->figures.goods->warehouse[10]==stockBefore,
+               "stage four queues 44 zero-material carpenter jobs without debiting a warehouse");
+          const auto [worker4,part4]=*stage4->palaceWork->carpenterTravel.begin();
+          stageOneSnapshot.world.city=*stage4;stageOneSnapshot.world.continuation.initialFigures=stage4->figures;
+          const auto ids4=OriginalKernelIdentities::loaded(stage4->figures.figures,error);need(bool(ids4),"stage-four carpenter identities");
+          stageOneSnapshot.world.ledger=ids4->persistent();
+          const auto bytes4=encodeOriginalAppWorld(stageOneSnapshot,error);if(!bytes4)throw std::runtime_error(error);
+          auto cold4=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*bytes4,error));if(!*cold4)throw std::runtime_error(error);
+          auto moving4=std::make_unique<OriginalCombinedState>((*cold4)->world.city);
+          need(originalCombinedPreparePalaceCarpenters(*moving4)&&moving4->figures.canalWorkPhase==6,
+               "stage-four travel restores its distinct phase-six job manager");
+          bool claimed4=false;for(int tick=0;tick<300&&!claimed4;++tick){auto& context=moving4->figures;
+              const auto update=originalPalaceCarpenterFirstUpdate(context.figures.at(worker4),archives,&context,0x40);
+              need(bool(update.state),"stage-four carpenter approaches its part");context.figures.at(worker4)=*update.state;
+              if(update.services)context.services=update.services;if(update.buildings)context.buildings=update.buildings;
+              if(update.cellHeads)context.cellHeads=*update.cellHeads;
+              if(update.canalWaitingParts)context.canalWaitingParts=update.canalWaitingParts;
+              if(update.canalAssignedJobs)context.canalAssignedJobs=update.canalAssignedJobs;
+              if(update.canalTravelJobs)context.canalTravelJobs=update.canalTravelJobs;
+              if(update.canalActiveJobs)context.canalActiveJobs=update.canalActiveJobs;
+              for(const auto& write:update.linkedWrites)context.figures.at(write.first)=write.second;
+              claimed4=update.state->action==9;
+          }
+          need(claimed4&&moving4->figures.buildings->at(part4).canalPartWorker==int32_t(worker4)&&
+               moving4->figures.buildings->at(part4).canalConstruction->materialBalance==0,
+               "stage-four carpenter claims its part without material");
+          originalCombinedCommitPalaceCarpenters(*moving4,moving4->figures);
+          stageOneSnapshot.world.city=*moving4;stageOneSnapshot.world.continuation.initialFigures=moving4->figures;
+          const auto claim4Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!claim4Bytes)throw std::runtime_error(error);
+          auto claim4=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*claim4Bytes,error));
+          if(!*claim4)throw std::runtime_error(error);
+          auto working4=std::make_unique<OriginalCombinedState>((*claim4)->world.city);
+          need(originalCombinedPreparePalaceCarpenters(*working4)&&working4->palaceWork->carpenterActive.at(worker4)==part4,
+               "stage-four claim survives cold recovery");
+          const auto work4=originalPalaceCarpenterFirstUpdate(working4->figures.figures.at(worker4),archives,&working4->figures,0x40);
+          need(!work4.state&&work4.status==OriginalFigureUpdateStatus::StoneMasonWork,
+               "stage-four phase-six work remains an explicit boundary");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
