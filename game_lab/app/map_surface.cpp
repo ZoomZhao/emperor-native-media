@@ -35,12 +35,14 @@ bool bindPalaceFoundationDurations(const ResourceRoot& root,OriginalCombinedStat
     if(!work.foundationPositions){const auto text=readMonumentSubs(root,"Mon_Palace_Subs.txt");
         const auto parts=text?originalPlayerPalaceParts(*text):std::nullopt;if(!parts)return false;
         auto& positions=work.foundationPositions.emplace();for(const auto& part:*parts)positions.push_back(part.position);}
-    if(!work.foundationPhaseOneImages){const auto archive=loadSG3(root.resolve("DATA/China_Mon_Temple.sg3"));
+    if(!work.foundationPhaseOneImages||!work.foundationCenterImage){const auto archive=loadSG3(root.resolve("DATA/China_Mon_Temple.sg3"));
         if((archive.version!=213&&archive.version!=214)||!archive.numImages||archive.numImages!=archive.sprites.size())return false;
         std::array<uint32_t,2> bases{};for(unsigned i=0;i<2;++i){const auto first=archive.imageIndex.at(1+i);
             if(first<201||first+3>archive.sprites.size()||first-201>0x3fff)return false;
             bases[i]=(4u<<14)|uint32_t(first-201);}
-        work.foundationPhaseOneImages=bases;}
+        if(!work.foundationPhaseOneImages)work.foundationPhaseOneImages=bases;
+        const auto center=archive.imageIndex.at(3);if(center<201||center+2>archive.sprites.size()||center-201>0x3fff)return false;
+        if(!work.foundationCenterImage)work.foundationCenterImage=(4u<<14)|uint32_t(center-201);}
     return true;
 }
 

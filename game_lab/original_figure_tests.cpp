@@ -124,7 +124,8 @@ void palaceFoundationWaitTest(){
         if(i<44)work.timberParts.push_back(slot);else if(i<64||i>88)work.automaticParts.push_back(slot);
         OriginalFigureBuildingLink link;link.type=82;link.alive=3;link.traderFaction=int16_t(i);link.x=2;link.y=2;city.figures.buildings->emplace(slot,link);
         OriginalBuildingFootprint footprint;footprint.slot=slot;footprint.type=82;footprint.size=1;footprint.x=2;footprint.y=2;
-        city.buildings.emplace(slot,OriginalCombinedBuilding{{footprint,{},std::nullopt},
+        OriginalBuildingUpdateInputs partInput;partInput.alive=3;partInput.model=int16_t(i);
+        city.buildings.emplace(slot,OriginalCombinedBuilding{{footprint,partInput,std::nullopt},
             OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)});
         roads[slot]={0,2,2,uint8_t(1),true};
     }
@@ -331,6 +332,48 @@ void palaceFoundationWaitTest(){
          need(resumed.palaceWork->carpenterActive.empty()&&
               originalPalaceFoundationBound(*resumed.palaceWork,*resumed.buildingContext->monumentRegistry),
               "completed job leaves the active manager without requeueing timber");
+         {auto automatic=resumed;auto& plan=*automatic.palaceWork;auto& registry=*automatic.buildingContext->monumentRegistry;
+          auto& terrain=automatic.buildingContext->resourceGrowth->surface;terrain.randomByte.assign(51984,2);
+          plan.foundationCenterImage=(4u<<14)|300;for(size_t slot:plan.automaticParts)
+              plan.foundationPositions->at(slot-registry.front().slot)=8;
+          auto waiting=automatic;need(originalCombinedPalaceAutomaticFoundation(waiting).empty()&&
+              waiting.buildingContext->monumentRegistry->at(plan.automaticParts.front()-registry.front().slot).phase==0,
+              "automatic foundations wait for every supplied carpenter job");
+          for(size_t slot:plan.timberParts)registry.at(slot-registry.front().slot).phase=1;
+          plan.timberQueue.clear();plan.timberOrders.clear();plan.timberBalances.clear();plan.timberJobs->clear();
+          plan.carpenterTravel.clear();plan.carpenterActive.clear();
+          auto missing=automatic;missing.palaceWork->foundationCenterImage.reset();
+          need(originalCombinedPalaceAutomaticFoundation(missing)=="palace_automatic_foundation_inputs"&&
+               missing.buildingContext->monumentRegistry->at(plan.automaticParts.front()-registry.front().slot).phase==0,
+               "missing center art leaves all automatic foundations untouched");
+          automatic.buildingContext->monumentDefinitions.emplace()[82]=std::vector<int8_t>(153,1);
+          automatic.process.cityMode=0;automatic.process.wildlifePause=0;automatic.process.wildlifeMode=1;
+          automatic.process.wildlifeCounter=30;automatic.process.wildlifePeriod=30;automatic.postFigureRegistry.resize(191);
+          std::vector<uint32_t> managerOrder;
+          need(originalCombinedAfterFigures(automatic,managerOrder).empty()&&registry.front().stage==0&&
+               std::all_of(plan.automaticParts.begin(),plan.automaticParts.end(),[&](size_t slot){
+                   return registry.at(slot-registry.front().slot).phase==1;})&&
+               terrain.image.at(*automatic.figures.cropBase+2+2*228)==((4u<<14)|302),
+               "the due manager advances the 84 center parts and stamps group 803");
+          automatic.process.wildlifeCounter=automatic.process.wildlifePeriod;managerOrder.clear();
+          const auto advance=originalCombinedAfterFigures(automatic,managerOrder);
+          need(advance.empty()&&registry.front().stage==1&&originalPalaceFoundationBound(plan,registry),
+               "the next manager scan advances the fully completed foundation stage");
+          original_world_codec_detail::Writer stageWriter;stageWriter.v2=true;stageWriter.value(plan);
+          original_world_codec_detail::Reader stageReader(stageWriter.bytes);stageReader.v2=true;OriginalPalaceWork loadedPlan;
+          stageReader.value(loadedPlan);need(loadedPlan.foundationCenterImage==plan.foundationCenterImage&&
+               originalPalaceFoundationBound(loadedPlan,registry),"stage-one foundation metadata survives a checkpoint");
+          auto saved=snapshot;saved.world.city.palaceWork=plan;saved.world.city.buildingContext=automatic.buildingContext;
+          saved.world.city.figures=after;saved.world.continuation.initialFigures=after;
+          const auto stageBytes=encodeOriginalAppWorld(saved,error);if(!stageBytes)throw std::runtime_error(error);
+          const auto stageWorld=decodeOriginalAppWorld(*stageBytes,error);if(!stageWorld)throw std::runtime_error(error);
+          need(stageWorld->world.city.buildingContext->monumentRegistry->front().stage==1&&
+               stageWorld->world.city.palaceWork->foundationCenterImage==plan.foundationCenterImage,
+               "stage-one foundation and its installed center image survive full cold recovery");
+          automatic.process.wildlifeCounter=automatic.process.wildlifePeriod;
+          managerOrder.clear();need(originalCombinedAfterFigures(automatic,managerOrder)=="palace_stage_one_unbound",
+               "the next unported stage has an explicit transactional boundary");}
+
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
          const auto completedBytes=encodeOriginalAppWorld(snapshot,error);if(!completedBytes)throw std::runtime_error(error);
