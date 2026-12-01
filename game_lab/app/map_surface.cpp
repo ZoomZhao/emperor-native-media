@@ -1249,6 +1249,62 @@ bool AppMapSurface::placeSoybeanField(uint16_t x,uint16_t y){return placePlayerB
 bool AppMapSurface::placeHempField(uint16_t x,uint16_t y){return placePlayerBuilding(194,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
 bool AppMapSurface::placeTradingStation(uint16_t x,uint16_t y,unsigned partner){return partner<22&&placePlayerBuilding(58,x,y,int(partner));}
+std::optional<int> AppMapSurface::tradeRequestPrice(unsigned partner) const{
+    if(partner>=22||!playback_)return std::nullopt;
+    const auto& city=playback_->chained?playback_->chainCombined:playback_->combined;
+    if(!city.buildingContext)return std::nullopt;const auto& c=*city.buildingContext;
+    if(!c.trade||!c.statistics||!c.accounting||!c.accounting->diplomaticFeeRaised||!c.statistics->religionBonusEnabled)return std::nullopt;
+    const int current=c.statistics->currentFaction;if(current<0||current>=22||int(partner)==current)return std::nullopt;
+    const auto& p=c.trade->partners[partner];
+    if(!p.alive||!p.enabled||(p.blocked&4)||p.kind==6||!p.relations[size_t(current)].previousState)return std::nullopt;
+    if(*c.statistics->religionBonusEnabled){if(!c.statistics->religionBonus)return std::nullopt;
+        if(*c.statistics->religionBonus==8)return 0;}
+    return *c.accounting->diplomaticFeeRaised?300:100;
+}
+bool AppMapSurface::requestTrade(unsigned partner){
+    try{
+        const auto price=tradeRequestPrice(partner);
+        if(!price||!playback_||!savedBuildings_||playback_->recordReplay||!playback_->resourcesCurrent()||playback_->worldRevision==UINT64_MAX)return false;
+        auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
+        if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
+            candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
+        auto& city=candidate->chainCombined;if(!city.buildingContext)return false;auto& c=*city.buildingContext;auto& figures=city.figures;
+        if(!c.treasury||*c.treasury<=*price||!c.accounting||!c.accounting->buckets||!c.statistics||!figures.services||!figures.services->randomHistory||figures.services->randomHistory->cursor>=100)return false;
+        for(const auto& [_,f]:figures.figures)if(f.alive&&f.type==44&&f.emissaryPayload[0]==partner)return false;
+        // HYPOTHESIS(trade-emissary-house-order): for a city without type209
+        // or 110, the house registry follows slot order within equal levels.
+        // The original 592F20 prefers elite houses then the highest level.
+        size_t source=0;int rank=-1;
+        for(const auto& [id,b]:city.buildings){const auto type=b.state.building.type;const auto& i=b.state.inputs;
+            if((i.alive != 1 && i.alive != 3)||(type!=209&&!i.roadX&&!i.roadY))continue;
+            int score=type==209?1000:type==110?900:(type>=11&&type<=17)?500+type:(type>=2&&type<=10)?type:-1;
+            if(score>rank){rank=score;source=id;}}
+        if(!source||(rank<900&&!candidate->loadHypotheses))return false;const auto& in=city.buildings.at(source).state.inputs;
+        c.figures.emplace();c.figureStationary.emplace();for(const auto& e:figures.figures){if(e.first!=c.figures->size())return false;
+            c.figures->push_back(e.second);c.figureStationary->operator[](e.first)=e.second.formationStationary;}
+        c.figureServices=figures.services;c.figureCellHeads=figures.cellHeads;c.freeFigureSlots=figures.freeSlots;
+        c.highestFigureSlot=figures.highestLiveSlot;c.figureSpeechCounters=figures.speechCounters;c.figureSpeechCounts=figures.speechCounts;
+        c.allocationEvents.clear();const size_t before=c.allocatedFigures.size();
+        const auto allocated=originalBuildingAllocateService(c,44,uint8_t(c.statistics->currentFaction),in.roadX,in.roadY,4);
+        if(!allocated||!*allocated)return false;
+        figures.services=c.figureServices;figures.cellHeads=*c.figureCellHeads;figures.freeSlots=c.freeFigureSlots;
+        figures.highestLiveSlot=c.highestFigureSlot;figures.speechCounters=c.figureSpeechCounters;
+        for(const auto& f:*c.figures)figures.figures.at(f.slot)=f;
+        auto& envoy=figures.figures.at(*allocated);envoy.owner=int16_t(source);envoy.action=6;envoy.formationOrdinal=0;
+        originalFigureRandomNext(*figures.services);envoy.counter=int16_t(figures.services->randomFirst%300+30);
+        envoy.faction=uint8_t(c.statistics->currentFaction);envoy.emissaryPayload={partner,0};envoy.variant=4;envoy.linkedBuilding=4;
+        figures.allocationEvents.insert(figures.allocationEvents.end(),c.allocationEvents.begin(),c.allocationEvents.end());
+        for(size_t n=before;n<c.allocatedFigures.size();++n)figures.allocatedSlots.insert(c.allocatedFigures[n]);
+        ++figures.allocationCount;++figures.buildingAllocationCount;figures.primaryImageInputs.erase(*allocated);c.figureServices=figures.services;
+        std::string identityError;const auto identities=candidate->identities.advanced(figures.figures,c.allocationEvents,identityError);
+        if(!identities)return false;candidate->identities=*identities;
+        auto& a=*c.accounting;a.buckets->expense11400=originalBuildingAdd32(a.buckets->expense11400,*price);
+        a.expensesOther=originalBuildingAdd32(a.expensesOther,*price);a.expenses=originalBuildingAdd32(a.expensesOther,a.wagesPaid);
+        a.profit=originalBuildingSub32(a.income,a.expenses);a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);
+        *c.treasury=originalBuildingSub32(*c.treasury,*price);candidate->chainInitial=figures;
+        return publishBuiltScene(std::move(candidate),std::move(scene));
+    }catch(const std::exception&){return false;}
+}
 bool AppMapSurface::placeMill(uint16_t x,uint16_t y){return placePlayerBuilding(53,x,y);}
 bool AppMapSurface::placeHouse(uint16_t x,uint16_t y){return placePlayerBuilding(2,x,y);}
 bool AppMapSurface::placeEliteHouse(uint16_t x,uint16_t y){return placePlayerBuilding(11,x,y);}

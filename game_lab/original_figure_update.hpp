@@ -1062,7 +1062,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     const int64_t cell=int64_t(f.cell)+dx[f.direction]+228*dy[f.direction];
     if(cell<0||cell>=51984)return OriginalFigureUpdateStatus::CellContext;
     if((f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
-         f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82))
+         f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82))
         return OriginalFigureUpdateStatus::MovementHeight;
     auto next=f;next.priorX=f.x;next.priorY=f.y;
     next.x=originalFigureWord(int(f.x)+dx[f.direction]);next.y=originalFigureWord(int(f.y)+dy[f.direction]);
@@ -1072,7 +1072,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     //0x4E57A0 has no combat work for model category0, or an otherwise empty
     // destination list. Nontrivial neighbour qualification remains explicit.
     const auto model=context.models.find(f.type);
-    if(next.runtimeClass==OriginalFigureClass::Emissary||
+    if((next.runtimeClass==OriginalFigureClass::Emissary&&!next.hidden)||
         context.figures.at(context.cellHeads[size_t(cell)]).runtimeClass==OriginalFigureClass::Emissary)
         return OriginalFigureUpdateStatus::CellCombat;
     if(!next.hidden&&next.action!=4&&next.action!=5&&(model==context.models.end()||model->second[0]!=0)){
@@ -5232,12 +5232,41 @@ inline OriginalFigureFirstUpdate originalDiplomatFirstUpdate(const OriginalFigur
     if(!originalFigureWriteWalkingImage(f,0x5004,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
+// 488E70: outgoing trade emissary's countdown and free walk to a road.
+// Road travel and event creation retain their strict boundary.
+inline OriginalFigureFirstUpdate originalTradeEmissaryFirstUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x488e70;
+    if(!context||saved.type!=44||saved.runtimeClass!=OriginalFigureClass::Emissary||!context->figures.count(saved.slot)||
+       !context->tradeBridge||saved.faction!=context->tradeBridge->currentFaction||(saved.action!=6&&saved.action!=7&&saved.action!=8))return out;
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+    f.movementMode=3;f.secondaryImage=0;f.frame=uint8_t((unsigned(f.frame)+1)%12);
+    if(f.action==6){f.counter=originalFigureWord(int(f.counter)-1);f.hidden=1;f.frame=0;
+        if(f.counter<=0){OriginalFigureBuildingLink point;point.x=f.x;point.y=f.y;point.size=1;
+            const auto road=originalFigureRankedRoadTarget(point,local,5);if(!road||!*road)return out;
+            f.action=7;f.destinationX=(**road).first;f.destinationY=(**road).second;originalFigureFreeTarget(f);f.roamSteps=0;}
+    }else if(f.action==7){f.freeMovement=1;f.hidden=1;const auto moved=originalFigureFreeStepCandidate(f,local);
+        if(!moved)return out;f=moved->first;
+        if(moved->second){if(!local.migrationRoadEndpoints)return out;f.action=8;
+            f.destinationX=local.migrationRoadEndpoints->at(0);f.destinationY=local.migrationRoadEndpoints->at(1);f.roamSteps=0;f.progress=20;}
+        f.hidden=bool(f.cellMovement);
+    }else{f.freeMovement=f.hidden=0;const auto speed=context->modelSpeeds.find(44);
+        if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+        const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+        if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
+        if(f.direction==8)return out; // 494D20 event creation remains unbound.
+        if(f.direction==9||f.direction==10)f.alive=2;
+    }
+    if(!originalFigureWriteWalkingImage(f,0x4c17,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    originalFigurePublishWrites(out,f,*context,local);return out;
+}
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
     uint8_t* treeAvailability=nullptr){
     OriginalFigureFirstUpdate out;
     if(!saved.slot||saved.slot>=2000||(saved.alive!=1&&!(saved.alive==2&&saved.type==76))||saved.updateOwner){out.status=OriginalFigureUpdateStatus::DispatchGate;return out;}
     if(saved.runtimeClass==OriginalFigureClass::Pheasant)return originalPheasantFirstUpdate(saved,archives,context,terrainFlags);
+    if(saved.runtimeClass==OriginalFigureClass::Emissary)return originalTradeEmissaryFirstUpdate(saved,archives,context,terrainFlags);
     if(saved.runtimeClass!=OriginalFigureClass::Figure)return out;
     if(saved.type==2){out.updaterVA=0x4ce000;out.status=OriginalFigureUpdateStatus::EffectState;
         if(!context||!context->buildings||!saved.effectAnimation||!context->animationFlags)return out;

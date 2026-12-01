@@ -1082,7 +1082,7 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     const bool fireEffect=(type==1||type==2)&&c.disasters.has_value(); //4C92D0 skips speech for1/2.
     const bool animal=type==76; //84E798 metadata selects speech group -1.
     const bool additional=c.additionalWalkers&&*c.additionalWalkers;
-    const int speech=(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==27?277:additional&&type==30?263:additional&&type==31?264:
+    const int speech=type==44?272:(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==27?277:additional&&type==30?263:additional&&type==31?264:
         additional&&(type==32||type==34)?276:
         (type==10||type==80||type==81||type==82||type==26||type==40||type==41||type==42||(type==24&&c.stallSuppliers&&*c.stallSuppliers)||(type==19&&c.industryCarts&&*c.industryCarts)||
          (type==21&&c.stationNetworkMode&&!*c.stationNetworkMode)||(additional&&(type==35||type==36)))?254:-1;
@@ -1105,6 +1105,7 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     f.slot=slot;f.type=type;f.alive=1;f.direction=direction;f.progress=20;
     if(type==2)f.effectFrame=f.progress; //Figure+41 is both movement progress and flame animation.
     if(animal)f.runtimeClass=OriginalFigureClass::Pheasant;
+    if(type==44)f.runtimeClass=OriginalFigureClass::Emissary;
     (void)faction;
     f.x=f.priorX=f.homeX=f.destinationX=x;f.y=f.priorY=f.homeY=f.destinationY=y;f.cell=uint32_t(cell);
     f.subX=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(x))*20));f.subY=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(y))*20));

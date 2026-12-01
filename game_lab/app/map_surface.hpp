@@ -166,6 +166,8 @@ public:
     bool placeHempField(uint16_t x,uint16_t y);
     bool placeWarehouse(uint16_t x,uint16_t y);
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner);
+    std::optional<int> tradeRequestPrice(unsigned partner) const;
+    bool requestTrade(unsigned partner);
     bool configureLacquerImport(uint16_t x,uint16_t y);
     bool configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction);
     bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource) { return configureStationTrade(x,y,resource,AppTradeDirection::Import); }

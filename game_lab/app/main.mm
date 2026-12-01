@@ -749,6 +749,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
             action:@selector(onCityAdjustTaxRate:) keyEquivalent:@""];
         item.target=self;item.tag=direction;[game addItem:item];
     }
+    NSMenuItem* trade=[[NSMenuItem alloc] initWithTitle:@"派使者开通贸易…" action:@selector(onCityRequestTrade:) keyEquivalent:@""];
+    trade.target=self;[game addItem:trade];
     NSMenuItem* laborItem=[[NSMenuItem alloc] initWithTitle:@"行业工人优先级" action:nil keyEquivalent:@""];
     NSMenu* labor=[[NSMenu alloc] initWithTitle:@"行业工人优先级"];laborItem.submenu=labor;[game addItem:laborItem];
     NSArray<NSString*>* laborNames=@[@"0 农业",@"1 工业",@"2 商业",@"3 安全",@"4 政府",@"5 娱乐",@"6 宗教",@"7 军事",@"8 奇观（工会与劳工营）"];
@@ -2688,6 +2690,19 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const auto rate=_cityPlayback->adjustWages(int(sender.tag));
     _cityPlaybackMessage=rate?"城市工资已调整为 "+std::to_string(*rate)+"。":"当前无法调整工资。";
     [self updateCityPlaybackStatusText];
+}
+- (void)onCityRequestTrade:(id)sender {
+    (void)sender;if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"派使者开通贸易";
+    alert.informativeText=@"选择城市并支付使者费用；答复需等待使者出城及对方处理。";
+    NSPopUpButton* choices=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,320,26) pullsDown:NO];
+    for(unsigned n=0;n<22;++n)if(const auto price=_cityPlayback->tradeRequestPrice(n)){
+        [choices addItemWithTitle:[NSString stringWithFormat:@"伙伴 %u · 费用 %d",n,*price]];choices.lastItem.tag=n;}
+    if(!choices.numberOfItems){_cityPlaybackMessage="目前没有可请求贸易的城市。";[self updateCityPlaybackStatusText];return;}
+    alert.accessoryView=choices;[alert addButtonWithTitle:@"派遣"];[alert addButtonWithTitle:@"取消"];
+    if([alert runModal]!=NSAlertFirstButtonReturn)return;
+    _cityPlaybackMessage=_cityPlayback->requestTrade(unsigned(choices.selectedItem.tag))?"使者已出发。":"无法派遣使者；请检查资金、住处和可用人物。";
+    [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];
 }
 - (void)onCityConstructionTool:(NSPopUpButton*)tool {
     _cityPlaybackMessage.clear();
