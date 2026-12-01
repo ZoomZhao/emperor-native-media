@@ -1101,6 +1101,7 @@ void palaceFoundationWaitTest(){
               foot.x=uint16_t(2+2*((n-64)%7));foot.y=uint16_t(n<85?2+2*((n-64)/7):12+(n-85));}
           entry->palaceWork->foundationPositions->at(85)=entry->palaceWork->foundationPositions->at(86)=2;
           entry->palaceWork->foundationPositions->at(87)=entry->palaceWork->foundationPositions->at(88)=6;
+          entry->palaceWork->foundationPositions->at(80)=0;entry->palaceWork->foundationPositions->at(83)=4;
           auto incomplete=std::make_unique<OriginalCombinedState>(*entry);incomplete->palaceWork->foundationCenterImage.reset();
           need(!originalCombinedPalaceStageFiveEntry(*incomplete)&&incomplete->buildingContext->monumentRegistry->front().stage==4&&
                incomplete->buildingContext->resourceGrowth->surface.image==es.image,"missing entry art leaves every grid untouched");
@@ -1580,8 +1581,35 @@ void palaceFoundationWaitTest(){
           stageOneSnapshot.world.ledger=stage14Ids->persistent();const auto stage14Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);
           if(!stage14Bytes)throw std::runtime_error(error);auto stage14World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stage14Bytes,error));
           if(!*stage14World)throw std::runtime_error(error);auto stage14=std::make_unique<OriginalCombinedState>((*stage14World)->world.city);
+          auto missingCourtyard=std::make_unique<OriginalCombinedState>(*stage14);missingCourtyard->palaceWork->bodyPhaseOneImage.reset();
+          need(!originalCombinedPalaceCourtyard(*missingCourtyard)&&missingCourtyard->buildingContext->monumentRegistry->at(79).phase==0,
+               "missing courtyard art leaves all six parts unchanged");
           stage14->process.wildlifeCounter=stage14->process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(*stage14,rolloverOrder)=="palace_stage_fourteen_unbound","stage-fourteen courtyard boundary survives cold recovery");}
+          need(originalCombinedAfterFigures(*stage14,rolloverOrder).empty()&&
+               std::all_of(stage14->buildingContext->monumentRegistry->begin()+79,
+                   stage14->buildingContext->monumentRegistry->begin()+85,[](const auto& row){return row.phase==1;}),
+               "courtyard advances all six automatic parts");
+          const auto& cornerFoot=stage14->buildings.at(stage14->buildingContext->monumentRegistry->at(79).slot).state.building;
+          const auto& centerFoot=stage14->buildings.at(stage14->buildingContext->monumentRegistry->at(80).slot).state.building;
+          const size_t corner=*stage14->figures.cropBase+cornerFoot.x+228*cornerFoot.y,center=*stage14->figures.cropBase+centerFoot.x+228*centerFoot.y;
+          const auto& ground14=stage14->buildingContext->resourceGrowth->surface;
+          need(ground14.image[corner]==((6u<<14)|3048)&&ground14.draw[corner]==0x40&&(ground14.subTile[corner]&31)==0&&
+               ground14.image[center]==((6u<<14)|3045)&&(ground14.subTile[center]&31)==1,
+               "courtyard corners and directional center use distinct original draw modes");
+          stageOneSnapshot.world.city=*stage14;stageOneSnapshot.world.continuation.initialFigures=stage14->figures;
+          stageOneSnapshot.world.terrain.map.flags=stage14->figures.terrain;stageOneSnapshot.world.scene.shown.surface.terrain=stage14->figures.terrain;
+          const auto courtBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!courtBytes)throw std::runtime_error(error);
+          auto courtWorld=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*courtBytes,error));
+          if(!*courtWorld)throw std::runtime_error(error);*stage14=(*courtWorld)->world.city;
+          stage14->process.wildlifeCounter=stage14->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*stage14,rolloverOrder).empty()&&stage14->buildingContext->monumentRegistry->front().stage==15,
+               "recovered courtyard advances to stage fifteen");
+          stageOneSnapshot.world.city=*stage14;stageOneSnapshot.world.continuation.initialFigures=stage14->figures;
+          const auto stage15Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!stage15Bytes)throw std::runtime_error(error);
+          auto stage15World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stage15Bytes,error));
+          if(!*stage15World)throw std::runtime_error(error);auto stage15=std::make_unique<OriginalCombinedState>((*stage15World)->world.city);
+          stage15->process.wildlifeCounter=stage15->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*stage15,rolloverOrder)=="palace_stage_fifteen_unbound","stage-fifteen stone boundary survives cold recovery");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;

@@ -1085,7 +1085,7 @@ inline OriginalBuildingUpdateBlocker originalCombinedRemoveVacantFarmHouse(Origi
 inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
     const std::vector<OriginalBuildingMonumentRecord>& rows){
     if(rows.size()!=153||!rows.front().slot||rows.front().slot>4000-153||
-       rows.front().stage<0||rows.front().stage>14||
+       rows.front().stage<0||rows.front().stage>15||
        work.timberParts.empty()||work.timberParts.size()+work.automaticParts.size()!=128)return false;
     size_t timber=0,automatic=0;
     for(size_t i=0;i<rows.size();++i){
@@ -1109,14 +1109,17 @@ inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
     const bool allAutoDone=std::all_of(work.automaticParts.begin(),work.automaticParts.end(),[&](size_t slot){
         return rows.at(slot-rows.front().slot).phase>=1;});
     if((anyAutoDone&&(!allAutoDone||!timberDone))||(rows.front().stage>=1&&(!timberDone||!allAutoDone)))return false;
-    if(rows.front().stage==14){
+    if(rows.front().stage==14||rows.front().stage==15){
+        const int courtyard=rows[79].phase;
         return rows[89].phase==9999&&work.timberQueue.empty()&&work.timberOrders.empty()&&work.timberBalances.empty()&&
             (!work.timberJobs||work.timberJobs->empty())&&work.carpenterTravel.empty()&&work.carpenterActive.empty()&&
             (!work.stageOneJobs||work.stageOneJobs->empty())&&work.stageOneTravel.empty()&&work.stageOneActive.empty()&&
             std::all_of(rows.begin(),rows.begin()+64,[](const auto& row){return row.phase==7;})&&
             std::all_of(rows.begin()+64,rows.begin()+76,[](const auto& row){return row.phase==4;})&&
             std::all_of(rows.begin()+76,rows.begin()+79,[](const auto& row){return row.phase==3;})&&
-            std::all_of(rows.begin()+79,rows.begin()+89,[](const auto& row){return row.phase==0;});
+            (courtyard==0||courtyard==1)&&(rows.front().stage!=15||courtyard==1)&&
+            std::all_of(rows.begin()+79,rows.begin()+85,[courtyard](const auto& row){return row.phase==courtyard;})&&
+            std::all_of(rows.begin()+85,rows.begin()+89,[](const auto& row){return row.phase==0;});
     }
     if(rows.front().stage==13&&rows[89].phase==9999){
         const int phase=rows[77].phase,companion=rows[76].phase;const size_t body=rows.front().slot+77;
@@ -2762,6 +2765,51 @@ inline std::string originalPalaceWaitForTimber(OriginalCombinedState& city,
     originalCombinedCanalPublishWarehouseDebit(city,order.warehouse);
     return {};
 }
+// 580DE0 uses a 2x2 directional image for the two center courtyard parts,
+// and 5724E0 stamps four independent random tiles for each corner.
+inline bool originalCombinedPalaceCourtyard(OriginalCombinedState& city){
+    if(!city.palaceWork||!city.buildingContext||!city.buildingContext->monumentRegistry||!city.figures.buildings)return false;
+    auto& work=*city.palaceWork;auto& c=*city.buildingContext;auto& rows=*c.monumentRegistry;auto& f=city.figures;
+    if(rows.size()!=153||rows.front().stage!=14||!work.bodyPhaseOneImage||!work.foundationPositions||
+       work.foundationPositions->size()!=153||!c.resourceGrowth||!c.terrain||!c.terrainOwners||!c.movement||!c.irrigation||
+       !f.cropBase||!f.activeSide||!f.passability||!city.rebuiltMovementTerrain||f.view>6||(f.view&1))return false;
+    auto& g=*c.resourceGrowth;auto& s=g.surface;auto& irrigation=*c.irrigation;
+    if(s.image.size()!=51984||s.draw.size()!=51984||s.subTile.size()!=51984||s.randomByte.size()!=51984||
+       s.terrain.size()!=51984||s.gBEBF3A.size()!=51984||g.owners.size()!=51984||c.terrain->size()!=51984||
+       c.terrainOwners->size()!=51984||c.movement->cells.size()!=51984||irrigation.image.size()!=51984||
+       irrigation.subTile.size()!=51984||irrigation.owners.size()!=51984||f.terrain.size()!=51984||f.buildingOwners.size()!=51984||
+       f.elevation.size()!=51984||f.movementMasks.size()!=51984||f.passability->cells.size()!=51984||
+       city.rebuiltMovementTerrain->size()!=51984)return false;
+    struct Cell{size_t at,row;uint32_t image,terrain;uint8_t draw,sub,height;};std::vector<Cell> cells;
+    for(size_t n=79;n<=84;++n){const auto& row=rows[n];const auto b=city.buildings.find(row.slot);const auto link=f.buildings->find(row.slot);
+        if(row.phase!=0||row.orientation>3||!row.baseElevation||b==city.buildings.end()||link==f.buildings->end()||
+           link->second.type!=82||b->second.state.building.size!=2)return false;
+        const bool center=n==80||n==83;const auto pos=work.foundationPositions->at(n);
+        if(center&&(pos>=8||(pos&1)))return false;
+        const unsigned rotated=(unsigned(pos)+16-unsigned(f.view)-2*unsigned(row.orientation))%8;
+        unsigned offset=43;if(center){if(rotated==0)offset=45;else if(rotated==2)offset=44;else if(rotated==6)offset=46;else if(rotated!=4)return false;}
+        const auto& foot=b->second.state.building;if(unsigned(foot.x)+2>*f.activeSide||unsigned(foot.y)+2>*f.activeSide)return false;
+        const size_t origin=*f.cropBase+size_t(foot.y)*228+foot.x;
+        const unsigned anchorX=f.view>=4?1:0,anchorY=(f.view==0||f.view==6)?1:0;
+        for(unsigned y=0;y<2;++y)for(unsigned x=0;x<2;++x){const size_t at=origin+y*228+x;if(at>=51984)return false;
+            const uint32_t old=c.terrain->at(at);if(old!=f.terrain[at]||old!=city.rebuiltMovementTerrain->at(at)||
+               c.terrainOwners->at(at)!=row.slot||f.buildingOwners[at]!=row.slot)return false;
+            const uint32_t terrain=center?(old&0x938727d0u)|8u:old|8u;
+            if(!(terrain&0x40))return false;
+            const uint32_t image=*work.bodyPhaseOneImage+(center?offset:47+(s.randomByte[at]&3));
+            const uint8_t draw=center?uint8_t(x+8*y+((x==anchorX&&y==anchorY)?0x40:0)):0x40;
+            const uint8_t sub=uint8_t((s.subTile[at]&0xe0)|(center?1:0));
+            cells.push_back({at,n,image,terrain,draw,sub,uint8_t(uint32_t(*row.baseElevation)+1u)});}}
+    for(size_t n=79;n<=84;++n){auto& row=rows[n];auto& link=f.buildings->at(row.slot);if(!link.canalConstruction)link.canalConstruction.emplace();
+        auto& state=*link.canalConstruction;row.phase=state.phase=1;state.animationTick=state.workTicks=0;
+        state.materialBalance=0;state.palaceLaborBalance=0;if(state.palaceClayBalance)state.palaceClayBalance=0;state.remainingResetFieldsZero=true;}
+    for(const auto& cell:cells){const size_t at=cell.at,slot=rows[cell.row].slot;
+        s.image[at]=irrigation.image[at]=cell.image;s.draw[at]=cell.draw;s.subTile[at]=irrigation.subTile[at]=cell.sub;
+        s.terrain[at]=c.terrain->at(at)=f.terrain[at]=city.rebuiltMovementTerrain->at(at)=cell.terrain;
+        c.terrainOwners->at(at)=f.buildingOwners[at]=g.owners[at]=irrigation.owners[at]=uint16_t(slot);
+        s.gBEBF3A[at]=f.elevation[at]=cell.height;c.movement->cells[at]=f.movementMasks[at]=f.passability->cells[at]=4;}
+    f.routeTerrainClasses.reset();++city.resourceRedraws;return true;
+}
 // 56D170 advances the other members only after the main part's job clears;
 // 57FC40/5802D0 and 563DD0 redraw each component in plan order.
 // HYPOTHESIS(palace-causeway-stage-order): companions follow each completed
@@ -3339,8 +3387,20 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
             materialBlocker=originalCombinedPalaceCarpenterDispatch(city,*monuments);
             if(materialBlocker.empty())materialBlocker=originalPalaceStageFiveTimber(city,*monuments);
             return materialBlocker.empty()&&work.timberJobs&&!work.timberJobs->empty();};
-    }else if(activeMonumentPass&&city.palaceWork&&monuments&&!monuments->empty()&&monuments->front().stage==14){
-        return "palace_stage_fourteen_unbound";
+    }else if(activeMonumentPass&&city.palaceWork&&monuments&&!monuments->empty()&&monuments->front().stage==14&&
+             originalPalaceFoundationBound(*city.palaceWork,*monuments)){
+        auto& work=*city.palaceWork;const auto& stats=city.buildingContext->statistics;
+        if(!stats||!stats->religionBonusEnabled||(*stats->religionBonusEnabled&&!stats->religionBonus))return "palace_profile_inputs";
+        inputs.updateRecord0x56C880=[&](const void*,uint32_t){
+            originalPostFigureRecordProfile0x56A910(work.profile);
+            if(*stats->religionBonusEnabled&&*stats->religionBonus==3)originalPostFigureRecordProfile0x56A940(work.profile);
+            if(std::all_of(monuments->begin()+79,monuments->begin()+85,[](const auto& row){return row.phase==1;}))
+                city.buildingContext->monumentRegistry->front().stage=15;};
+        inputs.stepRecord0x56D170=[&](const void*,uint32_t){
+            if(monuments->front().stage==15)return false;
+            if(!originalCombinedPalaceCourtyard(city))materialBlocker="palace_courtyard_inputs";return false;};
+    }else if(activeMonumentPass&&city.palaceWork&&monuments&&!monuments->empty()&&monuments->front().stage==15){
+        return "palace_stage_fifteen_unbound";
     }else if(activeMonumentPass&&city.palaceWork&&monuments&&originalPalaceFoundationBound(*city.palaceWork,*monuments)){
         auto& work=*city.palaceWork;
         const auto& stats=city.buildingContext->statistics;
