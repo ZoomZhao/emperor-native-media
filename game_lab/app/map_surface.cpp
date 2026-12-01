@@ -1036,6 +1036,7 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
 bool AppMapSurface::placePrivateGarden(uint16_t x,uint16_t y){return placePlayerBuilding(122,x,y);}
 bool AppMapSurface::placeHerbalist(uint16_t x,uint16_t y){return placePlayerBuilding(207,x,y);}
 bool AppMapSurface::placeAcupuncturist(uint16_t x,uint16_t y){return placePlayerBuilding(208,x,y);}
+bool AppMapSurface::placeMusicSchool(uint16_t x,uint16_t y){return placePlayerBuilding(211,x,y);}
 bool AppMapSurface::placeHempFarm(uint16_t x,uint16_t y){return placePlayerBuilding(192,x,y);}
 bool AppMapSurface::placeHempField(uint16_t x,uint16_t y){return placePlayerBuilding(194,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
@@ -1046,7 +1047,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         const bool house=type==2||type==11;
         const bool hempFarm=type==192,hempField=type==194;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=52&&type!=54&&type!=122&&type!=124&&type!=192&&type!=194&&type!=207&&type!=208&&type!=214&&type!=233&&type!=235)return false;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=52&&type!=54&&type!=122&&type!=124&&type!=192&&type!=194&&type!=207&&type!=208&&type!=211&&type!=214&&type!=233&&type!=235)return false;
         const unsigned side=hempField?1:type==122?5:(type==233||type==11)?4:(type==40||type==54)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1148,6 +1149,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // service constructor. Compare a player-built type 207 before its first update.
         // HYPOTHESIS(player-acupuncture-initial-state): 51C0D0 uses the same
         // base constructor; compare the fresh type 208 payload to an original placement.
+        // HYPOTHESIS(player-music-school-initial-state): 48A8E0 uses the
+        // entertainment-school constructor; compare its fresh saved payload.
         if(type==124)f.wellImageInputs=OriginalWellImageInputs{0,0};
         if(type==214)f.imageInputs->religiousCode=0x481; // 5AAEA0 -> 5AB0D0
         if(type==54)f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(8,{0,0,400});
@@ -1277,7 +1280,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
                 std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt;}
         if(hempField){link.cropDelivery.emplace();link.cropDelivery->progress=0;
             link.cropDelivery->monthly.emplace();}
-        if(type==40||type==36||type==38||type==214)link.delegatedCount=0;
+        if(type==40||type==36||type==38||type==211||type==214)link.delegatedCount=0;
         if(type==214){
             link.shrineReligion=0; // 5AB080 maps type 214 to religion 0.
             // HYPOTHESIS(player-shrine-elite): 5AB0D0 copies the religion
@@ -1409,7 +1412,7 @@ bool AppMapSurface::placeMarket(uint16_t x,uint16_t y){
             link.destinationEnabled=1;link.laborDisabled=0;link.roamDirection=i.direction;
             if(n==0){link.storagePolicy=policy;link.marketStorage=std::vector<OriginalStorageCompartment>(6,{0,0,400});link.marketGoods=0;
                 link.marketDemand=std::array<int16_t,7>{};link.marketQuality=0;link.marketFoodPolicy=3;link.marketFoodGrade=1;}
-            if(type==71){link.inspectorParent=parent;link.entertainment=std::array<uint8_t,3>{};link.entertainmentRoad=0;}
+            if(type==71){link.inspectorParent=parent;link.entertainment=std::array<uint8_t,3>{};link.entertainmentRoad=i.hookIndustry->at(0x69-4);}
             OriginalBuildingUpdateContext local(OriginalBuildingUpdateScope::AdmittedTicks,true);local.phase=city.phase;local.month=c.month;local.monthPart=c.monthPart;local.cycle=c.cycle;
             if(!c.employmentModel->count(type))return false;local.requiredWorkers=c.employmentModel->at(type);
             city.buildings.emplace(slot,OriginalCombinedBuilding{{f,i,std::nullopt},local});c.buildings->emplace(slot,f);c.buildingInputs->emplace(slot,i);

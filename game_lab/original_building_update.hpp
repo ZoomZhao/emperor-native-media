@@ -4190,6 +4190,9 @@ inline bool originalBuildingSynchronizePool(OriginalBuildingUpdateContext& c){
                 if(b.type==38)b.outputResource=i.output;
                 if(source->second.imageInputs)b.cell=source->second.imageInputs->gridIndex;}
             b.suppress=i.suppression;b.storageLaborDisabled=i.laborDisabled;b.category=i.employmentCategory;
+            // Entertainment +78/+80 (48B950/48B960) read/write the same
+            // Industrial data+69 byte retained in the building payload.
+            if(b.type==71&&i.hookIndustry)b.entertainmentRoad=i.hookIndustry->at(0x69-4);
             if(i.house){b.laborDisabled=i.house->at(55);b.religion=std::array<uint8_t,4>{i.house->at(9),i.house->at(10),i.house->at(11),i.house->at(12)};
                 b.entertainment=std::array<uint8_t,3>{i.house->at(38),i.house->at(39),i.house->at(41)};b.herbalist=i.house->at(40);b.acupuncture=i.house->at(37);
                 b.waterService=std::array<uint8_t,2>{i.house->at(45),i.house->at(47)};}}

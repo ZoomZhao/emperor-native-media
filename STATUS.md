@@ -1,5 +1,7 @@
 # Original city fidelity
 
+**Music school.** `player-music-school-initial-state` uses fresh common Industrial defaults, with an empty entertainment-school payload; compare the complete new record with an original player placement.
+
 | Stage | Recorded saves | Default saves |
 |---|---:|---:|
 | 1 | 6/6 | 6/6 |

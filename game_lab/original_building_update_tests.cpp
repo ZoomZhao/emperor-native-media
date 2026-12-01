@@ -1872,6 +1872,14 @@ void authored(){
     foodSupplier.buildingInputs->at(7)=foodStall.inputs;
     need(originalBuildingSynchronizePool(foodSupplier)&&foodSupplier.buildingLinks->at(7).stallSupplier==19,
          "stall supplier link is visible to the figure pool after allocation");
+    {auto heap_venue=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier);auto& venue=*heap_venue;
+        venue.buildings->at(7).type=71;venue.buildingInputs->at(7).hookIndustry.emplace();
+        venue.buildingInputs->at(7).hookIndustry->at(0x69-4)=1;venue.buildingLinks->at(7).entertainmentRoad=0;
+        need(originalBuildingSynchronizePool(venue)&&venue.buildingLinks->at(7).entertainmentRoad==1,
+            "entertainment venue bridge publishes the enabled byte from its building payload");
+        venue.buildingInputs->at(7).hookIndustry->at(0x69-4)=0;
+        need(originalBuildingSynchronizePool(venue)&&venue.buildingLinks->at(7).entertainmentRoad==0,
+            "entertainment venue bridge preserves a disabled venue");}
     {auto silkHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& silk=*silkHeap;
         auto stall=hempStall;stall.building.type=69;silk.buildingLinks->at(8).storage->at(0).resource=24;
         silk.figureSpeechCounts->at(259)=5;silk.figureSpeechCounters->at(259)=7;
