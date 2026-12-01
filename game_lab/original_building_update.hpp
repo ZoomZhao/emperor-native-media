@@ -1148,6 +1148,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
     if((resource!=19&&resource!=24&&resource!=25&&resource!=28)||!s.inputs.parentSlot)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     if(!c.buildingLinks->count(*s.inputs.parentSlot))return OriginalBuildingUpdateBlocker::MissingContext;
     auto& parent=c.buildingLinks->at(*s.inputs.parentSlot);const auto& road=c.stallHookRoadAccess->at(s.building.slot);
+    // The food descriptor calls 544030 and 5440E0 after an empty 541220
+    // search. Both sums select only mills (418D60). With no live mill the
+    // sums are zero, so 540E33 writes status 1 without allocating a supplier.
+    if(resource==28&&std::none_of(c.buildingLinks->begin(),c.buildingLinks->end(),[](const auto& row){
+        return row.second.type==53&&(row.second.alive==1||row.second.alive==3);
+    })){
+        s.inputs.spawnCounter=0;s.inputs.supplierStatus=1;++c.stallSupplierCalls;
+        return OriginalBuildingUpdateBlocker::None;
+    }
     std::vector<size_t> candidates;bool selectedFoodGrade=false;
     for(size_t n=1;n<c.goodsRecords->size();++n){const auto& g=c.goodsRecords->at(n);if(!g.alive||!g.owner)continue;
         if(g.owner<0||!c.buildingLinks->count(size_t(g.owner))||!c.buildings->count(size_t(g.owner)))return OriginalBuildingUpdateBlocker::InvalidState;

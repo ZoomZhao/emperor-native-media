@@ -1865,6 +1865,10 @@ void authored(){
         need(originalBuildingStallSupplier(stall,absent,19)==OriginalBuildingUpdateBlocker::None&&stall.inputs.supplierStatus==1,
              "no eligible warehouse or station stock reports supplier status 1");}
     auto heap_foodSupplier=std::make_unique<OriginalBuildingUpdateContext>(supplier); auto& foodSupplier=*heap_foodSupplier;auto foodStall=hempStall;foodStall.building.type=66;
+    {auto empty=foodStall;empty.inputs.spawnCounter=8;
+        need(originalBuildingStallSupplier(empty,foodSupplier,28)==OriginalBuildingUpdateBlocker::None&&
+            empty.inputs.supplierStatus==1&&!empty.inputs.spawnCounter&&foodSupplier.allocatedFigures.empty(),
+            "food shop with a warehouse and no mill records the empty search");}
     foodSupplier.scenarioFoodOverride=0;foodSupplier.buildings->at(8).type=53;auto& foodMill=foodSupplier.buildingLinks->at(8);
     foodMill.type=53;foodMill.category=foodStall.inputs.network;foodMill.storage=std::vector<OriginalStorageCompartment>{{4,400,400},{4,400,400},{4,400,400},{4,400,400}};
     foodSupplier.buildingLinks->at(6).storagePolicy=0;foodSupplier.goods->policies[0].limit[28]=800;
