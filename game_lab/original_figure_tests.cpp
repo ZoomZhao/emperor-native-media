@@ -339,7 +339,9 @@ void palaceFoundationWaitTest(){
           auto waiting=automatic;need(originalCombinedPalaceAutomaticFoundation(waiting).empty()&&
               waiting.buildingContext->monumentRegistry->at(plan.automaticParts.front()-registry.front().slot).phase==0,
               "automatic foundations wait for every supplied carpenter job");
-          for(size_t slot:plan.timberParts)registry.at(slot-registry.front().slot).phase=1;
+          for(size_t slot:plan.timberParts){registry.at(slot-registry.front().slot).phase=1;
+              auto& link=automatic.figures.buildings->at(slot);if(!link.canalConstruction)link.canalConstruction.emplace();
+              link.canalConstruction->phase=1;}
           plan.timberQueue.clear();plan.timberOrders.clear();plan.timberBalances.clear();plan.timberJobs->clear();
           plan.carpenterTravel.clear();plan.carpenterActive.clear();
           auto missing=automatic;missing.palaceWork->foundationCenterImage.reset();
@@ -404,15 +406,37 @@ void palaceFoundationWaitTest(){
           const auto laborWorld=decodeOriginalAppWorld(*laborBytes,error);if(!laborWorld)throw std::runtime_error(error);
           need(laborWorld->world.city.palaceWork->stageOneTravel==plan.stageOneTravel,
                "full cold recovery retains the stage-one laborer assignment");
-          auto walking=laborWorld->world.city.figures;bool arrived=false;for(int tick=0;tick<200&&!arrived;++tick){
+          auto arrivedCity=laborWorld->world.city;
+          need(originalCombinedPreparePalaceLaborers(arrivedCity),"cold labor manager queues are rebuilt");
+          auto& walking=arrivedCity.figures;bool arrived=false;for(int tick=0;tick<200&&!arrived;++tick){
               const auto update=originalPalaceLaborerFirstUpdate(walking.figures.at(labor),archives,&walking,0x40);
-              if(!update.state){need(update.status==OriginalFigureUpdateStatus::PalaceLaborerArrival,
-                  "laborer reaches the explicitly unbound manager arrival");arrived=true;break;}
+              need(bool(update.state),"laborer moves and selects a phase-one part");
               walking.figures.at(labor)=*update.state;if(update.services)walking.services=update.services;
               if(update.buildings)walking.buildings=update.buildings;if(update.cellHeads)walking.cellHeads=*update.cellHeads;
+              if(update.canalWaitingParts)walking.canalWaitingParts=update.canalWaitingParts;
+              if(update.canalTravelJobs)walking.canalTravelJobs=update.canalTravelJobs;
+              if(update.canalActiveJobs)walking.canalActiveJobs=update.canalActiveJobs;
               for(const auto& write:update.linkedWrites)walking.figures.at(write.first)=write.second;
+              arrived=walking.figures.at(labor).action==8;
           }
-          need(arrived&&plan.stageOneTravel.at(labor)==part,"the first stage-one boundary retains its in-flight assignment");}
+          need(arrived&&walking.canalTravelJobs->empty()&&walking.canalActiveJobs->at(labor)==part&&
+               walking.canalWaitingParts->size()==127,"arrival selects a part and transfers +60 to +70");
+          originalCombinedCommitPalaceLaborers(arrivedCity,walking);
+          stageOneSnapshot.world.city=arrivedCity;stageOneSnapshot.world.continuation.initialFigures=walking;
+          const auto activeBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!activeBytes)throw std::runtime_error(error);
+          const auto activeWorld=decodeOriginalAppWorld(*activeBytes,error);if(!activeWorld)throw std::runtime_error(error);
+          auto activeCity=activeWorld->world.city;need(activeCity.palaceWork->stageOneActive.at(labor)==part&&
+               originalCombinedPreparePalaceLaborers(activeCity),"selected work and queues survive cold recovery");
+          bool boundary=false;for(int tick=0;tick<200&&!boundary;++tick){
+              const auto update=originalPalaceLaborerFirstUpdate(activeCity.figures.figures.at(labor),archives,&activeCity.figures,0x40);
+              if(!update.state){need(update.status==OriginalFigureUpdateStatus::PalaceLaborerArrival,
+                  "part arrival remains a transactional refusal");boundary=true;break;}
+              activeCity.figures.figures.at(labor)=*update.state;if(update.services)activeCity.figures.services=update.services;
+              if(update.cellHeads)activeCity.figures.cellHeads=*update.cellHeads;
+              for(const auto& write:update.linkedWrites)activeCity.figures.figures.at(write.first)=write.second;
+          }
+          need(boundary&&activeCity.palaceWork->stageOneActive.at(labor)==part,
+               "part arrival retains the active assignment");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
