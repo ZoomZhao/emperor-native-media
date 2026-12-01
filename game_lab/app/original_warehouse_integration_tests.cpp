@@ -39,7 +39,10 @@ int main(int argc,char**argv){const char* path=std::getenv("EMPEROR_GAMEDATA_ROO
  if(!reloaded.prepared()){std::cerr<<"warehouse reload prepare "<<reloaded.status().error<<"\n";return 9;}
  const auto& loaded=*reloadedSurface.cityPlaybackState();const auto& loadedState=loaded.buildings.at(found->slot).state.inputs;
  const auto& loadedLink=loaded.figures.buildings->at(found->slot);
- if(loadedState.alive!=3||loadedState.roadX!=46||loadedState.roadY!=73||loadedState.distance!=60||loadedState.network!=1||
+ // The independent reload trace (5D3CB0 followed by 4ACC40) sets
+ // road access and promotes the pending warehouse before its first tick.
+ if(expected.alive!=3||loadedState.alive!=1||loadedLink.alive!=1||
+    loadedState.available!=1||loadedLink.roadAccess!=1||loadedState.roadX!=46||loadedState.roadY!=73||loadedState.distance!=60||loadedState.network!=1||
     !loadedLink.storage||!loadedLink.storagePolicy||*loadedLink.storagePolicy!=*expectedLink.storagePolicy){
     std::cerr<<"warehouse reload road/registry prediction differs\n";++mismatch;}
 
