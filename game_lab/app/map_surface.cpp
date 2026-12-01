@@ -16,6 +16,29 @@
 
 namespace game_lab {
 namespace {
+// 540F80 writes the descriptor resource and capacity to the bay, then adds
+// that capacity to the parent policy. The food descriptor has +18 == 0.
+int stallCapacity(unsigned resource){return resource==28?800:400;}
+
+void restorePlayerMarketLimits(OriginalCombinedState& city,const OriginalBuildingProfile& original){
+    if(!city.figures.buildings||!city.figures.goods||!city.buildingContext)return;
+    for(auto& [slot,market]:*city.figures.buildings){
+        if(market.type!=59||slot>=original.slotTypes.size()||original.slotTypes[slot]!=0||
+           !market.marketStorage||!market.storagePolicy||*market.storagePolicy>=city.figures.goods->policies.size())continue;
+        auto& policy=city.figures.goods->policies[*market.storagePolicy];
+        std::array<int,36> limits{};
+        for(auto& bay:*market.marketStorage){
+            if(bay.resource!=19&&bay.resource!=24&&bay.resource!=25&&bay.resource!=28)continue;
+            // The original native placement left the policy limit zero and the
+            // empty bay at 400. Keep any policy already set by the player.
+            if(policy.accept[bay.resource]!=4||policy.limit[bay.resource]!=0||bay.capacity!=400)continue;
+            bay.capacity=stallCapacity(bay.resource);limits[bay.resource]+=int(bay.capacity);
+        }
+        for(size_t r=0;r<limits.size();++r)if(limits[r])policy.limit[r]=int16_t(limits[r]);
+    }
+    city.buildingContext->goods=city.figures.goods;
+    city.buildingContext->buildingLinks=city.figures.buildings;
+}
 void bindSentimentTaxTable(const ResourceRoot& root,OriginalCombinedState& city){
     std::vector<uint8_t> bytes;
     if(city.buildingContext&&detail::readFile(root.resolve("Model/EmperorTaxSentimentModel.txt"),100000,bytes))
@@ -578,6 +601,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         if(!bindPalaceFoundationDurations(root_,p->combined)||
            (p->combined.palaceWork&&!candidate.loadPalaceArchive())){error="palace_foundation_asset_inputs";return false;}
         if(a.construction){
+            if(a.opening)restorePlayerMarketLimits(p->combined,p->buildings);
             const auto& built=*a.construction;p->playerConstruction=true;p->seed=built.seed;
             p->buildings.footprints=built.footprints;p->buildings.slotTypes=built.slotTypes;
             p->buildings.liveTypeCounts=built.liveTypeCounts;p->buildings.liveSizedRecords=built.liveSizedRecords;
@@ -969,7 +993,13 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
         if(!originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
         input.stallResourceIndex=int32_t(bay);input.spawnCounter=0;input.word30=0;input.supplierStatus=0;
-        bays[bay].resource=type==65?25:type==66?28:type==69?24:19;
+        const unsigned resource=type==65?25:type==66?28:type==69?24:19;
+        if(!city.figures.goods||!marketLink.storagePolicy||*marketLink.storagePolicy>=city.figures.goods->policies.size())return false;
+        auto& limit=city.figures.goods->policies[*marketLink.storagePolicy].limit[resource];
+        const auto capacity=stallCapacity(resource);
+        if(limit>INT16_MAX-capacity)return false;
+        bays[bay].resource=resource;bays[bay].capacity=uint32_t(capacity);
+        limit=int16_t(limit+capacity);c.goods=city.figures.goods;
         state.building=footprint;city.buildings.at(slot).context.requiredWorkers=c.employmentModel->at(type);
         c.buildings->at(slot)=footprint;c.buildingInputs->at(slot)=input;
         auto& link=city.figures.buildings->at(slot);link.type=type;

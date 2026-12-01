@@ -855,11 +855,15 @@ int main(int argc,char** argv){try{if(argc==3&&(std::string(argv[1])=="--stall-t
             need(food.prepared(),"food stall source prepared");
             const auto& before=*foodSurface.cityPlaybackState();const auto money=*before.buildingContext->treasury;
             const auto price=before.buildingContext->buildingModels->at(66)[0];
+            const auto parentSlot=*before.buildings.at(a.slot).state.inputs.parentSlot;
+            const auto policy=*before.figures.buildings->at(parentSlot).storagePolicy;
+            const int limit=before.figures.goods->policies.at(policy).limit[28];
             need(food.placeFoodStall(a.x,a.y),"convert empty stall to food");
             const auto& after=*foodSurface.cityPlaybackState();const auto& input=after.buildings.at(a.slot).state.inputs;
             need(input.parentSlot&&input.stallResourceIndex&&*after.buildingContext->treasury==money-price,"food stall retains parent and charges price");
             const auto& bay=after.figures.buildings->at(*input.parentSlot).marketStorage->at(size_t(*input.stallResourceIndex));
-            need(bay.resource==28&&bay.amount==0,"food stall reserves an empty food compartment");
+            need(bay.resource==28&&bay.amount==0&&bay.capacity==800&&after.figures.goods->policies.at(policy).limit[28]==limit+800,
+                 "food stall adds an empty 800-unit compartment and raises the parent order limit");
             const auto revision=foodSurface.worldRevision();
             need(!food.placeFoodStall(a.x,a.y)&&foodSurface.worldRevision()==revision,"repeat food conversion is atomic");
         }
@@ -870,7 +874,11 @@ int main(int argc,char** argv){try{if(argc==3&&(std::string(argv[1])=="--stall-t
         std::map<size_t,uint16_t> preserved;
         for(const auto& entry:state->buildings)if(entry.second.state.building.type==66||entry.second.state.building.type==67)
             preserved[entry.first]=entry.second.state.building.type;
+        const auto potteryParent=*state->buildings.at(a.slot).state.inputs.parentSlot;
+        const auto potteryPolicy=*state->figures.buildings->at(potteryParent).storagePolicy;
+        const int potteryLimit=state->figures.goods->policies.at(potteryPolicy).limit[25];
         need(player.placePotteryStall(a.x,a.y),"convert empty stall to pottery");
+        need(candidate.cityPlaybackState()->figures.goods->policies.at(potteryPolicy).limit[25]==potteryLimit+400, "pottery stall raises the parent order limit by 400");
         const auto revision=candidate.worldRevision();
         need(!player.placePotteryStall(a.x,a.y)&&candidate.worldRevision()==revision,"repeat click has no effect");
         need(player.placeLinenStall(b.x,b.y),"convert empty stall to linen");
