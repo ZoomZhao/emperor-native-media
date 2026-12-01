@@ -336,6 +336,7 @@ struct OriginalFigureBuildingLink {
         std::optional<int32_t> palaceLaborBalance=std::nullopt; // palace part data +30, requirement 100
         std::optional<int32_t> palaceRedrawDelay=std::nullopt; // palace part data +58
         std::optional<int32_t> palaceClayBalance=std::nullopt; // palace part data +34
+        std::optional<int32_t> palaceStoneBalance=std::nullopt; // palace part data +38
     };
     std::optional<CanalConstruction> canalConstruction;
     std::optional<int32_t> canalPartWorker; // 561EA2 reads embedded +18, the sixth serialized dword.

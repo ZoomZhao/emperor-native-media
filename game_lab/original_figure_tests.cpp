@@ -1608,8 +1608,44 @@ void palaceFoundationWaitTest(){
           const auto stage15Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!stage15Bytes)throw std::runtime_error(error);
           auto stage15World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stage15Bytes,error));
           if(!*stage15World)throw std::runtime_error(error);auto stage15=std::make_unique<OriginalCombinedState>((*stage15World)->world.city);
+          auto& stoneStock=*stage15->figures.buildings->at(180).storage;for(auto& bay:stoneStock)bay.amount=0;
+          stoneStock.front().resource=20;stoneStock.front().amount=99;stage15->figures.goods->warehouse[20]=99;
           stage15->process.wildlifeCounter=stage15->process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(*stage15,rolloverOrder)=="palace_stage_fifteen_unbound","stage-fifteen stone boundary survives cold recovery");}
+          need(originalCombinedAfterFigures(*stage15,rolloverOrder).empty()&&stage15->palaceWork->timberQueue.size()==4&&
+               stage15->palaceWork->timberOrders.empty()&&stoneStock.front().amount==99,"short stone preserves the four ordered requests");
+          stoneStock.front().amount=100;stage15->figures.goods->warehouse[20]=100;
+          auto failedStone=std::make_unique<OriginalCombinedState>(*stage15);failedStone->figures.freeSlots.clear();
+          need(!originalPalaceFinalStone(*failedStone,*failedStone->buildingContext->monumentRegistry).empty()&&
+               failedStone->figures.buildings->at(180).storage->front().amount==100&&failedStone->palaceWork->timberQueue.size()==4,
+               "failed stone cart allocation preserves all stock and requests");
+          need(originalPalaceFinalStone(*stage15,*stage15->buildingContext->monumentRegistry).empty()&&
+               stage15->palaceWork->timberOrders.size()==1&&stage15->palaceWork->timberOrders.front().parts.size()==4&&
+               stage15->figures.goods->warehouse[20]==0,"final stone order debits 100 and retains four parts");
+          const auto stoneCart=stage15->palaceWork->timberOrders.front().cart;
+          need(stage15->figures.figures.at(stoneCart).subtype==20&&stage15->figures.figures.at(stoneCart).amount==100,
+               "final cart carries real stone");
+          stageOneSnapshot.world.city=*stage15;stageOneSnapshot.world.continuation.initialFigures=stage15->figures;
+          const auto stoneIds=OriginalKernelIdentities::loaded(stage15->figures.figures,error);need(bool(stoneIds),"stone cart identities");
+          stageOneSnapshot.world.ledger=stoneIds->persistent();const auto stoneBytes=encodeOriginalAppWorld(stageOneSnapshot,error);
+          if(!stoneBytes)throw std::runtime_error(error);auto stoneWorld=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stoneBytes,error));
+          if(!*stoneWorld)throw std::runtime_error(error);auto stoneArrival=std::make_unique<OriginalCombinedState>((*stoneWorld)->world.city);
+          need(originalCombinedPreparePalaceTimber(*stoneArrival)&&stoneArrival->figures.palaceTimberRequests->size()==4,
+               "final stone requests survive cold recovery");
+          const auto firstStone=originalGoodsFirstUpdate(stoneArrival->figures.figures.at(stoneCart),archives,&stoneArrival->figures,0x40);
+          need(firstStone.state&&firstStone.state->amount==100,"restored final stone cart advances without losing cargo");
+          auto landedStone=stoneArrival->figures.figures.at(stoneCart);landedStone.action=20;
+          need(originalPalaceCartUnload(stoneArrival->figures,landedStone)&&landedStone.amount==0&&
+               stoneArrival->figures.palaceTimberBalances->size()==4,"final stone delivery credits all four parts");
+          for(size_t n=85;n<89;++n){const auto part=stoneArrival->buildingContext->monumentRegistry->at(n).slot;
+              need(stoneArrival->figures.palaceTimberBalances->at(part)==25&&
+                   stoneArrival->figures.buildings->at(part).canalConstruction->palaceStoneBalance==25,"each final part receives 25 stone at +38");}
+          stoneArrival->figures.figures.at(stoneCart)=landedStone;originalCombinedCommitPalaceTimber(*stoneArrival,stoneArrival->figures);
+          stageOneSnapshot.world.city=*stoneArrival;stageOneSnapshot.world.continuation.initialFigures=stoneArrival->figures;
+          const auto stoneDoneBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!stoneDoneBytes)throw std::runtime_error(error);
+          auto stoneDone=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stoneDoneBytes,error));
+          if(!*stoneDone)throw std::runtime_error(error);auto suppliedStone=std::make_unique<OriginalCombinedState>((*stoneDone)->world.city);
+          suppliedStone->process.wildlifeCounter=suppliedStone->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*suppliedStone,rolloverOrder)=="palace_final_mason_unbound","supplied stone reaches the final mason boundary");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
