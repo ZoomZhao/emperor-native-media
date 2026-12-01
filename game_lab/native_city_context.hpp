@@ -106,6 +106,7 @@ template<class T>struct Map:std::false_type{};
 template<class K,class V,class C,class A>struct Map<std::map<K,V,C,A>>:std::true_type{using key_type=K;using mapped_type=V;};
 template<class T>struct Array:std::false_type{};
 template<class T,size_t N>struct Array<std::array<T,N>>:std::true_type{};
+template<>struct Array<Context::Trade::Partners>:std::true_type{};
 template<class A>void fields(A& a,Context::Accounting& v){a.field("taxRate",v.taxRate);a.field("taxableOrdinary",v.taxableOrdinary);a.field("taxableElite",v.taxableElite);a.field("taxReceived",v.taxReceived);a.field("taxOther",v.taxOther);a.field("wages",v.wages);a.field("wagesPaid",v.wagesPaid);a.field("incomeOther",v.incomeOther);a.field("expensesOther",v.expensesOther);a.field("treasuryStart",v.treasuryStart);a.field("incomeReceived",v.incomeReceived);a.field("expensesPaid",v.expensesPaid);a.field("actualProfit",v.actualProfit);a.field("tributeIncomeComponent",v.tributeIncomeComponent);a.field("ordinaryTax",v.ordinaryTax);a.field("eliteTax",v.eliteTax);a.field("taxTotal",v.taxTotal);a.field("taxForecast",v.taxForecast);a.field("wageTotal",v.wageTotal);a.field("wageForecast",v.wageForecast);a.field("income",v.income);a.field("expenses",v.expenses);a.field("profit",v.profit);a.field("treasuryForecast",v.treasuryForecast);a.field("festivalCount",v.festivalCount);a.field("festivalCapacity",v.festivalCapacity);}
 template<class A>void fields(A& a,Context::CityDerived& v){a.field("serviceCoverage",v.serviceCoverage);a.field("population",v.population);a.field("food",v.food);a.field("foodMonths",v.foodMonths);a.field("foodConsumption",v.foodConsumption);a.field("millFood",v.millFood);a.field("warehouse",v.warehouse);a.field("trade5",v.trade5);a.field("trade7",v.trade7);}
 template<class A>void fields(A& a,Context::Statistics& v){a.field("primaryBuilding",v.primaryBuilding);a.field("alternateBuilding",v.alternateBuilding);a.field("emptyCycles",v.emptyCycles);a.field("currentFaction",v.currentFaction);a.field("capacity",v.capacity);a.field("primaryPresent",v.primaryPresent);a.field("demand",v.demand);a.field("groups",v.groups);a.field("empireState",v.empireState);a.field("religionBonusEnabled",v.religionBonusEnabled);a.field("religionBonus",v.religionBonus);}
@@ -150,7 +151,9 @@ struct Reader {
         }else if constexpr(Optional<T>::value){bool has=false;value(has);if(good&&has){typename Optional<T>::value_type x{};value(x);if(good)v=std::move(x);}else if(good)v.reset();}
         else if constexpr(Vector<T>::value){size_t n=0;value(n);if(!good||n>vectorLimit()||!charge(n,sizeof(typename Vector<T>::value_type))){good=false;return;}v.clear();v.reserve(n);for(size_t k=0;k<n&&good;++k){typename Vector<T>::value_type x{};value(x);if(good)v.push_back(std::move(x));}}
         else if constexpr(Map<T>::value){size_t n=0;value(n);if(!good||n>4000||!charge(n,sizeof(typename T::value_type)+64u)){good=false;return;}v.clear();for(size_t k=0;k<n&&good;++k){typename Map<T>::key_type k1{};typename Map<T>::mapped_type x{};value(k1);value(x);if(good&&!v.emplace(k1,std::move(x)).second)good=false;}}
-        else if constexpr(Array<T>::value){for(auto& item:v)value(item);}
+        else if constexpr(Array<T>::value){
+            if constexpr(std::is_same_v<T,Context::Trade::Partners>){if(!charge(v.size(),sizeof(Context::Trade::Partner))){good=false;return;}}
+            for(auto& item:v)value(item);}
         else fields(*this,v);
     }
     template<class T>void field(const char* name,T& v){std::string tag;if(!good||!(in>>tag)||tag!=name){good=false;return;}current=name;value(v);}
