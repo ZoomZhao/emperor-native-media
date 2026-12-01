@@ -2645,12 +2645,12 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
                 NSPopUpButton* choices=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,280,26) pullsDown:NO];
                 const auto& partners=city->buildingContext->trade->partners;
                 for(size_t n=0;n<partners.size();++n){const auto& p=partners[n];
-                    if(!p.alive||!p.enabled||p.sea==1||p.kind==0||p.kind==5||p.kind==6)continue;
+                    if(!p.alive||!p.enabled||p.sea==1||p.kind==0||p.kind==5||p.kind==6||(p.blocked&4)||p.relationship)continue;
                     const bool lacquer=std::find(p.sells.begin(),p.sells.end(),14)!=p.sells.end();
-                    [choices addItemWithTitle:[NSString stringWithFormat:@"伙伴 %zu%@%@",n,lacquer?@" · 出售原漆":@"",(p.blocked&4)||p.relationship?@" · 暂无法贸易":@""]];
+                    [choices addItemWithTitle:[NSString stringWithFormat:@"伙伴 %zu%@",n,lacquer?@" · 出售原漆":@""]];
                     choices.lastItem.tag=NSInteger(n);
                 }
-                if(!choices.numberOfItems){_cityPlaybackMessage="没有可选的陆路贸易伙伴。";[tool selectItemAtIndex:0];[self updateCityPlaybackStatusText];return;}
+                if(!choices.numberOfItems){_cityPlaybackMessage="请先与陆路城市建立贸易关系。";[tool selectItemAtIndex:0];[self updateCityPlaybackStatusText];return;}
                 alert.accessoryView=choices;[alert addButtonWithTitle:@"选择"];[alert addButtonWithTitle:@"取消"];
                 if([alert runModal]!=NSAlertFirstButtonReturn){[tool selectItemAtIndex:0];return;}
                 _cityTradePartner=int(choices.selectedItem.tag);
