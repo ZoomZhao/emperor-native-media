@@ -779,9 +779,9 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // 2/4C001000, agree on both the 520DE0 flood and 5221C0
                 // next-cell decision. Keep the representative 2 until a live
                 // trace verifies the raw classes and monument callback state.
-                switch(type){case 12:case 13:case 35:case 38:case 43:case 52:
-                    case 59:case 62:case 65:case 67:case 69:case 82:case 122:
-                    case 192:case 194:case 207:case 208:case 211:case 214:
+                switch(type){case 12:case 13:case 35:case 38:case 43:case 47:case 52:
+                    case 59:case 62:case 65:case 66:case 67:case 69:case 82:case 122:
+                    case 192:case 194:case 207:case 208:case 211:case 212:case 214:
                         category=2;result[cell]=category;continue;default:break;}
                 // 52272C indexes type 161 to 522676, which writes class 2.
                 if(type!=83 && type!=94 && type!=161 && type!=233 && type!=2 && type!=3)return std::nullopt;
