@@ -6,6 +6,7 @@
 #include "app/map_surface.hpp"
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <fstream>
 #include <filesystem>
@@ -101,7 +102,7 @@ std::unique_ptr<OriginalCombinedState> canalMaterialCity(int savedStage,const st
     return state;
 }
 void palaceFoundationWaitTest(){
-    OriginalCombinedState city;auto& work=city.palaceWork.emplace();
+    auto cityState=std::make_unique<OriginalCombinedState>();auto& city=*cityState;auto& work=city.palaceWork.emplace();
     city.figures.buildings.emplace();city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
     auto& roads=city.buildingContext->poolHookRoadAccess.emplace();
     std::vector<OriginalBuildingMonumentRecord> rows;
@@ -154,7 +155,7 @@ void palaceFoundationWaitTest(){
      city.figures.terrain.assign(51984,0);
      city.figures.freeSlots.clear();for(size_t slot=1;slot<2000;++slot)
          if(!city.figures.figures.at(slot).alive)city.figures.freeSlots.push_back(slot);
-     OriginalAppWorld old;old.world=world_test::fixture();old.world.city.palaceWork=work;
+     auto oldState=std::make_unique<OriginalAppWorld>();auto& old=*oldState;old.world=world_test::fixture();old.world.city.palaceWork=work;
      old.world.city.buildingContext=city.buildingContext;old.world.city.figures=city.figures;
      old.world.continuation.initialFigures=old.world.city.figures;
      std::string error;const auto ids=OriginalKernelIdentities::loaded(old.world.city.figures.figures,error);
@@ -207,7 +208,7 @@ void palaceFoundationWaitTest(){
              "full arrival credits 25 timber to each of sixteen parts and routes the empty cart home");
         int total=arriving.amount;for(const auto& entry:*delivered.palaceTimberBalances)total+=entry.second;
         need(total==400,"cart cargo equals the sum credited to palace parts");
-        const auto ready=*delivered.palaceTimberReady;auto committed=city;originalCombinedCommitPalaceTimber(committed,delivered);
+        const auto ready=*delivered.palaceTimberReady;auto committedState=std::make_unique<OriginalCombinedState>(city);auto& committed=*committedState;originalCombinedCommitPalaceTimber(committed,delivered);
         need(committed.palaceWork->timberOrders.empty()&&committed.palaceWork->timberBalances.size()==16&&committed.palaceWork->timberJobs&&
              committed.palaceWork->timberJobs->size()==16&&
              *committed.palaceWork->timberJobs==ready&&
@@ -277,8 +278,8 @@ void palaceFoundationWaitTest(){
          need(!blocked.state&&blocked.status==OriginalFigureUpdateStatus::PalacePhaseRedraw&&
               workState.buildings->at(job).canalConstruction->workTicks==49,
               "the first unported phase redraw refuses before completing or consuming the part");
-         auto cold=committed;originalCombinedCommitPalaceCarpenters(cold,workState);
-         OriginalAppWorld snapshot;snapshot.world=world_test::fixture();snapshot.world.city.palaceWork=cold.palaceWork;
+         auto coldState=std::make_unique<OriginalCombinedState>(committed);auto& cold=*coldState;originalCombinedCommitPalaceCarpenters(cold,workState);
+         auto snapshotState=std::make_unique<OriginalAppWorld>();auto& snapshot=*snapshotState;snapshot.world=world_test::fixture();snapshot.world.city.palaceWork=cold.palaceWork;
          snapshot.world.city.buildingContext=cold.buildingContext;snapshot.world.city.figures=workState;
          snapshot.world.terrain.map.flags=workState.terrain;snapshot.world.scene.shown.surface.terrain=workState.terrain;
          snapshot.world.continuation.initialFigures=workState;
@@ -286,7 +287,7 @@ void palaceFoundationWaitTest(){
          need(bool(ids),"working carpenter checkpoint identities");snapshot.world.ledger=ids->persistent();
          const auto bytes=encodeOriginalAppWorld(snapshot,error);if(!bytes)throw std::runtime_error(error);
          const auto restored=decodeOriginalAppWorld(*bytes,error);if(!restored)throw std::runtime_error(error);
-         auto resumed=cold;resumed.figures=restored->world.city.figures;resumed.palaceWork=restored->world.city.palaceWork;
+         auto resumedState=std::make_unique<OriginalCombinedState>(cold);auto& resumed=*resumedState;resumed.figures=restored->world.city.figures;resumed.palaceWork=restored->world.city.palaceWork;
          need(originalCombinedPreparePalaceCarpenters(resumed),"working carpenter state restores manager bindings");
          const auto again=originalPalaceCarpenterFirstUpdate(resumed.figures.figures.at(worker),archives,&resumed.figures,0x40);
          need(!again.state&&again.status==OriginalFigureUpdateStatus::PalacePhaseRedraw&&
@@ -792,7 +793,7 @@ void canalMaterialMasonOrderTest(){
          "a second due scan neither duplicates the mason nor orders the live cart again");
 }
 void combinedAuthored(){
-    marketPickupOddRoomTest();marketGoodsPickupTest();palaceFoundationWaitTest();canalMaterialRequestTest();canalMasonDispatchTest();
+    marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();canalMasonDispatchTest();
     canalMaterialWarehouseTest();canalMaterialDispatchTest();canalMaterialOrderedCartTest();canalMaterialBoundaryTest();
     canalMaterialProjectRoadTest();canalMaterialMasonOrderTest();
     {OriginalCombinedState city;city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
@@ -6769,5 +6770,5 @@ int main(int argc,char** argv){std::cout.setf(std::ios::unitbuf);try{
             std::sort(timelineHorizons.begin(),timelineHorizons.end());timelineHorizons.erase(std::unique(timelineHorizons.begin(),timelineHorizons.end()),timelineHorizons.end());}
         else throw std::runtime_error("unknown figure test option");}
     if(combinedMode&&!combinedClocks)throw std::runtime_error("combined city clocks required");
-    authored();if(combinedMode)combinedAuthored();const size_t synthetic=checks;corpus();std::cout<<"{\"passed\":true,\"authored_checks\":"<<synthetic<<",\"all_checks\":"<<checks<<"}\n";return 0;
+    authored();if(combinedMode){palaceFoundationWaitTest();combinedAuthored();}const size_t synthetic=checks;corpus();std::cout<<"{\"passed\":true,\"authored_checks\":"<<synthetic<<",\"all_checks\":"<<checks<<"}\n";return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
