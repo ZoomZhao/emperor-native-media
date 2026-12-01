@@ -385,7 +385,7 @@ struct OriginalBuildingRoadAccess {uint16_t distance=0;int16_t x=0,y=0;std::opti
 //Strict Manhattan comparison chooses the first entrance from the origin.
 inline std::optional<OriginalBuildingRoadAccess> originalBuildingMarketRoadAccess(
     const OriginalBuildingFootprint& f,const OriginalBuildingRoadInputs& c){
-    if(f.type!=59||!f.imageInputs||!f.imageInputs->marketOrientation||*f.imageInputs->marketOrientation>1||
+    if((f.type!=59&&f.type!=60)||!f.imageInputs||!f.imageInputs->marketOrientation||*f.imageInputs->marketOrientation>1||
         c.distance.size()!=51984||c.networks.size()!=51984)return std::nullopt;
     const unsigned rotation=*f.imageInputs->marketOrientation;
     const uint64_t origin=uint64_t(c.cropBase)+f.x+228u*f.y,cell=origin+(rotation?3u:684u);
@@ -510,10 +510,10 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
 inline std::optional<OriginalBuildingRoadAccess> originalBuildingMultipartRoadAccess(
     const OriginalBuildingFootprint& f,const OriginalBuildingProfile& profile,const OriginalBuildingRoadInputs& c,
     std::optional<uint32_t> savedParent=std::nullopt){
-    if(f.type==59)return originalBuildingMarketRoadAccess(f,c);
+    if(f.type==59||f.type==60)return originalBuildingMarketRoadAccess(f,c);
     if((f.type!=62&&f.type!=65&&f.type!=66&&f.type!=67&&f.type!=68&&f.type!=69)||!savedParent)return std::nullopt;
     const OriginalBuildingFootprint* parent=nullptr;
-    for(const auto& p:profile.footprints)if(p.type==59&&p.imageInputs&&
+    for(const auto& p:profile.footprints)if((p.type==59||p.type==60)&&p.imageInputs&&
         std::find(p.imageInputs->marketStalls.begin(),p.imageInputs->marketStalls.end(),f.slot)!=p.imageInputs->marketStalls.end()){
         if(parent||p.slot>=f.slot)return std::nullopt;parent=&p;}
     if(!parent||parent->slot!=*savedParent)return std::nullopt;auto out=originalBuildingMarketRoadAccess(*parent,c);if(out)out->network.reset();return out;
@@ -1269,13 +1269,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallHook(OriginalBuildingU
         auto candidate=c.buildings->find(owner);if(candidate==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
         if(candidate->second.type==71){const auto child=c.buildingInputs->find(owner);if(child==c.buildingInputs->end()||!child->second.parentSlot)return OriginalBuildingUpdateBlocker::MissingContext;owner=*child->second.parentSlot;candidate=c.buildings->find(owner);if(candidate==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;}
         if(owner!=*i.parentSlot)continue;
-        if(candidate->second.type!=59)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+        if(candidate->second.type!=59&&candidate->second.type!=60)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         if(c.terrain->at(size_t(cell))&0x40)continue; //503700 true,540A70 excludes road-owned cells.
         const auto& market=candidate->second;if(!market.imageInputs||!market.imageInputs->marketOrientation)return OriginalBuildingUpdateBlocker::MissingContext;
         const bool rotation=*market.imageInputs->marketOrientation==1;if(*market.imageInputs->marketOrientation>1)return OriginalBuildingUpdateBlocker::InvalidState;
         const int x=int(cell%228)-int(*c.cropBase%228),y=int(cell/228)-int(*c.cropBase/228);
         int ex=int(market.x)+(rotation?3:0),ey=int(market.y)+(rotation?0:3);
-        if(std::abs(x-int(market.x)-3)+std::abs(y-int(market.y)-3)<std::abs(x-ex)+std::abs(y-ey)){ex=int(market.x)+3;ey=int(market.y)+3;}
+        const int far=market.type==60?5:3;
+        const int fx=int(market.x)+(rotation?3:far),fy=int(market.y)+(rotation?far:3);
+        if(std::abs(x-fx)+std::abs(y-fy)<std::abs(x-ex)+std::abs(y-ey)){ex=fx;ey=fy;}
         const uint64_t exit=uint64_t(*c.cropBase)+ex+228u*ey;if(exit>=51984)return OriginalBuildingUpdateBlocker::InvalidState;
         i.network=c.roadNetworks[size_t(exit)];const auto found=std::find(c.rankedNetworks.begin(),c.rankedNetworks.end(),i.network);
         const int r=found==c.rankedNetworks.end()?11:int(found-c.rankedNetworks.begin());if(r<rank){rank=r;chosen=size_t(exit);}}
@@ -1468,21 +1470,27 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
     switch(type){case 72:figureType=28;break;case 124:figureType=39;break;case 127:figureType=29;break;
     case 207:figureType=30;break;case 208:figureType=31;break;case 211:figureType=34;break;case 212:figureType=32;break;case 214:case 215:case 219:figureType=35;break;case 71:figureType=36;break;
     default:break;}
+    bool grandEntertainment=false;
     if(type==71){ //48D950 with param36 bypasses its festival-only37 arm.
-        if(!i.parentSlot||!c.buildings||!c.buildings->count(*i.parentSlot)||c.buildings->at(*i.parentSlot).type!=59)
-            return OriginalBuildingUpdateBlocker::BuildingVirtual20; //48D9B0 grand-market three-link branch
+        if(!i.parentSlot||!c.buildings||!c.buildings->count(*i.parentSlot))return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+        const auto parentType=c.buildings->at(*i.parentSlot).type;
+        if(parentType!=59&&parentType!=60)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+        grandEntertainment=parentType==60; //48D9B0 allows a third figure link.
     }
     if(figureType){ //51CF90 shared+234,exact lazy gate order
         if(i.operational<=0)i.roadFailure=2;
         auto present=originalBuildingHookFigure(i.primaryFigure,figureType,s.building.slot,c);if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
-        bool full=*present;
+        bool full=*present,secondPresent=false;
         const bool extra=type==124?(i.model>0||i.modelUpgrade.value_or(0)!=0):type==127&&(i.model>0||i.upgrade!=0);
         // Inspector cleanup/serialized secondary ownership uses +6C, not the
         // Warehouse exporter +6A. Keep other type contracts unchanged.
         const size_t secondaryOffset=type==124?0x6c-4:0x6a-4;
         if((extra||type==71)&&full){if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;
             int16_t second=detail::i16(i.hookIndustry->data()+secondaryOffset);auto next=originalBuildingHookFigure(second,figureType,s.building.slot,c);if(!next)return OriginalBuildingUpdateBlocker::MissingContext;
-            i.hookIndustry->at(secondaryOffset)=uint8_t(second);i.hookIndustry->at(secondaryOffset+1)=uint8_t(uint16_t(second)>>8);full=*next;}
+            i.hookIndustry->at(secondaryOffset)=uint8_t(second);i.hookIndustry->at(secondaryOffset+1)=uint8_t(uint16_t(second)>>8);secondPresent=*next;full=*next;}
+        if(grandEntertainment&&full){int16_t third=detail::i16(i.hookIndustry->data()+0x6c-4);
+            const auto next=originalBuildingHookFigure(third,figureType,s.building.slot,c);if(!next)return OriginalBuildingUpdateBlocker::MissingContext;
+            i.hookIndustry->at(0x6c-4)=uint8_t(third);i.hookIndustry->at(0x6d-4)=uint8_t(uint16_t(third)>>8);full=*next;}
         if(full)return OriginalBuildingUpdateBlocker::None;
         if(!c.walkersDisabled)return OriginalBuildingUpdateBlocker::MissingContext;if(*c.walkersDisabled)return OriginalBuildingUpdateBlocker::None;
         // +58=42AA80 queries 4BA6F0, including for entertainment stalls.
@@ -1507,7 +1515,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             const auto slot=originalBuildingAllocateService(c,uint8_t(figureType),i.faction,road.x,road.y,i.direction);
             if(!slot)return OriginalBuildingUpdateBlocker::BuildingVirtual20;if(!*slot)return OriginalBuildingUpdateBlocker::None;
             if(i.primaryFigure>0){if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;
-                i.hookIndustry->at(secondaryOffset)=uint8_t(*slot);i.hookIndustry->at(secondaryOffset+1)=uint8_t(*slot>>8);}else i.primaryFigure=int16_t(*slot);
+                const size_t off=grandEntertainment&&secondPresent?0x6c-4:secondaryOffset;
+                i.hookIndustry->at(off)=uint8_t(*slot);i.hookIndustry->at(off+1)=uint8_t(*slot>>8);}else i.primaryFigure=int16_t(*slot);
             auto& f=c.figures->at(*slot);f.owner=int16_t(s.building.slot);f.action=6;f.counter=30;
             if(type==71)f.counter=int16_t(200+originalFigureRandomNext(*c.figureServices)%50); //48B980..A4 after 51D0A0.
             i.direction=uint8_t((i.direction+4)&7);f.previousDirection=i.direction;
@@ -1720,10 +1729,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         if(!c.cropDispatchModel)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         i.spawnCounter=0;return originalBuildingCropDispatch(s,c,percent);
     }
-    if(type==53||type==54||type==58||type==59||type==62||type==65||type==66||type==67||type==68||type==69){
+    if(type==53||type==54||type==58||type==59||type==60||type==62||type==65||type==66||type==67||type==68||type==69){
         if(!c.walkersDisabled)return OriginalBuildingUpdateBlocker::MissingContext;
         if(*c.walkersDisabled)return OriginalBuildingUpdateBlocker::None;
-        if(type==59){if(i.operational<=0)i.roadFailure=2;
+        if(type==59||type==60){if(i.operational<=0)i.roadFailure=2;
             const auto present=originalBuildingHookFigure(i.primaryFigure,23,s.building.slot,c);
             if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
             //543EE6 ->429670 checks both category-2 walker slots, primary first.
@@ -2328,13 +2337,14 @@ inline OriginalBuildingUpdateBlocker originalBuildingDesirabilityStep(OriginalBu
         if(!m[1]||m[4]<=0)continue;
         //Market+16C delegates542D10 to the28-row orientation descriptor.
         //Its last row is(3,6)/(6,3),so these are inclusive bounds.
-        if(b.second.type==59){
+        if(b.second.type==59||b.second.type==60){
             if(!b.second.imageInputs||!b.second.imageInputs->marketOrientation||*b.second.imageInputs->marketOrientation>1)return OriginalBuildingUpdateBlocker::InvalidState;
             //44E7F0 consults process8254E4 for nonnegative influence. Until
             //that input is supplied,positive rectangular influence refuses.
             if(m[1]>=0)return OriginalBuildingUpdateBlocker::MissingContext;
             const bool rotated=*b.second.imageInputs->marketOrientation==1;
-            int left=b.second.x,top=b.second.y,right=left+(rotated?6:3),bottom=top+(rotated?3:6),value=m[1],counter=1;
+            const int side=b.second.type==60?5:3;
+            int left=b.second.x,top=b.second.y,right=left+(rotated?6:side),bottom=top+(rotated?side:6),value=m[1],counter=1;
             std::array<int,16> shadows{};
             for(int radius=1;radius<=std::min(10,m[4]);++radius){
                 if(value>=0)return OriginalBuildingUpdateBlocker::MissingContext; //8254E4,including sign changes.
@@ -2502,7 +2512,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
     // 235 reaches 428C40 through the same generic 0x7AB59C table as the types
     // below: +0xB8 is 0x413A00 (false), so the 428DE6 removal arm is skipped
     // and +0xA0 is 0x4E1C20 (ret). Lifecycle is a verified no-op.
-    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=65&&type!=66&&type!=67&&type!=68&&type!=69&&type!=71&&type!=119&&type!=122&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=231&&type!=235)
+    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=60&&type!=62&&type!=65&&type!=66&&type!=67&&type!=68&&type!=69&&type!=71&&type!=119&&type!=122&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=231&&type!=235)
         return OriginalBuildingUpdateBlocker::UnclosedPhase;
     ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
 }
@@ -3911,7 +3921,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
 }
 //8235A8 type rows;only independently traced dispatch types are admitted.
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
-    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 119:case 122:case 126:case 231:return -1;
+    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 60:case 119:case 122:case 126:case 231:return -1;
     case 28:case 33:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:return 0;
     case 35:case 36:case 38:case 40:case 43:case 44:case 47:return 1;case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 68:case 69:case 71:return 2;
     case 72:case 124:case 127:case 207:case 208:return 3;case 125:case 209:return 4;case 94:case 211:case 212:return 5;case 214:case 215:case 219:return 6;case 52:case 82:case 83:case 233:case 235:return 8;default:return std::nullopt;}

@@ -503,10 +503,10 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
         if(type==0x47&&data.size()-tail>=352&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
             {link.entertainment=std::array<uint8_t,3>{data[tail+93],data[tail+94],data[tail+95]};link.inspectorParent=detail::u32(data.data()+tail+348);
              link.entertainmentRoad=data[tail+105];}
-        if((type==0x36||type==0x3a||type==0x3b||type==0x47||type==0x7c||type==0xc0||type==0xc1||type==0xef)&&data.size()-at>=312&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1){
+        if((type==0x36||type==0x3a||type==0x3b||type==0x3c||type==0x47||type==0x7c||type==0xc0||type==0xc1||type==0xef)&&data.size()-at>=312&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1){
             for(unsigned n=0;n<2;++n)link.secondaryFigures[n]=detail::i16(data.data()+tail+106+2*n);
             for(unsigned n=0;n<8;++n)link.cargoFigures[n]=detail::i16(data.data()+tail+112+2*n);
-            if(type==0x3b&&data.size()-tail>=266&&detail::u16(data.data()+tail+130)==2&&detail::u16(data.data()+tail+216)==6){
+            if((type==0x3b||type==0x3c)&&data.size()-tail>=266&&detail::u16(data.data()+tail+130)==2&&detail::u16(data.data()+tail+216)==6){
                 int64_t sum=0;bool framed=true;std::vector<OriginalStorageCompartment> storage;
                 for(unsigned n=0;n<6;++n){const size_t p=tail+132+14*n;
                     framed&=detail::u16(data.data()+p)==1;const auto amount=detail::u32(data.data()+p+6);

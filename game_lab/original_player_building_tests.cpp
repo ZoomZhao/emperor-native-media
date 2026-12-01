@@ -143,6 +143,20 @@ int main(){
         need(pavement==12&&cells==std::array<unsigned,4>{4,4,4,4},"four stalls and twelve pavement cells have correct ownership");
     }
     need(!originalPlayerMarketLayout(2),"unsupported market orientation refuses");
+    for(unsigned orientation=0;orientation<2;++orientation){
+        auto grand=untouched;const auto layout=originalPlayerGrandMarketLayout(orientation);
+        need(layout&&layout->width==(orientation?7:6)&&layout->height==(orientation?6:7),"grand market descriptor dimensions");
+        std::array<uint32_t,42> art;art.fill(321);const std::array<uint16_t,6> stalls{11,12,13,14,15,16};
+        grand.terrainOwners->at(3+3*228)=99;const auto before=grand;
+        need(!originalPlayerGrandMarketStamp(grand,2,2,10,stalls,orientation,art)&&grand.terrain==before.terrain&&
+             grand.resourceGrowth->surface.image==before.resourceGrowth->surface.image,"occupied grand market remains atomic");
+        grand.terrainOwners->at(3+3*228)=0;
+        need(originalPlayerGrandMarketStamp(grand,2,2,10,stalls,orientation,art),"grand market stamps a dry site");
+        unsigned pavement=0;std::array<unsigned,6> cells{};
+        for(unsigned y=0;y<layout->height;++y)for(unsigned x=0;x<layout->width;++x){const auto owner=grand.terrainOwners->at((2+x)+228*(2+y));
+            if(owner==10)++pavement;else for(unsigned n=0;n<6;++n)cells[n]+=owner==stalls[n];}
+        need(pavement==18&&cells==std::array<unsigned,6>{4,4,4,4,4,4},"six stalls and eighteen pavement cells are owned");
+    }
     need(originalBuildingEmploymentCategory(122)==-1,"garden has the original no-employment category");
     auto garden=untouched;
     need(originalPlayerBuildingDryFootprint(garden,2,2,19,800,5),"garden accepts a dry 5x5 footprint");

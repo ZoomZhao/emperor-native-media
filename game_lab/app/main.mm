@@ -210,6 +210,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {270,"设置进口商品",4,nullptr,false},
     {53,"粮仓",5,&game_lab::AppCityPlayback::placeMill,false},
     {59,"集市",4,&game_lab::AppCityPlayback::placeMarket,false},
+    {60,"大集市",6,&game_lab::AppCityPlayback::placeGrandMarket,false},
     {23,"清除树木",1,&game_lab::AppCityPlayback::clearTrees,true}
 };
 static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {

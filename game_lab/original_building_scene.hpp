@@ -26,12 +26,13 @@ inline std::optional<std::vector<OriginalSceneOverlay>> bindOriginalEntertainmen
         source.parentSlot>=4000||source.parentSlot>=source.slot||
         (archive.version!=213&&archive.version!=214)||archive.numImages!=archive.sprites.size())return std::nullopt;
     const auto parent=std::find_if(profile.footprints.begin(),profile.footprints.end(),[&](const auto& f){return f.slot==source.parentSlot;});
-    if(parent==profile.footprints.end()||parent->type!=0x3b||!parent->imageInputs||!parent->imageInputs->marketOrientation||
+    if(parent==profile.footprints.end()||(parent->type!=0x3b&&parent->type!=0x3c)||!parent->imageInputs||!parent->imageInputs->marketOrientation||
         *parent->imageInputs->marketOrientation>1||!parent->imageInputs->savedView||*parent->imageInputs->savedView!=0)return std::nullopt;
     const bool rotated=*parent->imageInputs->marketOrientation==1;
     // 0x544930 ->0x541F60: market descriptor virtual+64=0x4E1D00
     // returns row8, (0,2)/(2,0), not a common size2 square.
-    if(source.x!=parent->x+(rotated?2:0)||source.y!=parent->y+(rotated?0:2))return std::nullopt;
+    const unsigned extra=parent->type==0x3c?1:0;
+    if(source.x!=parent->x+(rotated?2:extra)||source.y!=parent->y+(rotated?extra:2))return std::nullopt;
     static constexpr uint8_t roles[2][12]={{1,4,4,2,11,12,12,10,0,5,5,3},{1,7,7,0,8,12,12,9,2,6,6,3}};
     static constexpr uint8_t variant[12]={0,1,2,3,5,5,4,4,7,7,6,6};
     static constexpr int32_t offset[12][2]={{-8,-53},{-8,-53},{31,-53},{-8,-33},{31,-53},{-8,-33},

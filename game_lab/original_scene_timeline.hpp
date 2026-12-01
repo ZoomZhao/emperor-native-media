@@ -578,9 +578,10 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
                 if(stall.building.type!=71||!stall.inputs.parentSlot)continue;
                 const auto parent=city.buildings.find(*stall.inputs.parentSlot);if(parent==city.buildings.end())continue;
                 const auto& market=parent->second.state.building;
-                if(market.type!=59||!market.imageInputs||!market.imageInputs->marketOrientation||*market.imageInputs->marketOrientation>1)continue;
+                if((market.type!=59&&market.type!=60)||!market.imageInputs||!market.imageInputs->marketOrientation||*market.imageInputs->marketOrientation>1)continue;
                 const uint32_t origin=*c.cropBase+market.x+228u*market.y;
-                roads->stallMarketEntrances[e.first]={origin+(*market.imageInputs->marketOrientation?3u:684u),origin+687u};}
+                const bool rotated=*market.imageInputs->marketOrientation!=0;const unsigned far=market.type==60?5:3;
+                roads->stallMarketEntrances[e.first]={origin+(rotated?3u:684u),origin+(rotated?3u+228u*far:684u+far)};}
             const int exit=int(*c.cropBase)+c.roadEndpoints->at(2)+228*c.roadEndpoints->at(3);
             c.roadRefreshOrdinaryExit=exit>=0&&exit<51984&&distance->at(size_t(exit))!=0;}}
     for(auto& e:city.buildings){auto& b=e.second;const auto& f=b.state.building;
@@ -599,7 +600,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
         b.context.unavailable=originalBuildingSavedUnavailable(payload,side,b.state.inputs.output);
         const auto required=c.employmentModel->find(f.type);if(required!=c.employmentModel->end())b.context.requiredWorkers=required->second;
         if(b.state.production)b.context.festivalProductionBoost=originalBuildingSavedProductionBoost(payload,f.type);
-        if(roads){auto access=f.type==59||f.type==62||f.type==65||f.type==66||f.type==67||f.type==68||f.type==69?
+        if(roads){auto access=f.type==59||f.type==60||f.type==62||f.type==65||f.type==66||f.type==67||f.type==68||f.type==69?
                 originalBuildingMultipartRoadAccess(f,profile,*roads,b.state.inputs.parentSlot):
                 originalBuildingIsHouse(f.type)?originalBuildingHouseRoadAccess(f,*roads):originalBuildingRoadAccess(f,*roads);
             const auto adjacent=originalBuildingHouseRoadAccess(f,*roads,false);
@@ -729,7 +730,7 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
             if(link.delegatedCount)data.at(0x5c-4)=*link.delegatedCount;
             if(link.quarryCartCount)data.at(0x5d-4)=*link.quarryCartCount;
             if(link.type==71&&link.entertainment)for(unsigned n=0;n<3;++n)data.at(0x5d-4+n)=link.entertainment->at(n);
-            if(link.type==54||link.type==58||link.type==59||link.type==71||link.type==124||link.type==192||link.type==193||link.type==239)
+            if(link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==192||link.type==193||link.type==239)
                 for(unsigned n=0;n<2;++n){const uint16_t id=uint16_t(link.secondaryFigures[n]);data.at(0x6a-4+2*n)=uint8_t(id);data.at(0x6b-4+2*n)=uint8_t(id>>8);}}
         if(!s.inputs.house)continue;
         if(!link.religion||!link.entertainment||!link.herbalist||!link.waterService||!link.houseGoods||!link.foodQuality)
@@ -1341,7 +1342,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
             if(link.delegatedCount||link.type==38)link.delegatedCount=data.at(0x5c-4);
             if(link.quarryCartCount)link.quarryCartCount=data.at(0x5d-4);
             if(link.type==71&&link.entertainment)for(unsigned n=0;n<3;++n)link.entertainment->at(n)=data.at(0x5d-4+n);
-            if(link.type==54||link.type==58||link.type==59||link.type==71||link.type==124||link.type==192||link.type==193||link.type==239)
+            if(link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==192||link.type==193||link.type==239)
                 for(unsigned n=0;n<2;++n)link.secondaryFigures[n]=detail::i16(data.data()+0x6a-4+2*n);}}
     // Prepare only the crop fields whose harvest countdown expires in the
     // following figure pass; their inputs are owned by the building context.

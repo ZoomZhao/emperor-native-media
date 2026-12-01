@@ -907,14 +907,16 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
         const auto type=found->second.type;
         if(originalFigureCropFieldType(type))return true; //4C11B0 jumps to final terrain100 gate
         if(type==0x7e)return true; //4E90AD type79 separately refused
-        if(type==59){
+        if(type==59||type==60){
             const auto origin=found->second.cell;
             if(origin>=51984-456||origin%228>=226)return false;
             // A market owns its pavement and each stall owns its own four
             // cells. Exactly one of these two descriptor positions is paved.
             const bool rotated=context.buildingOwners[origin+2]==owner;
             if(rotated==(context.buildingOwners[origin+456]==owner))return false;
-            if(!originalCommonMarketAisle(rotated,int(cell%228)-int(origin%228),int(cell/228)-int(origin/228)))f.direction=9;
+            const int x=int(cell%228)-int(origin%228),y=int(cell/228)-int(origin/228);
+            const bool aisle=type==60?(rotated?x==3&&y>=0&&y<6:y==3&&x>=0&&x<6):originalCommonMarketAisle(rotated,x,y);
+            if(!aisle)f.direction=9;
             return true;
         }
         if(!originalFigureBuildingPassThroughFalse(type))return false;
@@ -1293,7 +1295,7 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
         context.buildingOwners.size()!=51984||context.feature.size()!=51984||context.terrain.size()!=51984||
         !context.cropBase||!context.activeSide||(!watch&&!herb&&!acu&&!market&&!inspector&&!shrine&&!well&&!school&&!context.festivalVenue))return false;
     auto owner=context.buildings->find(size_t(f.owner));if(owner==context.buildings->end()||
-        (watch?(owner->second.type!=0x7f||!context.watchtowerReduction||!context.watchMaximum):herb?owner->second.type!=0xcf:acu?owner->second.type!=0xd0:market?owner->second.type!=0x3b:
+        (watch?(owner->second.type!=0x7f||!context.watchtowerReduction||!context.watchMaximum):herb?owner->second.type!=0xcf:acu?owner->second.type!=0xd0:market?(owner->second.type!=0x3b&&owner->second.type!=0x3c):
             inspector?(owner->second.type!=0x7c||!context.inspectorReduction||!context.inspectorMaximum):
              shrine?((owner->second.type!=0xd6&&owner->second.type!=0xd7&&owner->second.type!=0xdb)||!owner->second.shrineReligion||!owner->second.shrineElite||*owner->second.shrineReligion>=4):well?owner->second.type!=0x48:
              school?owner->second.type!=(f.type==34?211:212):(owner->second.type!=0x47||!owner->second.entertainment)))return false;
@@ -1317,7 +1319,7 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
                 while(target->parent>0){auto parent=context.buildings->find(size_t(target->parent));if(parent==context.buildings->end()||++hops>=500)return false;targetSlot=parent->first;target=&parent->second;}
                 if(originalFigureUsesStallParent(target->type)){ //4B38C0->490700 redirects a stall to its Market.
                     const auto link=context.stallParents.find(targetSlot);if(link==context.stallParents.end())return false;
-                    auto parent=context.buildings->find(link->second);if(parent==context.buildings->end()||parent->second.type!=0x3b)return false;
+                    auto parent=context.buildings->find(link->second);if(parent==context.buildings->end()||(parent->second.type!=0x3b&&parent->second.type!=0x3c))return false;
                     targetSlot=parent->first;target=&parent->second;}
                 if(target->type==0x47){if(!target->inspectorParent)return false;auto parent=context.buildings->find(*target->inspectorParent);
                     if(parent==context.buildings->end())return false;targetSlot=parent->first;target=&parent->second;}
@@ -1334,7 +1336,7 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
                 if(target->type>=2&&target->type<18){if(target->accepting&&target->residents>0)++count;}
                 // Palace and canal heads and type-94 construction sites (7B887C and
                 // 7B8AD4) both use 413A00 at +B8 after the risk writes.
-                else if(target->type!=82&&target->type!=83&&target->type!=94&&!originalFigureBuildingPassThroughFalse(target->type)&&target->type!=0x3b)return false;
+                else if(target->type!=82&&target->type!=83&&target->type!=94&&!originalFigureBuildingPassThroughFalse(target->type)&&target->type!=0x3b&&target->type!=0x3c)return false;
                 continue;}
             if(market){if(!originalFigureMarketHouse(owner->second,h,context,count))return false;continue;}
             if(shrine){if((h.alive!=1&&h.alive!=3)||h.type<2||h.type>=18||!h.accepting||(h.residents<1&&h.type<11)||
@@ -1439,7 +1441,7 @@ inline std::optional<int> originalFigureInitialRoamDirection(OriginalFigure& f,O
             // House types 2..17 share 7ABA38. Its +E8 (416A70) only
             // blocks type 126, so a house leaves the terrain road bit intact.
             const auto type=b->second.type;
-            if(!(type>=2&&type<=17)&&!originalFigureBuildingPassThroughFalse(type)&&type!=0x3b&&type!=83)return std::nullopt;
+            if(!(type>=2&&type<=17)&&!originalFigureBuildingPassThroughFalse(type)&&type!=0x3b&&type!=0x3c&&type!=83)return std::nullopt;
             if(b->second.type==0x7e)open=false;}
         roads[2*k]=open;count+=open;}
     if(count==1){for(unsigned d=0;d<8;d+=2)if(roads[d]){f.direction=uint8_t(d);return int(d);}}
@@ -1460,12 +1462,12 @@ inline std::optional<int> originalFigureInitialRoamDirection(OriginalFigure& f,O
 //Market3B uses544910's fourth role-1 cell at parent+(3,3).
 inline bool originalFigureBeginRoam(OriginalFigure& f,OriginalFigureUpdateContext& context){
     if(!context.buildings||!context.activeSide||!*context.activeSide)return false;
-    auto b=context.buildings->find(size_t(f.owner));if(b==context.buildings->end()||b->second.type==0x3c)return false;
+    auto b=context.buildings->find(size_t(f.owner));if(b==context.buildings->end())return false;
     f.progress=20;f.roamState=0;f.roamCountdown=255;f.roamTurn=2;f.roamOriginX=f.x;f.roamOriginY=f.y;
     for(unsigned attempt=0;attempt<4;++attempt){const auto d=originalFigureInitialRoamDirection(f,context);if(!d)return false;
         if(*d<0)continue;b->second.roamDirection=*d>6?0:uint8_t(*d);
-        f.destinationX=int16_t(std::clamp(b->second.type==0x3b?int(b->second.x)+3:int(b->second.roadX),0,int(*context.activeSide)-1));
-        f.destinationY=int16_t(std::clamp(b->second.type==0x3b?int(b->second.y)+3:int(b->second.roadY),0,int(*context.activeSide)-1));break;}
+        f.destinationX=int16_t(std::clamp((b->second.type==0x3b||b->second.type==0x3c)?int(b->second.x)+3:int(b->second.roadX),0,int(*context.activeSide)-1));
+        f.destinationY=int16_t(std::clamp((b->second.type==0x3b||b->second.type==0x3c)?int(b->second.y)+3:int(b->second.roadY),0,int(*context.activeSide)-1));break;}
     f.roamState=1;return true;
 }
 //0x4E6B70 ->0x4E6D80, including the bounded entertainment segment.
@@ -4509,7 +4511,7 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
     // These vtables all use0x4295C0/+48; a matching primary+2E proves
     // membership before the optional secondary slots for category2/3.
     const unsigned ownerType=owner->second.type;
-    if((saved.type==23&&ownerType!=0x3b)||(saved.type==28&&ownerType!=0x48)||
+    if((saved.type==23&&ownerType!=0x3b&&ownerType!=0x3c)||(saved.type==28&&ownerType!=0x48)||
         (saved.type==29&&ownerType!=0x7f)||(saved.type==39&&ownerType!=0x7c))return out;
     const auto speed=context->modelSpeeds.find(saved.type);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.image=f.secondaryImage=0;f.movementMode=18;f.freeMovement=0;
@@ -5400,7 +5402,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         else if(f.type==36&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
     }else if(f.type==23){ // Market ownership admits both decoded auxiliary slots.
         if(!context.buildings)return false;auto owner=context.buildings->find(size_t(f.owner));
-        if(owner==context.buildings->end()||owner->second.type!=0x3b)return false;
+        if(owner==context.buildings->end()||(owner->second.type!=0x3b&&owner->second.type!=0x3c))return false;
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
         else if(owner->second.secondaryFigures[0]==int(f.slot))owner->second.secondaryFigures[0]=0;
         else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;

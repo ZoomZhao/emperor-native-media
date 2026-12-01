@@ -111,6 +111,9 @@ void segment(){
     need(owner==&ok.context.buildings->at(1)&&house==&ok.context.buildings->at(2),"publication preserves map node references");
     need(ok.context.buildings->at(2).houseGoods->at(0)==20&&ok.context.buildings->at(3).houseGoods->at(0)==20&&stock(*owner,28)==60&&owner->serviceCount==300,"repeated radius callbacks conserve every debit and preserve count cap");
     need(ok.context.services->serviceGrid[916]==(0x80000000u|(7u<<21)),"successful segment marks only the market lane preserving other bits");
+    Segment grand;grand.context.buildings->at(1).type=60;grand.context.buildings->at(1).marketQuality=80;
+    need(originalFigureEntertainmentSegment(grand.figure,grand.context)&&grand.context.buildings->at(2).houseGoods->at(0)>0&&
+         *grand.context.buildings->at(2).foodQuality==80,"grand-market service walker delivers its stored food quality");
     Segment wrapped;wrapped.context.buildings->at(1).serviceCount=INT16_MAX;
     need(originalFigureEntertainmentSegment(wrapped.figure,wrapped.context)&&wrapped.context.buildings->at(1).serviceCount==originalFigureWord(INT16_MAX+4),"owner service-count signed word wrap is preserved");
     Segment huge;huge.context.buildings->at(1).marketStorage->at(0).amount=10000;const auto hugeBefore=snapshot(huge);
@@ -161,7 +164,10 @@ void retirement(){
     Retirement cycle;cycle.context.figures.at(6).next=6;rejectRetirement(cycle,"cycle before retiring cell member refuses atomically");
     Retirement wrong;wrong.context.figures.at(6).cell=1001;rejectRetirement(wrong,"wrong-cell predecessor refuses atomically");
     Retirement missing;missing.context.figures.erase(8);rejectRetirement(missing,"missing highest-pool prefix is not half recycled");
-    Retirement owner;owner.context.buildings->at(1).type=60;rejectRetirement(owner,"unsupported Market owner type remains refused");
+    Retirement owner;owner.context.buildings->at(1).type=54;rejectRetirement(owner,"unsupported Market owner type remains refused");
+    Retirement grand;grand.context.buildings->at(1).type=60;
+    need(originalFigureRemoveArrivedWorker(grand.figure,grand.context)&&grand.context.buildings->at(1).primaryFigure==0,
+         "grand-market service walker retires through the shared market cleanup");
     Retirement zero;zero.figure.slot=0;rejectRetirement(zero,"reserved slot0 is never inserted into FIFO");
     Retirement updater;updater.figure.updateOwner=1;rejectRetirement(updater,"external update owner is not silently removed");
     Retirement buyer;buyer.figure.type=24;rejectRetirement(buyer,"unknown type24 cleanup remains refused");
@@ -204,7 +210,7 @@ void retirement(){
     rejectRetirement(firstHome,"late home failure rolls back first auxiliary cleanup");
     auto firstCell=firstRecovery;firstCell.context.cellHeads[1000]=0;
     rejectRetirement(firstCell,"late cell failure rolls back first auxiliary cleanup");
-    auto firstWrongOwner=firstRecovery;firstWrongOwner.context.buildings->at(1).type=60;
+    auto firstWrongOwner=firstRecovery;firstWrongOwner.context.buildings->at(1).type=54;
     rejectRetirement(firstWrongOwner,"first auxiliary with a wrong owner type is refused atomically");
     auto firstAbsentOwner=firstRecovery;firstAbsentOwner.figure.owner=2;
     rejectRetirement(firstAbsentOwner,"first auxiliary with a missing owner is refused atomically");

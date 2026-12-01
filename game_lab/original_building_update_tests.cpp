@@ -1226,6 +1226,16 @@ void authored(){
     need(originalBuildingHookStep(venue,venueContext)==OriginalBuildingUpdateBlocker::None&&
         venue.inputs.primaryFigure==19&&venueContext.figures->at(19).counter==expectedVenueDelay,
         "entertainment allocation draws its 200..249 delay after constructor RNG");
+    {auto grandContext=std::make_unique<OriginalBuildingUpdateContext>(service);auto grand=field();
+        grand.building.type=71;grand.inputs.parentSlot=50;grand.inputs.hookIndustry.emplace();grand.inputs.hookIndustry->at(0x5e - 4)=15;
+        grand.inputs.primaryFigure=17;grand.inputs.hookIndustry->at(0x6a-4)=18;grand.inputs.spawnCounter=3;
+        grandContext->buildings->operator[](50)=field().building;grandContext->buildings->at(50).type=60;
+        grandContext->additionalWalkers=true;grandContext->figureSpeechCounts->at(254)=3;grandContext->buildingLinks->at(7).type=71;
+        for(unsigned n:{17u,18u}){auto& f=grandContext->figures->at(n);f.alive=1;f.type=36;f.owner=7;}
+        grandContext->freeFigureSlots={19};
+        need(originalBuildingHookStep(grand,*grandContext)==OriginalBuildingUpdateBlocker::None&&
+             detail::i16(grand.inputs.hookIndustry->data()+0x6c-4)==19&&grandContext->figures->at(19).type==36,
+             "grand-market entertainment uses its third walker link");}
     auto heap_harvesting=std::make_unique<OriginalBuildingUpdateContext>(service); auto& harvesting=*heap_harvesting;auto allocatingHunter=hunter;allocatingHunter.inputs.hookIndustry.emplace();allocatingHunter.production.emplace();allocatingHunter.production->secondaryStock=0;
     harvesting.employmentModel=OriginalBuildingEmployment{{33,8}};harvesting.figureSpeechCounts->at(254)=3;harvesting.figureSpeechCounters->at(254)=0;harvesting.freeFigureSlots={19,18,17};
     harvesting.buildings->at(7)=allocatingHunter.building;harvesting.buildingInputs->at(7)=allocatingHunter.inputs;

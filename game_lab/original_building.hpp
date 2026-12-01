@@ -304,6 +304,28 @@ inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildin
         }
         return out;
     }
+    if(f.type==0x3c){
+        if(!profile||!f.imageInputs||!f.imageInputs->marketOrientation||*f.imageInputs->marketOrientation!=0||
+           f.imageInputs->marketRandom.size()!=42||f.imageInputs->marketDraw.size()!=42||!f.imageInputs->savedView||*f.imageInputs->savedView!=0||
+           f.size!=1||originalFootprintWidth(f)!=6||originalFootprintHeight(f)!=7)return std::nullopt;
+        std::vector<OriginalBuildingComponent> out;
+        for(unsigned n=0;n<6;++n){const uint8_t x=uint8_t((n%3)*2),y=uint8_t((n/3)*5);const auto slot=f.imageInputs->marketStalls[n];
+            auto child=std::find_if(profile->footprints.begin(),profile->footprints.end(),[&](const auto& c){return c.slot==slot;});
+            if(child==profile->footprints.end()||child->slot<=f.slot||child->x!=f.x+x||child->y!=f.y+y||child->size!=2||
+               (child->type!=0x3e&&child->type!=0x41&&child->type!=0x42&&child->type!=0x43&&child->type!=0x44&&child->type!=0x45))return std::nullopt;
+            auto b=bindOriginalBuildingBaseImage(*child,archivePath,archive);if(!b)return std::nullopt;out.push_back({*b,x,y,2});}
+        constexpr uint8_t variants[3][6]={{12,13,30,31,14,15},{16,17,32,33,18,19},{20,21,34,35,22,23}};
+        // HYPOTHESIS(player-grand-market-season-variant): view 0 uses the
+        // first 542450 seasonal bank until the city visual season is bound.
+        if(archivePath!="DATA/China_General.sg3"||(archive.version!=213&&archive.version!=214)||archive.numImages!=archive.sprites.size())return std::nullopt;
+        const size_t first=archive.imageIndex[0x8a];if(!first)return std::nullopt;
+        for(unsigned y=2;y<=4;++y)for(unsigned x=0;x<6;++x){const uint16_t variant=variants[y-2][x];const size_t id=first+variant;
+            if(id>archive.sprites.size())return std::nullopt;const auto& s=archive.sprites[id-1];
+            if(s.mirrorOffset||s.type!=30||s.width!=78||s.height<40||s.uncompressedLength!=3200||(s.tileSize&&s.tileSize!=1)||s.bitmapId>=archive.bitmaps.size())return std::nullopt;
+            OriginalBuildingImageBinding b;b.imageCode=0x48a;b.variant=variant;b.physicalId=uint32_t(id);b.archiveIndex=id-1;
+            out.push_back({b,uint8_t(x),uint8_t(y),1,uint8_t(f.imageInputs->marketDraw[y*6+x]|0x40)});}
+        return out;
+    }
     if(f.type==0x3b){
         if(!profile||!f.imageInputs||!f.imageInputs->marketOrientation||*f.imageInputs->marketOrientation>1||
             f.imageInputs->marketRandom.size()!=28||f.imageInputs->marketDraw.size()!=28||!f.imageInputs->savedView||*f.imageInputs->savedView!=0)return std::nullopt;
@@ -541,7 +563,7 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
                     }
                     if(imageLayout)inputs.compartments=std::move(compartments);
                 }
-                if(type==0x3b){
+                if(type==0x3b||type==0x3c){
                     const size_t tailAt=at+common;
                     // 0x544F10 ->0x5D4890 (6 compartments) then version6,
                     // six slot links0x544FB7 and later scalar fields.
@@ -600,9 +622,9 @@ inline OriginalBuildingProfile parseOriginalSavedBuildings(const std::vector<uin
                 object.gridIndex==(origin+object.y)*228+origin+object.x)object.savedView=uint8_t(view);
             for(auto& f:result.footprints)if(f.type==0xd1&&f.imageInputs&&view==0&&
                 f.imageInputs->gridIndex==(origin+f.y)*228+origin+f.x)f.imageInputs->savedView=0;
-            for(auto& f:result.footprints)if(f.type==0x3b&&f.imageInputs&&f.imageInputs->marketOrientation&&view==0&&f.imageInputs->gridIndex==(origin+f.y)*228+origin+f.x){
+            for(auto& f:result.footprints)if((f.type==0x3b||f.type==0x3c)&&f.imageInputs&&f.imageInputs->marketOrientation&&view==0&&f.imageInputs->gridIndex==(origin+f.y)*228+origin+f.x){
                 const bool rotated=*f.imageInputs->marketOrientation==1;bool valid=*f.imageInputs->marketOrientation<=1;std::vector<uint8_t> random,draw;
-                for(unsigned y=0;y<7;++y)for(unsigned x=0;x<4;++x){
+                for(unsigned y=0;y<7;++y)for(unsigned x=0;x<(f.type==0x3c?6u:4u);++x){
                     const size_t cell=(origin+f.y+(rotated?x:y))*228+origin+f.x+(rotated?y:x);
                     if(cell>=cells){valid=false;break;}
                     random.push_back(data[terrainOffset+randomOffset+cell]);

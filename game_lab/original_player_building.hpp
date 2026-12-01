@@ -165,6 +165,42 @@ struct OriginalPlayerMarketLayout {
     std::array<std::pair<uint8_t,uint8_t>,4> stalls{};
     std::pair<uint8_t,uint8_t> entertainment{};
 };
+// 42CDB0 -> 857828: six stalls around a 6x3 paved centre.
+struct OriginalPlayerGrandMarketLayout {
+    uint8_t width=0,height=0;
+    std::array<std::pair<uint8_t,uint8_t>,6> stalls{};
+    std::pair<uint8_t,uint8_t> entertainment{};
+};
+inline std::optional<OriginalPlayerGrandMarketLayout> originalPlayerGrandMarketLayout(unsigned orientation){
+    if(orientation>1)return std::nullopt;
+    if(!orientation)return OriginalPlayerGrandMarketLayout{6,7,{{{0,0},{2,0},{4,0},{0,5},{2,5},{4,5}}},{1,2}};
+    return OriginalPlayerGrandMarketLayout{7,6,{{{0,0},{0,2},{0,4},{5,0},{5,2},{5,4}}},{2,1}};
+}
+inline bool originalPlayerGrandMarketStamp(OriginalBuildingUpdateContext& city,uint16_t x,uint16_t y,
+    uint16_t parent,const std::array<uint16_t,6>& stalls,unsigned orientation,const std::array<uint32_t,42>& images){
+    const auto layout=originalPlayerGrandMarketLayout(orientation);
+    if(!layout||!parent||!city.activeSide||!city.cropBase||!city.terrain||!city.terrainOwners||!city.resourceGrowth||
+       unsigned(x)+layout->width>*city.activeSide||unsigned(y)+layout->height>*city.activeSide)return false;
+    auto& surface=city.resourceGrowth->surface;auto& owners=*city.terrainOwners;auto& terrain=*city.terrain;
+    if(terrain.size()!=51984||owners.size()!=51984||surface.terrain.size()!=51984||surface.image.size()!=51984||
+       surface.subTile.size()!=51984||surface.draw.size()!=51984||city.resourceGrowth->owners.size()!=51984)return false;
+    for(size_t n=0;n<stalls.size();++n){if(!stalls[n]||stalls[n]==parent)return false;
+        for(size_t j=0;j<n;++j)if(stalls[n]==stalls[j])return false;}
+    for(unsigned dy=0;dy<layout->height;++dy)for(unsigned dx=0;dx<layout->width;++dx){
+        const size_t at=size_t(*city.cropBase)+x+dx+228u*(y+dy);bool pavement=true;
+        for(const auto& [sx,sy]:layout->stalls)if(dx>=sx&&dx<sx+2&&dy>=sy&&dy<sy+2){pavement=false;break;}
+        if(at>=51984||(terrain[at]!=0x80&&(!pavement||terrain[at]!=0xc0))||owners[at]||!images[dy*layout->width+dx])return false;}
+    for(unsigned dy=0;dy<layout->height;++dy)for(unsigned dx=0;dx<layout->width;++dx){
+        const size_t at=size_t(*city.cropBase)+x+dx+228u*(y+dy);unsigned child=6,localX=0,localY=0;
+        for(unsigned n=0;n<6;++n){const auto [sx,sy]=layout->stalls[n];
+            if(dx>=sx&&dx<sx+2&&dy>=sy&&dy<sy+2){child=n;localX=dx-sx;localY=dy-sy;break;}}
+        const uint16_t owner=child<6?stalls[child]:parent;terrain[at]|=8;surface.terrain[at]=terrain[at];
+        owners[at]=city.resourceGrowth->owners[at]=owner;surface.image[at]=images[dy*layout->width+dx];
+        if(child<6){surface.subTile[at]=uint8_t((surface.subTile[at]&0xe0)|1);
+            surface.draw[at]=uint8_t(localX+8*localY+(localX==0&&localY==1?0x40:0));}
+        else {surface.subTile[at]&=0xe0;surface.draw[at]|=0x40;}}
+    return true;
+}
 inline std::optional<OriginalPlayerMarketLayout> originalPlayerMarketLayout(unsigned orientation){
     if(orientation>1)return std::nullopt;
     if(!orientation)return OriginalPlayerMarketLayout{4,7,{{{0,0},{2,0},{0,5},{2,5}}},{0,2}};
