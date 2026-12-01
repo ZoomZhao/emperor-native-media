@@ -4245,6 +4245,18 @@ void authored(){
                 const auto chosen=originalWoodcutterFirstUpdate(wood,woodRefs,&wc);
                 need(chosen.state&&chosen.state->action==7&&chosen.state->destinationX==4&&chosen.state->destinationY==3,
                     "woodcutter selects a reachable mature tree after the countdown");
+                {auto large=wc;large.activeSide=100;large.cropBase=((228-100)/2)*229;
+                    large.terrain.assign(51984,1);large.quarryRoadDistance.assign(51984,255);
+                    large.cellHeads.assign(51984,0);large.passability->cells.assign(51984,4);
+                    auto seeker=wood;seeker.x=50;seeker.y=90;seeker.cell=*large.cropBase+90*228+50;
+                    std::vector<size_t> first;const unsigned middle=49;
+                    for(unsigned y=0;y<100&&first.size()<3999;++y){const unsigned inset=y<=middle?middle-y:y-middle-1;
+                        for(unsigned x=inset;x<100-inset&&first.size()<3999;++x)first.push_back(*large.cropBase+y*228+x);}
+                    const auto source=originalFigureMatureTree(seeker,large);
+                    need(source&&*source&&first.size()==3999&&
+                         std::find(first.begin(),first.end(),*large.cropBase+size_t((*source)->second)*228+size_t((*source)->first)!=first.end(),
+                         "woodcutter searches the first 3999 candidates before a nearer later batch");
+                }
                 wc.quarryRoadDistance[tree]=254;
                 const auto exhausted=originalWoodcutterFirstUpdate(wood,woodRefs,&wc);
                 need(exhausted.state&&exhausted.state->alive==2,"woodcutter retires when no mature tree is reachable");

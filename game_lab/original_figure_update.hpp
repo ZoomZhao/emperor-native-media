@@ -3056,7 +3056,16 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureMa
        c.cellHeads.size()!=51984||!*c.activeSide||*c.activeSide>228||
        *c.cropBase!=((228-*c.activeSide)/2)*229||f.x<0||f.y<0||
        f.x>=int(*c.activeSide)||f.y>=int(*c.activeSide))return std::nullopt;
-    std::vector<uint8_t> candidates(51984);size_t count=0;const unsigned middle=(*c.activeSide-1)/2;
+    std::vector<size_t> candidates;const unsigned middle=(*c.activeSide-1)/2;
+    const size_t start=*c.cropBase+size_t(f.y)*228+size_t(f.x);
+    const auto search=[&]()->std::optional<std::pair<int16_t,int16_t>>{
+        std::vector<uint8_t> eligible(51984),seen(51984);for(size_t cell:candidates)eligible[cell]=1;
+        std::vector<size_t> queue{start};seen[start]=1;
+        for(size_t i=0;i<queue.size();++i){const size_t cell=queue[i];if(eligible[cell]){
+                const size_t at=cell-*c.cropBase;return std::pair<int16_t,int16_t>{int16_t(at%228),int16_t(at/228)};}
+            for(int d:{-228,1,228,-1}){const int64_t next=int64_t(cell)+d;if(next<0||next>=51984)continue;
+                if(!seen[size_t(next)]&&(c.passability->cells[size_t(next)]&0xb1d)){
+                    seen[size_t(next)]=1;queue.push_back(size_t(next));}}}return std::nullopt;};
     for(unsigned y=0;y<*c.activeSide;++y){const unsigned inset=y<=middle?middle-y:y-middle-1;
         for(unsigned x=inset;x<2*middle+2-inset;++x){const size_t cell=*c.cropBase+y*228+x;
             if(!(c.terrain[cell]&1)||(c.terrain[cell]&0x80000)||c.quarryRoadDistance[cell]!=255)continue;
@@ -3064,18 +3073,12 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureMa
             while(slot){if(slot>=2000||!seen.insert(slot).second)return std::nullopt;
                 const auto it=c.figures.find(slot);if(it==c.figures.end())return std::nullopt;
                 if(it->second.type==41){occupied=true;break;}slot=it->second.next;}
-            if(!occupied){candidates[cell]=1;++count;}
+            if(!occupied)candidates.push_back(cell);
+            // 4BCC21: 554C00 returns the 4000-slot building registry size.
+            // Search each 3999-candidate batch before scanning later cells.
+            if(candidates.size()==3999){const auto found=search();if(found)return found;candidates.clear();}
         }}
-    // Larger sets require the original's 554C00-sized incremental searches;
-    // keep this bounded subset transactional until that batching is bound.
-    if(count>512)return std::nullopt;
-    const size_t start=*c.cropBase+size_t(f.y)*228+size_t(f.x);
-    std::vector<uint8_t> seen(51984);std::vector<size_t> queue{start};seen[start]=1;
-    for(size_t i=0;i<queue.size();++i){const size_t cell=queue[i];if(candidates[cell]){
-            const size_t at=cell-*c.cropBase;return std::optional<std::pair<int16_t,int16_t>>{{int16_t(at%228),int16_t(at/228)}};}
-        for(int d:{-228,1,228,-1}){const int64_t next=int64_t(cell)+d;if(next<0||next>=51984)continue;
-            if(!seen[size_t(next)]&&(c.passability->cells[size_t(next)]&0xb1d)){
-                seen[size_t(next)]=1;queue.push_back(size_t(next));}}}
+    if(!candidates.empty()){const auto found=search();if(found)return found;}
     return std::optional<std::pair<int16_t,int16_t>>{};
 }
 inline OriginalFigureFirstUpdate originalWoodcutterFirstUpdate(const OriginalFigure& saved,
