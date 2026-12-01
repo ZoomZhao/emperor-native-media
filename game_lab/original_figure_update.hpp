@@ -3897,16 +3897,26 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
         !source->second.storage||!market->second.storagePolicy||*market->second.storagePolicy>=c.goods->policies.size())return OriginalMarketPickup::Unsupported;
     int stock=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==28)stock+=int(bay.amount);
     const int room=std::min(1000,int(c.goods->policies[*market->second.storagePolicy].limit[28])-stock);
-    if(room/100!=4&&room/100!=5)return OriginalMarketPickup::Unsupported;
-    std::vector<unsigned> foods;for(unsigned resource=1;resource<=7;++resource){int amount=0;
+    std::vector<std::pair<unsigned,unsigned>> foods;unsigned nonempty=0;unsigned singleResource=0;
+    for(unsigned resource=1;resource<=7;++resource){int amount=0;
         for(const auto& bay:*source->second.storage)if(bay.resource==resource)amount+=int(bay.amount);
-        if(amount>=200&&!c.goods->unavailable[resource])foods.push_back(resource);}
-    if(foods.size()!=2)return OriginalMarketPickup::Unsupported;
+        if(amount>0){++nonempty;if(!c.goods->unavailable[resource])singleResource=resource;}
+        if(amount>=200&&!c.goods->unavailable[resource])foods.emplace_back(resource,2);}
+    // 555330 -> 5558D0(1) -> 555E40(1) selects the only food's stock;
+    // 555410(1) -> 5557D0 rounds the selected amount down to 100.
+    // Admit only the observed 100-unit, single-food case here.
+    if(nonempty==1&&singleResource&&foods.empty()&&room>=100){int amount=0;
+        for(const auto& bay:*source->second.storage)if(bay.resource==singleResource)amount+=int(bay.amount);
+        if(amount==100)foods.emplace_back(singleResource,1);}
+    if(!((nonempty==1&&foods.size()==1&&foods[0].second==1)||
+         (foods.size()==2&&(room/100==4||room/100==5))))return OriginalMarketPickup::Unsupported;
     const auto count=c.speechCounts->at(260);if(!count||count>INT32_MAX)return OriginalMarketPickup::Unsupported;
     size_t leader=f.slot;
-    for(unsigned resource:foods){const auto remaining=originalFigureStorageWithdraw(source->second,resource,200,true,*c.goods);
+    unsigned pickedAmount=0;
+    for(const auto& [resource,loads]:foods){const auto remaining=originalFigureStorageWithdraw(source->second,resource,loads*100,true,*c.goods);
         if(!remaining||*remaining)return OriginalMarketPickup::Unsupported;
-        for(unsigned n=0;n<2;++n){size_t slot=0;
+        pickedAmount+=loads*100;
+        for(unsigned n=0;n<loads;++n){size_t slot=0;
             for(unsigned attempt=0;attempt<6&&!c.freeSlots.empty();++attempt){const auto candidate=c.freeSlots.front();c.freeSlots.erase(c.freeSlots.begin());
                 if(attempt==5)break;if(candidate&&candidate<2000&&!c.figures.at(candidate).alive){slot=candidate;break;}}
             if(!slot)return OriginalMarketPickup::Unsupported;
@@ -3914,7 +3924,7 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
             companion.x=companion.priorX=companion.homeX=companion.destinationX=f.x;
             companion.y=companion.priorY=companion.homeY=companion.destinationY=f.y;companion.cell=f.cell;
             companion.subX=originalFigureWord(20*f.x);companion.subY=originalFigureWord(20*f.y);
-            companion.owner=f.owner;companion.leaderLink=int16_t(leader);companion.resource=28;companion.subtype=2;
+            companion.owner=f.owner;companion.leaderLink=int16_t(leader);companion.resource=28;companion.subtype=nonempty==1?1:2;
             companion.allocationSerial=uint16_t((*c.services->allocationSerial)++);
             companion.allocationPhase=companion.allocationPhaseCopy=uint8_t(originalFigureRandomNext(*c.services)&3);
             //546A40 samples after the allocation and its constructor RNG.
@@ -3932,7 +3942,7 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
             c.allocatedSlots.insert(slot);c.allocationEvents.push_back({slot,companion.allocationSerial});++c.allocationCount;
             c.highestLiveSlot=std::max(c.highestLiveSlot,slot);leader=slot;
         }}
-    f.marketPickupAmounts[0]=400;f.marketPickupSources[0]=uint32_t(f.delivery);f.marketPickupCount=1;
+    f.marketPickupAmounts[0]=pickedAmount;f.marketPickupSources[0]=uint32_t(f.delivery);f.marketPickupCount=1;
     return OriginalMarketPickup::Completed;
 }
 // HYPOTHESIS(market-goods-first-category): the type-67/65/68/69 supplier has one
@@ -4018,15 +4028,22 @@ inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const Origin
         // companion returns 100 units to an existing same-quality Market bay.
         // Trace 4D2AF9->Market+260 for mixed grades and partial capacity.
         if(context->stallFoodPickupEmptyHypothesis!=true||!local.stallParents.count(size_t(f.owner))||
-           !((f.resource==28&&f.subtype==2)||((f.resource==19||f.resource==22||f.resource==24||f.resource==25)&&f.subtype==0)))return out;
+           !((f.resource==28&&(f.subtype==1||f.subtype==2))||((f.resource==19||f.resource==22||f.resource==24||f.resource==25)&&f.subtype==0)))return out;
         auto market=local.buildings->find(local.stallParents.at(size_t(f.owner)));
-        if(market==local.buildings->end()||market->second.type!=59||(f.resource==28&&market->second.marketQuality!=40)||
+        if(market==local.buildings->end()||market->second.type!=59||
             !market->second.marketStorage||!market->second.marketGoods)return out;
+        if(f.resource==28){if(!market->second.marketQuality)return out;
+            unsigned stock=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==28)stock+=bay.amount;
+            // 541760 weights existing food quality and the incoming grade*20.
+            // Admit the first grade-1 load and the previously observed grade-2 case.
+            if(f.subtype==1){if(stock||*market->second.marketQuality!=0)return out;}
+            else if(*market->second.marketQuality!=40)return out;}
         // HYPOTHESIS(market-goods-companion-credit): a 100-unit goods
         // companion fills a compatible Market compartment, as for food.
         bool credited=false;for(auto& bay:*market->second.marketStorage)if(bay.resource==f.resource&&bay.amount+100<=bay.capacity){bay.amount+=100;credited=true;break;}
         if(!credited&&(f.resource==19||f.resource==22||f.resource==24||f.resource==25))for(auto& bay:*market->second.marketStorage)if(!bay.resource&&bay.capacity>=100){bay.resource=f.resource;bay.amount=100;credited=true;break;}
-        if(!credited)return out;*market->second.marketGoods+=100;f.alive=2;
+        if(!credited)return out;if(f.resource==28&&f.subtype==1)*market->second.marketQuality=20;
+        *market->second.marketGoods+=100;f.alive=2;
     }
     if(lead.hidden||f.direction>=8)f.hidden=1; //4D2B1F reads leader+6F.
     if(f.variant<0||f.variant>4||!originalFigureWriteWalkingImage(f,0x4e2e + 2u*unsigned(f.variant),archives,context->view)){

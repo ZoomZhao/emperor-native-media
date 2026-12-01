@@ -50,6 +50,14 @@ void marketPickupOddRoomTest(){
     OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;
     buyer.threatDistance=buyer.herdTarget=buyer.herdDistance=UINT32_MAX;c.figures[10]=buyer;c.cellHeads[1000]=10;
     c.freeSlots={1,2,3,4};for(size_t n:c.freeSlots)c.figures[n]=OriginalFigure{};
+    {auto single=c;auto oneBuyer=buyer;
+     single.buildings->at(32).marketStorage->at(0).amount=0;
+     single.buildings->at(31).storage=std::vector<OriginalStorageCompartment>{{5,100,400}};
+     single.goods->warehouse[5]=100;single.marketClockReads=std::vector<uint32_t>{1};
+     need(originalFigureMarketFoodPickup(oneBuyer,single)==OriginalMarketPickup::Completed&&
+          oneBuyer.marketPickupAmounts[0]==100&&single.goods->warehouse[5]==0&&
+          single.buildings->at(31).storage->at(0).amount==0&&single.allocationCount==1&&single.figures.at(1).subtype==1,
+          "single 100-unit millet stock produces one food companion");}
     need(originalFigureMarketFoodPickup(buyer,c)==OriginalMarketPickup::Completed&&c.marketClockCursor==4&&
         buyer.marketPickupAmounts[0]==400&&buyer.marketPickupSources[0]==31&&buyer.marketPickupCount==1&&
         c.buildings->at(31).storage->at(0).amount==200&&c.buildings->at(31).storage->at(1).amount==200&&
@@ -4040,6 +4048,15 @@ void authored(){
         auto supplier=one;supplier.type=26;supplier.action=8;supplier.owner=8;supplier.counter=2;supplier.frame=11;supplier.variant=0;
         context.figures[supplier.slot]=supplier;context.buildings.emplace();OriginalFigureBuildingLink owner;owner.type=0xc0;owner.alive=1;
         context.buildings->emplace(8,owner);
+        {auto food=context;auto companion=supplier;companion.type=25;companion.owner=8;companion.leaderLink=9;
+            companion.resource=28;companion.subtype=1;companion.variant=0;food.figures[companion.slot]=companion;
+            OriginalFigure leader;leader.slot=9;leader.alive=2;food.figures[9]=leader;food.stallParents[8]=10;food.stallFoodPickupEmptyHypothesis=true;
+            OriginalFigureBuildingLink market;market.type=59;market.marketQuality=0;market.marketGoods=0;
+            market.marketStorage=std::vector<OriginalStorageCompartment>{{28,0,800}};food.buildings->emplace(10,market);
+            const auto credited=originalFigureFirstUpdate(companion,refs,&food,0x88);
+            need(credited.state&&credited.state->alive==2&&credited.buildings->at(10).marketStorage->at(0).amount==100&&
+                 credited.buildings->at(10).marketQuality==20&&credited.buildings->at(10).marketGoods==100,
+                 "first grade-one food companion credits an empty market with quality20");}
         {auto food=context;auto buyer=supplier;buyer.type=24;buyer.action=6;buyer.delivery=9;buyer.direction=2;buyer.progress=19;
             buyer.route=1;buyer.routeCursor=buyer.routeLength=0;buyer.homeX=4;buyer.homeY=5;
             food.figures[buyer.slot]=buyer;food.buildings->at(8).type=66;food.buildings->at(8).stallSupplier=int16_t(buyer.slot);
