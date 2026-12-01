@@ -772,13 +772,14 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // Ironworks type40 also reaches 52260E (below the jump
                 // table), is neither a field nor a monument, and its
                 // 7B7E24+CC is the same 416A50 false predicate.
+                // Well72 indexes 52272C to 52260E; its +CC is 416A50.
                 // Warehouse 54 and trading station 58 index 52272C to 52253A.
                 // Fishing Quay 31 reaches 52260E (below the jump table), is
                 // neither a field nor a monument, and 7C0C68+CC -> 416A50
                 // returns false. Stoneworks 36 reaches the same false +CC.
                 // 52272C selects 52260E for both guilds. Their +CC is 416A50, so
                 // 522670 enters the same class-4 branch as the tower.
-                if(type==31||type==36||type==40||type==54||type==58||type==124||type==125||type==209||type==235||type==236){category=4;result[cell]=category;continue;}
+                if(type==31||type==36||type==40||type==54||type==58||type==72||type==124||type==125||type==209||type==235||type==236){category=4;result[cell]=category;continue;}
                 // 52260E -> 4C11B0 identifies mulberry, hemp and millet
                 // plots before the building virtual and writes class 2.
                 if(originalFigureCropFieldType(type)){result[cell]=2;continue;}
