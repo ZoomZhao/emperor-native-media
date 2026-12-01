@@ -2827,8 +2827,8 @@ void combinedAuthored(){
         need(originalBuildingStorageHook(weaverWarehouse,*raw)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
              "raw silk demand enters the combined warehouse supplier path");
         need(originalCombinedWarehouseHook(weaverWarehouse,*raw)==OriginalBuildingUpdateBlocker::None&&
-             raw->figures->at(7).type==22&&raw->figures->at(7).subtype==12&&raw->figures->at(7).amount==100&&
-             raw->goods->warehouse[12]==0,"warehouse dispatches a raw silk cart to the weaver without creating stock");}
+             raw->figures->at(7).type==22&&raw->figures->at(7).subtype==12&&raw->figures->at(7).action==6&&raw->figures->at(7).amount==100&&
+             raw->goods->warehouse[12]==0,"warehouse dispatches raw silk with action6 to the weaver without creating stock");}
     {auto raw=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto makerWarehouse=warehouse;
         raw->buildingLinks->at(5).type=44;raw->buildingLinks->at(4).storage->front().resource=14;
         raw->goods->warehouse[14]=100;raw->goods->warehouse[18]=0;
