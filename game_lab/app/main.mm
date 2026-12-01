@@ -27,6 +27,7 @@
 #include "city_playback.hpp"
 #include "../original_world_checkpoint_io.hpp"
 #include "../original_campaign_legacy_diplomacy.hpp"
+#include "../original_campaign_source_binding.hpp"
 #include "city_goal_diagnostics.hpp"
 #include "../native_session_source.hpp"
 #include "../native_house_runtime_source.hpp"
