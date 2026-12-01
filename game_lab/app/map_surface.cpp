@@ -1038,6 +1038,7 @@ bool AppMapSurface::placePrivateGarden(uint16_t x,uint16_t y){return placePlayer
 bool AppMapSurface::placeHerbalist(uint16_t x,uint16_t y){return placePlayerBuilding(207,x,y);}
 bool AppMapSurface::placeAcupuncturist(uint16_t x,uint16_t y){return placePlayerBuilding(208,x,y);}
 bool AppMapSurface::placeMusicSchool(uint16_t x,uint16_t y){return placePlayerBuilding(211,x,y);}
+bool AppMapSurface::placeAcrobatSchool(uint16_t x,uint16_t y){return placePlayerBuilding(212,x,y);}
 bool AppMapSurface::placeHempFarm(uint16_t x,uint16_t y){return placePlayerBuilding(192,x,y);}
 bool AppMapSurface::placeHempField(uint16_t x,uint16_t y){return placePlayerBuilding(194,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
@@ -1048,8 +1049,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         const bool house=type==2||type==11;
         const bool hempFarm=type==192,hempField=type==194;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=47&&type!=52&&type!=54&&type!=122&&type!=124&&type!=192&&type!=194&&type!=207&&type!=208&&type!=211&&type!=214&&type!=233&&type!=235)return false;
-        const unsigned side=hempField?1:type==122?5:(type==233||type==11)?4:(type==40||type==54)?3:2;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=47&&type!=52&&type!=54&&type!=122&&type!=124&&type!=192&&type!=194&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=233&&type!=235)return false;
+        const unsigned side=hempField?1:type==122?5:(type==233||type==11)?4:(type==40||type==54||type==212)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -1152,6 +1153,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // base constructor; compare the fresh type 208 payload to an original placement.
         // HYPOTHESIS(player-music-school-initial-state): 48A8E0 uses the
         // entertainment-school constructor; compare its fresh saved payload.
+        // HYPOTHESIS(player-acrobat-school-initial-state): 48A900 uses the
+        // same base constructor; compare its fresh saved payload.
         if(type==124)f.wellImageInputs=OriginalWellImageInputs{0,0};
         if(type==214)f.imageInputs->religiousCode=0x481; // 5AAEA0 -> 5AB0D0
         if(type==54)f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(8,{0,0,400});
@@ -1284,7 +1287,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
                 std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt;}
         if(hempField){link.cropDelivery.emplace();link.cropDelivery->progress=0;
             link.cropDelivery->monthly.emplace();}
-        if(type==40||type==36||type==38||type==211||type==214)link.delegatedCount=0;
+        if(type==40||type==36||type==38||type==211||type==212||type==214)link.delegatedCount=0;
         if(type==214){
             link.shrineReligion=0; // 5AB080 maps type 214 to religion 0.
             // HYPOTHESIS(player-shrine-elite): 5AB0D0 copies the religion

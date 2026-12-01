@@ -4984,6 +4984,13 @@ void authored(){
             need(delivered.state&&delivered.state->alive==2&&delivered.buildings->at(10).entertainment->at(1)==32&&
                 context.buildings->at(10).entertainment->at(1)==16,
                 "musician arrival sets venue music to 32 without mutating the input");}
+        {auto acrobat=schoolWalker;acrobat.type=32;acrobat.delivery=10;acrobat.direction=8;acrobat.progress=20;acrobat.routePhase=3;
+            acrobat.routeLength=acrobat.routeCursor=0;acrobat.destinationX=acrobat.x;acrobat.destinationY=acrobat.y;
+            context.buildings->at(9).type=212;context.models[32]={};context.models[32][15]=30;context.modelSpeeds[32]=5;
+            context.figures[acrobat.slot]=acrobat;const auto delivered=originalFigureFirstUpdate(acrobat,refs,&context,0xc0);
+            need(delivered.state&&delivered.state->alive==2&&delivered.buildings->at(10).entertainment->at(0)==32&&
+                delivered.buildings->at(10).entertainment->at(1)==16,"acrobat arrival supplies only the venue acrobat byte");
+            context.buildings->at(9).type=211;}
         auto removed=*finished.state;context.figures[school.slot]=removed;
         need(originalFigureRemoveArrivedWorker(removed,context)&&!removed.alive&&*context.buildings->at(9).delegatedCount==0,
             "MusicSchool removal decrements its owner count and unlinks before resetting the figure");
@@ -6033,6 +6040,12 @@ void authored(){
             schoolGrid.services->serviceGrid[10000]=0x80000001;
             need(originalFigureEntertainmentSegment(schoolSegment,schoolGrid)&&schoolGrid.services->serviceGrid[10000]==0x80000e01,
                 "school service segment marks entertainment category3 while preserving other grid bits");}
+        {auto heap_acrobatGrid=std::make_unique<OriginalFigureUpdateContext>(context);auto& acrobatGrid=*heap_acrobatGrid;
+            auto performer=entertainer;performer.type=32;acrobatGrid.buildings->at(9).type=212;
+            acrobatGrid.buildings->at(8).type=3;acrobatGrid.buildings->at(8).entertainment=std::array<uint8_t,3>{1,2,3};
+            need(originalFigureEntertainmentSegment(performer,acrobatGrid)&&
+                acrobatGrid.buildings->at(8).entertainment==std::array<uint8_t,3>{96,2,3},
+                "acrobat passage writes only the first house entertainment byte");}
         context.feature[9999]=0;context.buildings->at(8).type=3;context.buildings->at(8).houseModel=2;context.buildings->at(8).watchRisk=83;
         context.houseWatchFloors={{2,5}};context.watchtowerReduction=11;context.watchMaximum=0;context.buildings->at(9).type=0x7f;
         auto watch=entertainer;watch.type=29;watch.watchCoverage=7;

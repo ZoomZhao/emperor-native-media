@@ -75,6 +75,7 @@ public:
     bool placeHerbalist(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHerbalist(x,y); }
     bool placeAcupuncturist(uint16_t x,uint16_t y) { return prepared_ && surface_.placeAcupuncturist(x,y); }
     bool placeMusicSchool(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMusicSchool(x,y); }
+    bool placeAcrobatSchool(uint16_t x,uint16_t y) { return prepared_ && surface_.placeAcrobatSchool(x,y); }
     bool placeHempFarm(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHempFarm(x,y); }
     bool placeHempField(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHempField(x,y); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }

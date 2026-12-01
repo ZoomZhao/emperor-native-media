@@ -2,6 +2,8 @@
 
 **Music school.** `player-music-school-initial-state` uses fresh common Industrial defaults, with an empty entertainment-school payload; compare the complete new record with an original player placement.
 
+**Acrobat school.** `player-acrobat-school-initial-state` uses the same common entertainment-school initialization as music; compare the fresh type-212 record with an original placement.
+
 | Stage | Recorded saves | Default saves |
 |---|---:|---:|
 | 1 | 6/6 | 6/6 |

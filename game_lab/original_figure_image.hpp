@@ -123,7 +123,7 @@ inline OriginalFigurePostLoadImages originalFigurePostLoadImages(size_t slot,con
         out.images=std::make_pair(uint32_t(word),0u);return out;
     }
     case 1:case 2:case 10:case 13:case 19:case 20:case 21:case 22:case 23:case 26:case 28:case 29:
-    case 30:case 31:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 45:case 47:case 76:
+    case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 45:case 47:case 76:
         out.status=OriginalFigurePostLoadStatus::ImagesCleared;out.callbackVA=0x4d6cf0;
         out.images=std::make_pair(0u,0u);return out;
     default:return out;
@@ -272,12 +272,12 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
             code=entry0||f.action==31?0x4c2c:0x4c2b;
             if(!entry0&&(terrainFlags&0x0c000100u))code=0x4c2b;clamp=true;}break;
     }
-    case 30:case 31:case 34:case 35:case 36:{
+    case 30:case 31:case 32:case 34:case 35:case 36:{
         if(!ownerType)return refuse(OriginalFigureImageStatus::OwnerState);
         const auto owner=*ownerType;
-        if(owner==0xd3){ //+24=0x48A9A0;semantic type34 selects the second image pair.
-            if(f.type!=34)return refuse(OriginalFigureImageStatus::OwnerState);
-            out.selectorVA=0x48a9a0;code=f.action==4?0x4c6a:0x4c67;
+        if(owner==0xd3||owner==0xd4){ // +24=48A9A0, school-specific image pairs.
+            if((owner==0xd3&&f.type!=34)||(owner==0xd4&&f.type!=32))return refuse(OriginalFigureImageStatus::OwnerState);
+            out.selectorVA=0x48a9a0;code=owner==0xd3?(f.action==4?0x4c6a:0x4c67):(f.action==4?0x4c98:0x4c94);
         }else{ //+24=0x51D0C0 (type47 thunk0x48B7E0);+24C=0x416A50 returns false.
             if(owner==0xd0)code=0x4c03; // 7B6374+244=51BE10
             else if(owner==0xcf)code=0x4c1e; //vtable7B6114+244=0x51BD50
@@ -286,8 +286,8 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
             else return refuse(OriginalFigureImageStatus::OwnerState);
             out.selectorVA=0x51d0c0;if(f.action==4)++code;
         }
-        if(direction>=8)direction=f.previousDirection;if(f.action==5&&owner!=0xd3)direction=f.attackDirection;
-        if(f.action==4){frame=owner==0xd3?std::min(int(f.counter),7):f.counter;linear=true;clamp=true;direction=0;}
+        if(direction>=8)direction=f.previousDirection;if(f.action==5&&owner!=0xd3&&owner!=0xd4)direction=f.attackDirection;
+        if(f.action==4){frame=(owner==0xd3||owner==0xd4)?std::min(int(f.counter),7):f.counter;linear=true;clamp=true;direction=0;}
         break;
     }
     case 45:case 47:{

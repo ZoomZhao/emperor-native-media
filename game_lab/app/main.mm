@@ -187,6 +187,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {207,"草药铺",2,&game_lab::AppCityPlayback::placeHerbalist,false},
     {208,"针灸诊所",2,&game_lab::AppCityPlayback::placeAcupuncturist,false},
     {211,"音乐学校",2,&game_lab::AppCityPlayback::placeMusicSchool,false},
+    {212,"杂技学校",3,&game_lab::AppCityPlayback::placeAcrobatSchool,false},
     {192,"麻农",2,&game_lab::AppCityPlayback::placeHempFarm,false},
     {194,"麻种植地",1,&game_lab::AppCityPlayback::placeHempField,false},
     {36,"石料场",2,&game_lab::AppCityPlayback::placeStoneworks,false},
