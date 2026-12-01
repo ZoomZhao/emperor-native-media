@@ -190,9 +190,11 @@ inline bool originalFigureUsesStallParent(uint16_t type){
 inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x77:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
-    case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc4:case 0xef:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:case 0xe7:case 0xe9:case 235:return true;
+    case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc3:case 0xc4:case 0xc5:case 0xc6:case 0xc7:case 0xef:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:case 0xe7:case 0xe9:case 235:return true;
     default:return false;}
 }
+//4C11B0: orchard26..28 and fields194..199 share the crop predicate.
+inline bool originalFigureCropFieldType(uint16_t type){return type==0x1c||(type>=0xc2&&type<=0xc7);}
 // 0x5344BD runs FUN_0041F400 after the ground prepass. It clears the whole
 // 0x890210 pointer grid (0x41F414 -> 0x41F3B0) and, for a cell whose stored
 // word carries 0x10000, creates one 28-byte object (0x41F54E..0x41F57C),
@@ -287,7 +289,7 @@ inline std::optional<OriginalFigurePassability> originalFigureMovementPassabilit
                 }
             }else if(type!=94&&!originalFigureBuildingPassThroughFalse(type))return std::nullopt;
             else if(type==0x7e)mask=4;
-            else if(type==0x1c||type==0xc2||type==0xc4)mask=0x10; //4C11B0
+            else if(originalFigureCropFieldType(type))mask=0x10; //4C11B0
             else mask=t&0x1000?0x4000:2;
         }else if(plain&0x10000)mask=0x10; // 0x5AD7F8/0x5AD800 null or +0x18!=0 river object
         else if(plain&0x80061001)mask=(plain&0x4000)&&!(plain&0x1000)?2:0x10;
@@ -778,7 +780,7 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 if(type==36||type==40||type==54||type==58||type==124||type==235){category=4;result[cell]=category;continue;}
                 // 52260E -> 4C11B0 identifies mulberry, hemp and millet
                 // plots before the building virtual and writes class 2.
-                if(type==28||type==194||type==196){result[cell]=2;continue;}
+                if(originalFigureCropFieldType(type)){result[cell]=2;continue;}
                 // HYPOTHESIS(player-city-mode19-classes): 52272C sends the
                 // listed player-city types to 52260E (or type 59 to 52255A).
                 // For these types its possible classes 2/4, and palace 82's
@@ -850,7 +852,7 @@ inline bool originalFigureGenerateRoute(OriginalFigure& f,OriginalFigureUpdateCo
         if(!(map.cells[size_t(target)]&0xb3c))route=std::vector<uint8_t>{};
         else {for(size_t cell=0;cell<51984;++cell)if((map.cells[cell]&0x13d)&&(context.terrain[cell]&0x10000000)){
                 const auto owner=context.buildings->find(context.buildingOwners[cell]);
-                if(owner==context.buildings->end()||(owner->second.type!=0xc2&&owner->second.type!=0xc4))map.cells[cell]=0;}
+                if(owner==context.buildings->end()||!originalFigureCropFieldType(owner->second.type))map.cells[cell]=0;}
             route=originalFigureEngineRoute(map,f.x,f.y,f.destinationX,f.destinationY,0x13d);}
     }
     if(!route)return false;
@@ -903,7 +905,7 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
         const auto owner=context.buildingOwners[size_t(cell)];if(!owner)return true;
         const auto found=context.buildings->find(owner);if(found==context.buildings->end())return false;
         const auto type=found->second.type;
-        if(type==0x1c||type==0xc2||type==0xc4)return true; //4C11B0 jumps to final terrain100 gate
+        if(originalFigureCropFieldType(type))return true; //4C11B0 jumps to final terrain100 gate
         if(type==0x7e)return true; //4E90AD type79 separately refused
         if(type==59){
             const auto origin=found->second.cell;
@@ -1570,7 +1572,7 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
                 const size_t cell=*context.cropBase+size_t(y)*228+size_t(x);if(cell>=51984)return std::nullopt;
                 const auto owner=context.buildingOwners[cell];if(owner){const auto found=context.buildings->find(owner);if(found==context.buildings->end())return std::nullopt;
                     switch(found->second.type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 44:case 47:case 53:case 54:case 58:
-                    case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 127:case 28:case 192:case 193:case 194:case 196:case 239:
+                    case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 127:case 28:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:
                     case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 231:break;
                     default:
                         // HYPOTHESIS(house6-road-virtual): a type-7 house
@@ -4215,7 +4217,7 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
             else if(f.direction==10)f.alive=2;else return out;
         }
         if(f.action==7&&f.direction==8){const auto field=local.buildings->find(size_t(f.delivery));
-            if(field==local.buildings->end()||(field->second.type!=28&&field->second.type!=194&&field->second.type!=196)||field->second.cell>=local.terrain.size()){
+            if(field==local.buildings->end()||!originalFigureCropFieldType(field->second.type)||field->second.cell>=local.terrain.size()){
                 out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}
             //4CC725 resolves delivery+68 into EDI, not the owner. Both crop
             //virtuals+C8 accept -4; assigned fields wait 51 updates unless
@@ -4224,7 +4226,7 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
         }else if(f.action==7&&f.direction>=8)return out;
         if(f.action==11&&f.direction==8){ //4CCB70..BD9:CropField +C8(-4) accepts harvesting.
             const auto field=local.buildings->find(size_t(f.delivery));if(field==local.buildings->end()||
-                (field->second.type!=28&&field->second.type!=194&&field->second.type!=196)||field->second.cell>=local.terrain.size()){out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}
+                !originalFigureCropFieldType(field->second.type)||field->second.cell>=local.terrain.size()){out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}
             // 4CCB87..BC0: non-orchard 0.5 * 51 truncates to 25;
             // absent assignment or terrain bit100 cancels the wait.
             f.action=12;f.counter=field->second.primaryFigure&&!(local.terrain[field->second.cell]&0x100)?25:0;}
@@ -4256,7 +4258,7 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
         }
     }else if(f.action==12){ //4CCC10->4C2FD0->4C1DD0 crop harvest.
         f.counter=originalFigureWord(int(f.counter)-1);if(f.counter<1){const auto field=local.buildings->find(size_t(f.delivery));
-            if(field==local.buildings->end()||(field->second.type!=28&&field->second.type!=194&&field->second.type!=196)||!field->second.cropDelivery||!local.crops||
+            if(field==local.buildings->end()||!originalFigureCropFieldType(field->second.type)||!field->second.cropDelivery||!local.crops||
                local.crops->month<0||local.crops->month>=12){out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}
             auto& crop=*field->second.cropDelivery;crop.flags|=0x4000;crop.pending=0;
             if(crop.flags&0x8000){if(!crop.progress||!crop.monthly||!crop.harvestYield){out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}
@@ -4265,7 +4267,7 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
             f.action=10;}
     }else if(f.action==8){f.counter=originalFigureWord(int(f.counter)-1);
         if(f.counter<1){auto delivery=local.buildings->find(size_t(f.delivery));
-            if(delivery==local.buildings->end()||(delivery->second.type!=0x1c&&delivery->second.type!=0xc2&&delivery->second.type!=0xc4)||!delivery->second.cropDelivery){
+            if(delivery==local.buildings->end()||!originalFigureCropFieldType(delivery->second.type)||!delivery->second.cropDelivery){
                 out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}
             delivery->second.cropDelivery->flags|=0x40;delivery->second.primaryFigure=0;delivery->second.cropDelivery->pending=0;f.action=6;}}
     else return out;

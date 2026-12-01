@@ -17,7 +17,8 @@ void need(bool v,const char* message){++checks;if(!v)throw std::runtime_error(me
 OriginalBuildingUpdateState field(uint16_t type=194,int16_t progress=0,uint16_t flags=0){
     OriginalBuildingUpdateState s;s.building.type=type;s.building.slot=7;s.building.size=1;
     s.building.imageInputs=OriginalBuildingImageInputs{};s.building.imageInputs->randomByte=0;s.building.imageInputs->cropWord4=progress;
-    s.inputs.identity=7;s.inputs.alive=1;s.inputs.output=type==194?19:1;s.inputs.industry.emplace();
+    const unsigned resource=type==28?12:type==194?19:type==195?7:type==196?5:type==197?6:type==198?3:type==199?1:1;
+    s.inputs.identity=7;s.inputs.alive=1;s.inputs.output=uint8_t(resource);s.inputs.industry.emplace();
     s.inputs.industry->at(0)=uint8_t(progress);s.inputs.industry->at(1)=uint8_t(uint16_t(progress)>>8);
     originalBuildingSetCropFlags(s.inputs,flags);return s;
 }
@@ -405,6 +406,28 @@ void authored(){
         auto full=originalBuildingStateAfterUpdates(field(type,0,33),c,10),split=originalBuildingStateAfterUpdates(field(type,0,33),c,4);
         auto rest=originalBuildingStateAfterUpdates(*split.state,*split.context,6);need(full.state&&rest.state&&full.state->inputs.industry==rest.state->inputs.industry,"split horizon equals repeated production");
     }
+    //4C0600/4C2220: 195..199 share the crop class. 4C2260 grows157/79 except
+    //its own 0x7AE19C last month;4C18C0 maps the resource identity.
+    for(uint16_t type:{uint16_t(195),uint16_t(196),uint16_t(197),uint16_t(198),uint16_t(199)}){
+        c.month=7;c.monthPart=1;auto s=field(type,1990,33);auto r=originalBuildingStateAfterUpdates(s,c,1);
+        need(r.state&&originalBuildingCropProgress(r.state->inputs)==2147,"shared crop class grows157 at month7");
+        need(r.state->inputs.output==(type==195?7:type==196?5:type==197?6:type==198?3:1),"crop resource identity matches 4C18C0");
+        const uint32_t harvest[]={6,10,9,11,8};c.month=harvest[type-195];c.monthPart=0;
+        r=originalBuildingStateAfterUpdates(field(type,1990,33),c,1);
+        need(r.state&&originalBuildingCropProgress(r.state->inputs)==1990&&(originalBuildingCropFlags(r.state->inputs)&0x8000),
+            "each crop row marks its own harvest month without growth");
+        c.monthPart=1;r=originalBuildingStateAfterUpdates(field(type,1990,33),c,1);
+        need(r.state&&originalBuildingCropProgress(r.state->inputs)==1990,"growth stays zero on the harvest month after the prepass");
+    }
+    need(originalBuildingCropRate(195,0)==.7f&&originalBuildingCropRate(196,0)==.7f&&originalBuildingCropRate(197,0)==.45f&&
+         originalBuildingCropRate(198,0)==.6f&&originalBuildingCropRate(199,0)==.7f&&originalBuildingCropRate(194,0)==.35f&&
+         originalBuildingCropRate(28,0)==.85f,"0x84C564 rows bind 195..199, hemp5 and mulberry8");
+    need(originalBuildingCropFestivalBoost(195,0)&&!originalBuildingCropFestivalBoost(195,1)&&
+         originalBuildingCropFestivalBoost(196,2)&&originalBuildingCropFestivalBoost(196,4)&&
+         originalBuildingCropFestivalBoost(199,1)&&!originalBuildingCropFestivalBoost(197,1)&&
+         !originalBuildingCropFestivalBoost(198,0)&&originalBuildingCropFestivalBoost(194,3)&&
+         originalBuildingCropFestivalBoost(28,0)&&!originalBuildingCropFestivalBoost(28,2),
+         "48E680 deity table maps each field type independently");
     for(uint16_t flags:{uint16_t(0),uint16_t(1),uint16_t(32),uint16_t(33),uint16_t(0x7fff),uint16_t(0xffff)}){
         auto s=field(194,0,flags);originalBuildingDecayCropFlags(s.inputs);
         const unsigned low=flags&255;need(originalBuildingCropFlags(s.inputs)==((flags&0xc000)|(low?low-1:0)),"crop month-part decay preserves C000 and drops middle bits");
@@ -1778,6 +1801,16 @@ void authored(){
             "strict harvest refuses an unbound festival mode");harvest.harvestFestivalDeity=-1;
         harvest.harvestYieldHostRounding.reset();need(!originalBuildingHarvestYield(hemp.building,hemp.inputs,harvest),
             "strict harvest refuses the unverified host rounding premise");}
+    {auto wheat=field(195,7000,0);wheat.building.x=3;wheat.building.y=4;wheat.building.imageInputs->gridIndex=1144;
+        auto harvest=forecast;harvest.engineRegion=0;harvest.elapsedYears=-1603;harvest.harvestFestivalDeity=-1;
+        harvest.harvestYieldHostRounding=true;harvest.cycleTail->cropQuality.assign(51984,80);
+        need(originalBuildingHarvestYield(wheat.building,wheat.inputs,harvest)==39,"wheat harvest uses row0 rate and quality");
+        harvest.harvestFestivalDeity=0;
+        need(originalBuildingHarvestYield(wheat.building,wheat.inputs,harvest)==78,"wheat festival boost comes from deity0 only");
+        harvest.harvestFestivalDeity=1;
+        need(originalBuildingHarvestYield(wheat.building,wheat.inputs,harvest)==39,"deity1 does not boost wheat");
+        harvest.harvestFestivalDeity=2;
+        need(originalBuildingHarvestYield(wheat.building,wheat.inputs,harvest)==39,"deity2 does not boost wheat");}
     //Stall road query walks parent-owned pavement;bay ordinal is a saved
     //index,not the requested resource number or the parent's total stock.
     auto heap_stallContext=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& stallContext=*heap_stallContext;stallContext.cropBase=229;stallContext.terrain=std::vector<uint32_t>(51984);stallContext.terrainOwners=std::vector<uint16_t>(51984);stallContext.roadNetworks.resize(51984);stallContext.rankedNetworks[0]=2;

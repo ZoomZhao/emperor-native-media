@@ -156,6 +156,7 @@ public:
     bool placeHempFarm(uint16_t x,uint16_t y);
     bool placeFoodFarm(uint16_t x,uint16_t y);
     bool placeMilletField(uint16_t x,uint16_t y);
+    bool placeWheatField(uint16_t x,uint16_t y);
     bool placeHempField(uint16_t x,uint16_t y);
     bool placeWarehouse(uint16_t x,uint16_t y);
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner);

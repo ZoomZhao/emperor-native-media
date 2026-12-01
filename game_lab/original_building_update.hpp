@@ -17,10 +17,12 @@
 namespace game_lab {
 inline int16_t originalBuildingSignedWord(uint16_t v);
 inline bool originalBuildingIsHouse(uint16_t type);
+inline bool originalBuildingIsCropField(uint16_t type);
 inline uint16_t originalBuildingCropFlags(const OriginalBuildingUpdateInputs& i);
 inline int16_t originalBuildingCropProgress(const OriginalBuildingUpdateInputs& i);
 inline void originalBuildingSetCropFlags(OriginalBuildingUpdateInputs& i,uint16_t flags);
 inline void originalBuildingDecayCropFlags(OriginalBuildingUpdateInputs& i);
+inline std::optional<bool> originalBuildingCropHarvestMonth(uint16_t type,uint32_t month);
 // All executable facts: SHA256 0ca8fc07199ea319bc7e83b9f603a2f7b1225fcfd9b609e4e73c1a86cdc3c658.
 // docs/SAV.md#building-update-pass records call order, read-order and limits.
 enum class OriginalBuildingUpdateScope {AdmittedTicks,ProductionPasses,HouseServiceDecayPasses};
@@ -1424,8 +1426,12 @@ inline std::optional<bool> originalBuildingStoneSourceReachable(const OriginalBu
 inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,bool stationCargoDeniedHypothesis=false){
     auto& i=s.inputs;const auto type=s.building.type;
     if(i.alive!=1&&i.alive!=3)return OriginalBuildingUpdateBlocker::None;
-    if(type==28||type==194||type==196){if(!i.industry)return OriginalBuildingUpdateBlocker::InvalidState;
-        if(*c.monthPart==0&&(type==28?(*c.month==5||*c.month==8):*c.month==(type==194?8u:10u)))originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));
+    //4C1A90/4C1A20: every field type with a matching 0x7AE19C row gets the
+    //0x8000 harvest flag in the month-part zero prepass. Row8 has two months.
+    if(originalBuildingIsCropField(type)){if(!i.industry)return OriginalBuildingUpdateBlocker::InvalidState;
+        if(*c.monthPart==0&&c.month){const auto harvest=originalBuildingCropHarvestMonth(type,uint32_t(*c.month));
+            if(!harvest)return OriginalBuildingUpdateBlocker::InvalidState;
+            if(*harvest)originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));}
         return OriginalBuildingUpdateBlocker::None;}
     // +20 = 428F00 (xor al,al; ret 4). 235 takes the generic constructor
     // 0x426C90 from 0x42D360, which installs vtable 0x7AB59C; its +0x20 slot
@@ -2079,7 +2085,7 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
 inline OriginalBuildingUpdateBlocker originalBuildingUnavailableStep(OriginalBuildingUpdateContext& c){
     if(!c.buildings||!c.buildingInputs||!c.unavailableResources||!c.empireProduction)return OriginalBuildingUpdateBlocker::Employment;
     c.buildingUnavailable.emplace();for(const auto& e:*c.buildingInputs){const auto type=c.buildings->at(e.first).type;const auto& i=e.second;bool unavailable=!i.enabled;
-        if(!unavailable){if(type==28||type==194||type==196)unavailable=false;
+        if(!unavailable){if(originalBuildingIsCropField(type))unavailable=false;
             else if(type==192||type==239){const unsigned resource=type==239?12:19;unavailable=c.unavailableResources->at(resource)!=0||!c.empireProduction->at(resource);}
             else if(type==193){unavailable=true;for(unsigned r:{1u,3u,5u,6u,7u})if(!c.unavailableResources->at(r)&&c.empireProduction->at(r))unavailable=false;}
             else {if(i.output>=36)return OriginalBuildingUpdateBlocker::Employment;unavailable=c.unavailableResources->at(i.output)!=0;}}
@@ -2241,7 +2247,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingTotalsStep(OriginalBuilding
         if(type==71){++totals.staffed[type];} //+1B4=4F1540 returns100.
         else {const auto model=c.employmentModel->find(type);if(model==c.employmentModel->end())return OriginalBuildingUpdateBlocker::MissingContext;
             if(!i.laborDisabled&&model->second>0&&int(i.workers)*100/model->second>0)++totals.staffed[type];}
-        if(type==33||type==35||type==43||type==44||type==47||type==28||type==194||type==196){
+        if(type==33||type==35||type==43||type==44||type==47||originalBuildingIsCropField(type)){
             const unsigned resource=type==28?12:type==194?19:type==196?1:i.output;if(resource>=36)return OriginalBuildingUpdateBlocker::InvalidState;
             ++totals.producers[resource];if(i.workers>0)++totals.staffedProducers[resource];}
         if(type==71||type==211||type==212){if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;unsigned active=0;
@@ -2479,7 +2485,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
     // 235 reaches 428C40 through the same generic 0x7AB59C table as the types
     // below: +0xB8 is 0x413A00 (false), so the 428DE6 removal arm is skipped
     // and +0xA0 is 0x4E1C20 (ret). Lifecycle is a verified no-op.
-    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=65&&type!=66&&type!=67&&type!=68&&type!=69&&type!=71&&type!=119&&type!=122&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=196&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=231&&type!=235)
+    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=65&&type!=66&&type!=67&&type!=68&&type!=69&&type!=71&&type!=119&&type!=122&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=231&&type!=235)
         return OriginalBuildingUpdateBlocker::UnclosedPhase;
     ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
 }
@@ -2706,13 +2712,36 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonumentStep(OriginalBuildi
         for(const auto& row:*rows)for(unsigned n=0;n<row.second;++n){auto& word=c.effectGrid->at(row.first+n);for(unsigned bit=0;bit<27;bit+=3){const auto value=(word>>bit)&7;if(value)word=(word&~(7u<<bit))|((value-1)<<bit);}}}
     ++c.monumentCalls;return OriginalBuildingUpdateBlocker::None;
 }
+//0x84C564 rows0..8;4C1060 maps 195..199 to0..4,194 to5 and28 to8.
+//4C1DD0 and 4C1F70 both index this table after that row mapping.
+inline unsigned originalBuildingCropRateRow(uint16_t type){
+    if(type>=195&&type<=199)return unsigned(type-195);
+    if(type==194)return 5;if(type==28)return 8;return 9;
+}
+inline float originalBuildingCropRate(uint16_t type,unsigned region){
+    constexpr float rate[9][3]={{.7f,.8f,.65f},{.7f,.8f,.65f},{.45f,.65f,1.f},{.6f,.8f,.65f},{.7f,.8f,.65f},
+        {.35f,.55f,.4f},{.6f,.8f,1.f},{.6f,.8f,1.f},{.85f,1.f,.8f}};
+    const auto row=originalBuildingCropRateRow(type);return row<9?rate[row][region]:0.f;
+}
+//48E680 switches on Festival4 deity+58 and reads the type tables at
+//48E730/48E7E4/48E890 plus the inline comparisons: deity0 accepts
+//27,28,38,195;1 accepts199,226;2 accepts35,36,43,196;3 accepts
+//39,40,41,42,48,194;4 accepts37,196. Rice197/cabbage198 never boost.
+inline bool originalBuildingCropFestivalBoost(uint16_t type,int32_t deity){
+    switch(deity){
+    case 0:return type==27||type==28||type==38||type==195;
+    case 1:return type==199||type==226;
+    case 2:return type==35||type==36||type==43||type==196;
+    case 3:return type==39||type==40||type==41||type==42||type==48||type==194;
+    case 4:return type==37||type==196;
+    default:return false;}
+}
 //4C1F70: one harvest is100, byte quality*float(.01) rounds to
 //single precision before the x87 product with table84C564[category][region].
 //Irrigation525610 is evaluated only after an eligible nearby canal is found.
 inline std::optional<int32_t> originalBuildingCropForecast(const OriginalBuildingFootprint& b,const OriginalBuildingUpdateContext& c){
     if(b.type<195||b.type>199||!b.imageInputs||!c.cycleTail||!c.terrain||!c.activeSide||!c.cropBase||!c.engineRegion||
         c.terrain->size()!=51984||c.cycleTail->cropQuality.size()!=51984||*c.engineRegion<0||*c.engineRegion>2)return std::nullopt;
-    constexpr float rate[5][3]={{.7f,.8f,.65f},{.7f,.8f,.65f},{.45f,.65f,1.f},{.6f,.8f,.65f},{.7f,.8f,.65f}};
     if(b.imageInputs->gridIndex>=51984)return std::nullopt;
     float quality=float(c.cycleTail->cropQuality[b.imageInputs->gridIndex])*.01f;bool irrigated=false;
     for(int radius=1;radius<=5&&!irrigated;++radius){int x=-radius,y=-radius;
@@ -2729,17 +2758,17 @@ inline std::optional<int32_t> originalBuildingCropForecast(const OriginalBuildin
             else{const auto image=c.irrigation->image[size_t(cell)];irrigated=!image||originalBuildingSub32(originalBuildingI32(image),originalBuildingI32(c.irrigation->baseImage))<18;}
             if(irrigated)break;}}
     if(irrigated)quality=float(quality+.4f);
-    return int32_t(static_cast<long double>(100)*rate[b.type-195][unsigned(*c.engineRegion)]*quality);
+    return int32_t(static_cast<long double>(100)*originalBuildingCropRate(b.type,unsigned(*c.engineRegion))*quality);
 }
 // 4C1DD0..4C1F29: saved crop progress, Festival4, quality, irrigation,
 // region and year determine the harvested quantity before the field is reset.
 inline std::optional<int16_t> originalBuildingHarvestYield(const OriginalBuildingFootprint& b,const OriginalBuildingUpdateInputs& i,const OriginalBuildingUpdateContext& c){
-    if((b.type!=28&&b.type!=194&&b.type!=196)||!i.industry||!b.imageInputs||!c.cycleTail||!c.terrain||!c.activeSide||!c.cropBase||!c.engineRegion||
+    if(!originalBuildingIsCropField(b.type)||!i.industry||!b.imageInputs||!c.cycleTail||!c.terrain||!c.activeSide||!c.cropBase||!c.engineRegion||
        !c.elapsedYears||!c.harvestFestivalDeity||c.harvestYieldHostRounding!=true||c.terrain->size()!=51984||c.cycleTail->cropQuality.size()!=51984||
        *c.engineRegion<0||*c.engineRegion>2||b.imageInputs->gridIndex>=51984)return std::nullopt;
-    // HYPOTHESIS(mulberry-harvest-yield): reuse the crop yield formula and cotton rate until 4C1DD0 is traced for row 8.
-    const int progress=detail::i16(i.industry->data());const bool boost=b.type==194?*c.harvestFestivalDeity==3:
-        (*c.harvestFestivalDeity==2||*c.harvestFestivalDeity==4);
+    //4C1DD0 row8 is(.85,1.0,.8) for mulberry,row5(.35,.55,.4) for hemp.
+    const int progress=detail::i16(i.industry->data());
+    const bool boost=originalBuildingCropFestivalBoost(b.type,*c.harvestFestivalDeity);
     const int base=int((int64_t(progress)*(boost?200:100))/10000);
     float quality=float(c.cycleTail->cropQuality[b.imageInputs->gridIndex])*.01f;bool irrigated=false;
     for(int radius=1;radius<=5&&!irrigated;++radius){int x=-radius,y=-radius;
@@ -2755,11 +2784,11 @@ inline std::optional<int16_t> originalBuildingHarvestYield(const OriginalBuildin
                     if(originalBuildingSub32(originalBuildingI32(c.irrigation->image[size_t(at)]),originalBuildingI32(c.irrigation->baseImage))<18)irrigated=true;}}
             else{const auto image=c.irrigation->image[size_t(cell)];irrigated=!image||originalBuildingSub32(originalBuildingI32(image),originalBuildingI32(c.irrigation->baseImage))<18;}
             if(irrigated)break;}}
-    if(irrigated)quality=float(quality+.35f);
-    constexpr float rate[2][3]={{.35f,.55f,.4f},{.7f,.8f,.65f}};
+    //4C1DD0 ->4C0750->4C0640: the orchard rows26..28 add0.2, other fields0.35.
+    if(irrigated)quality=float(quality+(b.type>=26&&b.type<=28?.2f:.35f));
     // HYPOTHESIS(harvest-yield-host-rounding): host long double reproduces
     // x87 truncation for these products; strict callers can withhold it.
-    int32_t yield=int32_t(static_cast<long double>(base)*rate[b.type==194?0:1][unsigned(*c.engineRegion)]*quality);
+    int32_t yield=int32_t(static_cast<long double>(base)*originalBuildingCropRate(b.type,unsigned(*c.engineRegion))*quality);
     if(*c.elapsedYears> -300)yield=int32_t(static_cast<long double>(yield)*1.15f);
     const uint16_t wire=uint16_t(yield);return int16_t(wire>32767?int(wire)-65536:int(wire));
 }
@@ -3866,7 +3895,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
 //8235A8 type rows;only independently traced dispatch types are admitted.
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 119:case 122:case 126:case 231:return -1;
-    case 28:case 33:case 192:case 193:case 194:case 196:case 239:return 0;
+    case 28:case 33:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:return 0;
     case 35:case 36:case 38:case 40:case 43:case 44:case 47:return 1;case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 68:case 69:case 71:return 2;
     case 72:case 124:case 127:case 207:case 208:return 3;case 94:case 211:case 212:return 5;case 214:case 215:case 219:return 6;case 52:case 82:case 83:case 233:case 235:return 8;default:return std::nullopt;}
 }
@@ -4448,6 +4477,8 @@ inline void originalBuildingDecayCropFlags(OriginalBuildingUpdateInputs& i){
     originalBuildingSetCropFlags(i,uint16_t((flags&0xc000)|(low?low-1:0)));
 }
 inline bool originalBuildingIsHouse(uint16_t type){return type>=2&&type<=17;}
+//4C11B0 -> 4C0600/4C0630/4C0640: fields are orchard26..28 and 194..199.
+inline bool originalBuildingIsCropField(uint16_t type){return type==28||(type>=194&&type<=199);}
 //0x517280, tail bytes from0x517410 (runtime data offsets+1 in wire).
 inline void originalBuildingDecayHouseServices(OriginalBuildingUpdateInputs& i){
     for(unsigned offset:{41u,42u,43u,44u,45u,49u,50u,51u,13u,14u,15u,16u}){
@@ -4464,22 +4495,24 @@ inline void originalBuildingAggregateHouseServices(OriginalBuildingUpdateInputs&
     h.at(54-4)=uint8_t(33u*(unsigned(get(43)!=0)+unsigned(get(42)!=0)+unsigned(get(45)!=0)));
 }
 //0x51E4A0 -> C8(-4)=4C11F0 ->4C0F60.0x4C2600 gives
-// hemp125/63/0;0x4C2260 gives millet157/79/0 except final harvest
-// month10(table0x7AE1AC). Addition wraps16 BEFORE signed10000 clamp.
+// hemp125/63/0;0x4C2260 gives157/79/0 for 195..199 except each row's
+// own 0x7AE19C harvest month. Addition wraps16 BEFORE signed10000 clamp.
 inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     OriginalBuildingUpdateState& s,const OriginalBuildingUpdateContext& c){
     auto& i=s.inputs;const auto type=s.building.type;
-    //4C1A90 ->4C1A20 precedes all per-record output/terrain gates.
-    if((type==28||type==194||type==196)&&i.alive==1&&c.monthPart&&*c.monthPart==0&&c.month&&
-       (type==28?(*c.month==5||*c.month==8):*c.month==(type==194?8u:10u))){
+    //4C1A90 ->4C1A20 precedes all per-record output/terrain gates. It covers
+    //every 4D0600 field row, so 195..199 use their own 0x7AE19C month.
+    if(originalBuildingIsCropField(type)&&i.alive==1&&c.monthPart&&*c.monthPart==0&&c.month){
         if(!i.industry)return OriginalBuildingUpdateBlocker::InvalidState;
-        originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));
+        const auto harvest=originalBuildingCropHarvestMonth(type,uint32_t(*c.month));
+        if(!harvest)return OriginalBuildingUpdateBlocker::InvalidState;
+        if(*harvest)originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));
     }
     if((i.alive!=1&&i.alive!=3)||!i.output)return OriginalBuildingUpdateBlocker::None;
     // Ironworks 7B7E24+208 -> 4E1C40 returns true; 51E553 skips
     // the generic production timer after its read-only qualification gates.
     if(type==40)return OriginalBuildingUpdateBlocker::None;
-    if(type!=28&&type!=194&&type!=196){
+    if(!originalBuildingIsCropField(type)){
         // Stoneworks 7B75E0 shares the production gates and caps progress at 160 (+204).
         if(type!=33&&type!=35&&type!=36&&type!=38&&type!=43&&type!=44&&type!=47)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
         if(!s.production)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -4513,7 +4546,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     auto& delay=i.industry->at(0x63-4);
     if(delay){--delay;return OriginalBuildingUpdateBlocker::None;}
     const unsigned low=originalBuildingCropFlags(i)&255;
-    const int growth=((type==196&&*c.month==10)||(type==28&&*c.month==8))?0:low>32?(type==194?125:157):low?(type==194?63:79):0;
+    //4C2260 returns0 in a 4C16C0 row's last month (single-entry rows are the
+    //harvest month);4C2600 hemp never stops for a month;4C2730 mulberry stops
+    //at month8.Otherwise the low flag byte selects157/79 or125/63.
+    int growth;
+    if(type==194)growth=low>32?125:low?63:0;
+    else if(type==28)growth=*c.month==8?0:low>32?157:low?79:0;
+    else{const auto harvest=originalBuildingCropHarvestMonth(type,uint32_t(*c.month));
+        if(!harvest)return OriginalBuildingUpdateBlocker::InvalidState;
+        growth=*harvest?0:low>32?157:low?79:0;}
     int16_t progress=originalBuildingCropProgress(i);
     if(growth){progress=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(progress))+unsigned(growth)));
         if(progress>10000)progress=10000;}
@@ -4533,7 +4574,7 @@ inline OriginalBuildingUpdateResult originalBuildingStateAfterUpdates(
     if(!context.phase||*context.phase>50||!context.monthPart||*context.monthPart>15||!context.cycle||!context.month||*context.month>11){
         out.blocker=OriginalBuildingUpdateBlocker::MissingContext;return out;}
     auto s=saved;auto c=context;const size_t allocatedBefore=c.allocatedFigures.size();c.createdFigureRecords.clear();c.removedFigureRecords.clear();out.beforeSelection=originalBuildingBaseSelection(saved.building);
-    const bool crop=s.building.type==28||s.building.type==194||s.building.type==196,house=originalBuildingIsHouse(s.building.type);
+    const bool crop=originalBuildingIsCropField(s.building.type),house=originalBuildingIsHouse(s.building.type);
     if((crop&&!s.inputs.industry)||(house&&!s.inputs.house))return out;
     if(crop&&(!s.building.imageInputs||s.building.imageInputs->cropWord4!=originalBuildingCropProgress(s.inputs)))return out;
     if(c.scope==OriginalBuildingUpdateScope::AdmittedTicks&&count){
