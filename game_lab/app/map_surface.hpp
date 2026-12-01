@@ -170,6 +170,9 @@ public:
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner);
     std::optional<int> tradeRequestPrice(unsigned partner) const;
     bool requestTrade(unsigned partner);
+    std::optional<int> emissaryFee(unsigned partner) const;
+    std::vector<unsigned> giftQuantities(unsigned resource) const;
+    bool sendGoodsGift(unsigned partner,unsigned resource,unsigned quantity);
     bool configureLacquerImport(uint16_t x,uint16_t y);
     bool configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction,unsigned limit=400,bool enabled=true);
     bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource) { return configureStationTrade(x,y,resource,AppTradeDirection::Import); }
@@ -226,6 +229,7 @@ public:
 private:
     std::optional<AppIronworksInspection> inspectIndustrial(int x,int y,uint16_t type);
     bool placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int partner=-1);
+    bool dispatchEmissary(unsigned partner,unsigned resource,unsigned giftQuantity);
     bool convertPlayerStall(uint16_t type,uint16_t x,uint16_t y);
     bool prepareCityPlaybackCandidate(const OriginalSaveResult&,const std::vector<uint8_t>&,const OriginalCombinedProcessInputs&,const AppCitySessionState*,bool,bool);
     AppCityTimelineStep advanceCityPlaybackCandidate(const OriginalSceneTimelineFrame&);

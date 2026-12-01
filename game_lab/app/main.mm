@@ -780,6 +780,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     }
     NSMenuItem* trade=[[NSMenuItem alloc] initWithTitle:@"派使者开通贸易…" action:@selector(onCityRequestTrade:) keyEquivalent:@""];
     trade.target=self;[game addItem:trade];
+    NSMenuItem* gift=[[NSMenuItem alloc] initWithTitle:@"赠送物资…" action:@selector(onCityGoodsGift:) keyEquivalent:@""];
+    gift.target=self;[game addItem:gift];
     NSMenuItem* laborItem=[[NSMenuItem alloc] initWithTitle:@"行业工人优先级" action:nil keyEquivalent:@""];
     NSMenu* labor=[[NSMenu alloc] initWithTitle:@"行业工人优先级"];laborItem.submenu=labor;[game addItem:laborItem];
     NSArray<NSString*>* laborNames=@[@"0 农业",@"1 工业",@"2 商业",@"3 安全",@"4 政府",@"5 娱乐",@"6 宗教",@"7 军事",@"8 奇观（工会与劳工营）"];
@@ -2719,6 +2721,33 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const auto rate=_cityPlayback->adjustWages(int(sender.tag));
     _cityPlaybackMessage=rate?"城市工资已调整为 "+std::to_string(*rate)+"。":"当前无法调整工资。";
     [self updateCityPlaybackStatusText];
+}
+- (void)onCityGoodsGift:(id)sender {
+    (void)sender;
+    if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    NSPopUpButton* cities=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,34,310,26) pullsDown:NO];
+    for(unsigned n=0;n<22;++n)if(const auto fee=_cityPlayback->emissaryFee(n)){
+        [cities addItemWithTitle:[NSString stringWithFormat:@"伙伴 %u · 使者费用 %d",n,*fee]];
+        cities.lastItem.tag=n;
+    }
+    NSPopUpButton* goods=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,310,26) pullsDown:NO];
+    for(unsigned r=1;r<=28;++r)for(unsigned quantity:_cityPlayback->giftQuantities(r)){
+        NSString* name=r==10?@"木材":r==18?@"黏土":r==19?@"麻布":r==24?@"丝绸":r==25?@"陶器":[NSString stringWithFormat:@"物资 %u",r];
+        [goods addItemWithTitle:[NSString stringWithFormat:@"%@ · %u 单位",name,quantity]];
+        goods.lastItem.tag=NSInteger(r*10000+quantity);
+    }
+    if(!cities.numberOfItems||!goods.numberOfItems){
+        _cityPlaybackMessage="赠礼需要可派使者的城市及至少 400 单位库存。";[self updateCityPlaybackStatusText];return;
+    }
+    NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"赠送物资";
+    NSView* controls=[[NSView alloc] initWithFrame:NSMakeRect(0,0,320,64)];
+    [controls addSubview:cities];[controls addSubview:goods];alert.accessoryView=controls;
+    [alert addButtonWithTitle:@"派遣"];[alert addButtonWithTitle:@"取消"];
+    if([alert runModal]!=NSAlertFirstButtonReturn)return;
+    const unsigned choice=unsigned(goods.selectedItem.tag);
+    _cityPlaybackMessage=_cityPlayback->sendGoodsGift(unsigned(cities.selectedItem.tag),choice/10000,choice%10000)
+        ?"礼物已从仓中取出，使者已出发。":"未能派出赠礼使者，请检查金库和库存。";
+    [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];
 }
 - (void)onCityRequestTrade:(id)sender {
     (void)sender;if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;

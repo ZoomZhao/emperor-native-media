@@ -32,6 +32,7 @@ inline bool originalCampaignBindFreshPopulation(const OriginalCampaignMission& m
     c.unemploymentTrend=0;c.shortageNoticeCountdown=0;c.serviceCombinedRating=0;c.cityCountA=c.cityCountB=0;
     c.unavailableResources=std::array<int16_t,36>{};c.dispatchedProduction.fill(0);c.previousYearProduction.fill(0);
     OriginalBuildingUpdateContext::Accounting accounting;accounting.taxRate=9;accounting.wages=30;
+    accounting.diplomaticFeeRaised=0;accounting.goodsWithdrawalSlot=0; // 590A80 clears Population.
     accounting.treasuryStart=finance->treasury;accounting.tributeIncomeComponent=0;accounting.buckets.emplace();c.accounting=accounting;
     OriginalBuildingCityEmployment employment;for(unsigned n=0;n<9;++n)employment.rows[n].priority=3;
     if(context.cityEmployment){employment.shortageNotice=context.cityEmployment->shortageNotice;employment.unemploymentNotice=context.cityEmployment->unemploymentNotice;}

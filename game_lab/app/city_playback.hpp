@@ -98,6 +98,9 @@ public:
     bool placeHempField(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHempField(x,y); }
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner) { return prepared_ && surface_.placeTradingStation(x,y,partner); }
     std::optional<int> tradeRequestPrice(unsigned partner) const { return prepared_ ? surface_.tradeRequestPrice(partner) : std::nullopt; }
+    std::optional<int> emissaryFee(unsigned partner) const { return prepared_ ? surface_.emissaryFee(partner) : std::nullopt; }
+    std::vector<unsigned> giftQuantities(unsigned resource) const { return prepared_ ? surface_.giftQuantities(resource) : std::vector<unsigned>{}; }
+    bool sendGoodsGift(unsigned partner,unsigned resource,unsigned quantity) { return prepared_ && surface_.sendGoodsGift(partner,resource,quantity); }
     bool requestTrade(unsigned partner) { return prepared_ && surface_.requestTrade(partner); }
     bool configureLacquerImport(uint16_t x,uint16_t y) { return prepared_ && surface_.configureLacquerImport(x,y); }
     bool configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction,unsigned limit=400,bool enabled=true) { return prepared_ && surface_.configureStationTrade(x,y,resource,direction,limit,enabled); }

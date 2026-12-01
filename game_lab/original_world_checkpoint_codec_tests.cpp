@@ -8,7 +8,11 @@ void representedCases(){
   Writer w;w.v2=true;w.value(old);Reader r(w.bytes);r.v2=true;decltype(old) restored;r.value(restored);
   need(!restored.diplomaticFeeRaised,"legacy account preserves unknown diplomatic fee state");
   restored.diplomaticFeeRaised=1;Writer newer;newer.v2=true;newer.value(restored);Reader nr(newer.bytes);nr.v2=true;decltype(old) loaded;nr.value(loaded);
-  need(loaded.diplomaticFeeRaised==1,"diplomatic fee state survives checkpoint");}
+  need(loaded.diplomaticFeeRaised==1&&!loaded.goodsWithdrawalSlot,"old diplomatic fee record preserves an unknown goods cursor");
+  loaded.goodsWithdrawalSlot=300;Writer gift;gift.v2=true;gift.value(loaded);Reader gr(gift.bytes);gr.v2=true;gr.value(restored);
+  need(restored.goodsWithdrawalSlot==300&&restored.diplomaticFeeRaised==1,"gift withdrawal cursor survives reload");
+  bool refused=false;try{Writer legacy;legacy.value(loaded);}catch(const Failure&){refused=true;}
+  need(refused,"legacy encoding refuses an active gift withdrawal cursor");}
  {auto target=std::make_unique<OriginalAppWorld>();auto prior=std::make_unique<OriginalAppWorld>();
   target->world=fixture();target->world.city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
   target->world.city.buildingContext->trade.emplace();auto& q=target->world.city.buildingContext->trade->partners[5].relations[0].pendingRequests;

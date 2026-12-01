@@ -1248,27 +1248,98 @@ bool AppMapSurface::placeSoybeanField(uint16_t x,uint16_t y){return placePlayerB
 bool AppMapSurface::placeHempField(uint16_t x,uint16_t y){return placePlayerBuilding(194,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
 bool AppMapSurface::placeTradingStation(uint16_t x,uint16_t y,unsigned partner){return partner<22&&placePlayerBuilding(58,x,y,int(partner));}
-std::optional<int> AppMapSurface::tradeRequestPrice(unsigned partner) const{
+std::optional<int> AppMapSurface::emissaryFee(unsigned partner) const{
     if(partner>=22||!playback_)return std::nullopt;
     const auto& city=playback_->chained?playback_->chainCombined:playback_->combined;
     if(!city.buildingContext)return std::nullopt;const auto& c=*city.buildingContext;
     if(!c.trade||!c.statistics||!c.accounting||!c.accounting->diplomaticFeeRaised||!c.statistics->religionBonusEnabled)return std::nullopt;
     const int current=c.statistics->currentFaction;if(current<0||current>=22||int(partner)==current)return std::nullopt;
     const auto& p=c.trade->partners[partner];
-    if(!p.alive||!p.enabled||(p.blocked&4)||p.kind==6||!p.relations[size_t(current)].previousState)return std::nullopt;
+    if(!p.alive||!p.enabled||(p.blocked&4)||p.kind==6)return std::nullopt;
     if(*c.statistics->religionBonusEnabled){if(!c.statistics->religionBonus)return std::nullopt;
         if(*c.statistics->religionBonus==8)return 0;}
     return *c.accounting->diplomaticFeeRaised?300:100;
 }
-bool AppMapSurface::requestTrade(unsigned partner){
+std::optional<int> AppMapSurface::tradeRequestPrice(unsigned partner) const{
+    const auto fee=emissaryFee(partner);if(!fee)return std::nullopt;
+    const auto& city=playback_->chained?playback_->chainCombined:playback_->combined;
+    const auto& c=*city.buildingContext;const auto current=c.statistics->currentFaction;
+    return c.trade->partners[partner].relations[size_t(current)].previousState?fee:std::nullopt;
+}
+std::vector<unsigned> AppMapSurface::giftQuantities(unsigned resource) const{
+    // 482DA0 includes ordinary resources 1..26 and 28. Only gifts fully
+    // available in the 4AECB0 storage scan can be dispatched here.
+    if(resource<1||resource>28||resource==27||!playback_)return {};
+    const auto& city=playback_->chained?playback_->chainCombined:playback_->combined;
+    if(!city.figures.buildings||!city.figures.goods)return {};
+    uint64_t stock=0;
+    for(const auto& [slot,b]:*city.figures.buildings){
+        if(!slot||(b.alive!=1&&b.alive!=3)||(b.type!=54&&b.type!=58)||!b.storage)continue;
+        for(const auto& bay:*b.storage)if(bay.resource==resource)stock+=bay.amount;
+    }
+    const auto& goods=*city.figures.goods;
+    stock=std::min(stock,uint64_t(goods.warehouse[resource])+goods.trade5[resource]+goods.trade7[resource]);
+    std::vector<unsigned> choices;
+    for(unsigned quantity:{400u,800u,1600u})if(stock>=quantity)choices.push_back(quantity);
+    return choices;
+}
+bool AppMapSurface::sendGoodsGift(unsigned partner,unsigned resource,unsigned quantity){
+    const auto choices=giftQuantities(resource);
+    if(std::find(choices.begin(),choices.end(),quantity)==choices.end())return false;
+    return dispatchEmissary(partner,resource,quantity);
+}
+bool AppMapSurface::requestTrade(unsigned partner){return dispatchEmissary(partner,4,0);}
+bool AppMapSurface::dispatchEmissary(unsigned partner,unsigned resource,unsigned giftQuantity){
     try{
-        const auto price=tradeRequestPrice(partner);
+        const auto price=giftQuantity?emissaryFee(partner):tradeRequestPrice(partner);
         if(!price||!playback_||!savedBuildings_||playback_->recordReplay||!playback_->resourcesCurrent()||playback_->worldRevision==UINT64_MAX)return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
         if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
             candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
         auto& city=candidate->chainCombined;if(!city.buildingContext)return false;auto& c=*city.buildingContext;auto& figures=city.figures;
         if(!c.treasury||*c.treasury<=*price||!c.accounting||!c.accounting->buckets||!c.statistics||!figures.services||!figures.services->randomHistory||figures.services->randomHistory->cursor>=100)return false;
+        if(giftQuantity){
+            if(!figures.buildings||!figures.goods||!c.buildings||!c.cropBase||!c.resourceGrowth||!c.irrigation)return false;
+            auto& cursor=c.accounting->goodsWithdrawalSlot;
+            // HYPOTHESIS(legacy-pak-gift-cursor): older PAK playback had no
+            // 4AECB0 writer. Its first player gift starts at the 590A80 reset.
+            if(!cursor){if(!candidate->openingBinding||!candidate->loadHypotheses)return false;cursor=0;}
+            if(*cursor<0)return false;
+            auto& links=*figures.buildings;auto it=links.upper_bound(size_t(*cursor));
+            unsigned remaining=giftQuantity;
+            for(size_t visited=0;remaining&&visited<links.size();++visited){
+                if(it==links.end())it=links.begin();
+                const auto source=it++;const auto slot=source->first;auto& b=source->second;
+                if(!slot||(b.alive!=1&&b.alive!=3)||(b.type!=54&&b.type!=58))continue;
+                *cursor=int16_t(slot); // 4AED92 writes even when the selected store is empty.
+                const auto rest=originalFigureStorageWithdraw(b,resource,remaining,true,*figures.goods);
+                if(!rest)return false;
+                if(*rest==remaining)continue;
+                remaining=*rest;
+                originalCombinedCanalPublishWarehouseDebit(city,slot);
+                auto& footprint=city.buildings.at(slot).state.building;
+                c.buildings->at(slot)=footprint;
+                if(!footprint.imageInputs||!footprint.imageInputs->compartments)return false;
+                const auto components=bindOriginalBuildingComponents(footprint,"DATA/China_General.sg3",candidate->general);
+                if(!components||components->empty())return false;
+                const OriginalBuildingPlacement placed{footprint,components->front().binding,footprint.x,footprint.y,*components};
+                for(auto* layer:{&candidate->seed,&scene}){
+                    auto old=std::find_if(layer->placed.begin(),layer->placed.end(),[&](const auto& row){return row.footprint.slot==slot;});
+                    if(old==layer->placed.end())return false;
+                    *old=placed;
+                    for(const auto& part:*components){
+                        if(part.binding.physicalId<201)return false;
+                        const size_t at=*c.cropBase+228u*(footprint.y+part.y)+footprint.x+part.x;
+                        const uint32_t image=(part.binding.tileset<<14)|(part.binding.physicalId-201);
+                        layer->surface.image.at(at)=c.resourceGrowth->surface.image.at(at)=c.irrigation->image.at(at)=image;
+                    }
+                }
+                for(auto& item:candidate->buildings.footprints)if(item.slot==slot){item=footprint;break;}
+                candidate->chainSelections[slot]=placed;
+            }
+            if(remaining)return false;
+            c.goods=figures.goods;c.buildingLinks=figures.buildings;
+        }
         // HYPOTHESIS(trade-emissary-house-order): for a city without type209
         // or 110, the house registry follows slot order within equal levels.
         // The original 592F20 prefers elite houses then the highest level.
@@ -1290,7 +1361,7 @@ bool AppMapSurface::requestTrade(unsigned partner){
         for(const auto& f:*c.figures)figures.figures.at(f.slot)=f;
         auto& envoy=figures.figures.at(*allocated);envoy.owner=int16_t(source);envoy.action=6;envoy.formationOrdinal=0;
         originalFigureRandomNext(*figures.services);envoy.counter=int16_t(figures.services->randomFirst%300+30);
-        envoy.faction=uint8_t(c.statistics->currentFaction);envoy.emissaryPayload={partner,0};envoy.variant=4;envoy.linkedBuilding=4;
+        envoy.faction=uint8_t(c.statistics->currentFaction);envoy.emissaryPayload={partner,giftQuantity};envoy.variant=int16_t(resource);envoy.linkedBuilding=giftQuantity?1:4;
         figures.allocationEvents.insert(figures.allocationEvents.end(),c.allocationEvents.begin(),c.allocationEvents.end());
         for(size_t n=before;n<c.allocatedFigures.size();++n)figures.allocatedSlots.insert(c.allocatedFigures[n]);
         ++figures.allocationCount;++figures.buildingAllocationCount;figures.primaryImageInputs.erase(*allocated);c.figureServices=figures.services;

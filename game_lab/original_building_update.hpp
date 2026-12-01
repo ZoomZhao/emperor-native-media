@@ -607,6 +607,7 @@ struct OriginalBuildingUpdateContext {
             int32_t reset11109=0,reset11113=0,reset11133=0,reset11137=0,reset10526=0;
         };
         std::optional<Buckets> buckets;
+        std::optional<int16_t> goodsWithdrawalSlot; // Population+2682, 4AECFB/4AED92.
         std::optional<uint8_t> diplomaticFeeRaised; // Population+2C24, 592D30; absent in legacy checkpoints.
         int32_t taxRate=0,taxableOrdinary=0,taxableElite=0,taxReceived=0,taxOther=0;
         int32_t wages=0,wagesPaid=0,incomeOther=0,expensesOther=0,treasuryStart=0;
@@ -4331,6 +4332,7 @@ inline bool originalBuildingSavedCityContext(const std::vector<uint8_t>& data,si
     std::copy_n(data.begin()+p+9984,10,c.warehouseFoodFlags->begin());
     std::copy_n(data.begin()+p+9994,36,c.warehouseResourceFlags->begin());
     OriginalBuildingUpdateContext::Accounting a;a.taxRate=value(10);a.taxReceived=value(10458);a.taxOther=value(10462);
+    a.goodsWithdrawalSlot=detail::i16(data.data()+p+9856); // 5943CF, 48 serialized bytes before 5944BF.
     a.diplomaticFeeRaised=data[p+11279]; // 594C88 restores Population+2C24.
     a.wages=value(10414);a.wagesPaid=value(10426);a.treasuryStart=value(10570);a.festivalCount=value(11177);
     a.incomeReceived=value(10546);a.expensesPaid=value(10554);a.tributeIncomeComponent=value(12027);

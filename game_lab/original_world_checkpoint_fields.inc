@@ -633,7 +633,7 @@ template<class V> void worldFields(V& v,OriginalBuildingCityEmployment& x){v.rec
     v.field(7,x.shortageNotice);
     v.field(8,x.unemploymentNotice);
 }
-template<class V> void worldFields(V& v,OriginalBuildingUpdateContext::Accounting& x){v.record(26);
+template<class V> void worldFields(V& v,OriginalBuildingUpdateContext::Accounting& x){if(!v.v2&&x.goodsWithdrawalSlot.value_or(0)!=0)throw Failure("world_checkpoint_v1_goods_withdrawal");v.record(26);
     v.field(1,x.taxRate);
     v.field(2,x.taxableOrdinary);
     v.field(3,x.taxableElite);
