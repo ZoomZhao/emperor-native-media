@@ -5032,7 +5032,7 @@ struct OriginalFigureOrderedPass {
 // releases the route, unlinks and clears target references, then+E8=4C72B0
 // resets represented fields. The inline17C state and priorProgress190 survive.
 inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=80&&f.type!=82)||f.alive!=2||
+    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=80&&f.type!=82)||f.alive!=2||
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant))||f.updateOwner||(f.linkedBuilding&&f.type!=76)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
     if(f.type==10){ // 4D6010 has already cleared the camp link and count.

@@ -1015,7 +1015,8 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     const bool fireEffect=(type==1||type==2)&&c.disasters.has_value(); //4C92D0 skips speech for1/2.
     const bool animal=type==76; //84E798 metadata selects speech group -1.
     const bool additional=c.additionalWalkers&&*c.additionalWalkers;
-    const int speech=(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==30?263:additional&&(type==32||type==31?264:additional&&type==34)?276:
+    const int speech=(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==30?263:additional&&type==31?264:
+        additional&&(type==32||type==34)?276:
         (type==10||type==80||type==82||type==26||type==40||type==41||type==42||(type==24&&c.stallSuppliers&&*c.stallSuppliers)||(type==19&&c.industryCarts&&*c.industryCarts)||
          (type==21&&c.stationNetworkMode&&!*c.stationNetworkMode)||(additional&&(type==35||type==36)))?254:-1;
     if(!fireEffect&&!animal&&(speech<0||!c.figureSpeechCounters||!c.figureSpeechCounts))return std::nullopt;

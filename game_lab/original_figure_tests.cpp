@@ -5018,6 +5018,11 @@ void authored(){
         need(inspectionFinished.state&&inspectionFinished.state->alive==2&&inspectionFinished.state->action==7&&
             inspectionFinished.buildings->at(9).primaryFigure==int(inspector.slot),
             "Inspector owner-cell arrival marks state2 before dispatcher cleanup, preserving action7 and owner link");
+        {auto clinic=context;auto returning=*inspectionFinished.state;returning.type=31;
+            clinic.buildings->at(9).type=208;clinic.figures[returning.slot]=returning;
+            need(originalFigureRemoveArrivedWorker(returning,clinic)&&!returning.alive&&
+                !clinic.buildings->at(9).primaryFigure&&clinic.freeSlots.back()==returning.slot,
+                "returning acupuncturist frees its clinic's walker slot");}
         auto removedInspector=*inspectionFinished.state;
         need(originalFigureRemoveArrivedWorker(removedInspector,context)&&!removedInspector.alive&&
             context.buildings->at(9).primaryFigure==0&&context.cellHeads[inspector.cell]==0&&context.freeSlots.back()==inspector.slot,
