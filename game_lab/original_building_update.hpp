@@ -1148,11 +1148,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
     if((resource!=19&&resource!=22&&resource!=24&&resource!=25&&resource!=28)||!s.inputs.parentSlot)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     if(!c.buildingLinks->count(*s.inputs.parentSlot))return OriginalBuildingUpdateBlocker::MissingContext;
     auto& parent=c.buildingLinks->at(*s.inputs.parentSlot);const auto& road=c.stallHookRoadAccess->at(s.building.slot);
-    // The food descriptor calls 544030 and 5440E0 after an empty 541220
-    // search. Both sums select only mills (418D60). With no live mill the
-    // sums are zero, so 540E33 writes status 1 without allocating a supplier.
-    if(resource==28&&std::none_of(c.buildingLinks->begin(),c.buildingLinks->end(),[](const auto& row){
-        return row.second.type==53&&(row.second.alive==1||row.second.alive==3);
+    // 544030 and 5440E0 enumerate food stock at live mills after a miss.
+    // If every such compartment is empty, both sums are zero and 540E33
+    // writes status 1 without choosing a supplier or evaluating food grades.
+    if(resource==28&&std::all_of(c.buildingLinks->begin(),c.buildingLinks->end(),[](const auto& row){
+        const auto& mill=row.second;
+        if(mill.type!=53||(mill.alive!=1&&mill.alive!=3))return true;
+        return mill.storage&&std::none_of(mill.storage->begin(),mill.storage->end(),[](const auto& bay){
+            return bay.resource>=1&&bay.resource<=9&&bay.amount!=0;
+        });
     })){
         s.inputs.spawnCounter=0;s.inputs.supplierStatus=1;++c.stallSupplierCalls;
         return OriginalBuildingUpdateBlocker::None;

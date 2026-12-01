@@ -1870,7 +1870,13 @@ void authored(){
             empty.inputs.supplierStatus==1&&!empty.inputs.spawnCounter&&foodSupplier.allocatedFigures.empty(),
             "food shop with a warehouse and no mill records the empty search");}
     foodSupplier.scenarioFoodOverride=0;foodSupplier.buildings->at(8).type=53;auto& foodMill=foodSupplier.buildingLinks->at(8);
-    foodMill.type=53;foodMill.category=foodStall.inputs.network;foodMill.storage=std::vector<OriginalStorageCompartment>{{4,400,400},{4,400,400},{4,400,400},{4,400,400}};
+    foodMill.type=53;
+    foodMill.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
+    {auto empty=foodStall;empty.inputs.spawnCounter=8;foodMill.storage->at(0)={5,0,400};
+        need(originalBuildingStallSupplier(empty,foodSupplier,28)==OriginalBuildingUpdateBlocker::None&&
+            empty.inputs.supplierStatus==1&&!empty.inputs.spawnCounter&&foodSupplier.allocatedFigures.empty(),
+            "new mill with empty grain compartments reports no food before grade selection");}
+    foodMill.category=foodStall.inputs.network;foodMill.storage=std::vector<OriginalStorageCompartment>{{4,400,400},{4,400,400},{4,400,400},{4,400,400}};
     foodSupplier.buildingLinks->at(6).storagePolicy=0;foodSupplier.goods->policies[0].limit[28]=800;
     auto heap_strictFood=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier); auto& strictFood=*heap_strictFood;auto strictStall=foodStall;
     need(originalBuildingStallSupplier(strictStall,strictFood,28)==OriginalBuildingUpdateBlocker::BuildingVirtual20,"food supplier remains refused without the explicit grade hypothesis");
