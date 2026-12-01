@@ -3359,20 +3359,20 @@ void combinedAuthored(){
         need(originalCombinedWarehouseHook(makerWarehouse,*raw)==OriginalBuildingUpdateBlocker::None&&
              raw->figures->at(7).type==22&&raw->figures->at(7).subtype==14&&raw->figures->at(7).action==11&&raw->figures->at(7).amount==100&&
              raw->goods->warehouse[14]==0,"warehouse dispatches raw lacquer without creating stock");}
-    {auto academy=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto source=warehouse;
-        academy->buildingLinks->at(5).type=219;academy->buildingInputs->at(5).model=10;
+    for(uint16_t type:{uint16_t(125),uint16_t(219)}){auto academy=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto source=warehouse;
+        academy->buildingLinks->at(5).type=type;academy->buildingInputs->at(5).model=10;
         academy->buildingLinks->at(4).storage->front().resource=10;
         academy->goods->warehouse[10]=100;academy->goods->warehouse[18]=0;
         academy->buildings=std::map<size_t,OriginalBuildingFootprint>{{4,{}},{5,{}}};
-        academy->buildings->at(5).type=219;academy->poolRoadSelected=std::map<size_t,bool>{{4,true}};
+        academy->buildings->at(5).type=type;academy->poolRoadSelected=std::map<size_t,bool>{{4,true}};
         need(originalBuildingStorageHook(source,*academy)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
              "warehouse storage hook forwards a staffed academy wood demand to the combined dispatcher");
         need(originalCombinedWarehouseHook(source,*academy)==OriginalBuildingUpdateBlocker::None&&
              academy->figures->at(7).type==22&&academy->figures->at(7).subtype==10&&academy->figures->at(7).action==10&&
              academy->figures->at(7).amount==100&&academy->goods->warehouse[10]==0,
              "warehouse dispatches actual timber to an academy accepting wood");}
-    {auto paper=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto source=warehouse;
-        paper->buildingLinks->at(5).type=219;paper->buildingInputs->at(5).model=27;
+    for(uint16_t type:{uint16_t(125),uint16_t(219)}){auto paper=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto source=warehouse;
+        paper->buildingLinks->at(5).type=type;paper->buildingInputs->at(5).model=27;
         paper->buildingLinks->at(4).storage->front().resource=27;
         paper->goods->warehouse[27]=100;paper->goods->warehouse[18]=0;
         need(originalCombinedWarehouseHook(source,*paper)==OriginalBuildingUpdateBlocker::None&&
@@ -3614,7 +3614,7 @@ void combinedAuthored(){
     need(supplierDelivery.state&&supplierDelivery.state->action==9&&supplierDelivery.state->amount==0&&supplierDelivery.state->destinationX==4&&
         supplierDelivery.buildings->at(9).industryInput==400&&supplierDelivery.buildings->at(9).incomingFigures==0,
         "combined supplier action8 credits stock debits reservation and returns empty");
-    {auto academy=carts;academy.buildings->at(9).type=219;academy.buildings->at(9).traderFaction=10;
+    for(uint16_t type:{uint16_t(125),uint16_t(219)}){auto academy=carts;academy.buildings->at(9).type=type;academy.buildings->at(9).traderFaction=10;
         auto timber=delivering;timber.subtype=10;academy.figures[2]=timber;
         const auto delivered=originalFigureFirstUpdate(timber,walkingRefs,&academy);
         need(delivered.state&&delivered.state->amount==0&&delivered.buildings->at(9).industryInput==400&&

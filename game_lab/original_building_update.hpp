@@ -905,6 +905,32 @@ struct OriginalBuildingUpdateContext {
 };
 //The already framed table contains inactive records too.42D540 reads alive,
 //not semantic type0;inactive retained class/type slots are valid allocations.
+// 5AB8C0/508090/508250 -> 4812E0(27). In ordinary local mode, visible live
+// places map to faction grids; active external sellers win immediately.
+// HYPOTHESIS(academy-place-visibility-static): loaded place visibility is
+// retained until the currently unbound place-reveal events are represented.
+inline std::optional<int16_t> originalBuildingPaperInput(const OriginalBuildingUpdateContext& c){
+    if(!c.empireProduction||!c.trade||!c.stationNetworkMode||*c.stationNetworkMode!=0)return std::nullopt;
+    const auto hasPaper=[](const auto& list){return std::find(list.begin(),list.end(),27)!=list.end();};
+    bool possible=c.empireProduction->at(27);
+    for(const auto& p:c.trade->partners)possible=possible||hasPaper(p.sells);
+    if(!possible)return int16_t(10);
+    if(!c.statistics||c.statistics->currentFaction<0||c.statistics->currentFaction>=22)return std::nullopt;
+    const int own=c.statistics->currentFaction;bool ownPaper=false,ownFound=false,unknown=false;
+    for(const auto& p:c.trade->partners){
+        const bool current=p.kind==0&&p.faction==own;
+        if(current){ownFound=true;if(!hasPaper(p.access.production))continue;}
+        else if(!p.enabled||(p.blocked&4)||p.kind==6||!hasPaper(p.sells))continue;
+        if(!p.access.placeVisible){unknown=true;continue;}
+        if(!*p.access.placeVisible)continue;
+        if(!current)return int16_t(27);
+        ownPaper=true;
+    }
+    if(ownPaper){if(!c.academyPaperEnabled)return std::nullopt;
+        if(*c.academyPaperEnabled)return int16_t(27);}
+    if(unknown||(c.empireProduction->at(27)&&!ownFound))return std::nullopt;
+    return int16_t(10);
+}
 inline std::optional<std::vector<size_t>> originalBuildingSavedInactiveSlots(const std::vector<uint8_t>& data,const OriginalBuildingProfile& profile){
     if(profile.status!=OriginalBuildingStatus::Complete||profile.parsedRecords!=4000||profile.tableEnd>data.size())return std::nullopt;
     constexpr std::array<uint8_t,20> preamble{{1,0,0xa0,0x0f,0,0,0xff,0xff,0,0,8,0,'B','u','i','l','d','i','n','g'}};
@@ -1140,7 +1166,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
                 for(const auto& e:*c.buildingInputs){const auto& target=e.second;const auto targetType=c.buildings->at(e.first).type;
                     if((target.alive==1||target.alive==3)&&target.workers&&target.enabled&&
                        ((targetType==43&&bay.resource==18)||(targetType==44&&bay.resource==14)||
-                        (targetType==47&&bay.resource==12)||(targetType==219&&target.model==int(bay.resource)))&&target.stock<400)
+                        (targetType==47&&bay.resource==12)||((targetType==125||targetType==219)&&target.model==int(bay.resource)))&&target.stock<400)
                         return OriginalBuildingUpdateBlocker::BuildingVirtual20;}}}
         const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
         if(*output>0||*output==0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
@@ -1516,6 +1542,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         if(!i.house)return OriginalBuildingUpdateBlocker::MissingContext;
         if(i.house->at(0x2e - 1 - 4)==0)return OriginalBuildingUpdateBlocker::None;
         return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+    }
+    if(type==125){ // 508160 gates dispatch on supplies; positive-stock dispatch is not yet closed.
+        if(i.stock>0||i.primaryFigure>0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+        return OriginalBuildingUpdateBlocker::None;
     }
     unsigned figureType=0;
     switch(type){case 72:figureType=28;break;case 124:figureType=39;break;case 127:figureType=29;break;
@@ -2578,6 +2608,12 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
     // 428C40: live canal and marker +B8 returns false; +A0 is 4E1C20 (ret).
     if(type==38||type==52||type==82||type==83||type==94||type==209||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(originalBuildingIsHouse(type)&&i.houseInUse){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
+    if(type==125){ // 508250 updates its chosen input while staffed.
+        if(i.workers>0){const auto input=originalBuildingPaperInput(c);if(!input)return OriginalBuildingUpdateBlocker::MissingContext;
+            if(i.model!=*input){i.model=*input;i.stock=0;if(c.buildingLinks&&c.buildingLinks->count(s.building.slot))c.buildingLinks->at(s.building.slot).traderFaction=*input;}}
+        if(i.stock>0)return OriginalBuildingUpdateBlocker::UnclosedPhase; // consumption is not yet bound.
+        ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
+    }
     if(type==219){ // 5ABAA0 uses the first Industrial data word as consumption progress.
         if(!i.hookIndustry||!c.employmentModel||!c.employmentModel->count(type))return OriginalBuildingUpdateBlocker::MissingContext;
         const int required=i.laborDisabled?0:c.employmentModel->at(type);

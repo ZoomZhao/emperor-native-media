@@ -61,10 +61,12 @@ public:
     bool placeDaoistShrine(uint16_t x,uint16_t y) { return prepared_ && surface_.placeDaoistShrine(x,y); }
     bool placeConfucianAcademy(uint16_t x,uint16_t y) { return prepared_ && surface_.placeConfucianAcademy(x,y); }
     bool placeAdministrativeCity(uint16_t x,uint16_t y) { return prepared_ && surface_.placeAdministrativeCity(x,y); }
+    bool placeTaxOffice(uint16_t x,uint16_t y) { return prepared_ && surface_.placeTaxOffice(x,y); }
     bool placeStoneworks(uint16_t x,uint16_t y) { return prepared_ && surface_.placeStoneworks(x,y); }
     bool placeLoggingShed(uint16_t x,uint16_t y) { return prepared_ && surface_.placeLoggingShed(x,y); }
     bool placeCarpentersGuild(uint16_t x,uint16_t y) { return prepared_ && surface_.placeCarpentersGuild(x,y); }
     std::optional<AppIronworksInspection> inspectAcademy(int x,int y) { return prepared_ ? surface_.inspectAcademy(x,y) : std::nullopt; }
+    std::optional<AppIronworksInspection> inspectTaxOffice(int x,int y) { return prepared_ ? surface_.inspectTaxOffice(x,y) : std::nullopt; }
     std::optional<AppIronworksInspection> inspectIronworks(int x,int y) {
         return prepared_ ? surface_.inspectIronworks(x,y) : std::nullopt;
     }

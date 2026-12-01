@@ -133,11 +133,13 @@ public:
     bool placeDaoistShrine(uint16_t x,uint16_t y);
     bool placeConfucianAcademy(uint16_t x,uint16_t y);
     bool placeAdministrativeCity(uint16_t x,uint16_t y);
+    bool placeTaxOffice(uint16_t x,uint16_t y);
     bool placeStoneworks(uint16_t x,uint16_t y);
     bool placeLoggingShed(uint16_t x,uint16_t y);
     bool placeCarpentersGuild(uint16_t x,uint16_t y);
     std::optional<AppIronworksInspection> inspectIronworks(int x,int y);
     std::optional<AppIronworksInspection> inspectAcademy(int x,int y);
+    std::optional<AppIronworksInspection> inspectTaxOffice(int x,int y);
     bool placeIronworks(uint16_t x,uint16_t y);
     bool placeKiln(uint16_t x,uint16_t y);
     bool placeLacquerwareMaker(uint16_t x,uint16_t y);

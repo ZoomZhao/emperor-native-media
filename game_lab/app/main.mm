@@ -181,6 +181,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {215,"道观",2,&game_lab::AppCityPlayback::placeDaoistShrine,false},
     {219,"书院",3,&game_lab::AppCityPlayback::placeConfucianAcademy,false},
     {209,"行政城",4,&game_lab::AppCityPlayback::placeAdministrativeCity,false},
+    {125,"税务所",2,&game_lab::AppCityPlayback::placeTaxOffice,false},
     {40,"冶铁场",3,&game_lab::AppCityPlayback::placeIronworks,false},
     {43,"陶器窑",2,&game_lab::AppCityPlayback::placeKiln,false},
     {44,"漆器作坊",2,&game_lab::AppCityPlayback::placeLacquerwareMaker,false},
@@ -2737,11 +2738,13 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     auto info=_cityPlayback->inspectIronworks(tile->first,tile->second);
     const bool academy=!info;
     if(academy)info=_cityPlayback->inspectAcademy(tile->first,tile->second);
+    const bool taxOffice=!info;
+    if(taxOffice)info=_cityPlayback->inspectTaxOffice(tile->first,tile->second);
     if(!info)return;
     const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
     [self stopCityPlaybackTimer];
     NSAlert* panel=[[NSAlert alloc] init];
-    panel.messageText=academy?@"书院":@"冶铁场";
+    panel.messageText=taxOffice?@"税务所":academy?@"书院":@"冶铁场";
     NSString* road=info->roadAccess==1?@"道路已连接":info->roadAccess==2?@"出口未连接道路":@"附近没有道路";
     panel.informativeText=academy?[NSString stringWithFormat:@"工人 %d / %d　%@\n%@ %d",info->workers,info->capacity,road,info->ore==27?@"纸":@"木材",info->finishedIron]:[NSString stringWithFormat:@"工人 %d / %d　%@\n铁矿石 %d　成品铁 %d",info->workers,info->capacity,road,info->ore,info->finishedIron];
     [panel addButtonWithTitle:@"确定"];

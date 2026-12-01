@@ -1815,22 +1815,22 @@ inline std::optional<size_t> originalFigureGoodsSupplier(OriginalFigure& f,Origi
     if(!goods.unavailable[resource]){if(!goods.industrySearch)return std::nullopt;
         auto& industry=goods.industrySearch->at(resource);if(industry!=1){industry=1;size_t best=0;int64_t bestScore=0;
             for(const auto& e:*context.buildings){const auto& b=e.second;
-                if(((b.type>=0x21&&b.type<=0x2f)||b.type==219)&&b.alive==1&&b.destinationEnabled){
+                if(((b.type>=0x21&&b.type<=0x2f)||b.type==125||b.type==219)&&b.alive==1&&b.destinationEnabled){
                     // The quarry (7B75E0) and logging shed (7C06FC) both
                     // bind input-resource virtuals +264 and +268 to 4FA3F0 (zero).
-                    if(b.type!=0x21&&b.type!=0x23&&b.type!=0x24&&b.type!=0x26&&b.type!=0x28&&b.type!=0x2b&&b.type!=0x2c&&b.type!=0x2f&&b.type!=219)return std::nullopt;
-                    if((b.type==0x2b&&resource==18)||(b.type==0x2c&&resource==14)||(b.type==0x2f&&resource==12)||(b.type==219&&resource==unsigned(b.traderFaction)&&(resource==10||resource==27))){
+                    if(b.type!=0x21&&b.type!=0x23&&b.type!=0x24&&b.type!=0x26&&b.type!=0x28&&b.type!=0x2b&&b.type!=0x2c&&b.type!=0x2f&&b.type!=125&&b.type!=219)return std::nullopt;
+                    if((b.type==0x2b&&resource==18)||(b.type==0x2c&&resource==14)||(b.type==0x2f&&resource==12)||((b.type==125||b.type==219)&&resource==unsigned(b.traderFaction)&&(resource==10||resource==27))){
                         const auto required=context.buildingEmployment.find(b.type);if(required==context.buildingEmployment.end()||!context.crops)return std::nullopt;
-                        if(b.type!=219&&b.outputResource>=context.crops->unavailable.size())return std::nullopt;
+                        if(b.type!=125&&b.type!=219&&b.outputResource>=context.crops->unavailable.size())return std::nullopt;
                         //5F2060 main resource18,capacity400,reserve100 for each incoming figure.
                         if(!b.roadAccess||b.roadDistance<=0||b.storageLaborDisabled||required->second<=0||
-                            int64_t(b.workers)*100/required->second==0||(b.type!=219&&context.crops->unavailable[b.outputResource])||
+                            int64_t(b.workers)*100/required->second==0||(b.type!=125&&b.type!=219&&context.crops->unavailable[b.outputResource])||
                             b.industryInput>300||(b.incomingFigures>0&&400-int(b.incomingFigures)*100-b.industryInput<=0))continue;
                         industry=2;if(context.roadNetworks.size()!=51984||f.cell>=51984)return std::nullopt;
                         if(b.category!=context.roadNetworks[f.cell])continue;
                         const int distance=std::max(std::abs(int(f.x)-b.x),std::abs(int(f.y)-b.y));
                         const auto signed32=[](uint32_t bits){return bits>INT32_MAX?int64_t(bits)-4294967296LL:int64_t(bits);};
-                        const auto weight=std::max<int64_t>(1,signed32(uint32_t(goods.industryPriority[b.type==219?6:1])*20u-uint32_t(distance)));
+                        const auto weight=std::max<int64_t>(1,signed32(uint32_t(goods.industryPriority[b.type==125?4:b.type==219?6:1])*20u-uint32_t(distance)));
                         const int fullness=100-(int(b.industryInput)+100*int(b.incomingFigures))*100/400;
                         const auto score=signed32(uint32_t(fullness)*uint32_t(weight)); //8235A8[type43*24]=1;low32 x86 products.
                         if(score>bestScore){bestScore=score;best=e.first;}
@@ -2131,16 +2131,16 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(owner==local.buildings->end()||owner->second.alive!=1||owner->second.type!=54||owner->second.secondaryFigures[0]!=int(f.slot))return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>2){const auto selected=originalFigureGoodsSupplier(f,local);if(!selected)return out;
-            if(*selected){if(local.buildings->at(*selected).type!=43&&local.buildings->at(*selected).type!=44&&local.buildings->at(*selected).type!=47&&local.buildings->at(*selected).type!=219)return out;f.action=7;f.stationary=0;}
+            if(*selected){if(local.buildings->at(*selected).type!=43&&local.buildings->at(*selected).type!=44&&local.buildings->at(*selected).type!=47&&local.buildings->at(*selected).type!=125&&local.buildings->at(*selected).type!=219)return out;f.action=7;f.stationary=0;}
             else{f.action=9;f.delivery=f.owner;f.destinationX=f.homeX;f.destinationY=f.homeY;f.stationary=f.x==f.homeX&&f.y==f.homeY;}
             f.counter=0;}
     }else if(f.type==22&&f.action==8){ //4D1615..1704: wait5, virtual154 delivery, then debit the reservation.
         out.status=OriginalFigureUpdateStatus::GoodsArrival;if(!local.buildings)return out;
         const auto destination=local.buildings->find(size_t(f.delivery));
-        if(destination==local.buildings->end()||(destination->second.type!=43&&destination->second.type!=44&&destination->second.type!=47&&destination->second.type!=219))return out;
+        if(destination==local.buildings->end()||(destination->second.type!=43&&destination->second.type!=44&&destination->second.type!=47&&destination->second.type!=125&&destination->second.type!=219))return out;
         f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>4){auto& b=destination->second;
-            if(f.subtype!=(b.type==219?b.traderFaction:b.type==47?12:b.type==44?14:18)||f.amount<0||b.industryInput<0||b.industryInput>400)return out;
+            if(f.subtype!=((b.type==125||b.type==219)?b.traderFaction:b.type==47?12:b.type==44?14:18)||f.amount<0||b.industryInput<0||b.industryInput>400)return out;
             const int accepted=(b.alive==1||b.alive==3)?std::min<int>(f.amount,400-b.industryInput):0;
             if(accepted)b.industryInput=originalFigureWord((int(b.industryInput)+accepted)/100*100);
             b.incomingFigures=originalFigureWord(int(b.incomingFigures)-1);
@@ -2240,10 +2240,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     }else if(f.type==19&&f.action==12){ //4CC493..515:industrial delivery waits through counter5;zero cargo removes before image write.
         if(!f.amount){f.alive=2;originalFigurePublishWrites(out,f,*context,local);return out;}
         out.status=OriginalFigureUpdateStatus::GoodsArrival;if(!local.buildings)return out;
-        auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end()||(destination->second.type!=0x2b&&destination->second.type!=0x2c&&destination->second.type!=0x2f&&destination->second.type!=219))return out;
+        auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end()||(destination->second.type!=0x2b&&destination->second.type!=0x2c&&destination->second.type!=0x2f&&destination->second.type!=125&&destination->second.type!=219))return out;
         auto& b=destination->second;f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>5){ //5F2140 main resource18/capacity400;508190 rounds stock after accepted addition.
-            if(f.subtype!=(b.type==219?b.traderFaction:b.type==47?12:b.type==44?14:18)||f.amount<0||b.industryInput<0||b.industryInput>400)return out;
+            if(f.subtype!=((b.type==125||b.type==219)?b.traderFaction:b.type==47?12:b.type==44?14:18)||f.amount<0||b.industryInput<0||b.industryInput>400)return out;
             const int accepted=(b.alive==1||b.alive==3)?std::min<int>(f.amount,400-b.industryInput):0;
             if(accepted){b.industryInput=originalFigureWord((int(b.industryInput)+accepted)/100*100);}
             b.incomingFigures=originalFigureWord(std::max<int>(1,b.incomingFigures)-1); //4E2AB7..AE0.
@@ -2291,7 +2291,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(f.type==21&&(f.action==10||f.action==11))f.movementMode=3;
         if(f.type==19&&f.action!=13){if(!context->buildings)return out;
             const auto dest=context->buildings->find(size_t(f.delivery));
-            if(dest==context->buildings->end()||(dest->second.type!=0x35&&dest->second.type!=0x36&&dest->second.type!=0x2b&&dest->second.type!=0x2f&&dest->second.type!=219)||!dest->second.destinationEnabled)return out;
+            if(dest==context->buildings->end()||(dest->second.type!=0x35&&dest->second.type!=0x36&&dest->second.type!=0x2b&&dest->second.type!=0x2f&&dest->second.type!=125&&dest->second.type!=219)||!dest->second.destinationEnabled)return out;
             f.hidden=0;}
         const auto speed=context->modelSpeeds.find(f.type);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
         const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
@@ -2331,7 +2331,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             // No withdrawal or accounting happens on this arrival call.
             if(destination->second.type==0x35)f.action=11;
             else if(destination->second.type==0x36)f.action=10;
-            else if((destination->second.type==0x2b||destination->second.type==0x2f||destination->second.type==219))f.action=12;else return out;}
+            else if((destination->second.type==0x2b||destination->second.type==0x2f||destination->second.type==125||destination->second.type==219))f.action=12;else return out;}
         else if(f.type==19&&f.action==13&&f.direction==8)f.action=12; //4CC5D6.
         else if(f.type==19&&f.action==13&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
             if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
@@ -5402,7 +5402,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             // 4CC493 removes an empty returning cart. 4C8D4C clears its
             // owner link for both warehouse and direct academy deliveries.
             const bool academyReturn=f.type==19&&f.action==12&&type==38&&f.subtype==10&&
-                destination!=context.buildings->end()&&destination->second.type==219;
+                destination!=context.buildings->end()&&(destination->second.type==125||destination->second.type==219);
             const bool returnedExport=academyReturn||(delivered&&((type==40&&f.subtype==15)||(type==38&&f.subtype==10)));
             if(f.type==22?type!=54:(!farm&&!returnedExport&&!monumentReturn&&type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f))return false;
             if(f.type==19&&!farm&&!monumentReturn&&owner->second.primaryFigure!=int(f.slot))return false;

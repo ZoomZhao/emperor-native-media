@@ -1064,6 +1064,7 @@ std::optional<int32_t> AppMapSurface::adjustCityTaxRate(int direction){
 }
 std::optional<AppIronworksInspection> AppMapSurface::inspectIronworks(int x,int y){return inspectIndustrial(x,y,40);}
 std::optional<AppIronworksInspection> AppMapSurface::inspectAcademy(int x,int y){return inspectIndustrial(x,y,219);}
+std::optional<AppIronworksInspection> AppMapSurface::inspectTaxOffice(int x,int y){return inspectIndustrial(x,y,125);}
 std::optional<AppIronworksInspection> AppMapSurface::inspectIndustrial(int x,int y,uint16_t type){
     if(!playback_ || playback_->recordReplay || playback_->worldRevision==UINT64_MAX ||
        pendingCampaignChoice()!=AppCampaignChoice::None)return std::nullopt;
@@ -1108,6 +1109,7 @@ bool AppMapSurface::placeAncestralShrine(uint16_t x,uint16_t y){return placePlay
 bool AppMapSurface::placeDaoistShrine(uint16_t x,uint16_t y){return placePlayerBuilding(215,x,y);}
 bool AppMapSurface::placeConfucianAcademy(uint16_t x,uint16_t y){return placePlayerBuilding(219,x,y);}
 bool AppMapSurface::placeAdministrativeCity(uint16_t x,uint16_t y){return placePlayerBuilding(209,x,y);}
+bool AppMapSurface::placeTaxOffice(uint16_t x,uint16_t y){return placePlayerBuilding(125,x,y);}
 bool AppMapSurface::placeStoneworks(uint16_t x,uint16_t y){return placePlayerBuilding(36,x,y);}
 bool AppMapSurface::placeLoggingShed(uint16_t x,uint16_t y){return placePlayerBuilding(38,x,y);}
 bool AppMapSurface::placeCarpentersGuild(uint16_t x,uint16_t y){return placePlayerBuilding(52,x,y);}
@@ -1253,7 +1255,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         const bool silkFarm=type==239,silkField=type==28;
         const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||wheatField||foodField||soybeanField||silkField;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=119&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=119&&type!=122&&type!=124&&type!=125&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
         const unsigned side=cropField?1:(type==53||type==122)?5:(type==233||type==11||type==58)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1277,9 +1279,14 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         }
         if(type==209)for(const auto& [_,existing]:city.buildings)
             if(existing.state.building.type==209&&(existing.state.inputs.alive==1||existing.state.inputs.alive==3))return false;
+        if(type==125){ // 507FE0: a live, staffed administrative city is required.
+            const auto admin=std::find_if(city.buildings.begin(),city.buildings.end(),[](const auto& entry){
+                const auto& s=entry.second.state;return s.building.type==209&&(s.inputs.alive==1||s.inputs.alive==3)&&s.inputs.workers>0;});
+            if(admin==city.buildings.end())return false;
+        }
         if((type==215||type==219)&&(!c.religion||!c.religion->worship[type==215?1:3].enabled))return false;
         std::optional<int16_t> academyInput;
-        if(type==219){academyInput=originalPlayerAcademyInput(c);if(!academyInput)return false;}
+        if(type==219||type==125){academyInput=originalPlayerAcademyInput(c);if(!academyInput)return false;}
         if(!c.disasters||!c.disasters->freeBuildingSlots||
            !c.disasters->buildingSerial||!c.buildings||!c.buildingInputs||
            !c.terrainRandom||!c.terrainOwners||!c.cropBase||!c.activeSide||!c.buildingModels||!c.buildingModels->count(type)||
@@ -1396,6 +1403,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // HYPOTHESIS(player-building-animation-zero): the created footprint's
         // fresh draw-corner animation byte starts at zero.
         f.animationInputs=OriginalBuildingAnimationInputs{0,0,0,uint8_t(0),uint8_t(0),uint16_t(slot)};
+        if(type==125)f.animationInputs->stock=0;
         const auto components=bindOriginalBuildingComponents(f,"DATA/China_General.sg3",candidate->general);
         if(!components||components->size()!=(type==58?16u:type==54?9u:type==209?2u:1u)||components->front().binding.physicalId<201)return false;
         const auto& binding=components->front().binding;
@@ -1451,7 +1459,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // HYPOTHESIS(stoneworks-initial-output): the pending quarry in the
         // original Qin save one update after placement has output 20.
         if(type==36)i.output=20;
-        if(type==219)i.model=*academyInput; // 5AB8C0: selected paper or wood input.
+        if(type==219||type==125)i.model=*academyInput; // 5AB8C0/508090: selected paper or wood input.
         if(type==38)i.output=10; // 7C06FC+260 = 4F14E0
         // HYPOTHESIS(player-hemp-initial-state): new crop payload and the
         // two farm worker counts start empty; only the field produces resource 19.
@@ -1579,7 +1587,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         }
         if(type==36)link.quarryCartCount=0;
         link.outputResource=i.output;
-        if(type==219)link.traderFaction=i.model; // Combined mirrors common+16 from the figure link.
+        if(type==219||type==125)link.traderFaction=i.model; // Combined mirrors common+16 from the figure link.
         if(house){
             link.accepting=1;link.watchRisk=i.watchRisk;link.houseModel=initialHouseModel;
             link.houseGoods=std::array<int16_t,12>{};link.foodQuality=0;

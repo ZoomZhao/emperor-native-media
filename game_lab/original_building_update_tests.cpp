@@ -500,6 +500,9 @@ void authored(){
              "ironworks lifecycle promotes construction using its no-op virtual A0");
         need(originalBuildingEmploymentCategory(40)==1,"ironworks uses the original industry employment row");
         need(originalBuildingEmploymentCategory(125)==4&&originalBuildingEmploymentCategory(209)==4,"tax office and administrative city use government employment row");
+        auto office=iron;office.building.type=125;office.inputs.stock=0;office.inputs.primaryFigure=0;
+        need(originalBuildingHookStep(office,ironContext)==OriginalBuildingUpdateBlocker::None,"empty tax office does not dispatch");
+        office.inputs.stock=100;need(originalBuildingHookStep(office,ironContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20,"stocked tax office retains explicit unimplemented dispatch boundary");
         need(originalBuildingEmploymentCategory(233)==8&&originalBuildingEmploymentCategory(235)==8,
              "laborers' and masons' guilds share the original guild employment row");
         ironContext.poolRoadSelected=std::map<size_t,bool>{{iron.building.slot,true}};

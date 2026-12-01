@@ -714,7 +714,8 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
         s.inputs.operational=link.serviceCount;s.inputs.enabled=link.destinationEnabled;
         s.inputs.output=link.outputResource;s.inputs.available=link.roadAccess;s.inputs.network=link.category;
         if(link.type<2||link.type>=18)s.inputs.model=link.traderFaction;
-        if(s.building.animationInputs)s.building.animationInputs->workers=link.workers;
+        if(s.building.animationInputs){s.building.animationInputs->workers=link.workers;
+            if(link.type==125)s.building.animationInputs->stock=link.industryInput;}
         if(s.building.imageInputs){if(link.type>=2&&link.type<18){s.building.imageInputs->word20=link.residents;
                 if(link.laborDisabled)s.building.imageInputs->houseByte3c=*link.laborDisabled;}
             if(link.storage&&link.type!=193)s.building.imageInputs->compartments=link.storage;}
@@ -982,7 +983,7 @@ inline bool originalCombinedTreeRedraw(OriginalCombinedState& city,const Origina
 // their virtual predicates; their existing reservation state is retained.
 inline void originalCombinedRebuildKilnReservations(OriginalBuildingUpdateContext& c){
     if(!c.buildingLinks||!c.figures)return;
-    for(auto& entry:*c.buildingLinks)if((entry.second.type==43||entry.second.type==44||entry.second.type==47||entry.second.type==219)&&(entry.second.alive==1||entry.second.alive==3)){
+    for(auto& entry:*c.buildingLinks)if((entry.second.type==43||entry.second.type==44||entry.second.type==47||entry.second.type==125||entry.second.type==219)&&(entry.second.alive==1||entry.second.alive==3)){
         auto& kiln=entry.second;kiln.incomingFigures=0;kiln.incomingAmount=0;
         for(const auto& figure:*c.figures)if(figure.alive&&figure.amount&&figure.delivery==int(entry.first))
             kiln.incomingFigures=originalFigureWord(int(kiln.incomingFigures)+1);
@@ -1002,8 +1003,8 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
     const int16_t exporter=detail::i16(s.inputs.hookIndustry->data()+0x6a-4);
     if(!exporter&&percent){bool mismatch=false;c.storageSupplierMismatch[s.building.slot]=0;
         for(const auto& e:*c.buildingInputs){const auto& target=e.second;const auto& link=c.buildingLinks->at(e.first);
-            if((target.alive!=1&&target.alive!=3)||!target.workers||!target.enabled||(link.type!=43&&link.type!=44&&link.type!=47&&link.type!=219))continue;
-            for(const auto& bay:*b.storage){const unsigned raw=link.type==219?unsigned(target.model):link.type==47?12:link.type==44?14:18;if(raw>=29)continue;if(bay.resource!=raw||!bay.amount||c.goods->unavailable[raw])continue;
+            if((target.alive!=1&&target.alive!=3)||!target.workers||!target.enabled||(link.type!=43&&link.type!=44&&link.type!=47&&link.type!=125&&link.type!=219))continue;
+            for(const auto& bay:*b.storage){const unsigned raw=(link.type==125||link.type==219)?unsigned(target.model):link.type==47?12:link.type==44?14:18;if(raw>=29)continue;if(bay.resource!=raw||!bay.amount||c.goods->unavailable[raw])continue;
                 if(target.stock>300||(link.incomingFigures>0&&400-link.incomingFigures*100-target.stock<=0))continue;
                 if(link.category==b.category){
                     //19 and22 share constructor speech254 and identical common

@@ -39,6 +39,7 @@ struct OriginalStorageCompartment {uint32_t resource=0,amount=0,capacity=0;};
 struct OriginalBuildingAnimationInputs {
     int16_t workers=0,suppress=0;uint8_t laborDisabled=0;
     std::optional<uint8_t> phase,savedView;std::optional<uint16_t> owner;
+    std::optional<int16_t> stock=std::nullopt; // common+40, needed by Tax Office animation 508160.
 };
 struct OriginalBuildingImageInputs {
     uint32_t gridIndex=0,religiousCode=0;
@@ -525,6 +526,7 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
                 }
                 OriginalBuildingFootprint f;f.type=type;f.x=detail::u16(data.data()+at+8);f.y=detail::u16(data.data()+at+10);f.size=data[at+5];f.slot=slot;f.recordOffset=begin;
                 f.animationInputs=OriginalBuildingAnimationInputs{detail::i16(data.data()+at+62),detail::i16(data.data()+at+72),data[at+(version==5?98:97)],std::nullopt,std::nullopt,std::nullopt};
+                if(type==125&&version==5)f.animationInputs->stock=detail::i16(data.data()+at+58);
                 if(type==0xd1){ // 427FF3..428025 serializes runtime+80 at Common5+113.
                     const auto rotation=detail::u32(data.data()+at+113);
                     if(rotation>1){++result.unsupportedFootprintRecords;at+=common+*tail;++result.parsedRecords;continue;}

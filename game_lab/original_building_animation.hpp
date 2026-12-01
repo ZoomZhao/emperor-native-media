@@ -76,7 +76,10 @@ inline std::optional<bool> originalBuildingAnimationEnabled(const OriginalBuildi
         // +C8=0x427180(-1) is false; +1B0 still enforces workers.
         // Type 122 uses Industrial vtable 7B65E4: +C8=427180,
         // +1B0=428EB0 and +1C0=51E2D0; its model needs no workers.
-        case 0x1c:case 0x77:case 0x7a:case 0x7c:case 0x7f:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:break;
+        case 0x1c:case 0x77:case 0x7a:case 0x7c:case 0x7f:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:break;
+        // HYPOTHESIS(academy-animation-stock): stock is not yet bound to the animation input; 508160 also gates on stock.
+        case 0xdb:break;
+        case 0x7d:if(!a.stock)return std::nullopt;return *a.stock>0&&required>0&&int64_t(a.workers)*100/required>0; // 508160 gates labor percentage on stock.
         // HYPOTHESIS(lacquerware-maker-animation): type 44 shares the weaver worker gate.
         case 44:case 47:case 52:case 0xe9:break; // Weaver 5F2370 -> 5F0DF0(-1) is false; 418C63 checks workers.
         // Guild factory 50A2F0 constructs 235/236 with tables 7B52AC/7B5560.

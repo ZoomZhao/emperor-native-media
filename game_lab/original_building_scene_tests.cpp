@@ -259,6 +259,10 @@ void animationAuthored(const std::filesystem::path& temp){
     need(!originalBuildingAnimationEnabled(f,nullptr),"library takes employment explicitly");
     auto officer=f;officer.type=124;employment[124]=5;officer.animationInputs->laborDisabled=1;officer.animationInputs->workers=0;
     need(originalBuildingAnimationEnabled(officer,&employment)==true,"nonindustrial zero-required branch does not manufacture a percentage gate");
+    auto tax=f;tax.type=125;employment[125]=8;tax.animationInputs->stock=0;
+    need(originalBuildingAnimationEnabled(tax,&employment)==false,"tax office animation requires stock");
+    tax.animationInputs->stock=100;need(originalBuildingAnimationEnabled(tax,&employment)==true,"stocked tax office animates with positive worker percentage");
+    tax.animationInputs->stock.reset();need(!originalBuildingAnimationEnabled(tax,&employment).has_value(),"missing tax office stock refuses animation rather than guessing");
     auto garden=officer;garden.type=122;garden.animationInputs->workers=0;auto gardenLabor=employment;gardenLabor[122]=0;
     need(originalBuildingAnimationEnabled(garden,&gardenLabor)==true,"zero-worker garden animation uses the generic virtual gate");
     garden.animationInputs->suppress=1;need(originalBuildingAnimationEnabled(garden,&gardenLabor)==false,"garden animation still honors suppression");

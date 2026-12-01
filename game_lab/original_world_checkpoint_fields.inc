@@ -471,13 +471,14 @@ template<class V> void worldFields(V& v,OriginalBuildingImageInputs& x){v.record
     v.field(12,x.marketRandom);
     v.field(13,x.marketDraw);
 }
-template<class V> void worldFields(V& v,OriginalBuildingAnimationInputs& x){v.record(6);
+template<class V> void worldFields(V& v,OriginalBuildingAnimationInputs& x){const auto count=v.v2?v.evolvingRecord(6,7,x.stock?7:6):(v.record(6),6);
     v.field(1,x.workers);
     v.field(2,x.suppress);
     v.field(3,x.laborDisabled);
     v.field(4,x.phase);
     v.field(5,x.savedView);
     v.field(6,x.owner);
+    if(count>=7)v.field(7,x.stock);
 }
 template<class V> void worldFields(V& v,OriginalBuildingFootprint& x){v.record(11);
     v.field(1,x.type);
