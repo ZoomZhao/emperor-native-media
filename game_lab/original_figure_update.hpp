@@ -186,8 +186,9 @@ inline bool originalFigureUsesStallParent(uint16_t type){
 // 426C90 installs 7AB59C for the masons guild. These six entries match
 // the ironworks and none of their type-specific branches select 235.
 // The private garden constructor at 415280 installs 7AA5C0 with the same six entries.
+// HYPOTHESIS(lacquerware-maker-inspection): type 44 uses the ordinary industrial identity and no-house service virtuals.
 inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
-    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
+    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
     case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc4:case 0xef:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xe7:case 0xe9:case 235:return true;
     default:return false;}
@@ -780,7 +781,7 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // 2/4C001000, agree on both the 520DE0 flood and 5221C0
                 // next-cell decision. Keep the representative 2 until a live
                 // trace verifies the raw classes and monument callback state.
-                switch(type){case 12:case 13:case 35:case 38:case 43:case 47:case 52:
+                switch(type){case 12:case 13:case 35:case 38:case 43:case 44:case 47:case 52:
                     case 59:case 62:case 65:case 66:case 67:case 68:case 69:case 82:case 122:
                     case 192:case 194:case 207:case 208:case 211:case 212:case 214:case 215:
                         category=2;result[cell]=category;continue;default:break;}
@@ -1560,7 +1561,7 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
             for(int x=std::max(0,int(b.x)-radius);x<=std::min(int(*context.activeSide)-1,int(b.x)+b.size-1+radius);++x){
                 const size_t cell=*context.cropBase+size_t(y)*228+size_t(x);if(cell>=51984)return std::nullopt;
                 const auto owner=context.buildingOwners[cell];if(owner){const auto found=context.buildings->find(owner);if(found==context.buildings->end())return std::nullopt;
-                    switch(found->second.type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 47:case 53:case 54:case 58:
+                    switch(found->second.type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 44:case 47:case 53:case 54:case 58:
                     case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 127:case 28:case 192:case 193:case 194:case 196:case 239:
                     case 207:case 208:case 211:case 212:case 214:case 215:case 231:break;
                     default:
@@ -1804,8 +1805,8 @@ inline std::optional<size_t> originalFigureGoodsSupplier(OriginalFigure& f,Origi
                 if(b.type>=0x21&&b.type<=0x2f&&b.alive==1&&b.destinationEnabled){
                     // The quarry (7B75E0) and logging shed (7C06FC) both
                     // bind input-resource virtuals +264 and +268 to 4FA3F0 (zero).
-                    if(b.type!=0x21&&b.type!=0x23&&b.type!=0x24&&b.type!=0x26&&b.type!=0x28&&b.type!=0x2b&&b.type!=0x2f)return std::nullopt;
-                    if((b.type==0x2b&&resource==18)||(b.type==0x2f&&resource==12)){
+                    if(b.type!=0x21&&b.type!=0x23&&b.type!=0x24&&b.type!=0x26&&b.type!=0x28&&b.type!=0x2b&&b.type!=0x2c&&b.type!=0x2f)return std::nullopt;
+                    if((b.type==0x2b&&resource==18)||(b.type==0x2c&&resource==14)||(b.type==0x2f&&resource==12)){
                         const auto required=context.buildingEmployment.find(b.type);if(required==context.buildingEmployment.end()||!context.crops)return std::nullopt;
                         if(b.outputResource>=context.crops->unavailable.size())return std::nullopt;
                         //5F2060 main resource18,capacity400,reserve100 for each incoming figure.
@@ -2106,16 +2107,16 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(owner==local.buildings->end()||owner->second.alive!=1||owner->second.type!=54||owner->second.secondaryFigures[0]!=int(f.slot))return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>2){const auto selected=originalFigureGoodsSupplier(f,local);if(!selected)return out;
-            if(*selected){if(local.buildings->at(*selected).type!=43&&local.buildings->at(*selected).type!=47)return out;f.action=7;f.stationary=0;}
+            if(*selected){if(local.buildings->at(*selected).type!=43&&local.buildings->at(*selected).type!=44&&local.buildings->at(*selected).type!=47)return out;f.action=7;f.stationary=0;}
             else{f.action=9;f.delivery=f.owner;f.destinationX=f.homeX;f.destinationY=f.homeY;f.stationary=f.x==f.homeX&&f.y==f.homeY;}
             f.counter=0;}
     }else if(f.type==22&&f.action==8){ //4D1615..1704: wait5, virtual154 delivery, then debit the reservation.
         out.status=OriginalFigureUpdateStatus::GoodsArrival;if(!local.buildings)return out;
         const auto destination=local.buildings->find(size_t(f.delivery));
-        if(destination==local.buildings->end()||(destination->second.type!=43&&destination->second.type!=47))return out;
+        if(destination==local.buildings->end()||(destination->second.type!=43&&destination->second.type!=44&&destination->second.type!=47))return out;
         f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>4){auto& b=destination->second;
-            if(f.subtype!=(b.type==47?12:18)||f.amount<0||b.industryInput<0||b.industryInput>400)return out;
+            if(f.subtype!=(b.type==47?12:b.type==44?14:18)||f.amount<0||b.industryInput<0||b.industryInput>400)return out;
             const int accepted=(b.alive==1||b.alive==3)?std::min<int>(f.amount,400-b.industryInput):0;
             if(accepted)b.industryInput=originalFigureWord((int(b.industryInput)+accepted)/100*100);
             b.incomingFigures=originalFigureWord(int(b.incomingFigures)-1);
@@ -2204,10 +2205,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     }else if(f.type==19&&f.action==12){ //4CC493..515:industrial delivery waits through counter5;zero cargo removes before image write.
         if(!f.amount){f.alive=2;originalFigurePublishWrites(out,f,*context,local);return out;}
         out.status=OriginalFigureUpdateStatus::GoodsArrival;if(!local.buildings)return out;
-        auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end()||(destination->second.type!=0x2b&&destination->second.type!=0x2f))return out;
+        auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end()||(destination->second.type!=0x2b&&destination->second.type!=0x2c&&destination->second.type!=0x2f))return out;
         auto& b=destination->second;f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>5){ //5F2140 main resource18/capacity400;508190 rounds stock after accepted addition.
-            if(f.subtype!=(b.type==47?12:18)||f.amount<0||b.industryInput<0||b.industryInput>400)return out;
+            if(f.subtype!=(b.type==47?12:b.type==44?14:18)||f.amount<0||b.industryInput<0||b.industryInput>400)return out;
             const int accepted=(b.alive==1||b.alive==3)?std::min<int>(f.amount,400-b.industryInput):0;
             if(accepted){b.industryInput=originalFigureWord((int(b.industryInput)+accepted)/100*100);}
             b.incomingFigures=originalFigureWord(std::max<int>(1,b.incomingFigures)-1); //4E2AB7..AE0.

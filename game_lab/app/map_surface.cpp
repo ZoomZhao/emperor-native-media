@@ -992,6 +992,7 @@ bool AppMapSurface::placeLoggingShed(uint16_t x,uint16_t y){return placePlayerBu
 bool AppMapSurface::placeCarpentersGuild(uint16_t x,uint16_t y){return placePlayerBuilding(52,x,y);}
 bool AppMapSurface::placeIronworks(uint16_t x,uint16_t y){return placePlayerBuilding(40,x,y);}
 bool AppMapSurface::placeKiln(uint16_t x,uint16_t y){return placePlayerBuilding(43,x,y);}
+bool AppMapSurface::placeLacquerwareMaker(uint16_t x,uint16_t y){return placePlayerBuilding(44,x,y);}
 bool AppMapSurface::placeWeaver(uint16_t x,uint16_t y){return placePlayerBuilding(47,x,y);}
 bool AppMapSurface::placeClayPit(uint16_t x,uint16_t y){return placePlayerBuilding(35,x,y);}
 bool AppMapSurface::placePotteryStall(uint16_t x,uint16_t y){return convertPlayerStall(65,x,y);}
@@ -1100,7 +1101,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         const bool silkFarm=type==239,silkField=type==28;
         const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||foodField||silkField;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=47&&type!=52&&type!=53&&type!=54&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=196&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=233&&type!=235)return false;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=196&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=233&&type!=235)return false;
         const unsigned side=cropField?1:(type==53||type==122)?5:(type==233||type==11)?4:(type==40||type==54||type==212||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1262,6 +1263,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(type==43)i.output=25;
         // HYPOTHESIS(player-weaver-initial-state): fresh Weaver has no stock; 7BF410 consumes raw silk12 and outputs silk24.
         if(type==47)i.output=24;
+        // HYPOTHESIS(player-lacquerware-maker): type 44 starts empty, consumes lacquer 14 and produces ware 22.
+        if(type==44)i.output=22;
         // HYPOTHESIS(player-clay-initial-state): fresh Clay produces resource
         // 18 without input stock, as in the saved Clay records.
         if(type==35)i.output=18;
@@ -1328,11 +1331,11 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
             c.goods=city.figures.goods;
         }
         std::optional<OriginalBuildingProductionInputs> production;
-        if(type==35||type==36||type==38||type==40||type==43||type==47){
+        if(type==35||type==36||type==38||type==40||type==43||type==44||type==47){
             production.emplace();
             production->enabled=1;
             production->industry=*i.hookIndustry;
-            if(type==43||type==47)production->primaryResource=type==47?12:18;
+            if(type==43||type==44||type==47)production->primaryResource=type==47?12:type==44?14:18;
         }
         OriginalBuildingUpdateContext local(OriginalBuildingUpdateScope::AdmittedTicks,true);
         local.phase=city.phase;local.month=c.month;local.monthPart=c.monthPart;local.cycle=c.cycle;
@@ -1345,10 +1348,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // 5F1440 uses the active Festival4 mode and deity also decoded
         // for the city's harvest service. 48E680 selects deity 0 for
         // logging sheds and deity 2 for clay pits, stoneworks and pottery kilns.
-        if(type==35||type==36||type==38||type==43||type==47){
+        if(type==35||type==36||type==38||type==43||type==44||type==47){
             if(!c.harvestFestivalDeity)return false;
             // HYPOTHESIS(player-weaver-festival): no festival boost until 48E680 is traced.
-            local.festivalProductionBoost=type==47?false:*c.harvestFestivalDeity==(type==38?0:2);
+            local.festivalProductionBoost=(type==44||type==47)?false:*c.harvestFestivalDeity==(type==38?0:2);
         }
         if(c.unavailableResources)local.unavailable=c.unavailableResources->at(i.output);
         if(production&&!c.productionInputs)return false;

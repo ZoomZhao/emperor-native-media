@@ -2451,6 +2451,12 @@ void combinedAuthored(){
         need(originalCombinedWarehouseHook(weaverWarehouse,*raw)==OriginalBuildingUpdateBlocker::None&&
              raw->figures->at(7).type==22&&raw->figures->at(7).subtype==12&&raw->figures->at(7).amount==100&&
              raw->goods->warehouse[12]==0,"warehouse dispatches a raw silk cart to the weaver without creating stock");}
+    {auto raw=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto makerWarehouse=warehouse;
+        raw->buildingLinks->at(5).type=44;raw->buildingLinks->at(4).storage->front().resource=14;
+        raw->goods->warehouse[14]=100;raw->goods->warehouse[18]=0;
+        need(originalCombinedWarehouseHook(makerWarehouse,*raw)==OriginalBuildingUpdateBlocker::None&&
+             raw->figures->at(7).type==22&&raw->figures->at(7).subtype==14&&raw->figures->at(7).amount==100&&
+             raw->goods->warehouse[14]==0,"warehouse dispatches raw lacquer without creating stock");}
     auto noSlots=stocked;noSlots.freeFigureSlots.clear();auto noSlotsWarehouse=warehouse;
     need(originalCombinedWarehouseHook(noSlotsWarehouse,noSlots)==OriginalBuildingUpdateBlocker::None&&
         noSlots.buildingLinks->at(4).storage->front().amount==100&&noSlots.goods->warehouse[18]==100&&
@@ -5715,7 +5721,7 @@ void authored(){
                 auto occupied=originalCanalMode19Classes(mode19);
                 need(occupied&&occupied->at(base)==4,"stoneworks and warehouse take the class 4 branch");
             }
-            for(auto type:{12,13,35,38,43,47,52,59,62,65,66,67,69,82,122,192,194,207,208,211,212,214}){
+            for(auto type:{12,13,35,38,43,44,47,52,59,62,65,66,67,68,69,82,122,192,194,207,208,211,212,214,215}){
                 mode19.buildings->at(7).type=uint16_t(type);
                 const auto playerCity=originalCanalMode19Classes(mode19);
                 need(playerCity&&(playerCity->at(base)&0x4c001cceU)!=0,

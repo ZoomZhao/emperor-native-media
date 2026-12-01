@@ -419,7 +419,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 //Individually cited+D0=426D80;415700 walls and7E reject.
                 if(type==126||type==231||type==89||type==90||type==91||type==104||type==105||type==106||type==232)continue;
                 switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
-                case 33:case 35:case 36:case 38:case 40:case 43:case 47:case 52:case 53:case 54:case 58:
+                case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:
                 case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 127:case 28:case 192:case 193:case 194:case 196:case 239:
                 // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
                 // 426DBB with the relative offset unchanged.
@@ -471,7 +471,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                         return std::abs(a%228-b%228)+std::abs(a/228-b/228);};
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
             }else switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
-                case 33:case 35:case 36:case 38:case 40:case 43:case 47:case 52:case 53:case 54:case 58:
+                case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:
             case 62:case 65:case 66:case 67:case 68:case 69:case 72:case 124:case 126:case 127:case 28:case 192:case 193:case 194:case 196:case 239:
             case 94:case 207:case 208:case 211:case 212:case 214:case 215:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
@@ -1625,7 +1625,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         }
         return OriginalBuildingUpdateBlocker::None;
     }
-    if(type==35||type==43||type==47){ //5F1280,+29C=5F14A0
+    if(type==35||type==43||type==44||type==47){ //5F1280,+29C=5F14A0
         if(i.operational<=0)i.roadFailure=2;
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
         if(!c.poolRoadSelected->at(s.building.slot))return OriginalBuildingUpdateBlocker::None;
@@ -2231,7 +2231,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingTotalsStep(OriginalBuilding
         if(type==71){++totals.staffed[type];} //+1B4=4F1540 returns100.
         else {const auto model=c.employmentModel->find(type);if(model==c.employmentModel->end())return OriginalBuildingUpdateBlocker::MissingContext;
             if(!i.laborDisabled&&model->second>0&&int(i.workers)*100/model->second>0)++totals.staffed[type];}
-        if(type==33||type==35||type==43||type==47||type==28||type==194||type==196){
+        if(type==33||type==35||type==43||type==44||type==47||type==28||type==194||type==196){
             const unsigned resource=type==28?12:type==194?19:type==196?1:i.output;if(resource>=36)return OriginalBuildingUpdateBlocker::InvalidState;
             ++totals.producers[resource];if(i.workers>0)++totals.staffedProducers[resource];}
         if(type==71||type==211||type==212){if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;unsigned active=0;
@@ -2459,7 +2459,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
     // 235 reaches 428C40 through the same generic 0x7AB59C table as the types
     // below: +0xB8 is 0x413A00 (false), so the 428DE6 removal arm is skipped
     // and +0xA0 is 0x4E1C20 (ret). Lifecycle is a verified no-op.
-    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=65&&type!=66&&type!=67&&type!=68&&type!=69&&type!=71&&type!=122&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=196&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=231&&type!=235)
+    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=65&&type!=66&&type!=67&&type!=68&&type!=69&&type!=71&&type!=122&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=196&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=231&&type!=235)
         return OriginalBuildingUpdateBlocker::UnclosedPhase;
     ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
 }
@@ -3847,7 +3847,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 122:case 126:case 231:return -1;
     case 28:case 33:case 192:case 193:case 194:case 196:case 239:return 0;
-    case 35:case 36:case 38:case 40:case 43:case 47:return 1;case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 68:case 69:case 71:return 2;
+    case 35:case 36:case 38:case 40:case 43:case 44:case 47:return 1;case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 68:case 69:case 71:return 2;
     case 72:case 124:case 127:case 207:case 208:return 3;case 94:case 211:case 212:return 5;case 214:case 215:return 6;case 52:case 82:case 83:case 233:case 235:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){
@@ -3908,7 +3908,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingAvailabilityStep(OriginalBu
         }
         // Canal secondary parts and 5E markers reach +1A4=4273F0 and +1A0=427420.
         if((!originalBuildingEmploymentCategory(b.type,c)&&!(b.type==161&&c.disasters))||!b.imageInputs||b.imageInputs->gridIndex>=c.terrain->size())return OriginalBuildingUpdateBlocker::Availability;
-        bool inputIndustry=false;if(b.type==33||b.type==35||b.type==43||b.type==47){if(!c.productionInputs)return OriginalBuildingUpdateBlocker::Availability;
+        bool inputIndustry=false;if(b.type==33||b.type==35||b.type==43||b.type==44||b.type==47){if(!c.productionInputs)return OriginalBuildingUpdateBlocker::Availability;
             const auto p=c.productionInputs->find(e.first);if(p==c.productionInputs->end())return OriginalBuildingUpdateBlocker::Availability;
             inputIndustry=p->second.primaryResource!=0||p->second.secondaryResource!=0;} //5F1510 tests input-resource virtuals, not stored quantities.
         if(inputIndustry){if(!c.poolRoadSelected)return OriginalBuildingUpdateBlocker::Availability;
@@ -4326,7 +4326,7 @@ inline std::optional<int16_t> originalBuildingSavedUnavailable(const std::vector
 //not date-qualified48ED00;608620 reads+50,48E680 deity2 accepts35/43.
 inline std::optional<bool> originalBuildingSavedProductionBoost(const std::vector<uint8_t>& data,uint16_t type,size_t* end=nullptr){
     if(type==33)return false; //48E680 has no Hunter entry in any deity row.
-    if((type!=35&&type!=36&&type!=38&&type!=43&&type!=47)||data.size()<3355||data.size()>8u*1024u*1024u)return std::nullopt;
+    if((type!=35&&type!=36&&type!=38&&type!=43&&type!=44&&type!=47)||data.size()<3355||data.size()>8u*1024u*1024u)return std::nullopt;
     size_t at=3355;std::vector<std::string> cache(1);
     const auto take=[&](size_t n){if(at>data.size()||n>data.size()-at)return false;at+=n;return true;};
     const auto version=[&](unsigned v){return take(2)&&detail::u16(data.data()+at-2)==v;};
@@ -4350,7 +4350,7 @@ inline std::optional<bool> originalBuildingSavedProductionBoost(const std::vecto
     const size_t festival=at;if(!version(4)||!version(1)||!take(16+32+8+1+1+4+1+4+4+4+4))return std::nullopt;
     // HYPOTHESIS(player-weaver-festival): preserve the no-boost assumption
     // for type 47 until the original 48E680 table is traced.
-    if(end)*end=at;return type!=47&&data[festival+66]&&detail::u32(data.data()+festival+67)==3&&detail::u32(data.data()+festival+71)==(type==38?0u:2u);
+    if(end)*end=at;return type!=44&&type!=47&&data[festival+66]&&detail::u32(data.data()+festival+67)==3&&detail::u32(data.data()+festival+71)==(type==38?0u:2u);
 }
 //48E110 calls608620 then checks saved+54==3,+58==4. Reuse the
 //bounded goal/Flood1/Festival4 framing above;the deity differs from5F1440.
@@ -4460,7 +4460,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     if(type==40)return OriginalBuildingUpdateBlocker::None;
     if(type!=28&&type!=194&&type!=196){
         // Stoneworks 7B75E0 shares the production gates and caps progress at 160 (+204).
-        if(type!=33&&type!=35&&type!=36&&type!=38&&type!=43&&type!=47)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
+        if(type!=33&&type!=35&&type!=36&&type!=38&&type!=43&&type!=44&&type!=47)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
         if(!s.production)return OriginalBuildingUpdateBlocker::MissingContext;
         auto& p=*s.production;
         //+198=416AE0 ->+F8=416A90; +78=4289F0. These precede

@@ -135,6 +135,7 @@ public:
     std::optional<AppIronworksInspection> inspectIronworks(int x,int y);
     bool placeIronworks(uint16_t x,uint16_t y);
     bool placeKiln(uint16_t x,uint16_t y);
+    bool placeLacquerwareMaker(uint16_t x,uint16_t y);
     bool placeWeaver(uint16_t x,uint16_t y);
     bool placeClayPit(uint16_t x,uint16_t y);
     bool placePotteryStall(uint16_t x,uint16_t y);

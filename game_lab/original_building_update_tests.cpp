@@ -1859,6 +1859,14 @@ void authored(){
         need(result.state&&result.state->production->primaryStock==0&&result.context->createdFigureRecords.size()==1&&
              result.context->createdFigureRecords[0].subtype==24&&result.context->createdFigureRecords[0].amount==100&&
              result.context->createdFigureRecords[0].action==6,"Weaver consumes raw silk and dispatches a silk cart at progress160");}
+    {auto maker=cart;maker.building.type=44;maker.inputs.output=22;maker.inputs.upgrade=0;
+        maker.production->primaryResource=14;maker.production->primaryStock=100;maker.production->secondaryResource=0;
+        maker.production->secondaryStock=0;maker.production->industry[0]=160;maker.production->industry[1]=0;
+        auto contextCopy=std::make_unique<OriginalBuildingUpdateContext>(cartContext);contextCopy->buildings->at(7)=maker.building;contextCopy->buildingInputs->at(7)=maker.inputs;
+        const auto result=originalBuildingStateAfterUpdates(maker,*contextCopy,1);
+        need(result.state&&result.state->production->primaryStock==0&&result.context->createdFigureRecords.size()==1&&
+             result.context->createdFigureRecords[0].subtype==22&&result.context->createdFigureRecords[0].amount==100,
+             "lacquerware maker consumes input and dispatches its output cart");}
     auto heap_exhaustedCart=std::make_unique<OriginalBuildingUpdateContext>(cartContext); auto& exhaustedCart=*heap_exhaustedCart;exhaustedCart.freeFigureSlots.clear();exhaustedCart.figureSpeechCounts.reset();const auto lostShipment=originalBuildingStateAfterUpdates(cart,exhaustedCart,1);
     need(lostShipment.state&&lostShipment.state->production->primaryStock==50&&lostShipment.context->createdFigureRecords.empty()&&lostShipment.context->dispatchedProduction[11]==0,"exhausted cart allocator still consumes industry inputs without publishing shipment totals or unused speech");
     auto clay=cart;clay.building.type=35;clay.inputs.upgrade=0;clay.inputs.output=18;clay.production->industry[0]=160;clay.production->industry[1]=0;
