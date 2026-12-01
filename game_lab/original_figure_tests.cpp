@@ -2024,6 +2024,12 @@ void combinedAuthored(){
             auto ironCart=empty;ironCart.subtype=15;ironReturned.figures[7]=ironCart;
             need(originalFigureRemoveArrivedWorker(ironCart,ironReturned)&&!ironCart.alive&&ironReturned.buildings->at(8).primaryFigure==0,
                  "a returned empty iron cart releases the smelter for its next shipment");
+            auto timberReturned=returned;auto& shed=timberReturned.buildings->at(8);
+            shed.type=38;shed.primaryFigure=7;shed.delegatedCount=1;
+            auto timberCart=empty;timberCart.subtype=10;timberReturned.figures[7]=timberCart;
+            need(originalFigureRemoveArrivedWorker(timberCart,timberReturned)&&!timberCart.alive&&
+                 timberReturned.buildings->at(8).primaryFigure==0&&timberReturned.buildings->at(8).delegatedCount==1,
+                 "returned timber cart releases its primary link while the logging worker stays dispatched");
             need(originalFigureRemoveArrivedWorker(empty,returned)&&!empty.alive&&*returned.buildings->at(8).quarryCartCount==0,
                  "empty stone exporter releases the quarry cart count after warehouse delivery");}
         {auto ordered=quarryCarts;ordered.figures.clear();ordered.cellHeads.assign(51984,0);
@@ -3232,6 +3238,10 @@ void authored(){
             need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).state.has_value() &&
                  quarry.buildings->at(7).serviceCount==300,
                  "a loaded quarry cart applies the ordinary owner service cap on a route segment");
+            auto woodRoad=quarry;woodRoad.buildings->at(7).type=38;woodRoad.buildings->at(7).serviceCount=301;
+            auto timber=outbound;timber.subtype=10;
+            need(originalFigureFollowRoute(timber,6,0xc0,&woodRoad).state.has_value()&&woodRoad.buildings->at(7).serviceCount==300,
+                 "timber cart caps its logging shed service count before advancing");
             quarry.buildings->at(7).type=41;
             need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).status==OriginalFigureUpdateStatus::SegmentService,
                  "an unknown industrial owner cannot use the quarry cart service chain");

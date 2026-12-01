@@ -1120,7 +1120,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                 // +28=429DF0 and +2C=42A210, the ordinary service pair.
                 if(owner==context->buildings->end()||(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&owner->second.type!=0x35&&
                     owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)&&
-                    !(f.type==82&&owner->second.type==0xeb)&&!(f.type==41&&owner->second.type==38)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))&&
+                    !(f.type==82&&owner->second.type==0xeb)&&!((f.type==41||(f.type==19&&f.subtype==10))&&owner->second.type==38)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))&&
                     // 7B65E4+28/+2C=429DF0/42A210: a cart whose
                     // owner slot became an alive-3 ruin still invokes the
                     // zero-return callback and applies the same signed cap.
@@ -4897,8 +4897,8 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             if(f.amount||owner==context.buildings->end())return false;
             const auto type=owner->second.type;
             const bool farm=type==0xc0||type==0xc1;
-            const bool smelter=type==40&&delivered&&f.subtype==15;
-            if(f.type==22?type!=54:(!farm&&!smelter&&!canalReturn&&type!=0x21&&type!=0x23&&type!=0x2b))return false;
+            const bool returnedExport=delivered&&((type==40&&f.subtype==15)||(type==38&&f.subtype==10));
+            if(f.type==22?type!=54:(!farm&&!returnedExport&&!canalReturn&&type!=0x21&&type!=0x23&&type!=0x2b))return false;
             if(f.type==19&&!farm&&!canalReturn&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
             else if((f.type==22||farm||canalReturn)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
