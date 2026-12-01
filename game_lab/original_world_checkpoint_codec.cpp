@@ -14,6 +14,8 @@ template<class T>struct Vector:std::false_type{};template<class T,class A>struct
 template<class T>struct Map:std::false_type{};template<class K,class V,class C,class A>struct Map<std::map<K,V,C,A>>:std::true_type{using key=K;using element=V;};
 template<class T>struct Set:std::false_type{};template<class V,class C,class A>struct Set<std::set<V,C,A>>:std::true_type{using element=V;};
 template<class T>struct Array:std::false_type{};template<class T,size_t N>struct Array<std::array<T,N>>:std::true_type{};
+using TradePartners = OriginalBuildingUpdateContext::Trade::Partners;
+template<>struct Array<TradePartners>:std::true_type{};
 template<class T>struct Pair:std::false_type{};template<class A,class B>struct Pair<std::pair<A,B>>:std::true_type{};
 template<class T>T fresh(){return T{};}
 template<>inline OriginalBuildingUpdateContext fresh(){return {OriginalBuildingUpdateScope::AdmittedTicks,true};}
@@ -49,7 +51,9 @@ struct Writer {
   else if constexpr(Optional<T>::value){raw(bool(x),1);if(x)value(*x);}
   else if constexpr(Vector<T>::value){if(x.size()>500000)throw Failure("world_checkpoint_vector");raw(x.size(),4);for(const auto& item:x){if constexpr(std::is_same_v<typename Vector<T>::element,bool>)value(bool(item));else value(item);}}
   else if constexpr(Map<T>::value||Set<T>::value){if(x.size()>4000)throw Failure("world_checkpoint_map");raw(x.size(),4);for(const auto& item:x){if constexpr(Map<T>::value){value(item.first);value(item.second);}else value(item);}}
-  else if constexpr(Array<T>::value){for(const auto& item:x)value(item);}
+  else if constexpr(Array<T>::value){
+    if constexpr(std::is_same_v<T,TradePartners>)if(x.size()!=22)throw Failure("world_checkpoint_trade_partners");
+    for(const auto& item:x)value(item);}
   else if constexpr(Pair<T>::value){value(x.first);value(x.second);}
   else {auto& mutableView=const_cast<T&>(x);worldFields(*this,mutableView);if(v2)worldExtra(*this,mutableView);}
   --depth;
@@ -75,7 +79,9 @@ struct Reader {
   else if constexpr(Vector<T>::value){const auto n=raw(4);if(n>500000||n>limit-pos)throw Failure("world_checkpoint_vector");charge(size_t(n),sizeof(typename Vector<T>::element));x.clear();x.reserve(size_t(n));for(size_t i=0;i<n;++i){auto v=fresh<typename Vector<T>::element>();value(v);x.push_back(std::move(v));}}
   else if constexpr(Map<T>::value){const auto n=raw(4);if(n>4000||n>(limit-pos)/2)throw Failure("world_checkpoint_map");charge(size_t(n),sizeof(typename T::value_type)+64);x.clear();std::optional<typename Map<T>::key> previous;for(size_t i=0;i<n;++i){auto key=fresh<typename Map<T>::key>();auto v=fresh<typename Map<T>::element>();value(key);value(v);if(previous&&!(*previous<key))throw Failure("world_checkpoint_map_order");previous=key;x.emplace(std::move(key),std::move(v));}}
   else if constexpr(Set<T>::value){const auto n=raw(4);if(n>4000||n>limit-pos)throw Failure("world_checkpoint_set");charge(size_t(n),sizeof(typename Set<T>::element)+64);x.clear();std::optional<typename Set<T>::element> previous;for(size_t i=0;i<n;++i){auto v=fresh<typename Set<T>::element>();value(v);if(previous&&!(*previous<v))throw Failure("world_checkpoint_set_order");previous=v;x.insert(v);}}
-  else if constexpr(Array<T>::value){for(auto& item:x)value(item);}
+  else if constexpr(Array<T>::value){
+    if constexpr(std::is_same_v<T,TradePartners>)charge(x.size(),sizeof(OriginalBuildingUpdateContext::Trade::Partner));
+    for(auto& item:x)value(item);}
   else if constexpr(Pair<T>::value){value(x.first);value(x.second);}
   else {worldFields(*this,x);if(v2)worldExtra(*this,x);}
   --depth;

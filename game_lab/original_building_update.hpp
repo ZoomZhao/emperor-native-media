@@ -778,7 +778,20 @@ struct OriginalBuildingUpdateContext {
             std::array<Relation,22> relations{}; //child5+5D/+64/+68/+6C/+70/+74/+78
             uint8_t state=0,fortified=0;
         };
-        std::array<Partner,22> partners{};
+        // Grid15 always contains 22 partners. Keep the 22 by 22 relationship
+        // table off the stack when building contexts are copied for an update.
+        class Partners : private std::vector<Partner> {
+            using Storage = std::vector<Partner>;
+        public:
+            Partners() : Storage(22) {}
+            using Storage::operator[];
+            using Storage::at;
+            using Storage::begin;
+            using Storage::end;
+            using Storage::data;
+            using Storage::size;
+        };
+        Partners partners;
         std::array<int16_t,4> counters{}; //Population7 59498E..5949BE.
         //5DC500 returns process service1E4FBD8; its timer words+8/+C
         //have no SAV reader. Required only when a saved timer expires.
