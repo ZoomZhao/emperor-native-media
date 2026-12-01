@@ -39,6 +39,31 @@ void restorePlayerMarketLimits(OriginalCombinedState& city,const OriginalBuildin
     city.buildingContext->goods=city.figures.goods;
     city.buildingContext->buildingLinks=city.figures.buildings;
 }
+// Earlier player placements kept dry ground mask 0x10 on paved cells.
+// Replace that exact old mask only at cells still owned by the built market.
+void restorePlayerMarketMovement(OriginalCombinedState& city,OriginalFigureUpdateContext& initial,
+        const OriginalBuildingProfile& original,const std::vector<OriginalBuildingFootprint>& footprints){
+    if(!city.buildingContext||!city.buildingContext->movement)return;
+    auto& figures=city.figures;
+    if(figures.buildingOwners.size()!=51984||figures.terrain.size()!=51984)return;
+    for(const auto& market:footprints){
+        if(market.type!=59||market.slot>=original.slotTypes.size()||original.slotTypes[market.slot]||
+           !market.imageInputs||!market.imageInputs->marketOrientation||*market.imageInputs->marketOrientation>1)continue;
+        const bool rotated=*market.imageInputs->marketOrientation!=0;
+        for(unsigned y=0;y<(rotated?4u:7u);++y)for(unsigned x=0;x<(rotated?7u:4u);++x){
+            const size_t at=size_t(market.imageInputs->gridIndex)+228*y+x;
+            if(at>=51984||figures.buildingOwners[at]!=market.slot||figures.terrain[at]!=0x88)continue;
+            const uint16_t mask=originalCommonMarketAisle(rotated,int(x),int(y))?4:2;
+            auto repair=[&](auto& cells){if(cells.size()==51984&&cells[at]==0x10)cells[at]=mask;};
+            repair(city.buildingContext->movement->cells);
+            for(auto* f:{&figures,&initial}){
+                if(f->buildingOwners.size()!=51984||f->terrain.size()!=51984||f->buildingOwners[at]!=market.slot||f->terrain[at]!=0x88)continue;
+                if(f->passability)repair(f->passability->cells);
+                repair(f->movementMasks);
+            }
+        }
+    }
+}
 void bindSentimentTaxTable(const ResourceRoot& root,OriginalCombinedState& city){
     std::vector<uint8_t> bytes;
     if(city.buildingContext&&detail::readFile(root.resolve("Model/EmperorTaxSentimentModel.txt"),100000,bytes))
@@ -624,6 +649,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
            (p->combined.palaceWork&&!candidate.loadPalaceArchive())){error="palace_foundation_asset_inputs";return false;}
         if(a.construction){
             if(a.opening)restorePlayerMarketLimits(p->combined,p->buildings);
+            restorePlayerMarketMovement(p->combined,p->initial,p->buildings,a.construction->footprints);
             const auto& built=*a.construction;p->playerConstruction=true;p->seed=built.seed;
             p->buildings.footprints=built.footprints;p->buildings.slotTypes=built.slotTypes;
             p->buildings.liveTypeCounts=built.liveTypeCounts;p->buildings.liveSizedRecords=built.liveSizedRecords;
@@ -1498,7 +1524,9 @@ bool AppMapSurface::placeMarket(uint16_t x,uint16_t y){
         candidate->seed.liveRecords+=5;scene.liveRecords+=5;
         for(unsigned dy=0;dy<7;++dy)for(unsigned dx=0;dx<4;++dx){const size_t at=origin+dy*228+dx;const auto owner=c.terrainOwners->at(at);
             c.irrigation->owners[at]=owner;c.irrigation->image[at]=c.resourceGrowth->surface.image[at];c.irrigation->subTile[at]=c.resourceGrowth->surface.subTile[at];
-            if(owner!=parent)c.movement->cells[at]=2;
+            // 5AD6F6 uses the market pass-through virtual for non-road
+            // pavement. An existing road keeps mask 4 on any paved row.
+            c.movement->cells[at]=(c.terrain->at(at)&0x40)||originalCommonMarketAisle(false,dx,dy)?4:2;
             city.rebuiltMovementTerrain->at(at)=city.figures.terrain[at]=c.terrain->at(at);city.figures.buildingOwners[at]=owner;
             for(auto* surface:{&candidate->seed.surface,&scene.surface}){surface->terrain[at]=c.terrain->at(at);surface->image[at]=c.resourceGrowth->surface.image[at];
                 surface->draw[at]=c.resourceGrowth->surface.draw[at];surface->subTile[at]=c.resourceGrowth->surface.subTile[at];}

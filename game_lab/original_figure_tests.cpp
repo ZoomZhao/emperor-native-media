@@ -5750,6 +5750,17 @@ void authored(){
         }
         routeContext.buildings->at(7).type=0x3b;
         need(!originalFigureValidateNextDirection(routed,routeContext),"market virtual pass-through needs its cited specialized predicate");
+        {auto market=routeContext;market.buildings->at(7).cell=base;
+            for(bool rotated:{false,true}){
+                market.buildingOwners[base+2]=rotated?7:8;market.buildingOwners[base+456]=rotated?8:7;
+                for(int offset:{2,3,4}){
+                    const size_t next=base+(rotated?offset:offset*228)+ (rotated?228:1);
+                    market.terrain[next]=0x88;market.movementMasks[next]=0x10;market.buildingOwners[next]=7;
+                    auto inspector=routed;inspector.type=39;inspector.movementMode=0;inspector.direction=2;inspector.cell=uint32_t(next-1);
+                    need(originalFigureValidateNextDirection(inspector,market)&&inspector.direction==(offset==3?2:9),
+                         "fire response crosses only the center aisle of either common market orientation");
+                }
+            }}
         routeContext.buildings->at(7).type=0xc1;
         need(originalFigureValidateNextDirection(routed,routeContext)&&routed.direction==9,
             "ordinary building with false pass-through rejects movement after its owner lookup");

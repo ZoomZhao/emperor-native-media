@@ -896,6 +896,16 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
         const auto type=found->second.type;
         if(type==0x1c||type==0xc2||type==0xc4)return true; //4C11B0 jumps to final terrain100 gate
         if(type==0x7e)return true; //4E90AD type79 separately refused
+        if(type==59){
+            const auto origin=found->second.cell;
+            if(origin>=51984-456||origin%228>=226)return false;
+            // A market owns its pavement and each stall owns its own four
+            // cells. Exactly one of these two descriptor positions is paved.
+            const bool rotated=context.buildingOwners[origin+2]==owner;
+            if(rotated==(context.buildingOwners[origin+456]==owner))return false;
+            if(!originalCommonMarketAisle(rotated,int(cell%228)-int(origin%228),int(cell/228)-int(origin/228)))f.direction=9;
+            return true;
+        }
         if(!originalFigureBuildingPassThroughFalse(type))return false;
         f.direction=9;return true;
     }

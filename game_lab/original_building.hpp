@@ -247,6 +247,12 @@ inline std::optional<OriginalBuildingImageBinding> bindOriginalBuildingBaseImage
     if(archive.sprites[first-1].bitmapId!=s.bitmapId)return std::nullopt;
     OriginalBuildingImageBinding out;out.imageCode=selected->code;out.variant=selected->variant;out.physicalId=uint32_t(id);out.archiveIndex=id-1;return out;
 }
+// 544200 -> 541F90 accepts only descriptor role 1. In 8574A8 this
+// is the four-tile center aisle, transposed for the rotated market.
+inline bool originalCommonMarketAisle(bool rotated,int x,int y){
+    if(rotated)std::swap(x,y);
+    return x>=0&&x<4&&y==3;
+}
 struct OriginalBuildingComponent {OriginalBuildingImageBinding binding;uint8_t x=0,y=0,side=0;std::optional<uint8_t> preservedDraw=std::nullopt;};
 // Storage0x5D6A80/0x5E1580 first stamp T(424/425) over size^2, then
 // 0x5D5FF0 overwrites compartment k at (k+1)%size,(k+1)/size. +2A4
