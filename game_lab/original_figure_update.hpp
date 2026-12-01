@@ -1529,7 +1529,7 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
                 const size_t cell=*context.cropBase+size_t(y)*228+size_t(x);if(cell>=51984)return std::nullopt;
                 const auto owner=context.buildingOwners[cell];if(owner){const auto found=context.buildings->find(owner);if(found==context.buildings->end())return std::nullopt;
                     switch(found->second.type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 53:case 54:case 58:
-                    case 62:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
+                    case 62:case 65:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
                     case 207:case 211:case 214:case 231:break;
                     default:
                         // HYPOTHESIS(house6-road-virtual): a type-7 house

@@ -420,7 +420,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 if(type==126||type==231||type==89||type==90||type==91||type==104||type==105||type==106||type==232)continue;
                 switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
                 case 33:case 35:case 36:case 38:case 40:case 43:case 52:case 53:case 54:case 58:
-                case 62:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
+                case 62:case 65:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
                 // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
                 // 426DBB with the relative offset unchanged.
                 // Type 235 uses 7AB59C+D0=426D80, the ordinary unchanged probe.
@@ -472,7 +472,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
             }else switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
                 case 33:case 35:case 36:case 38:case 40:case 43:case 52:case 53:case 54:case 58:
-            case 62:case 66:case 67:case 72:case 124:case 126:case 127:case 192:case 193:case 194:case 196:
+            case 62:case 65:case 66:case 67:case 72:case 124:case 126:case 127:case 192:case 193:case 194:case 196:
             case 94:case 207:case 211:case 214:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
         const auto found=std::find(c.rankedNetworks.begin(),c.rankedNetworks.end(),c.networks[size_t(cell)]);
@@ -489,7 +489,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingMultipartRoadAc
     const OriginalBuildingFootprint& f,const OriginalBuildingProfile& profile,const OriginalBuildingRoadInputs& c,
     std::optional<uint32_t> savedParent=std::nullopt){
     if(f.type==59)return originalBuildingMarketRoadAccess(f,c);
-    if((f.type!=62&&f.type!=66&&f.type!=67)||!savedParent)return std::nullopt;
+    if((f.type!=62&&f.type!=65&&f.type!=66&&f.type!=67)||!savedParent)return std::nullopt;
     const OriginalBuildingFootprint* parent=nullptr;
     for(const auto& p:profile.footprints)if(p.type==59&&p.imageInputs&&
         std::find(p.imageInputs->marketStalls.begin(),p.imageInputs->marketStalls.end(),f.slot)!=p.imageInputs->marketStalls.end()){
@@ -1246,7 +1246,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallHook(OriginalBuildingU
     if(++i.spawnCounter<=limit)return OriginalBuildingUpdateBlocker::None;
     if(!c.goods||!c.buildingLinks||!c.buildingLinks->count(*i.parentSlot))return OriginalBuildingUpdateBlocker::MissingContext;
     const auto& parentLink=c.buildingLinks->at(*i.parentSlot);if(!parentLink.storagePolicy||*parentLink.storagePolicy>=c.goods->policies.size())return OriginalBuildingUpdateBlocker::MissingContext;
-    const unsigned resource=s.building.type==66?28:19;if(c.goods->policies[*parentLink.storagePolicy].accept[resource]==1)return OriginalBuildingUpdateBlocker::None;
+    const unsigned resource=s.building.type==66?28:s.building.type==65?25:19;if(c.goods->policies[*parentLink.storagePolicy].accept[resource]==1)return OriginalBuildingUpdateBlocker::None;
     if(i.word30){if(!c.figures||i.word30<0||size_t(i.word30)>=c.figures->size())return OriginalBuildingUpdateBlocker::MissingContext;
         const auto& f=c.figures->at(size_t(i.word30));if(f.alive!=1||f.type!=24)i.word30=0;return OriginalBuildingUpdateBlocker::None;}
     if(!c.monthPart)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1673,7 +1673,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         if(!c.cropDispatchModel)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         i.spawnCounter=0;return originalBuildingCropDispatch(s,c,percent);
     }
-    if(type==53||type==54||type==58||type==59||type==62||type==66||type==67){
+    if(type==53||type==54||type==58||type==59||type==62||type==65||type==66||type==67){
         if(!c.walkersDisabled)return OriginalBuildingUpdateBlocker::MissingContext;
         if(*c.walkersDisabled)return OriginalBuildingUpdateBlocker::None;
         if(type==59){if(i.operational<=0)i.roadFailure=2;
@@ -1724,7 +1724,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             if(percent<50)return OriginalBuildingUpdateBlocker::None;
         }
         if(type==53||type==54||type==58)return originalBuildingStorageHook(s,c,stationCargoDeniedHypothesis);
-        if(type==66||type==67)return originalBuildingStallHook(s,c,singleMillFoodHypothesis);
+        if(type==65||type==66||type==67)return originalBuildingStallHook(s,c,singleMillFoodHypothesis);
         //Storage/market/stall dispatches have positive supplier/reservation
         //effects;retain the named refusal until those complete services exist.
         return OriginalBuildingUpdateBlocker::BuildingVirtual20;
@@ -2442,7 +2442,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
     // 235 reaches 428C40 through the same generic 0x7AB59C table as the types
     // below: +0xB8 is 0x413A00 (false), so the 428DE6 removal arm is skipped
     // and +0xA0 is 0x4E1C20 (ret). Lifecycle is a verified no-op.
-    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=66&&type!=67&&type!=71&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=211&&type!=214&&type!=231&&type!=235)
+    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=65&&type!=66&&type!=67&&type!=71&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=211&&type!=214&&type!=231&&type!=235)
         return OriginalBuildingUpdateBlocker::UnclosedPhase;
     ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
 }
@@ -2579,7 +2579,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingFireStep(OriginalBuildingUp
             i.suppression=i.burning=originalBuildingSignedWord(uint16_t(uint16_t(i.burning)+1));
             if(i.burning>=33){i.suppression=i.burning=0;continue;} //+140=42AB20
             const auto type=c.buildings->at(e.first).type;
-            if(i.burning>10&&type!=161&&type!=62&&type!=66&&type!=67&&type!=71){const auto destroyed=originalBuildingDestroy(c,e.first,true);if(destroyed!=OriginalBuildingUpdateBlocker::None)return destroyed;}
+            if(i.burning>10&&type!=161&&type!=62&&type!=65&&type!=66&&type!=67&&type!=71){const auto destroyed=originalBuildingDestroy(c,e.first,true);if(destroyed!=OriginalBuildingUpdateBlocker::None)return destroyed;}
             if(!i.fireSuppressed){
                 // 4AFAB0 appends the current slot before this scan can ignite later buildings.
                 if(fireSlots&&c.fireTotals[0]<499)fireSlots->push_back(e.first);
@@ -2616,7 +2616,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingRiskStep(OriginalBuildingUp
     if(c.terrain->size()!=51984||c.terrainRandom->size()!=51984)return OriginalBuildingUpdateBlocker::InvalidState;
     const unsigned phase=originalFigureRandomNext(*c.figureServices)%4;
     for(auto& e:*c.buildingInputs){auto& i=e.second;const auto& b=c.buildings->at(e.first);
-        if((i.alive!=1&&i.alive!=3)||b.type==161||i.burning||b.type==62||b.type==66||b.type==67||b.type==71)continue;
+        if((i.alive!=1&&i.alive!=3)||b.type==161||i.burning||b.type==62||b.type==65||b.type==66||b.type==67||b.type==71)continue;
         if(!b.imageInputs||b.imageInputs->gridIndex>=51984||!c.buildingModels->count(b.type))return OriginalBuildingUpdateBlocker::MissingContext;
         const auto& m=c.buildingModels->at(b.type);i.fireRisk=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(i.fireRisk))+uint32_t(m[7])));
         if((originalBuildingIsHouse(b.type)&&i.model<2)||b.type==11||(c.terrain->at(b.imageInputs->gridIndex)&0x10000))i.fireRisk=0;
@@ -3828,7 +3828,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 126:case 231:return -1;
     case 33:case 192:case 193:case 194:case 196:return 0;
-    case 35:case 36:case 38:case 40:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
+    case 35:case 36:case 38:case 40:case 43:return 1;case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 71:return 2;
     case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 52:case 82:case 83:case 233:case 235:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){

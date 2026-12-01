@@ -260,7 +260,7 @@ inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildin
             const auto slot=f.imageInputs->marketStalls[stall];
             auto child=std::find_if(profile->footprints.begin(),profile->footprints.end(),[&](const auto& c){return c.slot==slot;});
             if(child==profile->footprints.end()||child->slot<=f.slot||child->x!=f.x+x||child->y!=f.y+y||child->size!=2||
-                (child->type!=0x3e&&child->type!=0x42&&child->type!=0x43))return std::nullopt;
+                (child->type!=0x3e&&child->type!=0x41&&child->type!=0x42&&child->type!=0x43))return std::nullopt;
             auto b=bindOriginalBuildingBaseImage(*child,archivePath,archive);if(!b)return std::nullopt;
             out.push_back({*b,x,y,2});
         }
@@ -680,12 +680,12 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         //All these separately cited class serializers start with51CE00->
         //51C3A0;the126-byte data payload is contiguous after outer/data1.
         switch(type){case 33:case 35:case 36:case 38:case 40:case 43:case 52:case 53:case 54:case 58:case 59:
-        case 62:case 66:case 67:case 71:case 72:case 124:case 126:case 127:
+        case 62:case 65:case 66:case 67:case 71:case 72:case 124:case 126:case 127:
         case 161:case 192:case 193:case 207:case 211:case 214:
             if(data.size()-tail<130||detail::u16(data.data()+tail)!=1||detail::u16(data.data()+tail+2)!=1)return std::nullopt;
             v.hookIndustry.emplace();std::copy_n(data.begin()+tail+4,126,v.hookIndustry->begin());break;default:break;}
         //Stall541DE0: industrial130,own4,word150 then parent154.
-        if(type==62||type==66||type==67){
+        if(type==62||type==65||type==66||type==67){
             if(data.size()-tail<140||detail::u16(data.data()+tail+130)!=4)return std::nullopt;
             const auto index=detail::u32(data.data()+tail+132);v.stallResourceIndex=int32_t(index>INT32_MAX?int64_t(index)-4294967296LL:index);
             v.parentSlot=detail::u32(data.data()+tail+136);

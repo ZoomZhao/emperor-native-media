@@ -134,6 +134,8 @@ public:
     bool placeIronworks(uint16_t x,uint16_t y);
     bool placeKiln(uint16_t x,uint16_t y);
     bool placeClayPit(uint16_t x,uint16_t y);
+    bool placePotteryStall(uint16_t x,uint16_t y);
+    bool placeLinenStall(uint16_t x,uint16_t y);
     bool placeWarehouse(uint16_t x,uint16_t y);
     bool placeMarket(uint16_t x,uint16_t y);
     std::optional<int32_t> adjustCityWages(int direction);
@@ -182,6 +184,7 @@ public:
     AppSurfaceDiagnostics diagnostics(const MapImageGridStats&) const;
 private:
     bool placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y);
+    bool convertPlayerStall(uint16_t type,uint16_t x,uint16_t y);
     bool prepareCityPlaybackCandidate(const OriginalSaveResult&,const std::vector<uint8_t>&,const OriginalCombinedProcessInputs&,const AppCitySessionState*,bool,bool);
     AppCityTimelineStep advanceCityPlaybackCandidate(const OriginalSceneTimelineFrame&);
     void swapPrepared(AppMapSurface&) noexcept;

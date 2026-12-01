@@ -80,7 +80,7 @@ def constraint_summary(metrics):
             'note':'Metadata subclasses first encountered in holdout do not have separate discovery support;marker rule was exploratory after aggregate holdout counts.'}
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('task',choices=['test','metrics','constraints','playback','primary-metric','refusal-census']);p.add_argument('--mode',choices=['release','undefined'],default='release');p.add_argument('--build-dir',type=Path);p.add_argument('--updates',type=int,default=100);p.add_argument('--state-hash',action='store_true')
+    p.add_argument('task',choices=['test','metrics','constraints','playback','primary-metric','refusal-census','stall-test']);p.add_argument('--mode',choices=['release','undefined'],default='release');p.add_argument('--build-dir',type=Path);p.add_argument('--updates',type=int,default=100);p.add_argument('--state-hash',action='store_true')
     a=p.parse_args();cache='emperor-app-surface-'+hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
     build=(a.build_dir or Path(tempfile.gettempdir())/cache).resolve()
     configured=os.environ.get('EMPEROR_GAMEDATA_ROOT')
@@ -89,6 +89,9 @@ def main():
     sources=['game_lab/app/map_surface.cpp','game_lab/app/map_surface_preview.cpp','game_lab/app/city_playback.cpp','game_lab/app/map_surface_tests.cpp','game_lab/map_reference.cpp','game_lab/original_map.cpp','game_lab/original_terrain.cpp','game_lab/original_ground.cpp','game_lab/original_save.cpp','game_lab/original_pak.cpp','game_lab/sg3.cpp','game_lab/resource_root.cpp']
     flags=['-O2']if a.mode=='release'else['-O1','-g','-fsanitize=undefined','-fno-sanitize-recover=all']
     binary=build_binary(build,a.mode,sources,flags)
+    if a.task=='stall-test':
+        with tempfile.TemporaryDirectory(prefix='emperor-stall-',dir=build) as directory:
+            return subprocess.run([str(binary),'--stall-test',str(Path(directory)/'stalls.emworld')],check=False).returncode
     fixture=Path(tempfile.mkdtemp(prefix='owned-fixtures-',dir=build))if a.task=='test'else None
     if a.task in ('playback','primary-metric','refusal-census'):
         argv=[str(binary),'--'+a.task]

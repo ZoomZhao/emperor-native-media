@@ -65,6 +65,8 @@ public:
     bool placeIronworks(uint16_t x,uint16_t y) { return prepared_ && surface_.placeIronworks(x,y); }
     bool placeKiln(uint16_t x,uint16_t y) { return prepared_ && surface_.placeKiln(x,y); }
     bool placeClayPit(uint16_t x,uint16_t y) { return prepared_ && surface_.placeClayPit(x,y); }
+    bool placePotteryStall(uint16_t x,uint16_t y) { return prepared_ && surface_.placePotteryStall(x,y); }
+    bool placeLinenStall(uint16_t x,uint16_t y) { return prepared_ && surface_.placeLinenStall(x,y); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }
     bool placeMarket(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMarket(x,y); }
     std::optional<int32_t> adjustWages(int direction) {

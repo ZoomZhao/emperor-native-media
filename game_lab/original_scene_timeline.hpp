@@ -558,7 +558,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
         b.context.unavailable=originalBuildingSavedUnavailable(payload,side,b.state.inputs.output);
         const auto required=c.employmentModel->find(f.type);if(required!=c.employmentModel->end())b.context.requiredWorkers=required->second;
         if(b.state.production)b.context.festivalProductionBoost=originalBuildingSavedProductionBoost(payload,f.type);
-        if(roads){auto access=f.type==59||f.type==62||f.type==66||f.type==67?
+        if(roads){auto access=f.type==59||f.type==62||f.type==65||f.type==66||f.type==67?
                 originalBuildingMultipartRoadAccess(f,profile,*roads,b.state.inputs.parentSlot):
                 originalBuildingIsHouse(f.type)?originalBuildingHouseRoadAccess(f,*roads):originalBuildingRoadAccess(f,*roads);
             const auto adjacent=originalBuildingHouseRoadAccess(f,*roads,false);
@@ -1206,7 +1206,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     f.allocationEvents.insert(f.allocationEvents.end(),c.allocationEvents.begin(),c.allocationEvents.end());
     f.services=c.figureServices;f.buildings=c.buildingLinks;f.goods=c.goods;f.crtRandom=c.crtRandom;f.crtRandomCalls=c.crtRandomCalls;
     f.stallParents.clear();for(const auto& e:*c.buildingInputs)if(e.second.parentSlot&&
-        (c.buildings->at(e.first).type==62||c.buildings->at(e.first).type==66||c.buildings->at(e.first).type==67))f.stallParents[e.first]=*e.second.parentSlot;
+        (c.buildings->at(e.first).type==62||c.buildings->at(e.first).type==65||c.buildings->at(e.first).type==66||c.buildings->at(e.first).type==67))f.stallParents[e.first]=*e.second.parentSlot;
     if(c.trade&&f.empireTraders)for(size_t n=0;n<c.trade->partners.size();++n)f.empireTraders->at(n).figures=c.trade->partners[n].traders;
     f.speechCounters=c.figureSpeechCounters;f.speechCounts=c.figureSpeechCounts;
     if(city.phase==43)f.services->fireCount=c.fireTotals[2];

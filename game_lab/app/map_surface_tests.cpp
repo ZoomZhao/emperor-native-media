@@ -19,6 +19,8 @@
 #include <tuple>
 #include <sstream>
 #include <limits>
+#include <sys/wait.h>
+#include "../original_world_checkpoint_io.hpp"
 #include <zlib.h>
 namespace {
 using Bytes=std::vector<uint8_t>;
@@ -803,7 +805,61 @@ void metrics(const std::string& path){
     std::cout<<"],\"excluded_non_city\":"<<excluded<<",\"first_partial_source\":"<<std::quoted(firstPartial)<<",\"selector_accuracy_measured\":false,\"original_screen_accuracy_measured\":false}\n";
 }
 }
-int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--metrics"){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"{\"skipped\":true}\n";return 0;}metrics(root);}
+int main(int argc,char** argv){try{if(argc==3&&(std::string(argv[1])=="--stall-test"||std::string(argv[1])=="--stall-child")){
+    using namespace game_lab;const char* configured=std::getenv("EMPEROR_GAMEDATA_ROOT");
+    if(!configured||!*configured){std::cout<<"{\"skipped\":true}\n";return 0;}
+    const auto root=ResourceRoot::fromAbsolute(configured);std::string error;
+    const std::string file=argv[2];AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=17;
+    if(std::string(argv[1])=="--stall-child"){
+        const auto bytes=readOriginalWorldCheckpointFile(file,configured,error);need(bool(bytes),error.c_str());
+        const auto world=decodeOriginalAppWorld(*bytes,error);need(bool(world),error.c_str());
+        auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
+        const auto restored=player->appWorld(error);need(bool(restored),error.c_str());
+        const auto* state=surface.cityPlaybackState();need(state!=nullptr,"restored state");
+        unsigned pottery=0,linen=0;for(const auto& entry:state->buildings){pottery+=entry.second.state.building.type==65;linen+=entry.second.state.building.type==67;}
+        need(pottery&&linen,"both converted stalls survive process restart");
+        need(player->step(0),player->status().refusal.c_str());return 0;
+    }
+    AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
+    const auto catalog=enumerateOriginalMapSources(root);bool done=false;unsigned boundCount=0,preparedCount=0,emptyCount=0;
+    for(const auto& source:catalog.sources){if(source.kind!=OriginalMapSourceKind::SaveFile)continue;
+        const auto bound=bindOriginalWorldSource(root,source.relativePath,error,true);if(!bound)continue;++boundCount;
+        AppMapSurface candidate(root);AppCitySessionState local;local.crtRandom=17;
+        AppCityPlayback player(candidate,bound->save,bound->payload,prefs,17,0,false,&local,false,&*bound);
+        if(!player.prepared())continue;++preparedCount;
+        const auto* state=candidate.cityPlaybackState();if(!state)continue;
+        std::vector<OriginalBuildingFootprint> empty;
+        for(const auto& entry:state->buildings)if(entry.second.state.building.type==62)empty.push_back(entry.second.state.building);
+        emptyCount+=unsigned(empty.size());if(empty.size()<2)continue;
+        const auto a=empty[0],b=empty[1];
+        need(state->buildingContext&&state->buildingContext->treasury&&state->buildingContext->buildingModels,"construction ledger inputs");
+        const auto treasury=*state->buildingContext->treasury;
+        const auto potteryPrice=state->buildingContext->buildingModels->at(65)[0];
+        const auto linenPrice=state->buildingContext->buildingModels->at(67)[0];
+        std::map<size_t,uint16_t> preserved;
+        for(const auto& entry:state->buildings)if(entry.second.state.building.type==66||entry.second.state.building.type==67)
+            preserved[entry.first]=entry.second.state.building.type;
+        need(player.placePotteryStall(a.x,a.y),"convert empty stall to pottery");
+        const auto revision=candidate.worldRevision();
+        need(!player.placePotteryStall(a.x,a.y)&&candidate.worldRevision()==revision,"repeat click has no effect");
+        need(player.placeLinenStall(b.x,b.y),"convert empty stall to linen");
+        state=candidate.cityPlaybackState();need(state&&*state->buildingContext->treasury==treasury-potteryPrice-linenPrice,"each conversion charges its model price once");
+        for(const auto& entry:preserved)need(state->buildings.at(entry.first).state.building.type==entry.second,"existing occupied stalls remain unchanged");
+        for(const auto& entry:std::array<std::pair<size_t,unsigned>,2>{{{a.slot,25},{b.slot,19}}}){
+            const auto& input=state->buildings.at(entry.first).state.inputs;
+            need(input.parentSlot&&input.stallResourceIndex&&*input.stallResourceIndex>=0,"new stall retains parent and bay index");
+            const auto& parent=state->figures.buildings->at(*input.parentSlot);
+            need(parent.marketStorage&&size_t(*input.stallResourceIndex)<parent.marketStorage->size()&&
+                 parent.marketStorage->at(size_t(*input.stallResourceIndex)).resource==entry.second,"parent bay carries selected resource");
+        }
+        const auto world=player.appWorld(error);need(bool(world),error.c_str());
+        const auto written=writeOriginalAppWorldNew(file,configured,*world);need(written.state==OriginalWorldPublication::PublishedDurable,written.error.c_str());
+        const auto pid=fork();need(pid>=0,"fork stall restore");if(!pid){execl(argv[0],argv[0],"--stall-child",file.c_str(),static_cast<char*>(nullptr));_exit(42);}
+        int status=0;need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"fresh process stall restore");done=true;break;
+    }
+    if(!done)std::cerr<<"bound="<<boundCount<<" prepared="<<preparedCount<<" empty="<<emptyCount<<"\n";
+    need(done,"real save with two empty market stalls");std::cout<<"{\"stall_conversion\":true}\n";return 0;
+}else if(argc==2&&std::string(argv[1])=="--metrics"){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"{\"skipped\":true}\n";return 0;}metrics(root);}
     else if(argc>=2&&(std::string(argv[1])=="--playback"||std::string(argv[1])=="--observed-draw-test")){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"{\"skipped\":true,\"reason\":\"EMPEROR_GAMEDATA_ROOT unset or empty\"}\n";return 0;}playback(root,std::vector<std::string>(argv+2,argv+argc),std::string(argv[1])=="--observed-draw-test");}
     else if(argc>=2&&(std::string(argv[1])=="--primary-metric"||std::string(argv[1])=="--refusal-census"||std::string(argv[1])=="--primary-one")){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
         const bool one=std::string(argv[1])=="--primary-one";int selected=-1;

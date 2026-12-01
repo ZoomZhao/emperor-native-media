@@ -226,7 +226,7 @@ bool AppMapSurface::preparePostLoadInputs(const OriginalSaveResult& save,const s
     // 4B38C0 -> 490700 visits a stall's serialized Market parent.
     if(const auto inputs=originalBuildingUpdateInputs(payload,save.buildings))for(const auto& entry:*inputs){
         const auto& link=buildings->at(entry.first);
-        if(entry.second.parentSlot&&(link.type==62||link.type==66||link.type==67))context.stallParents[entry.first]=*entry.second.parentSlot;}
+        if(entry.second.parentSlot&&(link.type==62||link.type==65||link.type==66||link.type==67))context.stallParents[entry.first]=*entry.second.parentSlot;}
     context.houseWatchFloors=*watchFloors;context.watchtowerReduction=watchReduction;context.elevation=ground.state.gBEBF3A;
     context.quarryRoadDistance=ground.state.roadDistance;
     context.stoneArrivalDestinationHypothesis=true;
@@ -876,6 +876,80 @@ bool AppMapSurface::placeCarpentersGuild(uint16_t x,uint16_t y){return placePlay
 bool AppMapSurface::placeIronworks(uint16_t x,uint16_t y){return placePlayerBuilding(40,x,y);}
 bool AppMapSurface::placeKiln(uint16_t x,uint16_t y){return placePlayerBuilding(43,x,y);}
 bool AppMapSurface::placeClayPit(uint16_t x,uint16_t y){return placePlayerBuilding(35,x,y);}
+bool AppMapSurface::placePotteryStall(uint16_t x,uint16_t y){return convertPlayerStall(65,x,y);}
+bool AppMapSurface::placeLinenStall(uint16_t x,uint16_t y){return convertPlayerStall(67,x,y);}
+bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
+    try {
+        if((type!=65&&type!=67)||!playback_||!savedBuildings_||playback_->recordReplay||
+           playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
+        auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
+        if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
+            candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
+        auto& city=candidate->chainCombined;if(!city.buildingContext||!city.figures.buildings)return false;
+        auto& c=*city.buildingContext;
+        if(!c.cropBase||!c.activeSide||x>=*c.activeSide||y>=*c.activeSide||!c.terrainOwners||
+           !c.buildings||!c.buildingInputs||!c.buildingModels||!c.buildingModels->count(type)||
+           !c.employmentModel||!c.employmentModel->count(type)||!c.treasury||
+           *c.treasury<c.buildingModels->at(type)[0]||!c.resourceGrowth||!c.irrigation)return false;
+        const size_t cell=size_t(*c.cropBase)+x+228u*y;if(cell>=c.terrainOwners->size())return false;
+        const size_t slot=c.terrainOwners->at(cell);
+        if(!slot||!city.buildings.count(slot)||!c.buildings->count(slot)||!c.buildingInputs->count(slot)||
+           !city.figures.buildings->count(slot)||slot>=candidate->buildings.slotTypes.size()||
+           slot>=c.irrigation->ownerTypes.size())return false;
+        auto& state=city.buildings.at(slot).state;auto& input=state.inputs;
+        if(state.building.type!=62||!input.parentSlot||!city.buildings.count(*input.parentSlot)||
+           !city.figures.buildings->count(*input.parentSlot))return false;
+        const auto& market=city.buildings.at(*input.parentSlot).state.building;
+        if(market.type!=59||!market.imageInputs||std::count(market.imageInputs->marketStalls.begin(),
+           market.imageInputs->marketStalls.end(),slot)!=1)return false;
+        auto& marketLink=city.figures.buildings->at(*input.parentSlot);
+        if(!marketLink.marketStorage)return false;
+        auto& bays=*marketLink.marketStorage;
+        // HYPOTHESIS(player-stall-conversion): reuse the empty child's identity,
+        // retain its common fields, and reserve the first unassigned empty
+        // compartment. Compare both types and repeat clicks with a fresh
+        // original placement before treating these fields as established.
+        size_t bay=bays.size();
+        for(size_t n=0;n<bays.size();++n){bool used=false;
+            for(const auto child:market.imageInputs->marketStalls)if(child&&child!=slot&&city.buildings.count(child)){
+                const auto& other=city.buildings.at(child).state.inputs;
+                used|=other.stallResourceIndex&&*other.stallResourceIndex==int32_t(n);}
+            if(!used&&bays[n].resource==0&&bays[n].amount==0){bay=n;break;}}
+        if(bay==bays.size())return false;
+        auto footprint=state.building;footprint.type=type;
+        const auto components=bindOriginalBuildingComponents(footprint,"DATA/China_General.sg3",candidate->general);
+        if(!components||components->size()!=1||components->front().binding.physicalId<201)return false;
+        const auto binding=components->front().binding;
+        const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
+        if(!originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
+        input.stallResourceIndex=int32_t(bay);input.spawnCounter=0;input.word30=0;input.supplierStatus=0;
+        bays[bay].resource=type==65?25:19;
+        state.building=footprint;city.buildings.at(slot).context.requiredWorkers=c.employmentModel->at(type);
+        c.buildings->at(slot)=footprint;c.buildingInputs->at(slot)=input;
+        auto& link=city.figures.buildings->at(slot);link.type=type;
+        c.buildingLinks=city.figures.buildings;city.figures.stallParents[slot]=*input.parentSlot;
+        city.postFigureRegistry.at(slot).type0x14=int16_t(type);c.irrigation->ownerTypes[slot]=type;
+        candidate->buildings.slotTypes[slot]=type;
+        auto count=candidate->buildings.liveTypeCounts.find(62);
+        if(count==candidate->buildings.liveTypeCounts.end()||!count->second)return false;
+        if(--count->second==0)candidate->buildings.liveTypeCounts.erase(count);
+        ++candidate->buildings.liveTypeCounts[type];
+        bool found=false;for(auto& f:candidate->buildings.footprints)if(f.slot==slot){f=footprint;found=true;break;}
+        if(!found)return false;
+        OriginalBuildingPlacement placed{footprint,binding,footprint.x,footprint.y,*components};
+        for(auto* layer:{&candidate->seed,&scene}){
+            bool replaced=false;for(auto& old:layer->placed)if(old.footprint.slot==slot){old=placed;replaced=true;break;}
+            if(!replaced)return false;
+            for(unsigned dy=0;dy<2;++dy)for(unsigned dx=0;dx<2;++dx){
+                const size_t at=size_t(*c.cropBase)+footprint.x+dx+228u*(footprint.y+dy);
+                if(at>=layer->surface.image.size()||at>=c.resourceGrowth->surface.image.size()||at>=c.irrigation->image.size())return false;
+                layer->surface.image[at]=c.resourceGrowth->surface.image[at]=c.irrigation->image[at]=image;
+            }
+        }
+        candidate->chainInitial=city.figures;candidate->chainSelections[slot]=placed;
+        return publishBuiltScene(std::move(candidate),std::move(scene));
+    }catch(const std::exception&){return false;}
+}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
 bool AppMapSurface::placeHouse(uint16_t x,uint16_t y){return placePlayerBuilding(2,x,y);}
 bool AppMapSurface::placeEliteHouse(uint16_t x,uint16_t y){return placePlayerBuilding(11,x,y);}
