@@ -390,6 +390,16 @@ struct OriginalFigureBuildingLink {
     std::optional<size_t> currentTrader; //building+160:5DDBDC constructs null;station serializers do not restore it.
     int16_t industryInput=0; //common runtime+40,wire58;Kiln main input stock.
 };
+inline void originalFigureBindCropRegistry(const std::array<uint16_t,4000>& types,
+        std::map<size_t,OriginalFigureBuildingLink>& buildings){
+    bool complete=true;
+    for(size_t slot=1;slot<types.size();++slot){
+        if(types[slot]>=194&&types[slot]<=199&&!buildings.count(slot)){complete=false;break;}
+    }
+    for(auto& [slot,building]:buildings){
+        if(building.type==192||building.type==193)building.cropSearchComplete=complete;
+    }
+}
 // Common5:0x427430 reads live+4,type+14,worker+32,accepting+9 individually;
 // wire+2/+16/+45/+7 include the version. Read only framed public records.
 inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigureBuildingLinks(
@@ -505,9 +515,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
         }
         out.emplace(b.first,link);
     }
-    bool complete=true;for(size_t slot=1;slot<4000;++slot)
-        if(buildings.slotTypes[slot]>=0xc2&&buildings.slotTypes[slot]<=0xc7&&!out.count(slot))complete=false;
-    for(auto& e:out)if(e.second.type==0xc0||e.second.type==0xc1)e.second.cropSearchComplete=complete;
+    originalFigureBindCropRegistry(buildings.slotTypes,out);
     return out;
 }
 // Read the already framed Hunter records without changing the building reader.

@@ -577,12 +577,19 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
             error="world_restore_resource_image_bases";return false;}
         if(!bindPalaceFoundationDurations(root_,p->combined)||
            (p->combined.palaceWork&&!candidate.loadPalaceArchive())){error="palace_foundation_asset_inputs";return false;}
-        if(p->chained){p->chainInitial=s.city.figures;p->chainCombined=p->combined;}
         if(a.construction){
             const auto& built=*a.construction;p->playerConstruction=true;p->seed=built.seed;
             p->buildings.footprints=built.footprints;p->buildings.slotTypes=built.slotTypes;
             p->buildings.liveTypeCounts=built.liveTypeCounts;p->buildings.liveSizedRecords=built.liveSizedRecords;
+            // Older player-built farms were saved before the field lookup was bound.
+            if(p->combined.figures.buildings){
+                originalFigureBindCropRegistry(built.slotTypes,*p->combined.figures.buildings);
+                if(p->combined.buildingContext&&p->combined.buildingContext->buildingLinks)
+                    originalFigureBindCropRegistry(built.slotTypes,*p->combined.buildingContext->buildingLinks);
+                p->initial.buildings=p->combined.figures.buildings;
+            }
         }
+        if(p->chained){p->chainInitial=p->combined.figures;p->chainCombined=p->combined;}
         p->v1Eligible=v1Eligible;p->loadHypotheses=a.loadHypotheses;p->victoryProceeded=a.victoryProceeded;
         return publishRestoredWorld(candidate,std::move(p),s,error);
     }catch(const std::exception& e){error=e.what();return false;}
@@ -1264,15 +1271,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(type==54){if(!c.storageRoadStatus)return false;c.storageRoadStatus->emplace(slot,adjacent->selected?1:0);}
         candidate->buildings.slotTypes[slot]=type;candidate->buildings.footprints.push_back(f);
         if(hempFarm||hempField){
-            // Match the SAV loader's complete crop-registry check after adding
-            // or replacing a slot, including all represented crop types.
-            bool complete=true;
-            for(size_t n=1;n<candidate->buildings.slotTypes.size();++n){
-                const auto cropType=candidate->buildings.slotTypes[n];
-                if(cropType>=194&&cropType<=199&&!city.figures.buildings->count(n))complete=false;
-            }
-            for(auto& entry:*city.figures.buildings)
-                if(entry.second.type==192||entry.second.type==193)entry.second.cropSearchComplete=complete;
+            originalFigureBindCropRegistry(candidate->buildings.slotTypes,*city.figures.buildings);
             c.buildingLinks=city.figures.buildings;
         }
         ++candidate->buildings.liveTypeCounts[type];++candidate->buildings.liveSizedRecords;

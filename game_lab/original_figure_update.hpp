@@ -1119,7 +1119,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
-                // All four supported stalls use 7B6C5C+28/+2C=429DF0/42A210.
+                // The supported stalls use 7B6C5C+28/+2C=429DF0/42A210.
                 // Individually cited ordinary owner vtables:+28=429DF0,
                 // +2C=42A210 returns0;4EACD0 still caps signed+1C at300.
                 // Laborers’ Camp, Ironworks and Stoneworks have this pair at
