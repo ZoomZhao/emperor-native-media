@@ -14,7 +14,7 @@ int main(int argc,char** argv){try{
     need(argc==4,"source checkpoint, output path and mode required");std::string error;
     const auto root=ResourceRoot::fromAbsolute(rootPath);
     AppMapSurface surface(root);AppCitySessionState session;std::unique_ptr<AppCityPlayback> player;
-    if(std::string(argv[3])=="parent-save"){
+    if(std::string(argv[3])=="parent-save"||std::string(argv[3])=="parent-road"){
         const auto bound=bindOriginalWorldSource(root,argv[1],error,true);need(bool(bound),error);
         AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error);
         session.crtRandom=1;player=std::make_unique<AppCityPlayback>(surface,bound->save,bound->payload,prefs,1,0,false,&session,false,&*bound);
@@ -38,9 +38,11 @@ int main(int argc,char** argv){try{
     const auto money=*c.treasury;const int price=c.buildingModels->at(59)[0];
     bool placed=false;unsigned px=0,py=0;
     for(unsigned y=0;!placed&&y+7<*c.activeSide;++y)for(unsigned x=0;!placed&&x+4<*c.activeSide;++x){
-        bool dry=true;for(unsigned dy=0;dy<7&&dry;++dy)for(unsigned dx=0;dx<4;++dx){const size_t cell=*c.cropBase+x+dx+228u*(y+dy);
-            if(c.terrain->at(cell)!=0x80||c.terrainOwners->at(cell)){dry=false;break;}}
-        if(dry&&player->placeMarket(uint16_t(x),uint16_t(y))){placed=true;px=x;py=y;}}
+        bool dry=true,road=false;for(unsigned dy=0;dy<7&&dry;++dy)for(unsigned dx=0;dx<4;++dx){const size_t cell=*c.cropBase+x+dx+228u*(y+dy);
+            const auto terrain=c.terrain->at(cell);const bool pavement=dy>=2&&dy<=4;
+            if((terrain!=0x80&&!(pavement&&terrain==0xc0))||c.terrainOwners->at(cell)){dry=false;break;}
+            if(dy==3&&(dx==0||dx==3)&&(terrain&0x40))road=true;}
+        if(dry&&(std::string(argv[3])!="parent-road"||road)&&player->placeMarket(uint16_t(x),uint16_t(y))){placed=true;px=x;py=y;}}
     need(placed,"market placement rejected all dry sites");
     const auto* after=surface.cityPlaybackState();need(after&&after->buildingContext&&*after->buildingContext->treasury==money-price,"market price");
     size_t parent=0;for(const auto& e:after->buildings)if(e.second.state.building.type==59&&e.second.state.building.x==px&&e.second.state.building.y==py)parent=e.first;
