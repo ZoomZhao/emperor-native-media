@@ -2931,8 +2931,17 @@ inline int32_t originalBuildingHouseRegistryPopulation(OriginalBuildingUpdateCon
         if(originalBuildingI32(parts)<1)return c.houseRegistry->population;}
     c.houseRegistry=OriginalBuildingUpdateContext::HouseRegistry{recount,now};return recount;
 }
-//5F02C0 +4B94A0. Positive house watch-risk disaster remains refused;
-//the nine packed3-bit effects decay independently every eighth call.
+// 5F0378 walks 875C88 from the most severe eligible row down. The
+// active fifth deity limits the search to the first row (5A8420).
+inline unsigned originalBuildingHouseOffenderType(int32_t risk,bool deityFive,OriginalFigureSavedServices& services){
+    constexpr std::array<int,4> thresholds{70,80,85,90};
+    for(int row=deityFive?0:3;row>=0;--row){
+        if(risk>=thresholds[size_t(row)]&&originalFigureRandomNext(services)%1000<5)
+            return unsigned(14+row);
+    }
+    return 0;
+}
+// 5F02C0 precedes 4B94A0's decay of the nine packed 3-bit effects.
 inline OriginalBuildingUpdateBlocker originalBuildingMonumentStep(OriginalBuildingUpdateContext& c){
     if(!c.buildingInputs||!c.buildings||!c.effectDecayCounter||!c.effectGrid||c.effectGrid->size()!=51984||!c.activeSide||!c.cropBase)return OriginalBuildingUpdateBlocker::MissingContext;
     // 5F02C4..D9 compares 517CC0's signed total with 350.
@@ -2942,7 +2951,24 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonumentStep(OriginalBuildi
     // callers are assumed not to recount. Without a date the count is fresh.
     int residents=originalBuildingAcceptingHousePopulation(c);
     if(c.monthPart&&c.month&&c.elapsedYears)residents=originalBuildingHouseRegistryPopulation(c,45,residents);
-    if(residents>349){for(const auto& e:*c.buildingInputs){const auto& i=e.second;if(i.house&&i.houseInUse&&i.residents&&i.watchRisk>=70)return OriginalBuildingUpdateBlocker::UnclosedPhase;}} //875C88 first threshold70
+    if(residents>=350){
+        // HYPOTHESIS(house-watch-registry-order): use live house slots in
+        // ascending order for the pointer register enumerated by 5177B0.
+        for(const auto& [slot,i]:*c.buildingInputs){
+            if(!i.house||(i.alive!=1&&i.alive!=3)||!i.houseInUse||!i.residents||i.watchRisk<70)continue;
+            const auto building=c.buildings->find(slot);
+            if(building==c.buildings->end())return OriginalBuildingUpdateBlocker::UnclosedPhase;
+            const auto type=building->second.type;
+            if(type<2||type>10)continue; // +204 excludes elite residences.
+            if(c.inactiveHouseRegistryHypothesis!=true)return OriginalBuildingUpdateBlocker::UnclosedPhase;
+            if(!c.figureServices||!c.figureServices->randomHistory||c.figureServices->randomHistory->cursor>=100||
+               !c.statistics||!c.statistics->religionBonusEnabled||
+               (*c.statistics->religionBonusEnabled&&!c.statistics->religionBonus))return OriginalBuildingUpdateBlocker::MissingContext;
+            const bool deityFive=*c.statistics->religionBonusEnabled&&c.statistics->religionBonus==5;
+            const unsigned offender=originalBuildingHouseOffenderType(i.watchRisk,deityFive,*c.figureServices);
+            if(offender&&!i.primaryFigure)return OriginalBuildingUpdateBlocker::UnclosedPhase; // 5F03F0
+        }
+    }
     ++*c.effectDecayCounter;if(*c.effectDecayCounter>7){*c.effectDecayCounter=0;const auto rows=originalBuildingResourceRows(*c.activeSide,*c.cropBase);if(!rows)return OriginalBuildingUpdateBlocker::InvalidState;
         for(const auto& row:*rows)for(unsigned n=0;n<row.second;++n){auto& word=c.effectGrid->at(row.first+n);for(unsigned bit=0;bit<27;bit+=3){const auto value=(word>>bit)&7;if(value)word=(word&~(7u<<bit))|((value-1)<<bit);}}}
     ++c.monumentCalls;return OriginalBuildingUpdateBlocker::None;

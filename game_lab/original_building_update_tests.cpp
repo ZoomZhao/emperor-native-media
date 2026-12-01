@@ -1726,6 +1726,21 @@ void authored(){
              monument.houseRegistry->date==std::array<int32_t,4>{45,4,5,2},"next month part recounts the registry before the threshold");
         monument.houseRegistry.reset();monument.monthPart.reset();
         need(originalBuildingMonumentStep(monument)==OriginalBuildingUpdateBlocker::UnclosedPhase&&!monument.houseRegistry,"undated monument context keeps a fresh count");}
+    {
+        OriginalFigureSavedServices draw;draw.randomHistory.emplace();
+        need(originalBuildingHouseOffenderType(69,false,draw)==0&&draw.randomHistory->cursor==0,
+            "house risk below 70 takes no random draw");
+        for(const auto& [risk,expected]:std::array<std::pair<int,unsigned>,4>{{{70,14},{80,15},{85,16},{90,17}}}){
+            need(originalBuildingHouseOffenderType(risk,false,draw)==expected,
+                "first successful draw selects the highest eligible risk row");
+        }
+        need(originalBuildingHouseOffenderType(90,true,draw)==14&&draw.randomHistory->cursor==5,
+            "deity five tests only the lowest risk row");
+        draw.randomFirst=123;auto oracle=draw;
+        for(int n=0;n<4;++n)need(originalFigureRandomNext(oracle)%1000>=5,"fixture misses all four checks");
+        need(!originalBuildingHouseOffenderType(90,false,draw)&&draw.randomFirst==oracle.randomFirst&&
+            draw.randomHistory->cursor==oracle.randomHistory->cursor,"unsuccessful risk draws consume all eligible rows");
+    }
     auto heap_resetCounters=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& resetCounters=*heap_resetCounters;resetCounters.phase=47;resetCounters.phase47Counters={1,2,3,4};
     const auto resetResult=originalBuildingStateAfterUpdates(riskBuilding,resetCounters,1);
     need(resetResult.state&&resetResult.context->phase47Counters==std::array<int32_t,4>{}&&resetResult.context->counterCalls==1&&resetResult.context->phase==48,"phase47 clears four literal counters and advances to48");
