@@ -217,6 +217,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {58,"贸易站",4,nullptr,false},
     {270,"设置进口商品",4,nullptr,false},
     {271,"设置出口商品",4,nullptr,false},
+    {272,"设置仓库商品",3,nullptr,false},
     {53,"粮仓",5,&game_lab::AppCityPlayback::placeMill,false},
     {59,"集市",4,&game_lab::AppCityPlayback::placeMarket,false},
     {60,"大集市",6,&game_lab::AppCityPlayback::placeGrandMarket,false},
@@ -2790,7 +2791,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
                 _cityTradePartner=int(choices.selectedItem.tag);
             }
             const auto size=std::to_string(item->side);
-            _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==271?"点击贸易站，选择出口商品。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209?"点击 4×8 空地放置行政城。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
+            _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==271?"点击贸易站，选择出口商品。":item->type==272?"点击仓库，设置商品和上限。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209?"点击 4×8 空地放置行政城。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
         }
     }
@@ -2837,8 +2838,35 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const std::string buildingName=item->name;
     const bool exportGoods=item->type==271;
     const bool stationPolicy=exportGoods||item->type==270;
+    const bool warehousePolicy=item->type==272;
     const auto direction=exportGoods?game_lab::AppTradeDirection::Export:game_lab::AppTradeDirection::Import;
     int tradeResource=-1;unsigned tradeLimit=400;bool tradeEnabled=true;
+    uint8_t warehouseMode=0;
+    if(warehousePolicy){
+        const auto* city=_originalMapSurface->cityPlaybackState();
+        if(!city||!city->buildingContext||!city->buildingContext->cropBase||!city->buildingContext->terrainOwners||!city->figures.buildings||!city->figures.goods)return;
+        const auto cell=size_t(*city->buildingContext->cropBase)+size_t(ty)*228+tx;
+        if(cell>=city->buildingContext->terrainOwners->size())return;
+        const auto warehouse=city->figures.buildings->find(city->buildingContext->terrainOwners->at(cell));
+        if(warehouse==city->figures.buildings->end()||warehouse->second.type!=54||!warehouse->second.storagePolicy||*warehouse->second.storagePolicy>=city->figures.goods->policies.size()){
+            _cityPlaybackMessage="请选择仓库。";[self updateCityPlaybackStatusText];return;}
+        NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"设置仓库商品";
+        alert.informativeText=@"获取会派车从其他仓库取货。上限 0–1200 按 100 调整，之后按 400 调整，最多 3200。";
+        NSView* controls=[[NSView alloc] initWithFrame:NSMakeRect(0,0,300,95)];
+        NSPopUpButton* goods=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,66,135,26) pullsDown:NO];
+        [goods addItemWithTitle:@"陶器"];goods.lastItem.tag=25;[goods addItemWithTitle:@"麻布"];goods.lastItem.tag=19;[controls addSubview:goods];
+        NSPopUpButton* modes=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(150,66,135,26) pullsDown:NO];
+        for(NSString* title in @[@"接收",@"不接收",@"获取"])[modes addItemWithTitle:title];
+        [modes selectItemAtIndex:2];[controls addSubview:modes];
+        NSTextField* label=[NSTextField labelWithString:@"库存上限"];label.frame=NSMakeRect(0,25,80,22);[controls addSubview:label];
+        NSTextField* quantity=[[NSTextField alloc] initWithFrame:NSMakeRect(85,25,90,24)];quantity.stringValue=@"400";quantity.accessibilityLabel=@"库存上限";[controls addSubview:quantity];
+        alert.accessoryView=controls;[alert addButtonWithTitle:@"确定"];[alert addButtonWithTitle:@"取消"];
+        if([alert runModal]!=NSAlertFirstButtonReturn)return;
+        NSInteger requested=0;NSScanner* scanner=[NSScanner scannerWithString:quantity.stringValue];
+        if(![scanner scanInteger:&requested]||!scanner.isAtEnd||requested<0||requested>3200||!game_lab::originalPlayerStationLimitValid(unsigned(requested))){
+            _cityPlaybackMessage="库存上限不在允许的档位。";[self updateCityPlaybackStatusText];return;}
+        tradeResource=int(goods.selectedItem.tag);warehouseMode=uint8_t(modes.indexOfSelectedItem);tradeLimit=unsigned(requested);
+    }
     if(stationPolicy){
         const auto* city=_originalMapSurface->cityPlaybackState();
         if(!city||!city->buildingContext||!city->buildingContext->trade||!city->buildingContext->cropBase||
@@ -2877,7 +2905,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
             _cityPlaybackMessage="库存上限不在允许的档位。";[self updateCityPlaybackStatusText];return;}
         tradeLimit=unsigned(requested);tradeEnabled=active.state==NSControlStateValueOn;
     }
-    const bool placed=stationPolicy?(tradeResource>0&&_cityPlayback->configureStationTrade(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),direction,tradeLimit,tradeEnabled)):
+    const bool placed=warehousePolicy?(tradeResource>0&&_cityPlayback->configureWarehousePolicy(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),warehouseMode,tradeLimit)):
+        stationPolicy?(tradeResource>0&&_cityPlayback->configureStationTrade(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),direction,tradeLimit,tradeEnabled)):
         item->type==58?(_cityTradePartner>=0&&_cityPlayback->placeTradingStation(uint16_t(tx),uint16_t(ty),unsigned(_cityTradePartner))):
         ((*_cityPlayback).*(item->place))(uint16_t(tx),uint16_t(ty));
     const std::string where="("+std::to_string(tx)+", "+std::to_string(ty)+")";
@@ -2887,12 +2916,12 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         return;
     }
     if(!placed){
-        _cityPlaybackMessage=stationPolicy?"该贸易站当前无法调整此商品。":"无法在 "+where+" 建造"+buildingName+"。";
+        _cityPlaybackMessage=warehousePolicy?"该仓库当前无法调整此商品。":stationPolicy?"该贸易站当前无法调整此商品。":"无法在 "+where+" 建造"+buildingName+"。";
         [self updateCityPlaybackStatusText];
         return;
     }
     [_cityConstructionTool selectItemAtIndex:0];
-    _cityPlaybackMessage=stationPolicy?(tradeEnabled?"已启用交易，上限 ":"已暂停交易，上限 ")+std::to_string(tradeLimit)+"。":buildingName+"已建在 "+where+"。";
+    _cityPlaybackMessage=warehousePolicy?"已设置仓库商品，上限 "+std::to_string(tradeLimit)+"。":stationPolicy?(tradeEnabled?"已启用交易，上限 ":"已暂停交易，上限 ")+std::to_string(tradeLimit)+"。":buildingName+"已建在 "+where+"。";
     [self renderCityPlaybackFrame];
 }
 - (void)onCityPlay:(id)sender {

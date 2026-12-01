@@ -235,6 +235,11 @@ __attribute__((noinline)) void singleCropCarrierTest(const OriginalBuildingUpdat
 void authored(){
     {OriginalFigureGoodsServices goods;goods.policies.resize(1);auto& p=goods.policies[0];
         std::vector<OriginalStorageCompartment> bays{{20,100,400},{0,0,400}};p.trade[20]=5;p.limit[20]=400;goods.trade5[20]=100;
+        {std::vector<OriginalBuildingGoodsRecord> records(1);records[0].alive=1;
+        need(originalPlayerWarehouseSetPolicy(goods,records,0,25,2,400)&&p.accept[25]==2&&records[0].mode[25]==2&&p.limit[25]==400,
+            "warehouse get policy updates the Goods1 and registry mirrors");
+        need(!originalPlayerWarehouseSetPolicy(goods,records,0,19,2,1300)&&!originalPlayerWarehouseSetPolicy(goods,records,0,24,2,400),
+            "warehouse policy rejects unsupported goods and invalid arrow increments");}
         need(originalPlayerStationLimitValid(0)&&originalPlayerStationLimitValid(100)&&originalPlayerStationLimitValid(1200)&&
              originalPlayerStationLimitValid(1600)&&originalPlayerStationLimitValid(6000)&&!originalPlayerStationLimitValid(1300)&&
              !originalPlayerStationLimitValid(6100),"station limits follow the original two arrow step sizes and capacity");

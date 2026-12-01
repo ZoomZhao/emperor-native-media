@@ -176,6 +176,7 @@ public:
     bool sendGoodsGift(unsigned partner,unsigned resource,unsigned quantity);
     bool configureLacquerImport(uint16_t x,uint16_t y);
     bool configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction,unsigned limit=400,bool enabled=true);
+    bool configureWarehousePolicy(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit);
     bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource) { return configureStationTrade(x,y,resource,AppTradeDirection::Import); }
     bool placeMill(uint16_t x,uint16_t y);
     bool placeMarket(uint16_t x,uint16_t y);

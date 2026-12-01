@@ -3,6 +3,16 @@
 #include "original_building_update.hpp"
 
 namespace game_lab {
+// 5D4090 changes Goods1 accept mode; 5D5380 uses 5D3FD0's
+// 100/400-unit arrows and caps at the building's eight 400-unit bays.
+inline bool originalPlayerWarehouseSetPolicy(OriginalFigureGoodsServices& goods,
+    std::vector<OriginalBuildingGoodsRecord>& records,size_t index,unsigned resource,uint8_t mode,unsigned limit){
+    if(index>=goods.policies.size()||index>=records.size()||!records[index].alive||
+       (resource!=19&&resource!=25)||mode>3||limit>3200||
+       (limit<=1200?limit%100!=0:limit%400!=0))return false;
+    goods.policies[index].accept[resource]=mode;goods.policies[index].limit[resource]=int16_t(limit);
+    records[index].mode[resource]=mode;return true;
+}
 // 5D3FD0/5D5380: station limit arrows use 100 up to 1200 and
 // 400 above it, clamped to the station's fifteen 400-unit bays.
 inline bool originalPlayerStationLimitValid(unsigned amount){
