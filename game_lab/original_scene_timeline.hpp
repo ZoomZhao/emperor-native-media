@@ -263,6 +263,7 @@ struct OriginalPalaceWork {
     std::optional<std::vector<size_t>> stageFourJobs; // +50, phase-six zero-material carpenters
     std::optional<std::array<int,2>> stageSixDurations; // SB_TEMPLE_STEPS phase six
     std::optional<std::array<uint32_t,3>> stageFourPhaseSevenImages; // groups 813, 814, 815
+    std::optional<std::array<int,2>> bodyPhaseZeroDurations; // SB_PALACE phase zero
 };
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
@@ -2827,14 +2828,14 @@ inline bool originalCombinedPreparePalaceCarpenters(OriginalCombinedState& city)
        !city.buildingContext->monumentRegistry||city.buildingContext->monumentRegistry->empty()||!work.foundationDurations||
        (city.buildingContext->monumentRegistry->front().stage==2&&!work.stageThreeDurations)||
        (city.buildingContext->monumentRegistry->front().stage==4&&!work.stageSixDurations)||
+       (city.buildingContext->monumentRegistry->front().stage==5&&!work.bodyPhaseZeroDurations)||
        !city.buildingContext->statistics||!city.buildingContext->statistics->religionBonusEnabled||
        (*city.buildingContext->statistics->religionBonusEnabled&&!city.buildingContext->statistics->religionBonus))return false;
     const auto& stats=*city.buildingContext->statistics;
     const int stage=city.buildingContext->monumentRegistry->front().stage;
     const bool stageTwo=stage==2,stageFour=stage==4,stageFive=stage==5;
     if(stageFour&&!work.stageFourJobs)return false;
-    if(stageFive)city.figures.canalWorkDuration.reset(); // Work animation is not bound yet.
-    else city.figures.canalWorkDuration=(stageFour?*work.stageSixDurations:stageTwo?*work.stageThreeDurations:*work.foundationDurations).at(
+    city.figures.canalWorkDuration=(stageFive?*work.bodyPhaseZeroDurations:stageFour?*work.stageSixDurations:stageTwo?*work.stageThreeDurations:*work.foundationDurations).at(
         *stats.religionBonusEnabled&&*stats.religionBonus==3);
     auto& f=city.figures;f.canalWaitingParts=stageFour?*work.stageFourJobs:*work.timberJobs;f.canalTravelJobs=work.carpenterTravel;
     f.canalActiveJobs=work.carpenterActive;auto& assigned=f.canalAssignedJobs.emplace();

@@ -78,6 +78,9 @@ std::optional<std::string> readMonumentSubs(const ResourceRoot& root,const std::
 }
 bool bindPalaceFoundationDurations(const ResourceRoot& root,OriginalCombinedState& city){
     if(!city.palaceWork)return true;auto& work=*city.palaceWork;
+    if(!work.bodyPhaseZeroDurations){const auto text=readMonumentSubs(root,"SB_PALACE.txt");
+        if(!text)return false;work.bodyPhaseZeroDurations=originalCanalPhaseZeroDurations(*text);
+        if(!work.bodyPhaseZeroDurations)return false;}
     if(!work.foundationDurations||!work.stageOneDurations||!work.stageTwoDurations||!work.stageThreeDurations||!work.stageFourDurations||!work.stageFiveDurations||!work.stageSixDurations){const auto text=readMonumentSubs(root,"SB_TEMPLE_STEPS.txt");if(!text)return false;
         if(!work.foundationDurations)work.foundationDurations=originalCanalPhaseZeroDurations(*text);
         if(!work.stageOneDurations)work.stageOneDurations=originalCanalPhaseDurations(*text,1);
