@@ -3884,12 +3884,13 @@ void authored(){
             kiln.roadDistance=1;kiln.workers=10;kiln.category=3;kiln.outputResource=20;kiln.industryInput=300;
             kiln.x=kiln.roadX=7;kiln.y=kiln.roadY=6;supply.buildings->emplace(40,kiln);
             kiln.x=kiln.roadX=9;supply.buildings->emplace(41,kiln);supply.buildingEmployment[0x2b]=10;
+            auto& shed=supply.buildings->operator[](39);shed.type=38;shed.alive=shed.destinationEnabled=1;
             supply.goods->industryPriority[1]=1;
             const auto selected=originalFigureGoodsSupplier(cargo,supply);
             need(selected==40&&cargo.delivery==40&&cargo.destinationX==7&&cargo.destinationY==6&&cargo.amount==100&&
                 cargo.direction==8&&cargo.progress==20&&cargo.routeLength==2&&supply.buildings->at(40).incomingFigures==1&&
                 supply.buildings->at(41).incomingFigures==0&&supply.services->routeOwners[cargo.route]==int(cargo.slot),
-                "Kiln supplier selects highest stock-priority-distance score, reserves one incoming and retains query direction/progress/cargo");
+                "Clay carrier passes a logging shed, reserves the highest-scoring kiln and retains query direction/progress/cargo");
             supply.goods->industrySearch->at(18)=0;supply.buildings->at(40).industryInput=400;
             supply.buildings->at(41).incomingFigures=1;
             need(originalFigureGoodsSupplier(cargo,supply)==0&&cargo.delivery==0&&supply.goods->industrySearch->at(18)==1,
