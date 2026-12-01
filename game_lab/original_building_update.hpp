@@ -3000,7 +3000,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonumentStep(OriginalBuildi
                (*c.statistics->religionBonusEnabled&&!c.statistics->religionBonus))return OriginalBuildingUpdateBlocker::MissingContext;
             const bool deityFive=*c.statistics->religionBonusEnabled&&c.statistics->religionBonus==5;
             const unsigned offender=originalBuildingHouseOffenderType(i.watchRisk,deityFive,*c.figureServices);
-            if(offender&&!i.primaryFigure)return OriginalBuildingUpdateBlocker::UnclosedPhase; // 5F03F0
+            if(offender){
+                const auto spawned=originalBuildingSpawnHouseOffender(slot,offender,c);
+                if(spawned!=OriginalBuildingUpdateBlocker::None)return spawned;
+            }
         }
     }
     ++*c.effectDecayCounter;if(*c.effectDecayCounter>7){*c.effectDecayCounter=0;const auto rows=originalBuildingResourceRows(*c.activeSide,*c.cropBase);if(!rows)return OriginalBuildingUpdateBlocker::InvalidState;
