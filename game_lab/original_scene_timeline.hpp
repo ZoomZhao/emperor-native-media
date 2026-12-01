@@ -243,6 +243,7 @@ struct OriginalPalaceWork {
     std::optional<std::vector<size_t>> timberJobs; // ordered 56ED10/56C880 +50 carpenter requests
     std::map<size_t,size_t> carpenterTravel; // +60 worker -> dispatched part
     std::map<size_t,size_t> carpenterActive; // +70 worker -> selected part
+    std::optional<std::array<int,2>> foundationDurations; // SB_TEMPLE_STEPS phase zero
 };
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
@@ -2567,7 +2568,12 @@ inline bool originalCombinedPreparePalaceCarpenters(OriginalCombinedState& city)
     originalPalaceBindTimberJobs(work);
     if(work.carpenterTravel.empty()&&work.carpenterActive.empty())return true;
     if(city.canalWork||!city.figures.buildings||!city.buildingContext||
-       !city.buildingContext->monumentRegistry)return false;
+       !city.buildingContext->monumentRegistry||!work.foundationDurations||
+       !city.buildingContext->statistics||!city.buildingContext->statistics->religionBonusEnabled||
+       (*city.buildingContext->statistics->religionBonusEnabled&&!city.buildingContext->statistics->religionBonus))return false;
+    const auto& stats=*city.buildingContext->statistics;
+    city.figures.canalWorkDuration=work.foundationDurations->at(
+        *stats.religionBonusEnabled&&*stats.religionBonus==3);
     auto& f=city.figures;f.canalWaitingParts=*work.timberJobs;f.canalTravelJobs=work.carpenterTravel;
     f.canalActiveJobs=work.carpenterActive;auto& assigned=f.canalAssignedJobs.emplace();
     for(const auto& [worker,part]:work.carpenterTravel)if(!assigned.emplace(part,worker).second)return false;

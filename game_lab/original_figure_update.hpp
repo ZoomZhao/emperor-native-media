@@ -75,7 +75,7 @@ enum class OriginalFigureUpdateStatus {Computed,DispatchGate,UnsupportedType,Eff
     MovementModel,RouteGeneration,RouteBoundary,MovementHeight,EarlierSlot,PoolRemoval,LaterSlotEffects,
     CellContext,CellCombat,SegmentService,NextDirection,InspectorFireContext,InspectorFireSearch,WorkerEmployment,SupplierArrival,SupplierSearch,
     GoodsSearch,GoodsArrival,Projectile,CrtRandomRequired,MigrantHouseSearch,WellReturnDestination,TraderImportAfterExport,CanalWorkAssignment,
-    StoneMasonWork,StoneMasonManager,StoneMasonMaterialField,StoneMasonUnprovenAction};
+    StoneMasonWork,StoneMasonManager,StoneMasonMaterialField,StoneMasonUnprovenAction,PalacePhaseRedraw};
 inline const char* originalFigureUpdateStatusName(OriginalFigureUpdateStatus status){
     switch(status){case OriginalFigureUpdateStatus::Computed:return "computed";
     case OriginalFigureUpdateStatus::CanalWorkAssignment:return "canal_work_assignment_564ac0_564e00";
@@ -83,6 +83,7 @@ inline const char* originalFigureUpdateStatusName(OriginalFigureUpdateStatus sta
     case OriginalFigureUpdateStatus::StoneMasonManager:return "stone_mason_manager_56d8a0_unbound";
     case OriginalFigureUpdateStatus::StoneMasonMaterialField:return "stone_mason_material_field_568b40_571c00";
     case OriginalFigureUpdateStatus::StoneMasonUnprovenAction:return "stone_mason_action_4d6470_4d64e0_4d6530_unproven";
+    case OriginalFigureUpdateStatus::PalacePhaseRedraw:return "palace_foundation_phase_redraw_unbound";
     case OriginalFigureUpdateStatus::DispatchGate:return "dispatch_gate";
     case OriginalFigureUpdateStatus::UnsupportedType:return "ordered_type_update";
     case OriginalFigureUpdateStatus::EffectState:return "inline_effect_state";
@@ -2683,8 +2684,26 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
                 if(part==local.buildings->end()||part->second.type!=82)return out;
                 part->second.canalPartWorker=int32_t(f.slot);f.action=9;}
         }
-    }else return out; // stage-zero work and return are ported separately.
-    if(!originalStoneMasonWriteImage(f,0x4e94,f.action==9?10:0,f.action!=9,archives,context->view)){
+    }else if(f.action==9||f.action==10){
+        f.drawClass=1;const auto part=local.buildings->find(size_t(f.delivery));
+        if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
+           !part->second.canalConstruction->materialBalance||!part->second.canalPartWorker||
+           !local.canalWorkDuration)return out;
+        auto& state=*part->second.canalConstruction;const int duration=*local.canalWorkDuration;
+        if(duration<=0||state.phase!=0||state.workTicks<0||state.workTicks>=duration||
+           state.animationTick<0||state.animationTick>=duration||*part->second.canalPartWorker!=int32_t(f.slot))return out;
+        // 571C00 subtracts the +2C timber balance twice from the phase-zero
+        // requirement (25). The normal manager dispatch requires the full 25.
+        const bool supplied=2*int64_t(*state.materialBalance)>=25;
+        if(f.action==9){if(supplied)f.action=10;}
+        else {f.hidden=1;if(++state.animationTick==duration)state.animationTick=0;
+            if(!supplied){f.counter=originalFigureWord(int(f.counter)+1);if(f.counter>30)f.counter=0;}
+            else {if(state.workTicks+1==duration){out.status=OriginalFigureUpdateStatus::PalacePhaseRedraw;return out;}
+                ++state.workTicks;}}
+    }else return out;
+    const uint32_t imageCode=f.action==10?0x4e96:0x4e94;
+    const unsigned imageFrame=f.action==9?10:f.action==10?unsigned(int(f.counter)/2)&0xffu:0;
+    if(!originalStoneMasonWriteImage(f,imageCode,imageFrame,f.action!=9&&f.action!=10,archives,context->view)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }

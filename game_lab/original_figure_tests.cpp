@@ -242,6 +242,8 @@ void palaceFoundationWaitTest(){
              "traveling carpenter and pending jobs survive checkpoint encoding");
         need(originalCombinedPalaceCarpenterDispatch(committed,rows).empty()&&
              committed.palaceWork->carpenterTravel.size()==1,"a busy guild cannot duplicate a worker");
+        committed.palaceWork->foundationDurations=std::array<int,2>{50,25};
+        committed.buildingContext->statistics.emplace().religionBonusEnabled=false;
         committed.figures.modelSpeeds[80]=6;
         need(originalCombinedPreparePalaceCarpenters(committed),"cold carpenter manager state is reconstructed");
         auto moving=committed.figures;bool reached=false;
@@ -250,6 +252,7 @@ void palaceFoundationWaitTest(){
             need(bool(update.state),"carpenter movement is computable");moving.figures.at(worker)=*update.state;
             if(update.services)moving.services=update.services;if(update.buildings)moving.buildings=update.buildings;
             if(update.cellHeads)moving.cellHeads=*update.cellHeads;
+            for(const auto& write:update.linkedWrites)moving.figures.at(write.first)=write.second;
             if(update.canalWaitingParts)moving.canalWaitingParts=update.canalWaitingParts;
             if(update.canalAssignedJobs)moving.canalAssignedJobs=update.canalAssignedJobs;
             if(update.canalTravelJobs)moving.canalTravelJobs=update.canalTravelJobs;
@@ -258,6 +261,38 @@ void palaceFoundationWaitTest(){
         }
         need(reached&&moving.buildings->at(job).canalPartWorker==int32_t(worker),
              "carpenter reaches and claims the supplied palace part");
+        {auto workState=moving;
+         const auto start=originalPalaceCarpenterFirstUpdate(workState.figures.at(worker),archives,&workState,0x40);
+         need(start.state&&start.state->action==10,"a supplied claimed part starts real carpenter work");
+         workState.figures.at(worker)=*start.state;if(start.buildings)workState.buildings=start.buildings;
+         for(int tick=0;tick<49;++tick){
+             const auto update=originalPalaceCarpenterFirstUpdate(workState.figures.at(worker),archives,&workState,0x40);
+             need(bool(update.state),"each installed foundation work tick is computable");
+             workState.figures.at(worker)=*update.state;if(update.buildings)workState.buildings=update.buildings;
+         }
+         const auto& partial=*workState.buildings->at(job).canalConstruction;
+         need(partial.workTicks==49&&partial.phase==0&&partial.materialBalance==25,
+              "forty-nine work ticks retain the credited timber and phase zero");
+         const auto blocked=originalPalaceCarpenterFirstUpdate(workState.figures.at(worker),archives,&workState,0x40);
+         need(!blocked.state&&blocked.status==OriginalFigureUpdateStatus::PalacePhaseRedraw&&
+              workState.buildings->at(job).canalConstruction->workTicks==49,
+              "the first unported phase redraw refuses before completing or consuming the part");
+         auto cold=committed;originalCombinedCommitPalaceCarpenters(cold,workState);
+         OriginalAppWorld snapshot;snapshot.world=world_test::fixture();snapshot.world.city.palaceWork=cold.palaceWork;
+         snapshot.world.city.buildingContext=cold.buildingContext;snapshot.world.city.figures=workState;
+         snapshot.world.terrain.map.flags=workState.terrain;snapshot.world.scene.shown.surface.terrain=workState.terrain;
+         snapshot.world.continuation.initialFigures=workState;
+         std::string error;const auto ids=OriginalKernelIdentities::loaded(workState.figures,error);
+         need(bool(ids),"working carpenter checkpoint identities");snapshot.world.ledger=ids->persistent();
+         const auto bytes=encodeOriginalAppWorld(snapshot,error);if(!bytes)throw std::runtime_error(error);
+         const auto restored=decodeOriginalAppWorld(*bytes,error);if(!restored)throw std::runtime_error(error);
+         auto resumed=cold;resumed.figures=restored->world.city.figures;resumed.palaceWork=restored->world.city.palaceWork;
+         need(originalCombinedPreparePalaceCarpenters(resumed),"working carpenter state restores manager bindings");
+         const auto again=originalPalaceCarpenterFirstUpdate(resumed.figures.figures.at(worker),archives,&resumed.figures,0x40);
+         need(!again.state&&again.status==OriginalFigureUpdateStatus::PalacePhaseRedraw&&
+              resumed.figures.buildings->at(job).canalConstruction->workTicks==49,
+              "cold recovery retains all 49 work ticks and reproduces the same first refusal");
+        }
         originalCombinedCommitPalaceCarpenters(committed,moving);
         need(committed.palaceWork->carpenterTravel.empty()&&committed.palaceWork->carpenterActive.at(worker)==job&&
              std::find(committed.palaceWork->timberJobs->begin(),committed.palaceWork->timberJobs->end(),job)==committed.palaceWork->timberJobs->end(),

@@ -28,6 +28,12 @@ std::optional<std::string> readMonumentSubs(const ResourceRoot& root,const std::
     std::vector<uint8_t> bytes;if(!detail::readFile(path,1048576,bytes))return std::nullopt;
     return std::string(bytes.begin(),bytes.end());
 }
+bool bindPalaceFoundationDurations(const ResourceRoot& root,OriginalCombinedState& city){
+    if(!city.palaceWork||city.palaceWork->foundationDurations)return true;
+    const auto text=readMonumentSubs(root,"SB_TEMPLE_STEPS.txt");if(!text)return false;
+    city.palaceWork->foundationDurations=originalCanalPhaseZeroDurations(*text);
+    return bool(city.palaceWork->foundationDurations);
+}
 std::optional<OriginalMonumentPartDefinitions> loadMonumentDefinitions(const ResourceRoot& root,std::optional<size_t>& canalParts){
     return originalMonumentDefinitions([&](const std::string& name)->std::optional<std::string>{
         auto text=readMonumentSubs(root,name);if(text && name=="Mon_Grand_Canal_subs.txt")canalParts=originalCanalInitialPlan(*text);
@@ -534,7 +540,8 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         auto p=std::move(candidate.playback_);const auto& id=p->campaign;
         if(id.has_value()!=a.campaign.has_value()||(id&&(id->relativePath!=a.campaign->relativePath||id->currentMission!=a.campaign->currentMission))){error="world_restore_campaign_identity";return false;}
         p->initial=s.continuation.initialFigures?*s.continuation.initialFigures:s.city.figures;p->combined=s.city;p->chained=s.continuation.chained;
-        if(p->chained){p->chainInitial=s.city.figures;p->chainCombined=s.city;}
+        if(!bindPalaceFoundationDurations(root_,p->combined)){error="palace_foundation_duration_inputs";return false;}
+        if(p->chained){p->chainInitial=s.city.figures;p->chainCombined=p->combined;}
         if(a.construction){
             const auto& built=*a.construction;p->playerConstruction=true;p->seed=built.seed;
             p->buildings.footprints=built.footprints;p->buildings.slotTypes=built.slotTypes;
@@ -1168,6 +1175,7 @@ bool AppMapSurface::placePalace(uint16_t x,uint16_t y){
         OriginalBuildingRoadInputs roads;roads.cropBase=uint32_t(base);roads.terrain=*c.terrain;roads.owners=*c.terrainOwners;
         roads.distance=*distance;roads.networks=c.roadNetworks;roads.rankedNetworks=*ranks;roads.ownerTypes=c.irrigation->ownerTypes;
         auto& palace=city.palaceWork.emplace();
+        if(!bindPalaceFoundationDurations(root_,city))return false;
         auto& ground=c.resourceGrowth->surface;
         for(size_t n=0;n<parts->size();++n){
             const auto& part=parts->at(n);const size_t slot=first+n;
