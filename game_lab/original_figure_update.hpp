@@ -3129,9 +3129,6 @@ inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFig
             }else if(partSlot->second.canalPartWorker!=int32_t(f.slot)||work.phase!=local.canalWorkPhase){
                 f.alive=2; // 57079B: a stale claim or phase removes the worker.
             }else if(++work.workTicks==duration){
-                // The palace setter also redraws a directional two-cell step.
-                // Keep the final tick transactional until that setter is bound.
-                if(partSlot->second.type==82){out.status=OriginalFigureUpdateStatus::StoneMasonWork;return out;}
                 // 5707D2 clears +1C/+90, then 566B30 advances the part's
                 // phase through the canal object's setter and restamps
                 // 563FD0; 571090's reset covers +0xC, +0x10 and +0x2C..+0x50,
@@ -3139,7 +3136,7 @@ inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFig
                 // cleared by 4D6585 below. The saved-tail zero guard includes
                 // +38 and is not a supply test.
                 work.animationTick=work.workTicks=0;
-                ++work.phase;work.materialBalance=0;
+                ++work.phase;if(partSlot->second.type==82)work.palaceStoneBalance=0;else work.materialBalance=0;
                 work.remainingResetFieldsZero=true; // 571090 clears every field covered by this predicate.
                 partSlot->second.canalPartWorker=0;
                 if(local.canalActiveJobs)local.canalActiveJobs->erase(f.slot);

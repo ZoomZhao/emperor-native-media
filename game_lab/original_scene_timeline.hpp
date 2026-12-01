@@ -268,6 +268,7 @@ struct OriginalPalaceWork {
     std::optional<std::array<int,2>> bodyPhaseOneDurations,bodyPhaseTwoDurations,bodyPhaseThreeDurations;
     std::optional<std::array<std::array<int,2>,3>> causewayDurations;
     std::optional<std::array<int,2>> finalStepDurations; // SB_PALACE_STEPS phase zero
+    std::optional<uint32_t> finalStepImage; // group 825
 };
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
@@ -929,7 +930,13 @@ inline bool originalCombinedPalacePhaseRedraw(OriginalCombinedState& city,
         const auto position=work.foundationPositions->at(size_t(row->part));
         const size_t cell=*after.cropBase+size_t(foot.x)+size_t(foot.y)*228;if(cell>=51984)return false;
         uint32_t image=0;
-        if(row->phase==0){if(position>=8)return false;
+        if(rows.front().stage==15){if(row->phase!=0||row->part<85||row->part>88||position>=8||!work.finalStepImage)return false;
+            const unsigned rotated=(unsigned(position)+8-unsigned(after.view)-2*unsigned(row->orientation))%8;
+            const bool entrance=row->part==85||row->part==87;unsigned offset=0;
+            if(rotated==0||rotated==4)offset=entrance?4:5;
+            else if(rotated==2||rotated==6)offset=entrance?2:3;else return false;
+            image=*work.finalStepImage+offset;
+        }else if(row->phase==0){if(position>=8)return false;
             const unsigned rotated=(unsigned(position)+8-unsigned(after.view)-2*unsigned(row->orientation))%8;
             image=work.foundationPhaseOneImages->at(position%2?0:1)+rotated/2;
         }else{const auto& images=row->phase==1?work.stageOnePhaseTwoImages:

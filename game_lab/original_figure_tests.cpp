@@ -1650,6 +1650,7 @@ void palaceFoundationWaitTest(){
           masonLink.canalCampWorkers=0;masonLink.primaryFigure=0;
           suppliedStone->buildingContext->employmentModel->operator[](235)=27;suppliedStone->figures.modelSpeeds[82]=6;
           suppliedStone->palaceWork->finalStepDurations=std::array<int,2>{160,80};
+          suppliedStone->palaceWork->finalStepImage=(4u<<14)|3100;
           suppliedStone->process.wildlifeCounter=suppliedStone->process.wildlifePeriod;rolloverOrder.clear();
           need(originalCombinedAfterFigures(*suppliedStone,rolloverOrder).empty()&&suppliedStone->palaceWork->carpenterTravel.size()==1,
                "supplied final stone dispatches a mason from the staffed guild");
@@ -1690,8 +1691,22 @@ void palaceFoundationWaitTest(){
                recoveredMason->figures.buildings->at(finalPart).canalConstruction->workTicks==159&&
                recoveredMason->figures.canalWorkDuration==160,"final masonry timer and manager survive cold recovery");
           const auto finalTick=originalStoneMasonFirstUpdate(masonContext.figures.at(mason),archives,&masonContext,0x40);
-          need(!finalTick.state&&masonContext.buildings->at(finalPart).canalConstruction->workTicks==159,
-               "unbound final redraw leaves the final work tick transactional");}
+          need(finalTick.state&&finalTick.state->action==11&&finalTick.buildings,"final masonry finishes and starts the return route");
+          auto finalContext=masonContext;finalContext.figures.at(mason)=*finalTick.state;finalContext.buildings=finalTick.buildings;
+          if(finalTick.services)finalContext.services=finalTick.services;if(finalTick.canalActiveJobs)finalContext.canalActiveJobs=finalTick.canalActiveJobs;
+          auto missingStep=std::make_unique<OriginalCombinedState>(*suppliedStone);missingStep->palaceWork->finalStepImage.reset();
+          need(!originalCombinedPalacePhaseRedraw(*missingStep,masonContext,finalContext)&&
+               missingStep->buildingContext->monumentRegistry->at(finalPart-missingStep->buildingContext->monumentRegistry->front().slot).phase==0,
+               "missing final step art preserves the part phase");
+          need(originalCombinedPalacePhaseRedraw(*suppliedStone,masonContext,finalContext)&&
+               suppliedStone->buildingContext->monumentRegistry->at(finalPart-suppliedStone->buildingContext->monumentRegistry->front().slot).phase==1&&
+               finalContext.buildings->at(finalPart).canalConstruction->palaceStoneBalance==0&&
+               !suppliedStone->palaceWork->timberBalances.count(finalPart),"final redraw advances the phase and consumes its real stone");
+          const auto& stepFoot=suppliedStone->buildings.at(finalPart).state.building;
+          const size_t stepCell=*masonContext.cropBase+stepFoot.x+228*stepFoot.y;
+          const size_t ordinal=finalPart-suppliedStone->buildingContext->monumentRegistry->front().slot;
+          need(suppliedStone->buildingContext->resourceGrowth->surface.image.at(stepCell)==((4u<<14)|3100)+(ordinal==85||ordinal==87?2:3),
+               "final step selects its directional entrance image");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
