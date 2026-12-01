@@ -1869,6 +1869,44 @@ void authored(){
     need(originalBuildingStorageHook(hookStation,stationContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20&&
          originalBuildingStorageHook(hookStation,stationContext,true)==OriginalBuildingUpdateBlocker::None,
          "station cargo permission hypothesis remains opt-in and strict calls refuse");
+    for(const unsigned resource:{14u,20u}){
+        auto state=hookStation;
+        auto ctx=std::make_unique<OriginalBuildingUpdateContext>(stationContext);
+        ctx->stationNetworkMode=0;
+        ctx->figureSpeechCounts->at(254)=1;
+        ctx->freeFigureSlots={19,18};
+        ctx->trade->partners[0].buys.fill(0);
+        ctx->trade->partners[0].sells[0]=resource;
+        ctx->goods->policies.resize(2);
+        ctx->goods->policies[0].trade[resource]=5;
+        ctx->goods->trade5[resource]=500;
+        auto& station=ctx->buildingLinks->at(7);
+        station.type=58;
+        station.storage=std::vector<OriginalStorageCompartment>(15,{0,0,400});
+        station.storage->at(0)={resource,400,400};
+        station.storage->at(1)={resource,100,400};
+        auto& warehouse=(*ctx->buildingLinks)[8];
+        warehouse.type=54;warehouse.alive=1;warehouse.workers=4;warehouse.category=station.category;
+        warehouse.roadAccess=1;warehouse.roadDistance=1;warehouse.storagePolicy=1;
+        warehouse.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
+        auto& receiver=ctx->goods->policies[1];
+        receiver.limit[resource]=399;
+        need(originalBuildingStorageHook(state,*ctx,true)==OriginalBuildingUpdateBlocker::None&&
+            ctx->allocatedFigures.empty()&&ctx->goods->trade5[resource]==500,
+            "import station waits for warehouse space for a whole 400-unit load");
+        receiver.limit[resource]=400;
+        need(originalBuildingStorageHook(state,*ctx,true)==OriginalBuildingUpdateBlocker::None&&
+            ctx->allocatedFigures==std::vector<size_t>{19}&&station.cargoFigures[0]==19&&
+            state.inputs.hookIndustry->at(0x70-4)==19,"import station registers a single outbound cart");
+        const auto& load=ctx->figures->at(19);
+        need(load.type==21&&load.owner==7&&load.subtype==resource&&load.resource==0&&load.amount==400&&
+            load.action==(resource==20?15:14)&&load.effectAnimation==0&&station.storage->at(0).amount==100&&
+            station.storage->at(1).resource==0&&ctx->goods->trade5[resource]==100&&ctx->goods->warehouse[resource]==0,
+            "outbound stone and lacquer use their own team and debit only the station");
+        need(originalBuildingStorageHook(state,*ctx,true)==OriginalBuildingUpdateBlocker::None&&
+            ctx->allocatedFigures.size()==1&&ctx->goods->trade5[resource]==100,
+            "occupied station cargo slot prevents a second withdrawal");
+    }
     auto millHook=well;millHook.building.type=53;millHook.inputs.hookIndustry.emplace();millHook.inputs.hookIndustry->fill(0);
     millHook.inputs.primaryFigure=0;millHook.inputs.workers=8;
     auto millContext=service;millContext.employmentModel=OriginalBuildingEmployment{{53,8}};

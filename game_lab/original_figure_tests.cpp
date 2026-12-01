@@ -6027,12 +6027,51 @@ void authored(){
                 warehouse.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
                 alternate.goods->policies[0].accept[18]=0;alternate.goods->policies[0].limit[18]=3200;
                 const auto complete=originalFigureFirstUpdate(delivery,refs,&alternate,0xc0);
-                need(complete.state&&complete.state->action==9&&complete.state->counter==0&&complete.state->amount==3&&
+                need(complete.state&&complete.state->action==9&&complete.state->counter==0&&complete.state->amount==0&&
                     complete.buildings->at(8).storage->front().amount==3,
                     "type21 alternate warehouse delivery waits five calls and starts home after full acceptance");
                 auto home=*complete.state;home.destinationX=home.x;home.destinationY=home.y;alternate.figures[home.slot]=home;
                 const auto removed=originalFigureFirstUpdate(home,refs,&alternate,0xc0);
                 need(removed.state&&removed.state->alive==2,"type21 alternate-delivery return removes on home arrival");}
+            for(const unsigned resource:{14u,20u}){
+                auto outbound=context;
+                outbound.stationPartialReturnHypothesis=true;
+                outbound.roadNetworks.assign(51984,1);
+                auto cart=traded;
+                cart.resource=0;cart.subtype=resource;cart.amount=100;cart.action=resource==20?15:14;cart.counter=0;
+                cart.next=0;outbound.figures[cart.slot]=cart;
+                outbound.services->allocationSerial=101;outbound.freeSlots={1500,1501};
+                outbound.cellHeads[cart.cell]=uint16_t(cart.slot);
+                const auto team=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
+                need(team.state&&team.state->action==6&&team.state->counter==30&&team.state->amount==100&&
+                    team.linkedWrites.at(1500).action==(resource==20?6:7)&&team.linkedWrites.at(1500).leaderLink==int(cart.slot)&&
+                    team.linkedWrites.at(1501).action==(resource==20?8:9)&&team.linkedWrites.at(1501).leaderLink==1500,
+                    "stone and lacquer carts create the matching pair of followers before searching");
+                cart=*team.state;outbound.figures[cart.slot]=cart;
+                for(const auto& [slot,figure]:team.linkedWrites)outbound.figures[slot]=figure;
+                const auto loaded=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
+                need(loaded.state&&loaded.state->action==13&&loaded.state->counter==0,
+                    "loaded station cart leaves its initial wait to select a recipient");
+                auto& receiver=outbound.buildings->at(8);
+                receiver.type=0x36;receiver.alive=1;receiver.workers=1;receiver.roadAccess=1;receiver.roadDistance=1;
+                receiver.roadX=cart.x;receiver.roadY=cart.y;receiver.category=outbound.roadNetworks.at(cart.cell);
+                receiver.suppress=0;receiver.storagePolicy=0;receiver.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
+                outbound.buildingEmployment[54]=8;outbound.goods->industrySearch->at(resource)=1;
+                outbound.goods->storageSearch->at(resource)=0;
+                outbound.goods->policies[0].accept[resource]=2;outbound.goods->policies[0].limit[resource]=400;
+                cart=*loaded.state;outbound.figures[cart.slot]=cart;
+                const auto selected=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
+                need(selected.state&&selected.state->action==7&&selected.state->delivery==8&&selected.state->amount==100,
+                    "loaded station cart selects a warehouse that accepts its cargo");
+                if(resource==14){
+                    receiver.type=44;receiver.industryInput=300;receiver.incomingFigures=1;
+                    cart.action=8;cart.counter=4;cart.delivery=8;outbound.figures[cart.slot]=cart;
+                    const auto delivered=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
+                    need(delivered.state&&delivered.state->action==9&&!delivered.state->amount&&
+                        delivered.buildings->at(8).industryInput==400&&!delivered.buildings->at(8).incomingFigures,
+                        "station load completes the lacquer workshop reservation and returns empty");
+                }
+            }
             const auto tradeReturn=originalFigureFirstUpdate(traded,refs,&context,0xc0);
             need(tradeReturn.state&&tradeReturn.state->alive==2&&tradeReturn.state->amount==3&&tradeReturn.state->counter==0&&
                 tradeReturn.buildings->at(9).storage->front().amount==3&&tradeReturn.goods->trade7[18]==53,

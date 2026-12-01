@@ -2069,7 +2069,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     const bool quarryCarrier=initializedCarrier&&f.action==17&&f.subtype==20&&f.leaderLink>0&&
         local.figures.count(size_t(f.leaderLink))&&local.figures.at(size_t(f.leaderLink)).alive==1&&
         local.figures.at(size_t(f.leaderLink)).type==42&&local.figures.at(size_t(f.leaderLink)).owner==f.owner;
-    const bool initializedStation=f.type==21&&f.action==14&&f.resource==25;
+    const bool outboundStation=f.type==21&&!f.resource&&(f.subtype==14||f.subtype==20);
+    const bool initializedOutbound=outboundStation&&f.amount>0&&
+        ((f.subtype==14&&f.action==14)||(f.subtype==20&&f.action==15));
+    const bool initializedStation=(f.type==21&&f.action==14&&f.resource==25)||initializedOutbound;
     const bool initializedSupplier=(f.type==22&&(f.action==10||f.action==11))||initializedCarrier||initializedStation;
     if(initializedSupplier){ //4D1467..15B2->4CBC70/4CBA70.
         if(!local.buildings)return out;const auto owner=local.buildings->find(size_t(f.owner));
@@ -2083,7 +2086,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             std::find(owner->second.cargoFigures.begin(),owner->second.cargoFigures.end(),int(f.slot))==owner->second.cargoFigures.end())return out;}
         else if(owner->second.type!=54||owner->second.secondaryFigures[0]!=int(f.slot)||f.counter>1)return out;
         if(!local.services||!local.services->allocationSerial)return out;
-        const bool bulk=f.action==10||f.action==17;
+        const bool bulk=f.action==10||f.action==17||(initializedOutbound&&f.action==15);
         const auto allocate=[&](uint8_t action,int16_t leader,uint8_t subtype)->std::optional<size_t>{
             size_t slot=0;for(unsigned attempt=0;attempt<6&&!local.freeSlots.empty();++attempt){const auto candidate=local.freeSlots.front();local.freeSlots.erase(local.freeSlots.begin());
                 if(attempt==5)break;if(candidate&&candidate<2000&&!local.figures.at(candidate).alive){slot=candidate;break;}}
@@ -2138,6 +2141,17 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             f.amount=originalFigureWord(int(f.amount)-accepted);f.counter=0;
             if(!f.amount){f.action=9;f.destinationX=f.homeX;f.destinationY=f.homeY;}
             else {f.action=6;f.watchCoverage=3;}} //4D16FC writes Figure+70.
+    }else if(outboundStation&&f.action==6&&f.amount>0){
+        f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
+        if(f.counter>2){f.counter=0;f.action=13;f.frame=0;} // 4CDA99: loaded cargo bypasses the pickup search.
+    }else if(outboundStation&&f.action==13&&f.amount>0){
+        f.movementMode=3;const auto recipient=originalFigureGoodsSupplier(f,local);
+        if(!recipient)return out;
+        f.counter=0;
+        if(*recipient){f.action=7;}
+        else {if(!local.services||f.route<0||f.route>=1000)return out;
+            if(f.route&&local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;
+            f.route=f.routeCursor=f.routeLength=0;f.action=10;f.destinationX=f.homeX;f.destinationY=f.homeY;}
     }else if(f.type==21&&f.action==6&&(f.resource==19||f.resource==25)){ //4CDA86..B23, station import search.
         if(!local.buildings||!local.goods||!local.passability||!local.cropBase)return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
@@ -2235,15 +2249,25 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         }
     }else if(f.type==21&&f.action==8&&context->stationPartialReturnHypothesis==true){
         // 4CDD02 waits five calls, then 4E34E0 handles the alternate
-        // delivery. Only the warehouse full-acceptance branch is bound.
+        // delivery to the selected recipient.
         out.status=OriginalFigureUpdateStatus::GoodsArrival;
         if(!local.buildings||!local.goods||f.delivery<=0)return out;
         auto destination=local.buildings->find(size_t(f.delivery));
-        if(destination==local.buildings->end()||destination->second.type!=0x36)return out;
+        if(destination==local.buildings->end())return out;
+        auto& target=destination->second;
+        const bool maker=outboundStation&&target.type==44&&f.subtype==14;
+        if(target.type!=0x36&&!maker)return out;
         f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
-        if(f.counter>4){const auto accepted=originalFigureWarehouseDeliver(destination->second,f.subtype,unsigned(uint16_t(f.amount)),*local.goods);
-            if(!accepted||*accepted!=unsigned(uint16_t(f.amount)))return out;
-            f.action=9;f.counter=0;f.destinationX=f.homeX;f.destinationY=f.homeY;}
+        if(f.counter>4){
+            if(maker){
+                if(target.alive!=1||f.amount<=0||f.amount%100||target.industryInput<0||
+                   target.industryInput>400-f.amount||target.incomingFigures<=0)return out;
+                target.industryInput=originalFigureWord(target.industryInput+f.amount);--target.incomingFigures;
+            }else{
+                const auto accepted=originalFigureWarehouseDeliver(target,f.subtype,unsigned(uint16_t(f.amount)),*local.goods);
+                if(!accepted||*accepted!=unsigned(uint16_t(f.amount)))return out;
+            }
+            f.action=9;f.counter=0;f.amount=0;f.destinationX=f.homeX;f.destinationY=f.homeY;}
     }else if(f.type==21&&f.action==12){
         out.status=OriginalFigureUpdateStatus::GoodsArrival;
         if(!local.buildings)return out;auto destination=local.buildings->find(size_t(f.delivery));
@@ -5345,7 +5369,11 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
     }else if(f.type==21){ //4C8D7E..4C8DB0 clears all matching station cargo entries.
         if(!context.buildings)return false;auto owner=context.buildings->find(size_t(f.owner));
         const auto destination=context.buildings->find(size_t(f.delivery));
-        if(owner==context.buildings->end()||owner->second.type!=0x3a||destination==context.buildings->end()||destination->second.type!=0x36)return false;
+        if(owner==context.buildings->end()||owner->second.type!=0x3a)return false;
+        const bool outbound=f.resource==0&&(f.subtype==14||f.subtype==20);
+        const bool returnedWithoutRecipient=outbound&&f.action==10&&!f.delivery;
+        if(!returnedWithoutRecipient&&(destination==context.buildings->end()||
+           (destination->second.type!=0x36&&!(outbound&&f.action==9&&!f.amount&&f.subtype==14&&destination->second.type==44))))return false;
         for(auto& slot:owner->second.cargoFigures)if(slot==int(f.slot))slot=0;
         //Warehouse +DC/+D8 are false;there are no industrial reservations to debit.
     }else if(f.type==19||f.type==22){ //4C8D4C primary cleanup;zero cargo bypasses delivery counts.

@@ -1148,6 +1148,42 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
         unsigned ordinal=0;for(unsigned r=0;r<29;++r)if(std::find(partner.buys.begin(),partner.buys.end(),r)!=partner.buys.end()||std::find(partner.sells.begin(),partner.sells.end(),r)!=partner.sells.end()){
             if(!r)continue;if(ordinal>=8)return OriginalBuildingUpdateBlocker::InvalidState;const bool present=cargoPresent[ordinal++];if(present)continue;
             int32_t stock=0;if(!b.storage)return OriginalBuildingUpdateBlocker::MissingContext;for(const auto& bay:*b.storage)if(bay.resource==r)stock=originalBuildingAdd32(stock,originalBuildingI32(bay.amount));
+            // 5DE0D0 -> 5D5300 checks for a consumer or storage before dispatch.
+            // HYPOTHESIS(station-outbound-warehouse): bind the staffed same-network
+            // warehouse with room for a full load. Its actual recipient is chosen
+            // later by 4E3840, which may prefer a workshop.
+            if(stationCargoDeniedHypothesis&&policy.trade[r]==5&&(r==14||r==20)&&stock>0&&
+               !c.goods->unavailable[r]&&c.stationNetworkMode&&!*c.stationNetworkMode){
+                const bool hasWarehouse=std::any_of(c.buildingLinks->begin(),c.buildingLinks->end(),[&](const auto& entry){
+                    const auto& target=entry.second;
+                    if(target.type!=54||target.alive!=1||target.workers<=0||target.suppress||target.storageLaborDisabled||
+                       target.roadAccess!=1||target.roadDistance<=0||target.category!=b.category||
+                       !target.storage||target.storage->size()!=8||!target.storagePolicy||*target.storagePolicy>=c.goods->policies.size())return false;
+                    const auto& receiver=c.goods->policies[*target.storagePolicy];
+                    if(receiver.accept[r]!=0&&receiver.accept[r]!=2)return false;
+                    int64_t held=0,space=0;
+                    for(const auto& bay:*target.storage){
+                        if(bay.amount>400||bay.capacity!=400)return false;
+                        if(bay.resource==r)held+=bay.amount;
+                        if(bay.resource==r||(!bay.resource&&!bay.amount))space+=400-bay.amount;
+                    }
+                    return space>=400&&held+400<=receiver.limit[r];
+                });
+                if(hasWarehouse){
+                    const auto id=originalBuildingAllocateService(c,21,i.faction,b.roadX,b.roadY,4);
+                    if(!id)return OriginalBuildingUpdateBlocker::MissingContext;
+                    if(!*id)continue;
+                    auto& cart=c.figures->at(*id);cart.owner=int16_t(slot);cart.subtype=uint8_t(r);
+                    cart.action=r==20?15:14;cart.amount=int16_t(std::min(400,stock));cart.effectAnimation=int32_t(ordinal-1);
+                    const auto remaining=originalFigureStorageWithdraw(b,r,unsigned(cart.amount),true,*c.goods);
+                    if(!remaining||*remaining)return OriginalBuildingUpdateBlocker::MissingContext;
+                    const unsigned offset=0x70+2*(ordinal-1)-4;
+                    i.hookIndustry->at(offset)=uint8_t(*id);i.hookIndustry->at(offset+1)=uint8_t(*id>>8);
+                    b.cargoFigures[ordinal-1]=int16_t(*id);
+                    if(s.building.imageInputs)s.building.imageInputs->compartments=b.storage;
+                    continue;
+                }
+            }
             // HYPOTHESIS(station-cargo-permission-denied): unbound partner
             // permission 443BA0/443C00 rejects otherwise eligible dispatches.
             if(policy.trade[r]==5||policy.trade[r]==6){if(stock>0&&!c.goods->unavailable[r]&&!stationCargoDeniedHypothesis)return OriginalBuildingUpdateBlocker::BuildingVirtual20;}
