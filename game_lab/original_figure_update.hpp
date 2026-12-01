@@ -1050,7 +1050,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 if(next.type==23&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
                    model->second[0]==1&&otherModel->second[0]==0)continue;
                 const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
-                    case 28:case 29:case 30:case 34:case 35:case 36:case 39:case 40:case 42:case 45:case 47:case 82:return true;default:return false;}};
+                    case 28:case 29:case 30:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 45:case 47:case 82:return true;default:return false;}};
                 // The same zero relation applies to every ordinary type in
                 // these categories, including canal laborer 10 and stone mason 82. Neither
                 // side has a special-pair callback at 4E5958.

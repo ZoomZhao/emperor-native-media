@@ -2984,6 +2984,13 @@ void authored(){
             const auto share=originalFigureFollowRoute(walker,6,0xc0,&peaceful);
             need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2,
                 "ordinary categories1 and2 share destination after zero combat relation without target writes");}
+        {auto city=context;auto inspector=walker;inspector.type=39;city.figures[2]=inspector;
+            city.figures[3].type=41;city.figures[3].action=7;
+            city.models[39][0]=city.models[41][0]=1;
+            const auto entered=originalFigureFollowRoute(inspector,6,0xc0,&city);
+            need(entered.state&&entered.state->cell==10001&&city.figures.at(3).next==2&&
+                 city.figures.at(3).action==7&&!city.figures.at(3).damage,
+                 "returning inspector crosses a logging worker on its way to a tree");}
         {auto peaceful=context;peaceful.figures[3].type=10;peaceful.figures[3].action=12;
             peaceful.models[11][0]=1;peaceful.models[10]={};peaceful.models[10][0]=1;
             const auto share=originalFigureFollowRoute(walker,6,0xc0,&peaceful);
