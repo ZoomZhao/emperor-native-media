@@ -250,6 +250,7 @@ struct OriginalPalaceWork {
     std::optional<std::vector<size_t>> stageOneJobs; // +50 phase-one labor requests
     std::map<size_t,size_t> stageOneTravel; // +60 worker -> dispatched part
     std::map<size_t,size_t> stageOneActive; // +70 worker -> selected part
+    std::optional<std::array<int,2>> stageOneDurations; // SB_TEMPLE_STEPS phase one
 };
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
@@ -2748,6 +2749,13 @@ inline bool originalCombinedPreparePalaceLaborers(OriginalCombinedState& city){
        !city.buildingContext->monumentRegistry)return false;
     auto& f=city.figures;f.canalWaitingParts=*work.stageOneJobs;
     f.canalTravelJobs=work.stageOneTravel;f.canalActiveJobs=work.stageOneActive;
+    const bool working=std::any_of(work.stageOneActive.begin(),work.stageOneActive.end(),[&](const auto& entry){
+        const auto figure=f.figures.find(entry.first);return figure!=f.figures.end()&&figure->second.action==9;});
+    if(working){const auto& stats=city.buildingContext->statistics;
+        if(!work.stageOneDurations||!stats||!stats->religionBonusEnabled||
+           (*stats->religionBonusEnabled&&!stats->religionBonus))return false;
+        f.canalWorkDuration=work.stageOneDurations->at(*stats->religionBonusEnabled&&*stats->religionBonus==3);}
+
     for(size_t part:*work.stageOneJobs){auto link=f.buildings->find(part);
         if(link==f.buildings->end()||link->second.type!=82)return false;
         if(!link->second.canalConstruction){link->second.canalConstruction.emplace();

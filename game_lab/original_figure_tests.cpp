@@ -377,6 +377,7 @@ void palaceFoundationWaitTest(){
                plan.stageOneJobs->size()==128&&plan.stageOneJobs->front()==2&&plan.stageOneJobs->at(64)==91&&
                plan.stageOneJobs->back()==154&&plan.stageOneTravel.empty(),
                "stage one publishes 128 ordered labor jobs and waits without a camp");
+          plan.stageOneDurations=std::array<int,2>{20,10};
           auto& laborContext=*automatic.buildingContext;auto& laborFigures=automatic.figures;
           laborContext.employmentModel->operator[](233)=25;
           OriginalBuildingFootprint camp;camp.slot=191;camp.type=233;camp.x=4;camp.y=4;
@@ -448,10 +449,24 @@ void palaceFoundationWaitTest(){
           need(claimWorld->world.city.figures.buildings->at(part).canalConstruction->palaceLaborBalance==100&&
                claimWorld->world.city.figures.buildings->at(part).canalPartWorker==int32_t(labor),
                "labor balance and claim survive cold recovery");
-          const auto workBoundary=originalPalaceLaborerFirstUpdate(claimWorld->world.city.figures.figures.at(labor),
-              archives,&claimWorld->world.city.figures,0x40);
-          need(!workBoundary.state&&workBoundary.status==OriginalFigureUpdateStatus::PalaceLaborerWork,
-               "the next unbound working action is reported without changing the claim");}
+          auto working=claimWorld->world.city;need(originalCombinedPreparePalaceLaborers(working),
+               "cold work binds the installed phase-one duration");
+          for(int tick=0;tick<19;++tick){
+              const auto update=originalPalaceLaborerFirstUpdate(working.figures.figures.at(labor),archives,&working.figures,0x40);
+              need(bool(update.state)&&bool(update.buildings),"laborer advances its work animation");
+              working.figures.figures.at(labor)=*update.state;working.figures.buildings=update.buildings;
+              need(working.figures.buildings->at(part).canalConstruction->workTicks==tick+1,
+                   "phase-one work counter advances once per update");
+              if(tick==9){stageOneSnapshot.world.city=working;stageOneSnapshot.world.continuation.initialFigures=working.figures;
+                  const auto workingBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!workingBytes)throw std::runtime_error(error);
+                  const auto workingWorld=decodeOriginalAppWorld(*workingBytes,error);if(!workingWorld)throw std::runtime_error(error);
+                  working=workingWorld->world.city;need(originalCombinedPreparePalaceLaborers(working),
+                      "mid-work checkpoint rebinds the worker and duration");}
+          }
+          const auto workBoundary=originalPalaceLaborerFirstUpdate(working.figures.figures.at(labor),archives,&working.figures,0x40);
+          need(!workBoundary.state&&workBoundary.status==OriginalFigureUpdateStatus::PalaceLaborerWork&&
+               working.figures.buildings->at(part).canalConstruction->workTicks==19,
+               "the unbound completion update leaves work and claim unchanged");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;

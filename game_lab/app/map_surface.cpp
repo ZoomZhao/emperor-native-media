@@ -30,8 +30,10 @@ std::optional<std::string> readMonumentSubs(const ResourceRoot& root,const std::
 }
 bool bindPalaceFoundationDurations(const ResourceRoot& root,OriginalCombinedState& city){
     if(!city.palaceWork)return true;auto& work=*city.palaceWork;
-    if(!work.foundationDurations){const auto text=readMonumentSubs(root,"SB_TEMPLE_STEPS.txt");if(!text)return false;
-        work.foundationDurations=originalCanalPhaseZeroDurations(*text);if(!work.foundationDurations)return false;}
+    if(!work.foundationDurations||!work.stageOneDurations){const auto text=readMonumentSubs(root,"SB_TEMPLE_STEPS.txt");if(!text)return false;
+        if(!work.foundationDurations)work.foundationDurations=originalCanalPhaseZeroDurations(*text);
+        if(!work.stageOneDurations)work.stageOneDurations=originalCanalPhaseDurations(*text,1);
+        if(!work.foundationDurations||!work.stageOneDurations)return false;}
     if(!work.foundationPositions){const auto text=readMonumentSubs(root,"Mon_Palace_Subs.txt");
         const auto parts=text?originalPlayerPalaceParts(*text):std::nullopt;if(!parts)return false;
         auto& positions=work.foundationPositions.emplace();for(const auto& part:*parts)positions.push_back(part.position);}

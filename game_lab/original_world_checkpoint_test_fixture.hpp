@@ -23,7 +23,7 @@ inline void rehash(std::string& bytes,unsigned sections=14){auto patch=[&](size_
 struct Fill {
  size_t fields=0;unsigned mode=0;bool v2=false;
  void record(uint16_t){}
- uint16_t evolvingRecord(uint16_t base,uint16_t){return base==4?16:8;}
+ uint16_t evolvingRecord(uint16_t base,uint16_t){return base==4?17:8;}
  template<class T>void field(uint16_t,T& x){++fields;value(x);}
  template<class T>void value(T& x){using namespace original_world_codec_detail;
   if constexpr(std::is_same_v<T,bool>)x=true;
