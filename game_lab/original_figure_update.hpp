@@ -784,12 +784,16 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // 2/4C001000, agree on both the 520DE0 flood and 5221C0
                 // next-cell decision. Keep the representative 2 until a live
                 // trace verifies the raw classes and monument callback state.
-                switch(type){case 12:case 13:case 35:case 38:case 43:case 44:case 47:case 52:case 53:
+                // All house levels are below the jump table and reach 52260E.
+                // A house is neither a field nor a monument, so +CC selects
+                // class 2 or 4. Both admit the same mode-19 movement.
+                if(type>=2&&type<=17){result[cell]=2;continue;}
+                switch(type){case 35:case 38:case 43:case 44:case 47:case 52:case 53:
                     case 59:case 62:case 65:case 66:case 67:case 68:case 69:case 82:case 122:
                     case 192:case 193:case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 239:
                         category=2;result[cell]=category;continue;default:break;}
                 // 52272C indexes type 161 to 522676, which writes class 2.
-                if(type!=83 && type!=94 && type!=161 && type!=233 && type!=2 && type!=3)return std::nullopt;
+                if(type!=83 && type!=94 && type!=161 && type!=233)return std::nullopt;
                 if(type==83 && !b->second.canalConstruction)return std::nullopt;
                 category=2; // these traced vtables have equivalent mode-19 decisions
             }
