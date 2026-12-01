@@ -132,6 +132,7 @@ public:
     bool placeCarpentersGuild(uint16_t x,uint16_t y);
     std::optional<AppIronworksInspection> inspectIronworks(int x,int y);
     bool placeIronworks(uint16_t x,uint16_t y);
+    bool placeKiln(uint16_t x,uint16_t y);
     bool placeWarehouse(uint16_t x,uint16_t y);
     std::optional<int32_t> adjustCityWages(int direction);
     bool placeHouse(uint16_t x,uint16_t y);
