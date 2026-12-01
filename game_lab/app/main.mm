@@ -26,6 +26,7 @@
 #include "movie_quit_menu.hpp"
 #include "city_playback.hpp"
 #include "../original_world_checkpoint_io.hpp"
+#include "../original_campaign_legacy_diplomacy.hpp"
 #include "city_goal_diagnostics.hpp"
 #include "../native_session_source.hpp"
 #include "../native_house_runtime_source.hpp"
@@ -2407,6 +2408,17 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         const bool v2=bytes&&game_lab::originalWorldCheckpointVersion(*bytes)==2;std::optional<game_lab::OriginalAppWorld> app;
         if(v2)app=game_lab::decodeOriginalAppWorld(*bytes,error);
         else if(bytes)if(auto v1=game_lab::decodeOriginalWorldCheckpoint(*bytes,error)){app.emplace();app->world=std::move(*v1);}
+        if(app&&v2&&app->loadHypotheses&&app->opening&&app->opening->mission==1&&
+           app->world.source.source.relative=="Campaigns/4 Qin Dynasty.pak"){
+            // The optional predecessor is read-only evidence. A missing or
+            // mismatched witness leaves the legacy queues unknown.
+            std::string witnessError;const auto witnessPath=std::filesystem::path(path.UTF8String).parent_path()/"victory-1.emworld";
+            const auto wire=game_lab::readOriginalWorldCheckpointFile(witnessPath.string(),_resourceRoot.configuredDirectory(),witnessError);
+            if(wire){const auto witness=game_lab::decodeOriginalAppWorld(*wire,witnessError);std::vector<uint8_t> pak;
+                if(witness&&witness->opening&&game_lab::verifyOriginalCampaignOpening(_resourceRoot,*witness->opening,witnessError)&&
+                   game_lab::detail::readFile(_resourceRoot.resolve(app->world.source.source.relative),128u<<20,pak))
+                    game_lab::originalCampaignRestoreLegacyDiplomacy(*app,*witness,pak,true);}
+        }
         if(!app)return NO;const auto* snapshot=&app->world;
         auto surface=std::make_unique<game_lab::AppMapSurface>(_resourceRoot,std::make_shared<game_lab::SG3SpriteCache>());game_lab::AppCitySessionState session;
         auto player=v2?game_lab::AppCityPlayback::fromAppWorld(*surface,*app,[self cityPlaybackNowMs],&session,error):

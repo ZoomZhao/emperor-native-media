@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: MIT
 #include "original_world_checkpoint_test_fixture.hpp"
+#include "original_campaign_legacy_diplomacy.hpp"
 using namespace game_lab;using namespace game_lab::world_test;
 namespace {
 void representedCases(){
+ {auto target=std::make_unique<OriginalAppWorld>();auto prior=std::make_unique<OriginalAppWorld>();
+  target->world=fixture();target->world.city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+  target->world.city.buildingContext->trade.emplace();auto& q=target->world.city.buildingContext->trade->partners[5].relations[0].pendingRequests;
+  need(!originalCampaignRestoreLegacyDiplomacy(*target,*prior,{},false)&&!q,"strict legacy diplomacy leaves unknown queue untouched");
+  target->loadHypotheses=true;need(!originalCampaignRestoreLegacyDiplomacy(*target,*prior,{},true)&&!q,
+       "missing predecessor evidence leaves unknown queue untouched");}
  {using namespace original_world_codec_detail;OriginalBuildingUpdateContext::Trade::Partner::Relation old;
   Writer w;w.v2=true;w.value(old);Reader r(w.bytes);r.v2=true;decltype(old) restored;r.value(restored);
   need(!restored.pendingRequests,"legacy relation leaves request queue unknown");
