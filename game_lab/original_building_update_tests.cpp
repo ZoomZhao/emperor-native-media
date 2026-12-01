@@ -582,6 +582,16 @@ void authored(){
     road.ownerTypes->at(7)=40;
     need(bool(originalBuildingRoadAccess(rf,road))&&bool(originalBuildingHouseRoadAccess(rf,road,false)),
          "ironworks owner uses ordinary D0, E4 and 190 road virtuals");
+    {auto district=road;
+        district.terrain[4352]=0x88; // occupied non-road perimeter cell beside the actual road
+        district.terrain[4582]=0x40;
+        for(uint16_t type=11;type<=17;++type){
+            district.ownerTypes->at(7)=type;
+            const auto ranked=originalBuildingRoadAccess(rf,district);
+            const auto adjacent=originalBuildingHouseRoadAccess(rf,district);
+            need(ranked&&adjacent&&ranked->selected&&adjacent->selected&&ranked->x==22&&adjacent->x==22&&
+                 ranked->y==20&&adjacent->y==20,"neighboring elite house tiers preserve the street exit");
+        }}
     road.ownerTypes->at(7)=235;road.terrain[4352]=0x40;
     access=originalBuildingRoadAccess(rf,road);
     need(access&&access->selected&&access->x==20&&access->y==19,
