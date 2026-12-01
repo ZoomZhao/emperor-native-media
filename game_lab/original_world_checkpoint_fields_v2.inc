@@ -40,7 +40,7 @@ template<class V> void worldFields(V& v,OriginalPalaceWork& x);
 template<class V> void worldFields(V& v,OriginalCanalWork& x);
 template<class V> void worldFields(V& v,OriginalScenarioGoal& x);
 template<class V> void worldFields(V& v,OriginalCampaignIdentity& x);
-template<class V> void worldExtra(V& v,OriginalFigure& x){const auto fields=v.evolvingRecord(7,8,x.palaceCompletedJobs?8:7);v.field(1,x.traderTransactionMode);v.field(2,x.traderTransactionTimer);v.field(3,x.traderSold);v.field(4,x.traderLedgerIndex);v.field(5,x.marketPickupCount);v.field(6,x.marketPickupSources);v.field(7,x.marketPickupAmounts);if(fields>=8)v.field(8,x.palaceCompletedJobs);}
+template<class V> void worldExtra(V& v,OriginalFigure& x){const auto fields=v.evolvingRecord(7,9,(x.emissaryPayload[0]||x.emissaryPayload[1])?9:x.palaceCompletedJobs?8:7);v.field(1,x.traderTransactionMode);v.field(2,x.traderTransactionTimer);v.field(3,x.traderSold);v.field(4,x.traderLedgerIndex);v.field(5,x.marketPickupCount);v.field(6,x.marketPickupSources);v.field(7,x.marketPickupAmounts);if(fields>=8)v.field(8,x.palaceCompletedJobs);if(fields>=9)v.field(9,x.emissaryPayload);}
 template<class V> void worldExtra(V& v,OriginalFigurePopulation& x){v.record(1);v.field(1,x.rehousedExcess);}
 template<class V> void worldExtra(V& v,OriginalFigureSavedServices& x){v.record(1);v.field(1,x.traderLedgers);}
 template<class V> void worldExtra(V& v,OriginalFigureBuildingLink::CropDelivery& x){v.record(3);v.field(1,x.progress);v.field(2,x.monthly);v.field(3,x.harvestYield);}

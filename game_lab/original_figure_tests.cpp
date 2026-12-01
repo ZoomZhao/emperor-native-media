@@ -3505,9 +3505,16 @@ void authored(){
         need(parseOriginalSavedFigures(pheasant,0,pheasant.size(),17,0).status==OriginalFigureStatus::Complete,"Pheasant own2 precedes Figure7");
         auto emissary=pheasant;const std::string other="cEmissaryDude";
         emissary.erase(emissary.begin()+12,emissary.begin()+12+name.size());emissary.insert(emissary.begin()+12,other.begin(),other.end());emissary[10]=other.size();
+        size_t wire=12+other.size()+4;
+        for(const auto& field:emperor::file_io::research::figure7_fields){
+            if(field.receiver_offset==308)emissary[wire]=5;
+            if(field.receiver_offset==312)emissary[wire]=9;
+            wire+=field.bytes;
+        }
         emissary.insert(emissary.end(),{3,0,0,0,'a','b',0});
         const auto readEmissary=parseOriginalSavedFigures(emissary,0,emissary.size(),17,0);
         need(readEmissary.status==OriginalFigureStatus::Complete&&readEmissary.end==emissary.size(),"Emissary own2 consumes bounded trailing string bytes");
+        need(readEmissary.slots[0].emissaryPayload==std::array<uint32_t,2>{5,9},"Emissary Figure7 retains target and argument");
         emissary.pop_back();need(parseOriginalSavedFigures(emissary,0,emissary.size(),17,0).status==OriginalFigureStatus::Malformed,"Emissary variable tail truncation publishes no prefix");
     }
     OriginalSceneDepth base{5,2,0,0},object1{5,2,1,0},animation{5,2,2,0},figure{5,2,3,0},object2{5,2,4,0},next{5,3,0,0};

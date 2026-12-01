@@ -3,6 +3,10 @@
 using namespace game_lab;using namespace game_lab::world_test;
 namespace {
 void representedCases(){
+ {using namespace original_world_codec_detail;OriginalFigure f;f.runtimeClass=OriginalFigureClass::Emissary;
+  f.emissaryPayload={5,0x12345678};Writer w;w.v2=true;w.value(f);
+  Reader r(w.bytes);r.v2=true;OriginalFigure restored;r.value(restored);
+  need(restored.emissaryPayload==f.emissaryPayload,"emissary target and argument survive checkpoint");}
  // The original five-field trade bridge remains canonical, while an
  // uncommitted import expense survives a six-field checkpoint.
  {using namespace original_world_codec_detail;OriginalFigureTradeBridge old;

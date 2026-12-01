@@ -20,7 +20,7 @@ UNCOVERED = {
     'OriginalBuildingImageInputs': 'fillArt',
     'OriginalFigure': (
         'traderTransactionMode traderTransactionTimer traderSold traderLedgerIndex marketPickupCount '
-        'marketPickupSources marketPickupAmounts palaceCompletedJobs'),
+        'marketPickupSources marketPickupAmounts palaceCompletedJobs emissaryPayload'),
     'OriginalFigureSavedServices': 'traderLedgers',
     'OriginalFigurePopulation': 'rehousedExcess',
     'OriginalFigureBuildingLink::CropDelivery': 'progress monthly harvestYield',
