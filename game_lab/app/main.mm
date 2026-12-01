@@ -205,7 +205,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {52,"木匠行会",2,&game_lab::AppCityPlayback::placeCarpentersGuild,false},
     {54,"仓库",3,&game_lab::AppCityPlayback::placeWarehouse,false},
     {58,"贸易站",4,nullptr,false},
-    {270,"设置进口原漆",4,&game_lab::AppCityPlayback::configureLacquerImport,false},
+    {270,"设置进口商品",4,nullptr,false},
     {53,"粮仓",5,&game_lab::AppCityPlayback::placeMill,false},
     {59,"集市",4,&game_lab::AppCityPlayback::placeMarket,false},
     {23,"清除树木",1,&game_lab::AppCityPlayback::clearTrees,true}
@@ -2656,7 +2656,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
                 _cityTradePartner=int(choices.selectedItem.tag);
             }
             const auto size=std::to_string(item->side);
-            _cityPlaybackMessage=item->type==270?"点击贸易站，设置进口 400 单位原漆。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
+            _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
         }
     }
@@ -2699,7 +2699,30 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(!tile)return;
     const auto [tx,ty]=*tile;
     const std::string buildingName=item->name;
-    const bool placed=item->type==58?(_cityTradePartner>=0&&_cityPlayback->placeTradingStation(uint16_t(tx),uint16_t(ty),unsigned(_cityTradePartner))):
+    int importResource=-1;
+    if(item->type==270){
+        const auto* city=_originalMapSurface->cityPlaybackState();
+        if(!city||!city->buildingContext||!city->buildingContext->trade||!city->buildingContext->cropBase||
+           !city->buildingContext->terrainOwners||!city->figures.buildings)return;
+        const auto cell=size_t(*city->buildingContext->cropBase)+size_t(ty)*228+tx;
+        if(cell>=city->buildingContext->terrainOwners->size())return;
+        const auto station=city->figures.buildings->find(city->buildingContext->terrainOwners->at(cell));
+        if(station==city->figures.buildings->end()||station->second.type!=58||station->second.traderFaction<0||station->second.traderFaction>=22){
+            _cityPlaybackMessage="请选择贸易站。";[self updateCityPlaybackStatusText];return;}
+        const auto& partner=city->buildingContext->trade->partners[size_t(station->second.traderFaction)];
+        NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"选择进口商品";
+        alert.informativeText=@"设置贸易站进口上限为 400 单位。";
+        NSPopUpButton* choices=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,280,26) pullsDown:NO];
+        for(unsigned resource:partner.sells){if(!resource||resource>=29)continue;
+            NSString* name=resource==14?@"原漆":resource==20?@"石材":@"商品";
+            [choices addItemWithTitle:[NSString stringWithFormat:@"%@ (%u)",name,resource]];choices.lastItem.tag=NSInteger(resource);}
+        if(!choices.numberOfItems){_cityPlaybackMessage="此伙伴没有可进口商品。";[self updateCityPlaybackStatusText];return;}
+        alert.accessoryView=choices;[alert addButtonWithTitle:@"选择"];[alert addButtonWithTitle:@"取消"];
+        if([alert runModal]!=NSAlertFirstButtonReturn)return;
+        importResource=int(choices.selectedItem.tag);
+    }
+    const bool placed=item->type==270?(importResource>0&&_cityPlayback->configureTradeImport(uint16_t(tx),uint16_t(ty),unsigned(importResource))):
+        item->type==58?(_cityTradePartner>=0&&_cityPlayback->placeTradingStation(uint16_t(tx),uint16_t(ty),unsigned(_cityTradePartner))):
         ((*_cityPlayback).*(item->place))(uint16_t(tx),uint16_t(ty));
     const std::string where="("+std::to_string(tx)+", "+std::to_string(ty)+")";
     if(item->clearing){
@@ -2713,7 +2736,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         return;
     }
     [_cityConstructionTool selectItemAtIndex:0];
-    _cityPlaybackMessage=item->type==270?"已设置进口原漆。":buildingName+"已建在 "+where+"。";
+    _cityPlaybackMessage=item->type==270?"已设置进口商品。":buildingName+"已建在 "+where+"。";
     [self renderCityPlaybackFrame];
 }
 - (void)onCityPlay:(id)sender {

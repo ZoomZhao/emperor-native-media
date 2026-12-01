@@ -161,6 +161,7 @@ public:
     bool placeWarehouse(uint16_t x,uint16_t y);
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner);
     bool configureLacquerImport(uint16_t x,uint16_t y);
+    bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource);
     bool placeMill(uint16_t x,uint16_t y);
     bool placeMarket(uint16_t x,uint16_t y);
     std::optional<int32_t> adjustCityWages(int direction);
