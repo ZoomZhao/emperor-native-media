@@ -42,7 +42,7 @@ UNCOVERED = {
     'OriginalBuildingUpdateInputs': 'serialLowWord sentimentFoodDelay sentimentBuildingWeight',
     # Accounting::Buckets is a single omitted optional containing all of these
     # current and previous-year ledger values, including scratch/reset words.
-    'OriginalBuildingUpdateContext::Accounting': 'buckets',
+    'OriginalBuildingUpdateContext::Accounting': 'buckets diplomaticFeeRaised',
     'OriginalBuildingUpdateContext::Labor': (
         'sentimentReached350 previousSentiment monthlyFoodConsumed debtMonths monthlyTimerActive '
         'monthlyTimerRemaining sentimentTaxable sentimentShortages sentimentReason sentimentHouseRating '

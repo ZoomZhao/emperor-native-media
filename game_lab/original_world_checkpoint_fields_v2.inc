@@ -50,7 +50,7 @@ template<class V> void worldExtra(V& v,OriginalFigureUpdateContext& x){v.record(
 template<class V> void worldExtra(V& v,OriginalBuildingImageInputs& x){v.record(1);v.field(1,x.fillArt);}
 template<class V> void worldExtra(V& v,OriginalBuildingUpdateInputs& x){v.record(3);v.field(1,x.serialLowWord);v.field(2,x.sentimentFoodDelay);v.field(3,x.sentimentBuildingWeight);}
 template<class V> void worldExtra(V& v,OriginalBuildingFormation& x){v.record(1);v.field(1,x.animalCenter);}
-template<class V> void worldExtra(V& v,OriginalBuildingUpdateContext::Accounting& x){v.record(1);v.field(1,x.buckets);}
+template<class V> void worldExtra(V& v,OriginalBuildingUpdateContext::Accounting& x){const auto fields=v.evolvingRecord(1,2,x.diplomaticFeeRaised?2:1);v.field(1,x.buckets);if(fields>=2)v.field(2,x.diplomaticFeeRaised);}
 template<class V> void worldExtra(V& v,OriginalBuildingUpdateContext::Labor& x){v.record(13);v.field(1,x.sentimentReached350);v.field(2,x.previousSentiment);v.field(3,x.monthlyFoodConsumed);v.field(4,x.debtMonths);v.field(5,x.monthlyTimerActive);v.field(6,x.monthlyTimerRemaining);v.field(7,x.sentimentTaxable);v.field(8,x.sentimentShortages);v.field(9,x.sentimentReason);v.field(10,x.sentimentEventAdjustment);v.field(11,x.sentimentHouseRating);v.field(12,x.sentimentBuildingPercent);v.field(13,x.sentimentNoticeDirty);}
 template<class V> void worldExtra(V& v,OriginalBuildingUpdateContext::Trade::Partner::Relation& x){const auto fields=v.evolvingRecord(2,3,x.pendingRequests?3:2);v.field(1,x.price);v.field(2,x.previousPrice);if(fields>=3)v.field(3,x.pendingRequests);}
 template<class V> void worldExtra(V& v,OriginalBuildingUpdateContext::Trade::Partner& x){v.record(3);v.field(1,x.quotaUsed);v.field(2,x.basePrice);v.field(3,x.access);}

@@ -4,6 +4,11 @@
 using namespace game_lab;using namespace game_lab::world_test;
 namespace {
 void representedCases(){
+ {using namespace original_world_codec_detail;OriginalBuildingUpdateContext::Accounting old;
+  Writer w;w.v2=true;w.value(old);Reader r(w.bytes);r.v2=true;decltype(old) restored;r.value(restored);
+  need(!restored.diplomaticFeeRaised,"legacy account preserves unknown diplomatic fee state");
+  restored.diplomaticFeeRaised=1;Writer newer;newer.v2=true;newer.value(restored);Reader nr(newer.bytes);nr.v2=true;decltype(old) loaded;nr.value(loaded);
+  need(loaded.diplomaticFeeRaised==1,"diplomatic fee state survives checkpoint");}
  {auto target=std::make_unique<OriginalAppWorld>();auto prior=std::make_unique<OriginalAppWorld>();
   target->world=fixture();target->world.city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
   target->world.city.buildingContext->trade.emplace();auto& q=target->world.city.buildingContext->trade->partners[5].relations[0].pendingRequests;

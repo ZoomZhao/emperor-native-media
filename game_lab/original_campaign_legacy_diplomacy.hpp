@@ -4,16 +4,18 @@
 #include "original_world_checkpoint_codec.hpp"
 
 namespace game_lab {
-inline bool originalCampaignDiplomacyQueuesMissing(const OriginalWorldSnapshot& world){
-    if(!world.city.buildingContext||!world.city.buildingContext->trade)return false;
+inline bool originalCampaignDiplomacyFieldsMissing(const OriginalWorldSnapshot& world){
+    if(!world.city.buildingContext||!world.city.buildingContext->trade||!world.city.buildingContext->accounting)return false;
+    if(!world.city.buildingContext->accounting->diplomaticFeeRaised)return true;
     for(const auto& partner:world.city.buildingContext->trade->partners)
-        for(const auto& relation:partner.relations)if(relation.pendingRequests)return false;
-    return true;
+        for(const auto& relation:partner.relations)if(!relation.pendingRequests)return true;
+    return false;
 }
 // HYPOTHESIS(qin-legacy-diplomacy-projection): this exact cold-start and
 // transition lineage ran in a port which did not represent or write child5's
-// request slots. Recover its projection from the bound PAK, not the original
-// executable's potentially different diplomatic history. The predecessor is
+// request slots or the trade-fee flag. Recover the slots from the bound PAK
+// and assume the omitted fee flag remained at its fresh zero default, not the
+// original executable's potentially different diplomatic history. The predecessor is
 // mandatory; all validation precedes any mutation. Strict callers pass false.
 inline bool originalCampaignRestoreLegacyDiplomacy(OriginalAppWorld& target,const OriginalAppWorld& predecessor,
     const std::vector<uint8_t>& package,bool allowHypothesis){
@@ -28,7 +30,7 @@ inline bool originalCampaignRestoreLegacyDiplomacy(OriginalAppWorld& target,cons
        target.world.source.source.digest!=predecessor.opening->assets.source.digest||
        target.world.source.source.bytes!=package.size()||originalWorldDigest(package.data(),package.size())!=target.world.source.source.digest||
        target.world.continuation.updates<=predecessor.world.continuation.updates||
-       !originalCampaignDiplomacyQueuesMissing(target.world)||!originalCampaignDiplomacyQueuesMissing(predecessor.world)||
+       !originalCampaignDiplomacyFieldsMissing(target.world)||!originalCampaignDiplomacyFieldsMissing(predecessor.world)||
        !predecessor.world.city.buildingContext->cycleTail||
        !predecessor.world.city.figures.services)return false;
     const auto& prior=*predecessor.world.city.figures.services;const auto& transition=*target.opening->transition;
@@ -46,6 +48,10 @@ inline bool originalCampaignRestoreLegacyDiplomacy(OriginalAppWorld& target,cons
     };
     if(!noTravel(target.world)||!noTravel(predecessor.world))return false;
     auto& dest=*target.world.city.buildingContext->trade;
+    auto& account=*target.world.city.buildingContext->accounting;
+    if(account.diplomaticFeeRaised&&*account.diplomaticFeeRaised!=0)return false;
+    if(predecessor.world.city.buildingContext->accounting->diplomaticFeeRaised)return false;
+    for(const auto& p:predecessor.world.city.buildingContext->trade->partners)for(const auto& r:p.relations)if(r.pendingRequests)return false;
     const auto mission=originalCampaignMission(package,0);const auto next=originalCampaignMission(package,1);
     if(!mission||!next||mission->faction!=13||next->faction!=0)return false;
     const auto stream=originalCampaignColdEmpireStream(*mission);if(!stream)return false;
@@ -55,8 +61,12 @@ inline bool originalCampaignRestoreLegacyDiplomacy(OriginalAppWorld& target,cons
     for(const auto& p:original->trade->partners)for(const auto& r:p.relations){
         if(!r.pendingRequests)return false;
         for(unsigned n=0;n<3;++n){const auto type=detail::u32(r.pendingRequests->data()+28*n);if(type>=1&&type<=4)return false;}}
+    for(size_t p=0;p<22;++p)for(size_t r=0;r<22;++r){const auto& value=dest.partners[p].relations[r].pendingRequests;
+        if(value&&value!=original->trade->partners[p].relations[r].pendingRequests)return false;}
     for(size_t p=0;p<22;++p)for(size_t r=0;r<22;++r)
-        dest.partners[p].relations[r].pendingRequests=original->trade->partners[p].relations[r].pendingRequests;
+        if(!dest.partners[p].relations[r].pendingRequests)
+            dest.partners[p].relations[r].pendingRequests=original->trade->partners[p].relations[r].pendingRequests;
+    if(!account.diplomaticFeeRaised)account.diplomaticFeeRaised=0;
     return true;
 }
 }

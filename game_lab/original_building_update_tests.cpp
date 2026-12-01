@@ -2204,6 +2204,9 @@ void authored(){
     need(extraCommon->at(7).sentimentFoodDelay==3&&extraCommon->at(7).sentimentBuildingWeight==-2,"Common5 sentiment inputs retain byte83 and signed dword144");
     savedInputs[anchor-12287+11266]=1;saved32(11173,0xfffffffd);
     need(originalBuildingSavedCityContext(savedInputs,anchor,restoredCity)&&restoredCity.labor->sentimentReached350==1&&restoredCity.labor->previousSentiment==-3,"Population7 sentiment latch and previous value use wires11266 and11173");
+    savedInputs[anchor-12287+11279]=1;
+    need(originalBuildingSavedCityContext(savedInputs,anchor,restoredCity)&&restoredCity.accounting->diplomaticFeeRaised==1,"Population7 wire11279 retains diplomatic fee flag");
+    savedInputs[anchor-12287+11279]=0;
     savedInputs[anchor+1432]=1;need(originalBuildingSavedCityContext(savedInputs,anchor,restoredCity)&&restoredCity.scenarioPartnerConflict==1,
          "Scenario6 partner conflict flag uses wire1460");savedInputs[anchor+1432]=0;
     saved32(10722,0x1234);saved32(10722+4*35,0xfffffffd);saved32(10578,99);
