@@ -1260,8 +1260,76 @@ void palaceFoundationWaitTest(){
           auto stage6World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stage6Bytes,error));
           if(!*stage6World)throw std::runtime_error(error);*stage6=(*stage6World)->world.city;
           need(stage6->buildingContext->monumentRegistry->front().stage==6,"stage-six entry survives cold recovery");
+          auto& stock6=*stage6->figures.buildings->at(180).storage;for(auto& bay:stock6)bay.amount=0;
+          stock6.front().resource=10;stock6.front().amount=400;stage6->figures.goods->warehouse[10]=400;
           stage6->process.wildlifeCounter=stage6->process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(*stage6,rolloverOrder)=="palace_stage_six_unbound","stage six remains an explicit boundary");}
+          const size_t body6=stage6->buildingContext->monumentRegistry->front().slot+73;
+          need(originalCombinedAfterFigures(*stage6,rolloverOrder).empty()&&stage6->palaceWork->timberOrders.size()==1&&
+               stage6->palaceWork->timberOrders.front().parts==std::vector<size_t>{body6}&&
+               stage6->figures.buildings->at(180).storage->front().amount==0,"stage six debits its own 400-timber body request");
+          const auto cart6=stage6->palaceWork->timberOrders.front().cart;
+          stageOneSnapshot.world.city=*stage6;stageOneSnapshot.world.continuation.initialFigures=stage6->figures;
+          const auto cart6Ids=OriginalKernelIdentities::loaded(stage6->figures.figures,error);need(bool(cart6Ids),"stage-six cart identities");
+          stageOneSnapshot.world.ledger=cart6Ids->persistent();const auto cart6Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);
+          if(!cart6Bytes)throw std::runtime_error(error);auto cart6World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*cart6Bytes,error));
+          if(!*cart6World)throw std::runtime_error(error);auto body6City=std::make_unique<OriginalCombinedState>((*cart6World)->world.city);
+          need(originalCombinedPreparePalaceTimber(*body6City)&&body6City->figures.palaceTimberRequests->front().second==400,
+               "stage-six cart request survives cold recovery");
+          auto arrived6=body6City->figures.figures.at(cart6);arrived6.action=20;
+          need(originalPalaceCartUnload(body6City->figures,arrived6)&&arrived6.amount==0&&
+               body6City->figures.palaceTimberBalances->at(body6)==400,"stage-six arrival credits its own part");
+          body6City->figures.figures.at(cart6)=arrived6;originalCombinedCommitPalaceTimber(*body6City,body6City->figures);
+          // Isolate an available authored guild for the second body group.
+          auto& guild6=body6City->buildings.at(190).state.inputs;guild6.supplierStatus=0;guild6.primaryFigure=0;
+          body6City->figures.buildings->at(190).canalCampWorkers=0;body6City->figures.buildings->at(190).primaryFigure=0;
+          body6City->process.wildlifeCounter=body6City->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*body6City,rolloverOrder).empty()&&body6City->palaceWork->carpenterTravel.size()==1,
+               "stage-six supplied body dispatches a carpenter");
+          const auto worker6=body6City->palaceWork->carpenterTravel.begin()->first;
+          need(originalCombinedPreparePalaceCarpenters(*body6City)&&body6City->figures.canalWorkDuration==970,
+               "stage-six worker binds the body model duration");
+          body6City->figures.cellHeads.assign(51984,0);auto& isolated6=body6City->figures.figures.at(worker6);isolated6.next=0;
+          body6City->figures.cellHeads.at(originalFigureDrawCell(isolated6))=uint16_t(worker6);
+          bool claimed6=false;for(int tick=0;tick<300&&!claimed6;++tick){auto& context=body6City->figures;
+              const auto update=originalPalaceCarpenterFirstUpdate(context.figures.at(worker6),archives,&context,0x40);
+              need(bool(update.state),"stage-six carpenter moves to its part");context.figures.at(worker6)=*update.state;
+              if(update.services)context.services=update.services;if(update.buildings)context.buildings=update.buildings;
+              if(update.cellHeads)context.cellHeads=*update.cellHeads;if(update.canalWaitingParts)context.canalWaitingParts=update.canalWaitingParts;
+              if(update.canalAssignedJobs)context.canalAssignedJobs=update.canalAssignedJobs;
+              if(update.canalTravelJobs)context.canalTravelJobs=update.canalTravelJobs;if(update.canalActiveJobs)context.canalActiveJobs=update.canalActiveJobs;
+              for(const auto& write:update.linkedWrites)context.figures.at(write.first)=write.second;claimed6=update.state->action==9;}
+          need(claimed6&&body6City->figures.buildings->at(body6).canalPartWorker==int32_t(worker6),"stage-six body part is claimed");
+          originalCombinedCommitPalaceCarpenters(*body6City,body6City->figures);
+          need(originalCombinedPreparePalaceCarpenters(*body6City),"claimed stage-six job restores its return road");
+          auto start6=originalPalaceCarpenterFirstUpdate(body6City->figures.figures.at(worker6),archives,&body6City->figures,0x40);
+          need(start6.state&&start6.state->action==10,"stage-six carpenter starts work");body6City->figures.figures.at(worker6)=*start6.state;
+          if(start6.buildings)body6City->figures.buildings=start6.buildings;
+          for(int tick=0;tick<969;++tick){auto& context=body6City->figures;
+              const auto update=originalPalaceCarpenterFirstUpdate(context.figures.at(worker6),archives,&context,0x40);
+              need(bool(update.state)&&bool(update.buildings),"stage-six body work advances");context.figures.at(worker6)=*update.state;context.buildings=update.buildings;}
+          auto before6=std::make_unique<OriginalFigureUpdateContext>(body6City->figures);
+          const auto finish6=originalPalaceCarpenterFirstUpdate(before6->figures.at(worker6),archives,before6.get(),0x40);
+          need(finish6.state&&finish6.buildings&&finish6.buildings->at(body6).canalConstruction->phase==1,"stage-six main part finishes");
+          auto after6=std::make_unique<OriginalFigureUpdateContext>(*before6);after6->figures.at(worker6)=*finish6.state;
+          after6->buildings=finish6.buildings;if(finish6.services)after6->services=finish6.services;
+          if(finish6.canalActiveJobs)after6->canalActiveJobs=finish6.canalActiveJobs;
+          need(originalCombinedPalacePhaseRedraw(*body6City,*before6,*after6),"stage-six main part redraws");
+          originalCombinedCommitPalaceCarpenters(*body6City,*after6);body6City->figures=*after6;
+          body6City->process.wildlifeCounter=body6City->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*body6City,rolloverOrder).empty()&&
+               std::all_of(body6City->buildingContext->monumentRegistry->begin()+70,
+                   body6City->buildingContext->monumentRegistry->begin()+76,[](const auto& row){return row.phase==1;}),
+               "stage-six companions advance");
+          body6City->process.wildlifeCounter=body6City->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*body6City,rolloverOrder).empty()&&body6City->buildingContext->monumentRegistry->front().stage==7,
+               "stage-six completion reaches stage seven");
+          stageOneSnapshot.world.city=*body6City;stageOneSnapshot.world.continuation.initialFigures=body6City->figures;
+          const auto final6Ids=OriginalKernelIdentities::loaded(body6City->figures.figures,error);need(bool(final6Ids),"stage-seven identities");
+          stageOneSnapshot.world.ledger=final6Ids->persistent();const auto final6Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);
+          if(!final6Bytes)throw std::runtime_error(error);auto final6World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*final6Bytes,error));
+          if(!*final6World)throw std::runtime_error(error);auto stage7=std::make_unique<OriginalCombinedState>((*final6World)->world.city);
+          stage7->process.wildlifeCounter=stage7->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*stage7,rolloverOrder)=="palace_stage_seven_unbound","stage-seven boundary survives cold recovery");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
