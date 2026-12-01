@@ -355,7 +355,6 @@ struct OriginalFigureBuildingLink {
     std::optional<uint8_t> laborDisabled;
     std::optional<std::array<uint8_t,3>> entertainment; //house+2B/+2C/+2E; owner+5D/+5E/+5F.
     std::optional<uint8_t> herbalist; //house embedded+2D,517410 wire tail+44.
-    std::optional<uint8_t> acupuncture; //house embedded+2A,517410 wire tail+41.
     std::optional<std::array<uint8_t,2>> waterService; //embedded+32/+34,517410 tail49/51.
     uint8_t upgrade=0; //common+6F,427430 wire99;Well+224=5B3AD0.
     int32_t watchRisk=0; //common+8C,427430; mutable5B3ED0.
@@ -390,6 +389,7 @@ struct OriginalFigureBuildingLink {
     uint8_t traderPriceBonus=0; //common+6F,wire100;5DE57A.
     std::optional<size_t> currentTrader; //building+160:5DDBDC constructs null;station serializers do not restore it.
     int16_t industryInput=0; //common runtime+40,wire58;Kiln main input stock.
+    std::optional<uint8_t> acupuncture; //house embedded+2A,517410 wire tail+41.
 };
 inline void originalFigureBindCropRegistry(const std::array<uint16_t,4000>& types,
         std::map<size_t,OriginalFigureBuildingLink>& buildings){
