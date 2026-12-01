@@ -81,7 +81,8 @@ else:
     for framework in cfg.FRAMEWORKS:
         command.extend(['-framework',framework])
     command.extend(['-lz','-o',str(target)])
-    subprocess.run(command,check=True,timeout=60)
+    # This invocation compiles all media translation units before either runtime check starts.
+    subprocess.run(command,check=True,timeout=240)
     symbols=subprocess.check_output(['/usr/bin/nm','-u',str(target)],text=True)
     names=['NewOutput','Start','Stop','Dispose','AllocateBuffer','EnqueueBuffer','GetCurrentTime','SetParameter','GetProperty','Pause','CreateTimeline']
     assert not any((' _AudioQueue'+name) in symbols for name in names), 'native output symbol leaked into authored queue test'
