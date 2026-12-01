@@ -3917,6 +3917,13 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
     if(nonempty==1&&singleResource&&foods.empty()&&room>=100){int amount=0;
         for(const auto& bay:*source->second.storage)if(bay.resource==singleResource)amount+=int(bay.amount);
         if(amount==100)foods.emplace_back(singleResource,1);}
+    // For a 700/800-unit request, 555330 keeps grade 1 for two 100-unit
+    // foods, but selects grade 3 for three: grade 2's 200 does not exceed
+    // one third of the request while grade 3's 300 does.
+    if(nonempty>=2&&nonempty<=3&&exactHundred&&!unavailableFood&&foods.empty()&&room>=700&&room<=800){
+        const unsigned selected=nonempty==2?1:3;
+        for(unsigned resource=1;resource<=7&&foods.size()<selected;++resource)for(const auto& bay:*source->second.storage)
+            if(bay.resource==resource&&bay.amount==100&&!c.goods->unavailable[resource]){foods.emplace_back(resource,1);break;}}
     // The grand market's 543450 constructor permits grade 4; with four
     // distinct 100-unit foods 555330/555410 select one load of each.
     if(market->second.type==60&&nonempty==4&&exactHundred&&foods.empty()&&room>=400)
@@ -3927,6 +3934,8 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
     // With a third small food, grade 3 has at most three times that stock.
     // 555330 keeps grade 2 when that does not exceed a third of the request.
     if(!((nonempty==1&&foods.size()==1&&foods[0].second==1)||
+         (exactHundred&&!unavailableFood&&room>=700&&room<=800&&
+          ((nonempty==2&&foods.size()==1)||(nonempty==3&&foods.size()==3)))||
          (nonempty==3&&!unavailableFood&&foods.size()==2&&(room/100==4||room/100==5)&&smallAmount*3<=unsigned((room/100*100)/3))||
          ((nonempty==2||nonempty==3)&&foods.size()==nonempty&&room>=int(nonempty*200)&&
           (exactTwoHundred||(nonempty==2&&room<600)))||

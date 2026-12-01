@@ -67,6 +67,18 @@ void marketPickupOddRoomTest(){
           oneBuyer.marketPickupAmounts[0]==100&&single.goods->warehouse[5]==0&&
           single.buildings->at(31).storage->at(0).amount==0&&single.allocationCount==1&&single.figures.at(1).subtype==1,
           "single 100-unit millet stock produces one food companion");}
+    {auto two=c;auto buyer2=buyer;two.buildings->at(32).marketStorage->at(0).amount=0;
+     two.buildings->at(31).storage=std::vector<OriginalStorageCompartment>{{5,100,400},{7,100,400}};
+     two.goods->warehouse[5]=two.goods->warehouse[7]=100;two.marketClockReads=std::vector<uint32_t>{1};
+     need(originalFigureMarketFoodPickup(buyer2,two)==OriginalMarketPickup::Completed&&buyer2.marketPickupAmounts[0]==100&&
+          two.figures.at(1).subtype==1&&two.goods->warehouse[5]==0&&two.goods->warehouse[7]==100,
+          "two 100-unit foods at room800 select grade one and the first food");}
+    {auto three=c;auto buyer3=buyer;three.buildings->at(32).marketStorage->at(0).amount=0;
+     three.buildings->at(31).storage=std::vector<OriginalStorageCompartment>{{1,100,400},{5,100,400},{7,100,400}};
+     three.goods->warehouse[1]=three.goods->warehouse[5]=three.goods->warehouse[7]=100;three.marketClockReads=std::vector<uint32_t>{1,2,3};
+     need(originalFigureMarketFoodPickup(buyer3,three)==OriginalMarketPickup::Completed&&buyer3.marketPickupAmounts[0]==300&&
+          three.figures.at(1).subtype==3&&three.goods->warehouse[1]==0&&three.goods->warehouse[5]==0&&three.goods->warehouse[7]==0,
+          "three 100-unit foods at room800 select grade three");}
     {auto three=c;auto threeBuyer=buyer;
      three.buildings->at(32).marketStorage->at(0).amount=0;
      three.buildings->at(31).storage=std::vector<OriginalStorageCompartment>{{1,200,400},{5,200,400},{7,200,400}};
