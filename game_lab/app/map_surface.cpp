@@ -2,6 +2,7 @@
 #include "map_surface.hpp"
 #include "../original_pak.hpp"
 #include "../original_campaign_runtime.hpp"
+#include "../original_campaign_source_binding.hpp"
 #include "../original_player_building.hpp"
 #include "../original_campaign_trade.hpp"
 #include "../original_kernel_checkpoint.hpp"
@@ -301,6 +302,7 @@ struct AppMapSurface::Playback {
     OriginalFigureUpdateContext initial;
     OriginalCombinedState combined;
     std::optional<OriginalCampaignIdentity> campaign;
+    std::optional<OriginalCampaignOpeningBinding> openingBinding;
     bool victoryProceeded=false;
     AppCityNotifications notifications;
     std::map<uint32_t,SG3Archive> archives;
@@ -1164,10 +1166,22 @@ bool AppMapSurface::startNextCampaignCity(uint32_t missionClock,bool allowHypoth
         const auto& old=*playback_;const auto& city=old.chainCombined;const auto next=old.campaign->currentMission+1;
         if(next>=10||!city.buildingContext||!city.buildingContext->trade||!city.buildingContext->cycleTail||
            !city.buildingContext->cycleTail->waterMode||!city.figures.services||!city.buildingContext->labor)return fail("campaign_outgoing_state");
-        std::vector<uint8_t> bytes;if(!detail::readFile(root_.resolve(old.campaign->relativePath),128u*1024u*1024u,bytes))return fail("campaign_asset_read");
+        const int difficulty=city.buildingContext->labor->difficulty;
+        if(difficulty<0||difficulty>4)return fail("campaign_difficulty");
+        const auto waterMode=*city.buildingContext->cycleTail->waterMode;
+        const auto& services=*city.figures.services;
+        std::vector<uint8_t> bytes;
+        std::optional<OriginalCampaignOpeningBinding> binding;
+        if(old.worldPolicy){
+            if(!services.allocationSerial||!services.randomHistory)return fail("campaign_entry_services");
+            auto session=old.session;session.randomHistory=*services.randomHistory;
+            binding=bindOriginalCampaignOpening(root_,old.campaign->relativePath,next,unsigned(difficulty),missionClock,
+                session,bytes,error_,OriginalCampaignEntryServices{waterMode,*services.allocationSerial,services.serviceGrid});
+            if(!binding)return false;
+        }else if(!detail::readFile(root_.resolve(old.campaign->relativePath),128u*1024u*1024u,bytes))return fail("campaign_asset_read");
         const auto mission=originalCampaignMission(bytes,next);if(!mission)return fail("campaign_mission_unsupported");
-        const int difficulty=city.buildingContext->labor->difficulty;if(difficulty<0||difficulty>4)return fail("campaign_difficulty");
-        const auto fresh=originalCampaignFreshCity(*mission,unsigned(difficulty),missionClock,*city.buildingContext->cycleTail->waterMode,*city.figures.services);
+        const auto fresh=binding?originalCampaignBoundTransitionCity(*mission,*binding):
+            originalCampaignFreshCity(*mission,unsigned(difficulty),missionClock,waterMode,services);
         const auto trade=originalCampaignTradeStart(*mission,*city.buildingContext->trade,unsigned(difficulty));
         const auto goals=originalCampaignActiveGoals(*mission,next);if(!fresh)return fail("campaign_fresh_inputs");if(!trade)return fail("campaign_trade_carry");if(!goals)return fail("campaign_active_goals");
         auto profile=originalCampaignFreshFigureProfile(*fresh);if(!profile)return fail("campaign_figure_profile");
@@ -1179,15 +1193,20 @@ bool AppMapSurface::startNextCampaignCity(uint32_t missionClock,bool allowHypoth
         combined->figures.factionModels=profile->factionModels;combined->figures.empireTraders=profile->empireTraders;
         const auto notices=AppCityNotifications::fromSaved(*combined->scenarioMessages);if(!notices)return fail("campaign_notifications");
         std::string identityError;const auto identities=OriginalKernelIdentities::loaded(combined->figures.figures,identityError);if(!identities)return fail("campaign_identities");
-        auto p=Playback::clone(old);p->save.terrain=fresh->terrain;p->save.snapshotRevision=0;p->figures=*profile;p->buildings=fresh->buildings;
+        auto p=Playback::clone(old);
+        p->save={};p->save.terrain=fresh->terrain;p->save.layers.ground=fresh->ground;
+        p->figures=*profile;p->buildings=fresh->buildings;
         p->seed=*candidate.savedBuildings_;p->initial=combined->figures;p->combined=*combined;p->chainInitial=combined->figures;p->chainCombined=std::move(*combined);
         if(p->chainCombined.process.randomHistory)p->session.randomHistory=*p->chainCombined.process.randomHistory;
         p->chainSelections.clear();p->chainPhases.clear();p->buildingDraws.clear();p->figureDrawCells.clear();
         const unsigned side=fresh->terrain.activeSide,origin=(228-side)/2;
         for(unsigned diagonal=0;diagonal<2*side-1;++diagonal)for(unsigned x=0;x<side;++x)
             if(diagonal>=x&&diagonal-x<side)p->figureDrawCells.push_back((origin+diagonal-x)*228+origin+x);
-        p->notifications=*notices;p->identities=*identities;p->marketBases.clear();p->worldSource.reset();p->worldPolicy.reset();
+        p->notifications=*notices;p->identities=*identities;p->marketBases.clear();p->worldSource.reset();
+        p->openingBinding=std::move(binding);
+        if(p->openingBinding)p->save.snapshotRevision=p->openingBinding->assets.legacyRevision;
         p->campaign->currentMission=next;p->victoryProceeded=false;p->chained=true;++p->worldRevision;
+        if(p->openingBinding&&!verifyOriginalCampaignOpening(root_,*p->openingBinding,error_))return false;
         candidate.playback_=std::move(p);if(publicationProbe_)publicationProbe_("campaign_before_publish");swapPrepared(candidate);error_.clear();return true;
     }catch(const std::exception&){return fail("campaign_transition_exception");}
 }
