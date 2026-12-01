@@ -1063,7 +1063,54 @@ void palaceFoundationWaitTest(){
                stage5->buildingContext->monumentRegistry->front().baseElevation==-2,"stage-four boundary and signed base elevation survive cold recovery");
           stage5->process.wildlifeCounter=stage5->process.wildlifePeriod;rolloverOrder.clear();
           need(originalCombinedAfterFigures(*stage5,rolloverOrder)=="palace_stage_five_entry_unbound",
-               "cold recovery refuses the same stage-five entry frame");}
+               "cold recovery refuses the same stage-five entry frame");
+          auto entry=std::make_unique<OriginalCombinedState>(*stage5);auto& ec=*entry->buildingContext;auto& ef=entry->figures;
+          ef.activeSide=40;ef.cropBase=((228-40)/2)*229;ef.elevation.assign(51984,0);ef.terrain.assign(51984,0x10000008);
+          ef.buildingOwners.assign(51984,2);ef.movementMasks.assign(51984,0x20);ef.passability->cells.assign(51984,0x20);
+          entry->rebuiltMovementTerrain=ef.terrain;ec.terrain=ef.terrain;ec.terrainOwners=ef.buildingOwners;
+          ec.movement=ef.passability;ec.irrigation.emplace();ec.irrigation->image.assign(51984,0);
+          ec.irrigation->subTile.assign(51984,0);ec.irrigation->owners=ef.buildingOwners;
+          auto& eg=*ec.resourceGrowth;auto& es=eg.surface;eg.owners=ef.buildingOwners;eg.imageBases[0x603]=(3u<<14)|100;
+          es.terrain=ef.terrain;es.gBEBF3A.assign(51984,0);es.image.assign(51984,0);es.draw.assign(51984,0);
+          es.subTile.assign(51984,0);es.randomByte.assign(51984,5);
+          for(size_t n=64;n<=88;++n){auto& row=ec.monumentRegistry->at(n);row.baseElevation=-2;
+              auto& foot=entry->buildings.at(row.slot).state.building;foot.size=n<85?2:1;
+              foot.x=uint16_t(2+2*((n-64)%7));foot.y=uint16_t(n<85?2+2*((n-64)/7):12+(n-85));}
+          entry->palaceWork->foundationPositions->at(85)=entry->palaceWork->foundationPositions->at(86)=2;
+          entry->palaceWork->foundationPositions->at(87)=entry->palaceWork->foundationPositions->at(88)=6;
+          auto incomplete=std::make_unique<OriginalCombinedState>(*entry);incomplete->palaceWork->foundationCenterImage.reset();
+          need(!originalCombinedPalaceStageFiveEntry(*incomplete)&&incomplete->buildingContext->monumentRegistry->front().stage==4&&
+               incomplete->buildingContext->resourceGrowth->surface.image==es.image,"missing entry art leaves every grid untouched");
+          auto legacy=std::make_unique<OriginalCombinedState>(*entry);
+          for(auto& row:*legacy->buildingContext->monumentRegistry)row.baseElevation.reset();
+          legacy->buildingContext->resourceGrowth->surface.gBEBF3A.at(*ef.cropBase+2+2*228)=254;
+          need(originalCombinedPalaceStageFiveEntry(*legacy)&&legacy->buildingContext->monumentRegistry->front().baseElevation==-2,
+               "legacy entry recovers its foundation height from the root tile");
+          rolloverOrder.clear();entry->process.wildlifeCounter=entry->process.wildlifePeriod;
+          need(originalCombinedAfterFigures(*entry,rolloverOrder).empty()&&ec.monumentRegistry->front().stage==5&&
+               ec.monumentRegistry->at(89).phase==9999&&ef.buildings->at(91).canalConstruction->phase==9999,
+               "stage-five entry hides the 64 inner foundation parts");
+          const auto bodyCell=*ef.cropBase+2+2*228;const auto causeCell=*ef.cropBase+12+4*228;
+          need(es.image[bodyCell]==*entry->palaceWork->foundationCenterImage&&es.gBEBF3A[bodyCell]==255&&
+               ef.elevation[bodyCell]==255&&ec.terrainOwners->at(bodyCell)==66&&
+               (ec.terrain->at(causeCell)&0x40)&&ef.movementMasks[causeCell]==4,
+               "body entry synchronizes art, signed height, owner and causeway movement");
+          stageOneSnapshot.world.city=*entry;stageOneSnapshot.world.continuation.initialFigures=ef;
+          stageOneSnapshot.world.terrain.map.flags=ef.terrain;stageOneSnapshot.world.scene.shown.surface.terrain=ef.terrain;
+          const auto entryIds=OriginalKernelIdentities::loaded(ef.figures,error);need(bool(entryIds),"stage-five entry identities");
+          stageOneSnapshot.world.ledger=entryIds->persistent();
+          const auto entryBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!entryBytes)throw std::runtime_error(error);
+          auto entryWorld=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*entryBytes,error));
+          if(!*entryWorld)throw std::runtime_error(error);auto coldEntry=std::make_unique<OriginalCombinedState>((*entryWorld)->world.city);
+          need(coldEntry->buildingContext->monumentRegistry->at(89).phase==9999&&
+               coldEntry->figures.elevation[bodyCell]==255,"stage-five entry survives cold recovery");
+          auto oldStage5=std::make_unique<OriginalCombinedState>(*coldEntry);
+          for(size_t n=89;n<153;++n)oldStage5->buildingContext->monumentRegistry->at(n).phase=7;
+          need(originalPalaceFoundationBound(*oldStage5->palaceWork,*oldStage5->buildingContext->monumentRegistry),
+               "older stage-five foundation records remain decodable");
+          coldEntry->process.wildlifeCounter=coldEntry->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*coldEntry,rolloverOrder)=="palace_stage_five_unbound",
+               "cold-recovered entry reaches the next explicit body boundary");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
