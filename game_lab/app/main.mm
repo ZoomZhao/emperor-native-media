@@ -2409,7 +2409,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         if(v2)app=game_lab::decodeOriginalAppWorld(*bytes,error);
         else if(bytes)if(auto v1=game_lab::decodeOriginalWorldCheckpoint(*bytes,error)){app.emplace();app->world=std::move(*v1);}
         if(app&&v2&&app->loadHypotheses&&app->opening&&app->opening->mission==1&&
-           app->world.source.source.relative=="Campaigns/4 Qin Dynasty.pak"){
+           app->world.source.source.relative=="Campaigns/4 Qin Dynasty.pak"&&
+           game_lab::originalCampaignDiplomacyQueuesMissing(app->world)){
             // The optional predecessor is read-only evidence. A missing or
             // mismatched witness leaves the legacy queues unknown.
             std::string witnessError;const auto witnessPath=std::filesystem::path(path.UTF8String).parent_path()/"victory-1.emworld";

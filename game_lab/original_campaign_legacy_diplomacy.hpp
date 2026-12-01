@@ -4,6 +4,12 @@
 #include "original_world_checkpoint_codec.hpp"
 
 namespace game_lab {
+inline bool originalCampaignDiplomacyQueuesMissing(const OriginalWorldSnapshot& world){
+    if(!world.city.buildingContext||!world.city.buildingContext->trade)return false;
+    for(const auto& partner:world.city.buildingContext->trade->partners)
+        for(const auto& relation:partner.relations)if(relation.pendingRequests)return false;
+    return true;
+}
 // HYPOTHESIS(qin-legacy-diplomacy-projection): this exact cold-start and
 // transition lineage ran in a port which did not represent or write child5's
 // request slots. Recover its projection from the bound PAK, not the original
@@ -22,8 +28,8 @@ inline bool originalCampaignRestoreLegacyDiplomacy(OriginalAppWorld& target,cons
        target.world.source.source.digest!=predecessor.opening->assets.source.digest||
        target.world.source.source.bytes!=package.size()||originalWorldDigest(package.data(),package.size())!=target.world.source.source.digest||
        target.world.continuation.updates<=predecessor.world.continuation.updates||
-       !target.world.city.buildingContext||!target.world.city.buildingContext->trade||
-       !predecessor.world.city.buildingContext||!predecessor.world.city.buildingContext->cycleTail||
+       !originalCampaignDiplomacyQueuesMissing(target.world)||!originalCampaignDiplomacyQueuesMissing(predecessor.world)||
+       !predecessor.world.city.buildingContext->cycleTail||
        !predecessor.world.city.figures.services)return false;
     const auto& prior=*predecessor.world.city.figures.services;const auto& transition=*target.opening->transition;
     if(!prior.allocationSerial||*prior.allocationSerial!=transition.allocationSerial||prior.serviceGrid!=transition.serviceGrid||
@@ -40,7 +46,6 @@ inline bool originalCampaignRestoreLegacyDiplomacy(OriginalAppWorld& target,cons
     };
     if(!noTravel(target.world)||!noTravel(predecessor.world))return false;
     auto& dest=*target.world.city.buildingContext->trade;
-    for(const auto& p:dest.partners)for(const auto& r:p.relations)if(r.pendingRequests)return false;
     const auto mission=originalCampaignMission(package,0);const auto next=originalCampaignMission(package,1);
     if(!mission||!next||mission->faction!=13||next->faction!=0)return false;
     const auto stream=originalCampaignColdEmpireStream(*mission);if(!stream)return false;
