@@ -953,6 +953,55 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
     terrain_.flags.swap(nextTerrain);*savedBuildings_=std::move(shown);
     ++p.worldRevision;out.complete=true;out.updates=p.updates;return out;
 }
+std::optional<std::array<int32_t,9>> AppMapSurface::cityLaborPriorities() const {
+    if(!playback_)return std::nullopt;const auto& p=*playback_;const auto& city=p.chained?p.chainCombined:p.combined;
+    if(!city.buildingContext||!city.buildingContext->cityEmployment)return std::nullopt;
+    std::array<int32_t,9> result{};for(unsigned n=0;n<9;++n)result[n]=city.buildingContext->cityEmployment->rows[n].priority;
+    return result;
+}
+std::optional<int32_t> AppMapSurface::adjustCityLaborPriority(unsigned category,int direction){
+    try {
+        if(category>=9||(direction!=1&&direction!=-1)||!playback_||!savedBuildings_||playback_->recordReplay||
+           playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent()||pendingCampaignChoice()!=AppCampaignChoice::None)return std::nullopt;
+        auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
+        if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
+            candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
+        auto& city=candidate->chainCombined;if(!city.buildingContext||!city.figures.buildings||!city.figures.goods)return std::nullopt;
+        auto& c=*city.buildingContext;if(!c.cityEmployment||!c.buildingInputs||!c.buildings||!c.buildingLinks||!c.goods)return std::nullopt;
+        // Figure updates can leave the building pass cache one frame behind.
+        // Start from the authoritative installed records before reallocating.
+        for(const auto& [slot,b]:city.buildings){if(!c.buildingInputs->count(slot)||!c.buildings->count(slot))return std::nullopt;
+            c.buildingInputs->at(slot)=b.state.inputs;c.buildings->at(slot)=b.state.building;}
+        c.buildingLinks=city.figures.buildings;c.goods=city.figures.goods;
+        auto& value=c.cityEmployment->rows[category].priority;
+        if(value<0||value>5||(direction>0&&value==5)||(direction<0&&value==0))return std::nullopt;
+        value+=direction;const int32_t result=value;
+        // 40D250 calls 4F1590 and 4F19A0 on saved demands; the clone keeps
+        // failed allocation atomic and leaves recorded clocks/inputs intact.
+        if(originalBuildingEmploymentStep(c,true)!=OriginalBuildingUpdateBlocker::None)return std::nullopt;
+        for(const auto& [slot,input]:*c.buildingInputs){
+            if(!city.buildings.count(slot)||!city.figures.buildings->count(slot)||!c.buildingLinks->count(slot))return std::nullopt;
+            auto& b=city.buildings.at(slot).state;b.inputs=input;
+            auto& link=city.figures.buildings->at(slot);link.workers=input.workers;c.buildingLinks->at(slot).workers=input.workers;
+            if(c.productionInputs&&c.productionInputs->count(slot)){c.productionInputs->at(slot).workers=input.workers;if(b.production)b.production->workers=input.workers;}
+            if(b.building.animationInputs)b.building.animationInputs->workers=input.workers;
+            if(c.buildings->at(slot).animationInputs)c.buildings->at(slot).animationInputs->workers=input.workers;
+            if(city.figures.hunterLinks&&city.figures.hunterLinks->count(slot))city.figures.hunterLinks->at(slot).workers=input.workers;
+        }
+        const auto syncPlacement=[&](auto& placements){for(auto& placed:placements){const auto found=city.buildings.find(placed.footprint.slot);
+            if(found!=city.buildings.end()&&placed.footprint.animationInputs)placed.footprint.animationInputs->workers=found->second.state.inputs.workers;}};
+        syncPlacement(candidate->seed.placed);syncPlacement(scene.placed);
+        for(auto& [slot,placed]:candidate->chainSelections)if(city.buildings.count(slot)&&placed.footprint.animationInputs)
+            placed.footprint.animationInputs->workers=city.buildings.at(slot).state.inputs.workers;
+        for(auto& footprint:candidate->buildings.footprints)if(city.buildings.count(footprint.slot)&&footprint.animationInputs)
+            footprint.animationInputs->workers=city.buildings.at(footprint.slot).state.inputs.workers;
+        for(unsigned n=0;n<9;++n){const auto priority=c.cityEmployment->rows[n].priority;
+            c.goods->industryPriority[n]=priority;city.figures.goods->industryPriority[n]=priority;}
+        city.process.shortageNotice=c.cityEmployment->shortageNotice;city.process.unemploymentNotice=c.cityEmployment->unemploymentNotice;
+        candidate->chainInitial=city.figures;if(publicationProbe_)publicationProbe_("before_publish");
+        ++candidate->worldRevision;playback_.swap(candidate);*savedBuildings_=std::move(scene);return result;
+    }catch(...){return std::nullopt;}
+}
 std::optional<int32_t> AppMapSurface::adjustCityWages(int direction){
     if((direction!=1&&direction!=-1)||!playback_||playback_->recordReplay||
        playback_->worldRevision==UINT64_MAX||pendingCampaignChoice()!=AppCampaignChoice::None)return std::nullopt;

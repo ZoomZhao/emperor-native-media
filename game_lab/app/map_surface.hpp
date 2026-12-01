@@ -167,6 +167,8 @@ public:
     bool placeMill(uint16_t x,uint16_t y);
     bool placeMarket(uint16_t x,uint16_t y);
     std::optional<int32_t> adjustCityWages(int direction);
+    std::optional<std::array<int32_t,9>> cityLaborPriorities() const;
+    std::optional<int32_t> adjustCityLaborPriority(unsigned category,int direction);
     bool placeHouse(uint16_t x,uint16_t y);
     bool placePalace(uint16_t x,uint16_t y);
     bool placeEliteHouse(uint16_t x,uint16_t y);

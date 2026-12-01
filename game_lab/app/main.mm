@@ -738,6 +738,13 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
             action:@selector(onCityAdjustWages:) keyEquivalent:@""];
         item.target=self;item.tag=direction;[game addItem:item];
     }
+    NSMenuItem* laborItem=[[NSMenuItem alloc] initWithTitle:@"行业工人优先级" action:nil keyEquivalent:@""];
+    NSMenu* labor=[[NSMenu alloc] initWithTitle:@"行业工人优先级"];laborItem.submenu=labor;[game addItem:laborItem];
+    NSArray<NSString*>* laborNames=@[@"0 农业",@"1 工业",@"2 商业",@"3 安全",@"4 政府",@"5 娱乐",@"6 宗教",@"7 军事",@"8 奇观（工会与劳工营）"];
+    for(NSInteger row=0;row<9;++row){NSMenuItem* group=[[NSMenuItem alloc]initWithTitle:laborNames[row] action:nil keyEquivalent:@""];
+        NSMenu* options=[[NSMenu alloc]initWithTitle:laborNames[row]];group.submenu=options;[labor addItem:group];
+        for(NSInteger direction:{-1,1}){NSMenuItem* item=[[NSMenuItem alloc]initWithTitle:direction<0?@"降低":@"提高" action:@selector(onCityAdjustLaborPriority:) keyEquivalent:@""];
+            item.target=self;item.tag=row*2+(direction>0?1:0);[options addItem:item];}}
     NSMenuItem* developmentItem=[[NSMenuItem alloc]init];[mainMenu addItem:developmentItem];
     NSMenu* development=[[NSMenu alloc]initWithTitle:@"开发"];developmentItem.submenu=development;
     NSArray* diagnosticNames=@[@"首页",@"旧自写营建实验",@"图素与贴图",@"音乐预览",@"文本资料",@"影片音画预览",@"候选存档",@"原始数据与兼容性诊断"];
@@ -766,6 +773,14 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 }
 - (BOOL)validateMenuItem:(NSMenuItem*)item {
     if(item.action==@selector(onNativeDiagnostics:)||item.action==@selector(onNativeSaveAs:)||item.action==@selector(onNativeReturn:)||item.action==@selector(onNativeRules:)||item.action==@selector(onNativeClose:))return bool(_nativeState);
+    if(item.action==@selector(onCityAdjustLaborPriority:)){
+        if(_navBar.selectedSegment!=7||![self cityPlaybackSourceSelected]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return NO;
+        const auto priorities=_cityPlayback?_cityPlayback->laborPriorities():std::nullopt;
+        if(!priorities)return YES;const unsigned row=unsigned(item.tag/2);if(row>=9)return NO;
+        const int current=priorities->at(row);const int direction=(item.tag&1)?1:-1;
+        item.title=[NSString stringWithFormat:@"%@（当前 %d）",direction>0?@"提高":@"降低",current];
+        return current>=0&&current<=5&&current+direction>=0&&current+direction<=5;
+    }
     if(item.action==@selector(onCityAdjustWages:)){
         if(_navBar.selectedSegment!=7||![self cityPlaybackSourceSelected]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return NO;
         const auto* city=_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
@@ -2627,6 +2642,13 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     [self installCampaignCityView];
     _cityPlaybackMessage="已进入下一城。";[self refreshCityGoalDiagnostics];
     [self renderCityPlaybackFrame];
+}
+- (void)onCityAdjustLaborPriority:(NSMenuItem*)sender {
+    if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const unsigned row=unsigned(sender.tag/2);const int direction=(sender.tag&1)?1:-1;
+    const auto value=_cityPlayback->adjustLaborPriority(row,direction);
+    _cityPlaybackMessage=value?"行业 "+std::to_string(row)+" 优先级："+std::to_string(*value)+"，工人已重新分配。":"当前无法调整行业工人优先级。";
+    [self updateCityPlaybackStatusText];
 }
 - (void)onCityAdjustWages:(NSMenuItem*)sender {
     if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;

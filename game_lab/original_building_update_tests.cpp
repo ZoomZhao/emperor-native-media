@@ -840,6 +840,15 @@ void authored(){
     auto employed=originalBuildingStateAfterUpdates(first,ec,1);
     need(employed.state&&employed.state->inputs.workers==3&&employed.context->buildingInputs->at(8).workers==2&&employed.context->buildingInputs->at(9).workers==0,"employment distributes ordered integer remainder after proportional first pass");
     need(employed.context->cityEmployment->rows[0].demand==7&&employed.context->cityEmployment->shortage==2&&employed.context->buildingLinks->at(8).workers==2,"employment eligibility excludes suppression and synchronizes whole pool workers");
+    {auto click=std::make_unique<OriginalBuildingUpdateContext>(*employed.context);
+        click->cityEmployment->rows[0].demand=9;click->cityEmployment->rows[0].priority=5;
+        click->cityEmployment->rows[9].priority=4;click->unemploymentTrend=37;click->shortageNoticeCountdown=3;
+        const auto calls=click->employmentCalls;
+        need(originalBuildingEmploymentStep(*click,true)==OriginalBuildingUpdateBlocker::None&&
+             click->cityEmployment->rows[0].demand==9&&click->cityEmployment->rows[0].priority==5&&
+             click->cityEmployment->rows[9].priority==4&&click->unemploymentTrend==37&&
+             click->shortageNoticeCountdown==3&&click->employmentCalls==calls,
+             "player priority reallocates saved demand without replaying phase25 bookkeeping");}
     {
         auto canal=std::make_unique<OriginalBuildingUpdateContext>(ec);
         canal->buildings->at(7).type=83;canal->buildings->at(8).type=94;

@@ -3989,12 +3989,16 @@ inline OriginalBuildingUpdateBlocker originalBuildingAvailabilityStep(OriginalBu
 }
 //4AE220->4AE7F0->4F19A0:all supplied+188=4271D0,+18C=51E310.
 //Preferred rows use+F4=4E1C40 for Trading/Inspector/Watchtower/Herbalist.
-inline OriginalBuildingUpdateBlocker originalBuildingEmploymentStep(OriginalBuildingUpdateContext& c){
+// savedDemand is the 40D250 player action: 4F1590 uses the existing
+// category demand and 4F19A0 immediately assigns the new allocation.
+// HYPOTHESIS(player-priority-eligibility): refresh the existing derived
+// availability before applying the shared building eligibility adapter.
+inline OriginalBuildingUpdateBlocker originalBuildingEmploymentStep(OriginalBuildingUpdateContext& c,bool savedDemand=false){
     if(!originalBuildingEmploymentCategoryPolicyValid(c))return OriginalBuildingUpdateBlocker::EmploymentCategoryPolicy;
     if(c.empireProduction){const auto blocker=originalBuildingUnavailableStep(c);if(blocker!=OriginalBuildingUpdateBlocker::None)return blocker;}
     if(!c.buildings||!c.buildingInputs||!c.cityEmployment||!c.employmentModel||!c.buildingUnavailable||!c.buildingLinks||
         !c.unemploymentTrend||!c.shortageNoticeCountdown||!c.elapsedYears||!c.scenarioStartYears)return OriginalBuildingUpdateBlocker::Employment;
-    auto& city=*c.cityEmployment;for(auto& r:city.rows)r.demand=r.allocated=r.preferred=r.preferredAllocated=0;
+    auto& city=*c.cityEmployment;if(!savedDemand)for(auto& r:city.rows)r.demand=r.allocated=r.preferred=r.preferredAllocated=0;
     struct Candidate{size_t slot;int category,required;bool preferred;};std::vector<Candidate> candidates;
     for(auto& e:*c.buildingInputs){auto& i=e.second;const auto type=c.buildings->at(e.first).type;const auto cat=type==161&&c.disasters?std::optional<int>(-1):originalBuildingEmploymentCategory(type,c);
         if(!cat)return OriginalBuildingUpdateBlocker::Employment;i.employmentCategory=uint8_t(*cat);
@@ -4010,14 +4014,14 @@ inline OriginalBuildingUpdateBlocker originalBuildingEmploymentStep(OriginalBuil
         const auto model=c.employmentModel->find(type);if(model==c.employmentModel->end())return OriginalBuildingUpdateBlocker::Employment;
         const int required=i.laborDisabled?0:model->second;if(required<0)return OriginalBuildingUpdateBlocker::Employment;
         const bool preferred=type==58||type==124||type==127||type==207;auto& row=city.rows[unsigned(*cat)];
-        row.demand=originalBuildingAdd32(row.demand,required);if(preferred)row.preferred=originalBuildingAdd32(row.preferred,required);
+        if(!savedDemand){row.demand=originalBuildingAdd32(row.demand,required);if(preferred)row.preferred=originalBuildingAdd32(row.preferred,required);}
         if(assignsWorkers)candidates.push_back({e.first,*cat,required,preferred});}
     const int oldShortage=city.shortage;const auto allocated=originalBuildingCityEmploymentStep(city);if(!allocated)return OriginalBuildingUpdateBlocker::Employment;
     city=allocated->state;if(allocated->shortageNotification)c.notificationEffects.push_back(0x548210);
     if(allocated->unemploymentNotification)c.notificationEffects.push_back(0x548270);
-    *c.unemploymentTrend=std::min(100,city.unemploymentPercent>=originalBuildingAdd32(*c.unemploymentTrend,5)?
+    if(!savedDemand){*c.unemploymentTrend=std::min(100,city.unemploymentPercent>=originalBuildingAdd32(*c.unemploymentTrend,5)?
         originalBuildingAdd32(*c.unemploymentTrend,5):city.unemploymentPercent);
-    if(!oldShortage&&city.shortage>0&&*c.elapsedYears>=*c.scenarioStartYears&&*c.shortageNoticeCountdown<1){*c.shortageNoticeCountdown=6;c.notificationEffects.push_back(0x542);}
+        if(!oldShortage&&city.shortage>0&&*c.elapsedYears>=*c.scenarioStartYears&&*c.shortageNoticeCountdown<1){*c.shortageNoticeCountdown=6;c.notificationEffects.push_back(0x542);}}
     std::array<int32_t,10> preferredLeft{},ordinaryLeft{};
     for(unsigned n=0;n<10;++n){const auto& r=city.rows[n];if(r.allocated<r.demand){preferredLeft[n]=r.preferredAllocated;ordinaryLeft[n]=r.allocated-r.preferredAllocated;}}
     for(const auto& candidate:candidates){auto& i=c.buildingInputs->at(candidate.slot);const auto& r=city.rows[unsigned(candidate.category)];
@@ -4029,7 +4033,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingEmploymentStep(OriginalBuil
         auto& left=candidate.preferred?preferredLeft[unsigned(candidate.category)]:ordinaryLeft[unsigned(candidate.category)];
         const int amount=std::min(candidate.required-int(i.workers),left);if(amount<0)return OriginalBuildingUpdateBlocker::Employment;
         i.workers=originalBuildingSignedWord(uint16_t(int(i.workers)+amount));left-=amount;}
-    ++c.employmentCalls;return OriginalBuildingUpdateBlocker::None;
+    if(!savedDemand)++c.employmentCalls;return OriginalBuildingUpdateBlocker::None;
 }
 inline OriginalBuildingUpdateBlocker originalBuildingHouseCapacityStep(OriginalBuildingUpdateState& state,OriginalBuildingUpdateContext& c){
     if(!c.houses||!c.houseModelCapacity)return OriginalBuildingUpdateBlocker::HousingCapacity;

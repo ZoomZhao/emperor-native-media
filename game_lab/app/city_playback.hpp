@@ -97,6 +97,10 @@ public:
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }
     bool placeMill(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMill(x,y); }
     bool placeMarket(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMarket(x,y); }
+    std::optional<std::array<int32_t,9>> laborPriorities() const { return prepared_ ? surface_.cityLaborPriorities() : std::nullopt; }
+    std::optional<int32_t> adjustLaborPriority(unsigned category,int direction) {
+        return prepared_ ? surface_.adjustCityLaborPriority(category,direction) : std::nullopt;
+    }
     std::optional<int32_t> adjustWages(int direction) {
         return prepared_ ? surface_.adjustCityWages(direction) : std::nullopt;
     }
