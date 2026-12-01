@@ -9,14 +9,14 @@ from app_map_surface import build_binary
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', type=Path, required=True)
-    parser.add_argument('--build-dir', type=Path, default=Path(tempfile.gettempdir()) / 'emperor-labor-priority')
-    args = parser.parse_args()
     configured = os.environ.get('EMPEROR_GAMEDATA_ROOT')
     if not configured:
         print('SKIP: EMPEROR_GAMEDATA_ROOT unset')
         return 0
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', type=Path, required=True)
+    parser.add_argument('--build-dir', type=Path, default=Path(tempfile.gettempdir()) / 'emperor-labor-priority')
+    args = parser.parse_args()
     build = args.build_dir.resolve()
     if build.is_relative_to(Path(configured).resolve()):
         parser.error('build directory must be outside data root')
