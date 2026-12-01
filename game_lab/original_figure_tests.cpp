@@ -4095,6 +4095,12 @@ void authored(){
         need(supplied.state&&supplied.state->counter==1&&supplied.state->action==8&&supplied.state->frame==0&&
             supplied.state->movementMode==17&&supplied.state->hidden==0&&supplied.state->freeMovement==0&&
             supplied.state->image==(39u<<14)+100,"supplier countdown2 becomes1 before action8 family and SG wrap");
+        {auto lost=context;auto& farm=lost.buildings->at(8);farm.alive=4;farm.type=193;
+            farm.suppliers=1;farm.harvestFarmers=2;
+            const auto retired=originalFigureFirstUpdate(supplier,refs,&lost,0x88);
+            need(retired.state&&retired.state->alive==2&&retired.state->counter==1&&retired.buildings&&
+                 retired.buildings->at(8).suppliers==0&&retired.buildings->at(8).harvestFarmers==2,
+                 "a tending farmer finishes its countdown step and releases the destroyed farm's tending count");}
         supplier.counter=1;need(!originalFigureFirstUpdate(supplier,refs,&context,0x88).state,
             "supplier expired countdown refuses destination virtual before any state or service output");
         supplier.delivery=9;auto& crop=(*context.buildings)[9];crop.type=0xc4;crop.alive=1;crop.primaryFigure=17;

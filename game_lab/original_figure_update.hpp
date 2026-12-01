@@ -4095,8 +4095,14 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
     OriginalFigureFirstUpdate out;out.updaterVA=0x4cc670;out.status=OriginalFigureUpdateStatus::CombatRouteAndTarget;
     if(!context||!context->buildings||!context->figures.count(saved.slot))return out;
     const auto owner=context->buildings->find(size_t(saved.owner));
-    if(owner==context->buildings->end()||owner->second.alive!=1)return out;
+    if(owner==context->buildings->end())return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.image=f.secondaryImage=0;f.movementMode=17;f.freeMovement=f.hidden=0;
+    // 4CC6F9 marks the farmer for retirement before dispatching the current
+    // action. 4CCB05 then releases the farm's tending or harvesting count.
+    if(owner->second.alive!=1){
+        if(owner->second.type!=192&&owner->second.type!=193&&owner->second.type!=239)return out;
+        f.alive=2;
+    }
     if(f.action==7||f.action==9||f.action==11||f.action==13){const auto speed=context->modelSpeeds.find(26);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
         const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
