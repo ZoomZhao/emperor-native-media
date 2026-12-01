@@ -5352,6 +5352,14 @@ void authored(){
         need(settled.state&&settled.state->employmentAmount==3&&settled.buildings->at(8).type==3&&
             settled.buildings->at(8).houseModel==0&&settled.buildings->at(8).residents==3&&settled.buildings->at(8).freeSlots==0,
             "explicit nonedit empty-house arrival caps residents and invokes ordinary type3 model0 conversion");
+        {
+            auto elite=context;
+            auto& lot=elite.buildings->at(8);lot.type=11;lot.houseModel=8;elite.houseCapacities[11]=2;
+            const auto arrival=originalFigureFirstUpdate(worker,refs,&elite);
+            need(arrival.state&&arrival.buildings->at(8).type==13&&arrival.buildings->at(8).houseModel==10&&
+                 arrival.buildings->at(8).residents==2&&arrival.services->population->lastArrival==2,
+                 "first elite household enters type13 at its pre-conversion arrival capacity");
+        }
         context.buildingEditMode=true;const auto editing=originalFigureFirstUpdate(worker,refs,&context);
         need(editing.state&&editing.buildings->at(8).type==2&&editing.buildings->at(8).residents==3&&editing.buildings->at(8).worker==0,
             "explicit edit mode bypasses empty-house conversion while retaining capped arrival accounting and link cleanup");

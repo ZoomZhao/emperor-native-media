@@ -2788,8 +2788,12 @@ inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure&
             if(!house.residents){ //4CA203..24F:cap arriving residents,then+230=518DE0 unless editing.
                 if(!local.buildingEditMode)return out;
                 f.employmentAmount=uint8_t(std::min<int>(f.employmentAmount,std::max(0,capacity->second)));
-                if(!*local.buildingEditMode){if(house.type<2||house.type>10)return out;
-                    house.type=3;house.houseModel=0;}} //518DE0 ordinary family;existing selector supplies its image.
+                if(!*local.buildingEditMode){
+                    // 4CA231 and 4CA243 pass 3 or 13 to 518DE0 by house family.
+                    house.type=house.type<=10?3:13;
+                    house.houseModel=house.type-3;
+                }
+            }
             f.alive=2;
             if(!*house.laborDisabled){if(!local.services||!local.services->population)return out;
                 house.residents=originalFigureWord(int(house.residents)+f.employmentAmount);

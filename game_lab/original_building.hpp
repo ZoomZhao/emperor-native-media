@@ -166,6 +166,10 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     // 519F30's +204 distinguishes elite housing. 518E97 selects the
     // 85410C row, and 518EA4 skips the random variant for vacant type 11.
     case 11:out={0x479,0,4,"China_Housing.bmp"};break;
+    case 12:case 13:case 14:case 15:case 16:case 17:{
+        if(!f.imageInputs||!f.imageInputs->randomByte)return std::nullopt;
+        constexpr uint16_t codes[]={0x47b,0x47c,0x4ac,0x47e,0x47f,0x480};
+        out={codes[f.type-12],uint16_t(*f.imageInputs->randomByte&1u),4,"China_Housing.bmp"};break;}
     case 0x21:out={0x437,0,2,"China_Husbandry.bmp"};break; // 0x5F1EE0 -> 0x4F13F0
     case 0x23:out={0x448,0,2,"China_Industry_2.bmp"};break;
     case 0x24:out={0x43f,0,2,"China_Industry_2.bmp"};break; // 7B75E0+214 uses the default row at 823598+36*24.
