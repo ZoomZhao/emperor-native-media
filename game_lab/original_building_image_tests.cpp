@@ -104,6 +104,16 @@ void generalized(){
     SG3Archive bays;bays.version=213;bays.numImages=160;bays.sprites.resize(160);
     bays.bitmaps={{"China_StorNDist.bmp"},{"China_Stor-bays.bmp"}};
     bays.imageIndex[0x24]=1;bays.imageIndex[0x25]=2;bays.imageIndex[0x54]=10;bays.imageIndex[0x56]=150;
+    {
+        SG3Archive admin;admin.version=214;admin.numImages=3;admin.sprites.resize(3);admin.imageIndex[0xc8]=1;admin.bitmaps.push_back({"China_Government1.bmp"});
+        for(auto& sprite:admin.sprites){sprite.type=30;sprite.width=318;sprite.height=160;sprite.tileSize=4;sprite.uncompressedLength=51200;}
+        OriginalBuildingFootprint f;f.type=209;f.width=4;f.height=8;f.imageInputs=OriginalBuildingImageInputs{};f.imageInputs->savedView=0;
+        auto parts=bindOriginalBuildingComponents(f,"DATA/China_General.sg3",admin);
+        need(parts&&parts->size()==2&&parts->at(0).binding.physicalId==2&&parts->at(0).x==0&&parts->at(0).y==0&&parts->at(1).binding.physicalId==1&&parts->at(1).y==4,"administrative city uses the two original 4x4 components");
+        f.width=8;f.height=4;parts=bindOriginalBuildingComponents(f,"DATA/China_General.sg3",admin);
+        need(parts&&parts->at(1).x==4&&parts->at(1).y==0,"administrative city rotates its two component origins");
+        f.imageInputs->savedView=1;need(!bindOriginalBuildingComponents(f,"DATA/China_General.sg3",admin),"administrative city refuses unsupported view");
+    }
     for(auto& s:bays.sprites){s.width=78;s.height=40;s.type=30;s.tileSize=1;s.uncompressedLength=3200;s.bitmapId=1;}bays.sprites[0].bitmapId=0;bays.sprites[1].bitmapId=0;
     for(uint16_t type:{uint16_t(54),uint16_t(58)}){
         OriginalBuildingFootprint f;f.type=type;f.size=type==54?3:4;f.imageInputs=OriginalBuildingImageInputs{};
@@ -248,6 +258,9 @@ void original(){
     const char* env=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!env||!*env){std::cout<<"{\"skipped\":true,\"reason\":\"EMPEROR_GAMEDATA_ROOT unset or empty\"}\n";return;}
     auto root=ResourceRoot::fromAbsolute(env);need(root.configured(),"configured original root");
     const std::string archivePath="DATA/China_General.sg3";const auto archive=loadSG3(root.resolve(archivePath));
+    OriginalBuildingFootprint admin;admin.type=209;admin.width=4;admin.height=8;admin.imageInputs.emplace();admin.imageInputs->savedView=0;
+    const auto adminParts=bindOriginalBuildingComponents(admin,archivePath,archive);
+    need(adminParts&&adminParts->size()==2&&adminParts->at(0).binding.physicalId==1905&&adminParts->at(1).binding.physicalId==1904,"administrative city binds both installed Government1 images");
     OriginalBuildingFootprint quarry;quarry.type=36;quarry.size=2;
     const auto quarryBase=bindOriginalBuildingBaseImage(quarry,archivePath,archive);
     need(quarryBase&&quarryBase->imageCode==0x43f&&quarryBase->physicalId==2741,

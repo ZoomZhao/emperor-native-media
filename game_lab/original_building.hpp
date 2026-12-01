@@ -281,6 +281,29 @@ struct OriginalBuildingComponent {OriginalBuildingImageBinding binding;uint8_t x
 inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildingComponents(
     const OriginalBuildingFootprint& f,const std::string& archivePath,const SG3Archive& archive,
     const OriginalBuildingProfile* profile=nullptr){
+    if(f.type==0xd1){
+        // 42CEC0 -> 852660: 4x8 descriptor, with 4x4 image origins
+        // (0,0,arg2) and (0,4,arg1). 507410 maps arg to T(4C8)+arg-1.
+        // 507430 selects the transposed 8x4 descriptor for orientation 1.
+        const auto w=originalFootprintWidth(f),h=originalFootprintHeight(f);
+        const bool rotated=w==8&&h==4;
+        if(!((w==4&&h==8)||rotated)||!f.imageInputs||!f.imageInputs->savedView||*f.imageInputs->savedView!=0||
+           archivePath!="DATA/China_General.sg3"||(archive.version!=213&&archive.version!=214)||
+           archive.numImages!=archive.sprites.size())return std::nullopt;
+        const size_t first=archive.imageIndex[0xc8];
+        if(!first||first+1>archive.sprites.size())return std::nullopt;
+        std::vector<OriginalBuildingComponent> out;
+        for(unsigned part=0;part<2;++part){
+            const size_t id=first+(part?0:1);const auto& sprite=archive.sprites[id-1];
+            if(sprite.mirrorOffset<0||sprite.type!=30||sprite.width!=318||sprite.height<160||
+               sprite.uncompressedLength!=51200||(sprite.tileSize&&sprite.tileSize!=4)||
+               sprite.bitmapId>=archive.bitmaps.size()||archive.bitmaps[sprite.bitmapId].filename!="China_Government1.bmp"||
+               sprite.bitmapId!=archive.sprites[first-1].bitmapId)return std::nullopt;
+            OriginalBuildingImageBinding b;b.imageCode=0x4c8;b.variant=part?0:1;b.physicalId=uint32_t(id);b.archiveIndex=id-1;
+            out.push_back({b,uint8_t(rotated&&part?4:0),uint8_t(!rotated&&part?4:0),4});
+        }
+        return out;
+    }
     if(f.type==0x3b){
         if(!profile||!f.imageInputs||!f.imageInputs->marketOrientation||*f.imageInputs->marketOrientation>1||
             f.imageInputs->marketRandom.size()!=28||f.imageInputs->marketDraw.size()!=28||!f.imageInputs->savedView||*f.imageInputs->savedView!=0)return std::nullopt;
