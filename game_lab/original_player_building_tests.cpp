@@ -84,6 +84,13 @@ int main(){
          g.surface.image[229]==321&&g.surface.subTile[0]==0x21&&g.surface.draw[0]==0&&
          g.surface.draw[1]==1&&g.surface.draw[228]==0x48&&g.surface.draw[229]==9&&
          ground.terrain->at(2)==0x80,"footprint writes all four cells and preserves neighbours");
+    auto single=untouched;
+    need(originalPlayerBuildingDryFootprint(single,2,2,12,700,1),"one-cell field footprint accepted");
+    const size_t singleCell=2+2*228;
+    need(single.terrain->at(singleCell)==0x88&&single.terrainOwners->at(singleCell)==12&&
+         single.resourceGrowth->surface.draw[singleCell]==0x40&&
+         single.resourceGrowth->surface.subTile[singleCell]==0x20&&
+         single.terrainOwners->at(singleCell+1)==0,"one-cell footprint leaves its neighbours untouched");
     auto three=untouched;
     need(originalPlayerBuildingDryFootprint(three,2,2,13,800,3),"dry three-cell footprint accepted");
     const auto& surface=three.resourceGrowth->surface;const size_t origin=2+2*228;
@@ -286,6 +293,6 @@ int main(){
          c.resourceGrowth->surface.image[roadTarget]==0xC100&&*c.treasury==98,
          "a gated neighbour road keeps its art instead of refusing");++roadChecks;}
     {auto c=roadCity();c.treasury=1;roadRefuses(c,6,6,RoadRefusal::Funds,"insufficient road funds");}
-    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":8,\"identity_checks\":1,"
+    std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":10,\"identity_checks\":1,"
                "\"placement_weight_checks\":4,\"tree_clear_checks\":"<<clearChecks<<",\"road_checks\":"<<roadChecks<<"}\n";
 }

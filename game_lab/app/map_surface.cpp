@@ -989,15 +989,18 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
 }
 bool AppMapSurface::placePrivateGarden(uint16_t x,uint16_t y){return placePlayerBuilding(122,x,y);}
 bool AppMapSurface::placeHerbalist(uint16_t x,uint16_t y){return placePlayerBuilding(207,x,y);}
+bool AppMapSurface::placeHempFarm(uint16_t x,uint16_t y){return placePlayerBuilding(192,x,y);}
+bool AppMapSurface::placeHempField(uint16_t x,uint16_t y){return placePlayerBuilding(194,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
 bool AppMapSurface::placeHouse(uint16_t x,uint16_t y){return placePlayerBuilding(2,x,y);}
 bool AppMapSurface::placeEliteHouse(uint16_t x,uint16_t y){return placePlayerBuilding(11,x,y);}
 bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
     try {
         const bool house=type==2||type==11;
+        const bool hempFarm=type==192,hempField=type==194;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=52&&type!=54&&type!=122&&type!=124&&type!=207&&type!=233&&type!=235)return false;
-        const unsigned side=type==122?5:(type==233||type==11)?4:(type==40||type==54)?3:2;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=52&&type!=54&&type!=122&&type!=124&&type!=192&&type!=194&&type!=207&&type!=233&&type!=235)return false;
+        const unsigned side=hempField?1:type==122?5:(type==233||type==11)?4:(type==40||type==54)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -1021,6 +1024,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
            city.figures.terrain.size()!=51984||city.figures.buildingOwners.size()!=51984||
            !scene.surface.valid()||!candidate->seed.surface.valid())return false;
         if(type==35&&!originalPlayerClaySite(c,x,y))return false;
+        // HYPOTHESIS(player-hemp-availability): expose both tools only while
+        // local hemp production is permitted and the resource is available.
+        if((hempFarm||hempField)&&(!c.empireProduction||!c.unavailableResources||
+           !c.empireProduction->at(19)||c.unavailableResources->at(19)))return false;
         const auto allocation=originalBuildingNextSlot(c);
         if(!allocation)return false;
         const size_t slot=allocation->first;
@@ -1102,6 +1109,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         const auto& binding=components->front().binding;
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
         if(!c.terrain)return false;
+        // HYPOTHESIS(player-hemp-field-placement): a field uses the same
+        // dry 0x80 placement transaction for its one-cell footprint.
         const auto weight=originalPlayerPlacementWeight(*c.terrain,size_t(at),side,c.buildingModels->at(type)[12]);
         if(!weight||!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side)||
            !originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
@@ -1123,7 +1132,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
             // selects max(0,type-3). Compare the remaining default
             // initial inputs against an originally placed unoccupied lot.
             i.model=initialHouseModel;
-        }else if(type!=233&&type!=235){
+        }else if(!hempField&&type!=233&&type!=235){
             i.hookIndustry.emplace();
             // HYPOTHESIS(inspector-fresh-hook-enabled): the new inspector data's
             // +69 byte is initialized to one by the factory.
@@ -1141,6 +1150,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // original Qin save one update after placement has output 20.
         if(type==36)i.output=20;
         if(type==38)i.output=10; // 7C06FC+260 = 4F14E0
+        // HYPOTHESIS(player-hemp-initial-state): new crop payload and the
+        // two farm worker counts start empty; only the field produces resource 19.
+        if(hempFarm)i.cropWorkers=std::array<int32_t,2>{};
+        if(hempField){i.output=19;i.industry.emplace();}
         std::optional<size_t> storagePolicy;
         if(type==54){
             if(!c.goodsRecords||!city.figures.goods||!c.empireProduction||!c.trade||!c.unavailableResources||
@@ -1184,6 +1197,11 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         OriginalBuildingUpdateContext local(OriginalBuildingUpdateScope::AdmittedTicks,true);
         local.phase=city.phase;local.month=c.month;local.monthPart=c.monthPart;local.cycle=c.cycle;
         local.requiredWorkers=c.employmentModel->at(type);
+        if(hempFarm||hempField){
+            if(!c.cropServices||!c.terrain)return false;
+            local.typeDisabled=c.cropServices->disabled[type]!=0;
+            local.terrainFlags=c.terrain->at(size_t(at));
+        }
         // 5F1440 uses the active Festival4 mode and deity also decoded
         // for the city's harvest service. 48E680 selects deity 0 for
         // logging sheds and deity 2 for clay pits, stoneworks and pottery kilns.
@@ -1204,6 +1222,11 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(production)c.productionInputs->emplace(slot,*production);
         OriginalFigureBuildingLink link;link.type=type;link.alive=3;link.x=x;link.y=y;link.cell=uint32_t(at);link.size=uint8_t(side);
         if(type==233)link.canalCampWorkers=0;
+        if(hempFarm){link.harvestFarmers=0;link.suppliers=0;
+            city.figures.workerRoadExits[slot]=adjacent->selected?
+                std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt;}
+        if(hempField){link.cropDelivery.emplace();link.cropDelivery->progress=0;
+            link.cropDelivery->monthly.emplace();}
         if(type==40||type==36||type==38)link.delegatedCount=0;
         if(type==36)link.quarryCartCount=0;
         link.outputResource=i.output;
@@ -1234,9 +1257,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
             const uint32_t cellImage=c.resourceGrowth->surface.image[cell];
             c.irrigation->image[cell]=cellImage;c.irrigation->subTile[cell]=c.resourceGrowth->surface.subTile[cell];
             c.irrigation->owners[cell]=uint16_t(slot);
-            // 5AD440 gives a dry occupied cell with a false +CC the word 2.
-            // The placement transaction admits only empty, dry 0x80 ground.
-            c.movement->cells[cell]=2;
+            // 5AD440 gives the type-194 crop predicate word 0x10;
+            // ordinary dry occupied cells with a false +CC receive 2.
+            c.movement->cells[cell]=hempField?0x10:2;
             city.rebuiltMovementTerrain->at(cell)=city.figures.terrain[cell]=c.terrain->at(cell);
             city.figures.buildingOwners[cell]=uint16_t(slot);
             candidate->seed.surface.terrain[cell]=scene.surface.terrain[cell]=c.terrain->at(cell);

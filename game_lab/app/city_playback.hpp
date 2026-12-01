@@ -70,6 +70,8 @@ public:
     bool placeLinenStall(uint16_t x,uint16_t y) { return prepared_ && surface_.placeLinenStall(x,y); }
     bool placePrivateGarden(uint16_t x,uint16_t y) { return prepared_ && surface_.placePrivateGarden(x,y); }
     bool placeHerbalist(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHerbalist(x,y); }
+    bool placeHempFarm(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHempFarm(x,y); }
+    bool placeHempField(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHempField(x,y); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }
     bool placeMarket(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMarket(x,y); }
     std::optional<int32_t> adjustWages(int direction) {
