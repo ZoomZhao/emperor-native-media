@@ -228,6 +228,28 @@ inline bool originalPlayerBuildingDryFootprint(OriginalBuildingUpdateContext& ci
     }
     return true;
 }
+// 42CEC0/852660: the administrative city is two adjacent 4x4
+// pieces under one owner. Validate both before stamping either piece.
+// HYPOTHESIS(admin-city-dry-stamp): reuse the ordinary 4x4 dry-cell
+// transaction for each descriptor piece; compare with an original placement.
+inline bool originalPlayerAdminCityStamp(OriginalBuildingUpdateContext& city,
+        uint16_t x,uint16_t y,uint16_t slot,unsigned orientation,const std::array<uint32_t,2>& images){
+    if(orientation>1||!slot||!images[0]||!images[1]||!city.activeSide||!city.cropBase||!city.terrain||
+       !city.terrainOwners||!city.resourceGrowth)return false;
+    const unsigned width=orientation?8:4,height=orientation?4:8;
+    if(unsigned(x)+width>*city.activeSide||unsigned(y)+height>*city.activeSide||
+       city.terrain->size()!=51984||city.terrainOwners->size()!=51984)return false;
+    for(unsigned dy=0;dy<height;++dy)for(unsigned dx=0;dx<width;++dx){
+        const uint64_t cell=uint64_t(*city.cropBase)+x+dx+228u*(y+dy);
+        if(cell>=51984||city.terrain->at(size_t(cell))!=0x80||city.terrainOwners->at(size_t(cell)))return false;
+    }
+    // The shared primitive validates all surface planes before any writes.
+    const auto& surface=city.resourceGrowth->surface;
+    if(surface.terrain.size()!=51984||surface.image.size()!=51984||surface.subTile.size()!=51984||
+       surface.draw.size()!=51984||city.resourceGrowth->owners.size()!=51984)return false;
+    return originalPlayerBuildingDryFootprint(city,x,y,slot,images[0],4)&&
+           originalPlayerBuildingDryFootprint(city,uint16_t(x+(orientation?4:0)),uint16_t(y+(orientation?0:4)),slot,images[1],4);
+}
 // 4B25CF -> 591AC0(price,4) -> 591BC0. The caller determines the price
 // from the installed building model and applies this to a private candidate.
 // Missing ledger inputs and negative prices publish no writes.

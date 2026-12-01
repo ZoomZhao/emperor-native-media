@@ -112,6 +112,17 @@ int main(){
          camp.resourceGrowth->surface.subTile[farCorner]==0x23&&camp.terrainOwners->at(farCorner+1)==0,
          "four-cell camp footprint writes the draw corner and preserves the neighboring cell");
     for(unsigned orientation=0;orientation<2;++orientation){
+        auto admin=untouched;const unsigned width=orientation?8:4,height=orientation?4:8;
+        const size_t last=(2+width-1)+228*(2+height-1);admin.terrainOwners->at(last)=77;const auto blocked=admin;
+        need(!originalPlayerAdminCityStamp(admin,2,2,31,orientation,{701,702})&&admin.terrain==blocked.terrain&&
+             admin.resourceGrowth->surface.image==blocked.resourceGrowth->surface.image,"administrative city rejects occupied far corner atomically");
+        admin.terrainOwners->at(last)=0;
+        need(originalPlayerAdminCityStamp(admin,2,2,31,orientation,{701,702})&&admin.terrainOwners->at(last)==31&&
+             admin.resourceGrowth->surface.image[2+2*228]==701&&
+             admin.resourceGrowth->surface.image[(2+(orientation?4:0))+228*(2+(orientation?0:4))]==702&&
+             admin.terrainOwners->at(2+width+2*228)==0,"administrative city stamps both 4x4 components in descriptor order");
+    }
+    for(unsigned orientation=0;orientation<2;++orientation){
         auto market=untouched;const auto layout=originalPlayerMarketLayout(orientation);
         need(layout&&layout->width==(orientation?7:4)&&layout->height==(orientation?4:7)&&
              layout->entertainment==std::make_pair(uint8_t(orientation?2:0),uint8_t(orientation?0:2)),
