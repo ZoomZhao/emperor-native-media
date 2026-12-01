@@ -1102,6 +1102,7 @@ std::optional<AppIronworksInspection> AppMapSurface::inspectIndustrial(int x,int
 }
 bool AppMapSurface::placeLaborersCamp(uint16_t x,uint16_t y){return placePlayerBuilding(233,x,y);}
 bool AppMapSurface::placeMasonsGuild(uint16_t x,uint16_t y){return placePlayerBuilding(235,x,y);}
+bool AppMapSurface::placeCeramistsGuild(uint16_t x,uint16_t y){return placePlayerBuilding(236,x,y);}
 bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlayerBuilding(124,x,y);}
 bool AppMapSurface::placeAncestralShrine(uint16_t x,uint16_t y){return placePlayerBuilding(214,x,y);}
 bool AppMapSurface::placeDaoistShrine(uint16_t x,uint16_t y){return placePlayerBuilding(215,x,y);}
@@ -1252,7 +1253,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         const bool silkFarm=type==239,silkField=type==28;
         const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||wheatField||foodField||soybeanField||silkField;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=119&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235)return false;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=119&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
         const unsigned side=cropField?1:(type==53||type==122)?5:(type==233||type==11||type==58)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1557,7 +1558,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         c.buildings->emplace(slot,f);c.buildingInputs->emplace(slot,i);
         if(production)c.productionInputs->emplace(slot,*production);
         OriginalFigureBuildingLink link;link.type=type;link.alive=3;link.x=x;link.y=y;link.cell=uint32_t(at);link.size=uint8_t(side);
-        if(type==233)link.canalCampWorkers=0;
+        if(type==233||type==236)link.canalCampWorkers=0;
         if(cropFarm){link.harvestFarmers=0;link.suppliers=0;link.cropSearchComplete=true;
             city.figures.workerRoadExits[slot]=adjacent->selected?
                 std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt;}

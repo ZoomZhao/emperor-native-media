@@ -1597,7 +1597,7 @@ inline bool originalCanalWaitingBuildingType(uint16_t type){
     // 562F70 rejects 235 (index 159 of the 193-byte table is one). A guild is
     // therefore inert for the canal manager and does not change its wait state.
     return type==36 || type==38 || type==40 || type==54 || type==83 || type==94 || type==124 || type==161 ||
-           type==125 || type==209 || type==233 || type==235 || originalBuildingIsHouse(type);
+           type==125 || type==209 || type==233 || type==235 || type==236 || originalBuildingIsHouse(type);
 }
 inline std::optional<size_t> originalCombinedCanalRoot(const OriginalCombinedState& city,size_t slot){
     if(!city.buildingContext || !city.buildingContext->monumentRegistry)return std::nullopt;

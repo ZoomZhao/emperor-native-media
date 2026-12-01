@@ -79,12 +79,9 @@ inline std::optional<bool> originalBuildingAnimationEnabled(const OriginalBuildi
         case 0x1c:case 0x77:case 0x7a:case 0x7c:case 0x7f:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:break;
         // HYPOTHESIS(lacquerware-maker-animation): type 44 shares the weaver worker gate.
         case 44:case 47:case 52:case 0xe9:break; // Weaver 5F2370 -> 5F0DF0(-1) is false; 418C63 checks workers.
-        // 235 takes the generic constructor 0x426C90 (0x42D360), vtable
-        // 0x7AB59C: +0xC8=0x427180 answers type==-1 false, so 418C38 falls
-        // straight to 418C63; +0x1B0=0x428EB0 is the required workers and
-        // +0x1BC=0x416B60 forwards to +0x1B4=0x428ED0. The row's +0x14 dword
-        // 0xA6 only feeds the draw profile 0x1312B08 (0x569014), not a vtable.
-        case 0xeb:break;
+        // Guild factory 50A2F0 constructs 235/236 with tables 7B52AC/7B5560.
+        // +C8 is 5F0DF0; -1 falls through to the staffing test at 418C63.
+        case 0xeb:case 0xec:break;
         default:return std::nullopt;
     }
     return !(a.workers<=0&&required!=0); //0x418C63..77.

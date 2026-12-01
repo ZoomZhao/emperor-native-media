@@ -64,7 +64,7 @@ const std::vector<BaseFact> facts{
     {197,0x42d,1,2506,"China_Fields.bmp"},{198,0x42f,1,2434,"China_Fields.bmp"},
     {199,0x430,1,2446,"China_Fields.bmp"},{207,0x484,2,1580,"China_Safety.bmp"},
      {211,0x412,2,589,"China_Entertainment.bmp"},{214,0x481,2,2232,"China_Religion.bmp"},
-     {235,0x4b2,2,2331,"China_Guilds.bmp"},{231,0x4b5,1,370,"China_Aesthetic.bmp"}};
+     {235,0x4b2,2,2331,"China_Guilds.bmp"},{236,0x4b3,2,2352,"China_Guilds.bmp"},{231,0x4b5,1,370,"China_Aesthetic.bmp"}};
 OriginalBuildingFootprint footprint(const BaseFact& fact){
     OriginalBuildingFootprint f;f.type=fact.type;f.size=fact.side;f.wellImageInputs=OriginalWellImageInputs{};
     OriginalBuildingImageInputs i;i.word20=1;i.randomByte=0;i.religiousCode=0x481;i.wallMask=0;i.savedView=0;f.imageInputs=i;

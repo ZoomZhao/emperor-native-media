@@ -55,6 +55,7 @@ public:
     const AppCityPlaybackStatus& status() const { return status_; }
     bool placeLaborersCamp(uint16_t x,uint16_t y) { return prepared_ && surface_.placeLaborersCamp(x,y); }
     bool placeMasonsGuild(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMasonsGuild(x,y); }
+    bool placeCeramistsGuild(uint16_t x,uint16_t y) { return prepared_ && surface_.placeCeramistsGuild(x,y); }
     bool placeInspectorTower(uint16_t x,uint16_t y) { return prepared_ && surface_.placeInspectorTower(x,y); }
     bool placeAncestralShrine(uint16_t x,uint16_t y) { return prepared_ && surface_.placeAncestralShrine(x,y); }
     bool placeDaoistShrine(uint16_t x,uint16_t y) { return prepared_ && surface_.placeDaoistShrine(x,y); }

@@ -127,6 +127,7 @@ public:
     void setCityPublicationProbe(std::function<void(const char*)> p){publicationProbe_=std::move(p);}
     bool placeLaborersCamp(uint16_t x,uint16_t y);
     bool placeMasonsGuild(uint16_t x,uint16_t y);
+    bool placeCeramistsGuild(uint16_t x,uint16_t y);
     bool placeInspectorTower(uint16_t x,uint16_t y);
     bool placeAncestralShrine(uint16_t x,uint16_t y);
     bool placeDaoistShrine(uint16_t x,uint16_t y);

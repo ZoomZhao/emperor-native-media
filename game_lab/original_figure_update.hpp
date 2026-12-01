@@ -184,14 +184,13 @@ inline bool originalFigureUsesStallParent(uint16_t type){
 // Stoneworks 558F50 installs 7B75E0 with the same road virtuals listed below.
 // Ironworks 5590A0 installs 7B7E24: +B8=413A00, +CC=416A50,
 // +D0=426D80, +E4=416A60, +E8=416A70 and +190=426D30.
-// 426C90 installs 7AB59C for the masons guild. These six entries match
-// the ironworks and none of their type-specific branches select 235.
+// Guild constructors 50A610/50A6B0 install 7B52AC/7B5560 with the same six entries.
 // The private garden constructor at 415280 installs 7AA5C0 with the same six entries.
 // HYPOTHESIS(lacquerware-maker-inspection): type 44 uses the ordinary industrial identity and no-house service virtuals.
 inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x77:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
-    case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc3:case 0xc4:case 0xc5:case 0xc6:case 0xc7:case 0xef:case 0xd1:case 0x7d:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:case 0xe7:case 0xe9:case 235:return true;
+    case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc3:case 0xc4:case 0xc5:case 0xc6:case 0xc7:case 0xef:case 0xd1:case 0x7d:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:case 0xe7:case 0xe9:case 235:case 236:return true;
     default:return false;}
 }
 //4C11B0: orchard26..28 and fields194..199 share the crop predicate.
@@ -775,10 +774,9 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // 7B7E24+CC is the same 416A50 false predicate.
                 // Warehouse 54 and trading station 58 index 52272C to 52253A.
                 // Stoneworks 36 reaches the same false +CC as ironworks.
-                // 52272C[235-54] selects 52260E. The Masons' Guild uses
-                // generic vtable 7AB59C, whose +CC is 416A50 (false), so
+                // 52272C selects 52260E for both guilds. Their +CC is 416A50, so
                 // 522670 enters the same class-4 branch as the tower.
-                if(type==36||type==40||type==54||type==58||type==124||type==125||type==209||type==235){category=4;result[cell]=category;continue;}
+                if(type==36||type==40||type==54||type==58||type==124||type==125||type==209||type==235||type==236){category=4;result[cell]=category;continue;}
                 // 52260E -> 4C11B0 identifies mulberry, hemp and millet
                 // plots before the building virtual and writes class 2.
                 if(originalFigureCropFieldType(type)){result[cell]=2;continue;}
@@ -4498,7 +4496,7 @@ inline std::optional<size_t> originalInspectorFireTarget(const OriginalFigure& i
 inline bool originalInspectorUnlinkedFireTarget(const OriginalFigureBuildingLink& target){
     const auto type=target.type;
     return !target.parent&&target.nextBuilding&&*target.nextBuilding==0&&
-        ((type>=2&&type<=17)||type==36||type==40||type==53||type==54||type==124||type==161||type==233||type==235);
+        ((type>=2&&type<=17)||type==36||type==40||type==53||type==54||type==124||type==161||type==233||type==235||type==236);
 }
 // HYPOTHESIS(inspector-fire-dispatch): 4E2DA0's represented civilian
 // inspector pool is complete; formations/type79 remain explicitly unbound.

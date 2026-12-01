@@ -240,6 +240,7 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     // 823598+235*24: side2, code0x4B2, variant0. Group0x4B2 resolves to
     // physical2331 (158x120, tile2) in the installed China_Guilds sheet.
     case 0xeb:out={0x4b2,0,2,"China_Guilds.bmp"};break;
+    case 0xec:out={0x4b3,0,2,"China_Guilds.bmp"};break; // Ceramists’ Guild, row 823598+236*24.
     case 0xe7:{
         if(!f.imageInputs||!f.imageInputs->wallMask||!f.imageInputs->savedView||*f.imageInputs->savedView!=0)return std::nullopt;
         const auto variant=originalResidentialWallVariant(*f.imageInputs->wallMask,*f.imageInputs->savedView,f.x,f.y);
