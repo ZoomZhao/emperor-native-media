@@ -9,6 +9,7 @@
 #include "../file_io/include/city19_religion_archive.hpp"
 #include "../file_io/include/city19_goal_archive.hpp"
 #include <set>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <type_traits>
@@ -1081,13 +1082,15 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     //4C9250 reads84E798+40*type. These group IDs are executable metadata.
     const bool fireEffect=(type==1||type==2)&&c.disasters.has_value(); //4C92D0 skips speech for1/2.
     const bool animal=type==76; //84E798 metadata selects speech group -1.
+    // 84E798+40*49 is -1 as well: the raft's 4C92F6..FE skips speech.
+    const bool silent=type==49;
     const bool additional=c.additionalWalkers&&*c.additionalWalkers;
     const int speech=type==44?272:(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==27?277:additional&&type==30?263:additional&&type==31?264:
         additional&&(type==32||type==34)?276:
         (type==10||type==80||type==81||type==82||type==26||type==40||type==41||type==42||(type==24&&c.stallSuppliers&&*c.stallSuppliers)||(type==19&&c.industryCarts&&*c.industryCarts)||
          (type==21&&c.stationNetworkMode&&!*c.stationNetworkMode)||(additional&&(type==35||type==36)))?254:-1;
-    if(!fireEffect&&!animal&&(speech<0||!c.figureSpeechCounters||!c.figureSpeechCounts))return std::nullopt;
-    const uint32_t divisor=(fireEffect||animal)?1:c.figureSpeechCounts->at(unsigned(speech));if(!divisor||divisor>INT32_MAX)return std::nullopt;
+    if(!fireEffect&&!animal&&!silent&&(speech<0||!c.figureSpeechCounters||!c.figureSpeechCounts))return std::nullopt;
+    const uint32_t divisor=(fireEffect||animal||silent)?1:c.figureSpeechCounts->at(unsigned(speech));if(!divisor||divisor>INT32_MAX)return std::nullopt;
     const int64_t cell=int64_t(*c.cropBase)+x+228LL*y;if(cell<0||cell>=51984)return std::nullopt;
     //4C9160+17 receives caller faction;represented faction+7A remains
     //the constructor0. The +15 constructor byte is not freeMovement+14.
@@ -1098,7 +1101,7 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     // exhibited zero for all three zoom2 N32 allocations; real heap reuse is
     // unproved. An unset policy refuses, and false retains the older explicit
     // slot-payload fallback for callers testing that alternative.
-    if(!fireEffect){if(!c.freshFigureHeapZero)return std::nullopt;
+    if(!fireEffect&&!silent){if(!c.freshFigureHeapZero)return std::nullopt;
         if(!*c.freshFigureHeapZero){f.effectKind=prior.effectKind;f.effectVariant=prior.effectVariant;f.effectFlags=prior.effectFlags;
             f.effectX=prior.effectX;f.effectY=prior.effectY;f.effectHeight=prior.effectHeight;
             f.effectVelocityX=prior.effectVelocityX;f.effectVelocityY=prior.effectVelocityY;f.effectVelocityZ=prior.effectVelocityZ;}}
@@ -1110,7 +1113,7 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     f.x=f.priorX=f.homeX=f.destinationX=x;f.y=f.priorY=f.homeY=f.destinationY=y;f.cell=uint32_t(cell);
     f.subX=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(x))*20));f.subY=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(y))*20));
     f.allocationSerial=uint16_t((*c.figureServices->allocationSerial)++);c.allocationEvents.push_back({slot,f.allocationSerial});f.allocationPhase=f.allocationPhaseCopy=uint8_t(originalFigureRandomNext(*c.figureServices)&3);
-    if(!fireEffect&&!animal){auto& counter=c.figureSpeechCounters->at(unsigned(speech));c.figureSpeechChoices[slot]=originalBuildingSignedWord(uint16_t(counter%int32_t(divisor)));
+    if(!fireEffect&&!animal&&!silent){auto& counter=c.figureSpeechCounters->at(unsigned(speech));c.figureSpeechChoices[slot]=originalBuildingSignedWord(uint16_t(counter%int32_t(divisor)));
         counter=originalBuildingAdd32(counter,1);}
     if(!originalBuildingAppendFigureToCell(c,uint32_t(cell),uint16_t(slot)))return std::nullopt;
     c.figures->at(slot)=f;c.figureStationary->operator[](slot)=0;c.allocatedFigures.push_back(slot);
@@ -1600,6 +1603,74 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             if(type==71)f.counter=int16_t(200+originalFigureRandomNext(*c.figureServices)%50); //48B980..A4 after 51D0A0.
             i.direction=uint8_t((i.direction+4)&7);f.previousDirection=i.direction;
             if(!originalBuildingBeginServiceRoam(f,i,c))return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+        }
+        return OriginalBuildingUpdateBlocker::None;
+    }
+    if(type==31){ // 5F3DD0: Fishing Quay raft allocation and fish cart.
+        if(i.operational<=0)i.roadFailure=2;
+        if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
+        if(!c.poolRoadSelected->at(s.building.slot)||!i.enabled)return OriginalBuildingUpdateBlocker::None;
+        if(!c.employmentModel||!c.employmentModel->count(type))return OriginalBuildingUpdateBlocker::MissingContext;
+        const int required=i.laborDisabled?0:c.employmentModel->at(type),percent=required>0?int(i.workers)*100/required:0;
+        if(percent<1)return OriginalBuildingUpdateBlocker::None;
+        if(!s.production||!i.hookIndustry||!c.figures||!c.poolHookRoadAccess||
+           !c.poolHookRoadAccess->count(s.building.slot)||!c.terrain||!c.cropBase)
+            return OriginalBuildingUpdateBlocker::MissingContext;
+        // 0x5F3DEC: +6A is the raft slot. It survives only while it names a
+        // live type49 figure; any other value is cleared before allocation.
+        int16_t linked=detail::i16(i.hookIndustry->data()+0x6a-4);
+        bool linkedLive=false;
+        if(linked>0&&linked<int(c.figures->size())){const auto& raft=c.figures->at(size_t(linked));
+            if(raft.alive==1&&raft.type==49)linkedLive=true;}
+        if(!linkedLive){linked=0;i.hookIndustry->at(0x6a-4)=0;i.hookIndustry->at(0x6a-3)=0;}
+        // 0x4BA9E0 scans the 0x18 footprint offsets for the berth cell: a
+        // terrain cell carrying 0x4000004 with the building bit3 clear.
+        // HYPOTHESIS(player-fishing-quay-footprint): 0x5F3DD0 places the raft
+        // at the 0x875E00/04 pair selected by the +0x60 orientation byte. That
+        // byte is not recovered here, so prefer the table cell and fall back
+        // to the scan order above.
+        constexpr int berthDx[4]={0,2,1,-1},berthDy[4]={-1,0,2,1};
+        std::optional<std::pair<int16_t,int16_t>> berth;
+        auto waterAt=[&](int dx,int dy)->bool{
+            if(dx>=0&&dx<2&&dy>=0&&dy<2)return false;
+            const int x=int(s.building.x)+dx,y=int(s.building.y)+dy;
+            if(x<0||y<0)return false;
+            const int64_t cell=int64_t(*c.cropBase)+x+228LL*y;
+            if(cell<0||cell>=51984)return false;
+            const auto flags=c.terrain->at(size_t(cell));
+            return (flags&0x4000004u)&&!(flags&8u);};
+        const unsigned orientation=unsigned(i.desirabilityBonus)&3u;
+        if(waterAt(berthDx[orientation],berthDy[orientation]))
+            berth=std::make_pair(int16_t(int(s.building.x)+berthDx[orientation]),
+                                 int16_t(int(s.building.y)+berthDy[orientation]));
+        for(int dy=-1;dy<=2&&!berth;++dy)for(int dx=-1;dx<=2&&!berth;++dx)
+            if(waterAt(dx,dy))berth=std::make_pair(int16_t(int(s.building.x)+dx),int16_t(int(s.building.y)+dy));
+        // 0x5F3DD0 allocates figure49 through 0x4EA050 at (+A,+C) once
+        // staffing is positive and the berth exists; the raft's own updater
+        // (0x4CFBC0) then sails, harvests and writes owner+0x40=100.
+        if(berth&&!linkedLive){
+                const auto slot=originalBuildingAllocateService(c,49,i.faction,berth->first,berth->second,4);
+                if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
+                if(*slot){auto& raft=c.figures->at(*slot);
+                    raft.action=6;raft.counter=10;raft.owner=int16_t(s.building.slot);
+                    raft.homeX=raft.destinationX=berth->first;raft.homeY=raft.destinationY=berth->second;
+                    i.hookIndustry->at(0x6a-4)=uint8_t(*slot);
+                    i.hookIndustry->at(0x6a-3)=uint8_t(uint16_t(*slot)>>8);}
+        }
+        int progress=detail::i16(s.production->industry.data());
+        if(progress<0||progress>100)return OriginalBuildingUpdateBlocker::InvalidState;
+        if(progress<100)return OriginalBuildingUpdateBlocker::None;
+        for(const auto& f:*c.figures)if(f.alive==1&&f.type==19&&f.owner==int(s.building.slot))
+            return OriginalBuildingUpdateBlocker::None;
+        const auto& road=c.poolHookRoadAccess->at(s.building.slot);
+        const int amount=i.upgrade?400:100;i.upgrade=0;
+        const auto slot=originalBuildingAllocateService(c,19,i.faction,road.x,road.y,4);
+        if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
+        if(*slot){auto& cart=c.figures->at(*slot);
+            cart.action=6;cart.counter=30;cart.subtype=2;cart.owner=int16_t(s.building.slot);cart.amount=int16_t(amount);
+            c.dispatchedProduction[2]=originalBuildingAdd32(c.dispatchedProduction[2],amount);
+            s.production->industry[0]=s.production->industry[1]=i.hookIndustry->at(0)=i.hookIndustry->at(1)=0;
+            if(c.buildingLinks&&c.buildingLinks->count(s.building.slot))c.buildingLinks->at(s.building.slot).raftLoad.reset();
         }
         return OriginalBuildingUpdateBlocker::None;
     }
@@ -2633,7 +2704,14 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
                 i.model=int16_t(int(*i.modelDesirability)>=threshold);if(s.building.wellImageInputs)s.building.wellImageInputs->word16=i.model;
                 ++c.modelChanges;c.buildingRedraws.insert(s.building.slot);}}}
     // Both guild tables use +B8=413A00 and +A0=4E1C20 in the live lifecycle.
-    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=60&&type!=62&&type!=65&&type!=66&&type!=67&&type!=68&&type!=69&&type!=71&&type!=119&&type!=122&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=231&&type!=235&&type!=236)
+    // 235 reaches 428C40 through the same generic 0x7AB59C table as the types
+    // below: +0xB8 is 0x413A00 (false), so the 428DE6 removal arm is skipped
+    // and +0xA0 is 0x4E1C20 (ret). Lifecycle is a verified no-op.
+    // HYPOTHESIS(player-fishing-quay-lifecycle): type31 shares the 51CE00
+    // industry base, so 428C40 reaches the same 413A00/4E1C20 no-op pair as
+    // 35/36/38/40/43/44/47. Compare vtable 0x7C0C68 +B8/+A0 with a saved
+    // industry class before treating it as proven.
+    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=31&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=60&&type!=62&&type!=65&&type!=66&&type!=67&&type!=68&&type!=69&&type!=71&&type!=119&&type!=122&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=231&&type!=235&&type!=236)
         return OriginalBuildingUpdateBlocker::UnclosedPhase;
     ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
 }
@@ -4086,7 +4164,11 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 60:case 119:case 122:case 126:case 231:return -1;
     case 28:case 33:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:return 0;
-    case 35:case 36:case 38:case 40:case 43:case 44:case 47:return 1;case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 68:case 69:case 71:return 2;
+    // HYPOTHESIS(player-fishing-quay-employment-category): the quay shares the
+    // 51C9A0 industry base and the ordinary producer cart, so its +188
+    // eligibility virtual is treated as category1. Compare DATA1024
+    // 0x7C0C68+188 with the Hunter and Clay class slots to prove it.
+    case 31:case 35:case 36:case 38:case 40:case 43:case 44:case 47:return 1;case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 68:case 69:case 71:return 2;
     case 72:case 124:case 127:case 207:case 208:return 3;case 125:case 209:return 4;case 94:case 211:case 212:return 5;case 214:case 215:case 219:return 6;case 52:case 82:case 83:case 233:case 235:case 236:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){
@@ -4707,6 +4789,12 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     // Ironworks 7B7E24+208 -> 4E1C40 returns true; 51E553 skips
     // the generic production timer after its read-only qualification gates.
     if(type==40)return OriginalBuildingUpdateBlocker::None;
+    // The quay's raft figure (0x4CFBC0) carries the harvest timer and writes
+    // owner+0x40=100; 5F3DD0 consumes that word.  The port runs the raft in
+    // its own figure and never advances this word from the generic timer.
+    // HYPOTHESIS(player-fishing-quay-progress-owner): if 51E4A0 also runs for
+    // this class, the two writers must be split into separate words.
+    if(type==31)return OriginalBuildingUpdateBlocker::None;
     if(!originalBuildingIsCropField(type)){
         // Stoneworks 7B75E0 shares the production gates and caps progress at 160 (+204).
         if(type!=33&&type!=35&&type!=36&&type!=38&&type!=43&&type!=44&&type!=47)return OriginalBuildingUpdateBlocker::ProductionVirtuals;

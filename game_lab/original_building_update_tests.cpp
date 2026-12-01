@@ -1309,6 +1309,128 @@ void authored(){
              t.figures->at(16).amount==100&&t.dispatchedProduction[10]==100,
              "one hundred timber dispatches a linked cart and records output");
     }
+    {auto heap_shores=std::make_unique<OriginalBuildingUpdateContext>(harvesting);auto& shores=*heap_shores;
+        shores.employmentModel=OriginalBuildingEmployment{{31,10}};shores.industryCarts=true;shores.freeFigureSlots={19,18};
+        shores.activeSide=20;shores.cropBase=104*229;shores.terrain=std::vector<uint32_t>(51984);
+        shores.terrainOwners=std::vector<uint16_t>(51984);shores.figureCellHeads=std::vector<uint16_t>(51984);
+        auto quay=field();quay.building.type=31;quay.building.slot=7;quay.building.size=2;
+        quay.building.x=6;quay.building.y=6;
+        quay.inputs.alive=1;quay.inputs.operational=100;quay.inputs.enabled=1;quay.inputs.workers=3;
+        quay.inputs.output=2;quay.inputs.hookIndustry.emplace();quay.production.emplace();
+        shores.buildings->operator[](7)=quay.building;shores.buildingInputs->operator[](7)=quay.inputs;
+        auto& quayRoad=shores.poolHookRoadAccess->at(7);quayRoad.x=6;quayRoad.y=4;
+        need(originalBuildingHookStep(quay,shores)==OriginalBuildingUpdateBlocker::None&&shores.allocatedFigures.empty(),
+             "a dry quay without a navigable berth allocates no raft");
+        for(unsigned n=0;n<=3;++n)shores.terrain->at(*shores.cropBase+8u+n+228u*6)=0x4000004;
+        quay.inputs.workers=0;
+        need(originalBuildingHookStep(quay,shores)==OriginalBuildingUpdateBlocker::None&&shores.allocatedFigures.empty(),
+             "an unstaffed quay allocates no raft");
+        quay.inputs.workers=3;
+        need(originalBuildingHookStep(quay,shores)==OriginalBuildingUpdateBlocker::None&&
+             shores.allocatedFigures==std::vector<size_t>{19},
+             "a staffed quay beside water allocates figure49 at its berth");
+        need(shores.figures->at(19).type==49&&shores.figures->at(19).owner==7&&
+             shores.figures->at(19).action==6&&shores.figures->at(19).counter==10&&
+             shores.figures->at(19).homeX==8&&shores.figures->at(19).homeY==6,
+             "the raft starts berthed with the cited action6 and counter10");
+        need(quay.inputs.hookIndustry->at(0x6a-4)==19&&quay.inputs.hookIndustry->at(0x6a-3)==0,
+             "the quay keeps the raft slot in the original +6A payload word");
+        need(originalBuildingHookStep(quay,shores)==OriginalBuildingUpdateBlocker::None&&
+             shores.allocatedFigures==std::vector<size_t>{19},
+             "a live raft holds the quay at one hull");
+        quay.production->industry[0]=100;quay.production->industry[1]=0;
+        shores.buildingLinks->at(7).type=31;shores.buildingLinks->at(7).raftLoad=100;
+        need(originalBuildingHookStep(quay,shores)==OriginalBuildingUpdateBlocker::None&&
+             shores.allocatedFigures.size()==2&&shores.dispatchedProduction[2]==100,
+             "a completed raft load dispatches the fish cart");
+        need(shores.figures->at(18).type==19&&shores.figures->at(18).subtype==2&&
+             shores.figures->at(18).owner==7&&shores.figures->at(18).amount==100&&
+             quay.production->industry[0]==0&&quay.production->industry[1]==0&&
+             !shores.buildingLinks->at(7).raftLoad,
+             "the cart clears the load word and the one-shot link write");
+        need(quay.inputs.hookIndustry->at(0x6a-4)==19,
+             "the cart leaves the raft link intact");
+        for(unsigned n=0;n<60;++n)need(originalBuildingHookStep(quay,shores)==OriginalBuildingUpdateBlocker::None,
+            "a live cart holds the quay at one load");
+        need(shores.allocatedFigures.size()==2&&shores.dispatchedProduction[2]==100,
+             "the quay does not stack a second cart while its first is alive");
+        shores.figures->at(18).alive=0;shores.figures->at(19).alive=0;
+        shores.freeFigureSlots={20};
+        need(originalBuildingHookStep(quay,shores)==OriginalBuildingUpdateBlocker::None&&
+             shores.allocatedFigures.back()==20&&shores.figures->at(20).type==49&&
+             quay.inputs.hookIndustry->at(0x6a-4)==20,
+             "a lost raft is reallocated on the next staffed cycle");
+    }
+    { // 0x4CFBC0: the raft sails, harvests by staff tier and writes +0x40.
+        auto raftContext=std::make_unique<OriginalFigureUpdateContext>();auto& r=*raftContext;
+        r.cropBase=104*229u;r.activeSide=20;r.terrain=std::vector<uint32_t>(51984);
+        r.cellHeads=std::vector<uint16_t>(51984);
+        r.buildings.emplace();auto& quay=(*r.buildings)[7];quay.type=31;quay.alive=1;quay.workers=10;
+        r.buildingEmployment[31]=10;
+        const size_t berth=*r.cropBase+8u+228u*6;
+        for(unsigned n=0;n<=3;++n)r.terrain.at(berth+n)=0x4000004;
+        OriginalFigure raft;raft.slot=19;raft.type=49;raft.alive=1;raft.owner=7;raft.action=6;raft.counter=10;
+        raft.x=raft.homeX=raft.destinationX=8;raft.y=raft.homeY=raft.destinationY=6;raft.cell=uint32_t(berth);
+        r.figures[19]=raft;r.cellHeads[berth]=19;
+        OriginalFigure spot;spot.slot=3;spot.type=1;spot.alive=1;spot.effectKind=13;
+        spot.cell=uint32_t(berth+3);r.figures[3]=spot;
+        r.cellHeads[berth+3+229]=3; // type1 effectKind13 draws one row below its water cell.
+
+        SG3Archive raftArchive;raftArchive.version=214;raftArchive.numImages=512;raftArchive.sprites.resize(512);
+        raftArchive.imageIndex.fill(1);raftArchive.bitmaps.resize(1);raftArchive.bitmaps[0].filename="China_Figure.bmp";
+        raftArchive.sprites[0].animationSpriteCount=8;raftArchive.sprites[0].animationDirections=8;
+        const std::map<uint32_t,const SG3Archive*> raftRefs{{38,&raftArchive}};
+        unsigned ticks=0;auto current=raft;
+        while(ticks<600&&!(r.buildings->at(7).raftLoad&&current.action==9)){
+            const auto moved=originalFigureFirstUpdate(current,raftRefs,&r,r.terrain[current.cell]);
+            need(moved.state&&moved.status==OriginalFigureUpdateStatus::Computed,
+                 "the raft updater completes every voyage step");
+            current=*moved.state;r.figures[19]=current;
+            if(moved.cellHeads)r.cellHeads=*moved.cellHeads;
+            if(moved.buildings)r.buildings=moved.buildings;++ticks;
+        }
+        need(ticks>51&&ticks<600&&current.action==9&&r.buildings->at(7).raftLoad==100,
+             "51 wait ticks, three sail steps and 408 harvest ticks complete the load");
+        need(current.x==11&&current.y==6&&current.destinationX==8&&current.destinationY==6,
+             "the raft harvests at the fish spot and turns for its berth");
+        unsigned home=0;while(home<8&&current.action!=6){
+            const auto moved=originalFigureFirstUpdate(current,raftRefs,&r,r.terrain[current.cell]);
+            need(bool(moved.state),"the return leg completes");current=*moved.state;r.figures[19]=current;
+            if(moved.cellHeads)r.cellHeads=*moved.cellHeads;if(moved.buildings)r.buildings=moved.buildings;++home;}
+        need(current.action==6&&current.x==8&&current.y==6&&current.counter==0,
+             "the returning raft berths again with a fresh counter");
+    }
+    {auto supply=std::make_unique<OriginalFigureUpdateContext>();auto& d=*supply;
+        d.cropBase=229u;d.activeSide=20;d.terrain=std::vector<uint32_t>(51984);
+        d.buildingOwners=std::vector<uint16_t>(51984);
+        d.goods.emplace();d.goods->storageSearch=std::array<uint8_t,36>{};d.goods->godGate=0;
+        d.goods->policies.assign(2,OriginalFigureStoragePolicy{});
+        d.goods->policies[1].accept[2]=2;d.goods->policies[1].limit[2]=400;
+        d.passability.emplace();d.passability->fullMovementMasks=true;d.passability->cells.assign(51984,0);
+        d.services.emplace();d.services->directions.assign(500000,0);
+        d.roadNetworks.assign(51984,0);
+        OriginalFigure cart;cart.slot=19;cart.type=19;cart.alive=1;cart.subtype=2;cart.action=6;
+        cart.amount=100;cart.owner=7;cart.movementMode=1;cart.x=cart.y=cart.homeX=cart.homeY=4;
+        cart.cell=uint32_t(*d.cropBase+4+228*4);d.figures[19]=cart;
+        for(auto [rx,ry]:std::vector<std::pair<int,int>>{{4,4},{5,4},{6,4},{6,5},{6,6}})
+            d.passability->cells[*d.cropBase+rx+228*ry]=0xb0c;
+        d.roadNetworks[*d.cropBase+4+228*4]=1;
+        OriginalFigureBuildingLink granary;granary.type=53;granary.alive=1;granary.roadAccess=1;
+        granary.roadDistance=3;granary.workers=8;granary.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
+        granary.storagePolicy=1;granary.roadX=6;granary.roadY=6;granary.category=1;
+        d.buildings.emplace();(*d.buildings)[53]=granary;
+        d.buildingEmployment[53]=6;
+        auto selected=originalFigureGoodsSupplier(d.figures.at(19),d);
+        need(selected&&*selected==53&&d.figures.at(19).delivery==53,
+             "the resource2 cart selects the granary53 as its supplier destination");
+        const auto delivered=originalFigureWarehouseDeliver(d.buildings->at(53),2,100,*d.goods);
+        need(delivered&&*delivered==100&&d.goods->warehouse[2]==100,
+             "the granary53 food gate accepts one hundred fish into real storage");
+        unsigned fish=0;for(const auto& bay:*d.buildings->at(53).storage)if(bay.resource==2)fish+=bay.amount;
+        need(fish==100,"one hundred fish are physically present in the granary bays");
+        const auto refused=originalFigureWarehouseDeliver(d.buildings->at(53),19,100,*d.goods);
+        need(refused&&*refused==0,"the same granary refuses a non-food resource at its 555230 gate");
+    }
     {auto smeltContext=std::make_unique<OriginalBuildingUpdateContext>(harvesting);auto& smelt=*smeltContext;
         smelt.employmentModel=OriginalBuildingEmployment{{40,8}};smelt.industryCarts=true;smelt.freeFigureSlots={19};
         auto iron=field();iron.building.type=40;iron.inputs.alive=1;iron.inputs.operational=100;iron.inputs.workers=8;
