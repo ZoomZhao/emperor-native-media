@@ -114,3 +114,5 @@ The southwest seven-smelter AppKit game on `e2d4fc6` reached **3500/1800 annual 
 - `monthly-kiln-reservations`, `seasonal-health-no-outbreak`, `harvest-yield-host-rounding`, `harvest-festival-static`, `scene-original-callback-aggregate`, `pheasant-herd-late-timeline`: verify original branches and later timelines. Evidence: [SAV.md](docs/SAV.md#open-primary-path-hypotheses).
 
 </details>
+
+**Mulberry supply.** `silkworm-animation-gate` assumes the crop hold labor gate; compare original animation. `silkworm-grow-multiplier` assumes model index 7 for the tending multiplier (verify 4C3980). `mulberry-harvest-yield` reuses the cotton yield formula and rate for type 28; `player-hemp-initial-state`, `player-hemp-availability`, and `player-hemp-field-placement` also cover new mulberry and silkworm shed placement. Verify yield, placement, and initial values against DATA1024 and an original placement.

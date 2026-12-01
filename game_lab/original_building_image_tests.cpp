@@ -154,6 +154,9 @@ void generalized(){
         OriginalBuildingFootprint f;f.type=type;f.size=1;OriginalBuildingImageInputs i;i.cropWord4=stage.word;i.randomByte=random;f.imageInputs=i;
         auto s=originalBuildingBaseSelection(f);need(s&&s->code==(type==194?0x431:0x42c)&&s->variant==(type==194?stage.solo:stage.field)+((random&1u)?6:0),"crop stage boundaries and random halves");
     }
+    for(int16_t progress:{int16_t(0),int16_t(499),int16_t(500),int16_t(2499),int16_t(2500),int16_t(10000)}){
+        OriginalBuildingFootprint f;f.type=28;f.size=1;f.imageInputs.emplace();f.imageInputs->cropWord4=progress;f.imageInputs->randomByte=1;
+        const auto s=originalBuildingBaseSelection(f);need(s&&s->code==0x433&&s->variant==6+std::min(5,(progress*100/10000)/5),"mulberry image uses two seasonal intervals and saved random bit");}
     for(unsigned random=0;random<256;++random){OriginalBuildingFootprint f;f.type=62;f.size=2;OriginalBuildingImageInputs i;i.randomByte=uint8_t(random);f.imageInputs=i;auto s=originalBuildingBaseSelection(f);need(s&&s->code==0x42a&&s->variant==random%3,"empty-stall modulo truth table");}
     {OriginalBuildingFootprint f;f.type=65;f.size=2;const auto s=originalBuildingBaseSelection(f);
      need(s&&s->code==0x41a&&s->variant==0&&s->side==2,"pottery stall uses its DATA1024 descriptor image");}

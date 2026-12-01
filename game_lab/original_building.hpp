@@ -199,14 +199,15 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     case 0x7e:out={0x492,0,1,"China_Government2.bmp"};break; // 0x51DE5F..0x51DEAB; flags do not change code
     case 0xc0:out={0x4ad,0,2,"China_Husbandry.bmp"};break; // 0x4C5BF0 -> 0x4C2AC0
     case 0xc1:out={0x43a,0,3,"China_Husbandry.bmp"};break;
-    case 0xc2:case 0xc4:{
+    case 0xef:out={0x43c,0,2,"China_Husbandry.bmp"};break; // 4C5CC0
+    case 0x1c:case 0xc2:case 0xc4:{
         if(!f.imageInputs||!f.imageInputs->randomByte||f.imageInputs->cropWord4<0)return std::nullopt;
         const int word=f.imageInputs->cropWord4;
         // 0x4C2650 vs 0x4C2360: solo uses floor(pct/20); field adds
         // one only for positive pct. 0x4C1290 computes signed word*100/10000.
         const int pct=word*100/10000;
-        const int stage=std::min(5,pct/20+(f.type==0xc4&&pct>0));
-        out={uint16_t(f.type==0xc2?0x431:0x42c),uint16_t(stage+((*f.imageInputs->randomByte&1u)?6:0)),1,"China_Fields.bmp"};break;}
+        const int stage=f.type==0x1c?std::min(5,pct/5):std::min(5,pct/20+(f.type==0xc4&&pct>0));
+        out={uint16_t(f.type==0x1c?0x433:f.type==0xc2?0x431:0x42c),uint16_t(stage+((*f.imageInputs->randomByte&1u)?6:0)),1,"China_Fields.bmp"};break;}
     case 0xd0:out={0x485,0,2,"China_Safety.bmp"};break; // 0x51BD70
     case 0xcf:out={0x484,0,2,"China_Safety.bmp"};break; // 0x51BCB0
     case 0xd4:out={0x410,0,3,"China_Entertainment.bmp"};break; // row 824978, vtable+214=416B80
@@ -461,7 +462,7 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
                     // outer+data versions1; runtime data+0x3C is tail+59.
                     imageLayout=detail::u16(data.data()+at+common)==1&&detail::u16(data.data()+at+common+2)==1;inputs.houseByte3c=data[at+common+59];
                 }
-                if(type==0xc2||type==0xc4){
+                if(type==0x1c||type==0xc2||type==0xc4){
                     // 0x51CE00 / 0x51C3A0: outer+data headers, word at tail+4.
                     imageLayout=detail::u16(data.data()+at+common)==1&&detail::u16(data.data()+at+common+2)==1;inputs.cropWord4=detail::i16(data.data()+at+common+4);
                 }
@@ -675,7 +676,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         const size_t tail=at+182;const uint16_t type=profile.slotTypes[e.first];
         // 4C05C0's parent version carries no fields in versions 1 or 2;
         // 4C08C0 then reads crop version1 and its four-byte pending value.
-        if(type==0xc2||type==0xc4){
+        if(type==0x1c||type==0xc2||type==0xc4){
             if(data.size()-tail<140||detail::u16(data.data()+tail)!=1||detail::u16(data.data()+tail+2)!=1||
                 (detail::u16(data.data()+tail+130)!=1&&detail::u16(data.data()+tail+130)!=2)||
                 detail::u16(data.data()+tail+132)!=1||detail::u16(data.data()+tail+138)!=1)return std::nullopt;
@@ -689,7 +690,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         //51C3A0;the126-byte data payload is contiguous after outer/data1.
         switch(type){case 33:case 35:case 36:case 38:case 40:case 43:case 47:case 52:case 53:case 54:case 58:case 59:
         case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 126:case 127:
-        case 161:case 192:case 193:case 207:case 208:case 211:case 212:case 214:case 215:
+        case 161:case 192:case 193:case 207:case 208:case 211:case 212:case 214:case 215:case 239:
             if(data.size()-tail<130||detail::u16(data.data()+tail)!=1||detail::u16(data.data()+tail+2)!=1)return std::nullopt;
             v.hookIndustry.emplace();std::copy_n(data.begin()+tail+4,126,v.hookIndustry->begin());break;default:break;}
         //Stall541DE0: industrial130,own4,word150 then parent154.
@@ -701,7 +702,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         //48CDB5 restores Entertainment5 parent+150 at tail348.
         if(type==71){if(data.size()-tail<352||detail::u16(data.data()+tail+134)!=5)return std::nullopt;
             v.parentSlot=detail::u32(data.data()+tail+348);}
-        if(type==192||type==193){if(data.size()-tail<142||detail::u16(data.data()+tail+130)!=1||detail::u16(data.data()+tail+140)!=1)return std::nullopt;
+        if(type==192||type==193||type==239){if(data.size()-tail<142||detail::u16(data.data()+tail+130)!=1||detail::u16(data.data()+tail+140)!=1)return std::nullopt;
             std::array<int32_t,2> workers{};for(unsigned n=0;n<2;++n){const auto bits=detail::u32(data.data()+tail+132+4*n);workers[n]=int32_t(bits>INT32_MAX?int64_t(bits)-4294967296LL:bits);}v.cropWorkers=workers;}
         if(type==193){if(data.size()-tail<222)return std::nullopt;v.cropBays.emplace();
             for(unsigned n=0;n<5;++n){const auto* bay=data.data()+tail+142+16*n;

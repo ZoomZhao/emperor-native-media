@@ -223,6 +223,12 @@ __attribute__((noinline)) void singleCropCarrierTest(const OriginalBuildingUpdat
     single.inputs.stock=100;
     need(originalBuildingCropDispatch(single,singleContext,100)==OriginalBuildingUpdateBlocker::None&&single.inputs.stock==100,
          "single crop hold retains less than 400 while its carrier is live");
+    auto silkContext=std::make_unique<OriginalBuildingUpdateContext>(cropContext);auto shed=hold;
+    shed.building.type=239;shed.inputs.cropWorkers=std::array<int32_t,2>{3,3};shed.inputs.stock=100;shed.inputs.primaryFigure=0;
+    silkContext->industryCarts=true;silkContext->freeFigureSlots={19};silkContext->figures->at(19).alive=0;
+    need(originalBuildingCropDispatch(shed,*silkContext,100)==OriginalBuildingUpdateBlocker::None&&
+         shed.inputs.stock==0&&silkContext->figures->at(19).subtype==12&&silkContext->figures->at(19).amount==100,
+         "silkworm shed dispatches stored raw silk as resource 12");
 }
 void authored(){
     { // Saved trade fields use independent Grid15 and child5 wire requests.
@@ -354,6 +360,12 @@ void authored(){
             "annual tail with missing forecast publishes neither health nor clock prefix before diplomatic flags");
     }
     auto heap_c=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::ProductionPasses)); auto& c=*heap_c;
+    {auto tree=field(28,1000,33);tree.inputs.output=12;c.month=4;
+        auto grown=originalBuildingStateAfterUpdates(tree,c,1);
+        need(grown.state&&originalBuildingCropProgress(grown.state->inputs)==1157,"mulberry grows 157 with a tended flag");
+        c.month=8;c.monthPart=0;grown=originalBuildingStateAfterUpdates(tree,c,1);
+        need(grown.state&&originalBuildingCropProgress(grown.state->inputs)==1000&&(originalBuildingCropFlags(grown.state->inputs)&0x8000),"final mulberry harvest marks readiness without growth");
+        c.month=7;}
     for(uint16_t type:{uint16_t(194),uint16_t(196)})for(uint16_t flags:{uint16_t(0),uint16_t(1),uint16_t(32),uint16_t(33),uint16_t(0x4000),uint16_t(0x8021)}){
         const int delta=(flags&255)>32?(type==194?125:157):(flags&255)?(type==194?63:79):0;
         auto s=field(type,1990,flags);auto r=originalBuildingStateAfterUpdates(s,c,1);
@@ -1259,6 +1271,14 @@ void authored(){
              (originalBuildingCropFlags(outside.buildingInputs->at(9))&0x8000)!=0,
              "reachable empty harvest field clears before radius rejects nonempty fields");}
     cropContext.figures->at(19).effectKind=9;cropContext.figures->at(19).effectHeight=-123;cropContext.figures->at(19).effectVelocityZ=234;
+    {auto silkHeap=std::make_unique<OriginalBuildingUpdateContext>(cropContext);auto& silk=*silkHeap;auto shed=hold;
+        shed.building.type=239;shed.inputs.cropWorkers=std::array<int32_t,2>{2,3};
+        silk.buildings->at(7).type=239;
+        for(unsigned n=8;n<12;++n)silk.buildings->at(n).type=28;
+        need(originalBuildingCropDispatch(shed,silk,100)==OriginalBuildingUpdateBlocker::None&&
+             shed.inputs.cropWorkers->at(0)==3&&silk.figures->at(19).owner==7&&
+             silk.buildingInputs->at(8).primaryFigure==19,
+             "silkworm shed assigns a harvest farmer to mature mulberries");}
     const std::vector<std::pair<int32_t,size_t>> rankedInput{{5,1},{6,2},{5,3},{6,4}};
     need(originalBuildingRankCropCandidates(rankedInput)==std::vector<std::pair<int32_t,size_t>>{{5,1},{5,3},{6,4},{6,2}},
         "crop ranking inserts before an equal candidate when approached from below");

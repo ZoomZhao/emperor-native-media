@@ -57,7 +57,8 @@ inline std::optional<OriginalBuildingEmployment> parseOriginalBuildingEmployment
 //0x418B5E..0x418C61 chooses +1BC for these bound types; all other bound
 // records with nonzero SG counts are unsupported until their dispatch is cited.
 inline bool originalBuildingAnimationLaborGate(uint16_t type){
-    switch(type){case 0x21:case 0x23:case 38:case 0x35:case 0x48:case 0xc0:case 0xc1:return true;default:return false;}
+    switch(type){case 0x21:case 0x23:case 38:case 0x35:case 0x48:case 0xc0:case 0xc1:case 0xef:return true; // HYPOTHESIS(silkworm-animation-gate): same labor gate as crop holds.
+    default:return false;}
 }
 inline std::optional<bool> originalBuildingAnimationEnabled(const OriginalBuildingFootprint& f,
     const OriginalBuildingEmployment* employment){
@@ -75,7 +76,7 @@ inline std::optional<bool> originalBuildingAnimationEnabled(const OriginalBuildi
         // +C8=0x427180(-1) is false; +1B0 still enforces workers.
         // Type 122 uses Industrial vtable 7B65E4: +C8=427180,
         // +1B0=428EB0 and +1C0=51E2D0; its model needs no workers.
-        case 0x7a:case 0x7c:case 0x7f:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:break;
+        case 0x1c:case 0x7a:case 0x7c:case 0x7f:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:break;
         case 47:case 52:case 0xe9:break; // Weaver 5F2370 -> 5F0DF0(-1) is false; 418C63 checks workers.
         // 235 takes the generic constructor 0x426C90 (0x42D360), vtable
         // 0x7AB59C: +0xC8=0x427180 answers type==-1 false, so 418C38 falls

@@ -57,6 +57,9 @@ void marketPickupOddRoomTest(){
         "five-load room selects two 200-unit foods and creates four companions");
 }
 void marketGoodsPickupTest(){
+    need(originalFigureCropInSeason(28,3)==true&&originalFigureCropInSeason(28,5)==false&&
+         originalFigureCropInSeason(28,6)==true&&originalFigureCropInSeason(28,8)==false,
+         "mulberry has two half-open growing intervals");
   for(const unsigned resource:{19u,22u,24u,25u}){
     const unsigned category=resource==22?5:resource==24?3:resource==25?2:1;
     OriginalFigureUpdateContext c;c.buildings.emplace();c.goods.emplace();c.goods->policies.resize(3);
@@ -2689,6 +2692,10 @@ void combinedAuthored(){
     need(harvestTarget.state&&harvestTarget.state->action==11&&harvestTarget.state->delivery==9&&harvestTarget.state->destinationX==3&&
         harvestTarget.state->destinationY==2&&harvestTarget.state->hidden==1,
         "combined farmer harvest wait selects the first enabled reciprocal field without moving");
+    {auto silk=harvest;silk.buildings->at(8).type=239;silk.buildings->at(9).type=28;
+        const auto targetSilk=originalFigureFirstUpdate(farmer,harvestRefs,&silk);
+        need(targetSilk.state&&targetSilk.state->action==11&&targetSilk.state->delivery==9,
+            "silkworm farmer selects assigned mulberry");}
     field.cropDelivery=OriginalFigureBuildingLink::CropDelivery{0x8000,9};field.cropDelivery->progress=3750;
     field.cropDelivery->monthly.emplace();field.cropDelivery->harvestYield=13;
     farmer.action=12;farmer.counter=0;farmer.delivery=9;harvest.figures[2]=farmer;
@@ -4066,6 +4073,11 @@ void authored(){
             need(returned.state&&returned.state->alive==2&&returned.buildings->at(8).industryInput==57&&returned.buildings->at(8).harvestFarmers==0&&
                  returned.harvestProductionDelta&&*returned.harvestProductionDelta==std::vector<std::pair<uint8_t,uint32_t>>{{5,57}}&&context.buildings->at(8).industryInput==0,
                  "loaded farmer arrival credits its hold and production without mutating the input");
+            {auto silk=context;silk.buildings->at(8).type=239;silk.buildings->at(9).type=28;
+                const auto received=originalFigureFirstUpdate(arriving,refs,&silk,0xc0);
+                need(received.state&&received.buildings->at(8).industryInput==57&&received.harvestProductionDelta&&
+                     *received.harvestProductionDelta==std::vector<std::pair<uint8_t,uint32_t>>{{12,57}},
+                     "silkworm harvest return credits raw silk to its shed");}
             auto full=context;full.buildings->at(8).industryInput=347;full.workerRoadExits[8]=std::make_pair(int16_t(1),int16_t(2));
             full.services->allocationSerial=7;full.speechCounters.emplace();full.speechCounts.emplace();full.speechCounts->at(254)=3;
             OriginalFigure empty;empty.slot=7;full.figures[7]=empty;full.freeSlots={7};

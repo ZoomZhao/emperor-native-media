@@ -147,6 +147,8 @@ public:
     bool placeAcupuncturist(uint16_t x,uint16_t y);
     bool placeMusicSchool(uint16_t x,uint16_t y);
     bool placeAcrobatSchool(uint16_t x,uint16_t y);
+    bool placeSilkwormShed(uint16_t x,uint16_t y);
+    bool placeMulberry(uint16_t x,uint16_t y);
     bool placeHempFarm(uint16_t x,uint16_t y);
     bool placeFoodFarm(uint16_t x,uint16_t y);
     bool placeMilletField(uint16_t x,uint16_t y);

@@ -420,7 +420,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 if(type==126||type==231||type==89||type==90||type==91||type==104||type==105||type==106||type==232)continue;
                 switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
                 case 33:case 35:case 36:case 38:case 40:case 43:case 47:case 52:case 53:case 54:case 58:
-                case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
+                case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 127:case 28:case 192:case 193:case 194:case 196:case 239:
                 // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
                 // 426DBB with the relative offset unchanged.
                 // Type 235 uses 7AB59C+D0=426D80, the ordinary unchanged probe.
@@ -472,7 +472,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
             }else switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
                 case 33:case 35:case 36:case 38:case 40:case 43:case 47:case 52:case 53:case 54:case 58:
-            case 62:case 65:case 66:case 67:case 68:case 69:case 72:case 124:case 126:case 127:case 192:case 193:case 194:case 196:
+            case 62:case 65:case 66:case 67:case 68:case 69:case 72:case 124:case 126:case 127:case 28:case 192:case 193:case 194:case 196:case 239:
             case 94:case 207:case 208:case 211:case 212:case 214:case 215:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
         const auto found=std::find(c.rankedNetworks.begin(),c.rankedNetworks.end(),c.networks[size_t(cell)]);
@@ -1304,19 +1304,20 @@ inline std::vector<std::pair<int32_t,size_t>> originalBuildingRankCropCandidates
 inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,int percent){
     auto& i=s.inputs;const auto type=s.building.type;
     if(!i.cropWorkers||!c.cropDispatchModel||!c.buildingInputs||!c.buildings||!c.unavailableResources||!c.month||!c.cropBase)return OriginalBuildingUpdateBlocker::MissingContext;
-    const auto& model=*c.cropDispatchModel;int harvest=model[type==192?2:0],grow=model[type==192?5:3];
+    const auto& model=*c.cropDispatchModel;int harvest=model[type==239?1:type==192?2:0],grow=model[type==239?4:type==192?5:3];
     if(percent<100){if(percent>=75){harvest=originalBuildingI32(uint32_t(harvest)*3)/4;grow=std::max(1,originalBuildingI32(uint32_t(grow)*3)/4);}
         else if(percent>=50){harvest/=2;grow=std::max(1,grow/2);}else if(percent>=25){harvest/=4;grow=std::max(1,originalBuildingI32(uint32_t(grow)*3)/4);}else harvest=grow=0;}
     const auto distance=originalBuildingCropDistances(i,c);if(!distance)return OriginalBuildingUpdateBlocker::MissingContext;
     if(!c.cropDispatchRadius)return OriginalBuildingUpdateBlocker::MissingContext;
-    const int radius=c.cropDispatchRadius->at(type==192?0:1);if(radius<0||radius>228||s.building.size>6)return OriginalBuildingUpdateBlocker::InvalidState;
-    const auto compatible=[&](uint16_t t){return type==192?t==194:t>=195&&t<=199;};
+    const int radius=type==239?3:c.cropDispatchRadius->at(type==192?0:1); // 84C550
+    if(radius<0||radius>228||s.building.size>6)return OriginalBuildingUpdateBlocker::InvalidState;
+    const auto compatible=[&](uint16_t t){return type==239?t==28:type==192?t==194:t>=195&&t<=199;};
     constexpr unsigned resources[]={7,5,6,3,1};
     for(unsigned pass=0;pass<2;++pass){const int wanted=pass?grow:harvest,current=i.cropWorkers->at(pass);if(wanted==current)continue;
         if(wanted<0||current<0||wanted>1000||current>1000)return OriginalBuildingUpdateBlocker::InvalidState;
         std::vector<std::pair<int32_t,size_t>> candidates;
         for(auto& e:*c.buildingInputs){auto& field=e.second;const auto& b=c.buildings->at(e.first);if(field.alive!=1||!compatible(b.type)||!field.industry||!field.enabled||!b.imageInputs)continue;
-            const unsigned resource=b.type==194?19:resources[b.type-195];if(c.unavailableResources->at(resource))continue;
+            const unsigned resource=b.type==28?12:b.type==194?19:resources[b.type-195];if(c.unavailableResources->at(resource))continue;
             const auto cell=b.imageInputs->gridIndex;if(cell>=51984)return OriginalBuildingUpdateBlocker::InvalidState;
             if(!distance->at(cell))continue;
             const bool ready=(originalBuildingCropFlags(field)&0x8000)!=0;
@@ -1332,7 +1333,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildi
                 const int quality=*c.cropFestival?100:std::min(100,int(c.cycleTail->cropQuality[cell]));
                 candidates.emplace_back(originalBuildingAdd32((originalBuildingCropFlags(field)&255)/2+100-quality,int32_t(distance->at(cell))),e.first);}}
         candidates=originalBuildingRankCropCandidates(candidates);
-        const int multiplier=model[type==192?(pass?8:11):(pass?6:9)];if(multiplier<0||multiplier>100)return OriginalBuildingUpdateBlocker::InvalidState;
+        // HYPOTHESIS(silkworm-grow-multiplier): index 7 follows the crop model layout; verify 4C3980.
+        const int multiplier=model[type==239?(pass?7:10):type==192?(pass?8:11):(pass?6:9)];if(multiplier<0||multiplier>100)return OriginalBuildingUpdateBlocker::InvalidState;
         const int candidateLimit=pass?std::min(wanted*multiplier,model[12]):wanted*multiplier;
         if(candidateLimit<0)return OriginalBuildingUpdateBlocker::InvalidState;
         if(candidates.size()>size_t(candidateLimit))candidates.resize(size_t(candidateLimit));
@@ -1388,7 +1390,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildi
             const auto& road=c.poolHookRoadAccess->at(s.building.slot);
             const auto allocated=originalBuildingAllocateService(c,19,i.faction,road.x,road.y,4);
             if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;
-            if(*allocated){auto& f=c.figures->at(*allocated);f.action=6;f.subtype=19;
+            if(*allocated){auto& f=c.figures->at(*allocated);f.action=6;f.subtype=type==239?12:19;
                 i.stock=originalBuildingSignedWord(uint16_t(i.stock-debit));f.owner=int16_t(s.building.slot);
                 i.primaryFigure=int16_t(*allocated);f.counter=30;f.amount=int16_t(amount);}
         }}
@@ -1415,8 +1417,8 @@ inline std::optional<bool> originalBuildingStoneSourceReachable(const OriginalBu
 inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,bool stationCargoDeniedHypothesis=false){
     auto& i=s.inputs;const auto type=s.building.type;
     if(i.alive!=1&&i.alive!=3)return OriginalBuildingUpdateBlocker::None;
-    if(type==194||type==196){if(!i.industry)return OriginalBuildingUpdateBlocker::InvalidState;
-        if(*c.monthPart==0&&*c.month==(type==194?8u:10u))originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));
+    if(type==28||type==194||type==196){if(!i.industry)return OriginalBuildingUpdateBlocker::InvalidState;
+        if(*c.monthPart==0&&(type==28?(*c.month==5||*c.month==8):*c.month==(type==194?8u:10u)))originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));
         return OriginalBuildingUpdateBlocker::None;}
     // +20 = 428F00 (xor al,al; ret 4). 235 takes the generic constructor
     // 0x426C90 from 0x42D360, which installs vtable 0x7AB59C; its +0x20 slot
@@ -1671,12 +1673,12 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             auto& f=c.figures->at(*slot);f.owner=int16_t(s.building.slot);f.action=12;f.counter=int16_t((originalFigureRandomNext(*c.figureServices)&31)+20);++active;}
         return OriginalBuildingUpdateBlocker::None;
     }
-    if(type==192||type==193){ //4C50E0/4C4B90 ->4C3550 old-byte threshold.
+    if(type==192||type==193||type==239){ //4C50E0/4C4B90 ->4C3550 old-byte threshold.
         if(i.operational<=0)i.roadFailure=2;
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot)||!c.employmentModel)return OriginalBuildingUpdateBlocker::MissingContext;
         if(!c.poolRoadSelected->at(s.building.slot))return OriginalBuildingUpdateBlocker::None;
         if(!c.typeDisabled||!c.unavailableResources)return OriginalBuildingUpdateBlocker::MissingContext;if(*c.typeDisabled)return OriginalBuildingUpdateBlocker::None;
-        if(type==192){if(c.unavailableResources->at(19)||!i.enabled)return OriginalBuildingUpdateBlocker::None;}
+        if(type==192||type==239){if(c.unavailableResources->at(type==239?12:19)||!i.enabled)return OriginalBuildingUpdateBlocker::None;}
         else{bool all=true;for(unsigned r:{1u,3u,5u,6u,7u})all=all&&c.unavailableResources->at(r)!=0;if(all||!i.enabled)return OriginalBuildingUpdateBlocker::None;}
         const auto required=c.employmentModel->find(type);if(required==c.employmentModel->end())return OriginalBuildingUpdateBlocker::MissingContext;
         const int workers=i.laborDisabled?0:required->second,percent=workers>0?int(i.workers)*100/workers:0;
@@ -2067,8 +2069,8 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
 inline OriginalBuildingUpdateBlocker originalBuildingUnavailableStep(OriginalBuildingUpdateContext& c){
     if(!c.buildings||!c.buildingInputs||!c.unavailableResources||!c.empireProduction)return OriginalBuildingUpdateBlocker::Employment;
     c.buildingUnavailable.emplace();for(const auto& e:*c.buildingInputs){const auto type=c.buildings->at(e.first).type;const auto& i=e.second;bool unavailable=!i.enabled;
-        if(!unavailable){if(type==194||type==196)unavailable=false;
-            else if(type==192)unavailable=c.unavailableResources->at(19)!=0||!c.empireProduction->at(19);
+        if(!unavailable){if(type==28||type==194||type==196)unavailable=false;
+            else if(type==192||type==239){const unsigned resource=type==239?12:19;unavailable=c.unavailableResources->at(resource)!=0||!c.empireProduction->at(resource);}
             else if(type==193){unavailable=true;for(unsigned r:{1u,3u,5u,6u,7u})if(!c.unavailableResources->at(r)&&c.empireProduction->at(r))unavailable=false;}
             else {if(i.output>=36)return OriginalBuildingUpdateBlocker::Employment;unavailable=c.unavailableResources->at(i.output)!=0;}}
         c.buildingUnavailable->emplace(e.first,unavailable);}
@@ -2229,8 +2231,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingTotalsStep(OriginalBuilding
         if(type==71){++totals.staffed[type];} //+1B4=4F1540 returns100.
         else {const auto model=c.employmentModel->find(type);if(model==c.employmentModel->end())return OriginalBuildingUpdateBlocker::MissingContext;
             if(!i.laborDisabled&&model->second>0&&int(i.workers)*100/model->second>0)++totals.staffed[type];}
-        if(type==33||type==35||type==43||type==47||type==194||type==196){
-            const unsigned resource=type==194?19:type==196?1:i.output;if(resource>=36)return OriginalBuildingUpdateBlocker::InvalidState;
+        if(type==33||type==35||type==43||type==47||type==28||type==194||type==196){
+            const unsigned resource=type==28?12:type==194?19:type==196?1:i.output;if(resource>=36)return OriginalBuildingUpdateBlocker::InvalidState;
             ++totals.producers[resource];if(i.workers>0)++totals.staffedProducers[resource];}
         if(type==71||type==211||type==212){if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;unsigned active=0;
             for(unsigned off:{0x5du,0x5eu,0x5fu}){auto& v=i.hookIndustry->at(off-4);if(v){--v;++active;}}i.hookIndustry->at(0x5c-4)=uint8_t(active);}
@@ -2457,7 +2459,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
     // 235 reaches 428C40 through the same generic 0x7AB59C table as the types
     // below: +0xB8 is 0x413A00 (false), so the 428DE6 removal arm is skipped
     // and +0xA0 is 0x4E1C20 (ret). Lifecycle is a verified no-op.
-    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=65&&type!=66&&type!=67&&type!=68&&type!=69&&type!=71&&type!=122&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=231&&type!=235)
+    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=65&&type!=66&&type!=67&&type!=68&&type!=69&&type!=71&&type!=122&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=196&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=231&&type!=235)
         return OriginalBuildingUpdateBlocker::UnclosedPhase;
     ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
 }
@@ -2712,9 +2714,10 @@ inline std::optional<int32_t> originalBuildingCropForecast(const OriginalBuildin
 // 4C1DD0..4C1F29: saved crop progress, Festival4, quality, irrigation,
 // region and year determine the harvested quantity before the field is reset.
 inline std::optional<int16_t> originalBuildingHarvestYield(const OriginalBuildingFootprint& b,const OriginalBuildingUpdateInputs& i,const OriginalBuildingUpdateContext& c){
-    if((b.type!=194&&b.type!=196)||!i.industry||!b.imageInputs||!c.cycleTail||!c.terrain||!c.activeSide||!c.cropBase||!c.engineRegion||
+    if((b.type!=28&&b.type!=194&&b.type!=196)||!i.industry||!b.imageInputs||!c.cycleTail||!c.terrain||!c.activeSide||!c.cropBase||!c.engineRegion||
        !c.elapsedYears||!c.harvestFestivalDeity||c.harvestYieldHostRounding!=true||c.terrain->size()!=51984||c.cycleTail->cropQuality.size()!=51984||
        *c.engineRegion<0||*c.engineRegion>2||b.imageInputs->gridIndex>=51984)return std::nullopt;
+    // HYPOTHESIS(mulberry-harvest-yield): reuse the crop yield formula and cotton rate until 4C1DD0 is traced for row 8.
     const int progress=detail::i16(i.industry->data());const bool boost=b.type==194?*c.harvestFestivalDeity==3:
         (*c.harvestFestivalDeity==2||*c.harvestFestivalDeity==4);
     const int base=int((int64_t(progress)*(boost?200:100))/10000);
@@ -2766,6 +2769,7 @@ inline std::optional<bool> originalBuildingCropHarvestMonth(uint16_t type,uint32
     int row=-1;
     if(type>=195&&type<=199)row=int(type-195);
     else if(type==194)row=5;
+    if(type==28)return month==5||month==8;
     if(row<0)return false;
     constexpr int harvest[]={6,10,9,11,8,8};
     return month==uint32_t(harvest[row]);
@@ -3842,7 +3846,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
 //8235A8 type rows;only independently traced dispatch types are admitted.
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 122:case 126:case 231:return -1;
-    case 33:case 192:case 193:case 194:case 196:return 0;
+    case 28:case 33:case 192:case 193:case 194:case 196:case 239:return 0;
     case 35:case 36:case 38:case 40:case 43:case 47:return 1;case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 68:case 69:case 71:return 2;
     case 72:case 124:case 127:case 207:case 208:return 3;case 94:case 211:case 212:return 5;case 214:case 215:return 6;case 52:case 82:case 83:case 233:case 235:return 8;default:return std::nullopt;}
 }
@@ -4445,7 +4449,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     OriginalBuildingUpdateState& s,const OriginalBuildingUpdateContext& c){
     auto& i=s.inputs;const auto type=s.building.type;
     //4C1A90 ->4C1A20 precedes all per-record output/terrain gates.
-    if((type==194||type==196)&&i.alive==1&&c.monthPart&&*c.monthPart==0&&c.month&&*c.month==(type==194?8u:10u)){
+    if((type==28||type==194||type==196)&&i.alive==1&&c.monthPart&&*c.monthPart==0&&c.month&&
+       (type==28?(*c.month==5||*c.month==8):*c.month==(type==194?8u:10u))){
         if(!i.industry)return OriginalBuildingUpdateBlocker::InvalidState;
         originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));
     }
@@ -4453,7 +4458,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     // Ironworks 7B7E24+208 -> 4E1C40 returns true; 51E553 skips
     // the generic production timer after its read-only qualification gates.
     if(type==40)return OriginalBuildingUpdateBlocker::None;
-    if(type!=194&&type!=196){
+    if(type!=28&&type!=194&&type!=196){
         // Stoneworks 7B75E0 shares the production gates and caps progress at 160 (+204).
         if(type!=33&&type!=35&&type!=36&&type!=38&&type!=43&&type!=47)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
         if(!s.production)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -4487,7 +4492,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     auto& delay=i.industry->at(0x63-4);
     if(delay){--delay;return OriginalBuildingUpdateBlocker::None;}
     const unsigned low=originalBuildingCropFlags(i)&255;
-    const int growth=type==196&&*c.month==10?0:low>32?(type==194?125:157):low?(type==194?63:79):0;
+    const int growth=((type==196&&*c.month==10)||(type==28&&*c.month==8))?0:low>32?(type==194?125:157):low?(type==194?63:79):0;
     int16_t progress=originalBuildingCropProgress(i);
     if(growth){progress=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(progress))+unsigned(growth)));
         if(progress>10000)progress=10000;}
@@ -4507,7 +4512,7 @@ inline OriginalBuildingUpdateResult originalBuildingStateAfterUpdates(
     if(!context.phase||*context.phase>50||!context.monthPart||*context.monthPart>15||!context.cycle||!context.month||*context.month>11){
         out.blocker=OriginalBuildingUpdateBlocker::MissingContext;return out;}
     auto s=saved;auto c=context;const size_t allocatedBefore=c.allocatedFigures.size();c.createdFigureRecords.clear();c.removedFigureRecords.clear();out.beforeSelection=originalBuildingBaseSelection(saved.building);
-    const bool crop=s.building.type==194||s.building.type==196,house=originalBuildingIsHouse(s.building.type);
+    const bool crop=s.building.type==28||s.building.type==194||s.building.type==196,house=originalBuildingIsHouse(s.building.type);
     if((crop&&!s.inputs.industry)||(house&&!s.inputs.house))return out;
     if(crop&&(!s.building.imageInputs||s.building.imageInputs->cropWord4!=originalBuildingCropProgress(s.inputs)))return out;
     if(c.scope==OriginalBuildingUpdateScope::AdmittedTicks&&count){

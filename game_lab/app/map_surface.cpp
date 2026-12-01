@@ -1056,6 +1056,8 @@ bool AppMapSurface::placeHerbalist(uint16_t x,uint16_t y){return placePlayerBuil
 bool AppMapSurface::placeAcupuncturist(uint16_t x,uint16_t y){return placePlayerBuilding(208,x,y);}
 bool AppMapSurface::placeMusicSchool(uint16_t x,uint16_t y){return placePlayerBuilding(211,x,y);}
 bool AppMapSurface::placeAcrobatSchool(uint16_t x,uint16_t y){return placePlayerBuilding(212,x,y);}
+bool AppMapSurface::placeSilkwormShed(uint16_t x,uint16_t y){return placePlayerBuilding(239,x,y);}
+bool AppMapSurface::placeMulberry(uint16_t x,uint16_t y){return placePlayerBuilding(28,x,y);}
 bool AppMapSurface::placeHempFarm(uint16_t x,uint16_t y){return placePlayerBuilding(192,x,y);}
 bool AppMapSurface::placeFoodFarm(uint16_t x,uint16_t y){return placePlayerBuilding(193,x,y);}
 bool AppMapSurface::placeMilletField(uint16_t x,uint16_t y){return placePlayerBuilding(196,x,y);}
@@ -1069,9 +1071,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         const bool house=type==2||type==11;
         const bool hempFarm=type==192,hempField=type==194;
         const bool foodFarm=type==193,foodField=type==196;
-        const bool cropFarm=hempFarm||foodFarm,cropField=hempField||foodField;
+        const bool silkFarm=type==239,silkField=type==28;
+        const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||foodField||silkField;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=47&&type!=52&&type!=53&&type!=54&&type!=122&&type!=124&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=233&&type!=235)return false;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=47&&type!=52&&type!=53&&type!=54&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=196&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=233&&type!=235)return false;
         const unsigned side=cropField?1:(type==53||type==122)?5:(type==233||type==11)?4:(type==40||type==54||type==212||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1105,6 +1108,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // when the scenario permits local millet resource 5.
         if((foodFarm||foodField)&&(!c.empireProduction||!c.unavailableResources||
            !c.empireProduction->at(5)||c.unavailableResources->at(5)))return false;
+        // HYPOTHESIS(player-silk-availability): use the local raw silk gate for both tools.
+        // HYPOTHESIS(player-silk-availability): match local resource 12 availability.
+        if((silkFarm||silkField)&&(!c.empireProduction||!c.unavailableResources||
+           !c.empireProduction->at(12)||c.unavailableResources->at(12)))return false;
         const auto allocation=originalBuildingNextSlot(c);
         if(!allocation)return false;
         const size_t slot=allocation->first;
@@ -1242,7 +1249,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // HYPOTHESIS(player-food-farm-initial-state): fresh MultipleCropHold
         // starts with five empty 400-unit bays and no workers.
         if(foodFarm)i.cropBays=std::array<OriginalStorageCompartment,5>{{{0,0,400},{0,0,400},{0,0,400},{0,0,400},{0,0,400}}};
-        if(cropField){i.output=hempField?19:5;i.industry.emplace();}
+        if(cropField){i.output=silkField?12:hempField?19:5;i.industry.emplace();}
         std::optional<size_t> storagePolicy;
         if(type==53){
             if(!c.goodsRecords||!city.figures.goods||!c.warehouseFoodFlags||
@@ -1330,7 +1337,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(production)c.productionInputs->emplace(slot,*production);
         OriginalFigureBuildingLink link;link.type=type;link.alive=3;link.x=x;link.y=y;link.cell=uint32_t(at);link.size=uint8_t(side);
         if(type==233)link.canalCampWorkers=0;
-        if(cropFarm){link.harvestFarmers=0;link.suppliers=0;
+        if(cropFarm){link.harvestFarmers=0;link.suppliers=0;link.cropSearchComplete=true;
             city.figures.workerRoadExits[slot]=adjacent->selected?
                 std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt;}
         if(foodFarm)link.storage=std::vector<OriginalStorageCompartment>(i.cropBays->begin(),i.cropBays->end());
