@@ -4268,7 +4268,7 @@ void authored(){
             auto miner=one;miner.type=42;miner.owner=9;miner.action=6;miner.counter=4;miner.direction=2;
             auto minerContext=context;minerContext.buildings->at(9).type=40;minerContext.buildings->at(9).alive=1;
             {auto woodArchive=minerArchive;for(unsigned n=0;n<=0x3b;++n)woodArchive.imageIndex[n]=1;
-                woodArchive.sprites[0].animationSpeedId=0;
+                woodArchive.sprites[0].animationSpeedId=0;woodArchive.sprites[0].animationDirections=8;
                 std::map<uint32_t,const SG3Archive*> woodRefs{{0x4c38>>9,&woodArchive}};
                 auto wood=miner;wood.type=41;wood.action=0;wood.counter=99;wood.frame=1;
                 auto wc=minerContext;wc.buildings->at(9).type=38;wc.figures[wood.slot]=wood;
