@@ -3288,6 +3288,20 @@ void combinedAuthored(){
         returning.wellRankedReturn=true;const auto result=originalFigureFirstUpdate(walker,walkingRefs,&returning);
         need(result.state&&result.state->action==2&&result.state->destinationX==4&&result.state->destinationY==5&&result.state->roamSteps==0,
              "Well return uses ranked road selected from saved owner road coordinates");}
+    {auto departure=wellContext;auto person=well;person.type=12;person.action=6;person.counter=3;person.direction=2;
+        departure.figures[2]=person;auto heldDeparture=originalFigureFirstUpdate(person,walkingRefs,&departure);
+        need(heldDeparture.state&&heldDeparture.state->counter==4&&heldDeparture.state->frame==0&&heldDeparture.state->hidden==1,
+             "type12 emigrant waits through counter four before finding a road");
+        person.counter=4;departure.figures[2]=person;
+        departure.cropBase=0;departure.activeSide=20;departure.terrain.assign(51984,0);departure.buildingOwners.assign(51984,0);departure.roadNetworks.assign(51984,0);
+        person.x=person.y=4;person.subX=person.subY=80;person.cell=916;departure.figures[2]=person;
+        departure.terrain[917]=0x40;departure.roadNetworks[917]=1;
+        auto road=originalFigureFirstUpdate(person,walkingRefs,&departure);
+        need(road.state&&road.state->counter==5&&road.state->action==7&&road.state->destinationX==5&&road.state->destinationY==4,
+             "type12 emigrant starts free movement toward the first ranked nearby road at counter five");
+        departure.terrain[917]=0;departure.roadNetworks[917]=0;
+        need(!originalFigureFirstUpdate(person,walkingRefs,&departure).state,
+             "type12 no-road branch remains strict without a bound scratch target");}
     auto emigrantContext=wellContext;emigrantContext.modelSpeeds[13]=6;auto emigrant=well;emigrant.type=13;emigrant.counter=50;emigrant.frame=9;
     emigrantContext.figures[2]=emigrant;const auto waitingEmigrant=originalFigureFirstUpdate(emigrant,walkingRefs,&emigrantContext);
     need(waitingEmigrant.state&&waitingEmigrant.state->counter==51&&waitingEmigrant.state->frame==0&&waitingEmigrant.state->action==6&&

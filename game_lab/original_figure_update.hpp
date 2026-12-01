@@ -1066,7 +1066,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     constexpr int dx[]={0,1,1,1,0,-1,-1,-1},dy[]={-1,-1,0,1,1,1,0,-1};
     const int64_t cell=int64_t(f.cell)+dx[f.direction]+228*dy[f.direction];
     if(cell<0||cell>=51984)return OriginalFigureUpdateStatus::CellContext;
-    if((f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
+    if((f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
          f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82))
         return OriginalFigureUpdateStatus::MovementHeight;
     auto next=f;next.priorX=f.x;next.priorY=f.y;
@@ -1103,7 +1103,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 // Market peddler and projectile; neither has a 4E5958 pair callback.
                 if(next.type==23&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
                    model->second[0]==1&&otherModel->second[0]==0)continue;
-                const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
+                const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 12:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
                     case 27:case 28:case 29:case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 44:case 45:case 47:case 80:case 81:case 82:return true;default:return false;}};
                 // The same zero relation applies to every ordinary type in
                 // these categories, including canal laborer 10 and stone mason 82. Neither
@@ -1157,7 +1157,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
             if(f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
-            else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82)
+            else if(f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&f.type!=27&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
@@ -4833,6 +4833,32 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
     if(!originalFigureWriteWalkingImage(f,code,archives,context->view,false,f.type==29)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
+// 4CA340: emigrants wait five updates, walk freely to a ranked road,
+// then follow that road to the serialized city exit.
+inline OriginalFigureFirstUpdate originalEmigrantFirstUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4ca340;
+    if(!context||saved.type!=12||!context->figures.count(saved.slot)||(saved.action!=6&&saved.action!=7&&saved.action!=8))return out;
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+    f.movementMode=3;f.secondaryImage=0;f.frame=uint8_t((unsigned(f.frame)+1)%12);
+    if(f.action==6){f.hidden=1;f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
+        if(f.counter>=5){OriginalFigureBuildingLink point;point.x=f.x;point.y=f.y;point.size=1;
+            const auto road=originalFigureRankedRoadTarget(point,local,5);if(!road||!*road)return out;
+            f.action=7;f.destinationX=(**road).first;f.destinationY=(**road).second;originalFigureFreeTarget(f);f.roamSteps=0;}
+    }else if(f.action==7){f.freeMovement=f.hidden=1;const auto moved=originalFigureFreeStepCandidate(f,local);
+        if(!moved)return out;f=moved->first;
+        if(moved->second){if(!local.migrationRoadEndpoints)return out;f.action=8;
+            f.destinationX=local.migrationRoadEndpoints->at(0);f.destinationY=local.migrationRoadEndpoints->at(1);f.roamSteps=0;f.progress=20;}
+        f.hidden=bool(f.cellMovement);
+    }else{f.freeMovement=f.hidden=0;const auto speed=context->modelSpeeds.find(12);
+        if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+        const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+        if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
+        if(f.direction==8||f.direction==9||f.direction==10)f.alive=2;
+    }
+    if(!originalFigureWriteWalkingImage(f,0x4c07,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    originalFigurePublishWrites(out,f,*context,local);return out;
+}
 //4ADD60 scans ascending live houses with vacancy,positive road distance and
 //no reserved worker.408BC0 is Chebyshev distance;strict improvement retains
 //the first tie. No routing or RNG participates in this selection.
@@ -5466,6 +5492,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 80:case 81:return originalPalaceCarpenterFirstUpdate(saved,archives,context,terrainFlags);
     case 82:return originalStoneMasonFirstUpdate(saved,archives,context,terrainFlags);
     case 11:return originalWorkerFirstUpdate(saved,archives,context,terrainFlags);
+    case 12:return originalEmigrantFirstUpdate(saved,archives,context,terrainFlags);
     case 40:return originalHunterFirstUpdate(saved,archives,context,terrainFlags);
     case 41:return originalWoodcutterFirstUpdate(saved,archives,context,terrainFlags,treeAvailability);
     case 49:return originalRaftFirstUpdate(saved,archives,context,terrainFlags);
