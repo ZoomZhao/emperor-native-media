@@ -507,10 +507,25 @@ void palaceFoundationWaitTest(){
           std::vector<uint32_t> nextOrder;
           need(originalCombinedAfterFigures(nextManager,nextOrder)=="palace_stage_one_phase_two_requirements_unbound",
                "the next due manager scan explicitly refuses unbound resource-101 scheduling");
-          const auto returnBoundary=originalPalaceLaborerFirstUpdate(phaseWorld->world.city.figures.figures.at(labor),
-              archives,&phaseWorld->world.city.figures,0x40);
-          need(!returnBoundary.state&&returnBoundary.status==OriginalFigureUpdateStatus::PalaceLaborerReturn,
-               "the next unbound return action is explicit");}
+          auto returnCity=phaseWorld->world.city;bool retired=false,reloaded=false;
+          for(int tick=0;tick<300&&!retired;++tick){
+              auto& context=returnCity.figures;
+              const auto update=originalPalaceLaborerFirstUpdate(context.figures.at(labor),archives,&context,0x40);
+              need(bool(update.state),"completed laborer returns to its camp");
+              context.figures.at(labor)=*update.state;if(update.services)context.services=update.services;
+              if(update.buildings)context.buildings=update.buildings;if(update.cellHeads)context.cellHeads=*update.cellHeads;
+              for(const auto& write:update.linkedWrites)context.figures.at(write.first)=write.second;
+              if(update.state->action==11&&!reloaded){
+                  stageOneSnapshot.world.city=returnCity;stageOneSnapshot.world.continuation.initialFigures=context;
+                  const auto bytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!bytes)throw std::runtime_error(error);
+                  const auto loaded=decodeOriginalAppWorld(*bytes,error);if(!loaded)throw std::runtime_error(error);
+                  returnCity=loaded->world.city;reloaded=true;
+              }
+              retired=returnCity.figures.figures.at(labor).alive==2;
+          }
+          need(retired&&reloaded&&returnCity.figures.buildings->at(191).canalCampWorkers==0&&
+               returnCity.figures.buildings->at(191).primaryFigure==0,
+               "return survives cold recovery and releases the camp worker count");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;

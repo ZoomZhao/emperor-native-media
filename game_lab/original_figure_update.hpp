@@ -2417,7 +2417,7 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d6060;out.status=saved.action==9?OriginalFigureUpdateStatus::PalaceLaborerWork:
         saved.action==10?OriginalFigureUpdateStatus::PalaceLaborerReturn:OriginalFigureUpdateStatus::PalaceLaborerArrival;
-    if(saved.type!=10||saved.subtype!=100||(saved.action!=7&&saved.action!=8&&saved.action!=9)||!context||!context->buildings||
+    if(saved.type!=10||saved.subtype!=100||(saved.action!=7&&saved.action!=8&&saved.action!=9&&saved.action!=10&&saved.action!=11)||!context||!context->buildings||
        !context->figures.count(saved.slot))return out;
     const auto owner=context->buildings->find(size_t(saved.owner));
     const auto speed=context->modelSpeeds.find(10);const auto model=context->models.find(10);
@@ -2425,7 +2425,7 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
     if(speed==context->modelSpeeds.end()||model==context->models.end()||model->second[15]==INT32_MIN){
         out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
-    f.freeMovement=0;f.drawClass=f.action==8||f.action==9;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
+    f.freeMovement=0;f.drawClass=f.action==8||f.action==9||f.action==10;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
     if(f.action==9){
         if(!local.canalActiveJobs||!local.canalActiveJobs->count(f.slot)||
            local.canalActiveJobs->at(f.slot)!=size_t(f.delivery)||!local.canalWorkDuration)return out;
@@ -2457,7 +2457,21 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
     const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
     if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
     if(f.x==f.destinationX&&f.y==f.destinationY){
-        if(f.action==8){
+        if(f.action==10){ // 4D5DD0 -> 564B00 -> 56E390.
+            if(!local.services)return out;
+            if(f.route>0&&f.route<1000&&local.services->routeOwners[f.route]==int(f.slot))
+                local.services->routeOwners[f.route]=0;
+            f.delivery=f.owner;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;
+            f.route=f.routeCursor=f.routeLength=0;f.counter=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;
+            f.movementMode=1;f.action=11;const auto direction=f.direction;
+            if(!originalFigureGenerateRoute(f,local))return out;
+            if(!f.route){f.movementMode=19;if(!originalFigureGenerateRoute(f,local))return out;}
+            f.direction=direction;
+        }else if(f.action==11){ // 4D6010 clears the camp's current walker and busy count.
+            auto camp=local.buildings->find(size_t(f.owner));
+            if(camp==local.buildings->end()||!camp->second.canalCampWorkers||*camp->second.canalCampWorkers<=0)return out;
+            camp->second.primaryFigure=0;--*camp->second.canalCampWorkers;f.alive=2;
+        }else if(f.action==8){
             if(!local.canalActiveJobs||local.canalActiveJobs->find(f.slot)==local.canalActiveJobs->end()||
                local.canalActiveJobs->at(f.slot)!=size_t(f.delivery))return out;
             auto part=local.buildings->find(size_t(f.delivery));
@@ -2495,7 +2509,7 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
         }
     }
     }
-    const uint32_t imageCode=f.action==10?0x4c58:0x4c59;
+    const uint32_t imageCode=f.action>=10?0x4c58:0x4c59;
     const auto group=originalFigureImageGroup(imageCode,archives);
     if(!group||group->second->animationSpriteCount<=0){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     f.frame=uint8_t(f.frame+1);if(f.frame>=group->second->animationSpriteCount)f.frame=0;
