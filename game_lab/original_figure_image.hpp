@@ -123,7 +123,7 @@ inline OriginalFigurePostLoadImages originalFigurePostLoadImages(size_t slot,con
         out.images=std::make_pair(uint32_t(word),0u);return out;
     }
     case 1:case 2:case 10:case 13:case 19:case 20:case 21:case 22:case 23:case 26:case 28:case 29:
-    case 30:case 34:case 35:case 36:case 39:case 40:case 42:case 45:case 47:case 76:
+    case 30:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 45:case 47:case 76:
         out.status=OriginalFigurePostLoadStatus::ImagesCleared;out.callbackVA=0x4d6cf0;
         out.images=std::make_pair(0u,0u);return out;
     default:return out;
@@ -245,6 +245,12 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
         else if(f.action==12)frame=0;
         else if(f.action==4){frame=f.counter/2;direction=0;clamp=true;}
         else clamp=true;break;
+    case 41: // 4D3976..4D3A49: saved image after the updater.
+        out.selectorVA=0x4d3710;code=f.action==8?0x4c3a:f.action==9?0x4c39:f.action==4?0x4c3b:0x4c38;
+        if(f.action==6)frame=0;
+        if(f.action==4){frame=f.counter/2;direction=0;clamp=true;linear=true;}
+        else clamp=true;
+        break;
     case 54:{ //5E6200->5E670F/5CFE60/5CFDF0;32-direction projectile.
         out.selectorVA=0x5e6200;code=0x1c6d;
         const auto shooter=linked(f.owner);if(!shooter||shooter->type!=40)return refuse(OriginalFigureImageStatus::ExternalState);

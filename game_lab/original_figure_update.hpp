@@ -149,6 +149,7 @@ struct OriginalFigureFirstUpdate {
     std::optional<OriginalFigureGoodsServices> goods;
     std::shared_ptr<std::vector<std::pair<uint8_t,uint32_t>>> harvestProductionDelta;
     std::shared_ptr<std::vector<std::pair<int16_t,int16_t>>> quarryExtractions;
+    std::shared_ptr<std::vector<size_t>> treeExtractions;
     std::optional<OriginalFigureTradeBridge> tradeBridge;
     std::optional<std::vector<size_t>> freeSlots;
     std::optional<uint32_t> crtRandom;
@@ -372,6 +373,7 @@ struct OriginalFigureUpdateFields {
     std::vector<uint8_t> elevation;
     std::vector<uint8_t> quarryRoadDistance; // E92DD0, live stone-source input.
     std::shared_ptr<std::vector<std::pair<int16_t,int16_t>>> quarryExtractions; // committed after ordered pass.
+    std::shared_ptr<std::vector<size_t>> treeExtractions; // 4D38C7 writes E92DD0 and redraws.
     bool stoneArrivalDestinationHypothesis=false; // strict callers may retain the arrival refusal.
     std::vector<uint16_t> buildingOwners;
     std::vector<uint8_t> feature;
@@ -1010,7 +1012,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     const int64_t cell=int64_t(f.cell)+dx[f.direction]+228*dy[f.direction];
     if(cell<0||cell>=51984)return OriginalFigureUpdateStatus::CellContext;
     if((f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
-         f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=82))
+         f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=82))
         return OriginalFigureUpdateStatus::MovementHeight;
     auto next=f;next.priorX=f.x;next.priorY=f.y;
     next.x=originalFigureWord(int(f.x)+dx[f.direction]);next.y=originalFigureWord(int(f.y)+dy[f.direction]);
@@ -1101,7 +1103,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
             if(f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
-            else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=82)
+            else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=82)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
@@ -1110,9 +1112,11 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                 // Laborers’ Camp, Ironworks and Stoneworks have this pair at
                 // 7B5020, 7B7E24 and 7B75E0. Both the mine worker and
                 // goods cart read -1 from the service grid category table.
+                // 5F5260 -> 5F5230: woodcutter vtable 7C06FC has
+                // +28=429DF0 and +2C=42A210, the ordinary service pair.
                 if(owner==context->buildings->end()||(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&owner->second.type!=0x35&&
                     owner->second.type!=0x36&&owner->second.type!=0x3a&&owner->second.type!=0x3e&&owner->second.type!=0x42&&owner->second.type!=0x43&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&!(f.type==10&&owner->second.type==233)&&
-                    !(f.type==82&&owner->second.type==0xeb)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))&&
+                    !(f.type==82&&owner->second.type==0xeb)&&!(f.type==41&&owner->second.type==38)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))&&
                     // 7B65E4+28/+2C=429DF0/42A210: a cart whose
                     // owner slot became an alive-3 ruin still invokes the
                     // zero-return callback and applies the same signed cap.
@@ -1564,7 +1568,7 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
     out.inspectorMaximum=after.inspectorMaximum;out.inspectionVisits=after.inspectionVisits;
     out.goods=after.goods;
     out.harvestProductionDelta=after.harvestProductionDelta;
-    out.quarryExtractions=after.quarryExtractions;
+    out.quarryExtractions=after.quarryExtractions;out.treeExtractions=after.treeExtractions;
     out.tradeBridge=after.tradeBridge;
     out.freeSlots=after.freeSlots;out.crtRandom=after.crtRandom;out.crtRandomCalls=after.crtRandomCalls;
     out.allocatedSlots=after.allocatedSlots;out.highestLiveSlot=after.highestLiveSlot;
@@ -1583,7 +1587,7 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
 // Equivalent publication when the update changed only its own figure.
 inline void originalFigurePublishUnchanged(OriginalFigureFirstUpdate& out,const OriginalFigure& f,const OriginalFigureUpdateContext& c){
     out.watchMaximum=c.watchMaximum;out.inspectorMaximum=c.inspectorMaximum;out.inspectionVisits=c.inspectionVisits;
-    out.goods=c.goods;out.harvestProductionDelta=c.harvestProductionDelta;out.quarryExtractions=c.quarryExtractions;out.tradeBridge=c.tradeBridge;out.freeSlots=c.freeSlots;out.crtRandom=c.crtRandom;out.crtRandomCalls=c.crtRandomCalls;
+    out.goods=c.goods;out.harvestProductionDelta=c.harvestProductionDelta;out.quarryExtractions=c.quarryExtractions;out.treeExtractions=c.treeExtractions;out.tradeBridge=c.tradeBridge;out.freeSlots=c.freeSlots;out.crtRandom=c.crtRandom;out.crtRandomCalls=c.crtRandomCalls;
     out.allocatedSlots=c.allocatedSlots;out.highestLiveSlot=c.highestLiveSlot;out.allocationEvents=c.allocationEvents;
     out.allocationCount=c.allocationCount;out.buildingAllocationCount=c.buildingAllocationCount;out.speechCounters=c.speechCounters;
     out.marketClockCursor=c.marketClockCursor;
@@ -3092,8 +3096,8 @@ inline OriginalFigureFirstUpdate originalWoodcutterFirstUpdate(const OriginalFig
     if(owner->second.type!=38)return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();
     bool exhaustedTrees=false;
-    if(f.action!=6&&f.action!=7){
-        if(f.action==4||f.action==5||f.action==8||f.action==9)return out;
+    if(f.action!=6&&f.action!=7&&f.action!=8&&f.action!=9){
+        if(f.action==4||f.action==5)return out;
         f.action=6;f.counter=10;
     }else if(f.action==6){
         f.counter=originalFigureWord(int(f.counter)-1);f.frame=0;
@@ -3107,17 +3111,50 @@ inline OriginalFigureFirstUpdate originalWoodcutterFirstUpdate(const OriginalFig
                 else {f.alive=2;exhaustedTrees=true;}
             }
         }
+    }else if(f.action==8){
+        f.counter=originalFigureWord(int(f.counter)+1);
+        if(f.counter>408){
+            if(f.cell>=51984||local.quarryRoadDistance.size()!=51984||local.feature.size()!=51984)return out;
+            if(!local.treeExtractions)local.treeExtractions=std::make_shared<std::vector<size_t>>();
+            else if(local.treeExtractions.use_count()!=1)local.treeExtractions=std::make_shared<std::vector<size_t>>(*local.treeExtractions);
+            local.treeExtractions->push_back(f.cell);local.quarryRoadDistance[f.cell]=0;
+            f.action=9;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;
+            f.subtype=(local.feature[f.cell]&2)?1:0;
+        }
+        if(f.frame==11&&!originalFigureCrtRandomNext(local)){out.status=OriginalFigureUpdateStatus::CrtRandomRequired;return out;}
     }else {
         const auto speed=context->modelSpeeds.find(41);if(speed==context->modelSpeeds.end())return out;
         const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
-        // Arrival, collection and return remain strict until their terrain writes are bound.
-        if(f.direction>=8)return out;
+        if(f.direction==8){
+            if(f.action==9){auto& building=local.buildings->at(size_t(f.owner));
+                building.hunterReturnGoods=originalFigureWord(int(building.hunterReturnGoods)+(f.subtype?20:25));
+                f.alive=2;f.direction=f.previousDirection;
+            }else{
+                if(f.cell>=51984||local.quarryRoadDistance.size()!=51984||local.cellHeads.size()!=51984)return out;
+                bool busy=false;size_t slot=local.cellHeads[f.cell];std::set<size_t> seen;
+                while(slot){if(!seen.insert(slot).second)return out;const auto other=local.figures.find(slot);
+                    if(other==local.figures.end())return out;
+                    if(slot!=f.slot&&other->second.type==41&&other->second.action==8){busy=true;break;}slot=other->second.next;}
+                f.action=local.quarryRoadDistance[f.cell]==255&&!busy?8:6;
+                f.counter=0;f.direction=f.previousDirection;
+            }
+        }else if(f.direction==9){
+            if(f.route>0){if(!local.services||size_t(f.route)>=local.services->routeOwners.size())return out;
+                if(local.services->routeOwners[size_t(f.route)]==int(f.slot))local.services->routeOwners[size_t(f.route)]=0;f.route=0;}
+        }else if(f.direction==10){f.action=4;if(saved.action==7)f.counter=0;}
+        else if(f.direction>10)return out;
     }
-    auto draw=f;const bool advance=f.action==7;
-    if(f.action==6)draw.frame=0;
-    if(!originalFigureWriteWalkingImage(draw,0x4c38,archives,context->view,advance,false)){
-        out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    auto draw=f;const bool advance=f.action==7||f.action==8||f.action==9;
+    const uint32_t code=f.action==8?0x4c3a:f.action==9?0x4c39:0x4c38;
+    if(f.action==4){const auto group=originalFigureImageGroup(0x4c3b,archives);
+        if(!group||group->second->animationSpriteCount<1||f.counter<0)return out;
+        draw.image=group->first+unsigned(std::min(int(f.counter)/2,int(group->second->animationSpriteCount)-1));
+    }else{
+        if(f.action==6)draw.frame=0;
+        if(!originalFigureWriteWalkingImage(draw,code,archives,context->view,advance,false,true)){
+            out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    }
     f.image=draw.image;if(advance)f.frame=draw.frame;originalFigurePublishWrites(out,f,*context,local);
     if(exhaustedTrees)*treeAvailability=0; // 4BCDF7, after all candidate batches fail.
     return out;
@@ -4760,7 +4797,7 @@ struct OriginalFigureOrderedPass {
 // releases the route, unlinks and clears target references, then+E8=4C72B0
 // resets represented fields. The inline17C state and priorProgress190 survive.
 inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=82)||f.alive!=2||
+    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=82)||f.alive!=2||
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant))||f.updateOwner||(f.linkedBuilding&&f.type!=76)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
     if(f.type==10){ // 4D6010 has already cleared the camp link and count.
@@ -4780,11 +4817,11 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             if(delivery==context.buildings->end()||f.amount)return false;
             if(delivery->second.canalPartWorker&&*delivery->second.canalPartWorker==int32_t(f.slot))
                 delivery->second.canalPartWorker=0;}
-    }else if(f.type==34||f.type==35||f.type==40||f.type==42){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
-        // 4C8BBD/4C9110 map 34/35 to 4C8BD1 and 40/42 to 4C8C34:
+    }else if(f.type==34||f.type==35||f.type==40||f.type==41||f.type==42){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
+        // 4C8BBD/4C9110 map 34/35 to 4C8BD1 and 40/41/42 to 4C8C34:
         // decrement owner data+5C when nonzero, leaving the primary link intact.
         if(owner==context.buildings->end()||
-           (f.type==42?(owner->second.type!=0x28&&owner->second.type!=0x24):owner->second.type!=(f.type==34?0xd3:f.type==35?0xd6:0x21))||
+           (f.type==42?(owner->second.type!=0x28&&owner->second.type!=0x24):owner->second.type!=(f.type==34?0xd3:f.type==35?0xd6:f.type==41?0x26:0x21))||
            !owner->second.delegatedCount)return false;
         if(*owner->second.delegatedCount)--*owner->second.delegatedCount;
         if(f.type==40){if(!context.hunterLinks||!context.hunterLinks->count(size_t(f.owner)))return false;
@@ -4865,7 +4902,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(f.home)shooter->second.destinationCell&=0xffffu; //runtime+32 is high word of+30 destinationCell.
     }else if(f.owner&&f.type!=13)return false;
     //4C909E tests+64,then addresses the+62 owner (not the home index).
-    if(f.home&&(f.type==76||f.type==11||f.type==13||f.type==42)){ //4C909E:nonzero+64 gates owner+62, including rejected workers.
+    if(f.home&&(f.type==76||f.type==11||f.type==13||f.type==41||f.type==42)){ //4C909E:nonzero+64 gates owner+62, including rejected workers.
         if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end())return false;owner->second.worker=0;
     }else if(f.home&&f.type!=11&&f.type!=54)return false; //worker arrival already cleared its reciprocal home link.
@@ -4984,6 +5021,9 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                         if(result.goods)context->goods=result.goods;
                         context->harvestProductionDelta=result.harvestProductionDelta;
                         context->quarryExtractions=result.quarryExtractions;
+                        context->treeExtractions=result.treeExtractions;
+                        if(context->treeExtractions&&context->quarryRoadDistance.size()==51984)
+                            for(size_t cell:*context->treeExtractions)if(cell<51984)context->quarryRoadDistance[cell]=0;
                         if(context->quarryExtractions&&context->cropBase&&context->quarryRoadDistance.size()==51984)
                             for(const auto& [x,y]:*context->quarryExtractions){const int64_t cell=int64_t(*context->cropBase)+x+228LL*y;
                                 if(cell>=0&&cell<51984)context->quarryRoadDistance[size_t(cell)]=100;}

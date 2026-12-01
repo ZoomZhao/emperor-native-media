@@ -2019,7 +2019,15 @@ void combinedAuthored(){
         growth.imageBases={{0x603,1000},{0x622,2000},{0x626,3000},{0x628,4000}};
         need(originalCombinedQuarryRedraw(*world,after)&&growth.surface.roadDistance[center]==100&&
              growth.surface.image[center]==3037&&growth.surface.draw[center]==0x52&&world->quarryRedraws==1,
-             "quarry extraction publishes its selected ground cells into the city scene");}
+             "quarry extraction publishes its selected ground cells into the city scene");
+        growth.owners.assign(n,0);growth.surface.terrain[center]=1;growth.surface.randomByte[center]=5;
+        after.treeExtractions=std::make_shared<std::vector<size_t>>(1,center);
+        const auto beforeTree=growth.surface.image[center];
+        need(!originalCombinedTreeRedraw(*world,after)&&growth.surface.roadDistance[center]==100&&growth.surface.image[center]==beforeTree,
+             "missing tree art rolls back the depletion");
+        growth.imageBases[0x627]=5000;
+        need(originalCombinedTreeRedraw(*world,after)&&growth.surface.roadDistance[center]==0&&
+             growth.surface.image[center]==5005&&world->treeRedraws==1,"tree extraction publishes growth and immature art");}
     auto noIndustry=carts;noIndustry.services->directions.assign(500000,0);noIndustry.goods=normal.goods;noIndustry.crops.emplace();noIndustry.roadNetworks.assign(51984,1);
     noIndustry.passability.emplace();noIndustry.passability->fullMovementMasks=true;noIndustry.passability->cells.assign(51984,4);
     OriginalFigureBuildingLink storage;storage.type=54;storage.alive=storage.roadAccess=1;storage.roadDistance=1;storage.workers=1;
@@ -4275,6 +4283,33 @@ void authored(){
                 const auto chosen=originalWoodcutterFirstUpdate(wood,woodRefs,&wc,0,&treeAvailability);
                 need(chosen.state&&chosen.state->action==7&&chosen.state->destinationX==4&&chosen.state->destinationY==3,
                     "woodcutter selects a reachable mature tree after the countdown");
+                {auto a=wood;a.action=7;a.cell=tree;a.x=4;a.y=3;a.counter=4;a.direction=2;a.previousDirection=3;
+                    a.route=1;a.routeLength=a.routeCursor=0;a.progress=20;
+                    wc.services.emplace();wc.services->directions.assign(500000,0);wc.services->routeOwners[1]=int(a.slot);
+                    wc.modelSpeeds[41]=6;wc.figures[a.slot]=a;wc.feature.assign(51984,0);wc.cellHeads[tree]=uint16_t(a.slot);
+                    const auto arrival=originalWoodcutterFirstUpdate(a,woodRefs,&wc);
+                    need(arrival.state&&arrival.state->action==8&&arrival.state->counter==0&&arrival.state->direction==3,
+                         "woodcutter starts cutting on an unclaimed mature tree");
+                    auto rival=a;rival.slot=80;rival.action=8;rival.next=0;wc.figures[80]=rival;wc.cellHeads[tree]=80;
+                    const auto busy=originalWoodcutterFirstUpdate(a,woodRefs,&wc);
+                    need(busy.state&&busy.state->action==6&&busy.state->counter==0,"occupied tree makes woodcutter retry");
+                    wc.cellHeads[tree]=uint16_t(a.slot);wc.figures[a.slot]=a;
+                    auto cutting=a;cutting.action=8;cutting.counter=407;cutting.frame=0;
+                    const auto still=originalWoodcutterFirstUpdate(cutting,woodRefs,&wc);
+                    need(still.state&&still.state->action==8&&still.state->counter==408,"woodcutter cuts through tick 408");
+                    wc.feature[tree]=2;wc.buildings->at(9).roadX=3;wc.buildings->at(9).roadY=3;
+                    cutting.counter=408;const auto cut=originalWoodcutterFirstUpdate(cutting,woodRefs,&wc);
+                    need(cut.state&&cut.state->action==9&&cut.state->subtype==1&&cut.treeExtractions&&
+                         cut.treeExtractions->size()==1&&cut.treeExtractions->at(0)==tree&&wc.quarryRoadDistance[tree]==255,
+                         "cutting schedules tree depletion transactionally and returns with conifer cargo");
+                    auto returning=a;returning.action=9;returning.subtype=1;wc.figures[a.slot]=returning;
+                    const auto delivered=originalWoodcutterFirstUpdate(returning,woodRefs,&wc);
+                    need(delivered.state&&delivered.state->alive==2&&delivered.buildings->at(9).hunterReturnGoods==20,
+                         "woodcutter delivers 20 conifer units before removal");
+                    returning.subtype=0;wc.figures[a.slot]=returning;
+                    const auto hardwood=originalWoodcutterFirstUpdate(returning,woodRefs,&wc);
+                    need(hardwood.state&&hardwood.buildings->at(9).hunterReturnGoods==25,"other trees deliver 25 units");
+                }
                 {auto large=wc;large.activeSide=100;large.cropBase=((228-100)/2)*229;
                     large.terrain.assign(51984,1);large.quarryRoadDistance.assign(51984,255);
                     large.cellHeads.assign(51984,0);large.passability->cells.assign(51984,4);
@@ -4287,6 +4322,9 @@ void authored(){
                          std::find(first.begin(),first.end(),*large.cropBase+size_t((*source)->second)*228+size_t((*source)->first))!=first.end(),
                          "woodcutter searches the first 3999 candidates before a nearer later batch");
                 }
+                auto loaded=originalFigureImageInputs(wood);loaded.type=41;loaded.alive=1;
+                need(originalFigurePostLoadImages(wood.slot,loaded,woodRefs,0).status==OriginalFigurePostLoadStatus::ImagesCleared,
+                     "type 41 clears both saved images on load");
                 wc.quarryRoadDistance[tree]=254;
                 const auto invalidDraw=originalWoodcutterFirstUpdate(wood,{},&wc,0,&treeAvailability);
                 need(!invalidDraw.state&&treeAvailability==1,"failed woodcutter update retains shared availability");
@@ -4486,6 +4524,11 @@ void authored(){
             retire.figures[miner.slot]=miner;retire.cellHeads[miner.cell]=uint16_t(miner.slot);
             need(originalFigureRemoveArrivedWorker(miner,retire)&&!miner.alive&&*retire.buildings->at(9).delegatedCount==0&&retire.buildings->at(9).worker==0,
                 "returning iron miner decrements its owner's active count on removal");}
+        {auto retire=context;auto wood=school;wood.type=41;wood.owner=9;wood.alive=2;wood.action=9;wood.route=0;wood.home=0;
+            retire.buildings->at(9).type=38;retire.buildings->at(9).delegatedCount=1;
+            retire.figures[wood.slot]=wood;retire.cellHeads[wood.cell]=uint16_t(wood.slot);
+            need(originalFigureRemoveArrivedWorker(wood,retire)&&!wood.alive&&*retire.buildings->at(9).delegatedCount==0,
+                "returning woodcutter decrements its owner count and unlinks");}
         {auto retire=context;auto quarryman=school;quarryman.type=42;quarryman.owner=9;quarryman.alive=2;quarryman.action=9;quarryman.route=0;
             retire.buildings->at(9).type=36;retire.buildings->at(9).delegatedCount=1;
             retire.figures[quarryman.slot]=quarryman;retire.cellHeads[quarryman.cell]=uint16_t(quarryman.slot);

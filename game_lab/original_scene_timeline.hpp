@@ -249,6 +249,7 @@ struct OriginalCombinedState {
     std::optional<OriginalPostFigurePassResult> postFigureResult;
     std::optional<OriginalCanalWork> canalWork;
     unsigned quarryRedraws=0; // process-only 4B3A00 scene publication marker.
+    unsigned treeRedraws=0; // 4BC6A0 figure-phase image publication marker.
     std::optional<std::vector<uint32_t>> rebuiltMovementTerrain; //53D630 before41F400,never snapshot-restored flags
     std::optional<std::array<OriginalBuildingAnnualOffer,22>> annualOffers;
     std::optional<OriginalBuildingScenarioMessages> scenarioMessages;
@@ -826,6 +827,27 @@ inline bool originalCombinedQuarryRedraw(OriginalCombinedState& city,const Origi
     growth.surface=std::move(surface);
     if(c.irrigation){c.irrigation->image=growth.surface.image;c.irrigation->subTile=growth.surface.subTile;}
     city.quarryRedraws+=unsigned(after.quarryExtractions->size());return true;
+}
+// 4D38C7 clears the growth byte before 4BC6A0 redraws the same tree.
+inline bool originalCombinedTreeRedraw(OriginalCombinedState& city,const OriginalFigureUpdateContext& after){
+    if(!after.treeExtractions||after.treeExtractions->empty())return true;
+    if(!city.buildingContext||!city.buildingContext->resourceGrowth)return false;
+    auto& c=*city.buildingContext;auto& g=*c.resourceGrowth;auto s=g.surface;
+    auto irrigation=c.irrigation;
+    if(s.roadDistance.size()!=51984||s.terrain.size()!=51984||s.image.size()!=51984||
+       s.randomByte.size()!=51984||g.owners.size()!=51984)return false;
+    for(size_t cell:*after.treeExtractions){if(cell>=51984)return false;s.roadDistance[cell]=0;
+        const uint32_t flags=s.terrain[cell];if(flags&0xc064)continue;
+        if(flags&0x100){unsigned neighbors=0;for(int d:{-228,-227,1,229,228,227,-1,-229}){
+                const int64_t at=int64_t(cell)+d;if(at<0||at>=51984)return false;
+                neighbors+=(s.terrain[size_t(at)]&0x100)!=0;}if(neighbors==8)continue;}
+        if(g.owners[cell]||!(flags&1)||(flags&0x80000))continue;
+        const auto base=g.imageBases.find(0x627);if(base==g.imageBases.end())return false;
+        s.image[cell]=base->second+(s.randomByte[cell]&7);
+        if(irrigation){if(irrigation->image.size()!=51984)return false;irrigation->image[cell]=s.image[cell];}
+    }
+    g.surface=std::move(s);c.irrigation=std::move(irrigation);
+    city.treeRedraws+=unsigned(after.treeExtractions->size());return true;
 }
 //4AC78F -> 4EB850 rebuilds monthly incoming reservations from active figures.
 // HYPOTHESIS(monthly-kiln-reservations): type 43 uses only the main-input
@@ -2919,6 +2941,8 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
             if(city&&out.lastPass.context->buildings)for(const auto& e:*out.lastPass.context->buildings){
                 if(e.second.storage&&e.second.type!=193)out.buildingStorage[e.first]=*e.second.storage;}
             if(city){
+                if(!originalCombinedTreeRedraw(*city,*out.lastPass.context)){
+                    out.refusal="tree_redraw_inputs";out.refusedUpdate=out.updates+1;return out;}
                 if(!originalCombinedQuarryRedraw(*city,*out.lastPass.context)){
                     out.refusal="quarry_redraw_inputs";out.refusedUpdate=out.updates+1;return out;}
                 if(!originalCombinedCanalPhaseRedraw(*city,context,*out.lastPass.context)){
@@ -2957,6 +2981,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 *out.lastPass.context=city->figures;
                 out.lastPass.context->harvestProductionDelta.reset();
                 out.lastPass.context->quarryExtractions.reset();city->figures.quarryExtractions.reset();
+                out.lastPass.context->treeExtractions.reset();city->figures.treeExtractions.reset();
                 for(const auto& p:scene.placed){const auto& b=city->buildings.at(p.footprint.slot).state;
                     if((b.inputs.alive==1||b.inputs.alive==3)&&b.building.type!=161)
                         out.buildingSelections[p.footprint.slot]=b.building;}}
@@ -3043,7 +3068,7 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
             next.buildingOccupancy.assign(51984,0);for(size_t cell=0;cell<51984;++cell)next.buildingOccupancy[cell]=timeline.context->buildingOwners.at(cell)!=0;}
         if(c.resourceGrowth&&(c.resourceGrowth->calls||c.desirabilityCalls)){const auto& s=c.resourceGrowth->surface;
             if(s.image.size()!=51984||s.subTile.size()!=51984)return false;next.surface.image=s.image;next.surface.subTile=s.subTile;}
-        if((timeline.combinedState->canalWork && timeline.combinedState->canalWork->redraws)||timeline.combinedState->quarryRedraws){
+        if((timeline.combinedState->canalWork && timeline.combinedState->canalWork->redraws)||timeline.combinedState->quarryRedraws||timeline.combinedState->treeRedraws){
             if(!c.resourceGrowth)return false;
             const auto& s=c.resourceGrowth->surface;
             if(s.image.size()!=51984 || s.draw.size()!=51984 || s.subTile.size()!=51984)return false;
