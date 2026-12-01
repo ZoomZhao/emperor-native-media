@@ -4225,6 +4225,29 @@ void authored(){
             std::map<uint32_t,const SG3Archive*> minerRefs{{0x4c30>>9,&minerArchive}};
             auto miner=one;miner.type=42;miner.owner=9;miner.action=6;miner.counter=4;miner.direction=2;
             auto minerContext=context;minerContext.buildings->at(9).type=40;minerContext.buildings->at(9).alive=1;
+            {auto woodArchive=minerArchive;for(unsigned n=0;n<=0x3b;++n)woodArchive.imageIndex[n]=1;
+                woodArchive.sprites[0].animationSpeedId=0;
+                std::map<uint32_t,const SG3Archive*> woodRefs{{0x4c38>>9,&woodArchive}};
+                auto wood=miner;wood.type=41;wood.action=0;wood.counter=99;wood.frame=1;
+                auto wc=minerContext;wc.buildings->at(9).type=38;wc.figures[wood.slot]=wood;
+                const auto initial=originalWoodcutterFirstUpdate(wood,woodRefs,&wc);
+                need(initial.state&&initial.state->action==6&&initial.state->counter==10&&initial.state->frame==1,
+                    "woodcutter initializes its ten-tick wait without overwriting its frame");
+                wood=*initial.state;wc.figures[wood.slot]=wood;
+                const auto tick=originalWoodcutterFirstUpdate(wood,woodRefs,&wc);
+                need(tick.state&&tick.state->counter==9&&tick.state->frame==0,"woodcutter counts down with idle frame");
+                wc.activeSide=8;wc.cropBase=((228-8)/2)*229;wc.terrain.assign(51984,0);
+                wc.quarryRoadDistance.assign(51984,0);wc.cellHeads.assign(51984,0);
+                wc.passability.emplace();wc.passability->fullMovementMasks=true;wc.passability->cells.assign(51984,0);
+                wood.x=3;wood.y=3;wood.cell=*wc.cropBase+3*228+3;wood.counter=1;wc.figures[wood.slot]=wood;
+                const size_t tree=wood.cell+1;wc.terrain[tree]=1;wc.quarryRoadDistance[tree]=255;wc.passability->cells[tree]=4;
+                const auto chosen=originalWoodcutterFirstUpdate(wood,woodRefs,&wc);
+                need(chosen.state&&chosen.state->action==7&&chosen.state->destinationX==4&&chosen.state->destinationY==3,
+                    "woodcutter selects a reachable mature tree after the countdown");
+                wc.quarryRoadDistance[tree]=254;
+                const auto exhausted=originalWoodcutterFirstUpdate(wood,woodRefs,&wc);
+                need(exhausted.state&&exhausted.state->alive==2,"woodcutter retires when no mature tree is reachable");
+            }
             const auto waiting=originalIronMinerFirstUpdate(miner,minerRefs,&minerContext);
             need(waiting.state&&waiting.state->counter==5&&waiting.state->movementMode==3&&waiting.state->hidden==0,
                  "iron miner waits at its road while its source-search timer advances");

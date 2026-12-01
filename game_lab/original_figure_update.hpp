@@ -3046,6 +3046,68 @@ inline bool originalMinerRouteFailure(OriginalFigure& miner,OriginalFigureUpdate
     return true;
 }
 // 4D4010: an iron miner waits at its road for the first ten ticks.
+// 4BC850 -> 4BC9B0 selects an unoccupied mature tree, then 5AE970
+// floods movement mask B1D in N/E/S/W order. nullopt means invalid input;
+// an empty result means the original found no reachable tree.
+inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureMatureTree(
+    const OriginalFigure& f,const OriginalFigureUpdateContext& c){
+    if(!c.activeSide||!c.cropBase||!c.passability||!c.passability->fullMovementMasks||
+       c.passability->cells.size()!=51984||c.terrain.size()!=51984||c.quarryRoadDistance.size()!=51984||
+       c.cellHeads.size()!=51984||!*c.activeSide||*c.activeSide>228||
+       *c.cropBase!=((228-*c.activeSide)/2)*229||f.x<0||f.y<0||
+       f.x>=int(*c.activeSide)||f.y>=int(*c.activeSide))return std::nullopt;
+    std::vector<uint8_t> candidates(51984);size_t count=0;const unsigned middle=(*c.activeSide-1)/2;
+    for(unsigned y=0;y<*c.activeSide;++y){const unsigned inset=y<=middle?middle-y:y-middle-1;
+        for(unsigned x=inset;x<2*middle+2-inset;++x){const size_t cell=*c.cropBase+y*228+x;
+            if(!(c.terrain[cell]&1)||(c.terrain[cell]&0x80000)||c.quarryRoadDistance[cell]!=255)continue;
+            size_t slot=c.cellHeads[cell];std::set<size_t> seen;bool occupied=false;
+            while(slot){if(slot>=2000||!seen.insert(slot).second)return std::nullopt;
+                const auto it=c.figures.find(slot);if(it==c.figures.end())return std::nullopt;
+                if(it->second.type==41){occupied=true;break;}slot=it->second.next;}
+            if(!occupied){candidates[cell]=1;++count;}
+        }}
+    // Larger sets require the original's 554C00-sized incremental searches;
+    // keep this bounded subset transactional until that batching is bound.
+    if(count>512)return std::nullopt;
+    const size_t start=*c.cropBase+size_t(f.y)*228+size_t(f.x);
+    std::vector<uint8_t> seen(51984);std::vector<size_t> queue{start};seen[start]=1;
+    for(size_t i=0;i<queue.size();++i){const size_t cell=queue[i];if(candidates[cell]){
+            const size_t at=cell-*c.cropBase;return std::optional<std::pair<int16_t,int16_t>>{{int16_t(at%228),int16_t(at/228)}};}
+        for(int d:{-228,1,228,-1}){const int64_t next=int64_t(cell)+d;if(next<0||next>=51984)continue;
+            if(!seen[size_t(next)]&&(c.passability->cells[size_t(next)]&0xb1d)){
+                seen[size_t(next)]=1;queue.push_back(size_t(next));}}}
+    return std::optional<std::pair<int16_t,int16_t>>{};
+}
+inline OriginalFigureFirstUpdate originalWoodcutterFirstUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4d3710;out.status=OriginalFigureUpdateStatus::GoodsSearch;
+    if(!context||!context->buildings||!context->figures.count(saved.slot))return out;
+    const auto owner=context->buildings->find(size_t(saved.owner));if(owner==context->buildings->end())return out;
+    auto f=saved;f.movementMode=3;f.hidden=0;
+    if(owner->second.alive!=1){f.alive=2;out.state=f;out.status=OriginalFigureUpdateStatus::Computed;return out;}
+    if(owner->second.type!=38)return out;
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();
+    if(f.action!=6&&f.action!=7){
+        if(f.action==4||f.action==5||f.action==8||f.action==9)return out;
+        f.action=6;f.counter=10;
+    }else if(f.action==6){
+        f.counter=originalFigureWord(int(f.counter)-1);f.frame=0;
+        if(f.counter<=0){const auto target=originalFigureMatureTree(f,local);if(!target)return out;
+            if(*target){f.action=7;f.destinationX=(*target)->first;f.destinationY=(*target)->second;}
+            else f.alive=2;}
+    }else {
+        const auto speed=context->modelSpeeds.find(41);if(speed==context->modelSpeeds.end())return out;
+        const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+        if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
+        // Arrival, collection and return remain strict until their terrain writes are bound.
+        if(f.direction>=8)return out;
+    }
+    auto draw=f;const bool advance=f.action==7;
+    if(f.action==6)draw.frame=0;
+    if(!originalFigureWriteWalkingImage(draw,0x4c38,archives,context->view,advance,false)){
+        out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    f.image=draw.image;if(advance)f.frame=draw.frame;originalFigurePublishWrites(out,f,*context,local);return out;
+}
 inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags=0){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d4010;out.status=OriginalFigureUpdateStatus::GoodsSearch;
@@ -4632,6 +4694,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 82:return originalStoneMasonFirstUpdate(saved,archives,context,terrainFlags);
     case 11:return originalWorkerFirstUpdate(saved,archives,context,terrainFlags);
     case 40:return originalHunterFirstUpdate(saved,archives,context,terrainFlags);
+    case 41:return originalWoodcutterFirstUpdate(saved,archives,context,terrainFlags);
     case 42:return originalIronMinerFirstUpdate(saved,archives,context,terrainFlags);
     case 54:return originalProjectileFirstUpdate(saved,archives,context);
     case 26:return originalSupplierFirstUpdate(saved,archives,context,terrainFlags);
