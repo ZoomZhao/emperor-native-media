@@ -210,9 +210,10 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     case 0xcf:out={0x484,0,2,"China_Safety.bmp"};break; // 0x51BCB0
     case 0xd4:out={0x410,0,3,"China_Entertainment.bmp"};break; // row 824978, vtable+214=416B80
     case 0xd3:out={0x412,0,2,"China_Entertainment.bmp"};break; // zero override0x416B80 -> default row
-    case 0xd6:
-        if(!f.imageInputs||f.imageInputs->religiousCode!=0x481)return std::nullopt;
-        out={0x481,0,2,"China_Religion.bmp"};break; // 0x5ABEF0 reads saved runtime+0x158
+    case 0xd6:case 0xd7:{
+        const uint32_t code=f.type==0xd6?0x481:0x49b;
+        if(!f.imageInputs||f.imageInputs->religiousCode!=code)return std::nullopt;
+        out={uint16_t(code),0,2,"China_Religion.bmp"};break;} // 0x5ABEF0 reads saved runtime+0x158
     case 0xe9:out={0x4b4,0,4,"China_Guilds.bmp"};break; // cLaborersGuild +100 -> 5F1EE0 -> 4F13F0
     // 823598+235*24: side2, code0x4B2, variant0. Group0x4B2 resolves to
     // physical2331 (158x120, tile2) in the installed China_Guilds sheet.
@@ -463,7 +464,7 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
                     // 0x51CE00 / 0x51C3A0: outer+data headers, word at tail+4.
                     imageLayout=detail::u16(data.data()+at+common)==1&&detail::u16(data.data()+at+common+2)==1;inputs.cropWord4=detail::i16(data.data()+at+common+4);
                 }
-                if(type==0xd6){
+                if(type==0xd6||type==0xd7){
                     // 0x5AB280 -> 0x5AAC80, nested rect0x4F8CA0 (18 bytes):
                     // outer+industrial+religious headers put data+8 at tail+156.
                     imageLayout=detail::u16(data.data()+at+common)==1&&detail::u16(data.data()+at+common+2)==1&&detail::u16(data.data()+at+common+130)==1&&detail::u16(data.data()+at+common+132)==1&&detail::u16(data.data()+at+common+134)==1;
@@ -687,7 +688,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         //51C3A0;the126-byte data payload is contiguous after outer/data1.
         switch(type){case 33:case 35:case 36:case 38:case 40:case 43:case 47:case 52:case 53:case 54:case 58:case 59:
         case 62:case 65:case 66:case 67:case 69:case 71:case 72:case 124:case 126:case 127:
-        case 161:case 192:case 193:case 207:case 208:case 211:case 212:case 214:
+        case 161:case 192:case 193:case 207:case 208:case 211:case 212:case 214:case 215:
             if(data.size()-tail<130||detail::u16(data.data()+tail)!=1||detail::u16(data.data()+tail+2)!=1)return std::nullopt;
             v.hookIndustry.emplace();std::copy_n(data.begin()+tail+4,126,v.hookIndustry->begin());break;default:break;}
         //Stall541DE0: industrial130,own4,word150 then parent154.

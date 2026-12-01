@@ -282,6 +282,7 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
             if(owner==0xd0)code=0x4c03; // 7B6374+244=51BE10
             else if(owner==0xcf)code=0x4c1e; //vtable7B6114+244=0x51BD50
             else if(owner==0x47)code=0x4ca0; //vtable7AD878+244=0x48B7C0
+            else if(owner==0xd7)code=0x4c70; //5AB520(type 215)
             else if(owner==0xd6)code=0x4c11; //vtable7BC0B4+244=0x5AB520
             else return refuse(OriginalFigureImageStatus::OwnerState);
             out.selectorVA=0x51d0c0;if(f.action==4)++code;

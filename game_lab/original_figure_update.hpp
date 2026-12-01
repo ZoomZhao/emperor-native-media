@@ -189,7 +189,7 @@ inline bool originalFigureUsesStallParent(uint16_t type){
 inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
-    case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc4:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xe7:case 0xe9:case 235:return true;
+    case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc4:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xe7:case 0xe9:case 235:return true;
     default:return false;}
 }
 // 0x5344BD runs FUN_0041F400 after the ground prepass. It clears the whole
@@ -1274,7 +1274,7 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
     auto owner=context.buildings->find(size_t(f.owner));if(owner==context.buildings->end()||
         (watch?(owner->second.type!=0x7f||!context.watchtowerReduction||!context.watchMaximum):herb?owner->second.type!=0xcf:acu?owner->second.type!=0xd0:market?owner->second.type!=0x3b:
             inspector?(owner->second.type!=0x7c||!context.inspectorReduction||!context.inspectorMaximum):
-             shrine?(owner->second.type!=0xd6||!owner->second.shrineReligion||!owner->second.shrineElite||*owner->second.shrineReligion>=4):well?owner->second.type!=0x48:
+             shrine?((owner->second.type!=0xd6&&owner->second.type!=0xd7)||!owner->second.shrineReligion||!owner->second.shrineElite||*owner->second.shrineReligion>=4):well?owner->second.type!=0x48:
              school?owner->second.type!=(f.type==34?211:212):(owner->second.type!=0x47||!owner->second.entertainment)))return false;
     int count=0;std::array<int,16> shadows{};
     for(int radius=1;radius<=2;++radius)for(int y=std::max(0,int(f.y)-radius);y<=std::min(int(*context.activeSide)-1,int(f.y)+radius);++y)
@@ -1552,7 +1552,7 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
                 const auto owner=context.buildingOwners[cell];if(owner){const auto found=context.buildings->find(owner);if(found==context.buildings->end())return std::nullopt;
                     switch(found->second.type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 47:case 53:case 54:case 58:
                     case 62:case 65:case 66:case 67:case 69:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
-                    case 207:case 208:case 211:case 212:case 214:case 231:break;
+                    case 207:case 208:case 211:case 212:case 214:case 215:case 231:break;
                     default:
                         // HYPOTHESIS(house6-road-virtual): a type-7 house
                         // downgraded to type 6 in place; assume the road
@@ -4260,7 +4260,7 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
     if(type==0xd3&&saved.type==34)code=0x4c67;
     else if(type==0xd4&&saved.type==32)code=0x4c94;
     else if(type==0xd0&&saved.type==31)code=0x4c03;
-    else if(type==0xcf)code=0x4c1e;else if(type==0xd6)code=0x4c11;else if(type==0x47)code=0x4ca0;else return out;
+    else if(type==0xcf)code=0x4c1e;else if(type==0xd7)code=0x4c70;else if(type==0xd6)code=0x4c11;else if(type==0x47)code=0x4ca0;else return out;
     const bool school=type==0xd3||type==0xd4;
     const auto model=context->models.find(saved.type);
     if(model==context->models.end()||model->second[15]==INT32_MIN)return out;
@@ -4275,7 +4275,7 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         const auto moved=originalFigureFreeStepCandidate(f,local);if(!moved)return out;f=moved->first;f.hidden=1;
         if(moved->second){if(!local.buildings)return out;
             if(!school){
-                if(type==0xcf||type==0xd0||type==0xd6){if(local.buildingOwners.size()!=51984||f.cell>=51984)return out;
+                if(type==0xcf||type==0xd0||type==0xd6||type==0xd7){if(local.buildingOwners.size()!=51984||f.cell>=51984)return out;
                     if(local.buildingOwners[f.cell]==f.owner)f.alive=2;
                     else {f.action=8;if(!originalFigureBeginRoam(f,local))return out;f.roamSteps=0;}}
                 else {f.action=8;if(!originalFigureBeginRoam(f,local))return out;f.roamSteps=0;}} //47 +238=428F00 false.
@@ -4294,7 +4294,7 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         else if(f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
         else if(f.direction==10)f.alive=2;
     }else if(!school&&f.action==8){if(f.roamSteps>=f.roamLimit){ //51D13C..19D still roams after choosing the return road.
-            if(type!=0xcf&&type!=0xd0&&type!=0xd6&&type!=0x47)return out;
+            if(type!=0xcf&&type!=0xd0&&type!=0xd6&&type!=0xd7&&type!=0x47)return out;
             const auto road=originalFigureMusicRoad(owner->second,local);if(!road)return out;
             if(!*road)f.alive=2;
             else {if(!local.services||f.route<0||f.route>=1000)return out;
@@ -4303,7 +4303,7 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         const auto movement=originalFigureRoamCandidate(f,6,terrainFlags,local);if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
     }else if(!school&&f.action==9){const auto movement=originalFigureFollowRouteCandidate(f,6,terrainFlags,local);
         if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
-        if(f.direction==8&&(type==0xcf||type==0xd0||type==0xd6||type==0x47)){
+        if(f.direction==8&&(type==0xcf||type==0xd0||type==0xd6||type==0xd7||type==0x47)){
             //47 +23C=48B9B0 returns true for type36;51D31B removes on road arrival.
             if(type==0x47&&f.type==36)f.alive=2;
             else {f.action=7;f.destinationX=owner->second.x;f.destinationY=owner->second.y;originalFigureFreeTarget(f);f.roamSteps=0;}}
@@ -5183,8 +5183,8 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         // 4C8BBD/4C9110 map 32/34/35 to 4C8BD1 and 40/41/42 to 4C8C34:
         // decrement owner data+5C when nonzero, leaving the primary link intact.
         if(owner==context.buildings->end()||
-           (f.type==42?(owner->second.type!=0x28&&owner->second.type!=0x24):owner->second.type!=(f.type==32?0xd4:f.type==34?0xd3:f.type==35?0xd6:f.type==41?0x26:0x21))||
-           !owner->second.delegatedCount)return false;
+           (f.type==42?(owner->second.type!=0x28&&owner->second.type!=0x24):owner->second.type!=(f.type==32?0xd4:f.type==34?0xd3:f.type==35?owner->second.type:f.type==41?0x26:0x21))||
+           (f.type==35&&owner->second.type!=0xd6&&owner->second.type!=0xd7)||!owner->second.delegatedCount)return false;
         if(*owner->second.delegatedCount)--*owner->second.delegatedCount;
         if(f.type==40){if(!context.hunterLinks||!context.hunterLinks->count(size_t(f.owner)))return false;
             context.hunterLinks->at(size_t(f.owner)).enabled=*owner->second.delegatedCount;}

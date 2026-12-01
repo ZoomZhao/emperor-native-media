@@ -424,7 +424,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
                 // 426DBB with the relative offset unchanged.
                 // Type 235 uses 7AB59C+D0=426D80, the ordinary unchanged probe.
-                case 82:case 83:case 94:case 207:case 208:case 211:case 212:case 214:case 233:case 235:resolved=true;break;default:break;}}
+                case 82:case 83:case 94:case 207:case 208:case 211:case 212:case 214:case 215:case 233:case 235:resolved=true;break;default:break;}}
             // HYPOTHESIS(saved-ruin-road-identity): use the same unchanged
             // neighbor probe already used for newly created ruins.
             if(c.savedRuinRoadIdentity&&c.ownerTypes&&owner<4000&&c.ownerTypes->at(owner)==161)resolved=true;
@@ -473,7 +473,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
             }else switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
                 case 33:case 35:case 36:case 38:case 40:case 43:case 47:case 52:case 53:case 54:case 58:
             case 62:case 65:case 66:case 67:case 69:case 72:case 124:case 126:case 127:case 192:case 193:case 194:case 196:
-            case 94:case 207:case 208:case 211:case 212:case 214:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
+            case 94:case 207:case 208:case 211:case 212:case 214:case 215:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
         const auto found=std::find(c.rankedNetworks.begin(),c.rankedNetworks.end(),c.networks[size_t(cell)]);
         const int rank=found==c.rankedNetworks.end()?11:int(found-c.rankedNetworks.begin());
@@ -1421,7 +1421,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
     }
     unsigned figureType=0;
     switch(type){case 72:figureType=28;break;case 124:figureType=39;break;case 127:figureType=29;break;
-    case 207:figureType=30;break;case 208:figureType=31;break;case 211:figureType=34;break;case 212:figureType=32;break;case 214:figureType=35;break;case 71:figureType=36;break;
+    case 207:figureType=30;break;case 208:figureType=31;break;case 211:figureType=34;break;case 212:figureType=32;break;case 214:case 215:figureType=35;break;case 71:figureType=36;break;
     default:break;}
     if(type==71){ //48D950 with param36 bypasses its festival-only37 arm.
         if(!i.parentSlot||!c.buildings||!c.buildings->count(*i.parentSlot)||c.buildings->at(*i.parentSlot).type!=59)
@@ -1453,7 +1453,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         if(percent<1)return OriginalBuildingUpdateBlocker::None;
         if(type==72&&(i.model>0||i.upgrade))percent*=2;
         if(extra)percent=percent*120/100;
-        const int limit=type==71||type==211||type==212||type==214?(percent>=100?3:percent>=75?6:percent>=50?12:percent>=25?24:32):
+        const int limit=type==71||type==211||type==212||type==214||type==215?(percent>=100?3:percent>=75?6:percent>=50?12:percent>=25?24:32):
             percent>=100?1:percent>=75?3:percent>=50?5:percent>=25?10:15;
         ++i.spawnCounter;if(i.spawnCounter>limit){
             if(type!=72&&type!=124&&(!c.additionalWalkers||!*c.additionalWalkers))return OriginalBuildingUpdateBlocker::BuildingVirtual20;
@@ -2444,7 +2444,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
     // 235 reaches 428C40 through the same generic 0x7AB59C table as the types
     // below: +0xB8 is 0x413A00 (false), so the 428DE6 removal arm is skipped
     // and +0xA0 is 0x4E1C20 (ret). Lifecycle is a verified no-op.
-    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=65&&type!=66&&type!=67&&type!=69&&type!=71&&type!=122&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=231&&type!=235)
+    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=65&&type!=66&&type!=67&&type!=69&&type!=71&&type!=122&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=231&&type!=235)
         return OriginalBuildingUpdateBlocker::UnclosedPhase;
     ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
 }
@@ -3831,7 +3831,7 @@ inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 122:case 126:case 231:return -1;
     case 33:case 192:case 193:case 194:case 196:return 0;
     case 35:case 36:case 38:case 40:case 43:case 47:return 1;case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 69:case 71:return 2;
-    case 72:case 124:case 127:case 207:case 208:return 3;case 94:case 211:case 212:return 5;case 214:return 6;case 52:case 82:case 83:case 233:case 235:return 8;default:return std::nullopt;}
+    case 72:case 124:case 127:case 207:case 208:return 3;case 94:case 211:case 212:return 5;case 214:case 215:return 6;case 52:case 82:case 83:case 233:case 235:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){
     if(c.employmentCategoryOverrides)for(const auto& entry:*c.employmentCategoryOverrides)

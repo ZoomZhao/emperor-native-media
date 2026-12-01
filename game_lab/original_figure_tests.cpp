@@ -6282,6 +6282,11 @@ void authored(){
         need(originalFigureRoam(priest,6,0x80,context).state&&
             context.buildings->at(8).religion==std::array<uint8_t,4>{40,2,3,4},
             "ancestral shrine serves the first house religion byte");
+        context.buildings->at(9).type=215;context.buildings->at(9).shrineReligion=1;
+        context.buildings->at(8).religion=std::array<uint8_t,4>{1,2,3,4};
+        need(originalFigureRoam(priest,6,0x80,context).state&&
+            context.buildings->at(8).religion==std::array<uint8_t,4>{1,40,3,4},
+            "Daoist shrine serves the second house religion byte");
         {auto water=context;auto carrier=entertainer;carrier.type=28;
             water.buildings->at(9).type=0x48;water.buildings->at(9).houseModel=0;water.buildings->at(9).upgrade=0;
             water.buildings->at(8).waterService=std::array<uint8_t,2>{3,4};water.waterOverride=false;
