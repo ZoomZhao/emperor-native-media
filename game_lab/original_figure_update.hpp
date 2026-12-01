@@ -2977,12 +2977,13 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
            !part->second.canalConstruction->materialBalance||!part->second.canalPartWorker||
            !local.canalWorkDuration)return out;
         auto& state=*part->second.canalConstruction;const int duration=*local.canalWorkDuration;
-        if(duration<=0||(state.phase!=0&&state.phase!=3&&state.phase!=6)||state.phase!=local.canalWorkPhase||
+        const bool body=part->second.traderFaction==67||part->second.traderFaction==73;
+        if(duration<=0||(body?(state.phase<0||state.phase>2):(state.phase!=0&&state.phase!=3&&state.phase!=6))||state.phase!=local.canalWorkPhase||
            state.workTicks<0||state.workTicks>=duration||state.animationTick<0||state.animationTick>=duration||
            *part->second.canalPartWorker!=int32_t(f.slot))return out;
-        // 571C00 subtracts the +2C timber balance twice from the phase-zero
-        // requirement (25). The normal manager dispatch requires the full 25.
-        const bool supplied=state.phase==6||2*int64_t(*state.materialBalance)>=25;
+        // 571C00 subtracts the +2C timber balance twice from the descriptor
+        // requirement (25 on steps, 400 on the body). Dispatch requires it full.
+        const bool supplied=(!body&&state.phase==6)||2*int64_t(*state.materialBalance)>=(body?400:25);
         if(f.action==9){if(supplied)f.action=10;}
         // HYPOTHESIS(palace-body-work-animation): the aggregate model timer
         // advances here; the body animation's intermediate presentation is unbound.
