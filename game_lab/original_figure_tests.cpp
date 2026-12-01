@@ -73,6 +73,20 @@ void marketPickupOddRoomTest(){
      need(originalFigureMarketFoodPickup(buyer2,two)==OriginalMarketPickup::Completed&&buyer2.marketPickupAmounts[0]==100&&
           two.figures.at(1).subtype==1&&two.goods->warehouse[5]==0&&two.goods->warehouse[7]==100,
           "two 100-unit foods at room800 select grade one and the first food");}
+    {auto mixed=c;auto buyerMixed=buyer;mixed.buildings->at(32).marketStorage->at(0).amount=0;
+     mixed.buildings->at(31).storage=std::vector<OriginalStorageCompartment>{{5,400,400},{5,100,400},{7,100,400}};
+     mixed.goods->warehouse[5]=500;mixed.goods->warehouse[7]=100;mixed.marketClockReads=std::vector<uint32_t>{1,2,3,4,5};
+     mixed.freeSlots={1,2,3,4,5};mixed.figures[5]=OriginalFigure{};
+     need(originalFigureMarketFoodPickup(buyerMixed,mixed)==OriginalMarketPickup::Completed&&buyerMixed.marketPickupAmounts[0]==500&&
+          mixed.allocationCount==5&&mixed.figures.at(1).subtype==1&&mixed.goods->warehouse[5]==0&&mixed.goods->warehouse[7]==100,
+          "500 millet and 100 wheat at room800 select five grade-one millet loads");}
+    {auto single=c;auto buyerSingle=buyer;single.buildings->at(32).marketStorage->at(0).amount=0;
+     single.buildings->at(31).storage=std::vector<OriginalStorageCompartment>{{5,400,400},{5,100,400}};
+     single.goods->warehouse[5]=500;single.marketClockReads=std::vector<uint32_t>{1,2,3,4,5};
+     single.freeSlots={1,2,3,4,5};single.figures[5]=OriginalFigure{};
+     need(originalFigureMarketFoodPickup(buyerSingle,single)==OriginalMarketPickup::Completed&&buyerSingle.marketPickupAmounts[0]==500&&
+          single.allocationCount==5&&single.figures.at(1).subtype==1&&single.goods->warehouse[5]==0,
+          "single 500-unit food stock yields five grade-one loads");}
     {auto three=c;auto buyer3=buyer;three.buildings->at(32).marketStorage->at(0).amount=0;
      three.buildings->at(31).storage=std::vector<OriginalStorageCompartment>{{1,100,400},{5,100,400},{7,100,400}};
      three.goods->warehouse[1]=three.goods->warehouse[5]=three.goods->warehouse[7]=100;three.marketClockReads=std::vector<uint32_t>{1,2,3};

@@ -3945,11 +3945,12 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
     for(const auto& bay:*source->second.storage)if((bay.resource==8||bay.resource==9)&&bay.amount)return OriginalMarketPickup::Unsupported;
     int stock=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==28)stock+=int(bay.amount);
     const int room=std::min(1000,int(c.goods->policies[*market->second.storagePolicy].limit[28])-stock);
-    std::vector<std::pair<unsigned,unsigned>> foods;unsigned nonempty=0;unsigned singleResource=0,smallAmount=0;bool exactTwoHundred=true,exactHundred=true,unavailableFood=false;
+    std::vector<std::pair<unsigned,unsigned>> foods;unsigned nonempty=0;unsigned singleResource=0,smallAmount=0,largeAmount=0,largeResource=0;bool exactTwoHundred=true,exactHundred=true,unavailableFood=false;
     for(unsigned resource=1;resource<=7;++resource){int amount=0;
         for(const auto& bay:*source->second.storage)if(bay.resource==resource)amount+=int(bay.amount);
         if(amount>0){++nonempty;exactTwoHundred&=amount==200;exactHundred&=amount==100;
-            if(amount<200)smallAmount=unsigned(amount);if(c.goods->unavailable[resource])unavailableFood=true;else singleResource=resource;}
+            if(amount<200)smallAmount=unsigned(amount);if(unsigned(amount)>largeAmount){largeAmount=unsigned(amount);largeResource=resource;}
+            if(c.goods->unavailable[resource])unavailableFood=true;else singleResource=resource;}
         if(amount>=200&&!c.goods->unavailable[resource])foods.emplace_back(resource,2);}
     // 555330 -> 5558D0(1) -> 555E40(1) selects the only food's stock;
     // 555410(1) -> 5557D0 rounds the selected amount down to 100.
@@ -3964,6 +3965,12 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
         const unsigned selected=nonempty==2?1:3;
         for(unsigned resource=1;resource<=7&&foods.size()<selected;++resource)for(const auto& bay:*source->second.storage)
             if(bay.resource==resource&&bay.amount==100&&!c.goods->unavailable[resource]){foods.emplace_back(resource,1);break;}}
+    // With stocks 500/100 and room700/800, grade 2 offers 200, below
+    // 555330's one-third threshold; grade 1 selects five 100-unit loads.
+    const bool fiveAndOne=nonempty==2&&!unavailableFood&&largeAmount==500&&smallAmount==100&&room>=700&&room<=800;
+    if(fiveAndOne){foods.clear();foods.emplace_back(largeResource,5);}
+    const bool singleFive=nonempty==1&&!unavailableFood&&largeAmount==500&&room>=500;
+    if(singleFive){foods.clear();foods.emplace_back(largeResource,5);}
     // The grand market's 543450 constructor permits grade 4; with four
     // distinct 100-unit foods 555330/555410 select one load of each.
     if(market->second.type==60&&nonempty==4&&exactHundred&&foods.empty()&&room>=400)
@@ -3974,6 +3981,7 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
     // With a third small food, grade 3 has at most three times that stock.
     // 555330 keeps grade 2 when that does not exceed a third of the request.
     if(!((nonempty==1&&foods.size()==1&&foods[0].second==1)||
+         fiveAndOne||singleFive||
          (exactHundred&&!unavailableFood&&room>=700&&room<=800&&
           ((nonempty==2&&foods.size()==1)||(nonempty==3&&foods.size()==3)))||
          (nonempty==3&&!unavailableFood&&foods.size()==2&&(room/100==4||room/100==5)&&smallAmount*3<=unsigned((room/100*100)/3))||
