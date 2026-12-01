@@ -57,8 +57,11 @@ void marketPickupOddRoomTest(){
           extra.buildings->at(31).storage->at(2).amount==50&&extra.goods->warehouse[7]==50,
           "two selected foods retain grade two when a third is below the grade-three threshold");
      auto higher=c;auto higherBuyer=buyer;higher.buildings->at(31).storage->push_back({7,100,400});
-     need(originalFigureMarketFoodPickup(higherBuyer,higher)==OriginalMarketPickup::Unsupported,
-          "third food that can select grade three retains refusal");}
+     higher.goods->warehouse[7]=100;
+     need(originalFigureMarketFoodPickup(higherBuyer,higher)==OriginalMarketPickup::Completed&&
+          higherBuyer.marketPickupAmounts[0]==300&&higher.figures.at(3).subtype==3&&
+          higher.goods->warehouse[4]==300&&higher.goods->warehouse[5]==300&&higher.goods->warehouse[7]==0,
+          "third food above the grade-three threshold supplies an equal 100-unit share");}
     {auto single=c;auto oneBuyer=buyer;
      single.buildings->at(32).marketStorage->at(0).amount=0;
      single.buildings->at(31).storage=std::vector<OriginalStorageCompartment>{{5,100,400}};
@@ -112,6 +115,11 @@ void marketPickupOddRoomTest(){
      {auto toppings=four;auto untouched=fourBuyer;toppings.buildings->at(31).storage->push_back({8,100,400});
       need(originalFigureMarketFoodPickup(untouched,toppings)==OriginalMarketPickup::Unsupported,
            "unmodeled food-eight topping retains refusal");}
+     {auto surplus=four;auto abundantBuyer=fourBuyer;
+      surplus.buildings->at(31).storage->push_back({5,400,400});surplus.goods->warehouse[5]+=400;
+      need(originalFigureMarketFoodPickup(abundantBuyer,surplus)==OriginalMarketPickup::Completed&&
+           abundantBuyer.marketPickupAmounts[0]==400&&surplus.figures.at(4).subtype==4&&surplus.goods->warehouse[5]==400,
+           "a surplus of millet preserves the four basic food shares");}
      need(originalFigureMarketFoodPickup(fourBuyer,four)==OriginalMarketPickup::Completed&&
           fourBuyer.marketPickupAmounts[0]==400&&four.allocationCount==4&&four.figures.at(1).subtype==4&&
           four.goods->warehouse[1]==0&&four.goods->warehouse[2]==0&&four.goods->warehouse[5]==0&&four.goods->warehouse[7]==0,

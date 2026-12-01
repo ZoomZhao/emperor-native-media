@@ -3927,11 +3927,6 @@ inline std::optional<size_t> originalFigureSupplierCrop(const OriginalFigure& f,
     return size_t(0);
 }
 enum class OriginalMarketPickup {Unsupported,Completed,ClockMismatch};
-// HYPOTHESIS(stall-food-two-category-split): the observed grade-1 Market
-// requests four loads split evenly between its two eligible foods. 5464E0
-// returned two 200-unit entries for requests of 400 at zoom3 update347 and
-// 500 at update1163; trace other grades and imbalanced stocks before treating
-// this as the general 2E4 selector.
 inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,OriginalFigureUpdateContext& c){
     if(!c.buildings||!c.goods||!c.services||!c.services->allocationSerial||!c.speechCounters||!c.speechCounts||
         !c.stallParents.count(size_t(f.owner))||f.marketPickupCount||f.marketPickupAmounts[0]||f.threat!=0||
@@ -3941,55 +3936,40 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
         !((market->second.type==59&&market->second.marketFoodPolicy==3)||(market->second.type==60&&market->second.marketFoodPolicy==5))||
         market->second.marketFoodGrade!=1||!market->second.marketStorage||
         !source->second.storage||!market->second.storagePolicy||*market->second.storagePolicy>=c.goods->policies.size())return OriginalMarketPickup::Unsupported;
-    // 5558D0/555410 can add foods 8 and 9 to a grade. Their distribution
-    // is outside the equal-basic-food cases admitted below.
-    for(const auto& bay:*source->second.storage)if((bay.resource==8||bay.resource==9)&&bay.amount)return OriginalMarketPickup::Unsupported;
-    int stock=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==28)stock+=int(bay.amount);
-    const int room=std::min(1000,int(c.goods->policies[*market->second.storagePolicy].limit[28])-stock);
-    std::vector<std::pair<unsigned,unsigned>> foods;unsigned nonempty=0;unsigned singleResource=0,smallAmount=0,largeAmount=0,largeResource=0;bool exactTwoHundred=true,exactHundred=true,unavailableFood=false;
-    for(unsigned resource=1;resource<=7;++resource){int amount=0;
-        for(const auto& bay:*source->second.storage)if(bay.resource==resource)amount+=int(bay.amount);
-        if(amount>0){++nonempty;exactTwoHundred&=amount==200;exactHundred&=amount==100;
-            if(amount<200)smallAmount=unsigned(amount);if(unsigned(amount)>largeAmount){largeAmount=unsigned(amount);largeResource=resource;}
-            if(c.goods->unavailable[resource])unavailableFood=true;else singleResource=resource;}
-        if(amount>=200&&!c.goods->unavailable[resource])foods.emplace_back(resource,2);}
-    // 555330 -> 5558D0(1) -> 555E40(1) selects the only food's stock;
-    // 555410(1) -> 5557D0 rounds the selected amount down to 100.
-    // Admit only the observed 100-unit, single-food case here.
-    if(nonempty==1&&singleResource&&foods.empty()&&room>=100){int amount=0;
-        for(const auto& bay:*source->second.storage)if(bay.resource==singleResource)amount+=int(bay.amount);
-        if(amount==100)foods.emplace_back(singleResource,1);}
-    // For a 700/800-unit request, 555330 keeps grade 1 for two 100-unit
-    // foods, but selects grade 3 for three: grade 2's 200 does not exceed
-    // one third of the request while grade 3's 300 does.
-    if(nonempty>=2&&nonempty<=3&&exactHundred&&!unavailableFood&&foods.empty()&&room>=700&&room<=800){
-        const unsigned selected=nonempty==2?1:3;
-        for(unsigned resource=1;resource<=7&&foods.size()<selected;++resource)for(const auto& bay:*source->second.storage)
-            if(bay.resource==resource&&bay.amount==100&&!c.goods->unavailable[resource]){foods.emplace_back(resource,1);break;}}
-    // With stocks 500/100 and room700/800, grade 2 offers 200, below
-    // 555330's one-third threshold; grade 1 selects five 100-unit loads.
-    const bool fiveAndOne=nonempty==2&&!unavailableFood&&largeAmount==500&&smallAmount==100&&room>=700&&room<=800;
-    if(fiveAndOne){foods.clear();foods.emplace_back(largeResource,5);}
-    const bool singleFive=nonempty==1&&!unavailableFood&&largeAmount==500&&room>=500;
-    if(singleFive){foods.clear();foods.emplace_back(largeResource,5);}
-    // The grand market's 543450 constructor permits grade 4; with four
-    // distinct 100-unit foods 555330/555410 select one load of each.
-    if(market->second.type==60&&nonempty==4&&exactHundred&&foods.empty()&&room>=400)
-        for(unsigned resource=1;resource<=7;++resource)for(const auto& bay:*source->second.storage)
-            if(bay.resource==resource&&bay.amount==100&&!c.goods->unavailable[resource])foods.emplace_back(resource,1);
-    // With no other basic foods, 555330 selects grade 2 or 3 when its
-    // equal 200-unit shares fit the requested room; 5557D0 enumerates them.
-    // With a third small food, grade 3 has at most three times that stock.
-    // 555330 keeps grade 2 when that does not exceed a third of the request.
-    if(!((nonempty==1&&foods.size()==1&&foods[0].second==1)||
-         fiveAndOne||singleFive||
-         (exactHundred&&!unavailableFood&&room>=700&&room<=800&&
-          ((nonempty==2&&foods.size()==1)||(nonempty==3&&foods.size()==3)))||
-         (nonempty==3&&!unavailableFood&&foods.size()==2&&(room/100==4||room/100==5)&&smallAmount*3<=unsigned((room/100*100)/3))||
-         ((nonempty==2||nonempty==3)&&foods.size()==nonempty&&room>=int(nonempty*200)&&
-          (exactTwoHundred||(nonempty==2&&room<600)))||
-         (market->second.type==60&&nonempty==4&&exactHundred&&foods.size()==4&&room>=400)))return OriginalMarketPickup::Unsupported;
-    const unsigned selectedGrade=unsigned(foods.size());
+    // Without either seasoning, 5558D0 uses the basic-food totals from
+    // 555E40. Grade five always requires at least one seasoning.
+    std::array<unsigned,8> amounts{};
+    for(const auto& bay:*source->second.storage){
+        if(bay.resource==0||bay.resource>9||!bay.amount)continue;
+        if(bay.resource>=8||c.goods->unavailable[bay.resource])return OriginalMarketPickup::Unsupported;
+        if(bay.amount>10000-amounts[bay.resource])return OriginalMarketPickup::Unsupported;
+        amounts[bay.resource]+=bay.amount;
+    }
+    int64_t room=c.goods->policies[*market->second.storagePolicy].limit[28];
+    for(const auto& bay:*market->second.marketStorage)if(bay.resource==28)room-=bay.amount;
+    if(room<100)return OriginalMarketPickup::Unsupported;
+    const unsigned request=unsigned(std::min<int64_t>(1000,room))/100*100; // 546590
+    auto ranked=amounts;
+    std::sort(ranked.begin(),ranked.end(),std::greater<unsigned>());
+    unsigned selectedGrade=0,selectedAmount=0;
+    const unsigned maximum=std::min<unsigned>(4,*market->second.marketFoodPolicy);
+    for(unsigned grade=1;grade<=maximum;++grade){
+        // 555E40 offers the smallest of the richest distinct foods times
+        // their count. 555330 replaces the first feasible grade only if a
+        // higher grade offers strictly more than one third of the request.
+        const unsigned offered=ranked[grade-1]*grade;
+        if(offered>=100&&(!selectedGrade||offered>request/3)){
+            selectedGrade=grade;
+            selectedAmount=std::min({offered,request,600u});
+        }
+    }
+    if(!selectedGrade)return OriginalMarketPickup::Unsupported;
+    const unsigned loads=selectedAmount/selectedGrade/100;
+    if(!loads)return OriginalMarketPickup::Unsupported;
+    // 5557D0 fills equal shares in resource order after rounding down.
+    std::vector<std::pair<unsigned,unsigned>> foods;
+    for(unsigned resource=1;resource<amounts.size()&&foods.size()<selectedGrade;++resource)
+        if(amounts[resource]>=loads*100)foods.emplace_back(resource,loads);
     const auto count=c.speechCounts->at(260);if(!count||count>INT32_MAX)return OriginalMarketPickup::Unsupported;
     size_t leader=f.slot;
     unsigned pickedAmount=0;

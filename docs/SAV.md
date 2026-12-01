@@ -1858,7 +1858,7 @@ The MAP scenario supplies region, food override and road endpoints. `52C9C0` res
 - `station-import-unique-warehouse`: N=338 has one eligible warehouse; trace routing with multiple candidates.
 - `station-cargo-permission-denied`: 443BA0/443C00 rejects unbound cargo; verify permissions and allocations.
 - `trader-station-offers-goods`: 5DB640 finds a trade in the modeled case; verify other eligibility states.
-- `stall-food-two-category-split`: N=347 takes two loads each; trace other grades and imbalanced stocks.
+- N=347 takes two loads each. Without seasonings, 555E40 and 5558D0 value a grade by its equal basic-food shares; 555330 selects the grade and 5557D0 assigns whole loads in resource order. The branches that add resources 8 or 9 still require a trace.
 - `stall-food-pickup-empty`: unbound selections find no food; trace those selections.
 - `stall-companion-credit`: 100 units return to same-quality bay; trace 4D2AF9/Market+260 with mixed grades.
 - Other assumptions: [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).
