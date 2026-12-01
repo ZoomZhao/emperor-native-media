@@ -175,7 +175,8 @@ inline std::string originalAppWorldIssue(const OriginalAppWorld& a){
  if(a.campaign&&(a.campaign->currentMission>=10||!originalWorldRelative(a.campaign->relativePath)||a.campaign->relativePath.rfind("Campaigns/",0)||std::filesystem::path(a.campaign->relativePath).extension()!=".pak"))return "world_app_campaign_identity";
  if(a.victoryProceeded&&(!a.campaign||!s.city.goalCompletionObserved))return "world_app_victory_unobserved";
  if(a.loadHypotheses&&s.policy.experimental)return "world_app_policy";
- const auto pending=[](const OriginalFigureUpdateContext& f){return f.harvestProductionDelta||f.quarryExtractions||f.treeExtractions||f.palaceTimberRequests||f.palaceTimberBalances||f.palaceTimberReady;};
+ const auto pending=[](const OriginalFigureUpdateContext& f){return f.harvestProductionDelta||f.quarryExtractions||f.treeExtractions||f.palaceTimberRequests||f.palaceTimberBalances||f.palaceTimberReady||
+     f.palaceStageTwoDuration||f.palaceLaborerLimit||f.palaceJobsPerWorkerLimit;};
  if(pending(s.city.figures)||(s.continuation.initialFigures&&pending(*s.continuation.initialFigures)))return "world_app_uncommitted_pass";
  if(s.continuation.initialFigures){
     original_world_codec_detail::Writer initial,active;initial.v2=active.v2=true;

@@ -2814,6 +2814,7 @@ inline void originalCombinedCommitPalaceLaborers(OriginalCombinedState& city,Ori
     if(f.canalWaitingParts)city.palaceWork->stageOneJobs=*f.canalWaitingParts;
     if(f.canalTravelJobs)city.palaceWork->stageOneTravel=*f.canalTravelJobs;
     if(f.canalActiveJobs)city.palaceWork->stageOneActive=*f.canalActiveJobs;
+    f.palaceStageTwoDuration.reset();f.palaceLaborerLimit.reset();f.palaceJobsPerWorkerLimit.reset();
     f.canalWaitingParts.reset();f.canalAssignedJobs.reset();f.canalTravelJobs.reset();f.canalActiveJobs.reset();
 }
 inline bool originalCombinedPreparePalaceTimber(OriginalCombinedState& city){
