@@ -1071,7 +1071,8 @@ inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
     if((anyAutoDone&&(!allAutoDone||!timberDone))||(rows.front().stage>=1&&(!timberDone||!allAutoDone)))return false;
     if(rows.front().stage==5&&rows[89].phase==9999){
         const size_t body=rows.front().slot+67;
-        if(!work.timberQueue.empty()||work.timberOrders.size()>1||!work.carpenterTravel.empty()||!work.carpenterActive.empty()||
+        if(!work.timberQueue.empty()||work.timberOrders.size()>1||work.carpenterTravel.size()>1||work.carpenterActive.size()>1||
+           (!work.carpenterTravel.empty()&&!work.carpenterActive.empty())||
            (work.stageFourJobs&&!work.stageFourJobs->empty())||(work.stageOneJobs&&!work.stageOneJobs->empty())||
            !work.stageOneTravel.empty()||!work.stageOneActive.empty()||rows.at(67).phase!=0||work.timberBalances.size()>1)return false;
         for(size_t n=0;n<64;++n)if(rows[n].phase!=7)return false;
@@ -1081,6 +1082,10 @@ inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
         if(!work.timberBalances.empty()&&(balance==work.timberBalances.end()||balance->second<=0||balance->second>400))return false;
         if(work.timberJobs&&!work.timberJobs->empty()&&
            (*work.timberJobs!=std::vector<size_t>{body}||balance==work.timberBalances.end()||balance->second!=400))return false;
+        for(const auto& [worker,part]:work.carpenterTravel)if(!worker||worker>=2000||part!=body||
+            !work.timberJobs||*work.timberJobs!=std::vector<size_t>{body})return false;
+        for(const auto& [worker,part]:work.carpenterActive)if(!worker||worker>=2000||part!=body||
+            (work.timberJobs&&!work.timberJobs->empty())||balance==work.timberBalances.end()||balance->second!=400)return false;
         return true;
     }
     if(rows.front().stage==4){
@@ -2826,9 +2831,10 @@ inline bool originalCombinedPreparePalaceCarpenters(OriginalCombinedState& city)
        (*city.buildingContext->statistics->religionBonusEnabled&&!city.buildingContext->statistics->religionBonus))return false;
     const auto& stats=*city.buildingContext->statistics;
     const int stage=city.buildingContext->monumentRegistry->front().stage;
-    const bool stageTwo=stage==2,stageFour=stage==4;
+    const bool stageTwo=stage==2,stageFour=stage==4,stageFive=stage==5;
     if(stageFour&&!work.stageFourJobs)return false;
-    city.figures.canalWorkDuration=(stageFour?*work.stageSixDurations:stageTwo?*work.stageThreeDurations:*work.foundationDurations).at(
+    if(stageFive)city.figures.canalWorkDuration.reset(); // Work animation is not bound yet.
+    else city.figures.canalWorkDuration=(stageFour?*work.stageSixDurations:stageTwo?*work.stageThreeDurations:*work.foundationDurations).at(
         *stats.religionBonusEnabled&&*stats.religionBonus==3);
     auto& f=city.figures;f.canalWaitingParts=stageFour?*work.stageFourJobs:*work.timberJobs;f.canalTravelJobs=work.carpenterTravel;
     f.canalActiveJobs=work.carpenterActive;auto& assigned=f.canalAssignedJobs.emplace();
@@ -2840,6 +2846,12 @@ inline bool originalCombinedPreparePalaceCarpenters(OriginalCombinedState& city)
             link->second.canalConstruction->phase=stageFour?6:stageTwo?3:0;link->second.canalPartWorker=0;}
         link->second.canalConstruction->materialBalance=stageFour?0:balance->second;
     }
+    if(stageFive){const size_t part=city.buildingContext->monumentRegistry->front().slot+67;
+        const auto balance=work.timberBalances.find(part);const auto link=f.buildings->find(part);
+        if(balance==work.timberBalances.end()||balance->second!=400||link==f.buildings->end()||link->second.type!=82)return false;
+        if(!link->second.canalConstruction)link->second.canalConstruction.emplace();
+        link->second.canalConstruction->phase=0;link->second.canalConstruction->materialBalance=400;
+        if(!link->second.canalPartWorker)link->second.canalPartWorker=0;}
     f.canalJobRoads.clear();
     for(const auto& [worker,part]:work.carpenterActive){
         const auto road=originalCombinedCanalJobRoad(city,*city.buildingContext->monumentRegistry,part);
@@ -3166,13 +3178,14 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
         if(monuments->size()!=153||monuments->at(89).phase!=9999||!originalPalaceFoundationBound(*city.palaceWork,*monuments))return "palace_stage_five_unbound";
         auto& work=*city.palaceWork;const auto& stats=city.buildingContext->statistics;
         if(!stats||!stats->religionBonusEnabled||(*stats->religionBonusEnabled&&!stats->religionBonus))return "palace_profile_inputs";
-        if((work.timberJobs&&!work.timberJobs->empty())||!work.carpenterTravel.empty()||!work.carpenterActive.empty())
-            return "palace_stage_five_carpenter_unbound";
         inputs.updateRecord0x56C880=[&](const void*,uint32_t){
             originalPostFigureRecordProfile0x56A910(work.profile);
             if(*stats->religionBonusEnabled&&*stats->religionBonus==3)originalPostFigureRecordProfile0x56A940(work.profile);
         };
-        inputs.stepRecord0x56D170=[&](const void*,uint32_t){materialBlocker=originalPalaceStageFiveTimber(city,*monuments);return false;};
+        inputs.stepRecord0x56D170=[&](const void*,uint32_t){
+            materialBlocker=originalCombinedPalaceCarpenterDispatch(city,*monuments);
+            if(materialBlocker.empty())materialBlocker=originalPalaceStageFiveTimber(city,*monuments);
+            return materialBlocker.empty()&&work.timberJobs&&!work.timberJobs->empty();};
     }else if(activeMonumentPass&&city.palaceWork&&monuments&&originalPalaceFoundationBound(*city.palaceWork,*monuments)){
         auto& work=*city.palaceWork;
         const auto& stats=city.buildingContext->statistics;

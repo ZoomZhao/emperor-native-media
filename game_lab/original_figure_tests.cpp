@@ -1066,6 +1066,7 @@ void palaceFoundationWaitTest(){
                "cold recovery refuses the same stage-five entry frame");
           auto entry=std::make_unique<OriginalCombinedState>(*stage5);auto& ec=*entry->buildingContext;auto& ef=entry->figures;
           ef.activeSide=40;ef.cropBase=((228-40)/2)*229;ef.elevation.assign(51984,0);ef.terrain.assign(51984,0x10000008);
+          ec.activeSide=*ef.activeSide;ec.cropBase=*ef.cropBase;
           ef.buildingOwners.assign(51984,2);ef.movementMasks.assign(51984,0x20);ef.passability->cells.assign(51984,0x20);
           entry->rebuiltMovementTerrain=ef.terrain;ec.terrain=ef.terrain;ec.terrainOwners=ef.buildingOwners;
           ec.movement=ef.passability;ec.irrigation.emplace();ec.irrigation->image.assign(51984,0);
@@ -1144,9 +1145,45 @@ void palaceFoundationWaitTest(){
           need(originalPalaceCartUnload(arrival->figures,arrivalCart)&&arrivalCart.amount==0&&arrival->figures.palaceTimberBalances->at(body)==400,
                "body delivery credits all 400 timber");
           arrival->figures.figures.at(bodyCart)=arrivalCart;originalCombinedCommitPalaceTimber(*arrival,arrival->figures);
+          auto& bodyGuild=arrival->buildings.at(190).state.inputs;bodyGuild.supplierStatus=0;bodyGuild.primaryFigure=0;
+          arrival->figures.buildings->at(190).canalCampWorkers=0;arrival->figures.buildings->at(190).primaryFigure=0;
           arrival->process.wildlifeCounter=arrival->process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(*arrival,rolloverOrder)=="palace_stage_five_carpenter_unbound",
-               "delivered timber reaches the explicit carpenter boundary");}
+          need(originalCombinedAfterFigures(*arrival,rolloverOrder).empty()&&arrival->palaceWork->carpenterTravel.size()==1,
+               "delivered body timber dispatches a staffed carpenter");
+          const auto bodyWorker=arrival->palaceWork->carpenterTravel.begin()->first;
+          stageOneSnapshot.world.city=*arrival;stageOneSnapshot.world.continuation.initialFigures=arrival->figures;
+          const auto workerIds=OriginalKernelIdentities::loaded(arrival->figures.figures,error);need(bool(workerIds),"body worker identities");
+          stageOneSnapshot.world.ledger=workerIds->persistent();
+          const auto workerBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!workerBytes)throw std::runtime_error(error);
+          auto workerWorld=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*workerBytes,error));
+          if(!*workerWorld)throw std::runtime_error(error);auto bodyWorking=std::make_unique<OriginalCombinedState>((*workerWorld)->world.city);
+          need(originalCombinedPreparePalaceCarpenters(*bodyWorking)&&!bodyWorking->figures.canalWorkDuration,
+               "cold recovery binds body travel without guessing its work duration");
+          // Earlier synthetic jobs used another crop base; isolate this
+          // worker's cell chain in the new authored 40x40 map.
+          bodyWorking->figures.cellHeads.assign(51984,0);
+          auto& isolatedWorker=bodyWorking->figures.figures.at(bodyWorker);isolatedWorker.next=0;
+          bodyWorking->figures.cellHeads.at(originalFigureDrawCell(isolatedWorker))=uint16_t(bodyWorker);
+          bool bodyClaimed=false;for(int tick=0;tick<300&&!bodyClaimed;++tick){auto& context=bodyWorking->figures;
+              const auto update=originalPalaceCarpenterFirstUpdate(context.figures.at(bodyWorker),archives,&context,0x40);
+              if(!update.state){const auto& w=context.figures.at(bodyWorker);
+                  throw std::runtime_error("body carpenter tick "+std::to_string(tick)+" action "+std::to_string(w.action)+
+                      " status "+std::to_string(int(update.status))+" x "+std::to_string(w.x)+" y "+std::to_string(w.y)+
+                      " cell "+std::to_string(w.cell)+" base "+std::to_string(*context.cropBase)+
+                      " draw "+std::to_string(originalFigureDrawCell(w))+" head "+std::to_string(context.cellHeads.at(originalFigureDrawCell(w))));}
+              context.figures.at(bodyWorker)=*update.state;
+              if(update.services)context.services=update.services;if(update.buildings)context.buildings=update.buildings;
+              if(update.cellHeads)context.cellHeads=*update.cellHeads;if(update.canalWaitingParts)context.canalWaitingParts=update.canalWaitingParts;
+              if(update.canalAssignedJobs)context.canalAssignedJobs=update.canalAssignedJobs;
+              if(update.canalTravelJobs)context.canalTravelJobs=update.canalTravelJobs;if(update.canalActiveJobs)context.canalActiveJobs=update.canalActiveJobs;
+              for(const auto& write:update.linkedWrites)context.figures.at(write.first)=write.second;
+              bodyClaimed=update.state->action==9;}
+          need(bodyClaimed&&bodyWorking->figures.buildings->at(body).canalPartWorker==int32_t(bodyWorker),
+               "body carpenter reaches and claims its supplied part");
+          originalCombinedCommitPalaceCarpenters(*bodyWorking,bodyWorking->figures);
+          need(originalCombinedPreparePalaceCarpenters(*bodyWorking)&&
+               !originalPalaceCarpenterFirstUpdate(bodyWorking->figures.figures.at(bodyWorker),archives,&bodyWorking->figures,0x40).state,
+               "body work waits at the explicit animation boundary");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
