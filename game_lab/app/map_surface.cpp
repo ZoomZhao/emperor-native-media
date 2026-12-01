@@ -1262,6 +1262,18 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         c.poolRoadSelected->emplace(slot,adjacent->selected);c.poolHookRoadAccess->emplace(slot,*adjacent);
         if(type==54){if(!c.storageRoadStatus)return false;c.storageRoadStatus->emplace(slot,adjacent->selected?1:0);}
         candidate->buildings.slotTypes[slot]=type;candidate->buildings.footprints.push_back(f);
+        if(hempFarm||hempField){
+            // Match the SAV loader's complete crop-registry check after adding
+            // or replacing a slot, including all represented crop types.
+            bool complete=true;
+            for(size_t n=1;n<candidate->buildings.slotTypes.size();++n){
+                const auto cropType=candidate->buildings.slotTypes[n];
+                if(cropType>=194&&cropType<=199&&!city.figures.buildings->count(n))complete=false;
+            }
+            for(auto& entry:*city.figures.buildings)
+                if(entry.second.type==192||entry.second.type==193)entry.second.cropSearchComplete=complete;
+            c.buildingLinks=city.figures.buildings;
+        }
         ++candidate->buildings.liveTypeCounts[type];++candidate->buildings.liveSizedRecords;
         OriginalBuildingPlacement placed{f,binding,x,y,*components};
         candidate->seed.placed.push_back(placed);scene.placed.push_back(placed);
