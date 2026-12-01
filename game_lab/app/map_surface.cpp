@@ -988,6 +988,7 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
     }catch(const std::exception&){return false;}
 }
 bool AppMapSurface::placePrivateGarden(uint16_t x,uint16_t y){return placePlayerBuilding(122,x,y);}
+bool AppMapSurface::placeHerbalist(uint16_t x,uint16_t y){return placePlayerBuilding(207,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
 bool AppMapSurface::placeHouse(uint16_t x,uint16_t y){return placePlayerBuilding(2,x,y);}
 bool AppMapSurface::placeEliteHouse(uint16_t x,uint16_t y){return placePlayerBuilding(11,x,y);}
@@ -995,7 +996,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
     try {
         const bool house=type==2||type==11;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=52&&type!=54&&type!=122&&type!=124&&type!=233&&type!=235)return false;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=52&&type!=54&&type!=122&&type!=124&&type!=207&&type!=233&&type!=235)return false;
         const unsigned side=type==122?5:(type==233||type==11)?4:(type==40||type==54)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1089,6 +1090,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         if(house)f.imageInputs->savedView=0;
         // HYPOTHESIS(player-garden-initial-state): generic Industrial defaults
         // are used for a freshly placed type 122; compare an original placement.
+        // HYPOTHESIS(player-herbalist-initial-state): 51C0B0 uses the common
+        // service constructor. Compare a player-built type 207 before its first update.
         if(type==124)f.wellImageInputs=OriginalWellImageInputs{0,0};
         if(type==54)f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(8,{0,0,400});
         // HYPOTHESIS(player-building-animation-zero): the created footprint's

@@ -138,6 +138,7 @@ public:
     bool placeFoodStall(uint16_t x,uint16_t y);
     bool placeLinenStall(uint16_t x,uint16_t y);
     bool placePrivateGarden(uint16_t x,uint16_t y);
+    bool placeHerbalist(uint16_t x,uint16_t y);
     bool placeWarehouse(uint16_t x,uint16_t y);
     bool placeMarket(uint16_t x,uint16_t y);
     std::optional<int32_t> adjustCityWages(int direction);
