@@ -1116,7 +1116,7 @@ bool AppMapSurface::placePalace(uint16_t x,uint16_t y){
         const auto plan=readMonumentSubs(root_,"Mon_Palace_Subs.txt");
         if(!plan)return false;
         const auto parts=originalPlayerPalaceParts(*plan);
-        if(!parts)return false;
+        if(!parts||!originalPlayerPalaceFoundationPlan(*plan))return false;
         auto candidate=Playback::clone(*playback_);
         auto scene=*savedBuildings_;auto& city=candidate->chainCombined;
         if(!city.buildingContext||!city.figures.buildings||!city.rebuiltMovementTerrain||!city.activeGoals||
@@ -1149,6 +1149,7 @@ bool AppMapSurface::placePalace(uint16_t x,uint16_t y){
         if(!distance||!ranks)return false;
         OriginalBuildingRoadInputs roads;roads.cropBase=uint32_t(base);roads.terrain=*c.terrain;roads.owners=*c.terrainOwners;
         roads.distance=*distance;roads.networks=c.roadNetworks;roads.rankedNetworks=*ranks;roads.ownerTypes=c.irrigation->ownerTypes;
+        auto& palace=city.palaceWork.emplace();
         auto& ground=c.resourceGrowth->surface;
         for(size_t n=0;n<parts->size();++n){
             const auto& part=parts->at(n);const size_t slot=first+n;
@@ -1182,6 +1183,8 @@ bool AppMapSurface::placePalace(uint16_t x,uint16_t y){
             city.postFigureRegistry.at(slot)={82,int16_t(n),3};
             c.irrigation->ownerTypes.at(slot)=82;candidate->buildings.slotTypes.at(slot)=82;
             if(!part.foundation)continue;
+            if(part.requiresTimber)palace.timberParts.push_back(slot);
+            else palace.automaticParts.push_back(slot);
             // 5738C5 returns flag one. 570AD3 selects the four entrances on the east and
             // west edges. 564198..56425C stamps its image and building owner.
             const bool entry=(part.x==8||part.x== -7)&&(part.y==0||part.y==1);

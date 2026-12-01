@@ -230,6 +230,11 @@ struct OriginalCanalWork {
     std::optional<std::vector<uint8_t>> roadParts;
     unsigned redraws=0;
 };
+struct OriginalPalaceWork {
+    std::vector<size_t> timberParts,automaticParts;
+    std::vector<size_t> timberQueue;
+    OriginalPostFigureRecordScalars profile;
+};
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
     std::map<size_t,OriginalCombinedBuilding> buildings;
@@ -244,6 +249,7 @@ struct OriginalCombinedState {
     std::optional<OriginalBuildingScenarioMessages> scenarioMessages;
     std::optional<std::vector<OriginalScenarioGoal>> activeGoals;
     bool goalCompletionObserved=false;
+    std::optional<OriginalPalaceWork> palaceWork;
     uint32_t phase=0;
 };
 // HYPOTHESIS(gift-emissary-ui-manager): replay the observed type-26 cash
@@ -917,6 +923,24 @@ inline OriginalBuildingUpdateBlocker originalCombinedRemoveVacantFarmHouse(Origi
 // HYPOTHESIS(canal-goal-tracked-progress): the figure service and monument
 // registry describe the same admitted construction state at a goal check.
 // The queue scan has stricter timing requirements than this read-only check.
+inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
+    const std::vector<OriginalBuildingMonumentRecord>& rows){
+    if(rows.size()!=153||!rows.front().slot||rows.front().slot>4000-153||
+       work.timberParts.empty()||work.timberParts.size()+work.automaticParts.size()!=128)return false;
+    size_t timber=0,automatic=0;
+    for(size_t i=0;i<rows.size();++i){
+        const auto& part=rows[i];
+        if(part.type!=82||part.slot!=rows.front().slot+i||part.identity!=part.slot||
+           part.part!=int(i)||part.phase!=0||part.stage!=0||(part.state!=1&&part.state!=3))return false;
+        if(i>=64&&i<=88)continue;
+        if(timber<work.timberParts.size()&&work.timberParts[timber]==part.slot)++timber;
+        else if(automatic<work.automaticParts.size()&&work.automaticParts[automatic]==part.slot)++automatic;
+        else return false;
+    }
+    if(timber!=work.timberParts.size()||automatic!=work.automaticParts.size())return false;
+    return work.timberQueue.empty()||(work.timberQueue.size()==timber&&
+        std::is_permutation(work.timberQueue.begin(),work.timberQueue.end(),work.timberParts.begin()));
+}
 inline std::optional<uint32_t> originalCombinedTrackedCanal(const OriginalCombinedState& city){
     if(!city.canalWork || !city.buildingContext || !city.buildingContext->monumentRegistry ||
        !city.buildingContext->monumentDefinitions || !city.figures.buildings)return std::nullopt;
@@ -1025,9 +1049,11 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
     case 45:result=originalBuildingMonumentStep(c);break;
     case 47:c.phase47Counters.fill(0);++c.counterCalls;break;
     case 50:{const bool rollover=c.monthPart&&*c.monthPart==15;
-        const auto trackedCanalMain=rollover?originalCombinedTrackedCanal(city):std::nullopt;
+        auto trackedMonument=rollover?originalCombinedTrackedCanal(city):std::nullopt;
+        if(rollover&&city.palaceWork&&c.monumentRegistry&&originalPalaceFoundationBound(*city.palaceWork,*c.monumentRegistry))
+            trackedMonument=uint32_t(c.monumentRegistry->front().slot);
         result=originalBuildingCycleTailWithAnnualStep(c,city.annualOffers,city.scenarioMessages?&*city.scenarioMessages:nullptr,
-            city.process.annualDemandResponseMode,city.activeGoals?&*city.activeGoals:nullptr,&city.goalCompletionObserved,trackedCanalMain);
+            city.process.annualDemandResponseMode,city.activeGoals?&*city.activeGoals:nullptr,&city.goalCompletionObserved,trackedMonument);
         if(result==OriginalBuildingUpdateBlocker::None&&rollover)originalCombinedRebuildKilnReservations(c);break;}
     default:break;
     }
@@ -2371,6 +2397,31 @@ inline bool originalCombinedCanalAutomatic(OriginalCombinedState& city){
         if(c.irrigation){c.irrigation->image[at]=cell.image;c.irrigation->subTile[at]=cell.sub;}}
     f.routeTerrainClasses.reset();work.redraws+=unsigned(rows.size());city=std::move(candidate);return true;
 }
+// Installed palace, stage zero. Each unsupplied edge or entrance stays in
+// +30 with a 25-unit timber request (574360, constant 7B8F58). The center
+// jobs stay in +80. 56D371 cannot run them while material is outstanding.
+inline std::string originalPalaceWaitForTimber(const OriginalFigureUpdateContext& figures,OriginalPalaceWork& work){
+    if(!figures.buildings||work.timberParts.empty())return "palace_foundation_inputs";
+    // 56E600 gathers matching requests up to 400, then 5D3730 searches for
+    // that entire load. On a miss 56E90A appends the group at the tail.
+    // HYPOTHESIS(palace-timber-source): bay totals bound the +264 stock
+    // query for timber. A funded source still requires the road selection.
+    constexpr size_t perPart=25,cart=400;
+    const size_t count=std::min(work.timberParts.size(),cart/perPart);
+    for(const auto& [slot,b]:*figures.buildings){
+        if((b.type!=54&&b.type!=56&&b.type!=58)||b.alive!=1)continue;
+        if(!b.storage)return "palace_warehouse_inputs";
+        uint64_t timber=0;
+        for(const auto& bay:*b.storage){
+            if(bay.amount>bay.capacity)return "palace_warehouse_inputs";
+            if(bay.resource==10)timber+=bay.amount;
+        }
+        if(timber>=count*perPart)return "palace_timber_delivery";
+    }
+    if(work.timberQueue.empty())work.timberQueue=work.timberParts;
+    std::rotate(work.timberQueue.begin(),work.timberQueue.begin()+count,work.timberQueue.end());
+    return {};
+}
 inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std::vector<uint32_t>& order){
     auto& p=city.process;p.randomHistory=city.figures.services->randomHistory;
     order.push_back(0x564b50);
@@ -2434,6 +2485,19 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
             automaticPending=true;
         };
         inputs.stepRecord0x56D170=[](const void*,uint32_t){return false;};
+    }else if(activeMonumentPass&&city.palaceWork&&monuments&&originalPalaceFoundationBound(*city.palaceWork,*monuments)){
+        auto& work=*city.palaceWork;
+        const auto& stats=city.buildingContext->statistics;
+        if(!stats||!stats->religionBonusEnabled||(*stats->religionBonusEnabled&&!stats->religionBonus))
+            return "palace_profile_inputs";
+        inputs.updateRecord0x56C880=[&work,&stats](const void*,uint32_t){
+            originalPostFigureRecordProfile0x56A910(work.profile);
+            if(*stats->religionBonusEnabled&&*stats->religionBonus==3)originalPostFigureRecordProfile0x56A940(work.profile);
+        };
+        inputs.stepRecord0x56D170=[&](const void*,uint32_t){
+            materialBlocker=originalPalaceWaitForTimber(city.figures,*city.palaceWork);
+            return materialBlocker.empty();
+        };
     }else if(completedMaterial){
         inputs.updateRecord0x56C880=[&](const void*,uint32_t slot){
             if(slot!=monuments->front().slot){dispatchFailed=true;return;}

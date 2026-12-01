@@ -5,7 +5,7 @@
 namespace game_lab {
 // 56B270 reads relative coordinates and a descriptor per part. In view zero
 // 570180/568D94 applies the offsets directly to the player's chosen center.
-struct OriginalPalacePart { int x=0,y=0; uint8_t size=0; bool foundation=false; };
+struct OriginalPalacePart { int x=0,y=0; uint8_t size=0; bool foundation=false,requiresTimber=false; };
 inline std::optional<std::vector<OriginalPalacePart>> originalPlayerPalaceParts(const std::string& text){
     const auto kinds=originalMonumentPartKinds(text);
     if(!kinds||kinds->size()!=153)return std::nullopt;
@@ -24,10 +24,33 @@ inline std::optional<std::vector<OriginalPalacePart>> originalPlayerPalaceParts(
         // 5640EC omits parts 64..88 while the root stage is below five.
         const bool visible=parts.size()<64||parts.size()>88;
         if(visible&&(kind!=1||!foundation.emplace(x,y).second))return std::nullopt;
-        parts.push_back({x,y,uint8_t(size),visible});pos=close+1;
+        std::string descriptor,elevation,position;
+        int entrance;
+        if(!std::getline(row,descriptor,',')||!std::getline(row,elevation,',')||
+           !std::getline(row,position,',')||!(row>>entrance>>comma)||comma!=',')return std::nullopt;
+        std::istringstream facing(position);std::string name,extra;
+        if(!(facing>>name)||(facing>>extra))return std::nullopt;
+        // 5742B0/574360: center steps with no entrance request neither a
+        // carpenter nor timber. The other phase-zero steps request both.
+        parts.push_back({x,y,uint8_t(size),visible,visible&&(name!="CENTER"||entrance!=0)});pos=close+1;
     }
     if(foundation.size()!=128)return std::nullopt;
     return parts;
+}
+// 56C95C visits each independent phase interval in file order.
+inline bool originalPlayerPalaceFoundationPlan(const std::string& text){
+    std::vector<std::array<int,7>> stage;
+    size_t pos=0;
+    while((pos=text.find('<',pos))!=std::string::npos){
+        const auto end=text.find('>',++pos);
+        if(end==std::string::npos||end-pos>256)return false;
+        std::istringstream line(text.substr(pos,end-pos));std::array<int,7> fields;
+        for(auto& value:fields){char comma;if(!(line>>value>>comma)||comma!=',')return false;}
+        char extra;if(line>>extra)return false;
+        if(fields[0]==0)stage.push_back(fields);
+        pos=end+1;
+    }
+    return stage==std::vector<std::array<int,7>>{{0,0,0,0,63,0,1},{0,0,0,89,152,0,1}};
 }
 // 428AC0 stores the registry slot at +B4 and the allocation serial's low
 // word at +1A. The two counters can differ after slot reuse.

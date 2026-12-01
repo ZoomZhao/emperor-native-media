@@ -9,7 +9,7 @@
 
 Full-source playback passes **30/30 recorded checkpoints**. Default runs have passed **22–23/30** at N=2000, 4000, 6000, 8000 and 9792. Across all 30 recorded checkpoints, the additional diagnostics also match every one of the 484 diplomatic values and all 150 decoded event records per checkpoint. At N=9792 all six compared diplomatic fields agree across all six saves. Earlier regression outcomes remain 89/89 recorded and 80/89 default. The Release and UBSan N=9792 progress gates each pass 6/6.
 
-**Large palace.** The Qin second map has 124 road-adjacent locations for the initial 16 × 8 site. Under `palace-fresh-common`, compare the 153 freshly allocated records, their links, the four entrance images and the other 124 foundation tiles with a player placement in the original.
+**Large palace.** The Qin second map has 124 road-adjacent locations for the initial 16 × 8 site. The stage-zero model requests 25 timber each on 44 steps and defers the other 84 until pending deliveries clear. Under `palace-timber-source`, compare the 16-request rotation at a failed warehouse search and the first funded delivery in the original. Under `palace-fresh-common`, compare the 153 freshly allocated records, their links, the four entrance images and the other 124 foundation tiles with a player placement in the original.
 
 **Elite housing.** In the resumed Shang second city, two player-built elite houses received their first households and reached type 13. By N=10097 each had five residents at type 12. Under `player-elite-house-initial-state`, the new four-tile-wide lot starts at model 8. Compare its service bytes, capacity and first walker counter with an original player placement.
 

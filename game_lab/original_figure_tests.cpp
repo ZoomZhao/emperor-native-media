@@ -99,6 +99,29 @@ std::unique_ptr<OriginalCombinedState> canalMaterialCity(int savedStage,const st
     }
     return state;
 }
+void palaceFoundationWaitTest(){
+    OriginalPalaceWork work;
+    std::vector<OriginalBuildingMonumentRecord> rows;
+    for(size_t i=0;i<153;++i){
+        rows.push_back({i+2,82,3,int16_t(i),uint32_t(i+2),0,0,0,false});
+        if(i<44)work.timberParts.push_back(i+2);
+        else if(i<64||i>88)work.automaticParts.push_back(i+2);
+    }
+    need(originalPalaceFoundationBound(work,rows),"opening palace plan covers each foundation once");
+    OriginalFigureUpdateContext figures;figures.buildings.emplace();
+    auto& warehouse=(*figures.buildings)[180];warehouse.type=54;warehouse.alive=1;
+    warehouse.storage=std::vector<OriginalStorageCompartment>{{10,399,400}};
+    need(originalPalaceWaitForTimber(figures,work).empty()&&work.timberQueue.size()==44&&
+         work.timberQueue.front()==18&&work.timberQueue.back()==17,"short warehouse requeues the first 400 timber in order");
+    need(originalPalaceWaitForTimber(figures,work).empty()&&work.timberQueue.size()==44&&
+         work.timberQueue.front()==34,"next search starts after the previous group without duplicating requests");
+    const auto before=work.timberQueue;
+    warehouse.storage->front().amount=400;
+    need(originalPalaceWaitForTimber(figures,work)=="palace_timber_delivery"&&work.timberQueue==before&&
+         warehouse.storage->front().amount==400,"available stock reaches delivery before changing the queue or warehouse");
+    work.timberQueue.back()=work.timberQueue.front();
+    need(!originalPalaceFoundationBound(work,rows),"duplicate saved timber request rejected");
+}
 void canalMaterialRequestTest(){
     // 5799B0: plan phases 0/1 ask for subtype102 and no material; the phase-two
     // row asks for resource20 and 400.0 minus the saved integer balance.
@@ -575,7 +598,7 @@ void canalMaterialMasonOrderTest(){
          "a second due scan neither duplicates the mason nor orders the live cart again");
 }
 void combinedAuthored(){
-    marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();canalMasonDispatchTest();
+    marketPickupOddRoomTest();marketGoodsPickupTest();palaceFoundationWaitTest();canalMaterialRequestTest();canalMasonDispatchTest();
     canalMaterialWarehouseTest();canalMaterialDispatchTest();canalMaterialOrderedCartTest();canalMaterialBoundaryTest();
     canalMaterialProjectRoadTest();canalMaterialMasonOrderTest();
     {OriginalCombinedState city;city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);

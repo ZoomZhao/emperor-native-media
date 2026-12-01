@@ -26,7 +26,7 @@ UNCOVERED = {
     'OriginalFigureBuildingLink::CropDelivery': 'progress monthly harvestYield',
     'OriginalBuildingFormation': 'animalCenter',
     'OriginalBuildingUpdateContext::DisasterServices': 'fireNotices fireNoticeCooldown destroyedSlotUnreservedHypothesis',
-    'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork quarryRedraws',
+    'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork quarryRedraws palaceWork',
     'OriginalFigureBuildingLink': (
         'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction canalCampWorkers quarryCartCount nextBuilding'),
     'OriginalFigureStoragePolicy': 'tradeCursor',
@@ -202,7 +202,7 @@ def main():
                 if [int(n) for n, _ in fields] != list(range(1, len(fields) + 1)) or int(m[3]) != len(fields):
                     mismatches['v2:' + m[2]] = dict(error='field ids or count')
                 v2[(m[1], m[2])] = [f for _, f in fields]
-        if not re.search(r'case 3:.*if\(v.v2\)worldExtra\(v,s.city\);', implementation):
+        if not re.search(r'case 3:.*?if\(v.v2\).*?worldExtra\(v,s.city\);.*?break;', implementation, re.S):
             mismatches['v2-city-section'] = 'combined extras are absent'
         for name, excluded in uncovered.items():
             actual = records.get(name, {}).get('fields') or []

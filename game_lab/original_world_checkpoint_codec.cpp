@@ -81,7 +81,17 @@ struct Reader {
 };
 template<class V>void section(V& v,unsigned id,OriginalWorldSnapshot& s,OriginalAppWorld* app=nullptr){switch(id){
  case 1:v.record(1);v.field(1,s.source);break;case 2:v.record(1);v.field(1,s.policy);break;
- case 3:v.record(2);v.field(1,s.city.phase);v.field(2,s.city.process);if(v.v2)worldExtra(v,s.city);break;
+ case 3:{
+    v.record(2);v.field(1,s.city.phase);v.field(2,s.city.process);
+    if(v.v2){
+        // Existing v2 cities have four extras. Preserve their canonical bytes.
+        bool extended=bool(s.city.palaceWork);
+        if constexpr(std::is_same_v<V,Reader>){extended=v.raw(2)!=4;v.pos-=2;}
+        if(extended)worldExtra(v,s.city);
+        else {v.record(4);v.field(1,s.city.canalWork);v.field(2,s.city.quarryRedraws);
+              v.field(3,s.city.activeGoals);v.field(4,s.city.goalCompletionObserved);}
+    }
+    break;}
  case 4:v.record(2);v.field(1,s.city.figures.figures);v.field(2,s.marketBases);break;
  case 5:{Remainder remainder{s.city.figures};worldFields(v,remainder);if(v.v2)worldExtra(v,s.city.figures);break;}
  case 6:v.record(1);v.field(1,s.city.buildings);break;case 7:v.record(1);v.field(1,s.city.buildingContext);break;
@@ -148,6 +158,9 @@ inline std::string originalAppWorldIssue(const OriginalAppWorld& a){
     original_world_codec_detail::Writer actual,expected;actual.value(s.source);expected.value(entry.assets);
     if(actual.bytes!=expected.bytes)return "world_campaign_asset_binding";
  }
+ if(s.city.palaceWork&&(!s.city.buildingContext||!s.city.buildingContext->monumentRegistry||
+    !originalPalaceFoundationBound(*s.city.palaceWork,*s.city.buildingContext->monumentRegistry)))
+    return "world_palace_foundation";
  if(a.construction){
     const auto& c=*a.construction;
     if(!s.continuation.chained||!c.seed.accepted||!c.seed.surface.valid()||c.seed.placed.size()>3999||
