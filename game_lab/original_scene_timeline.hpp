@@ -540,7 +540,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
         // 51CE50 tower/smelter wrapper it returns the road result; 426DF0
         // itself does not promote its alive byte.
         const bool loadWarehouse=f.type==54 && b.state.inputs.alive==3;
-        const bool loadRoad=loadMonument || loadWarehouse || ((f.type==36 || f.type==40 || f.type==124) && b.state.inputs.alive==3);
+        const bool loadRoad=loadMonument || loadWarehouse || ((f.type==36 || f.type==38 || f.type==40 || f.type==124) && b.state.inputs.alive==3);
         if(loadRoad&&!roads)return false;
         c.buildings->emplace(e.first,f);
         if(b.state.production)c.productionInputs->emplace(e.first,*b.state.production);
@@ -1304,7 +1304,7 @@ inline bool originalCanalWaitingBuildingType(uint16_t type){
     // guild 233 and skips any other type without reading its fields, and
     // 562F70 rejects 235 (index 159 of the 193-byte table is one). A guild is
     // therefore inert for the canal manager and does not change its wait state.
-    return type==36 || type==40 || type==54 || type==83 || type==94 || type==124 || type==161 ||
+    return type==36 || type==38 || type==40 || type==54 || type==83 || type==94 || type==124 || type==161 ||
            type==233 || type==235 || originalBuildingIsHouse(type);
 }
 inline std::optional<size_t> originalCombinedCanalRoot(const OriginalCombinedState& city,size_t slot){
@@ -1882,7 +1882,7 @@ inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
         if(inputs.alive!=1 && inputs.alive!=3)continue;
         // 562F70 rejects stoneworks, ironworks, warehouses, inspectors and ruins; 56D56A skips non-camp
         // types before capacity reads. Require live slot identity as well.
-        if(b.state.building.type==36 || b.state.building.type==40 || b.state.building.type==54 || b.state.building.type==124 || b.state.building.type==161){
+        if(b.state.building.type==36 || b.state.building.type==38 || b.state.building.type==40 || b.state.building.type==54 || b.state.building.type==124 || b.state.building.type==161){
             if(inputs.identity!=id || id>=city.postFigureRegistry.size() ||
                city.postFigureRegistry[id].type0x14!=b.state.building.type || city.postFigureRegistry[id].live0x04!=inputs.alive)return false;
             continue;

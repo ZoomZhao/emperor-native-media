@@ -458,7 +458,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
                 int32_t(detail::u32(data.data()+tail+56)),
                 originalCanalRemainingResetFieldsZero(data.data()+tail),detail::u32(data.data()+tail+32)};
         }
-        if((type==0xd3||type==0xd6||type==0x21||type==0x24||type==0x28)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
+        if((type==0xd3||type==0xd6||type==0x21||type==0x24||type==0x26||type==0x28)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
             link.delegatedCount=data[tail+92];
         if(type==0x24&&link.delegatedCount)link.quarryCartCount=data[tail+93];
         for(const auto& footprint:buildings.footprints)if(footprint.slot==b.first&&footprint.imageInputs&&footprint.imageInputs->compartments)

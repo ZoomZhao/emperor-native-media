@@ -537,7 +537,7 @@ void authored(){
         ironContext.figures->at(10).type=42;ironContext.figures->at(10).action=8;ironContext.figureCellHeads->at(road)=10;
         need(!originalBuildingIronSourceReachable(ironContext,5,5),
              "a miner occupying the deposit approach prevents this source from being claimed");}
-    for(uint16_t type:{uint16_t(33),uint16_t(35),uint16_t(36),uint16_t(43)}){
+    for(uint16_t type:{uint16_t(33),uint16_t(35),uint16_t(36),uint16_t(38),uint16_t(43)}){
         auto industrial=field();industrial.building.type=type;industrial.inputs.industry.reset();industrial.production.emplace();
         auto& ip=*industrial.production;ip.operational=1;ip.workers=8;ip.enabled=1;
         auto heap_pc=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::ProductionPasses)); auto& pc=*heap_pc;pc.unavailable=0;pc.requiredWorkers=8;pc.festivalProductionBoost=false;
@@ -933,6 +933,16 @@ void authored(){
     const auto resourceTick=originalBuildingStateAfterUpdates(resourceState,orderedResource,1);
     need(resourceTick.state&&resourceTick.context->resourceGrowth->calls==2&&resourceTick.context->phase==21,"phase20 invokes terrain growth after production through additive public API");
     resource.terrain->at(owned)=0;need(originalBuildingResourceGrowthStep(resource)==OriginalBuildingUpdateBlocker::None&&growth.randomCalls==4&&growth.changed==0&&growth.matureTrees==std::vector<uint32_t>{uint32_t(tree)}&&growth.matureReeds==std::vector<uint32_t>{uint32_t(reed)},"mature resources collect ordered candidates without RNG or image writes");
+    {auto timber=std::make_unique<OriginalBuildingUpdateContext>(resource);auto& t=*timber;
+        auto mill=field();mill.building.type=38;mill.inputs.alive=1;mill.inputs.workers=8;mill.inputs.roadX=0;mill.inputs.roadY=1;
+        t.buildings->emplace(7,mill.building);t.buildingInputs->emplace(7,mill.inputs);
+        t.movement.emplace();t.movement->fullMovementMasks=true;t.movement->cells.assign(51984,0);
+        need(originalBuildingResourceGrowthStep(t)==OriginalBuildingUpdateBlocker::None&&t.resourceGrowth->flags[0]==1,
+             "staffed lumber mill sees a mature tree on its road cell");
+        t.buildingInputs->at(7).roadX=2;
+        need(originalBuildingResourceGrowthStep(t)==OriginalBuildingUpdateBlocker::None&&t.resourceGrowth->flags[0]==0,
+             "disconnected mature trees do not set the timber availability flag");
+    }
     auto heap_hook=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& hook=*heap_hook;hook.phase=31;auto ordinary=house;ordinary.building.type=5;
     auto houseHook=originalBuildingStateAfterUpdates(ordinary,hook,1);need(houseHook.state&&houseHook.virtual20Calls==1,"ordinary house hook exits518D90 before road or wall-clock inputs");
     auto well=field();well.building.type=72;well.inputs.industry.reset();well.inputs.operational=100;well.inputs.workers=8;well.inputs.spawnCounter=1;
@@ -1112,6 +1122,23 @@ void authored(){
     harvesting.buildings->at(7)=allocatingHunter.building;harvesting.buildingInputs->at(7)=allocatingHunter.inputs;
     created=originalBuildingStateAfterUpdates(allocatingHunter,harvesting,1);
     need(created.state&&created.state->inputs.hookIndustry->at(0x5c-4)==3&&created.context->allocatedFigures==std::vector<size_t>({19,18,17})&&created.context->figures->at(17).type==40&&created.context->figures->at(17).action==12&&created.context->figures->at(17).counter>=20&&created.context->figures->at(17).counter<=51,"Hunter staffing100 creates three hunters below executable400 capacity with independent engine delays");
+    {auto timber=std::make_unique<OriginalBuildingUpdateContext>(harvesting);auto& t=*timber;
+        auto mill=field();mill.building.type=38;mill.inputs.alive=1;mill.inputs.operational=100;mill.inputs.enabled=1;mill.inputs.workers=8;
+        mill.inputs.output=10;mill.inputs.spawnCounter=2;mill.inputs.hookIndustry.emplace();mill.production.emplace();
+        t.employmentModel=OriginalBuildingEmployment{{38,8}};t.unavailableResources=std::array<int16_t,36>{};t.industryCarts=true;
+        t.activeSide=20;t.cropBase=104*229;t.terrain=std::vector<uint32_t>(51984);t.movement.emplace();t.movement->fullMovementMasks=true;t.movement->cells.assign(51984,0);
+        t.resourceGrowth.emplace();t.resourceGrowth->flags[0]=1;t.figureCellHeads=std::vector<uint16_t>(51984);
+        auto& road=t.poolHookRoadAccess->at(7);road.x=6;road.y=4;const size_t cell=*t.cropBase+4*228+6;t.terrain->at(cell)=1;
+        t.freeFigureSlots={19,18,17};
+        need(originalBuildingHookStep(mill,t)==OriginalBuildingUpdateBlocker::None&&mill.inputs.hookIndustry->at(0x5c-4)==3&&
+             t.figures->at(19).type==41&&t.figures->at(19).action==6&&mill.inputs.spawnCounter==0,
+             "a staffed mill dispatches three woodcutters to a reachable tree");
+        mill.inputs.spawnCounter=2;mill.production->secondaryStock=100;t.freeFigureSlots={16};
+        need(originalBuildingHookStep(mill,t)==OriginalBuildingUpdateBlocker::None&&mill.production->secondaryStock==0&&
+             mill.inputs.primaryFigure==16&&t.figures->at(16).type==19&&t.figures->at(16).subtype==10&&
+             t.figures->at(16).amount==100&&t.dispatchedProduction[10]==100,
+             "one hundred timber dispatches a linked cart and records output");
+    }
     {auto smeltContext=std::make_unique<OriginalBuildingUpdateContext>(harvesting);auto& smelt=*smeltContext;
         smelt.employmentModel=OriginalBuildingEmployment{{40,8}};smelt.industryCarts=true;smelt.freeFigureSlots={19};
         auto iron=field();iron.building.type=40;iron.inputs.alive=1;iron.inputs.operational=100;iron.inputs.workers=8;

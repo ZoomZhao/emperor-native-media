@@ -417,7 +417,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
             if(c.ownerTypes&&owner<4000){const auto type=c.ownerTypes->at(owner);
                 //Individually cited+D0=426D80;415700 walls and7E reject.
                 if(type==126||type==231||type==89||type==90||type==91||type==104||type==105||type==106||type==232)continue;
-                switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 36:case 40:case 43:case 53:case 54:case 58:
+                switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 36:case 38:case 40:case 43:case 53:case 54:case 58:
                 case 62:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
                 // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
                 // 426DBB with the relative offset unchanged.
@@ -468,7 +468,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                     const auto distance=[&](uint32_t at){const int a=int(cell)-int(c.cropBase),b=int(at)-int(c.cropBase);
                         return std::abs(a%228-b%228)+std::abs(a/228-b/228);};
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
-            }else switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 36:case 40:case 43:case 53:case 54:case 58:
+            }else switch(type){case 2:case 3:case 5:case 7:case 33:case 35:case 36:case 38:case 40:case 43:case 53:case 54:case 58:
             case 62:case 66:case 67:case 72:case 124:case 126:case 127:case 192:case 193:case 194:case 196:
             case 94:case 207:case 211:case 214:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
@@ -900,10 +900,21 @@ inline std::optional<std::vector<std::pair<uint32_t,uint32_t>>> originalBuilding
         if(width<0||width>228||uint64_t(crop)+228*y+inset+uint64_t(width)>51984)return std::nullopt;
         out.emplace_back(crop+228*y+inset,uint32_t(width));}return out;
 }
+// 5AE970: search the movement flood from the caller's cell for any candidate.
+inline std::optional<bool> originalBuildingResourceReachable(const OriginalBuildingUpdateContext& c,int x,int y,const std::vector<uint32_t>& candidates){
+    if(!c.movement||!c.movement->fullMovementMasks||c.movement->cells.size()!=51984||!c.cropBase||!c.activeSide||x<0||y<0||x>=int(*c.activeSide)||y>=int(*c.activeSide))return std::nullopt;
+    if(candidates.empty())return false;
+    std::vector<uint8_t> target(51984),seen(51984);for(auto cell:candidates){if(cell>=51984)return std::nullopt;target[cell]=1;}
+    const size_t start=*c.cropBase+size_t(y)*228+size_t(x);if(start>=51984)return std::nullopt;
+    std::vector<size_t> queue{start};seen[start]=1;
+    for(size_t n=0;n<queue.size();++n){const auto cell=queue[n];if(target[cell])return true;
+        for(int d:{-228,1,228,-1}){const int64_t next=int64_t(cell)+d;if(next<0||next>=51984)continue;
+            if(!seen[size_t(next)]&&(c.movement->cells[size_t(next)]&0xb1d)){seen[size_t(next)]=1;queue.push_back(size_t(next));}}}
+    return false;
+}
 //4BC440 consumes one ENGINE random draw for every immature resource,
 //including masked/owned cells whose image helper subsequently returns early.
-//No CRT seed or wall clock is involved. Positive woodcutter routing5AE970
-//is refused until its complete caller-owned registry service is ported.
+//No CRT seed or wall clock is involved.
 inline OriginalBuildingUpdateBlocker originalBuildingResourceGrowthStep(OriginalBuildingUpdateContext& c){
     if(!c.resourceGrowth||!c.terrain||!c.activeSide||!c.cropBase||!c.figureServices||!c.buildings||!c.buildingInputs)
         return OriginalBuildingUpdateBlocker::MissingContext;
@@ -913,9 +924,6 @@ inline OriginalBuildingUpdateBlocker originalBuildingResourceGrowthStep(Original
         return OriginalBuildingUpdateBlocker::InvalidState;
     if(c.figureServices->randomHistory&&c.figureServices->randomHistory->cursor>=100)return OriginalBuildingUpdateBlocker::InvalidState;
     const auto rows=originalBuildingResourceRows(*c.activeSide,*c.cropBase);if(!rows)return OriginalBuildingUpdateBlocker::InvalidState;
-    for(const auto& b:*c.buildings)if(b.second.type==38){const auto i=c.buildingInputs->find(b.first);
-        if(i==c.buildingInputs->end())return OriginalBuildingUpdateBlocker::InvalidState;
-        if((i->second.alive==1||i->second.alive==3)&&i->second.workers)return OriginalBuildingUpdateBlocker::UnclosedPhase;}
     s.terrain=*c.terrain;g.flags.fill(0);g.matureTrees.clear();g.matureReeds.clear();g.changed=g.imageWrites=0;
     for(const auto& row:*rows)for(uint32_t n=0;n<row.second;++n){const size_t cell=row.first+n;const uint32_t flags=s.terrain[cell];
         const unsigned kind=(flags&1)?0:(flags&0x40000)?1:(flags&0x80)?2:3;if(kind==3)continue;
@@ -946,6 +954,12 @@ inline OriginalBuildingUpdateBlocker originalBuildingResourceGrowthStep(Original
             variant=unsigned(ring)*9+s.randomByte[cell]%9;}
         const auto base=g.imageBases.find(code);if(base==g.imageBases.end())return OriginalBuildingUpdateBlocker::MissingContext;
         s.image[cell]=base->second+variant;++g.imageWrites;
+    }
+    if(!g.matureTrees.empty())for(const auto& b:*c.buildings)if(b.second.type==38){
+        const auto i=c.buildingInputs->find(b.first);if(i==c.buildingInputs->end())return OriginalBuildingUpdateBlocker::InvalidState;
+        if((i->second.alive!=1&&i->second.alive!=3)||!i->second.workers)continue;
+        const auto reachable=originalBuildingResourceReachable(c,i->second.roadX,i->second.roadY,g.matureTrees);
+        if(!reachable)return OriginalBuildingUpdateBlocker::MissingContext;if(*reachable){g.flags[0]=1;break;}
     }
     if(c.irrigation)c.irrigation->image=s.image;
     ++g.calls;return OriginalBuildingUpdateBlocker::None;
@@ -989,7 +1003,7 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     const bool animal=type==76; //84E798 metadata selects speech group -1.
     const bool additional=c.additionalWalkers&&*c.additionalWalkers;
     const int speech=(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==30?263:additional&&type==34?276:
-        (type==10||type==82||type==26||type==40||type==42||(type==24&&c.stallSuppliers&&*c.stallSuppliers)||(type==19&&c.industryCarts&&*c.industryCarts)||
+        (type==10||type==82||type==26||type==40||type==41||type==42||(type==24&&c.stallSuppliers&&*c.stallSuppliers)||(type==19&&c.industryCarts&&*c.industryCarts)||
          (type==21&&c.stationNetworkMode&&!*c.stationNetworkMode)||(additional&&(type==35||type==36)))?254:-1;
     if(!fireEffect&&!animal&&(speech<0||!c.figureSpeechCounters||!c.figureSpeechCounts))return std::nullopt;
     const uint32_t divisor=(fireEffect||animal)?1:c.figureSpeechCounts->at(unsigned(speech));if(!divisor||divisor>INT32_MAX)return std::nullopt;
@@ -1439,6 +1453,47 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             i.direction=uint8_t((i.direction+4)&7);f.previousDirection=i.direction;
             if(!originalBuildingBeginServiceRoam(f,i,c))return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         }
+        return OriginalBuildingUpdateBlocker::None;
+    }
+    if(type==38){ // 5F3260: lumber mill dispatch and outbound stock.
+        if(i.operational<=0)i.roadFailure=2;
+        if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
+        if(!c.poolRoadSelected->at(s.building.slot)||!i.enabled)return OriginalBuildingUpdateBlocker::None;
+        if(!c.unavailableResources||i.output>=36||!c.employmentModel||!c.employmentModel->count(type))return OriginalBuildingUpdateBlocker::MissingContext;
+        if(c.unavailableResources->at(i.output))return OriginalBuildingUpdateBlocker::None;
+        const int required=i.laborDisabled?0:c.employmentModel->at(type),percent=required>0?int(i.workers)*100/required:0;
+        if(percent<1)return OriginalBuildingUpdateBlocker::None;
+        int wanted=percent>=100?3:percent>=50?2:1;
+        if(++i.spawnCounter<=2)return OriginalBuildingUpdateBlocker::None;
+        if(!s.production||!i.hookIndustry||!c.figures||!c.resourceGrowth)return OriginalBuildingUpdateBlocker::MissingContext;
+        auto& stock=s.production->secondaryStock;auto& active=i.hookIndustry->at(0x5c-4);
+        const auto present=originalBuildingHookFigure(i.primaryFigure,19,s.building.slot,c);if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
+        if(!*present&&stock>=100){
+            if(!c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
+            const auto& road=c.poolHookRoadAccess->at(s.building.slot);const auto slot=originalBuildingAllocateService(c,19,i.faction,road.x,road.y,4);
+            if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
+            if(*slot){auto& f=c.figures->at(*slot);f.action=6;f.subtype=i.output;f.owner=int16_t(s.building.slot);f.counter=30;f.amount=100;i.primaryFigure=int16_t(*slot);
+                stock=originalBuildingSignedWord(uint16_t(int(stock)-100));i.output=10;
+                if(f.subtype==10||f.subtype==18||f.subtype==20)f.action=17;
+                else if(f.subtype==11||(f.subtype>=14&&f.subtype<=17)||f.subtype==21||f.subtype==23||(f.subtype>=25&&f.subtype<=27))f.action=21;
+                c.dispatchedProduction[10]=originalBuildingAdd32(c.dispatchedProduction[10],100);}
+        }
+        // 7C06FC+E0 -> 4F1520 returns the 400-unit hold capacity.
+        wanted=std::min(wanted,(400-int(stock))/25);
+        if(active>5){active=0;for(const auto& f:*c.figures)if(f.alive==1&&f.type==41&&f.owner==int(s.building.slot))++active;}
+        if(int(active)>=wanted||!c.resourceGrowth->flags[0])return OriginalBuildingUpdateBlocker::None;
+        i.spawnCounter=0;
+        if(!c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot)||!c.terrain||!c.figureCellHeads||!c.activeSide||!c.cropBase)return OriginalBuildingUpdateBlocker::MissingContext;
+        const auto& road=c.poolHookRoadAccess->at(s.building.slot);const auto rows=originalBuildingResourceRows(*c.activeSide,*c.cropBase);if(!rows)return OriginalBuildingUpdateBlocker::InvalidState;
+        std::vector<uint32_t> candidates;
+        for(const auto& row:*rows)for(uint32_t n=0;n<row.second;++n){const size_t cell=row.first+n;if((c.terrain->at(cell)&0x80001)!=1)continue;
+            size_t slot=c.figureCellHeads->at(cell);std::set<size_t> seen;bool occupied=false;
+            while(slot){if(slot>=c.figures->size()||!seen.insert(slot).second)return OriginalBuildingUpdateBlocker::InvalidState;const auto& f=c.figures->at(slot);if(f.type==41){occupied=true;break;}slot=f.next;}
+            if(!occupied)candidates.push_back(uint32_t(cell));}
+        const auto reachable=originalBuildingResourceReachable(c,road.x,road.y,candidates);if(!reachable)return OriginalBuildingUpdateBlocker::MissingContext;
+        if(!*reachable){c.resourceGrowth->flags[0]=0;return OriginalBuildingUpdateBlocker::None;}
+        while(int(active)<wanted){const auto slot=originalBuildingAllocateService(c,41,i.faction,road.x,road.y,0);if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;if(!*slot)break;
+            auto& f=c.figures->at(*slot);f.action=6;f.owner=int16_t(s.building.slot);f.counter=int16_t(originalFigureRandomNext(*c.figureServices)&31);++active;}
         return OriginalBuildingUpdateBlocker::None;
     }
     if(type==36||type==40){ // 5574E0: shared road and employment gates precede virtual +2B4.
@@ -2374,7 +2429,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
     // 235 reaches 428C40 through the same generic 0x7AB59C table as the types
     // below: +0xB8 is 0x413A00 (false), so the 428DE6 removal arm is skipped
     // and +0xA0 is 0x4E1C20 (ret). Lifecycle is a verified no-op.
-    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=40&&type!=43&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=66&&type!=67&&type!=71&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=211&&type!=214&&type!=231&&type!=235)
+    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=53&&type!=54&&type!=58&&type!=59&&type!=62&&type!=66&&type!=67&&type!=71&&type!=126&&type!=192&&type!=193&&type!=194&&type!=196&&type!=207&&type!=211&&type!=214&&type!=231&&type!=235)
         return OriginalBuildingUpdateBlocker::UnclosedPhase;
     ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
 }
@@ -4118,6 +4173,7 @@ inline bool originalBuildingSynchronizePool(OriginalBuildingUpdateContext& c){
             if(i.cropWorkers)b.suppliers=i.cropWorkers->at(1);
             if(c.buildings){const auto source=c.buildings->find(e.first);if(source==c.buildings->end())return false;
                 b.type=source->second.type;b.x=int16_t(source->second.x);b.y=int16_t(source->second.y);
+                if(b.type==38)b.outputResource=i.output;
                 if(source->second.imageInputs)b.cell=source->second.imageInputs->gridIndex;}
             b.suppress=i.suppression;b.storageLaborDisabled=i.laborDisabled;b.category=i.employmentCategory;
             if(i.house){b.laborDisabled=i.house->at(55);b.religion=std::array<uint8_t,4>{i.house->at(9),i.house->at(10),i.house->at(11),i.house->at(12)};
