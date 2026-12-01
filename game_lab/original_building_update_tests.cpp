@@ -608,6 +608,10 @@ void authored(){
     access=originalBuildingRoadAccess(rf,road);
     need(access&&access->selected&&access->x==20&&access->y==19,
          "masons guild D0 leaves the neighbouring road probe unchanged");
+    road.ownerTypes->at(7)=122;road.terrain[4352]=0x88;
+    access=originalBuildingRoadAccess(rf,road);
+    need(access&&access->selected&&access->x==22&&access->y==20,
+         "private garden beside a ruin preserves the perimeter scan and nearest reachable cell");
     road.terrain[4352]=0;
     road.ownerTypes->at(7)=161;need(!originalBuildingRoadAccess(rf,road),"strict road probe refuses an unbound saved ruin");
     road.savedRuinRoadIdentity=true;need(bool(originalBuildingRoadAccess(rf,road)),"normal road probe admits the labelled saved ruin hypothesis");

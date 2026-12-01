@@ -424,7 +424,9 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
                 // 426DBB with the relative offset unchanged.
                 // Type 235 uses 7AB59C+D0=426D80, the ordinary unchanged probe.
-                case 82:case 83:case 94:case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 233:case 235:resolved=true;break;default:break;}}
+                // A ruin beside a private garden queries 7AA5C0+D0. For
+                // type 122, 426D80 returns zero and leaves the offset intact.
+                case 82:case 83:case 94:case 122:case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 233:case 235:resolved=true;break;default:break;}}
             // HYPOTHESIS(saved-ruin-road-identity): use the same unchanged
             // neighbor probe already used for newly created ruins.
             if(c.savedRuinRoadIdentity&&c.ownerTypes&&owner<4000&&c.ownerTypes->at(owner)==161)resolved=true;
