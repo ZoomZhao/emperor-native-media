@@ -194,6 +194,7 @@ private:
     struct Playback;
     bool publishBuiltScene(std::unique_ptr<Playback>,OriginalBuildingScene);
     bool bindCampaignFigureArchives(Playback&);
+    bool loadPalaceArchive();
     bool loadGroundArchives();
     bool loadGeneralArchive();
     bool finishPlaybackPreparation(std::unique_ptr<Playback>);

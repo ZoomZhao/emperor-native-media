@@ -24,7 +24,7 @@ inline std::array<bool,29> originalPlayerEventResources(const OriginalBuildingSc
 }
 // 56B270 reads relative coordinates and a descriptor per part. In view zero
 // 570180/568D94 applies the offsets directly to the player's chosen center.
-struct OriginalPalacePart { int x=0,y=0; uint8_t size=0; bool foundation=false,requiresTimber=false; };
+struct OriginalPalacePart { int x=0,y=0; uint8_t size=0; bool foundation=false,requiresTimber=false; uint8_t position=8; };
 inline std::optional<std::vector<OriginalPalacePart>> originalPlayerPalaceParts(const std::string& text){
     const auto kinds=originalMonumentPartKinds(text);
     if(!kinds||kinds->size()!=153)return std::nullopt;
@@ -51,7 +51,10 @@ inline std::optional<std::vector<OriginalPalacePart>> originalPlayerPalaceParts(
         if(!(facing>>name)||(facing>>extra))return std::nullopt;
         // 5742B0/574360: center steps with no entrance request neither a
         // carpenter nor timber. The other phase-zero steps request both.
-        parts.push_back({x,y,uint8_t(size),visible,visible&&(name!="CENTER"||entrance!=0)});pos=close+1;
+        static constexpr std::array<const char*,9> positions{{"NORTH","NE","EAST","SE","SOUTH","SW","WEST","NW","CENTER"}};
+        const auto positionIt=std::find_if(positions.begin(),positions.end(),[&](const char* p){return name==p;});
+        if(positionIt==positions.end())return std::nullopt;
+        parts.push_back({x,y,uint8_t(size),visible,visible&&(name!="CENTER"||entrance!=0),uint8_t(positionIt-positions.begin())});pos=close+1;
     }
     if(foundation.size()!=128)return std::nullopt;
     return parts;

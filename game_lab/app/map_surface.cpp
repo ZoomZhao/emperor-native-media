@@ -29,11 +29,21 @@ std::optional<std::string> readMonumentSubs(const ResourceRoot& root,const std::
     return std::string(bytes.begin(),bytes.end());
 }
 bool bindPalaceFoundationDurations(const ResourceRoot& root,OriginalCombinedState& city){
-    if(!city.palaceWork||city.palaceWork->foundationDurations)return true;
-    const auto text=readMonumentSubs(root,"SB_TEMPLE_STEPS.txt");if(!text)return false;
-    city.palaceWork->foundationDurations=originalCanalPhaseZeroDurations(*text);
-    return bool(city.palaceWork->foundationDurations);
+    if(!city.palaceWork)return true;auto& work=*city.palaceWork;
+    if(!work.foundationDurations){const auto text=readMonumentSubs(root,"SB_TEMPLE_STEPS.txt");if(!text)return false;
+        work.foundationDurations=originalCanalPhaseZeroDurations(*text);if(!work.foundationDurations)return false;}
+    if(!work.foundationPositions){const auto text=readMonumentSubs(root,"Mon_Palace_Subs.txt");
+        const auto parts=text?originalPlayerPalaceParts(*text):std::nullopt;if(!parts)return false;
+        auto& positions=work.foundationPositions.emplace();for(const auto& part:*parts)positions.push_back(part.position);}
+    if(!work.foundationPhaseOneImages){const auto archive=loadSG3(root.resolve("DATA/China_Mon_Temple.sg3"));
+        if((archive.version!=213&&archive.version!=214)||!archive.numImages||archive.numImages!=archive.sprites.size())return false;
+        std::array<uint32_t,2> bases{};for(unsigned i=0;i<2;++i){const auto first=archive.imageIndex.at(1+i);
+            if(first<201||first+3>archive.sprites.size()||first-201>0x3fff)return false;
+            bases[i]=(4u<<14)|uint32_t(first-201);}
+        work.foundationPhaseOneImages=bases;}
+    return true;
 }
+
 std::optional<OriginalMonumentPartDefinitions> loadMonumentDefinitions(const ResourceRoot& root,std::optional<size_t>& canalParts){
     return originalMonumentDefinitions([&](const std::string& name)->std::optional<std::string>{
         auto text=readMonumentSubs(root,name);if(text && name=="Mon_Grand_Canal_subs.txt")canalParts=originalCanalInitialPlan(*text);
@@ -121,6 +131,12 @@ bool AppMapSurface::loadGeneralArchive(){
     }
     return true;
 }
+bool AppMapSurface::loadPalaceArchive(){
+    if(archives_.count(4))return true;
+    auto index=loadSG3(root_.resolve("DATA/China_Mon_Temple.sg3"));
+    if((index.version!=213&&index.version!=214)||!index.numImages||index.numImages!=index.sprites.size())return false;
+    archives_.emplace(4,Archive{std::move(index),root_.resolve("DATA/China_Mon_Temple.555")});return true;
+}
 bool AppMapSurface::loadGroundArchives(){
     for(uint32_t slot:{3u,16u})if(!archives_.count(slot)) {
         const std::string relative=std::string("DATA/")+mapImageGridArchiveName(slot);
@@ -138,6 +154,7 @@ bool AppMapSurface::selectSavedBuildings(const OriginalMapTerrain& terrain,const
     if(figureSource==OriginalFigureRenderSource::PostLoadK1&&(tickMs||!figures||!ordered||!ordered->complete||!ordered->context)){
         error_="post-load k=1 需要完整的一次有序人物更新";return false;}
     if(!loadGeneralArchive())return false;
+    if(profile.liveTypeCounts.count(82)&&!loadPalaceArchive())return false;
     std::vector<uint8_t> modelBytes;std::optional<OriginalBuildingEmployment> employment;
     if(detail::readFile(root_.resolve("Model/EmperorBuildingModels.txt"),1024u*1024u,modelBytes))
         employment=parseOriginalBuildingEmployment(std::string(modelBytes.begin(),modelBytes.end()));
@@ -540,7 +557,8 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         auto p=std::move(candidate.playback_);const auto& id=p->campaign;
         if(id.has_value()!=a.campaign.has_value()||(id&&(id->relativePath!=a.campaign->relativePath||id->currentMission!=a.campaign->currentMission))){error="world_restore_campaign_identity";return false;}
         p->initial=s.continuation.initialFigures?*s.continuation.initialFigures:s.city.figures;p->combined=s.city;p->chained=s.continuation.chained;
-        if(!bindPalaceFoundationDurations(root_,p->combined)){error="palace_foundation_duration_inputs";return false;}
+        if(!bindPalaceFoundationDurations(root_,p->combined)||
+           (p->combined.palaceWork&&!candidate.loadPalaceArchive())){error="palace_foundation_asset_inputs";return false;}
         if(p->chained){p->chainInitial=s.city.figures;p->chainCombined=p->combined;}
         if(a.construction){
             const auto& built=*a.construction;p->playerConstruction=true;p->seed=built.seed;
@@ -1320,7 +1338,7 @@ bool AppMapSurface::placePalace(uint16_t x,uint16_t y){
         const auto plan=readMonumentSubs(root_,"Mon_Palace_Subs.txt");
         if(!plan)return false;
         const auto parts=originalPlayerPalaceParts(*plan);
-        if(!parts||!originalPlayerPalaceFoundationPlan(*plan))return false;
+        if(!parts||!originalPlayerPalaceFoundationPlan(*plan)||!loadPalaceArchive())return false;
         auto candidate=Playback::clone(*playback_);
         auto scene=*savedBuildings_;auto& city=candidate->chainCombined;
         if(!city.buildingContext||!city.figures.buildings||!city.rebuiltMovementTerrain||!city.activeGoals||

@@ -110,7 +110,7 @@ void palaceFoundationWaitTest(){
         const size_t slot=i+2;rows.push_back({slot,82,3,int16_t(i),uint32_t(slot),0,0,0,false});
         if(i<44)work.timberParts.push_back(slot);else if(i<64||i>88)work.automaticParts.push_back(slot);
         OriginalFigureBuildingLink link;link.type=82;link.alive=3;link.traderFaction=int16_t(i);link.x=2;link.y=2;city.figures.buildings->emplace(slot,link);
-        OriginalBuildingFootprint footprint;footprint.x=2;footprint.y=2;
+        OriginalBuildingFootprint footprint;footprint.slot=slot;footprint.type=82;footprint.size=1;footprint.x=2;footprint.y=2;
         city.buildings.emplace(slot,OriginalCombinedBuilding{{footprint,{},std::nullopt},
             OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)});
         roads[slot]={0,2,2,uint8_t(1),true};
@@ -244,8 +244,12 @@ void palaceFoundationWaitTest(){
         need(originalCombinedPalaceCarpenterDispatch(committed,rows).empty()&&
              committed.palaceWork->carpenterTravel.size()==1,"a busy guild cannot duplicate a worker");
         committed.palaceWork->foundationDurations=std::array<int,2>{50,25};
+        committed.palaceWork->foundationPositions=std::vector<uint8_t>(153,2);
+        committed.palaceWork->foundationPhaseOneImages=std::array<uint32_t,2>{(4u<<14)|100,(4u<<14)|200};
+        auto& surface=committed.buildingContext->resourceGrowth.emplace().surface;
+        surface.image.assign(51984,1);surface.draw.assign(51984,0x40);surface.subTile.assign(51984,0);
         committed.buildingContext->statistics.emplace().religionBonusEnabled=false;
-        committed.figures.modelSpeeds[80]=6;
+        committed.figures.modelSpeeds[80]=6;committed.figures.models[80][0]=1;
         need(originalCombinedPreparePalaceCarpenters(committed),"cold carpenter manager state is reconstructed");
         auto moving=committed.figures;bool reached=false;
         for(int tick=0;tick<200&&!reached;++tick){
@@ -262,6 +266,9 @@ void palaceFoundationWaitTest(){
         }
         need(reached&&moving.buildings->at(job).canalPartWorker==int32_t(worker),
              "carpenter reaches and claims the supplied palace part");
+        {auto next=committed;originalCombinedCommitPalaceCarpenters(next,moving);next.figures=moving;
+         need(originalCombinedPreparePalaceCarpenters(next),"active work binds its return road on the next frame");
+         moving=std::move(next.figures);}
         {auto workState=moving;
          const auto start=originalPalaceCarpenterFirstUpdate(workState.figures.at(worker),archives,&workState,0x40);
          need(start.state&&start.state->action==10,"a supplied claimed part starts real carpenter work");
@@ -274,10 +281,6 @@ void palaceFoundationWaitTest(){
          const auto& partial=*workState.buildings->at(job).canalConstruction;
          need(partial.workTicks==49&&partial.phase==0&&partial.materialBalance==25,
               "forty-nine work ticks retain the credited timber and phase zero");
-         const auto blocked=originalPalaceCarpenterFirstUpdate(workState.figures.at(worker),archives,&workState,0x40);
-         need(!blocked.state&&blocked.status==OriginalFigureUpdateStatus::PalacePhaseRedraw&&
-              workState.buildings->at(job).canalConstruction->workTicks==49,
-              "the first unported phase redraw refuses before completing or consuming the part");
          auto coldState=std::make_unique<OriginalCombinedState>(committed);auto& cold=*coldState;originalCombinedCommitPalaceCarpenters(cold,workState);
          auto snapshotState=std::make_unique<OriginalAppWorld>();auto& snapshot=*snapshotState;snapshot.world=world_test::fixture();snapshot.world.city.palaceWork=cold.palaceWork;
          snapshot.world.city.buildingContext=cold.buildingContext;snapshot.world.city.figures=workState;
@@ -289,10 +292,54 @@ void palaceFoundationWaitTest(){
          const auto restored=decodeOriginalAppWorld(*bytes,error);if(!restored)throw std::runtime_error(error);
          auto resumedState=std::make_unique<OriginalCombinedState>(cold);auto& resumed=*resumedState;resumed.figures=restored->world.city.figures;resumed.palaceWork=restored->world.city.palaceWork;
          need(originalCombinedPreparePalaceCarpenters(resumed),"working carpenter state restores manager bindings");
-         const auto again=originalPalaceCarpenterFirstUpdate(resumed.figures.figures.at(worker),archives,&resumed.figures,0x40);
-         need(!again.state&&again.status==OriginalFigureUpdateStatus::PalacePhaseRedraw&&
-              resumed.figures.buildings->at(job).canalConstruction->workTicks==49,
-              "cold recovery retains all 49 work ticks and reproduces the same first refusal");
+         const auto before=resumed.figures;
+         const auto finish=originalPalaceCarpenterFirstUpdate(before.figures.at(worker),archives,&before,0x40);
+         need(finish.state&&finish.state->action==11&&finish.buildings&&
+              finish.buildings->at(job).canalConstruction->phase==1&&finish.buildings->at(job).canalPartWorker==0,
+              "the fiftieth work tick advances the part, clears its claim and starts return");
+         auto after=before;after.figures.at(worker)=*finish.state;after.buildings=finish.buildings;
+         if(finish.services)after.services=finish.services;if(finish.canalActiveJobs)after.canalActiveJobs=finish.canalActiveJobs;
+         auto invalid=resumed;invalid.palaceWork->foundationPositions.reset();
+         need(!originalCombinedPalacePhaseRedraw(invalid,before,after)&&
+              invalid.buildingContext->monumentRegistry->at(job-2).phase==0,
+              "missing installed image inputs refuse without publishing the phase");
+         {auto simultaneous=resumed;auto two=after;const size_t other=ready.at(1);
+          two.buildings->at(other).canalConstruction->phase=1;
+          need(originalCombinedPalacePhaseRedraw(simultaneous,before,two)&&
+               simultaneous.buildingContext->monumentRegistry->at(job-2).phase==1&&
+               simultaneous.buildingContext->monumentRegistry->at(other-2).phase==1,
+               "two completions in one pass publish both phase-one stamps");}
+         need(originalCombinedPalacePhaseRedraw(resumed,before,after)&&
+              resumed.buildingContext->monumentRegistry->at(job-2).phase==1&&
+              !resumed.palaceWork->timberBalances.count(job)&&
+              resumed.buildingContext->resourceGrowth->surface.image.at(*after.cropBase+2+2*228)==((4u<<14)|201),
+              "phase-one stamp and timber reset publish together");
+         originalCombinedCommitPalaceCarpenters(resumed,after);
+         need(resumed.palaceWork->carpenterActive.empty()&&
+              originalPalaceFoundationBound(*resumed.palaceWork,*resumed.buildingContext->monumentRegistry),
+              "completed job leaves the active manager without requeueing timber");
+         snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
+         snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
+         const auto completedBytes=encodeOriginalAppWorld(snapshot,error);if(!completedBytes)throw std::runtime_error(error);
+         const auto completed=decodeOriginalAppWorld(*completedBytes,error);if(!completed)throw std::runtime_error(error);
+         need(completed->world.city.buildingContext->monumentRegistry->at(job-2).phase==1&&
+              completed->world.city.palaceWork->foundationPhaseOneImages==resumed.palaceWork->foundationPhaseOneImages&&
+              completed->world.city.figures.figures.at(worker).action==11,
+              "cold recovery retains the redrawn phase and returning carpenter");
+         after=completed->world.city.figures;
+         bool retired=false;for(int tick=0;tick<300&&!retired;++tick){
+             const auto update=originalPalaceCarpenterFirstUpdate(after.figures.at(worker),archives,&after,0x40);
+             need(bool(update.state),"returning carpenter update is computable");after.figures.at(worker)=*update.state;
+             if(update.services)after.services=update.services;if(update.buildings)after.buildings=update.buildings;
+             if(update.cellHeads)after.cellHeads=*update.cellHeads;
+             for(const auto& write:update.linkedWrites)after.figures.at(write.first)=write.second;
+             retired=after.figures.at(worker).alive==2;
+         }
+         need(retired&&after.buildings->at(190).canalCampWorkers==0&&after.buildings->at(190).primaryFigure==0,
+              "the carpenter returns to the guild and releases its busy count");
+         auto retiredWorker=after.figures.at(worker);
+         need(originalFigureRemoveArrivedWorkerWrites(retiredWorker,after)&&retiredWorker.alive==0,
+              "the returned carpenter leaves the live figure pool through generic cleanup");
         }
         originalCombinedCommitPalaceCarpenters(committed,moving);
         need(committed.palaceWork->carpenterTravel.empty()&&committed.palaceWork->carpenterActive.at(worker)==job&&

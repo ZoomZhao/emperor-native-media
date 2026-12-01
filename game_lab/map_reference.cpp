@@ -52,6 +52,7 @@ const char* mapImageGridArchiveName(uint32_t tileset) {
     switch(tileset) {
     case 2: return "China_General.sg3";
     case 3: return "China_Terrain.sg3";
+    case 4: return "China_Mon_Temple.sg3";
     case 5: return "China_Mon_Tumulus.sg3";
     case 6: return "China_Mon_Grand_Canal.sg3";
     case 8: return "China_Mon_Earthen_Greatwall_1.sg3";
