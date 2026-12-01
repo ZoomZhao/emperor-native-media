@@ -502,8 +502,8 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
                 }
                 OriginalBuildingFootprint f;f.type=type;f.x=detail::u16(data.data()+at+8);f.y=detail::u16(data.data()+at+10);f.size=data[at+5];f.slot=slot;f.recordOffset=begin;
                 f.animationInputs=OriginalBuildingAnimationInputs{detail::i16(data.data()+at+62),detail::i16(data.data()+at+72),data[at+(version==5?98:97)],std::nullopt,std::nullopt,std::nullopt};
-                if(type==0xd1){ // 427FF3..428025 serializes runtime+80 at Common5+105.
-                    const auto rotation=detail::u32(data.data()+at+105);
+                if(type==0xd1){ // 427FF3..428025 serializes runtime+80 at Common5+113.
+                    const auto rotation=detail::u32(data.data()+at+113);
                     if(rotation>1){++result.unsupportedFootprintRecords;at+=common+*tail;++result.parsedRecords;continue;}
                     f.width=rotation?8:4;f.height=rotation?4:8;
                 }
