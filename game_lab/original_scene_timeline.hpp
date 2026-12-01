@@ -2751,7 +2751,21 @@ inline bool originalCombinedPreparePalaceLaborers(OriginalCombinedState& city){
     for(size_t part:*work.stageOneJobs){auto link=f.buildings->find(part);
         if(link==f.buildings->end()||link->second.type!=82)return false;
         if(!link->second.canalConstruction){link->second.canalConstruction.emplace();
-            link->second.canalConstruction->phase=1;link->second.canalPartWorker=0;}}
+            link->second.canalConstruction->phase=1;link->second.canalPartWorker=0;}
+        if(!link->second.canalPartWorker)link->second.canalPartWorker=0;
+        if(!link->second.canalConstruction->palaceLaborBalance)
+            link->second.canalConstruction->palaceLaborBalance=0;}
+    // Checkpoints written before the +30 field was represented can have a
+    // selected worker still walking to a phase-one part. Its foundation reset
+    // left this field at zero; a worker already claiming the part is not such
+    // a legacy state and must not be guessed.
+    for(const auto& [worker,part]:work.stageOneActive){auto link=f.buildings->find(part);
+        const auto figure=f.figures.find(worker);
+        if(link==f.buildings->end()||!link->second.canalConstruction||figure==f.figures.end())return false;
+        if(!link->second.canalConstruction->palaceLaborBalance){
+            if(figure->second.action!=8||link->second.canalConstruction->phase!=1||
+               (link->second.canalPartWorker&&*link->second.canalPartWorker!=0))return false;
+            link->second.canalPartWorker=0;link->second.canalConstruction->palaceLaborBalance=0;}}
     return true;
 }
 inline void originalCombinedCommitPalaceLaborers(OriginalCombinedState& city,OriginalFigureUpdateContext& f){

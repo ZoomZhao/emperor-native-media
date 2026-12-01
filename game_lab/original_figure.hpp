@@ -331,6 +331,7 @@ struct OriginalFigureBuildingLink {
         // +16/+20 and +44..+80; absent means the source was not decoded.
         std::optional<bool> remainingResetFieldsZero;
         std::optional<uint32_t> resourceFlags; // 5688F0 root +20, serialized tail+32.
+        std::optional<int32_t> palaceLaborBalance=std::nullopt; // palace part data +30, requirement 100
     };
     std::optional<CanalConstruction> canalConstruction;
     std::optional<int32_t> canalPartWorker; // 561EA2 reads embedded +18, the sixth serialized dword.

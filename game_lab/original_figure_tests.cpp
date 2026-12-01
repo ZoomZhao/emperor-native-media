@@ -425,18 +425,33 @@ void palaceFoundationWaitTest(){
           stageOneSnapshot.world.city=arrivedCity;stageOneSnapshot.world.continuation.initialFigures=walking;
           const auto activeBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!activeBytes)throw std::runtime_error(error);
           const auto activeWorld=decodeOriginalAppWorld(*activeBytes,error);if(!activeWorld)throw std::runtime_error(error);
-          auto activeCity=activeWorld->world.city;need(activeCity.palaceWork->stageOneActive.at(labor)==part&&
-               originalCombinedPreparePalaceLaborers(activeCity),"selected work and queues survive cold recovery");
-          bool boundary=false;for(int tick=0;tick<200&&!boundary;++tick){
+          auto activeCity=activeWorld->world.city;
+          activeCity.figures.buildings->at(part).canalConstruction->palaceLaborBalance.reset();
+          need(activeCity.palaceWork->stageOneActive.at(labor)==part&&
+               originalCombinedPreparePalaceLaborers(activeCity),"legacy selected work restores the zero labor balance");
+          bool claimed=false;for(int tick=0;tick<200&&!claimed;++tick){
               const auto update=originalPalaceLaborerFirstUpdate(activeCity.figures.figures.at(labor),archives,&activeCity.figures,0x40);
-              if(!update.state){need(update.status==OriginalFigureUpdateStatus::PalaceLaborerArrival,
-                  "part arrival remains a transactional refusal");boundary=true;break;}
+              need(bool(update.state),"laborer reaches and claims its part");
               activeCity.figures.figures.at(labor)=*update.state;if(update.services)activeCity.figures.services=update.services;
+              if(update.buildings)activeCity.figures.buildings=update.buildings;
               if(update.cellHeads)activeCity.figures.cellHeads=*update.cellHeads;
               for(const auto& write:update.linkedWrites)activeCity.figures.figures.at(write.first)=write.second;
+              claimed=activeCity.figures.figures.at(labor).action==9;
           }
-          need(boundary&&activeCity.palaceWork->stageOneActive.at(labor)==part,
-               "part arrival retains the active assignment");}
+          need(claimed&&activeCity.palaceWork->stageOneActive.at(labor)==part&&
+               activeCity.figures.buildings->at(part).canalPartWorker==int32_t(labor)&&
+               activeCity.figures.buildings->at(part).canalConstruction->palaceLaborBalance==100,
+               "part arrival writes requirement-100 balance and the worker claim");
+          stageOneSnapshot.world.city=activeCity;stageOneSnapshot.world.continuation.initialFigures=activeCity.figures;
+          const auto claimBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!claimBytes)throw std::runtime_error(error);
+          const auto claimWorld=decodeOriginalAppWorld(*claimBytes,error);if(!claimWorld)throw std::runtime_error(error);
+          need(claimWorld->world.city.figures.buildings->at(part).canalConstruction->palaceLaborBalance==100&&
+               claimWorld->world.city.figures.buildings->at(part).canalPartWorker==int32_t(labor),
+               "labor balance and claim survive cold recovery");
+          const auto workBoundary=originalPalaceLaborerFirstUpdate(claimWorld->world.city.figures.figures.at(labor),
+              archives,&claimWorld->world.city.figures,0x40);
+          need(!workBoundary.state&&workBoundary.status==OriginalFigureUpdateStatus::PalaceLaborerWork,
+               "the next unbound working action is reported without changing the claim");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
