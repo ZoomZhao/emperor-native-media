@@ -104,6 +104,25 @@ int main(){
          camp.resourceGrowth->surface.draw[3*228]==0x58&&camp.resourceGrowth->surface.draw[farCorner]==27&&
          camp.resourceGrowth->surface.subTile[farCorner]==0x23&&camp.terrainOwners->at(farCorner+1)==0,
          "four-cell camp footprint writes the draw corner and preserves the neighboring cell");
+    for(unsigned orientation=0;orientation<2;++orientation){
+        auto market=untouched;const auto layout=originalPlayerMarketLayout(orientation);
+        need(layout&&layout->width==(orientation?7:4)&&layout->height==(orientation?4:7)&&
+             layout->entertainment==std::make_pair(uint8_t(orientation?2:0),uint8_t(orientation?0:2)),
+             "market descriptor selects the four stalls and entertainment origin");
+        std::array<uint32_t,28> art;art.fill(321);const std::array<uint16_t,4> stalls{11,12,13,14};
+        market.terrainOwners->at(3+3*228)=99;const auto before=market;
+        need(!originalPlayerMarketStamp(market,2,2,10,stalls,orientation,art)&&market.terrain==before.terrain&&
+             market.resourceGrowth->surface.image==before.resourceGrowth->surface.image,"occupied market site is atomic");
+        market.terrainOwners->at(3+3*228)=0;
+        need(originalPlayerMarketStamp(market,2,2,10,stalls,orientation,art),"dry market rectangle is stamped");
+        unsigned pavement=0;std::array<unsigned,4> cells{};
+        for(unsigned y=0;y<layout->height;++y)for(unsigned x=0;x<layout->width;++x){
+            const size_t at=(2+x)+228*(2+y);const auto owner=market.terrainOwners->at(at);
+            if(owner==10)++pavement;else for(unsigned n=0;n<4;++n)cells[n]+=owner==stalls[n];
+            need(market.terrain->at(at)==0x88&&market.resourceGrowth->surface.image[at]==321,"market cells own terrain and art");}
+        need(pavement==12&&cells==std::array<unsigned,4>{4,4,4,4},"four stalls and twelve pavement cells have correct ownership");
+    }
+    need(!originalPlayerMarketLayout(2),"unsupported market orientation refuses");
     const auto forest=[]{
         OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
         c.activeSide=20;c.cropBase=0;c.terrain=std::vector<uint32_t>(51984,0x80);c.terrain->at(5+5*228)=0x81;

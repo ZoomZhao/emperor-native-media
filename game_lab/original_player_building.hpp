@@ -128,6 +128,48 @@ inline bool originalPlayerClaySite(const OriginalBuildingUpdateContext& city,uin
     }
     return clay;
 }
+// 8574A8 / 5428B0: the common market has four active type-62 stall
+// origins and twelve pavement cells. 542C9E also creates an entertainment
+// object; 544930 selects descriptor row 8 as its final origin.
+struct OriginalPlayerMarketLayout {
+    uint8_t width=0,height=0;
+    std::array<std::pair<uint8_t,uint8_t>,4> stalls{};
+    std::pair<uint8_t,uint8_t> entertainment{};
+};
+inline std::optional<OriginalPlayerMarketLayout> originalPlayerMarketLayout(unsigned orientation){
+    if(orientation>1)return std::nullopt;
+    if(!orientation)return OriginalPlayerMarketLayout{4,7,{{{0,0},{2,0},{0,5},{2,5}}},{0,2}};
+    return OriginalPlayerMarketLayout{7,4,{{{0,0},{0,2},{5,0},{5,2}}},{2,0}};
+}
+// 542BCB stamps pavement and 542B6F -> 4B72B0 stamps the 2x2 stalls.
+// The caller resolves each image before this atomic dry-ground write.
+inline bool originalPlayerMarketStamp(OriginalBuildingUpdateContext& city,uint16_t x,uint16_t y,
+    uint16_t parent,const std::array<uint16_t,4>& stalls,unsigned orientation,
+    const std::array<uint32_t,28>& images){
+    const auto layout=originalPlayerMarketLayout(orientation);
+    if(!layout||!parent||!city.activeSide||!city.cropBase||!city.terrain||!city.terrainOwners||!city.resourceGrowth||
+       unsigned(x)+layout->width>*city.activeSide||unsigned(y)+layout->height>*city.activeSide)return false;
+    auto& surface=city.resourceGrowth->surface;auto& owners=*city.terrainOwners;auto& terrain=*city.terrain;
+    if(terrain.size()!=51984||owners.size()!=51984||surface.terrain.size()!=51984||surface.image.size()!=51984||
+       surface.subTile.size()!=51984||surface.draw.size()!=51984||city.resourceGrowth->owners.size()!=51984)return false;
+    for(size_t n=0;n<stalls.size();++n){if(!stalls[n]||stalls[n]==parent)return false;
+        for(size_t j=0;j<n;++j)if(stalls[n]==stalls[j])return false;}
+    for(unsigned dy=0;dy<layout->height;++dy)for(unsigned dx=0;dx<layout->width;++dx){
+        const size_t at=size_t(*city.cropBase)+x+dx+228u*(y+dy);
+        if(at>=51984||terrain[at]!=0x80||owners[at]||!images[dy*layout->width+dx])return false;}
+    for(unsigned dy=0;dy<layout->height;++dy)for(unsigned dx=0;dx<layout->width;++dx){
+        const size_t at=size_t(*city.cropBase)+x+dx+228u*(y+dy);unsigned child=4,localX=0,localY=0;
+        for(unsigned n=0;n<4;++n){const auto [sx,sy]=layout->stalls[n];
+            if(dx>=sx&&dx<sx+2&&dy>=sy&&dy<sy+2){child=n;localX=dx-sx;localY=dy-sy;break;}}
+        const uint16_t owner=child<4?stalls[child]:parent;
+        terrain[at]|=8;surface.terrain[at]=terrain[at];owners[at]=city.resourceGrowth->owners[at]=owner;
+        surface.image[at]=images[dy*layout->width+dx];
+        if(child<4){surface.subTile[at]=uint8_t((surface.subTile[at]&0xe0)|1);
+            surface.draw[at]=uint8_t(localX+8*localY+(localX==0&&localY==1?0x40:0));}
+        else {surface.subTile[at]&=0xe0;surface.draw[at]|=0x40;}
+    }
+    return true;
+}
 // 4B72B0: observed dry square placements. The image word is resolved
 // from installed assets by the caller. Checks precede every write.
 inline bool originalPlayerBuildingDryFootprint(OriginalBuildingUpdateContext& city,
