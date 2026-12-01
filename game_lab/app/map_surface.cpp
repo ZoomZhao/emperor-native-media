@@ -407,7 +407,7 @@ std::shared_ptr<const AppMapSurface::CityCheckpoint> AppMapSurface::cityCheckpoi
     OriginalKernelCheckpoint represented;represented.sourceRevision=playback_->save.snapshotRevision;represented.modelRevision=1;
     represented.city=world;represented.marketBases=playback_->marketBases;
     for(auto& row:represented.marketBases)row.second=originalMarketKnownBaseAt(row.second,figures.figures.at(row.first));
-    if(!originalKernelCheckpointIssue(represented).empty()||!playback_->identities.consistent(figures.figures))return {};
+    if(!originalKernelCheckpointIssue(represented,bool(playback_->openingBinding)).empty()||!playback_->identities.consistent(figures.figures))return {};
     auto checkpoint=std::make_shared<CityCheckpoint>();auto owned=Playback::clone(*playback_);owned->marketBases=std::move(represented.marketBases);checkpoint->playback=std::move(owned);
     checkpoint->terrain=terrain_;checkpoint->state=state_;checkpoint->scene=savedBuildings_;checkpoint->archives=archives_;checkpoint->camera=lastPlaybackCamera_;return checkpoint;
 }
@@ -420,7 +420,7 @@ bool AppMapSurface::restoreCityCheckpoint(const CityCheckpoint& checkpoint,uint6
         if(!detail::readFile(root_.resolve("Model/EmperorFigureModels.txt"),100000,model)||std::string(model.begin(),model.end())!=cp.figureModelText)return false;
         const auto& world=cp.chained?cp.chainCombined:cp.combined;const auto& figures=cp.chained?cp.chainInitial:cp.initial;
         OriginalKernelCheckpoint represented;represented.sourceRevision=cp.save.snapshotRevision;represented.modelRevision=1;represented.city=world;represented.marketBases=cp.marketBases;
-        if(!originalKernelCheckpointIssue(represented).empty()||!cp.identities.consistent(figures.figures))return false;
+        if(!originalKernelCheckpointIssue(represented,bool(cp.openingBinding)).empty()||!cp.identities.consistent(figures.figures))return false;
         AppMapSurface candidate(root_,spriteCache_);candidate.playback_=Playback::clone(cp);
         std::string issue;const auto identities=cp.identities.reloaded(issue);const auto notices=cp.notifications.reloaded();if(!identities||!notices)return false;
         candidate.playback_->identities=*identities;candidate.playback_->notifications=*notices;

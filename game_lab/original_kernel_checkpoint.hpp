@@ -16,14 +16,19 @@ struct OriginalKernelCheckpoint {
     std::map<size_t,uint8_t> buildingPhases;
     std::map<size_t,OriginalMarketKnownBase> marketBases;
 };
-inline std::string originalKernelCheckpointIssue(const OriginalKernelCheckpoint& s){
+inline std::string originalKernelCheckpointIssue(const OriginalKernelCheckpoint& s,bool campaignPackage=false){
     if(s.version!=1||!s.sourceRevision||!s.modelRevision)return "kernel_checkpoint_header";
     if(auto e=originalKernelAuthorityIssue(s.city);!e.empty())return e;
     for(const auto& [slot,f]:s.city.figures.figures)if(f.alive&&(f.type==24||f.type==25)){
-        const auto b=s.marketBases.find(slot);if(b==s.marketBases.end())return "kernel_checkpoint_market_base_missing";
-        const auto& raw=b->second;if(raw.sourceRevision!=s.sourceRevision||raw.figure.slot!=slot)return "kernel_checkpoint_market_source";
-        if(auto e=originalMarketKnownBaseIssue(raw);!e.empty())return e;
-        if(!originalMarketKnownBaseMatches(raw,f))return "kernel_checkpoint_market_mirror";
+        // A campaign MAP starts with a fresh figure registry. Its runtime
+        // suppliers have a complete typed state and no original SAV record.
+        const auto base=s.marketBases.find(slot);
+        if(base!=s.marketBases.end()){
+            const auto& raw=base->second;
+            if(raw.sourceRevision!=s.sourceRevision||raw.figure.slot!=slot)return "kernel_checkpoint_market_source";
+            if(auto e=originalMarketKnownBaseIssue(raw);!e.empty())return e;
+            if(!originalMarketKnownBaseMatches(raw,f))return "kernel_checkpoint_market_mirror";
+        }else if(!campaignPackage)return "kernel_checkpoint_market_base_missing";
         // Reject proved reference corruption, retain unqualified transition states.
         for(int ref:{int(f.follower),int(f.leaderLink)})if(ref<0||ref>=2000)return "kernel_checkpoint_market_actor_reference";
         for(int ref:{int(f.owner),int(f.delivery)})if(ref<0||ref>=4000)return "kernel_checkpoint_market_building_reference";

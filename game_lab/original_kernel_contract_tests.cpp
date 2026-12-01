@@ -43,6 +43,11 @@ void marketCheckpoint(){OriginalKernelCheckpoint cp;cp.sourceRevision=99;cp.mode
         cp.marketBases.emplace(actor->slot,originalMarketKnownBaseAt(raw,*actor));}
     std::string error;cp.identities=*OriginalKernelIdentities::loaded(cp.city.figures.figures,error);
     need(originalKernelCheckpointIssue(cp).empty(),"complete known market pair saves with no follower route");
+    auto fresh=cp;fresh.marketBases.clear();
+    need(originalKernelCheckpointIssue(fresh,true).empty()&&originalKernelCheckpointIssue(fresh)=="kernel_checkpoint_market_base_missing",
+        "campaign-created suppliers and companions have no original SAV wire base");
+    fresh.city.figures.figures.at(2).leaderLink=0;
+    need(originalKernelCheckpointIssue(fresh,true)=="kernel_checkpoint_market_pair","fresh campaign suppliers still require reciprocal companions");
     auto restored=prepareOriginalKernelLoad(OriginalKernelLoadKind::CompleteValueCheckpoint,cp,99,88,error);need(bool(restored)&&restored->city.figures.figures.at(2).delivery==0,"companion zero delivery remains raw zero");
     auto bad=cp;bad.city.figures.figures.at(1).follower=1;bad.marketBases.at(1)=originalMarketKnownBaseAt(bad.marketBases.at(1),bad.city.figures.figures.at(1));
     need(originalKernelCheckpointIssue(bad)=="kernel_checkpoint_market_pair","inconsistent pair refuses after all records loaded");

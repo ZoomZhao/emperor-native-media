@@ -82,7 +82,7 @@ inline std::string originalWorldSnapshotIssue(const OriginalWorldSnapshot& s,boo
     if(s.camera&&(!std::isfinite(s.camera->centerX)||!std::isfinite(s.camera->centerY)||std::abs(s.camera->centerX)>51984||std::abs(s.camera->centerY)>51984||!s.camera->width||s.camera->width>4096||!s.camera->height||s.camera->height>4096||!s.camera->scale||s.camera->scale>16))return "world_snapshot_camera";
     if(s.city.figures.terrain!=s.terrain.map.flags||s.scene.shown.surface.terrain!=s.terrain.map.flags||!s.scene.shown.accepted)return "world_snapshot_scene_terrain";
     OriginalKernelCheckpoint represented;represented.sourceRevision=s.source.legacyRevision;represented.modelRevision=1;represented.city=s.city;represented.marketBases=s.marketBases;
-    if(auto e=originalKernelCheckpointIssue(represented);!e.empty())return e;
+    if(auto e=originalKernelCheckpointIssue(represented,campaignPackage);!e.empty())return e;
     std::string error;if(!OriginalKernelIdentities::validPersistent(s.ledger,s.city.figures.figures,error))return error;
     if(!s.city.scenarioMessages||!AppCityNotifications::validPersistent(s.notifications,*s.city.scenarioMessages))return "world_snapshot_notifications";
     if(s.continuation.chained==s.continuation.initialFigures.has_value())return "world_snapshot_initial_role";
