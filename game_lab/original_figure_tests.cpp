@@ -1403,8 +1403,47 @@ void palaceFoundationWaitTest(){
           stageOneSnapshot.world.ledger=stage11Ids->persistent();const auto stage11Bytes=encodeOriginalAppWorld(stageOneSnapshot,error);
           if(!stage11Bytes)throw std::runtime_error(error);auto stage11World=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*stage11Bytes,error));
           if(!*stage11World)throw std::runtime_error(error);auto stage11=std::make_unique<OriginalCombinedState>((*stage11World)->world.city);
+          auto& clayStock=*stage11->figures.buildings->at(180).storage;for(auto& bay:clayStock)bay.amount=0;
+          clayStock.front().resource=18;clayStock.front().amount=49;stage11->figures.goods->warehouse[18]=49;
           stage11->process.wildlifeCounter=stage11->process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(*stage11,rolloverOrder)=="palace_stage_eleven_unbound","stage-eleven pottery boundary survives cold recovery");}
+          need(originalCombinedAfterFigures(*stage11,rolloverOrder).empty()&&stage11->palaceWork->timberOrders.empty()&&
+               clayStock.front().amount==49,"short clay remains in the warehouse");
+          clayStock.front().amount=50;stage11->figures.goods->warehouse[18]=50;
+          auto failedClay=std::make_unique<OriginalCombinedState>(*stage11);failedClay->figures.freeSlots.clear();
+          need(!originalPalaceStageFiveTimber(*failedClay,*failedClay->buildingContext->monumentRegistry).empty()&&
+               failedClay->figures.buildings->at(180).storage->front().amount==50&&failedClay->palaceWork->timberOrders.empty(),
+               "failed clay cart allocation preserves stock and order");
+          const size_t clayPart=stage11->buildingContext->monumentRegistry->front().slot+67;
+          need(originalPalaceStageFiveTimber(*stage11,*stage11->buildingContext->monumentRegistry).empty()&&
+               stage11->palaceWork->timberOrders.size()==1&&stage11->figures.goods->warehouse[18]==0,
+               "stage-eleven clay order debits exactly 50");
+          const auto clayCart=stage11->palaceWork->timberOrders.front().cart;
+          need(stage11->figures.figures.at(clayCart).subtype==18&&stage11->figures.figures.at(clayCart).amount==50,
+               "the three-cart leader carries real clay");
+          stageOneSnapshot.world.city=*stage11;stageOneSnapshot.world.continuation.initialFigures=stage11->figures;
+          const auto clayIds=OriginalKernelIdentities::loaded(stage11->figures.figures,error);need(bool(clayIds),"clay cart identities");
+          stageOneSnapshot.world.ledger=clayIds->persistent();const auto clayBytes=encodeOriginalAppWorld(stageOneSnapshot,error);
+          if(!clayBytes)throw std::runtime_error(error);auto clayWorld=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*clayBytes,error));
+          if(!*clayWorld)throw std::runtime_error(error);auto clayArrival=std::make_unique<OriginalCombinedState>((*clayWorld)->world.city);
+          need(originalCombinedPreparePalaceTimber(*clayArrival)&&clayArrival->figures.palaceTimberRequests->front().second==50,
+               "clay cart and amount survive cold recovery");
+          const auto firstClay=originalGoodsFirstUpdate(clayArrival->figures.figures.at(clayCart),archives,&clayArrival->figures,0x40);
+          need(firstClay.state&&firstClay.state->amount==50,"restored clay cart advances without losing cargo");
+          auto landedClay=clayArrival->figures.figures.at(clayCart);landedClay.action=20;
+          need(originalPalaceCartUnload(clayArrival->figures,landedClay)&&landedClay.amount==0&&
+               clayArrival->figures.palaceTimberBalances->at(clayPart)==50&&
+               clayArrival->figures.buildings->at(clayPart).canalConstruction->palaceClayBalance==50,
+               "clay delivery credits the original +34 balance");
+          clayArrival->figures.figures.at(clayCart)=landedClay;originalCombinedCommitPalaceTimber(*clayArrival,clayArrival->figures);
+          stageOneSnapshot.world.city=*clayArrival;stageOneSnapshot.world.continuation.initialFigures=clayArrival->figures;
+          const auto clayDoneBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!clayDoneBytes)throw std::runtime_error(error);
+          auto clayDone=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*clayDoneBytes,error));
+          if(!*clayDone)throw std::runtime_error(error);auto suppliedClay=std::make_unique<OriginalCombinedState>((*clayDone)->world.city);
+          need(suppliedClay->figures.buildings->at(clayPart).canalConstruction->palaceClayBalance==50,
+               "credited clay survives cold recovery");
+          suppliedClay->process.wildlifeCounter=suppliedClay->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*suppliedClay,rolloverOrder)=="palace_body_potter_unbound",
+               "supplied clay reaches the explicit pottery-worker boundary");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;

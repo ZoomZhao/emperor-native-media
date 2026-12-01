@@ -1975,7 +1975,7 @@ inline bool originalCanalCartUnload(OriginalFigureUpdateContext& context,Origina
 // 56ED10 scans the ordered +40 requests, selecting the nearest part to the
 // cart for each credit; strict distance comparison retains the first tie.
 inline bool originalPalaceCartUnload(OriginalFigureUpdateContext& context,OriginalFigure& f){
-    if(f.type!=19||f.action!=20||f.subtype!=10||f.amount<0||!context.buildings||
+    if(f.type!=19||f.action!=20||(f.subtype!=10&&f.subtype!=18)||f.amount<0||!context.buildings||
        !context.services||!context.palaceTimberRequests||!context.palaceTimberBalances||!context.palaceTimberReady)return false;
     auto next=context;auto cart=f;auto& requests=*next.palaceTimberRequests;auto& balances=*next.palaceTimberBalances;
     int amount=cart.amount;
@@ -1991,10 +1991,14 @@ inline bool originalPalaceCartUnload(OriginalFigureUpdateContext& context,Origin
         if(amount<requests[best].second)return false;
         const auto part=requests[best].first;const int credit=requests[best].second;
         const auto& link=next.buildings->at(part);
-        const int capacity=(link.type==82&&(link.traderFaction==67||link.traderFaction==73))?400:25;
+        const bool body=link.type==82&&(link.traderFaction==67||link.traderFaction==73);
+        if(cart.subtype==18&&(!body||!link.canalConstruction||link.canalConstruction->phase!=3))return false;
+        const int capacity=cart.subtype==18?50:body?400:25;
         const int prior=balances.count(part)?balances.at(part):0;
         if(prior<0||prior>capacity||credit>capacity-prior)return false;
         balances[part]=prior+credit;amount-=credit;requests[best].second-=credit;
+        if(cart.subtype==18){auto& construction=*next.buildings->at(part).canalConstruction;
+            construction.palaceClayBalance=prior+credit;construction.remainingResetFieldsZero=false;}
         if(!requests[best].second){next.palaceTimberReady->push_back(part);requests.erase(requests.begin()+best);}
     }
     cart.amount=int16_t(amount);if(!originalMonumentCartReturn(next,cart))return false;
@@ -2016,7 +2020,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
            found->second.canalConstruction->phase==2&&owner!=local.buildings->end()&&
            owner->second.type==54)canalPart=&found->second;
     }
-    if(local.buildings&&f.type==19&&(f.action==19||f.action==20)&&f.subtype==10&&f.delivery>0){
+    if(local.buildings&&f.type==19&&(f.action==19||f.action==20)&&(f.subtype==10||f.subtype==18)&&f.delivery>0){
         const auto part=local.buildings->find(size_t(f.delivery)),owner=local.buildings->find(size_t(f.owner));
         palacePart=part!=local.buildings->end()&&part->second.type==82&&owner!=local.buildings->end()&&
             owner->second.type==54&&local.palaceTimberRequests&&local.palaceTimberBalances;
@@ -2043,7 +2047,8 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
                 auto main=local.buildings->find(root);
                 if(main==local.buildings->end()||main->second.type!=(palacePart?82:83)||!main->second.canalConstruction||
                    !main->second.canalConstruction->resourceFlags)return out;
-                *main->second.canalConstruction->resourceFlags&=~uint32_t(palacePart?1:8);
+                const uint32_t resourceFlag=palacePart?(f.subtype==18?4u:1u):8u;
+                *main->second.canalConstruction->resourceFlags&=~resourceFlag;
             }else return out;
         }else{
             out.status=OriginalFigureUpdateStatus::GoodsArrival;
@@ -5382,7 +5387,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             destination!=context.buildings->end()&&destination->second.type==54;
         // 56F065 returns both monument cargoes to their warehouse. 4C8D4C
         // releases its matching link without a reservation write on empty return.
-        const bool monumentReturn=f.type==19&&(f.subtype==20||f.subtype==10)&&!f.amount&&f.delivery==f.owner&&
+        const bool monumentReturn=f.type==19&&(f.subtype==20||f.subtype==10||f.subtype==18)&&!f.amount&&f.delivery==f.owner&&
             (f.action==12||f.action==13)&&owner!=context.buildings->end()&&owner->second.type==54;
         if(owner!=context.buildings->end()&&owner->second.type==36&&(quarryLost||quarryDeadWaiting||(delivered&&f.subtype==20))){
             if(!owner->second.quarryCartCount)return false;
