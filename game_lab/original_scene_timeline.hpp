@@ -240,6 +240,7 @@ struct OriginalPalaceWork {
     OriginalPostFigureRecordScalars profile;
     std::vector<OriginalPalaceTimberOrder> timberOrders;
     std::map<size_t,int32_t> timberBalances; // 56F100 part +2C, including completed parts
+    std::optional<std::vector<size_t>> timberJobs; // ordered 56ED10/56C880 +50 carpenter requests
 };
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
@@ -978,6 +979,9 @@ inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
         else {const size_t slot=part;if(std::none_of(work.timberOrders.begin(),work.timberOrders.end(),[slot](const auto& order){
             return std::find(order.parts.begin(),order.parts.end(),slot)!=order.parts.end();}))return false;}
     }
+    if(work.timberJobs){std::set<size_t> seen;
+        for(size_t job:*work.timberJobs)if(!seen.insert(job).second||!work.timberBalances.count(job)||
+            work.timberBalances.at(job)!=25)return false;}
     return all.size()==timber&&std::is_permutation(all.begin(),all.end(),work.timberParts.begin());
 }
 inline std::optional<uint32_t> originalCombinedTrackedCanal(const OriginalCombinedState& city){
@@ -2495,12 +2499,21 @@ inline std::string originalPalaceWaitForTimber(OriginalCombinedState& city,
     originalCombinedCanalPublishWarehouseDebit(city,order.warehouse);
     return {};
 }
+inline void originalPalaceBindTimberJobs(OriginalPalaceWork& work){
+    if(work.timberJobs)return;
+    // HYPOTHESIS(palace-legacy-job-order): d55785c checkpoints saved credits
+    // but omitted +50; reconstruct completed jobs in part-slot order.
+    auto& jobs=work.timberJobs.emplace();for(const auto& [part,balance]:work.timberBalances)
+        if(balance==25)jobs.push_back(part);
+}
 inline bool originalCombinedPreparePalaceTimber(OriginalCombinedState& city){
-    if(!city.palaceWork||city.palaceWork->timberOrders.empty())return true;
+    if(!city.palaceWork)return true;
+    originalPalaceBindTimberJobs(*city.palaceWork);
+    if(city.palaceWork->timberOrders.empty())return true;
     auto& f=city.figures;auto& work=*city.palaceWork;
     if(!f.buildings||!city.buildingContext||!city.buildingContext->monumentRegistry||
        !originalPalaceFoundationBound(work,*city.buildingContext->monumentRegistry))return false;
-    auto& requests=f.palaceTimberRequests.emplace();f.palaceTimberBalances=work.timberBalances;
+    auto& requests=f.palaceTimberRequests.emplace();f.palaceTimberBalances=work.timberBalances;f.palaceTimberReady.emplace();
     for(const auto& order:work.timberOrders)for(size_t part:order.parts){
         const int balance=work.timberBalances.count(part)?work.timberBalances.at(part):0;
         requests.emplace_back(part,25-balance);
@@ -2514,15 +2527,18 @@ inline bool originalCombinedPreparePalaceTimber(OriginalCombinedState& city){
     return true;
 }
 inline void originalCombinedCommitPalaceTimber(OriginalCombinedState& city,OriginalFigureUpdateContext& f){
-    if(!city.palaceWork||!f.palaceTimberRequests||!f.palaceTimberBalances)return;
-    auto& work=*city.palaceWork;work.timberBalances=*f.palaceTimberBalances;
+    if(!city.palaceWork||!f.palaceTimberRequests||!f.palaceTimberBalances||!f.palaceTimberReady)return;
+    auto& work=*city.palaceWork;originalPalaceBindTimberJobs(work);
+    for(size_t part:*f.palaceTimberReady)if(std::find(work.timberJobs->begin(),work.timberJobs->end(),part)==work.timberJobs->end())
+        work.timberJobs->push_back(part);
+    work.timberBalances=*f.palaceTimberBalances;
     const auto& remaining=*f.palaceTimberRequests;
     for(auto& batch:work.timberOrders){auto& jobs=batch.parts;
         jobs.erase(std::remove_if(jobs.begin(),jobs.end(),[&](size_t part){
             return std::none_of(remaining.begin(),remaining.end(),[&](const auto& r){return r.first==part;});}),jobs.end());}
     work.timberOrders.erase(std::remove_if(work.timberOrders.begin(),work.timberOrders.end(),
         [](const auto& batch){return batch.parts.empty();}),work.timberOrders.end());
-    f.palaceTimberRequests.reset();f.palaceTimberBalances.reset();
+    f.palaceTimberRequests.reset();f.palaceTimberBalances.reset();f.palaceTimberReady.reset();
 }
 
 inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std::vector<uint32_t>& order){

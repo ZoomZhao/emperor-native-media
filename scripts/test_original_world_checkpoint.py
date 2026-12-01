@@ -36,7 +36,7 @@ UNCOVERED = {
         'flameSpeed3EligibleHypothesis animalRegistry traderExportLimitHypothesis '
         'stationPartialReturnHypothesis stallParents marketClockReads marketClockCursor '
         'marketClockSample routeTerrainClasses quarryRoadDistance quarryExtractions treeExtractions stoneArrivalDestinationHypothesis canalWaitingParts canalAssignedJobs canalJobRoads canalCompletionRoots canalWorkPhase canalTravelJobs canalActiveJobs animalRegion '
-        'effectViewportCenter effectViewportRequired inspectorFireRegistry inspectorFireFields palaceTimberRequests palaceTimberBalances'),
+        'effectViewportCenter effectViewportRequired inspectorFireRegistry inspectorFireFields palaceTimberRequests palaceTimberBalances palaceTimberReady'),
     'OriginalBuildingUpdateInputs': 'serialLowWord sentimentFoodDelay sentimentBuildingWeight',
     # Accounting::Buckets is a single omitted optional containing all of these
     # current and previous-year ledger values, including scratch/reset words.
@@ -69,7 +69,7 @@ UNCOVERED = {
 V2_TRANSIENT = {
     'OriginalBuildingUpdateContext': ['farmerClockSample'],
     'OriginalFigureUpdateContext': ['marketClockSample', 'harvestProductionDelta', 'quarryExtractions', 'treeExtractions',
-                                    'palaceTimberRequests', 'palaceTimberBalances'],
+                                    'palaceTimberRequests', 'palaceTimberBalances', 'palaceTimberReady'],
 }
 V2_APP_FIELDS = ['world', 'sourceKind', 'loadHypotheses', 'campaign', 'victoryProceeded', 'opening', 'construction', 'pendingFireNotices']
 

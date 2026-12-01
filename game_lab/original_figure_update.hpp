@@ -143,6 +143,7 @@ struct OriginalFigureFirstUpdate {
     std::optional<std::map<size_t,size_t>> canalActiveJobs; // +70: worker -> selected part
     std::optional<std::vector<std::pair<size_t,int32_t>>> palaceTimberRequests; // transient ordered +40 part and outstanding amount
     std::optional<std::map<size_t,int32_t>> palaceTimberBalances; // transient part +2C credits
+    std::optional<std::vector<size_t>> palaceTimberReady; // newly supplied jobs in 56ED10 selection order
     std::optional<std::map<size_t,std::pair<uint8_t,int16_t>>> inspectorFireFields;
     std::optional<std::map<size_t,int16_t>> buildingBurning;
     std::optional<int32_t> watchMaximum;
@@ -437,6 +438,7 @@ struct OriginalFigureUpdateFields {
     std::optional<std::map<size_t,size_t>> canalActiveJobs; // +70: worker -> selected part
     std::optional<std::vector<std::pair<size_t,int32_t>>> palaceTimberRequests; // transient ordered +40 part and outstanding amount
     std::optional<std::map<size_t,int32_t>> palaceTimberBalances; // transient part +2C credits
+    std::optional<std::vector<size_t>> palaceTimberReady; // newly supplied jobs in 56ED10 selection order
     // 567540's road selection for the manager job, keyed by worker slot.
     std::map<size_t,std::pair<int16_t,int16_t>> canalJobRoads;
     std::map<size_t,size_t> canalCompletionRoots; // 56D8C4: active slot minus part ordinal, keyed by worker
@@ -1585,6 +1587,7 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
     out.canalWaitingParts=after.canalWaitingParts;out.canalAssignedJobs=after.canalAssignedJobs;
     out.canalTravelJobs=after.canalTravelJobs;out.canalActiveJobs=after.canalActiveJobs;
     out.palaceTimberRequests=after.palaceTimberRequests;out.palaceTimberBalances=after.palaceTimberBalances;
+    out.palaceTimberReady=after.palaceTimberReady;
     if(after.inspectorFireFields!=before.inspectorFireFields)out.inspectorFireFields=after.inspectorFireFields;
     if(after.buildingBurning!=before.buildingBurning)out.buildingBurning=after.buildingBurning;
     out.state=f;out.status=OriginalFigureUpdateStatus::Computed;
@@ -1920,7 +1923,7 @@ inline bool originalCanalCartUnload(OriginalFigureUpdateContext& context,Origina
 // cart for each credit; strict distance comparison retains the first tie.
 inline bool originalPalaceCartUnload(OriginalFigureUpdateContext& context,OriginalFigure& f){
     if(f.type!=19||f.action!=20||f.subtype!=10||f.amount<0||!context.buildings||
-       !context.services||!context.palaceTimberRequests||!context.palaceTimberBalances)return false;
+       !context.services||!context.palaceTimberRequests||!context.palaceTimberBalances||!context.palaceTimberReady)return false;
     auto next=context;auto cart=f;auto& requests=*next.palaceTimberRequests;auto& balances=*next.palaceTimberBalances;
     int amount=cart.amount;
     while(amount>0&&!requests.empty()){
@@ -1937,7 +1940,7 @@ inline bool originalPalaceCartUnload(OriginalFigureUpdateContext& context,Origin
         const int prior=balances.count(part)?balances.at(part):0;
         if(prior<0||prior>25||credit>25-prior)return false;
         balances[part]=prior+credit;amount-=credit;requests[best].second-=credit;
-        if(!requests[best].second)requests.erase(requests.begin()+best);
+        if(!requests[best].second){next.palaceTimberReady->push_back(part);requests.erase(requests.begin()+best);}
     }
     cart.amount=int16_t(amount);if(!originalMonumentCartReturn(next,cart))return false;
     cart.counter=0; // 56F0B0 resets the return counter.
@@ -5062,6 +5065,7 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                         if(result.canalActiveJobs)context->canalActiveJobs=result.canalActiveJobs;
                         if(result.palaceTimberRequests)context->palaceTimberRequests=result.palaceTimberRequests;
                         if(result.palaceTimberBalances)context->palaceTimberBalances=result.palaceTimberBalances;
+                        if(result.palaceTimberReady)context->palaceTimberReady=result.palaceTimberReady;
                         if(result.inspectorFireFields)context->inspectorFireFields=result.inspectorFireFields;
                         if(result.buildingBurning)context->buildingBurning=*result.buildingBurning;
                         if(result.watchMaximum)context->watchMaximum=*result.watchMaximum;

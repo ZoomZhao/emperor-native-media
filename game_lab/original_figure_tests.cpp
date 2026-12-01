@@ -207,8 +207,10 @@ void palaceFoundationWaitTest(){
              "full arrival credits 25 timber to each of sixteen parts and routes the empty cart home");
         int total=arriving.amount;for(const auto& entry:*delivered.palaceTimberBalances)total+=entry.second;
         need(total==400,"cart cargo equals the sum credited to palace parts");
-        auto committed=city;originalCombinedCommitPalaceTimber(committed,delivered);
-        need(committed.palaceWork->timberOrders.empty()&&committed.palaceWork->timberBalances.size()==16&&
+        const auto ready=*delivered.palaceTimberReady;auto committed=city;originalCombinedCommitPalaceTimber(committed,delivered);
+        need(committed.palaceWork->timberOrders.empty()&&committed.palaceWork->timberBalances.size()==16&&committed.palaceWork->timberJobs&&
+             committed.palaceWork->timberJobs->size()==16&&
+             *committed.palaceWork->timberJobs==ready&&
              originalPalaceFoundationBound(*committed.palaceWork,rows)&&!delivered.palaceTimberRequests,
              "completed parts persist without reordering or duplicating requests");}
     work.timberQueue.back()=work.timberOrders.front().parts.front();

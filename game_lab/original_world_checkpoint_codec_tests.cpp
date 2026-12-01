@@ -14,7 +14,11 @@ void representedCases(){
   Writer same;same.v2=true;same.value(restored);need(same.bytes==w.bytes,"legacy in-flight bytes remain canonical");
   restored.timberBalances[2]=25;Writer newer;newer.v2=true;newer.value(restored);
   Reader rr(newer.bytes);rr.v2=true;OriginalPalaceWork loaded;rr.value(loaded);
-  need(uint8_t(newer.bytes[0])==6&&loaded.timberBalances.at(2)==25,"delivered credits survive the new encoding");}
+  need(uint8_t(newer.bytes[0])==6&&loaded.timberBalances.at(2)==25,"delivered credits survive the new encoding");
+  loaded.timberJobs=std::vector<size_t>{2};Writer queued;queued.v2=true;queued.value(loaded);
+  Reader qr(queued.bytes);qr.v2=true;OriginalPalaceWork scheduled;qr.value(scheduled);
+  need(uint8_t(queued.bytes[0])==7&&scheduled.timberJobs&&*scheduled.timberJobs==std::vector<size_t>{2},
+       "completed timber jobs survive the seven-field extension");}
  std::string error;auto s=fixture();
  // Independent scene/mirror clocks and lagged account values are data, not
  // recomputed caches. No business callback runs in this codec exercise.
