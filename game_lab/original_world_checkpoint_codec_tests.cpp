@@ -149,6 +149,18 @@ int main(){try{
  visited+=typedRoundtrip<OriginalWorldTerrain>();
  visited+=typedRoundtrip<OriginalWorldSnapshot>();
  auto s=fixture();std::string error;const auto encoded=encodeOriginalWorldCheckpoint(s,error);need(bool(encoded),"whole authored world encodes");const auto decoded=decodeOriginalWorldCheckpoint(*encoded,error);need(bool(decoded),"whole authored world decodes");need(originalWorldPersistentEqual(s,*decoded,error),"all canonical persistent fields equal");
+ OriginalAppWorld campaign;campaign.world=s;campaign.campaign=OriginalCampaignIdentity{"Campaigns/authored.pak",1};
+ campaign.world.city.activeGoals=std::vector<OriginalScenarioGoal>{{OriginalScenarioGoal::Kind::TradingPartners,0,4,2}};
+ campaign.world.city.goalCompletionObserved=true;campaign.victoryProceeded=true;
+ campaign.world.city.canalWork.emplace().plannedParts=33;
+ auto appBytes=encodeOriginalAppWorld(campaign,error);need(bool(appBytes),error.c_str());
+ auto app=decodeOriginalAppWorld(*appBytes,error);need(bool(app),error.c_str());
+ need(app->victoryProceeded&&app->world.city.goalCompletionObserved&&app->world.city.activeGoals&&
+      app->world.city.activeGoals->at(0).current==2&&app->world.city.canalWork->plannedParts==33,
+      "campaign continuation retains live goal progress and the canal manager");
+ need(!decodeOriginalWorldCheckpoint(*appBytes,error)&&!decodeOriginalAppWorld(*encoded,error),"versions retain distinct headers");
+ campaign.loadHypotheses=true;campaign.world.city.process.managerGate8=1;
+ need(!encodeOriginalAppWorld(campaign,error),"normal load premises reject an active manager gate");
  // Every byte of a small framing document and every section boundary of the
  // complete pool; do not perform a quadratic every-prefix scan of a large city.
  for(size_t n=0;n<888;++n)need(!decodeOriginalWorldCheckpoint(encoded->substr(0,n),error),"every small-header truncation refuses");

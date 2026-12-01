@@ -319,6 +319,7 @@ struct AppMapSurface::Playback {
     OriginalKernelIdentities identities;
     std::optional<OriginalWorldSourceBinding> worldSource;
     std::optional<OriginalWorldPolicy> worldPolicy;
+    bool v1Eligible=false,loadHypotheses=false; // v1 needs the frozen goal walker; v2 restore replays the load hypotheses
     uint64_t worldRevision=1;
     OriginalWorldControllerStatus worldController;
     std::string resourceRoot,buildingModelText,figureModelText;
@@ -399,13 +400,26 @@ bool AppMapSurface::prepareBoundCityPlayback(const OriginalWorldBoundSource& sou
         AppMapSurface candidate(root_,spriteCache_);candidate.publicationProbe_=publicationProbe_;
         if(!candidate.prepareCityPlaybackCandidate(source.save,source.payload,played?*played:policy.initial,&session,replay,loadGroundHypothesis)){error_=candidate.error_;return false;}
         if(!verifyOriginalWorldBinding(root_,source.binding,error)){error_=error;return false;}
-        if(source.checkpointEligible){
-            candidate.playback_->worldSource=source.binding;candidate.playback_->worldPolicy=policy;
-        }
+        candidate.playback_->worldSource=source.binding;candidate.playback_->worldPolicy=policy;
+        candidate.playback_->v1Eligible=source.checkpointEligible;candidate.playback_->loadHypotheses=loadGroundHypothesis;
         if(publicationProbe_)publicationProbe_("bound_source_prepared");swapPrepared(candidate);error_.clear();return true;
     }catch(const std::exception& e){error_=e.what();return false;}
 }
 std::optional<OriginalWorldSnapshot> AppMapSurface::worldSnapshot(std::string& error)const{
+    if(playback_&&!playback_->v1Eligible){error="world_source_context_required";return std::nullopt;}
+    auto out=captureWorld(error);if(!out)return std::nullopt;
+    error=originalWorldCheckpointValueIssue(*out);if(!error.empty())return std::nullopt;return out;
+}
+std::optional<OriginalAppWorld> AppMapSurface::appWorld(std::string& error)const{
+    if(playback_&&!playback_->worldSource&&playback_->campaign&&!playback_->save.snapshotRevision){error="world_campaign_city_source_required";return std::nullopt;}
+    auto world=captureWorld(error);if(!world)return std::nullopt;
+    OriginalAppWorld out;out.world=std::move(*world);out.loadHypotheses=playback_->loadHypotheses;out.campaign=playback_->campaign;out.victoryProceeded=playback_->victoryProceeded;
+    error=originalAppWorldIssue(out);if(!error.empty())return std::nullopt;return out;
+}
+bool AppMapSurface::canSaveAppWorld()const{
+    return playback_&&savedBuildings_&&!playback_->playerConstruction&&!playback_->recordReplay&&playback_->worldSource&&playback_->worldPolicy;
+}
+std::optional<OriginalWorldSnapshot> AppMapSurface::captureWorld(std::string& error)const{
     try{
         if(!playback_||!savedBuildings_||!playback_->worldSource||!playback_->worldPolicy){error="world_source_context_required";return std::nullopt;}
         if(playback_->playerConstruction){error="world_player_construction_unsupported";return std::nullopt;}
@@ -419,8 +433,7 @@ std::optional<OriginalWorldSnapshot> AppMapSurface::worldSnapshot(std::string& e
         out.terrain={terrain_,state_};out.scene.shown=*savedBuildings_;out.scene.selections=p.chainSelections;out.scene.phases=p.chainPhases;
         auto& c=out.continuation;c.controller=p.worldController;if(!p.chained)c.initialFigures=p.initial;c.chained=p.chained;c.admission=p.chained?p.chainAdmission:p.session.admissionClock;c.clocks=p.chained?p.chainClocks:p.session.animationClock;c.session=p.session;
         c.buildingDraws=p.buildingDraws;c.figureDrawCells=p.figureDrawCells;c.updates=p.updates;c.frames=p.frames_;c.draws=p.draws_;c.advances=p.advances_;c.reselections=p.reselections_;c.preyDeaths=p.preyDeaths_;c.preyCollections=p.preyCollections_;
-        out.ledger=p.identities.persistent();out.notifications=p.notifications.persistent();out.camera=lastPlaybackCamera_;
-        error=originalWorldCheckpointValueIssue(out);if(!error.empty())return std::nullopt;return out;
+        out.ledger=p.identities.persistent();out.notifications=p.notifications.persistent();out.camera=lastPlaybackCamera_;error.clear();return out;
     }catch(const std::exception& e){error=e.what();return std::nullopt;}
 }
 uint64_t AppMapSurface::worldRevision()const{return playback_?playback_->worldRevision:0;}
@@ -462,17 +475,41 @@ bool AppMapSurface::restoreWorldSnapshot(const OriginalWorldSnapshot& s,std::str
             }
         }
         if(p->chained){p->chainInitial=s.city.figures;p->chainCombined=p->combined;}
-        const auto ids=OriginalKernelIdentities::restore(s.ledger,s.city.figures.figures,error);if(!ids)return false;const auto notices=AppCityNotifications::restore(s.notifications,*s.city.scenarioMessages);if(!notices){error="world_restore_notifications";return false;}
-        p->identities=*ids;p->notifications=*notices;p->worldSource=s.source;p->worldPolicy=s.policy;p->worldRevision=s.commitRevision;p->process=s.policy.initial;p->marketBases=s.marketBases;
-        const auto& c=s.continuation;p->worldController=c.controller;p->session=c.session;p->buildingDraws=c.buildingDraws;p->figureDrawCells=c.figureDrawCells;p->chainAdmission=c.admission;p->chainClocks=c.clocks;p->chainSelections=s.scene.selections;p->chainPhases=s.scene.phases;
-        p->updates=c.updates;p->frames_=c.frames;p->draws_=c.draws;p->advances_=c.advances;p->reselections_=c.reselections;p->preyDeaths_=c.preyDeaths;p->preyCollections_=c.preyCollections;
-        candidate.playback_=std::move(p);candidate.terrain_=s.terrain.map;candidate.state_=s.terrain.state;candidate.savedBuildings_=s.scene.shown;candidate.lastPlaybackCamera_=s.camera;
-        auto camera=s.camera.value_or(OriginalMapCamera{});if(!s.camera){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(save.terrain.activeSide)/2;}
-        const auto view=candidate.renderSavedBuildings(camera);if(!view.image.valid()||view.bases.decodeFailures||view.overlayDecodeFailures||view.overlayInvalid||view.groundUnresolved){error="world_restore_pixels";return false;}
-        if(!verifyOriginalWorldBinding(root_,s.source,error))return false;
-        candidate.lastPlaybackCamera_=s.camera;candidate.playback_->worldRevision=s.commitRevision;
-        if(publicationProbe_)publicationProbe_("world_before_publish");swapPrepared(candidate);error_.clear();error.clear();return true;
+        p->process=s.policy.initial;p->v1Eligible=true;return publishRestoredWorld(candidate,std::move(p),s,error);
     }catch(const std::exception& e){error=e.what();return false;}
+}
+bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalCombinedProcessInputs& played,std::string& error){
+    try{
+        error=originalAppWorldIssue(a);if(!error.empty())return false;const auto& s=a.world;
+        if(!verifyOriginalWorldBinding(root_,s.source,error))return false;
+        const auto source=bindOriginalWorldSource(root_,s.source.source.relative,error,true);if(!source)return false;
+        if(source->binding.source.digest!=s.source.source.digest||source->binding.payloadDigest!=s.source.payloadDigest||source->binding.legacyRevision!=s.source.legacyRevision){error="world_restore_source_changed";return false;}
+        // The same preparation as a load supplies the seed scene, archives,
+        // models and resource stamps; every mutable value is then replaced.
+        AppMapSurface candidate(root_,spriteCache_);
+        if(!candidate.prepareCityPlaybackCandidate(source->save,source->payload,played,&s.continuation.session,false,a.loadHypotheses)){error=candidate.error_.empty()?"world_restore_prepare":candidate.error_;return false;}
+        auto p=std::move(candidate.playback_);const auto& id=p->campaign;
+        if(id.has_value()!=a.campaign.has_value()||(id&&(id->relativePath!=a.campaign->relativePath||id->currentMission!=a.campaign->currentMission))){error="world_restore_campaign_identity";return false;}
+        p->initial=s.continuation.initialFigures?*s.continuation.initialFigures:s.city.figures;p->combined=s.city;p->chained=s.continuation.chained;
+        if(p->chained){p->chainInitial=s.city.figures;p->chainCombined=s.city;}
+        p->v1Eligible=source->checkpointEligible;p->loadHypotheses=a.loadHypotheses;p->victoryProceeded=a.victoryProceeded;
+        return publishRestoredWorld(candidate,std::move(p),s,error);
+    }catch(const std::exception& e){error=e.what();return false;}
+}
+bool AppMapSurface::publishRestoredWorld(AppMapSurface& candidate,std::unique_ptr<Playback> p,const OriginalWorldSnapshot& s,std::string& error){
+    const auto ids=OriginalKernelIdentities::restore(s.ledger,s.city.figures.figures,error);if(!ids)return false;const auto notices=AppCityNotifications::restore(s.notifications,*s.city.scenarioMessages);if(!notices){error="world_restore_notifications";return false;}
+    p->identities=*ids;p->notifications=*notices;p->worldSource=s.source;p->worldPolicy=s.policy;p->worldRevision=s.commitRevision;p->marketBases=s.marketBases;
+    const auto& c=s.continuation;p->worldController=c.controller;p->session=c.session;p->buildingDraws=c.buildingDraws;p->figureDrawCells=c.figureDrawCells;p->chainAdmission=c.admission;p->chainClocks=c.clocks;p->chainSelections=s.scene.selections;p->chainPhases=s.scene.phases;
+    p->updates=c.updates;p->frames_=c.frames;p->draws_=c.draws;p->advances_=c.advances;p->reselections_=c.reselections;p->preyDeaths_=c.preyDeaths;p->preyCollections_=c.preyCollections;
+    const auto side=p->save.terrain.activeSide;
+    // Check pixels before installing the playback: this render must not touch
+    // the camera, the revision or the saved-camera effect viewport.
+    candidate.terrain_=s.terrain.map;candidate.state_=s.terrain.state;candidate.savedBuildings_=s.scene.shown;
+    auto camera=s.camera.value_or(OriginalMapCamera{});if(!s.camera){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(side)/2;}
+    const auto view=candidate.renderSavedBuildings(camera);if(!view.image.valid()||view.bases.decodeFailures||view.overlayDecodeFailures||view.overlayInvalid||view.groundUnresolved){error="world_restore_pixels";return false;}
+    if(!verifyOriginalWorldBinding(root_,s.source,error))return false;
+    candidate.playback_=std::move(p);candidate.lastPlaybackCamera_=s.camera;
+    if(publicationProbe_)publicationProbe_("world_before_publish");swapPrepared(candidate);error_.clear();error.clear();return true;
 }
 std::optional<OriginalKernelHandle> AppMapSurface::cityFigureHandle(size_t slot)const{return playback_?playback_->identities.handle(slot):std::nullopt;}
 bool AppMapSurface::cityFigureHandleCurrent(const OriginalKernelHandle& handle)const{return playback_&&playback_->identities.matches(handle);}
@@ -1138,7 +1175,7 @@ bool AppMapSurface::replayCityCashGift(unsigned eventSlot,bool permit){
     ++playback_->worldRevision;return true;
 }
 bool AppMapSurface::canSaveWorldCheckpoint() const {
-    return playback_ && !playback_->playerConstruction && playback_->worldSource && playback_->worldPolicy && pendingCampaignChoice()==AppCampaignChoice::None;
+    return playback_ && playback_->v1Eligible && !playback_->playerConstruction && playback_->worldSource && playback_->worldPolicy && pendingCampaignChoice()==AppCampaignChoice::None;
 }
 AppCampaignChoice AppMapSurface::pendingCampaignChoice() const {
     if (!playback_ || !playback_->campaign || !playback_->chained ||

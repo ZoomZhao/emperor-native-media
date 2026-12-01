@@ -2,6 +2,7 @@
 #pragma once
 #include "original_kernel_checkpoint.hpp"
 #include "original_world_checkpoint_binding.hpp"
+#include "original_campaign.hpp"
 #include "app/city_notifications.hpp"
 namespace game_lab {
 struct AppCitySessionState {
@@ -32,6 +33,16 @@ struct OriginalWorldSnapshot {
     OriginalWorldIdentityLedger ledger;
     OriginalWorldNotifications notifications;
     std::optional<OriginalMapCamera> camera;
+};
+// Version 2 adds the App continuation to the same world (section 15). Source
+// kind 1 is the bound SAV19 file; any other kind, such as a campaign PAK
+// opening, is refused by name until its own binding is recorded.
+struct OriginalAppWorld {
+    OriginalWorldSnapshot world;
+    uint32_t sourceKind=1;
+    bool loadHypotheses=false; // the played process carries the normal-play load hypotheses
+    std::optional<OriginalCampaignIdentity> campaign;
+    bool victoryProceeded=false;
 };
 inline std::string originalWorldSnapshotIssue(const OriginalWorldSnapshot& s){
     if(s.source.schema!=1||s.source.contract!="original-world-1"||!s.source.legacyRevision||!originalWorldRelative(s.source.source.relative))return "world_snapshot_source";

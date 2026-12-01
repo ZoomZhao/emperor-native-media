@@ -15,6 +15,7 @@ struct OriginalWorldSaveReceipt {
     }
 };
 inline OriginalWorldPublicationResult writeOriginalWorldCheckpointNew(const std::string&,const std::string&,const OriginalWorldSnapshot&,OriginalWorldIOFault=OriginalWorldIOFault::None,const std::function<void(const char*)>& probe={});
+inline OriginalWorldPublicationResult writeOriginalAppWorldNew(const std::string&,const std::string&,const OriginalAppWorld&,OriginalWorldIOFault=OriginalWorldIOFault::None,const std::function<void(const char*)>& probe={});
 inline std::optional<std::string> readOriginalWorldCheckpointFile(const std::string&,const std::string&,std::string&);
 }
 #include "original_world_checkpoint_io.cpp"

@@ -3,6 +3,7 @@
 #include "map_surface.hpp"
 #include "../original_save.hpp"
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -88,10 +89,21 @@ public:
     // Value restore is distinct from an original-SAV load and resumes paused.
     bool restoreCheckpoint(const AppMapSurface::CityCheckpoint&,uint64_t sourceRevision);
     static std::unique_ptr<AppCityPlayback> fromWorldSnapshot(AppMapSurface&,const OriginalWorldSnapshot&,uint64_t hostNow,AppCitySessionState*,std::string&);
+    // Version 2: the played process is policy.initial plus, when recorded, the
+    // same load hypotheses a SAV load applies. Without them play is strict.
+    static std::unique_ptr<AppCityPlayback> fromAppWorld(AppMapSurface&,const OriginalAppWorld&,uint64_t hostNow,AppCitySessionState*,std::string&);
     std::optional<OriginalWorldSnapshot> worldSnapshot(std::string& error)const{
         if(!prepared_){error="world_controller_not_prepared";return std::nullopt;}auto value=surface_.worldSnapshot(error);
         if(value)value->continuation.controller={status_.refusedUpdate,status_.decodeFailures,status_.refusal,status_.error,status_.premise};return value;
     }
+    std::optional<OriginalAppWorld> appWorld(std::string& error)const{
+        if(!prepared_){error="world_controller_not_prepared";return std::nullopt;}auto value=surface_.appWorld(error);
+        if(value)value->world.continuation.controller={status_.refusedUpdate,status_.decodeFailures,status_.refusal,status_.error,status_.premise};return value;
+    }
+    // Host clock reads of the last admitted update, in read order, so the same
+    // update can be replayed with identical inputs.
+    const std::vector<std::pair<uint8_t,uint32_t>>& lastFarmerClockReads() const { return lastFarmerClocks_; }
+    const std::vector<uint32_t>& lastMarketClockReads() const { return lastMarketClocks_; }
 
     // Rebind the host owner only after preparing the complete App replacement.
     void bindSession(AppCitySessionState* session) noexcept {session_=session;}
@@ -109,6 +121,7 @@ public:
     std::vector<OriginalSceneTimelineFrame> replayFrames() const { return surface_.cityPlaybackReplayFrames(); }
 private:
     explicit AppCityPlayback(AppMapSurface& surface):surface_(surface){}
+    static std::unique_ptr<AppCityPlayback> restored(AppMapSurface&,const OriginalWorldSnapshot&,uint64_t hostNow,AppCitySessionState*,std::string&,bool strict,const std::function<bool(std::string&)>& restore);
     uint32_t logicalNow(uint64_t now){if(!virtualClock_)return uint32_t(now);if(reanchor_){hostAnchor_=now;logicalAnchor_=lastAdmission_;reanchor_=false;}return logicalAnchor_+uint32_t(now-hostAnchor_);}
     bool virtualClock_=false,reanchor_=true;uint64_t hostAnchor_=0;uint32_t logicalAnchor_=0;
     bool advance(uint32_t nowMs, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks = nullptr,
@@ -120,5 +133,7 @@ private:
     bool prepared_ = false;
     size_t pendingFireNotices_ = 0;
     uint32_t intervalMs_ = 0, lastAdmission_ = 0;
+    std::vector<std::pair<uint8_t,uint32_t>> lastFarmerClocks_;
+    std::vector<uint32_t> lastMarketClocks_;
 };
 }

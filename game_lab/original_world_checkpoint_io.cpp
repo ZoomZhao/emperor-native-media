@@ -24,10 +24,10 @@ inline std::unique_ptr<Parent> parent(const std::string& path,const std::string&
  out->fd.n=::open(out->canonical.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);if(out->fd.n<0||fstat(out->fd.n,&out->identity)||!out->current()){error="world_io_parent_changed";return {};}return out;
 }
 }
-inline OriginalWorldPublicationResult writeOriginalWorldCheckpointNew(const std::string& path,const std::string& dataRoot,const OriginalWorldSnapshot& s,OriginalWorldIOFault fault,const std::function<void(const char*)>& probe){
- OriginalWorldPublicationResult result;result.revision=s.commitRevision;std::string temp;std::unique_ptr<original_world_io_detail::Parent> p;
+inline OriginalWorldPublicationResult writeOriginalWorldEncodedNew(const std::string& path,const std::string& dataRoot,uint64_t revision,const std::function<std::optional<std::string>(std::string&)>& encode,OriginalWorldIOFault fault,const std::function<void(const char*)>& probe){
+ OriginalWorldPublicationResult result;result.revision=revision;std::string temp;std::unique_ptr<original_world_io_detail::Parent> p;
  try{
-  const auto encoded=encodeOriginalWorldCheckpoint(s,result.error);if(!encoded)return result;result.bytes=encoded->size();result.digest=originalWorldDigest(encoded->data(),encoded->size());
+  const auto encoded=encode(result.error);if(!encoded)return result;result.bytes=encoded->size();result.digest=originalWorldDigest(encoded->data(),encoded->size());
   p=original_world_io_detail::parent(path,dataRoot,result.error);if(!p)return result;struct stat existing{};if(!fstatat(p->fd.n,p->leaf.c_str(),&existing,AT_SYMLINK_NOFOLLOW)||errno!=ENOENT){result.error="world_io_exists";return result;}
   if(fault==OriginalWorldIOFault::Create){result.error="world_io_create";return result;}
   static std::atomic<uint64_t> serial{1};int fd=-1;
@@ -55,6 +55,12 @@ inline OriginalWorldPublicationResult writeOriginalWorldCheckpointNew(const std:
   if(probe)probe("directory_synced");
   result.state=OriginalWorldPublication::PublishedDurable;result.error.clear();return result;
  }catch(const std::exception& e){if(p&&!temp.empty())unlinkat(p->fd.n,temp.c_str(),0);result.error=e.what();return result;}
+}
+inline OriginalWorldPublicationResult writeOriginalWorldCheckpointNew(const std::string& path,const std::string& dataRoot,const OriginalWorldSnapshot& s,OriginalWorldIOFault fault,const std::function<void(const char*)>& probe){
+ return writeOriginalWorldEncodedNew(path,dataRoot,s.commitRevision,[&](std::string& error){return encodeOriginalWorldCheckpoint(s,error);},fault,probe);
+}
+inline OriginalWorldPublicationResult writeOriginalAppWorldNew(const std::string& path,const std::string& dataRoot,const OriginalAppWorld& a,OriginalWorldIOFault fault,const std::function<void(const char*)>& probe){
+ return writeOriginalWorldEncodedNew(path,dataRoot,a.world.commitRevision,[&](std::string& error){return encodeOriginalAppWorld(a,error);},fault,probe);
 }
 inline std::optional<std::string> readOriginalWorldCheckpointFile(const std::string& path,const std::string& dataRoot,std::string& error){try{
  // O_NONBLOCK prevents an attacker-controlled FIFO from waiting for a writer

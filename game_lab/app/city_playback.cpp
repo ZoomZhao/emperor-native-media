@@ -346,14 +346,22 @@ AppCityPlayback::AppCityPlayback(AppMapSurface& surface, const OriginalSaveResul
 }
 
 std::unique_ptr<AppCityPlayback> AppCityPlayback::fromWorldSnapshot(AppMapSurface& surface,const OriginalWorldSnapshot& s,uint64_t hostNow,AppCitySessionState* session,std::string& error){
+    return restored(surface,s,hostNow,session,error,false,[&](std::string& e){return surface.restoreWorldSnapshot(s,e);});
+}
+std::unique_ptr<AppCityPlayback> AppCityPlayback::fromAppWorld(AppMapSurface& surface,const OriginalAppWorld& a,uint64_t hostNow,AppCitySessionState* session,std::string& error){
+    auto played=a.world.policy.initial;if(a.loadHypotheses)applyLoadHypotheses(played);
+    auto out=restored(surface,a.world,hostNow,session,error,!a.world.policy.experimental&&!a.loadHypotheses,[&](std::string& e){return surface.restoreAppWorld(a,played,e);});
+    if(out)out->status_.calendar=surface.cityPlaybackCalendar();return out;
+}
+std::unique_ptr<AppCityPlayback> AppCityPlayback::restored(AppMapSurface& surface,const OriginalWorldSnapshot& s,uint64_t hostNow,AppCitySessionState* session,std::string& error,bool strict,const std::function<bool(std::string&)>& restore){
     auto out=std::unique_ptr<AppCityPlayback>(new AppCityPlayback(surface));
     out->preferences_={s.policy.preferences.speed,s.policy.preferences.personalSpeed,s.policy.preferences.soundEffects,s.policy.preferences.annualDemandResponseMode};
     if(!admissionIntervalMs(out->preferences_.speed,out->intervalMs_)){error="world_restore_speed";return {};}
-    out->status_.state=AppCityPlaybackState::Paused;out->status_.experiment=s.policy.experimental;out->status_.intervalMs=out->intervalMs_;out->status_.updates=s.continuation.updates;out->status_.frames=s.continuation.frames;
+    out->status_.state=AppCityPlaybackState::Paused;out->status_.experiment=s.policy.experimental;out->status_.strictPremises=strict;out->status_.intervalMs=out->intervalMs_;out->status_.updates=s.continuation.updates;out->status_.frames=s.continuation.frames;
     out->status_.refusedUpdate=s.continuation.controller.refusedUpdate;out->status_.decodeFailures=s.continuation.controller.decodeFailures;
     out->status_.refusal=s.continuation.controller.refusal;out->status_.error=s.continuation.controller.error;out->status_.premise=s.continuation.controller.premise;
     out->session_=session;out->lastAdmission_=s.continuation.admission;out->virtualClock_=true;out->hostAnchor_=hostNow;out->logicalAnchor_=out->lastAdmission_;out->reanchor_=true;
-    if(!surface.restoreWorldSnapshot(s,error))return {};if(session)*session=s.continuation.session;out->prepared_=true;return out;
+    if(!restore(error))return {};if(session)*session=s.continuation.session;out->prepared_=true;return out;
 }
 bool AppCityPlayback::restoreCheckpoint(const AppMapSurface::CityCheckpoint& checkpoint,uint64_t sourceRevision){
     if(!prepared_||!surface_.restoreCityCheckpoint(checkpoint,sourceRevision))return false;
@@ -470,6 +478,8 @@ bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,
         if(count>=oldFireNotices)pendingFireNotices_+=count-oldFireNotices;}
     if(session_)*session_=*surface_.cityPlaybackSession();
     lastAdmission_ = now;
+    lastFarmerClocks_=farmerClocks?*farmerClocks:frame.farmerClockCaptured?*frame.farmerClockCaptured:decltype(lastFarmerClocks_){};
+    lastMarketClocks_=marketClocks?*marketClocks:frame.marketClockCaptured?*frame.marketClockCaptured:decltype(lastMarketClocks_){};
     status_.updates = step.updates;
     status_.frames = step.updates;
     status_.calendar = surface_.cityPlaybackCalendar();

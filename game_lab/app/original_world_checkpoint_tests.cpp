@@ -7,6 +7,46 @@ using namespace game_lab;using namespace game_lab::world_test;
 int main(int argc,char** argv){try{
  const char* configured=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!configured||!*configured){std::cout<<"{\"SKIP\":\"EMPEROR_GAMEDATA_ROOT unset\",\"scope\":\"real world disk restore\"}\n";return 0;}
  need(argc>=3,"output directory and explicit source or--child required");const auto root=ResourceRoot::fromAbsolute(configured);const auto output=std::filesystem::absolute(argv[1]);std::filesystem::create_directories(output);std::string error;
+ if(std::string(argv[2])=="--campaign-child"||std::string(argv[2])=="--campaign"){
+  const bool child=std::string(argv[2])=="--campaign-child";
+  need(argc==4,"single explicit campaign source or checkpoint");
+  AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=17;
+  std::unique_ptr<AppCityPlayback> player;
+  const auto file=output/"campaign.emworld";
+  if(child){
+   const auto disk=readOriginalWorldCheckpointFile(file.string(),configured,error);need(bool(disk),error.c_str());
+   const auto world=decodeOriginalAppWorld(*disk,error);need(bool(world),error.c_str());
+   player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
+   need(player->status().updates==1&&player->status().state==AppCityPlaybackState::Paused,"campaign resumes paused at saved update");
+  }else{
+   const auto source=bindOriginalWorldSource(root,argv[3],error,true);need(bool(source),error.c_str());
+   AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
+   player=std::make_unique<AppCityPlayback>(surface,source->save,source->payload,prefs,17,0,false,&session,false,&*source);
+   need(player->prepared(),surface.cityPlaybackError().c_str());need(player->step(0),player->status().refusal.c_str());
+   const auto world=player->appWorld(error);need(bool(world),error.c_str());
+   need(world->campaign&&world->loadHypotheses&&world->world.city.activeGoals&&world->world.city.activeGoals->size()==2,"normal multi-goal campaign");
+   const auto published=writeOriginalAppWorldNew(file.string(),configured,*world);need(published.state==OriginalWorldPublication::PublishedDurable,published.error.c_str());
+  }
+  const auto* active=surface.cityPlaybackState();
+  need(active&&active->activeGoals&&active->activeGoals->size()==2&&
+       active->activeGoals->at(0).target==600&&active->activeGoals->at(1).target==1200,
+       "both live Shang targets survive disk restore");
+  const std::vector<std::pair<uint8_t,uint32_t>> farmer;const std::vector<uint32_t> market;
+  need(player->step(0,&farmer,&market),player->status().refusal.c_str());
+  const auto advanced=player->appWorld(error);need(bool(advanced),error.c_str());
+  const auto encoded=encodeOriginalAppWorld(*advanced,error);need(bool(encoded),error.c_str());
+  const auto digest=originalWorldDigest(encoded->data(),encoded->size());
+  const auto oracle=output/"campaign-next.sha256";
+  if(!child){
+   std::ofstream out(oracle,std::ios::binary);out.write(reinterpret_cast<const char*>(digest.data()),digest.size());out.close();need(bool(out),"save next-state digest");
+   const auto pid=fork();need(pid>=0,"spawn campaign restore");if(pid==0){execl(argv[0],argv[0],argv[1],"--campaign-child",file.c_str(),static_cast<char*>(nullptr));_exit(42);}
+   int status=0;need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"campaign restore subprocess");
+  }else{
+   OriginalWorldDigest expected{};std::ifstream in(oracle,std::ios::binary);in.read(reinterpret_cast<char*>(expected.data()),expected.size());
+   need(bool(in)&&expected==digest,"entire continued campaign agrees across processes");
+  }
+  std::cout<<"campaign disk continuation N1 to N2 passed, child="<<child<<std::endl;return 0;
+ }
  if(std::string(argv[2])=="--child"){
   need(argc==4,"child has only an explicit checkpoint file");const auto bytes=readOriginalWorldCheckpointFile(argv[3],configured,error);need(bool(bytes),error.c_str());const auto saved=decodeOriginalWorldCheckpoint(*bytes,error);need(bool(saved),error.c_str());
   AppMapSurface surface(root);AppCitySessionState session;auto player=AppCityPlayback::fromWorldSnapshot(surface,*saved,0,&session,error);need(bool(player),error.c_str());const auto captured=player->worldSnapshot(error);need(bool(captured),error.c_str());need(originalWorldPersistentEqual(*saved,*captured,error),"fresh process full persistent world equals disk value");

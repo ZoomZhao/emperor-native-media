@@ -63,6 +63,15 @@ UNCOVERED = {
         'destroyedSlotUnreservedHypothesis inactiveHouseRegistryHypothesis'),
 }
 
+# App world v2 appends every UNCOVERED field except these. Callbacks are host
+# process state; the two pass scratch pointers are reset when a pass commits,
+# and v2 refuses a world in which they are still set.
+V2_TRANSIENT = {
+    'OriginalBuildingUpdateContext': ['farmerClockSample'],
+    'OriginalFigureUpdateContext': ['marketClockSample', 'harvestProductionDelta', 'quarryExtractions'],
+}
+V2_APP_FIELDS = ['world', 'sourceKind', 'loadHypotheses', 'campaign', 'victoryProceeded']
+
 UNCOVERED_ANNUAL_FINANCE = (
     'tribute otherIncome11440 otherIncome11061 exports expense11400 expense11161 '
     'expense10534 expense10514 imports priorTax priorWages priorExports priorImports '
@@ -79,6 +88,7 @@ def main():
     p.add_argument('--source', action='append', default=[])
     p.add_argument('--base-source', action='append', default=[])
     p.add_argument('--retired-source', action='append', default=[])
+    p.add_argument('--campaign-source', action='append', default=[])
     p.add_argument('--legacy', action='store_true')
     a = p.parse_args()
     repo = Path(__file__).resolve().parents[1]
@@ -184,7 +194,29 @@ def main():
         remainder_fields = re.findall(r'v.field\(\d+,x.f\.(\w+)\)', remainder[1]) if remainder else []
         if remainder_fields != [f for f in expected['OriginalFigureUpdateContext'] if f != 'figures']:
             mismatches['section5-remainder'] = dict(actual=remainder_fields)
+        v2 = {}
+        for line in (repo / 'game_lab/original_world_checkpoint_fields_v2.inc').read_text().splitlines():
+            m = re.match(r'template<class V> void (worldExtra|worldFields)\(V& v,([\w:]+)& x\)\{v\.record\((\d+)\);(.*)\}$', line)
+            if m:
+                fields = re.findall(r'v\.field\((\d+),x\.(\w+)\);', m[4])
+                if [int(n) for n, _ in fields] != list(range(1, len(fields) + 1)) or int(m[3]) != len(fields):
+                    mismatches['v2:' + m[2]] = dict(error='field ids or count')
+                v2[(m[1], m[2])] = [f for _, f in fields]
+        for name, excluded in uncovered.items():
+            actual = records.get(name, {}).get('fields') or []
+            if name == 'OriginalFigureUpdateContext':
+                actual = actual + (records.get('OriginalFigureUpdateFields', {}).get('fields') or [])
+            transient = V2_TRANSIENT.get(name, [])
+            want = [f for f in actual if f in excluded and f not in transient]
+            if v2.get(('worldExtra', name)) != want or any(f not in excluded for f in transient):
+                mismatches['v2-extra:' + name] = dict(expected=want, actual=v2.get(('worldExtra', name)))
+        for (kind, name), fields in v2.items():
+            if kind == 'worldFields' and (name in expected or records.get(name, {}).get('fields') != fields):
+                mismatches['v2-record:' + name] = dict(expected=records.get(name, {}).get('fields'), actual=fields)
+        if records.get('OriginalAppWorld', {}).get('fields') != V2_APP_FIELDS:
+            mismatches['v2-section15'] = dict(actual=records.get('OriginalAppWorld', {}).get('fields'))
         coverage = dict(records=len(expected), direct_fields=sum(map(len, expected.values())),
+                        v2_records=len(v2), v2_fields=sum(map(len, v2.values())), v2_transient=V2_TRANSIENT,
                         uncovered=uncovered, uncovered_annual_finance=UNCOVERED_ANNUAL_FINANCE,
                         uncovered_reason='Outside the v1 wire format. The App reconstructs partner resource access from the bound SAV and saved city status.', mismatches=mismatches)
         (build / 'coverage.json').write_text(json.dumps(coverage, indent=2) + '\n')
@@ -202,10 +234,12 @@ def main():
             run(argv, label)
         if a.legacy:
             run([build / 'original_figure_tests', '--timeline-mode', 'combined', '--city-clocks', '0,0,0,0,0,0,0,0,0,0'], 'combined-authored')
-        if data and (a.source or a.base_source or a.retired_source):
+        if data and (a.source or a.base_source or a.retired_source or a.campaign_source):
             real_env = dict(env, EMPEROR_GAMEDATA_ROOT=data)
             if a.source:
                 run([build / 'app_original_world_checkpoint_tests', build / 'real-world', *a.source], 'real-world', real_env)
+            if a.campaign_source:
+                run([build / 'app_original_world_checkpoint_tests', build / 'real-campaign', '--campaign', *a.campaign_source], 'real-campaign', real_env)
             for kind, names in [('base', a.base_source), ('retired', a.retired_source)]:
                 if names:
                     run([build / 'app_original_world_checkpoint_tests', build / ('real-' + kind), '--' + kind, *names], 'real-' + kind, real_env)

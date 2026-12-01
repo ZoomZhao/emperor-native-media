@@ -737,7 +737,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         return next>=0&&next<int(game_lab::originalCityWages.size());
     }
     if(item.action==@selector(onWorldOpen:))return _navBar.selectedSegment==7&&bool(_originalMapSurface);
-    if(item.action==@selector(onWorldSave:))return _navBar.selectedSegment==7&&[self cityPlaybackSourceSelected]&&(!_cityPlayback||_originalMapSurface->canSaveWorldCheckpoint());
+    if(item.action==@selector(onWorldSave:))return _navBar.selectedSegment==7&&[self cityPlaybackSourceSelected]&&(!_cityPlayback||_originalMapSurface->canSaveAppWorld());
     if(item.action==@selector(onCityPlay:)||item.action==@selector(onCityPause:)||item.action==@selector(onCityStep:)){
         if(_navBar.selectedSegment!=7||![self cityPlaybackSourceSelected]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return NO;
         if(item.action==@selector(onCityPlay:))return YES;
@@ -2284,16 +2284,16 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 - (void)onWorldSave:(id)sender {
     (void)sender;if(![self prepareCityPlayback]){[self updateCityPlaybackStatusText];return;}
     _cityPlayback->pause();[self stopCityPlaybackTimer];
-    if(!_originalMapSurface->canSaveWorldCheckpoint()){
+    if(!_originalMapSurface->canSaveAppWorld()){
         _cityPlaybackMessage="此战役状态暂不支持保存世界检查点。";[self updateCityPlaybackStatusText];return;
     }
     NSSavePanel* panel=[NSSavePanel savePanel];panel.title=@"保存原版世界 checkpoint";
     panel.nameFieldStringValue=@"original-world.emworld";panel.canCreateDirectories=YES;
     if([panel runModal]!=NSModalResponseOK)return;
-    std::string error;const auto snapshot=_cityPlayback->worldSnapshot(error);
-    if(!snapshot){_cityPlaybackMessage="保存失败："+error;[self updateCityPlaybackStatusText];return;}
-    const auto result=game_lab::writeOriginalWorldCheckpointNew(panel.URL.path.UTF8String,_resourceRoot.configuredDirectory(),*snapshot);
-    _worldReceipt.acknowledge(result,snapshot->commitRevision,_originalMapSurface->worldRevision());
+    std::string error;const auto world=_cityPlayback->appWorld(error);
+    if(!world){_cityPlaybackMessage="保存失败："+error;[self updateCityPlaybackStatusText];return;}
+    const auto result=game_lab::writeOriginalAppWorldNew(panel.URL.path.UTF8String,_resourceRoot.configuredDirectory(),*world);
+    _worldReceipt.acknowledge(result,world->world.commitRevision,_originalMapSurface->worldRevision());
     if(result.state==game_lab::OriginalWorldPublication::PublishedDurable)_cityPlaybackMessage="世界已保存；恢复时保持暂停。";
     else if(result.state==game_lab::OriginalWorldPublication::PublishedDurabilityUnknown)_cityPlaybackMessage="文件已经发布，持久性尚未确认："+result.error+"；请核对该文件，勿盲目重试。";
     else _cityPlaybackMessage="保存失败："+result.error;
@@ -2327,12 +2327,16 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(!path){error="world_open_cancelled";return NO;}
     try{
         const auto bytes=game_lab::readOriginalWorldCheckpointFile(path.UTF8String,_resourceRoot.configuredDirectory(),error);
-        const auto snapshot=bytes?game_lab::decodeOriginalWorldCheckpoint(*bytes,error):std::nullopt;
-        if(!snapshot)return NO;
-        auto source=game_lab::bindOriginalWorldSource(_resourceRoot,snapshot->source.source.relative,error);if(!source)return NO;
+        // Version 2 carries the App continuation; version 1 keeps its own path.
+        const bool v2=bytes&&game_lab::originalWorldCheckpointVersion(*bytes)==2;std::optional<game_lab::OriginalAppWorld> app;
+        if(v2)app=game_lab::decodeOriginalAppWorld(*bytes,error);
+        else if(bytes)if(auto v1=game_lab::decodeOriginalWorldCheckpoint(*bytes,error)){app.emplace();app->world=std::move(*v1);}
+        if(!app)return NO;const auto* snapshot=&app->world;
+        auto source=game_lab::bindOriginalWorldSource(_resourceRoot,snapshot->source.source.relative,error,v2);if(!source)return NO;
         if(source->binding.source.bytes!=snapshot->source.source.bytes||source->binding.source.digest!=snapshot->source.source.digest||source->binding.payloadDigest!=snapshot->source.payloadDigest||source->binding.legacyRevision!=snapshot->source.legacyRevision){error="world_restore_presentation_source";return NO;}
         auto surface=std::make_unique<game_lab::AppMapSurface>(_resourceRoot,std::make_shared<game_lab::SG3SpriteCache>());game_lab::AppCitySessionState session;
-        auto player=game_lab::AppCityPlayback::fromWorldSnapshot(*surface,*snapshot,[self cityPlaybackNowMs],&session,error);if(!player)return NO;
+        auto player=v2?game_lab::AppCityPlayback::fromAppWorld(*surface,*app,[self cityPlaybackNowMs],&session,error):
+            game_lab::AppCityPlayback::fromWorldSnapshot(*surface,*snapshot,[self cityPlaybackNowMs],&session,error);if(!player)return NO;
         auto camera=snapshot->camera.value_or(game_lab::originalBuildingFocusCamera(source->save.buildings.footprints,game_lab::OriginalMapCamera{}));
         const auto view=player->render(camera,-1);
         if(!view.image.valid()||view.bases.decodeFailures||view.overlayDecodeFailures||view.overlayInvalid||view.groundUnresolved){error="world_restore_presentation_pixels";return NO;}
@@ -2698,7 +2702,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
             [NSString stringWithUTF8String:s.premise.c_str()]];
         if(s.calendar)text=[text stringByAppendingFormat:@" · 月份 %u",s.calendar->first?s.calendar->first:12];
     }
-    if(_cityPlayback&&_originalMapSurface->canSaveWorldCheckpoint())text=[text stringByAppendingString:(_worldReceipt.savedRevision&&*_worldReceipt.savedRevision==_originalMapSurface->worldRevision())?@" · 当前版本已保存":@" · 当前版本尚未保存 checkpoint"];
+    if(_cityPlayback&&_originalMapSurface->canSaveAppWorld())text=[text stringByAppendingString:(_worldReceipt.savedRevision&&*_worldReceipt.savedRevision==_originalMapSurface->worldRevision())?@" · 当前版本已保存":@" · 当前版本尚未保存 checkpoint"];
     if(_cityPlayback&&!_cityPlaybackMessage.empty())text=[text stringByAppendingFormat:@"\n%@",[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()]];
     const auto choice=[self pendingCityChoice];
     const bool waiting=choice!=game_lab::AppCampaignChoice::None;

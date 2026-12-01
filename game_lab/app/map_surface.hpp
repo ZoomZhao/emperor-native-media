@@ -104,6 +104,13 @@ public:
     bool prepareBoundCityPlayback(const OriginalWorldBoundSource&,const OriginalWorldPolicy& recorded,const AppCitySessionState&,bool replay=false,const OriginalCombinedProcessInputs* played=nullptr,bool loadGroundHypothesis=false);
     std::optional<OriginalWorldSnapshot> worldSnapshot(std::string& error)const;
     bool restoreWorldSnapshot(const OriginalWorldSnapshot&,std::string& error);
+    // Version 2 App world from any bound SAV, including a pending campaign
+    // choice. Player construction and an entered next city refuse by name.
+    std::optional<OriginalAppWorld> appWorld(std::string& error)const;
+    bool canSaveAppWorld() const;
+    // Rebuilds the SAV inputs as a load does, then installs every persisted
+    // value. `played` is the process the next update runs.
+    bool restoreAppWorld(const OriginalAppWorld&,const OriginalCombinedProcessInputs& played,std::string& error);
     uint64_t worldRevision()const;
 
     // Opaque complete in-memory checkpoint. It owns mutable state and resource owners;
@@ -170,6 +177,8 @@ private:
     bool adoptState(const OriginalMapTerrain&,std::optional<OriginalTerrainState>);
     struct Archive { SG3Archive index; std::string companion; };
     struct Playback;
+    std::optional<OriginalWorldSnapshot> captureWorld(std::string& error)const;
+    bool publishRestoredWorld(AppMapSurface& candidate,std::unique_ptr<Playback>,const OriginalWorldSnapshot&,std::string& error);
     // Post-load figure inputs shared by the one-shot timeline and the
     // replayable playback. Model/scratch premises are the documented
     // fresh-process values already declared by selectPostLoadTimeline.
