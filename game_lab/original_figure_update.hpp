@@ -4270,8 +4270,16 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d5d00;out.status=OriginalFigureUpdateStatus::BuildingVirtualUpdate;
     if(!context||!context->buildings||!context->figures.count(saved.slot))return out;
-    const auto owner=context->buildings->find(size_t(saved.owner));if(owner==context->buildings->end()||owner->second.alive!=1)return out;
+    const auto owner=context->buildings->find(size_t(saved.owner));if(owner==context->buildings->end())return out;
     const auto type=owner->second.type;uint32_t code=0;
+    if(owner->second.alive!=1){
+        // 51D0C0 calls +240 (416B90 for both clinics) before touching the
+        // animation, route or action. Dispatcher cleanup releases the walker.
+        if((type==207&&saved.type==30)||(type==208&&saved.type==31)){
+            auto retired=saved;retired.alive=2;out.state=retired;out.status=OriginalFigureUpdateStatus::Computed;
+        }
+        return out;
+    }
     if(type==0xd3&&saved.type==34)code=0x4c67;
     else if(type==0xd4&&saved.type==32)code=0x4c94;
     else if(type==0xd0&&saved.type==31)code=0x4c03;

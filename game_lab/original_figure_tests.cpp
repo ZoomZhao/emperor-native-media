@@ -5220,6 +5220,16 @@ void authored(){
             need(originalFigureRemoveArrivedWorker(returning,clinic)&&!returning.alive&&
                 !clinic.buildings->at(9).primaryFigure&&clinic.freeSlots.back()==returning.slot,
                 "returning acupuncturist frees its clinic's walker slot");}
+        for(uint8_t type:{30,31}){
+            auto clinic=context;auto returning=inspector;returning.type=type;returning.action=9;
+            auto& owner=clinic.buildings->at(9);owner.alive=4;owner.type=type==30?207:208;
+            clinic.figures[returning.slot]=returning;
+            auto stopped=originalFigureFirstUpdate(returning,refs,&clinic,0x40);
+            need(stopped.state&&stopped.state->alive==2&&stopped.state->action==9&&
+                 stopped.state->frame==returning.frame&&stopped.state->cell==returning.cell&&
+                 originalFigureRemoveArrivedWorker(*stopped.state,clinic)&&!clinic.buildings->at(9).primaryFigure,
+                 "a collapsed clinic retires its returning walker before movement and clears its owner link");
+        }
         auto removedInspector=*inspectionFinished.state;
         need(originalFigureRemoveArrivedWorker(removedInspector,context)&&!removedInspector.alive&&
             context.buildings->at(9).primaryFigure==0&&context.cellHeads[inspector.cell]==0&&context.freeSlots.back()==inspector.slot,
