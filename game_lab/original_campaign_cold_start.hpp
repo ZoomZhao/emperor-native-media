@@ -137,10 +137,7 @@ inline std::optional<OriginalCampaignColdStart> originalCampaignColdStart(
     c.disasters.emplace();size_t ruinIndex=0;if(!resolveGroundTileCode(terrainArchive,0x612,ruinIndex))return fail("cold_archive_codes");
     c.disasters->ruinImageBase=(3u<<14)|uint32_t(ruinIndex);
     c.resourceGrowth.emplace();
-    for(uint16_t code:{uint16_t(0x620),uint16_t(0x624),uint16_t(0x625),uint16_t(0x627)}){size_t index=0;
-        if(!resolveGroundTileCode(terrainArchive,code,index))return fail("cold_archive_codes");c.resourceGrowth->imageBases.emplace(code,(3u<<14)|uint32_t(index));}
-    for(uint16_t code:{uint16_t(0x603),uint16_t(0x622),uint16_t(0x626),uint16_t(0x628)}){size_t index=0;
-        if(resolveGroundTileCode(terrainArchive,code,index))c.resourceGrowth->imageBases.emplace(code,(3u<<14)|uint32_t(index));}
+    if(!originalBindResourceImageBases(*c.resourceGrowth,terrainArchive))return fail("cold_archive_codes");
     if(general.imageIndex.size()<=0x35||general.imageIndex[0x35]<201)return fail("cold_archive_codes");
     c.irrigation.emplace();c.irrigation->baseImage=(2u<<14)|uint32_t(general.imageIndex[0x35]-201);
     city.buildingContext=std::move(c);

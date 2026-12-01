@@ -2103,7 +2103,7 @@ void original(){
                 for(const auto& b:buildings)need(b.type!=57,"original irrigation registry is empty by complete type pool");}
              if(roads){cityContext.resourceGrowth.emplace();auto& gr=*cityContext.resourceGrowth;
                  gr.surface=snapshot.layers.ground->state;gr.surface.image=cityContext.irrigation->image;gr.owners=snapshot.layers.ground->owner;
-                  for(uint16_t code:{uint16_t(0x620),uint16_t(0x624),uint16_t(0x625),uint16_t(0x627)}){size_t index=0;need(resolveGroundTileCode(ground,code,index),"resource image uses existing cited terrain table lookup");gr.imageBases.emplace(code,(3u<<14)|uint32_t(index));}
+                  for(uint16_t code:{uint16_t(0x620),uint16_t(0x624),uint16_t(0x625),uint16_t(0x627)}){size_t index=0;need(resolveGroundTileCode(ground,code,index)&&index>=200,"resource image uses the trimmed terrain table lookup");gr.imageBases.emplace(code,(3u<<14)|uint32_t(index-200));}
                   size_t ruinIndex=0;need(resolveGroundTileCode(ground,0x612,ruinIndex),"disaster replacement uses existing cited terrain612 selector");cityContext.disasters->ruinImageBase=(3u<<14)|uint32_t(ruinIndex);}
              for(const auto& f:buildings){++live[f.type];OriginalBuildingUpdateState state{f,parsed->at(f.slot),std::nullopt};
                 const auto ip=industry->find(f.slot);if(ip!=industry->end())state.production=ip->second;

@@ -499,6 +499,9 @@ bool AppMapSurface::restoreWorldSnapshot(const OriginalWorldSnapshot& s,std::str
         if(!detail::readFile(root_.resolve("Model/EmperorFigureModels.txt"),100000,text)){error="world_restore_model";return false;}p->figureModelText=std::string(text.begin(),text.end());p->resourceRoot=root_.resolve("");
         for(const auto& row:candidate.archives_){const auto& name=row.second.companion;auto index=std::filesystem::path(name);index.replace_extension(".sg3");for(const auto& path:{name,index.string()}){std::error_code ec;const auto size=std::filesystem::file_size(path,ec);if(ec){error="world_restore_resource_stamp";return false;}const auto time=std::filesystem::last_write_time(path,ec);if(ec){error="world_restore_resource_stamp";return false;}p->resourceStamps.emplace(path,Playback::ResourceStamp{size,time});}}
         p->initial=s.continuation.initialFigures?*s.continuation.initialFigures:s.city.figures;p->combined=s.city;p->chained=s.continuation.chained;
+        if(p->combined.buildingContext&&p->combined.buildingContext->resourceGrowth&&
+           !originalBindResourceImageBases(*p->combined.buildingContext->resourceGrowth,p->terrainArchive,true)){
+            error="world_restore_resource_image_bases";return false;}
         // V1 snapshots predate Grid15 resource permissions. Their bound city
         // SAV supplies the post-load baseline. In this city the modeled
         // events can remove a block or change the current-faction relation.
@@ -569,6 +572,9 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         auto p=std::move(candidate.playback_);const auto& id=p->campaign;
         if(id.has_value()!=a.campaign.has_value()||(id&&(id->relativePath!=a.campaign->relativePath||id->currentMission!=a.campaign->currentMission))){error="world_restore_campaign_identity";return false;}
         p->initial=s.continuation.initialFigures?*s.continuation.initialFigures:s.city.figures;p->combined=s.city;p->chained=s.continuation.chained;
+        if(p->combined.buildingContext&&p->combined.buildingContext->resourceGrowth&&
+           !originalBindResourceImageBases(*p->combined.buildingContext->resourceGrowth,p->terrainArchive,true)){
+            error="world_restore_resource_image_bases";return false;}
         if(!bindPalaceFoundationDurations(root_,p->combined)||
            (p->combined.palaceWork&&!candidate.loadPalaceArchive())){error="palace_foundation_asset_inputs";return false;}
         if(p->chained){p->chainInitial=s.city.figures;p->chainCombined=p->combined;}

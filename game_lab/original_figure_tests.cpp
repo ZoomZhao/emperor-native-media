@@ -2298,6 +2298,18 @@ void combinedAuthored(){
                 need(originalFigureRemoveArrivedWorker(first,recycled),"first orphaned cart is unlinked");
                 const auto last=originalCartFirstUpdate(recycled.figures.at(5),producerRefs,&recycled,0);
                 need(last.state&&last.state->alive==2,"second attached cart retires after its leader is removed");}}}
+    {SG3Archive archive;archive.sprites.resize(1000);
+        constexpr uint16_t codes[]={0x620,0x624,0x625,0x627,0x603,0x622,0x626,0x628};
+        for(unsigned n=0;n<8;++n)archive.imageIndex[codes[n]&511]=uint16_t(301+n);
+        OriginalBuildingUpdateContext::ResourceGrowth g;
+        need(originalBindResourceImageBases(g,archive)&&g.imageBases.at(0x624)==((3u<<14)|101u)&&
+             g.imageBases.at(0x628)==((3u<<14)|107u),"resource art bases exclude the 200 system records");
+        auto old=g;old.imageBases[0x624]=(3u<<14)|301u;old.imageBases[0x625]=123;
+        need(originalBindResourceImageBases(old,archive,true)&&old.imageBases.at(0x624)==g.imageBases.at(0x624)&&
+             old.imageBases.at(0x625)==123&&old.imageBases.at(0x627)==g.imageBases.at(0x627),
+             "restore repairs exactly the legacy untrimmed base and preserves other inputs");
+        const auto before=g.imageBases;archive.imageIndex[0x20]=0;
+        need(!originalBindResourceImageBases(g,archive)&&g.imageBases==before,"missing required art leaves all bases untouched");}
     {auto world=std::make_unique<OriginalCombinedState>();world->buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& growth=world->buildingContext->resourceGrowth.emplace();
         auto& s=growth.surface;const size_t n=51984,center=72*229+40*228+40;
         s.terrain.assign(n,0);s.image.assign(n,0);s.draw.assign(n,0x12);s.subTile.assign(n,0xab);

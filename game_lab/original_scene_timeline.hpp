@@ -442,6 +442,25 @@ inline void originalBindVacantHouseGround(OriginalBuildingUpdateContext::Resourc
     if(resolveGroundTileCode(archive,0x602,base)&&base>=200&&base-200<=0x3fff)
         growth.imageBases.emplace(0x602,(3u<<14)|uint32_t(base-200));
 }
+// 408170 returns an index after the SG loader removes the 200 system
+// records. resolveGroundTileCode instead returns the on-disk zero-based index.
+// Existing v1/v2 worlds may contain the old untrimmed derived bases; repair
+// only exact matches so unrelated or already-correct saved values are kept.
+inline bool originalBindResourceImageBases(OriginalBuildingUpdateContext::ResourceGrowth& growth,
+    const SG3Archive& archive,bool upgradeExisting=false){
+    auto bases=growth.imageBases;
+    constexpr uint16_t codes[]={0x620,0x624,0x625,0x627,0x603,0x622,0x626,0x628};
+    for(size_t n=0;n<8;++n){const auto code=codes[n];const auto prior=bases.find(code);
+        if(upgradeExisting&&prior==bases.end())continue;
+        size_t index=0;if(!resolveGroundTileCode(archive,code,index)||index<200||index-200>0x3fff){
+            if(upgradeExisting||n<4)return false;continue;}
+        const uint32_t correct=(3u<<14)|uint32_t(index-200);
+        if(upgradeExisting){const uint32_t old=(3u<<14)|uint32_t(index);
+            if(prior->second==old)prior->second=correct;
+        }else bases[code]=correct;
+    }
+    growth.imageBases=std::move(bases);return true;
+}
 // Complete saved city services are shared, not independently replayed for each
 // record. Archive/model inputs are supplied by the caller; no file/environment IO.
 inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,const OriginalBuildingProfile& profile,
@@ -631,10 +650,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     }
     c.resourceGrowth.emplace();auto& growth=*c.resourceGrowth;growth.surface=ground.state;growth.surface.image=scene.surface.image;
     growth.surface.subTile=scene.surface.subTile;growth.owners=ground.owner;
-    for(uint16_t code:{uint16_t(0x620),uint16_t(0x624),uint16_t(0x625),uint16_t(0x627)}){size_t index=0;
-        if(!resolveGroundTileCode(terrainArchive,code,index))return false;growth.imageBases.emplace(code,(3u<<14)|uint32_t(index));}
-    for(uint16_t code:{uint16_t(0x603),uint16_t(0x622),uint16_t(0x626),uint16_t(0x628)}){size_t index=0;
-        if(resolveGroundTileCode(terrainArchive,code,index))growth.imageBases.emplace(code,(3u<<14)|uint32_t(index));}
+    if(!originalBindResourceImageBases(growth,terrainArchive))return false;
     if(general.imageIndex.size()<=0x35||general.imageIndex[0x35]<201)return false;
     if(std::any_of(city.buildings.begin(),city.buildings.end(),[](const auto& b){return b.second.state.roadFailureCount.has_value();}))
         originalBindVacantHouseGround(growth,terrainArchive);
