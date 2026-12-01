@@ -580,7 +580,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
         b.context.unavailable=originalBuildingSavedUnavailable(payload,side,b.state.inputs.output);
         const auto required=c.employmentModel->find(f.type);if(required!=c.employmentModel->end())b.context.requiredWorkers=required->second;
         if(b.state.production)b.context.festivalProductionBoost=originalBuildingSavedProductionBoost(payload,f.type);
-        if(roads){auto access=f.type==59||f.type==62||f.type==65||f.type==66||f.type==67?
+        if(roads){auto access=f.type==59||f.type==62||f.type==65||f.type==66||f.type==67||f.type==69?
                 originalBuildingMultipartRoadAccess(f,profile,*roads,b.state.inputs.parentSlot):
                 originalBuildingIsHouse(f.type)?originalBuildingHouseRoadAccess(f,*roads):originalBuildingRoadAccess(f,*roads);
             const auto adjacent=originalBuildingHouseRoadAccess(f,*roads,false);

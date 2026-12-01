@@ -805,19 +805,19 @@ void metrics(const std::string& path){
     std::cout<<"],\"excluded_non_city\":"<<excluded<<",\"first_partial_source\":"<<std::quoted(firstPartial)<<",\"selector_accuracy_measured\":false,\"original_screen_accuracy_measured\":false}\n";
 }
 }
-int main(int argc,char** argv){try{if(argc==3&&(std::string(argv[1])=="--stall-test"||std::string(argv[1])=="--stall-child")){
+int main(int argc,char** argv){try{if(argc==3&&(std::string(argv[1])=="--stall-test"||std::string(argv[1])=="--stall-child"||std::string(argv[1])=="--silk-child")){
     using namespace game_lab;const char* configured=std::getenv("EMPEROR_GAMEDATA_ROOT");
     if(!configured||!*configured){std::cout<<"{\"skipped\":true}\n";return 0;}
     const auto root=ResourceRoot::fromAbsolute(configured);std::string error;
     const std::string file=argv[2];AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=17;
-    if(std::string(argv[1])=="--stall-child"){
+    if(std::string(argv[1])=="--stall-child"||std::string(argv[1])=="--silk-child"){
         const auto bytes=readOriginalWorldCheckpointFile(file,configured,error);need(bool(bytes),error.c_str());
         const auto world=decodeOriginalAppWorld(*bytes,error);need(bool(world),error.c_str());
         auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
         const auto restored=player->appWorld(error);need(bool(restored),error.c_str());
         const auto* state=surface.cityPlaybackState();need(state!=nullptr,"restored state");
-        unsigned pottery=0,linen=0;for(const auto& entry:state->buildings){pottery+=entry.second.state.building.type==65;linen+=entry.second.state.building.type==67;}
-        need(pottery&&linen,"both converted stalls survive process restart");
+        unsigned pottery=0,linen=0,silk=0;for(const auto& entry:state->buildings){pottery+=entry.second.state.building.type==65;linen+=entry.second.state.building.type==67;silk+=entry.second.state.building.type==69;}
+        need(std::string(argv[1])=="--silk-child"?silk>0:pottery&&linen,"converted stalls survive process restart");
         need(player->step(0),player->status().refusal.c_str());return 0;
     }
     AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
@@ -832,6 +832,23 @@ int main(int argc,char** argv){try{if(argc==3&&(std::string(argv[1])=="--stall-t
         for(const auto& entry:state->buildings)if(entry.second.state.building.type==62)empty.push_back(entry.second.state.building);
         emptyCount+=unsigned(empty.size());if(empty.size()<2)continue;
         const auto a=empty[0],b=empty[1];
+        {
+            AppMapSurface silkSurface(root);AppCitySessionState silkSession;silkSession.crtRandom=17;
+            AppCityPlayback silk(silkSurface,bound->save,bound->payload,prefs,17,0,false,&silkSession,false,&*bound);
+            need(silk.prepared(),"silk stall source prepared");
+            const auto& before=*silkSurface.cityPlaybackState();const auto money=*before.buildingContext->treasury;
+            const auto price=before.buildingContext->buildingModels->at(69)[0];
+            need(silk.placeSilkStall(a.x,a.y),"convert empty stall to silk");
+            const auto& after=*silkSurface.cityPlaybackState();const auto& input=after.buildings.at(a.slot).state.inputs;
+            need(input.parentSlot&&input.stallResourceIndex&&*after.buildingContext->treasury==money-price,"silk stall retains parent and charges price");
+            const auto& bay=after.figures.buildings->at(*input.parentSlot).marketStorage->at(size_t(*input.stallResourceIndex));
+            need(bay.resource==24&&bay.amount==0,"silk stall reserves an empty silk compartment");
+            const auto revision=silkSurface.worldRevision();need(!silk.placeSilkStall(a.x,a.y)&&silkSurface.worldRevision()==revision,"repeat silk conversion is atomic");
+            const auto world=silk.appWorld(error);need(bool(world),error.c_str());const auto silkFile=file+".silk.emworld";
+            const auto written=writeOriginalAppWorldNew(silkFile,configured,*world);need(written.state==OriginalWorldPublication::PublishedDurable,written.error.c_str());
+            const auto pid=fork();need(pid>=0,"fork silk restore");if(!pid){execl(argv[0],argv[0],"--silk-child",silkFile.c_str(),static_cast<char*>(nullptr));_exit(42);}
+            int status=0;need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"fresh process silk restore");
+        }
         { // A separate control leaves the two existing stall checks unchanged.
             AppMapSurface foodSurface(root);AppCitySessionState foodSession;foodSession.crtRandom=17;
             AppCityPlayback food(foodSurface,bound->save,bound->payload,prefs,17,0,false,&foodSession,false,&*bound);

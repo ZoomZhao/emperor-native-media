@@ -174,7 +174,7 @@ struct OriginalFigurePassability {
 // The represented stalls use 7B6C5C+C8 = 5408D0. A query for -2
 // selects the parent's slot at +154 through 4B38C0 -> 490700.
 inline bool originalFigureUsesStallParent(uint16_t type){
-    return type==62||type==65||type==66||type==67;
+    return type==62||type==65||type==66||type==67||type==69;
 }
 // +CC=416A50 in the individually cited building vtables (SAV_FIGURES).
 // Stoneworks 558F50 installs 7B75E0 with the same road virtuals listed below.
@@ -1535,7 +1535,7 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
                 const size_t cell=*context.cropBase+size_t(y)*228+size_t(x);if(cell>=51984)return std::nullopt;
                 const auto owner=context.buildingOwners[cell];if(owner){const auto found=context.buildings->find(owner);if(found==context.buildings->end())return std::nullopt;
                     switch(found->second.type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 53:case 54:case 58:
-                    case 62:case 65:case 66:case 67:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
+                    case 62:case 65:case 66:case 67:case 69:case 71:case 72:case 124:case 127:case 192:case 193:case 194:case 196:
                     case 207:case 211:case 214:case 231:break;
                     default:
                         // HYPOTHESIS(house6-road-virtual): a type-7 house
@@ -3695,15 +3695,15 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
     f.marketPickupAmounts[0]=400;f.marketPickupSources[0]=uint32_t(f.delivery);f.marketPickupCount=1;
     return OriginalMarketPickup::Completed;
 }
-// HYPOTHESIS(market-goods-first-category): the type-67/65 supplier has one
-// category-1/2 request followed by empty entries, as initialized at 540D24.
+// HYPOTHESIS(market-goods-first-category): the type-67/65/69 supplier has one
+// category-1/2/3 request followed by empty entries, as initialized at 540D24.
 // 546440/68A0 derive 100-unit loads from Market room and Warehouse stock;
 // verify the complete request array and delivery against the original trace.
 inline OriginalMarketPickup originalFigureMarketGoodsPickup(OriginalFigure& f,OriginalFigureUpdateContext& c){
     if(!c.buildings||!c.buildings->count(size_t(f.owner)))return OriginalMarketPickup::Unsupported;
     const auto ownerType=c.buildings->at(size_t(f.owner)).type;
-    if(ownerType!=65&&ownerType!=67)return OriginalMarketPickup::Unsupported;
-    const unsigned resource=ownerType==65?25:19,category=ownerType==65?2:1;
+    if(ownerType!=65&&ownerType!=67&&ownerType!=69)return OriginalMarketPickup::Unsupported;
+    const unsigned resource=ownerType==65?25:ownerType==69?24:19,category=ownerType==65?2:ownerType==69?3:1;
     if(!c.buildings||!c.goods||!c.services||!c.services->allocationSerial||!c.speechCounters||!c.speechCounts||
        !c.stallParents.count(size_t(f.owner))||f.marketPickupCount||f.marketPickupAmounts[0]||f.threat!=category||
        f.threatDistance!=UINT32_MAX||f.herdTarget!=UINT32_MAX||f.herdDistance!=UINT32_MAX)return OriginalMarketPickup::Unsupported;
@@ -3778,14 +3778,14 @@ inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const Origin
         // companion returns 100 units to an existing same-quality Market bay.
         // Trace 4D2AF9->Market+260 for mixed grades and partial capacity.
         if(context->stallFoodPickupEmptyHypothesis!=true||!local.stallParents.count(size_t(f.owner))||
-           !((f.resource==28&&f.subtype==2)||((f.resource==19||f.resource==25)&&f.subtype==0)))return out;
+           !((f.resource==28&&f.subtype==2)||((f.resource==19||f.resource==24||f.resource==25)&&f.subtype==0)))return out;
         auto market=local.buildings->find(local.stallParents.at(size_t(f.owner)));
         if(market==local.buildings->end()||market->second.type!=59||(f.resource==28&&market->second.marketQuality!=40)||
             !market->second.marketStorage||!market->second.marketGoods)return out;
         // HYPOTHESIS(market-goods-companion-credit): a 100-unit goods
         // companion fills a compatible Market compartment, as for food.
         bool credited=false;for(auto& bay:*market->second.marketStorage)if(bay.resource==f.resource&&bay.amount+100<=bay.capacity){bay.amount+=100;credited=true;break;}
-        if(!credited&&(f.resource==19||f.resource==25))for(auto& bay:*market->second.marketStorage)if(!bay.resource&&bay.capacity>=100){bay.resource=f.resource;bay.amount=100;credited=true;break;}
+        if(!credited&&(f.resource==19||f.resource==24||f.resource==25))for(auto& bay:*market->second.marketStorage)if(!bay.resource&&bay.capacity>=100){bay.resource=f.resource;bay.amount=100;credited=true;break;}
         if(!credited)return out;*market->second.marketGoods+=100;f.alive=2;
     }
     if(lead.hidden||f.direction>=8)f.hidden=1; //4D2B1F reads leader+6F.
@@ -3800,7 +3800,7 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d1810;out.status=OriginalFigureUpdateStatus::SupplierArrival;
     if(!context||!context->buildings||!context->figures.count(saved.slot))return out;
     const auto owner=context->buildings->find(size_t(saved.owner));
-    if(owner==context->buildings->end()||(owner->second.type!=65&&owner->second.type!=66&&owner->second.type!=67)||
+    if(owner==context->buildings->end()||(owner->second.type!=65&&owner->second.type!=66&&owner->second.type!=67&&owner->second.type!=69)||
        owner->second.alive!=1||owner->second.stallSupplier!=int(saved.slot))return out;
     const auto model=context->models.find(24);const auto speed=context->modelSpeeds.find(24);
     if(model==context->models.end()||model->second[15]==INT32_MIN||speed==context->modelSpeeds.end())return out;
@@ -3817,8 +3817,8 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
         const auto sourceType=local.buildings->at(size_t(f.delivery)).type;
         OriginalFigureCandidate pickup(local);auto loaded=f;
         const auto picked=owner->second.type==66&&sourceType==53?originalFigureMarketFoodPickup(loaded,pickup.get()):
-            (owner->second.type==65||owner->second.type==67)&&sourceType==54?originalFigureMarketGoodsPickup(loaded,pickup.get()):OriginalMarketPickup::Unsupported;
-        if(picked==OriginalMarketPickup::ClockMismatch||((owner->second.type==65||owner->second.type==67)&&picked!=OriginalMarketPickup::Completed))return out;
+            (owner->second.type==65||owner->second.type==67||owner->second.type==69)&&sourceType==54?originalFigureMarketGoodsPickup(loaded,pickup.get()):OriginalMarketPickup::Unsupported;
+        if(picked==OriginalMarketPickup::ClockMismatch||((owner->second.type==65||owner->second.type==67||owner->second.type==69)&&picked!=OriginalMarketPickup::Completed))return out;
         if(picked==OriginalMarketPickup::Completed){local=std::move(pickup.get());f=loaded;}
         // HYPOTHESIS(stall-food-pickup-empty): unbound food selections find
         // nothing; strict callers retain refusal instead of this fallback.
@@ -3828,7 +3828,7 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
     if(saved.action==7&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
         if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
     else if(saved.action==7&&(f.direction==8||f.direction==10))f.alive=2;
-    if(!originalFigureWriteWalkingImage(f,owner->second.type==66?0x4c24:owner->second.type==65?0x4c47:0x4c19,archives,context->view,false,false)){
+    if(!originalFigureWriteWalkingImage(f,owner->second.type==66?0x4c24:owner->second.type==65?0x4c47:owner->second.type==69?0x4c2e:0x4c19,archives,context->view,false,false)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
@@ -4998,7 +4998,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         //that supplier link on the next phase31 hook before allocating again.
     }else if(f.type==24){ //4C8DFA: stall has no embedded industrial link.
         if(!context.buildings)return false;auto owner=context.buildings->find(size_t(f.owner));
-        if(owner==context.buildings->end()||(owner->second.type!=65&&owner->second.type!=66&&owner->second.type!=67))return false;
+        if(owner==context.buildings->end()||(owner->second.type!=65&&owner->second.type!=66&&owner->second.type!=67&&owner->second.type!=69))return false;
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
         else if(owner->second.stallSupplier==int(f.slot))owner->second.stallSupplier=0;
     }else if(f.type==25){if(!context.buildings||!context.buildings->count(size_t(f.owner)))return false;

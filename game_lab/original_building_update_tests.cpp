@@ -1872,6 +1872,13 @@ void authored(){
     foodSupplier.buildingInputs->at(7)=foodStall.inputs;
     need(originalBuildingSynchronizePool(foodSupplier)&&foodSupplier.buildingLinks->at(7).stallSupplier==19,
          "stall supplier link is visible to the figure pool after allocation");
+    {auto silkHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& silk=*silkHeap;
+        auto stall=hempStall;stall.building.type=69;silk.buildingLinks->at(8).storage->at(0).resource=24;
+        silk.figureSpeechCounts->at(259)=5;silk.figureSpeechCounters->at(259)=7;
+        need(originalBuildingStallSupplier(stall,silk,24)==OriginalBuildingUpdateBlocker::None&&stall.inputs.word30==19&&
+             silk.figures->at(19).delivery==8&&silk.figures->at(19).action==6&&
+             silk.supplierRequests.at(19)==std::array<int32_t,7>{3,-1,-1,-1,-1,-1,-1}&&
+             silk.figureSpeechCounters->at(259)==8,"silk stall dispatches to stocked warehouse with category3 and descriptor speech");}
     {auto potteryHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& pottery=*potteryHeap;
         auto stall=hempStall;stall.building.type=65;pottery.buildingLinks->at(8).storage->at(0).resource=25;
         pottery.figureSpeechCounts->at(267)=5;pottery.figureSpeechCounters->at(267)=7;

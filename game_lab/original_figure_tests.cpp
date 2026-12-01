@@ -57,13 +57,13 @@ void marketPickupOddRoomTest(){
         "five-load room selects two 200-unit foods and creates four companions");
 }
 void marketGoodsPickupTest(){
-  for(const unsigned resource:{19u,25u}){
-    const unsigned category=resource==25?2:1;
+  for(const unsigned resource:{19u,24u,25u}){
+    const unsigned category=resource==24?3:resource==25?2:1;
     OriginalFigureUpdateContext c;c.buildings.emplace();c.goods.emplace();c.goods->policies.resize(3);
     c.goods->policies[2].limit[resource]=800;c.goods->warehouse[resource]=250;
     OriginalFigureBuildingLink market;market.type=59;market.storagePolicy=2;
     market.marketStorage=std::vector<OriginalStorageCompartment>{{resource,100,400}};c.buildings->emplace(32,market);
-    OriginalFigureBuildingLink stall;stall.type=resource==25?65:67;c.buildings->emplace(33,stall);
+    OriginalFigureBuildingLink stall;stall.type=resource==24?69:resource==25?65:67;c.buildings->emplace(33,stall);
     OriginalFigureBuildingLink source;source.type=54;source.storagePolicy=0;
     source.storage=std::vector<OriginalStorageCompartment>{{resource,250,400}};c.buildings->emplace(31,source);
     c.stallParents[33]=32;c.services.emplace();c.services->allocationSerial=1;c.speechCounters.emplace();c.speechCounts.emplace();
