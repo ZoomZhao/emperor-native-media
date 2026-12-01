@@ -1271,14 +1271,13 @@ bool AppMapSurface::requestTrade(unsigned partner){
             candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
         auto& city=candidate->chainCombined;if(!city.buildingContext)return false;auto& c=*city.buildingContext;auto& figures=city.figures;
         if(!c.treasury||*c.treasury<=*price||!c.accounting||!c.accounting->buckets||!c.statistics||!figures.services||!figures.services->randomHistory||figures.services->randomHistory->cursor>=100)return false;
-        for(const auto& [_,f]:figures.figures)if(f.alive&&f.type==44&&f.emissaryPayload[0]==partner)return false;
         // HYPOTHESIS(trade-emissary-house-order): for a city without type209
         // or 110, the house registry follows slot order within equal levels.
         // The original 592F20 prefers elite houses then the highest level.
         size_t source=0;int rank=-1;
         for(const auto& [id,b]:city.buildings){const auto type=b.state.building.type;const auto& i=b.state.inputs;
-            if((i.alive != 1 && i.alive != 3)||(type!=209&&!i.roadX&&!i.roadY))continue;
-            int score=type==209?1000:type==110?900:(type>=11&&type<=17)?500+type:(type>=2&&type<=10)?type:-1;
+            if((i.alive != 1 && i.alive != 3)||(type!=209&&!i.roadX))continue;
+            int score=type==209?1000:type==110?900:(type>=11&&type<=17)?500+i.model:(type>=2&&type<=10)?i.model:-1;
             if(score>rank){rank=score;source=id;}}
         if(!source||(rank<900&&!candidate->loadHypotheses))return false;const auto& in=city.buildings.at(source).state.inputs;
         c.figures.emplace();c.figureStationary.emplace();for(const auto& e:figures.figures){if(e.first!=c.figures->size())return false;

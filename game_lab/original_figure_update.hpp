@@ -1072,9 +1072,8 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     //0x4E57A0 has no combat work for model category0, or an otherwise empty
     // destination list. Nontrivial neighbour qualification remains explicit.
     const auto model=context.models.find(f.type);
-    if((next.runtimeClass==OriginalFigureClass::Emissary&&!next.hidden)||
-        context.figures.at(context.cellHeads[size_t(cell)]).runtimeClass==OriginalFigureClass::Emissary)
-        return OriginalFigureUpdateStatus::CellCombat;
+    // Emissary vtable 7ACD68+144 is 413A00 (false), so the ordinary
+    // category and neighbour checks below also apply to it.
     if(!next.hidden&&next.action!=4&&next.action!=5&&(model==context.models.end()||model->second[0]!=0)){
         for(size_t slot=context.cellHeads[size_t(cell)];slot;slot=context.figures.at(slot).next)
             if(slot!=f.slot){const auto& other=context.figures.at(slot);
@@ -1100,7 +1099,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 if(next.type==23&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
                    model->second[0]==1&&otherModel->second[0]==0)continue;
                 const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
-                    case 27:case 28:case 29:case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 45:case 47:case 80:case 81:case 82:return true;default:return false;}};
+                    case 27:case 28:case 29:case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 44:case 45:case 47:case 80:case 81:case 82:return true;default:return false;}};
                 // The same zero relation applies to every ordinary type in
                 // these categories, including canal laborer 10 and stone mason 82. Neither
                 // side has a special-pair callback at 4E5958.
@@ -1153,7 +1152,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
             if(f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
-            else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82)
+            else if(f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&f.type!=27&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
@@ -1171,7 +1170,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                 // +28=429DF0 and +2C=42A210, the ordinary service pair.
                 if(owner==context->buildings->end()||(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&owner->second.type!=0x2f&&owner->second.type!=0x35&&
                     owner->second.type!=0x36&&owner->second.type!=0x3a&&!originalFigureUsesStallParent(owner->second.type)&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&owner->second.type!=0xef&&!(f.type==10&&owner->second.type==233)&&
-                    !(f.type==82&&owner->second.type==0xeb)&&!(f.type==80&&owner->second.type==52)&&!(f.type==81&&owner->second.type==236)&&!((f.type==41||(f.type==19&&f.subtype==10))&&owner->second.type==38)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))&&
+                    !(f.type==82&&owner->second.type==0xeb)&&!(f.type==80&&owner->second.type==52)&&!(f.type==81&&owner->second.type==236)&&!(f.type==44&&((owner->second.type>=2&&owner->second.type<=17)||owner->second.type==209))&&!((f.type==41||(f.type==19&&f.subtype==10))&&owner->second.type==38)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))&&
                     // 7B65E4+28/+2C=429DF0/42A210: a cart whose
                     // owner slot became an alive-3 ruin still invokes the
                     // zero-return callback and applies the same signed cap.
@@ -1184,6 +1183,10 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                     !(f.type==19&&f.subtype==20&&owner->second.type==54&&(f.action==19||f.action==13))))
                     return {OriginalFigureUpdateStatus::SegmentService,{}};
                 if(owner->second.serviceCount>300)owner->second.serviceCount=300;}
+            if(f.type==44){ // 84EE6C category 8; 4B9460 sets its three bits to 7.
+                if(!context->services||context->services->serviceGrid.size()!=51984||f.cell>=51984)return {OriginalFigureUpdateStatus::SegmentService,{}};
+                context->services->serviceGrid[f.cell]|=uint32_t(7)<<24;
+            }
             if(!context->services)return {OriginalFigureUpdateStatus::NextDirection,{}};
             f.progress=20;const auto selected=originalFigureSavedRouteDirection(f,*context->services);
             if(!selected)return {OriginalFigureUpdateStatus::NextDirection,{}};
