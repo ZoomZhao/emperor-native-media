@@ -809,6 +809,7 @@ void palaceFoundationWaitTest(){
           // A second real warehouse batch can remain in flight while the first
           // carpenter finishes. Its transient balance snapshot must not restore
           // the first part's consumed timber after the phase redraw.
+          delivered2.figures.buildings->at(180).storage->front().resource=10;
           delivered2.figures.buildings->at(180).storage->front().amount=400;
           delivered2.figures.goods->warehouse[10]=400;
           need(originalPalaceWaitForTimber(delivered2,*delivered2.buildingContext->monumentRegistry).empty()&&
