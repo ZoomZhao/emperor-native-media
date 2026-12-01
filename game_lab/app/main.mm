@@ -2,6 +2,7 @@
 #include "av_audio_backend.hpp"
 #include "../app_media.hpp"
 #include "../original_pak.hpp"
+#include "../original_campaign_runtime.hpp"
 #include "../movie_session.hpp"
 #include "../emperor_assets.hpp"
 #include "../sg3_sequence.hpp"
@@ -54,6 +55,27 @@
 - (void)mouseDown:(NSEvent*)event {_mouseTracking=YES;[super mouseDown:event];_mouseTracking=NO;}
 @end
 
+
+static std::string cityMissionGoals(const std::vector<game_lab::OriginalScenarioGoal>& goals,bool showProgress) {
+    using Kind=game_lab::OriginalScenarioGoal::Kind;
+    std::string report;
+    for(const auto& goal:goals){
+        std::string label;
+        switch(goal.kind){
+        case Kind::Monument:label=goal.selector==83?"大运河":"纪念建筑 "+std::to_string(goal.selector);break;
+        case Kind::YearlyProduction:label=goal.selector==15?"年产成品铁":"年度产量（资源 "+std::to_string(goal.selector)+"）";break;
+        case Kind::Housing:label="住宅 "+std::to_string(goal.selector);break;
+        case Kind::TradingPartners:label="贸易伙伴";break;
+        case Kind::YearlyProfit:label="年度利润";break;
+        case Kind::Population:label="人口";break;
+        case Kind::Treasury:label="国库";break;
+        }
+        report+=label+"  ";
+        if(showProgress)report+=std::to_string(goal.current)+" / ";
+        report+=std::to_string(goal.target)+"\n";
+    }
+    return report;
+}
 
 static NSImage* imageFromPixels(uint32_t width, uint32_t height, const std::vector<uint32_t>& pixels) {
     CGImageRef image = game_lab::createCGImageFromPremultipliedBGRA(width, height, pixels);
@@ -397,6 +419,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     NSPanel* _cityGoalsPanel;
     NSTextView* _cityGoalsText;
     NSTextField* _cityGoalThreshold;
+    NSButton* _cityGoalEvaluate;
     NSPanel* _cityNoticesPanel;
     NSTextView* _cityNoticesText;
     NSButton* _cityNoticeAccept;
@@ -2055,7 +2078,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     }
     [self onOriginalMapPlaneChanged:nil];
     [self updateCityPlaybackStatusText];
-    [self refreshCityGoalDiagnostics];
+    if(_cityGoalsPanel.visible)[self refreshCityGoalDiagnostics];
 }
 - (void)onOriginalFigureSourceChanged:(id)sender {
     (void)sender;
@@ -2206,6 +2229,12 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(_worldLogicalClock)return uint32_t(_worldLogicalAnchor+uint32_t(now-_worldHostAnchor));
     return now>_cityPlaybackEpochMs?now-_cityPlaybackEpochMs:0;
 }
+- (const game_lab::OriginalMapSource*)selectedCampaignMission {
+    const NSInteger index=_originalMapPicker.indexOfSelectedItem;
+    if(index<0||size_t(index)>=_originalMapVisibleSources.size()||!_originalMapResult.terrain.valid())return nullptr;
+    const auto& source=_originalMapSources.at(_originalMapVisibleSources[size_t(index)]);
+    return source.kind==game_lab::OriginalMapSourceKind::PakCity&&source.mission?&source:nullptr;
+}
 - (BOOL)cityPlaybackSourceSelected {
     if(_cityPlayback&&_cityPlayback->prepared())return YES;
     const NSInteger index=_originalMapPicker.indexOfSelectedItem;
@@ -2350,11 +2379,37 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 
 - (void)refreshCityGoalDiagnostics {
     if(!_cityGoalsText)return;
-    if(!_cityCampaignLabel.empty()){
-        _cityGoalThreshold.enabled=NO;_cityGoalsText.string=@"该诊断仅适用于载入的原始存档。";return;
+    const bool saved=[self cityPlaybackSourceSelected]&&_cityCampaignLabel.empty();
+    _cityGoalThreshold.enabled=saved;
+    _cityGoalEvaluate.enabled=saved;
+    const auto* city=_cityPlayback&&_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
+    std::string progress;
+    if(city&&city->activeGoals){
+        progress="当前任务进度（N="+std::to_string(_cityPlayback->status().updates)+"）\n"+
+            cityMissionGoals(*city->activeGoals,true);
     }
-    _cityGoalThreshold.enabled=[self cityPlaybackSourceSelected];
-    if(![self cityPlaybackSourceSelected]){_cityGoalsText.string=@"没有已选择的SAV；没有住宅评估或活动目标组。";return;}
+    if(!_cityCampaignLabel.empty()){
+        std::string report=_cityCampaignLabel+"\n"+(progress.empty()?"当前任务目标尚不可读取。":progress);
+        _cityGoalsText.string=[NSString stringWithUTF8String:report.c_str()];return;
+    }
+    if(!saved){
+        const auto* source=[self selectedCampaignMission];
+        if(!source){_cityGoalsText.string=@"请选择战役任务或城市存档。";return;}
+        std::vector<uint8_t> bytes;
+        std::string report=source->label+"\n";
+        if(game_lab::detail::readFile(_media->resourcePath(source->relativePath),128u*1024u*1024u,bytes)){
+            const auto mission=game_lab::originalCampaignMission(bytes,*source->mission);
+            if(mission&&mission->mapPart==source->partIndex){
+                const auto goals=game_lab::originalCampaignActiveGoals(*mission,*source->mission);
+                if(goals){
+                    report+=goals->empty()?"此任务没有列出目标。":"任务目标\n"+cityMissionGoals(*goals,false);
+                    _cityGoalsText.string=[NSString stringWithUTF8String:report.c_str()];return;
+                }
+            }
+        }
+        report+="无法读取这项任务的目标。";
+        _cityGoalsText.string=[NSString stringWithUTF8String:report.c_str()];return;
+    }
     std::vector<uint8_t> raw;
     if(!game_lab::detail::readFile(_media->resourcePath(_originalSourceRelative),4194304,raw)){
         _cityGoalsText.string=@"无法读取已选择的存档；未保留旧评估。";return;
@@ -2365,31 +2420,13 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         _cityGoalsText.string=@"存档已变化或不完整；请重新选择来源。未保留旧评估。";return;
     }
     std::string report="来源："+_originalSourceRelative+"\n";
-    const auto* city=_cityPlayback&&_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
-    if(city&&city->activeGoals&&!city->activeGoals->empty()){
-        report+="当前任务进度（N="+std::to_string(_cityPlayback->status().updates)+"）\n";
-        using Kind=game_lab::OriginalScenarioGoal::Kind;
-        for(const auto& goal:*city->activeGoals){
-            std::string label;
-            switch(goal.kind){
-            case Kind::Monument:label=goal.selector==83?"大运河":"纪念建筑 "+std::to_string(goal.selector);break;
-            case Kind::YearlyProduction:label=goal.selector==15?"年产成品铁":"年度产量（资源 "+std::to_string(goal.selector)+"）";break;
-            case Kind::Housing:label="住宅 "+std::to_string(goal.selector);break;
-            case Kind::TradingPartners:label="贸易伙伴";break;
-            case Kind::YearlyProfit:label="年度利润";break;
-            case Kind::Population:label="人口";break;
-            case Kind::Treasury:label="国库";break;
-            }
-            report+=label+"  "+std::to_string(goal.current)+" / "+std::to_string(goal.target)+"\n";
-        }
-        report+="\n";
-    }
+    report+=progress+"\n";
     report+=game_lab::describeAppCityGoalDiagnostics(decoded.payload,save.buildings,_cityGoalThreshold.stringValue.UTF8String);
     _cityGoalsText.string=[NSString stringWithUTF8String:report.c_str()];
 }
 - (void)onCityGoalEvaluate:(id)sender {(void)sender;[self refreshCityGoalDiagnostics];}
 - (void)onCityGoals:(id)sender {
-    (void)sender;if(![self cityPlaybackSourceSelected])return;
+    (void)sender;if(![self cityPlaybackSourceSelected]&&![self selectedCampaignMission])return;
     if(!_cityGoalsPanel){
         _cityGoalsPanel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,780,520)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable
@@ -2402,9 +2439,9 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         _cityGoalThreshold.placeholderString=@"正整数，非自动目标";_cityGoalThreshold.target=self;
         _cityGoalThreshold.action=@selector(onCityGoalEvaluate:);_cityGoalThreshold.accessibilityIdentifier=@"original-city-goal-threshold";
         _cityGoalThreshold.autoresizingMask=NSViewMinYMargin;[_cityGoalsPanel.contentView addSubview:_cityGoalThreshold];
-        NSButton* evaluate=[NSButton buttonWithTitle:@"只读评估" target:self action:@selector(onCityGoalEvaluate:)];
-        evaluate.frame=NSMakeRect(355,478,130,28);evaluate.autoresizingMask=NSViewMinYMargin;
-        evaluate.accessibilityIdentifier=@"original-city-goal-evaluate";[_cityGoalsPanel.contentView addSubview:evaluate];
+        _cityGoalEvaluate=[NSButton buttonWithTitle:@"只读评估" target:self action:@selector(onCityGoalEvaluate:)];
+        _cityGoalEvaluate.frame=NSMakeRect(355,478,130,28);_cityGoalEvaluate.autoresizingMask=NSViewMinYMargin;
+        _cityGoalEvaluate.accessibilityIdentifier=@"original-city-goal-evaluate";[_cityGoalsPanel.contentView addSubview:_cityGoalEvaluate];
         NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(16,16,748,450)];
         scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;scroll.hasVerticalScroller=YES;
         _cityGoalsText=[[NSTextView alloc] initWithFrame:scroll.bounds];_cityGoalsText.editable=NO;_cityGoalsText.selectable=YES;
@@ -2636,6 +2673,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const auto picture=originalCityPresentation(view,_originalMapResult.terrain,_cityCampaignLabel.empty()?_originalSourceRelative:_cityCampaignLabel,_cityPlayback->status(),camera,[self originalWorldCPUImage:view.image]);
     if(picture){[self applyCityPresentationControls];[self publishCityPresentation:*picture];}
     else _cityPlaybackMessage="当前画面未能更新；保留此前已安装的画面。";
+    if(_cityGoalsPanel.visible&&!_cityCampaignLabel.empty())[self refreshCityGoalDiagnostics];
     [self updateCityPlaybackStatusText];
 }
 - (void)updateCityPlaybackStatusText {
@@ -2645,6 +2683,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         NSString* mode=@"未解析输入不供给：时序需要时显示具名拒绝。";
         NSString* message=_cityPlaybackMessage.empty()?@"":[NSString stringWithFormat:@"\n%@",[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()]];
         text=[NSString stringWithFormat:@"城市时序：Saved snapshot 为默认画面；点“▶ 播放”或 ⌘P 才开始。%@%@",mode,message];
+        if([self selectedCampaignMission])text=@"战役任务预览 · 可查看地图和任务目标。";
     }else{
         const auto& s=_cityPlayback->status();
         NSString* state=@"已准备";
@@ -2675,7 +2714,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _cityPlaybackStatus.stringValue=text;
     const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr;
     _cityNoticesButton.enabled=!waiting&&[self cityPlaybackSourceSelected];
-    _cityGoalsButton.enabled=_cityCampaignLabel.empty()&&[self cityPlaybackSourceSelected];
+    _cityGoalsButton.enabled=[self cityPlaybackSourceSelected]||[self selectedCampaignMission];
     _cityNoticesButton.title=notices?[NSString stringWithFormat:@"年贡消息（%zu）",notices->saved().size()+notices->generated().size()]:@"年贡消息";
     if(_cityNoticesText){
         std::string report=notices?notices->report():"没有已准备的城市消息";

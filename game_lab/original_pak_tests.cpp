@@ -177,6 +177,33 @@ int main(){try{
   wall={{5,0x101,1,0,5,3},{6,0x101,0,1,6,0},{7,0x101,2,2,7,0},{8,0x101,1,0,8,10}};
   need(originalMonumentConstructionPercent(wall,&defs,5)==18*100/60&&originalMonumentConstructionPercent(wall,&defs,6)==0,
        "dead and inactive parts drop out of both sums; a dead row scores 0");}
+ {
+  OriginalBuildingProfile plan;
+  plan.liveTypeCounts[83]=33;
+  OriginalSavedGround ground;
+  ground.activeSide=140;ground.cropStorageBase=44*229;
+  ground.owner.resize(51984);ground.state.randomByte.resize(51984);
+  ground.state.terrain.assign(51984,0x80);ground.state.draw.resize(51984);ground.state.subTile.resize(51984);
+  for(unsigned n=0;n<33;++n){
+   OriginalBuildingFootprint f;f.type=83;f.x=4+4*n;f.y=60;f.size=4;f.slot=n+1;
+   const auto base=ground.cropStorageBase+228*f.y+f.x;f.imageInputs.emplace().gridIndex=base;
+   plan.monumentUpdateRecords.push_back(f);plan.monuments.push_back({n+1,83,3,int16_t(n),n+1,4,4,0,false});
+   for(unsigned dy=0;dy<4;++dy)for(unsigned dx=0;dx<4;++dx){
+    const auto cell=base+228*dy+dx;ground.state.terrain[cell]=0x10000088|((n==2&&(dx==2||dy==2))?64:0);
+    ground.state.subTile[cell]=35;
+   }
+  }
+  plan.mapEditorMarkerSlots={34};for(unsigned slot=35;slot<4000;++slot)plan.inactiveSlots.push_back(slot);
+  const auto bank=ground.cropStorageBase+60*228;ground.state.terrain[bank+3+3*228]|=0x80000;
+  auto rotated=plan;rotated.monuments.back().orientation=1;auto refused=ground;
+  need(!originalCampaignInitializeCanal(rotated,refused),"rotated MAP canal needs its own startup geometry");
+  need(originalCampaignInitializeCanal(plan,ground)&&plan.footprints.size()==31&&plan.inactiveSlots.front()==65&&
+       plan.monuments.back().phase==0&&plan.monuments.back().stage==0&&ground.owner[bank+4]==1&&
+       ground.owner[bank+3+2*228]==34&&ground.owner[bank+3+3*228]==0&&plan.footprints.front().imageInputs->fillArt->at(1)==29&&
+       ground.state.subTile[bank+12]==32&&ground.state.draw[bank+12]==64&&
+       (ground.state.terrain[bank+14]&64)&&!(ground.state.terrain[bank+12+2*228]&64),
+       "Qin plan starts its sites at zero, keeps the crossing column and allocates only in-map end tiles");
+ }
  {Bytes map(728,0);map[696]=5;map[712]=6;OriginalFigureSavedServices rng;rng.randomFirst=123;rng.randomSecond=456;rng.allocationSerial=2700;
   auto expected=rng;const auto phase=originalFigureRandomNext(expected)&3,frame=originalFigureRandomNext(expected)&31;
   const auto fish=originalCampaignFishFromMap(map,84,rng);const size_t cell=(228-84)/2*229+5+228*6;
@@ -184,6 +211,22 @@ int main(){try{
        fish->figures[0].frame==frame&&fish->figures[0].progress==20&&fish->figures[0].effectFrame==20&&fish->figures[0].effectKind==13&&fish->cellHeads[cell+229]==1&&
        rng.randomFirst==expected.randomFirst&&*rng.allocationSerial==2701,"campaign fish consumes constructor and frame draws");
   map[696]=84;const auto before=rng.randomFirst;need(!originalCampaignFishFromMap(map,84,rng)&&rng.randomFirst==before,"invalid fish cell preserves RNG");}
+ {
+  auto map=city();map[56]=6;put(map,88,84);put(map,92,72*229);
+  map[56+632]=1;put(map,56+853,10);put(map,56+869,20);
+  for(unsigned y=15;y<25;++y)for(unsigned x=5;x<15;++x)
+   put(map,OriginalTerrainState::terrainOffset+4*(72*229+228*y+x),0x80);
+  // Force the first formation member past its default candidate.
+  put(map,OriginalTerrainState::terrainOffset+4*(72*229+228*21+8),8);
+  OriginalFigureSavedServices random;random.randomFirst=123;random.randomSecond=456;random.allocationSerial=0;
+  OriginalCampaignStartupEffects startup;startup.pool.cellHeads.resize(51984);
+  auto expected=random;for(unsigned i=0;i<28;++i)originalFigureRandomNext(expected);
+  need(originalCampaignInitializePheasants(map,startup,random)&&startup.pool.figures.size()==7&&
+       startup.animalFormations.at(35).limit==7&&startup.pool.figures.front().x==8&&startup.pool.figures.front().y==20&&
+       startup.pool.figures.front().next==2&&startup.pool.figures.back().formationOrdinal==6&&
+       startup.pool.figures.back().effectFrame==20&&random.randomFirst==expected.randomFirst&&random.allocationSerial==7,
+       "cold temperate flock uses the formation offset scan, four draws per bird and ordered cell links");
+ }
  {constexpr size_t start=4+1760+88+88+1320;Bytes empire(start+60+2+1479+14+2+150*263+4,0);empire[0]=3;empire[2]=4;
   for(unsigned i=0;i<10;++i)empire[start+6*i]=1;const size_t mission=start+60;empire[mission]=2;empire[mission+2]=6;
   const size_t marker=mission+2+1479;put(empire,marker,0x737);put(empire,marker+4,0x12345678);put(empire,marker+8,0xabcdef01);empire[marker+12]=3;empire[marker+14]=2;
@@ -194,7 +237,7 @@ int main(){try{
   OriginalFigureSavedServices rng;rng.allocationSerial=17;auto expected=rng;expected.randomFirst=0x12345678;expected.randomSecond=0xabcdef01;
   for(unsigned n=0;n<4;++n)originalFigureRandomNext(expected);
   const auto startup=originalCampaignStartupEffects(m,84,2,rng);
-  need(startup&&startup->fish.figures.size()==1&&rng.randomFirst==expected.randomFirst&&rng.randomSecond==expected.randomSecond&&*rng.allocationSerial==18,
+  need(startup&&startup->pool.figures.size()==1&&rng.randomFirst==expected.randomFirst&&rng.randomSecond==expected.randomSecond&&*rng.allocationSerial==18,
        "campaign startup orders fish and clock draws before both event lists");
   m.mapPayload[728]=1;m.mapPayload[744]=1;const auto prior=rng.randomFirst;
   need(!originalCampaignStartupEffects(m,84,2,rng)&&rng.randomFirst==prior,"unimplemented animal startup preserves RNG");
@@ -372,6 +415,20 @@ int main(){try{
  auto summary=loadOriginalMapSource(root,catalog.sources[1]);need(summary.packageSummary&&!summary.map.terrain.valid()&&summary.sourceInfo.find("3 个分段")!=std::string::npos,"package summary never displays a stale city");
  auto invalid=catalog.sources[2];invalid.partIndex=0;need(!loadOriginalMapSource(root,invalid).map.terrain.valid(),"noncity part cannot become city by caller request");invalid.partIndex=99;need(!loadOriginalMapSource(root,invalid).map.terrain.valid(),"stale part index rejected");invalid.relativePath="../outside.pak";need(!loadOriginalMapSource(root,invalid).map.terrain.valid(),"source cannot escape selected root");
  write(rootPath/"Campaigns/own.PAK",corrupt);need(!loadOriginalMapSource(root,catalog.sources[2]).map.terrain.valid(),"changed corrupt package clears prior valid selection");
+ {
+  auto shared=pak({Bytes{16,0},b,payload},{third,uint32_t(footer)});
+  // Two active slots address the same map. The final active slot points at EOF.
+  const size_t tail=shared.size()-68;
+  put(shared,tail+16,word(shared,tail+12));put(shared,tail+20,uint32_t(tail));put(shared,tail+52,3);
+  write(rootPath/"Campaigns/own.PAK",shared);
+  auto missions=enumerateOriginalMapSources(root);
+  need(missions.sources.size()==4&&missions.sources[2].mission==0&&missions.sources[3].mission==1&&
+       missions.sources[2].partIndex==missions.sources[3].partIndex,"reused map has distinct mission selections");
+  auto stale=missions.sources[3];stale.mission=2;
+  need(!loadOriginalMapSource(root,stale).map.terrain.valid()&&loadOriginalMapSource(root,missions.sources[3]).map.terrain.valid(),
+       "reload verifies the selected mission still addresses this MAP");
+  write(rootPath/"Campaigns/own.PAK",corrupt);
+ }
  auto rejected=enumerateOriginalMapSources(root);need(rejected.complete&&rejected.pakFiles==1&&rejected.completePaks==0&&rejected.sources.size()==2,"failed package still has explicit summary, no partial city entries");
  std::filesystem::create_symlink(rootPath/"Campaigns/own.PAK",rootPath/"Campaigns/alias.pak");auto alias=enumerateOriginalMapSources(root);need(!alias.complete&&alias.sources.empty(),"duplicate canonical file alias refuses catalog");
  std::filesystem::remove(rootPath/"Campaigns/alias.pak");std::filesystem::create_symlink("/etc/hosts",rootPath/"Campaigns/escape.pak");auto escaped=enumerateOriginalMapSources(root);need(!escaped.complete&&escaped.sources.empty(),"outside-root package symlink refused");

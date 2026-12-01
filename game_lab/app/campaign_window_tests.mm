@@ -33,6 +33,20 @@ static void requireCampaign(bool ok,const std::string& message) {
 }
 - (void)exerciseSource:(const std::string&)source {
     [self setupWindow];[self setupOriginalMapView];[self showTab:7];[_window makeKeyAndOrderFront:nil];
+    // The Shang fixture below plays from a SAV. First exercise the independent
+    // PAK picker and its authored goals while no running city exists.
+    for(unsigned mission=0;mission<2;++mission){
+        auto entry=std::find_if(_originalMapVisibleSources.begin(),_originalMapVisibleSources.end(),[&](size_t i){
+            const auto& candidate=_originalMapSources.at(i);
+            return candidate.relativePath=="Campaigns/2 Shang Dynasty.pak"&&candidate.mission==mission;
+        });
+        requireCampaign(entry!=_originalMapVisibleSources.end(),"missing Shang mission in campaign picker");
+        [_originalMapPicker selectItemAtIndex:entry-_originalMapVisibleSources.begin()];[self onOriginalMapChanged:nil];
+        [self clickButton:_cityGoalsButton];
+        requireCampaign([_cityGoalsText.string containsString:mission?@"年度利润":@"住宅"]&&
+            !_cityGoalThreshold.enabled&&!_cityPlayback,"selected mission supplies its own goals before play");
+        [_cityGoalsPanel orderOut:nil];
+    }
     const auto selected=std::find_if(_originalMapVisibleSources.begin(),_originalMapVisibleSources.end(),
         [&](size_t i){return _originalMapSources.at(i).relativePath==source;});
     requireCampaign(selected!=_originalMapVisibleSources.end(),"source missing from actual map picker");
@@ -80,7 +94,11 @@ static void requireCampaign(bool ok,const std::string& message) {
     [self onCityEnter:nil];_testNow+=cadence;[self clickButton:_cityStepButton];
     requireCampaign(_cityPlayback->status().updates==4897 && [_originalMapImage.accessibilityLabel containsString:@"N=4897"],
         "new city admits and displays its next update");
-    [_window orderOut:nil];
+    [self clickButton:_cityGoalsButton];
+    requireCampaign([_cityGoalsText.string containsString:@"N=4897"]&&
+        [_cityGoalsText.string containsString:@"贸易伙伴"]&&[_cityGoalsText.string containsString:@"年度利润"]&&
+        !_cityGoalThreshold.enabled,"new city shows its live targets at the current update");
+    [_cityGoalsPanel orderOut:nil];[_window orderOut:nil];
 }
 @end
 
@@ -95,7 +113,7 @@ int main(int argc,char** argv) {
             [NSApp finishLaunching];
             auto harness=[[CampaignWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exerciseSource:std::string(argv[1])];
-            std::cout<<"PASS: zoom2 N4896, Proceed, enter mission, new city N4897; four window clicks including a failed entry and retry\n";
+            std::cout<<"PASS: zoom2 N4896, Proceed, enter mission, new city N4897; mission selection, live goal panel and entry retry\n";
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }
 }

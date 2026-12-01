@@ -9,6 +9,7 @@ enum class OriginalPakStatus { Loaded,ReadFailure,InvalidContainer,UnsupportedCo
 struct OriginalPakPart {
     size_t index=0;
     bool cityCandidate=false;
+    std::vector<unsigned> missions; // v16 footer slots which select this MAP
     OriginalMapResult map;
     std::optional<OriginalBuildingProfile> buildingTable;
     std::optional<OriginalTerrainState> surfaceState;
@@ -27,6 +28,7 @@ struct OriginalMapSource {
     OriginalMapSourceKind kind=OriginalMapSourceKind::MapFile;
     std::string relativePath,label;
     size_t partIndex=0;
+    std::optional<unsigned> mission=std::nullopt;
 };
 struct OriginalMapCatalog {
     std::vector<OriginalMapSource> sources;

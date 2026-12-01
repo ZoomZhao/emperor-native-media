@@ -3959,6 +3959,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLaborCountdown(OriginalBuil
 //54C6F0 modes0/1:the measured source6 animal groups have+69=3,
 //which gates54D450/54C970;54EF10 walks only the first19 groups.
 //4EA8E0 increments an underfilled animal group's timer before allocation27.
+inline constexpr int8_t originalAnimalFormationOffsets[16][2]={{-2,1},{-2,0},{-1,1},{-1,2},{-1,-1},{-2,2},{-1,2},{-2,1},{-2,1},{-2,0},{-1,1},{-1,2},{-1,-1},{-2,2},{-1,2},{-2,1}};
 inline OriginalBuildingUpdateBlocker originalBuildingFormationPhase(OriginalBuildingUpdateContext& c,bool gather,bool animalSpawnMissHypothesis=false){
     if(!c.formations||!c.figures||!c.figureModels||!c.figureStationary)return OriginalBuildingUpdateBlocker::CityPhase;
     //54C8D0 independently decays active63..66 damage. Those military
@@ -3979,9 +3980,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingFormationPhase(OriginalBuil
             if(!g.animalCenter){if(!animalSpawnMissHypothesis)return OriginalBuildingUpdateBlocker::CityPhase;
                 g.spawnTimer=0;originalFigureRandomNext(*c.figureServices);continue;}
             if(!c.terrain||!c.terrainOwners||!c.cropBase||c.terrain->size()!=51984||c.terrainOwners->size()!=51984)return OriginalBuildingUpdateBlocker::CityPhase;
-            static constexpr int8_t offsets[16][2]={{-2,1},{-2,0},{-1,1},{-1,2},{-1,-1},{-2,2},{-1,2},{-2,1},{-2,1},{-2,0},{-1,1},{-1,2},{-1,-1},{-2,2},{-1,2},{-2,1}};
             g.spawnTimer=0;const unsigned start=originalFigureRandomNext(*c.figureServices)&15;
-            for(unsigned attempt=0;attempt<16;++attempt){const auto& d=offsets[(start+attempt)&15];const int x=(*g.animalCenter)[0]+d[0],y=(*g.animalCenter)[1]+d[1];
+            for(unsigned attempt=0;attempt<16;++attempt){const auto& d=originalAnimalFormationOffsets[(start+attempt)&15];const int x=(*g.animalCenter)[0]+d[0],y=(*g.animalCenter)[1]+d[1];
                 const int64_t cell=int64_t(*c.cropBase)+x+228LL*y;if(cell<0||cell>=51984)return OriginalBuildingUpdateBlocker::CityPhase;
                 // 59C780 region animal metadata mask is zero in all three regions.
                 if(c.terrainOwners->at(size_t(cell))||(c.terrain->at(size_t(cell))&0x103ed02e))continue;

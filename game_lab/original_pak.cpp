@@ -31,6 +31,7 @@ OriginalPakResult decodeOriginalPak(const std::vector<uint8_t>& input){
         if(bounds.back()!=footer)bounds.push_back(footer);
         if(bounds.size()<2){result.status=OriginalPakStatus::InvalidContainer;return result;}
         std::vector<OriginalPakPart> parts;size_t total=0,frames=0;
+        bool campaignV16=false;
         for(size_t i=0;i+1<bounds.size();++i){
             const size_t start=bounds[i],end=bounds[i+1];
             if(end-start>4u*1024u*1024u-4){result.status=OriginalPakStatus::BudgetExceeded;return result;}
@@ -43,6 +44,13 @@ OriginalPakResult decodeOriginalPak(const std::vector<uint8_t>& input){
             OriginalPakPart part;part.index=i;
             constexpr std::array<uint8_t,8> signature{{5,0,0xfe,0xca,0,0,2,0}};
             part.cityCandidate=decoded.payload.size()>=signature.size()&&std::equal(signature.begin(),signature.end(),decoded.payload.begin());
+            if(i==0)campaignV16=decoded.payload.size()>=2&&detail::u16(decoded.payload.data())==16;
+            if(campaignV16&&part.cityCandidate){
+                // The mission selector uses active footer slots 1..10. Several
+                // slots can point at one MAP, and the EOF slot has no MAP.
+                for(unsigned slot=1;slot<=lastSlot;++slot)
+                    if(detail::u32(table+8+4*slot)==start)part.missions.push_back(slot-1);
+            }
             part.map=parseOriginalMapPayload(decoded.payload);
             part.map.inputBytes=framed.size();part.map.frames=decoded.frames;
             if(part.cityCandidate&&part.map.status==OriginalMapStatus::LoadedTerrain){
@@ -97,7 +105,11 @@ OriginalMapCatalog enumerateOriginalMapSources(const ResourceRoot& root){
             for(const auto& part:package.parts)if(part.cityCandidate){
                 ++ordinal;++catalog.cityCandidates;
                 const bool loaded=part.map.status==OriginalMapStatus::LoadedTerrain;catalog.cityMaps+=loaded;
-                catalog.sources.push_back({OriginalMapSourceKind::PakCity,path,path+" · 包内城市 "+std::to_string(ordinal)+(loaded?"":"（字段不兼容）"),part.index});
+                const std::string suffix=loaded?"":"（字段不兼容）";
+                if(part.missions.empty())
+                    catalog.sources.push_back({OriginalMapSourceKind::PakCity,path,path+" · 包内城市 "+std::to_string(ordinal)+suffix,part.index});
+                for(const auto mission:part.missions)
+                    catalog.sources.push_back({OriginalMapSourceKind::PakCity,path,path+" · 第 "+std::to_string(mission+1)+" 关"+suffix,part.index,mission});
             }
         }
         std::sort(saves.begin(),saves.end());catalog.saveFiles=saves.size();
@@ -125,7 +137,14 @@ OriginalMapSelection loadOriginalMapSource(const ResourceRoot& root,const Origin
     if(package.status!=OriginalPakStatus::Loaded){selected.map.status=mapFailure(package.status);return selected;}
     if(selected.packageSummary)return selected;
     if(source.partIndex>=package.parts.size()||!package.parts[source.partIndex].cityCandidate){selected.map.status=OriginalMapStatus::UnsupportedRole;selected.sourceInfo="所选包内城市已不存在或并非城市负载；旧图已清除。\n";return selected;}
-    selected.sourceInfo="来源："+source.relativePath+" · 包内分段 "+std::to_string(source.partIndex+1)+"；战役/任务语义未解释。\n";
+    const auto& missions=package.parts[source.partIndex].missions;
+    if(source.mission&&std::find(missions.begin(),missions.end(),*source.mission)==missions.end()){
+        selected.map.status=OriginalMapStatus::UnsupportedRole;
+        selected.sourceInfo="战役任务的地图已变化，请重新选择来源。\n";
+        return selected;
+    }
+    selected.sourceInfo=source.relativePath+(source.mission?" · 第 "+std::to_string(*source.mission+1)+" 关":"")+
+        " · 包内分段 "+std::to_string(source.partIndex+1)+"\n";
     selected.map=std::move(package.parts[source.partIndex].map);
     selected.surfaceState=std::move(package.parts[source.partIndex].surfaceState);
     return selected;

@@ -5,15 +5,58 @@
 
 namespace game_lab {
 struct OriginalCampaignStartupEffects {
-    OriginalCampaignFish fish;
+    OriginalCampaignFigurePool pool;
+    std::map<size_t,OriginalBuildingFormation> animalFormations;
     OriginalBuildingScenarioMessages preliminaryEvents,events;
 };
+// 53D1DF -> 4EB010, second spawn table (4EB224). The Qin first city has
+// an empty fish pool and the temperate region's seven pheasants per flock.
+inline bool originalCampaignInitializePheasants(const std::vector<uint8_t>& map,
+    OriginalCampaignStartupEffects& result,OriginalFigureSavedServices& services){
+    const auto spawn=originalFigureSpawnServices(map,56+28);
+    if(!spawn||detail::i16(map.data()+56+632)!=1||!result.pool.figures.empty())return false;
+    auto city=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);
+    city->figures.emplace(2000);city->figureServices=services;city->cropBase=spawn->cropBase;
+    city->figureCellHeads=result.pool.cellHeads;city->figureStationary.emplace();
+    city->freshFigureHeapZero=true;city->scenarioFigurePlacementCheck=false;
+    for(size_t slot=1;slot<=28;++slot)city->freeFigureSlots.push_back(slot);
+    for(const auto& center:spawn->spawns){
+        if(center.first<=0||center.second<=0)continue;
+        const size_t formation=35+result.animalFormations.size();
+        auto& group=result.animalFormations[formation];
+        group.alive=1;group.kind=76;group.limit=7;group.skipLifecycle=3;
+        group.animalCenter=std::array<int16_t,2>{int16_t(center.first),int16_t(center.second)};
+        for(unsigned bird=0;bird<group.limit;++bird){
+            originalFigureRandomNext(*city->figureServices);
+            int x=0,y=0;
+            for(unsigned attempt=0;attempt<=16;++attempt){
+                // After 16 misses 4EB314 uses the wrapped starting offset.
+                const auto& offset=originalAnimalFormationOffsets[(bird+attempt)&15];
+                x=center.first+offset[0];y=center.second+offset[1];
+                if(x<0||y<0||unsigned(x)>=spawn->side||unsigned(y)>=spawn->side)return false;
+                const auto at=OriginalTerrainState::terrainOffset+4*(spawn->cropBase+x+228*y);
+                if(at+4>map.size())return false;
+                if(!(detail::u32(map.data()+at)&0x103ed02e))break;
+            }
+            const unsigned direction=originalFigureRandomNext(*city->figureServices)&7;
+            const auto slot=originalBuildingAllocateService(*city,76,0,int16_t(x),int16_t(y),uint8_t(direction));
+            if(!slot||!*slot)return false;
+            auto& f=city->figures->at(*slot);
+            f.effectFrame=f.progress; // Figure7 exposes +41 in both views.
+            f.action=19;f.formation=int16_t(formation);f.formationOrdinal=uint8_t(bird);
+            f.counter=originalFigureRandomNext(*city->figureServices)%25;
+        }
+    }
+    for(const auto slot:city->allocatedFigures)result.pool.figures.push_back(city->figures->at(slot));
+    result.pool.cellHeads=std::move(*city->figureCellHeads);services=std::move(*city->figureServices);
+    return true;
+}
 // HYPOTHESIS(campaign-startup-rng): the ordinary no-animal path creates MAP
 // fish, advances by the observed mission clock's low nibble, initializes the
 // empire templates, then the selected mission templates. Other intervening
 // RNG consumers are unbound; callers must explicitly opt into this path.
 inline std::optional<OriginalCampaignStartupEffects> originalCampaignStartupEffects(
-    const OriginalCampaignMission& mission,unsigned side,uint32_t missionClock,OriginalFigureSavedServices& services){
+    const OriginalCampaignMission& mission,unsigned side,uint32_t missionClock,OriginalFigureSavedServices& services,bool qinCanalEntry=false){
     constexpr size_t animalX=56+0x2a0,animalY=56+0x2b0;
     if(mission.mapPayload.size()<animalY+16)return std::nullopt;
     for(unsigned n=0;n<8;++n)if(detail::i16(mission.mapPayload.data()+animalX+2*n)>0&&
@@ -21,9 +64,12 @@ inline std::optional<OriginalCampaignStartupEffects> originalCampaignStartupEffe
     const auto empire=originalCampaignEmpireStartupData(mission.empirePayload);if(!empire)return std::nullopt;
     auto candidate=services;candidate.randomFirst=empire->seeds[0];candidate.randomSecond=empire->seeds[1];
     auto fish=originalCampaignFishFromMap(mission.mapPayload,side,candidate);if(!fish)return std::nullopt;
+    OriginalCampaignStartupEffects result;result.pool=std::move(*fish);
+    if(qinCanalEntry&&!originalCampaignInitializePheasants(mission.mapPayload,result,candidate))return std::nullopt;
     for(unsigned n=0;n<(missionClock&15);++n)originalFigureRandomNext(candidate);
     auto preliminary=originalInitializeCampaignEvents(empire->events,candidate);if(!preliminary)return std::nullopt;
     auto events=originalInitializeCampaignEvents(mission.events,candidate);if(!events)return std::nullopt;
-    services=std::move(candidate);return OriginalCampaignStartupEffects{std::move(*fish),std::move(*preliminary),std::move(*events)};
+    result.preliminaryEvents=std::move(*preliminary);result.events=std::move(*events);
+    services=std::move(candidate);return result;
 }
 }

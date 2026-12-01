@@ -55,11 +55,11 @@ inline bool originalCampaignProceedCityStatus(OriginalCombinedState& city){
     return true;
 }
 inline std::optional<OriginalFigureProfile> originalCampaignFreshFigureProfile(const OriginalCampaignFreshCity& fresh){
-    if(fresh.startup.fish.cellHeads.size()!=51984||fresh.startup.fish.figures.size()>=2000)return std::nullopt;
+    if(fresh.startup.pool.cellHeads.size()!=51984||fresh.startup.pool.figures.size()>=2000)return std::nullopt;
     OriginalFigureProfile profile;profile.status=OriginalFigureStatus::Complete;profile.declared=profile.parsed=2000;
-    profile.cellHeads=fresh.startup.fish.cellHeads;profile.slots.resize(2000);
+    profile.cellHeads=fresh.startup.pool.cellHeads;profile.slots.resize(2000);
     for(size_t n=0;n<2000;++n)profile.slots[n].slot=n;
-    for(const auto& f:fresh.startup.fish.figures){if(!f.slot||f.slot>=2000||profile.slots[f.slot].alive)return std::nullopt;
+    for(const auto& f:fresh.startup.pool.figures){if(!f.slot||f.slot>=2000||profile.slots[f.slot].alive)return std::nullopt;
         profile.slots[f.slot]=f;profile.live.push_back(f);++profile.liveTypes[f.type];}
     return profile;
 }
@@ -68,8 +68,8 @@ inline std::optional<OriginalFigureProfile> originalCampaignFreshFigureProfile(c
 // Movement, empire and scene services are deliberately left for the caller.
 inline std::optional<OriginalFigureUpdateContext> originalCampaignFreshFigures(
     const OriginalCampaignFreshCity& fresh,const OriginalCampaignMission& mission,const OriginalFigureUpdateContext& outgoing){
-    if(fresh.startup.fish.cellHeads.size()!=51984||fresh.ground.state.feature.size()!=51984||
-       fresh.startup.fish.figures.size()>=2000)return std::nullopt;
+    if(fresh.startup.pool.cellHeads.size()!=51984||fresh.ground.state.feature.size()!=51984||
+       fresh.startup.pool.figures.size()>=2000)return std::nullopt;
     const auto spawn=originalFigureSpawnServices(mission.mapPayload,56+28);if(!spawn||spawn->side!=fresh.ground.activeSide)return std::nullopt;
     OriginalFigureUpdateContext out;out.modelSpeeds=outgoing.modelSpeeds;out.models=outgoing.models;
     out.houseCapacities=outgoing.houseCapacities;out.houseWatchFloors=outgoing.houseWatchFloors;out.houseMarketModels=outgoing.houseMarketModels;
@@ -82,7 +82,7 @@ inline std::optional<OriginalFigureUpdateContext> originalCampaignFreshFigures(
     out.house6RoadVirtualHypothesis=outgoing.house6RoadVirtualHypothesis;out.traderStationGoodsHypothesis=outgoing.traderStationGoodsHypothesis;
     out.traderExportLimitHypothesis=outgoing.traderExportLimitHypothesis;out.stationPartialReturnHypothesis=outgoing.stationPartialReturnHypothesis;
     out.stallFoodPickupEmptyHypothesis=outgoing.stallFoodPickupEmptyHypothesis;out.traderScenarioNetworkMode=outgoing.traderScenarioNetworkMode;
-    out.services=fresh.figureServices;out.cellHeads=fresh.startup.fish.cellHeads;out.terrain=fresh.terrain.flags;
+    out.services=fresh.figureServices;out.cellHeads=fresh.startup.pool.cellHeads;out.terrain=fresh.terrain.flags;
     out.cropBase=fresh.ground.cropStorageBase;out.activeSide=fresh.ground.activeSide;out.buildingOwners=fresh.ground.owner;
     out.elevation=fresh.ground.state.gBEBF3A;out.randomByte=fresh.ground.state.randomByte;
     out.feature.resize(51984);for(size_t n=0;n<51984;++n)out.feature[n]=uint8_t(fresh.ground.state.feature[n]);
@@ -90,9 +90,13 @@ inline std::optional<OriginalFigureUpdateContext> originalCampaignFreshFigures(
     out.goods.emplace();out.goods->policies=fresh.goodsPolicies;out.goods->godGate=detail::u32(mission.mapPayload.data()+56+704);
     if(outgoing.goods){out.goods->storageSearch=outgoing.goods->storageSearch;out.goods->industrySearch=outgoing.goods->industrySearch;}
     out.crops.emplace();out.crops->month=1;out.festivalVenue=0;out.waterOverride=false;out.entertainmentAvailable=spawn->entertainmentAvailable;
-    out.animalRegistry=std::vector<size_t>{};out.visualEffectCount=unsigned(fresh.startup.fish.figures.size());
+    out.animalRegistry=std::vector<size_t>{};out.visualEffectCount=0;
+    for(const auto& f:fresh.startup.pool.figures){
+        if(f.type==76)out.animalRegistry->push_back(f.slot);
+        else ++*out.visualEffectCount;
+    }
     for(size_t slot=0;slot<2000;++slot){OriginalFigure f;f.slot=slot;out.figures.emplace(slot,f);}
-    for(const auto& f:fresh.startup.fish.figures){if(!f.slot||f.slot>=2000)return std::nullopt;out.figures.at(f.slot)=f;out.highestLiveSlot=std::max(out.highestLiveSlot,f.slot);}
+    for(const auto& f:fresh.startup.pool.figures){if(!f.slot||f.slot>=2000)return std::nullopt;out.figures.at(f.slot)=f;out.highestLiveSlot=std::max(out.highestLiveSlot,f.slot);}
     for(size_t slot=1999;slot>0;--slot)if(!out.figures.at(slot).alive)out.freeSlots.push_back(slot);
     return out;
 }
@@ -144,6 +148,7 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
     c.goods=result.figures.goods;c.goodsRecords=std::vector<OriginalBuildingGoodsRecord>(200);c.cropServices=result.figures.crops;
     c.highestBuildingSlot=0;c.buildingRegistrySize=4000;c.effectGrid=result.figures.services->serviceGrid;
     c.formations.emplace();for(auto& formation:*c.formations)formation.animalCenter=std::array<int16_t,2>{};c.buildingHookCountdown=0;
+    for(const auto& entry:fresh.startup.animalFormations)c.formations->at(entry.first)=entry.second;
     if(fresh.buildings.inactiveSlots.size()!=3999||!c.disasters)return std::nullopt;
     const auto ruinBase=c.disasters->ruinImageBase;c.disasters.emplace();c.disasters->ruinImageBase=ruinBase;
     c.disasters->freeBuildingSlots=fresh.buildings.inactiveSlots;c.disasters->buildingSerial=0;

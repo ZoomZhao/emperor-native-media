@@ -3,7 +3,7 @@
 #include "original_map.hpp"
 
 namespace game_lab {
-struct OriginalCampaignFish {
+struct OriginalCampaignFigurePool {
     std::vector<OriginalFigure> figures;
     std::vector<uint16_t> cellHeads;
 };
@@ -11,12 +11,12 @@ struct OriginalCampaignFish {
 // pairs from the MAP, the ordinary allocator and 418759's frame draw. This
 // returns represented figure fields only; unrepresented constructor bytes and
 // nonempty pre-existing pools still require their own factory bindings.
-inline std::optional<OriginalCampaignFish> originalCampaignFishFromMap(
+inline std::optional<OriginalCampaignFigurePool> originalCampaignFishFromMap(
     const std::vector<uint8_t>& map,unsigned side,OriginalFigureSavedServices& services){
     constexpr size_t xOffset=56+0x280,yOffset=56+0x290;
     if(map.size()<yOffset+16||!side||side>228||!services.allocationSerial||
        (services.randomHistory&&services.randomHistory->cursor>=100))return std::nullopt;
-    auto next=services;OriginalCampaignFish out;out.cellHeads.assign(51984,0);
+    auto next=services;OriginalCampaignFigurePool out;out.cellHeads.assign(51984,0);
     const size_t crop=(228-side)/2*229;
     for(unsigned i=0;i<8;++i){const int x=detail::i16(map.data()+xOffset+2*i),y=detail::i16(map.data()+yOffset+2*i);
         if(x<=0||y<=0)continue;const size_t cell=crop+size_t(x)+228u*size_t(y);
