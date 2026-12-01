@@ -773,7 +773,8 @@ struct OriginalBuildingUpdateContext {
             std::array<int32_t,5> reserves{}; //3ADC/E0/E4/E8,3AB8
             std::vector<std::array<std::array<int32_t,34>,2>> relationTimers; //22 saved children+10C/+194;entry33 survives
             struct Relation {uint8_t annualFlag=0;int32_t value=0,gift=0,tribute=0,state=0,previousState=0,war=0;
-                std::array<int16_t,36> price{},previousPrice{};}; //child5 +7C/+C4,440670/4406A0.
+                std::array<int16_t,36> price{},previousPrice{}; //child5 +7C/+C4,440670/4406A0.
+                std::optional<std::array<uint8_t,84>> pendingRequests;}; // child5 +4: three 28-byte diplomatic requests,4443D0.
             std::array<Relation,22> relations{}; //child5+5D/+64/+68/+6C/+70/+74/+78
             uint8_t state=0,fortified=0;
         };
@@ -2070,6 +2071,7 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
         for(unsigned k=0;k<22;++k){if(!version(5))return std::nullopt;for(const auto& f:empire_grid_child5_fields){if(!take(f.bytes))return std::nullopt;
              const auto* p=data.data()+at-f.bytes;
              auto& relation=partner.relations[k];if(f.receiver_offset==93)relation.annualFlag=p[0];
+            if(f.receiver_offset==4){relation.pendingRequests.emplace();std::copy_n(p,84,relation.pendingRequests->begin());}
             if(f.receiver_offset==124||f.receiver_offset==196)for(unsigned j=0;j<36;++j)
                 (f.receiver_offset==124?relation.price:relation.previousPrice)[j]=detail::i16(p+2*j);
             if(f.receiver_offset==100)relation.value=originalBuildingI32(detail::u32(p));

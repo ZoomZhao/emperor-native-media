@@ -3,6 +3,12 @@
 using namespace game_lab;using namespace game_lab::world_test;
 namespace {
 void representedCases(){
+ {using namespace original_world_codec_detail;OriginalBuildingUpdateContext::Trade::Partner::Relation old;
+  Writer w;w.v2=true;w.value(old);Reader r(w.bytes);r.v2=true;decltype(old) restored;r.value(restored);
+  need(!restored.pendingRequests,"legacy relation leaves request queue unknown");
+  restored.pendingRequests.emplace();restored.pendingRequests->at(32)=17;Writer newer;newer.v2=true;newer.value(restored);
+  Reader rr(newer.bytes);rr.v2=true;decltype(old) loaded;rr.value(loaded);
+  need(loaded.pendingRequests&&loaded.pendingRequests->at(32)==17,"diplomatic request queue survives checkpoint");}
  {using namespace original_world_codec_detail;OriginalFigure f;f.runtimeClass=OriginalFigureClass::Emissary;
   f.emissaryPayload={5,0x12345678};Writer w;w.v2=true;w.value(f);
   Reader r(w.bytes);r.v2=true;OriginalFigure restored;r.value(restored);

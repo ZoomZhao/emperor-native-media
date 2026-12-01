@@ -270,6 +270,7 @@ void authored(){
                 if(grid==2&&f.receiver_offset==1126){bytes[at+14]=0xfe;bytes[at+15]=0xff;}}
             for(unsigned child=0;child<22;++child){word(5);
                 for(const auto& f:empire_grid_child5_fields){const auto at=bytes.size();bytes.resize(at+f.bytes);
+                    if(grid==2&&child==1&&f.receiver_offset==4){bytes[at+32]=0x57;bytes[at+83]=0x89;}
                     if(grid==2&&child==1&&f.receiver_offset==124){bytes[at+14]=0x34;bytes[at+15]=0x12;}
                     if(grid==2&&child==1&&f.receiver_offset==196){bytes[at+14]=0xfd;bytes[at+15]=0xff;}}}
             for(const auto& f:empire_grid15_post)bytes.resize(bytes.size()+f.bytes);}
@@ -278,6 +279,10 @@ void authored(){
         need(states&&c.trade&&c.trade->partners[2].quotaUsed[7]==9&&c.trade->partners[2].basePrice[7]==-2&&
              c.trade->partners[2].relations[1].price[7]==0x1234&&c.trade->partners[2].relations[1].previousPrice[7]==-3,
              "Empire Grid15 and child5 retain used quota and signed resource prices");
+        need(c.trade->partners[2].relations[1].pendingRequests&&
+             c.trade->partners[2].relations[1].pendingRequests->at(32)==0x57&&
+             c.trade->partners[2].relations[1].pendingRequests->at(83)==0x89,
+             "child5 preserves all three diplomatic request records");
         auto& target=c.trade->partners[2];auto& source=c.trade->partners[3];
         need(target.access.buy[28]&&target.access.sell[8]&&target.access.sourceGrid==3&&source.access.production[28]==17&&source.access.placeVisible==1,
              "Grid15 preserves both permission tables and resolves the place to its resource grid");

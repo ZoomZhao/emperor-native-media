@@ -46,7 +46,7 @@ UNCOVERED = {
         'sentimentReached350 previousSentiment monthlyFoodConsumed debtMonths monthlyTimerActive '
         'monthlyTimerRemaining sentimentTaxable sentimentShortages sentimentReason sentimentHouseRating '
         'sentimentBuildingPercent sentimentNoticeDirty sentimentEventAdjustment'),
-    'OriginalBuildingUpdateContext::Trade::Partner::Relation': 'price previousPrice',
+    'OriginalBuildingUpdateContext::Trade::Partner::Relation': 'price previousPrice pendingRequests',
     'OriginalBuildingUpdateContext::Trade::Partner': 'quotaUsed basePrice access',
     'OriginalBuildingUpdateContext::CycleTail': 'populationHistory healthHighPopulation healthHerbalistPopulation healthScratch11392 healthScratch12067 monthlyProduction previousMonthArrivals monthlyStatistics annualUiFlag annualManagerFlag annualHouseRegistryFlag annualHousePopulation annualElitePopulation',
     'OriginalBuildingUpdateContext': (
