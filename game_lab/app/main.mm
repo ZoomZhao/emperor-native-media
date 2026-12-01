@@ -177,6 +177,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {214,"祖庙",2,&game_lab::AppCityPlayback::placeAncestralShrine,false},
     {215,"道观",2,&game_lab::AppCityPlayback::placeDaoistShrine,false},
     {219,"书院",3,&game_lab::AppCityPlayback::placeConfucianAcademy,false},
+    {209,"行政城",4,&game_lab::AppCityPlayback::placeAdministrativeCity,false},
     {40,"冶铁场",3,&game_lab::AppCityPlayback::placeIronworks,false},
     {43,"陶器窑",2,&game_lab::AppCityPlayback::placeKiln,false},
     {44,"漆器作坊",2,&game_lab::AppCityPlayback::placeLacquerwareMaker,false},
@@ -2657,7 +2658,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
                 _cityTradePartner=int(choices.selectedItem.tag);
             }
             const auto size=std::to_string(item->side);
-            _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
+            _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209?"点击 4×8 空地放置行政城。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
         }
     }

@@ -494,6 +494,7 @@ void authored(){
         need(originalBuildingLifecycleStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None&&iron.inputs.alive==1,
              "ironworks lifecycle promotes construction using its no-op virtual A0");
         need(originalBuildingEmploymentCategory(40)==1,"ironworks uses the original industry employment row");
+        need(originalBuildingEmploymentCategory(125)==4&&originalBuildingEmploymentCategory(209)==4,"tax office and administrative city use government employment row");
         need(originalBuildingEmploymentCategory(233)==8&&originalBuildingEmploymentCategory(235)==8,
              "laborers' and masons' guilds share the original guild employment row");
         ironContext.poolRoadSelected=std::map<size_t,bool>{{iron.building.slot,true}};
@@ -615,6 +616,15 @@ void authored(){
         pc.unavailable=0;pc.requiredWorkers=8;pc.festivalProductionBoost=false;ip.workers=8;ip.industry.fill(0);
         ip.industry[0]=0xf8;ip.industry[1]=0x7f;pr=originalBuildingStateAfterUpdates(industrial,pc,1);
         need(pr.state&&detail::i16(pr.state->production->industry.data())==-32766,"industry word wraps before signed cap");
+    }
+    {
+        OriginalBuildingRoadInputs roads;roads.terrain.resize(51984);roads.distance.resize(51984);roads.owners.resize(51984);roads.networks.resize(51984);
+        auto admin=field().building;admin.type=209;admin.x=20;admin.y=20;admin.size=2;admin.width=4;admin.height=8;admin.imageInputs->gridIndex=4580;
+        const size_t second=19+26*228;roads.terrain[second]=0x40;roads.distance[second]=14;roads.networks[second]=1;roads.rankedNetworks[0]=1;
+        auto a=originalBuildingRoadAccess(admin,roads);
+        need(a&&a->selected&&a->x==19&&a->y==26&&a->distance==14,"administrative city tries the second descriptor piece when the first has no road");
+        const size_t first=20+19*228;roads.terrain[first]=0x40;roads.distance[first]=40;roads.networks[first]=1;
+        a=originalBuildingRoadAccess(admin,roads);need(a&&a->x==20&&a->y==19,"administrative city preserves first-piece precedence");
     }
     //Independent literal perimeter order and ranked-network precedence.
     OriginalBuildingRoadInputs road;road.terrain.resize(51984);road.distance.resize(51984);road.owners.resize(51984);road.networks.resize(51984);

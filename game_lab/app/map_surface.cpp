@@ -1014,6 +1014,7 @@ bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlaye
 bool AppMapSurface::placeAncestralShrine(uint16_t x,uint16_t y){return placePlayerBuilding(214,x,y);}
 bool AppMapSurface::placeDaoistShrine(uint16_t x,uint16_t y){return placePlayerBuilding(215,x,y);}
 bool AppMapSurface::placeConfucianAcademy(uint16_t x,uint16_t y){return placePlayerBuilding(219,x,y);}
+bool AppMapSurface::placeAdministrativeCity(uint16_t x,uint16_t y){return placePlayerBuilding(209,x,y);}
 bool AppMapSurface::placeStoneworks(uint16_t x,uint16_t y){return placePlayerBuilding(36,x,y);}
 bool AppMapSurface::placeLoggingShed(uint16_t x,uint16_t y){return placePlayerBuilding(38,x,y);}
 bool AppMapSurface::placeCarpentersGuild(uint16_t x,uint16_t y){return placePlayerBuilding(52,x,y);}
@@ -1157,7 +1158,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         const bool silkFarm=type==239,silkField=type==28;
         const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||wheatField||foodField||soybeanField||silkField;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=119&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235)return false;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=119&&type!=122&&type!=124&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235)return false;
         const unsigned side=cropField?1:(type==53||type==122)?5:(type==233||type==11||type==58)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1179,6 +1180,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
             for(const auto& [_,existing]:city.buildings)if(existing.state.building.type==58&&
                 (existing.state.inputs.alive==1||existing.state.inputs.alive==3)&&existing.state.inputs.model==partner)return false;
         }
+        if(type==209)for(const auto& [_,existing]:city.buildings)
+            if(existing.state.building.type==209&&(existing.state.inputs.alive==1||existing.state.inputs.alive==3))return false;
         if((type==215||type==219)&&(!c.religion||!c.religion->worship[type==215?1:3].enabled))return false;
         std::optional<int16_t> academyInput;
         if(type==219){academyInput=originalPlayerAcademyInput(c);if(!academyInput)return false;}
@@ -1264,6 +1267,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         if(serial==UINT32_MAX)return false;
         const uint64_t at=uint64_t(*c.cropBase)+x+228u*y;if(at>=51984||c.terrainRandom->size()!=51984)return false;
         OriginalBuildingFootprint f;f.type=type;f.slot=slot;f.x=x;f.y=y;f.size=uint8_t(side);
+        if(type==209){f.width=4;f.height=8;}
         f.imageInputs.emplace();f.imageInputs->gridIndex=uint32_t(at);f.imageInputs->randomByte=c.terrainRandom->at(at);
         // 426DF0/4BA6F0 feed the later ordered road and dispatch passes.
         // HYPOTHESIS(player-building-road-cache-refresh): placeRoad rebuilds
@@ -1278,9 +1282,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         roads.owners=*c.terrainOwners;roads.distance=*distance;roads.networks=c.roadNetworks;roads.rankedNetworks=*ranks;
         roads.ownerTypes=c.irrigation->ownerTypes;roads.savedRuinRoadIdentity=city.process.savedRuinRoadIdentity==true;
         const auto road=house?originalBuildingHouseRoadAccess(f,roads,false):originalBuildingRoadAccess(f,roads);
-        const auto adjacent=originalBuildingHouseRoadAccess(f,roads,false);
+        const auto adjacent=type==209?road:originalBuildingHouseRoadAccess(f,roads,false);
         if(!road||!adjacent)return false;
-        if(house)f.imageInputs->savedView=0;
+        if(house||type==209)f.imageInputs->savedView=0;
         // HYPOTHESIS(player-garden-initial-state): generic Industrial defaults
         // are used for freshly placed pavilions and private gardens; compare an original placement.
         // HYPOTHESIS(player-herbalist-initial-state): 51C0B0 uses the common
@@ -1298,15 +1302,20 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // fresh draw-corner animation byte starts at zero.
         f.animationInputs=OriginalBuildingAnimationInputs{0,0,0,uint8_t(0),uint8_t(0),uint16_t(slot)};
         const auto components=bindOriginalBuildingComponents(f,"DATA/China_General.sg3",candidate->general);
-        if(!components||components->size()!=(type==58?16u:type==54?9u:1u)||components->front().binding.physicalId<201)return false;
+        if(!components||components->size()!=(type==58?16u:type==54?9u:type==209?2u:1u)||components->front().binding.physicalId<201)return false;
         const auto& binding=components->front().binding;
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
         if(!c.terrain)return false;
         // HYPOTHESIS(player-crop-field-placement): hemp and millet fields use
         // the dry 0x80 placement transaction for their one-cell footprint.
-        const auto weight=originalPlayerPlacementWeight(*c.terrain,size_t(at),side,c.buildingModels->at(type)[12]);
-        if(!weight||!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side)||
-           !originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
+        // HYPOTHESIS(admin-city-placement-weight): the first descriptor piece
+        // supplies the initial desirability weight; compare an original placement.
+        const auto weight=originalPlayerPlacementWeight(*c.terrain,size_t(at),type==209?4:side,c.buildingModels->at(type)[12]);
+        bool stamped=false;
+        if(type==209){const auto& second=components->at(1).binding;if(second.physicalId<201)return false;
+            stamped=originalPlayerAdminCityStamp(c,x,y,uint16_t(slot),0,{image,(second.tileset<<14)|(second.physicalId-201)});
+        }else stamped=originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side);
+        if(!weight||!stamped||!originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
         if(type==54||type==58)for(const auto& component:*components){
             if(component.side!=1||component.binding.physicalId<201)return false;
             const size_t cell=size_t(at)+component.x+228*component.y;
@@ -1505,7 +1514,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         OriginalBuildingPlacement placed{f,binding,x,y,*components};
         candidate->seed.placed.push_back(placed);scene.placed.push_back(placed);
         ++candidate->seed.liveRecords;++scene.liveRecords;
-        for(unsigned dy=0;dy<side;++dy)for(unsigned dx=0;dx<side;++dx){const size_t cell=at+dx+228*dy;
+        for(unsigned dy=0;dy<(type==209?8:side);++dy)for(unsigned dx=0;dx<(type==209?4:side);++dx){const size_t cell=at+dx+228*dy;
             const uint32_t cellImage=c.resourceGrowth->surface.image[cell];
             c.irrigation->image[cell]=cellImage;c.irrigation->subTile[cell]=c.resourceGrowth->surface.subTile[cell];
             c.irrigation->owners[cell]=uint16_t(slot);

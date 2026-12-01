@@ -13,7 +13,7 @@ Full-source playback passes **30/30 recorded checkpoints**. Default runs have pa
 
 **Soybean fields.** DATA1024 maps type 199 to resource 1, with planting in month 4 and harvest in month 8. The player menu checks local soybean availability under `player-soybean-availability`, following the millet and wheat controls. Verify the first local harvest and its delivery to the mill.
 
-**Administrative city.** `admin-city-dry-stamp` reuses the ordinary 4×4 dry-cell stamp for each of the two original administrative-city descriptor pieces. Verify the terrain, draw and sub-tile writes against an original placement before treating them as proven.
+**Administrative city.** `admin-city-dry-stamp` reuses the ordinary 4×4 dry-cell stamp for each of the two original administrative-city descriptor pieces. Verify the terrain, draw and sub-tile writes against an original placement before treating them as proven. `admin-city-placement-weight` takes the initial desirability weight from the first 4×4 piece. Compare it with the original placement calculation.
 
 <details>
 <summary>Campaign construction and service evidence</summary>
