@@ -201,6 +201,7 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
         if(!f.wellImageInputs)return std::nullopt;
         const uint16_t base=f.type==0x48?0x482:f.type==0x7c?0x486:0x488;
         out={uint16_t(base+(f.wellImageInputs->word16>0||f.wellImageInputs->byte6f!=0)),0,2,"China_Safety.bmp"};break;}
+    case 0x7d:out={0x48b,0,2,"China_Government1.bmp"};break; // cTaxOffice + image selector 507E10; descriptor 824150.
     case 0x7e:out={0x492,0,1,"China_Government2.bmp"};break; // 0x51DE5F..0x51DEAB; flags do not change code
     case 0xc0:out={0x4ad,0,2,"China_Husbandry.bmp"};break; // 0x4C5BF0 -> 0x4C2AC0
     case 0xc1:out={0x43a,0,3,"China_Husbandry.bmp"};break;

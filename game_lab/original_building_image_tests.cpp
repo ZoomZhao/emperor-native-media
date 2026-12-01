@@ -57,7 +57,7 @@ const std::vector<BaseFact> facts{
     {43,0x449,2,2810,"China_Industry_2.bmp"},{119,0x405,2,250,"China_Aesthetic.bmp"},{122,0x409,5,252,"China_Aesthetic.bmp"},{53,0x423,5,647,"China_StorNDist.bmp"},
     {62,0x42a,2,629,"China_StorNDist.bmp"},{66,0x414,2,611,"China_StorNDist.bmp"},
     {67,0x416,2,617,"China_StorNDist.bmp"},{72,0x482,2,1559,"China_Safety.bmp"},
-    {124,0x486,2,1618,"China_Safety.bmp"},{126,0x492,1,2046,"China_Government2.bmp"},
+    {124,0x486,2,1618,"China_Safety.bmp"},{125,0x48b,2,1908,"China_Government1.bmp"},{126,0x492,1,2046,"China_Government2.bmp"},
     {127,0x488,2,1680,"China_Safety.bmp"},{192,0x4ad,2,825,"China_Husbandry.bmp"},
     {193,0x43a,3,793,"China_Husbandry.bmp"},{194,0x431,1,2458,"China_Fields.bmp"},
     {196,0x42c,1,2410,"China_Fields.bmp"},{207,0x484,2,1580,"China_Safety.bmp"},
