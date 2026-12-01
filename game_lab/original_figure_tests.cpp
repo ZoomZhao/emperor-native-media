@@ -1763,7 +1763,10 @@ void palaceFoundationWaitTest(){
           if(!completeWorld)throw std::runtime_error(error);auto completeCity=std::make_unique<OriginalCombinedState>(completeWorld->world.city);
           completeCity->process.wildlifeCounter=completeCity->process.wildlifePeriod;rolloverOrder.clear();
           need(originalCombinedAfterFigures(*completeCity,rolloverOrder).empty()&&completeCity->buildingContext->monumentRegistry->front().stage==16,
-               "completed palace manager survives recovery and its next scan");}
+               "completed palace manager survives recovery and its next scan");
+          const size_t returning=size_t(completeCity->buildings.at(190).state.inputs.primaryFigure);
+          const auto resumedReturn=originalStoneMasonFirstUpdate(completeCity->figures.figures.at(returning),archives,&completeCity->figures,0x40);
+          need(bool(resumedReturn.state),"the last returning mason advances on the first frame after recovery");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
