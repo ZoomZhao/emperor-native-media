@@ -3,6 +3,18 @@
 using namespace game_lab;using namespace game_lab::world_test;
 namespace {
 void representedCases(){
+ // d28d565 wrote five-field palace records with an in-flight batch. The
+ // six-field extension must decode those exact bytes and keep them canonical.
+ {using namespace original_world_codec_detail;
+  OriginalPalaceWork old;old.timberParts={2,3};old.timberQueue={3};old.timberOrders.push_back({7,9,{2}});
+  Writer w;w.v2=true;w.value(old);need(uint8_t(w.bytes[0])==5,"legacy in-flight palace uses five fields");
+  Reader r(w.bytes);r.v2=true;OriginalPalaceWork restored;r.value(restored);
+  need(restored.timberOrders.size()==1&&restored.timberOrders[0].parts==std::vector<size_t>{2}&&
+       restored.timberBalances.empty(),"legacy in-flight batch restores without invented credits");
+  Writer same;same.v2=true;same.value(restored);need(same.bytes==w.bytes,"legacy in-flight bytes remain canonical");
+  restored.timberBalances[2]=25;Writer newer;newer.v2=true;newer.value(restored);
+  Reader rr(newer.bytes);rr.v2=true;OriginalPalaceWork loaded;rr.value(loaded);
+  need(uint8_t(newer.bytes[0])==6&&loaded.timberBalances.at(2)==25,"delivered credits survive the new encoding");}
  std::string error;auto s=fixture();
  // Independent scene/mirror clocks and lagged account values are data, not
  // recomputed caches. No business callback runs in this codec exercise.

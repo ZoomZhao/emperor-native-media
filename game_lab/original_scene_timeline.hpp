@@ -239,6 +239,7 @@ struct OriginalPalaceWork {
     std::vector<size_t> timberQueue;
     OriginalPostFigureRecordScalars profile;
     std::vector<OriginalPalaceTimberOrder> timberOrders;
+    std::map<size_t,int32_t> timberBalances; // 56F100 part +2C, including completed parts
 };
 struct OriginalCombinedState {
     OriginalFigureUpdateContext figures;
@@ -964,12 +965,18 @@ inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
         else return false;
     }
     if(timber!=work.timberParts.size()||automatic!=work.automaticParts.size())return false;
-    if(work.timberQueue.empty()&&work.timberOrders.empty())return true;
+    if(work.timberQueue.empty()&&work.timberOrders.empty()&&work.timberBalances.empty())return true;
     auto all=work.timberQueue;std::set<size_t> carts;
     for(const auto& order:work.timberOrders){
         if(!order.cart||!order.warehouse||order.parts.empty()||order.parts.size()>16||
            !carts.insert(order.cart).second)return false;
         all.insert(all.end(),order.parts.begin(),order.parts.end());
+    }
+    for(const auto& [part,balance]:work.timberBalances){
+        if(balance<=0||balance>25||std::find(work.timberParts.begin(),work.timberParts.end(),part)==work.timberParts.end())return false;
+        if(balance==25)all.push_back(part);
+        else {const size_t slot=part;if(std::none_of(work.timberOrders.begin(),work.timberOrders.end(),[slot](const auto& order){
+            return std::find(order.parts.begin(),order.parts.end(),slot)!=order.parts.end();}))return false;}
     }
     return all.size()==timber&&std::is_permutation(all.begin(),all.end(),work.timberParts.begin());
 }
@@ -2446,7 +2453,7 @@ inline std::string originalPalaceWaitForTimber(OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts){
     auto& work=*city.palaceWork;
     if(!city.figures.buildings||work.timberParts.empty())return "palace_foundation_inputs";
-    if(work.timberQueue.empty()&&work.timberOrders.empty())work.timberQueue=work.timberParts;
+    if(work.timberQueue.empty()&&work.timberOrders.empty()&&work.timberBalances.empty())work.timberQueue=work.timberParts;
     if(work.timberQueue.empty())return {};
     size_t inFlight=0;for(const auto& batch:work.timberOrders)inFlight+=batch.parts.size();
     if(inFlight>size_t(std::max(work.profile.field0x10,0)))return {}; // 56E66F: +40 request count
@@ -2488,6 +2495,36 @@ inline std::string originalPalaceWaitForTimber(OriginalCombinedState& city,
     originalCombinedCanalPublishWarehouseDebit(city,order.warehouse);
     return {};
 }
+inline bool originalCombinedPreparePalaceTimber(OriginalCombinedState& city){
+    if(!city.palaceWork||city.palaceWork->timberOrders.empty())return true;
+    auto& f=city.figures;auto& work=*city.palaceWork;
+    if(!f.buildings||!city.buildingContext||!city.buildingContext->monumentRegistry||
+       !originalPalaceFoundationBound(work,*city.buildingContext->monumentRegistry))return false;
+    auto& requests=f.palaceTimberRequests.emplace();f.palaceTimberBalances=work.timberBalances;
+    for(const auto& order:work.timberOrders)for(size_t part:order.parts){
+        const int balance=work.timberBalances.count(part)?work.timberBalances.at(part):0;
+        requests.emplace_back(part,25-balance);
+    }
+    const size_t root=city.buildingContext->monumentRegistry->front().slot;
+    auto main=f.buildings->find(root);if(main==f.buildings->end()||main->second.type!=82)return false;
+    // HYPOTHESIS(palace-timber-root-flags): freshly placed palace has zero
+    // failure flags; earlier checkpoints had no represented value.
+    if(!main->second.canalConstruction){main->second.canalConstruction.emplace();
+        main->second.canalConstruction->resourceFlags=0;}
+    return true;
+}
+inline void originalCombinedCommitPalaceTimber(OriginalCombinedState& city,OriginalFigureUpdateContext& f){
+    if(!city.palaceWork||!f.palaceTimberRequests||!f.palaceTimberBalances)return;
+    auto& work=*city.palaceWork;work.timberBalances=*f.palaceTimberBalances;
+    const auto& remaining=*f.palaceTimberRequests;
+    for(auto& batch:work.timberOrders){auto& jobs=batch.parts;
+        jobs.erase(std::remove_if(jobs.begin(),jobs.end(),[&](size_t part){
+            return std::none_of(remaining.begin(),remaining.end(),[&](const auto& r){return r.first==part;});}),jobs.end());}
+    work.timberOrders.erase(std::remove_if(work.timberOrders.begin(),work.timberOrders.end(),
+        [](const auto& batch){return batch.parts.empty();}),work.timberOrders.end());
+    f.palaceTimberRequests.reset();f.palaceTimberBalances.reset();
+}
+
 inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std::vector<uint32_t>& order){
     auto& p=city.process;p.randomHistory=city.figures.services->randomHistory;
     order.push_back(0x564b50);
@@ -2894,6 +2931,9 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                         if(road)city->figures.canalJobRoads[worker.slot]=*road;
                     }
                 }
+                if(!originalCombinedPreparePalaceTimber(*city)){
+                    out.refusal="palace_timber_transit_inputs";out.refusedUpdate=out.updates+1;return out;
+                }
                 auto& fireFields=city->figures.inspectorFireFields.emplace();
                 if(city->figures.inspectorFireRegistry)for(size_t slot:*city->figures.inspectorFireRegistry){
                     const auto target=city->buildings.find(slot);
@@ -2947,6 +2987,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 if(!originalCombinedCanalPhaseRedraw(*city,context,*out.lastPass.context)){
                     out.refusal="canal_phase_redraw_inputs";out.refusedUpdate=out.updates+1;return out;
                 }
+                originalCombinedCommitPalaceTimber(*city,*out.lastPass.context);
                 city->figures=*out.lastPass.context;city->figures.flameSpeed3EligibleHypothesis=false;
                 for(const auto& [slot,burning]:city->figures.buildingBurning){
                     const auto building=city->buildings.find(slot);

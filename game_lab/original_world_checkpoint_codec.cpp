@@ -36,7 +36,7 @@ struct Writer {
  void raw(uint64_t n,size_t width){if(width>originalWorldFileLimit-bytes.size())throw Failure("world_checkpoint_budget");for(size_t i=0;i<width;++i)bytes.push_back(char(n>>(8*i)));}
  void patch(size_t at,uint64_t n,size_t width){for(size_t i=0;i<width;++i)bytes.at(at+i)=char(n>>(8*i));}
  void record(uint16_t count){raw(count,2);}
- bool extendedRecord(uint16_t base,bool extended){record(uint16_t(base+(extended?1:0)));return extended;}
+ uint16_t evolvingRecord(uint16_t base,uint16_t count){if(count<base||count>base+2)throw Failure("world_checkpoint_field_count");record(count);return count;}
  template<class T>void field(uint16_t id,T& x){raw(id,2);raw(kind<T>(),1);const auto offset=bytes.size();raw(0,8);const auto begin=bytes.size();value(x);patch(offset,bytes.size()-begin,8);}
  template<class T>void value(const T& x){
   if(++depth>32)throw Failure("world_checkpoint_depth");
@@ -61,7 +61,7 @@ struct Reader {
  uint64_t raw(size_t width){if(width>limit-pos)throw Failure("world_checkpoint_truncated");uint64_t n=0;for(size_t i=0;i<width;++i)n|=uint64_t(uint8_t(bytes[pos++]))<<(8*i);return n;}
  void charge(size_t n,size_t unit){if(unit&&n>(originalWorldAllocationLimit-std::min(allocated,originalWorldAllocationLimit))/unit)throw Failure("world_checkpoint_allocation_budget");allocated+=n*unit;}
  void record(uint16_t count){if(raw(2)!=count)throw Failure("world_checkpoint_field_count");}
- bool extendedRecord(uint16_t base,bool){const auto count=raw(2);if(count!=base&&count!=base+1)throw Failure("world_checkpoint_field_count");return count!=base;}
+ uint16_t evolvingRecord(uint16_t base,uint16_t){const auto count=raw(2);if(count<base||count>base+2)throw Failure("world_checkpoint_field_count");return uint16_t(count);}
  template<class T>void field(uint16_t id,T& x){if(raw(2)!=id||raw(1)!=kind<T>())throw Failure("world_checkpoint_field_schema");const auto n=raw(8);if(n>limit-pos)throw Failure("world_checkpoint_field_length");const auto end=pos+size_t(n),old=limit;limit=end;value(x);if(pos!=end)throw Failure("world_checkpoint_field_trailing");limit=old;}
  template<class T>void value(T& x){
   if(++depth>32)throw Failure("world_checkpoint_depth");
@@ -175,7 +175,7 @@ inline std::string originalAppWorldIssue(const OriginalAppWorld& a){
  if(a.campaign&&(a.campaign->currentMission>=10||!originalWorldRelative(a.campaign->relativePath)||a.campaign->relativePath.rfind("Campaigns/",0)||std::filesystem::path(a.campaign->relativePath).extension()!=".pak"))return "world_app_campaign_identity";
  if(a.victoryProceeded&&(!a.campaign||!s.city.goalCompletionObserved))return "world_app_victory_unobserved";
  if(a.loadHypotheses&&s.policy.experimental)return "world_app_policy";
- const auto pending=[](const OriginalFigureUpdateContext& f){return f.harvestProductionDelta||f.quarryExtractions||f.treeExtractions;};
+ const auto pending=[](const OriginalFigureUpdateContext& f){return f.harvestProductionDelta||f.quarryExtractions||f.treeExtractions||f.palaceTimberRequests||f.palaceTimberBalances;};
  if(pending(s.city.figures)||(s.continuation.initialFigures&&pending(*s.continuation.initialFigures)))return "world_app_uncommitted_pass";
  if(s.continuation.initialFigures){
     original_world_codec_detail::Writer initial,active;initial.v2=active.v2=true;

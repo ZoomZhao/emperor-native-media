@@ -1,6 +1,7 @@
 #include "original_building_scene.hpp"
 #include "original_figure_update.hpp"
 #include "original_scene_timeline.hpp"
+#include "original_world_checkpoint_test_fixture.hpp"
 #include "original_pak.hpp"
 #include "app/map_surface.hpp"
 #include <cstdlib>
@@ -107,7 +108,7 @@ void palaceFoundationWaitTest(){
     for(size_t i=0;i<153;++i){
         const size_t slot=i+2;rows.push_back({slot,82,3,int16_t(i),uint32_t(slot),0,0,0,false});
         if(i<44)work.timberParts.push_back(slot);else if(i<64||i>88)work.automaticParts.push_back(slot);
-        OriginalFigureBuildingLink link;link.type=82;link.alive=3;city.figures.buildings->emplace(slot,link);
+        OriginalFigureBuildingLink link;link.type=82;link.alive=3;link.traderFaction=int16_t(i);link.x=2;link.y=2;city.figures.buildings->emplace(slot,link);
         OriginalBuildingFootprint footprint;footprint.x=2;footprint.y=2;
         city.buildings.emplace(slot,OriginalCombinedBuilding{{footprint,{},std::nullopt},
             OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)});
@@ -138,12 +139,78 @@ void palaceFoundationWaitTest(){
          work.timberQueue==std::vector<size_t>(before.begin()+16,before.end())&&
          city.figures.buildings->at(180).storage->front().amount==0&&city.figures.goods->warehouse[10]==0,
          "funded group moves in order to an in-flight cart and debits real timber");
-    const auto& cart=city.figures.figures.at(work.timberOrders[0].cart);
+    const auto cart=city.figures.figures.at(work.timberOrders[0].cart);
     need(cart.type==19&&cart.subtype==10&&cart.amount==400&&cart.delivery==int(before.front())&&
          city.figures.figures.at(cart.follower).type==20&&originalPalaceFoundationBound(work,rows),
          "timber leader and companions preserve all outstanding palace requests");
     need(originalPalaceWaitForTimber(city,rows).empty()&&work.timberOrders.size()==1,
          "the in-flight requests cannot be ordered twice");
+    city.buildingContext->monumentRegistry=rows;
+    // Construct and decode a complete app checkpoint with the previous
+    // five-field in-flight palace record, then advance its restored leader.
+    {for(size_t slot=0;slot<2000;++slot)if(!city.figures.figures.count(slot)){
+         OriginalFigure empty;empty.slot=slot;city.figures.figures.emplace(slot,empty);}
+     for(auto& [slot,figure]:city.figures.figures)if(!figure.alive)figure.slot=slot;
+     city.figures.terrain.assign(51984,0);
+     city.figures.freeSlots.clear();for(size_t slot=1;slot<2000;++slot)
+         if(!city.figures.figures.at(slot).alive)city.figures.freeSlots.push_back(slot);
+     OriginalAppWorld old;old.world=world_test::fixture();old.world.city.palaceWork=work;
+     old.world.city.buildingContext=city.buildingContext;old.world.city.figures=city.figures;
+     old.world.continuation.initialFigures=old.world.city.figures;
+     std::string error;const auto ids=OriginalKernelIdentities::loaded(old.world.city.figures.figures,error);
+     need(bool(ids),"cold checkpoint figure identities");old.world.ledger=ids->persistent();
+     const auto bytes=encodeOriginalAppWorld(old,error);if(!bytes)throw std::runtime_error(error);
+     const auto restored=decodeOriginalAppWorld(*bytes,error);if(!restored)throw std::runtime_error(error);
+     need(restored->world.city.palaceWork->timberBalances.empty()&&
+          restored->world.city.palaceWork->timberOrders.front().parts==work.timberOrders.front().parts,
+          "old app checkpoint restores the in-flight batch without invented credits");
+     *city.palaceWork=*restored->world.city.palaceWork;city.figures=restored->world.city.figures;}
+    // Rebuild manager data as a cold .emworld resume does before a figure pass.
+    city.buildingContext->monumentRegistry=rows;
+    city.figures.services->directions.assign(500000,255);
+    city.figures.terrain.assign(51984,0x40);city.figures.movementMasks.assign(51984,4);
+    city.figures.elevation.assign(51984,0);city.figures.buildingOwners.assign(51984,0);
+    city.figures.modelSpeeds[19]=6;city.figures.models[19][0]=0;city.figures.models[20][0]=0;
+    need(originalCombinedPreparePalaceTimber(city)&&city.figures.palaceTimberRequests->size()==16,
+         "a restored in-flight batch reconstructs the ordered request list");
+    SG3Archive group;group.version=214;group.numImages=512;group.sprites.resize(512);group.imageIndex.fill(1);
+    group.bitmaps.emplace_back();group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;
+    const std::map<uint32_t,const SG3Archive*> archives{{38,&group},{39,&group}};
+    const auto first=originalGoodsFirstUpdate(city.figures.figures.at(cart.slot),archives,&city.figures,0x40);
+    need(first.state&&first.state->amount==400&&first.state->action==19,
+         "the restored timber leader completes its first movement update");
+    const auto nextFrame=originalFigureOrderedNextPass(city.figures,archives);
+    need(nextFrame.complete&&nextFrame.context&&nextFrame.context->figures.at(cart.slot).amount==400&&
+         nextFrame.context->palaceTimberRequests&&nextFrame.context->palaceTimberRequests->size()==16,
+         "the complete ordered next frame after cold recovery preserves cargo and in-flight requests");
+    {auto failed=city.figures;auto arriving=cart;arriving.action=20;arriving.amount=400;
+        failed.services->directions.clear();
+        need(!originalPalaceCartUnload(failed,arriving)&&arriving.amount==400&&
+             failed.palaceTimberBalances->empty()&&failed.palaceTimberRequests->size()==16,
+             "failed return routing rolls back every material credit");}
+    {auto partial=city.figures;auto arriving=cart;arriving.action=20;arriving.amount=24;
+        need(!originalPalaceCartUnload(partial,arriving)&&arriving.amount==24&&
+             partial.palaceTimberBalances->empty()&&partial.palaceTimberRequests->size()==16,
+             "an unsupported split request refuses without losing cargo");}
+    {auto selected=city.figures;auto arriving=cart;arriving.action=20;arriving.amount=50;
+        const auto& requests=*selected.palaceTimberRequests;
+        const size_t near=requests[5].first,next=requests[8].first;
+        selected.buildings->at(near).x=arriving.x;selected.buildings->at(near).y=arriving.y;
+        selected.buildings->at(next).x=arriving.x-1;selected.buildings->at(next).y=arriving.y;
+        need(originalPalaceCartUnload(selected,arriving)&&selected.palaceTimberBalances->size()==2&&
+             selected.palaceTimberBalances->at(near)==25&&selected.palaceTimberBalances->at(next)==25&&
+             selected.palaceTimberRequests->size()==14,
+             "a short complete-prefix load selects the nearest distinct parts and retains the rest");}
+    {auto delivered=city.figures;auto arriving=cart;arriving.action=20;arriving.amount=400;
+        need(originalPalaceCartUnload(delivered,arriving)&&arriving.amount==0&&arriving.action==13&&
+             delivered.palaceTimberBalances->size()==16&&delivered.palaceTimberRequests->empty(),
+             "full arrival credits 25 timber to each of sixteen parts and routes the empty cart home");
+        int total=arriving.amount;for(const auto& entry:*delivered.palaceTimberBalances)total+=entry.second;
+        need(total==400,"cart cargo equals the sum credited to palace parts");
+        auto committed=city;originalCombinedCommitPalaceTimber(committed,delivered);
+        need(committed.palaceWork->timberOrders.empty()&&committed.palaceWork->timberBalances.size()==16&&
+             originalPalaceFoundationBound(*committed.palaceWork,rows)&&!delivered.palaceTimberRequests,
+             "completed parts persist without reordering or duplicating requests");}
     work.timberQueue.back()=work.timberOrders.front().parts.front();
     need(!originalPalaceFoundationBound(work,rows),"duplicate in-flight timber request rejected");
 }

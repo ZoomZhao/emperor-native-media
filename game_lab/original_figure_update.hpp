@@ -141,6 +141,8 @@ struct OriginalFigureFirstUpdate {
     std::optional<std::map<size_t,size_t>> canalAssignedJobs;
     std::optional<std::map<size_t,size_t>> canalTravelJobs; // +60: worker -> original job part
     std::optional<std::map<size_t,size_t>> canalActiveJobs; // +70: worker -> selected part
+    std::optional<std::vector<std::pair<size_t,int32_t>>> palaceTimberRequests; // transient ordered +40 part and outstanding amount
+    std::optional<std::map<size_t,int32_t>> palaceTimberBalances; // transient part +2C credits
     std::optional<std::map<size_t,std::pair<uint8_t,int16_t>>> inspectorFireFields;
     std::optional<std::map<size_t,int16_t>> buildingBurning;
     std::optional<int32_t> watchMaximum;
@@ -433,6 +435,8 @@ struct OriginalFigureUpdateFields {
     std::optional<std::map<size_t,size_t>> canalAssignedJobs;
     std::optional<std::map<size_t,size_t>> canalTravelJobs; // +60: worker -> original job part
     std::optional<std::map<size_t,size_t>> canalActiveJobs; // +70: worker -> selected part
+    std::optional<std::vector<std::pair<size_t,int32_t>>> palaceTimberRequests; // transient ordered +40 part and outstanding amount
+    std::optional<std::map<size_t,int32_t>> palaceTimberBalances; // transient part +2C credits
     // 567540's road selection for the manager job, keyed by worker slot.
     std::map<size_t,std::pair<int16_t,int16_t>> canalJobRoads;
     std::map<size_t,size_t> canalCompletionRoots; // 56D8C4: active slot minus part ordinal, keyed by worker
@@ -1580,6 +1584,7 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
     out.services=after.services;out.buildings=after.buildings;
     out.canalWaitingParts=after.canalWaitingParts;out.canalAssignedJobs=after.canalAssignedJobs;
     out.canalTravelJobs=after.canalTravelJobs;out.canalActiveJobs=after.canalActiveJobs;
+    out.palaceTimberRequests=after.palaceTimberRequests;out.palaceTimberBalances=after.palaceTimberBalances;
     if(after.inspectorFireFields!=before.inspectorFireFields)out.inspectorFireFields=after.inspectorFireFields;
     if(after.buildingBurning!=before.buildingBurning)out.buildingBurning=after.buildingBurning;
     out.state=f;out.status=OriginalFigureUpdateStatus::Computed;
@@ -1885,6 +1890,18 @@ inline OriginalFigureFirstUpdate originalCartFirstUpdate(const OriginalFigure& s
 // HYPOTHESIS(canal-cart-single-order): 56ED10 selects a matching +40 order;
 // this bounded path admits one complete stone load for its delivery part.
 // 56F065 returns the empty cart to its owner rather than retiring it here.
+// 56F065: return the remaining cargo, or the empty cart, to the warehouse.
+inline bool originalMonumentCartReturn(OriginalFigureUpdateContext& context,OriginalFigure& cart){
+    if(cart.route>0){if(cart.route>=1000)return false;
+        if(context.services->routeOwners[size_t(cart.route)]==int(cart.slot))context.services->routeOwners[size_t(cart.route)]=0;}
+    cart.delivery=cart.owner;cart.destinationX=cart.homeX;cart.destinationY=cart.homeY;
+    cart.route=cart.routeCursor=cart.routeLength=0;cart.counter=1;cart.roamSteps=0;cart.roamLimit=1000;
+    cart.roamTurn=2;cart.roamState=0;cart.direction=4;cart.movementMode=1;cart.action=cart.amount>0?7:13;
+    if(!originalFigureGenerateRoute(cart,context))return false;
+    if(!cart.route){cart.movementMode=19;if(!originalFigureGenerateRoute(cart,context))return false;}
+    cart.direction=4; //4E83E0 installs a route but does not overwrite 56F0C3's direction.
+    return true;
+}
 inline bool originalCanalCartUnload(OriginalFigureUpdateContext& context,OriginalFigure& f){
     if(f.type!=19||f.alive!=1||f.action!=20||f.subtype!=20||f.delivery<=0||f.owner<=0||
        f.amount<0||!context.buildings||!context.services)return false;
@@ -1896,14 +1913,34 @@ inline bool originalCanalCartUnload(OriginalFigureUpdateContext& context,Origina
     if(balance<0||balance>400||cart.amount>400-balance)return false;
     *part->second.canalConstruction->materialBalance=balance+cart.amount;
     if(cart.amount>0)part->second.canalConstruction->remainingResetFieldsZero=false;
-    if(cart.route>0){if(cart.route>=1000)return false;
-        if(next.services->routeOwners[size_t(cart.route)]==int(cart.slot))next.services->routeOwners[size_t(cart.route)]=0;}
-    cart.amount=0;cart.delivery=cart.owner;cart.destinationX=cart.homeX;cart.destinationY=cart.homeY;
-    cart.route=cart.routeCursor=cart.routeLength=0;cart.counter=1;cart.roamSteps=0;cart.roamLimit=1000;
-    cart.roamTurn=2;cart.roamState=0;cart.direction=4;cart.movementMode=1;cart.action=13;
-    if(!originalFigureGenerateRoute(cart,next))return false;
-    if(!cart.route){cart.movementMode=19;if(!originalFigureGenerateRoute(cart,next))return false;}
-    cart.direction=4; //4E83E0 installs a route but does not overwrite 56F0C3's direction.
+    cart.amount=0;if(!originalMonumentCartReturn(next,cart))return false;
+    context=std::move(next);f=cart;return true;
+}
+// 56ED10 scans the ordered +40 requests, selecting the nearest part to the
+// cart for each credit; strict distance comparison retains the first tie.
+inline bool originalPalaceCartUnload(OriginalFigureUpdateContext& context,OriginalFigure& f){
+    if(f.type!=19||f.action!=20||f.subtype!=10||f.amount<0||!context.buildings||
+       !context.services||!context.palaceTimberRequests||!context.palaceTimberBalances)return false;
+    auto next=context;auto cart=f;auto& requests=*next.palaceTimberRequests;auto& balances=*next.palaceTimberBalances;
+    int amount=cart.amount;
+    while(amount>0&&!requests.empty()){
+        size_t best=requests.size();int64_t distance=INT64_MAX;
+        for(size_t i=0;i<requests.size();++i){const auto part=next.buildings->find(requests[i].first);
+            if(part==next.buildings->end()||part->second.type!=82||requests[i].second<=0)return false;
+            const int64_t dx=int64_t(cart.x)-part->second.x,dy=int64_t(cart.y)-part->second.y;
+            const int64_t d=dx*dx+dy*dy;if(d<distance){distance=d;best=i;}}
+        if(best==requests.size())break;
+        // A short cart splits the original request back to +30. Keep that
+        // distinct queue transition as a refusal until it is represented.
+        if(amount<requests[best].second)return false;
+        const auto part=requests[best].first;const int credit=requests[best].second;
+        const int prior=balances.count(part)?balances.at(part):0;
+        if(prior<0||prior>25||credit>25-prior)return false;
+        balances[part]=prior+credit;amount-=credit;requests[best].second-=credit;
+        if(!requests[best].second)requests.erase(requests.begin()+best);
+    }
+    cart.amount=int16_t(amount);if(!originalMonumentCartReturn(next,cart))return false;
+    cart.counter=0; // 56F0B0 resets the return counter.
     context=std::move(next);f=cart;return true;
 }
 inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& saved,
@@ -1913,7 +1950,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     // 4CC201/4CC57B: the phase-two stone cart. Action 19 walks the leader to
     // the part; arrival writes the traced action 20, whose first call invokes
     // 56F100 with resource 20 and adds the load to the part data +0x38.
-    const OriginalFigureBuildingLink* canalPart=nullptr;
+    const OriginalFigureBuildingLink* canalPart=nullptr;bool palacePart=false;
     if(local.buildings&&f.type==19&&(f.action==19||f.action==20)&&f.subtype==20&&f.delivery>0){
         const auto found=local.buildings->find(size_t(f.delivery));
         const auto owner=local.buildings->find(size_t(f.owner));
@@ -1921,7 +1958,12 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
            found->second.canalConstruction->phase==2&&owner!=local.buildings->end()&&
            owner->second.type==54)canalPart=&found->second;
     }
-    if(canalPart){
+    if(local.buildings&&f.type==19&&(f.action==19||f.action==20)&&f.subtype==10&&f.delivery>0){
+        const auto part=local.buildings->find(size_t(f.delivery)),owner=local.buildings->find(size_t(f.owner));
+        palacePart=part!=local.buildings->end()&&part->second.type==82&&owner!=local.buildings->end()&&
+            owner->second.type==54&&local.palaceTimberRequests&&local.palaceTimberBalances;
+    }
+    if(canalPart||palacePart){
         out.status=OriginalFigureUpdateStatus::GoodsRouteAndOwner;
         if(f.action==19){
             const auto speed=context->modelSpeeds.find(f.type);
@@ -1941,13 +1983,13 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
                 if(part==local.buildings->end()||part->second.traderFaction<0||part->second.traderFaction>=f.delivery)return out;
                 const size_t root=size_t(f.delivery-part->second.traderFaction);
                 auto main=local.buildings->find(root);
-                if(main==local.buildings->end()||main->second.type!=83||!main->second.canalConstruction||
+                if(main==local.buildings->end()||main->second.type!=(palacePart?82:83)||!main->second.canalConstruction||
                    !main->second.canalConstruction->resourceFlags)return out;
-                *main->second.canalConstruction->resourceFlags&=~uint32_t(8);
+                *main->second.canalConstruction->resourceFlags&=~uint32_t(palacePart?1:8);
             }else return out;
         }else{
             out.status=OriginalFigureUpdateStatus::GoodsArrival;
-            if(!originalCanalCartUnload(local,f))return out;
+            if(palacePart?!originalPalaceCartUnload(local,f):!originalCanalCartUnload(local,f))return out;
         }
         // 4CB910's common tail: the handler leaves image and visibility to the
         // saved selector; only this narrow action branch is new.
@@ -5013,6 +5055,8 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                         if(result.canalAssignedJobs)context->canalAssignedJobs=result.canalAssignedJobs;
                         if(result.canalTravelJobs)context->canalTravelJobs=result.canalTravelJobs;
                         if(result.canalActiveJobs)context->canalActiveJobs=result.canalActiveJobs;
+                        if(result.palaceTimberRequests)context->palaceTimberRequests=result.palaceTimberRequests;
+                        if(result.palaceTimberBalances)context->palaceTimberBalances=result.palaceTimberBalances;
                         if(result.inspectorFireFields)context->inspectorFireFields=result.inspectorFireFields;
                         if(result.buildingBurning)context->buildingBurning=*result.buildingBurning;
                         if(result.watchMaximum)context->watchMaximum=*result.watchMaximum;
