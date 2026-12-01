@@ -169,6 +169,7 @@ public:
     bool placeMill(uint16_t x,uint16_t y);
     bool placeMarket(uint16_t x,uint16_t y);
     bool placeGrandMarket(uint16_t x,uint16_t y);
+    std::optional<int32_t> adjustCityTaxRate(int direction);
     std::optional<int32_t> adjustCityWages(int direction);
     std::optional<std::array<int32_t,9>> cityLaborPriorities() const;
     std::optional<int32_t> adjustCityLaborPriority(unsigned category,int direction);

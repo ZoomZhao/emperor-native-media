@@ -103,6 +103,7 @@ public:
         return prepared_ ? surface_.adjustCityLaborPriority(category,direction) : std::nullopt;
     }
     bool placeGrandMarket(uint16_t x,uint16_t y) { return prepared_ && surface_.placeGrandMarket(x,y); }
+    std::optional<int32_t> adjustTaxRate(int direction) { return prepared_ ? surface_.adjustCityTaxRate(direction) : std::nullopt; }
     std::optional<int32_t> adjustWages(int direction) {
         return prepared_ ? surface_.adjustCityWages(direction) : std::nullopt;
     }

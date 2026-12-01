@@ -819,6 +819,9 @@ void authored(){
     ac.houseTaxModel=std::map<int,int>{{2,4}};ac.scenarioFoodOverride=0;ac.populationTotal=10;ac.serviceCoverage=std::array<int32_t,11>{};
     ac.serviceCoverage->at(4)=73;ac.goods.emplace();ac.goodsRecords=std::vector<OriginalBuildingGoodsRecord>(1);ac.buildingLinks=std::map<size_t,OriginalFigureBuildingLink>{{7,{}}};
     ac.storageRoadStatus.emplace();ac.poolRoadSelected.emplace();ac.accounting.emplace();auto& ledger=*ac.accounting;
+    need(originalCityTaxRates==std::array<int32_t,7>{0,3,7,9,11,15,20}&&
+         originalCityRateBand(8,originalCityTaxRates)==2&&originalCityRateBand(INT32_MAX,originalCityTaxRates)==6,
+         "tax controls use the DATA1024 rate table and the lower bracket at a midpoint");
     ledger.taxRate=25;ledger.taxReceived=5;ledger.taxOther=7;ledger.wages=120;ledger.wagesPaid=20;ledger.incomeOther=30;ledger.expensesOther=9;ledger.treasuryStart=100;ledger.festivalCount=13;
     ledger.incomeReceived=99;ledger.expensesPaid=55;
     auto accounted=originalBuildingStateAfterUpdates(taxHouse,ac,1);

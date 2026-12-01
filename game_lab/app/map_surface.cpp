@@ -1033,6 +1033,29 @@ std::optional<int32_t> AppMapSurface::adjustCityWages(int direction){
     ++p.worldRevision;
     return a.wages;
 }
+std::optional<int32_t> AppMapSurface::adjustCityTaxRate(int direction){
+    if((direction!=1&&direction!=-1)||!playback_||playback_->recordReplay||
+       playback_->worldRevision==UINT64_MAX||pendingCampaignChoice()!=AppCampaignChoice::None)return std::nullopt;
+    auto& p=*playback_;auto& city=p.chained?p.chainCombined:p.combined;
+    if(!city.buildingContext)return std::nullopt;
+    auto& c=*city.buildingContext;
+    if(!c.accounting||!c.houseTaxModel||!c.month||*c.month>12)return std::nullopt;
+    auto next=*c.accounting;
+    const int band=originalCityRateBand(next.taxRate,originalCityTaxRates)+direction;
+    if(band<0||band>=int(originalCityTaxRates.size()))return std::nullopt;
+    // 406E00 changes the bracket, recounts covered residents (517BC0),
+    // then refreshes the budget (591BC0). Collection occurs at month rollover.
+    next.taxRate=originalCityTaxRates[size_t(band)];
+    next.taxableOrdinary=next.taxableElite=0;
+    for(const auto& entry:city.buildings){
+        const auto& b=entry.second.state;
+        if(!originalCityCountTaxableHouse(next,b.building.type,b.inputs,*c.houseTaxModel))return std::nullopt;
+    }
+    originalCityRefreshTaxForecast(next,*c.month?13-int(*c.month):1);
+    originalCityRefreshBudget(next);
+    c.accounting=next;++p.worldRevision;
+    return next.taxRate;
+}
 std::optional<AppIronworksInspection> AppMapSurface::inspectIronworks(int x,int y){return inspectIndustrial(x,y,40);}
 std::optional<AppIronworksInspection> AppMapSurface::inspectAcademy(int x,int y){return inspectIndustrial(x,y,219);}
 std::optional<AppIronworksInspection> AppMapSurface::inspectIndustrial(int x,int y,uint16_t type){

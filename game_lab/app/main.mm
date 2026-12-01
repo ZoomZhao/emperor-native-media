@@ -742,6 +742,11 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
             action:@selector(onCityAdjustWages:) keyEquivalent:@""];
         item.target=self;item.tag=direction;[game addItem:item];
     }
+    for(NSInteger direction:{-1,1}){
+        NSMenuItem* item=[[NSMenuItem alloc] initWithTitle:direction<0?@"降低城市税率":@"提高城市税率"
+            action:@selector(onCityAdjustTaxRate:) keyEquivalent:@""];
+        item.target=self;item.tag=direction;[game addItem:item];
+    }
     NSMenuItem* laborItem=[[NSMenuItem alloc] initWithTitle:@"行业工人优先级" action:nil keyEquivalent:@""];
     NSMenu* labor=[[NSMenu alloc] initWithTitle:@"行业工人优先级"];laborItem.submenu=labor;[game addItem:laborItem];
     NSArray<NSString*>* laborNames=@[@"0 农业",@"1 工业",@"2 商业",@"3 安全",@"4 政府",@"5 娱乐",@"6 宗教",@"7 军事",@"8 奇观（工会与劳工营）"];
@@ -785,10 +790,14 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         item.title=[NSString stringWithFormat:@"%@（当前 %d）",direction>0?@"提高":@"降低",current];
         return current>=0&&current<=5&&current+direction>=0&&current+direction<=5;
     }
-    if(item.action==@selector(onCityAdjustWages:)){
+    if(item.action==@selector(onCityAdjustWages:)||item.action==@selector(onCityAdjustTaxRate:)){
         if(_navBar.selectedSegment!=7||![self cityPlaybackSourceSelected]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return NO;
         const auto* city=_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
         if(!city||!city->buildingContext||!city->buildingContext->accounting)return YES;
+        if(item.action==@selector(onCityAdjustTaxRate:)){
+            const int next=game_lab::originalCityRateBand(city->buildingContext->accounting->taxRate,game_lab::originalCityTaxRates)+int(item.tag);
+            return next>=0&&next<int(game_lab::originalCityTaxRates.size());
+        }
         const int next=game_lab::originalCityWageBand(city->buildingContext->accounting->wages)+int(item.tag);
         return next>=0&&next<int(game_lab::originalCityWages.size());
     }
@@ -2664,6 +2673,12 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const unsigned row=unsigned(sender.tag/2);const int direction=(sender.tag&1)?1:-1;
     const auto value=_cityPlayback->adjustLaborPriority(row,direction);
     _cityPlaybackMessage=value?"行业 "+std::to_string(row)+" 优先级："+std::to_string(*value)+"，工人已重新分配。":"当前无法调整行业工人优先级。";
+    [self updateCityPlaybackStatusText];
+}
+- (void)onCityAdjustTaxRate:(NSMenuItem*)sender {
+    if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const auto rate=_cityPlayback->adjustTaxRate(int(sender.tag));
+    _cityPlaybackMessage=rate?"城市税率已调整为 "+std::to_string(*rate)+"%。":"当前无法调整税率。";
     [self updateCityPlaybackStatusText];
 }
 - (void)onCityAdjustWages:(NSMenuItem*)sender {

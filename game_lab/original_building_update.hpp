@@ -161,12 +161,14 @@ inline std::optional<OriginalBuildingCityEmployment> originalBuildingSavedCityEm
 // 592BB0 binds the six wage amounts. 592BE0 resolves saved values to
 // their nearest band, preferring the lower band at a midpoint.
 inline constexpr std::array<int32_t,6> originalCityWages{0,20,26,30,34,40};
-inline int originalCityWageBand(int32_t wage){
-    const auto delta=[wage](int32_t rate){return std::abs(int64_t(wage)-rate);};
-    const auto nearest=std::min_element(originalCityWages.begin(),originalCityWages.end(),
-        [&](int32_t a,int32_t b){return delta(a)<delta(b);});
-    return int(nearest-originalCityWages.begin());
+// 592CD0 binds the tax control to 85CC8C; this table is independent of sentiment.
+inline constexpr std::array<int32_t,7> originalCityTaxRates{0,3,7,9,11,15,20};
+template<size_t N> inline int originalCityRateBand(int32_t value,const std::array<int32_t,N>& rates){
+    const auto distance=[value](int32_t rate){return std::abs(int64_t(value)-rate);};
+    return int(std::min_element(rates.begin(),rates.end(),
+        [&](int32_t a,int32_t b){return distance(a)<distance(b);})-rates.begin());
 }
+inline int originalCityWageBand(int32_t wage){return originalCityRateBand(wage,originalCityWages);}
 //4AD850 workforce share of ordinary-house residents: difficulty847410 +
 //wage band847424 + health band84743C. Shared by the strict update and native v6.
 inline std::optional<int> originalBuildingLaborPercent(int32_t difficultyIndex,int32_t wageBand,int32_t health){
@@ -1940,14 +1942,30 @@ inline OriginalBuildingUpdateBlocker originalBuildingServiceRatingStep(OriginalB
         if(ratings[n][band]+30<c.serviceRating)c.servicePenalty+=5;}
     c.serviceCombinedRating=std::clamp(c.serviceRating+c.servicePenalty,0,100);return OriginalBuildingUpdateBlocker::None;
 }
+inline void originalCityRefreshBudget(OriginalBuildingUpdateContext::Accounting& a){
+    a.income=originalBuildingAdd32(a.incomeOther,a.taxTotal);a.expenses=originalBuildingAdd32(a.expensesOther,a.wageTotal);
+    a.profit=originalBuildingSub32(a.income,a.expenses);a.actualProfit=originalBuildingSub32(a.incomeReceived,a.expensesPaid);
+    a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);
+}
 // 591B50 and 591BC0 are also called directly by the wage buttons.
 inline void originalCityRefreshWages(OriginalBuildingUpdateContext::Accounting& a,int32_t employed,int32_t months){
     a.wageTotal=a.wagesPaid;
     const int32_t monthly=originalBuildingI32(uint32_t(a.wages)*uint32_t(employed))/120;
     a.wageForecast=originalBuildingAdd32(originalBuildingI32(uint32_t(months)*uint32_t(monthly)),a.wagesPaid);
-    a.income=originalBuildingAdd32(a.incomeOther,a.taxTotal);a.expenses=originalBuildingAdd32(a.expensesOther,a.wageTotal);
-    a.profit=originalBuildingSub32(a.income,a.expenses);a.actualProfit=originalBuildingSub32(a.incomeReceived,a.expensesPaid);
-    a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);
+    originalCityRefreshBudget(a);
+}
+inline void originalCityRefreshTaxForecast(OriginalBuildingUpdateContext::Accounting& a,int32_t months){
+    a.ordinaryTax=originalBuildingPercent(a.taxableOrdinary,a.taxRate);a.eliteTax=originalBuildingPercent(a.taxableElite,a.taxRate);
+    a.taxTotal=originalBuildingAdd32(a.taxReceived,a.taxOther);
+    a.taxForecast=originalBuildingAdd32(originalBuildingI32(uint32_t(months)*uint32_t(originalBuildingAdd32(a.ordinaryTax,a.eliteTax))),a.taxTotal);
+}
+inline bool originalCityCountTaxableHouse(OriginalBuildingUpdateContext::Accounting& a,
+    unsigned type,const OriginalBuildingUpdateInputs& i,const std::map<int,int>& model){
+    if(type<2||type>17||i.alive!=1||!i.byte52)return true;
+    const auto row=model.find(i.model);if(row==model.end())return false;
+    auto& total=type>10?a.taxableElite:a.taxableOrdinary;
+    total=originalBuildingAdd32(total,originalBuildingI32(uint32_t(i.residents)*uint32_t(row->second)));
+    return true;
 }
 inline OriginalBuildingUpdateBlocker originalBuildingAccountingStep(OriginalBuildingUpdateContext& c){
     if(!c.cityEmployment||!c.accounting||!c.formations||!c.figures||!c.figureModels||!c.figureStationary)
@@ -1962,8 +1980,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingAccountingStep(OriginalBuil
     for(const auto& entry:*c.buildingInputs){const auto& i=entry.second;const auto f=c.buildings->find(entry.first);
         if(f==c.buildings->end())return OriginalBuildingUpdateBlocker::CityPhase;
         if(f->second.type>=2&&f->second.type<=17){if(!i.house)return OriginalBuildingUpdateBlocker::CityPhase;
-            if(i.alive==1&&i.byte52){auto model=c.houseTaxModel->find(i.model);if(model==c.houseTaxModel->end())return OriginalBuildingUpdateBlocker::CityPhase;
-                auto& taxable=f->second.type>10?a.taxableElite:a.taxableOrdinary;taxable=originalBuildingAdd32(taxable,originalBuildingI32(uint32_t(i.residents)*uint32_t(model->second)));}
+            if(!originalCityCountTaxableHouse(a,f->second.type,i,*c.houseTaxModel))return OriginalBuildingUpdateBlocker::CityPhase;
             if((i.alive==1||i.alive==3)&&i.residents){derived.population=originalBuildingAdd32(derived.population,i.residents);
                 //590C00(+2B/+2C/+2E/+2A),590B30(+33). wire offsets -1.
                  constexpr unsigned wire[]={42,43,45,41,50},columns[]={1,2,3,0,10};for(unsigned k=0;k<5;++k)if(i.house->at(wire[k]-4))served[columns[k]]=originalBuildingAdd32(served[columns[k]],i.residents);
@@ -1974,9 +1991,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingAccountingStep(OriginalBuil
     const auto food=originalBuildingFoodStep(c);if(food!=OriginalBuildingUpdateBlocker::None)return food;
     const auto rating=originalBuildingServiceRatingStep(c);if(rating!=OriginalBuildingUpdateBlocker::None)return rating;
     const int32_t months=*c.month==0?1:13-int32_t(*c.month);
-    a.ordinaryTax=originalBuildingPercent(a.taxableOrdinary,a.taxRate);a.eliteTax=originalBuildingPercent(a.taxableElite,a.taxRate);
-    a.taxTotal=originalBuildingAdd32(a.taxReceived,a.taxOther);
-    a.taxForecast=originalBuildingAdd32(originalBuildingI32(uint32_t(months)*uint32_t(originalBuildingAdd32(a.ordinaryTax,a.eliteTax))),a.taxTotal);
+    originalCityRefreshTaxForecast(a,months);
     originalCityRefreshWages(a,employment->state.employed,months);
     a.festivalCapacity=std::min(a.festivalCount,9);c.cityEmployment=employment->state;c.formations=formation->formations;c.formationResult=*formation;c.figureOrdinals=formation->figureOrdinals;
     if(employment->shortageNotification)c.notificationEffects.push_back(0x548210);
