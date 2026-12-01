@@ -157,6 +157,8 @@ void generalized(){
     for(unsigned random=0;random<256;++random){OriginalBuildingFootprint f;f.type=62;f.size=2;OriginalBuildingImageInputs i;i.randomByte=uint8_t(random);f.imageInputs=i;auto s=originalBuildingBaseSelection(f);need(s&&s->code==0x42a&&s->variant==random%3,"empty-stall modulo truth table");}
     {OriginalBuildingFootprint f;f.type=65;f.size=2;const auto s=originalBuildingBaseSelection(f);
      need(s&&s->code==0x41a&&s->variant==0&&s->side==2,"pottery stall uses its DATA1024 descriptor image");}
+    {OriginalBuildingFootprint f;f.type=47;f.size=2;const auto s=originalBuildingBaseSelection(f);
+     need(s&&s->code==0x446&&s->variant==0&&s->side==2,"weaver uses DATA1024 model image group");}
     {OriginalBuildingFootprint f;f.type=69;f.size=2;const auto s=originalBuildingBaseSelection(f);
      need(s&&s->code==0x41c&&s->variant==0&&s->side==2,"silk stall uses its DATA1024 descriptor image");}
     for(const auto& fact:facts){

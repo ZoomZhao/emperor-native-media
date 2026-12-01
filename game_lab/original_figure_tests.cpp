@@ -2263,6 +2263,12 @@ void combinedAuthored(){
     stocked.figureCellHeads=std::vector<uint16_t>(51984);stocked.figureStationary.emplace();stocked.scenarioFigurePlacementCheck=false;
     stocked.industryCarts=true;stocked.figureSpeechCounters.emplace();stocked.figureSpeechCounts.emplace();stocked.figureSpeechCounts->at(254)=3;
     stocked.freeFigureSlots={7};stocked.goods->warehouse[18]=100;auto withdrawing=warehouse;
+    {auto raw=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto weaverWarehouse=warehouse;
+        raw->buildingLinks->at(5).type=47;raw->buildingLinks->at(4).storage->front().resource=12;
+        raw->goods->warehouse[12]=100;raw->goods->warehouse[18]=0;
+        need(originalCombinedWarehouseHook(weaverWarehouse,*raw)==OriginalBuildingUpdateBlocker::None&&
+             raw->figures->at(7).type==22&&raw->figures->at(7).subtype==12&&raw->figures->at(7).amount==100&&
+             raw->goods->warehouse[12]==0,"warehouse dispatches a raw silk cart to the weaver without creating stock");}
     auto noSlots=stocked;noSlots.freeFigureSlots.clear();auto noSlotsWarehouse=warehouse;
     need(originalCombinedWarehouseHook(noSlotsWarehouse,noSlots)==OriginalBuildingUpdateBlocker::None&&
         noSlots.buildingLinks->at(4).storage->front().amount==100&&noSlots.goods->warehouse[18]==100&&
@@ -5110,6 +5116,10 @@ void authored(){
                 kilnDelivery.buildings->at(10).industryInput==400&&kilnDelivery.buildings->at(10).incomingFigures==0&&
                 kilnDelivery.state->destinationX==industrial.homeX&&kilnDelivery.goods->warehouse==kilnContext.goods->warehouse,
                 "Kiln accepts100 main input, rounds stock, debits reciprocal reservation and sends empty carrier home without warehouse credit");
+            {auto silkContext=kilnContext;auto silkCart=industrial;silkCart.subtype=12;silkContext.buildings->at(10).type=47;silkContext.figures[silkCart.slot]=silkCart;
+                const auto accepted=originalFigureFirstUpdate(silkCart,refs,&silkContext,0xc0);
+                need(accepted.state&&accepted.state->action==13&&accepted.state->amount==0&&accepted.buildings->at(10).industryInput==400,
+                     "weaver receives raw silk with the industrial input callback");}
             delivery=*delivered.state;delivery.action=12;context.figures[delivery.slot]=delivery;
             const auto home=originalFigureFirstUpdate(delivery,refs,&context,0xc0);
             need(home.state&&home.state->alive==2&&home.state->image==0,

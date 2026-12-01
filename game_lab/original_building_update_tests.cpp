@@ -537,7 +537,7 @@ void authored(){
         ironContext.figures->at(10).type=42;ironContext.figures->at(10).action=8;ironContext.figureCellHeads->at(road)=10;
         need(!originalBuildingIronSourceReachable(ironContext,5,5),
              "a miner occupying the deposit approach prevents this source from being claimed");}
-    for(uint16_t type:{uint16_t(33),uint16_t(35),uint16_t(36),uint16_t(38),uint16_t(43)}){
+    for(uint16_t type:{uint16_t(33),uint16_t(35),uint16_t(36),uint16_t(38),uint16_t(43),uint16_t(47)}){
         auto industrial=field();industrial.building.type=type;industrial.inputs.industry.reset();industrial.production.emplace();
         auto& ip=*industrial.production;ip.operational=1;ip.workers=8;ip.enabled=1;
         auto heap_pc=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::ProductionPasses)); auto& pc=*heap_pc;pc.unavailable=0;pc.requiredWorkers=8;pc.festivalProductionBoost=false;
@@ -1831,6 +1831,14 @@ void authored(){
     const auto shipped=originalBuildingStateAfterUpdates(cart,cartContext,1);
     need(shipped.state&&shipped.state->production->industry[0]==0&&shipped.state->production->industry[1]==0&&shipped.state->production->primaryStock==50&&shipped.state->production->secondaryStock==100&&shipped.state->inputs.upgrade==0,"Kiln cart consumes progress and both100 input stocks before allocation using literal runtime70 flag");
     need(shipped.context->createdFigureRecords.size()==1&&shipped.context->createdFigureRecords[0].type==19&&shipped.context->createdFigureRecords[0].amount==400&&shipped.context->createdFigureRecords[0].subtype==11&&shipped.context->createdFigureRecords[0].action==21&&shipped.context->createdFigureRecords[0].counter==30&&shipped.state->inputs.primaryFigure==19&&shipped.context->dispatchedProduction[11]==400,"Kiln publishes finalized cart19 amount400 pottery action21 reciprocal link and production total");
+    {auto weaver=cart;weaver.building.type=47;weaver.inputs.output=24;weaver.inputs.upgrade=0;
+        weaver.production->primaryResource=12;weaver.production->primaryStock=100;weaver.production->secondaryResource=0;
+        weaver.production->secondaryStock=0;weaver.production->industry[0]=160;weaver.production->industry[1]=0;
+        auto contextCopy=std::make_unique<OriginalBuildingUpdateContext>(cartContext);contextCopy->buildings->at(7)=weaver.building;contextCopy->buildingInputs->at(7)=weaver.inputs;
+        const auto result=originalBuildingStateAfterUpdates(weaver,*contextCopy,1);
+        need(result.state&&result.state->production->primaryStock==0&&result.context->createdFigureRecords.size()==1&&
+             result.context->createdFigureRecords[0].subtype==24&&result.context->createdFigureRecords[0].amount==100&&
+             result.context->createdFigureRecords[0].action==6,"Weaver consumes raw silk and dispatches a silk cart at progress160");}
     auto heap_exhaustedCart=std::make_unique<OriginalBuildingUpdateContext>(cartContext); auto& exhaustedCart=*heap_exhaustedCart;exhaustedCart.freeFigureSlots.clear();exhaustedCart.figureSpeechCounts.reset();const auto lostShipment=originalBuildingStateAfterUpdates(cart,exhaustedCart,1);
     need(lostShipment.state&&lostShipment.state->production->primaryStock==50&&lostShipment.context->createdFigureRecords.empty()&&lostShipment.context->dispatchedProduction[11]==0,"exhausted cart allocator still consumes industry inputs without publishing shipment totals or unused speech");
     auto clay=cart;clay.building.type=35;clay.inputs.upgrade=0;clay.inputs.output=18;clay.production->industry[0]=160;clay.production->industry[1]=0;

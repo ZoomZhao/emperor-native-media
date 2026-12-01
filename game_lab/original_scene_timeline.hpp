@@ -919,17 +919,19 @@ inline bool originalCombinedTreeRedraw(OriginalCombinedState& city,const Origina
     city.resourceRedraws+=unsigned(after.treeExtractions->size());return true;
 }
 //4AC78F -> 4EB850 rebuilds monthly incoming reservations from active figures.
-// HYPOTHESIS(monthly-kiln-reservations): type 43 uses only the main-input
+// HYPOTHESIS(monthly-kiln-reservations): types 43 and 47 use only the main-input
 // count in this path. Extend the other +D8/+DC target classes after tracing
 // their virtual predicates; their existing reservation state is retained.
 inline void originalCombinedRebuildKilnReservations(OriginalBuildingUpdateContext& c){
     if(!c.buildingLinks||!c.figures)return;
-    for(auto& entry:*c.buildingLinks)if(entry.second.type==43&&(entry.second.alive==1||entry.second.alive==3)){
+    for(auto& entry:*c.buildingLinks)if((entry.second.type==43||entry.second.type==47)&&(entry.second.alive==1||entry.second.alive==3)){
         auto& kiln=entry.second;kiln.incomingFigures=0;kiln.incomingAmount=0;
         for(const auto& figure:*c.figures)if(figure.alive&&figure.amount&&figure.delivery==int(entry.first))
             kiln.incomingFigures=originalFigureWord(int(kiln.incomingFigures)+1);
     }
 }
+// HYPOTHESIS(weaver-warehouse-delivery): type 47 inherits the traced kiln
+// supplier path with resource 12; compare a real original delivery.
 //5D63C0->5D5DB0 industrial supplier search. Warehouse+1A8
 //is416B00 (common+18 network);5F2060 reserves100 per incoming cart before
 //5D5EE6 compares networks.5D6461..6540 creates type22 and withdraws stock.
@@ -941,8 +943,8 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
     const int16_t exporter=detail::i16(s.inputs.hookIndustry->data()+0x6a-4);
     if(!exporter&&percent){bool mismatch=false;c.storageSupplierMismatch[s.building.slot]=0;
         for(const auto& e:*c.buildingInputs){const auto& target=e.second;const auto& link=c.buildingLinks->at(e.first);
-            if((target.alive!=1&&target.alive!=3)||!target.workers||!target.enabled||link.type!=43)continue;
-            for(const auto& bay:*b.storage){if(bay.resource!=18||!bay.amount||c.goods->unavailable[18])continue;
+            if((target.alive!=1&&target.alive!=3)||!target.workers||!target.enabled||(link.type!=43&&link.type!=47))continue;
+            for(const auto& bay:*b.storage){const unsigned raw=link.type==47?12:18;if(bay.resource!=raw||!bay.amount||c.goods->unavailable[raw])continue;
                 if(target.stock>300||(link.incomingFigures>0&&400-link.incomingFigures*100-target.stock<=0))continue;
                 if(link.category==b.category){
                     //19 and22 share constructor speech254 and identical common
@@ -950,10 +952,10 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
                     //constructor,then5D6476 supplies22 before its caller writes.
                     const auto slot=originalBuildingAllocateService(c,19,s.inputs.faction,s.inputs.roadX,s.inputs.roadY,4);
                     if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
-                    if(*slot){auto& figure=c.figures->at(*slot);figure.type=22;figure.action=6;figure.owner=int16_t(s.building.slot);figure.subtype=18;
-                        unsigned amount=0;for(const auto& stock:*b.storage)if(stock.resource==18)amount+=stock.amount;
-                        figure.amount=originalFigureWord(int(std::min(400u,amount)));figure.action=10; //4D6AC0 bulk18
-                        const auto remaining=originalFigureStorageWithdraw(b,18,unsigned(figure.amount),true,*c.goods);
+                    if(*slot){auto& figure=c.figures->at(*slot);figure.type=22;figure.action=6;figure.owner=int16_t(s.building.slot);figure.subtype=uint8_t(raw);
+                        unsigned amount=0;for(const auto& stock:*b.storage)if(stock.resource==raw)amount+=stock.amount;
+                        figure.amount=originalFigureWord(int(std::min(400u,amount)));figure.action=raw==18?10:6; // raw silk uses the ordinary goods route
+                        const auto remaining=originalFigureStorageWithdraw(b,raw,unsigned(figure.amount),true,*c.goods);
                         if(!remaining||*remaining)return OriginalBuildingUpdateBlocker::MissingContext;
                         s.inputs.hookIndustry->at(0x6a-4)=uint8_t(*slot);s.inputs.hookIndustry->at(0x6b-4)=uint8_t(*slot>>8);
                         if(s.building.imageInputs)s.building.imageInputs->compartments=b.storage;}
