@@ -259,6 +259,9 @@ void animationAuthored(const std::filesystem::path& temp){
     need(!originalBuildingAnimationEnabled(f,nullptr),"library takes employment explicitly");
     auto officer=f;officer.type=124;employment[124]=5;officer.animationInputs->laborDisabled=1;officer.animationInputs->workers=0;
     need(originalBuildingAnimationEnabled(officer,&employment)==true,"nonindustrial zero-required branch does not manufacture a percentage gate");
+    auto garden=officer;garden.type=122;garden.animationInputs->workers=0;auto gardenLabor=employment;gardenLabor[122]=0;
+    need(originalBuildingAnimationEnabled(garden,&gardenLabor)==true,"zero-worker garden animation uses the generic virtual gate");
+    garden.animationInputs->suppress=1;need(originalBuildingAnimationEnabled(garden,&gardenLabor)==false,"garden animation still honors suppression");
     auto camp=officer;camp.type=233;auto campLabor=employment;campLabor[233]=35;
     camp.animationInputs->workers=0;camp.animationInputs->laborDisabled=0;
     need(originalBuildingAnimationEnabled(camp,&campLabor)==false,"a camp with a positive staffing requirement waits for its first worker");

@@ -54,7 +54,7 @@ const std::vector<BaseFact> facts{
     {5,0x473,2,1513,"China_Housing.bmp"},{7,0x475,2,1517,"China_Housing.bmp"},
     {33,0x437,2,708,"China_Husbandry.bmp"},{35,0x448,2,2789,"China_Industry_2.bmp"},
     {38,0x43e,2,2726,"China_Industry_2.bmp"},{52,0x4b1,2,2310,"China_Guilds.bmp"},
-    {43,0x449,2,2810,"China_Industry_2.bmp"},{53,0x423,5,647,"China_StorNDist.bmp"},
+    {43,0x449,2,2810,"China_Industry_2.bmp"},{122,0x409,5,252,"China_Aesthetic.bmp"},{53,0x423,5,647,"China_StorNDist.bmp"},
     {62,0x42a,2,629,"China_StorNDist.bmp"},{66,0x414,2,611,"China_StorNDist.bmp"},
     {67,0x416,2,617,"China_StorNDist.bmp"},{72,0x482,2,1559,"China_Safety.bmp"},
     {124,0x486,2,1618,"China_Safety.bmp"},{126,0x492,1,2046,"China_Government2.bmp"},

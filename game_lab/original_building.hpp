@@ -180,6 +180,8 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     case 0x28:out={0x443,0,3,"China_Industry_1.bmp"};break; // 5F1EE0 -> 4F13F0, table row40
 
     case 0x2b:out={0x449,0,2,"China_Industry_2.bmp"};break;
+    // DATA1024 type 122: generic selector reads row 823598 + 122*24.
+    case 122:out={0x409,0,5,"China_Aesthetic.bmp"};break;
     case 0x35:out={0x423,0,5,"China_StorNDist.bmp"};break; // 0x5566C0
     case 0x3e:
         if(!f.imageInputs||!f.imageInputs->randomByte)return std::nullopt;

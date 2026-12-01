@@ -102,7 +102,7 @@ inline std::optional<int> originalPlayerPlacementWeight(const std::vector<uint32
     if(element==0)return 0;
     if(element==6)return -1;
     if(element==7)return 1;
-    if(element<1||element>5||(side<2||side>4)||origin>=51984)return std::nullopt;
+    if(element<1||element>5||(side<2||side>5)||origin>=51984)return std::nullopt;
     constexpr unsigned conflicts[][2]={{3,4},{4,5},{1,5},{1,2},{3,2}};
     for(unsigned y=0;y<side;++y)for(unsigned x=0;x<side;++x){
         const auto local=originalPlayerLandElement(terrain,origin+228*y+x);
@@ -177,14 +177,14 @@ inline bool originalPlayerMarketStamp(OriginalBuildingUpdateContext& city,uint16
 // from installed assets by the caller. Checks precede every write.
 inline bool originalPlayerBuildingDryFootprint(OriginalBuildingUpdateContext& city,
         uint16_t x,uint16_t y,uint16_t slot,uint32_t image,unsigned side=2){
-    if(!slot||!image||(side<2||side>4)||!city.activeSide||!city.cropBase||!city.terrain||
+    if(!slot||!image||(side<2||side>5)||!city.activeSide||!city.cropBase||!city.terrain||
        !city.terrainOwners||!city.resourceGrowth||unsigned(x)+side>*city.activeSide||unsigned(y)+side>*city.activeSide)return false;
     auto& surface=city.resourceGrowth->surface;
     if(city.terrain->size()!=51984||city.terrainOwners->size()!=51984||
        surface.terrain.size()!=51984||surface.image.size()!=51984||
        surface.subTile.size()!=51984||surface.draw.size()!=51984||
        city.resourceGrowth->owners.size()!=51984)return false;
-    std::array<size_t,16> cells{};
+    std::array<size_t,25> cells{};
     for(unsigned dy=0;dy<side;++dy)for(unsigned dx=0;dx<side;++dx){
         const uint64_t cell=uint64_t(*city.cropBase)+x+dx+228u*(y+dy);
         if(cell>=51984||city.terrain->at(cell)!=0x80||city.terrainOwners->at(cell)!=0)return false;

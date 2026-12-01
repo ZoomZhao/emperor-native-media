@@ -73,7 +73,9 @@ inline std::optional<bool> originalBuildingAnimationEnabled(const OriginalBuildi
         if(required<=0||int64_t(a.workers)*100/required==0)return false;
     }else switch(f.type){
         // +C8=0x427180(-1) is false; +1B0 still enforces workers.
-        case 0x7c:case 0x7f:case 0xcf:case 0xd3:case 0xd6:break;
+        // Type 122 uses Industrial vtable 7B65E4: +C8=427180,
+        // +1B0=428EB0 and +1C0=51E2D0; its model needs no workers.
+        case 0x7a:case 0x7c:case 0x7f:case 0xcf:case 0xd3:case 0xd6:break;
         case 52:case 0xe9:break; // 5F0DF0(-1) is false, so 418C63 tests only the required workers.
         // 235 takes the generic constructor 0x426C90 (0x42D360), vtable
         // 0x7AB59C: +0xC8=0x427180 answers type==-1 false, so 418C38 falls

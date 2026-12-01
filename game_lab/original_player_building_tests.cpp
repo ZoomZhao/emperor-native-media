@@ -125,6 +125,12 @@ int main(){
         need(pavement==12&&cells==std::array<unsigned,4>{4,4,4,4},"four stalls and twelve pavement cells have correct ownership");
     }
     need(!originalPlayerMarketLayout(2),"unsupported market orientation refuses");
+    need(originalBuildingEmploymentCategory(122)==-1,"garden has the original no-employment category");
+    auto garden=untouched;
+    need(originalPlayerBuildingDryFootprint(garden,2,2,19,800,5),"garden accepts a dry 5x5 footprint");
+    need(garden.terrainOwners->at(6+6*228)==19&&garden.terrainOwners->at(7+6*228)==0,
+         "garden owns all 25 cells and no adjacent cell");
+    need(originalPlayerPlacementWeight(*untouched.terrain,8+8*228,5,4).has_value(),"five-tile garden has a placement weight");
     const auto forest=[]{
         OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
         c.activeSide=20;c.cropBase=0;c.terrain=std::vector<uint32_t>(51984,0x80);c.terrain->at(5+5*228)=0x81;
