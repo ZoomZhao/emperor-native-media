@@ -1269,13 +1269,13 @@ void authored(){
             city->buildings->emplace(slot,part.building);city->buildingInputs->emplace(slot,part.inputs);
             (*city->poolHookRoadAccess)[slot].selected=false;
         }
-        need(originalBuildingCanalHasRoad(*city,7)==false,"all canal parts lack an adjacent road");
+        need(originalBuildingMonumentHasRoad(*city,7)==false,"all canal parts lack an adjacent road");
         city->poolHookRoadAccess->at(8).selected=true;
-        need(originalBuildingCanalHasRoad(*city,7)==true,"a road at a secondary part serves the main canal");
+        need(originalBuildingMonumentHasRoad(*city,7)==true,"a road at a secondary part serves the main canal");
         city->buildingInputs->at(8).model=0;
-        need(!originalBuildingCanalHasRoad(*city,7),"duplicate part ordinal cannot stand in for the adjoining canal part");
+        need(!originalBuildingMonumentHasRoad(*city,7),"duplicate part ordinal cannot stand in for the adjoining canal part");
         city->buildingInputs->at(8).model=1;city->poolHookRoadAccess->erase(8);
-        need(!originalBuildingCanalHasRoad(*city,7),"missing road observation cannot be counted as an inaccessible part");
+        need(!originalBuildingMonumentHasRoad(*city,7),"missing road observation cannot be counted as an inaccessible part");
     }
     auto heap_cropBayContext=std::make_unique<OriginalBuildingUpdateContext>(cropContext); auto& cropBayContext=*heap_cropBayContext;cropBayContext.buildings->clear();cropBayContext.buildingInputs->clear();auto multi=hold;multi.building.type=193;multi.inputs.cropWorkers=std::array<int32_t,2>{5,2};multi.inputs.cropBays.emplace();
     for(auto& bay:*multi.inputs.cropBays)bay={1,99,400};cropBayContext.buildings->emplace(7,multi.building);cropBayContext.buildingInputs->emplace(7,multi.inputs);cropBayContext.employmentModel=OriginalBuildingEmployment{{193,8}};

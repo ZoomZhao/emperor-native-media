@@ -6,6 +6,22 @@
 using namespace game_lab;
 static void need(bool b,const char* message){if(!b)throw std::runtime_error(message);}
 int main(){
+    {
+        // Authored rectangular model with overlapping upper parts.
+        std::string plan;
+        for(int n=0;n<153;++n){
+            if(n>=64&&n<=88)plan+="{0,0,SB_PALACE,0,CENTER,0,}\n";
+            else{
+                const int tile=n<64?n:n-25;
+                plan+="{"+std::to_string(tile%16-7)+","+std::to_string(tile/16-3)+",SB_TEMPLE_STEPS,0,CENTER,0,}\n";
+            }
+        }
+        const auto layout=originalPlayerPalaceParts(plan);
+        need(layout&&layout->size()==153&&layout->at(63).foundation&&!layout->at(64).foundation&&
+             layout->at(64).size==2&&layout->at(89).foundation,"palace registers upper parts without painting over its foundations");
+        plan.replace(plan.rfind("{8,4,"),5,"{7,4,");
+        need(!originalPlayerPalaceParts(plan),"duplicate visible foundation tile rejects the site");
+    }
     OriginalBuildingUpdateContext city(OriginalBuildingUpdateScope::AdmittedTicks,true);
     city.treasury=100;city.accounting.emplace();auto& a=*city.accounting;a.buckets.emplace();
     a.buckets->expense10534=7;a.expensesOther=12;a.wagesPaid=3;a.incomeOther=20;

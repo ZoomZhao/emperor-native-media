@@ -79,6 +79,10 @@ inline std::optional<std::vector<int8_t>> originalMonumentPartKinds(const std::s
     }
     return kinds;
 }
+// DATA1024 descriptor virtual +1C for SB_TEMPLE_STEPS and the four palace kinds.
+inline int originalPalacePartSize(int kind){
+    switch(kind){case 1:case 26:return 1;case 24:case 25:case 27:return 2;default:return 0;}
+}
 // All 27 files or nothing: a missing file leaves a zero-part definition,
 // which 565410 would score 100, so it is not modeled.
 inline std::optional<std::map<uint16_t,std::vector<int8_t>>> originalMonumentDefinitions(
@@ -418,7 +422,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
                 // 426DBB with the relative offset unchanged.
                 // Type 235 uses 7AB59C+D0=426D80, the ordinary unchanged probe.
-                case 83:case 94:case 207:case 211:case 214:case 233:case 235:resolved=true;break;default:break;}}
+                case 82:case 83:case 94:case 207:case 211:case 214:case 233:case 235:resolved=true;break;default:break;}}
             // HYPOTHESIS(saved-ruin-road-identity): use the same unchanged
             // neighbor probe already used for newly created ruins.
             if(c.savedRuinRoadIdentity&&c.ownerTypes&&owner<4000&&c.ownerTypes->at(owner)==161)resolved=true;
@@ -1375,7 +1379,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
     // +20 = 428F00 (xor al,al; ret 4). 235 takes the generic constructor
     // 0x426C90 from 0x42D360, which installs vtable 0x7AB59C; its +0x20 slot
     // is the same 428F00.
-    if(type==83||type==94||type==126||type==231||type==233||type==235||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
+    if(type==82||type==83||type==94||type==126||type==231||type==233||type==235||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
     if(type>=2&&type<=10)return OriginalBuildingUpdateBlocker::None; //519D60->518D90 false BEFORE road query
     if(type>=11&&type<=17){ // 519D9D..519E47, elite house walker (figure 38).
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
@@ -2358,7 +2362,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
             i.alive=0;return OriginalBuildingUpdateBlocker::None;}
         return OriginalBuildingUpdateBlocker::UnclosedPhase;}
     // 428C40: live canal and marker +B8 returns false; +A0 is 4E1C20 (ret).
-    if(type==83||type==94||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
+    if(type==82||type==83||type==94||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(originalBuildingIsHouse(type)&&i.houseInUse){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(type==72||type==124||type==127){
         if(!c.buildingModels||!c.buildingModels->count(type)||!i.modelDesirability||!i.modelUpgrade)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -3757,7 +3761,7 @@ inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 126:case 231:return -1;
     case 33:case 192:case 193:case 194:case 196:return 0;
     case 35:case 36:case 40:case 43:return 1;case 53:case 54:case 58:case 62:case 66:case 67:case 71:return 2;
-    case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 83:case 233:case 235:return 8;default:return std::nullopt;}
+    case 72:case 124:case 127:case 207:return 3;case 94:case 211:return 5;case 214:return 6;case 82:case 83:case 233:case 235:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){
     if(c.employmentCategoryOverrides)for(const auto& entry:*c.employmentCategoryOverrides)
@@ -3774,10 +3778,14 @@ inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type,const
 // HYPOTHESIS(canal-road-part-positions): for an intact sequence of SB_CANAL
 // buildings their current origins and sizes coincide with the model placement.
 // The remembered nearest part and callback scratch have no represented consumer here.
-inline std::optional<bool> originalBuildingCanalHasRoad(const OriginalBuildingUpdateContext& c,size_t main){
+inline std::optional<bool> originalBuildingMonumentHasRoad(const OriginalBuildingUpdateContext& c,size_t main){
     if(!c.monumentDefinitions || !c.poolHookRoadAccess || !c.buildings || !c.buildingInputs)
         return std::nullopt;
-    const auto definition=c.monumentDefinitions->find(83);
+    const auto head=c.buildings->find(main);
+    if(head==c.buildings->end())return std::nullopt;
+    const auto type=head->second.type;
+    if(type!=82&&type!=83)return std::nullopt;
+    const auto definition=c.monumentDefinitions->find(type);
     if(definition==c.monumentDefinitions->end() || definition->second.empty() ||
        main==0 || main>=4000 || definition->second.size()>4000-main)
         return std::nullopt;
@@ -3788,11 +3796,13 @@ inline std::optional<bool> originalBuildingCanalHasRoad(const OriginalBuildingUp
         const auto building=c.buildings->find(slot);
         const auto input=c.buildingInputs->find(slot);
         const auto road=c.poolHookRoadAccess->find(slot);
-        if(definition->second[ordinal]!=9 || building==c.buildings->end() ||
+        const auto kind=definition->second[ordinal];
+        const int size=type==82?originalPalacePartSize(kind):(kind==9?4:0);
+        if(!size||building==c.buildings->end() ||
            input==c.buildingInputs->end() || road==c.poolHookRoadAccess->end())
             return std::nullopt;
         const auto& part=input->second;
-        if(building->second.type!=83 || building->second.size!=4 || part.model!=int(ordinal) ||
+        if(building->second.type!=type || building->second.size!=size || part.model!=int(ordinal) ||
            part.identity!=slot || (part.alive!=1 && part.alive!=3))
             return std::nullopt;
         if(road->second.selected)hasRoad=true;
@@ -3803,8 +3813,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingAvailabilityStep(OriginalBu
     if(!originalBuildingEmploymentCategoryPolicyValid(c))return OriginalBuildingUpdateBlocker::EmploymentCategoryPolicy;
     if(!c.buildings||!c.buildingInputs||!c.terrain||!c.cropBase)return OriginalBuildingUpdateBlocker::Availability;
     for(auto& e:*c.buildingInputs){auto& i=e.second;if(i.alive!=1&&i.alive!=3)continue;const auto& b=c.buildings->at(e.first);
-        if(b.type==83&&i.model==0){
-            const auto road=originalBuildingCanalHasRoad(c,e.first);
+        if((b.type==82||b.type==83)&&i.model==0){
+            const auto road=originalBuildingMonumentHasRoad(c,e.first);
             if(!road)return OriginalBuildingUpdateBlocker::Availability;
             i.operational=*road?100:0;
             continue;
@@ -3842,7 +3852,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingEmploymentStep(OriginalBuil
             ((*cat!=0&&*cat!=1&&*cat!=7)||!unavailable->second)&&i.operational>0&&enabled;
         // Canal and marker +188 still report demand; both +18C entries
         // are 66C960 (ret 12), so neither staffing pass writes workers.
-        const bool assignsWorkers=type!=83&&type!=94;
+        const bool assignsWorkers=type!=82&&type!=83&&type!=94;
         if(!eligible){if(assignsWorkers&&*cat!=9)i.workers=0;continue;}
         const auto model=c.employmentModel->find(type);if(model==c.employmentModel->end())return OriginalBuildingUpdateBlocker::Employment;
         const int required=i.laborDisabled?0:model->second;if(required<0)return OriginalBuildingUpdateBlocker::Employment;

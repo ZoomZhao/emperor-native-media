@@ -170,6 +170,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {22,"道路",1,&game_lab::AppCityPlayback::placeRoad,false},
     {2,"普通住宅",2,&game_lab::AppCityPlayback::placeHouse,false},
     {11,"高级住宅",4,&game_lab::AppCityPlayback::placeEliteHouse,false},
+    {82,"大宫殿",16,&game_lab::AppCityPlayback::placePalace,false},
     {233,"劳工营",4,&game_lab::AppCityPlayback::placeLaborersCamp,false},
     {235,"石匠行会",2,&game_lab::AppCityPlayback::placeMasonsGuild,false},
     {124,"巡检塔",2,&game_lab::AppCityPlayback::placeInspectorTower,false},
@@ -2605,7 +2606,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         if(![self prepareCityPlayback])[tool selectItemAtIndex:0];
         else {
             const auto size=std::to_string(item->side);
-            _cityPlaybackMessage=item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
+            _cityPlaybackMessage=item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
         }
     }

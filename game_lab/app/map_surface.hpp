@@ -133,6 +133,7 @@ public:
     bool placeWarehouse(uint16_t x,uint16_t y);
     std::optional<int32_t> adjustCityWages(int direction);
     bool placeHouse(uint16_t x,uint16_t y);
+    bool placePalace(uint16_t x,uint16_t y);
     bool placeEliteHouse(uint16_t x,uint16_t y);
     bool placeRoad(uint16_t x,uint16_t y);
     bool clearTrees(uint16_t x,uint16_t y);
@@ -182,6 +183,7 @@ private:
     bool adoptState(const OriginalMapTerrain&,std::optional<OriginalTerrainState>);
     struct Archive { SG3Archive index; std::string companion; };
     struct Playback;
+    bool publishBuiltScene(std::unique_ptr<Playback>,OriginalBuildingScene);
     bool bindCampaignFigureArchives(Playback&);
     bool loadGroundArchives();
     bool loadGeneralArchive();

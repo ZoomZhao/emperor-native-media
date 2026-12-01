@@ -3,6 +3,32 @@
 #include "original_building_update.hpp"
 
 namespace game_lab {
+// 56B270 reads relative coordinates and a descriptor per part. In view zero
+// 570180/568D94 applies the offsets directly to the player's chosen center.
+struct OriginalPalacePart { int x=0,y=0; uint8_t size=0; bool foundation=false; };
+inline std::optional<std::vector<OriginalPalacePart>> originalPlayerPalaceParts(const std::string& text){
+    const auto kinds=originalMonumentPartKinds(text);
+    if(!kinds||kinds->size()!=153)return std::nullopt;
+    std::vector<OriginalPalacePart> parts;
+    std::set<std::pair<int,int>> foundation;
+    size_t pos=0;
+    for(auto kind:*kinds){
+        const auto open=text.find('{',pos),close=text.find('}',open);
+        if(open==std::string::npos||close==std::string::npos||close-open>256)return std::nullopt;
+        std::istringstream row(text.substr(open+1,close-open-1));
+        int x,y;char comma;
+        if(!(row>>x>>comma)||comma!=','||!(row>>y>>comma)||comma!=',')return std::nullopt;
+        // +1C of the five installed palace descriptors returns either 1 or 2.
+        const int size=originalPalacePartSize(kind);
+        if(!size||x< -7||y< -3||x+size>9||y+size>5)return std::nullopt;
+        // 5640EC omits parts 64..88 while the root stage is below five.
+        const bool visible=parts.size()<64||parts.size()>88;
+        if(visible&&(kind!=1||!foundation.emplace(x,y).second))return std::nullopt;
+        parts.push_back({x,y,uint8_t(size),visible});pos=close+1;
+    }
+    if(foundation.size()!=128)return std::nullopt;
+    return parts;
+}
 // 428AC0 stores the registry slot at +B4 and the allocation serial's low
 // word at +1A. The two counters can differ after slot reuse.
 inline void originalPlayerBuildingIdentity(OriginalBuildingUpdateInputs& input,size_t slot,uint32_t serial){
