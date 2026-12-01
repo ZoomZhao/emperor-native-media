@@ -638,12 +638,12 @@ void authored(){
     {auto district=road;
         district.terrain[4352]=0x88; // occupied non-road perimeter cell beside the actual road
         district.terrain[4582]=0x40;
-        for(uint16_t type=11;type<=17;++type){
+        for(uint16_t type:{11,12,13,14,15,16,17,195,196,197,198,199}){
             district.ownerTypes->at(7)=type;
             const auto ranked=originalBuildingRoadAccess(rf,district);
             const auto adjacent=originalBuildingHouseRoadAccess(rf,district);
             need(ranked&&adjacent&&ranked->selected&&adjacent->selected&&ranked->x==22&&adjacent->x==22&&
-                 ranked->y==20&&adjacent->y==20,"neighboring elite house tiers preserve the street exit");
+                 ranked->y==20&&adjacent->y==20,"neighboring elite houses and grain fields preserve the street exit");
         }}
     road.ownerTypes->at(7)=235;road.terrain[4352]=0x40;
     access=originalBuildingRoadAccess(rf,road);
