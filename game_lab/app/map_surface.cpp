@@ -906,6 +906,7 @@ std::optional<AppIronworksInspection> AppMapSurface::inspectIronworks(int x,int 
 bool AppMapSurface::placeLaborersCamp(uint16_t x,uint16_t y){return placePlayerBuilding(233,x,y);}
 bool AppMapSurface::placeMasonsGuild(uint16_t x,uint16_t y){return placePlayerBuilding(235,x,y);}
 bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlayerBuilding(124,x,y);}
+bool AppMapSurface::placeAncestralShrine(uint16_t x,uint16_t y){return placePlayerBuilding(214,x,y);}
 bool AppMapSurface::placeStoneworks(uint16_t x,uint16_t y){return placePlayerBuilding(36,x,y);}
 bool AppMapSurface::placeLoggingShed(uint16_t x,uint16_t y){return placePlayerBuilding(38,x,y);}
 bool AppMapSurface::placeCarpentersGuild(uint16_t x,uint16_t y){return placePlayerBuilding(52,x,y);}
@@ -999,7 +1000,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         const bool house=type==2||type==11;
         const bool hempFarm=type==192,hempField=type==194;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=52&&type!=54&&type!=122&&type!=124&&type!=192&&type!=194&&type!=207&&type!=233&&type!=235)return false;
+        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=52&&type!=54&&type!=122&&type!=124&&type!=192&&type!=194&&type!=207&&type!=214&&type!=233&&type!=235)return false;
         const unsigned side=hempField?1:type==122?5:(type==233||type==11)?4:(type==40||type==54)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1100,6 +1101,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
         // HYPOTHESIS(player-herbalist-initial-state): 51C0B0 uses the common
         // service constructor. Compare a player-built type 207 before its first update.
         if(type==124)f.wellImageInputs=OriginalWellImageInputs{0,0};
+        if(type==214)f.imageInputs->religiousCode=0x481; // 5AAEA0 -> 5AB0D0
         if(type==54)f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(8,{0,0,400});
         // HYPOTHESIS(player-building-animation-zero): the created footprint's
         // fresh draw-corner animation byte starts at zero.
@@ -1227,7 +1229,18 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y){
                 std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt;}
         if(hempField){link.cropDelivery.emplace();link.cropDelivery->progress=0;
             link.cropDelivery->monthly.emplace();}
-        if(type==40||type==36||type==38)link.delegatedCount=0;
+        if(type==40||type==36||type==38||type==214)link.delegatedCount=0;
+        if(type==214){
+            link.shrineReligion=0; // 5AB080 maps type 214 to religion 0.
+            // HYPOTHESIS(player-shrine-elite): 5AB0D0 copies the religion
+            // manager's elite flag. Reuse a saved peer when available; an
+            // absent peer defaults to ordinary-house service.
+            link.shrineElite=0;
+            for(const auto& entry:*city.figures.buildings)if(entry.second.type==214&&
+                (entry.second.alive==1||entry.second.alive==3)&&entry.second.shrineElite){
+                link.shrineElite=*entry.second.shrineElite;break;
+            }
+        }
         if(type==36)link.quarryCartCount=0;
         link.outputResource=i.output;
         if(house){

@@ -174,6 +174,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {233,"劳工营",4,&game_lab::AppCityPlayback::placeLaborersCamp,false},
     {235,"石匠行会",2,&game_lab::AppCityPlayback::placeMasonsGuild,false},
     {124,"巡检塔",2,&game_lab::AppCityPlayback::placeInspectorTower,false},
+    {214,"祖庙",2,&game_lab::AppCityPlayback::placeAncestralShrine,false},
     {40,"冶铁场",3,&game_lab::AppCityPlayback::placeIronworks,false},
     {43,"陶器窑",2,&game_lab::AppCityPlayback::placeKiln,false},
     {65,"陶器铺",2,&game_lab::AppCityPlayback::placePotteryStall,false},
