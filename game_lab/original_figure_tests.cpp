@@ -6465,7 +6465,7 @@ void authored(){
                 auto occupied=originalCanalMode19Classes(mode19);
                 need(occupied&&occupied->at(base)==4,"stoneworks, warehouse and station take the class 4 branch");
             }
-            for(auto type:{2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,28,35,38,43,44,47,52,53,59,62,65,66,67,68,69,82,122,192,193,194,196,207,208,211,212,214,215,219,239}){
+            for(auto type:{2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,28,35,38,43,44,47,52,53,59,60,62,65,66,67,68,69,71,82,122,192,193,194,196,207,208,211,212,214,215,219,239}){
                 mode19.buildings->at(7).type=uint16_t(type);
                 const auto playerCity=originalCanalMode19Classes(mode19);
                 need(playerCity&&(playerCity->at(base)&0x4c001cceU)!=0,
@@ -6474,7 +6474,7 @@ void authored(){
                 need(originalFigureValidateNextDirection(worker,mode19)&&worker.direction==2,
                      "player-city owner permits mode19 next step");
             }
-            mode19.buildings->at(7).type=60;
+            mode19.buildings->at(7).type=61;
             need(!originalCanalMode19Classes(mode19),"uncited building types withhold the mode19 grid");
         }
         need(originalFigureValidateNextDirection(routed,routeContext)&&routed.direction==2,"mode5 accepts flat land through full movement validation");

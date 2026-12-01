@@ -782,7 +782,8 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // plots before the building virtual and writes class 2.
                 if(originalFigureCropFieldType(type)){result[cell]=2;continue;}
                 // HYPOTHESIS(player-city-mode19-classes): 52272C sends the
-                // listed player-city types to 52260E (or type 59 to 52255A).
+                // listed player-city types to 52260E. Markets 59/60 and the
+                // entertainment space 71 share jump-table entry 1 at 52255A.
                 // For these types its possible classes 2/4, and palace 82's
                 // 2/4C001000, agree on both the 520DE0 flood and 5221C0
                 // next-cell decision. Keep the representative 2 until a live
@@ -792,8 +793,8 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // class 2 or 4. Both admit the same mode-19 movement.
                 if(type>=2&&type<=17){result[cell]=2;continue;}
                 switch(type){case 35:case 38:case 43:case 44:case 47:case 52:case 53:
-                    case 59:case 62:case 65:case 66:case 67:case 68:case 69:case 82:case 119:case 122:
-                    case 192:case 193:case 125:case 207:case 208:case 209:case 211:case 212:case 214:case 215:case 219:case 239:
+                    case 59:case 60:case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 82:case 119:case 122:
+                    case 192:case 193:case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 239:
                         category=2;result[cell]=category;continue;default:break;}
                 // 52272C indexes type 161 to 522676, which writes class 2.
                 if(type!=83 && type!=94 && type!=161 && type!=233)return std::nullopt;
