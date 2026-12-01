@@ -946,7 +946,9 @@ std::optional<int32_t> AppMapSurface::adjustCityWages(int direction){
     ++p.worldRevision;
     return a.wages;
 }
-std::optional<AppIronworksInspection> AppMapSurface::inspectIronworks(int x,int y){
+std::optional<AppIronworksInspection> AppMapSurface::inspectIronworks(int x,int y){return inspectIndustrial(x,y,40);}
+std::optional<AppIronworksInspection> AppMapSurface::inspectAcademy(int x,int y){return inspectIndustrial(x,y,219);}
+std::optional<AppIronworksInspection> AppMapSurface::inspectIndustrial(int x,int y,uint16_t type){
     if(!playback_ || playback_->recordReplay || playback_->worldRevision==UINT64_MAX ||
        pendingCampaignChoice()!=AppCampaignChoice::None)return std::nullopt;
     auto& p=*playback_;
@@ -955,14 +957,14 @@ std::optional<AppIronworksInspection> AppMapSurface::inspectIronworks(int x,int 
     if(!city.buildingContext || !city.figures.buildings || !initial.buildings)return std::nullopt;
     auto& c=*city.buildingContext;
     if(!c.cropBase || !c.activeSide || x<0 || y<0 || x>=int(*c.activeSide) || y>=int(*c.activeSide) ||
-       !c.poolRoadSelected || !c.buildingInputs || !c.employmentModel || !c.employmentModel->count(40))return std::nullopt;
+       !c.poolRoadSelected || !c.buildingInputs || !c.employmentModel || !c.employmentModel->count(type))return std::nullopt;
     const size_t cell=*c.cropBase+size_t(x)+228*size_t(y);
     if(cell>=city.figures.buildingOwners.size())return std::nullopt;
     const auto slot=city.figures.buildingOwners[cell];
     const auto found=city.buildings.find(slot);
     if(!slot || found==city.buildings.end())return std::nullopt;
     auto& b=found->second.state;
-    if(b.building.type!=40 || (b.inputs.alive!=1 && b.inputs.alive!=3) || !b.production ||
+    if(b.building.type!=type || (b.inputs.alive!=1 && b.inputs.alive!=3) || (type==40&&!b.production) ||
        !c.poolRoadSelected->count(slot) || !c.buildingInputs->count(slot) ||
        !city.figures.buildings->count(slot) || !initial.buildings->count(slot) ||
        (c.buildingLinks && !c.buildingLinks->count(slot)))return std::nullopt;
@@ -980,7 +982,7 @@ std::optional<AppIronworksInspection> AppMapSurface::inspectIronworks(int x,int 
     city.figures.buildings->at(slot).roadAccess=initial.buildings->at(slot).roadAccess=access;
     if(c.buildingLinks)c.buildingLinks->at(slot).roadAccess=access;
     ++p.worldRevision;
-    return AppIronworksInspection{b.inputs.workers,c.employmentModel->at(40),b.production->secondaryStock,b.inputs.stock,access};
+    return AppIronworksInspection{b.inputs.workers,c.employmentModel->at(type),type==40?b.production->secondaryStock:b.inputs.model,b.inputs.stock,access};
 }
 bool AppMapSurface::placeLaborersCamp(uint16_t x,uint16_t y){return placePlayerBuilding(233,x,y);}
 bool AppMapSurface::placeMasonsGuild(uint16_t x,uint16_t y){return placePlayerBuilding(235,x,y);}

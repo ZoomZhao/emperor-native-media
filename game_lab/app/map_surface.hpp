@@ -134,6 +134,7 @@ public:
     bool placeLoggingShed(uint16_t x,uint16_t y);
     bool placeCarpentersGuild(uint16_t x,uint16_t y);
     std::optional<AppIronworksInspection> inspectIronworks(int x,int y);
+    std::optional<AppIronworksInspection> inspectAcademy(int x,int y);
     bool placeIronworks(uint16_t x,uint16_t y);
     bool placeKiln(uint16_t x,uint16_t y);
     bool placeLacquerwareMaker(uint16_t x,uint16_t y);
@@ -203,6 +204,7 @@ public:
     AppSurfacePreviewResult renderPreview(const OriginalMapCamera&) const;
     AppSurfaceDiagnostics diagnostics(const MapImageGridStats&) const;
 private:
+    std::optional<AppIronworksInspection> inspectIndustrial(int x,int y,uint16_t type);
     bool placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y);
     bool convertPlayerStall(uint16_t type,uint16_t x,uint16_t y);
     bool prepareCityPlaybackCandidate(const OriginalSaveResult&,const std::vector<uint8_t>&,const OriginalCombinedProcessInputs&,const AppCitySessionState*,bool,bool);

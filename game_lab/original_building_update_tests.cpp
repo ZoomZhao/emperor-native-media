@@ -1141,6 +1141,14 @@ void authored(){
     auto created=originalBuildingStateAfterUpdates(allocatingWell,service,1);
     need(created.state&&created.state->inputs.primaryFigure==19&&created.state->inputs.spawnCounter==0&&created.context->allocatedFigures==std::vector<size_t>{19}&&created.context->figures->at(19).type==28&&created.context->figures->at(19).action==6&&created.context->figures->at(19).owner==7&&created.context->figures->at(19).counter==30,"Well positive allocation publishes reciprocal identity action and delay after strict counter gate");
     need(created.context->figures->at(19).cell==1144&&created.context->figureCellHeads->at(1144)==19&&created.context->figures->at(19).roamState==1&&created.context->figureSpeechChoices.at(19)==1&&created.context->figureSpeechCounters->at(271)==8&&created.context->crtRandomCalls==0,"service allocation registers cell and speech and starts cited roam without CRT or clock input");
+    {auto academy=field();academy.building.type=219;academy.inputs.alive=1;academy.inputs.workers=10;
+        academy.inputs.hookIndustry.emplace();academy.inputs.stock=100;academy.inputs.hookIndustry->at(0)=99;
+        auto ctx=std::make_unique<OriginalBuildingUpdateContext>(service);ctx->employmentModel=OriginalBuildingEmployment{{219,10}};
+        need(originalBuildingLifecycleStep(academy,*ctx)==OriginalBuildingUpdateBlocker::None&&academy.inputs.stock==0&&
+             academy.inputs.hookIndustry->at(0)==0,"academy consumes one hundred input after accumulated staffed cycles");
+        academy.inputs.spawnCounter=6;academy.inputs.primaryFigure=0;
+        need(originalBuildingHookStep(academy,*ctx)==OriginalBuildingUpdateBlocker::None&&academy.inputs.spawnCounter==6,
+             "empty academy stock prevents teacher dispatch without advancing the counter");}
     auto venue=field();venue.building.type=71;venue.inputs.parentSlot=50;venue.inputs.hookIndustry.emplace();venue.inputs.primaryFigure=0;
     auto heap_venueContext=std::make_unique<OriginalBuildingUpdateContext>(service);auto& venueContext=*heap_venueContext;
     venueContext.buildings->operator[](50)=field().building;venueContext.buildings->at(50).type=59;

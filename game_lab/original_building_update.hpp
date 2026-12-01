@@ -1101,7 +1101,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
             //Every positive158/service/network branch remains explicitly refused.
             for(const auto& bay:*b.storage)if(bay.resource&&bay.amount&&!c.goods->unavailable[bay.resource]){
                 for(const auto& e:*c.buildingInputs){const auto& target=e.second;const auto targetType=c.buildings->at(e.first).type;
-                    if((target.alive==1||target.alive==3)&&target.workers&&target.enabled&&targetType==43&&bay.resource==18&&target.stock<400)
+                    if((target.alive==1||target.alive==3)&&target.workers&&target.enabled&&
+                       ((targetType==43&&bay.resource==18)||(targetType==219&&target.model==int(bay.resource)))&&target.stock<400)
                         return OriginalBuildingUpdateBlocker::BuildingVirtual20;}}}
         const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
         if(*output>0||*output==0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
@@ -1437,12 +1438,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         if(i.house->at(0x2e - 1 - 4)==0)return OriginalBuildingUpdateBlocker::None;
         return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     }
-    // 508160: an academy without input cannot dispatch a teacher.
-    // Positive-stock dispatch remains a named refusal until bound.
-    if(type==219)return i.stock<=0?OriginalBuildingUpdateBlocker::None:OriginalBuildingUpdateBlocker::BuildingVirtual20;
     unsigned figureType=0;
     switch(type){case 72:figureType=28;break;case 124:figureType=39;break;case 127:figureType=29;break;
-    case 207:figureType=30;break;case 208:figureType=31;break;case 211:figureType=34;break;case 212:figureType=32;break;case 214:case 215:figureType=35;break;case 71:figureType=36;break;
+    case 207:figureType=30;break;case 208:figureType=31;break;case 211:figureType=34;break;case 212:figureType=32;break;case 214:case 215:case 219:figureType=35;break;case 71:figureType=36;break;
     default:break;}
     if(type==71){ //48D950 with param36 bypasses its festival-only37 arm.
         if(!i.parentSlot||!c.buildings||!c.buildings->count(*i.parentSlot)||c.buildings->at(*i.parentSlot).type!=59)
@@ -1471,10 +1469,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             for(unsigned off:{0x5du,0x5eu,0x5fu})if(i.hookIndustry->at(off-4))percent=100;
         }else {if(!c.employmentModel||!c.employmentModel->count(type))return OriginalBuildingUpdateBlocker::MissingContext;
             const int required=i.laborDisabled?0:c.employmentModel->at(type);percent=required>0?int(i.workers)*100/required:0;}
-        if(percent<1)return OriginalBuildingUpdateBlocker::None;
+        if(percent<1||(type==219&&i.stock<=0))return OriginalBuildingUpdateBlocker::None;
         if(type==72&&(i.model>0||i.upgrade))percent*=2;
         if(extra)percent=percent*120/100;
-        const int limit=type==71||type==211||type==212||type==214||type==215?(percent>=100?3:percent>=75?6:percent>=50?12:percent>=25?24:32):
+        const int limit=type==219?(percent>=100?6:percent>=75?12:percent>=50?24:percent>=25?32:48):type==71||type==211||type==212||type==214||type==215?(percent>=100?3:percent>=75?6:percent>=50?12:percent>=25?24:32):
             percent>=100?1:percent>=75?3:percent>=50?5:percent>=25?10:15;
         ++i.spawnCounter;if(i.spawnCounter>limit){
             if(type!=72&&type!=124&&(!c.additionalWalkers||!*c.additionalWalkers))return OriginalBuildingUpdateBlocker::BuildingVirtual20;
@@ -2455,7 +2453,17 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
     // 428C40: live canal and marker +B8 returns false; +A0 is 4E1C20 (ret).
     if(type==38||type==52||type==82||type==83||type==94||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(originalBuildingIsHouse(type)&&i.houseInUse){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
-    if(type==72||type==124||type==127){
+    if(type==219){ // 5ABAA0 uses the first Industrial data word as consumption progress.
+        if(!i.hookIndustry||!c.employmentModel||!c.employmentModel->count(type))return OriginalBuildingUpdateBlocker::MissingContext;
+        const int required=i.laborDisabled?0:c.employmentModel->at(type);
+        const int percent=required>0?int(i.workers)*100/required:0;
+        if(percent>0&&i.stock>0){
+            int16_t progress=detail::i16(i.hookIndustry->data());
+            progress=originalBuildingSignedWord(uint16_t(int(progress)+int(std::nearbyint(double(percent)*0.01))));
+            if(progress>=100){progress=0;i.stock=std::max<int16_t>(0,int16_t(i.stock-100));}
+            i.hookIndustry->at(0)=uint8_t(progress);i.hookIndustry->at(1)=uint8_t(uint16_t(progress)>>8);
+        }
+    }else if(type==72||type==124||type==127){
         if(!c.buildingModels||!c.buildingModels->count(type)||!i.modelDesirability||!i.modelUpgrade)return OriginalBuildingUpdateBlocker::MissingContext;
         const int threshold=c.buildingModels->at(type)[10];
         if(threshold>0){const bool upgraded=i.model>0||*i.modelUpgrade!=0;
