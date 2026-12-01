@@ -1,6 +1,7 @@
 #pragma once
 #include "original_campaign_fresh_city.hpp"
 #include "original_campaign_population.hpp"
+#include "original_player_building.hpp"
 #include "original_scene_timeline.hpp"
 
 namespace game_lab {
@@ -101,6 +102,90 @@ inline std::optional<OriginalFigureUpdateContext> originalCampaignFreshFigures(
     return out;
 }
 
+// Build the scheduler records for the straight canal admitted by the MAP
+// factory. 428AC0 issues serials before advancing the allocator. The entry
+// autosave retains pending state 3, with no road selection yet published.
+inline bool originalCampaignBindSites(OriginalCombinedState& city,OriginalBuildingUpdateContext& c,
+    const OriginalCampaignFreshCity& fresh){
+    const auto& profile=fresh.buildings;
+    const auto count=profile.monumentUpdateRecords.size()+profile.footprints.size();
+    if(count+profile.inactiveSlots.size()!=3999)return false;
+    for(size_t i=0;i<profile.inactiveSlots.size();++i)
+        if(profile.inactiveSlots[i]!=count+1+i)return false;
+    if(!count)return profile.monuments.empty()&&profile.objectBuildings.empty();
+    if(!c.terrain||c.terrain->size()!=51984||fresh.ground.owner.size()!=51984||
+       fresh.ground.state.randomByte.size()!=51984||!c.buildings||!c.buildingInputs||!c.disasters||
+       !c.poolRoadAccess||!c.poolRoadReachable||!c.poolRoadSelected||!c.poolHookRoadAccess||
+       !c.movement||!c.roadEndpoints||!c.employmentModel||!city.figures.buildings||
+       profile.monuments.size()!=33||profile.monumentUpdateRecords.size()!=33||
+       !profile.objectBuildings.empty())return false;
+    const auto base=fresh.ground.cropStorageBase;
+    const auto endpoint=[&](unsigned n){return int(base)+c.roadEndpoints->at(n)+228*c.roadEndpoints->at(n+1);};
+    const int entry=endpoint(0),exit=endpoint(2);
+    if(entry<0||entry>=51984||exit<0||exit>=51984)return false;
+    auto distance=originalBuildingRoadDistances(c.movement->cells,uint32_t(entry));
+    auto ranks=originalBuildingRankedRoadNetworks(c.roadNetworks);if(!distance||!ranks)return false;
+    OriginalBuildingRoadInputs roads;
+    roads.cropBase=base;roads.terrain=*c.terrain;roads.owners=fresh.ground.owner;
+    roads.ownerTypes=profile.slotTypes;roads.networks=c.roadNetworks;
+    roads.distance=std::move(*distance);roads.rankedNetworks=*ranks;
+    c.rankedNetworks=*ranks;c.roadRefreshOrdinaryExit=roads.distance.at(exit)!=0;
+    c.monumentRegistry=profile.monuments;
+    for(const auto* records:{&profile.monumentUpdateRecords,&profile.footprints})for(const auto& f:*records){
+        const bool canal=f.type==83;
+        if((!canal&&f.type!=94)||!f.imageInputs||f.slot!=city.buildings.size()+1||
+           f.slot>=4000||profile.slotTypes[f.slot]!=f.type)return false;
+        const auto cell=f.imageInputs->gridIndex;
+        if(cell<228||cell>=51984-228||fresh.ground.owner[cell]!=f.slot)return false;
+        auto road=originalBuildingRoadAccess(f,roads);
+        auto hook=originalBuildingHouseRoadAccess(f,roads,false);
+        if(!road||!hook)return false;
+        c.poolRoadAccess->emplace(f.slot,*road);c.poolRoadReachable->emplace(f.slot,road->distance!=0);
+        c.poolRoadSelected->emplace(f.slot,hook->selected);c.poolHookRoadAccess->emplace(f.slot,*hook);
+        OriginalBuildingUpdateInputs input;
+        originalPlayerBuildingIdentity(input,f.slot,uint32_t(f.slot-1));
+        input.alive=3;input.faction=1;input.enabled=input.fireproof=1;
+        input.random=input.fireDirection=fresh.ground.state.randomByte[cell]&127;
+        input.direction=input.random&6;
+        input.modelDesirability=0;input.modelUpgrade=0;input.supplierStatus=0;input.nextPart=0;
+        input.sentimentFoodDelay=0;input.sentimentBuildingWeight=0;
+        OriginalFigureBuildingLink link;
+        if(canal){
+            const auto& part=profile.monuments.at(f.slot-1);
+            if(part.slot!=f.slot||part.part!=int(f.slot-1)||part.state!=3||part.phase||part.stage)return false;
+            input.model=input.parent=int16_t(part.part);
+            input.nextPart=f.slot<profile.monuments.size()?int16_t(f.slot+1):0;
+            input.roadX=input.roadY=-1;input.laborDisabled=1;
+            link.canalPartWorker=0;
+            link.canalConstruction=OriginalFigureBuildingLink::CanalConstruction{0,0,0,0,0,true,0};
+        }else{
+            if(!f.imageInputs->fillArt)return false;
+            link.hunterReturnGoods=f.imageInputs->fillArt->at(0);
+            // HYPOTHESIS(canal-bank-edge-bonus): every bank tile next to
+            // the inactive diamond has Common5 +60 set in both Qin entries.
+            for(int offset:{-228,-1,1,228})if(roads.terrain[cell+offset]&0x80000)input.desirabilityBonus=1;
+        }
+        input.modelDesirabilityBonus=input.desirabilityBonus;
+        link.type=f.type;link.size=f.size;link.alive=input.alive;link.destinationEnabled=input.enabled;
+        link.x=f.x;link.y=f.y;link.cell=cell;link.roamDirection=input.direction;
+        link.parent=input.parent;link.nextBuilding=input.nextPart;link.storageLaborDisabled=input.laborDisabled;
+        link.houseModel=link.traderFaction=input.model;link.inspectorSecondary=input.model>0;
+        link.storagePolicy=0;link.roadX=input.roadX;link.roadY=input.roadY;
+        city.figures.buildings->emplace(f.slot,link);city.figures.buildingBurning.emplace(f.slot,0);
+        OriginalBuildingUpdateContext local(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        local.phase=0;local.month=1;local.cycle=0;local.monthPart=0;local.typeDisabled=false;
+        local.terrainFlags=roads.terrain[cell];
+        const auto model=c.employmentModel->find(f.type);
+        if(model!=c.employmentModel->end())local.requiredWorkers=model->second;
+        if(c.unavailableResources)local.unavailable=c.unavailableResources->at(0);
+        city.buildings.emplace(f.slot,OriginalCombinedBuilding{{f,input,std::nullopt},std::move(local)});
+        c.buildings->emplace(f.slot,f);c.buildingInputs->emplace(f.slot,input);
+    }
+    c.buildingLinks=city.figures.buildings;c.highestBuildingSlot=uint32_t(count);
+    c.disasters->buildingSerial=uint32_t(count);
+    return true;
+}
+
 // HYPOTHESIS(campaign-combined-reset): bind the empty-map population and
 // figure candidates to the existing combined scheduler. The caller must
 // supply the transformed carried empire, rebuilt scene and active goal list;
@@ -117,7 +202,8 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
     // shape (Qin mission1: 60 cells). Saved-city playback stays on the
     // historical refusal until a saved trace exists.
     constexpr bool freshMapRiver=true;
-    auto movement=originalSceneMovementPassability(scene,fresh.buildings,fresh.ground,*spawn,nullptr,freshMapRiver);
+    const auto& definitions=outgoing.buildingContext->monumentDefinitions;
+    auto movement=originalSceneMovementPassability(scene,fresh.buildings,fresh.ground,*spawn,definitions?&*definitions:nullptr,freshMapRiver);
     if(!movement)return std::nullopt;
     figures->passability=*movement;figures->movementMasks=movement->cells;figures->terrain=scene.rebuiltMovementTerrain;
     const auto networks=originalFigureRoadNetworks(*figures);if(!networks)return std::nullopt;figures->roadNetworks=*networks;
@@ -135,11 +221,6 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
     c.buildingInputs.emplace();c.buildingInputs->clear();c.buildings.emplace();c.buildings->clear();c.productionInputs.emplace();c.productionInputs->clear();
     c.houses.emplace();c.houses->clear();c.buildingLinks=result.figures.buildings;c.figureServices=result.figures.services;
     if(fresh.buildings.status!=OriginalBuildingStatus::Complete)return std::nullopt;
-    // 42D714 constructs fresh mission objects. In Qin mission 0 all 33 canal
-    // parts start at phase/stage zero even though the MAP stores four in both.
-    // The current factory admits empty sites only.
-    if(std::any_of(fresh.buildings.monuments.begin(),fresh.buildings.monuments.end(),
-        [](const auto& part){return part.state!=0;}))return std::nullopt;
     c.monumentRegistry.emplace();
     c.figures.emplace();c.figures->clear();for(const auto& entry:result.figures.figures)c.figures->push_back(entry.second);
     c.figureStationary.emplace();c.figureStationary->clear();for(size_t n=0;n<2000;++n)c.figureStationary->emplace(n,0);
@@ -149,7 +230,7 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
     c.highestBuildingSlot=0;c.buildingRegistrySize=4000;c.effectGrid=result.figures.services->serviceGrid;
     c.formations.emplace();for(auto& formation:*c.formations)formation.animalCenter=std::array<int16_t,2>{};c.buildingHookCountdown=0;
     for(const auto& entry:fresh.startup.animalFormations)c.formations->at(entry.first)=entry.second;
-    if(fresh.buildings.inactiveSlots.size()!=3999||!c.disasters)return std::nullopt;
+    if(!c.disasters)return std::nullopt;
     const auto ruinBase=c.disasters->ruinImageBase;c.disasters.emplace();c.disasters->ruinImageBase=ruinBase;
     c.disasters->freeBuildingSlots=fresh.buildings.inactiveSlots;c.disasters->buildingSerial=0;
     c.disasters->destroyedSlotUnreservedHypothesis=result.process.destroyedSlotUnreservedHypothesis;
@@ -166,6 +247,7 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
     c.irrigation->subTile=scene.surface.subTile;c.irrigation->owners=fresh.ground.owner;c.irrigation->ownerTypes=fresh.buildings.slotTypes;
     result.postFigureRegistry.resize(fresh.buildings.parsedRecords);
     for(size_t n=0;n<fresh.buildings.parsedRecords;++n)result.postFigureRegistry[n].type0x14=int16_t(fresh.buildings.slotTypes[n]);
+    if(!originalCampaignBindSites(result,c,fresh))return std::nullopt;
     result.figures.migrationRoadEndpoints=c.roadEndpoints;
     result.buildingContext=std::move(c);return result;
 }

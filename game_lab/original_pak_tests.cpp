@@ -203,6 +203,22 @@ int main(){try{
        ground.state.subTile[bank+12]==32&&ground.state.draw[bank+12]==64&&
        (ground.state.terrain[bank+14]&64)&&!(ground.state.terrain[bank+12+2*228]&64),
        "Qin plan starts its sites at zero, keeps the crossing column and allocates only in-map end tiles");
+  OriginalCampaignFreshCity fresh;fresh.buildings=plan;fresh.ground=ground;
+  OriginalCombinedState city;
+  auto& context=city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+  context.terrain=ground.state.terrain;context.movement.emplace().cells.resize(51984);
+  context.roadNetworks.resize(51984);context.roadEndpoints.emplace();context.employmentModel.emplace();
+  context.buildings.emplace();context.buildingInputs.emplace();context.disasters.emplace();
+  context.poolRoadAccess.emplace();context.poolRoadReachable.emplace();
+  context.poolRoadSelected.emplace();context.poolHookRoadAccess.emplace();city.figures.buildings.emplace();
+  need(originalCampaignBindSites(city,context,fresh)&&city.buildings.size()==64&&
+       context.disasters->buildingSerial==64&&context.poolRoadAccess->size()==64&&
+       city.buildings.at(1).state.inputs.roadX==-1&&city.buildings.at(33).state.inputs.parent==32&&
+       city.figures.buildings->at(33).nextBuilding==0&&city.figures.buildings->at(33).canalConstruction&&
+       city.buildings.at(34).state.inputs.desirabilityBonus==1&&city.buildings.at(64).state.inputs.serialLowWord==63,
+       "fresh canal binds pending slots, linked sections, bank bonuses and road caches before the first tick");
+  fresh.buildings.inactiveSlots.back()=1;
+  need(!originalCampaignBindSites(city,context,fresh),"free pool cannot overlap a registered canal section");
  }
  {Bytes map(728,0);map[696]=5;map[712]=6;OriginalFigureSavedServices rng;rng.randomFirst=123;rng.randomSecond=456;rng.allocationSerial=2700;
   auto expected=rng;const auto phase=originalFigureRandomNext(expected)&3,frame=originalFigureRandomNext(expected)&31;
