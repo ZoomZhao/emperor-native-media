@@ -1033,7 +1033,7 @@ inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
     for(size_t i=0;i<rows.size();++i){
         const auto& part=rows[i];
         if(part.type!=82||part.slot!=rows.front().slot+i||part.identity!=part.slot||
-           part.part!=int(i)||part.phase<0||part.phase>(rows.front().stage>=1?3:1)||part.stage!=(i==0?rows.front().stage:0)||(part.state!=1&&part.state!=3))return false;
+           part.part!=int(i)||part.phase<0||part.phase>(rows.front().stage==2?4:rows.front().stage==1?3:1)||part.stage!=(i==0?rows.front().stage:0)||(part.state!=1&&part.state!=3))return false;
         if(i>=64&&i<=88)continue;
         if(timber<work.timberParts.size()&&work.timberParts[timber]==part.slot)++timber;
         else if(automatic<work.automaticParts.size()&&work.automaticParts[automatic]==part.slot)++automatic;
@@ -1047,11 +1047,15 @@ inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
     const bool allAutoDone=std::all_of(work.automaticParts.begin(),work.automaticParts.end(),[&](size_t slot){
         return rows.at(slot-rows.front().slot).phase>=1;});
     if((anyAutoDone&&(!allAutoDone||!timberDone))||(rows.front().stage>=1&&(!timberDone||!allAutoDone)))return false;
-    if(work.timberQueue.empty()&&work.timberOrders.empty()&&work.timberBalances.empty()&&
+    const bool idle=work.timberQueue.empty()&&work.timberOrders.empty()&&work.timberBalances.empty()&&
        work.carpenterTravel.empty()&&work.carpenterActive.empty()&&(!work.timberJobs||work.timberJobs->empty())&&
-       !work.stageOneJobs&&work.stageOneTravel.empty()&&work.stageOneActive.empty())return true;
+       work.stageOneTravel.empty()&&work.stageOneActive.empty();
+    if(idle&&(!work.stageOneJobs||work.stageOneJobs->empty())&&
+       (rows.front().stage!=2||std::all_of(work.timberParts.begin(),work.timberParts.end(),[&](size_t slot){
+           return rows.at(slot-rows.front().slot).phase==3;})))return true;
     auto all=work.timberQueue;std::set<size_t> carts;
-    for(const auto& row:rows)if(row.phase>=1&&std::find(work.timberParts.begin(),work.timberParts.end(),row.slot)!=work.timberParts.end())all.push_back(row.slot);
+    const int completedPhase=rows.front().stage==2?4:1;
+    for(const auto& row:rows)if(row.phase>=completedPhase&&std::find(work.timberParts.begin(),work.timberParts.end(),row.slot)!=work.timberParts.end())all.push_back(row.slot);
     for(const auto& order:work.timberOrders){
         if(!order.cart||!order.warehouse||order.parts.empty()||order.parts.size()>16||
            !carts.insert(order.cart).second)return false;
@@ -2941,8 +2945,23 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
             materialBlocker=originalCombinedPalaceStageOneDispatch(city,*monuments);
             return materialBlocker.empty()&&city.palaceWork->stageOneJobs&&!city.palaceWork->stageOneJobs->empty();
         };
-    }else if(activeMonumentPass&&city.palaceWork&&monuments&&!monuments->empty()&&monuments->front().stage==2){
-        return "palace_stage_two_unbound";
+    }else if(activeMonumentPass&&city.palaceWork&&monuments&&!monuments->empty()&&monuments->front().stage==2&&
+             originalPalaceFoundationBound(*city.palaceWork,*monuments)){
+        auto& work=*city.palaceWork;const auto& stats=city.buildingContext->statistics;
+        if(!stats||!stats->religionBonusEnabled||(*stats->religionBonusEnabled&&!stats->religionBonus))return "palace_profile_inputs";
+        if((work.timberJobs&&!work.timberJobs->empty())||!work.carpenterTravel.empty()||!work.carpenterActive.empty())
+            return "palace_stage_two_carpenter_unbound";
+        inputs.updateRecord0x56C880=[&](const void*,uint32_t){
+            originalPostFigureRecordProfile0x56A910(work.profile);
+            if(*stats->religionBonusEnabled&&*stats->religionBonus==3)originalPostFigureRecordProfile0x56A940(work.profile);
+            if(work.timberQueue.empty()&&work.timberOrders.empty()&&work.timberBalances.empty()&&
+               std::all_of(work.timberParts.begin(),work.timberParts.end(),[&](size_t slot){
+                   return monuments->at(slot-monuments->front().slot).phase==3;}))work.timberQueue=work.timberParts;
+        };
+        inputs.stepRecord0x56D170=[&](const void*,uint32_t){
+            materialBlocker=originalPalaceWaitForTimber(city,*monuments);
+            return materialBlocker.empty()&&!city.palaceWork->timberQueue.empty();
+        };
     }else if(activeMonumentPass&&city.palaceWork&&monuments&&originalPalaceFoundationBound(*city.palaceWork,*monuments)){
         auto& work=*city.palaceWork;
         const auto& stats=city.buildingContext->statistics;

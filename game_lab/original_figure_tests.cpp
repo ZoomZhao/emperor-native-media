@@ -640,9 +640,56 @@ void palaceFoundationWaitTest(){
           auto resumedStageTwo=rolloverWorld->world.city;need(resumedStageTwo.buildingContext->monumentRegistry->front().stage==2&&
                resumedStageTwo.palaceWork->stageOnePhaseThreeImages==rollover.palaceWork->stageOnePhaseThreeImages,
                "stage-two rollover and phase-three metadata survive cold recovery");
+          // Authored supply is local to this test; the production path reads
+          // real warehouse compartments and never manufactures stock.
+          auto& warehouse2=resumedStageTwo.figures.buildings->at(180);
+          for(auto& bay:*warehouse2.storage)bay.amount=0;
+          resumedStageTwo.figures.goods->warehouse[10]=0;
           resumedStageTwo.process.wildlifeCounter=resumedStageTwo.process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(resumedStageTwo,rolloverOrder)=="palace_stage_two_unbound",
-               "the next stage retains a named refusal after cold recovery");}
+          need(originalCombinedAfterFigures(resumedStageTwo,rolloverOrder).empty()&&
+               resumedStageTwo.palaceWork->timberQueue.size()==44&&resumedStageTwo.palaceWork->timberOrders.empty()&&
+               originalPalaceFoundationBound(*resumedStageTwo.palaceWork,*resumedStageTwo.buildingContext->monumentRegistry),
+               "stage two queues 44 timber requests and waits without supply");
+          stageOneSnapshot.world.city=resumedStageTwo;stageOneSnapshot.world.continuation.initialFigures=resumedStageTwo.figures;
+          const auto queuedBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!queuedBytes)throw std::runtime_error(error);
+          auto queuedWorld=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*queuedBytes,error));
+          if(!*queuedWorld)throw std::runtime_error(error);
+          auto fundedState=std::make_unique<OriginalCombinedState>((*queuedWorld)->world.city);auto& funded=*fundedState;
+          auto& stock=*funded.figures.buildings->at(180).storage;
+          stock.front().resource=10;stock.front().amount=400;funded.figures.goods->warehouse[10]=400;
+          auto failedState=std::make_unique<OriginalCombinedState>(funded);auto& failedDispatch=*failedState;
+          failedDispatch.figures.freeSlots.clear();
+          const auto initialQueue=funded.palaceWork->timberQueue;
+          need(!originalPalaceWaitForTimber(failedDispatch,*failedDispatch.buildingContext->monumentRegistry).empty()&&
+               failedDispatch.palaceWork->timberQueue==initialQueue&&
+               failedDispatch.figures.buildings->at(180).storage->front().amount==400,
+               "failed stage-two cart allocation preserves queue and warehouse stock");
+          need(originalPalaceWaitForTimber(funded,*funded.buildingContext->monumentRegistry).empty()&&
+               funded.palaceWork->timberOrders.size()==1&&funded.palaceWork->timberQueue.size()==28&&
+               funded.figures.buildings->at(180).storage->front().amount==0&&funded.figures.goods->warehouse[10]==0&&
+               originalPalaceFoundationBound(*funded.palaceWork,*funded.buildingContext->monumentRegistry),
+               "stage-two batch debits 400 timber and retains 16 ordered requests");
+          const auto cart2=funded.palaceWork->timberOrders.front().cart;
+          stageOneSnapshot.world.city=funded;stageOneSnapshot.world.continuation.initialFigures=funded.figures;
+          const auto ids2=OriginalKernelIdentities::loaded(funded.figures.figures,error);need(bool(ids2),"stage-two cart identities");
+          stageOneSnapshot.world.ledger=ids2->persistent();
+          const auto travelBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!travelBytes)throw std::runtime_error(error);
+          auto travelWorld=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*travelBytes,error));
+          if(!*travelWorld)throw std::runtime_error(error);
+          auto deliveredState=std::make_unique<OriginalCombinedState>((*travelWorld)->world.city);auto& delivered2=*deliveredState;
+          need(originalCombinedPreparePalaceTimber(delivered2),
+               "stage-two in-flight batch reconstructs its requests");
+          auto cart=delivered2.figures.figures.at(cart2);cart.action=20;
+          need(originalPalaceCartUnload(delivered2.figures,cart)&&cart.amount==0&&
+               delivered2.figures.palaceTimberBalances->size()==16,
+               "stage-two arrival credits all 16 requests and conserves timber");
+          delivered2.figures.figures.at(cart2)=cart;originalCombinedCommitPalaceTimber(delivered2,delivered2.figures);
+          need(delivered2.palaceWork->timberJobs&&delivered2.palaceWork->timberJobs->size()==16&&
+               delivered2.palaceWork->timberOrders.empty()&&originalPalaceFoundationBound(*delivered2.palaceWork,
+                   *delivered2.buildingContext->monumentRegistry),"stage-two credits bind the carpenter queue");
+          delivered2.process.wildlifeCounter=delivered2.process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(delivered2,rolloverOrder)=="palace_stage_two_carpenter_unbound",
+               "the next unsupported stage-two carpenter step is explicit");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
