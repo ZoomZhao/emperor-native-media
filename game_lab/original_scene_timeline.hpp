@@ -1068,6 +1068,20 @@ inline bool originalPalaceFoundationBound(const OriginalPalaceWork& work,
     const bool allAutoDone=std::all_of(work.automaticParts.begin(),work.automaticParts.end(),[&](size_t slot){
         return rows.at(slot-rows.front().slot).phase>=1;});
     if((anyAutoDone&&(!allAutoDone||!timberDone))||(rows.front().stage>=1&&(!timberDone||!allAutoDone)))return false;
+    if(rows.front().stage==5&&rows[89].phase==9999){
+        const size_t body=rows.front().slot+67;
+        if(!work.timberQueue.empty()||work.timberOrders.size()>1||!work.carpenterTravel.empty()||!work.carpenterActive.empty()||
+           (work.stageFourJobs&&!work.stageFourJobs->empty())||(work.stageOneJobs&&!work.stageOneJobs->empty())||
+           !work.stageOneTravel.empty()||!work.stageOneActive.empty()||rows.at(67).phase!=0||work.timberBalances.size()>1)return false;
+        for(size_t n=0;n<64;++n)if(rows[n].phase!=7)return false;
+        if(!work.timberOrders.empty()){const auto& order=work.timberOrders.front();
+            if(!order.cart||!order.warehouse||order.parts!=std::vector<size_t>{body})return false;}
+        const auto balance=work.timberBalances.find(body);
+        if(!work.timberBalances.empty()&&(balance==work.timberBalances.end()||balance->second<=0||balance->second>400))return false;
+        if(work.timberJobs&&!work.timberJobs->empty()&&
+           (*work.timberJobs!=std::vector<size_t>{body}||balance==work.timberBalances.end()||balance->second!=400))return false;
+        return true;
+    }
     if(rows.front().stage==4){
         if(!work.timberQueue.empty()||!work.timberOrders.empty()||!work.timberBalances.empty()||
            (work.timberJobs&&!work.timberJobs->empty())||(work.stageOneJobs&&!work.stageOneJobs->empty())||
@@ -2660,6 +2674,26 @@ inline std::string originalPalaceWaitForTimber(OriginalCombinedState& city,
     originalCombinedCanalPublishWarehouseDebit(city,order.warehouse);
     return {};
 }
+// HYPOTHESIS(palace-body-full-load): 5800A0 requires 400 minus credited
+// timber; admit one complete warehouse load until short splitting is bound.
+inline std::string originalPalaceStageFiveTimber(OriginalCombinedState& city,
+    const std::vector<OriginalBuildingMonumentRecord>& parts){
+    auto& work=*city.palaceWork;if(parts.size()!=153||parts.front().stage!=5||parts[89].phase!=9999)return "palace_body_inputs";
+    const size_t body=parts.front().slot+67;
+    if(!work.timberOrders.empty()||work.timberBalances.count(body))return {};
+    if(!city.buildingContext||!city.buildingContext->poolHookRoadAccess||!city.figures.buildings)return "palace_body_access_inputs";
+    for(const auto& part:parts)if(!city.buildings.count(part.slot)||
+       !city.buildingContext->poolHookRoadAccess->count(part.slot))return "palace_body_access_inputs";
+    const auto road=originalCombinedCanalJobRoad(city,parts,body);if(!road)return {};
+    if(!city.figures.goods||!city.figures.passability||!city.figures.cropBase||
+       city.figures.roadNetworks.size()!=51984)return "palace_body_source_inputs";
+    auto next=city.figures;OriginalCanalCartOrder order;
+    const auto status=originalMonumentDispatchCart(next,body,400,order,10,82,road);
+    if(status=="canal_material_no_stone_source")return {};
+    if(!status.empty())return "palace_body_"+status;
+    work.timberOrders.push_back({order.cart,order.warehouse,{body}});city.figures=std::move(next);
+    originalCombinedCanalPublishWarehouseDebit(city,order.warehouse);return {};
+}
 inline void originalPalaceBindTimberJobs(OriginalPalaceWork& work){
     if(work.timberJobs)return;
     // HYPOTHESIS(palace-legacy-job-order): d55785c checkpoints saved credits
@@ -2895,7 +2929,8 @@ inline bool originalCombinedPreparePalaceTimber(OriginalCombinedState& city){
     auto& requests=f.palaceTimberRequests.emplace();f.palaceTimberBalances=work.timberBalances;f.palaceTimberReady.emplace();
     for(const auto& order:work.timberOrders)for(size_t part:order.parts){
         const int balance=work.timberBalances.count(part)?work.timberBalances.at(part):0;
-        requests.emplace_back(part,25-balance);
+        const int capacity=city.buildingContext->monumentRegistry->front().stage==5?400:25;
+        requests.emplace_back(part,capacity-balance);
     }
     const size_t root=city.buildingContext->monumentRegistry->front().slot;
     auto main=f.buildings->find(root);if(main==f.buildings->end()||main->second.type!=82)return false;
@@ -3127,7 +3162,16 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
             return materialBlocker.empty()&&city.palaceWork->stageFourJobs&&!city.palaceWork->stageFourJobs->empty();
         };
     }else if(activeMonumentPass&&city.palaceWork&&monuments&&!monuments->empty()&&monuments->front().stage==5){
-        return "palace_stage_five_unbound";
+        if(monuments->size()!=153||monuments->at(89).phase!=9999||!originalPalaceFoundationBound(*city.palaceWork,*monuments))return "palace_stage_five_unbound";
+        auto& work=*city.palaceWork;const auto& stats=city.buildingContext->statistics;
+        if(!stats||!stats->religionBonusEnabled||(*stats->religionBonusEnabled&&!stats->religionBonus))return "palace_profile_inputs";
+        if((work.timberJobs&&!work.timberJobs->empty())||!work.carpenterTravel.empty()||!work.carpenterActive.empty())
+            return "palace_stage_five_carpenter_unbound";
+        inputs.updateRecord0x56C880=[&](const void*,uint32_t){
+            originalPostFigureRecordProfile0x56A910(work.profile);
+            if(*stats->religionBonusEnabled&&*stats->religionBonus==3)originalPostFigureRecordProfile0x56A940(work.profile);
+        };
+        inputs.stepRecord0x56D170=[&](const void*,uint32_t){materialBlocker=originalPalaceStageFiveTimber(city,*monuments);return false;};
     }else if(activeMonumentPass&&city.palaceWork&&monuments&&originalPalaceFoundationBound(*city.palaceWork,*monuments)){
         auto& work=*city.palaceWork;
         const auto& stats=city.buildingContext->statistics;

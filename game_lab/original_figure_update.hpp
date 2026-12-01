@@ -1986,8 +1986,10 @@ inline bool originalPalaceCartUnload(OriginalFigureUpdateContext& context,Origin
         // distinct queue transition as a refusal until it is represented.
         if(amount<requests[best].second)return false;
         const auto part=requests[best].first;const int credit=requests[best].second;
+        const auto& link=next.buildings->at(part);
+        const int capacity=(link.type==82&&(link.traderFaction==67||link.traderFaction==73))?400:25;
         const int prior=balances.count(part)?balances.at(part):0;
-        if(prior<0||prior>25||credit>25-prior)return false;
+        if(prior<0||prior>capacity||credit>capacity-prior)return false;
         balances[part]=prior+credit;amount-=credit;requests[best].second-=credit;
         if(!requests[best].second){next.palaceTimberReady->push_back(part);requests.erase(requests.begin()+best);}
     }

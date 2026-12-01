@@ -1108,9 +1108,45 @@ void palaceFoundationWaitTest(){
           for(size_t n=89;n<153;++n)oldStage5->buildingContext->monumentRegistry->at(n).phase=7;
           need(originalPalaceFoundationBound(*oldStage5->palaceWork,*oldStage5->buildingContext->monumentRegistry),
                "older stage-five foundation records remain decodable");
+          auto& bodyStock=*coldEntry->figures.buildings->at(180).storage;
+          // This fixture's authored road access uses (2,2) and (4,4).
+          coldEntry->figures.passability->cells.assign(51984,4);
+          for(auto& bay:bodyStock)bay.amount=0;coldEntry->figures.goods->warehouse[10]=0;
           coldEntry->process.wildlifeCounter=coldEntry->process.wildlifePeriod;rolloverOrder.clear();
-          need(originalCombinedAfterFigures(*coldEntry,rolloverOrder)=="palace_stage_five_unbound",
-               "cold-recovered entry reaches the next explicit body boundary");}
+          need(originalCombinedAfterFigures(*coldEntry,rolloverOrder).empty()&&coldEntry->palaceWork->timberOrders.empty(),
+               "cold-recovered body waits without timber");
+          bodyStock.front().resource=10;bodyStock.front().amount=399;coldEntry->figures.goods->warehouse[10]=399;
+          need(originalPalaceStageFiveTimber(*coldEntry,*coldEntry->buildingContext->monumentRegistry).empty()&&
+               coldEntry->palaceWork->timberOrders.empty()&&bodyStock.front().amount==399,"short body stock remains in the warehouse");
+          bodyStock.front().amount=400;coldEntry->figures.goods->warehouse[10]=400;
+          auto failedBody=std::make_unique<OriginalCombinedState>(*coldEntry);failedBody->figures.freeSlots.clear();
+          need(!originalPalaceStageFiveTimber(*failedBody,*failedBody->buildingContext->monumentRegistry).empty()&&
+               failedBody->figures.buildings->at(180).storage->front().amount==400&&failedBody->palaceWork->timberOrders.empty(),
+               "failed body cart allocation rolls back warehouse and request");
+          const size_t body=ec.monumentRegistry->front().slot+67;
+          need(originalPalaceStageFiveTimber(*coldEntry,*coldEntry->buildingContext->monumentRegistry).empty()&&
+               coldEntry->palaceWork->timberOrders.size()==1&&coldEntry->palaceWork->timberOrders.front().parts==std::vector<size_t>{body}&&
+               coldEntry->figures.buildings->at(180).storage->front().amount==0&&coldEntry->figures.goods->warehouse[10]==0,
+               "body order debits exactly 400 timber");
+          const auto bodyCart=coldEntry->palaceWork->timberOrders.front().cart;
+          stageOneSnapshot.world.city=*coldEntry;stageOneSnapshot.world.continuation.initialFigures=coldEntry->figures;
+          const auto cartIds=OriginalKernelIdentities::loaded(coldEntry->figures.figures,error);need(bool(cartIds),"body cart identities");
+          stageOneSnapshot.world.ledger=cartIds->persistent();
+          const auto bodyTravelBytes=encodeOriginalAppWorld(stageOneSnapshot,error);if(!bodyTravelBytes)throw std::runtime_error(error);
+          auto travel=std::make_unique<std::optional<OriginalAppWorld>>(decodeOriginalAppWorld(*bodyTravelBytes,error));
+          if(!*travel)throw std::runtime_error(error);auto arrival=std::make_unique<OriginalCombinedState>((*travel)->world.city);
+          need(originalCombinedPreparePalaceTimber(*arrival)&&arrival->figures.palaceTimberRequests->front().second==400,
+               "cold recovery reconstructs the in-flight body request");
+          const auto bodyFirst=originalGoodsFirstUpdate(arrival->figures.figures.at(bodyCart),archives,&arrival->figures,0x40);
+          need(bodyFirst.state&&bodyFirst.state->amount==400&&bodyFirst.state->action==19,
+               "body cart advances its first update after cold recovery without losing cargo");
+          auto arrivalCart=arrival->figures.figures.at(bodyCart);arrivalCart.action=20;
+          need(originalPalaceCartUnload(arrival->figures,arrivalCart)&&arrivalCart.amount==0&&arrival->figures.palaceTimberBalances->at(body)==400,
+               "body delivery credits all 400 timber");
+          arrival->figures.figures.at(bodyCart)=arrivalCart;originalCombinedCommitPalaceTimber(*arrival,arrival->figures);
+          arrival->process.wildlifeCounter=arrival->process.wildlifePeriod;rolloverOrder.clear();
+          need(originalCombinedAfterFigures(*arrival,rolloverOrder)=="palace_stage_five_carpenter_unbound",
+               "delivered timber reaches the explicit carpenter boundary");}
 
          snapshot.world.city.palaceWork=resumed.palaceWork;snapshot.world.city.buildingContext=resumed.buildingContext;
          snapshot.world.city.figures=after;snapshot.world.continuation.initialFigures=after;
