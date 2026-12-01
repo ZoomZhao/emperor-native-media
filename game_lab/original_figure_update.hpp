@@ -2945,19 +2945,20 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
            !part->second.canalConstruction->materialBalance||!part->second.canalPartWorker||
            !local.canalWorkDuration)return out;
         auto& state=*part->second.canalConstruction;const int duration=*local.canalWorkDuration;
-        if(duration<=0||(state.phase!=0&&state.phase!=3)||state.phase!=local.canalWorkPhase||
+        if(duration<=0||(state.phase!=0&&state.phase!=3&&state.phase!=6)||state.phase!=local.canalWorkPhase||
            state.workTicks<0||state.workTicks>=duration||state.animationTick<0||state.animationTick>=duration||
            *part->second.canalPartWorker!=int32_t(f.slot))return out;
         // 571C00 subtracts the +2C timber balance twice from the phase-zero
         // requirement (25). The normal manager dispatch requires the full 25.
-        const bool supplied=2*int64_t(*state.materialBalance)>=25;
+        const bool supplied=state.phase==6||2*int64_t(*state.materialBalance)>=25;
         if(f.action==9){if(supplied)f.action=10;}
         else {f.hidden=1;if(++state.animationTick==duration)state.animationTick=0;
             if(!supplied){f.counter=originalFigureWord(int(f.counter)+1);if(f.counter>30)f.counter=0;}
             else if(++state.workTicks==duration){
                 const auto road=local.canalJobRoads.find(f.slot);if(road==local.canalJobRoads.end())return out;
                 state.animationTick=state.workTicks=0;++state.phase;state.materialBalance=0;
-                state.remainingResetFieldsZero=true;if(state.phase==4)state.palaceRedrawDelay=30;
+                state.remainingResetFieldsZero=true;
+                if(state.phase==4||state.phase==7)state.palaceRedrawDelay=state.phase==7?50:30;
                 part->second.canalPartWorker=0;
                 if(local.canalActiveJobs)local.canalActiveJobs->erase(f.slot);
                 // HYPOTHESIS(palace-carpenter-job-reselection): retire this
