@@ -198,6 +198,10 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     case 0x43:out={0x416,0,2,"China_StorNDist.bmp"};break;
     case 0x44:out={0x420,0,2,"China_StorNDist.bmp"};break; // 5416A0 / descriptor857428
     case 0x45:out={0x41c,0,2,"China_StorNDist.bmp"};break; // 5416A0 / descriptor857468
+    // Fishing Quay. DATA1024 0x823880 reads code0x438 with variant0 and
+    // side2; China_General slot0x38 resolves physical721 (158x107,
+    // China_Husbandry.bmp). 0x5F4C60 stores vtable+0x260's 2 into data+0x47.
+    case 0x1f:out={0x438,0,2,"China_Husbandry.bmp"};break;
     case 0x48:case 0x7c:case 0x7f:{
         if(!f.wellImageInputs)return std::nullopt;
         const uint16_t base=f.type==0x48?0x482:f.type==0x7c?0x486:0x488;
@@ -436,7 +440,11 @@ inline std::optional<size_t> originalBuildingMonumentTailBytes(uint16_t version)
 }
 inline bool originalBuildingSquareType(uint16_t type){
     if(!type||!originalBuildingTailBytes(type))return false;
-    switch(type){case 0x1f:case 0x38:case 0xd2: // docks
+    // HYPOTHESIS(player-fishing-quay-footprint): type0x1f is treated as a
+    // 2x2 square for the port's own placement and checkpoint round-trip.
+    // 0x5F3D40 offsets that square by an orientation anchor in the original;
+    // the corpus has no saved quay, so that record layout stays unverified.
+    switch(type){case 0x38:case 0xd2: // docks
     case 0x6e:case 0xd1:case 0x82:case 0x3b:case 0x3c: // explicit nonsquare layouts
     case 0xdc:case 0xdd:case 0xdf:case 0xe0:case 0xe1: // multipart forts
     case 0x47:case 0x6f:case 0x71: // no published ordinary footprint placement
@@ -771,7 +779,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         }
         //All these separately cited class serializers start with51CE00->
         //51C3A0;the126-byte data payload is contiguous after outer/data1.
-        switch(type){case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:case 59:
+        switch(type){case 31:case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:case 59:
         case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 126:case 127:
         case 161:case 192:case 193:case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 239:
             if(data.size()-tail<130||detail::u16(data.data()+tail)!=1||detail::u16(data.data()+tail+2)!=1)return std::nullopt;
@@ -807,7 +815,11 @@ inline std::optional<std::map<size_t,OriginalBuildingProductionInputs>> original
     const std::vector<uint8_t>& data,const OriginalBuildingProfile& profile){
     if(data.size()>8u*1024u*1024u||profile.status!=OriginalBuildingStatus::Complete||profile.parsedRecords!=4000)return std::nullopt;
     std::map<size_t,OriginalBuildingProductionInputs> out;
-    for(const auto& f:profile.footprints){if(f.type!=33&&f.type!=35&&f.type!=36&&f.type!=38&&f.type!=40&&f.type!=43&&f.type!=44&&f.type!=47)continue;
+    // HYPOTHESIS(player-fishing-quay-progress-field): a saved type31 record
+    // carries its raft progress in the same 51CE00 payload position (tail+4)
+    // as the other industry classes. 0x5F3DD0 reads it at +0x40 in the
+    // runtime object; that runtime-to-wire offset has no saved instance yet.
+    for(const auto& f:profile.footprints){if(f.type!=31&&f.type!=33&&f.type!=35&&f.type!=36&&f.type!=38&&f.type!=40&&f.type!=43&&f.type!=44&&f.type!=47)continue;
         size_t at=f.recordOffset;if(at>data.size()||data.size()-at<2)return std::nullopt;
         const auto tag=detail::u16(data.data()+at);at+=2;
         if(tag==0xffff){if(data.size()-at<4)return std::nullopt;const size_t n=detail::u16(data.data()+at+2);

@@ -1123,6 +1123,7 @@ bool AppMapSurface::placeKiln(uint16_t x,uint16_t y){return placePlayerBuilding(
 bool AppMapSurface::placeLacquerwareMaker(uint16_t x,uint16_t y){return placePlayerBuilding(44,x,y);}
 bool AppMapSurface::placeWeaver(uint16_t x,uint16_t y){return placePlayerBuilding(47,x,y);}
 bool AppMapSurface::placeClayPit(uint16_t x,uint16_t y){return placePlayerBuilding(35,x,y);}
+bool AppMapSurface::placeFishingQuay(uint16_t x,uint16_t y){return placePlayerBuilding(31,x,y);}
 bool AppMapSurface::placePotteryStall(uint16_t x,uint16_t y){return convertPlayerStall(65,x,y);}
 bool AppMapSurface::placeFoodStall(uint16_t x,uint16_t y){return convertPlayerStall(66,x,y);}
 bool AppMapSurface::placeLinenStall(uint16_t x,uint16_t y){return convertPlayerStall(67,x,y);}
@@ -1316,7 +1317,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         const bool silkFarm=type==239,silkField=type==28;
         const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||wheatField||foodField||soybeanField||silkField;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=119&&type!=122&&type!=124&&type!=125&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
+        if(!house&&type!=31&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=119&&type!=122&&type!=124&&type!=125&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
         const unsigned side=cropField?1:(type==53||type==122)?5:(type==233||type==11||type==58)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1359,6 +1360,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
            city.figures.terrain.size()!=51984||city.figures.buildingOwners.size()!=51984||
            !scene.surface.valid()||!candidate->seed.surface.valid())return false;
         if(type==35&&!originalPlayerClaySite(c,x,y))return false;
+        // HYPOTHESIS(player-fishing-quay-site): the quay tool needs dry 2x2
+        // cells beside actual water. Its original orientation anchor is
+        // recorded in STATUS.md as unverified.
+        if(type==31&&!originalPlayerFishingQuaySite(c,x,y))return false;
         // HYPOTHESIS(player-hemp-availability): expose both tools only while
         // local hemp production is permitted and the resource is available.
         if((hempFarm||hempField)&&(!c.empireProduction||!c.unavailableResources||
@@ -1379,6 +1384,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // HYPOTHESIS(player-silk-availability): match local resource 12 availability.
         if((silkFarm||silkField)&&(!c.empireProduction||!c.unavailableResources||
            !c.empireProduction->at(12)||c.unavailableResources->at(12)))return false;
+        // HYPOTHESIS(player-fishing-quay-availability): expose the tool only
+        // while local fish resource2 production is permitted.
+        if(type==31&&(!c.empireProduction||!c.unavailableResources||
+           !c.empireProduction->at(2)||c.unavailableResources->at(2)))return false;
         const auto allocation=originalBuildingNextSlot(c);
         if(!allocation)return false;
         const size_t slot=allocation->first;
@@ -1516,6 +1525,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // HYPOTHESIS(player-clay-initial-state): fresh Clay produces resource
         // 18 without input stock, as in the saved Clay records.
         if(type==35)i.output=18;
+        // 0x5F4C60 stores vtable+0x260's constant2 into data+0x47; the hook's
+        // cart carries that byte as resource2.  No stock or progress is invented.
+        if(type==31)i.output=2;
         // HYPOTHESIS(stoneworks-initial-output): the pending quarry in the
         // original Qin save one update after placement has output 20.
         if(type==36)i.output=20;
@@ -1592,7 +1604,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
             records[*storagePolicy]={int16_t(slot),1,policy.accept};policies[*storagePolicy]=policy;c.goods=city.figures.goods;
         }
         std::optional<OriginalBuildingProductionInputs> production;
-        if(type==35||type==36||type==38||type==40||type==43||type==44||type==47){
+        if(type==31||type==35||type==36||type==38||type==40||type==43||type==44||type==47){
             production.emplace();
             production->enabled=1;
             production->industry=*i.hookIndustry;

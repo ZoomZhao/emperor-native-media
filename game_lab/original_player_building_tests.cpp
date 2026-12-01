@@ -74,6 +74,26 @@ int main(){
     ground.terrain->at(1)=0x81;
     need(!originalPlayerClaySite(ground,0,0),"clay site refuses unimplemented terrain");
     ground.terrain->at(1)=0x80;
+    // 5F3DD0 asks 4BA9E0/4BC140 for a navigable perimeter cell beside the
+    // 2x2 dry square. Bit2 is water and bit26 marks the river body; a road
+    // alone or plain water alone does not make a berth.
+    OriginalBuildingUpdateContext shore(OriginalBuildingUpdateScope::AdmittedTicks,true);
+    shore.activeSide=20;shore.cropBase=0;shore.terrain=std::vector<uint32_t>(51984,0x80);
+    shore.terrainOwners=std::vector<uint16_t>(51984);
+    need(!originalPlayerFishingQuaySite(shore,0,0),"a quay needs navigable water beside its dry square");
+    shore.terrain->at(2)=0x4;
+    need(originalPlayerFishingQuaySite(shore,0,0),"plain water satisfies the bit2 half of the 0x4000004 test");
+    shore.terrain->at(2)=0x400000c;
+    need(!originalPlayerFishingQuaySite(shore,0,0),"water already owned by a building is not a raft berth");
+    shore.terrain->at(2)=0x4000004;
+    need(originalPlayerFishingQuaySite(shore,0,0),"one navigable perimeter cell permits the dry quay square");
+    shore.terrainOwners->at(229)=5;
+    need(!originalPlayerFishingQuaySite(shore,0,0),"a quay site refuses an occupied footprint cell");
+    shore.terrainOwners->at(229)=0;shore.terrain->at(228)=0x84;
+    need(!originalPlayerFishingQuaySite(shore,0,0),"a quay site refuses a footprint cell that is not dry land");
+    shore.terrain->at(228)=0x80;
+    need(originalPlayerFishingQuaySite(shore,0,0),"restoring the dry cell reopens the quay site");
+    need(!originalPlayerFishingQuaySite(shore,19,19),"a quay site must fit inside the active side");
     const auto untouched=ground;
     ground.terrainOwners->at(229)=7;
     need(!originalPlayerBuildingDryFootprint(ground,0,0,8,321)&&ground.terrain==untouched.terrain&&

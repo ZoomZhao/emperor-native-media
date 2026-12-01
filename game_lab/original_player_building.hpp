@@ -150,6 +150,32 @@ inline bool originalPlayerClaySite(const OriginalBuildingUpdateContext& city,uin
     }
     return clay;
 }
+// 5F3DD0's raft allocation calls 4BA9E0, which scans the 2x2 perimeter for a
+// water cell (terrain bit2 set, building bit3 clear) and accepts it when
+// 4BC140 reports a river body.  HYPOTHESIS(player-fishing-quay-site): the
+// player footprint itself is the already-supported dry 0x80 square and one
+// perimeter cell must be water.  The 4BC140 river-depth threshold and the
+// orientation-anchor offsets written by 0x5F3D40 still need an original
+// placement trace.
+inline bool originalPlayerFishingQuaySite(const OriginalBuildingUpdateContext& city,uint16_t x,uint16_t y){
+    if(!city.activeSide||!city.cropBase||!city.terrain||!city.terrainOwners||
+       unsigned(x)+2>*city.activeSide||unsigned(y)+2>*city.activeSide)return false;
+    if(city.terrain->size()!=51984||city.terrainOwners->size()!=51984)return false;
+    for(unsigned dy=0;dy<2;++dy)for(unsigned dx=0;dx<2;++dx){
+        const uint64_t cell=uint64_t(*city.cropBase)+x+dx+228u*(y+dy);
+        if(cell>=51984||city.terrain->at(cell)!=0x80||city.terrainOwners->at(cell))return false;
+    }
+    for(int dy=-1;dy<=2;++dy)for(int dx=-1;dx<=2;++dx){
+        if(dx>=0&&dx<2&&dy>=0&&dy<2)continue;
+        const int xx=int(x)+dx,yy=int(y)+dy;
+        if(xx<0||yy<0||xx>=int(*city.activeSide)||yy>=int(*city.activeSide))continue;
+        const uint64_t cell=uint64_t(*city.cropBase)+unsigned(xx)+228u*unsigned(yy);
+        if(cell>=51984)continue;
+        const auto flags=city.terrain->at(size_t(cell));
+        if((flags&0x4000004u)&&!(flags&8u))return true;
+    }
+    return false;
+}
 // 8574A8 / 5428B0: the common market has four active type-62 stall
 // origins and twelve pavement cells. 542C9E also creates an entertainment
 // object; 544930 selects descriptor row 8 as its final origin.
