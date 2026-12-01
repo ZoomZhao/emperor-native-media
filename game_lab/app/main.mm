@@ -547,6 +547,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 - (instancetype)initWithResourceRoot:(const game_lab::ResourceRoot&)root selfAuthored:(BOOL)selfAuthored;
 - (NSApplicationTerminateReply)forceExitAfterMovieStall:(const char*)reason;
 - (NSURL*)chooseWorldCheckpointURL;
+- (NSURL*)chooseNewWorldCheckpointURL;
 - (BOOL)openWorldCheckpointPath:(NSString*)path error:(std::string&)error;
 - (NSImage*)originalWorldCPUImage:(const game_lab::DecodedImage&)pixels;
 - (void)applyCityPresentationControls;
@@ -934,9 +935,10 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     titleLabel.textColor = [NSColor colorWithCalibratedRed:0.95 green:0.85 blue:0.4 alpha:1.0];
     [menuOverlay addSubview:titleLabel];
     
-    NSTextField* subLabel=[NSTextField wrappingLabelWithString:@"原始画面 · 原生玩法 v6\n道路、住宅、供水、食物、税收、拆建与原版劳动力。原版任务和已有城市续玩尚不兼容。"];
+    NSTextField* subLabel=[NSTextField wrappingLabelWithString:@"原始画面 · 原生玩法 v6\n道路、住宅、供水、食物、税收、拆建与原版劳动力。"];
     subLabel.frame=NSMakeRect(20,420,360,72);subLabel.font=[NSFont systemFontOfSize:13];[menuOverlay addSubview:subLabel];
     NSArray* buttons=@[
+        @[@"选择原版战役…",@"onChooseOriginalCampaign:",@"original-campaign-picker"],
         @[@"新建原生城市…",@"onNativeNew:",@"native-home-new"],
         @[@"继续游戏 · 选择会话…",@"onNativeContinue:",@"native-home-continue"],
         @[@"返回当前城市",@"onNativeReturn:",@"native-home-return"],
@@ -946,6 +948,15 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     root.frame=NSMakeRect(20,10,360,70);root.font=[NSFont systemFontOfSize:11];root.accessibilityIdentifier=@"native-home-root";[menuOverlay addSubview:root];
 }
 
+- (void)onChooseOriginalCampaign:(id)sender {
+    (void)sender;
+    [self showTab:7];
+    if(!_cityPlayback){
+        _originalMapFilter.stringValue=@"第 1 关";
+        [self onOriginalMapFilterChanged:nil];
+    }
+    [_window makeFirstResponder:_originalMapPicker];
+}
 - (void)gotoOriginalData:(id)sender {(void)sender;[self showTab:7];}
 - (void)gotoMaps:(id)sender {
     (void)sender;
@@ -2099,7 +2110,6 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     [self onOriginalMapPlaneChanged:nil];
 }
 - (void)onOriginalMapPlaneChanged:(id)sender {
-    _cityImageCamera.reset();
     if(_cityPlayback&&_cityPlayback->prepared()){
         [self renderCityPlaybackFrame];
         if(sender==_originalMapCameraApply&&_cityImageCamera){
@@ -2110,6 +2120,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         }
         return;
     }
+    _cityImageCamera.reset();
     _originalMapImage.image = nil;
     _originalMapUnknowns.string=@"当前为数值视图；不提供已验证的原版地表覆盖。";
     _originalMapImage.accessibilityLabel = @"没有显示地形网格";
@@ -2237,6 +2248,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 }
 - (BOOL)cityPlaybackSourceSelected {
     if(_cityPlayback&&_cityPlayback->prepared())return YES;
+    const auto* mission=[self selectedCampaignMission];
+    if(mission&&*mission->mission==0)return YES;
     const NSInteger index=_originalMapPicker.indexOfSelectedItem;
     if(index<0||size_t(index)>=_originalMapVisibleSources.size())return NO;
     const auto source=_originalMapVisibleSources[size_t(index)];
@@ -2264,14 +2277,22 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 }
 - (BOOL)prepareCityPlayback {
     if(_cityPlayback)return _cityPlayback->prepared();
-    if(![self cityPlaybackSourceSelected]){_cityPlaybackMessage="当前来源不是可播放的 SAV19 城市存档";return NO;}
+    if(![self cityPlaybackSourceSelected]){_cityPlaybackMessage="请选择战役首关或城市存档。";return NO;}
+    game_lab::AppCityPlaybackPreferences preferences;std::string error;
+    if(!game_lab::readAppCityPlaybackPreferences(_resourceRoot,preferences,error)){
+        _cityPlaybackMessage="播放未准备："+error;return NO;}
+    if(const auto* source=[self selectedCampaignMission]){
+        constexpr unsigned normalDifficulty=2;
+        _cityPlayback=game_lab::AppCityPlayback::fromCampaignOpening(*_originalMapSurface,*source,normalDifficulty,
+            preferences,uint32_t([self cityPlaybackNowMs]),_citySession,error);
+        if(!_cityPlayback){_cityPlaybackMessage="开局失败："+error;return NO;}
+        [self installCampaignCityView];
+        _cityPlaybackMessage.clear();return YES;
+    }
     std::string bindingError;
     const auto bound=game_lab::bindOriginalWorldSource(_resourceRoot,_originalSourceRelative,bindingError,true);
     if(!bound||bound->save.snapshotRevision!=_originalSaveRevision){
         _cityPlaybackMessage="播放未准备："+bindingError;return NO;}
-    game_lab::AppCityPlaybackPreferences preferences;std::string error;
-    if(!game_lab::readAppCityPlaybackPreferences(_resourceRoot,preferences,error)){
-        _cityPlaybackMessage="播放未准备："+error;return NO;}
     // The App never supplies Unresolved inputs; the timeline names what it lacks.
     _cityPlayback=std::make_unique<game_lab::AppCityPlayback>(*_originalMapSurface,bound->save,bound->payload,preferences,
         _cityPlaybackCrtSeed,uint32_t([self cityPlaybackNowMs]),false,&_citySession,false,&*bound);
@@ -2287,17 +2308,20 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(!_originalMapSurface->canSaveAppWorld()){
         _cityPlaybackMessage="此战役状态暂不支持保存世界检查点。";[self updateCityPlaybackStatusText];return;
     }
-    NSSavePanel* panel=[NSSavePanel savePanel];panel.title=@"保存原版世界 checkpoint";
-    panel.nameFieldStringValue=@"original-world.emworld";panel.canCreateDirectories=YES;
-    if([panel runModal]!=NSModalResponseOK)return;
+    NSURL* destination=[self chooseNewWorldCheckpointURL];if(!destination)return;
     std::string error;const auto world=_cityPlayback->appWorld(error);
     if(!world){_cityPlaybackMessage="保存失败："+error;[self updateCityPlaybackStatusText];return;}
-    const auto result=game_lab::writeOriginalAppWorldNew(panel.URL.path.UTF8String,_resourceRoot.configuredDirectory(),*world);
+    const auto result=game_lab::writeOriginalAppWorldNew(destination.path.UTF8String,_resourceRoot.configuredDirectory(),*world);
     _worldReceipt.acknowledge(result,world->world.commitRevision,_originalMapSurface->worldRevision());
     if(result.state==game_lab::OriginalWorldPublication::PublishedDurable)_cityPlaybackMessage="世界已保存；恢复时保持暂停。";
     else if(result.state==game_lab::OriginalWorldPublication::PublishedDurabilityUnknown)_cityPlaybackMessage="文件已经发布，持久性尚未确认："+result.error+"；请核对该文件，勿盲目重试。";
     else _cityPlaybackMessage="保存失败："+result.error;
     [self updateCityPlaybackStatusText];
+}
+- (NSURL*)chooseNewWorldCheckpointURL {
+    NSSavePanel* panel=[NSSavePanel savePanel];panel.title=@"保存原版世界 checkpoint";
+    panel.nameFieldStringValue=@"original-world.emworld";panel.canCreateDirectories=YES;
+    return [panel runModal]==NSModalResponseOK?panel.URL:nil;
 }
 - (NSURL*)chooseWorldCheckpointURL {
     NSOpenPanel* panel=[NSOpenPanel openPanel];panel.title=@"打开原版世界 checkpoint";
@@ -2332,23 +2356,38 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         if(v2)app=game_lab::decodeOriginalAppWorld(*bytes,error);
         else if(bytes)if(auto v1=game_lab::decodeOriginalWorldCheckpoint(*bytes,error)){app.emplace();app->world=std::move(*v1);}
         if(!app)return NO;const auto* snapshot=&app->world;
-        auto source=game_lab::bindOriginalWorldSource(_resourceRoot,snapshot->source.source.relative,error,v2);if(!source)return NO;
-        if(source->binding.source.bytes!=snapshot->source.source.bytes||source->binding.source.digest!=snapshot->source.source.digest||source->binding.payloadDigest!=snapshot->source.payloadDigest||source->binding.legacyRevision!=snapshot->source.legacyRevision){error="world_restore_presentation_source";return NO;}
         auto surface=std::make_unique<game_lab::AppMapSurface>(_resourceRoot,std::make_shared<game_lab::SG3SpriteCache>());game_lab::AppCitySessionState session;
         auto player=v2?game_lab::AppCityPlayback::fromAppWorld(*surface,*app,[self cityPlaybackNowMs],&session,error):
             game_lab::AppCityPlayback::fromWorldSnapshot(*surface,*snapshot,[self cityPlaybackNowMs],&session,error);if(!player)return NO;
-        auto camera=snapshot->camera.value_or(game_lab::originalBuildingFocusCamera(source->save.buildings.footprints,game_lab::OriginalMapCamera{}));
+        const auto* source=surface->playbackSource();const auto* profile=surface->playbackBuildings();
+        if(!source||!profile||source->snapshotRevision!=snapshot->source.legacyRevision){error="world_restore_presentation_source";return NO;}
+        std::string relative=snapshot->source.source.relative;
+        std::string campaignLabel;
+        if(app->opening)campaignLabel=relative+" · 第 "+std::to_string(app->opening->mission+1)+" 关";
+        auto camera=snapshot->camera.value_or(game_lab::originalBuildingFocusCamera(profile->footprints,game_lab::OriginalMapCamera{}));
         const auto view=player->render(camera,-1);
         if(!view.image.valid()||view.bases.decodeFailures||view.overlayDecodeFailures||view.overlayInvalid||view.groundUnresolved){error="world_restore_presentation_pixels";return NO;}
-        const auto picture=originalCityPresentation(view,snapshot->terrain.map,snapshot->source.source.relative,player->status(),camera,[self originalWorldCPUImage:view.image]);
+        const auto picture=originalCityPresentation(view,snapshot->terrain.map,campaignLabel.empty()?relative:campaignLabel,player->status(),camera,[self originalWorldCPUImage:view.image]);
         if(!picture){error="world_restore_presentation_image";return NO;}
-        auto buildings=std::optional<game_lab::OriginalBuildingProfile>(source->save.buildings);auto layers=std::optional<game_lab::OriginalSaveCellLayers>(source->save.layers);
+        auto buildings=std::optional<game_lab::OriginalBuildingProfile>(*profile);
+        std::optional<game_lab::OriginalSaveCellLayers> layers;if(!app->opening)layers=source->layers;
         game_lab::OriginalMapResult map;map.status=game_lab::OriginalMapStatus::LoadedTerrain;map.terrain=snapshot->terrain.map;
-        map.inputBytes=source->save.inputBytes;map.decodedBytes=source->save.decodedBytes;map.frames=source->save.frames;
-        std::string relative=snapshot->source.source.relative;std::string sourceInfo="来源："+relative+" · 已恢复当前世界检查点\n"+game_lab::describeOriginalSave(source->save)+"\n";
+        map.inputBytes=source->inputBytes;map.decodedBytes=source->decodedBytes;map.frames=source->frames;
+        std::string sourceInfo="来源："+relative+" · 已恢复当前世界检查点\n";
+        sourceInfo+=app->opening?campaignLabel:game_lab::describeOriginalSave(*source);
         auto sources=_originalMapSources;size_t selected=sources.size();
-        for(size_t i=0;i<sources.size();++i)if(sources[i].kind==game_lab::OriginalMapSourceKind::SaveFile&&sources[i].relativePath==relative){selected=i;break;}
-        if(selected==sources.size())sources.push_back({game_lab::OriginalMapSourceKind::SaveFile,relative,relative,0});
+        const auto kind=app->opening?game_lab::OriginalMapSourceKind::PakCity:game_lab::OriginalMapSourceKind::SaveFile;
+        for(size_t i=0;i<sources.size();++i)
+            if(sources[i].kind==kind&&sources[i].relativePath==relative&&(!app->opening||sources[i].mission==app->opening->mission)){selected=i;break;}
+        if(selected==sources.size()){
+            game_lab::OriginalMapSource item{kind,relative,relative,0};
+            if(app->opening){
+                std::vector<uint8_t> pak;if(!game_lab::detail::readFile(_resourceRoot.resolve(relative),128u<<20,pak)){error="campaign_asset_read";return NO;}
+                const auto mission=game_lab::originalCampaignMission(pak,app->opening->mission);if(!mission){error="world_restore_campaign_mission";return NO;}
+                item.mission=app->opening->mission;item.partIndex=mission->mapPart;item.label=campaignLabel;
+            }
+            sources.push_back(std::move(item));
+        }
         std::vector<size_t> visible;NSMenu* menu=[[NSMenu alloc]initWithTitle:@""];menu.autoenablesItems=NO;
         for(size_t i=0;i<sources.size();++i){NSString* title=[NSString stringWithUTF8String:sources[i].label.c_str()];if(!title){error="world_restore_source_text";return NO;}[menu addItemWithTitle:title action:nil keyEquivalent:@""];visible.push_back(i);}
         NSString* x=[NSString stringWithFormat:@"%.17g",camera.centerX];NSString* y=[NSString stringWithFormat:@"%.17g",camera.centerY];
@@ -2358,9 +2397,9 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         static_assert(std::is_nothrow_copy_assignable<game_lab::AppCitySessionState>::value,"session publication mustnot throw");
         static_assert(std::is_nothrow_move_assignable<game_lab::OriginalMapResult>::value,"map publication mustnot throw");
         [self stopCityPlaybackTimer];_citySession=session;player->bindSession(&_citySession);
-        _cityPlayback.swap(player);_originalMapSurface.swap(surface);_cityCampaignLabel.clear();
+        _cityPlayback.swap(player);_originalMapSurface.swap(surface);_cityCampaignLabel.swap(campaignLabel);
         _originalSourceRelative.swap(relative);_originalMapSourceInfo.swap(sourceInfo);_cityPlaybackMessage.swap(message);
-        _originalSaveRevision=source->save.snapshotRevision;_originalSaveBuildings.swap(buildings);_originalSaveLayers.swap(layers);_originalMapResult=std::move(map);_originalMapPackageSummary=NO;
+        _originalSaveRevision=app->opening?0:source->snapshotRevision;_originalSaveBuildings.swap(buildings);_originalSaveLayers.swap(layers);_originalMapResult=std::move(map);_originalMapPackageSummary=NO;
         _originalMapSources.swap(sources);_originalMapVisibleSources.swap(visible);_originalMapPicker.menu=menu;[_originalMapPicker selectItemAtIndex:NSInteger(selected)];_originalMapFilter.stringValue=@"";
         [_originalMapBitPicker selectItemAtIndex:0];[_originalFigureSource selectItemAtIndex:0];
         _originalMapCameraX.stringValue=x;_originalMapCameraY.stringValue=y;_originalMapOutlines.state=camera.outlines?NSControlStateValueOn:NSControlStateValueOff;
@@ -2383,7 +2422,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 
 - (void)refreshCityGoalDiagnostics {
     if(!_cityGoalsText)return;
-    const bool saved=[self cityPlaybackSourceSelected]&&_cityCampaignLabel.empty();
+    const bool saved=[self cityPlaybackSourceSelected]&&![self selectedCampaignMission]&&_cityCampaignLabel.empty();
     _cityGoalThreshold.enabled=saved;
     _cityGoalEvaluate.enabled=saved;
     const auto* city=_cityPlayback&&_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
@@ -2523,6 +2562,19 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 - (game_lab::AppCampaignChoice)pendingCityChoice {
     return _cityPlayback && _cityPlayback->prepared() ? _originalMapSurface->pendingCampaignChoice() : game_lab::AppCampaignChoice::None;
 }
+- (void)installCampaignCityView {
+    _cityImageCamera.reset();
+    const auto city=_originalMapSurface->campaignCityView().value();
+    _cityCampaignLabel=city.package+" · 第 "+std::to_string(city.mission+1)+" 关";
+    _originalMapResult.terrain=city.terrain;_originalSaveBuildings=city.buildings;_originalSaveLayers.reset();
+    _originalSaveRevision=0;_originalSelectedSlot.reset();_originalManualCandidate.reset();
+    _originalManualVisible.state=NSControlStateValueOff;
+    _originalBuildingLocate.enabled=!city.buildings.footprints.empty();_originalBuildingSlot.enabled=_originalBuildingLocate.enabled;
+    _originalBuildingSlot.stringValue=_originalBuildingLocate.enabled?[NSString stringWithFormat:@"%zu",city.buildings.footprints.front().slot]:@"";
+    _originalMapCameraX.doubleValue=city.terrain.activeSide/2.0;_originalMapCameraY.doubleValue=city.terrain.activeSide/2.0;
+    [_originalMapBitPicker selectItemAtIndex:0];
+    _worldReceipt={};_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
+}
 - (void)onCityProceed:(id)sender {
     (void)sender;
     if([self pendingCityChoice]!=game_lab::AppCampaignChoice::Proceed)return;
@@ -2536,16 +2588,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         _cityPlaybackMessage="进入下一城失败："+_originalMapSurface->cityPlaybackError();
         [self updateCityPlaybackStatusText];return;
     }
-    const auto city=_originalMapSurface->campaignCityView().value();
-    _cityCampaignLabel=city.package+" · 第 "+std::to_string(city.mission+1)+" 关";
-    _originalMapResult.terrain=city.terrain;_originalSaveBuildings=city.buildings;_originalSaveLayers.reset();
-    _originalSaveRevision=0;_originalSelectedSlot.reset();_originalManualCandidate.reset();
-    _originalManualVisible.state=NSControlStateValueOff;
-    _originalBuildingLocate.enabled=!city.buildings.footprints.empty();_originalBuildingSlot.enabled=_originalBuildingLocate.enabled;
-    _originalBuildingSlot.stringValue=_originalBuildingLocate.enabled?[NSString stringWithFormat:@"%zu",city.buildings.footprints.front().slot]:@"";
-    _originalMapCameraX.doubleValue=city.terrain.activeSide/2.0;_originalMapCameraY.doubleValue=city.terrain.activeSide/2.0;
-    [_originalMapBitPicker selectItemAtIndex:0];
-    _worldReceipt={};_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
+    [self installCampaignCityView];
     _cityPlaybackMessage="已进入下一城。";[self refreshCityGoalDiagnostics];
     [self renderCityPlaybackFrame];
 }
@@ -2667,8 +2710,9 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         if(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing)_cityPlaybackMessage.clear();
         _cityPlayback->pause();[self stopCityPlaybackTimer];
     }
-    game_lab::OriginalMapCamera camera;camera.outlines=_originalMapOutlines.state==NSControlStateValueOn;
-    camera=game_lab::originalBuildingFocusCamera(_originalSaveBuildings->footprints,camera);
+    auto camera=_cityImageCamera ? *_cityImageCamera :
+        game_lab::originalBuildingFocusCamera(_originalSaveBuildings->footprints,game_lab::OriginalMapCamera{});
+    camera.outlines=_originalMapOutlines.state==NSControlStateValueOn;
     if(!readMapCameraNumber(_originalMapCameraX,camera.centerX)||!readMapCameraNumber(_originalMapCameraY,camera.centerY)){
         [self updateCityPlaybackStatusText];return;}
     const NSInteger index=_originalMapBitPicker.indexOfSelectedItem;
@@ -2687,7 +2731,10 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         NSString* mode=@"未解析输入不供给：时序需要时显示具名拒绝。";
         NSString* message=_cityPlaybackMessage.empty()?@"":[NSString stringWithFormat:@"\n%@",[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()]];
         text=[NSString stringWithFormat:@"城市时序：Saved snapshot 为默认画面；点“▶ 播放”或 ⌘P 才开始。%@%@",mode,message];
-        if([self selectedCampaignMission])text=@"战役任务预览 · 可查看地图和任务目标。";
+        if(const auto* mission=[self selectedCampaignMission]){
+            NSString* mode=*mission->mission==0?@"战役首关 · 点“播放”开始（普通难度）。":@"战役任务预览 · 可查看地图和任务目标。";
+            text=[mode stringByAppendingString:message];
+        }
     }else{
         const auto& s=_cityPlayback->status();
         NSString* state=@"已准备";

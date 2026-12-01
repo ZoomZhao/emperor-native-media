@@ -161,6 +161,18 @@ int main(){try{
  need(!decodeOriginalWorldCheckpoint(*appBytes,error)&&!decodeOriginalAppWorld(*encoded,error),"versions retain distinct headers");
  campaign.loadHypotheses=true;campaign.world.city.process.managerGate8=1;
  need(!encodeOriginalAppWorld(campaign,error),"normal load premises reject an active manager gate");
+ OriginalAppWorld package;package.world=s;package.sourceKind=2;
+ package.campaign=OriginalCampaignIdentity{"Campaigns/authored.pak",1};
+ auto& entry=package.opening.emplace();entry.mission=1;entry.missionClock=12345;
+ entry.transition.emplace().serviceGrid.resize(51984);entry.transition->allocationSerial=37;
+ auto& assets=package.world.source;assets.schema=2;assets.contract="campaign-opening-1";
+ assets.source.relative=package.campaign->relativePath;entry.assets=assets;
+ auto boundBytes=encodeOriginalAppWorld(package,error);need(bool(boundBytes),error.c_str());
+ auto bound=decodeOriginalAppWorld(*boundBytes,error);
+ need(bound&&bound->opening&&bound->opening->missionClock==12345&&bound->opening->transition&&
+      bound->opening->transition->allocationSerial==37,"bound campaign transition survives disk");
+ package.opening->assets.resources.back().bytes++;
+ need(!encodeOriginalAppWorld(package,error),"inconsistent resource bindings refuse");
  // Every byte of a small framing document and every section boundary of the
  // complete pool; do not perform a quadratic every-prefix scan of a large city.
  for(size_t n=0;n<888;++n)need(!decodeOriginalWorldCheckpoint(encoded->substr(0,n),error),"every small-header truncation refuses");

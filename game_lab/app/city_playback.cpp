@@ -221,6 +221,55 @@ std::string describePremise(const AppCityPlaybackPreferences& preferences, uint3
         text += "加载假设已供给（HYPOTHESIS，非原版观测）：其余未解析输入不供给，时序一旦需要即显示具名拒绝。";
     return text;
 }
+OriginalWorldPolicy playbackPolicy(const AppCityPlaybackPreferences& preferences,bool experiment,
+    const OriginalCombinedProcessInputs& documented,const OriginalCombinedProcessInputs& premises){
+    // Checkpoint policy records documented inputs only. A present event gate,
+    // slot table or manager byte in a non-experimental snapshot is refused as
+    // policy promotion, so load hypotheses never enter that record.
+    OriginalWorldPolicy policy;policy.experimental=experiment;policy.initial=premises;
+    policy.preferences={preferences.speed,preferences.personalSpeed,preferences.soundEffects,preferences.annualDemandResponseMode};
+    policy.origins[0]=premises.cityClocks?uint8_t(documented.cityClocks?2:3):0;
+    policy.origins[1]=premises.randomHistory?uint8_t(documented.randomHistory?2:3):0;
+    policy.origins[2]=premises.eventGate17?uint8_t(documented.eventGate17?2:3):0;
+    policy.origins[3]=premises.eventGate16?uint8_t(documented.eventGate16?2:3):0;
+    policy.origins[4]=premises.cityMode?uint8_t(documented.cityMode?2:3):0;
+    policy.origins[5]=premises.schedulerGate16?uint8_t(documented.schedulerGate16?2:3):0;
+    policy.origins[6]=premises.eventSlots?uint8_t(documented.eventSlots?2:3):0;
+    policy.origins[7]=premises.eventProgress?uint8_t(documented.eventProgress?2:3):0;
+    policy.origins[8]=premises.eventRecordModes?uint8_t(documented.eventRecordModes?2:3):0;
+    policy.origins[9]=premises.managerGate8?uint8_t(documented.managerGate8?2:3):0;
+    policy.origins[10]=premises.wildlifeCounter?uint8_t(documented.wildlifeCounter?2:3):0;
+    policy.origins[11]=premises.wildlifePeriod?uint8_t(documented.wildlifePeriod?2:3):0;
+    policy.origins[12]=premises.wildlifePause?uint8_t(documented.wildlifePause?2:3):0;
+    policy.origins[13]=premises.wildlifeMode?uint8_t(documented.wildlifeMode?2:3):0;
+    policy.origins[14]=premises.serviceCoverage?uint8_t(documented.serviceCoverage?2:3):0;
+    policy.origins[15]=premises.shortageNotice?uint8_t(documented.shortageNotice?2:3):0;
+    policy.origins[16]=premises.unemploymentNotice?uint8_t(documented.unemploymentNotice?2:3):0;
+    policy.origins[17]=premises.religionBonusEnabled?uint8_t(documented.religionBonusEnabled?2:3):0;
+    policy.origins[18]=premises.religionPreviousRating?uint8_t(documented.religionPreviousRating?2:3):0;
+    policy.origins[19]=premises.religionSelected?uint8_t(documented.religionSelected?2:3):0;
+    policy.origins[20]=premises.migrantSpacing?uint8_t(documented.migrantSpacing?2:3):0;
+    policy.origins[21]=premises.scenarioFigurePlacementCheck?uint8_t(documented.scenarioFigurePlacementCheck?2:3):0;
+    policy.origins[22]=premises.highestEverBuildingSlot?uint8_t(documented.highestEverBuildingSlot?2:3):0;
+    policy.origins[23]=premises.producerTail?uint8_t(documented.producerTail?2:3):0;
+    policy.origins[24]=premises.staffedProducerTail?uint8_t(documented.staffedProducerTail?2:3):0;
+    policy.origins[25]=premises.forceHouseEvolution?uint8_t(documented.forceHouseEvolution?2:3):0;
+    policy.origins[26]=premises.alternateMode?uint8_t(documented.alternateMode?2:3):0;
+    policy.origins[27]=premises.effectDecayCounter?uint8_t(documented.effectDecayCounter?2:3):0;
+    policy.origins[28]=premises.wallClock?uint8_t(documented.wallClock?2:3):0;
+    policy.origins[29]=premises.cropDispatchModel?uint8_t(documented.cropDispatchModel?2:3):0;
+    policy.origins[30]=premises.cropDispatchRadius?uint8_t(documented.cropDispatchRadius?2:3):0;
+    policy.origins[31]=premises.effectPlacementCulled?uint8_t(documented.effectPlacementCulled?2:3):0;
+    policy.origins[32]=premises.visualEffectCount?uint8_t(documented.visualEffectCount?2:3):0;
+    policy.origins[33]=premises.windDirection?uint8_t(documented.windDirection?2:3):0;
+    policy.origins[34]=premises.previousHealthRating?uint8_t(documented.previousHealthRating?2:3):0;
+    policy.origins[35]=premises.crtRandom?uint8_t(documented.crtRandom?2:3):0;
+    policy.origins[36]=premises.soundEffectsEnabled?uint8_t(documented.soundEffectsEnabled?2:3):0;
+    policy.origins[37]=premises.buildingEditMode?uint8_t(documented.buildingEditMode?2:3):0;
+    policy.origins[38]=premises.annualDemandResponseMode?uint8_t(documented.annualDemandResponseMode?2:3):0;
+    return policy;
+}
+
 }
 
 bool readAppCityPlaybackPreferences(const ResourceRoot& root, AppCityPlaybackPreferences& out, std::string& error) {
@@ -266,50 +315,7 @@ AppCityPlayback::AppCityPlayback(AppMapSurface& surface, const OriginalSaveResul
     auto premises = documentedPremises(preferences, initial, farmerMs);
     const auto documented=premises;
     if (experiment) applyUnresolvedZeroPremises(premises);
-    // Checkpoint policy records documented inputs only. A present event gate,
-    // slot table or manager byte in a non-experimental snapshot is refused as
-    // policy promotion, so load hypotheses never enter that record.
-    OriginalWorldPolicy policy;policy.experimental=experiment;policy.initial=premises;
-    policy.preferences={preferences_.speed,preferences_.personalSpeed,preferences_.soundEffects,preferences_.annualDemandResponseMode};
-    policy.origins[0]=premises.cityClocks?uint8_t(documented.cityClocks?2:3):0;
-    policy.origins[1]=premises.randomHistory?uint8_t(documented.randomHistory?2:3):0;
-    policy.origins[2]=premises.eventGate17?uint8_t(documented.eventGate17?2:3):0;
-    policy.origins[3]=premises.eventGate16?uint8_t(documented.eventGate16?2:3):0;
-    policy.origins[4]=premises.cityMode?uint8_t(documented.cityMode?2:3):0;
-    policy.origins[5]=premises.schedulerGate16?uint8_t(documented.schedulerGate16?2:3):0;
-    policy.origins[6]=premises.eventSlots?uint8_t(documented.eventSlots?2:3):0;
-    policy.origins[7]=premises.eventProgress?uint8_t(documented.eventProgress?2:3):0;
-    policy.origins[8]=premises.eventRecordModes?uint8_t(documented.eventRecordModes?2:3):0;
-    policy.origins[9]=premises.managerGate8?uint8_t(documented.managerGate8?2:3):0;
-    policy.origins[10]=premises.wildlifeCounter?uint8_t(documented.wildlifeCounter?2:3):0;
-    policy.origins[11]=premises.wildlifePeriod?uint8_t(documented.wildlifePeriod?2:3):0;
-    policy.origins[12]=premises.wildlifePause?uint8_t(documented.wildlifePause?2:3):0;
-    policy.origins[13]=premises.wildlifeMode?uint8_t(documented.wildlifeMode?2:3):0;
-    policy.origins[14]=premises.serviceCoverage?uint8_t(documented.serviceCoverage?2:3):0;
-    policy.origins[15]=premises.shortageNotice?uint8_t(documented.shortageNotice?2:3):0;
-    policy.origins[16]=premises.unemploymentNotice?uint8_t(documented.unemploymentNotice?2:3):0;
-    policy.origins[17]=premises.religionBonusEnabled?uint8_t(documented.religionBonusEnabled?2:3):0;
-    policy.origins[18]=premises.religionPreviousRating?uint8_t(documented.religionPreviousRating?2:3):0;
-    policy.origins[19]=premises.religionSelected?uint8_t(documented.religionSelected?2:3):0;
-    policy.origins[20]=premises.migrantSpacing?uint8_t(documented.migrantSpacing?2:3):0;
-    policy.origins[21]=premises.scenarioFigurePlacementCheck?uint8_t(documented.scenarioFigurePlacementCheck?2:3):0;
-    policy.origins[22]=premises.highestEverBuildingSlot?uint8_t(documented.highestEverBuildingSlot?2:3):0;
-    policy.origins[23]=premises.producerTail?uint8_t(documented.producerTail?2:3):0;
-    policy.origins[24]=premises.staffedProducerTail?uint8_t(documented.staffedProducerTail?2:3):0;
-    policy.origins[25]=premises.forceHouseEvolution?uint8_t(documented.forceHouseEvolution?2:3):0;
-    policy.origins[26]=premises.alternateMode?uint8_t(documented.alternateMode?2:3):0;
-    policy.origins[27]=premises.effectDecayCounter?uint8_t(documented.effectDecayCounter?2:3):0;
-    policy.origins[28]=premises.wallClock?uint8_t(documented.wallClock?2:3):0;
-    policy.origins[29]=premises.cropDispatchModel?uint8_t(documented.cropDispatchModel?2:3):0;
-    policy.origins[30]=premises.cropDispatchRadius?uint8_t(documented.cropDispatchRadius?2:3):0;
-    policy.origins[31]=premises.effectPlacementCulled?uint8_t(documented.effectPlacementCulled?2:3):0;
-    policy.origins[32]=premises.visualEffectCount?uint8_t(documented.visualEffectCount?2:3):0;
-    policy.origins[33]=premises.windDirection?uint8_t(documented.windDirection?2:3):0;
-    policy.origins[34]=premises.previousHealthRating?uint8_t(documented.previousHealthRating?2:3):0;
-    policy.origins[35]=premises.crtRandom?uint8_t(documented.crtRandom?2:3):0;
-    policy.origins[36]=premises.soundEffectsEnabled?uint8_t(documented.soundEffectsEnabled?2:3):0;
-    policy.origins[37]=premises.buildingEditMode?uint8_t(documented.buildingEditMode?2:3):0;
-    policy.origins[38]=premises.annualDemandResponseMode?uint8_t(documented.annualDemandResponseMode?2:3):0;
+    const auto policy=playbackPolicy(preferences_,experiment,documented,premises);
 
     const bool matches=!boundSource||(boundSource->save.snapshotRevision==save.snapshotRevision&&boundSource->binding.payloadDigest==originalWorldDigest(payload.data(),payload.size()));
     if (!experiment && !strictPremises) applyLoadHypotheses(premises);
@@ -345,13 +351,35 @@ AppCityPlayback::AppCityPlayback(AppMapSurface& surface, const OriginalSaveResul
     prepared_ = true;
 }
 
+std::unique_ptr<AppCityPlayback> AppCityPlayback::fromCampaignOpening(AppMapSurface& surface,const OriginalMapSource& source,
+    unsigned difficulty,const AppCityPlaybackPreferences& preferences,uint32_t missionClock,AppCitySessionState& session,std::string& error){
+    auto out=std::unique_ptr<AppCityPlayback>(new AppCityPlayback(surface));
+    out->preferences_=preferences;
+    out->preferences_.speed=preferences.personalSpeed;
+    if(!admissionIntervalMs(out->preferences_.speed,out->intervalMs_)){error="campaign_scheduler_speed";return {};}
+    auto process=documentedPremises(preferences,session,missionClock);
+    const auto policy=playbackPolicy(out->preferences_,false,process,process);
+    applyLoadHypotheses(process);
+    if(!surface.prepareCampaignOpening(source,difficulty,missionClock,process,session,policy)){error=surface.cityPlaybackError();return {};}
+    out->session_=&session;
+    if(const auto started=surface.cityPlaybackSession())session=*started;
+    out->lastAdmission_=session.admissionClock;
+    out->status_.intervalMs=out->intervalMs_;
+    out->status_.premise="战役任务开局 · 本机时钟";
+    out->status_.calendar=surface.cityPlaybackCalendar();
+    out->prepared_=true;
+    error.clear();
+    return out;
+}
+
 std::unique_ptr<AppCityPlayback> AppCityPlayback::fromWorldSnapshot(AppMapSurface& surface,const OriginalWorldSnapshot& s,uint64_t hostNow,AppCitySessionState* session,std::string& error){
     return restored(surface,s,hostNow,session,error,false,[&](std::string& e){return surface.restoreWorldSnapshot(s,e);});
 }
 std::unique_ptr<AppCityPlayback> AppCityPlayback::fromAppWorld(AppMapSurface& surface,const OriginalAppWorld& a,uint64_t hostNow,AppCitySessionState* session,std::string& error){
     auto played=a.world.policy.initial;if(a.loadHypotheses)applyLoadHypotheses(played);
     auto out=restored(surface,a.world,hostNow,session,error,!a.world.policy.experimental&&!a.loadHypotheses,[&](std::string& e){return surface.restoreAppWorld(a,played,e);});
-    if(out)out->status_.calendar=surface.cityPlaybackCalendar();return out;
+    if(out){out->status_.calendar=surface.cityPlaybackCalendar();out->pendingFireNotices_=a.pendingFireNotices;}
+    return out;
 }
 std::unique_ptr<AppCityPlayback> AppCityPlayback::restored(AppMapSurface& surface,const OriginalWorldSnapshot& s,uint64_t hostNow,AppCitySessionState* session,std::string& error,bool strict,const std::function<bool(std::string&)>& restore){
     auto out=std::unique_ptr<AppCityPlayback>(new AppCityPlayback(surface));

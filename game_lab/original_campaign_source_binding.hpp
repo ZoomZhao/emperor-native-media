@@ -5,19 +5,6 @@
 #include <cctype>
 
 namespace game_lab {
-struct OriginalCampaignEntryServices {
-    uint8_t waterMode=0;
-    uint32_t allocationSerial=0;
-    std::vector<uint32_t> serviceGrid;
-};
-struct OriginalCampaignOpeningBinding {
-    OriginalWorldSourceBinding assets;
-    unsigned mission=0,difficulty=2;
-    uint32_t missionClock=0;
-    AppCitySessionState initialSession;
-    std::optional<OriginalCampaignEntryServices> transition;
-};
-
 // Only these outgoing services are consumed by the fresh MAP initializer.
 inline std::optional<OriginalCampaignFreshCity> originalCampaignBoundTransitionCity(
     const OriginalCampaignMission& mission,const OriginalCampaignOpeningBinding& binding){

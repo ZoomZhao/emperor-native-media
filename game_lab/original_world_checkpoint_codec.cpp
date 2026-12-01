@@ -90,7 +90,18 @@ template<class V>void section(V& v,unsigned id,OriginalWorldSnapshot& s,Original
  case 10:v.record(1);v.field(1,s.terrain);break;case 11:v.record(1);v.field(1,s.scene);break;
  case 12:v.record(1);v.field(1,s.continuation);break;case 13:v.record(2);v.field(1,s.ledger);v.field(2,s.notifications);break;
  case 14:v.record(1);v.field(1,s.camera);break;
- case 15:if(!app)throw Failure("world_checkpoint_section");v.record(4);v.field(1,app->sourceKind);v.field(2,app->loadHypotheses);v.field(3,app->campaign);v.field(4,app->victoryProceeded);break;
+ case 15:{
+    if(!app)throw Failure("world_checkpoint_section");
+    bool extended=app->opening||app->construction||app->pendingFireNotices;
+    if constexpr(std::is_same_v<V,Reader>){
+        const auto fields=v.raw(2);v.pos-=2;
+        if(fields!=4&&fields!=7)throw Failure("world_checkpoint_field_count");
+        extended=fields==7;
+    }
+    v.record(extended?7:4);v.field(1,app->sourceKind);v.field(2,app->loadHypotheses);
+    v.field(3,app->campaign);v.field(4,app->victoryProceeded);
+    if(extended){v.field(5,app->opening);v.field(6,app->construction);v.field(7,app->pendingFireNotices);}
+    break;}
  default:throw Failure("world_checkpoint_section");}}
 // Version 1 is frozen: 14 sections, feature mask 31. Version 2 writes the same
 // sections with v2 extras, plus section 15 (App continuation), feature mask 63.
@@ -126,19 +137,37 @@ inline std::optional<OriginalWorldSnapshot> decodeOriginalWorldCheckpoint(std::s
 inline bool originalWorldPersistentEqual(const OriginalWorldSnapshot& a,const OriginalWorldSnapshot& b,std::string& error){const auto first=encodeOriginalWorldCheckpoint(a,error);if(!first)return false;const auto second=encodeOriginalWorldCheckpoint(b,error);if(!second)return false;if(*first!=*second){error="world_checkpoint_persistent_difference";return false;}error.clear();return true;}
 inline unsigned originalWorldCheckpointVersion(std::string_view bytes){return bytes.size()>=18&&bytes.substr(0,16)==std::string_view("EMPEROR-WORLD\0\0\0",16)?unsigned(uint8_t(bytes[16]))|unsigned(uint8_t(bytes[17]))<<8:0;}
 inline std::string originalAppWorldIssue(const OriginalAppWorld& a){
- const auto& s=a.world;if(a.sourceKind!=1)return "world_app_source_kind_unsupported";
+ const auto& s=a.world;
+ if(a.sourceKind!=(a.opening?2u:1u))return "world_app_source_kind_unsupported";
+ if(a.opening){
+    const auto& entry=*a.opening;
+    if(!a.campaign||entry.mission!=a.campaign->currentMission||entry.mission>=10||
+       s.source.source.relative!=a.campaign->relativePath||entry.difficulty>4||
+       entry.initialSession.randomHistory.cursor>=100||bool(entry.transition)!=bool(entry.mission)||
+       (entry.transition&&(entry.transition->waterMode||entry.transition->serviceGrid.size()!=51984)))return "world_campaign_entry";
+    original_world_codec_detail::Writer actual,expected;actual.value(s.source);expected.value(entry.assets);
+    if(actual.bytes!=expected.bytes)return "world_campaign_asset_binding";
+ }
+ if(a.construction){
+    const auto& c=*a.construction;
+    if(!s.continuation.chained||!c.seed.accepted||!c.seed.surface.valid()||c.seed.placed.size()>3999||
+       c.footprints.size()>3999||c.liveSizedRecords>3999)return "world_app_construction_profile";
+    std::set<size_t> slots;
+    for(const auto& f:c.footprints)
+        if(!f.slot||f.slot>=4000||c.slotTypes[f.slot]!=f.type||!slots.insert(f.slot).second)
+            return "world_app_construction_slot";
+ }
  if(a.campaign&&(a.campaign->currentMission>=10||!originalWorldRelative(a.campaign->relativePath)||a.campaign->relativePath.rfind("Campaigns/",0)||std::filesystem::path(a.campaign->relativePath).extension()!=".pak"))return "world_app_campaign_identity";
  if(a.victoryProceeded&&(!a.campaign||!s.city.goalCompletionObserved))return "world_app_victory_unobserved";
  if(a.loadHypotheses&&s.policy.experimental)return "world_app_policy";
  const auto pending=[](const OriginalFigureUpdateContext& f){return f.harvestProductionDelta||f.quarryExtractions;};
  if(pending(s.city.figures)||(s.continuation.initialFigures&&pending(*s.continuation.initialFigures)))return "world_app_uncommitted_pass";
- if(!a.loadHypotheses)return originalWorldCheckpointValueIssue(s);
- // The played process may hold exactly the closed values set by the load
- // hypotheses (city_playback.cpp); the documented policy record stays closed.
- const auto& p=s.city.process;const auto zero=[](const auto& v){return !v||*v==std::decay_t<decltype(*v)>{};};
- if(!zero(p.eventGate17)||!zero(p.eventGate16)||!zero(p.eventSlots)||!zero(p.managerGate8))return "world_snapshot_policy_promotion";
- auto closed=s;auto& c=closed.city.process;c.eventGate17.reset();c.eventGate16.reset();c.eventSlots.reset();c.managerGate8.reset();
- return originalWorldCheckpointValueIssue(closed);
+ if(s.continuation.initialFigures){
+    original_world_codec_detail::Writer initial,active;initial.v2=active.v2=true;
+    initial.value(s.continuation.initialFigures->figures);active.value(s.city.figures.figures);
+    if(initial.bytes!=active.bytes)return "world_snapshot_initial_pool_alias";
+ }
+ return originalWorldSnapshotIssue(s,bool(a.opening),a.loadHypotheses);
 }
 inline std::optional<std::string> encodeOriginalAppWorld(const OriginalAppWorld& a,std::string& error){try{error=originalAppWorldIssue(a);if(!error.empty())return std::nullopt;auto bytes=original_world_codec_detail::unchecked(a.world,&a);error.clear();return bytes;}catch(const std::exception& e){error=e.what();return std::nullopt;}}
 inline std::optional<OriginalAppWorld> decodeOriginalAppWorld(std::string_view bytes,std::string& error){try{

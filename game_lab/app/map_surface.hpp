@@ -95,6 +95,8 @@ public:
     // continuous playback must not retain per-frame draw-cell arrays.
     bool prepareCityPlayback(const OriginalSaveResult&,const std::vector<uint8_t>& decodedPayload,
         const OriginalCombinedProcessInputs&,const AppCitySessionState* session=nullptr,bool recordReplay=false,bool loadGroundHypothesis=false);
+    bool prepareCampaignOpening(const OriginalMapSource&,unsigned difficulty,uint32_t missionClock,
+        const OriginalCombinedProcessInputs&,const AppCitySessionState&,const OriginalWorldPolicy&);
     AppCityTimelineStep advanceCityPlayback(const OriginalSceneTimelineFrame&);
     // `recorded` is what a later world snapshot reports. `played`, when set,
     // is the process state the first update actually runs; it exists so a
@@ -153,6 +155,8 @@ public:
     bool canSaveWorldCheckpoint() const;
     AppCampaignChoice pendingCampaignChoice() const;
     // Valid until the next playback mutation.
+    const OriginalSaveResult* playbackSource()const;
+    const OriginalBuildingProfile* playbackBuildings()const;
     std::optional<AppCampaignCityView> campaignCityView() const;
     bool proceedCampaignVictory(bool allowHypothesis);
     bool startNextCampaignCity(uint32_t missionClock,bool allowHypothesis);
@@ -177,6 +181,10 @@ private:
     bool adoptState(const OriginalMapTerrain&,std::optional<OriginalTerrainState>);
     struct Archive { SG3Archive index; std::string companion; };
     struct Playback;
+    bool bindCampaignFigureArchives(Playback&);
+    bool loadGroundArchives();
+    bool loadGeneralArchive();
+    bool finishPlaybackPreparation(std::unique_ptr<Playback>);
     std::optional<OriginalWorldSnapshot> captureWorld(std::string& error)const;
     bool publishRestoredWorld(AppMapSurface& candidate,std::unique_ptr<Playback>,const OriginalWorldSnapshot&,std::string& error);
     // Post-load figure inputs shared by the one-shot timeline and the

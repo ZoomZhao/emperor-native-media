@@ -70,7 +70,7 @@ V2_TRANSIENT = {
     'OriginalBuildingUpdateContext': ['farmerClockSample'],
     'OriginalFigureUpdateContext': ['marketClockSample', 'harvestProductionDelta', 'quarryExtractions'],
 }
-V2_APP_FIELDS = ['world', 'sourceKind', 'loadHypotheses', 'campaign', 'victoryProceeded']
+V2_APP_FIELDS = ['world', 'sourceKind', 'loadHypotheses', 'campaign', 'victoryProceeded', 'opening', 'construction', 'pendingFireNotices']
 
 UNCOVERED_ANNUAL_FINANCE = (
     'tribute otherIncome11440 otherIncome11061 exports expense11400 expense11161 '
@@ -202,6 +202,8 @@ def main():
                 if [int(n) for n, _ in fields] != list(range(1, len(fields) + 1)) or int(m[3]) != len(fields):
                     mismatches['v2:' + m[2]] = dict(error='field ids or count')
                 v2[(m[1], m[2])] = [f for _, f in fields]
+        if not re.search(r'case 3:.*if\(v.v2\)worldExtra\(v,s.city\);', implementation):
+            mismatches['v2-city-section'] = 'combined extras are absent'
         for name, excluded in uncovered.items():
             actual = records.get(name, {}).get('fields') or []
             if name == 'OriginalFigureUpdateContext':

@@ -13,10 +13,12 @@ static void requireCampaign(bool ok,const std::string& message) {
 
 @interface CampaignWindowHarness : EmperorAppDelegate
 - (void)exerciseSource:(const std::string&)source;
+- (void)exerciseOpening:(const std::string&)package;
 @end
 
 @implementation CampaignWindowHarness {
     uint64_t _testNow;
+    NSURL* _checkpointURL;
 }
 - (uint64_t)cityPlaybackNowMs { return _testNow; }
 - (void)clickButton:(NSButton*)button {
@@ -30,6 +32,86 @@ static void requireCampaign(bool ok,const std::string& message) {
     };
     [_window sendEvent:event(NSEventTypeLeftMouseDown)];
     [_window sendEvent:event(NSEventTypeLeftMouseUp)];
+}
+- (NSURL*)chooseNewWorldCheckpointURL { return _checkpointURL; }
+- (NSURL*)chooseWorldCheckpointURL { return _checkpointURL; }
+- (NSString*)continuedCityDigest {
+    while(_cityPlayback->status().updates<125){
+        _testNow+=_cityPlayback->status().intervalMs;
+        [self onCityStep:nil];
+        requireCampaign(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,_cityPlayback->status().refusal);
+    }
+    auto image=[_originalMapImage.image CGImageForProposedRect:nullptr context:nil hints:nil];
+    requireCampaign(image!=nullptr,"restored city image");
+    CFDataRef pixels=CGDataProviderCopyData(CGImageGetDataProvider(image));
+    requireCampaign(pixels!=nullptr,"restored city pixels");
+    auto pixelHash=game_lab::originalWorldDigest(CFDataGetBytePtr(pixels),CFDataGetLength(pixels));
+    CFRelease(pixels);
+    game_lab::original_world_codec_detail::Writer state;
+    state.v2=true;state.value(*_originalMapSurface->cityPlaybackState());state.value(_cityImageCamera);state.value(pixelHash);
+    auto digest=game_lab::originalWorldDigest(state.bytes.data(),state.bytes.size());
+    return [[NSData dataWithBytes:digest.data() length:digest.size()] base64EncodedStringWithOptions:0];
+}
+- (void)resumeBuiltCity:(NSString*)file expected:(NSString*)expected {
+    [self setupWindow];[self setupOriginalMapView];[self showTab:7];[_window makeKeyAndOrderFront:nil];
+    _testNow=300000;_checkpointURL=[NSURL fileURLWithPath:file];[self onWorldOpen:nil];
+    requireCampaign(_cityPlayback&&_cityPlayback->status().updates==100&&
+        _cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,_cityPlaybackMessage);
+    requireCampaign([[self continuedCityDigest] isEqualToString:expected],"resumed city state, camera and pixels must match");
+    [_window orderOut:nil];
+}
+- (void)exerciseBuiltCityCheckpoint {
+    requireCampaign(_cityPlayback->placeLaborersCamp(52,50),"place camp before saving");
+    [self renderCityPlaybackFrame];
+    NSString* name=[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"];
+    _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    [self onWorldSave:nil];requireCampaign(_worldReceipt.savedRevision.has_value(),_cityPlaybackMessage);
+    NSTask* child=[NSTask new];child.executableURL=NSBundle.mainBundle.executableURL;
+    child.arguments=@[@"--resume-built-city",_checkpointURL.path,[self continuedCityDigest]];
+    NSError* error=nil;requireCampaign([child launchAndReturnError:&error],"launch independent campaign restore");
+    [child waitUntilExit];requireCampaign(child.terminationStatus==0,"independent campaign restore failed");
+    requireCampaign([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&error],"clean up generated checkpoint");
+}
+- (void)exerciseOpening:(const std::string&)package {
+    [self setupWindow];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];[_window makeKeyAndOrderFront:nil];
+    NSButton* choose=nil;
+    for(NSView* group in _mainMenuView.subviews)for(NSView* item in group.subviews)
+        if([item isKindOfClass:[NSButton class]]&&[item.accessibilityIdentifier isEqualToString:@"original-campaign-picker"])choose=(NSButton*)item;
+    requireCampaign(choose!=nil,"campaign chooser on home screen");
+    [self clickButton:choose];
+    auto selected=std::find_if(_originalMapVisibleSources.begin(),_originalMapVisibleSources.end(),[&](size_t index){
+        const auto& source=_originalMapSources.at(index);
+        return source.relativePath==package&&source.mission==0;
+    });
+    requireCampaign(selected!=_originalMapVisibleSources.end(),"campaign opening missing from picker");
+    [_originalMapPicker selectItemAtIndex:selected-_originalMapVisibleSources.begin()];[self onOriginalMapChanged:nil];
+    requireCampaign(!_cityPlayback,"preview must precede campaign startup");
+    _testNow=1000;
+    [self clickButton:_cityStepButton];
+    requireCampaign(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
+    requireCampaign(_cityPlayback->status().updates==1,_cityPlayback->status().refusal);
+    auto view=_originalMapSurface->campaignCityView();
+    requireCampaign(view&&view->package==package&&view->mission==0,"running city matches selected mission");
+    [self clickButton:_cityGoalsButton];
+    requireCampaign([_cityGoalsText.string containsString:@"N=1"]&&!_cityGoalThreshold.enabled,"live campaign goals");
+    [_cityGoalsPanel orderOut:nil];
+    const auto cadence=_cityPlayback->status().intervalMs;
+    while(_cityPlayback->status().updates<99){
+        _testNow+=cadence;
+        requireCampaign(_cityPlayback->step(_testNow),_cityPlayback->status().refusal);
+    }
+    _testNow+=cadence;[self clickButton:_cityStepButton];
+    requireCampaign(_cityPlayback->status().updates==100&&
+        [_originalMapImage.accessibilityLabel containsString:@"N=100"],"render campaign city after 100 updates");
+    if(package=="Campaigns/4 Qin Dynasty.pak"){
+        const auto& city=*_originalMapSurface->cityPlaybackState();
+        requireCampaign(city.buildings.size()==61&&city.buildings.at(1).state.inputs.alive==1&&
+            city.buildings.at(1).state.inputs.roadX==7&&city.buildings.at(1).state.inputs.roadY==67&&
+            city.buildings.at(33).state.inputs.alive==1&&city.buildings.at(33).state.inputs.roadX==132,
+            "Qin N100 activates the canal endpoints and selects their roads");
+        [self exerciseBuiltCityCheckpoint];
+    }
+    [_window orderOut:nil];
 }
 - (void)exerciseSource:(const std::string&)source {
     [self setupWindow];[self setupOriginalMapView];[self showTab:7];[_window makeKeyAndOrderFront:nil];
@@ -106,13 +188,21 @@ int main(int argc,char** argv) {
     @autoreleasepool {
         const auto configured=std::getenv("EMPEROR_GAMEDATA_ROOT");
         if(!configured||!*configured){std::cout<<"SKIP: EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
-        if(argc!=2){std::cerr<<"Expected zoom2 SAV path relative to data root\n";return 2;}
+        const bool resume=argc==4&&std::string(argv[1])=="--resume-built-city";
+        if(argc!=2&&!resume){std::cerr<<"Expected campaign PAK or zoom2 SAV path relative to data root\n";return 2;}
         try {
             auto root=game_lab::ResourceRoot::fromAbsolute(configured);
             [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
             [NSApp finishLaunching];
             auto harness=[[CampaignWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
-            [harness exerciseSource:std::string(argv[1])];
+            if(resume){[harness resumeBuiltCity:[NSString stringWithUTF8String:argv[2]] expected:[NSString stringWithUTF8String:argv[3]]];return 0;}
+            const std::string source=argv[1];
+            if(std::filesystem::path(source).extension()==".pak"){
+                [harness exerciseOpening:source];
+                std::cout<<"PASS: selected campaign opening, live goals and N100 rendering\n";
+                return 0;
+            }
+            [harness exerciseSource:source];
             std::cout<<"PASS: zoom2 N4896, Proceed, enter mission, new city N4897; mission selection, live goal panel and entry retry\n";
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }

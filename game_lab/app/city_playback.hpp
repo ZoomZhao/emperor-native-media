@@ -48,6 +48,8 @@ public:
         const AppCityPlaybackPreferences&, uint32_t crtSeed, uint32_t farmerMs, bool experiment, AppCitySessionState* session=nullptr, bool recordReplay=false,const OriginalWorldBoundSource* boundSource=nullptr, bool strictPremises=false);
     // VA0x855214 ten scheduler intervals indexed by (100-speed)/10; admission
     // requires interval+2 ms elapsed. False when the speed has no interval.
+    static std::unique_ptr<AppCityPlayback> fromCampaignOpening(AppMapSurface&,const OriginalMapSource&,
+        unsigned difficulty,const AppCityPlaybackPreferences&,uint32_t missionClock,AppCitySessionState&,std::string& error);
     static bool admissionIntervalMs(int32_t speed, unsigned& out);
     bool prepared() const { return prepared_; }
     const AppCityPlaybackStatus& status() const { return status_; }
@@ -98,7 +100,11 @@ public:
     }
     std::optional<OriginalAppWorld> appWorld(std::string& error)const{
         if(!prepared_){error="world_controller_not_prepared";return std::nullopt;}auto value=surface_.appWorld(error);
-        if(value)value->world.continuation.controller={status_.refusedUpdate,status_.decodeFailures,status_.refusal,status_.error,status_.premise};return value;
+        if(value){
+            value->world.continuation.controller={status_.refusedUpdate,status_.decodeFailures,status_.refusal,status_.error,status_.premise};
+            value->pendingFireNotices=pendingFireNotices_;
+        }
+        return value;
     }
     // Host clock reads of the last admitted update, in read order, so the same
     // update can be replayed with identical inputs.

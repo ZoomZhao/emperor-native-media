@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map_surface.hpp"
 #include "../original_pak.hpp"
-#include "../original_campaign_runtime.hpp"
+#include "../original_campaign_cold_start.hpp"
 #include "../original_campaign_source_binding.hpp"
 #include "../original_player_building.hpp"
 #include "../original_campaign_trade.hpp"
@@ -24,12 +24,7 @@ void bindSentimentTaxTable(const ResourceRoot& root,OriginalCombinedState& city)
 // 564880 opens Model\Mon_*_subs.txt through the case-insensitive Windows file
 // system, so a differently cased installed name is the same file.
 std::optional<std::string> readMonumentSubs(const ResourceRoot& root,const std::string& name){
-    const auto anchor=root.resolve("Model/EmperorBuildingModels.txt");
-    const auto lower=[](std::string s){for(auto& ch:s)ch=char(std::tolower(static_cast<unsigned char>(ch)));return s;};
-    std::string path=root.resolve("Model/"+name);std::error_code error;
-    if(path.empty()&&!anchor.empty())
-        for(std::filesystem::directory_iterator it(std::filesystem::path(anchor).parent_path(),error),end;!error&&it!=end;it.increment(error))
-            if(lower(it->path().filename().string())==lower(name)){path=root.resolve("Model/"+it->path().filename().string());break;}
+    const auto path=root.resolve(originalCampaignModelRelative(root,name));
     std::vector<uint8_t> bytes;if(!detail::readFile(path,1048576,bytes))return std::nullopt;
     return std::string(bytes.begin(),bytes.end());
 }
@@ -110,10 +105,7 @@ void AppMapSurface::clear() {
     playback_.reset();
     state_.reset(); savedBuildings_.reset(); terrain_ = {}; error_.clear();
 }
-bool AppMapSurface::selectSavedBuildings(const OriginalMapTerrain& terrain,const OriginalBuildingProfile& profile,const OriginalSavedGround* ground,uint64_t tickMs,const OriginalFigureProfile* figures,OriginalFigureRenderSource figureSource,const OriginalFigureOrderedPass* ordered,std::optional<bool> rampRoadMode){
-    clear();
-    if(figureSource==OriginalFigureRenderSource::PostLoadK1&&(tickMs||!figures||!ordered||!ordered->complete||!ordered->context)){
-        error_="post-load k=1 需要完整的一次有序人物更新";return false;}
+bool AppMapSurface::loadGeneralArchive(){
     if(!archives_.count(2)){
         auto index=loadSG3(root_.resolve("DATA/China_General.sg3"));
         if((index.version!=213&&index.version!=214)||!index.numImages||index.numImages!=index.sprites.size()){
@@ -121,20 +113,31 @@ bool AppMapSurface::selectSavedBuildings(const OriginalMapTerrain& terrain,const
         }
         archives_.emplace(2,Archive{std::move(index),root_.resolve("DATA/China_General.555")});
     }
+    return true;
+}
+bool AppMapSurface::loadGroundArchives(){
+    for(uint32_t slot:{3u,16u})if(!archives_.count(slot)) {
+        const std::string relative=std::string("DATA/")+mapImageGridArchiveName(slot);
+        auto index=loadSG3(root_.resolve(relative));
+        if(index.version!=213||!index.numImages||index.numImages!=index.sprites.size()) {
+            error_="SAV 地面图包不可用";return false;
+        }
+        auto companion=std::filesystem::path(relative);companion.replace_extension(".555");
+        archives_.emplace(slot,Archive{std::move(index),root_.resolve(companion.generic_string())});
+    }
+    return true;
+}
+bool AppMapSurface::selectSavedBuildings(const OriginalMapTerrain& terrain,const OriginalBuildingProfile& profile,const OriginalSavedGround* ground,uint64_t tickMs,const OriginalFigureProfile* figures,OriginalFigureRenderSource figureSource,const OriginalFigureOrderedPass* ordered,std::optional<bool> rampRoadMode){
+    clear();
+    if(figureSource==OriginalFigureRenderSource::PostLoadK1&&(tickMs||!figures||!ordered||!ordered->complete||!ordered->context)){
+        error_="post-load k=1 需要完整的一次有序人物更新";return false;}
+    if(!loadGeneralArchive())return false;
     std::vector<uint8_t> modelBytes;std::optional<OriginalBuildingEmployment> employment;
     if(detail::readFile(root_.resolve("Model/EmperorBuildingModels.txt"),1024u*1024u,modelBytes))
         employment=parseOriginalBuildingEmployment(std::string(modelBytes.begin(),modelBytes.end()));
     auto scene=composeOriginalBuildingScene(terrain,profile,archives_.at(2).index,tickMs,employment?&*employment:nullptr);
     if(ground) {
-        for(uint32_t slot:{3u,16u})if(!archives_.count(slot)) {
-            const std::string relative=std::string("DATA/")+mapImageGridArchiveName(slot);
-            auto index=loadSG3(root_.resolve(relative));
-            if(index.version!=213||!index.numImages||index.numImages!=index.sprites.size()) {
-                error_="SAV 地面图包不可用";return false;
-            }
-            auto companion=std::filesystem::path(relative);companion.replace_extension(".555");
-            archives_.emplace(slot,Archive{std::move(index),root_.resolve(companion.generic_string())});
-        }
+        if(!loadGroundArchives())return false;
         std::optional<std::vector<uint8_t>> canalRoadParts;
         if(profile.liveTypeCounts.count(83))if(const auto plan=readMonumentSubs(root_,"Mon_Grand_Canal_subs.txt"))
             canalRoadParts=originalCanalRoadParts(*plan);
@@ -407,28 +410,35 @@ bool AppMapSurface::prepareBoundCityPlayback(const OriginalWorldBoundSource& sou
 }
 std::optional<OriginalWorldSnapshot> AppMapSurface::worldSnapshot(std::string& error)const{
     if(playback_&&!playback_->v1Eligible){error="world_source_context_required";return std::nullopt;}
+    if(playback_&&playback_->playerConstruction){error="world_player_construction_unsupported";return std::nullopt;}
     auto out=captureWorld(error);if(!out)return std::nullopt;
     error=originalWorldCheckpointValueIssue(*out);if(!error.empty())return std::nullopt;return out;
 }
 std::optional<OriginalAppWorld> AppMapSurface::appWorld(std::string& error)const{
-    if(playback_&&!playback_->worldSource&&playback_->campaign&&!playback_->save.snapshotRevision){error="world_campaign_city_source_required";return std::nullopt;}
+    if(!canSaveAppWorld()){error="world_source_context_required";return std::nullopt;}
     auto world=captureWorld(error);if(!world)return std::nullopt;
-    OriginalAppWorld out;out.world=std::move(*world);out.loadHypotheses=playback_->loadHypotheses;out.campaign=playback_->campaign;out.victoryProceeded=playback_->victoryProceeded;
+    OriginalAppWorld out;out.world=std::move(*world);
+    const auto& p=*playback_;out.loadHypotheses=p.loadHypotheses;out.campaign=p.campaign;out.victoryProceeded=p.victoryProceeded;
+    out.opening=p.openingBinding;out.sourceKind=out.opening?2:1;
+    if(p.playerConstruction)out.construction=OriginalPlayerBuiltScene{
+        p.seed,p.buildings.footprints,p.buildings.liveTypeCounts,p.buildings.slotTypes,p.buildings.liveSizedRecords};
     error=originalAppWorldIssue(out);if(!error.empty())return std::nullopt;return out;
 }
 bool AppMapSurface::canSaveAppWorld()const{
-    return playback_&&savedBuildings_&&!playback_->playerConstruction&&!playback_->recordReplay&&playback_->worldSource&&playback_->worldPolicy;
+    return playback_&&savedBuildings_&&!playback_->recordReplay&&(playback_->worldSource||playback_->openingBinding)&&playback_->worldPolicy;
 }
 std::optional<OriginalWorldSnapshot> AppMapSurface::captureWorld(std::string& error)const{
     try{
-        if(!playback_||!savedBuildings_||!playback_->worldSource||!playback_->worldPolicy){error="world_source_context_required";return std::nullopt;}
-        if(playback_->playerConstruction){error="world_player_construction_unsupported";return std::nullopt;}
-        const auto& p=*playback_;if(!verifyOriginalWorldBinding(root_,*p.worldSource,error))return std::nullopt;
-        OriginalWorldSnapshot out;out.commitRevision=p.worldRevision;out.source=*p.worldSource;out.policy=*p.worldPolicy;
+        if(!playback_||!savedBuildings_||(!playback_->worldSource&&!playback_->openingBinding)||!playback_->worldPolicy){error="world_source_context_required";return std::nullopt;}
+        const auto& p=*playback_;
+        if(p.openingBinding){if(!verifyOriginalCampaignOpening(root_,*p.openingBinding,error))return std::nullopt;}
+        else if(!verifyOriginalWorldBinding(root_,*p.worldSource,error))return std::nullopt;
+        OriginalWorldSnapshot out;out.commitRevision=p.worldRevision;
+        out.source=p.openingBinding?p.openingBinding->assets:*p.worldSource;out.policy=*p.worldPolicy;
         out.city=p.chained?p.chainCombined:p.combined;
         const auto& actual=p.chained?p.chainInitial:p.initial;
         // The complete value copies must have the same authoritative pool.
-        original_world_codec_detail::Writer a,b;a.value(actual.figures);b.value(out.city.figures.figures);if(a.bytes!=b.bytes){error="world_active_figure_alias";return std::nullopt;}
+        original_world_codec_detail::Writer a,b;a.v2=b.v2=true;a.value(actual.figures);b.value(out.city.figures.figures);if(a.bytes!=b.bytes){error="world_active_figure_alias";return std::nullopt;}
         out.marketBases=p.marketBases;for(auto& row:out.marketBases)row.second=originalMarketKnownBaseAt(row.second,out.city.figures.figures.at(row.first));
         out.terrain={terrain_,state_};out.scene.shown=*savedBuildings_;out.scene.selections=p.chainSelections;out.scene.phases=p.chainPhases;
         auto& c=out.continuation;c.controller=p.worldController;if(!p.chained)c.initialFigures=p.initial;c.chained=p.chained;c.admission=p.chained?p.chainAdmission:p.session.admissionClock;c.clocks=p.chained?p.chainClocks:p.session.animationClock;c.session=p.session;
@@ -481,24 +491,62 @@ bool AppMapSurface::restoreWorldSnapshot(const OriginalWorldSnapshot& s,std::str
 bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalCombinedProcessInputs& played,std::string& error){
     try{
         error=originalAppWorldIssue(a);if(!error.empty())return false;const auto& s=a.world;
-        if(!verifyOriginalWorldBinding(root_,s.source,error))return false;
-        const auto source=bindOriginalWorldSource(root_,s.source.source.relative,error,true);if(!source)return false;
-        if(source->binding.source.digest!=s.source.source.digest||source->binding.payloadDigest!=s.source.payloadDigest||source->binding.legacyRevision!=s.source.legacyRevision){error="world_restore_source_changed";return false;}
-        // The same preparation as a load supplies the seed scene, archives,
-        // models and resource stamps; every mutable value is then replaced.
         AppMapSurface candidate(root_,spriteCache_);
-        if(!candidate.prepareCityPlaybackCandidate(source->save,source->payload,played,&s.continuation.session,false,a.loadHypotheses)){error=candidate.error_.empty()?"world_restore_prepare":candidate.error_;return false;}
+        bool v1Eligible=false;
+        if(a.opening){
+            if(!verifyOriginalCampaignOpening(root_,*a.opening,error))return false;
+            const auto& binding=*a.opening;
+            std::vector<uint8_t> bytes;
+            if(!detail::readFile(root_.resolve(binding.assets.source.relative),128u<<20,bytes)){error="campaign_asset_read";return false;}
+            const auto mission=originalCampaignMission(bytes,binding.mission);
+            if(!mission){error="world_restore_campaign_mission";return false;}
+            if(!binding.transition){
+                OriginalMapSource source{OriginalMapSourceKind::PakCity,binding.assets.source.relative,"",mission->mapPart,binding.mission};
+                if(!candidate.prepareCampaignOpening(source,binding.difficulty,binding.missionClock,played,binding.initialSession,s.policy)){
+                    error=candidate.error_;return false;
+                }
+            }else{
+                const auto fresh=originalCampaignBoundTransitionCity(*mission,binding);
+                auto profile=fresh?originalCampaignFreshFigureProfile(*fresh):std::nullopt;
+                if(!profile){error="world_restore_transition_inputs";return false;}
+                profile->factionModels=s.city.figures.factionModels;profile->empireTraders.emplace();
+                if(!candidate.selectSavedBuildings(fresh->terrain,fresh->buildings,&fresh->ground,0,&*profile)){error=candidate.error_;return false;}
+                auto entry=std::make_unique<Playback>();
+                entry->save.snapshotRevision=binding.assets.legacyRevision;entry->save.terrain=fresh->terrain;entry->save.layers.ground=fresh->ground;
+                entry->figures=std::move(*profile);entry->buildings=fresh->buildings;entry->seed=*candidate.savedBuildings_;
+                entry->campaign=a.campaign;entry->openingBinding=binding;entry->initial=s.city.figures;entry->process=played;
+                entry->employment=s.city.figures.buildingEmployment;entry->resourceRoot=root_.resolve("");
+                if(!detail::readFile(root_.resolve("Model/EmperorBuildingModels.txt"),1048576,bytes)){error="world_restore_building_model";return false;}
+                entry->buildingModelText.assign(bytes.begin(),bytes.end());
+                if(!detail::readFile(root_.resolve("Model/EmperorFigureModels.txt"),100000,bytes)){error="world_restore_figure_model";return false;}
+                entry->figureModelText.assign(bytes.begin(),bytes.end());
+                if(!candidate.bindCampaignFigureArchives(*entry)||!candidate.finishPlaybackPreparation(std::move(entry))){error=candidate.error_;return false;}
+            }
+        }else{
+            if(!verifyOriginalWorldBinding(root_,s.source,error))return false;
+            const auto source=bindOriginalWorldSource(root_,s.source.source.relative,error,true);if(!source)return false;
+            if(source->binding.payloadDigest!=s.source.payloadDigest||source->binding.legacyRevision!=s.source.legacyRevision){error="world_restore_source_changed";return false;}
+            if(!candidate.prepareCityPlaybackCandidate(source->save,source->payload,played,&s.continuation.session,false,a.loadHypotheses)){
+                error=candidate.error_;return false;
+            }
+            v1Eligible=source->checkpointEligible;
+        }
         auto p=std::move(candidate.playback_);const auto& id=p->campaign;
         if(id.has_value()!=a.campaign.has_value()||(id&&(id->relativePath!=a.campaign->relativePath||id->currentMission!=a.campaign->currentMission))){error="world_restore_campaign_identity";return false;}
         p->initial=s.continuation.initialFigures?*s.continuation.initialFigures:s.city.figures;p->combined=s.city;p->chained=s.continuation.chained;
         if(p->chained){p->chainInitial=s.city.figures;p->chainCombined=s.city;}
-        p->v1Eligible=source->checkpointEligible;p->loadHypotheses=a.loadHypotheses;p->victoryProceeded=a.victoryProceeded;
+        if(a.construction){
+            const auto& built=*a.construction;p->playerConstruction=true;p->seed=built.seed;
+            p->buildings.footprints=built.footprints;p->buildings.slotTypes=built.slotTypes;
+            p->buildings.liveTypeCounts=built.liveTypeCounts;p->buildings.liveSizedRecords=built.liveSizedRecords;
+        }
+        p->v1Eligible=v1Eligible;p->loadHypotheses=a.loadHypotheses;p->victoryProceeded=a.victoryProceeded;
         return publishRestoredWorld(candidate,std::move(p),s,error);
     }catch(const std::exception& e){error=e.what();return false;}
 }
 bool AppMapSurface::publishRestoredWorld(AppMapSurface& candidate,std::unique_ptr<Playback> p,const OriginalWorldSnapshot& s,std::string& error){
     const auto ids=OriginalKernelIdentities::restore(s.ledger,s.city.figures.figures,error);if(!ids)return false;const auto notices=AppCityNotifications::restore(s.notifications,*s.city.scenarioMessages);if(!notices){error="world_restore_notifications";return false;}
-    p->identities=*ids;p->notifications=*notices;p->worldSource=s.source;p->worldPolicy=s.policy;p->worldRevision=s.commitRevision;p->marketBases=s.marketBases;
+    p->identities=*ids;p->notifications=*notices;if(!p->openingBinding)p->worldSource=s.source;p->worldPolicy=s.policy;p->worldRevision=s.commitRevision;p->marketBases=s.marketBases;
     const auto& c=s.continuation;p->worldController=c.controller;p->session=c.session;p->buildingDraws=c.buildingDraws;p->figureDrawCells=c.figureDrawCells;p->chainAdmission=c.admission;p->chainClocks=c.clocks;p->chainSelections=s.scene.selections;p->chainPhases=s.scene.phases;
     p->updates=c.updates;p->frames_=c.frames;p->draws_=c.draws;p->advances_=c.advances;p->reselections_=c.reselections;p->preyDeaths_=c.preyDeaths;p->preyCollections_=c.preyCollections;
     const auto side=p->save.terrain.activeSide;
@@ -507,7 +555,8 @@ bool AppMapSurface::publishRestoredWorld(AppMapSurface& candidate,std::unique_pt
     candidate.terrain_=s.terrain.map;candidate.state_=s.terrain.state;candidate.savedBuildings_=s.scene.shown;
     auto camera=s.camera.value_or(OriginalMapCamera{});if(!s.camera){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(side)/2;}
     const auto view=candidate.renderSavedBuildings(camera);if(!view.image.valid()||view.bases.decodeFailures||view.overlayDecodeFailures||view.overlayInvalid||view.groundUnresolved){error="world_restore_pixels";return false;}
-    if(!verifyOriginalWorldBinding(root_,s.source,error))return false;
+    if(p->openingBinding){if(!verifyOriginalCampaignOpening(root_,*p->openingBinding,error))return false;}
+    else if(!verifyOriginalWorldBinding(root_,s.source,error))return false;
     candidate.playback_=std::move(p);candidate.lastPlaybackCamera_=s.camera;
     if(publicationProbe_)publicationProbe_("world_before_publish");swapPrepared(candidate);error_.clear();error.clear();return true;
 }
@@ -579,6 +628,72 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
     playback->process=process;playback->save=save;playback->figures=figures;playback->buildings=save.buildings;
     playback->campaign=originalSavedCampaignIdentity(payload,save.sizeOffset);
     playback->seed=*savedBuildings_;playback->combined=std::move(*combined);
+    return finishPlaybackPreparation(std::move(playback));
+}
+bool AppMapSurface::prepareCampaignOpening(const OriginalMapSource& source,unsigned difficulty,uint32_t missionClock,
+    const OriginalCombinedProcessInputs& process,const AppCitySessionState& session,const OriginalWorldPolicy& policy){
+    try{
+        if(source.kind!=OriginalMapSourceKind::PakCity||source.mission!=0){error_="campaign_first_mission_required";return false;}
+        std::vector<uint8_t> bytes;
+        auto binding=bindOriginalCampaignOpening(root_,source.relativePath,0,difficulty,missionClock,session,bytes,error_);
+        if(!binding)return false;
+        const auto mission=originalCampaignMission(bytes,0);
+        if(!mission||mission->mapPart!=source.partIndex){error_="campaign_mission_binding";return false;}
+        AppMapSurface candidate(root_,spriteCache_);
+        if(!candidate.loadGeneralArchive()||!candidate.loadGroundArchives()){error_=candidate.error_;return false;}
+        auto p=std::make_unique<Playback>();
+        if(!detail::readFile(root_.resolve("Model/EmperorFigureModels.txt"),100000,bytes)){error_="campaign_figure_model";return false;}
+        p->figureModelText.assign(bytes.begin(),bytes.end());
+        if(!detail::readFile(root_.resolve("Model/EmperorBuildingModels.txt"),1048576,bytes)){error_="campaign_building_model";return false;}
+        p->buildingModelText.assign(bytes.begin(),bytes.end());
+        if(!detail::readFile(root_.resolve("EmperorText.eng"),8u*1024u*1024u,bytes)){error_="campaign_speech_groups";return false;}
+        auto start=originalCampaignColdStart(*mission,0,difficulty,missionClock,process,session,p->figureModelText,p->buildingModelText,
+            candidate.archives_.at(2).index,candidate.archives_.at(3).index,originalBuildingSpeechCounts(bytes),error_);
+        if(!start)return false;
+        if(!start->services.buildingContext){error_="campaign_city_services";return false;}
+        std::optional<size_t> canalParts;
+        auto definitions=loadMonumentDefinitions(root_,canalParts);
+        start->services.buildingContext->monumentDefinitions=definitions;
+        const auto& fresh=start->fresh;
+        if(!candidate.selectSavedBuildings(fresh.terrain,fresh.buildings,&fresh.ground,0,&start->profile)){
+            error_=candidate.error_;return false;
+        }
+        auto city=originalCampaignColdCombined(*start,*mission,difficulty,*candidate.savedBuildings_,error_);
+        if(!city)return false;
+        if(!city->buildingContext||city->figures.buildingEmployment.empty()||!city->scenarioMessages){error_="campaign_city_services";return false;}
+        const auto notifications=AppCityNotifications::fromSaved(*city->scenarioMessages);
+        if(!notifications){error_="campaign_notifications";return false;}
+        bindSavedMonuments(root_,*city,fresh.buildings,std::move(definitions),canalParts);
+        bindSentimentTaxTable(root_,*city);
+        p->resourceRoot=root_.resolve("");p->notifications=*notifications;
+        p->employment=city->figures.buildingEmployment;
+        if(!candidate.bindCampaignFigureArchives(*p)){error_=candidate.error_;return false;}
+        p->loadHypotheses=true;
+        p->campaign=OriginalCampaignIdentity{source.relativePath,0};
+        p->save.snapshotRevision=binding->assets.legacyRevision;
+        p->openingBinding=std::move(binding);p->worldPolicy=policy;
+        p->process=city->process;p->session=session;
+        if(city->process.randomHistory)p->session.randomHistory=*city->process.randomHistory;
+        p->save.terrain=fresh.terrain;p->save.layers.ground=fresh.ground;
+        p->figures=std::move(start->profile);p->buildings=fresh.buildings;
+        p->seed=*candidate.savedBuildings_;p->initial=city->figures;p->combined=std::move(*city);
+        if(!candidate.finishPlaybackPreparation(std::move(p))){error_=candidate.error_;return false;}
+        const int middle=int(fresh.terrain.activeSide)/2;
+        if(!candidate.focusCityDrawOnCell(middle,middle)){error_="campaign_opening_view";return false;}
+        if(!verifyOriginalCampaignOpening(root_,*candidate.playback_->openingBinding,error_))return false;
+        if(publicationProbe_)publicationProbe_("load_prepared");
+        swapPrepared(candidate);error_.clear();return true;
+    }catch(const std::exception&){error_="campaign_opening_exception";return false;}
+}
+bool AppMapSurface::bindCampaignFigureArchives(Playback& p){
+    for(uint32_t slot:{14u,17u,38u,39u,40u}){
+        const auto archive=archives_.find(slot);
+        if(archive==archives_.end()){error_="campaign_figure_archive";return false;}
+        p.archives.emplace(slot,archive->second.index);p.refs.emplace(slot,&p.archives.at(slot));
+    }
+    return true;
+}
+bool AppMapSurface::finishPlaybackPreparation(std::unique_ptr<Playback> playback){
     playback->general=archives_.at(2).index;playback->terrainArchive=archives_.at(3).index;
     for(const auto& row:archives_){const auto& path=row.second.companion;auto indexPath=std::filesystem::path(path);indexPath.replace_extension(".sg3");
         for(const auto& name:{path,indexPath.string()}){std::error_code error;const auto bytes=std::filesystem::file_size(name,error);if(error){error_="kernel_resource_stamp_required";return false;}
@@ -586,9 +701,9 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
     for(const auto& p:playback->seed.placed)if(p.components.size()==1&&p.binding.physicalId<=playback->general.sprites.size()&&
         playback->general.sprites[p.binding.physicalId-1].animationSpriteCount&&
         originalBuildingAnimationEnabled(p.footprint,&playback->employment)==true)playback->buildingDraws.push_back(p.footprint.slot);
-    const unsigned origin=(228-save.terrain.activeSide)/2;
-    for(unsigned diagonal=0;diagonal<2*save.terrain.activeSide-1;++diagonal)
-        for(unsigned x=0;x<save.terrain.activeSide;++x)if(diagonal>=x&&diagonal-x<save.terrain.activeSide)
+    const unsigned side=playback->save.terrain.activeSide,origin=(228-side)/2;
+    for(unsigned diagonal=0;diagonal<2*side-1;++diagonal)
+        for(unsigned x=0;x<side;++x)if(diagonal>=x&&diagonal-x<side)
             playback->figureDrawCells.push_back((origin+diagonal-x)*228+origin+x);
     const auto identities=OriginalKernelIdentities::loaded(playback->initial.figures,error_);if(!identities)return false;playback->identities=*identities;
     playback_=std::move(playback);
@@ -1182,6 +1297,8 @@ AppCampaignChoice AppMapSurface::pendingCampaignChoice() const {
         !playback_->chainCombined.goalCompletionObserved) return AppCampaignChoice::None;
     return playback_->victoryProceeded ? AppCampaignChoice::EnterCity : AppCampaignChoice::Proceed;
 }
+const OriginalSaveResult* AppMapSurface::playbackSource()const{return playback_?&playback_->save:nullptr;}
+const OriginalBuildingProfile* AppMapSurface::playbackBuildings()const{return playback_?&playback_->buildings:nullptr;}
 std::optional<AppCampaignCityView> AppMapSurface::campaignCityView() const {
     if (!playback_ || !playback_->campaign) return std::nullopt;
     const auto& campaign = *playback_->campaign;
@@ -1242,7 +1359,7 @@ bool AppMapSurface::startNextCampaignCity(uint32_t missionClock,bool allowHypoth
         p->notifications=*notices;p->identities=*identities;p->marketBases.clear();p->worldSource.reset();
         p->openingBinding=std::move(binding);
         if(p->openingBinding)p->save.snapshotRevision=p->openingBinding->assets.legacyRevision;
-        p->campaign->currentMission=next;p->victoryProceeded=false;p->chained=true;++p->worldRevision;
+        p->campaign->currentMission=next;p->victoryProceeded=false;p->playerConstruction=false;p->v1Eligible=false;p->chained=true;++p->worldRevision;
         if(p->openingBinding&&!verifyOriginalCampaignOpening(root_,*p->openingBinding,error_))return false;
         candidate.playback_=std::move(p);if(publicationProbe_)publicationProbe_("campaign_before_publish");swapPrepared(candidate);error_.clear();return true;
     }catch(const std::exception&){return fail("campaign_transition_exception");}

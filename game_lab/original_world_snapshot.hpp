@@ -15,6 +15,19 @@ struct AppCitySessionState {
     std::array<int32_t,2> inspectorMaximum{};
     std::array<uint8_t,36> storageSearch{},industrySearch{};
 };
+struct OriginalCampaignEntryServices {
+    uint8_t waterMode=0;
+    uint32_t allocationSerial=0;
+    std::vector<uint32_t> serviceGrid;
+};
+struct OriginalCampaignOpeningBinding {
+    OriginalWorldSourceBinding assets;
+    unsigned mission=0,difficulty=2;
+    uint32_t missionClock=0;
+    AppCitySessionState initialSession;
+    std::optional<OriginalCampaignEntryServices> transition;
+};
+
 struct OriginalWorldPreferences {int32_t speed=80,personalSpeed=80;bool soundEffects=true;std::optional<uint8_t> annualDemandResponseMode;};
 struct OriginalWorldPolicy {uint32_t schema=1;bool experimental=false;std::string provider="app-documented-inputs-1";OriginalCombinedProcessInputs initial;std::array<uint8_t,39> origins{};OriginalWorldPreferences preferences;};
 struct OriginalWorldControllerStatus {uint64_t refusedUpdate=0;size_t decodeFailures=0;std::string refusal,error,premise;};
@@ -34,22 +47,35 @@ struct OriginalWorldSnapshot {
     OriginalWorldNotifications notifications;
     std::optional<OriginalMapCamera> camera;
 };
-// Version 2 adds the App continuation to the same world (section 15). Source
-// kind 1 is the bound SAV19 file; any other kind, such as a campaign PAK
-// opening, is refused by name until its own binding is recorded.
+// Player placement and terrain edits also change the scene replayed at the next
+// tick. The source provides the other, immutable building profile members.
+struct OriginalPlayerBuiltScene {
+    OriginalBuildingScene seed;
+    std::vector<OriginalBuildingFootprint> footprints;
+    std::map<uint16_t,size_t> liveTypeCounts;
+    std::array<uint16_t,4000> slotTypes{};
+    size_t liveSizedRecords=0;
+};
 struct OriginalAppWorld {
     OriginalWorldSnapshot world;
     uint32_t sourceKind=1;
     bool loadHypotheses=false; // the played process carries the normal-play load hypotheses
     std::optional<OriginalCampaignIdentity> campaign;
     bool victoryProceeded=false;
+    std::optional<OriginalCampaignOpeningBinding> opening;
+    std::optional<OriginalPlayerBuiltScene> construction;
+    size_t pendingFireNotices=0;
 };
-inline std::string originalWorldSnapshotIssue(const OriginalWorldSnapshot& s){
-    if(s.source.schema!=1||s.source.contract!="original-world-1"||!s.source.legacyRevision||!originalWorldRelative(s.source.source.relative))return "world_snapshot_source";
+inline std::string originalWorldSnapshotIssue(const OriginalWorldSnapshot& s,bool campaignPackage=false,bool ordinaryLoad=false){
+    if(s.source.schema!=(campaignPackage?2u:1u)||s.source.contract!=(campaignPackage?"campaign-opening-1":"original-world-1")||!s.source.legacyRevision||!originalWorldRelative(s.source.source.relative))return "world_snapshot_source";
     if(s.policy.schema!=1||s.policy.provider!="app-documented-inputs-1"||std::any_of(s.policy.origins.begin(),s.policy.origins.end(),[](uint8_t o){return o>3;}))return "world_snapshot_policy";
     const auto speed=[](int32_t v){return v>=1&&v<=100;};if(!speed(s.policy.preferences.speed)||!speed(s.policy.preferences.personalSpeed))return "world_snapshot_preferences";
     if(!s.policy.experimental){const auto closed=[](const OriginalCombinedProcessInputs& p){return !p.eventGate17&&!p.eventGate16&&!p.eventSlots&&!p.managerGate8;};
-        if(!closed(s.policy.initial)||!closed(s.city.process)||std::find(s.policy.origins.begin(),s.policy.origins.end(),uint8_t(3))!=s.policy.origins.end())return "world_snapshot_policy_promotion";}
+        const auto zero=[](const auto& v){return !v||*v==std::decay_t<decltype(*v)>{};};
+        const auto& played=s.city.process;
+        const bool closedPlay=ordinaryLoad?
+            zero(played.eventGate17)&&zero(played.eventGate16)&&zero(played.eventSlots)&&zero(played.managerGate8):closed(played);
+        if(!closed(s.policy.initial)||!closedPlay||std::find(s.policy.origins.begin(),s.policy.origins.end(),uint8_t(3))!=s.policy.origins.end())return "world_snapshot_policy_promotion";}
     if(!s.commitRevision||s.terrain.map.flags.size()!=51984||!s.terrain.map.activeSide||s.terrain.map.activeSide>228)return "world_snapshot_dimensions";
     const auto rng=[](const OriginalFigureRandomHistory& h){return h.cursor<100;};
     if(!rng(s.continuation.session.randomHistory)||(s.city.process.randomHistory&&!rng(*s.city.process.randomHistory))||(s.city.figures.services&&s.city.figures.services->randomHistory&&!rng(*s.city.figures.services->randomHistory)))return "world_snapshot_rng_cursor";
