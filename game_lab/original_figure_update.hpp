@@ -5955,7 +5955,11 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             const bool academyReturn=f.type==19&&f.action==12&&type==38&&f.subtype==10&&
                 destination!=context.buildings->end()&&(destination->second.type==125||destination->second.type==219);
             const bool returnedExport=academyReturn||(delivered&&((type==40&&f.subtype==15)||(type==38&&f.subtype==10)));
-            if(f.type==22?type!=54:(!farm&&!returnedExport&&!monumentReturn&&type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f))return false;
+            // 4C8D4C clears the logging shed's matching primary for a
+            // struck timber cart; warehouse +DC/+D8 have no reservation.
+            const bool deadTimber=f.type==19&&f.action==4&&type==38&&f.subtype==10&&
+                destination!=context.buildings->end()&&destination->second.type==54;
+            if(f.type==22?type!=54:(!farm&&!returnedExport&&!monumentReturn&&!deadTimber&&type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f))return false;
             if(f.type==19&&!farm&&!monumentReturn&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
             else if((f.type==22||farm||monumentReturn)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;

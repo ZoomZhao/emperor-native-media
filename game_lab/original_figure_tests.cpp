@@ -3714,6 +3714,10 @@ void combinedAuthored(){
             need(originalFigureRemoveArrivedWorker(timberCart,timberReturned)&&!timberCart.alive&&
                  timberReturned.buildings->at(8).primaryFigure==0&&timberReturned.buildings->at(8).delegatedCount==1,
                  "returned timber cart releases its primary link while the logging worker stays dispatched");
+            {auto struck=returned;auto& shed=struck.buildings->at(8);shed.type=38;shed.primaryFigure=7;shed.delegatedCount=1;
+                auto cart=empty;cart.action=4;cart.subtype=10;cart.amount=100;struck.figures[7]=cart;
+                need(originalFigureRemoveArrivedWorker(cart,struck)&&!cart.alive&&shed.primaryFigure==0&&*shed.delegatedCount==1,
+                     "struck timber cart releases its shed without changing the dispatched worker count");}
             auto academyReturned=returned;
             academyReturned.buildings->at(10).type=219;
             academyReturned.buildings->at(10).incomingFigures=2;
