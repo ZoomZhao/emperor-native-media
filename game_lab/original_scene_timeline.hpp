@@ -1050,15 +1050,18 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
         const auto selected=originalWarehouseGetSource(*c.buildingLinks,*c.goods,*c.movement,*c.cropBase,s.building.slot,false);
         if(!selected)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         const auto resource=selected->first;if(!resource)return OriginalBuildingUpdateBlocker::None;
+        const auto alternate=originalWarehouseGetSource(*c.buildingLinks,*c.goods,*c.movement,*c.cropBase,s.building.slot,false,1);
+        if(!alternate)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         int stock=0;for(const auto& bay:*b.storage)if(bay.resource==resource)stock+=int(bay.amount);
         const int limit=c.goods->policies[*b.storagePolicy].limit[resource];
-        const unsigned wanted=stock*100/limit<50?2:1;
+        const unsigned wanted=(alternate->first!=resource||stock*100/limit<50)?2:1;
         for(unsigned n=0;n<wanted;++n){const unsigned off=0x6c-4;
             const int16_t present=n?detail::i16(s.inputs.hookIndustry->data()+off):s.inputs.primaryFigure;
             if(present)continue;
             const auto id=originalBuildingAllocateService(c,21,s.inputs.faction,s.inputs.roadX,s.inputs.roadY,4);
             if(!id)return OriginalBuildingUpdateBlocker::MissingContext;if(!*id)continue;
-            auto& cart=c.figures->at(*id);cart.owner=int16_t(s.building.slot);cart.action=resource==25?14:6;cart.resource=uint8_t(resource);
+            const unsigned requested=n?alternate->first:resource;
+            auto& cart=c.figures->at(*id);cart.owner=int16_t(s.building.slot);cart.action=requested==25?14:6;cart.resource=uint8_t(requested);
             if(!n){s.inputs.primaryFigure=int16_t(*id);b.primaryFigure=int16_t(*id);}
             else {s.inputs.hookIndustry->at(off)=uint8_t(*id);s.inputs.hookIndustry->at(off+1)=uint8_t(*id>>8);b.secondaryFigures[1]=int16_t(*id);}}
         return OriginalBuildingUpdateBlocker::None;

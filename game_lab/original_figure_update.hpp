@@ -1719,24 +1719,19 @@ inline void originalFigurePublishUnchanged(OriginalFigureFirstUpdate& out,const 
 inline bool originalFigureBulkGoods(const OriginalFigure& f){const unsigned r=f.subtype?f.subtype:f.resource;return r==10||r==18||r==20;}
 inline bool originalFigureSpecialGoods(const OriginalFigure& f){const unsigned r=f.subtype?f.subtype:f.resource;
     return originalFigureBulkGoods(f)||r==11||r==14||r==15||r==16||r==17||r==21||r==23||r==25||r==26||r==27;}
-// Both station calls pass flag 1 to 5D3730: 5D39B1 chooses the first
-// candidate rather than running 5B04A0. HYPOTHESIS(station-export-registry):
-// each live warehouse has one goods record, whose index is its storage policy;
-// legacy orphan records need separate cleanup. Route finding happens later.
-// 5D4B10 / 5D3730: bounded single-resource warehouse get. The first
-// query asks only for existence; the later cart query uses 5B04A0's road BFS.
-inline std::optional<std::pair<unsigned,size_t>> originalWarehouseGetSource(
+// 5D4B10 first probes each requested resource, then the cart asks 5D3730
+// for a road flood and falls back to the first registry entry if none is found.
+// HYPOTHESIS(warehouse-get-registry): each live storage building has one live
+// goods record at storagePolicy; orphan or duplicate records need a registry scan.
+inline std::optional<size_t> originalWarehouseGetForResource(
     const std::map<size_t,OriginalFigureBuildingLink>& buildings,const OriginalFigureGoodsServices& goods,
-    const OriginalFigurePassability& movement,size_t cropBase,size_t home,bool nearest){
+    const OriginalFigurePassability& movement,size_t cropBase,size_t home,unsigned resource,bool nearest){
     const auto h=buildings.find(home);if(h==buildings.end()||h->second.type!=54||!h->second.storage||
        !h->second.storagePolicy||*h->second.storagePolicy>=goods.policies.size()||movement.cells.size()!=51984)return std::nullopt;
-    const auto& policy=goods.policies[*h->second.storagePolicy];unsigned resource=0;
-    for(unsigned r=1;r<29;++r)if(policy.accept[r]==2){if((r!=19&&r!=25)||resource)return std::nullopt;resource=r;}
-    if(!resource)return std::pair<unsigned,size_t>{0,0};
+    const auto& policy=goods.policies[*h->second.storagePolicy];
     int stock=0;for(const auto& bay:*h->second.storage)if(bay.resource==resource)stock+=int(bay.amount);
-    const int limit=policy.limit[resource];if(limit<=0||stock>=limit)return std::pair<unsigned,size_t>{0,0};
-    if(std::none_of(h->second.storage->begin(),h->second.storage->end(),[&](const auto& bay){return bay.amount<bay.capacity&&(bay.resource==resource||(!bay.resource&&!bay.amount));}))
-        return std::pair<unsigned,size_t>{0,0};
+    const int limit=policy.limit[resource];if(limit<=0||stock>=limit)return size_t(0);
+    if(std::none_of(h->second.storage->begin(),h->second.storage->end(),[&](const auto& bay){return bay.amount<bay.capacity&&(bay.resource==resource||(!bay.resource&&!bay.amount));}))return size_t(0);
     std::vector<std::pair<size_t,size_t>> choices;
     for(const auto& e:buildings){const auto& b=e.second;if(e.first==home||(b.type!=54&&b.type!=58)||b.alive!=1)continue;
         if(!b.storage||!b.storagePolicy||*b.storagePolicy>=goods.policies.size())return std::nullopt;
@@ -1745,16 +1740,34 @@ inline std::optional<std::pair<unsigned,size_t>> originalWarehouseGetSource(
         if(std::none_of(b.storage->begin(),b.storage->end(),[&](const auto& bay){return bay.resource==resource&&bay.amount;}))continue;
         const int64_t cell=int64_t(cropBase)+b.roadX+228LL*b.roadY;if(cell<0||cell>=51984)return std::nullopt;
         choices.emplace_back(*b.storagePolicy,e.first);}
-    if(choices.empty())return std::pair<unsigned,size_t>{0,0};
-    std::sort(choices.begin(),choices.end());if(!nearest)return std::pair<unsigned,size_t>{resource,choices.front().second};
+    if(choices.empty())return size_t(0);std::sort(choices.begin(),choices.end());if(!nearest)return choices.front().second;
     const int64_t start=int64_t(cropBase)+h->second.roadX+228LL*h->second.roadY;if(start<0||start>=51984)return std::nullopt;
     std::vector<uint8_t> seen(51984);std::vector<size_t> queue{size_t(start)};seen[size_t(start)]=1;
     for(size_t n=0;n<queue.size();++n){for(const auto& choice:choices){const auto& b=buildings.at(choice.second);
-            if(queue[n]==size_t(int64_t(cropBase)+b.roadX+228LL*b.roadY))return std::pair<unsigned,size_t>{resource,choice.second};}
+            if(queue[n]==size_t(int64_t(cropBase)+b.roadX+228LL*b.roadY))return choice.second;}
         for(int d:{-228,1,228,-1}){const int64_t next=int64_t(queue[n])+d;if(next>=0&&next<51984&&!seen[size_t(next)]&&(movement.cells[size_t(next)]&0xb0c)){
             seen[size_t(next)]=1;queue.push_back(size_t(next));}}}
-    return std::pair<unsigned,size_t>{0,0};
+    return choices.front().second; // 4CDBA7 retries with 5D3730's flag-one query.
 }
+inline std::optional<std::pair<unsigned,size_t>> originalWarehouseGetSource(
+    const std::map<size_t,OriginalFigureBuildingLink>& buildings,const OriginalFigureGoodsServices& goods,
+    const OriginalFigurePassability& movement,size_t cropBase,size_t home,bool nearest,unsigned ordinal=0){
+    const auto h=buildings.find(home);if(h==buildings.end()||!h->second.storage||!h->second.storagePolicy||*h->second.storagePolicy>=goods.policies.size())return std::nullopt;
+    const auto& policy=goods.policies[*h->second.storagePolicy];std::vector<std::pair<int,unsigned>> requested;
+    for(unsigned r=1;r<29;++r)if(policy.accept[r]==2){if(r!=19&&r!=25)return std::nullopt;
+        const auto source=originalWarehouseGetForResource(buildings,goods,movement,cropBase,home,r,false);if(!source)return std::nullopt;
+        if(*source){int stock=0;for(const auto& bay:*h->second.storage)if(bay.resource==r)stock+=int(bay.amount);
+            requested.emplace_back(stock*100/policy.limit[r],r);}}
+    if(requested.empty())return std::pair<unsigned,size_t>{0,0};
+    std::stable_sort(requested.begin(),requested.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+    const unsigned r=requested[ordinal<requested.size()?ordinal:0].second;
+    const auto source=originalWarehouseGetForResource(buildings,goods,movement,cropBase,home,r,nearest);if(!source)return std::nullopt;
+    return std::pair<unsigned,size_t>{r,*source};
+}
+// Both station calls pass flag 1 to 5D3730: 5D39B1 chooses the first
+// candidate rather than running 5B04A0. HYPOTHESIS(station-export-registry):
+// each live warehouse has one goods record, whose index is its storage policy;
+// legacy orphan records need separate cleanup. Route finding happens later.
 inline std::optional<size_t> originalFigureStationImportSource(
     const std::map<size_t,OriginalFigureBuildingLink>& buildings,const OriginalFigureGoodsServices& goods,
     const OriginalFigurePassability& movement,const std::vector<uint8_t>& networks,size_t cropBase,
@@ -2262,7 +2275,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(!local.goods||!local.passability||!local.cropBase)return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>2){f.counter=0;
-            const auto selected=originalWarehouseGetSource(*local.buildings,*local.goods,*local.passability,*local.cropBase,size_t(f.owner),true);
+            const auto selected=originalWarehouseGetSource(*local.buildings,*local.goods,*local.passability,*local.cropBase,size_t(f.owner),true,local.buildings->at(size_t(f.owner)).secondaryFigures[1]==int(f.slot)?1:0);
             if(!selected)return out;
             if(!selected->first)f.alive=2;
             else {const auto& destination=local.buildings->at(selected->second);f.resource=uint8_t(selected->first);f.amount=0;

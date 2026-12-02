@@ -1225,7 +1225,8 @@ bool AppMapSurface::configureWarehousePolicy(uint16_t x,uint16_t y,unsigned reso
         if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
             candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
         auto& city=candidate->chainCombined;if(!city.buildingContext||!city.figures.buildings||!city.figures.goods)return false;
-        auto& c=*city.buildingContext;if(!c.cropBase||!c.activeSide||!c.terrainOwners||!c.goodsRecords||x>=*c.activeSide||y>=*c.activeSide)return false;
+        auto& c=*city.buildingContext;if(!c.cropBase||!c.activeSide||!c.terrainOwners||!c.goodsRecords||!c.warehouseResourceFlags||
+           resource>=c.warehouseResourceFlags->size()||!c.warehouseResourceFlags->at(resource)||x>=*c.activeSide||y>=*c.activeSide)return false;
         const size_t cell=size_t(*c.cropBase)+x+228u*y;if(cell>=c.terrainOwners->size())return false;
         const auto slot=c.terrainOwners->at(cell);auto found=city.figures.buildings->find(slot);
         if(found==city.figures.buildings->end()||found->second.type!=54||(found->second.alive!=1&&found->second.alive!=3)||!found->second.storagePolicy)return false;

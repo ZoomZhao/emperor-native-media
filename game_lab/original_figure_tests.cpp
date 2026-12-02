@@ -5940,8 +5940,13 @@ void authored(){
                     "a source also requesting the goods is excluded");
                 getGoods.policies[0].accept[25]=0;roads.cells[6+228*6]=0;
                 need(originalWarehouseGetSource(getLinks,getGoods,roads,0,7,false)==std::make_pair(25u,size_t(8))&&
-                    originalWarehouseGetSource(getLinks,getGoods,roads,0,7,true)==std::make_pair(0u,size_t(0)),
-                    "initial existence check does not promise a reachable source");roads.cells[6+228*6]=4;}
+                    originalWarehouseGetSource(getLinks,getGoods,roads,0,7,true)==std::make_pair(25u,size_t(8)),
+                    "failed road search retries the original flag-one source query");roads.cells[6+228*6]=4;
+                auto linen=getLinks.at(8);linen.storagePolicy=2;linen.storage->at(0)={19,100,400};
+                getLinks.emplace(9,linen);getGoods.policies.resize(3);getGoods.policies[1].accept[19]=2;getGoods.policies[1].limit[19]=400;
+                need(originalWarehouseGetSource(getLinks,getGoods,roads,0,7,false,0)==std::make_pair(19u,size_t(9))&&
+                    originalWarehouseGetSource(getLinks,getGoods,roads,0,7,false,1)==std::make_pair(25u,size_t(8)),
+                    "two equally empty get requests retain commodity order and distinct sources");}
             need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25)==8,
                 "station import finds a stocked warehouse on the same reachable road network");
             links.at(8).storage->at(0)={19,100,400};
