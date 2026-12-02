@@ -7779,6 +7779,13 @@ void authored(){
                     need(delivered.state&&delivered.state->action==9&&!delivered.state->amount&&
                         delivered.buildings->at(8).industryInput==400&&!delivered.buildings->at(8).incomingFigures,
                         "station load completes the lacquer workshop reservation and returns empty");
+                    cart.amount=400;outbound.figures[cart.slot]=cart;
+                    const auto partial=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
+                    need(partial.state&&partial.state->action==6&&partial.state->amount==300&&
+                        partial.state->watchCoverage==1&&partial.state->counter==0&&
+                        partial.buildings->at(8).industryInput==400&&!partial.buildings->at(8).incomingFigures,
+                        "a partially unloaded lacquer cart keeps its balance while waiting for a recipient");
+
                 }
             }
             const auto tradeReturn=originalFigureFirstUpdate(traded,refs,&context,0xc0);

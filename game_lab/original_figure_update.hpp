@@ -2536,13 +2536,28 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(f.counter>4){
             if(maker){
                 if(target.alive!=1||f.amount<=0||f.amount%100||target.industryInput<0||
-                   target.industryInput>400-f.amount||target.incomingFigures<=0)return out;
-                target.industryInput=originalFigureWord(target.industryInput+f.amount);--target.incomingFigures;
+                   target.industryInput>400||target.industryInput%100)return out;
+                // 5F2140 accepts only the free space. 4E34E0 releases one
+                // reservation before searching again with any remaining load.
+                const int accepted=std::min<int>(f.amount,400-target.industryInput);
+                target.industryInput=originalFigureWord(target.industryInput+accepted);
+                if(target.incomingFigures>0)--target.incomingFigures;
+                f.amount=originalFigureWord(f.amount-accepted);
             }else{
                 const auto accepted=originalFigureWarehouseDeliver(target,f.subtype,unsigned(uint16_t(f.amount)),*local.goods);
                 if(!accepted||*accepted!=unsigned(uint16_t(f.amount)))return out;
+                f.amount=0;
             }
-            f.action=9;f.counter=0;f.amount=0;f.destinationX=f.homeX;f.destinationY=f.homeY;}
+            f.counter=0;
+            if(f.amount==0){
+                f.action=9;f.destinationX=f.homeX;f.destinationY=f.homeY;
+            }else{
+                const auto selected=originalFigureGoodsSupplier(f,local);
+                if(!selected)return out;
+                if(*selected)f.action=7;
+                else {f.action=6;f.watchCoverage=1;}
+            }
+        }
     }else if(f.type==21&&f.action==12){
         out.status=OriginalFigureUpdateStatus::GoodsArrival;
         if(!local.buildings)return out;auto destination=local.buildings->find(size_t(f.delivery));
