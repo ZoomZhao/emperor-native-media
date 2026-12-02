@@ -4638,6 +4638,13 @@ void authored(){
         const auto emissaryImage=figureImage(originalFigureImageInputs(input),supplied);
         need(emissaryImage.status==OriginalFigureImageStatus::Selected&&emissaryImage.code==0x4c17&&emissaryImage.image==((38u<<14)+71),
             "serialized Emissary virtual updater overrides semantic type table");
+        {auto struck=input;struck.type=44;struck.action=4;struck.alive=2;struck.counter=3;struck.faction=0;
+         OriginalFigureUpdateContext ctx;ctx.figures[struck.slot]=struck;ctx.tradeBridge.emplace();ctx.tradeBridge->currentFaction=0;
+         const auto pass=originalFigureFirstUpdate(struck,supplied,&ctx);
+         const auto base=originalFigureImageGroup(0x4c18,supplied);
+         need(base&&pass.state&&pass.state->alive==2&&pass.state->counter==4&&
+              pass.state->image==base->first+std::min(4,int(base->second->animationSpriteCount)-1)&&!pass.diplomacyDeparture,
+              "struck envoy draws the linear death frame and creates no departure event");}
         input.type=30;input.runtimeClass=OriginalFigureClass::Figure;
         need(figureImage(originalFigureImageInputs(input),supplied).status==OriginalFigureImageStatus::OwnerState,"building virtual selector is refused without owner trace");
         input.type=11;group.imageIndex[3]=0;

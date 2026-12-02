@@ -5812,15 +5812,20 @@ inline OriginalFigureFirstUpdate originalDiplomatFirstUpdate(const OriginalFigur
     if(!originalFigureWriteWalkingImage(f,0x5004,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
-// 488E70: outgoing trade emissary's countdown and free walk to a road.
-// Road travel and event creation retain their strict boundary.
+// 488E70: outgoing emissary, from dispatch through departure or death.
 inline OriginalFigureFirstUpdate originalTradeEmissaryFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x488e70;
     if(!context||saved.type!=44||saved.runtimeClass!=OriginalFigureClass::Emissary||!context->figures.count(saved.slot)||
-       !context->tradeBridge||saved.faction!=context->tradeBridge->currentFaction||(saved.action!=6&&saved.action!=7&&saved.action!=8))return out;
+       !context->tradeBridge||saved.faction!=context->tradeBridge->currentFaction||(saved.action!=4&&saved.action!=6&&saved.action!=7&&saved.action!=8))return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
     f.movementMode=3;f.secondaryImage=0;f.frame=uint8_t((unsigned(f.frame)+1)%12);
+    if(f.action==4){ // 488ED1 updates the corpse timer; 48923B selects linear group 4C18.
+        originalFigureCorpseCountdown(f);
+        const auto draw=figureImage(originalFigureImageInputs(f),archives,terrainFlags,context->view);
+        if(draw.status!=OriginalFigureImageStatus::Selected){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        f.image=draw.image;originalFigurePublishWrites(out,f,*context,local);return out;
+    }
     if(f.action==6){f.counter=originalFigureWord(int(f.counter)-1);f.hidden=1;f.frame=0;
         if(f.counter<=0){OriginalFigureBuildingLink point;point.x=f.x;point.y=f.y;point.size=1;
             const auto road=originalFigureRankedRoadTarget(point,local,5);if(!road||!*road)return out;
@@ -5965,10 +5970,11 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
         if(f.counter<=0){
             if(f.target<0||size_t(f.target)==f.slot)return out;
             const auto victim=local.figures.find(size_t(f.target));
-            if(victim==local.figures.end()||victim->second.runtimeClass!=OriginalFigureClass::Figure||
-               (f.target!=0&&!victim->second.type))return out;
-            // Generic figure vtable +F4 is 4C7570: store alive=2. Cleanup
-            // remains in the normal ordered pool pass at the victim's slot.
+            if(victim==local.figures.end()||(f.target!=0&&!victim->second.type))return out;
+            const auto& target=victim->second;
+            // Both the base Figure and 7ACD68+F4 (Emissary) use 4C7570.
+            if(target.runtimeClass!=OriginalFigureClass::Figure&&
+               !(target.type==44&&target.runtimeClass==OriginalFigureClass::Emissary))return out;
             victim->second.alive=2;f.action=6;
         }
     }
@@ -6015,7 +6021,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==25 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || f.type==45 || f.type==80))));
+        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==25 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
