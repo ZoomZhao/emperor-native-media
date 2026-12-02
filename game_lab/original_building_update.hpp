@@ -4628,12 +4628,18 @@ inline bool originalBuildingImmigrant(OriginalBuildingUpdateContext& c,size_t ho
 }
 inline bool originalBuildingEmigrant(OriginalBuildingUpdateContext& c,size_t house,int count){
     if(!c.buildingInputs||!c.buildings||!c.populationTotal||!c.populationPeak||!c.labor)return false;auto& i=c.buildingInputs->at(house);
-    //4ADED0 reaches519060 only for emptied ordinary houses;that changes
-    //the record class/image and is refused until the caller supplies it.
-    if(count>=i.residents&&c.buildings->at(house).type<=10)return false;
+    auto& b=c.buildings->at(house);
     c.labor->lastPopulationDelta=originalBuildingSub32(0,count); //4ADED0->591900 stores signed arrival before5919A0.
-    i.residents=originalBuildingSignedWord(uint16_t(int(i.residents)-count));*c.populationTotal=std::max(0,originalBuildingSub32(*c.populationTotal,count));
-    *c.populationPeak=std::max(*c.populationPeak,*c.populationTotal);const auto& b=c.buildings->at(house);
+    *c.populationTotal=std::max(0,originalBuildingSub32(*c.populationTotal,count));
+    *c.populationPeak=std::max(*c.populationPeak,*c.populationTotal);
+    i.residents=int16_t(std::max(0,int(i.residents)-count));
+    // 4ADF10 -> 516EB0 admits types 2..10. 519060 redraws the same
+    // footprint as a vacant shelter before allocating the departing family.
+    if(!i.residents&&b.type>=2&&b.type<=10){
+        b.type=3;i.model=0;
+        if(b.imageInputs)b.imageInputs->word20=0;
+        c.buildingRedraws.insert(house);
+    }
     const auto slot=originalBuildingAllocateMigrant(c,12,int16_t(b.x),int16_t(b.y));if(!slot)return false;
     if(*slot){auto& f=c.figures->at(*slot);f.action=6;f.counter=0;f.employmentAmount=uint8_t(count);}return true;
 }
@@ -5056,7 +5062,11 @@ inline OriginalBuildingUpdateResult originalBuildingStateAfterUpdates(
                     s.inputs.distance=originalBuildingSignedWord(*s.roadDistance);s.inputs.roadX=*s.roadX;s.inputs.roadY=*s.roadY;
                     if(c.roadAccess->network){s.roadNetwork=c.roadAccess->network;s.inputs.network=*s.roadNetwork;}}}}
             else if(phase==22)blocker=originalBuildingHouseCapacityStep(s,c);
-            else if(phase==23)blocker=originalBuildingCityLaborStep(c);
+            else if(phase==23){
+                blocker=originalBuildingCityLaborStep(c);
+                if(blocker==OriginalBuildingUpdateBlocker::None&&c.buildings)
+                    s.building=c.buildings->at(s.building.slot);
+            }
             else if(phase==24)blocker=originalBuildingExcessResidents(c);
             else if(phase==25)blocker=originalBuildingEmploymentStep(c);
             else if(phase==27)blocker=originalBuildingIrrigationStep(c);

@@ -997,6 +997,16 @@ void authored(){
     auto leftHouse=originalBuildingStateAfterUpdates(migrantHouse,leaving,1);
     need(leftHouse.state&&leftHouse.state->inputs.residents==4&&leftHouse.context->populationTotal==194&&leftHouse.context->labor->lastPopulationDelta==-6&&leftHouse.context->labor->departures==6&&
         leftHouse.context->figures->at(19).type==12&&leftHouse.context->figures->at(19).employmentAmount==6,"emigration stores signed last arrival and population before allocating type12");
+    {
+        auto emptying=std::make_unique<OriginalBuildingUpdateContext>(leaving);
+        auto lastFamily=migrantHouse;lastFamily.building.type=5;lastFamily.inputs.residents=6;
+        emptying->buildings->at(7)=lastFamily.building;emptying->buildingInputs->at(7)=lastFamily.inputs;
+        const auto vacant=originalBuildingStateAfterUpdates(lastFamily,*emptying,1);
+        need(vacant.state&&vacant.state->building.type==3&&vacant.state->inputs.model==0&&
+             vacant.state->inputs.residents==0&&vacant.context->buildingLinks->at(7).type==3&&
+             vacant.context->buildingRedraws.count(7)&&vacant.context->figures->at(19).employmentAmount==6,
+             "last emigrating family redraws the ordinary house as a vacant shelter");
+    }
     auto heap_excess=std::make_unique<OriginalBuildingUpdateContext>(lc); auto& excess=*heap_excess;excess.phase=24;excess.buildingInputs->at(7).free=-3;excess.labor->excessDepartureTotal=7;excess.figureSpeechCounts->at(254)=4;excess.figureSpeechCounters->at(254)=6;
     auto excessHouse=migrantHouse;excessHouse.inputs=excess.buildingInputs->at(7);auto overflow=originalBuildingStateAfterUpdates(excessHouse,excess,1);
     need(overflow.state&&overflow.state->inputs.residents==7&&overflow.context->populationTotal==7&&overflow.context->labor->excessDepartureTotal==10&&
