@@ -4131,6 +4131,18 @@ void criminalUpdateTest(){
              moving.buildings&&moving.buildings->at(4).serviceCount==12&&moving.services&&
              moving.services->serviceGrid[cell]==(type==15?(7u<<15):0),
              "criminal roaming publishes home service and its original road coverage");
+        if(type==15){OriginalFigure victim;victim.slot=8;victim.type=11;victim.alive=1;victim.action=4;c.figures[8]=victim;
+            f.action=8;f.counter=2;f.target=8;c.figures[7]=f;
+            const auto waiting=originalFigureFirstUpdate(f,refs,&c);
+            need(waiting.state&&waiting.state->action==8&&waiting.state->counter==1&&waiting.linkedWrites.empty(),
+                 "mugging countdown leaves the victim alive until it expires");
+            c.figures[7]=*waiting.state;const auto finish=originalFigureFirstUpdate(*waiting.state,refs,&c);
+            need(finish.state&&finish.state->action==6&&finish.state->counter==0&&finish.linkedWrites.count(8)&&
+                 finish.linkedWrites.at(8).alive==2&&c.figures.at(8).alive==1,
+                 "mugging expiry marks the linked victim for normal pool cleanup atomically");
+            auto missing=c;missing.figures.erase(8);const auto deniedVictim=originalFigureFirstUpdate(*waiting.state,refs,&missing);
+            need(!deniedVictim.state&&missing.figures.at(7).counter==1,"missing mugging victim refuses without consuming the timer");
+        }
         f.action=2;c.figures[7]=f;const auto refused=originalFigureFirstUpdate(f,refs,&c);
         need(!refused.state&&refused.status==OriginalFigureUpdateStatus::CriminalService,
              "criminal return stays refused until its actual effects are bound");

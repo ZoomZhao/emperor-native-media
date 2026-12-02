@@ -5489,13 +5489,24 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
     f.movementMode=1;f.secondaryImage=0;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
     if(f.action==6)f.action=1;
+    else if(f.type==15&&f.action==8){ // 4D0492: finish the victim only after the signed countdown expires.
+        f.counter=originalFigureWord(int(f.counter)-1);
+        if(f.counter<=0){
+            if(f.target<=0||size_t(f.target)==f.slot)return out;
+            const auto victim=local.figures.find(size_t(f.target));
+            if(victim==local.figures.end()||victim->second.runtimeClass!=OriginalFigureClass::Figure||!victim->second.type)return out;
+            // Generic figure vtable +F4 is 4C7570: store alive=2. Cleanup
+            // remains in the normal ordered pool pass at the victim's slot.
+            victim->second.alive=2;f.action=6;
+        }
+    }
     else if(f.action==1){
         if(f.roamSteps>=f.roamLimit||(int(f.roamSteps)>=int(f.roamLimit)*4/5&&f.x==f.roamOriginX&&f.y==f.roamOriginY))return out;
         f.hidden=0;const auto moved=originalFigureRoamCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
         f.roamSteps=originalFigureWord(int(f.roamSteps)+1);if(f.roamSteps>=f.roamLimit)return out;
     }else return out;
-    const uint32_t code=f.type==14?0x4c05:0x4c28;
+    const uint32_t code=f.type==14?0x4c05:f.action==8?0x4c29:0x4c28;
     if(!originalFigureWriteWalkingImage(f,code,archives,context->view,true,false,true)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
