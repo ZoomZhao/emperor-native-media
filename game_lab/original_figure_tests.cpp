@@ -5466,6 +5466,16 @@ void authored(){
             copied.state->priorCell==10000&&copied.state->frame==9&&copied.linkedWrites.at(1).next==0&&copied.linkedWrites.at(3).next==2&&
             context.figures.at(1).next==2&&context.cellHeads[10000]==1,
             "direct trader crew copies leader cell at progress10 and publishes both list edits with prior coordinates atomically");
+        {auto struck=crew;struck.action=4;context.figures[2]=struck;
+            const auto continued=originalFigureFirstUpdate(struck,crewRefs,&context,0xc0);
+            need(continued.state&&continued.state->action==4&&continued.state->alive==1&&
+                 continued.state->cell==copied.state->cell&&continued.state->image==copied.state->image,
+                 "struck trader crew still follows and animates while its leader is alive");
+            struck.alive=2;context.figures[2]=struck;
+            const auto removed=originalFigureFirstUpdate(struck,crewRefs,&context,0xc0);
+            need(removed.state&&removed.state->alive==2&&removed.state->cell==copied.state->cell,
+                 "crew marked for removal finishes the follow update before ordered cleanup");
+            context.figures[2]=crew;}
         context.terrain[10001]=4;const auto crewBridge=originalFigureFirstUpdate(crew,crewRefs,&context,0xc0);
         need(!crewBridge.state&&crewBridge.status==OriginalFigureUpdateStatus::MovementHeight&&crewBridge.linkedWrites.empty()&&
             context.figures.at(1).next==2,"unsupported crew bridge height withholds tentative cell and predecessor writes");
@@ -5483,6 +5493,11 @@ void authored(){
         const auto waited=originalFigureFirstUpdate(waiting,crewRefs,&context,0xc0);
         need(waited.state&&waited.state->counter==11&&waited.state->hidden==1&&waited.state->frame==0,
              "new land trader waits hidden before selecting a station");
+        context.figures[2].action=4;
+        const auto lostCrew=originalFigureFirstUpdate(waiting,crewRefs,&context,0xc0);
+        need(lostCrew.state&&lostCrew.state->alive==2&&lostCrew.state->counter==11&&lostCrew.state->hidden==1,
+             "trader still dispatches its current action when its follower was struck");
+        context.figures[2]=crew;
         waiting.counter=20;context.figures[3]=waiting;
         need(!originalFigureFirstUpdate(waiting,crewRefs,&context,0xc0).state,"station selection remains refused after the waiting interval");
         context.traderStationGoodsHypothesis=true;context.buildings.emplace();auto& station=(*context.buildings)[7];
