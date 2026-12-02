@@ -201,6 +201,7 @@ public:
     bool placePalace(uint16_t x,uint16_t y);
     bool placeEliteHouse(uint16_t x,uint16_t y);
     bool placeRoad(uint16_t x,uint16_t y);
+    bool placeGarden(uint16_t x,uint16_t y);
     bool clearTrees(uint16_t x,uint16_t y);
     bool cityPlaybackPrepared() const { return playback_!=nullptr; }
     unsigned cityPlaybackUpdates() const;

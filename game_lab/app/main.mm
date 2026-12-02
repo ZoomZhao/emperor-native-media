@@ -171,6 +171,7 @@ struct CityConstructionItem {
 };
 static constexpr CityConstructionItem cityConstructionItems[] = {
     {22,"道路",1,&game_lab::AppCityPlayback::placeRoad,false},
+    {115,"花园",1,&game_lab::AppCityPlayback::placeGarden,false},
     {2,"普通住宅",2,&game_lab::AppCityPlayback::placeHouse,false},
     {11,"高级住宅",4,&game_lab::AppCityPlayback::placeEliteHouse,false},
     {82,"大宫殿",16,&game_lab::AppCityPlayback::placePalace,false},

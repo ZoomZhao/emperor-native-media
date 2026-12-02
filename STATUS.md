@@ -15,6 +15,8 @@ Full-source playback passes **30/30 recorded checkpoints**. Default runs have pa
 
 **House watch risk.** DATA1024 5F02C0 tests occupied ordinary houses against thresholds 70, 80, 85 and 90. It draws from the highest eligible row first. `house-watch-registry-order` uses slot order for the original house pointer list. Compare the sequence after a demolition and a slot reuse.
 
+**Garden placement.** `single-garden-redraw-domain` admits an isolated flat plain cell; compare the 416BB0 object gate and composite garden redraw with the original.
+
 **Well placement.** `player-well-dry-site` reuses the common 2×2 dry placement transaction; verify whether the original imposes an additional underground-water condition and compare a fresh placement.
 
 **Watchtower placement.** The ordinary menu now offers type 127 (32 cash, 2×2, 6 workers). `cWatchtower` shares the well data block; row 0x824180 selects image 0x488/0x489 (`China_Safety.bmp`). DATA1024 maps 127 to guard figure 29, whose watch branch subtracts 50 from each visited ordinary house's `watchRisk` and clamps at the model floor. Verify the natural dispatch count and patrol interval against a player-built tower.

@@ -373,6 +373,33 @@ inline bool originalPlayerBuildingCharge(OriginalBuildingUpdateContext& city,int
     *city.accounting=std::move(accounting);*city.treasury=treasury;
     return true;
 }
+// 4B36F0 stamps garden terrain; 540230 chooses the isolated cell art.
+// HYPOTHESIS(single-garden-redraw-domain): admit only flat, unowned plain
+// cells without nearby gardens; composite redraw and 416BB0 remain unbound.
+template<class SelectImage>
+inline bool originalPlayerPlaceGarden(OriginalBuildingUpdateContext& c,uint16_t x,uint16_t y,SelectImage&& selectImage){
+    if(!c.activeSide||!c.cropBase||!c.terrain||!c.terrainOwners||!c.resourceGrowth||!c.irrigation||
+       !c.movement||!c.buildingModels||!c.buildingModels->count(115)||c.buildingModels->at(115).empty()||
+       !c.treasury||!c.accounting||!c.accounting->buckets)return false;
+    auto& s=c.resourceGrowth->surface;auto& t=*c.terrain;
+    if(t.size()!=51984||c.terrainOwners->size()!=51984||c.resourceGrowth->owners.size()!=51984||
+       s.terrain.size()!=51984||s.image.size()!=51984||s.subTile.size()!=51984||s.draw.size()!=51984||
+       s.gBEBF3A.size()!=51984||c.irrigation->image.size()!=51984||c.irrigation->subTile.size()!=51984||
+       c.irrigation->owners.size()!=51984||c.movement->cells.size()!=51984)return false;
+    if(*c.activeSide>228||x<1||y<1||unsigned(x)+1>=*c.activeSide||unsigned(y)+1>=*c.activeSide)return false;
+    const size_t cell=size_t(*c.cropBase)+x+228u*y;
+    if(cell>=51984||t[cell]!=0x80||s.terrain[cell]!=0x80||c.terrainOwners->at(cell)||
+       c.resourceGrowth->owners[cell]||c.irrigation->owners[cell]||c.movement->cells[cell]!=0x10)return false;
+    for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
+        const auto n=size_t(int64_t(cell)+228*dy+dx);
+        if(n>=51984||s.gBEBF3A[n]!=s.gBEBF3A[cell]||(t[n]&0x20))return false;
+    }
+    const auto image=selectImage(uint8_t(2*(y&1)+(x&1)));
+    if(!image||!originalPlayerConstructionFunds(*c.treasury)||!originalPlayerBuildingCharge(c,c.buildingModels->at(115)[0]))return false;
+    t[cell]=s.terrain[cell]=0xa0;s.image[cell]=c.irrigation->image[cell]=*image;
+    s.subTile[cell]&=0xf0;c.irrigation->subTile[cell]=s.subTile[cell];s.draw[cell]|=0x40;
+    return true;
+}
 enum class OriginalPlayerTreeClearRefusal:uint8_t {
     None,MissingContext,OutsideMap,NotTree,RedrawExpands,WaterOrWall,Elevation,Normalisation,Ground,Funds
 };

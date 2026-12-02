@@ -2216,6 +2216,35 @@ bool AppMapSurface::publishBuiltScene(std::unique_ptr<Playback> candidate,Origin
     ++candidate->worldRevision;playback_.swap(candidate);terrain_=std::move(terrain);*savedBuildings_=std::move(scene);
     return true;
 }
+bool AppMapSurface::placeGarden(uint16_t x,uint16_t y){
+    try {
+        if(!playback_||!savedBuildings_||playback_->recordReplay||playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
+        auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
+        if(!candidate->chained){
+            candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
+            candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;
+            candidate->chained=true;
+        }
+        auto& city=candidate->chainCombined;
+        if(!city.buildingContext||!city.rebuiltMovementTerrain||city.rebuiltMovementTerrain->size()!=51984||
+           city.figures.terrain.size()!=51984||!scene.surface.valid()||!candidate->seed.surface.valid())return false;
+        auto& c=*city.buildingContext;
+        if(!originalPlayerPlaceGarden(c,x,y,[&](uint8_t variant)->std::optional<uint32_t>{
+            const auto& archive=candidate->general;
+            const size_t first=archive.imageIndex.at(0x401u&511u),id=first+variant;
+            if(!first||id<201||id>archive.sprites.size()||id-201>0x3fff)return std::nullopt;
+            return (2u<<14)|uint32_t(id-201);
+        }))return false;
+        const size_t cell=size_t(*c.cropBase)+x+228u*y;const auto& ground=c.resourceGrowth->surface;
+        city.figures.terrain[cell]=c.terrain->at(cell);city.rebuiltMovementTerrain->at(cell)=city.figures.terrain[cell];
+        city.figures.passability=c.movement;candidate->chainInitial=city.figures;
+        for(auto* shown:{&candidate->seed.surface,&scene.surface}){
+            shown->terrain[cell]=ground.terrain[cell];shown->image[cell]=ground.image[cell];
+            shown->subTile[cell]=ground.subTile[cell];shown->draw[cell]=ground.draw[cell];
+        }
+        return publishBuiltScene(std::move(candidate),std::move(scene));
+    }catch(const std::exception&){return false;}
+}
 bool AppMapSurface::placeRoad(uint16_t x,uint16_t y){
     try {
         if(!playback_||!savedBuildings_||playback_->recordReplay||

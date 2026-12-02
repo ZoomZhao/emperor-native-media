@@ -288,6 +288,19 @@ int main(){
             a.irrigation->subTile==b.irrigation->subTile&&a.movement->cells==b.movement->cells&&
             a.treasury==b.treasury&&a.accounting->buckets->expense10534==b.accounting->buckets->expense10534;
     };
+    {
+        auto c=roadCity();(*c.buildingModels)[115]={5};
+        const auto art=[](uint8_t variant)->std::optional<uint32_t>{return 0x8100u+variant;};
+        need(originalPlayerPlaceGarden(c,6,6,art),"isolated garden accepted");
+        need(c.terrain->at(roadTarget)==0xa0&&c.resourceGrowth->surface.image[roadTarget]==0x8100&&
+             c.irrigation->image[roadTarget]==0x8100&&c.resourceGrowth->surface.subTile[roadTarget]==0x30&&
+             c.movement->cells[roadTarget]==0x10&&*c.treasury==95&&c.accounting->buckets->expense10534==5,
+             "garden updates terrain and art and charges model price");
+        const auto before=c;
+        need(!originalPlayerPlaceGarden(c,7,6,art)&&roadSame(c,before),"adjacent garden refuses atomically");
+        auto debt=roadCity();(*debt.buildingModels)[115]={5};debt.treasury=-2000;const auto debtBefore=debt;
+        need(!originalPlayerPlaceGarden(debt,6,6,art)&&roadSame(debt,debtBefore),"garden debt floor refuses atomically");
+    }
     const auto roadArt=[](const OriginalTerrainState&,size_t cell)->OriginalPlayerRoadArt{
         return {cell==roadTarget?0xC100u:0xC101u,false};
     };
