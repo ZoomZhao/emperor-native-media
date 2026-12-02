@@ -1185,10 +1185,10 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             if(!context)return {OriginalFigureUpdateStatus::RouteBoundary,{}};
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
-            if(f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
+            if(f.type==14||f.type==15||f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
             else if(f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
-            if(f.owner&&f.type!=27&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
+            if(f.owner&&f.type!=14&&f.type!=15&&f.type!=27&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
                 // The supported stalls use 7B6C5C+28/+2C=429DF0/42A210.
                 // Individually cited ordinary owner vtables:+28=429DF0,
@@ -5592,10 +5592,26 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
         }
     }
     else if(f.action==1){
-        if(f.roamSteps>=f.roamLimit||(int(f.roamSteps)>=int(f.roamLimit)*4/5&&f.x==f.roamOriginX&&f.y==f.roamOriginY))return out;
-        f.hidden=0;const auto moved=originalFigureRoamCandidate(f,unsigned(speed->second),terrainFlags,local);
+        const bool returning=f.roamSteps>=f.roamLimit||
+            (int(f.roamSteps)>=int(f.roamLimit)*4/5&&f.x==f.roamOriginX&&f.y==f.roamOriginY);
+        f.hidden=0;
+        if(returning){ // 4E3B15: house +19C/416AF0 chooses the road-point origin when +1C is nonzero.
+            auto origin=owner->second;if(origin.serviceCount){origin.x=origin.roadX;origin.y=origin.roadY;}
+            const auto road=originalFigureRankedRoadTarget(origin,local);if(!road)return out;
+            if(*road){
+                f.action=2;f.destinationX=(**road).first;f.destinationY=(**road).second;f.roamSteps=0;
+                if(f.route>0){if(!local.services||f.route>=1000)return out;
+                    if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}
+            }else {f.alive=2;const auto moved=originalFigureRoamCandidate(f,unsigned(speed->second),terrainFlags,local);
+                if(!moved.state){out.status=moved.status;return out;}f=*moved.state;}
+        }else {const auto moved=originalFigureRoamCandidate(f,unsigned(speed->second),terrainFlags,local);
+            if(!moved.state){out.status=moved.status;return out;}f=*moved.state;}
+        f.roamSteps=originalFigureWord(int(f.roamSteps)+1);if(f.roamSteps>=f.roamLimit)f.alive=2;
+    }else if(f.action==2){ // 4E3BB8: reaching or failing the route retires the figure.
+        const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
-        f.roamSteps=originalFigureWord(int(f.roamSteps)+1);if(f.roamSteps>=f.roamLimit)return out;
+        if(f.direction==8||f.direction==9||f.direction==10)f.alive=2;else if(f.direction>7)return out;
+        f.roamSteps=originalFigureWord(int(f.roamSteps)+1);if(f.roamSteps>=f.roamLimit)f.alive=2;
     }else return out;
     const uint32_t code=f.type==14?0x4c05:f.action==8?0x4c29:0x4c28;
     if(!originalFigureWriteWalkingImage(f,code,archives,context->view,true,false,true)){
@@ -5727,7 +5743,7 @@ struct OriginalFigureOrderedPass {
 // releases the route, unlinks and clears target references, then+E8=4C72B0
 // resets represented fields. The inline17C state and priorProgress190 survive.
 inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=80&&f.type!=82)||f.alive!=2||
+    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=14&&f.type!=15&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=80&&f.type!=82)||f.alive!=2||
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant)&&!(f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary))||f.updateOwner||(f.linkedBuilding&&f.type!=76&&f.type!=44)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
     if(f.type==10){ // 4D6010 has already cleared the camp link and count.
@@ -5737,6 +5753,11 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(!returned||!context.buildings)return false;
         const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end() || owner->second.type!=233 || !owner->second.canalCampWorkers)return false;
+    }else if(f.type==14||f.type==15){ // 4C911D -> 4C8D4C, ordinary house +2E/+30 links.
+        if(!context.buildings||f.owner<=0)return false;const auto owner=context.buildings->find(size_t(f.owner));
+        if(owner==context.buildings->end()||owner->second.type<2||owner->second.type>17)return false;
+        if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
+        else if(owner->second.stallSupplier==int(f.slot))owner->second.stallSupplier=0;
     }else if(f.type==80||f.type==81||f.type==82){ // 4C8D4C generic specialist cleanup.
         // HYPOTHESIS(stone-mason-cleanup): owner primaryFigure +2E and the
         // delivery part's embedded +18 worker are the only retained links.

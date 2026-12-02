@@ -4143,9 +4143,9 @@ void criminalUpdateTest(){
             auto missing=c;missing.figures.erase(8);const auto deniedVictim=originalFigureFirstUpdate(*waiting.state,refs,&missing);
             need(!deniedVictim.state&&missing.figures.at(7).counter==1,"missing mugging victim refuses without consuming the timer");
         }
-        f.action=2;c.figures[7]=f;const auto refused=originalFigureFirstUpdate(f,refs,&c);
+        f.action=7;c.figures[7]=f;const auto refused=originalFigureFirstUpdate(f,refs,&c);
         need(!refused.state&&refused.status==OriginalFigureUpdateStatus::CriminalService,
-             "criminal return stays refused until its actual effects are bound");
+             "unbound criminal target travel remains an explicit refusal");
     }
     {const size_t base=((228-20)/2)*229,cell=base+3+3*228;c.terrain.assign(51984,0);
      c.services->randomHistory.emplace();c.services->randomHistory->cursor=0;c.services->randomHistory->previous7=0;
@@ -4159,7 +4159,42 @@ void criminalUpdateTest(){
           c.services->randomHistory->cursor==rng.randomHistory->cursor&&c.services->randomFirst==rng.randomFirst,
           "equal negative-category turns consume exactly one original random draw");}
 }
+void criminalHomeTest(){
+    SG3Archive archive;archive.version=214;archive.numImages=512;archive.sprites.resize(512);archive.imageIndex.fill(1);
+    archive.bitmaps.emplace_back();archive.bitmaps[0].filename="China_Figure.bmp";
+    archive.sprites[0].animationSpriteCount=4;archive.sprites[0].animationDirections=8;
+    const std::map<uint32_t,const SG3Archive*> refs{{38,&archive}};
+    for(unsigned type:{14u,15u}){OriginalFigureUpdateContext c;const uint32_t base=((228-20)/2)*229;
+        c.cropBase=base;c.activeSide=20;c.terrain.assign(51984,0x40);c.feature.assign(51984,0);
+        c.buildingOwners.assign(51984,0);c.movementMasks.assign(51984,4);c.roadNetworks.assign(51984,1);
+        c.cellHeads.assign(51984,0);c.services.emplace();c.services->directions.assign(500000,0);
+        c.services->serviceGrid.assign(51984,0);c.services->criminalCount=5;c.passability.emplace();
+        c.passability->cells.assign(51984,4);c.passability->fullMovementMasks=true;c.passability->spawn.cropBase=base;
+        c.buildings.emplace();auto& house=c.buildings->operator[](4);house.type=3;house.x=house.y=3;house.size=1;house.primaryFigure=7;
+        c.terrain[base+3+3*228]=0x88;c.buildingOwners[base+3+3*228]=4;
+        for(size_t n=0;n<=7;++n){c.figures[n].slot=n;}c.highestLiveSlot=7;
+        OriginalFigure f;f.slot=7;f.type=uint8_t(type);f.alive=1;f.owner=4;f.action=1;f.x=f.y=5;f.subX=f.subY=100;
+        f.cell=base+5+5*228;f.direction=2;f.roamState=1;f.roamSteps=3840;f.roamOriginX=5;f.roamOriginY=5;
+        c.models[type][15]=40;c.modelSpeeds[type]=8;c.figures[7]=f;c.cellHeads[f.cell]=7;
+        const auto start=originalFigureFirstUpdate(f,refs,&c,0x40);
+        need(start.state&&start.state->action==2&&start.state->destinationX==2&&start.state->destinationY==2&&
+             start.state->roamSteps==1&&start.state->alive==1,"expired criminal selects its homeward road without moving");
+        c.figures[7]=*start.state;if(start.services)c.services=start.services;if(start.buildings)c.buildings=start.buildings;
+        bool retired=false;for(int tick=0;tick<500&&!retired;++tick){const auto fnow=c.figures.at(7);
+            const auto update=originalFigureFirstUpdate(fnow,refs,&c,c.terrain.at(fnow.cell));
+            need(bool(update.state),"homeward criminal follows its actual route");c.figures[7]=*update.state;
+            if(update.services)c.services=update.services;if(update.buildings)c.buildings=update.buildings;
+            if(update.cellHeads)c.cellHeads=*update.cellHeads;for(const auto& entry:update.linkedWrites)c.figures[entry.first]=entry.second;
+            retired=update.state->alive==2;}
+        need(retired&&c.figures.at(7).action==2,"home arrival retires the criminal");
+        const auto arrivalCell=c.figures.at(7).cell;
+        need(originalFigureRemoveArrivedWorker(c.figures.at(7),c)&&c.figures.at(7).alive==0&&
+             c.buildings->at(4).primaryFigure==0&&c.cellHeads[arrivalCell]==0&&c.services->criminalCount==5,
+             "pool cleanup clears the matching house link and retains the separately recounted count");
+    }
+}
 void authored(){
+    criminalHomeTest();
     {auto city=std::make_unique<OriginalCombinedState>();city->process.partnerEventHypotheses=true;
      city->process.diplomacyShortRoutes.emplace().at(5)=3;city->scenarioMessages.emplace();
      city->buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& c=*city->buildingContext;
