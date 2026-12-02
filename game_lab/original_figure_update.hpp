@@ -5241,9 +5241,16 @@ inline std::optional<bool> originalTraderExportCandidates(const OriginalFigure& 
 }
 //5DEB80 counts candidates through station virtual+260 before advancing either
 //import cursor. A zero count returns without any cursor or stock writes.
+// 5D4A4B / 5DE919 -> 443980 -> 59A180: buying is blocked once
+// the current pre-purchase balance is at or below -2000. Earlier sales and
+// purchases in this ordered figure pass are included.
+inline bool originalTraderImportFunds(const OriginalFigureTradeBridge& t){
+    return int64_t(t.treasuryAtPassStart)+t.exportIncome-t.importExpense> -2000;
+}
 inline std::optional<bool> originalTraderImportCandidates(const OriginalFigure& f,const OriginalFigureUpdateContext& c){
     if(!c.tradeBridge||!c.goods||!c.buildings||!c.services||!c.services->traderLedgers||
        f.traderLedgerIndex>=100||f.faction>=22||f.delivery<=0)return std::nullopt;
+    if(!originalTraderImportFunds(*c.tradeBridge))return false;
     const auto station=c.buildings->find(size_t(f.delivery));if(station==c.buildings->end())return std::nullopt;
     const auto& b=station->second;if(b.type!=58||!b.storage||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return std::nullopt;
     const auto& p=c.tradeBridge->partners[f.faction];const auto& policy=c.goods->policies[*b.storagePolicy];
@@ -5269,7 +5276,7 @@ inline std::optional<bool> originalTraderImportCandidates(const OriginalFigure& 
 inline bool originalTraderStationPurchase(OriginalFigure& f,OriginalFigureUpdateContext& c){
     if(c.traderStationGoodsHypothesis!=true||!c.tradeBridge||!c.tradeBridge->noGodPriceEffects||!c.goods||!c.buildings||!c.services||
        !c.services->traderLedgers||f.traderLedgerIndex>=100||f.faction>=22||f.delivery<=0||f.amount<0||f.amount>=8)return false;
-    auto& trade=*c.tradeBridge;if(trade.currentFaction>=22)return false;auto& partner=trade.partners[f.faction];
+    auto& trade=*c.tradeBridge;if(trade.currentFaction>=22||!originalTraderImportFunds(trade))return false;auto& partner=trade.partners[f.faction];
     if(partner.kind==5||partner.kind==6||!partner.enabled||(partner.blocked&4)||
        (partner.kind==0&&partner.faction==trade.currentFaction)||partner.relationState!=0)return false;
     auto it=c.buildings->find(size_t(f.delivery));if(it==c.buildings->end())return false;auto& b=it->second;

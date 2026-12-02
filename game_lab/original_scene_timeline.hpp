@@ -322,6 +322,7 @@ inline void originalCombinedPrepareTrader(OriginalCombinedState& city){
        !city.buildingContext->statistics||!city.buildingContext->treasury||!city.buildingContext->accounting)return;
     const auto faction=city.buildingContext->statistics->currentFaction;if(faction<0||faction>=22)return;
     OriginalFigureTradeBridge bridge;bridge.currentFaction=unsigned(faction);bridge.noGodPriceEffects=true;
+    bridge.treasuryAtPassStart=*city.buildingContext->treasury;
     for(size_t n=0;n<22;++n){const auto& from=city.buildingContext->trade->partners[n];auto& to=bridge.partners[n];
         to.kind=from.kind;to.faction=from.faction;to.blocked=from.blocked;to.enabled=from.enabled;
         to.relationState=from.relations[size_t(faction)].previousState;to.buys=from.buys;to.sells=from.sells;to.quota=from.quota;

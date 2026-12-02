@@ -5578,6 +5578,12 @@ void authored(){
                 const auto withheld=originalFigureFirstUpdate(buyer,crewRefs,&strict,0xc0);
                 need(!withheld.state&&withheld.status==OriginalFigureUpdateStatus::TraderImportAfterExport&&strict.goods->trade5[14]==0,
                     "strict caller retains the positive import refusal without writing stock");
+                {auto debt=purchase;auto debtBuyer=buyer;debt.tradeBridge->treasuryAtPassStart=-2000;
+                 const auto blocked=originalTraderImportCandidates(debtBuyer,debt);
+                 need(blocked&&!*blocked&&!originalTraderStationPurchase(debtBuyer,debt)&&debt.goods->trade5[14]==0,"imports at debt floor leave stock untouched");
+                 debt.tradeBridge->treasuryAtPassStart=-1999;
+                 need(originalTraderStationPurchase(debtBuyer,debt)&&debt.tradeBridge->importExpense==60&&
+                      !originalTraderImportFunds(*debt.tradeBridge),"one purchase crosses the floor then stops further buying");}
                 const auto received=originalFigureFirstUpdate(buyer,crewRefs,&purchase,0xc0);
                 need(received.state&&received.state->action==8&&received.state->amount==1&&
                     received.buildings->at(7).storage->at(0).resource==14&&received.buildings->at(7).storage->at(0).amount==100&&
