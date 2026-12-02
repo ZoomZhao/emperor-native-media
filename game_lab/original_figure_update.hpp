@@ -1678,6 +1678,15 @@ inline bool originalFigureWriteWalkingImage(OriginalFigure& f,uint32_t code,
     if(image>>14!=group->first>>14||(image&0x3fff)>=archives.at(code>>9)->sprites.size())return false;
     f.image=uint32_t(image);return true;
 }
+// 5CFDF0(group, counter / 2, 0), shared by inspectors and stall suppliers.
+inline bool originalFigureWriteDeathImage(OriginalFigure& f,uint32_t code,const std::map<uint32_t,const SG3Archive*>& archives){
+    const auto group=originalFigureImageGroup(code,archives);
+    if(!group||!group->second->animationSpriteCount||!group->second->animationDirections)return false;
+    const unsigned frame=std::min(unsigned(f.counter/2)&255u,unsigned(group->second->animationSpriteCount)-1);
+    const uint64_t image=uint64_t(group->first)+uint64_t(frame)*group->second->animationDirections;
+    if((image>>14)!=(group->first>>14)||(image&0x3fff)>=archives.at(code>>9)->sprites.size())return false;
+    f.image=uint32_t(image);return true;
+}
 inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const OriginalFigure& f,
     const OriginalFigureUpdateContext& before,OriginalFigureUpdateContext& after){
     after.figures.at(f.slot)=f;
@@ -4405,10 +4414,16 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
        owner->second.alive!=1||owner->second.stallSupplier!=int(saved.slot))return out;
     const auto model=context->models.find(24);const auto speed=context->modelSpeeds.find(24);
     if(model==context->models.end()||model->second[15]==INT32_MIN||speed==context->modelSpeeds.end())return out;
-    if(saved.action!=6&&saved.action!=7)return out;
+    if(saved.action!=4&&saved.action!=6&&saved.action!=7)return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.movementMode=1;f.freeMovement=0;
     f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
     f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
+    const uint32_t walkingGroup=owner->second.type==66?0x4c24:owner->second.type==65?0x4c47:owner->second.type==69?0x4c2e:owner->second.type==68?0x4c45:0x4c19;
+    if(f.action==4){ // 4D190E and 4D19CE: the stall descriptor supplies the base image group.
+        originalFigureCorpseCountdown(f);
+        if(!originalFigureWriteDeathImage(f,walkingGroup+1,archives)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }
     if(f.action==6){const auto dest=local.buildings->find(size_t(f.delivery));
         if(dest==local.buildings->end()||dest->second.alive!=1)return out;}
     const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
@@ -4429,7 +4444,7 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
     if(saved.action==7&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
         if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
     else if(saved.action==7&&(f.direction==8||f.direction==10))f.alive=2;
-    if(!originalFigureWriteWalkingImage(f,owner->second.type==66?0x4c24:owner->second.type==65?0x4c47:owner->second.type==69?0x4c2e:owner->second.type==68?0x4c45:0x4c19,archives,context->view,false,false)){
+    if(!originalFigureWriteWalkingImage(f,walkingGroup,archives,context->view,false,false)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
@@ -4903,17 +4918,7 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
             originalFigureCorpseCountdown(f);
         }else return out;
         if(f.action==4){ // 0x4CD890 -> 5CFDF0(0x4C0C,counter/2,0); +5 stays saved.
-            const auto group=originalFigureImageGroup(0x4c0c,archives);
-            const auto archive=archives.find(0x4c0c>>9);
-            if(!group||archive==archives.end()||!archive->second||
-               !group->second->animationSpriteCount||!group->second->animationDirections)
-                {out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-            unsigned frame=unsigned(f.counter/2)&0xffu;
-            if(frame>=group->second->animationSpriteCount)frame=group->second->animationSpriteCount-1;
-            const uint64_t image=uint64_t(group->first)+uint64_t(frame)*group->second->animationDirections;
-            if(image>>14!=group->first>>14||(image&0x3fff)>=archive->second->sprites.size())
-                {out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-            f.image=uint32_t(image);
+            if(!originalFigureWriteDeathImage(f,0x4c0c,archives)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
             originalFigurePublishWrites(out,f,*context,local);return out;
         }
         const uint32_t imageCode=f.action==10?0x4c0a:f.action==11?0x4c0b:0x4c09;
@@ -5643,7 +5648,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || (f.action==4 && (f.type==11 || f.type==19 || f.type==39))));
+        (f.type==76 || (f.action==4 && (f.type==11 || f.type==19 || f.type==24 || f.type==39))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
