@@ -6107,7 +6107,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || f.type==47 || (f.action==4 && (f.type==10 || f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==26 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
+        (f.type==76 || f.type==47 || (f.type==10&&f.subtype==100&&f.action==11) || (f.action==4 && (f.type==10 || f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==26 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
@@ -6168,7 +6168,14 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 20:return originalCartFirstUpdate(saved,archives,context,terrainFlags);
     case 19:case 21:case 22:return originalGoodsFirstUpdate(saved,archives,context,terrainFlags);
     case 14:case 15:case 16:case 17:return originalCriminalFirstUpdate(saved,archives,context,terrainFlags);
-    case 10:if(saved.action==4)return originalStruckLaborerUpdate(saved,archives,context);
+    case 10:
+        // 4D60C0..E4 changes an already-retiring laborer's action to 4
+        // before the switch, even if a pickpocket left it walking home.
+        if(saved.alive==2&&saved.subtype==100&&saved.action==11){
+            auto struck=saved;struck.action=4;
+            return originalStruckLaborerUpdate(struck,archives,context);
+        }
+        if(saved.action==4)return originalStruckLaborerUpdate(saved,archives,context);
         return saved.subtype==100?originalPalaceLaborerFirstUpdate(saved,archives,context,terrainFlags):
         saved.subtype==101?originalPalaceLaborer101FirstUpdate(saved,archives,context,terrainFlags):
         originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);
@@ -6239,12 +6246,11 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if((!returned&&f.action!=4)||!context.buildings)return false;
         const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end() || owner->second.type!=233 || !owner->second.canalCampWorkers)return false;
-        if(f.action==4){
-            auto& camp=owner->second;
-            if(camp.primaryFigure==int(f.slot))camp.primaryFigure=0;
-            else if(camp.secondaryFigures[1]==int(f.slot))camp.secondaryFigures[1]=0;
-            else if(camp.stallSupplier==int(f.slot))camp.stallSupplier=0;
-        }
+        // Camp vtable 7B4FF8+1E8 -> 416B50 returns its embedded
+        // block, so 4C8D4C tests common +2E, then embedded +6C.
+        auto& camp=owner->second;
+        if(camp.primaryFigure==int(f.slot))camp.primaryFigure=0;
+        else if(camp.secondaryFigures[1]==int(f.slot))camp.secondaryFigures[1]=0;
     }else if(f.type==14||f.type==15||f.type==16||f.type==17){ // 4C911D..20 -> 4C8D4C.
         if(!context.buildings||f.owner<=0)return false;const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end()||owner->second.type<2||owner->second.type>17)return false;

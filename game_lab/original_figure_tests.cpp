@@ -4235,6 +4235,26 @@ void stoneMasonLifecycleTest(){
         need(marked.state&&marked.state->counter==127&&marked.state->alive==2&&
              marked.buildings->at(5).canalCampWorkers==0&&marked.canalTravelJobs->count(9),
              "a laborer already marked for removal skips the manager release");
+        laborer.action=11;laborer.counter=0;struckContext.figures[9]=laborer;
+        struckContext.buildings->at(5).primaryFigure=77;
+        struckContext.buildings->at(5).secondaryFigures[1]=9;
+        struckContext.buildings->at(5).stallSupplier=9;
+        const auto walkingMarked=originalFigureFirstUpdate(laborer,refs,&struckContext);
+        need(walkingMarked.state&&walkingMarked.state->alive==2&&walkingMarked.state->action==4&&
+             walkingMarked.state->counter==1&&walkingMarked.buildings->at(5).canalCampWorkers==0&&
+             walkingMarked.canalTravelJobs->count(9),
+             "marked returning laborer enters action4, decrements once and retains manager state");
+        auto cleanup=struckContext;auto retired=*walkingMarked.state;
+        cleanup.buildings=walkingMarked.buildings;cleanup.figures[9]=retired;
+        cleanup.services.emplace();cleanup.cellHeads.assign(51984,0);cleanup.cellHeads[retired.cell]=9;
+        cleanup.freeSlots.clear();cleanup.highestLiveSlot=9;
+        for(size_t slot=1;slot<9;++slot)if(!cleanup.figures.count(slot)){
+            OriginalFigure empty;empty.slot=slot;cleanup.figures.emplace(slot,empty);
+        }
+        need(originalFigureRemoveArrivedWorker(retired,cleanup)&&!retired.alive&&
+             cleanup.buildings->at(5).primaryFigure==77&&cleanup.buildings->at(5).secondaryFigures[1]==0&&
+             cleanup.buildings->at(5).stallSupplier==9&&cleanup.freeSlots==std::vector<size_t>{9},
+             "marked returning laborer clears only the camp embedded link and recycles its slot");
     }
     {
         auto action4=c;auto w=worker;w.type=80;w.action=4;w.counter=-2;w.hidden=1;w.secondaryImage=99;
