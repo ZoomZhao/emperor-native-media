@@ -4803,6 +4803,13 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.image=f.secondaryImage=0;f.freeMovement=0;f.movementMode=school?18:7;
     f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
     f.frame=uint8_t(f.frame+1);if(!school)f.hidden=0;
+    if(school&&f.action==4){ // 48AA2F -> 4E6470; 48ACC6 chooses the school death image.
+        if(f.frame>11)f.frame=0;
+        originalFigureCorpseCountdown(f);
+        const auto selection=figureImage(originalFigureImageInputs(f),archives,terrainFlags,context->view,type);
+        if(selection.status!=OriginalFigureImageStatus::Selected){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        f.image=selection.image;originalFigurePublishWrites(out,f,*context,local);return out;
+    }
     if(!school&&f.action==4){
         // 51D138 calls 4E6470. The 51D3AE tail writes only the primary
         // image, using the counter rather than the walking frame or direction.
@@ -5999,7 +6006,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || f.type==45 || f.type==80))));
+        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || f.type==45 || f.type==80))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,

@@ -7035,6 +7035,14 @@ void authored(){
         context.buildings->at(9).x=5;context.buildings->at(9).y=6;context.buildings->at(9).size=1;
         context.buildings->at(9).roadX=5;context.buildings->at(9).roadY=6;context.buildings->at(9).delegatedCount=1;
         context.activeSide=84;context.cropBase=8627;context.buildingOwners.assign(51984,0);context.figures[school.slot]=school;
+        {auto struck=school;struck.action=4;struck.counter=0;struck.frame=11;context.figures[struck.slot]=struck;
+            const auto dead=originalFigureFirstUpdate(struck,refs,&context,0xc0);
+            need(dead.state&&dead.state->counter==1&&dead.state->frame==0&&dead.state->movementMode==18&&
+                dead.state->image==(38u<<14)+1,"struck musician advances its death counter and selects school death art");
+            struck.alive=2;struck.counter=127;context.figures[struck.slot]=struck;
+            need(originalFigureCanRunVirtual(struck)&&originalFigureFirstUpdate(struck,refs,&context,0xc0).state,
+                "dead musician completes its death image before delegated-count cleanup");
+            context.figures[school.slot]=school;}
         const auto departed=originalFigureFirstUpdate(school,refs,&context,0xc0);
         need(departed.state&&departed.state->action==7&&departed.state->counter==0&&departed.state->hidden==1&&
             departed.state->freeRemainingX==0&&departed.state->freeRemainingY==0&&departed.state->destinationX==5,
