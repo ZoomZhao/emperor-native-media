@@ -3750,6 +3750,14 @@ void combinedAuthored(){
                 auto cart=empty;cart.action=4;cart.subtype=10;cart.amount=100;struck.figures[7]=cart;
                 need(originalFigureRemoveArrivedWorker(cart,struck)&&!cart.alive&&shed.primaryFigure==0&&*shed.delegatedCount==1,
                      "struck timber cart releases its shed without changing the dispatched worker count");}
+            for(uint8_t bonus:{0,1}){
+                auto lost=returned;auto& shed=lost.buildings->at(8);shed.type=38;shed.primaryFigure=7;
+                auto& office=lost.buildings->at(10);office.type=125;office.traderPriceBonus=bonus;
+                office.industryInput=300;office.incomingFigures=1;office.incomingAmount=0;
+                auto cart=empty;cart.subtype=10;cart.amount=100;cart.action=4;lost.figures[7]=cart;
+                need(originalFigureRemoveArrivedWorker(cart,lost)&&!cart.alive&&!shed.primaryFigure&&
+                     office.incomingFigures==bonus&&office.incomingAmount==0&&office.industryInput==300,
+                     "lost timber cart releases only the tax office's eligible inbound reservation");}
             {auto fishReturned=returned;auto& quay=fishReturned.buildings->at(8);auto& mill=fishReturned.buildings->at(10);
                 quay.type=31;quay.primaryFigure=0;quay.secondaryFigures[1]=7;mill.type=53;mill.incomingFigures=2;mill.incomingAmount=300;
                 auto fish=empty;fish.subtype=2;fishReturned.figures[7]=fish;

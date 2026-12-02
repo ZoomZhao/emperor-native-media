@@ -6235,7 +6235,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             // 4C8D4C clears the logging shed's matching primary for a
             // struck timber cart; warehouse +DC/+D8 have no reservation.
             const bool deadTimber=f.type==19&&f.action==4&&type==38&&f.subtype==10&&
-                destination!=context.buildings->end()&&destination->second.type==54;
+                destination!=context.buildings->end()&&(destination->second.type==54||destination->second.type==125);
             if(f.type==22?type!=54:(!farm&&!returnedExport&&!fishCart&&!monumentReturn&&!deadTimber&&type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f))return false;
             if(f.type==19&&!farm&&!monumentReturn&&!fishCart&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
@@ -6251,6 +6251,11 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
                     if(destination->second.incomingFigures>0)--destination->second.incomingFigures;
                     if(destination->second.incomingAmount<f.amount)destination->second.incomingAmount=0;
                     else destination->second.incomingAmount=originalFigureWord(int(destination->second.incomingAmount)-int(f.amount));
+                }else if(deadTimber&&destination->second.type==125){
+                    // Tax Office 7B43AC: +DC is false. +D8 (5080E0) returns
+                    // true when common+6F is zero; 4C8EC5 then releases +AC.
+                    auto& office=destination->second;
+                    if(!office.traderPriceBonus&&office.incomingFigures>0)--office.incomingFigures;
                 }else if(destination->second.type!=0x36)return false;
             }
         }
