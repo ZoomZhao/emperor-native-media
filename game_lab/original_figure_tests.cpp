@@ -5920,6 +5920,20 @@ void authored(){
             const auto ruin=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
             need(ruin.state && ruin.state->action==9 && ruin.buildingBurning && ruin.buildingBurning->at(9)==0,
                  "an unlinked burning ruin uses its own type-equality virtual and is extinguished");
+            {auto admin=fighting;auto responder=fighter;auto& building=admin.buildings->at(9);
+                building.type=209;building.x=62;building.y=84;building.parent=0;building.nextBuilding=0;
+                admin.buildingBurning[9]=10;responder.x=66;responder.y=91;responder.counter=36;responder.amount=11;
+                const auto cleared=originalFigureFirstUpdate(responder,refs,&admin,0xc0);
+                need(cleared.state&&cleared.state->action==9&&cleared.state->counter==0&&
+                     cleared.buildingBurning&&cleared.buildingBurning->at(9)==0&&admin.buildingBurning.at(9)==10,
+                     "administrative city at its seven-cell road distance clears its unlinked low fire transactionally");
+                building.nextBuilding=10;
+                need(!originalFigureFirstUpdate(responder,refs,&admin,0xc0).state,
+                     "linked administrative fire remains refused without chain handling");
+                admin.buildingBurning[9]=17;
+                const auto high=originalFigureFirstUpdate(responder,refs,&admin,0xc0);
+                need(high.state&&high.buildingBurning&&high.buildingBurning->at(9)==32,
+                     "administrative high fire follows the original target-only terminal branch");}
             fighting.buildings->at(9).type=54;fighting.buildings->at(9).x=20;
             fighting.buildingBurning[9]=0;fighter.counter=36;fighter.amount=17;
             const auto reused=originalFigureFirstUpdate(fighter,refs,&fighting,0xc0);
