@@ -4525,7 +4525,9 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
 }
 // HYPOTHESIS(market-goods-first-category): the type-67/65/68/69 supplier has one
 // category-1/2/3/5 request followed by empty entries, as initialized at 540D24.
-// 546440/68A0 derive 100-unit loads from Market room and Warehouse stock;
+// 546440/68A0 derive 100-unit loads from market room and source stock.
+// Station 7BE7A4 shares warehouse +264=5D4A60 and +298=5D50C0;
+// 5DEF20 debits its mode-5 or mode-7 aggregate on each withdrawal.
 // verify the complete request array and delivery against the original trace.
 inline OriginalMarketPickup originalFigureMarketGoodsPickup(OriginalFigure& f,OriginalFigureUpdateContext& c){
     if(!c.buildings||!c.buildings->count(size_t(f.owner)))return OriginalMarketPickup::Unsupported;
@@ -4536,7 +4538,8 @@ inline OriginalMarketPickup originalFigureMarketGoodsPickup(OriginalFigure& f,Or
        !c.stallParents.count(size_t(f.owner))||f.marketPickupCount||f.marketPickupAmounts[0]||f.threat!=category||
        f.threatDistance!=UINT32_MAX||f.herdTarget!=UINT32_MAX||f.herdDistance!=UINT32_MAX)return OriginalMarketPickup::Unsupported;
     auto market=c.buildings->find(c.stallParents.at(size_t(f.owner)));auto source=c.buildings->find(size_t(f.delivery));
-    if(market==c.buildings->end()||source==c.buildings->end()||(market->second.type!=59&&market->second.type!=60)||source->second.type!=54||
+    if(market==c.buildings->end()||source==c.buildings->end()||(market->second.type!=59&&market->second.type!=60)||
+       (source->second.type!=54&&!(source->second.type==58&&resource==19))||
        !market->second.marketStorage||!source->second.storage||!market->second.storagePolicy||
        *market->second.storagePolicy>=c.goods->policies.size()||!c.speechCounts->at(260))return OriginalMarketPickup::Unsupported;
     int stock=0,available=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==resource)stock+=int(bay.amount);
@@ -4667,7 +4670,8 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
         const auto sourceType=local.buildings->at(size_t(f.delivery)).type;
         OriginalFigureCandidate pickup(local);auto loaded=f;
         const auto picked=owner->second.type==66&&sourceType==53?originalFigureMarketFoodPickup(loaded,pickup.get()):
-            (owner->second.type==65||owner->second.type==67||owner->second.type==68||owner->second.type==69)&&sourceType==54?originalFigureMarketGoodsPickup(loaded,pickup.get()):OriginalMarketPickup::Unsupported;
+            (owner->second.type==65||owner->second.type==67||owner->second.type==68||owner->second.type==69)&&
+            (sourceType==54||(sourceType==58&&owner->second.type==67))?originalFigureMarketGoodsPickup(loaded,pickup.get()):OriginalMarketPickup::Unsupported;
         if(picked==OriginalMarketPickup::ClockMismatch||((owner->second.type==65||owner->second.type==67||owner->second.type==68||owner->second.type==69)&&picked!=OriginalMarketPickup::Completed))return out;
         if(picked==OriginalMarketPickup::Completed){local=std::move(pickup.get());f=loaded;}
         // HYPOTHESIS(stall-food-pickup-empty): unbound food selections find
