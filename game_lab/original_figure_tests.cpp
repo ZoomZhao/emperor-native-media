@@ -6541,6 +6541,14 @@ void authored(){
         need(marketReturn.state&&marketReturn.state->action==2&&marketReturn.state->destinationX==5&&marketReturn.state->destinationY==6&&
             marketReturn.state->roamSteps==0&&marketReturn.state->progress==7&&marketReturn.state->route==0,
             "Market roam expiry chooses fourth role1 pavement at owner plus3,3 without a same-call movement step");
+        marketOwner.type=60;marketOwner.x=2;marketOwner.y=3;marketOwner.roadX=2;marketOwner.roadY=6;
+        context.terrain.assign(51984,0x80);context.buildingOwners.assign(51984,0);context.roadNetworks.assign(51984,0);
+        for(int y=3;y<10;++y)for(int x=2;x<8;++x){const auto cell=8627+y*228+x;context.terrain[cell]=0x88;context.buildingOwners[cell]=8;}
+        const size_t entrance=8627+6*228+2;context.terrain[entrance]=0xc8;context.roadNetworks[entrance]=1;
+        auto point=marketOwner;point.x=5;point.y=6;
+        const auto grandReturn=originalFigureRankedRoadTarget(point,context);
+        need(grandReturn&&*grandReturn&&(*grandReturn)->first==2&&(*grandReturn)->second==6,
+            "grand market road search maps interior candidates to the nearest descriptor entrance");
         OriginalBuildingProfile buildings;buildings.status=OriginalBuildingStatus::Complete;buildings.parsedRecords=4000;
         OriginalMapTerrain map;map.activeSide=84;map.flags.assign(51984,0);map.flags[10000]=0xc0;map.flags[10001]=0x81;map.flags[10002]=0x100;
         const auto masks=originalFigureRoadMovementMasks(map,buildings);

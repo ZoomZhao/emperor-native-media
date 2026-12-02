@@ -1731,18 +1731,28 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
     for(int radius=0;radius<=maximumRadius;++radius){int best=12;std::optional<std::pair<int16_t,int16_t>> selected;
         for(int y=std::max(0,int(b.y)-radius);y<=std::min(int(*context.activeSide)-1,int(b.y)+b.size-1+radius);++y)
             for(int x=std::max(0,int(b.x)-radius);x<=std::min(int(*context.activeSide)-1,int(b.x)+b.size-1+radius);++x){
-                const size_t cell=*context.cropBase+size_t(y)*228+size_t(x);if(cell>=51984)return std::nullopt;
+                size_t cell=*context.cropBase+size_t(y)*228+size_t(x);if(cell>=51984)return std::nullopt;
+                int targetX=x,targetY=y;
                 const auto owner=context.buildingOwners[cell];if(owner){const auto found=context.buildings->find(owner);if(found==context.buildings->end())return std::nullopt;
                     const auto type=found->second.type;
+                    if(type==60){ // 544E70 -> 544EA0 -> 542350; 857D68 entrance order.
+                        const auto& market=found->second;
+                        if(market.roadX!=market.x||market.roadY!=market.y+3)return std::nullopt;
+                        const int left=std::abs(x-market.x)+std::abs(y-(market.y+3));
+                        const int right=std::abs(x-(market.x+5))+std::abs(y-(market.y+3));
+                        targetX=market.x+(left<=right?0:5);targetY=market.y+3;
+                        const int64_t mapped=int64_t(*context.cropBase)+targetX+228LL*targetY;
+                        if(mapped<0||mapped>=51984)return std::nullopt;cell=size_t(mapped);
+                    }
                     // 4BA46F ignores the return value. For roadblocks,
                     // 426D8D returns -1 while preserving the zero offset.
                     // Ruins (7B65E4) leave it unchanged. Keep the existing
                     // HYPOTHESIS(house6-road-virtual) gate for type 6.
-                    if(!originalRoadOwnerKeepsOffset(type)&&type!=126&&type!=231&&type!=161&&
+                    if(type!=60&&!originalRoadOwnerKeepsOffset(type)&&type!=126&&type!=231&&type!=161&&
                        !(type==6&&context.house6RoadVirtualHypothesis==true))return std::nullopt;}
                 if((context.terrain[cell]&0x44)!=0x40)continue;int rank=11;
                 for(size_t n=0;n<std::min<size_t>(5,labels.size());++n)if(labels[n]==context.roadNetworks[cell]){rank=int(n);break;}
-                if(rank<best){best=rank;selected=std::make_pair(int16_t(x),int16_t(y));}}
+                if(rank<best){best=rank;selected=std::make_pair(int16_t(targetX),int16_t(targetY));}}
         if(selected)return std::optional<std::optional<std::pair<int16_t,int16_t>>>(std::in_place,selected);
     }
     return std::optional<std::optional<std::pair<int16_t,int16_t>>>(std::in_place,std::nullopt);
@@ -5312,12 +5322,21 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
                     // Keep route==0/destinationCell and position unchanged. As
                     // in the shared handler, FollowRoute begins NEXT update.
                 }else{
-                //544910 selects fourth role1:8574A8 has(3,3) in both Market orientations.
+                //544910 selects fourth role1:8574A8/857828 have(3,3).
                 //4BA580 radius0 on this size1 parent returns its sole road cell.
                 if(owner->second.size!=1||!local.cropBase||local.terrain.size()!=51984)return out;
                 const int tx=owner->second.x+3,ty=owner->second.y+3;const int64_t cell=int64_t(*local.cropBase)+tx+228LL*ty;
-                if(cell<0||cell>=51984||(local.terrain[size_t(cell)]&0x44)!=0x40)return out;
-                f.action=2;f.destinationX=originalFigureWord(tx);f.destinationY=originalFigureWord(ty);f.roamSteps=0;
+                if(cell<0||cell>=51984)return out;
+                int destinationX=tx,destinationY=ty;
+                if(owner->second.type==60){auto point=owner->second;point.x=int16_t(tx);point.y=int16_t(ty);
+                    const auto road=originalFigureRankedRoadTarget(point,local);if(!road)return out;
+                    if(!*road){f.alive=2;const auto moved=originalFigureRoamCandidate(f,unsigned(speed->second),terrainFlags,local);
+                        if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
+                        if(!originalFigureWriteWalkingImage(f,0x4c01,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+                        originalFigurePublishWrites(out,f,*context,local);return out;}
+                    destinationX=(*road)->first;destinationY=(*road)->second;
+                }else if((local.terrain[size_t(cell)]&0x44)!=0x40)return out;
+                f.action=2;f.destinationX=originalFigureWord(destinationX);f.destinationY=originalFigureWord(destinationY);f.roamSteps=0;
                 if(f.route>0){if(f.route>=1000||!local.services)return out;
                     if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}
                 }
