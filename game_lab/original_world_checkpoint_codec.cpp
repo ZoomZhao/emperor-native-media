@@ -94,7 +94,7 @@ template<class V>void section(V& v,unsigned id,OriginalWorldSnapshot& s,Original
     v.record(2);v.field(1,s.city.phase);v.field(2,s.city.process);
     if(v.v2){
         // Existing v2 cities have four extras. Preserve their canonical bytes.
-        bool extended=bool(s.city.palaceWork);
+        bool extended=bool(s.city.palaceWork)||s.city.bankruptcyObserved;
         if constexpr(std::is_same_v<V,Reader>){extended=v.raw(2)!=4;v.pos-=2;}
         if(extended)worldExtra(v,s.city);
         else {v.record(4);v.field(1,s.city.canalWork);v.field(2,s.city.resourceRedraws);

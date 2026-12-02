@@ -2417,8 +2417,9 @@ bool AppMapSurface::canSaveWorldCheckpoint() const {
     return playback_ && playback_->v1Eligible && !playback_->playerConstruction && playback_->worldSource && playback_->worldPolicy && pendingCampaignChoice()==AppCampaignChoice::None;
 }
 AppCampaignChoice AppMapSurface::pendingCampaignChoice() const {
-    if (!playback_ || !playback_->campaign || !playback_->chained ||
-        !playback_->chainCombined.goalCompletionObserved) return AppCampaignChoice::None;
+    if (!playback_ || !playback_->campaign || !playback_->chained) return AppCampaignChoice::None;
+    if (playback_->chainCombined.bankruptcyObserved) return AppCampaignChoice::Bankruptcy;
+    if (!playback_->chainCombined.goalCompletionObserved) return AppCampaignChoice::None;
     return playback_->victoryProceeded ? AppCampaignChoice::EnterCity : AppCampaignChoice::Proceed;
 }
 const OriginalSaveResult* AppMapSurface::playbackSource()const{return playback_?&playback_->save:nullptr;}

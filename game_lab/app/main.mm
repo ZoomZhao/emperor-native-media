@@ -2698,6 +2698,12 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 }
 - (void)onCityEnter:(id)sender {
     (void)sender;
+    if([self pendingCityChoice]==game_lab::AppCampaignChoice::Bankruptcy){
+        NSURL* url=[self chooseWorldCheckpointURL];if(!url)return;
+        std::string error;if(![self openWorldCheckpointPath:url.path error:error]){
+            _cityPlaybackMessage="打开存档失败："+error;[self updateCityPlaybackStatusText];return;}
+        [self updateCityPlaybackStatusText];return;
+    }
     if([self pendingCityChoice]!=game_lab::AppCampaignChoice::EnterCity)return;
     if(!_cityPlayback->startNextCampaignCity(uint32_t([self cityPlaybackNowMs]))){
         _cityPlaybackMessage="进入下一城失败："+_originalMapSurface->cityPlaybackError();
@@ -3048,9 +3054,10 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(!_cityConstructionTool.enabled)[_cityConstructionTool selectItemAtIndex:0];
     _cityPlayButton.hidden=waiting;_cityPauseButton.hidden=waiting;_cityStepButton.hidden=waiting;
     _cityProceedButton.hidden=choice!=game_lab::AppCampaignChoice::Proceed;
-    _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity;
+    _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity&&choice!=game_lab::AppCampaignChoice::Bankruptcy;
+    _cityEnterButton.title=choice==game_lab::AppCampaignChoice::Bankruptcy?@"打开先前存档":@"进入下一座城市";
     if(waiting)text=[NSString stringWithFormat:@"%@ · N=%u%@",
-        choice==game_lab::AppCampaignChoice::Proceed?@"已达成胜利目标":@"战役已结算，请进入下一城",
+        choice==game_lab::AppCampaignChoice::Proceed?@"已达成胜利目标":choice==game_lab::AppCampaignChoice::Bankruptcy?@"任务失败：城市连续负债 36 个月；可打开先前存档重试":@"战役已结算，请进入下一城",
         _cityPlayback->status().updates,_cityPlaybackMessage.empty()?@"":[NSString stringWithFormat:@" · %@",[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()]]];
     _cityPlaybackStatus.stringValue=text;
     const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr;

@@ -277,6 +277,11 @@ int main(){try{
  need(app->victoryProceeded&&app->world.city.goalCompletionObserved&&app->world.city.activeGoals&&
       app->world.city.activeGoals->at(0).current==2&&app->world.city.canalWork->plannedParts==33&&app->world.city.resourceRedraws==3,
       "campaign continuation retains live goal progress and the canal manager");
+ campaign.world.city.goalCompletionObserved=false;campaign.victoryProceeded=false;campaign.world.city.palaceWork.reset();campaign.world.city.bankruptcyObserved=true;
+ const auto failedBytes=encodeOriginalAppWorld(campaign,error);need(bool(failedBytes),error.c_str());
+ const auto failed=decodeOriginalAppWorld(*failedBytes,error);
+ need(failed&&failed->world.city.bankruptcyObserved&&!failed->world.city.goalCompletionObserved,"bankruptcy survives a cold checkpoint");
+ campaign.world.city.bankruptcyObserved=false;
  need(!decodeOriginalWorldCheckpoint(*appBytes,error)&&!decodeOriginalAppWorld(*encoded,error),"versions retain distinct headers");
  campaign.loadHypotheses=true;campaign.world.city.process.managerGate8=1;
  need(!encodeOriginalAppWorld(campaign,error),"normal load premises reject an active manager gate");

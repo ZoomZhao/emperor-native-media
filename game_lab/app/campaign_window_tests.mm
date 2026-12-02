@@ -14,6 +14,7 @@ static void requireCampaign(bool ok,const std::string& message) {
 @interface CampaignWindowHarness : EmperorAppDelegate
 - (void)exerciseSource:(const std::string&)source;
 - (void)exerciseOpening:(const std::string&)package;
+- (void)exerciseBankruptcy:(NSString*)entry;
 @end
 
 @implementation CampaignWindowHarness {
@@ -58,6 +59,24 @@ static void requireCampaign(bool ok,const std::string& message) {
     requireCampaign(_cityPlayback&&_cityPlayback->status().updates==100&&
         _cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,_cityPlaybackMessage);
     requireCampaign([[self continuedCityDigest] isEqualToString:expected],"resumed city state, camera and pixels must match");
+    [_window orderOut:nil];
+}
+- (void)exerciseBankruptcy:(NSString*)entry {
+    [self setupWindow];[self setupOriginalMapView];[self showTab:7];[_window makeKeyAndOrderFront:nil];
+    _testNow=300000;_checkpointURL=[NSURL fileURLWithPath:entry];[self onWorldOpen:nil];
+    requireCampaign(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
+    const auto before=_cityPlayback->status().updates;
+    std::string error;auto authored=_cityPlayback->appWorld(error);requireCampaign(bool(authored),error);
+    authored->world.city.bankruptcyObserved=true;
+    NSString* name=[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"];
+    NSURL* failed=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    const auto publication=game_lab::writeOriginalAppWorldNew(failed.path.UTF8String,_resourceRoot.configuredDirectory(),*authored);
+    requireCampaign(publication.state==game_lab::OriginalWorldPublication::PublishedDurable,publication.error);
+    _checkpointURL=failed;[self onWorldOpen:nil];
+    requireCampaign([self pendingCityChoice]==game_lab::AppCampaignChoice::Bankruptcy,"cold failure is visible");
+    _checkpointURL=[NSURL fileURLWithPath:entry];[self clickButton:_cityEnterButton];
+    requireCampaign([self pendingCityChoice]==game_lab::AppCampaignChoice::None&&_cityPlayback->status().updates==before,"failure button restores selected entry checkpoint");
+    NSError* e=nil;requireCampaign([NSFileManager.defaultManager removeItemAtURL:failed error:&e],"remove authored failure checkpoint");
     [_window orderOut:nil];
 }
 - (void)exerciseBuiltCityCheckpoint {
@@ -189,12 +208,14 @@ int main(int argc,char** argv) {
         const auto configured=std::getenv("EMPEROR_GAMEDATA_ROOT");
         if(!configured||!*configured){std::cout<<"SKIP: EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
         const bool resume=argc==4&&std::string(argv[1])=="--resume-built-city";
-        if(argc!=2&&!resume){std::cerr<<"Expected campaign PAK or zoom2 SAV path relative to data root\n";return 2;}
+        const bool bankruptcy=argc==3&&std::string(argv[1])=="--bankruptcy-entry";
+        if(argc!=2&&!resume&&!bankruptcy){std::cerr<<"Expected campaign PAK or zoom2 SAV path relative to data root\n";return 2;}
         try {
             auto root=game_lab::ResourceRoot::fromAbsolute(configured);
             [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
             [NSApp finishLaunching];
             auto harness=[[CampaignWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
+            if(bankruptcy){[harness exerciseBankruptcy:[NSString stringWithUTF8String:argv[2]]];std::cout<<"PASS: cold bankruptcy and checkpoint recovery button\n";return 0;}
             if(resume){[harness resumeBuiltCity:[NSString stringWithUTF8String:argv[2]] expected:[NSString stringWithUTF8String:argv[3]]];return 0;}
             const std::string source=argv[1];
             if(std::filesystem::path(source).extension()==".pak"){

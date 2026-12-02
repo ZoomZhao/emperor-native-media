@@ -27,7 +27,7 @@ UNCOVERED = {
     'OriginalFigureBuildingLink::CropDelivery': 'progress monthly harvestYield',
     'OriginalBuildingFormation': 'animalCenter',
     'OriginalBuildingUpdateContext::DisasterServices': 'fireNotices fireNoticeCooldown destroyedSlotUnreservedHypothesis',
-    'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork resourceRedraws palaceWork',
+    'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork resourceRedraws palaceWork bankruptcyObserved',
     'OriginalFigureBuildingLink': (
         'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction canalCampWorkers quarryCartCount nextBuilding taxService'),
     'OriginalFigureStoragePolicy': 'tradeCursor',

@@ -285,6 +285,7 @@ struct OriginalCombinedState {
     std::optional<OriginalBuildingScenarioMessages> scenarioMessages;
     std::optional<std::vector<OriginalScenarioGoal>> activeGoals;
     bool goalCompletionObserved=false;
+    bool bankruptcyObserved=false;
     std::optional<OriginalPalaceWork> palaceWork;
     uint32_t phase=0;
 };
@@ -1444,7 +1445,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
         if(rollover&&city.palaceWork&&c.monumentRegistry&&originalPalaceFoundationBound(*city.palaceWork,*c.monumentRegistry))
             trackedMonument=uint32_t(c.monumentRegistry->front().slot);
         result=originalBuildingCycleTailWithAnnualStep(c,city.annualOffers,city.scenarioMessages?&*city.scenarioMessages:nullptr,
-            city.process.annualDemandResponseMode,city.activeGoals?&*city.activeGoals:nullptr,&city.goalCompletionObserved,trackedMonument);
+            city.process.annualDemandResponseMode,city.activeGoals?&*city.activeGoals:nullptr,&city.goalCompletionObserved,trackedMonument,&city.bankruptcyObserved);
         if(result==OriginalBuildingUpdateBlocker::None&&rollover)originalCombinedRebuildKilnReservations(c);break;}
     default:break;
     }
@@ -3931,7 +3932,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
         if(combined->process.buildingEditMode)context.buildingEditMode=combined->process.buildingEditMode;city->figures=context;
         if(!city->process.cityClocks){out.refusal="city_clocks_529990_initial_values_required";return out;}}
     for(const auto& frame:frames){
-        const bool goalsPreviouslyComplete = city && city->goalCompletionObserved;
+        const bool goalsPreviouslyComplete = city && (city->goalCompletionObserved||city->bankruptcyObserved);
         if(city&&frame.farmerWallClock){city->process.wallClock=frame.farmerWallClock;
             if(city->buildingContext)city->buildingContext->wallClock=frame.farmerWallClock;}
         if(city&&city->buildingContext){city->buildingContext->farmerClockReads=frame.farmerClockReads;
@@ -4177,7 +4178,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
         // branch. Neither city figure drawing nor cell sorting runs before
         // the checkpoint poll. HYPOTHESIS(victory-skips-city-draw) extends
         // this ordering to other frames that first observe goal completion.
-        if(city && city->goalCompletionObserved && !goalsPreviouslyComplete){
+        if(city && (city->goalCompletionObserved||city->bankruptcyObserved) && !goalsPreviouslyComplete){
             ++out.frames;
             continue;
         }

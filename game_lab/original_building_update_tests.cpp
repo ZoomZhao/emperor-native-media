@@ -2060,6 +2060,23 @@ void authored(){
     need(originalBuildingCycleTailStep(yearBoundary)==OriginalBuildingUpdateBlocker::MissingContext&&yearBoundary.month==0&&
          yearBoundary.monthPart==15&&yearBoundary.elapsedYears==12&&yearBoundary.treasury==400&&yearBoundary.labor->statisticsPending==0,
          "year rollover with missing RNG history retains the whole unpublished transaction");
+    // 55B915: the debt loss is evaluated after the monthly balance and after victory.
+    const auto checkDebtOutcome=[&](int initialDebt,int cash,int target,bool expectedLoss,bool expectedVictory){
+        auto city=std::make_unique<OriginalBuildingUpdateContext>(rollover);
+        city->phase=50;city->elapsedYears=1;city->populationTotal=200;city->treasury=cash;
+        city->labor->debtMonths=initialDebt;
+        std::vector<OriginalScenarioGoal> goals{{OriginalScenarioGoal::Kind::Population,0,target,0}};
+        bool victory=false,loss=false;
+        const auto result=originalBuildingCycleTailWithAnnualStep(*city,std::nullopt,nullptr,std::nullopt,&goals,&victory,std::nullopt,&loss);
+        if(result!=OriginalBuildingUpdateBlocker::None||loss!=expectedLoss||victory!=expectedVictory)
+            std::cerr<<"debt case "<<initialDebt<<" cash "<<cash<<" target "<<target<<" result "<<int(result)<<" loss "<<loss<<" victory "<<victory<<"\n";
+        need(result==OriginalBuildingUpdateBlocker::None&&loss==expectedLoss&&victory==expectedVictory,
+             "monthly debt loss respects threshold, nonnegative reset and victory priority");
+    };
+    checkDebtOutcome(34,-1000,201,false,false);
+    checkDebtOutcome(35,-1000,201,true,false);
+    checkDebtOutcome(35,1000,201,false,false);
+    checkDebtOutcome(35,-1000,100,false,true);
     // The goal check follows the wage payment. Displayed population can already
     // exceed the target while the count in accepting houses is still short.
     const auto checkGoalRollover=[&](int populationTarget,int treasuryTarget,bool expectedVictory){

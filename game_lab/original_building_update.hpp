@@ -3865,7 +3865,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonumentGoalResult(const Or
     goal.current=0;satisfied=false;return OriginalBuildingUpdateBlocker::None;
 }
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(OriginalBuildingUpdateContext& c,OriginalBuildingScenarioMessages* messages=nullptr,
-    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> trackedMonument=std::nullopt){
+    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> trackedMonument=std::nullopt,bool* bankrupt=nullptr){
     if(!c.cycleTail||!c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.monthPart||!c.month||!c.cycle)return OriginalBuildingUpdateBlocker::MonthlyCity;
     // 4AC9D3 checks this mode after the rollover prelude; its positive
     // scenario-completion path is not modeled, so refuse it on entry.
@@ -3952,17 +3952,20 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         }
         // HYPOTHESIS(rollover-scenario-events-empty): outside the supported
         // positive goal result, the unbound 48EB90/4FEC80 services are neutral.
-        if(!goalResult&&(nextMonth==1||nextMonth==7)){
+        // HYPOTHESIS(bankruptcy-goal-gates): ordinary local active goals admit 55B915's loss; other outcome overrides remain unbound.
+        const bool debtLoss=bankrupt&&goals&&!goals->empty()&&completed&&!*completed&&!goalResult&&c.labor->debtMonths>=36;
+        if(!goalResult&&!debtLoss&&(nextMonth==1||nextMonth==7)){
             result=originalBuildingHalfYearRelations(c);
             if(result!=OriginalBuildingUpdateBlocker::None)return result;
         }
         *c.scenarioMonths=originalBuildingAdd32(*c.scenarioMonths,1);
         *c.scenarioMonthCounter=originalBuildingSignedWord(uint16_t(uint16_t(*c.scenarioMonthCounter)+1));
-        if(goalResult){
+        if(goalResult||debtLoss){
+            if(debtLoss)*bankrupt=true;
             // HYPOTHESIS(victory-resume-old-city): headless runs without
             // a choice can continue the outgoing city on subsequent updates.
             // The first boundary still follows 4AC9D3's return ordering.
-            *completed=true;
+            if(goalResult)*completed=true;
             auto forecast=originalBuildingFoodForecastStep(c);if(forecast!=OriginalBuildingUpdateBlocker::None)return forecast;
             c.phase=0;++tail.calls;return OriginalBuildingUpdateBlocker::None;
         }
@@ -4224,8 +4227,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingAnnualDiplomacyWithMessages
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStepWrites(OriginalBuildingUpdateContext& c,
     const std::optional<std::array<OriginalBuildingAnnualOffer,22>>& offers=std::nullopt,
     OriginalBuildingScenarioMessages* messages=nullptr,std::optional<uint8_t> responseMode=std::nullopt,
-    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> trackedMonument=std::nullopt){
-    if(!c.monthPart||*c.monthPart!=1||!c.month||*c.month!=1)return originalBuildingCycleTailStepWrites(c,messages,goals,completed,trackedMonument);
+    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> trackedMonument=std::nullopt,bool* bankrupt=nullptr){
+    if(!c.monthPart||*c.monthPart!=1||!c.month||*c.month!=1)return originalBuildingCycleTailStepWrites(c,messages,goals,completed,trackedMonument,bankrupt);
     if(!c.cycleTail||!c.cycleTail->alternateMode||*c.cycleTail->alternateMode||!c.labor||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.cycle)
         return OriginalBuildingUpdateBlocker::MonthlyCity;
     auto& tail=*c.cycleTail;const int old=tail.smoothedHealth;
@@ -4262,17 +4265,17 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStepWrit
 inline OriginalBuildingUpdateBlocker originalBuildingCycleTailWithAnnualStep(OriginalBuildingUpdateContext& c,
     const std::optional<std::array<OriginalBuildingAnnualOffer,22>>& offers=std::nullopt,
     OriginalBuildingScenarioMessages* messages=nullptr,std::optional<uint8_t> responseMode=std::nullopt,
-    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> trackedMonument=std::nullopt){
+    std::vector<OriginalScenarioGoal>* goals=nullptr,bool* completed=nullptr,std::optional<uint32_t> trackedMonument=std::nullopt,bool* bankrupt=nullptr){
     auto candidate=c;std::optional<OriginalBuildingScenarioMessages> pending;
     if(messages)pending=*messages;
     std::optional<std::vector<OriginalScenarioGoal>> stagedGoals;if(goals)stagedGoals=*goals;
-    bool stagedCompleted=completed&&*completed;
+    bool stagedCompleted=completed&&*completed;bool stagedBankrupt=bankrupt&&*bankrupt;
     const auto result=originalBuildingCycleTailWithAnnualStepWrites(candidate,offers,pending?&*pending:nullptr,responseMode,
-        stagedGoals?&*stagedGoals:nullptr,completed?&stagedCompleted:nullptr,trackedMonument);
+        stagedGoals?&*stagedGoals:nullptr,completed?&stagedCompleted:nullptr,trackedMonument,bankrupt?&stagedBankrupt:nullptr);
     if(result!=OriginalBuildingUpdateBlocker::None)return result;
     static_assert(std::is_nothrow_move_assignable<OriginalBuildingUpdateContext>::value,"Annual context publication must not throw");
     static_assert(std::is_nothrow_move_assignable<OriginalBuildingScenarioMessages>::value,"Annual message publication must not throw");
-    c=std::move(candidate);if(messages)*messages=std::move(*pending);if(goals)*goals=std::move(*stagedGoals);if(completed)*completed=stagedCompleted;return result;
+    c=std::move(candidate);if(messages)*messages=std::move(*pending);if(goals)*goals=std::move(*stagedGoals);if(completed)*completed=stagedCompleted;if(bankrupt)*bankrupt=stagedBankrupt;return result;
 }
 //4AC36A..394 ->591EC0/5925A0. Positive empire transitions remain
 //refused;zero strength is derived from the complete nonmilitary formations.
