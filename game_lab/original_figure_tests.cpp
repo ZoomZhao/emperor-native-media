@@ -3728,6 +3728,12 @@ void combinedAuthored(){
                 fish=empty;fish.subtype=2;absent.figures[7]=fish;
                 need(originalFigureRemoveArrivedWorker(fish,absent)&&absent.buildings->at(8).secondaryFigures[1]==77,
                      "empty fish cart with no matching owner link leaves unrelated links unchanged");}
+            {auto struck=returned;auto& dock=struck.buildings->at(8);dock.type=31;dock.primaryFigure=0;dock.secondaryFigures[1]=0;
+                auto& granary=struck.buildings->at(10);granary.type=53;granary.incomingFigures=2;granary.incomingAmount=100;
+                auto cart=empty;cart.action=4;cart.subtype=2;cart.amount=0;struck.figures[7]=cart;
+                need(originalFigureRemoveArrivedWorker(cart,struck)&&!cart.alive&&!dock.primaryFigure&&
+                    granary.incomingFigures==2&&granary.incomingAmount==100,
+                    "struck empty fish cart with no matching dock link retires without debiting granary reservations");}
             auto academyReturned=returned;
             academyReturned.buildings->at(10).type=219;
             academyReturned.buildings->at(10).incomingFigures=2;
