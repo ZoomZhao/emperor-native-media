@@ -6258,7 +6258,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             // 4C8D4C clears the logging shed's matching primary for a
             // struck timber cart; warehouse +DC/+D8 have no reservation.
             const bool deadTimber=f.type==19&&f.action==4&&type==38&&f.subtype==10&&
-                destination!=context.buildings->end()&&(destination->second.type==54||destination->second.type==125);
+                destination!=context.buildings->end()&&(destination->second.type==54||destination->second.type==125||destination->second.type==219);
             if(f.type==22?type!=54:(!farm&&!returnedExport&&!fishCart&&!monumentReturn&&!deadTimber&&type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f))return false;
             if(f.type==19&&!farm&&!monumentReturn&&!fishCart&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
@@ -6274,6 +6274,11 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
                     if(destination->second.incomingFigures>0)--destination->second.incomingFigures;
                     if(destination->second.incomingAmount<f.amount)destination->second.incomingAmount=0;
                     else destination->second.incomingAmount=originalFigureWord(int(destination->second.incomingAmount)-int(f.amount));
+                }else if(deadTimber&&destination->second.type==219){
+                    // Academy 7BC318: +DC=66EFA0 is false and +D8=503700
+                    // is true; 4C8EC5 decrements positive +AC only.
+                    auto& academy=destination->second;
+                    if(academy.incomingFigures>0)--academy.incomingFigures;
                 }else if(f.type==22&&f.action==4&&f.subtype==18&&destination->second.type==43){
                     // Kiln 7BFC2C: +DC=5F1540 compares the secondary input,
                     // which is zero; +D8=5F1510 sees main input18 and is true.

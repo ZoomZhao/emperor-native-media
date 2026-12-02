@@ -3759,6 +3759,14 @@ void combinedAuthored(){
                 need(originalFigureRemoveArrivedWorker(cart,lost)&&!cart.alive&&!shed.primaryFigure&&
                      office.incomingFigures==bonus&&office.incomingAmount==0&&office.industryInput==300,
                      "lost timber cart releases only the tax office's eligible inbound reservation");}
+            for(int count:{0,1,2}){
+                auto lost=returned;auto& shed=lost.buildings->at(8);shed.type=38;shed.primaryFigure=7;
+                auto& academy=lost.buildings->at(10);academy.type=219;academy.incomingFigures=count;
+                academy.incomingAmount=40;academy.industryInput=300;
+                auto cart=empty;cart.subtype=10;cart.amount=100;cart.action=4;lost.figures[7]=cart;
+                need(originalFigureRemoveArrivedWorker(cart,lost)&&!cart.alive&&!shed.primaryFigure&&
+                     academy.incomingFigures==std::max(0,count-1)&&academy.incomingAmount==40&&academy.industryInput==300,
+                     "struck timber cart releases one positive academy reservation without changing stock");}
             for(uint8_t bonus:{0,1}){
                 auto lost=returned;auto& warehouse=lost.buildings->at(8);warehouse.type=54;
                 // 4C8DD6 clears only embedded+6C (secondary1); the dispatched
