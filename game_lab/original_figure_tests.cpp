@@ -6553,7 +6553,7 @@ void authored(){
         auto centerRoad=originalFigureRankedRoadTarget(point,context);
         need(centerRoad&&*centerRoad&&(*centerRoad)->first==5&&(*centerRoad)->second==6,
             "an unowned center road stays at its original cell");
-        OriginalFigureBuildingLink ordinaryRoadOwner;ordinaryRoadOwner.type=62;context.buildings->emplace(9,ordinaryRoadOwner);
+        OriginalFigureBuildingLink ordinaryRoadOwner;ordinaryRoadOwner.type=62;(*context.buildings)[9]=ordinaryRoadOwner;
         context.buildingOwners[center]=9;centerRoad=originalFigureRankedRoadTarget(point,context);
         need(centerRoad&&*centerRoad&&(*centerRoad)->first==5&&(*centerRoad)->second==6,
             "a center road owned by an offset-preserving building stays at its cell");
