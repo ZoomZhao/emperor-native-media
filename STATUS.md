@@ -23,6 +23,8 @@ Full-source playback passes **30/30 recorded checkpoints**. Default runs have pa
 
 **Offender targets.** At 5F056A the caller discards the house-search result in EAX. Both thieves and bandits without a civic target search and then dispatch a replacement. Earlier Qin thefts followed a port-only assignment. The search still writes the route. `thief-house-registry-order` uses slot order for the 5177B0 house vector. `criminal-civic-register` resolves a unique live type 209 or 110. Verify both against the original registry across deletion and slot reuse.
 
+**Legacy player stations.** `legacy-player-station-trader` restores an omitted current-trader pointer to null only for App-built stations in old checkpoints; the earlier port never wrote that field. Compare a checkpoint taken during an original station transaction.
+
 **Trade station dispatch.** `station-outbound-warehouse` models the 5DE0D0/5D5300 check for imported raw lacquer and stone when a staffed warehouse on the same network can take 400. Check workshop-only demand and follow a naturally imported load through recipient selection, delivery and return in the Qin city.
 
 **Soybean fields.** DATA1024 maps type 199 to resource 1, with planting in month 4 and harvest in month 8. The player menu checks local soybean availability under `player-soybean-availability`, following the millet and wheat controls. A same-city replay showed all 14 fields complete the first season and farm 693 hold 267 soybeans. After the burned mill was replaced, the new mill received 100 soybeans. The grand market bought millet, wheat and soybeans and its quality of 60 persisted on reload.

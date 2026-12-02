@@ -712,6 +712,14 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
             // Older player-built farms were saved before the field lookup was bound.
             if(p->combined.figures.buildings){
                 originalFigureBindCropRegistry(built.slotTypes,*p->combined.figures.buildings);
+                // HYPOTHESIS(legacy-player-station-trader): earlier App builds omitted
+                // this constructor field and never wrote it; restore their null value.
+                for(const auto& b:built.footprints)if(b.type==58){
+                    auto it=p->combined.figures.buildings->find(b.slot);
+                    if(it!=p->combined.figures.buildings->end()&&!it->second.currentTrader)it->second.currentTrader=0;
+                    if(p->combined.buildingContext&&p->combined.buildingContext->buildingLinks){
+                        auto& links=*p->combined.buildingContext->buildingLinks;auto found=links.find(b.slot);
+                        if(found!=links.end()&&!found->second.currentTrader)found->second.currentTrader=0;}}
                 if(p->combined.buildingContext&&p->combined.buildingContext->buildingLinks)
                     originalFigureBindCropRegistry(built.slotTypes,*p->combined.buildingContext->buildingLinks);
                 p->initial.buildings=p->combined.figures.buildings;
@@ -1828,7 +1836,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
                 std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt;
         }
         if(type==54||type==58){link.storage=f.imageInputs->compartments;link.storagePolicy=storagePolicy;}
-        if(type==58)link.traderFaction=partner;
+        if(type==58){link.traderFaction=partner;link.currentTrader=0;} // 5DDBDC constructs the station pointer null.
         if(type==53){link.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});link.storagePolicy=storagePolicy;}
         link.destinationEnabled=1;link.laborDisabled=0;link.roamDirection=i.direction;
         city.figures.buildings->emplace(slot,link);city.figures.buildingBurning[slot]=0;
