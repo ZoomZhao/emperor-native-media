@@ -5806,9 +5806,10 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
     else if(f.type==15&&f.action==8){ // 4D0492: finish the victim only after the signed countdown expires.
         f.counter=originalFigureWord(int(f.counter)-1);
         if(f.counter<=0){
-            if(f.target<=0||size_t(f.target)==f.slot)return out;
+            if(f.target<0||size_t(f.target)==f.slot)return out;
             const auto victim=local.figures.find(size_t(f.target));
-            if(victim==local.figures.end()||victim->second.runtimeClass!=OriginalFigureClass::Figure||!victim->second.type)return out;
+            if(victim==local.figures.end()||victim->second.runtimeClass!=OriginalFigureClass::Figure||
+               (f.target!=0&&!victim->second.type))return out;
             // Generic figure vtable +F4 is 4C7570: store alive=2. Cleanup
             // remains in the normal ordered pool pass at the victim's slot.
             victim->second.alive=2;f.action=6;

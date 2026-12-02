@@ -4243,6 +4243,11 @@ void criminalUpdateTest(){
             need(finish.state&&finish.state->action==6&&finish.state->counter==0&&finish.linkedWrites.count(8)&&
                  finish.linkedWrites.at(8).alive==2&&c.figures.at(8).alive==1,
                  "mugging expiry marks the linked victim for normal pool cleanup atomically");
+            auto cleared=*waiting.state;cleared.target=0;c.figures[7]=cleared;OriginalFigure sentinel;sentinel.slot=0;c.figures[0]=sentinel;
+            const auto emptyTarget=originalFigureFirstUpdate(cleared,refs,&c);
+            need(emptyTarget.state&&emptyTarget.state->action==6&&emptyTarget.linkedWrites.count(0)&&
+                 emptyTarget.linkedWrites.at(0).alive==2&&c.figures.at(0).alive==0,
+                 "expired mugger with cleared target still writes the slot0 sentinel through virtual F4");
             auto missing=c;missing.figures.erase(8);const auto deniedVictim=originalFigureFirstUpdate(*waiting.state,refs,&missing);
             need(!deniedVictim.state&&missing.figures.at(7).counter==1,"missing mugging victim refuses without consuming the timer");
         }
