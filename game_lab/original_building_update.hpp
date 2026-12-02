@@ -3108,12 +3108,23 @@ inline std::optional<int16_t> originalBuildingHarvestYield(const OriginalBuildin
 //Mill stock. Positive food-import policies retain refusal pending441590.
 inline OriginalBuildingUpdateBlocker originalBuildingFoodForecastStep(OriginalBuildingUpdateContext& c){
     if(!c.cycleTail||!c.buildingTotals||!c.buildings||!c.buildingInputs||!c.goodsRecords||!c.goods||!c.populationTotal)return OriginalBuildingUpdateBlocker::MonthlyCity;
-    for(const auto& record:*c.goodsRecords){if(!record.alive)continue;const auto b=c.buildings->find(size_t(record.owner));if(b==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
+    int32_t imports=0;
+    for(size_t n=1;n<c.goodsRecords->size();++n){const auto& record=c.goodsRecords->at(n);if(!record.alive)continue;const auto b=c.buildings->find(size_t(record.owner));if(b==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
         const auto& i=c.buildingInputs->at(b->first);if((i.alive!=1&&i.alive!=3)||(b->second.type!=56&&b->second.type!=58)||i.workers<=0)continue;
         const auto link=c.buildingLinks?c.buildingLinks->find(b->first):std::map<size_t,OriginalFigureBuildingLink>::const_iterator{};
         if(!c.buildingLinks||link==c.buildingLinks->end()||!link->second.storagePolicy||*link->second.storagePolicy>=c.goods->policies.size())return OriginalBuildingUpdateBlocker::MonthlyCity;
-        for(unsigned resource=1;resource<=9;++resource)if(c.goods->policies[*link->second.storagePolicy].trade[resource]==5)return OriginalBuildingUpdateBlocker::MonthlyCity;}
-    int32_t forecast=0;for(unsigned k=0;k<2;++k){const auto& history=c.cycleTail->productionHistory;const int count=history[2*k],amount=history[2*k+1];
+        const auto& policy=c.goods->policies[*link->second.storagePolicy];
+        for(unsigned resource=1;resource<=9;++resource)if(policy.trade[resource]==5){
+            // 40E579 -> 441590(resource,0) includes the partner's quota
+            // bonus, then 408BA0 converts yearly 100-unit lots to months.
+            if(!c.trade||link->second.traderFaction<0||link->second.traderFaction>=22)return OriginalBuildingUpdateBlocker::MonthlyCity;
+            const auto& partner=c.trade->partners[size_t(link->second.traderFaction)];
+            unsigned quota=partner.quota[resource];
+            if(partner.quotaBonus[resource]&&quota)quota=quota==12?24:36;
+            const auto monthly=originalBuildingRatio(int32_t(quota),12);if(!monthly)return OriginalBuildingUpdateBlocker::InvalidState;
+            imports=originalBuildingAdd32(imports,std::min<int32_t>(policy.limit[resource],*monthly));
+        }}
+    int32_t forecast=imports;for(unsigned k=0;k<2;++k){const auto& history=c.cycleTail->productionHistory;const int count=history[2*k],amount=history[2*k+1];
         if(count== -1&&amount==INT32_MIN)return OriginalBuildingUpdateBlocker::InvalidState;
         const int average=count?amount/count:250;forecast=originalBuildingAdd32(forecast,originalBuildingI32(uint32_t(average)*uint32_t(c.buildingTotals->staffedProducers[k?2:4])));}
     int32_t crops=0;for(const auto& e:*c.buildings)if(e.second.type>=195&&e.second.type<=199&&c.buildingInputs->at(e.first).alive==1){const auto value=originalBuildingCropForecast(e.second,c);if(!value)return OriginalBuildingUpdateBlocker::MonthlyCity;crops=originalBuildingAdd32(crops,*value);}

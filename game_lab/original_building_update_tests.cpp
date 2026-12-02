@@ -137,6 +137,23 @@ void cycleTailTransactions(){
         need(c.buildingInputs->at(7).word92==0&&c.buildingInputs->at(7).modelUpgrade==1&&c.buildings->at(7).wellImageInputs->byte6f==1&&originalBuildingCropFlags(c.buildingInputs->at(8))==32,"successful expiry/image and crop decay still use the existing rules");
         need(c.cycleTail->foodForecast==std::array<int32_t,2>{3604,901},"successful tail preserves independent production forecast");
     }
+    {auto c=tailFixture();OriginalBuildingFootprint station;station.slot=9;station.type=58;
+        OriginalBuildingUpdateInputs input;input.identity=9;input.alive=1;input.workers=9;
+        c.buildings->emplace(9,station);c.buildingInputs->emplace(9,input);c.buildingLinks.emplace();
+        OriginalFigureBuildingLink link;link.type=58;link.traderFaction=13;link.storagePolicy=1;c.buildingLinks->emplace(9,link);
+        c.goodsRecords=std::vector<OriginalBuildingGoodsRecord>(2);c.goodsRecords->at(1).alive=1;c.goodsRecords->at(1).owner=9;
+        c.goods->policies.resize(2);auto& policy=c.goods->policies[1];policy.trade[3]=5;policy.limit[3]=100;
+        auto& partner=c.trade->partners[13];partner.quota[3]=12;
+        need(originalBuildingFoodForecastStep(c)==OriginalBuildingUpdateBlocker::None&&c.cycleTail->foodForecast==std::array<int32_t,2>{4004,1001},
+             "food import forecast adds the smaller of monthly partner quota and policy limit");
+        policy.limit[3]=400;partner.quotaBonus[3]=1;
+        need(originalBuildingFoodForecastStep(c)==OriginalBuildingUpdateBlocker::None&&c.cycleTail->foodForecast==std::array<int32_t,2>{4404,1101},
+             "food import forecast uses the doubled twelve-lot bonus");
+        partner.quota[3]=0;
+        need(originalBuildingFoodForecastStep(c)==OriginalBuildingUpdateBlocker::None&&c.cycleTail->foodForecast==std::array<int32_t,2>{3604,901},
+             "zero partner quota contributes zero even with a bonus");
+        c.trade.reset();need(originalBuildingFoodForecastStep(c)==OriginalBuildingUpdateBlocker::MonthlyCity,
+             "active import requires a bound partner quota rather than inventing it");}
     {auto six=tailFixture();six.monthPart=5;six.cycle=15;
         need(originalBuildingCycleTailStep(six)==OriginalBuildingUpdateBlocker::None&&six.monthPart==6,"part 6 has no modulo-16 rating call");
      auto eight=tailFixture();eight.monthPart=7;eight.cycle=4;
