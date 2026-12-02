@@ -769,6 +769,7 @@ struct OriginalBuildingUpdateContext {
             } access;
             uint8_t reserveCountdown=0,reserveAmount=0;
             std::array<int32_t,5> reserves{}; //3ADC/E0/E4/E8,3AB8
+            std::optional<int32_t> cashGiftDivisor; // Grid15 +3AB4, 4928C0.
             std::vector<std::array<std::array<int32_t,34>,2>> relationTimers; //22 saved children+10C/+194;entry33 survives
             struct Relation {uint8_t annualFlag=0;int32_t value=0,gift=0,tribute=0,state=0,previousState=0,war=0;
                 std::array<int16_t,36> price{},previousPrice{}; //child5 +7C/+C4,440670/4406A0.
@@ -2281,6 +2282,7 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
             if(city&&city->statistics&&int(k)==city->statistics->currentFaction&&f.receiver_offset==116)partner.relationship=originalBuildingI32(detail::u32(p));
             if(f.receiver_offset==268||f.receiver_offset==404)for(unsigned j=0;j<34;++j)partner.relationTimers[k][f.receiver_offset==268?0:1][j]=originalBuildingI32(detail::u32(p+4*j));}}
         for(const auto& f:empire_grid15_post){if(!take(f.bytes))return std::nullopt;
+            if(f.receiver_offset==15028)partner.cashGiftDivisor=originalBuildingI32(detail::u32(data.data()+at-f.bytes));
             if(f.receiver_offset==15052)partner.enabled=originalBuildingI32(detail::u32(data.data()+at-f.bytes));
             if(f.receiver_offset==15016)partner.reserveCountdown=data[at-f.bytes];if(f.receiver_offset==15017)partner.reserveAmount=data[at-f.bytes];
             if(f.receiver_offset==15032)partner.reserves[4]=originalBuildingI32(detail::u32(data.data()+at-f.bytes));
@@ -3586,7 +3588,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonthlyEventCounters(
             if(left!=1||c.monthlyRolloverHypotheses!=true||!c.trade||!c.statistics||!c.labor)return OriginalBuildingUpdateBlocker::MonthlyCity;
             const int current=c.statistics->currentFaction,target=detail::i16(r.data()+60),units=detail::i16(r.data()+12),resource=detail::i16(r.data()+4);
             if(current<0||current>=22||target<0||target>=22||target==current||detail::i16(r.data()+58)!=current||
-               (resource<1||resource>28||resource==27)||(units!=4&&units!=8&&units!=16)||c.labor->difficulty<0||c.labor->difficulty>4)return OriginalBuildingUpdateBlocker::MonthlyCity;
+               (resource==29?(units!=500&&units!=1000&&units!=2500):
+                ((resource<1||resource>28||resource==27)||(units!=4&&units!=8&&units!=16)))||c.labor->difficulty<0||c.labor->difficulty>4)return OriginalBuildingUpdateBlocker::MonthlyCity;
             auto& partner=c.trade->partners[size_t(target)];auto& relation=partner.relations[size_t(current)];
             constexpr int low[]={0,5,10,20,30},tribute[]={100,40,40,40,40};const int d=c.labor->difficulty;
             if(!partner.alive||!partner.enabled||(partner.blocked&4)||partner.kind!=2||partner.faction!=target||relation.state!=1||
@@ -3599,7 +3602,16 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonthlyEventCounters(
             // retains DATA1024 initial prices; scenario price events can change it.
             // Strict callers withhold monthly hypotheses. 492983 clamps to 1.
             constexpr int initialPrices[]={0,32,33,31,34,27,29,28,40,70,45,80,65,55,60,85,90,95,25,36,50,120,210,180,225,75,230,125,0};
-            const double value=units*std::sqrt(double(std::max(1,initialPrices[resource])))*0.3*(sells?0.075:buys?0.4:0.15)/divisor;
+            double value=0;
+            if(resource==29){
+                if(!c.treasury)return OriginalBuildingUpdateBlocker::MonthlyCity;
+                if(!partner.cashGiftDivisor||*partner.cashGiftDivisor<0)return OriginalBuildingUpdateBlocker::MonthlyCity;
+                const int cityDivisor=*partner.cashGiftDivisor;
+                const int tier=*c.treasury<5000?0:*c.treasury<=10000?1:*c.treasury<=20000?2:3;
+                const int size=units<=500?0:units<=1000?1:2;
+                constexpr double factors[4][3]={{0.5,0.66,1.0},{0.33,0.5,0.8},{0.2,0.33,0.6},{0.15,0.25,0.4}};
+                value=std::sqrt(double(units))*factors[tier][size]/(cityDivisor?cityDivisor:1)/divisor;
+            }else value=units*std::sqrt(double(std::max(1,initialPrices[resource])))*0.3*(sells?0.075:buys?0.4:0.15)/divisor;
             const int gain=std::min(100,int(value));timer=std::min(48,timer+12);
             relation.value=std::clamp(originalBuildingAdd32(relation.value,gain),0,100);
             r[46]=r[47]=0;r[48]=10;r[49]=0;r[40]|=4;

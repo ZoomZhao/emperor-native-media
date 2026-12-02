@@ -1918,6 +1918,16 @@ void authored(){
         need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::MonthlyCity&&r[46]==1&&!(r[40]&4),
              "unbound low-relation random reply remains atomic");}
     {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*eventContext;
+     c.trade.emplace();c.statistics->currentFaction=0;c.labor->difficulty=2;c.treasury=19968;
+     auto& p=c.trade->partners[5];p.alive=1;p.enabled=1;p.kind=2;p.faction=5;p.relationTimers.resize(22);p.cashGiftDivisor=0;
+     auto& rel=p.relations[0];rel.state=1;rel.value=25;
+     OriginalBuildingScenarioMessages m;m.count=1;auto& gift=m.records[0];gift[2]=1;gift[4]=29;gift[12]=0xc4;gift[13]=9;gift[46]=1;gift[48]=3;gift[60]=5;gift[96]=10;
+     need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::None&&rel.value==55&&
+          p.relationTimers[0][1][29]==12&&(gift[40]&4),"cash gift applies the treasury-dependent factor to its real amount");
+     rel.value=25;p.cashGiftDivisor=3;p.relationTimers[0][1][29]=0;gift[40]=0;gift[46]=1;gift[48]=3;
+     need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::None&&rel.value==35,
+          "Qin P5 cash divisor reduces a 2500 gift to ten relation points");}
+    {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*eventContext;
      c.trade.emplace();c.statistics->currentFaction=0;c.labor->difficulty=2;
      auto& p=c.trade->partners[10];p.alive=1;p.enabled=1;p.kind=2;p.faction=10;p.relationTimers.resize(22);
      auto& rel=p.relations[0];rel.state=1;rel.value=50;rel.previousState=1;c.trade->partners[0].relations[10].previousState=1;

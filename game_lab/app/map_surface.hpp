@@ -183,6 +183,8 @@ public:
     bool requestTrade(unsigned partner);
     std::optional<int> emissaryFee(unsigned partner) const;
     std::vector<unsigned> giftQuantities(unsigned resource) const;
+    std::vector<unsigned> cashGiftQuantities() const;
+    bool sendCashGift(unsigned partner,unsigned quantity);
     bool sendGoodsGift(unsigned partner,unsigned resource,unsigned quantity);
     bool configureLacquerImport(uint16_t x,uint16_t y);
     bool configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction,unsigned limit=400,bool enabled=true);

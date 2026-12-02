@@ -2741,13 +2741,17 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         cities.lastItem.tag=n;
     }
     NSPopUpButton* goods=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,310,26) pullsDown:NO];
+    for(unsigned quantity:_cityPlayback->cashGiftQuantities()){
+        [goods addItemWithTitle:[NSString stringWithFormat:@"现金 · %u 金",quantity]];
+        goods.lastItem.tag=NSInteger(290000+quantity);
+    }
     for(unsigned r=1;r<=28;++r)for(unsigned quantity:_cityPlayback->giftQuantities(r)){
         NSString* name=r==10?@"木材":r==18?@"黏土":r==19?@"麻布":r==24?@"丝绸":r==25?@"陶器":[NSString stringWithFormat:@"物资 %u",r];
         [goods addItemWithTitle:[NSString stringWithFormat:@"%@ · %u 单位",name,quantity]];
         goods.lastItem.tag=NSInteger(r*10000+quantity);
     }
     if(!cities.numberOfItems||!goods.numberOfItems){
-        _cityPlaybackMessage="赠礼需要可派使者的城市及至少 400 单位库存。";[self updateCityPlaybackStatusText];return;
+        _cityPlaybackMessage="赠礼需要可派使者的城市和可用的现金或物资。";[self updateCityPlaybackStatusText];return;
     }
     NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"赠送物资";
     NSView* controls=[[NSView alloc] initWithFrame:NSMakeRect(0,0,320,64)];
@@ -2755,8 +2759,9 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     [alert addButtonWithTitle:@"派遣"];[alert addButtonWithTitle:@"取消"];
     if([alert runModal]!=NSAlertFirstButtonReturn)return;
     const unsigned choice=unsigned(goods.selectedItem.tag);
-    _cityPlaybackMessage=_cityPlayback->sendGoodsGift(unsigned(cities.selectedItem.tag),choice/10000,choice%10000)
-        ?"礼物已从仓中取出，使者已出发。":"未能派出赠礼使者，请检查金库和库存。";
+    const bool sent=choice/10000==29?_cityPlayback->sendCashGift(unsigned(cities.selectedItem.tag),choice%10000):
+        _cityPlayback->sendGoodsGift(unsigned(cities.selectedItem.tag),choice/10000,choice%10000);
+    _cityPlaybackMessage=sent?"赠礼使者已出发。":"未能派出赠礼使者，请检查金库和库存。";
     [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];
 }
 - (void)onCityRequestTrade:(id)sender {

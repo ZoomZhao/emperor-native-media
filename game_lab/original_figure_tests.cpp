@@ -4628,7 +4628,11 @@ void authored(){
      need(originalCombinedDiplomacyDeparture(*city,f)&&detail::i16(city->scenarioMessages->records[2].data()+4)==25&&
           detail::i16(city->scenarioMessages->records[2].data()+12)==4,"pottery departure preserves its goods and quantity");
      f.variant=24;p.relationTimers[0][1][24]=40;
-     need(!originalCombinedDiplomacyDeparture(*city,f)&&city->scenarioMessages->count==3,"repeat gift at timer 40 refuses atomically");}
+     need(!originalCombinedDiplomacyDeparture(*city,f)&&city->scenarioMessages->count==3,"repeat gift at timer 40 refuses atomically");
+     c.treasury=22568;c.accounting.emplace();c.accounting->buckets.emplace();f.variant=29;f.emissaryPayload[1]=2500;
+     need(originalCombinedDiplomacyDeparture(*city,f)&&*c.treasury==20068&&c.accounting->buckets->expense11400==2500&&
+          detail::i16(city->scenarioMessages->records[3].data()+4)==29&&detail::i16(city->scenarioMessages->records[3].data()+12)==2500,
+          "cash gift debits on departure and stores its unscaled amount");}
     {const auto make=[](){auto city=std::make_unique<OriginalCombinedState>();city->process.partnerEventHypotheses=true;
         city->process.diplomacyShortRoutes.emplace().at(5)=3;city->scenarioMessages.emplace();
         city->buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& c=*city->buildingContext;

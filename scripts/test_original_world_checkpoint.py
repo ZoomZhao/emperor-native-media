@@ -48,7 +48,7 @@ UNCOVERED = {
         'monthlyTimerRemaining sentimentTaxable sentimentShortages sentimentReason sentimentHouseRating '
         'sentimentBuildingPercent sentimentNoticeDirty sentimentEventAdjustment'),
     'OriginalBuildingUpdateContext::Trade::Partner::Relation': 'price previousPrice pendingRequests',
-    'OriginalBuildingUpdateContext::Trade::Partner': 'quotaUsed basePrice access',
+    'OriginalBuildingUpdateContext::Trade::Partner': 'quotaUsed basePrice access cashGiftDivisor',
     'OriginalBuildingUpdateContext::CycleTail': 'populationHistory healthHighPopulation healthHerbalistPopulation healthScratch11392 healthScratch12067 monthlyProduction previousMonthArrivals monthlyStatistics annualUiFlag annualManagerFlag annualHouseRegistryFlag annualHousePopulation annualElitePopulation',
     'OriginalBuildingUpdateContext': (
         'freshFigureHeapZero farmerClockReads farmerClockCursor serviceCombinedRating warehouseFoodFlags warehouseResourceFlags '
@@ -235,6 +235,9 @@ def main():
                 # Preserve the existing v2 append order, independent of the C++ declaration order.
                 want.remove('combatOpponent')
                 want.append('combatOpponent')
+            if name == 'OriginalCombinedState':
+                want.remove('bankruptcyObserved')
+                want.append('bankruptcyObserved')
             if name == 'OriginalBuildingAnimationInputs':
                 want.remove('stock')
                 if not re.search(r'if\(count>=7\)v\.field\(7,x\.stock\)', schema):

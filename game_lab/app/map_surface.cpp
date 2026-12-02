@@ -642,6 +642,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         bool v1Eligible=false;
         std::optional<OriginalCampaignReligionFlags> campaignReligion;
         std::optional<std::array<uint8_t,22>> diplomacyRoutes;
+        std::optional<std::array<int32_t,22>> legacyCashGiftDivisors;
         std::optional<std::vector<uint8_t>> legacyReligionSource;
         if(a.opening){
             if(!verifyOriginalCampaignOpening(root_,*a.opening,error))return false;
@@ -650,6 +651,15 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
             if(!detail::readFile(root_.resolve(binding.assets.source.relative),128u<<20,bytes)){error="campaign_asset_read";return false;}
             const auto mission=originalCampaignMission(bytes,binding.mission);
             if(!mission){error="world_restore_campaign_mission";return false;}
+            if(a.loadHypotheses){
+                const auto stream=originalCampaignColdEmpireStream(*mission);
+                auto baseline=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);
+                baseline->statistics.emplace();baseline->statistics->currentFaction=mission->faction;
+                if(stream&&originalBuildingSavedEmpireStates(*stream,0,baseline.get())&&baseline->trade){
+                    std::array<int32_t,22> values{};bool complete=true;
+                    for(size_t n=0;n<values.size();++n){const auto v=baseline->trade->partners[n].cashGiftDivisor;
+                        if(!v){complete=false;break;}values[n]=*v;}
+                    if(complete)legacyCashGiftDivisors=values;}}
             if(a.loadHypotheses)diplomacyRoutes=originalCampaignShortDiplomacyRoutes(*mission);
             const auto empire=originalCampaignEmpireStartupData(mission->empirePayload);
             campaignReligion=empire?originalCampaignReligionFlags(empire->scenario):std::nullopt;
@@ -690,6 +700,11 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         auto p=std::move(candidate.playback_);const auto& id=p->campaign;
         if(id.has_value()!=a.campaign.has_value()||(id&&(id->relativePath!=a.campaign->relativePath||id->currentMission!=a.campaign->currentMission))){error="world_restore_campaign_identity";return false;}
         p->initial=s.continuation.initialFigures?*s.continuation.initialFigures:s.city.figures;p->combined=s.city;p->chained=s.continuation.chained;
+        // HYPOTHESIS(legacy-cash-gift-divisor): old campaign checkpoints omitted
+        // Grid15+3AB4; restore the bound mission's authored value in normal mode.
+        if(legacyCashGiftDivisors&&p->combined.buildingContext&&p->combined.buildingContext->trade)
+            for(size_t n=0;n<22;++n){auto& value=p->combined.buildingContext->trade->partners[n].cashGiftDivisor;
+                if(!value)value=legacyCashGiftDivisors->at(n);}
         if(p->combined.process.diplomacyShortRoutes&&diplomacyRoutes&&*p->combined.process.diplomacyShortRoutes!=*diplomacyRoutes){error="campaign_diplomacy_routes_changed";return false;}
         p->combined.process.diplomacyShortRoutes=diplomacyRoutes;
         if(campaignReligion&&legacyReligionSource&&p->combined.buildingContext&&p->combined.buildingContext->religion)
@@ -1385,6 +1400,18 @@ bool AppMapSurface::sendGoodsGift(unsigned partner,unsigned resource,unsigned qu
     if(std::find(choices.begin(),choices.end(),quantity)==choices.end())return false;
     return dispatchEmissary(partner,resource,quantity);
 }
+std::vector<unsigned> AppMapSurface::cashGiftQuantities() const{
+    if(!playback_)return {};const auto& city=playback_->chained?playback_->chainCombined:playback_->combined;
+    if(!city.buildingContext||!city.buildingContext->treasury)return {};
+    std::vector<unsigned> choices;for(unsigned amount:{500u,1000u,2500u})
+        if(*city.buildingContext->treasury>=int32_t(amount))choices.push_back(amount);
+    return choices;
+}
+bool AppMapSurface::sendCashGift(unsigned partner,unsigned quantity){
+    const auto choices=cashGiftQuantities();
+    if(std::find(choices.begin(),choices.end(),quantity)==choices.end())return false;
+    return dispatchEmissary(partner,29,quantity);
+}
 bool AppMapSurface::requestTrade(unsigned partner){return dispatchEmissary(partner,4,0);}
 bool AppMapSurface::dispatchEmissary(unsigned partner,unsigned resource,unsigned giftQuantity){
     try{
@@ -1395,7 +1422,7 @@ bool AppMapSurface::dispatchEmissary(unsigned partner,unsigned resource,unsigned
             candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
         auto& city=candidate->chainCombined;if(!city.buildingContext)return false;auto& c=*city.buildingContext;auto& figures=city.figures;
         if(!c.treasury||!originalPlayerEmissaryFunds(*c.treasury,*price)||!c.accounting||!c.accounting->buckets||!c.statistics||!figures.services||!figures.services->randomHistory||figures.services->randomHistory->cursor>=100)return false;
-        if(giftQuantity){
+        if(giftQuantity&&resource!=29){
             if(!figures.buildings||!figures.goods||!c.buildings||!c.cropBase||!c.resourceGrowth||!c.irrigation)return false;
             auto& cursor=c.accounting->goodsWithdrawalSlot;
             // HYPOTHESIS(legacy-pak-gift-cursor): older PAK playback had no

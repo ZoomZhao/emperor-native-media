@@ -3843,8 +3843,11 @@ inline bool originalCombinedDiplomacyDeparture(OriginalCombinedState& city,const
        messages.count>messages.records.size())return false;
     const auto& partner=c.trade->partners[target];if(!partner.alive||!partner.enabled||(partner.blocked&4)||partner.kind==6||partner.faction!=target)return false;
     const bool gift=envoy.linkedBuilding==1;const unsigned resource=uint16_t(envoy.variant),amount=envoy.emissaryPayload[1];
-    if(gift&&((resource<1||resource>28||resource==27)||(amount!=400&&amount!=800&&amount!=1600)||partner.relationTimers.size()!=22||
+    const bool cashGift=gift&&resource==29;
+    if(gift&&((cashGift?(amount!=500&&amount!=1000&&amount!=2500):
+        ((resource<1||resource>28||resource==27)||(amount!=400&&amount!=800&&amount!=1600)))||partner.relationTimers.size()!=22||
         partner.relationTimers[size_t(current)][1][resource]<0||partner.relationTimers[size_t(current)][1][resource]>=40))return false;
+    if(cashGift&&(!c.treasury||!c.accounting||!c.accounting->buckets))return false;
     // 491E70(flag=0) keeps the 0x77 cap closed and returns the first completed
     // record accepted by 491EA7..1F2F; only when none qualifies does the pool
     // grow (count>0x8B refuses). 494D20 then runs 499040 on that same record.
@@ -3874,7 +3877,7 @@ inline bool originalCombinedDiplomacyDeparture(OriginalCombinedState& city,const
     const auto fixed=[&](size_t at,int v){word(at+2,v);word(at+4,-1);word(at+6,-1);};
     word(0,int(slot));r[2]=gift?1:40;r[3]=uint8_t(*c.month);fixed(4,gift?int(resource):1);
     word(14,-1);word(16,5);word(18,10);word(20,year);fixed(20,year);
-    if(gift){word(4,int(resource));word(12,int(amount/100));fixed(12,int(amount/100));word(28,target);fixed(28,target);}
+    if(gift){const int units=cashGift?int(amount):int(amount/100);word(4,int(resource));word(12,units);fixed(12,units);word(28,target);fixed(28,target);}
     else {word(30,-1);word(32,1);word(34,8);}
     word(36,-1);word(38,-1);
     for(unsigned n=0;n<4;++n)r[40+n]=uint8_t(0x100u>>(8*n));
@@ -3884,7 +3887,13 @@ inline bool originalCombinedDiplomacyDeparture(OriginalCombinedState& city,const
     fixed(88,0);r[96]=gift?10:1;word(114,target);r[116]=0;r[120]=255;r[121]=0;
     for(unsigned at:{124u,128u,136u,140u,144u})for(unsigned n=0;n<4;++n)
         r[at+n]=(at==128||at==136||at==140)?255:0;
-    r[132]=r[133]=0;std::fill(r.begin()+148,r.begin()+258,0);if(!reused)++messages.count;return true;
+    r[132]=r[133]=0;std::fill(r.begin()+148,r.begin()+258,0);if(!reused)++messages.count;
+    if(cashGift){ // 494B05 -> 49D1D0 -> 591AC0, on reaching the exit.
+        auto& a=*c.accounting;a.buckets->expense11400=originalBuildingAdd32(a.buckets->expense11400,int(amount));
+        a.expensesOther=originalBuildingAdd32(a.expensesOther,int(amount));a.expenses=originalBuildingAdd32(a.expensesOther,a.wagesPaid);
+        a.profit=originalBuildingSub32(a.income,a.expenses);a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);
+        *c.treasury=originalBuildingSub32(*c.treasury,int(amount));}
+    return true;
 }
 inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdateContext& initial,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalBuildingScene& scene,const SG3Archive& general,
