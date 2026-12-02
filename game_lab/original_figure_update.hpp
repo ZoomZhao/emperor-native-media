@@ -2030,14 +2030,17 @@ inline OriginalFigureFirstUpdate originalCartFirstUpdate(const OriginalFigure& s
         if(n==7||goods->second.leaderLink==0)return missingGoods();
         if(goods->second.leaderLink<0)return out;goods=local.figures.find(size_t(goods->second.leaderLink));if(goods==local.figures.end())return out;}
     if(goods->second.alive!=1)return missingGoods(); //4D4C9E..B4:missing root removes before movement/image selection.
-    if(lead.alive!=1||lead.action==4||saved.action<6||saved.action>9)return out;
-    auto f=saved;f.image=f.secondaryImage=0;f.hidden=f.freeMovement=0;f.stationary=bool(goods->second.stationary);
+    if(saved.action!=4&&(saved.action<6||saved.action>9))return out;
+    auto f=saved;f.image=f.secondaryImage=0;f.stationary=bool(goods->second.stationary);
+    if(f.action!=4)f.hidden=f.freeMovement=0;
     bool follow=false;unsigned distance=saved.action==9?13:18;
     if(f.action==6||f.action==7){if(f.progress!=f.priorProgress){f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;}
-        if(lead.type==19||lead.type==21||lead.type==22){if(!originalFigureSpecialGoods(lead))return out;
+        if(lead.alive!=1||lead.action==4){ // 4D4DE4: begin the attached cart's death animation after one final follow.
+            f.action=4;f.counter=0;follow=true;
+        }else if(lead.type==19||lead.type==21||lead.type==22){if(!originalFigureSpecialGoods(lead))return out;
             if(goods->second.action==6||goods->second.direction>=8){f.frame=0;f.direction=lead.direction;}else follow=true;}
         else if(lead.type==20&&(lead.action==6||lead.action==7))follow=true;else return out;
-    }else {if(lead.type!=20||(lead.action!=(f.action==8?6:7)))return out;
+    }else if(f.action==8||f.action==9){if(lead.type!=20||(lead.action!=(f.action==8?6:7)&&lead.action!=4))return out;
         if(goods->second.action==6||goods->second.direction>=8){f.frame=0;f.direction=lead.direction;}else follow=true;}
     if(follow){
         const bool atHome=f.x==f.homeX&&f.y==f.homeY;
@@ -2054,6 +2057,23 @@ inline OriginalFigureFirstUpdate originalCartFirstUpdate(const OriginalFigure& s
         if(copyFrame)f.frame=lead.frame;
     }
     const bool indirect=goods->first!=size_t(saved.leaderLink),bulk=originalFigureBulkGoods(goods->second);
+    if(f.action==4){ // 4D4F01..4D4FA2: 5CFE60 updates the low byte of the word at +3E.
+        const uint32_t code=!bulk?0x4c93:indirect?0x4e8b:goods->second.amount>400?0x4e93:0x4e3b;
+        const auto group=originalFigureImageGroup(code,archives);
+        if(!group||!group->second->animationDirections){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        if(!context->animationFlags){out.status=OriginalFigureUpdateStatus::EffectState;return out;}
+        const int16_t previous=f.counter;
+        const auto frame=originalFigureAdvanceFrame(uint8_t(previous),group->second->animationSpriteCount,
+            group->second->animationSpeedId,100,*context->animationFlags);
+        if(!frame)return out;
+        f.counter=originalFigureWord((uint16_t(previous)&0xff00)|frame->counter);
+        if(f.counter<previous)f.alive=2;
+        const uint64_t image=uint64_t(group->first)+uint64_t(frame->counter)*group->second->animationDirections;
+        if(image>>14!=group->first>>14||(image&0x3fff)>=archives.at(code>>9)->sprites.size()){
+            out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        f.image=uint32_t(image);f.extraX=f.extraY=0;goods->second.secondaryImage=0;
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }
     const unsigned style=(f.state85==0||f.state85==100||f.state85==101)?0:2-unsigned(f.cartStyle!=0);
     uint32_t code=0;if(indirect)code=(bulk?(goods->second.amount>400?0x4e8c:0x4e88):0x4c99)+style;
     else if(bulk&&f.action==6)code=0x4e38+(goods->second.amount>400?0x58:0)+style;
@@ -5658,7 +5678,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==21 || f.type==24 || f.type==39))));
+        (f.type==76 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==24 || f.type==39))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
