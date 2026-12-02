@@ -6537,6 +6537,17 @@ void authored(){
                 need(originalWarehouseGetSource(getLinks,getGoods,roads,0,7,false,0)==std::make_pair(19u,size_t(9))&&
                     originalWarehouseGetSource(getLinks,getGoods,roads,0,7,false,1)==std::make_pair(25u,size_t(8)),
                     "two equally empty get requests retain commodity order and distinct sources");}
+            {auto getLinks=links;getLinks.at(7).type=53;getLinks.at(7).alive=1;
+                getLinks.at(7).storagePolicy=1;getLinks.at(7).storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
+                getLinks.at(8).type=58;getLinks.at(8).storage->at(0)={3,100,400};
+                auto getGoods=importGoods;getGoods.policies.resize(2);getGoods.policies[1].accept[3]=2;
+                getGoods.policies[1].limit[3]=800;getGoods.policies[0].trade[3]=5;
+                need(originalWarehouseGetSource(getLinks,getGoods,roads,0,7,false)==std::make_pair(3u,size_t(8))&&
+                     originalWarehouseGetSource(getLinks,getGoods,roads,0,7,true)==std::make_pair(3u,size_t(8)),
+                     "granary get selects imported food from the station");
+                getGoods.policies[0].trade[3]=7;
+                need(originalWarehouseGetSource(getLinks,getGoods,roads,0,7,false)==std::make_pair(0u,size_t(0)),
+                     "granary get does not withdraw from a station exporting that food");}
             need(originalFigureStationImportSource(links,importGoods,roads,networks,0,7,25)==8,
                 "station import finds a stocked warehouse on the same reachable road network");
             links.at(8).storage->at(0)={19,100,400};

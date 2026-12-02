@@ -1816,14 +1816,14 @@ inline bool originalFigureSpecialGoods(const OriginalFigure& f){const unsigned r
 inline std::optional<size_t> originalWarehouseGetForResource(
     const std::map<size_t,OriginalFigureBuildingLink>& buildings,const OriginalFigureGoodsServices& goods,
     const OriginalFigurePassability& movement,size_t cropBase,size_t home,unsigned resource,bool nearest){
-    const auto h=buildings.find(home);if(h==buildings.end()||h->second.type!=54||!h->second.storage||
+    const auto h=buildings.find(home);if(h==buildings.end()||(h->second.type!=53&&h->second.type!=54)||!h->second.storage||
        !h->second.storagePolicy||*h->second.storagePolicy>=goods.policies.size()||movement.cells.size()!=51984)return std::nullopt;
     const auto& policy=goods.policies[*h->second.storagePolicy];
     int stock=0;for(const auto& bay:*h->second.storage)if(bay.resource==resource)stock+=int(bay.amount);
     const int limit=policy.limit[resource];if(limit<=0||stock>=limit)return size_t(0);
     if(std::none_of(h->second.storage->begin(),h->second.storage->end(),[&](const auto& bay){return bay.amount<bay.capacity&&(bay.resource==resource||(!bay.resource&&!bay.amount));}))return size_t(0);
     std::vector<std::pair<size_t,size_t>> choices;
-    for(const auto& e:buildings){const auto& b=e.second;if(e.first==home||(b.type!=54&&b.type!=58)||b.alive!=1)continue;
+    for(const auto& e:buildings){const auto& b=e.second;if(e.first==home||(b.type!=53&&b.type!=54&&b.type!=58)||b.alive!=1)continue;
         if(!b.storage||!b.storagePolicy||*b.storagePolicy>=goods.policies.size())return std::nullopt;
         if(b.type==58&&(goods.policies[*b.storagePolicy].trade[resource]==7||goods.policies[*b.storagePolicy].trade[resource]==9))continue;
         if(goods.policies[*b.storagePolicy].accept[resource]==2)continue;
@@ -1844,7 +1844,7 @@ inline std::optional<std::pair<unsigned,size_t>> originalWarehouseGetSource(
     const OriginalFigurePassability& movement,size_t cropBase,size_t home,bool nearest,unsigned ordinal=0){
     const auto h=buildings.find(home);if(h==buildings.end()||!h->second.storage||!h->second.storagePolicy||*h->second.storagePolicy>=goods.policies.size())return std::nullopt;
     const auto& policy=goods.policies[*h->second.storagePolicy];std::vector<std::pair<int,unsigned>> requested;
-    for(unsigned r=1;r<29;++r)if(policy.accept[r]==2){if(r!=19&&r!=25)return std::nullopt;
+    for(unsigned r=1;r<29;++r)if(policy.accept[r]==2){if(h->second.type==53?(r>9):(r!=19&&r!=25))return std::nullopt;
         const auto source=originalWarehouseGetForResource(buildings,goods,movement,cropBase,home,r,false);if(!source)return std::nullopt;
         if(*source){int stock=0;for(const auto& bay:*h->second.storage)if(bay.resource==r)stock+=int(bay.amount);
             requested.emplace_back(stock*100/policy.limit[r],r);}}
@@ -2341,7 +2341,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     if(f.type==21){if(!context->buildings)return out;const auto owner=context->buildings->find(size_t(f.owner));
         if(owner==context->buildings->end()||owner->second.alive!=1)return out;
         if(owner->second.type==0x3a){if(std::find(owner->second.cargoFigures.begin(),owner->second.cargoFigures.end(),int(f.slot))==owner->second.cargoFigures.end())return out;}
-        else if(owner->second.type==0x36){if(owner->second.primaryFigure!=int(f.slot)&&owner->second.secondaryFigures[1]!=int(f.slot))return out;}
+        else if(owner->second.type==0x35||owner->second.type==0x36){if(owner->second.primaryFigure!=int(f.slot)&&owner->second.secondaryFigures[1]!=int(f.slot))return out;}
         else return out;}
     //0x4CB6B0 precedes movement in these branches. Preserve its old cart style;
     //0x4CB910 adds the resulting direction only after movement.
@@ -2381,7 +2381,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         else {if(!local.services||f.route<0||f.route>=1000)return out;
             if(f.route&&local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;
             f.route=f.routeCursor=f.routeLength=0;f.action=10;f.destinationX=f.homeX;f.destinationY=f.homeY;}
-    }else if(f.type==21&&f.action==6&&local.buildings&&local.buildings->at(size_t(f.owner)).type==54){
+    }else if(f.type==21&&f.action==6&&local.buildings&&(local.buildings->at(size_t(f.owner)).type==53||local.buildings->at(size_t(f.owner)).type==54)){
         if(!local.goods||!local.passability||!local.cropBase)return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>2){f.counter=0;
@@ -6203,7 +6203,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(!context.buildings)return false;auto owner=context.buildings->find(size_t(f.owner));
         const auto destination=context.buildings->find(size_t(f.delivery));
         if(owner==context.buildings->end())return false;
-        if(owner->second.type==54){
+        if(owner->second.type==53||owner->second.type==54){
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
             else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
             else return false;

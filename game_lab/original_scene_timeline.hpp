@@ -1019,6 +1019,30 @@ inline void originalCombinedRebuildKilnReservations(OriginalBuildingUpdateContex
             kiln.incomingFigures=originalFigureWord(int(kiln.incomingFigures)+1);
     }
 }
+// 556379 and 5D6744 select at most one get cart per hook.
+inline OriginalBuildingUpdateBlocker originalCombinedStorageGet(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c){
+    auto& b=c.buildingLinks->at(s.building.slot);
+    if(!c.movement||!c.cropBase||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return OriginalBuildingUpdateBlocker::MissingContext;
+    const auto selected=originalWarehouseGetSource(*c.buildingLinks,*c.goods,*c.movement,*c.cropBase,s.building.slot,false);
+    if(!selected)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+    const auto resource=selected->first;if(!resource)return OriginalBuildingUpdateBlocker::None;
+    const auto alternate=originalWarehouseGetSource(*c.buildingLinks,*c.goods,*c.movement,*c.cropBase,s.building.slot,false,1);
+    if(!alternate)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+    int stock=0;for(const auto& bay:*b.storage)if(bay.resource==resource)stock+=int(bay.amount);
+    const int limit=c.goods->policies[*b.storagePolicy].limit[resource];
+    const unsigned wanted=(alternate->first!=resource||stock*100/limit<50)?2:1;
+    const unsigned off=0x6c-4;
+    const unsigned n=s.inputs.primaryFigure?1:0;
+    if(n&&(wanted<2||detail::i16(s.inputs.hookIndustry->data()+off)))return OriginalBuildingUpdateBlocker::None;
+    {
+        const auto id=originalBuildingAllocateService(c,21,s.inputs.faction,s.inputs.roadX,s.inputs.roadY,4);
+        if(!id)return OriginalBuildingUpdateBlocker::MissingContext;if(!*id)return OriginalBuildingUpdateBlocker::None;
+        const unsigned requested=n?alternate->first:resource;
+        auto& cart=c.figures->at(*id);cart.owner=int16_t(s.building.slot);cart.action=requested==25?14:6;cart.resource=uint8_t(requested);
+        if(!n){s.inputs.primaryFigure=int16_t(*id);b.primaryFigure=int16_t(*id);}
+        else {s.inputs.hookIndustry->at(off)=uint8_t(*id);s.inputs.hookIndustry->at(off+1)=uint8_t(*id>>8);b.secondaryFigures[1]=int16_t(*id);}}
+    return OriginalBuildingUpdateBlocker::None;
+}
 // HYPOTHESIS(lacquerware-maker-delivery): type 44 shares the kiln supplier path with resource 14.
 // HYPOTHESIS(weaver-warehouse-delivery): type 47 inherits the traced kiln
 // supplier path with resource 12; compare a real original delivery.
@@ -1055,28 +1079,21 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
                 mismatch=true;}}
         c.storageSupplierMismatch[s.building.slot]=mismatch?1:0;}
     const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
-    if(*output==0){
-        if(!c.movement||!c.cropBase||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return OriginalBuildingUpdateBlocker::MissingContext;
-        const auto selected=originalWarehouseGetSource(*c.buildingLinks,*c.goods,*c.movement,*c.cropBase,s.building.slot,false);
-        if(!selected)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
-        const auto resource=selected->first;if(!resource)return OriginalBuildingUpdateBlocker::None;
-        const auto alternate=originalWarehouseGetSource(*c.buildingLinks,*c.goods,*c.movement,*c.cropBase,s.building.slot,false,1);
-        if(!alternate)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
-        int stock=0;for(const auto& bay:*b.storage)if(bay.resource==resource)stock+=int(bay.amount);
-        const int limit=c.goods->policies[*b.storagePolicy].limit[resource];
-        const unsigned wanted=(alternate->first!=resource||stock*100/limit<50)?2:1;
-        for(unsigned n=0;n<wanted;++n){const unsigned off=0x6c-4;
-            const int16_t present=n?detail::i16(s.inputs.hookIndustry->data()+off):s.inputs.primaryFigure;
-            if(present)continue;
-            const auto id=originalBuildingAllocateService(c,21,s.inputs.faction,s.inputs.roadX,s.inputs.roadY,4);
-            if(!id)return OriginalBuildingUpdateBlocker::MissingContext;if(!*id)continue;
-            const unsigned requested=n?alternate->first:resource;
-            auto& cart=c.figures->at(*id);cart.owner=int16_t(s.building.slot);cart.action=requested==25?14:6;cart.resource=uint8_t(requested);
-            if(!n){s.inputs.primaryFigure=int16_t(*id);b.primaryFigure=int16_t(*id);}
-            else {s.inputs.hookIndustry->at(off)=uint8_t(*id);s.inputs.hookIndustry->at(off+1)=uint8_t(*id>>8);b.secondaryFigures[1]=int16_t(*id);}}
-        return OriginalBuildingUpdateBlocker::None;
-    }
+    if(*output==0)return originalCombinedStorageGet(s,c);
     if(*output>0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;return OriginalBuildingUpdateBlocker::None;
+}
+// 556379..5564B0 uses the same 5D4B10 and 5D3DC0 selection as
+// the warehouse. HYPOTHESIS(warehouse-get-registry) applies to mills too.
+inline OriginalBuildingUpdateBlocker originalCombinedGranaryGet(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c){
+    if(!c.buildingLinks||!c.goods||!c.movement||!c.cropBase||!c.employmentModel||!c.employmentModel->count(53)||!s.inputs.hookIndustry)
+        return OriginalBuildingUpdateBlocker::MissingContext;
+    auto& b=c.buildingLinks->at(s.building.slot);
+    const int required=s.inputs.laborDisabled?0:c.employmentModel->at(53);
+    const int percent=required>0?s.inputs.workers*100/required:0;
+    const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);
+    if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
+    if(*output!=0)return *output>0?OriginalBuildingUpdateBlocker::BuildingVirtual20:OriginalBuildingUpdateBlocker::None;
+    return originalCombinedStorageGet(s,c);
 }
 inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts,bool allowEligible=false);
@@ -1444,7 +1461,9 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
             if(b.state.inputs.alive==1||b.state.inputs.alive==3){result=b.state.building.type==33?
                     originalBuildingHunterDispatchStep(b.state,c):originalBuildingHookStep(b.state,c,city.process.singleMillFoodHypothesis==true,city.process.stationCargoDeniedHypothesis==true);
                 if(result==OriginalBuildingUpdateBlocker::BuildingVirtual20&&b.state.building.type==54)
-                    result=originalCombinedWarehouseHook(b.state,c);}}
+                    result=originalCombinedWarehouseHook(b.state,c);
+                else if(result==OriginalBuildingUpdateBlocker::BuildingVirtual20&&b.state.building.type==53)
+                    result=originalCombinedGranaryGet(b.state,c);}}
         else if(city.phase==35){if(originalBuildingIsHouse(b.state.building.type)&&(b.state.inputs.alive==1||b.state.inputs.alive==3))originalBuildingDecayHouseServices(b.state.inputs);}
         else if(city.phase==39)result=originalBuildingHouseEvolutionStep(b.state,c);
         else if(city.phase==40){
