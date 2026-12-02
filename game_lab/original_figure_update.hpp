@@ -2479,6 +2479,25 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
         else if(f.type==22&&f.action==9&&f.direction==10)f.alive=2;
         else if(f.direction>=8){out.status=OriginalFigureUpdateStatus::GoodsArrival;return out;}
+    }else if(f.type==19&&f.action==4){ //4CBF6C->4E6470,then the4CB910 action-4 image.
+        originalFigureCorpseCountdown(f);
+        // 4CBA18 clears+194;the death group is special4CA7 else4E64 and
+        // 4CB9D7/5CFDB0 index it by the counter alone,clamped to count-1.
+        // Direction,view and the saved+5 frame do not enter this word.
+        f.extraX=f.extraY=0;
+        const bool special=originalFigureSpecialGoods(f);
+        if(f.direction>=8||(special&&f.stationary))f.frame=0;
+        const uint32_t code=special?0x4ca7:0x4e64;
+        const auto group=originalFigureImageGroup(code,archives);
+        const auto archive=archives.find(code>>9);
+        if(!group||archive==archives.end()||!archive->second||!group->second->animationSpriteCount)
+            {out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        const unsigned frame=unsigned(std::min<int>(f.counter,int(group->second->animationSpriteCount)-1));
+        const uint64_t image=uint64_t(group->first)+frame;
+        if(image>>14!=group->first>>14||(image&0x3fff)>=archive->second->sprites.size())
+            {out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        f.image=uint32_t(image);
+        originalFigurePublishWrites(out,f,*context,local);return out;
     }else return out;
     if(f.type==21){cargo=figureSecondaryImage(originalFigureImageInputs(f),archives,context->view);
         if(cargo.status!=OriginalFigureImageStatus::Selected){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}}
@@ -5620,9 +5639,11 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 }
 // 4E291B dispatches the virtual before checking alive for 4EA080.
 // A preceding mugger can mark an action-4 victim during this same pool pass.
+// Type19 action4 (4CBF6C) reaches only 4E6470 and the 4CB910 record-local
+// image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || (f.action==4 && (f.type==11 || f.type==39))));
+        (f.type==76 || (f.action==4 && (f.type==11 || f.type==19 || f.type==39))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
@@ -5819,7 +5840,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
             if(*owner->second.quarryCartCount)--*owner->second.quarryCartCount;
         }else {
-            if(f.amount||owner==context.buildings->end())return false;
+            if(owner==context.buildings->end())return false;
             const auto type=owner->second.type;
             const bool farm=type==0xc0||type==0xc1||type==0xef;
             // 4CC493 removes an empty returning cart. 4C8D4C clears its
@@ -5831,6 +5852,19 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             if(f.type==19&&!farm&&!monumentReturn&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
             else if((f.type==22||farm||monumentReturn)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
+            // 4C8E4F..4C8F39: a loaded death releases the delivery
+            // reservation. Mill vtable0x7B72C8+DC=0x66EFA0 and+DC/+D8 are
+            // both false, so only the mill block writes: +AC-=1 when
+            // positive and +AE=max(0,+AE-amount). Warehouse0x7BE1BC has the
+            // same false virtuals and no other block, so it writes neither.
+            if(f.amount){
+                if(destination==context.buildings->end())return false;
+                if(destination->second.type==0x35){
+                    if(destination->second.incomingFigures>0)--destination->second.incomingFigures;
+                    if(destination->second.incomingAmount<f.amount)destination->second.incomingAmount=0;
+                    else destination->second.incomingAmount=originalFigureWord(int(destination->second.incomingAmount)-int(f.amount));
+                }else if(destination->second.type!=0x36)return false;
+            }
         }
         //4C8DB4..DF8 does not clear embedded6A.5D63FA/5D6401 validates
         //that supplier link on the next phase31 hook before allocating again.
@@ -5963,9 +5997,15 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
             else if(!originalFigureCanRunVirtual(f)){result.status=OriginalFigureUpdateStatus::PoolRemoval;}
             else {
                 ++f.age;
-                if(f.age>19584&&(f.type==19||f.type==21||f.type==22))result.status=OriginalFigureUpdateStatus::PoolRemoval;
+                // 4E28B6: past0x4C80 a19/21/22 slot is marked alive2 but
+                // still runs its virtual before4EA080. Only the verified19
+                // action4 death branch may dispatch here; other ages keep the
+                // existing transactional refusal.
+                const bool agedOut=f.age>19584&&(f.type==19||f.type==21||f.type==22);
+                if(agedOut&&!(f.type==19&&f.action==4))result.status=OriginalFigureUpdateStatus::PoolRemoval;
                 else if(f.leaderLink&& !context->figures.count(size_t(f.leaderLink)))result.status=OriginalFigureUpdateStatus::DispatchGate;
                 else {
+                    if(agedOut)f.alive=2;
                     // The dispatch receives a const context. Until its result is
                     // applied, only these two pool records can have changed.
                     const auto beforeFigure=context->figures.at(slot);
