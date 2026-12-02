@@ -348,6 +348,13 @@ inline bool originalPlayerAdminCityStamp(OriginalBuildingUpdateContext& city,
     return originalPlayerBuildingDryFootprint(city,x,y,slot,images[0],4)&&
            originalPlayerBuildingDryFootprint(city,uint16_t(x+(orientation?4:0)),uint16_t(y+(orientation?0:4)),slot,images[1],4);
 }
+// 4B0B65 / 4B1367 -> 59A180: test the pre-action balance, not
+// the model price. A permitted charge can cross the debt floor.
+inline bool originalPlayerConstructionFunds(int32_t treasury){return treasury> -2000;}
+// 592D60 -> 591AA0(1): the emissary fee uses credit and a strict comparison.
+inline bool originalPlayerEmissaryFunds(int32_t treasury,int32_t price){
+    return price>=0&&int64_t(treasury)+2000>price;
+}
 // 4B25CF -> 591AC0(price,4) -> 591BC0. The caller determines the price
 // from the installed building model and applies this to a private candidate.
 // Missing ledger inputs and negative prices publish no writes.
@@ -444,7 +451,7 @@ inline OriginalPlayerRoadRefusal originalPlayerPlaceRoad(OriginalBuildingUpdateC
         entryImage.second=art;
     }
     const int32_t price=city.buildingModels->at(22)[0];
-    if(price<0||*city.treasury<price)return Refusal::Funds;
+    if(price<0||!originalPlayerConstructionFunds(*city.treasury))return Refusal::Funds;
     if(!originalPlayerBuildingCharge(city,price))return Refusal::MissingContext;
     terrain[cell]=surface.terrain[cell]=after;
     surface.subTile[cell]=city.irrigation->subTile[cell]=uint8_t(planned.subTile[cell]);
@@ -469,7 +476,7 @@ inline OriginalPlayerRoadRefusal originalPlayerPlaceRoad(OriginalBuildingUpdateC
 // refresh write nothing. Neighbour redraw cases that would write beyond the
 // cleared cell are refused instead of approximated.
 // HYPOTHESIS(clear-land-funds-gate): like player placement, clearing is
-// refused when the treasury is below its price.
+// refused when the pre-action treasury is at or below the debt floor.
 template<class SelectImage>
 inline OriginalPlayerTreeClearRefusal originalPlayerClearTree(OriginalBuildingUpdateContext& city,
         uint16_t x,uint16_t y,SelectImage&& selectImage){
@@ -518,7 +525,7 @@ inline OriginalPlayerTreeClearRefusal originalPlayerClearTree(OriginalBuildingUp
     const std::optional<uint32_t> image=selectImage(static_cast<const OriginalTerrainState&>(cleared),cell);
     if(!image)return Refusal::Ground;
     const int32_t price=city.buildingModels->at(23)[0];
-    if(price<0||*city.treasury<price)return Refusal::Funds;
+    if(price<0||!originalPlayerConstructionFunds(*city.treasury))return Refusal::Funds;
     if(!originalPlayerBuildingCharge(city,price))return Refusal::MissingContext;
     terrain[cell]=surface.terrain[cell]=after;
     surface.subTile[cell]=city.irrigation->subTile[cell]=subTile;surface.draw[cell]=draw;

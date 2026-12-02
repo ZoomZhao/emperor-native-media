@@ -1211,7 +1211,7 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
         if(!c.cropBase||!c.activeSide||x>=*c.activeSide||y>=*c.activeSide||!c.terrainOwners||
            !c.buildings||!c.buildingInputs||!c.buildingModels||!c.buildingModels->count(type)||
            !c.employmentModel||!c.employmentModel->count(type)||!c.treasury||
-           *c.treasury<c.buildingModels->at(type)[0]||!c.resourceGrowth||!c.irrigation)return false;
+           !originalPlayerConstructionFunds(*c.treasury)||!c.resourceGrowth||!c.irrigation)return false;
         const size_t cell=size_t(*c.cropBase)+x+228u*y;if(cell>=c.terrainOwners->size())return false;
         const size_t slot=c.terrainOwners->at(cell);
         if(!slot||!city.buildings.count(slot)||!c.buildings->count(slot)||!c.buildingInputs->count(slot)||
@@ -1385,7 +1385,7 @@ bool AppMapSurface::dispatchEmissary(unsigned partner,unsigned resource,unsigned
         if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
             candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
         auto& city=candidate->chainCombined;if(!city.buildingContext)return false;auto& c=*city.buildingContext;auto& figures=city.figures;
-        if(!c.treasury||*c.treasury<=*price||!c.accounting||!c.accounting->buckets||!c.statistics||!figures.services||!figures.services->randomHistory||figures.services->randomHistory->cursor>=100)return false;
+        if(!c.treasury||!originalPlayerEmissaryFunds(*c.treasury,*price)||!c.accounting||!c.accounting->buckets||!c.statistics||!figures.services||!figures.services->randomHistory||figures.services->randomHistory->cursor>=100)return false;
         if(giftQuantity){
             if(!figures.buildings||!figures.goods||!c.buildings||!c.cropBase||!c.resourceGrowth||!c.irrigation)return false;
             auto& cursor=c.accounting->goodsWithdrawalSlot;
@@ -1510,7 +1510,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
            !c.employmentModel||!c.employmentModel->count(type)||!c.movement||!c.irrigation||!c.roadEndpoints||
            !city.rebuiltMovementTerrain||city.rebuiltMovementTerrain->size()!=51984||c.roadNetworks.size()!=51984||
            !c.highestBuildingSlot||!c.poolRoadAccess||!c.poolRoadReachable||!c.poolRoadSelected||!c.poolHookRoadAccess||
-           !c.treasury||*c.treasury<c.buildingModels->at(type)[0]||
+           !c.treasury||!originalPlayerConstructionFunds(*c.treasury)||
            c.movement->cells.size()!=51984||c.irrigation->image.size()!=51984||
            c.irrigation->subTile.size()!=51984||c.irrigation->owners.size()!=51984||
            city.figures.terrain.size()!=51984||city.figures.buildingOwners.size()!=51984||
@@ -1881,7 +1881,7 @@ bool AppMapSurface::placeMarket(uint16_t x,uint16_t y){
            !c.buildings||!c.buildingInputs||!c.terrain||!c.terrainOwners||!c.terrainRandom||!c.resourceGrowth||!c.movement||!c.irrigation||
            !c.cropBase||!c.activeSide||!c.roadEndpoints||!c.poolRoadAccess||!c.poolRoadReachable||!c.poolRoadSelected||!c.poolHookRoadAccess||
            !c.buildingModels||!c.buildingModels->count(59)||!c.employmentModel||!c.goodsRecords||!c.treasury||
-           *c.treasury<c.buildingModels->at(59)[0]||!scene.surface.valid()||!candidate->seed.surface.valid())return false;
+           !originalPlayerConstructionFunds(*c.treasury)||!scene.surface.valid()||!candidate->seed.surface.valid())return false;
         const auto layout=originalPlayerMarketLayout(0);if(!layout||unsigned(x)+layout->width>*c.activeSide||unsigned(y)+layout->height>*c.activeSide)return false;
         auto& free=*c.disasters->freeBuildingSlots;const auto first=originalBuildingNextSlot(c);
         if(!first||first->second||free.size()<6||*c.disasters->buildingSerial>UINT32_MAX-6)return false;
@@ -1985,7 +1985,7 @@ bool AppMapSurface::placeGrandMarket(uint16_t x,uint16_t y){
            !c.buildings||!c.buildingInputs||!c.terrain||!c.terrainOwners||!c.terrainRandom||!c.resourceGrowth||!c.movement||!c.irrigation||
            !c.cropBase||!c.activeSide||!c.roadEndpoints||!c.poolRoadAccess||!c.poolRoadReachable||!c.poolRoadSelected||!c.poolHookRoadAccess||
            !c.buildingModels||!c.buildingModels->count(60)||!c.employmentModel||!c.goodsRecords||!c.treasury||
-           *c.treasury<c.buildingModels->at(60)[0]||!scene.surface.valid()||!candidate->seed.surface.valid())return false;
+           !originalPlayerConstructionFunds(*c.treasury)||!scene.surface.valid()||!candidate->seed.surface.valid())return false;
         const auto layout=originalPlayerGrandMarketLayout(0);if(!layout||unsigned(x)+layout->width>*c.activeSide||unsigned(y)+layout->height>*c.activeSide)return false;
         auto& free=*c.disasters->freeBuildingSlots;const auto first=originalBuildingNextSlot(c);
         if(!first||first->second||free.size()<8||*c.disasters->buildingSerial>UINT32_MAX-8)return false;
@@ -2181,7 +2181,7 @@ bool AppMapSurface::placePalace(uint16_t x,uint16_t y){
             candidate->seed.buildingOccupancy.at(cell)=scene.buildingOccupancy.at(cell)=1;
         }
         const int price=c.buildingModels->at(82)[0];
-        if(!c.treasury||*c.treasury<price||!originalPlayerBuildingCharge(c,price))return false;
+        if(!c.treasury||!originalPlayerConstructionFunds(*c.treasury)||!originalPlayerBuildingCharge(c,price))return false;
         free.erase(free.begin(),free.begin()+parts->size());*c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(first+parts->size()-1));
         c.buildingLinks=city.figures.buildings;city.figures.passability=c.movement;city.figures.movementMasks=c.movement->cells;
         candidate->buildings.liveTypeCounts[82]+=parts->size();candidate->buildings.liveSizedRecords+=parts->size();

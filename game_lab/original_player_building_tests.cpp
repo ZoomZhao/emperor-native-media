@@ -260,7 +260,7 @@ int main(){
     {auto c=forest();const auto before=c;
      need(originalPlayerClearTree(c,5,5,[](const OriginalTerrainState&,size_t)->std::optional<uint32_t>{return std::nullopt;})==
           Refusal::Ground&&same(c,before),"unresolved ground refuses atomically");++clearChecks;}
-    {auto c=forest();c.treasury=1;refuses(c,5,5,Refusal::Funds,"insufficient treasury");}
+    {auto c=forest();c.treasury=-2000;refuses(c,5,5,Refusal::Funds,"debt floor refuses clearing");}
     constexpr uint32_t roadCrop=((228u-20u)/2u)*229u;
     const size_t roadTarget=size_t(roadCrop)+6+6*228,roadNeighbour=size_t(roadCrop)+5+6*228;
     const auto roadCity=[&]{
@@ -345,7 +345,15 @@ int main(){
          c.resourceGrowth->surface.image[wall]==wallImage&&c.irrigation->image[wall]==wallImage&&
          c.resourceGrowth->surface.image[roadTarget]==0xC100&&*c.treasury==98,
          "a gated neighbour road keeps its art instead of refusing");++roadChecks;}
-    {auto c=roadCity();c.treasury=1;roadRefuses(c,6,6,RoadRefusal::Funds,"insufficient road funds");}
+    {auto c=roadCity();c.treasury=-2000;roadRefuses(c,6,6,RoadRefusal::Funds,"debt floor refuses road");}
+    {auto c=roadCity();c.treasury=-1999;
+     need(originalPlayerPlaceRoad(c,6,6,roadArt)==RoadRefusal::None&&*c.treasury==-2001,
+          "one admitted road crosses the debt floor");++roadChecks;}
+    need(originalPlayerConstructionFunds(26)&&originalPlayerConstructionFunds(-1999)&&!originalPlayerConstructionFunds(-2000),"construction checks pre-action debt");
+    {auto c=roadCity();c.treasury=26;
+     need(originalPlayerConstructionFunds(*c.treasury)&&originalPlayerBuildingCharge(c,32)&&*c.treasury==-6,"tower charge from 26 enters debt");
+     c.treasury=26;need(originalPlayerConstructionFunds(*c.treasury)&&originalPlayerBuildingCharge(c,140)&&*c.treasury==-114,"station charge from 26 enters debt");}
+    need(originalPlayerEmissaryFunds(26,100)&&originalPlayerEmissaryFunds(-1899,100)&&!originalPlayerEmissaryFunds(-1900,100),"emissary checks remaining credit strictly");
     std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":10,\"identity_checks\":1,"
                "\"placement_weight_checks\":4,\"tree_clear_checks\":"<<clearChecks<<",\"road_checks\":"<<roadChecks<<"}\n";
 }
