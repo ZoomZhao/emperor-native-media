@@ -1735,8 +1735,10 @@ inline std::optional<std::pair<unsigned,size_t>> originalWarehouseGetSource(
     if(!resource)return std::pair<unsigned,size_t>{0,0};
     int stock=0;for(const auto& bay:*h->second.storage)if(bay.resource==resource)stock+=int(bay.amount);
     const int limit=policy.limit[resource];if(limit<=0||stock>=limit)return std::pair<unsigned,size_t>{0,0};
+    if(std::none_of(h->second.storage->begin(),h->second.storage->end(),[&](const auto& bay){return bay.amount<bay.capacity&&(bay.resource==resource||(!bay.resource&&!bay.amount));}))
+        return std::pair<unsigned,size_t>{0,0};
     std::vector<std::pair<size_t,size_t>> choices;
-    for(const auto& e:buildings){const auto& b=e.second;if(e.first==home||(b.type!=54&&b.type!=58)||b.alive!=1||!b.roadAccess||b.roadDistance<=0||b.category!=h->second.category)continue;
+    for(const auto& e:buildings){const auto& b=e.second;if(e.first==home||(b.type!=54&&b.type!=58)||b.alive!=1)continue;
         if(!b.storage||!b.storagePolicy||*b.storagePolicy>=goods.policies.size())return std::nullopt;
         if(b.type==58&&(goods.policies[*b.storagePolicy].trade[resource]==7||goods.policies[*b.storagePolicy].trade[resource]==9))continue;
         if(goods.policies[*b.storagePolicy].accept[resource]==2)continue;
