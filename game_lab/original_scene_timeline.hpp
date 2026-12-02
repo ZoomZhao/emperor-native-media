@@ -2819,7 +2819,7 @@ inline std::string originalPalaceWaitForTimber(OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts){
     auto& work=*city.palaceWork;
     if(!city.figures.buildings||work.timberParts.empty())return "palace_foundation_inputs";
-    if(work.timberQueue.empty()&&work.timberOrders.empty()&&work.timberBalances.empty()&&
+    if(!parts.empty()&&parts.front().stage==0&&work.timberQueue.empty()&&work.timberOrders.empty()&&work.timberBalances.empty()&&
        std::none_of(parts.begin(),parts.end(),[](const auto& row){return row.phase==1;}))work.timberQueue=work.timberParts;
     if(work.timberQueue.empty())return {};
     size_t inFlight=0;for(const auto& batch:work.timberOrders)inFlight+=batch.parts.size();

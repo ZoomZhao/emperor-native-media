@@ -862,6 +862,9 @@ void palaceFoundationWaitTest(){
               auto2.figures.buildings->at(edge).canalConstruction->phase=4;}
           auto2.palaceWork->timberQueue.clear();auto2.palaceWork->timberOrders.clear();auto2.palaceWork->timberBalances.clear();
           auto2.palaceWork->timberJobs->clear();auto2.palaceWork->carpenterTravel.clear();auto2.palaceWork->carpenterActive.clear();
+          need(originalPalaceWaitForTimber(auto2,*auto2.buildingContext->monumentRegistry).empty()&&
+               auto2.palaceWork->timberQueue.empty()&&auto2.palaceWork->timberOrders.empty(),
+               "completed stage-two edges leave the timber queue clear for automatic center work");
           const size_t center2=auto2.palaceWork->automaticParts.front();
           auto2.figures.buildings->at(center2).canalConstruction->workTicks=5;
           auto2.figures.buildings->at(center2).canalConstruction->materialBalance=7;
