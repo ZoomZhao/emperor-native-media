@@ -1067,7 +1067,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     constexpr int dx[]={0,1,1,1,0,-1,-1,-1},dy[]={-1,-1,0,1,1,1,0,-1};
     const int64_t cell=int64_t(f.cell)+dx[f.direction]+228*dy[f.direction];
     if(cell<0||cell>=51984)return OriginalFigureUpdateStatus::CellContext;
-    if((f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=14&&f.type!=15&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
+    if((f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=14&&f.type!=15&&f.type!=17&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
          f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82))
         return OriginalFigureUpdateStatus::MovementHeight;
     auto next=f;next.priorX=f.x;next.priorY=f.y;
@@ -1185,10 +1185,10 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             if(!context)return {OriginalFigureUpdateStatus::RouteBoundary,{}};
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
-            if(f.type==14||f.type==15||f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
+            if(f.type==14||f.type==15||f.type==17||f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
             else if(f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
-            if(f.owner&&f.type!=14&&f.type!=15&&f.type!=27&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
+            if(f.owner&&f.type!=14&&f.type!=15&&f.type!=17&&f.type!=27&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
                 // The supported stalls use 7B6C5C+28/+2C=429DF0/42A210.
                 // Individually cited ordinary owner vtables:+28=429DF0,
@@ -1334,7 +1334,7 @@ inline bool originalFigureMarketHouse(OriginalFigureBuildingLink& market,Origina
 // Full clipped radius1 box then radius2 box, preserving repeated callbacks,
 // wall shadow sectors and signed service cap (429E10/42A1A0).
 inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    const bool criminal=f.type==14||f.type==15;
+    const bool criminal=f.type==14||f.type==15||f.type==17;
     const bool tax=f.type==27,watch=f.type==29,herb=f.type==30,acu=f.type==31,market=f.type==23,inspector=f.type==39,shrine=f.type==35,well=f.type==28,school=f.type==34||f.type==32;
     if((f.type!=36&&!criminal&&!tax&&!watch&&!herb&&!acu&&!market&&!inspector&&!shrine&&!well&&!school)||!context.buildings||!context.services||context.services->serviceGrid.size()!=51984||
         context.buildingOwners.size()!=51984||context.feature.size()!=51984||context.terrain.size()!=51984||
@@ -1416,7 +1416,10 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
     if(inspector){const int32_t maximum=std::max(context.inspectorMaximum->at(0),context.inspectorMaximum->at(1));
         if(maximum>f.watchCoverage)f.watchCoverage=uint8_t(maximum);else f.watchCoverage=f.watchCoverage>10?uint8_t(f.watchCoverage-10):0;}
     if(f.cell>=51984)return false;
-    if(criminal){if(f.type==15)context.services->serviceGrid[f.cell]|=7u<<15;} // 84E78C: -1 for 14, 5 for 15.
+    if(criminal){ // 84E78C[type * 40]: beggar -1, mugger 5, rioter 4.
+        if(f.type==15)context.services->serviceGrid[f.cell]|=7u<<15;
+        if(f.type==17)context.services->serviceGrid[f.cell]|=7u<<12;
+    }
     else if(tax)context.services->serviceGrid[f.cell]|=7u<<18;
     else if(watch)context.services->serviceGrid[f.cell]|=7u<<6;
     else if(herb||acu||well)context.services->serviceGrid[f.cell]|=7u;
@@ -5625,7 +5628,7 @@ inline OriginalFigureFirstUpdate originalTradeEmissaryFirstUpdate(const Original
 inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d0390;out.status=OriginalFigureUpdateStatus::CriminalService;
-    if((saved.type!=14&&saved.type!=15)||!context||!context->figures.count(saved.slot)||!context->buildings||saved.owner<=0)return out;
+    if((saved.type!=14&&saved.type!=15&&saved.type!=17)||!context||!context->figures.count(saved.slot)||!context->buildings||saved.owner<=0)return out;
     const auto owner=context->buildings->find(size_t(saved.owner));
     if(owner==context->buildings->end()||owner->second.type<2||owner->second.type>17)return out;
     const auto model=context->models.find(saved.type);const auto speed=context->modelSpeeds.find(saved.type);
@@ -5633,7 +5636,31 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
         out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
     f.movementMode=1;f.secondaryImage=0;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
-    if(f.action==6)f.action=1;
+    if(f.type==17)f.roamSteps=0; // 4D03E3
+    if(f.type==17&&f.action==6){
+        // 507690 / 5076C0 / 5076E0 register the first administrative city;
+        // 507880 clears its own registration. Only resolve an unambiguous live slot.
+        size_t target=0;
+        for(const auto& entry:*local.buildings)if(entry.second.type==209){
+            if(target||!entry.first||entry.first>INT16_MAX)return out;
+            target=entry.first;
+        }
+        if(!target)return out; // The palace and rich-house fallback searches differ.
+        const auto& government=local.buildings->at(target);
+        const auto burning=local.buildingBurning.find(target);
+        if((government.alive!=1&&government.alive!=3)||burning==local.buildingBurning.end()||burning->second)return out;
+        f.delivery=int16_t(target);f.destinationX=government.roadX;f.destinationY=government.roadY;f.action=7;
+    }else if(f.type==17&&f.action==7){ // 4D043E -> 4E47A0 then 5F0B50 on arrival.
+        const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+        if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
+        if(f.direction==8){f.counter=51;f.action=10;}
+        else if(f.direction==9&&f.route>0){
+            if(!local.services||f.route>=1000)return out;
+            if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;
+            f.route=0;
+        }else if(f.direction==10)f.alive=2;
+    }else if(f.type==17)return out;
+    else if(f.action==6)f.action=1;
     else if(f.type==15&&f.action==8){ // 4D0492: finish the victim only after the signed countdown expires.
         f.counter=originalFigureWord(int(f.counter)-1);
         if(f.counter<=0){
@@ -5667,7 +5694,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
         if(f.direction==8||f.direction==9||f.direction==10)f.alive=2;else if(f.direction>7)return out;
         f.roamSteps=originalFigureWord(int(f.roamSteps)+1);if(f.roamSteps>=f.roamLimit)f.alive=2;
     }else return out;
-    const uint32_t code=f.type==14?0x4c05:f.action==8?0x4c29:0x4c28;
+    const uint32_t code=f.type==14?0x4c05:f.type==17?(f.action==10?0x4c4a:0x4c49):f.action==8?0x4c29:0x4c28;
     if(!originalFigureWriteWalkingImage(f,code,archives,context->view,true,false,true)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
@@ -5738,7 +5765,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 1:break;
     case 20:return originalCartFirstUpdate(saved,archives,context,terrainFlags);
     case 19:case 21:case 22:return originalGoodsFirstUpdate(saved,archives,context,terrainFlags);
-    case 14:case 15:return originalCriminalFirstUpdate(saved,archives,context,terrainFlags);
+    case 14:case 15:case 17:return originalCriminalFirstUpdate(saved,archives,context,terrainFlags);
     case 10:return saved.subtype==100?originalPalaceLaborerFirstUpdate(saved,archives,context,terrainFlags):
         saved.subtype==101?originalPalaceLaborer101FirstUpdate(saved,archives,context,terrainFlags):
         originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);
