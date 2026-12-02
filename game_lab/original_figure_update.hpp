@@ -3510,6 +3510,45 @@ inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure&
     }
     if(saved.action!=6&&saved.action!=7&&saved.action!=8)return out;
     const auto speed=context->modelSpeeds.find(11);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+    // Countdown and road-exit lookup only read shared state, including the
+    // no-road removal branch; final removal is handled by the ordered pass.
+    if(saved.action==6){
+        auto f=saved;f.image=f.secondaryImage=0;f.movementMode=3;f.hidden=1;f.frame=0;
+        f.counter=originalFigureWord(int(f.counter)-1);
+        if(f.counter<=0){const auto road=context->workerRoadExits.find(size_t(f.home));
+            if(road==context->workerRoadExits.end())return out;
+            if(!road->second)f.alive=2;
+            else {f.action=7;f.destinationX=road->second->first;f.destinationY=road->second->second;f.roamSteps=0;}}
+        if(!originalFigureWriteWalkingImage(f,f.subtype?0x4c13:0x4c15,archives,context->view,false,false)){
+            out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        originalFigurePublishUnchanged(out,f,*context);
+        out.canalWaitingParts=context->canalWaitingParts;out.canalAssignedJobs=context->canalAssignedJobs;
+        out.canalTravelJobs=context->canalTravelJobs;out.canalActiveJobs=context->canalActiveJobs;
+        out.palaceTimberRequests=context->palaceTimberRequests;out.palaceTimberBalances=context->palaceTimberBalances;
+        out.palaceTimberReady=context->palaceTimberReady;return out;
+    }
+    // An interior route step cannot change the shared pools. Retain the
+    // candidate path at crossings, turns and bridge-height checks.
+    if(saved.action==7&&speed->second>=0&&speed->second<=255&&saved.route>0&&saved.direction<8&&
+       saved.state85!=100&&saved.state85!=101){
+        const auto schedule=originalFigureMovementSteps(unsigned(speed->second),saved.routePhase);
+        if(saved.progress<19&&unsigned(saved.progress)+schedule.first<19&&
+           !(saved.progress<10&&unsigned(saved.progress)+schedule.first>=10)){
+            auto f=saved;f.image=f.secondaryImage=0;f.movementMode=3;f.hidden=0;
+            f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
+            const auto movement=originalFigureFollowRouteInContext(f,unsigned(speed->second),terrainFlags);
+            if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
+            if(!originalFigureWriteWalkingImage(f,f.subtype?0x4c13:0x4c15,archives,context->view,false,false)){
+                out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+            originalFigurePublishUnchanged(out,f,*context);
+            out.canalWaitingParts=context->canalWaitingParts;out.canalAssignedJobs=context->canalAssignedJobs;
+            out.canalTravelJobs=context->canalTravelJobs;out.canalActiveJobs=context->canalActiveJobs;
+            out.palaceTimberRequests=context->palaceTimberRequests;out.palaceTimberBalances=context->palaceTimberBalances;
+            out.palaceTimberReady=context->palaceTimberReady;
+            if(!speed->second||schedule.first)out.roadblockGate=0;
+            return out;
+        }
+    }
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.image=f.secondaryImage=0;f.movementMode=3;f.hidden=0;f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
     if(f.action==6){ //4CA0AB..106:countdown,then4BA6F0;no movement this call.
         f.counter=originalFigureWord(int(f.counter)-1);f.hidden=1;f.frame=0;

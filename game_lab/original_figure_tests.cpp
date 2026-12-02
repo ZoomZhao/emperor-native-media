@@ -3303,6 +3303,25 @@ void combinedAuthored(){
         "combined worker countdown expiry removes when complete road scan finds no exit");
     waiting.workerRoadExits.clear();need(!originalFigureFirstUpdate(migrant,walkingRefs,&waiting).state,
         "combined worker countdown expiry refuses an unknown road scan");
+    // Compare the interior fast path to the full candidate publication, and
+    // exercise both a zero-step schedule and actual in-cell movement.
+    for(int speed:{1,8})for(int phase:{0,1}){
+        auto walkingWorker=migrant;walkingWorker.action=7;walkingWorker.route=1;walkingWorker.progress=3;
+        walkingWorker.direction=2;walkingWorker.routePhase=uint8_t(phase);walkingWorker.state85=0;
+        auto source=waiting;source.modelSpeeds[11]=speed;source.figures.at(2)=walkingWorker;source.roadblockGate=7;
+        auto local=source;auto expected=walkingWorker;expected.image=expected.secondaryImage=0;expected.movementMode=3;expected.hidden=0;
+        expected.frame=uint8_t(expected.frame+1);if(expected.frame>=12)expected.frame=0;
+        const auto movement=originalFigureFollowRouteCandidate(expected,unsigned(speed),0,local);
+        need(bool(movement.state),"worker candidate interior movement");expected=*movement.state;
+        need(originalFigureWriteWalkingImage(expected,0x4c15,walkingRefs,source.view,false,false),"worker interior image");
+        OriginalFigureFirstUpdate reference;originalFigurePublishWrites(reference,expected,source,local);
+        const auto actual=originalWorkerFirstUpdate(walkingWorker,walkingRefs,&source,0);
+        need(actual.state&&actual.state->progress==expected.progress&&actual.state->routePhase==expected.routePhase&&
+            actual.state->subX==expected.subX&&actual.state->subY==expected.subY&&actual.state->image==expected.image&&
+            actual.state->frame==expected.frame&&actual.roadblockGate==reference.roadblockGate&&
+            actual.linkedWrites.empty()&&actual.cellHeads==reference.cellHeads,
+            "worker interior path matches full candidate publication");
+    }
     auto removed=*stranded.state;waiting.services.emplace();waiting.cellHeads.assign(51984,0);waiting.cellHeads[10000]=2;
     waiting.buildings->operator[](0).worker=77;waiting.figures.at(2)=removed;
     need(originalFigureRemoveArrivedWorker(removed,waiting)&&!removed.alive&&waiting.cellHeads[10000]==0&&
