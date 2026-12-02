@@ -3676,6 +3676,36 @@ inline std::optional<OriginalFigurePassability> originalSceneMovementPassability
 // figure candidate so subsequently numbered slots see the actual new pool.
 // The outer combined transaction commits the building input only when the
 // whole ordered pass succeeds.
+inline bool originalCombinedCriminalFallback(const OriginalCombinedState& city,OriginalFigureUpdateContext& f,
+    OriginalFigure& old,std::map<size_t,int16_t>& pendingSpeech){
+    if((old.type!=16&&old.type!=17)||old.owner<=0||!city.buildingContext||!f.buildings||!f.services||
+       !f.figures.count(old.slot)||f.figures.size()!=2000||!city.buildings.count(size_t(old.owner)))return false;
+    const size_t owner=size_t(old.owner);auto house=f.buildings->find(owner);
+    if(house==f.buildings->end()||house->second.type<2||house->second.type>17)return false;
+    auto c=std::make_unique<OriginalBuildingUpdateContext>(*city.buildingContext);
+    if(!c->buildingInputs||!c->buildingInputs->count(owner))return false;
+    auto& input=c->buildingInputs->at(owner);input=city.buildings.at(owner).state.inputs;
+    input.primaryFigure=0;input.direction=house->second.roamDirection;
+    house->second.primaryFigure=0;old.alive=2;f.figures.at(old.slot)=old;
+    c->buildingLinks=f.buildings;c->figureServices=f.services;c->figureCellHeads=f.cellHeads;
+    c->freeFigureSlots=f.freeSlots;c->highestFigureSlot=f.highestLiveSlot;
+    c->figureSpeechCounters=f.speechCounters;c->figureSpeechCounts=f.speechCounts;
+    c->terrain=f.terrain;c->terrainOwners=f.buildingOwners;c->terrainRandom=f.randomByte;
+    c->activeSide=f.activeSide;c->cropBase=f.cropBase;c->figures.emplace();c->figureStationary.emplace();
+    for(const auto& [slot,figure]:f.figures){if(slot!=c->figures->size())return false;
+        c->figures->push_back(figure);c->figureStationary->operator[](slot)=figure.formationStationary;}
+    c->allocatedFigures.clear();c->allocationEvents.clear();
+    if(originalBuildingSpawnHouseOffender(owner,15,*c)!=OriginalBuildingUpdateBlocker::None)return false;
+    for(const auto& figure:*c->figures)f.figures.at(figure.slot)=figure;
+    old=f.figures.at(old.slot);f.buildings=c->buildingLinks;f.services=c->figureServices;
+    f.cellHeads=*c->figureCellHeads;f.freeSlots=c->freeFigureSlots;f.highestLiveSlot=c->highestFigureSlot;
+    f.speechCounters=c->figureSpeechCounters;
+    f.allocationEvents.insert(f.allocationEvents.end(),c->allocationEvents.begin(),c->allocationEvents.end());
+    for(size_t slot:c->allocatedFigures){f.allocatedSlots.insert(slot);f.primaryImageInputs.erase(slot);
+        const auto speech=c->figureSpeechChoices.find(slot);if(speech==c->figureSpeechChoices.end())return false;
+        pendingSpeech[slot]=speech->second;}
+    f.allocationCount+=c->allocatedFigures.size();return true;
+}
 inline bool originalCombinedBanditIgnite(const OriginalCombinedState& city,OriginalFigureUpdateContext& f,size_t target,
     std::map<size_t,OriginalBuildingUpdateInputs>& pending,bool legacyCounters){
     if(!city.buildingContext||!city.buildingContext->disasters||!f.services||!f.buildings||
@@ -3980,8 +4010,11 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
             auto* growth=city&&city->buildingContext&&city->buildingContext->resourceGrowth?
                 &*city->buildingContext->resourceGrowth:nullptr;
             std::map<size_t,OriginalBuildingUpdateInputs> pendingArsons;
+            std::map<size_t,int16_t> pendingCriminalSpeech;
             if(city)context.banditIgnite=[&](OriginalFigureUpdateContext& f,size_t target){
                 return originalCombinedBanditIgnite(*city,f,target,pendingArsons,frame.legacyArsonCountersHypothesis);};
+            if(city)context.criminalFallback=[&](OriginalFigureUpdateContext& f,OriginalFigure& actor){
+                return originalCombinedCriminalFallback(*city,f,actor,pendingCriminalSpeech);};
             out.lastPass=originalFigureOrderedNextPass(context,archives,growth?&growth->flags[0]:nullptr);
             if(city){out.figureAllocations=out.lastPass.allocationCount;out.buildingFigureAllocations=out.lastPass.buildingAllocationCount;}
             if(!out.lastPass.complete||!out.lastPass.context){out.refusedUpdate=out.updates+1;
@@ -3990,6 +4023,11 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                     out.refusal+="_slot_"+std::to_string(blocked.slot)+"_type_"+std::to_string(blocked.type)+"_action_"+std::to_string(blocked.action);}
                 return out;}
             out.lastPass.context->banditIgnite={};context.banditIgnite={};
+            out.lastPass.context->criminalFallback={};context.criminalFallback={};
+            if(city&&city->buildingContext)for(const auto& [slot,speech]:pendingCriminalSpeech){
+                city->buildingContext->figureSpeechChoices[slot]=speech;
+                city->buildingContext->highestEverFigureSlot=std::max(city->buildingContext->highestEverFigureSlot,slot);
+            }
             if(city&&!pendingArsons.empty()&&city->buildingContext)
                 city->buildingContext->highestEverFigureSlot=std::max(city->buildingContext->highestEverFigureSlot,out.lastPass.context->highestLiveSlot);
             if(city)for(const auto& [slot,input]:pendingArsons){

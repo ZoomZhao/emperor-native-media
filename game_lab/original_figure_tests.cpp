@@ -4106,6 +4106,31 @@ void stoneMasonLifecycleTest(){
             "action5 remains a named refusal outside the type80/type81 branch");
     }
 }
+void criminalFallbackBridgeTest(){
+    auto city=std::make_unique<OriginalCombinedState>();
+    city->buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& c=*city->buildingContext;
+    c.buildingInputs.emplace();c.statistics.emplace();c.statistics->religionBonusEnabled=false;
+    c.scenarioFigurePlacementCheck=false;c.freshFigureHeapZero=true;
+    city->buildings.emplace(7,OriginalCombinedBuilding{OriginalBuildingUpdateState{},OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)});
+    auto& input=city->buildings.at(7).state.inputs;input.identity=7;input.random=0xab;input.roadX=3;input.roadY=4;input.primaryFigure=18;
+    c.buildingInputs->operator[](7)=input;
+    OriginalFigureUpdateContext f;f.services.emplace();f.services->allocationSerial=9;f.speechCounters.emplace();f.speechCounts.emplace();
+    f.speechCounters->at(256)=7;f.speechCounts->at(256)=3;f.buildings.emplace();auto& house=(*f.buildings)[7];
+    house.type=3;house.primaryFigure=18;house.roadX=3;house.roadY=4;
+    f.terrain.assign(51984,0x40);f.buildingOwners.assign(51984,0);f.randomByte.assign(51984,0);
+    f.cellHeads.assign(51984,0);f.cropBase=0;f.activeSide=20;f.freeSlots={19};f.highestLiveSlot=18;
+    for(size_t i=0;i<2000;++i)f.figures[i].slot=i;
+    OriginalFigure old;old.slot=18;old.type=17;old.alive=1;old.action=6;old.owner=7;old.x=3;old.y=4;old.cell=915;
+    f.figures[18]=old;f.cellHeads[915]=18;std::map<size_t,int16_t> speech;
+    need(originalCombinedCriminalFallback(*city,f,old,speech)&&old.alive==2&&old.next==19&&
+         f.figures.at(19).type==15&&f.figures.at(19).owner==7&&f.figures.at(19).counter==21&&
+         f.figures.at(19).roamState==1&&f.buildings->at(7).primaryFigure==19&&
+         f.speechCounters->at(256)==8&&speech.at(19)==1&&f.allocationEvents.size()==1,
+         "fallback allocates a normal mugger before recycling the old linked bandit");
+    need(originalFigureRemoveArrivedWorkerWrites(old,f)&&f.buildings->at(7).primaryFigure==19&&
+         f.cellHeads[915]==19&&f.figures.at(19).alive==1&&f.freeSlots.back()==18,
+         "bandit cleanup preserves the replacement and unlinks only the old slot");
+}
 void banditArsonTransactionTest(){
     auto city=std::make_unique<OriginalCombinedState>();
     city->buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& c=*city->buildingContext;
@@ -4308,7 +4333,7 @@ void criminalHomeTest(){
     }
 }
 void authored(){
-    banditArsonTransactionTest();
+    banditArsonTransactionTest();criminalFallbackBridgeTest();
     criminalHomeTest();
     {auto city=std::make_unique<OriginalCombinedState>();city->process.partnerEventHypotheses=true;
      city->process.diplomacyShortRoutes.emplace().at(5)=3;city->scenarioMessages.emplace();

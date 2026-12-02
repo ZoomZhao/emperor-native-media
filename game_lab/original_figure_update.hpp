@@ -472,6 +472,7 @@ struct OriginalFigureUpdateFields {
     std::optional<int32_t> traderScenarioNetworkMode; //408AC0->4FAE50
     // Bound for one combined ordered pass; never serialized.
     std::function<bool(OriginalFigureUpdateContext&,size_t)> banditIgnite;
+    // 5F057C -> 5F03F0; bound only during a combined ordered pass.
     std::function<bool(OriginalFigureUpdateContext&,OriginalFigure&)> criminalFallback;
 };
 struct OriginalFigureUpdateContext : OriginalFigureUpdateFields {
