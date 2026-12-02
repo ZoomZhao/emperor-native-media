@@ -3356,7 +3356,16 @@ void combinedAuthored(){
              "type12 emigrant starts free movement toward the first ranked nearby road at counter five");
         departure.terrain[917]=0;departure.roadNetworks[917]=0;
         need(!originalFigureFirstUpdate(person,walkingRefs,&departure).state,
-             "type12 no-road branch remains strict without a bound scratch target");}
+             "type12 no-road branch remains strict without a bound scratch target");
+        // 4CA7AE marks the emigrant at the exit. 4C9110 selects 4C8D4C,
+        // which skips building writes for a zero owner and home.
+        person.action=8;person.direction=8;person.alive=2;person.owner=person.home=0;
+        person.route=46;departure.figures[2]=person;departure.cellHeads[person.cell]=2;
+        departure.services->routeOwners[46]=2;departure.freeSlots.clear();
+        need(originalFigureRemoveArrivedWorker(person,departure)&&!person.alive&&
+             departure.cellHeads[916]==0&&departure.services->routeOwners[46]==0&&
+             departure.freeSlots==std::vector<size_t>{2},
+             "type12 city exit releases its route and recycles the emigrant slot");}
     auto emigrantContext=wellContext;emigrantContext.modelSpeeds[13]=6;auto emigrant=well;emigrant.type=13;emigrant.counter=50;emigrant.frame=9;
     emigrantContext.figures[2]=emigrant;const auto waitingEmigrant=originalFigureFirstUpdate(emigrant,walkingRefs,&emigrantContext);
     need(waitingEmigrant.state&&waitingEmigrant.state->counter==51&&waitingEmigrant.state->frame==0&&waitingEmigrant.state->action==6&&
