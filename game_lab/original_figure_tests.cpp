@@ -3802,6 +3802,11 @@ void combinedAuthored(){
             auto ironCart=empty;ironCart.subtype=15;ironReturned.figures[7]=ironCart;
             need(originalFigureRemoveArrivedWorker(ironCart,ironReturned)&&!ironCart.alive&&ironReturned.buildings->at(8).primaryFigure==0,
                  "a returned empty iron cart releases the smelter for its next shipment");
+            auto lacquerReturned=returned;auto& maker=lacquerReturned.buildings->at(8);
+            maker.type=44;maker.primaryFigure=7;maker.quarryCartCount.reset();
+            auto lacquerCart=empty;lacquerCart.subtype=22;lacquerReturned.figures[7]=lacquerCart;
+            need(originalFigureRemoveArrivedWorker(lacquerCart,lacquerReturned)&&!lacquerCart.alive&&lacquerReturned.buildings->at(8).primaryFigure==0,
+                 "an empty lacquerware cart clears its maker link after warehouse delivery");
             auto timberReturned=returned;auto& shed=timberReturned.buildings->at(8);
             shed.type=38;shed.primaryFigure=7;shed.delegatedCount=1;
             auto timberCart=empty;timberCart.subtype=10;timberReturned.figures[7]=timberCart;

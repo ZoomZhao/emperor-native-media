@@ -6381,7 +6381,9 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             const bool fishCart=f.type==19&&type==31&&f.subtype==2&&
                 (f.action==4||(f.action==12&&!f.amount))&&
                 destination!=context.buildings->end()&&destination->second.type==53;
-            const bool returnedExport=academyReturn||(delivered&&((type==40&&f.subtype==15)||(type==38&&f.subtype==10)));
+            // 4C8D4C clears the maker primary on empty return; warehouse
+            // 7BE1BC +DC/+D8 both return false, so no reservation changes.
+            const bool returnedExport=academyReturn||(delivered&&((type==40&&f.subtype==15)||(type==38&&f.subtype==10)||(type==44&&f.subtype==22)));
             // 4C8D4C clears the logging shed's matching primary for a
             // struck timber cart; warehouse +DC/+D8 have no reservation.
             const bool deadTimber=f.type==19&&f.action==4&&type==38&&f.subtype==10&&
