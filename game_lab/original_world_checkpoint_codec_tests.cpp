@@ -63,6 +63,14 @@ void representedCases(){
   need(refused,"the earlier checkpoint format refuses live mugging counts");
   Writer v2;v2.v2=true;v2.value(city);Reader reader(v2.bytes);reader.v2=true;
   OriginalFigureSavedServices loaded;reader.value(loaded);need(loaded.muggings==city.muggings,"city mugging counts survive reload");}
+ {using namespace original_world_codec_detail;OriginalFigureSavedServices old;
+  Writer before;before.v2=true;before.value(old);Reader r(before.bytes);r.v2=true;OriginalFigureSavedServices loaded;r.value(loaded);
+  need(!loaded.arsonCounters,"old checkpoint leaves arson counters unknown");
+  loaded.arsonCounters=std::array<uint32_t,3>{65535,17,42};loaded.population.emplace();
+  loaded.population->theftsMonth=9;loaded.population->theftsYear=123;
+  Writer newer;newer.v2=true;newer.value(loaded);Reader rr(newer.bytes);rr.v2=true;OriginalFigureSavedServices restored;rr.value(restored);
+  need(restored.arsonCounters==loaded.arsonCounters&&restored.population&&restored.population->theftsMonth==9&&restored.population->theftsYear==123,
+       "arson and theft counters survive the same cold checkpoint");}
  {using namespace original_world_codec_detail;OriginalFigureBuildingLink link;link.raftLoad=100;
   Writer v1;v1.v2=false;bool refused=false;try{v1.value(link);}catch(const Failure&){refused=true;}
   need(refused,"v1 checkpoint refuses a non-empty raft load instead of dropping it");

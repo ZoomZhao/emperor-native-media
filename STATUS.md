@@ -19,6 +19,8 @@ Full-source playback passes **30/30 recorded checkpoints**. Default runs have pa
 
 **Roadblock placement.** `player-roadblock-site` admits an unowned ordinary road cell, using the 51DE5F/4B72B0 stamp; verify other terrain and placement gates against the original.
 
+**Legacy arson counters.** `legacy-checkpoint-no-arson-or-fire` initializes three counters absent from older native checkpoints to zero on first arson, assuming no earlier untracked arson or fire; strict playback refuses instead. Verify against the original city history or recover the counters from a later authoritative save.
+
 **Thief targeting.** `thief-house-registry-order` uses ascending slots for the 5177B0 house vector; compare original order when targets share a road cell. The empty-target fallback and type 11 theft arrival remain explicit refusals.
 
 **Trade station dispatch.** `station-outbound-warehouse` models the 5DE0D0/5D5300 check for imported raw lacquer and stone when a staffed warehouse on the same network can take 400. Check workshop-only demand and follow a naturally imported load through recipient selection, delivery and return in the Qin city.

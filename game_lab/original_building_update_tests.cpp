@@ -2015,9 +2015,13 @@ void authored(){
              quota.trade->partners[1].quotaUsed[1]==7&&quota.disasters->windDirection==wind&&quota.figureServices->randomFirst==expected.randomFirst,
              "annual reset clears the live partner's 28 resource quotas and draws wind once from the saved RNG");}
     {auto annual=std::make_unique<OriginalBuildingUpdateContext>(yearBoundary);
+        annual->figureServices->arsonCounters=std::array<uint32_t,3>{5,6,7};annual->figureServices->population.emplace();
+        annual->figureServices->population->theftsMonth=8;annual->figureServices->population->theftsYear=9;
         need(originalBuildingCycleTailStep(*annual)==OriginalBuildingUpdateBlocker::None&&annual->month==1&&
-             annual->monthPart==0&&annual->elapsedYears==13&&annual->labor->statisticsPending==1,
-             "year rollover publishes pending statistics in the annual branch");}
+             annual->monthPart==0&&annual->elapsedYears==13&&annual->labor->statisticsPending==1&&
+             annual->figureServices->arsonCounters==std::optional<std::array<uint32_t,3>>({0,0,0})&&
+             annual->figureServices->population->theftsMonth==0&&annual->figureServices->population->theftsYear==0,
+             "year rollover resets both theft and arson counters in the annual branch");}
     yearBoundary.figureServices->randomHistory.reset();
     need(originalBuildingCycleTailStep(yearBoundary)==OriginalBuildingUpdateBlocker::MissingContext&&yearBoundary.month==0&&
          yearBoundary.monthPart==15&&yearBoundary.elapsedYears==12&&yearBoundary.treasury==400&&yearBoundary.labor->statisticsPending==0,

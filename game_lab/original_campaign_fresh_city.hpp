@@ -113,7 +113,7 @@ inline std::optional<OriginalCampaignFreshCity> originalCampaignFreshCity(
     OriginalFigureSavedServices services;services.allocationSerial=outgoing.allocationSerial;
     services.randomHistory=outgoing.randomHistory;services.serviceGrid=outgoing.serviceGrid;
     services.directions.assign(500000,0);services.traderLedgers.emplace();services.population.emplace();
-    services.fireCount=0;services.criminalCount=0;
+    services.fireCount=0;services.criminalCount=0;services.arsonCounters=std::array<uint32_t,3>{};
     auto startup=originalCampaignStartupEffects(mission,map.terrain.activeSide,missionClock,services,canal);if(!startup)return std::nullopt;
     OriginalSavedGround ground;ground.state=std::move(*terrain);ground.material.assign(51984,0);ground.owner.assign(51984,0);
     ground.activeSide=map.terrain.activeSide;ground.cropStorageBase=(228-ground.activeSide)/2*229;ground.waterMode=waterMode;

@@ -4106,6 +4106,50 @@ void stoneMasonLifecycleTest(){
             "action5 remains a named refusal outside the type80/type81 branch");
     }
 }
+void banditArsonTransactionTest(){
+    auto city=std::make_unique<OriginalCombinedState>();
+    city->buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& c=*city->buildingContext;
+    c.disasters.emplace();c.buildings.emplace();c.buildingInputs.emplace();c.scenarioFigurePlacementCheck=false;
+    city->buildings.emplace(7,OriginalCombinedBuilding{OriginalBuildingUpdateState{},OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)});
+    auto& target=city->buildings.at(7).state;target.building.slot=7;target.building.type=209;target.building.size=1;
+    target.building.x=target.building.y=1;target.building.imageInputs.emplace();target.building.imageInputs->gridIndex=229;
+    target.inputs.identity=7;target.inputs.alive=1;target.inputs.fireDirection=5;target.inputs.workers=9;
+    c.buildings->operator[](7)=target.building;c.buildingInputs->operator[](7)=target.inputs;
+    OriginalFigureUpdateContext f;f.services.emplace();f.services->allocationSerial=9;
+    f.services->arsonCounters=std::array<uint32_t,3>{65535,4,9};f.buildings.emplace();
+    f.buildings->operator[](7).type=209;f.buildings->at(7).alive=1;
+    f.terrain.assign(51984,0);f.randomByte.assign(51984,1);f.cellHeads.assign(51984,0);f.cropBase=0;f.freeSlots={19};
+    for(size_t i=0;i<2000;++i)f.figures[i].slot=i;
+    std::map<size_t,OriginalBuildingUpdateInputs> pending;
+    c.scenarioFigurePlacementCheck.reset();auto refused=f;
+    need(!originalCombinedBanditIgnite(*city,refused,7,pending,false)&&pending.empty()&&
+         refused.services->arsonCounters==f.services->arsonCounters&&refused.freeSlots==f.freeSlots,
+         "unbound ignition allocator retains counters and free slots");
+    c.scenarioFigurePlacementCheck=false;
+    need(originalCombinedBanditIgnite(*city,f,7,pending,false)&&pending.at(7).burning==6&&pending.at(7).workers==0&&
+         f.figures.at(19).type==2&&f.figures.at(19).delivery==7&&f.figures.at(19).effectAnimation==1&&
+         f.services->arsonCounters==std::optional<std::array<uint32_t,3>>({0,5,10})&&f.cellHeads.at(229)==19&&f.freeSlots.empty(),
+         "arson allocates a flame and updates original counters with monthly wrap");
+    OriginalFigureUpdateContext dispatch;dispatch.services.emplace();dispatch.services->allocationSerial=9;
+    dispatch.services->arsonCounters=std::array<uint32_t,3>{};dispatch.buildings.emplace();
+    dispatch.buildings->operator[](7).type=209;dispatch.buildings->at(7).alive=1;
+    dispatch.buildings->at(7).x=dispatch.buildings->at(7).y=1;dispatch.buildings->operator[](4).type=3;
+    dispatch.terrain.assign(51984,0);dispatch.randomByte.assign(51984,1);dispatch.cellHeads.assign(51984,0);
+    dispatch.cropBase=0;dispatch.freeSlots={19};for(size_t i=0;i<2000;++i)dispatch.figures[i].slot=i;
+    OriginalFigure bandit;bandit.slot=18;bandit.type=17;bandit.action=10;bandit.owner=4;
+    bandit.alive=1;bandit.delivery=7;bandit.counter=0;dispatch.figures[18]=bandit;
+    dispatch.models[17][15]=40;dispatch.modelSpeeds[17]=8;pending.clear();
+    dispatch.banditIgnite=[&](auto& local,size_t slot){return originalCombinedBanditIgnite(*city,local,slot,pending,false);};
+    SG3Archive art;art.version=214;art.numImages=512;art.sprites.resize(512);art.imageIndex.fill(1);
+    art.bitmaps.emplace_back();art.bitmaps[0].filename="China_Figure.bmp";
+    art.sprites[0].animationSpriteCount=4;art.sprites[0].animationDirections=8;
+    const std::map<uint32_t,const SG3Archive*> refs{{38,&art}};
+    const auto result=originalFigureFirstUpdate(bandit,refs,&dispatch);
+    need(result.state&&result.state->alive==2&&result.state->counter==-1&&result.linkedWrites.at(19).type==2&&
+         result.services->arsonCounters->at(2)==1&&result.buildingBurning->at(7)==6&&
+         dispatch.figures.at(19).alive==0&&dispatch.services->arsonCounters->at(2)==0,
+         "expired action10 publishes flame and criminal atomically without mutating its input");
+}
 void criminalUpdateTest(){
     {OriginalFigureUpdateContext t;t.services.emplace();t.services->population.emplace();
         OriginalFigureBuildingLink h;h.type=13;h.accepting=1;h.houseModel=5;h.houseGoods.emplace();
@@ -4250,6 +4294,7 @@ void criminalHomeTest(){
     }
 }
 void authored(){
+    banditArsonTransactionTest();
     criminalHomeTest();
     {auto city=std::make_unique<OriginalCombinedState>();city->process.partnerEventHypotheses=true;
      city->process.diplomacyShortRoutes.emplace().at(5)=3;city->scenarioMessages.emplace();

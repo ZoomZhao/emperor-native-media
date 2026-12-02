@@ -465,6 +465,7 @@ bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,
     // advances speed-3 flames on each observed city update; strict play
     // retains the explicitly supplied animation-clock flags.
     frame.flameSpeed3EligibleHypothesis=!status_.strictPremises;
+    frame.legacyArsonCountersHypothesis=!status_.strictPremises;
     frame.farmerWallClock = now;
     if(marketClocks)frame.marketClockReads=*marketClocks;
     else if(!status_.strictPremises){

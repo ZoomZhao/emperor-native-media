@@ -226,7 +226,7 @@ template<class V> void worldFields(V& v,OriginalFigurePopulation& x){const auto 
 }
 template<class V> void worldFields(V& v,OriginalFigureSavedServices& x){
     const bool hasMuggings=x.muggings[0]||x.muggings[1];
-    const auto count=v.evolvingRecord(11,v.v2?12:11,hasMuggings?12:11);
+    const auto count=v.evolvingRecord(11,v.v2?13:11,x.arsonCounters?13:hasMuggings?12:11);
     v.field(1,x.formationImpacts);
     v.field(2,x.routeOwners);
     v.field(3,x.directions);
@@ -239,6 +239,7 @@ template<class V> void worldFields(V& v,OriginalFigureSavedServices& x){
     v.field(10,x.serviceGrid);
     v.field(11,x.population);
     if(count>=12)v.field(12,x.muggings);
+    if(count>=13)v.field(13,x.arsonCounters);
 }
 template<class V> void worldFields(V& v,OriginalFigureSpawnServices& x){v.record(4);
     v.field(1,x.side);

@@ -238,6 +238,8 @@ struct OriginalFigureSavedServices {
     // 5F0900 increments the monthly and annual totals. Population7 omits
     // both process fields (+2B70/+2B74) between 594A2E and 594A3E.
     std::array<uint32_t,2> muggings{}; // 13124D0/13124D4
+    // Population7 +2B68/+2B6C/+2B88. Absent in older checkpoints.
+    std::optional<std::array<uint32_t,3>> arsonCounters;
 };
 // SAV19 terrain-relative framing:0x5313D1 owners2000 bytes,0x5313E2
 // directions500000 bytes,100 version6 records of175 wire bytes, then
@@ -280,6 +282,14 @@ inline std::optional<OriginalFigurePopulation> originalFigureSavedPopulation(con
     const auto signed32=[](uint32_t bits){return int32_t(bits>INT32_MAX?int64_t(bits)-4294967296LL:bits);};
     OriginalFigurePopulation p{signed32(detail::u32(data.data()+at+38)),signed32(detail::u32(data.data()+at+11271)),{}};
     p.theftsMonth=detail::u16(data.data()+at+11105);p.theftsYear=detail::u32(data.data()+at+11109);return p;
+}
+// Population7 requests 594A0E/2E/7E preserve the monthly word and two dwords.
+inline std::optional<std::array<uint32_t,3>> originalFigureSavedArsonCounters(const std::vector<uint8_t>& data,size_t sizeAnchor){
+    size_t bytes=2;for(const auto& f:emperor::file_io::research::later7_requests)bytes+=f.bytes;
+    if(data.size()>8u*1024u*1024u||sizeAnchor>data.size()||sizeAnchor<28+152+bytes)return std::nullopt;
+    const size_t at=sizeAnchor-28-152-bytes;
+    if(detail::u16(data.data()+sizeAnchor-28)!=6||detail::u16(data.data()+at)!=7||bytes<11137)return std::nullopt;
+    return std::array<uint32_t,3>{detail::u16(data.data()+at+11107),detail::u32(data.data()+at+11113),detail::u32(data.data()+at+11133)};
 }
 //5D1830 reads five24-column HOUSE MODS then15 ALL HOUSES rows.
 //44CC80(row,17) reads capacity. Difficulty adds then clamps[-99,100];

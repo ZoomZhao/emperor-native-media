@@ -359,7 +359,8 @@ bool AppMapSurface::preparePostLoadInputs(const OriginalSaveResult& save,const s
     const auto masks=originalFigureRoadMovementMasks(save.terrain,save.buildings);
     std::optional<bool> waterOverride;const auto festival=originalFigureSavedFestivalVenue(payload,save.terrainOffset,save.sizeOffset,&waterOverride);
     if(!models||!modelSpeeds||!capacities||!watchFloors||!watchReduction||!services||!population||!spawn||!contextSeed||!buildings||!hunters||!festival)return false;
-    services->population=population;auto context=*contextSeed;context.houseCapacities=*capacities;context.buildingOwners=ground.owner;
+    services->population=population;services->arsonCounters=originalFigureSavedArsonCounters(payload,save.sizeOffset);
+    if(!services->arsonCounters)return false;auto context=*contextSeed;context.houseCapacities=*capacities;context.buildingOwners=ground.owner;
     // 4B38C0 -> 490700 visits a stall's serialized Market parent.
     if(const auto inputs=originalBuildingUpdateInputs(payload,save.buildings))for(const auto& entry:*inputs){
         const auto& link=buildings->at(entry.first);

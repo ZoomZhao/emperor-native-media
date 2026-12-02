@@ -365,6 +365,7 @@ inline std::optional<std::vector<uint8_t>> originalFigureReachableCells(
 // Complete saved context, ordered by pool slot. Both image words are erased.
 // This models one virtual call against that explicit context, not the global
 // pool pass: preceding unsupported slot updates are not silently invented.
+struct OriginalFigureUpdateContext;
 struct OriginalFigureUpdateFields {
     unsigned view=0;
     std::map<unsigned,int> modelSpeeds;
@@ -469,6 +470,8 @@ struct OriginalFigureUpdateFields {
     size_t marketClockCursor=0;
     std::function<uint32_t()> marketClockSample; // transient per-allocation 766DA0 observation
     std::optional<int32_t> traderScenarioNetworkMode; //408AC0->4FAE50
+    // Bound for one combined ordered pass; never serialized.
+    std::function<bool(OriginalFigureUpdateContext&,size_t)> banditIgnite;
 };
 struct OriginalFigureUpdateContext : OriginalFigureUpdateFields {
     std::map<size_t,OriginalFigure> figures;
@@ -5715,9 +5718,10 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
     }else if(f.type==17&&f.action==10){ // 5F0800 faces the target, then tests the old signed timer.
         if(f.delivery<=0)return out;const auto target=local.buildings->find(size_t(f.delivery));
         if(target==local.buildings->end()||(target->second.type!=209&&target->second.type!=110)||
-           (target->second.alive!=1&&target->second.alive!=3)||f.counter<=0)return out;
+           (target->second.alive!=1&&target->second.alive!=3))return out;
         f.direction=originalFigureAttackDirection(f.x,f.y,target->second.x,target->second.y);
-        f.counter=originalFigureWord(int(f.counter)-1);
+        const auto before=f.counter;f.counter=originalFigureWord(int(f.counter)-1);
+        if(before<=0){if(!local.banditIgnite||!local.banditIgnite(local,size_t(f.delivery)))return out;f.alive=2;}
     }else if(f.type==17)return out;
     else if(f.type==16){
         // 4D03E3 resets +4C for thieves on each call. 5F0A20 scans
@@ -5917,7 +5921,7 @@ struct OriginalFigureOrderedPass {
 // releases the route, unlinks and clears target references, then+E8=4C72B0
 // resets represented fields. The inline17C state and priorProgress190 survive.
 inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=14&&f.type!=15&&f.type!=16&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=80&&f.type!=82)||f.alive!=2||
+    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=14&&f.type!=15&&f.type!=16&&f.type!=17&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=80&&f.type!=82)||f.alive!=2||
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant)&&!(f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary))||f.updateOwner||(f.linkedBuilding&&f.type!=76&&f.type!=44)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
     if(f.type==10){ // 4D6010 has already cleared the camp link and count.
@@ -5927,10 +5931,11 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(!returned||!context.buildings)return false;
         const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end() || owner->second.type!=233 || !owner->second.canalCampWorkers)return false;
-    }else if(f.type==14||f.type==15||f.type==16){ // 4C911D..1F -> 4C8D4C, ordinary house +2E/+30 links.
+    }else if(f.type==14||f.type==15||f.type==16||f.type==17){ // 4C911D..20 -> 4C8D4C.
         if(!context.buildings||f.owner<=0)return false;const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end()||owner->second.type<2||owner->second.type>17)return false;
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
+        else if(f.type==17)return false; // house embedded +6C is unbound.
         else if(owner->second.stallSupplier==int(f.slot))owner->second.stallSupplier=0;
     }else if(f.type==80||f.type==81||f.type==82){ // 4C8D4C generic specialist cleanup.
         // HYPOTHESIS(stone-mason-cleanup): owner primaryFigure +2E and the

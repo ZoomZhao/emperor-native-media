@@ -2779,6 +2779,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingIgnite(OriginalBuildingUpda
         if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;
         if(*allocated){auto& f=c.figures->at(*allocated);originalFigureFreeTarget(f);f.speed=1;f.subtype=uint8_t(b.type);f.delivery=int16_t(slot);
             c.disasters->figureEffects.push_back({*allocated,int32_t(c.terrainRandom->at(size_t(cell))%5),uint8_t(b.type)});}}
+    // Both represented callers use the zero second argument of 42A700,
+    // which increments Population+2B88 (13124E8), including ordinary fires.
+    if(c.figureServices&&c.figureServices->arsonCounters)++c.figureServices->arsonCounters->at(2);
     ++c.disasters->ignitions;return OriginalBuildingUpdateBlocker::None;
 }
 //42AAA0 ->42A5A0 replaces each dry footprint cell with independent
@@ -3860,7 +3863,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         *c.monthPart=15;const auto reset=originalBuildingResetHarvestedCrops(c,*c.month);if(reset!=OriginalBuildingUpdateBlocker::None)return reset;
         if(c.figureServices){c.figureServices->muggings[0]=0; // 4AC72E
             if(c.figureServices->population)c.figureServices->population->theftsMonth=0; // 4AC727
-        }
+            if(c.figureServices->arsonCounters)c.figureServices->arsonCounters->at(0)=0;} // 4AC734
         tail.previousMonthArrivals=c.labor->yearArrivals;c.labor->yearArrivals=0; //4AC70C..4AC721
         *c.monthPart=0;
         // HYPOTHESIS(rollover-manager-empty): 4BFF20/4BFE10's process registry has no monthly action.
@@ -3892,7 +3895,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         if(nextMonth==1){
             if(c.figureServices){c.figureServices->muggings[1]=0; // 4AC853 -> 4AEA50
                 if(c.figureServices->population)c.figureServices->population->theftsYear=0;
-            }
+                if(c.figureServices->arsonCounters){c.figureServices->arsonCounters->at(1)=0;c.figureServices->arsonCounters->at(2)=0;}} // 4AEA40/50
             result=originalBuildingAnnualPrelude(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
             result=originalBuildingAnnualFinance(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
             result=originalBuildingAnnualQuotaAndWind(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;

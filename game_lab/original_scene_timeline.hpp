@@ -3672,12 +3672,52 @@ inline std::optional<OriginalFigurePassability> originalSceneMovementPassability
     auto surface=scene.surface;surface.terrain=scene.rebuiltMovementTerrain;
     return originalFigureMovementPassability(surface,buildings,saved.owner,spawn,definitions,freshMapRiver);
 }
+// 5F0800 -> 42A700(target,1,0). Build the flames within the current
+// figure candidate so subsequently numbered slots see the actual new pool.
+// The outer combined transaction commits the building input only when the
+// whole ordered pass succeeds.
+inline bool originalCombinedBanditIgnite(const OriginalCombinedState& city,OriginalFigureUpdateContext& f,size_t target,
+    std::map<size_t,OriginalBuildingUpdateInputs>& pending,bool legacyCounters){
+    if(!city.buildingContext||!city.buildingContext->disasters||!f.services||!f.buildings||
+       !f.buildings->count(target)||f.buildings->at(target).type!=209||f.figures.size()!=2000||
+       !city.buildings.count(target))return false;
+    if(!f.services->arsonCounters){
+        // HYPOTHESIS(legacy-checkpoint-no-arson-or-fire): older native checkpoints did
+        // not retain these counters; ordinary playback starts them at zero.
+        // Strict playback withholds this premise and refuses the ignition.
+        if(!legacyCounters)return false;f.services->arsonCounters=std::array<uint32_t,3>{};}
+    if(f.services->arsonCounters->at(0)>65535)return false;
+    auto c=std::make_unique<OriginalBuildingUpdateContext>(*city.buildingContext);
+    if(!c->buildings||!c->buildingInputs||!c->buildings->count(target)||!c->buildingInputs->count(target))return false;
+    c->buildingInputs->at(target)=pending.count(target)?pending.at(target):city.buildings.at(target).state.inputs;
+    c->figureServices=f.services;c->buildingLinks=f.buildings;c->figureCellHeads=f.cellHeads;
+    c->freeFigureSlots=f.freeSlots;c->highestFigureSlot=f.highestLiveSlot;c->figureStationary.emplace();c->figures.emplace();
+    for(const auto& [slot,figure]:f.figures){if(slot!=c->figures->size())return false;
+        c->figures->push_back(figure);c->figureStationary->operator[](slot)=figure.formationStationary;}
+    c->terrain=f.terrain;c->terrainRandom=f.randomByte;c->cropBase=f.cropBase;
+    c->allocatedFigures.clear();c->allocationEvents.clear();c->createdFigureRecords.clear();c->disasters->figureEffects.clear();
+    auto& counts=*c->figureServices->arsonCounters;
+    counts[0]=uint16_t(counts[0]+1);++counts[1];
+    if(originalBuildingIgnite(*c,target)!=OriginalBuildingUpdateBlocker::None)return false;
+    for(const auto& effect:c->disasters->figureEffects)c->figures->at(effect.slot).effectAnimation=effect.animation;
+    for(const auto& figure:*c->figures)f.figures.at(figure.slot)=figure;
+    f.services=c->figureServices;f.cellHeads=*c->figureCellHeads;f.freeSlots=c->freeFigureSlots;f.highestLiveSlot=c->highestFigureSlot;
+    f.allocationEvents.insert(f.allocationEvents.end(),c->allocationEvents.begin(),c->allocationEvents.end());
+    for(size_t slot:c->allocatedFigures)f.allocatedSlots.insert(slot);
+    f.allocationCount+=c->allocatedFigures.size();f.buildingAllocationCount+=c->allocatedFigures.size();
+    const auto& input=c->buildingInputs->at(target);auto& link=f.buildings->at(target);
+    link.fireRisk=input.fireRisk;link.damageRisk=input.damageRisk;link.workers=input.workers;link.roadDistance=input.distance;
+    f.buildingBurning[target]=input.burning;
+    if(f.inspectorFireFields&&f.inspectorFireFields->count(target))f.inspectorFireFields->at(target)={input.fireSuppressed,input.word34};
+    pending[target]=input;return true;
+}
 // One frame-loop iteration: 536B4D captures animation time,418AA0 computes
 // flags,53A130 separately samples admission,then0..10000 ordered updates,
 // then the caller's explicitly observed building draws. No catch-up premise.
 struct OriginalSceneTimelineFrame {
     uint32_t animationClock=0;
     bool flameSpeed3EligibleHypothesis=false; // transient; strict callers retain observed flags.
+    bool legacyArsonCountersHypothesis=false; // strict playback retains absent old-checkpoint counters.
     OriginalFigureAdmissionInputs admission;
     std::vector<bool> continueAfterPass;
     std::vector<size_t> buildingDraws;
@@ -3939,6 +3979,9 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
             context.animationFlags=out.animationClock.flags;context.flameSpeed3EligibleHypothesis=frame.flameSpeed3EligibleHypothesis;
             auto* growth=city&&city->buildingContext&&city->buildingContext->resourceGrowth?
                 &*city->buildingContext->resourceGrowth:nullptr;
+            std::map<size_t,OriginalBuildingUpdateInputs> pendingArsons;
+            if(city)context.banditIgnite=[&](OriginalFigureUpdateContext& f,size_t target){
+                return originalCombinedBanditIgnite(*city,f,target,pendingArsons,frame.legacyArsonCountersHypothesis);};
             out.lastPass=originalFigureOrderedNextPass(context,archives,growth?&growth->flags[0]:nullptr);
             if(city){out.figureAllocations=out.lastPass.allocationCount;out.buildingFigureAllocations=out.lastPass.buildingAllocationCount;}
             if(!out.lastPass.complete||!out.lastPass.context){out.refusedUpdate=out.updates+1;
@@ -3946,6 +3989,17 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 if(city&&out.lastPass.firstBlockedSlot){const auto& blocked=context.figures.at(out.lastPass.firstBlockedSlot);
                     out.refusal+="_slot_"+std::to_string(blocked.slot)+"_type_"+std::to_string(blocked.type)+"_action_"+std::to_string(blocked.action);}
                 return out;}
+            out.lastPass.context->banditIgnite={};context.banditIgnite={};
+            if(city&&!pendingArsons.empty()&&city->buildingContext)
+                city->buildingContext->highestEverFigureSlot=std::max(city->buildingContext->highestEverFigureSlot,out.lastPass.context->highestLiveSlot);
+            if(city)for(const auto& [slot,input]:pendingArsons){
+                auto& dst=city->buildings.at(slot).state.inputs;
+                dst.fireRisk=input.fireRisk;dst.damageRisk=input.damageRisk;dst.distance=input.distance;
+                dst.word34=input.word34;dst.workers=input.workers;dst.suppression=input.suppression;
+                dst.burning=input.burning;dst.fireproof=input.fireproof;dst.fireSuppressed=input.fireSuppressed;
+                if(city->buildingContext&&city->buildingContext->buildingInputs)
+                    city->buildingContext->buildingInputs->at(slot)=dst;
+            }
             if(city)for(const auto& entry:out.lastPass.figures)if(entry.second.diplomacyDeparture&&
                 !originalCombinedDiplomacyDeparture(*city,*entry.second.diplomacyDeparture)){
                 out.refusal="diplomacy_departure_event_inputs";out.refusedUpdate=out.updates+1;return out;}
