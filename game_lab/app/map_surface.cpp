@@ -1746,6 +1746,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // HYPOTHESIS(admin-city-placement-weight): the first descriptor piece
         // supplies the initial desirability weight; compare an original placement.
         const auto weight=originalPlayerPlacementWeight(*c.terrain,size_t(at),type==209?4:side,c.buildingModels->at(type)[12]);
+        const auto perimeterBonus=house?originalPlayerPerimeterBonus(*c.terrain,size_t(at),side):std::optional<bool>{false};
+        if(!perimeterBonus)return false;
         bool stamped=false;
         if(type==209){const auto& second=components->at(1).binding;if(second.physicalId<201)return false;
             stamped=originalPlayerAdminCityStamp(c,x,y,uint16_t(slot),0,{image,(second.tileset<<14)|(second.physicalId-201)});
@@ -1761,7 +1763,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         }
         OriginalBuildingUpdateInputs i;originalPlayerBuildingIdentity(i,slot,serial);i.alive=3;i.faction=1;i.enabled=1;
         i.random=i.fireDirection=c.terrainRandom->at(at)&127;i.direction=c.terrainRandom->at(at)&6;
-        i.modelDesirability=0;i.modelDesirabilityBonus=0;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
+        i.desirabilityBonus=uint8_t(*perimeterBonus);
+        i.modelDesirability=0;i.modelDesirabilityBonus=i.desirabilityBonus;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
         i.sentimentFoodDelay=0;i.sentimentBuildingWeight=*weight;
         if(type==58)i.model=int16_t(partner);
         if(house){

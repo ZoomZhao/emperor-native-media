@@ -143,6 +143,16 @@ inline std::optional<unsigned> originalPlayerLandElement(const std::vector<uint3
     if(earth<=metal&&earth<=wood)return 1u;
     return metal<=wood?2u:4u;
 }
+// 428B82 -> 4BAEE0: scan the 820038 perimeter for terrain bit 4.
+inline std::optional<bool> originalPlayerPerimeterBonus(const std::vector<uint32_t>& terrain,size_t origin,unsigned side){
+    if(terrain.size()!=51984||side<1||side>6||origin>=terrain.size()||origin%228==0||
+       origin%228+side>=228||origin/228==0||origin/228+side>=228)return std::nullopt;
+    for(unsigned n=0;n<side;++n){
+        for(int offset:{-228+int(n),int(side)+228*int(n),228*int(side)+int(n),-1+228*int(n)})
+            if(terrain[size_t(int(origin)+offset)]&4u)return true;
+    }
+    return false;
+}
 // 4B2516 -> 42B250 evaluates the installed model's element over the
 // ordinary square footprint and stores the signed result at building+A0.
 inline std::optional<int> originalPlayerPlacementWeight(const std::vector<uint32_t>& terrain,size_t origin,

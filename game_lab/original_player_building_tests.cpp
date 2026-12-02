@@ -49,6 +49,13 @@ int main(){
     city.accounting->buckets.emplace();city.treasury=INT32_MIN;
     need(originalPlayerBuildingCharge(city,1)&&*city.treasury==INT32_MAX,"original 32-bit arithmetic wraps");
     std::vector<uint32_t> land(51984,0x80);const size_t anchor=20+20*228;
+    need(originalPlayerPerimeterBonus(land,anchor,4)==false,"clear perimeter has no construction bonus");
+    land[anchor-228+2]|=4;
+    need(originalPlayerPerimeterBonus(land,anchor,4)==true,"perimeter terrain bit 4 grants construction bonus");
+    land[anchor-228+2]&=~4u;land[anchor-229]|=4;
+    need(originalPlayerPerimeterBonus(land,anchor,4)==false,"diagonal corner is outside the original perimeter");
+    land[anchor-229]&=~4u;
+    need(!originalPlayerPerimeterBonus(land,0,4),"invalid perimeter is refused");
     need(originalPlayerPlacementWeight(land,anchor,2,4)==1,"vacant housing accepts plain fertile land");
     land[anchor-1]=2;land[anchor+1]=1;
     need(originalPlayerLandElement(land,anchor)==1,"equidistant rock precedes wood");
