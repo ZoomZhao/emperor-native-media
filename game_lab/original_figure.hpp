@@ -68,6 +68,11 @@ struct OriginalFigure {
     std::array<uint32_t,2> emissaryPayload{}; // +134 target city, +138 request argument; 489520/4890C6.
     OriginalFigureClass runtimeClass=OriginalFigureClass::Figure;
 };
+// 4D049D can mark the generic slot-zero object alive=2 through a cleared
+// victim link. The ordered pool begins at slot one and preserves the raw mark.
+inline bool originalFigureHasLiveRecord(const OriginalFigure& f){
+    return f.alive && !(f.slot==0 && f.type==0 && f.alive==2 && f.runtimeClass==OriginalFigureClass::Figure);
+}
 namespace original_save19 {
 // Continue the shared SAV19 cursor after0x53147B. Every term is a read
 // request, not a runtime-address delta: five u32s, two144-byte blocks,
@@ -669,7 +674,7 @@ inline OriginalFigureProfile parseOriginalSavedFigures(const std::vector<uint8_t
         }else{
             const auto found=objects.find(tag);if(found==objects.end())return fail(OriginalFigureStatus::Malformed);
             auto f=found->second;f.slot=slot;f.recordOffset=begin;
-            out.slots.push_back(f);if(f.alive){out.live.push_back(f);++out.liveTypes[f.type];}++out.parsed;continue;
+            out.slots.push_back(f);if(originalFigureHasLiveRecord(f)){out.live.push_back(f);++out.liveTypes[f.type];}++out.parsed;continue;
         }
         if(nextPID>=32768)return fail(OriginalFigureStatus::BudgetExceeded);
         const size_t objectPID=nextPID++;
@@ -737,7 +742,7 @@ inline OriginalFigureProfile parseOriginalSavedFigures(const std::vector<uint8_t
         f.allocationPhase=r[138];f.allocationPhaseCopy=r[140];
         f.projectileDistance=detail::i16(r+172);f.projectileStartHeight=detail::i16(r+174);
         f.projectileTargetHeight=detail::i16(r+176);f.projectileEndHeight=detail::i16(r+178);
-        objects.emplace(objectPID,f);out.slots.push_back(f);if(f.alive){out.live.push_back(f);++out.liveTypes[f.type];}++out.parsed;
+        objects.emplace(objectPID,f);out.slots.push_back(f);if(originalFigureHasLiveRecord(f)){out.live.push_back(f);++out.liveTypes[f.type];}++out.parsed;
     }
     out.end=at;out.status=OriginalFigureStatus::Complete;
     out.factionModels=originalFigureFactionModels(data,at,limit,&out.empireTraders);return out;

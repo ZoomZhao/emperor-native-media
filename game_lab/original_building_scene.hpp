@@ -104,7 +104,7 @@ inline void installOriginalFigureOverlays(OriginalBuildingScene& scene,const Ori
         // original live denominator, including the worker entering state2.
         if(tickMs||!ordered||!ordered->complete||!ordered->context||ordered->computed!=figures.live.size())return;
         auto updated=figures;updated.live.clear();updated.slots.clear();updated.cellHeads=ordered->context->cellHeads;
-        for(const auto& entry:ordered->context->figures){updated.slots.push_back(entry.second);if(entry.second.alive)updated.live.push_back(entry.second);}
+        for(const auto& entry:ordered->context->figures){updated.slots.push_back(entry.second);if(originalFigureHasLiveRecord(entry.second))updated.live.push_back(entry.second);}
         installOriginalFigureOverlays(scene,terrain,updated,archives,0,OriginalFigureRenderSource::Saved,buildings);
         scene.figureRemoved=figures.live.size()-updated.live.size();scene.figureLive=figures.live.size();
         scene.figurePostLoadK1=true;return;

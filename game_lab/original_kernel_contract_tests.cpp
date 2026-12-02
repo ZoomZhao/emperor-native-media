@@ -22,6 +22,18 @@ void identities(){auto s=world();live(s,1,65535);std::string error;const auto fi
     need(!next->advanced(s.figures.figures,{{2000,0}},error),"allocation out of pool refused");
     s.figures.figures.at(1).alive=0;const auto removed=next->advanced(s.figures.figures,{},error);need(bool(removed)&&!removed->handle(1),"retired identity removed");}
 void structure(){auto s=world();need(originalKernelAuthorityIssue(s).empty(),"empty complete pool valid");live(s,9,0);need(originalKernelAuthorityIssue(s).empty(),"zero serial valid");
+    {auto& pool=s.figures.figures;std::string error;
+        const auto before=OriginalKernelIdentities::loaded(pool,error);
+        pool.at(0).alive=2;
+        const auto advanced=before->advanced(pool,{},error);
+        need(originalKernelAuthorityIssue(s).empty()&&advanced&&!advanced->handle(0)&&advanced->consistent(pool),
+             "marked generic sentinel is retained outside the identity ledger");
+        need(OriginalKernelIdentities::restore(advanced->persistent(),pool,error).has_value()&&
+             OriginalKernelIdentities::loaded(pool,error).has_value()&&pool.at(0).alive==2,
+             "fresh load and cold restore preserve the raw sentinel mark");
+        pool.at(0).alive=1;need(!originalKernelAuthorityIssue(s).empty()&&!before->advanced(pool,{},error),
+             "slot zero still cannot contain a live actor");
+        pool.at(0).alive=0;}
     auto bad=s;bad.figures.freeSlots.push_back(9);need(originalKernelAuthorityIssue(bad)=="kernel_free_fifo_mismatch","live actor cannot be free");
     bad=s;bad.figures.freeSlots.push_back(bad.figures.freeSlots.front());need(originalKernelAuthorityIssue(bad)=="kernel_free_fifo_mismatch","duplicate FIFO refused");
     bad=s;bad.figures.figures.erase(0);need(originalKernelAuthorityIssue(bad)=="kernel_pool_dimensions","missing sentinel refused");

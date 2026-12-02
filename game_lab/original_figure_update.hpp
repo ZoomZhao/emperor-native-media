@@ -6305,7 +6305,7 @@ inline OriginalFigureOrderedPass originalFigurePostLoadContext(const OriginalFig
     const std::vector<uint16_t>& movementMasks={},const OriginalFigureUpdateContext* additional=nullptr){
     OriginalFigureOrderedPass out;auto context=originalFigureUpdateContext(profile);
     auto canonical=profile;canonical.live.clear();
-    for(const auto& f:profile.slots)if(f.alive)canonical.live.push_back(f);
+    for(const auto& f:profile.slots)if(originalFigureHasLiveRecord(f))canonical.live.push_back(f);
     const auto callbacks=originalFigurePostLoadStep(canonical,archives);
     if(!context||!callbacks.accepted||callbacks.blocked||terrainFlags.size()!=51984)return out;
     context->modelSpeeds=modelSpeeds;

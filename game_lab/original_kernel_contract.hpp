@@ -28,7 +28,7 @@ public:
     template<class Pool> static std::optional<OriginalKernelIdentities> loaded(const Pool& pool,std::string& error){
         OriginalKernelIdentities out;const auto e=epoch();if(!e){error="kernel_load_epoch_exhausted";return std::nullopt;}out.epoch_=*e;
         for(const auto& [slot,f]:pool){if(f.slot!=slot||slot>=2000){error="kernel_identity_slot";return std::nullopt;}
-            if(f.alive){if(!slot){error="kernel_identity_zero_live";return std::nullopt;}out.live_.emplace(slot,Entry{f.allocationSerial,f.type,out.next_++});}}
+            if(originalFigureHasLiveRecord(f)){if(!slot){error="kernel_identity_zero_live";return std::nullopt;}out.live_.emplace(slot,Entry{f.allocationSerial,f.type,out.next_++});}}
         error.clear();return out;
     }
     template<class Pool> std::optional<OriginalKernelIdentities> advanced(const Pool& pool,const std::vector<OriginalKernelAllocation>& events,std::string& error)const{
@@ -37,7 +37,7 @@ public:
             if(out.next_==std::numeric_limits<uint64_t>::max()){error="kernel_generation_exhausted";return std::nullopt;}
             born[e.slot]={e.serial,pool.at(e.slot).type,out.next_++};}
         std::map<size_t,Entry> next;
-        for(const auto& [slot,f]:pool){if(f.slot!=slot||slot>=2000){error="kernel_identity_slot";return std::nullopt;}if(!f.alive)continue;
+        for(const auto& [slot,f]:pool){if(f.slot!=slot||slot>=2000){error="kernel_identity_slot";return std::nullopt;}if(!originalFigureHasLiveRecord(f))continue;
             if(!slot){error="kernel_identity_zero_live";return std::nullopt;}
             const auto b=born.find(slot);const auto old=live_.find(slot);
             if(b!=born.end()){if(b->second.serial!=f.allocationSerial){error="kernel_allocation_event_serial";return std::nullopt;}next.emplace(slot,b->second);}
@@ -48,7 +48,7 @@ public:
     OriginalWorldIdentityLedger persistent()const{OriginalWorldIdentityLedger out;out.next=next_;for(const auto& [slot,e]:live_)out.live.push_back({slot,e.serial,e.type,e.generation});return out;}
     template<class Pool> static bool validPersistent(const OriginalWorldIdentityLedger& value,const Pool& pool,std::string& error){
         if(!value.next||value.live.size()>1999){error="world_identity_ledger_bounds";return false;}size_t previous=0,count=0;std::set<uint64_t> generations;
-        for(const auto& [slot,f]:pool)if(f.alive){(void)slot;++count;}if(count!=value.live.size()){error="world_identity_ledger_pool";return false;}
+        for(const auto& [slot,f]:pool)if(originalFigureHasLiveRecord(f)){(void)slot;++count;}if(count!=value.live.size()){error="world_identity_ledger_pool";return false;}
         for(const auto& e:value.live){const auto f=pool.find(e.slot);if(!e.slot||e.slot>=2000||e.slot<=previous||!e.generation||e.generation>=value.next||!generations.insert(e.generation).second||f==pool.end()||!f->second.alive||f->second.type!=e.type||f->second.allocationSerial!=e.serial){error="world_identity_ledger_entry";return false;}previous=e.slot;}error.clear();return true;
     }
     template<class Pool> static std::optional<OriginalKernelIdentities> restore(const OriginalWorldIdentityLedger& value,const Pool& pool,std::string& error){
@@ -62,7 +62,7 @@ public:
     }
     template<class Pool> bool consistent(const Pool& pool)const{
         if(!epoch_)return false;size_t count=0;
-        for(const auto& [slot,f]:pool)if(f.alive){++count;const auto i=live_.find(slot);
+        for(const auto& [slot,f]:pool)if(originalFigureHasLiveRecord(f)){++count;const auto i=live_.find(slot);
             if(i==live_.end()||f.slot!=slot||i->second.serial!=f.allocationSerial||i->second.type!=f.type||!i->second.generation)return false;}
         return count==live_.size();
     }
@@ -79,7 +79,7 @@ template<class Context> inline std::string originalKernelPoolIssue(const Context
     if(f.figures.size()!=2000||f.cellHeads.size()!=51984)return "kernel_pool_dimensions";
     size_t highest=0;std::set<size_t> free;
     for(size_t slot=0;slot<2000;++slot){const auto i=f.figures.find(slot);if(i==f.figures.end()||i->second.slot!=slot)return "kernel_pool_identity";
-        const auto& w=i->second;if(!w.alive)continue;if(!slot||w.cell>=51984||w.next>=2000)return "kernel_live_figure_bounds";highest=slot;}
+        const auto& w=i->second;if(!originalFigureHasLiveRecord(w))continue;if(!slot||w.cell>=51984||w.next>=2000)return "kernel_live_figure_bounds";highest=slot;}
     if(highest!=f.highestLiveSlot)return "kernel_highest_live_mismatch";
     for(size_t slot:f.freeSlots)if(!slot||slot>=2000||!free.insert(slot).second||f.figures.at(slot).alive)return "kernel_free_fifo_mismatch";
     std::set<size_t> linked;

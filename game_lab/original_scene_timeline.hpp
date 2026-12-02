@@ -4184,7 +4184,7 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
     if(!scene.accepted||!timeline.complete||!timeline.context||timeline.context->figures.size()!=2000||
         (!timeline.combinedState&&timeline.context->terrain!=terrain.flags))return false;
     auto updated=saved;updated.live.clear();updated.slots.clear();updated.cellHeads=timeline.context->cellHeads;
-    for(const auto& e:timeline.context->figures){updated.slots.push_back(e.second);if(e.second.alive)updated.live.push_back(e.second);}
+    for(const auto& e:timeline.context->figures){updated.slots.push_back(e.second);if(originalFigureHasLiveRecord(e.second))updated.live.push_back(e.second);}
     const size_t outcomes=saved.live.size()+(timeline.combinedState?timeline.figureAllocations:timeline.context->allocatedSlots.size());
     if(updated.live.size()>outcomes)return false;
     auto next=scene;
