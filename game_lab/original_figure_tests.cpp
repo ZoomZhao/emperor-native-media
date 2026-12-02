@@ -3305,7 +3305,7 @@ void combinedAuthored(){
         "combined worker countdown expiry refuses an unknown road scan");
     // Compare the interior fast path to the full candidate publication, and
     // exercise both a zero-step schedule and actual in-cell movement.
-    for(int speed:{1,8})for(int phase:{0,1}){
+    for(int speed:{0,1,8})for(int phase:{0,1}){
         auto walkingWorker=migrant;walkingWorker.action=7;walkingWorker.route=1;walkingWorker.progress=3;
         walkingWorker.direction=2;walkingWorker.routePhase=uint8_t(phase);walkingWorker.state85=0;
         auto source=waiting;source.modelSpeeds[11]=speed;source.figures.at(2)=walkingWorker;source.roadblockGate=7;

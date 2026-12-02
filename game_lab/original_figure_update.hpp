@@ -3510,9 +3510,16 @@ inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure&
     }
     if(saved.action!=6&&saved.action!=7&&saved.action!=8)return out;
     const auto speed=context->modelSpeeds.find(11);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+    const auto publishWorker=[&](const OriginalFigure& f){
+        originalFigurePublishUnchanged(out,f,*context);
+        out.canalWaitingParts=context->canalWaitingParts;out.canalAssignedJobs=context->canalAssignedJobs;
+        out.canalTravelJobs=context->canalTravelJobs;out.canalActiveJobs=context->canalActiveJobs;
+        out.palaceTimberRequests=context->palaceTimberRequests;out.palaceTimberBalances=context->palaceTimberBalances;
+        out.palaceTimberReady=context->palaceTimberReady;
+    };
     // Countdown and road-exit lookup only read shared state, including the
     // no-road removal branch; final removal is handled by the ordered pass.
-    if(saved.action==6){
+    if(saved.action==6){ // 4CA0AB..106: countdown, then 4BA6F0.
         auto f=saved;f.image=f.secondaryImage=0;f.movementMode=3;f.hidden=1;f.frame=0;
         f.counter=originalFigureWord(int(f.counter)-1);
         if(f.counter<=0){const auto road=context->workerRoadExits.find(size_t(f.home));
@@ -3521,11 +3528,7 @@ inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure&
             else {f.action=7;f.destinationX=road->second->first;f.destinationY=road->second->second;f.roamSteps=0;}}
         if(!originalFigureWriteWalkingImage(f,f.subtype?0x4c13:0x4c15,archives,context->view,false,false)){
             out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-        originalFigurePublishUnchanged(out,f,*context);
-        out.canalWaitingParts=context->canalWaitingParts;out.canalAssignedJobs=context->canalAssignedJobs;
-        out.canalTravelJobs=context->canalTravelJobs;out.canalActiveJobs=context->canalActiveJobs;
-        out.palaceTimberRequests=context->palaceTimberRequests;out.palaceTimberBalances=context->palaceTimberBalances;
-        out.palaceTimberReady=context->palaceTimberReady;return out;
+        publishWorker(f);return out;
     }
     // An interior route step cannot change the shared pools. Retain the
     // candidate path at crossings, turns and bridge-height checks.
@@ -3540,23 +3543,13 @@ inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure&
             if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
             if(!originalFigureWriteWalkingImage(f,f.subtype?0x4c13:0x4c15,archives,context->view,false,false)){
                 out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-            originalFigurePublishUnchanged(out,f,*context);
-            out.canalWaitingParts=context->canalWaitingParts;out.canalAssignedJobs=context->canalAssignedJobs;
-            out.canalTravelJobs=context->canalTravelJobs;out.canalActiveJobs=context->canalActiveJobs;
-            out.palaceTimberRequests=context->palaceTimberRequests;out.palaceTimberBalances=context->palaceTimberBalances;
-            out.palaceTimberReady=context->palaceTimberReady;
+            publishWorker(f);
             if(!speed->second||schedule.first)out.roadblockGate=0;
             return out;
         }
     }
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.image=f.secondaryImage=0;f.movementMode=3;f.hidden=0;f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
-    if(f.action==6){ //4CA0AB..106:countdown,then4BA6F0;no movement this call.
-        f.counter=originalFigureWord(int(f.counter)-1);f.hidden=1;f.frame=0;
-        if(f.counter<=0){const auto road=local.workerRoadExits.find(size_t(f.home));
-            if(road==local.workerRoadExits.end())return out;
-            if(!road->second)f.alive=2;
-            else {f.action=7;f.destinationX=road->second->first;f.destinationY=road->second->second;f.roamSteps=0;}}
-    }else if(f.action==8){f.freeMovement=1;const auto movement=originalFigureFreeStepCandidate(f,local);
+    if(f.action==8){f.freeMovement=1;const auto movement=originalFigureFreeStepCandidate(f,local);
         if(!movement)return out;f=movement->first;
         if(movement->second){out.status=OriginalFigureUpdateStatus::WorkerEmployment;
             auto& house=local.buildings->at(size_t(f.home));
