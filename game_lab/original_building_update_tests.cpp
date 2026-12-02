@@ -763,6 +763,15 @@ void authored(){
     need(capacity.state&&capacity.context->cityHouseCapacity==27&&capacity.context->cityHouseFree==5,"capacity totals include model11 next row and labor-disabled resident override");
     need(capacity.context->houses->at(7).free==2&&capacity.context->houses->at(8).free==3&&capacity.context->houses->at(9).free==0&&capacity.context->houses->at(10).free==0,"capacity resets disconnected free space and preserves signed field arithmetic");
     need(capacity.context->houses->at(7).peak==6&&capacity.context->houses->at(9).peak==8,"capacity peak raises only below residents");
+    {auto repaired=capacityContext;repaired.houses=std::map<size_t,OriginalBuildingHouseCapacityInputs>{{7,{11,13,25,0,1,25,0}}};
+        repaired.houseModelCapacity=std::map<int,int>{{13,20},{14,25}};repaired.buildings.emplace();
+        auto live=house.building;live.slot=7;live.type=16;repaired.buildings->emplace(7,live);
+        repaired.buildingInputs.emplace();auto inputs=house.inputs;inputs.model=13;inputs.residents=25;inputs.distance=1;
+        inputs.house->at(55)=0;repaired.buildingInputs->emplace(7,inputs);auto carrier=field();
+        need(originalBuildingHouseCapacityStep(carrier,repaired)==OriginalBuildingUpdateBlocker::None&&
+             repaired.houses->at(7).type==16&&repaired.houses->at(7).free==-5&&
+             repaired.buildingInputs->at(7).free==-5&&repaired.buildingInputs->at(7).residents==25,
+             "capacity reads current house type for old checkpoints and leaves excess residents for phase24");}
     auto heap_rc=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& rc=*heap_rc;rc.phase=21;rc.roadAccess=OriginalBuildingRoadAccess{12,3,4,uint8_t(2)};rc.roadRefreshOrdinaryExit=true;
     auto rr=originalBuildingStateAfterUpdates(field(),rc,1);need(rr.state&&rr.state->roadDistance==12&&rr.state->roadX==3&&rr.state->roadY==4&&rr.state->roadNetwork==2,"phase21 publishes cited road fields on verified ordinary city exit");
     rc.roadRefreshOrdinaryExit=false;rr=originalBuildingStateAfterUpdates(field(),rc,1);need(!rr.state&&rr.blocker==OriginalBuildingUpdateBlocker::RoadRefresh,"road repair branch refuses atomically");
@@ -1740,17 +1749,20 @@ void authored(){
             "delayed type7 downgrade selects type6 and retains its no-employment category");evolution.houseConversions=priorConversions;}
     {
         auto elite=evolving;elite.building.type=13;elite.building.size=4;elite.inputs.model=10;
+        evolution.houses=std::map<size_t,OriginalBuildingHouseCapacityInputs>{{elite.building.slot,{13,10,10,0,1,10,0}}};
         elite.inputs.house->at(56-4)=48;
         need(originalBuildingHouseEvolutionStep(elite,evolution)==OriginalBuildingUpdateBlocker::None&&
              elite.building.type==13&&elite.inputs.house->at(56-4)==49,"occupied elite house keeps its last grace tick");
         need(originalBuildingHouseEvolutionStep(elite,evolution)==OriginalBuildingUpdateBlocker::None&&
-             elite.building.type==12&&elite.inputs.model==9,"unsupported living conditions downgrade the elite house");
+             elite.building.type==12&&elite.inputs.model==9&&evolution.houses->at(elite.building.slot).type==12&&
+             evolution.houses->at(elite.building.slot).model==9,"unsupported living conditions downgrade the elite house");
         elite.inputs.modelDesirability=90;
         for(int type=13;type<=17;++type)
             need(originalBuildingHouseEvolutionStep(elite,evolution)==OriginalBuildingUpdateBlocker::None&&
-                 elite.building.type==type&&elite.inputs.model==type-3&&elite.building.size==4,
+                 elite.building.type==type&&elite.inputs.model==type-3&&elite.building.size==4&&
+                 evolution.houses->at(elite.building.slot).type==type&&evolution.houses->at(elite.building.slot).model==type-3,
                  "satisfied elite house conditions progress by one model with the same footprint");
-        evolution.houseConversions=0;
+        evolution.houseConversions=0;evolution.houses.reset();
     }
     evolving.building.type=2;evolving.inputs.model=0;evolving.inputs.modelDesirability=10;evolution.houseModels->at(0)[1]=1;
     need(originalBuildingHouseEvolutionStep(evolving,evolution)==OriginalBuildingUpdateBlocker::None&&evolving.building.type==3&&evolving.inputs.model==0&&evolution.houseConversions==1,"supported type2 to3 evolution retains existing selector and model0");

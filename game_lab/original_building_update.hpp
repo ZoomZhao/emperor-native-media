@@ -2680,7 +2680,11 @@ inline OriginalBuildingUpdateBlocker originalBuildingHouseEvolutionStep(Original
                 //518DE0 updates the semantic type/model,then existing selector.
                 if(target!=b.type){auto converted=b;converted.type=uint16_t(target);
                     if(!originalBuildingBaseSelection(converted))return OriginalBuildingUpdateBlocker::HousingEvolution;
-                    b=std::move(converted);i.model=int16_t(std::max(0,target-3));++c.houseConversions;c.buildingRedraws.insert(b.slot);}}}}
+                    b=std::move(converted);i.model=int16_t(std::max(0,target-3));
+                    // 518E0B/518E1E write the same object observed by 4AD415.
+                    if(c.houses){const auto house=c.houses->find(b.slot);if(house!=c.houses->end()){
+                        house->second.type=b.type;house->second.model=i.model;}}
+                    ++c.houseConversions;c.buildingRedraws.insert(b.slot);}}}}
     //519F90 (+A8) consumes model goods at part0/7; it is not a redraw.
     if(*c.monthPart==0||*c.monthPart==7){if(i.residents){if(!c.houseModels||!c.houseModels->count(i.model))return OriginalBuildingUpdateBlocker::HousingEvolution;
             const auto& m=c.houseModels->at(i.model);auto& h=*i.house;
@@ -4471,6 +4475,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingHouseCapacityStep(OriginalB
     if(!c.houses||!c.houseModelCapacity)return OriginalBuildingUpdateBlocker::HousingCapacity;
     uint32_t capacity=0,free=0;
     for(auto& entry:*c.houses){auto& h=entry.second;h.free=0;
+        // 4AD405 reads the live registry object, including for older checkpoints
+        // whose capacity snapshot still contains the pre-evolution type.
+        if(c.buildings){const auto building=c.buildings->find(entry.first);if(building==c.buildings->end())return OriginalBuildingUpdateBlocker::HousingCapacity;h.type=building->second.type;}
         if(c.buildingInputs){const auto found=c.buildingInputs->find(entry.first);if(found==c.buildingInputs->end()||!found->second.house)return OriginalBuildingUpdateBlocker::HousingCapacity;
             const auto& i=found->second;h.model=i.model;h.residents=i.residents;h.distance=i.distance;h.laborDisabled=i.house->at(55);}
         if(h.distance<=0)continue;
