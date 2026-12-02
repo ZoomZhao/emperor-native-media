@@ -5602,11 +5602,17 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
+// 4E291B dispatches the virtual before checking alive for 4EA080.
+// A preceding mugger can mark an action-4 victim during this same pool pass.
+inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
+    return f.alive==1 || (f.alive==2 &&
+        (f.type==76 || (f.action==4 && (f.type==11 || f.type==39))));
+}
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
     uint8_t* treeAvailability=nullptr){
     OriginalFigureFirstUpdate out;
-    if(!saved.slot||saved.slot>=2000||(saved.alive!=1&&!(saved.alive==2&&saved.type==76))||saved.updateOwner){out.status=OriginalFigureUpdateStatus::DispatchGate;return out;}
+    if(!saved.slot||saved.slot>=2000||!originalFigureCanRunVirtual(saved)||saved.updateOwner){out.status=OriginalFigureUpdateStatus::DispatchGate;return out;}
     if(saved.runtimeClass==OriginalFigureClass::Pheasant)return originalPheasantFirstUpdate(saved,archives,context,terrainFlags);
     if(saved.runtimeClass==OriginalFigureClass::Emissary)return originalTradeEmissaryFirstUpdate(saved,archives,context,terrainFlags);
     if(saved.runtimeClass!=OriginalFigureClass::Figure)return out;
@@ -5933,7 +5939,7 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
             }
             if(!validLink){result.status=OriginalFigureUpdateStatus::DispatchGate;}
             else if(f.updateOwner){result.status=OriginalFigureUpdateStatus::Computed;result.state=f;}
-            else if(f.alive!=1&&!(f.alive==2&&f.type==76)){result.status=OriginalFigureUpdateStatus::PoolRemoval;}
+            else if(!originalFigureCanRunVirtual(f)){result.status=OriginalFigureUpdateStatus::PoolRemoval;}
             else {
                 ++f.age;
                 if(f.age>19584&&(f.type==19||f.type==21||f.type==22))result.status=OriginalFigureUpdateStatus::PoolRemoval;
