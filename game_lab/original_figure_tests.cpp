@@ -6509,7 +6509,7 @@ void authored(){
             corpse.herdTarget=1;landing.figures.at(1)=corpse;landing.figures.at(arrived.slot).alive=0;
             landing.models[76][0]=6;landing.models[40][0]=2;
             const auto dead=originalFigureFirstUpdate(corpse,shotRefs,&landing,0);
-            need(dead.state&&dead.state->action==10&&dead.state->counter==1&&dead.state->image==((38u<<14)+1),
+            need(dead.state&&dead.state->action==10&&dead.state->counter==1&&dead.state->image==(38u<<14),
                 "Pheasant corpse increments counter and selects linear death frame before collection");
             auto audibleCorpse=landing;audibleCorpse.soundEffectsEnabled=true;
             const auto audibleDead=originalFigureFirstUpdate(corpse,shotRefs,&audibleCorpse,0);
@@ -6591,6 +6591,14 @@ void authored(){
                 wood=*initial.state;wc.figures[wood.slot]=wood;
                 const auto tick=originalWoodcutterFirstUpdate(wood,woodRefs,&wc);
                 need(tick.state&&tick.state->counter==9&&tick.state->frame==0,"woodcutter counts down with idle frame");
+                {auto struck=wood;struck.action=4;struck.counter=0;wc.figures[struck.slot]=struck;
+                    const auto dead=originalWoodcutterFirstUpdate(struck,woodRefs,&wc);
+                    need(dead.state&&dead.state->counter==1&&dead.state->action==4&&dead.state->image==(38u<<14),
+                        "struck woodcutter advances the shared death countdown and selects group 4C3B");
+                    struck.alive=2;struck.counter=127;wc.figures[struck.slot]=struck;
+                    const auto end=originalFigureFirstUpdate(struck,woodRefs,&wc);
+                    need(end.state&&end.state->alive==2&&end.state->counter==127&&originalFigureCanRunVirtual(struck),
+                        "dead woodcutter reaches the ordered cleanup after its final death image");}
                 wc.activeSide=8;wc.cropBase=((228-8)/2)*229;wc.terrain.assign(51984,0);
                 wc.quarryRoadDistance.assign(51984,0);wc.cellHeads.assign(51984,0);
                 wc.passability.emplace();wc.passability->fullMovementMasks=true;wc.passability->cells.assign(51984,0);

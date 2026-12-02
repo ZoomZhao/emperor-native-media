@@ -3833,8 +3833,10 @@ inline OriginalFigureFirstUpdate originalWoodcutterFirstUpdate(const OriginalFig
     if(owner->second.type!=38)return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();
     bool exhaustedTrees=false;
-    if(f.action!=6&&f.action!=7&&f.action!=8&&f.action!=9){
-        if(f.action==4||f.action==5)return out;
+    if(f.action==4){ // 4D3780 -> 4E6470, then the 4C3B death image.
+        originalFigureCorpseCountdown(f);
+    }else if(f.action!=6&&f.action!=7&&f.action!=8&&f.action!=9){
+        if(f.action==5)return out;
         f.action=6;f.counter=10;
     }else if(f.action==6){
         f.counter=originalFigureWord(int(f.counter)-1);f.frame=0;
@@ -5800,7 +5802,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==35 || f.type==36 || f.type==39))));
+        (f.type==76 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==35 || f.type==36 || f.type==39 || f.type==41))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
