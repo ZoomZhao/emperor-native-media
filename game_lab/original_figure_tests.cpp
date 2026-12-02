@@ -5524,6 +5524,12 @@ void authored(){
         auto goods=one;goods.type=19;goods.slot=4;goods.action=7;goods.subtype=10;goods.amount=401;goods.frame=9;goods.progress=5;
         auto cart=one;cart.slot=5;cart.type=20;cart.action=6;cart.leaderLink=4;cart.progress=6;cart.priorProgress=6;cart.homeX=-1;
         context.figures[4]=goods;context.figures[5]=cart;context.figures[4].secondaryImage=123;
+        {auto lost=goods;lost.type=22;lost.action=4;lost.alive=2;lost.amount=0;lost.counter=0;
+         const auto tick=originalFigureFirstUpdate(lost,refs,&context);
+         const auto group=originalFigureImageGroup(0x4e64,refs);
+         need(tick.state&&group&&tick.state->counter==1&&tick.state->alive==2&&
+              tick.state->image==group->first+1&&!tick.state->secondaryImage,
+              "struck empty warehouse supplier advances the shared cart death frame before removal");}
         const auto followed=originalFigureFirstUpdate(cart,refs,&context,0xc0);
         need(followed.state&&followed.state->progress==7&&followed.state->frame==9&&followed.linkedWrites.at(4).secondaryImage==0&&
             context.figures.at(4).secondaryImage==123,"cart uses leader minus18 modulo20, copies leader frame and publishes cargo clear atomically");

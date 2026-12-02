@@ -2578,7 +2578,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
         else if(f.type==22&&f.action==9&&f.direction==10)f.alive=2;
         else if(f.direction>=8){out.status=OriginalFigureUpdateStatus::GoodsArrival;return out;}
-    }else if((f.type==19||f.type==21)&&f.action==4){ // 4CBF6C / 4CDA78 -> 4E6470, then the 4CB910 action-4 image.
+    }else if((f.type==19||f.type==21||f.type==22)&&f.action==4){ // 4CBF6C, 4CDA78 and 4D1454 call 4E6470 before 4CB910.
         originalFigureCorpseCountdown(f);
         // 4CBA18 clears+194;the death group is special4CA7 else4E64 and
         // 4CB9D7/5CFDB0 index it by the counter alone,clamped to count-1.
@@ -6021,7 +6021,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==25 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
+        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
@@ -6391,11 +6391,11 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
             else {
                 ++f.age;
                 // 4E28B6: past0x4C80 a19/21/22 slot is marked alive2 but
-                // still runs its virtual before4EA080. The verified 19/21
+                // still runs its virtual before4EA080. The shared cart
                 // action4 death branches may dispatch here; other ages keep the
                 // existing transactional refusal.
                 const bool agedOut=f.age>19584&&(f.type==19||f.type==21||f.type==22);
-                if(agedOut&&!((f.type==19||f.type==21)&&f.action==4))result.status=OriginalFigureUpdateStatus::PoolRemoval;
+                if(agedOut&&f.action!=4)result.status=OriginalFigureUpdateStatus::PoolRemoval;
                 else if(f.leaderLink&& !context->figures.count(size_t(f.leaderLink)))result.status=OriginalFigureUpdateStatus::DispatchGate;
                 else {
                     if(agedOut)f.alive=2;
