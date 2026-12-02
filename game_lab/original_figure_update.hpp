@@ -2733,6 +2733,41 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
 inline void originalFigureDecrementWorkerCount(int32_t& count){
     count=count==INT32_MIN?INT32_MAX:count-1;
 }
+// 0x4D6809 draw tail. The action jump table at 0x4D69D8 selects 0x4D684D for
+// action 4, 0x4D6891 for actions 5/10, 0x4D68DC for action 9 and 0x4D6920 for
+// every other action. Type 82 maps to groups 0x4C62, 0x4C60, 0x4C5E and
+// 0x4C5E; the frames are 7, counter/2, 10 and counter/2. Only 0x4D6920
+// increments the separate +5 frame and it stores the image again with the
+// incremented frame (0x4D6988..0x4D6999), so the visible image is the new
+// frame. 0x5CFDF0 clamps the direction and uses the group's +20 stride.
+inline bool originalStoneMasonWriteImage(OriginalFigure& f,uint32_t code,unsigned frame,bool advanceFrame,
+    const std::map<uint32_t,const SG3Archive*>& archives,unsigned view){
+    const auto group=originalFigureImageGroup(code,archives);
+    if(!group||group->second->animationSpriteCount<1||group->second->animationDirections<1||
+       view>6||(view&1)||f.direction>127||f.previousDirection>127)return false;
+    int direction=f.direction<8?f.direction:f.previousDirection;
+    direction-=int(view);if(direction<0)direction+=8;
+    if(direction<0||direction>7)return false;
+    const unsigned frames=group->second->animationSpriteCount;
+    if(advanceFrame){f.frame=uint8_t(f.frame+1);if(f.frame>=frames)f.frame=0;frame=f.frame;}
+    if(frame>=frames)frame=frames-1;
+    const unsigned directions=unsigned(group->second->animationDirections);
+    direction=std::min(direction,int(directions)-1);
+    const uint64_t image=uint64_t(group->first)+uint64_t(frame)*directions+unsigned(direction);
+    const auto archive=archives.find(code>>9);
+    if(image>>14!=group->first>>14||archive==archives.end()||!archive->second||
+       (image&0x3fff)>=archive->second->sprites.size())return false;
+    f.image=uint32_t(image);return true;
+}
+// 4D623B selects the image from the action left by the movement and arrival callbacks.
+inline bool originalPalaceLaborerWriteImage(OriginalFigure& f,uint32_t walkingCode,
+    const std::map<uint32_t,const SG3Archive*>& archives,unsigned view){
+    if(f.action==4)return originalStoneMasonWriteImage(f,0x4c5d,7,false,archives,view);
+    const auto group=originalFigureImageGroup(walkingCode,archives);
+    if(!group||group->second->animationSpriteCount<=0)return false;
+    ++f.frame;if(f.frame>=group->second->animationSpriteCount)f.frame=0;
+    return originalFigureWriteWalkingImage(f,walkingCode,archives,view);
+}
 // 4D6060 action 7 walks a requirement-100 laborer toward the project road.
 // 564AC0 selects the nearest waiting phase-one part and records it in +70.
 // 4D5E50 sets the part's resource-100 balance and claim on arrival.
@@ -2781,7 +2816,8 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
     const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
     if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
     if(f.x==f.destinationX&&f.y==f.destinationY){
-        if(f.action==10){ // 4D5DD0 -> 564B00 -> 56E390.
+        // 4D611B dispatches before 4E47A0 can change the action on contact.
+        if(saved.action==10){ // 4D5DD0 -> 564B00 -> 56E390.
             if(!local.services)return out;
             if(f.route>0&&f.route<1000&&local.services->routeOwners[f.route]==int(f.slot))
                 local.services->routeOwners[f.route]=0;
@@ -2791,11 +2827,11 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
             if(!originalFigureGenerateRoute(f,local))return out;
             if(!f.route){f.movementMode=19;if(!originalFigureGenerateRoute(f,local))return out;}
             f.direction=direction;
-        }else if(f.action==11){ // 4D6010 clears the camp's current walker and busy count.
+        }else if(saved.action==11){ // 4D6010 clears the camp's current walker and busy count.
             auto camp=local.buildings->find(size_t(f.owner));
             if(camp==local.buildings->end()||!camp->second.canalCampWorkers)return out;
             camp->second.primaryFigure=0;originalFigureDecrementWorkerCount(*camp->second.canalCampWorkers);f.alive=2;
-        }else if(f.action==8){
+        }else if(saved.action==8){
             if(!local.canalActiveJobs||local.canalActiveJobs->find(f.slot)==local.canalActiveJobs->end()||
                local.canalActiveJobs->at(f.slot)!=size_t(f.delivery))return out;
             auto part=local.buildings->find(size_t(f.delivery));
@@ -2835,12 +2871,9 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
         }
     }
     }
-    const uint32_t imageCode=f.action>=10?0x4c58:0x4c59;
-    const auto group=originalFigureImageGroup(imageCode,archives);
-    if(!group||group->second->animationSpriteCount<=0){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-    f.frame=uint8_t(f.frame+1);if(f.frame>=group->second->animationSpriteCount)f.frame=0;
-    if(!originalFigureWriteWalkingImage(f,imageCode,archives,context->view)){
-        out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    if(!originalPalaceLaborerWriteImage(f,f.action>=10?0x4c58:0x4c59,archives,context->view)){
+        out.status=OriginalFigureUpdateStatus::MissingGroup;return out;
+    }
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
 // 574360 phase two requests resource 101 with quantity zero. 56D690
@@ -2918,15 +2951,15 @@ inline OriginalFigureFirstUpdate originalPalaceLaborer101FirstUpdate(const Origi
         const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
         if(f.x==f.destinationX&&f.y==f.destinationY){
-            if(f.action==18){
+            if(saved.action==18){
                 if(!local.canalActiveJobs||!local.canalActiveJobs->count(f.slot)||
                    local.canalActiveJobs->at(f.slot)!=size_t(f.delivery))return out;
                 auto part=local.buildings->find(size_t(f.delivery));
                 if(part==local.buildings->end()||part->second.type!=82||!part->second.canalConstruction||
                    part->second.canalConstruction->phase!=local.palaceLaborFirstPhase+1||!part->second.canalPartWorker||*part->second.canalPartWorker!=0)return out;
                 part->second.canalPartWorker=int32_t(f.slot);f.action=19;
-            }else if(f.action==20){if(!sendHome())return out;
-            }else if(f.action==21){auto owner=local.buildings->find(size_t(f.owner));
+            }else if(saved.action==20){if(!sendHome())return out;
+            }else if(saved.action==21){auto owner=local.buildings->find(size_t(f.owner));
                 if(owner==local.buildings->end()||!owner->second.canalCampWorkers)return out;
                 owner->second.primaryFigure=0;originalFigureDecrementWorkerCount(*owner->second.canalCampWorkers);f.alive=2;
             }else{
@@ -2938,10 +2971,9 @@ inline OriginalFigureFirstUpdate originalPalaceLaborer101FirstUpdate(const Origi
             }
         }
     }
-    const uint32_t code=f.action==19?0x4c5a:0x4c57;const auto group=originalFigureImageGroup(code,archives);
-    if(!group||group->second->animationSpriteCount<=0){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-    f.frame=uint8_t(f.frame+1);if(f.frame>=group->second->animationSpriteCount)f.frame=0;
-    if(!originalFigureWriteWalkingImage(f,code,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    if(!originalPalaceLaborerWriteImage(f,f.action==19?0x4c5a:0x4c57,archives,context->view)){
+        out.status=OriginalFigureUpdateStatus::MissingGroup;return out;
+    }
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
 // 4D6060 dispatches the canal laborer's approach (12) and walk to its
@@ -3202,32 +3234,6 @@ inline OriginalFigureUpdateStatus originalStoneMasonManagerArrival(OriginalFigur
     if(!originalFigureGenerateRoute(f,c))return OriginalFigureUpdateStatus::RouteGeneration;
     if(!c.canalActiveJobs->emplace(f.slot,*best).second)return OriginalFigureUpdateStatus::StoneMasonManager;
     return OriginalFigureUpdateStatus::Computed;
-}
-// 0x4D6809 draw tail. The action jump table at 0x4D69D8 selects 0x4D684D for
-// action 4, 0x4D6891 for actions 5/10, 0x4D68DC for action 9 and 0x4D6920 for
-// every other action. Type 82 maps to groups 0x4C62, 0x4C60, 0x4C5E and
-// 0x4C5E; the frames are 7, counter/2, 10 and counter/2. Only 0x4D6920
-// increments the separate +5 frame and it stores the image again with the
-// incremented frame (0x4D6988..0x4D6999), so the visible image is the new
-// frame. 0x5CFDF0 clamps the direction and uses the group's +20 stride.
-inline bool originalStoneMasonWriteImage(OriginalFigure& f,uint32_t code,unsigned frame,bool advanceFrame,
-    const std::map<uint32_t,const SG3Archive*>& archives,unsigned view){
-    const auto group=originalFigureImageGroup(code,archives);
-    if(!group||group->second->animationSpriteCount<1||group->second->animationDirections<1||
-       view>6||(view&1)||f.direction>127||f.previousDirection>127)return false;
-    int direction=f.direction<8?f.direction:f.previousDirection;
-    direction-=int(view);if(direction<0)direction+=8;
-    if(direction<0||direction>7)return false;
-    const unsigned frames=group->second->animationSpriteCount;
-    if(advanceFrame){f.frame=uint8_t(f.frame+1);if(f.frame>=frames)f.frame=0;frame=f.frame;}
-    if(frame>=frames)frame=frames-1;
-    const unsigned directions=unsigned(group->second->animationDirections);
-    direction=std::min(direction,int(directions)-1);
-    const uint64_t image=uint64_t(group->first)+uint64_t(frame)*directions+unsigned(direction);
-    const auto archive=archives.find(code>>9);
-    if(image>>14!=group->first>>14||archive==archives.end()||!archive->second||
-       (image&0x3fff)>=archive->second->sprites.size())return false;
-    f.image=uint32_t(image);return true;
 }
 // 4D612B decrements the camp's signed +78 each update. When 564AE0
 // finds the worker in the manager's +60 or +70 list, 56DE00 decrements
