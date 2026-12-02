@@ -3114,11 +3114,30 @@ inline OriginalFigureUpdateStatus originalStoneMasonGoHome(OriginalFigure& f,Ori
     const auto owner=c.buildings->find(size_t(f.owner));
     if(owner==c.buildings->end())return OriginalFigureUpdateStatus::StoneMasonManager;
     originalStoneMasonReleaseRoute(f,c);
-    f.delivery=f.owner;f.destinationX=owner->second.x;f.destinationY=owner->second.y;
+    f.delivery=f.owner;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;
     f.counter=0;f.roamSteps=0;f.roamLimit=1000;f.roamTurn=2;f.roamState=0;
     f.movementMode=1;f.action=12;
     if(!originalFigureGenerateRoute(f,c))return OriginalFigureUpdateStatus::RouteGeneration;
     if(!f.route){f.movementMode=19;if(!originalFigureGenerateRoute(f,c))return OriginalFigureUpdateStatus::RouteGeneration;}
+    return OriginalFigureUpdateStatus::Computed;
+}
+// 4D65D0 compares the current tile with the guild road and decrements +78
+// even when a different worker has already cleared the count.
+inline OriginalFigureUpdateStatus originalSpecialistHomeArrival(OriginalFigure& f,OriginalFigureUpdateContext& c){
+    const auto guild=c.buildings->find(size_t(f.owner));
+    if(guild==c.buildings->end())return OriginalFigureUpdateStatus::StoneMasonManager;
+    auto& b=guild->second;
+    if(f.x==b.roadX&&f.y==b.roadY){
+        if(!b.canalCampWorkers)return OriginalFigureUpdateStatus::StoneMasonManager;
+        auto& busy=*b.canalCampWorkers;
+        busy=busy==INT32_MIN?INT32_MAX:busy-1;
+        b.primaryFigure=0;
+        f.alive=2;
+    }else if(f.x==b.x&&f.y==b.y&&f.destinationX==b.x&&f.destinationY==b.y){
+        // Earlier checkpoints issued the return trip to the footprint.
+        // Once that saved trip finishes, walk to the road through 56E390.
+        return originalStoneMasonGoHome(f,c);
+    }
     return OriginalFigureUpdateStatus::Computed;
 }
 // 0x564AC0 -> 0x56D8A0/0x56DB50. A missing +60 entry sends the worker home.
@@ -3277,12 +3296,9 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
     }else if(f.action==11||f.action==12){
         f.drawClass=f.action==11;const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
-        if(f.x==f.destinationX&&f.y==f.destinationY){
-            if(f.action==11){const auto status=originalStoneMasonGoHome(f,local);
-                if(status!=OriginalFigureUpdateStatus::Computed){out.status=status;return out;}}
-            else {auto guild=local.buildings->find(size_t(f.owner));
-                if(guild==local.buildings->end()||!guild->second.canalCampWorkers||*guild->second.canalCampWorkers<=0)return out;
-                f.alive=2;guild->second.primaryFigure=0;--*guild->second.canalCampWorkers;}
+        if(f.action==12||(f.x==f.destinationX&&f.y==f.destinationY)){
+            const auto status=f.action==12?originalSpecialistHomeArrival(f,local):originalStoneMasonGoHome(f,local);
+            if(status!=OriginalFigureUpdateStatus::Computed){out.status=status;return out;}
         }
     }else return out;
     const uint32_t imageCode=potter?(f.action==10?0x4e86:0x4e83):(f.action==10?0x4e96:0x4e94);
@@ -3424,11 +3440,8 @@ inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFig
         f.drawClass=0;
         const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
-        auto owner=local.buildings->find(size_t(f.owner));
-        if(owner==local.buildings->end()||!owner->second.canalCampWorkers)return out;
-        if(f.x==owner->second.x&&f.y==owner->second.y){
-            f.alive=2;owner->second.primaryFigure=0;--*owner->second.canalCampWorkers;
-        }
+        const auto status=originalSpecialistHomeArrival(f,local);
+        if(status!=OriginalFigureUpdateStatus::Computed){out.status=status;return out;}
     }else {out.status=OriginalFigureUpdateStatus::StoneMasonUnprovenAction;return out;}
     uint32_t code=0x4c5e;unsigned frame=unsigned(int(f.counter)/2)&0xffu;bool advanceFrame=true;
     if(f.action==4){code=0x4c62;frame=7;advanceFrame=false;}

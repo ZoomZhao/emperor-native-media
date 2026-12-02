@@ -338,7 +338,7 @@ void palaceFoundationWaitTest(){
         input.roadX=4;input.roadY=4;input.supplierStatus=0;
         committed.buildings.emplace(190,OriginalCombinedBuilding{{guild,input,std::nullopt},
             OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)});
-        auto& link=(*f.buildings)[190];link.type=52;link.alive=1;link.x=4;link.y=4;
+        auto& link=(*f.buildings)[190];link.type=52;link.alive=1;link.x=4;link.y=4;link.roadX=input.roadX;link.roadY=input.roadY;
         need(originalCombinedPalaceCarpenterDispatch(committed,rows).empty()&&
              committed.palaceWork->carpenterTravel.empty(),"unemployed guild keeps supplied jobs waiting");
         committed.buildings.at(190).state.inputs.workers=25;f.buildings->at(190).workers=25;
@@ -3990,8 +3990,15 @@ void stoneMasonLifecycleTest(){
     c.cellHeads.assign(51984,0);c.cropBase=0; // cells are x+228*y; 4E57A0 needs a bound base.
     c.modelSpeeds[82]=6;
     c.buildings.emplace();
-    auto& guild=c.buildings->operator[](5);guild.type=235;guild.alive=1;guild.x=5;guild.y=8;
+    auto& guild=c.buildings->operator[](5);guild.type=235;guild.alive=1;guild.x=5;guild.y=8;guild.roadX=5;guild.roadY=8;
     guild.primaryFigure=9;guild.canalCampWorkers=1;
+    {
+        auto home=c;auto& building=home.buildings->at(5);building.roadX=6;building.canalCampWorkers=0;
+        OriginalFigure returning;returning.owner=5;returning.alive=1;returning.x=6;returning.y=8;
+        need(originalSpecialistHomeArrival(returning,home)==OriginalFigureUpdateStatus::Computed&&
+             returning.alive==2&&building.primaryFigure==0&&building.canalCampWorkers==-1,
+             "guild road arrival clears the link and decrements an already zero signed busy count");
+    }
     auto& part=c.buildings->operator[](6);part.type=83;part.alive=1;part.x=9;part.y=8;
     part.canalPartWorker=0;part.canalConstruction.emplace();
     part.canalConstruction->phase=2;part.canalConstruction->materialBalance=400;

@@ -2552,7 +2552,8 @@ inline std::optional<size_t> originalCombinedWorkerSource(const OriginalCombined
     int limit=ownerType==233?3:1,distanceBest=INT32_MAX;
     for(const auto& [id,b]:city.buildings){const auto& in=b.state.inputs;
         if(b.state.building.type!=ownerType||(in.alive!=1&&in.alive!=3)||!in.enabled)continue;
-        if(!in.supplierStatus||*in.supplierStatus<0)return std::nullopt;
+        // 56D5B4 compares the signed +78 with the staffing limit.
+        if(!in.supplierStatus)return std::nullopt;
         if(profile.field0x20<500){
             if(!c.employmentModel)return std::nullopt;
             const auto model=c.employmentModel->find(ownerType);
