@@ -4577,7 +4577,7 @@ inline OriginalMarketPickup originalFigureMarketGoodsPickup(OriginalFigure& f,Or
        f.threatDistance!=UINT32_MAX||f.herdTarget!=UINT32_MAX||f.herdDistance!=UINT32_MAX)return OriginalMarketPickup::Unsupported;
     auto market=c.buildings->find(c.stallParents.at(size_t(f.owner)));auto source=c.buildings->find(size_t(f.delivery));
     if(market==c.buildings->end()||source==c.buildings->end()||(market->second.type!=59&&market->second.type!=60)||
-       (source->second.type!=54&&!(source->second.type==58&&resource==19))||
+       (source->second.type!=54&&source->second.type!=58)||
        !market->second.marketStorage||!source->second.storage||!market->second.storagePolicy||
        *market->second.storagePolicy>=c.goods->policies.size()||!c.speechCounts->at(260))return OriginalMarketPickup::Unsupported;
     int stock=0,available=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==resource)stock+=int(bay.amount);
@@ -4709,7 +4709,7 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
         OriginalFigureCandidate pickup(local);auto loaded=f;
         const auto picked=owner->second.type==66&&sourceType==53?originalFigureMarketFoodPickup(loaded,pickup.get()):
             (owner->second.type==65||owner->second.type==67||owner->second.type==68||owner->second.type==69)&&
-            (sourceType==54||(sourceType==58&&owner->second.type==67))?originalFigureMarketGoodsPickup(loaded,pickup.get()):OriginalMarketPickup::Unsupported;
+            (sourceType==54||sourceType==58)?originalFigureMarketGoodsPickup(loaded,pickup.get()):OriginalMarketPickup::Unsupported;
         if(picked==OriginalMarketPickup::ClockMismatch||((owner->second.type==65||owner->second.type==67||owner->second.type==68||owner->second.type==69)&&picked!=OriginalMarketPickup::Completed))return out;
         if(picked==OriginalMarketPickup::Completed){local=std::move(pickup.get());f=loaded;}
         // HYPOTHESIS(stall-food-pickup-empty): unbound food selections find

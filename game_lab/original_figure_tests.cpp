@@ -172,12 +172,18 @@ void marketGoodsPickupTest(){
     OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;buyer.threat=category;
     buyer.threatDistance=buyer.herdTarget=buyer.herdDistance=UINT32_MAX;c.figures[10]=buyer;c.cellHeads[1000]=10;
     c.freeSlots={1,2,3};for(size_t n:c.freeSlots)c.figures[n]=OriginalFigure{};
-    if(resource==19){auto station=c;auto stationBuyer=buyer;station.buildings->at(31).type=58;
-        station.goods->policies[0].trade[19]=5;station.goods->trade5[19]=250;
+    for(unsigned mode:{5u,7u,8u}){
+        auto station=c;auto stationBuyer=buyer;
+        station.buildings->at(31).type=58;
+        station.goods->policies[0].trade[resource]=uint8_t(mode);
+        station.goods->trade5[resource]=mode==5?250:0;
+        station.goods->trade7[resource]=mode==7?250:0;
         need(originalFigureMarketGoodsPickup(stationBuyer,station)==OriginalMarketPickup::Completed&&
              stationBuyer.marketPickupAmounts[0]==200&&station.buildings->at(31).storage->at(0).amount==50&&
-             station.goods->trade5[19]==50&&station.goods->warehouse[19]==250&&station.allocationCount==2,
-             "hemp supplier withdraws from an import station and debits its trade aggregate");}
+             station.goods->trade5[resource]==(mode==5?50:0)&&station.goods->trade7[resource]==(mode==7?50:0)&&
+             station.goods->warehouse[resource]==250&&station.allocationCount==2,
+             "nonfood market pickup takes stock from a station and debits only its active trade pool");
+    }
     need(originalFigureMarketGoodsPickup(buyer,c)==OriginalMarketPickup::Completed&&c.marketClockCursor==2&&
         buyer.marketPickupAmounts[0]==200&&buyer.marketPickupSources[0]==31&&buyer.marketPickupCount==1&&
         c.buildings->at(31).storage->at(0).amount==50&&c.goods->warehouse[resource]==50&&c.allocationCount==2&&
