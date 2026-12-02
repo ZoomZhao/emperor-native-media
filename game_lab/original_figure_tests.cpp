@@ -7059,6 +7059,12 @@ void authored(){
             auto house=b;house.type=4;(*roads.buildings)[10]=house;roads.buildingOwners[second]=10;
             need(originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0).state.has_value(),
                  "type4 house uses the shared 7ABA38 road virtual without the type6 hypothesis");
+            auto withRuin=roads;
+            withRuin.buildings->at(10).type=161;
+            withRuin.terrain[second]=0x1088;
+            const auto besideRuin=originalFigureFirstUpdate(waitingWatch,refs,&withRuin,0xc0);
+            need(besideRuin.state&&besideRuin.state->action==7&&besideRuin.state->destinationX==5&&besideRuin.state->destinationY==5,
+                 "ranked road search beside a dry ruin keeps the adjacent road");
             house.type=6;(*roads.buildings)[10]=house;
             need(!originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0).state,"strict road search refuses an unbound type-6 house virtual");
             roads.house6RoadVirtualHypothesis=true;
