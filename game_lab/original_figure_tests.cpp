@@ -4133,7 +4133,15 @@ void criminalUpdateTest(){
              "rioter selects the live administrative city's road entrance before ordinary target search");
         targetCity.buildingBurning[10]=1;
         need(!originalFigureFirstUpdate(rioter,refs,&targetCity).state,
-             "a burning administrative city requires fallback target selection");}
+             "a burning administrative city requires fallback target selection");
+        rioter.action=10;rioter.delivery=10;rioter.counter=1;rioter.x=1;rioter.y=1;
+        admin.x=6;admin.y=1;targetCity.figures[7]=rioter;
+        const auto countdown=originalFigureFirstUpdate(rioter,refs,&targetCity);
+        need(countdown.state&&countdown.state->counter==0&&countdown.state->direction==2&&countdown.state->alive==1,
+             "rioter faces its active target and waits through timer one");
+        targetCity.figures[7]=*countdown.state;
+        need(!originalFigureFirstUpdate(*countdown.state,refs,&targetCity).state,
+             "expired rioter requires transactional ignition effects");}
     for(unsigned type:{14u,15u}){OriginalFigure f;f.slot=7;f.type=uint8_t(type);f.alive=1;f.action=6;f.owner=4;
         f.direction=2;f.frame=2;f.counter=23;f.roamSteps=9;f.secondaryImage=123;
         c.figures[7]=f;c.models[type][15]=40;c.modelSpeeds[type]=8;

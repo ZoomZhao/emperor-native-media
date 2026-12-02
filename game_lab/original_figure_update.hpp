@@ -5712,6 +5712,12 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
             if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;
             f.route=0;
         }else if(f.direction==10)f.alive=2;
+    }else if(f.type==17&&f.action==10){ // 5F0800 faces the target, then tests the old signed timer.
+        if(f.delivery<=0)return out;const auto target=local.buildings->find(size_t(f.delivery));
+        if(target==local.buildings->end()||(target->second.type!=209&&target->second.type!=110)||
+           (target->second.alive!=1&&target->second.alive!=3)||f.counter<=0)return out;
+        f.direction=originalFigureAttackDirection(f.x,f.y,target->second.x,target->second.y);
+        f.counter=originalFigureWord(int(f.counter)-1);
     }else if(f.type==17)return out;
     else if(f.type==16){
         // 4D03E3 resets +4C for thieves on each call. 5F0A20 scans
