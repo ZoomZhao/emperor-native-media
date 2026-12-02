@@ -6139,6 +6139,27 @@ void authored(){
             need(entered.state&&entered.state->action==12&&entered.state->counter==25,"assigned harvest field starts the 25-update wait");
             context.terrain[100]|=0x100;const auto flooded=originalFigureFirstUpdate(arriving,refs,&context,0xc0);
             need(flooded.state&&flooded.state->counter==0,"flooded harvest field cancels the wait");context.terrain[100]&=~0x100u;}
+        for(int action:{7,11})for(int routeOwner:{int(supplier.slot),80}){
+            auto blocked=context;blocked.services.emplace().directions.assign(500000,2);
+            blocked.modelSpeeds[26]=6;blocked.terrain.assign(51984,0x80);blocked.terrain[10001]=0x108;
+            blocked.movementMasks.assign(51984,0x10);
+            auto farmer=supplier;farmer.action=uint8_t(action);farmer.direction=2;farmer.previousDirection=3;
+            farmer.cell=10000;farmer.progress=19;farmer.route=3;farmer.routeCursor=0;farmer.routeLength=3;
+            blocked.services->routeOwners[3]=int16_t(routeOwner);blocked.figures[farmer.slot]=farmer;
+            const auto retry=originalFigureFirstUpdate(farmer,refs,&blocked,0x80);
+            need(retry.state&&retry.state->alive==1&&retry.state->action==action&&retry.state->delivery==farmer.delivery&&
+                 retry.state->route==0&&retry.services&&retry.services->routeOwners[3]==(routeOwner==int(farmer.slot)?0:routeOwner),
+                 "a farmer releases a blocked path while retaining its assigned field and another route owner");}
+        for(int action:{7,11}){
+            auto lost=context;lost.services.emplace().directions.assign(500000,10);
+            lost.modelSpeeds[26]=6;lost.buildings->at(8).suppliers=1;lost.buildings->at(8).harvestFarmers=1;
+            auto farmer=supplier;farmer.action=uint8_t(action);farmer.stationary=action==11?2:0;
+            farmer.direction=2;farmer.previousDirection=3;farmer.progress=19;farmer.route=3;farmer.routeLength=3;
+            lost.figures[farmer.slot]=farmer;
+            const auto retired=originalFigureFirstUpdate(farmer,refs,&lost,0x80);
+            need(retired.state&&retired.state->alive==2&&retired.state->hidden==1&&retired.buildings&&
+                 retired.buildings->at(8).suppliers==(action==7?0:1)&&retired.buildings->at(8).harvestFarmers==(action==11?0:1),
+                 "a farmer with an unreachable destination hides and releases its matching task");}
         {auto arriving=supplier;arriving.action=13;arriving.route=3;arriving.routeLength=0;arriving.routeCursor=0;arriving.direction=8;arriving.progress=20;
             arriving.destinationX=arriving.x;arriving.destinationY=arriving.y;arriving.traderSold=57;arriving.stationary=2;context.figures[arriving.slot]=arriving;
             context.goods.emplace();context.buildings->at(8).industryInput=0;context.buildings->at(8).harvestFarmers=1;

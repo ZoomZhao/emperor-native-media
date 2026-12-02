@@ -4777,14 +4777,25 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
             //virtuals+C8 accept -4; assigned fields wait 51 updates unless
             //their terrain has bit100 (4CC936).
             f.action=8;f.counter=field->second.primaryFigure&&!(local.terrain[field->second.cell]&0x100)?51:0;
-        }else if(f.action==7&&f.direction>=8)return out;
+        }else if(f.action==7&&f.direction>=8){
+            // 4CC855..887: an obstructed route is released for retry;
+            // an unreachable destination hides and retires the farmer.
+            if(f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
+                if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
+            else if(f.direction==10){f.hidden=1;f.alive=2;}else return out;
+        }
         if(f.action==11&&f.direction==8){ //4CCB70..BD9:CropField +C8(-4) accepts harvesting.
             const auto field=local.buildings->find(size_t(f.delivery));if(field==local.buildings->end()||
                 !originalFigureCropFieldType(field->second.type)||field->second.cell>=local.terrain.size()){out.status=OriginalFigureUpdateStatus::SupplierArrival;return out;}
             // 4CCB87..BC0: non-orchard 0.5 * 51 truncates to 25;
             // absent assignment or terrain bit100 cancels the wait.
             f.action=12;f.counter=field->second.primaryFigure&&!(local.terrain[field->second.cell]&0x100)?25:0;}
-        else if(f.action==11&&f.direction>=8)return out;
+        else if(f.action==11&&f.direction>=8){
+            // 4CCAA4..AD9 and 4CCC4C use the same two route outcomes.
+            if(f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
+                if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
+            else if(f.direction==10){f.hidden=1;f.alive=2;}else return out;
+        }
     }else if(f.action==6||f.action==10){f.hidden=1;f.counter=originalFigureWord(int(f.counter)-1);
         if(f.counter<1){f.counter=0;
             if((owner->second.type!=0xc0&&owner->second.type!=0xc1&&owner->second.type!=0xef)||!owner->second.cropSearchComplete||!owner->second.suppliers){out.status=OriginalFigureUpdateStatus::SupplierSearch;return out;}
