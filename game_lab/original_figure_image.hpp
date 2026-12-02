@@ -190,7 +190,8 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
         if(direction>=8)direction=f.previousDirection;if(direction>=8)direction=0;
         if(f.action==4){ //0x4D4F01..76
             code=bulk?(direct?(large?0x4e93:0x4e3b):0x4e8b):0x4c93;
-            frame=f.counter;linear=true;clamp=true;direction=0;
+            // 5CFDF0 takes the low counter byte and direction zero in every view.
+            frame=uint8_t(f.counter);clamp=true;direction=int(view);
         }else if(!direct){ //0x4D4FA3..506E
             code=(bulk?(large?0x4e8c:0x4e88):0x4c99)+cart;
         }else if(bulk&&f.action==6){ //0x4D50AD..513C
@@ -327,7 +328,7 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
     default:return out;
     }
     if(direction<0||direction>15)return refuse(OriginalFigureImageStatus::InvalidInput);
-    if((f.action==4||(f.type==40&&f.action==8))&&f.counter<0)return refuse(OriginalFigureImageStatus::InvalidInput);
+    if(((f.type!=20&&f.action==4)||(f.type==40&&f.action==8))&&f.counter<0)return refuse(OriginalFigureImageStatus::InvalidInput);
     direction-=int(view);if(direction<0)direction+=8;
     const auto group=originalFigureImageGroup(code,archives);out.code=code;
     if(!group)return refuse(OriginalFigureImageStatus::MissingGroup);

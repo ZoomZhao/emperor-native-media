@@ -5205,6 +5205,9 @@ void authored(){
                  tick.state->image==(39u<<14)+16&&tick.state->secondaryImage==0&&
                  tick.linkedWrites.at(4).secondaryImage==0&&tick.state->progress==trailing.progress,
                  "a struck trailing timber cart advances its own animation and clears both cargo images");
+            const auto images=originalFigureUpdateImageState(damage);
+            need(tick.state&&figureImage(originalFigureImageInputs(*tick.state),refs,4,0,{},&images).image==tick.state->image,
+                 "the saved component shows the same death frame after rotating the view");
             trailing.counter=group.sprites[0].animationSpriteCount-1;
             const auto wrapped=originalFigureFirstUpdate(trailing,refs,&damage,0xc0);
             need(wrapped.state&&wrapped.state->counter==0&&wrapped.state->alive==2,
