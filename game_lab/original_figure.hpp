@@ -45,6 +45,7 @@ struct OriginalFigure {
     int16_t route=0,routeCursor=0,routeLength=0,destinationX=0,destinationY=0;
     uint32_t destinationCell=0,age=0,priorProgress=0;
     int16_t reciprocalTarget=0,follower=0;
+    int16_t combatOpponent=0; //+9E,4E5526 signed slot link written by contact4E54E0.
     uint8_t routePhase=0,speed=0;
     int16_t priorX=0,priorY=0,homeX=0,homeY=0,home=0,delivery=0;
     uint32_t priorCell=0;
@@ -723,7 +724,7 @@ inline OriginalFigureProfile parseOriginalSavedFigures(const std::vector<uint8_t
         f.route=detail::i16(r+66);f.routeCursor=detail::i16(r+68);f.routeLength=detail::i16(r+70);
         f.destinationX=detail::i16(r+44);f.destinationY=detail::i16(r+46);f.destinationCell=detail::u32(r+48);
         f.routePhase=r[368];f.speed=r[97];f.age=detail::u32(r+276);f.priorProgress=detail::u32(r+400);
-        f.reciprocalTarget=detail::i16(r+146);f.follower=detail::i16(r+102);
+        f.reciprocalTarget=detail::i16(r+146);f.follower=detail::i16(r+102);f.combatOpponent=detail::i16(r+158);
         f.priorX=detail::i16(r+32);f.priorY=detail::i16(r+34);f.priorCell=detail::u32(r+300);
         f.homeX=detail::i16(r+52);f.homeY=detail::i16(r+54);f.home=detail::i16(r+100);f.delivery=detail::i16(r+104);f.water=r[73];
         f.roamLimit=detail::i16(r+74);f.roamSteps=detail::i16(r+76);f.roamState=r[78];f.roamTurns=r[79];

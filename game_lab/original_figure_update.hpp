@@ -1067,6 +1067,34 @@ inline bool originalFigureCanalBridgeHeight(OriginalFigure& f,const OriginalFigu
     const unsigned group=unsigned(relative)/2;const unsigned progress=(group==1||group==2)?19-f.progress:f.progress;
     f.height=profiles[span][progress];return true;
 }
+//0x5B2730: octant from(x1,y1)to(x2,y2);8 is the same point and is clamped to0.
+inline int originalFigureCombatDirection(int x1,int y1,int x2,int y2){
+    if(x1>x2)return y1>y2?7:y1==y2?6:5;
+    if(x1==x2)return y1>y2?0:y1==y2?8:4;
+    return y1>y2?1:y1==y2?2:3;
+}
+//0x4E54E0: begin contact. The only unmodelled side effect is the 4EA120(A,0)
+//sound/event dispatch, whose single 7665FD draw the caller consumes. 78/79
+//emissary calls are refused by the caller. Direction
+//uses B's current cell when B stands on its destination, otherwise B's prior
+//cell, exactly like the 0x1C+0x2C comparison at4E5563.
+inline void originalFigureBeginContact(OriginalFigure& a,OriginalFigure& b){
+    if(a.action==5||b.action==4)return;
+    a.previousAction=a.action;a.action=5;
+    a.combatOpponent=int16_t(b.slot);a.attackers[0]=int16_t(b.slot);a.attackerCount=1;
+    a.attackFrame=0;a.frame=0;
+    const bool stationary=b.x==b.destinationX&&b.y==b.destinationY;
+    int direction=originalFigureCombatDirection(a.priorX,a.priorY,
+        stationary?b.x:b.priorX,stationary?b.y:b.priorY);
+    if(direction>=8)direction=0;
+    a.attackDirection=uint8_t(direction);
+    if(b.action!=5){
+        b.previousAction=b.action;b.action=5;b.attackFrame=0;
+        b.attackDirection=uint8_t((a.attackDirection+4)&7);b.frame=0;
+    }
+    if(b.attackerCount==0){b.attackers[0]=int16_t(a.slot);b.combatOpponent=int16_t(a.slot);b.attackerCount=1;}
+    else if(b.attackerCount==1){b.attackers[1]=int16_t(a.slot);b.attackerCount=2;}
+}
 inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,OriginalFigureUpdateContext& context){
     if(f.direction>7||context.terrain.size()!=51984||!context.cropBase||
         int64_t(*context.cropBase)+f.x+228LL*f.y!=f.cell)return OriginalFigureUpdateStatus::CellContext;
@@ -1081,8 +1109,8 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     next.priorCell=uint32_t(int64_t(*context.cropBase)+next.priorX+228LL*next.priorY);
     if(!originalFigureRelink(next,uint32_t(cell),context))return OriginalFigureUpdateStatus::CellContext;
     if(!originalFigureCellHeight(next,context))return OriginalFigureUpdateStatus::MovementHeight;
-    //0x4E57A0 has no combat work for model category0, or an otherwise empty
-    // destination list. Nontrivial neighbour qualification remains explicit.
+    //0x4E57A0 has no combat work for a mover whose type is1/2/3/9 (4E57CF
+    // compares +12, the type), model category0, or an empty destination list.
     const auto model=context.models.find(f.type);
     // Emissary vtable 7ACD68+144 is 413A00 (false), so the ordinary
     // category and neighbour checks below also apply to it.
@@ -1127,20 +1155,24 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                     const auto muggerCategory=next.type==15?model->second[0]:otherModel->second[0];
                     const auto civilianCategory=next.type==15?otherModel->second[0]:model->second[0];
                     if(muggerCategory!=4)return OriginalFigureUpdateStatus::CellCombat;
-                    if(victim.type>=15&&victim.type<=17&&civilianCategory==4)continue; // 5F09F0 excludes offenders
-                    if(!ordinary(victim.type)||civilianCategory<0||civilianCategory>1||
-                       victim.alive!=1)return OriginalFigureUpdateStatus::CellCombat;
-                    if(victim.type==14||victim.type==29)continue; // 5F09C0 / 5F09F0
-                    if(!context.services)return OriginalFigureUpdateStatus::CellCombat;
-                    if(originalFigureRandomNext(*context.services)&3)continue;
-                    ++context.services->muggings[0];
-                    ++context.services->muggings[1];
-                    victim.action=4;
-                    mugger.action=8;
-                    mugger.counter=20;
-                    mugger.target=int16_t(victim.slot); // 4EBA80
-                    victim.flags120|=2;
-                    break;
+                    //5F09C0 returns false for guard29 and type38 before the
+                    //0x189A0 roll, so no RNG is consumed; the relation below
+                    //then decides (category4 against guard category2 is1).
+                    if(victim.type!=29&&victim.type!=38){
+                        if(victim.type>=14&&victim.type<=17)continue; // 5F09F0 excludes offenders
+                        if(!ordinary(victim.type)||civilianCategory<0||civilianCategory>1||
+                           victim.alive!=1)return OriginalFigureUpdateStatus::CellCombat;
+                        if(!context.services)return OriginalFigureUpdateStatus::CellCombat;
+                        if(originalFigureRandomNext(*context.services)&3)continue;
+                        ++context.services->muggings[0];
+                        ++context.services->muggings[1];
+                        victim.action=4;
+                        mugger.action=8;
+                        mugger.counter=20;
+                        mugger.target=int16_t(victim.slot); // 4EBA80
+                        victim.flags120|=2;
+                        break;
+                    }
                 }
                 // 84E578 rows 0/1/4: civilians and other offenders are
                 // neutral to a thief or bandit. Guards use a hostile category.
@@ -1162,7 +1194,26 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 //4E5340's animal qualifications; zero relation has no writes.
                 if(ordinary(next.type)&&ordinary(other.type)&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     (model->second[0]==1||model->second[0]==2)&&otherModel->second[0]>=0&&otherModel->second[0]<=2)continue;
-                return OriginalFigureUpdateStatus::CellCombat;}
+                //0x4E5340 reads 84E584/84E590 as nonzero only for category
+                //4 against2 and category2 against4; the bound instance is the
+                //mugger15/guard29 pair in either direction. Everything else
+                //still refuses before4E54E0.
+                if(model==context.models.end()||otherModel==context.models.end())return OriginalFigureUpdateStatus::CellCombat;
+                const bool guardContact=
+                    (next.type==15&&other.type==29&&model->second[0]==4&&otherModel->second[0]==2)||
+                    (next.type==29&&other.type==15&&model->second[0]==2&&otherModel->second[0]==4);
+                if(!guardContact)return OriginalFigureUpdateStatus::CellCombat;
+                //4E58EF zeroes the relation for an alive1 neighbour already in
+                //action4; the bound pair additionally requires a live, non-4
+                //target before any contact state or LCG draw is produced.
+                if(other.alive!=1||other.action==4)continue;
+                if(other.action==5&&other.attackerCount>=2)continue; //4E59A4 clears the relation
+                //4E54E0 calls4EA120(A,0), which calls7665FD once even with
+                //sound off; the contact cannot start without that draw.
+                if(!originalFigureCrtRandomNext(context))return OriginalFigureUpdateStatus::CrtRandomRequired;
+                originalFigureBeginContact(next,other);
+                break;
+                }
     }
     f=next;context.figures.at(f.slot)=f;return OriginalFigureUpdateStatus::Computed;
 }

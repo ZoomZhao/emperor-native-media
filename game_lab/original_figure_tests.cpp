@@ -4492,7 +4492,7 @@ void authored(){
     raw[32]=3;raw[34]=4;raw[52]=7;raw[54]=8;raw[100]=9;raw[104]=10;raw[300]=11;raw[73]=1;
     raw[74]=17;raw[76]=18;raw[78]=1;raw[79]=2;raw[80]=254;raw[81]=5;raw[117]=19;
     raw[86]=20;raw[88]=21;raw[90]=22;raw[92]=23;raw[94]=255;raw[95]=255;raw[96]=2;
-    raw[348]=24;raw[350]=25;raw[72]=1;raw[154]=26;raw[156]=27;raw[112]=37;
+    raw[348]=24;raw[350]=25;raw[72]=1;raw[154]=26;raw[156]=27;raw[158]=28;raw[159]=0;raw[112]=37;
     raw[168]=0x78;raw[169]=0x56;raw[170]=0x34;raw[171]=0x12;raw[160]=255;raw[106]=17;
     for(const auto& field:emperor::file_io::research::figure7_fields)
         for(size_t k=0;k<field.bytes;++k)bytes.push_back(std::string(field.helper)=="0x503db0"&&k==1?0xee:raw[field.receiver_offset+k]);
@@ -4514,7 +4514,8 @@ void authored(){
     need(p.roamLimit==17&&p.roamSteps==18&&p.roamState==1&&p.roamTurns==2&&p.roamTurn==254&&p.roamCountdown==5&&p.searchCounter==19&&
         p.roamOriginX==24&&p.roamOriginY==25,"roam counters, origin and search byte retain individual Figure7 receiver requests");
     need(p.freeTargetX==20&&p.freeTargetY==21&&p.freeRemainingX==22&&p.freeRemainingY==23&&p.freeError==-1&&p.freeAxis==2&&
-        p.cellMovement==1&&p.attackers==std::array<int16_t,2>{26,27},"free movement error/axis and both attacker slots have distinct signed wire inputs");
+        p.cellMovement==1&&p.attackers==std::array<int16_t,2>{26,27}&&p.combatOpponent==28,
+        "free movement error/axis, both attacker slots and 4E5526 +9E combat opponent have distinct signed wire inputs");
     need(p.watchCoverage==37,"watchtower coverage is Figure7 byte112, distinct from building service fields");
     need(p.damage==0x12345678&&p.projectileHits==255&&p.formation==17,
         "combat damage, projectile hit byte and formation read separate Figure7 receiver168/160/106");
@@ -5135,6 +5136,47 @@ void authored(){
         const auto blocked=originalFigureFollowRoute(walker,6,0xc0,&context);
         need(!blocked.state&&blocked.status==OriginalFigureUpdateStatus::CellCombat&&context.figures.at(1).next==2&&
             context.cellHeads[10000]==1&&context.figures.at(2).cell==10000,"neighbour combat refusal rolls back unlink, position and bridge writes");
+        { //4E5340 category4 against2 is1;4E57A0 then runs 4E54E0 contact.
+            auto combat=context;combat.crtRandom=12345u;combat.crtRandomCalls=0;
+            combat.models[15]={};combat.models[15][0]=4;combat.models[29]={};combat.models[29][0]=2;
+            auto guard=walker;guard.type=29;guard.action=8;guard.slot=3;guard.cell=10001;guard.x=6;guard.y=6;guard.next=0;
+            guard.destinationX=6;guard.destinationY=6;guard.state85=0;guard.combatOpponent=0;guard.attackerCount=0;guard.attackers={0,0};
+            auto mugger=walker;mugger.type=15;mugger.action=1;mugger.slot=2;mugger.cell=10000;mugger.x=5;mugger.y=6;mugger.next=0;
+            mugger.destinationX=6;mugger.destinationY=6;mugger.state85=0;mugger.combatOpponent=0;mugger.attackerCount=0;mugger.attackers={0,0};
+            combat.figures[3]=guard;combat.figures[2]=mugger;
+            const auto entered=originalFigureFollowRoute(mugger,6,0xc0,&combat);
+            const auto& attacker=combat.figures.at(2);const auto& defender=combat.figures.at(3);
+            need(entered.state&&entered.state->cell==10001,"mugger enters a guard cell instead of refusing combat");
+            need(attacker.action==5&&attacker.previousAction==1&&attacker.attackDirection==2&&attacker.attackFrame==0&&
+                attacker.frame==0&&attacker.attackerCount==1&&attacker.attackers[0]==3&&attacker.attackers[1]==0&&
+                attacker.combatOpponent==3,"4E54E0 writes the mover action, opposite octant, attacker link and +9E opponent");
+            need(defender.action==5&&defender.previousAction==8&&defender.attackDirection==6&&defender.attackFrame==0&&
+                defender.frame==0&&defender.attackerCount==1&&defender.attackers[0]==2&&defender.combatOpponent==2,
+                "the guard reciprocates action5, attackDirection+4 and the first attacker slot");
+            need(combat.crtRandomCalls==1&&combat.crtRandom==uint32_t(12345u*214013u+2531011u),
+                "4EA120 consumes one7665FD draw even when the contact only writes state");
+            auto reverse=context;reverse.models[15]={};reverse.models[15][0]=4;reverse.models[29]={};reverse.models[29][0]=2;
+            auto sentry=walker;sentry.type=29;sentry.action=8;sentry.slot=2;sentry.cell=10000;sentry.x=5;sentry.y=6;sentry.next=0;
+            sentry.state85=0;sentry.combatOpponent=0;sentry.attackerCount=0;sentry.attackers={0,0};
+            auto thief=walker;thief.type=15;thief.action=1;thief.slot=3;thief.cell=10001;thief.x=6;thief.y=6;thief.next=0;
+            thief.destinationX=6;thief.destinationY=6;thief.state85=0;thief.combatOpponent=0;thief.attackerCount=0;thief.attackers={0,0};
+            reverse.figures[2]=sentry;reverse.figures[3]=thief;reverse.crtRandom=12345u;reverse.crtRandomCalls=0;
+            const auto enteredReverse=originalFigureFollowRoute(sentry,6,0xc0,&reverse);
+            need(enteredReverse.state&&reverse.figures.at(2).action==5&&reverse.figures.at(2).previousAction==8&&
+                reverse.figures.at(3).action==5&&reverse.figures.at(3).previousAction==1&&
+                reverse.figures.at(2).combatOpponent==3&&reverse.figures.at(3).combatOpponent==2,
+                "guard29 entering a mugger cell uses the category2-to4 row and starts the same mutual contact");
+            auto suppressed=context;suppressed.models[15]={};suppressed.models[15][0]=4;suppressed.models[29]={};suppressed.models[29][0]=2;
+            suppressed.crtRandom=12345u;auto busy=guard;busy.action=5;busy.attackerCount=2;
+            suppressed.figures[3]=busy;suppressed.figures[2]=mugger;
+            const auto skipped=originalFigureFollowRoute(mugger,6,0xc0,&suppressed);
+            need(skipped.state&&suppressed.figures.at(2).action==1&&suppressed.figures.at(2).combatOpponent==0&&
+                suppressed.crtRandomCalls==0,"4E59A4 drops contact when the neighbour already has two attackers");
+            auto unbound=context;unbound.models[15]={};unbound.models[15][0]=1;unbound.models[29]={};unbound.models[29][0]=2;
+            unbound.figures[3]=guard;unbound.figures[2]=mugger;
+            need(originalFigureFollowRoute(mugger,6,0xc0,&unbound).status==OriginalFigureUpdateStatus::CellCombat,
+                "a mugger model outside category4 still refuses instead of guessing the relation row");
+        }
         {auto peaceful=context;auto pheasant=walker;pheasant.type=76;pheasant.runtimeClass=OriginalFigureClass::Pheasant;
             peaceful.figures[2]=pheasant;peaceful.figures[3].type=54;peaceful.figures[3].runtimeClass=OriginalFigureClass::Figure;
             peaceful.models[76]={};peaceful.models[76][0]=6;peaceful.models[54]={};
