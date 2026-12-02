@@ -42,6 +42,7 @@ struct Writer {
  template<class T>void field(uint16_t id,T& x){raw(id,2);raw(kind<T>(),1);const auto offset=bytes.size();raw(0,8);const auto begin=bytes.size();value(x);patch(offset,bytes.size()-begin,8);}
  template<class T>void value(const T& x){
   if(++depth>32)throw Failure("world_checkpoint_depth");
+  if constexpr(std::is_same_v<T,OriginalFigure>)if(!v2&&x.combatOpponent)throw Failure("world_checkpoint_v1_combat_opponent");
   if constexpr(std::is_same_v<T,bool>)raw(x?1:0,1);
   else if constexpr(std::is_integral_v<T>)raw(uint64_t(x),sizeof(T));
   else if constexpr(std::is_enum_v<T>){if(!enumValid(x))throw Failure("world_checkpoint_enum");raw(uint32_t(x),4);}
@@ -182,7 +183,7 @@ inline std::string originalAppWorldIssue(const OriginalAppWorld& a){
  if(a.victoryProceeded&&(!a.campaign||!s.city.goalCompletionObserved))return "world_app_victory_unobserved";
  if(a.loadHypotheses&&s.policy.experimental)return "world_app_policy";
  const auto pending=[](const OriginalFigureUpdateContext& f){return f.harvestProductionDelta||f.quarryExtractions||f.treeExtractions||f.palaceTimberRequests||f.palaceTimberBalances||f.palaceTimberReady||
-     f.palaceStageTwoDuration||f.palaceLaborerLimit||f.palaceJobsPerWorkerLimit||f.palaceLaborFirstPhase!=1;};
+     f.palaceStageTwoDuration||f.palaceLaborerLimit||f.palaceJobsPerWorkerLimit||f.palaceLaborFirstPhase!=1||f.banditIgnite||f.criminalFallback;};
  if(pending(s.city.figures)||(s.continuation.initialFigures&&pending(*s.continuation.initialFigures)))return "world_app_uncommitted_pass";
  if(s.continuation.initialFigures){
     original_world_codec_detail::Writer initial,active;initial.v2=active.v2=true;

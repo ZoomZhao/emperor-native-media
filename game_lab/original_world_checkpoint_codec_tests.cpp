@@ -47,12 +47,25 @@ void representedCases(){
   f.emissaryPayload={5,0x12345678};Writer w;w.v2=true;w.value(f);
   Reader r(w.bytes);r.v2=true;OriginalFigure restored;r.value(restored);
   need(restored.emissaryPayload==f.emissaryPayload,"emissary target and argument survive checkpoint");}
+ {using namespace original_world_codec_detail;
+  for(int count=7;count<=9;++count){OriginalFigure old;
+   if(count>=8)old.palaceCompletedJobs=3;
+   if(count>=9)old.emissaryPayload={5,17};
+   Writer w;w.v2=true;worldExtra(w,old);need(uint8_t(w.bytes[0])==count,"old figure extension uses its historical length");
+   Reader r(w.bytes);r.v2=true;OriginalFigure loaded;worldExtra(r,loaded);
+   need(loaded.combatOpponent==0,"old figure extension defaults combat opponent to zero");
+   Writer same;same.v2=true;worldExtra(same,loaded);need(same.bytes==w.bytes,"old figure extension bytes remain canonical");}
+  OriginalFigure active;active.combatOpponent=42;Writer next;next.v2=true;worldExtra(next,active);
+  Reader r(next.bytes);r.v2=true;OriginalFigure loaded;worldExtra(r,loaded);
+  need(uint8_t(next.bytes[0])==10&&loaded.combatOpponent==42,"combat opponent survives the tenth field");
+  bool refused=false;try{Writer legacy;legacy.value(active);}catch(const Failure&){refused=true;}
+  need(refused,"v1 refuses an unrepresentable combat opponent");}
  // The original five-field trade bridge remains canonical, while an
  // uncommitted import expense survives a six-field checkpoint.
- {using namespace original_world_codec_detail;OriginalFigureTradeBridge old;
+ {using namespace original_world_codec_detail;OriginalFigureTradeBridge old;old.treasuryAtPassStart=123;
   Writer w;w.v2=true;w.value(old);need(uint8_t(w.bytes[0])==5,"empty trade bridge retains five-field encoding");
   Reader r(w.bytes);r.v2=true;OriginalFigureTradeBridge restored;r.value(restored);
-  need(restored.importExpense==0,"legacy bridge restores zero import expense");
+  need(restored.importExpense==0&&restored.treasuryAtPassStart==0,"legacy bridge restores zero expense and derived treasury snapshot");
   restored.importExpense=60;Writer x;x.v2=true;x.value(restored);
   Reader y(x.bytes);y.v2=true;OriginalFigureTradeBridge loaded;y.value(loaded);
   need(uint8_t(x.bytes[0])==6&&loaded.importExpense==60,"pending import expense survives the extension");}
@@ -252,6 +265,13 @@ int main(){try{
  campaign.world.city.figures.treeExtractions=std::make_shared<std::vector<size_t>>(1,500);
  need(!encodeOriginalAppWorld(campaign,error)&&error=="world_app_uncommitted_pass","pending tree redraw cannot enter a checkpoint");
  campaign.world.city.figures.treeExtractions.reset();
+ campaign.world.city.figures.banditIgnite=[](OriginalFigureUpdateContext&,size_t){return true;};
+ need(!encodeOriginalAppWorld(campaign,error)&&error=="world_app_uncommitted_pass","pending arson callback cannot enter a checkpoint");
+ campaign.world.city.figures.banditIgnite={};
+ campaign.world.continuation.initialFigures.emplace();
+ campaign.world.continuation.initialFigures->criminalFallback=[](OriginalFigureUpdateContext&,OriginalFigure&){return true;};
+ need(!encodeOriginalAppWorld(campaign,error)&&error=="world_app_uncommitted_pass","pending criminal callback cannot enter a continuation checkpoint");
+ campaign.world.continuation.initialFigures=s.continuation.initialFigures;
  auto appBytes=encodeOriginalAppWorld(campaign,error);need(bool(appBytes),error.c_str());
  auto app=decodeOriginalAppWorld(*appBytes,error);need(bool(app),error.c_str());
  need(app->victoryProceeded&&app->world.city.goalCompletionObserved&&app->world.city.activeGoals&&

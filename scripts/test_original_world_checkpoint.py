@@ -21,7 +21,7 @@ UNCOVERED = {
     'OriginalBuildingAnimationInputs': 'stock',
     'OriginalFigure': (
         'traderTransactionMode traderTransactionTimer traderSold traderLedgerIndex marketPickupCount '
-        'marketPickupSources marketPickupAmounts palaceCompletedJobs emissaryPayload'),
+        'marketPickupSources marketPickupAmounts palaceCompletedJobs combatOpponent emissaryPayload'),
     'OriginalFigureSavedServices': 'traderLedgers',
     'OriginalFigurePopulation': 'rehousedExcess',
     'OriginalFigureBuildingLink::CropDelivery': 'progress monthly harvestYield',
@@ -38,7 +38,7 @@ UNCOVERED = {
         'stationPartialReturnHypothesis stallParents marketClockReads marketClockCursor '
         'marketClockSample routeTerrainClasses quarryRoadDistance quarryExtractions treeExtractions stoneArrivalDestinationHypothesis canalWaitingParts canalAssignedJobs canalJobRoads canalCompletionRoots canalWorkPhase canalTravelJobs canalActiveJobs animalRegion '
         'effectViewportCenter effectViewportRequired inspectorFireRegistry inspectorFireFields palaceTimberRequests palaceTimberBalances palaceTimberReady '
-        'palaceStageTwoDuration palaceLaborerLimit palaceJobsPerWorkerLimit palaceLaborFirstPhase'),
+        'palaceStageTwoDuration palaceLaborerLimit palaceJobsPerWorkerLimit palaceLaborFirstPhase banditIgnite criminalFallback'),
     'OriginalBuildingUpdateInputs': 'serialLowWord sentimentFoodDelay sentimentBuildingWeight',
     # Accounting::Buckets is a single omitted optional containing all of these
     # current and previous-year ledger values, including scratch/reset words.
@@ -72,8 +72,11 @@ V2_TRANSIENT = {
     'OriginalBuildingUpdateContext': ['farmerClockSample'],
     'OriginalFigureUpdateContext': ['marketClockSample', 'harvestProductionDelta', 'quarryExtractions', 'treeExtractions',
                                     'palaceTimberRequests', 'palaceTimberBalances', 'palaceTimberReady',
-                                    'palaceStageTwoDuration', 'palaceLaborerLimit', 'palaceJobsPerWorkerLimit', 'palaceLaborFirstPhase'],
+                                    'palaceStageTwoDuration', 'palaceLaborerLimit', 'palaceJobsPerWorkerLimit', 'palaceLaborFirstPhase',
+                                    'banditIgnite', 'criminalFallback'],
 }
+# The bridge is rebuilt from the authoritative city treasury before every pass.
+V2_RECORD_DERIVED = {'OriginalFigureTradeBridge': ['treasuryAtPassStart']}
 V2_APP_FIELDS = ['world', 'sourceKind', 'loadHypotheses', 'campaign', 'victoryProceeded', 'opening', 'construction', 'pendingFireNotices']
 
 UNCOVERED_ANNUAL_FINANCE = (
@@ -228,6 +231,10 @@ def main():
                 actual = actual + (records.get('OriginalFigureUpdateFields', {}).get('fields') or [])
             transient = V2_TRANSIENT.get(name, [])
             want = [f for f in actual if f in excluded and f not in transient]
+            if name == 'OriginalFigure':
+                # Preserve the existing v2 append order, independent of the C++ declaration order.
+                want.remove('combatOpponent')
+                want.append('combatOpponent')
             if name == 'OriginalBuildingAnimationInputs':
                 want.remove('stock')
                 if not re.search(r'if\(count>=7\)v\.field\(7,x\.stock\)', schema):
@@ -235,8 +242,11 @@ def main():
             if v2.get(('worldExtra', name), []) != want or any(f not in excluded for f in transient):
                 mismatches['v2-extra:' + name] = dict(expected=want, actual=v2.get(('worldExtra', name)))
         for (kind, name), fields in v2.items():
-            if kind == 'worldFields' and (name in expected or records.get(name, {}).get('fields') != fields):
-                mismatches['v2-record:' + name] = dict(expected=records.get(name, {}).get('fields'), actual=fields)
+            actual = records.get(name, {}).get('fields')
+            derived = V2_RECORD_DERIVED.get(name, [])
+            if kind == 'worldFields' and (name in expected or actual is None or
+                    any(f not in actual for f in derived) or [f for f in actual if f not in derived] != fields):
+                mismatches['v2-record:' + name] = dict(expected=actual, actual=fields, derived=derived)
         if records.get('OriginalAppWorld', {}).get('fields') != V2_APP_FIELDS:
             mismatches['v2-section15'] = dict(actual=records.get('OriginalAppWorld', {}).get('fields'))
         coverage = dict(records=len(expected), direct_fields=sum(map(len, expected.values())),
