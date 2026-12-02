@@ -6114,6 +6114,9 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // Type19 action4 (4CBF6C) reaches only 4E6470 and the 4CB910 record-local
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
+    // 4CAC59 selects a migrant's action-7 road step even after a later
+    // slot marked it for removal. The pool tests alive after the call.
+    if(f.alive==2&&f.type==13&&f.action==7)return true;
     return f.alive==1 || (f.alive==2 &&
         (f.type==76 || f.type==47 || (f.type==10&&f.subtype==100&&f.action==11) || (f.action==4 && ((f.type>=10&&f.type<=13) || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==26 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
 }

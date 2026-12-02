@@ -3406,6 +3406,20 @@ void combinedAuthored(){
         reservedEmigrant.buildings->at(12).worker==2&&reservedEmigrant.state->destinationX==7&&reservedEmigrant.state->destinationY==6,
          "combined emigrant reserves selected house and uses the cited complete road query");
     auto arrivingContext=nearestContext;arrivingContext.cropBase=0;arrivingContext.services->population.emplace();
+    {
+        auto city=nearestContext;
+        auto traveler=*reservedEmigrant.state;
+        traveler.owner=0;traveler.alive=2;traveler.route=24;traveler.progress=3;traveler.direction=2;
+        city.buildings->at(0).worker=77;city.buildings->at(12).worker=2;
+        city.services->routeOwners[24]=2;city.cellHeads[traveler.cell]=2;city.figures[2]=traveler;
+        auto last=originalFigureFirstUpdate(traveler,walkingRefs,&city);
+        need(last.state&&last.state->action==7&&last.state->alive==2&&last.state->progress>3,
+             "retiring migrant still moves toward its reserved house in its final pool update");
+        auto retired=*last.state;
+        need(originalFigureRemoveArrivedWorker(retired,city)&&city.services->routeOwners[24]==0&&
+             city.cellHeads[traveler.cell]==0&&city.buildings->at(0).worker==0&&city.buildings->at(12).worker==2,
+             "retirement releases the route and clears the owner worker field selected by the home gate");
+    }
     arrivingContext.services->population->total=10;arrivingContext.services->population->peak=11;
     auto arriving=emigrant;arriving.action=8;arriving.home=12;arriving.x=arriving.y=1;arriving.cell=229;
     arriving.subX=arriving.subY=20;arriving.freeRemainingX=arriving.freeRemainingY=0;arriving.employmentAmount=5;
