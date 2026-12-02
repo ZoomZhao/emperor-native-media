@@ -787,7 +787,8 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // returns false. Stoneworks 36 reaches the same false +CC.
                 // 52272C selects 52260E for both guilds. Their +CC is 416A50, so
                 // 522670 enters the same class-4 branch as the tower.
-                if(type==31||type==36||type==40||type==54||type==58||type==72||type==124||type==125||type==209||type==235||type==236){category=4;result[cell]=category;continue;}
+                // Watchtower 127 indexes 522775 to entry 7; 7BD4D4+CC is 416A50.
+                if(type==31||type==36||type==40||type==54||type==58||type==72||type==124||type==125||type==127||type==209||type==235||type==236){category=4;result[cell]=category;continue;}
                 // 52260E -> 4C11B0 identifies mulberry, hemp and millet
                 // plots before the building virtual and writes class 2.
                 if(originalFigureCropFieldType(type)){result[cell]=2;continue;}

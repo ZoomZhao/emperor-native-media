@@ -7531,6 +7531,9 @@ void authored(){
             mode19.buildings->at(7).type=124;
             const auto tower=originalCanalMode19Classes(mode19);
             need(tower && tower->at(base)==4,"inspector towers take the original blocked mode19 owner branch");
+            mode19.buildings->at(7).type=127;
+            const auto watchtower=originalCanalMode19Classes(mode19);
+            need(watchtower&&watchtower->at(base)==4,"watchtower takes the default false-virtual mode19 branch");
             mode19.buildings->at(7).type=72;
             const auto well=originalCanalMode19Classes(mode19);
             need(well&&well->at(base)==4,"Well72 takes the generic false-virtual mode19 branch");
