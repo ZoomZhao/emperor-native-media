@@ -706,7 +706,16 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
         delta.reset();}
     for(auto& entry:city.buildings){auto& s=entry.second.state;
         if(!city.figures.buildings||!city.figures.buildings->count(entry.first))return "combined_building_link_required";
-        const auto& link=city.figures.buildings->at(entry.first);
+        auto& link=city.figures.buildings->at(entry.first);
+        // Common+4E is one word: 4CD6F0 extinguishes it, and 4271D0
+        // subsequently tests that same word for employment eligibility.
+        // The figure map is authoritative after the ordered pass, including
+        // old checkpoints whose separate input aliases had diverged.
+        const auto fire=city.figures.buildingBurning.find(entry.first);
+        if(fire!=city.figures.buildingBurning.end()){
+            s.inputs.burning=s.inputs.suppression=fire->second;link.suppress=fire->second;
+            if(s.building.animationInputs)s.building.animationInputs->suppress=fire->second;
+        }
         s.building.type=link.type;s.inputs.alive=link.alive;
         if(link.type>=2&&link.type<18){s.inputs.model=link.houseModel;s.inputs.residents=link.residents;s.inputs.free=link.freeSlots;}
         s.inputs.distance=link.roadDistance;s.inputs.roadX=link.roadX;s.inputs.roadY=link.roadY;
@@ -4082,10 +4091,6 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 if(city->palaceWork&&!city->canalWork)originalCombinedCommitPalaceLaborers(*city,*out.lastPass.context);
                 originalCombinedCommitPalaceTimber(*city,*out.lastPass.context);
                 city->figures=*out.lastPass.context;city->figures.flameSpeed3EligibleHypothesis=false;
-                for(const auto& [slot,burning]:city->figures.buildingBurning){
-                    const auto building=city->buildings.find(slot);
-                    if(building!=city->buildings.end())building->second.state.inputs.burning=burning;
-                }
                 if(city->figures.inspectorFireFields)for(const auto& [slot,fields]:*city->figures.inspectorFireFields){
                     const auto building=city->buildings.find(slot);if(building!=city->buildings.end())building->second.state.inputs.word34=fields.second;
                 }

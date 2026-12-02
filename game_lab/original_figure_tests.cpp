@@ -2438,8 +2438,16 @@ void combinedAuthored(){
     link.houseModel=2;link.religion=std::array<uint8_t,4>{1,2,3,4};link.entertainment=std::array<uint8_t,3>{5,6,7};
     link.herbalist=8;link.waterService=std::array<uint8_t,2>{9,10};link.houseGoods=std::array<int16_t,12>{-1,200};link.foodQuality=11;
     initial.figures.buildings->emplace(8,link);
+    initial.buildings.at(8).state.inputs.suppression=6;
+    initial.buildings.at(8).state.inputs.burning=6;
+    initial.figures.buildingBurning[8]=0;
     need(originalCombinedSyncBuildings(initial).empty(),"figure-written house services bridge to next building state");
     const auto& synced=initial.buildings.at(8).state;const auto& h=*synced.inputs.house;
+    need(synced.inputs.burning==0&&synced.inputs.suppression==0&&initial.figures.buildings->at(8).suppress==0,
+         "extinguished common fire word synchronizes employment and figure aliases, including legacy divergence");
+    initial.figures.buildingBurning[8]=32;
+    need(originalCombinedSyncBuildings(initial).empty()&&synced.inputs.burning==32&&synced.inputs.suppression==32&&
+         initial.figures.buildings->at(8).suppress==32,"high fire writes the same suppression word to all aliases");
     need(synced.inputs.residents==7&&synced.inputs.free==4&&synced.inputs.model==2&&h.at(9)==1&&h.at(12)==4&&
         h.at(13)==255&&h.at(14)==255&&h.at(15)==200&&h.at(38)==5&&h.at(39)==6&&h.at(41)==7&&
         h.at(40)==8&&h.at(45)==9&&h.at(47)==10&&h.at(49)==11,
