@@ -8114,7 +8114,17 @@ void authored(){
             arrival=priest;arrival.destinationX=5;arrival.destinationY=6;auto random=*roam.services;originalFigureRandomNext(random);
             need(originalFigureRoamTargetTurn(arrival,roam)&&arrival.direction==2&&arrival.roamCountdown==5&&
                 roam.services->randomFirst==random.randomFirst&&roam.services->randomSecond==random.randomSecond,
-                "roam turn target uses minimum category5 score and one persisted RNG draw when its minimum is unique");}
+                "roam turn target uses minimum category5 score and one persisted RNG draw when its minimum is unique");
+            auto bandit=priest;bandit.type=17;
+            roam.services->serviceGrid.assign(51984,7u<<12);roam.services->serviceGrid[9999]=7u<<15;
+            need(originalFigureRoamTargetTurn(bandit,roam)&&bandit.direction==6,
+                 "a bandit at its first intersection selects the minimum in service category four");
+            auto thief=priest;thief.type=16;auto beggar=thief;beggar.type=14;
+            auto matching=roam;
+            need(originalFigureRoamTargetTurn(thief,roam)&&originalFigureRoamTargetTurn(beggar,matching)&&
+                 thief.direction==beggar.direction&&thief.roamTurn==beggar.roamTurn&&
+                 roam.services->randomFirst==matching.services->randomFirst&&roam.services->randomSecond==matching.services->randomSecond,
+                 "thief and beggar share the negative-category bearing and random draws");}
         context.terrain[9772]=0xc0;context.services->serviceGrid[9772]=7u<<6;
         context.services->serviceGrid[9999]=7u;context.services->serviceGrid[10228]=0;
         const auto watchRoads=originalFigureRoamRoads(watch,context),herbRoads=originalFigureRoamRoads(herbalist,context);
