@@ -3781,6 +3781,13 @@ void combinedAuthored(){
                 fish=empty;fish.subtype=2;absent.figures[7]=fish;
                 need(originalFigureRemoveArrivedWorker(fish,absent)&&absent.buildings->at(8).secondaryFigures[1]==77,
                      "empty fish cart with no matching owner link leaves unrelated links unchanged");}
+            for(int link=0;link<3;++link){auto lost=returned;auto& quay=lost.buildings->at(8);
+                quay.type=31;quay.alive=4;quay.primaryFigure=link==1?7:0;
+                quay.secondaryFigures={7,int16_t(link==2?7:0)};
+                auto raft=empty;raft.type=49;raft.action=8;raft.amount=0;raft.home=0;lost.figures[7]=raft;
+                need(originalFigureRemoveArrivedWorker(raft,lost)&&!raft.alive&&quay.primaryFigure==0&&
+                     quay.secondaryFigures[0]==7&&quay.secondaryFigures[1]==0,
+                     "destroyed quay raft clears only matching primary or +6C and preserves +6A");}
             {auto struck=returned;auto& dock=struck.buildings->at(8);dock.type=31;dock.primaryFigure=0;dock.secondaryFigures[1]=0;
                 auto& granary=struck.buildings->at(10);granary.type=53;granary.incomingFigures=2;granary.incomingAmount=100;
                 auto cart=empty;cart.action=4;cart.subtype=2;cart.amount=0;struck.figures[7]=cart;

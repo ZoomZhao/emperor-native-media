@@ -6161,7 +6161,7 @@ struct OriginalFigureOrderedPass {
 // releases the route, unlinks and clears target references, then+E8=4C72B0
 // resets represented fields. The inline17C state and priorProgress190 survive.
 inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=14&&f.type!=15&&f.type!=16&&f.type!=17&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=80&&f.type!=82)||f.alive!=2||
+    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=14&&f.type!=15&&f.type!=16&&f.type!=17&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=49&&f.type!=54&&f.type!=76&&f.type!=80&&f.type!=82)||f.alive!=2||
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant)&&!(f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary))||f.updateOwner||(f.linkedBuilding&&f.type!=76&&f.type!=44)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
     if(f.type==10){ // 4D6010 has already cleared the camp link and count.
@@ -6329,6 +6329,12 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
                 if(!b.currentTrader)return false;if(*b.currentTrader==f.slot)b.currentTrader=0;break;}}
         auto& empire=context.empireTraders->at(f.faction);empire.active=0;
         for(auto& slot:empire.figures)if(slot==int(f.slot)){slot=0;break;}
+    }else if(f.type==49){ // 4C9110 type49 -> 4C8D4C; quay primary then embedded +6C.
+        if(!context.buildings||f.owner<=0||f.amount)return false;
+        const auto owner=context.buildings->find(size_t(f.owner));
+        if(owner==context.buildings->end()||owner->second.type!=31)return false;
+        if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
+        else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
     }else if(f.type==54){ //4C8B70 skips projectile owner cleanup;4C909E clears shooter+32 when lifetime+64!=0.
         const auto shooter=context.figures.find(size_t(f.owner));if(shooter==context.figures.end()||shooter->second.type!=40)return false;
         if(f.home)shooter->second.destinationCell&=0xffffu; //runtime+32 is high word of+30 destinationCell.
