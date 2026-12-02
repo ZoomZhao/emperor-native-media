@@ -5472,6 +5472,13 @@ void authored(){
         auto returning=trader;returning.owner=returning.home=0;returning.follower=2;returning.route=0;
         returning.destinationX=returning.x;returning.destinationY=returning.y;returning.progress=20;returning.direction=8;
         context.terrain[10001]=0xc0;context.figures[3]=returning;context.modelSpeeds[45]=6;
+        {auto dying=returning;dying.action=4;dying.counter=0;context.figures[3]=dying;
+            const auto dead=originalFigureFirstUpdate(dying,crewRefs,&context,0xc0);
+            need(dead.state&&dead.state->counter==1&&dead.state->action==4&&dead.state->image==(39u<<14),
+                "struck land trader advances the death counter and uses the faction death group");
+            dying.alive=2;dying.counter=127;context.figures[3]=dying;
+            need(originalFigureCanRunVirtual(dying)&&originalFigureFirstUpdate(dying,crewRefs,&context,0xc0).state,
+                "dead land trader runs its last image update before ordered cleanup");}
         auto waiting=returning;waiting.action=6;waiting.counter=10;context.figures[3]=waiting;
         const auto waited=originalFigureFirstUpdate(waiting,crewRefs,&context,0xc0);
         need(waited.state&&waited.state->counter==11&&waited.state->hidden==1&&waited.state->frame==0,

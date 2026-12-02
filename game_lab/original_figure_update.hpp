@@ -5310,6 +5310,19 @@ inline OriginalFigureFirstUpdate originalTraderFirstUpdate(const OriginalFigure&
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;bool returnedFromTrade=false;f.image=f.secondaryImage=0;f.hidden=0;f.movementMode=3;
     f.frame=uint8_t(f.frame+1);if(f.frame>11)f.frame=0;
     const auto live=[](const OriginalFigure& figure){return figure.alive==1&&figure.action!=4;};
+    if(f.type==45&&f.action==4){ // 4CE372 -> 4E6470, then faction-specific death group.
+        const auto follower=context->figures.find(size_t(f.follower));
+        if(follower==context->figures.end())return out;
+        if(f.follower<=0||!live(follower->second))f.alive=2;
+        originalFigureCorpseCountdown(f);
+        if(!context->factionModels||f.faction>=22)return out;
+        const int model=context->factionModels->at(f.faction);if(model<0||model>2)return out;
+        const uint32_t code=model==0?0x4e82:model==1?0x4eb5:0x4eb3;
+        const auto group=originalFigureImageGroup(code,archives);
+        if(!group||!group->second->animationSpriteCount||f.counter<0)return out;
+        f.image=group->first+std::min<unsigned>(unsigned(f.counter/2),group->second->animationSpriteCount-1);
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }
     if(f.type==45){const auto follower=context->figures.find(size_t(f.follower));
         if(follower==context->figures.end()||!live(follower->second))return out;
         if(f.action==6){ //4CE386 waits hidden through counter 20 before station selection.
@@ -5832,7 +5845,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==35 || f.type==36 || f.type==39 || f.type==41))));
+        (f.type==76 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || f.type==45))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
