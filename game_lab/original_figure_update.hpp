@@ -1721,6 +1721,9 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
                     // Ruins use 51C9A0's 7B65E4 vtable. At +D0, 426D80
                     // returns zero for type 161 with the cell offset unchanged.
                     case 161:break;
+                    // Palace parts use 7B887C+D0 = 426D80. Type 82 reaches
+                    // 426DBB without changing the road query's cell offset.
+                    case 82:break;
                     default:
                         // HYPOTHESIS(house6-road-virtual): a type-7 house
                         // downgraded to type 6 in place; assume the road

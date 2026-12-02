@@ -3354,6 +3354,11 @@ void combinedAuthored(){
         auto road=originalFigureFirstUpdate(person,walkingRefs,&departure);
         need(road.state&&road.state->counter==5&&road.state->action==7&&road.state->destinationX==5&&road.state->destinationY==4,
              "type12 emigrant starts free movement toward the first ranked nearby road at counter five");
+        departure.buildings->at(8).type=82;
+        departure.buildingOwners[915]=8;
+        const auto besidePalace=originalFigureFirstUpdate(person,walkingRefs,&departure);
+        need(besidePalace.state&&besidePalace.state->action==7&&besidePalace.state->destinationX==5&&besidePalace.state->destinationY==4,
+             "emigrant finds the adjacent road when the search crosses a palace part");
         departure.terrain[917]=0;departure.roadNetworks[917]=0;
         need(!originalFigureFirstUpdate(person,walkingRefs,&departure).state,
              "type12 no-road branch remains strict without a bound scratch target");
