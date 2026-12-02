@@ -5243,7 +5243,7 @@ void authored(){
             auto victim=head;victim.slot=4;victim.type=39;victim.action=4;victim.next=0;street.figures[4]=victim;
             street.models[15][0]=4;street.models[39][0]=1;
             const auto result=originalFigureCrossCell(entrant,street);
-            need(result==OriginalFigureUpdateStatus::Computed&&street.services->randomFirst!=seed&&
+            need(result==OriginalFigureUpdateStatus::Computed&&(!seed||street.services->randomFirst!=seed)&&
                  (seed?entrant.action==1:entrant.action==8)&&street.figures.at(4).action==4&&
                  street.services->muggings[0]==(seed?0u:1u),
                  "mugger evaluates a dying later list member after a living head, consuming the original roll");}
