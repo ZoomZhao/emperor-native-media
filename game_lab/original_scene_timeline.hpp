@@ -3819,19 +3819,39 @@ inline bool originalCombinedDiplomacyDeparture(OriginalCombinedState& city,const
     auto& c=*city.buildingContext;auto& messages=*city.scenarioMessages;const int current=c.statistics->currentFaction;
     const unsigned target=envoy.emissaryPayload[0];if(current<0||current>=22||target>=22||target==unsigned(current)||
        envoy.faction!=current||(envoy.linkedBuilding!=4&&envoy.linkedBuilding!=1)||city.process.diplomacyShortRoutes->at(target)!=3||
-       messages.count>=140||messages.count>=messages.records.size())return false;
+       messages.count>messages.records.size())return false;
     const auto& partner=c.trade->partners[target];if(!partner.alive||!partner.enabled||(partner.blocked&4)||partner.kind==6||partner.faction!=target)return false;
     const bool gift=envoy.linkedBuilding==1;const unsigned resource=uint16_t(envoy.variant),amount=envoy.emissaryPayload[1];
     if(gift&&((resource<1||resource>28||resource==27)||(amount!=400&&amount!=800&&amount!=1600)||partner.relationTimers.size()!=22||
         partner.relationTimers[size_t(current)][1][resource]<0||partner.relationTimers[size_t(current)][1][resource]>=40))return false;
-    // 491E70 reuses a completed record first; that allocator branch remains
-    // strict until its full eligibility checks are represented.
-    for(unsigned n=0;n<messages.count;++n){const auto& r=messages.records[n];
-        if((detail::u32(r.data()+40)&0x104)==0x104&&!r[50])return false;}
+    // 491E70(flag=0) keeps the 0x77 cap closed and returns the first completed
+    // record accepted by 491EA7..1F2F; only when none qualifies does the pool
+    // grow (count>0x8B refuses). 494D20 then runs 499040 on that same record.
+    unsigned slot=unsigned(messages.count);bool reused=false;
+    for(unsigned n=0;n<messages.count&&!reused;++n){
+        const auto& candidate=messages.records[n];const uint32_t flags=detail::u32(candidate.data()+40);
+        if((flags&0x100)==0||(flags&0x4)==0||candidate[50])continue;
+        // HYPOTHESIS(message-reuse-0x20000): 497940's 0xC7EDC8 gate is not
+        // modelled, so records carrying 0x20000 stay ineligible.
+        if(flags&0x20000)continue;
+        // HYPOTHESIS(message-reuse-empire-scan): 4A0B70's live-empire exemption
+        // is not modelled; every record must pass 4A0CE0's twelve-day age.
+        if(candidate[0x84])continue;
+        const int64_t eventYear=detail::i16(candidate.data()+20);
+        const int64_t nowMonth=int64_t(*c.month),eventMonth=candidate[3]?int64_t(candidate[3]):12;
+        const int64_t days=12*((int64_t(*c.elapsedYears)-int64_t(*c.scenarioStartYears))-eventYear)+
+            (nowMonth?nowMonth:12)-eventMonth;
+        if(days<12)continue;
+        // HYPOTHESIS(message-reuse-type2-slots): the 0x11A2C25 slot table that
+        // guards type-2 records is not modelled; never reuse those records.
+        if(candidate[2]==2)continue;
+        slot=n;reused=true;
+    }
+    if(!reused&&messages.count>=140)return false;
     const int year=originalBuildingSub32(*c.elapsedYears,*c.scenarioStartYears);
-    auto& r=messages.records[messages.count];const auto word=[&](size_t at,int v){const uint16_t x=uint16_t(v);r[at]=uint8_t(x);r[at+1]=uint8_t(x>>8);};
+    auto& r=messages.records[slot];const auto word=[&](size_t at,int v){const uint16_t x=uint16_t(v);r[at]=uint8_t(x);r[at+1]=uint8_t(x>>8);};
     const auto fixed=[&](size_t at,int v){word(at+2,v);word(at+4,-1);word(at+6,-1);};
-    word(0,int(messages.count));r[2]=gift?1:40;r[3]=uint8_t(*c.month);fixed(4,gift?int(resource):1);
+    word(0,int(slot));r[2]=gift?1:40;r[3]=uint8_t(*c.month);fixed(4,gift?int(resource):1);
     word(14,-1);word(16,5);word(18,10);word(20,year);fixed(20,year);
     if(gift){word(4,int(resource));word(12,int(amount/100));fixed(12,int(amount/100));word(28,target);fixed(28,target);}
     else {word(30,-1);word(32,1);word(34,8);}
@@ -3843,7 +3863,7 @@ inline bool originalCombinedDiplomacyDeparture(OriginalCombinedState& city,const
     fixed(88,0);r[96]=gift?10:1;word(114,target);r[116]=0;r[120]=255;r[121]=0;
     for(unsigned at:{124u,128u,136u,140u,144u})for(unsigned n=0;n<4;++n)
         r[at+n]=(at==128||at==136||at==140)?255:0;
-    r[132]=r[133]=0;std::fill(r.begin()+148,r.begin()+258,0);++messages.count;return true;
+    r[132]=r[133]=0;std::fill(r.begin()+148,r.begin()+258,0);if(!reused)++messages.count;return true;
 }
 inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdateContext& initial,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalBuildingScene& scene,const SG3Archive& general,

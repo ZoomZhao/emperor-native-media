@@ -4472,6 +4472,40 @@ void authored(){
           detail::i16(city->scenarioMessages->records[2].data()+12)==4,"pottery departure preserves its goods and quantity");
      f.variant=24;p.relationTimers[0][1][24]=40;
      need(!originalCombinedDiplomacyDeparture(*city,f)&&city->scenarioMessages->count==3,"repeat gift at timer 40 refuses atomically");}
+    {const auto make=[](){auto city=std::make_unique<OriginalCombinedState>();city->process.partnerEventHypotheses=true;
+        city->process.diplomacyShortRoutes.emplace().at(5)=3;city->scenarioMessages.emplace();
+        city->buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);auto& c=*city->buildingContext;
+        c.trade.emplace();c.statistics.emplace();c.statistics->currentFaction=0;c.month=9;c.elapsedYears=-213;c.scenarioStartYears=-221;
+        auto& p=c.trade->partners[5];p.alive=1;p.enabled=1;p.kind=2;p.faction=5;return city;};
+     OriginalFigure f;f.type=44;f.faction=0;f.linkedBuilding=4;f.emissaryPayload[0]=5;
+     const auto completed=[](std::array<uint8_t,268>& r,int month,int eventYear,uint32_t flags=0x104,uint8_t type=40){
+         std::fill(r.begin(),r.end(),0);r[2]=type;r[3]=uint8_t(month);
+         r[20]=uint8_t(eventYear);r[21]=uint8_t(eventYear>>8);
+         for(unsigned n=0;n<4;++n)r[40+n]=uint8_t(flags>>(8*n));r[46]=2;};
+     {auto city=make();auto& m=*city->scenarioMessages;m.count=1;completed(m.records[0],1,6);
+      need(originalCombinedDiplomacyDeparture(*city,f)&&m.count==1,"491E70 reuses an eligible completed record in place");
+      const auto& r=m.records[0];
+      need(detail::u32(r.data()+40)==0x100&&r[0]==0&&r[1]==0&&r[2]==40&&r[3]==9&&
+           detail::i16(r.data()+46)==2&&detail::i16(r.data()+58)==0&&detail::i16(r.data()+60)==5&&
+           detail::i16(r.data()+36)==-1&&!r[50],"reused record is reset and filled like a fresh event");}
+     {auto city=make();auto& m=*city->scenarioMessages;m.count=1;completed(m.records[0],9,8);
+      need(originalCombinedDiplomacyDeparture(*city,f)&&m.count==2&&detail::i16(m.records[1].data())==1,
+           "records younger than twelve days append instead of reusing");}
+     {auto city=make();auto& m=*city->scenarioMessages;m.count=1;completed(m.records[0],1,6);m.records[0][50]=1;
+      need(originalCombinedDiplomacyDeparture(*city,f)&&m.count==2,"a consumed record is not reused");}
+     {auto city=make();auto& m=*city->scenarioMessages;m.count=1;completed(m.records[0],1,6,0x100);
+      need(originalCombinedDiplomacyDeparture(*city,f)&&m.count==2,"an uncompleted record is not reused");}
+     {auto city=make();auto& m=*city->scenarioMessages;m.count=1;completed(m.records[0],1,6,0x104,2);
+      need(originalCombinedDiplomacyDeparture(*city,f)&&m.count==2,"a type-2 record waits for its slot registry");}
+     {auto city=make();auto& m=*city->scenarioMessages;m.count=1;completed(m.records[0],1,6,0x20104);
+      need(originalCombinedDiplomacyDeparture(*city,f)&&m.count==2,"0x20000 records keep their unmodelled gate");}
+     {auto city=make();auto& m=*city->scenarioMessages;m.count=140;for(unsigned n=0;n<140;++n)completed(m.records[n],9,8);
+      need(!originalCombinedDiplomacyDeparture(*city,f)&&m.count==140,"a full pool without a reuse candidate refuses atomically");}
+     {auto city=make();auto& m=*city->scenarioMessages;m.count=140;for(unsigned n=0;n<140;++n)completed(m.records[n],9,8);
+      m.records[7]=m.records[0];completed(m.records[7],1,6);
+      need(originalCombinedDiplomacyDeparture(*city,f)&&m.count==140&&detail::i16(m.records[7].data())==7,
+           "a full pool still reuses its first eligible record");}
+    }
     criminalUpdateTest();
     {SG3Archive group;group.version=214;group.numImages=512;group.sprites.resize(512);group.imageIndex.fill(1);group.bitmaps.emplace_back();
         group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;
