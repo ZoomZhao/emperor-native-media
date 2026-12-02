@@ -5704,6 +5704,23 @@ void authored(){
         need(waiting.state&&waiting.state->counter==9&&waiting.state->hidden==1&&waiting.state->frame==0&&
             waiting.state->searchCounter==0&&waiting.state->movementMode==18&&waiting.state->roamLimit==3456,
             "D3 countdown clears search byte and writes model15 times96 before hidden image");
+        {
+            auto tax=context;
+            tax.buildings->at(8).type=125;
+            auto& admin=(*tax.buildings)[11];admin.type=209;admin.alive=1;admin.workers=1;
+            tax.models[27][15]=36;tax.view=4;
+            auto official=delegated;official.type=27;official.action=4;official.alive=2;
+            official.frame=11;official.counter=126;official.secondaryImage=77;
+            official.freeMovement=1;official.hidden=1;official.direction=6;
+            tax.figures[official.slot]=official;
+            auto deathArchive=group;
+            deathArchive.imageIndex[0x42-1]=101;
+            const auto death=originalFigureFirstUpdate(official,{{38,&deathArchive}},&tax);
+            need(death.state&&death.state->image==(38u<<14)+111&&death.state->secondaryImage==77&&
+                 death.state->alive==2&&death.state->counter==127&&death.state->frame==12&&
+                 !death.state->freeMovement&&!death.state->hidden&&death.state->movementMode==7,
+                 "struck tax official runs its final virtual and clamps the linear death image");
+        }
         auto roamer=one;roamer.type=30;roamer.progress=7;roamer.direction=2;roamer.roamState=1;roamer.roamSteps=2688;
         roamer.subX=600;roamer.subY=1040;const auto roaming=originalFigureRoam(roamer,6,0xc0,context);
         need(roaming.state&&roaming.state->roamSteps==2694&&roaming.state->progress==8&&roaming.state->subX==601&&
