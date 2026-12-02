@@ -4481,7 +4481,13 @@ inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const Origin
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
     const auto lead=local.figures.at(size_t(f.leaderLink));f.hidden=0;f.movementMode=1;f.secondaryImage=0;
     f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
-    if(lead.alive==1&&(lead.type==24||lead.type==25)&&lead.action!=4){
+    // 4D2A4E..4D2A87 checks the leader's action separately from its
+    // life state. A struck companion still follows a live buyer this pass.
+    if(lead.type==55)return out; // 4D2A28 requires the merchant subtype table.
+    const bool validLeader=(lead.type==24||lead.type==25)&&lead.action!=4;
+    const bool deliverAfterLoss=!validLeader&&(f.flags120&0x800);
+    if(!validLeader&&!deliverAfterLoss)f.alive=2;
+    if(lead.alive==1&&!deliverAfterLoss){
         const bool home=f.x==f.homeX&&f.y==f.homeY;bool copyFrame=true;if(home)f.hidden=1;
         if(f.progress==20&&home&&(lead.progress<15||lead.progress==20))copyFrame=false;
         else {int progress=int(lead.progress)-15;if(progress<0)progress+=20;f.progress=uint8_t(progress);}
@@ -4521,7 +4527,11 @@ inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const Origin
         *market->second.marketGoods+=100;f.alive=2;
     }
     if(lead.hidden||f.direction>=8)f.hidden=1; //4D2B1F reads leader+6F.
-    if(f.variant<0||f.variant>4||!originalFigureWriteWalkingImage(f,0x4e2e + 2u*unsigned(f.variant),archives,context->view)){
+    if(f.variant<0||f.variant>4)return out;
+    const uint32_t walkGroup=0x4e2e + 2u*unsigned(f.variant);
+    // 4D2BA4..4D2BB8 selects the paired group plus one, at counter/2.
+    if(!(f.action==4?originalFigureWriteDeathImage(f,walkGroup+2,archives):
+                     originalFigureWriteWalkingImage(f,walkGroup,archives,context->view))){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
@@ -6005,7 +6015,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || f.type==45 || f.type==80))));
+        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==25 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || f.type==45 || f.type==80))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,

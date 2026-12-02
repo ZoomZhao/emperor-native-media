@@ -5815,6 +5815,16 @@ void authored(){
             need(credited.state&&credited.state->alive==2&&credited.buildings->at(10).marketStorage->at(0).amount==100&&
                  credited.buildings->at(10).marketQuality==20&&credited.buildings->at(10).marketGoods==100,
                  "first grade-one food companion credits an empty market with quality20");
+            {auto struck=companion;struck.action=4;struck.alive=2;struck.counter=6;
+             auto active=food;active.figures.at(9).type=24;active.figures.at(9).alive=1;
+             active.figures.at(9).progress=16;active.figures.at(9).frame=7;
+             active.figures[struck.slot]=struck;
+             const auto pass=originalFigureFirstUpdate(struck,refs,&active,0x88);
+             const auto group=originalFigureImageGroup(0x4e30,refs);
+             need(pass.state&&group&&pass.state->alive==2&&pass.state->frame==7&&
+                  pass.state->counter==6&&pass.state->image==group->first+24&&
+                  (!pass.buildings||pass.buildings->at(10).marketGoods==0),
+                  "struck market companion follows the live buyer and draws its death frame before removal");}
             companion.subtype=2;food.figures[companion.slot]=companion;
             food.buildings->at(10).marketStorage->at(0).amount=100;food.buildings->at(10).marketQuality=20;
             const auto mixed=originalFigureFirstUpdate(companion,refs,&food,0x88);
