@@ -2730,6 +2730,9 @@ inline std::optional<OriginalCanalArrivalSelection> originalCanalArrivalSelectio
     }
     return best;
 }
+inline void originalFigureDecrementWorkerCount(int32_t& count){
+    count=count==INT32_MIN?INT32_MAX:count-1;
+}
 // 4D6060 action 7 walks a requirement-100 laborer toward the project road.
 // 564AC0 selects the nearest waiting phase-one part and records it in +70.
 // 4D5E50 sets the part's resource-100 balance and claim on arrival.
@@ -2790,8 +2793,8 @@ inline OriginalFigureFirstUpdate originalPalaceLaborerFirstUpdate(const Original
             f.direction=direction;
         }else if(f.action==11){ // 4D6010 clears the camp's current walker and busy count.
             auto camp=local.buildings->find(size_t(f.owner));
-            if(camp==local.buildings->end()||!camp->second.canalCampWorkers||*camp->second.canalCampWorkers<=0)return out;
-            camp->second.primaryFigure=0;--*camp->second.canalCampWorkers;f.alive=2;
+            if(camp==local.buildings->end()||!camp->second.canalCampWorkers)return out;
+            camp->second.primaryFigure=0;originalFigureDecrementWorkerCount(*camp->second.canalCampWorkers);f.alive=2;
         }else if(f.action==8){
             if(!local.canalActiveJobs||local.canalActiveJobs->find(f.slot)==local.canalActiveJobs->end()||
                local.canalActiveJobs->at(f.slot)!=size_t(f.delivery))return out;
@@ -2924,8 +2927,8 @@ inline OriginalFigureFirstUpdate originalPalaceLaborer101FirstUpdate(const Origi
                 part->second.canalPartWorker=int32_t(f.slot);f.action=19;
             }else if(f.action==20){if(!sendHome())return out;
             }else if(f.action==21){auto owner=local.buildings->find(size_t(f.owner));
-                if(owner==local.buildings->end()||!owner->second.canalCampWorkers||*owner->second.canalCampWorkers<=0)return out;
-                owner->second.primaryFigure=0;--*owner->second.canalCampWorkers;f.alive=2;
+                if(owner==local.buildings->end()||!owner->second.canalCampWorkers)return out;
+                owner->second.primaryFigure=0;originalFigureDecrementWorkerCount(*owner->second.canalCampWorkers);f.alive=2;
             }else{
                 if(!local.canalTravelJobs||!local.canalTravelJobs->count(f.slot)||!local.canalActiveJobs||
                    local.canalActiveJobs->count(f.slot))return out;
@@ -3022,8 +3025,8 @@ inline OriginalFigureFirstUpdate originalCanalLaborerFirstUpdate(const OriginalF
             }else if(f.action==16){ // 4D6010: retire at the camp road exit.
                 auto owner=local.buildings->find(size_t(f.owner));
                 if(owner==local.buildings->end() || owner->second.type!=233 ||
-                   !owner->second.canalCampWorkers || *owner->second.canalCampWorkers<=0)return out;
-                owner->second.primaryFigure=0;--*owner->second.canalCampWorkers;f.alive=2;
+                   !owner->second.canalCampWorkers)return out;
+                owner->second.primaryFigure=0;originalFigureDecrementWorkerCount(*owner->second.canalCampWorkers);f.alive=2;
             }else if(f.action==15){ // 564B00 -> 56E390: send the worker back to its camp.
                 if(!local.services)return out;
                 if(f.route>0 && f.route<1000 && local.services->routeOwners[f.route]==int(f.slot))
@@ -3130,7 +3133,7 @@ inline OriginalFigureUpdateStatus originalSpecialistHomeArrival(OriginalFigure& 
     if(f.x==b.roadX&&f.y==b.roadY){
         if(!b.canalCampWorkers)return OriginalFigureUpdateStatus::StoneMasonManager;
         auto& busy=*b.canalCampWorkers;
-        busy=busy==INT32_MIN?INT32_MAX:busy-1;
+        originalFigureDecrementWorkerCount(busy);
         b.primaryFigure=0;
         f.alive=2;
     }else if(f.x==b.x&&f.y==b.y&&f.destinationX==b.x&&f.destinationY==b.y){
@@ -3225,6 +3228,32 @@ inline bool originalStoneMasonWriteImage(OriginalFigure& f,uint32_t code,unsigne
     if(image>>14!=group->first>>14||archive==archives.end()||!archive->second||
        (image&0x3fff)>=archive->second->sprites.size())return false;
     f.image=uint32_t(image);return true;
+}
+// 4D612B decrements the camp's signed +78 each update. When 564AE0
+// finds the worker in the manager's +60 or +70 list, 56DE00 decrements
+// the same count once more and removes that assignment.
+inline OriginalFigureFirstUpdate originalStruckLaborerUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4d6060;out.status=OriginalFigureUpdateStatus::PalaceLaborerWork;
+    if(!context||!context->buildings||!context->figures.count(saved.slot))return out;
+    const auto model=context->models.find(10);
+    if(model==context->models.end()||model->second[15]==INT32_MIN)return out;
+    OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+    const auto owner=local.buildings->find(size_t(f.owner));
+    if(owner==local.buildings->end()||owner->second.type!=233||!owner->second.canalCampWorkers)return out;
+    auto& count=*owner->second.canalCampWorkers;
+    f.freeMovement=0;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
+    if(owner->second.alive!=1)f.alive=2;
+    originalFigureDecrementWorkerCount(count);
+    if(f.alive!=2){
+        if((local.canalTravelJobs&&local.canalTravelJobs->erase(f.slot))||
+           (local.canalActiveJobs&&local.canalActiveJobs->erase(f.slot)))originalFigureDecrementWorkerCount(count);
+    }
+    originalFigureCorpseCountdown(f);
+    if(!originalStoneMasonWriteImage(f,0x4c5d,7,false,archives,context->view)){
+        out.status=OriginalFigureUpdateStatus::MissingGroup;return out;
+    }
+    originalFigurePublishWrites(out,f,*context,local);return out;
 }
 // 0x4D6620 ordered update. Actions 7/8/9/10 implement the static type-82
 // chain; action 5 (0x4D679D) stays a named refusal because it calls the
@@ -6040,7 +6069,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==26 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
+        (f.type==76 || f.type==47 || (f.action==4 && (f.type==10 || f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==26 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
@@ -6101,7 +6130,8 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 20:return originalCartFirstUpdate(saved,archives,context,terrainFlags);
     case 19:case 21:case 22:return originalGoodsFirstUpdate(saved,archives,context,terrainFlags);
     case 14:case 15:case 16:case 17:return originalCriminalFirstUpdate(saved,archives,context,terrainFlags);
-    case 10:return saved.subtype==100?originalPalaceLaborerFirstUpdate(saved,archives,context,terrainFlags):
+    case 10:if(saved.action==4)return originalStruckLaborerUpdate(saved,archives,context);
+        return saved.subtype==100?originalPalaceLaborerFirstUpdate(saved,archives,context,terrainFlags):
         saved.subtype==101?originalPalaceLaborer101FirstUpdate(saved,archives,context,terrainFlags):
         originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);
     case 80:case 81:return originalPalaceCarpenterFirstUpdate(saved,archives,context,terrainFlags);
@@ -6168,9 +6198,15 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         const bool returned=(f.subtype==100&&f.action==11) ||
                             (f.subtype==101&&f.action==21) ||
                             (f.subtype==102&&f.action==16);
-        if(!returned||!context.buildings)return false;
+        if((!returned&&f.action!=4)||!context.buildings)return false;
         const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end() || owner->second.type!=233 || !owner->second.canalCampWorkers)return false;
+        if(f.action==4){
+            auto& camp=owner->second;
+            if(camp.primaryFigure==int(f.slot))camp.primaryFigure=0;
+            else if(camp.secondaryFigures[1]==int(f.slot))camp.secondaryFigures[1]=0;
+            else if(camp.stallSupplier==int(f.slot))camp.stallSupplier=0;
+        }
     }else if(f.type==14||f.type==15||f.type==16||f.type==17){ // 4C911D..20 -> 4C8D4C.
         if(!context.buildings||f.owner<=0)return false;const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end()||owner->second.type<2||owner->second.type>17)return false;

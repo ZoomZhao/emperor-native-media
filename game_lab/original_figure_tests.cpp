@@ -4193,6 +4193,22 @@ void stoneMasonLifecycleTest(){
             "action4 zeroes the guild count and draws group 4C62 frame 7 without advancing it");
     }
     {
+        auto struckContext=c;auto laborer=worker;
+        laborer.type=10;laborer.subtype=100;laborer.action=4;laborer.counter=0;laborer.direction=0;
+        struckContext.buildings->at(5).type=233;struckContext.buildings->at(5).canalCampWorkers=1;
+        struckContext.models[10][15]=50;struckContext.canalTravelJobs=std::map<size_t,size_t>{{9,6}};
+        struckContext.figures[9]=laborer;
+        const auto struck=originalFigureFirstUpdate(laborer,refs,&struckContext);
+        need(struck.state&&struck.state->counter==1&&struck.state->image==((38u<<14)+7*8)&&
+             struck.buildings->at(5).canalCampWorkers==-1&&struck.canalTravelJobs->empty(),
+             "a struck traveling laborer releases the assignment and decrements camp occupancy twice");
+        laborer.alive=2;laborer.counter=127;
+        const auto marked=originalFigureFirstUpdate(laborer,refs,&struckContext);
+        need(marked.state&&marked.state->counter==127&&marked.state->alive==2&&
+             marked.buildings->at(5).canalCampWorkers==0&&marked.canalTravelJobs->count(9),
+             "a laborer already marked for removal skips the manager release");
+    }
+    {
         auto action4=c;auto w=worker;w.type=80;w.action=4;w.counter=-2;w.hidden=1;w.secondaryImage=99;
         action4.buildings->at(5).type=52;action4.buildings->at(5).canalCampWorkers=3;
         action4.modelSpeeds[80]=6;action4.canalTravelJobs=std::map<size_t,size_t>{{9,6}};
