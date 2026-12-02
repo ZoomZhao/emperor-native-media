@@ -7041,7 +7041,10 @@ void authored(){
             const auto savedRoad=originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0);
             need(savedRoad.state&&savedRoad.state->destinationX==6&&savedRoad.state->destinationY==5,
                  "Watchtower starts its road search at the saved owner road, even when the footprint has a better-ranked neighbor");
-            auto house=b;house.type=6;(*roads.buildings)[10]=house;roads.buildingOwners[second]=10;
+            auto house=b;house.type=4;(*roads.buildings)[10]=house;roads.buildingOwners[second]=10;
+            need(originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0).state.has_value(),
+                 "type4 house uses the shared 7ABA38 road virtual without the type6 hypothesis");
+            house.type=6;(*roads.buildings)[10]=house;
             need(!originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0).state,"strict road search refuses an unbound type-6 house virtual");
             roads.house6RoadVirtualHypothesis=true;
             need(originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0).state.has_value(),"labelled type-6 house road hypothesis allows the query");}

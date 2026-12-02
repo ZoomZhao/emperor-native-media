@@ -1715,7 +1715,7 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
             for(int x=std::max(0,int(b.x)-radius);x<=std::min(int(*context.activeSide)-1,int(b.x)+b.size-1+radius);++x){
                 const size_t cell=*context.cropBase+size_t(y)*228+size_t(x);if(cell>=51984)return std::nullopt;
                 const auto owner=context.buildingOwners[cell];if(owner){const auto found=context.buildings->find(owner);if(found==context.buildings->end())return std::nullopt;
-                    switch(found->second.type){case 2:case 3:case 5:case 7:case 33:case 35:case 43:case 44:case 47:case 53:case 54:case 58:
+                    switch(found->second.type){case 2:case 3:case 4:case 5:case 7:case 8:case 9:case 10:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 33:case 35:case 43:case 44:case 47:case 53:case 54:case 58:
                     case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 127:case 28:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:
                     case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 231:break;
                     default:
