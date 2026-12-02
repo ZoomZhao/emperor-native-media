@@ -4597,7 +4597,9 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
         if(owner->second.type!=192&&owner->second.type!=193&&owner->second.type!=239)return out;
         f.alive=2;
     }
-    if(f.action==7||f.action==9||f.action==11||f.action==13){const auto speed=context->modelSpeeds.find(26);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+    if(f.action==4){ // 4CC7BB -> 4E6470; the common retirement tail still runs.
+        originalFigureCorpseCountdown(f);
+    }else if(f.action==7||f.action==9||f.action==11||f.action==13){const auto speed=context->modelSpeeds.find(26);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
         const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
         if(f.action==9&&f.direction>=8){
@@ -4735,7 +4737,8 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
     }
     unsigned base=0x4e65+4*std::min(unsigned(f.variant),3u);
     if(owner->second.type==0xee)base=0x4e7d;else if(owner->second.type==0xef)base=0x4e75;else if(owner->second.type==0xed)base=0x4e79;
-    if(!originalFigureWriteWalkingImage(f,base+(f.action==8?1:f.action==12||f.action==15?2:0),archives,context->view,true,true,true)){
+    if(!(f.action==4?originalFigureWriteDeathImage(f,base+3,archives):
+         originalFigureWriteWalkingImage(f,base+(f.action==8?1:f.action==12||f.action==15?2:0),archives,context->view,true,true,true))){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
@@ -6024,7 +6027,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
+        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==26 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,

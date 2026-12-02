@@ -5870,6 +5870,22 @@ void authored(){
         auto supplier=one;supplier.type=26;supplier.action=8;supplier.owner=8;supplier.counter=2;supplier.frame=11;supplier.variant=0;
         context.figures[supplier.slot]=supplier;context.buildings.emplace();OriginalFigureBuildingLink owner;owner.type=0xc0;owner.alive=1;
         context.buildings->emplace(8,owner);
+        {auto images=group;images.imageIndex[(0x4e68&511)-1]=101;
+            const std::map<uint32_t,const SG3Archive*> deathRefs{{39,&images}};
+            auto struck=supplier;struck.action=4;struck.counter=3;struck.frame=7;struck.route=3;
+            auto c=context;c.figures[struck.slot]=struck;c.buildings->at(8).suppliers=2;
+            const auto hit=originalFigureFirstUpdate(struck,deathRefs,&c,0xc0);
+            need(hit.state&&hit.state->counter==4&&hit.state->frame==7&&hit.state->route==3&&
+                 hit.state->image==(39u<<14)+100+16&&(!hit.buildings||hit.buildings->at(8).suppliers==2),
+                 "struck farmer uses the corpse counter and family death image without moving or releasing its farm");
+            struck.alive=2;c.figures[struck.slot]=struck;
+            const auto dying=originalFigureFirstUpdate(struck,deathRefs,&c,0xc0);
+            need(dying.state&&dying.state->alive==2&&dying.state->counter==4&&dying.buildings->at(8).suppliers==1,
+                 "farmer marked dead earlier in the pass still runs the virtual and releases its task");
+            struck.alive=1;struck.counter=127;struck.stationary=2;c.figures[struck.slot]=struck;c.buildings->at(8).harvestFarmers=3;
+            const auto expired=originalFigureFirstUpdate(struck,deathRefs,&c,0xc0);
+            need(expired.state&&expired.state->alive==2&&expired.state->counter==127&&expired.buildings->at(8).harvestFarmers==2,
+                 "expired farmer corpse releases its harvest task once");}
         {auto food=context;auto companion=supplier;companion.type=25;companion.owner=8;companion.leaderLink=9;
             companion.resource=28;companion.subtype=1;companion.variant=0;food.figures[companion.slot]=companion;
             OriginalFigure leader;leader.slot=9;leader.alive=2;food.figures[9]=leader;food.stallParents[8]=10;food.stallFoodPickupEmptyHypothesis=true;
