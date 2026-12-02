@@ -2489,7 +2489,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(f.counter>=(f.action==10?11:6)){out.status=OriginalFigureUpdateStatus::GoodsArrival;
             if(!local.buildings||!local.goods)return out;
             auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end())return out;
-            if(destination->second.type!=(f.action==11?0x35:0x36))return out;
+            // Station 7BE7A4 admits 4CC361's +C8(-7) through 5DDC10 and shares
+            // Warehouse +154=5D4E80; its +284=5DEEC0 credits the trade pools.
+            // 4E2A20's +C8(-8) is false for both, so neither writes +AC/+AE.
+            if(f.action==11?destination->second.type!=0x35:(destination->second.type!=0x36&&destination->second.type!=0x3a))return out;
             const auto delivered=originalFigureWarehouseDeliver(destination->second,f.subtype,unsigned(uint16_t(f.amount)),*local.goods);if(!delivered)return out;
             if(f.action==11){ //4E2A99..AE0:Mill reservation counters subtract the original cargo,without clamping.
                 destination->second.incomingFigures=originalFigureWord(int(destination->second.incomingFigures)-1);
@@ -2577,7 +2580,8 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(f.type==21&&(f.action==10||f.action==11))f.movementMode=3;
         if(f.type==19&&f.action!=13){if(!context->buildings)return out;
             const auto dest=context->buildings->find(size_t(f.delivery));
-            if(dest==context->buildings->end()||(dest->second.type!=0x35&&dest->second.type!=0x36&&dest->second.type!=0x2b&&dest->second.type!=0x2f&&dest->second.type!=125&&dest->second.type!=219)||!dest->second.destinationEnabled)return out;
+            // 4CC12C calls +78; station 7BE7A4+78 is the Warehouse's 4289F0.
+            if(dest==context->buildings->end()||(dest->second.type!=0x35&&dest->second.type!=0x36&&dest->second.type!=0x3a&&dest->second.type!=0x2b&&dest->second.type!=0x2f&&dest->second.type!=125&&dest->second.type!=219)||!dest->second.destinationEnabled)return out;
             f.hidden=0;}
         const auto speed=context->modelSpeeds.find(f.type);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
         const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
@@ -2614,9 +2618,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         else if(f.type==19&&(f.action==7||f.action==8||f.action==9)&&f.direction==8){out.status=OriginalFigureUpdateStatus::GoodsArrival;
             const auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end()||destination->second.alive!=1)return out;
             //4CC03A->418D60: Mill35 enters11;5D36E0:Warehouse36 enters10.
+            //5D36E0 also returns true for station 58.
             // No withdrawal or accounting happens on this arrival call.
             if(destination->second.type==0x35)f.action=11;
-            else if(destination->second.type==0x36)f.action=10;
+            else if(destination->second.type==0x36||destination->second.type==0x3a)f.action=10;
             else if((destination->second.type==0x2b||destination->second.type==0x2f||destination->second.type==125||destination->second.type==219))f.action=12;else return out;}
         else if(f.type==19&&f.action==13&&f.direction==8)f.action=12; //4CC5D6.
         else if(f.type==19&&f.action==13&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;

@@ -7585,6 +7585,16 @@ void authored(){
             need(delivered.state&&delivered.state->action==13&&delivered.state->amount==0&&delivered.state->counter==0&&
                 delivered.state->destinationX==4&&delivered.state->destinationY==7&&delivered.buildings->at(8).storage->at(2).amount==3,
                 "full warehouse delivery publishes credited compartments and zero-cargo home continuation together");
+            {auto exportStation=context;auto& station=exportStation.buildings->at(8);station.type=0x3a;
+                station.storage=std::vector<OriginalStorageCompartment>(15,{0,0,400});station.storage->front()={19,400,400};
+                auto& policy=exportStation.goods->policies[0];policy.trade[25]=7;policy.limit[25]=400;
+                exportStation.goods->trade7[25]=0;const auto stored=exportStation.goods->warehouse[25];
+                auto pottery=delivery;pottery.subtype=25;pottery.amount=100;exportStation.figures[pottery.slot]=pottery;
+                const auto exported=originalFigureFirstUpdate(pottery,refs,&exportStation,0xc0);
+                need(exported.state&&exported.state->action==13&&!exported.state->amount&&
+                     exported.buildings->at(8).storage->at(1).resource==25&&exported.buildings->at(8).storage->at(1).amount==100&&
+                     exported.goods->trade7[25]==100&&exported.goods->warehouse[25]==stored&&!exported.buildings->at(8).incomingFigures,
+                     "pottery cart unloads into an export station's trade pool and returns empty");}
             {auto quarryDelivery=context;quarryDelivery.buildings->at(9).type=36;quarryDelivery.buildings->at(9).quarryCartCount=1;
                 quarryDelivery.buildings->at(8).storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
                 quarryDelivery.goods->policies[0].limit[20]=400;auto stone=delivery;stone.subtype=20;stone.amount=100;
