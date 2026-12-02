@@ -1222,7 +1222,9 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
 // progress-10 cell crossing.
 inline bool originalFigureMoveSubstep(OriginalFigure& f,uint32_t terrainFlags,const OriginalFigureUpdateContext* context){
     constexpr int dx[]={0,1,1,1,0,-1,-1,-1},dy[]={-1,-1,0,1,1,1,0,-1};
-    f.subX=originalFigureWord(int(f.subX)+dx[f.direction]);f.subY=originalFigureWord(int(f.subY)+dy[f.direction]);
+    if(f.direction<8){ // 4E92D8 skips the position change for a standing figure.
+        f.subX=originalFigureWord(int(f.subX)+dx[f.direction]);f.subY=originalFigureWord(int(f.subY)+dy[f.direction]);
+    }
     if(!f.state85){if(f.height)--f.height;}
     else if(f.state85==100||f.state85==101){if(!context||!originalFigureCanalBridgeHeight(f,*context))return false;}
     else {--f.state85;
@@ -4957,6 +4959,56 @@ inline bool originalInspectorDispatchFire(OriginalFigure& caller,OriginalFigureU
     if(chosen==caller.slot)caller=selected;else c.figures.at(chosen)=selected;
     return true;
 }
+// 4E6280, for Watchmen and Muggers in the ordinary category 2/4 encounter.
+inline bool originalWatchMeleeStep(OriginalFigure& f,OriginalFigureUpdateContext& c,uint32_t terrainFlags){
+    if(int8_t(f.progress)<=5){
+        ++f.progress;
+        if(!originalFigureMoveSubstep(f,terrainFlags,&c))return false;
+    }
+    if(f.attackerCount>2 || f.combatOpponent<0)return false;
+    auto opponent=c.figures.find(size_t(f.combatOpponent));
+    if(opponent==c.figures.end())return false;
+    auto fighting=[&](){
+        return opponent->second.alive==1 && opponent->second.action==5;
+    };
+    const int opposingType=f.type==29?15:29;
+    if(f.attackerCount && opponent->second.alive==1 && opponent->second.type!=opposingType)return false;
+    if(f.attackerCount==2 && !fighting()){
+        if(f.combatOpponent==f.attackers[0])f.combatOpponent=f.attackers[1];
+        else if(f.combatOpponent==f.attackers[1])f.combatOpponent=f.attackers[0];
+        opponent=c.figures.find(size_t(f.combatOpponent));
+        if(opponent==c.figures.end())return false;
+        if(fighting()){
+            if(opponent->second.type!=opposingType)return false;
+            f.attackerCount=1;f.attackers={f.combatOpponent,0};
+        }
+    }
+    if(!f.attackerCount || !fighting()){ // 4E65E0 restores the action and releases only +42.
+        if(f.route>0){
+            if(f.route>=1000 || !c.services)return false;
+            auto& owner=c.services->routeOwners[size_t(f.route)];
+            if(owner==int(f.slot))owner=0;
+            f.route=0;
+        }
+        f.action=f.previousAction;f.attackerCount=0;f.attackers={};f.combatOpponent=0;
+        return true;
+    }
+    // 4E5E20 returns zero for these two pedestrian types.
+    if(++f.attackFrame>=24){
+        if(!originalWatchMeleeHit(f,opponent->second,c))return false;
+        f.attackFrame=0;
+    }
+    return true;
+}
+inline bool originalWatchImage(OriginalFigure& f,const std::map<uint32_t,const SG3Archive*>& archives,unsigned view){
+    if(f.action==4)return originalFigureWriteDeathImage(f,0x4c1d,archives);
+    if(f.action!=5)return originalFigureWriteWalkingImage(f,0x4c1b,archives,view);
+    auto draw=f;
+    draw.direction=f.attackDirection;draw.frame=f.attackFrame<12?0:(f.attackFrame-12)/2;
+    if(!originalFigureWriteWalkingImage(draw,0x4c1c,archives,view,false,false))return false;
+    f.image=draw.image;
+    return true;
+}
 inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.status=OriginalFigureUpdateStatus::CombatRouteAndTarget;
@@ -5085,10 +5137,16 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
         }else {f.freeMovement=f.hidden=1;const auto moved=originalFigureFreeStepCandidate(f,local);if(!moved)return out;f=moved->first; //4D3CAB preserves the incremented frame.
             if(moved->second){if(local.buildingOwners.size()!=51984)return out;
                 if(local.buildingOwners[f.cell]==f.owner)f.alive=2;else {f.action=8;if(!originalFigureBeginRoam(f,local))return out;f.roamSteps=0;}}}
-        if(!originalFigureWriteWalkingImage(f,0x4c1b,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        if(!originalWatchImage(f,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;}
     f.frame=uint8_t(f.frame+1);if(f.frame>11){f.frame=0;
-        if(f.type==29&&(!local.services||!local.services->criminalCount||*local.services->criminalCount>0))return out;}
+        if(f.type==29&&f.action!=5&&f.action!=4&&(!local.services||!local.services->criminalCount||*local.services->criminalCount>0))return out;}
+    if(f.type==29&&(f.action==5||f.action==4)){
+        if(f.action==4)originalFigureCorpseCountdown(f);
+        else if(!originalWatchMeleeStep(f,local,terrainFlags))return out;
+        if(!originalWatchImage(f,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }
     if((f.type==23||f.type==28)&&f.action==4){
         // Both owners use 4E3A80 -> 4E6470. The two image tails call
         // 5CFDF0 with counter/2 and direction zero, irrespective of view.
@@ -5140,7 +5198,7 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
         if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
     }
     const unsigned code=f.type==23?0x4c01:f.type==28?0x4c55:f.type==29?0x4c1b:0x4c09;
-    if(!originalFigureWriteWalkingImage(f,code,archives,context->view,false,f.type==29)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    if(!(f.type==29?originalWatchImage(f,archives,context->view):originalFigureWriteWalkingImage(f,code,archives,context->view,false,false))){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
 // 4CA340: emigrants wait five updates, walk freely to a ranked road,
@@ -5839,7 +5897,11 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
     f.movementMode=1;f.secondaryImage=0;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
     if(f.type==16||f.type==17)f.roamSteps=0; // 4D03E3
-    if((f.type==16||f.type==17)&&f.action==6){
+    if(f.type==15&&f.action==5){
+        if(!originalWatchMeleeStep(f,local,terrainFlags))return out;
+    }else if(f.type==15&&f.action==4){
+        originalFigureCorpseCountdown(f);
+    }else if((f.type==16||f.type==17)&&f.action==6){
         if(!originalCriminalChooseTarget(f,local))return out;
     }else if(f.type==17&&f.action==7){ // 4D043E -> 4E47A0 then 5F0B50 on arrival.
         const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
@@ -5919,9 +5981,16 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
         if(f.direction==8||f.direction==9||f.direction==10)f.alive=2;else if(f.direction>7)return out;
         f.roamSteps=originalFigureWord(int(f.roamSteps)+1);if(f.roamSteps>=f.roamLimit)f.alive=2;
     }else return out;
-    const uint32_t code=f.type==14?0x4c05:f.type==16?0x4c4c:f.type==17?(f.action==10?0x4c4a:0x4c49):f.action==8?0x4c29:0x4c28;
+    if(f.type==15&&f.action==4){
+        if(!originalFigureWriteDeathImage(f,0x4c2a,archives)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }
+    const uint32_t code=f.type==14?0x4c05:f.type==16?0x4c4c:f.type==17?(f.action==10?0x4c4a:0x4c49):(f.action==5||f.action==8)?0x4c29:0x4c28;
     if(!originalFigureWriteWalkingImage(f,code,archives,context->view,true,false,true)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    if(f.type==15&&f.action==5&&f.frame==1&&!originalFigureCrtRandomNext(local)){
+        out.status=OriginalFigureUpdateStatus::CrtRandomRequired;return out;
+    }
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
 // 4E291B dispatches the virtual before checking alive for 4EA080.

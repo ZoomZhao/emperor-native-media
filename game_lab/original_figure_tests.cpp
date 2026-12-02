@@ -4258,6 +4258,31 @@ void criminalUpdateTest(){
     archive.sprites[0].animationSpriteCount=4;archive.sprites[0].animationDirections=8;
     const std::map<uint32_t,const SG3Archive*> refs{{38,&archive}};
     OriginalFigureUpdateContext c;c.buildings.emplace();c.buildings->operator[](4).type=3;
+    {
+        auto street=c;
+        OriginalFigure guard;guard.slot=8;guard.type=29;guard.alive=1;guard.action=5;
+        guard.owner=9;guard.previousAction=8;guard.combatOpponent=7;guard.attackers[0]=7;
+        guard.attackerCount=1;guard.progress=5;guard.direction=2;guard.attackDirection=4;
+        guard.frame=11;guard.attackFrame=11;guard.subX=20;
+        street.figures[8]=guard;
+        auto& tower=(*street.buildings)[9];tower.type=127;tower.alive=1;tower.primaryFigure=8;
+        street.models[29][15]=40;street.modelSpeeds[29]=8;
+        OriginalFigure mugger;mugger.slot=7;mugger.type=15;mugger.alive=1;mugger.action=5;mugger.owner=4;
+        street.figures[7]=mugger;
+        const auto engaged=originalFigureFirstUpdate(guard,refs,&street);
+        const auto group=originalFigureImageGroup(0x4c1c,refs);
+        need(engaged.state&&group&&engaged.state->action==5&&engaged.state->progress==6&&
+             engaged.state->subX==21&&engaged.state->frame==0&&engaged.state->attackFrame==12&&
+             engaged.state->image==group->first+4,"engaged watchman advances the substep, animation and melee cycle");
+        guard.progress=6;guard.route=12;guard.routeCursor=2;guard.routeLength=4;
+        street.services.emplace();street.services->routeOwners[12]=8;
+        street.figures[8]=guard;street.figures[7].action=4;
+        const auto ended=originalFigureFirstUpdate(guard,refs,&street);
+        need(ended.state&&ended.state->action==8&&ended.state->attackerCount==0&&
+             ended.state->combatOpponent==0&&ended.state->attackers[0]==0&&ended.state->route==0&&
+             ended.state->routeCursor==2&&ended.state->routeLength==4&&ended.services&&ended.services->routeOwners[12]==0,
+             "watchman resumes patrol and releases the matching route when the opponent falls");
+    }
     {auto targetCity=c;
         auto& admin=(*targetCity.buildings)[10];admin.type=209;admin.alive=3;admin.roadX=8;admin.roadY=5;
         targetCity.buildingBurning[10]=0;
