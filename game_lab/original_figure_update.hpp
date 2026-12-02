@@ -1731,10 +1731,11 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
                 const size_t cell=*context.cropBase+size_t(y)*228+size_t(x);if(cell>=51984)return std::nullopt;
                 const auto owner=context.buildingOwners[cell];if(owner){const auto found=context.buildings->find(owner);if(found==context.buildings->end())return std::nullopt;
                     const auto type=found->second.type;
-                    // 4BA370 uses the offset even for a rejected wall probe.
+                    // 4BA46F ignores the return value. For roadblocks,
+                    // 426D8D returns -1 while preserving the zero offset.
                     // Ruins (7B65E4) leave it unchanged. Keep the existing
                     // HYPOTHESIS(house6-road-virtual) gate for type 6.
-                    if(!originalRoadOwnerKeepsOffset(type)&&type!=231&&type!=161&&
+                    if(!originalRoadOwnerKeepsOffset(type)&&type!=126&&type!=231&&type!=161&&
                        !(type==6&&context.house6RoadVirtualHypothesis==true))return std::nullopt;}
                 if((context.terrain[cell]&0x44)!=0x40)continue;int rank=11;
                 for(size_t n=0;n<std::min<size_t>(5,labels.size());++n)if(labels[n]==context.roadNetworks[cell]){rank=int(n);break;}

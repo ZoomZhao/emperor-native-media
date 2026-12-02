@@ -7283,6 +7283,13 @@ void authored(){
             const auto besideRuin=originalFigureFirstUpdate(waitingWatch,refs,&withRuin,0xc0);
             need(besideRuin.state&&besideRuin.state->action==7&&besideRuin.state->destinationX==5&&besideRuin.state->destinationY==5,
                  "ranked road search beside a dry ruin keeps the adjacent road");
+            auto blockedRoad=roads;
+            blockedRoad.buildings->at(10).type=126;
+            blockedRoad.terrain[first]=0x80;
+            blockedRoad.terrain[second]=0xc8;
+            const auto ranked=originalFigureRankedRoadTarget(b,blockedRoad);
+            need(ranked&&*ranked&&(**ranked).first==6&&(**ranked).second==5,
+                 "ranked road search uses the unchanged roadblock cell offset");
             house.type=6;(*roads.buildings)[10]=house;
             need(!originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0).state,"strict road search refuses an unbound type-6 house virtual");
             roads.house6RoadVirtualHypothesis=true;
