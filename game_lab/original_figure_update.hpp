@@ -1878,7 +1878,7 @@ inline bool originalFigureEmptyGoodsRoute(OriginalFigure& f,OriginalFigureUpdate
 //each dequeued cell,then5B18B0 four/eight backtracking. Allocate/clear the
 //route before searching,including stale-owner cleanup on an unreachable list.
 inline std::optional<size_t> originalFigureGoodsRoute(OriginalFigure& f,OriginalFigureUpdateContext& context,
-    const std::vector<size_t>& candidates){
+    const std::vector<size_t>& candidates,bool requireRoadAccess=true){
     if(!context.passability||!context.passability->fullMovementMasks||context.passability->cells.size()!=51984||
         !context.cropBase||!context.buildings||!context.services||context.services->directions.size()!=500000||f.effectDraw)return std::nullopt;
     // HYPOTHESIS(station-partial-return-mode3-route): the first mode-3
@@ -1893,7 +1893,7 @@ inline std::optional<size_t> originalFigureGoodsRoute(OriginalFigure& f,Original
             context.services->routeOwners[n]=0;allocated=n;break;}}
     if(!allocated)return size_t(0);
     std::vector<size_t> cells;for(size_t slot:candidates){const auto& b=context.buildings->at(slot);
-        if(b.roadAccess!=1)return std::nullopt;const int64_t cell=int64_t(*context.cropBase)+b.roadX+228LL*b.roadY;
+        if(requireRoadAccess&&b.roadAccess!=1)return std::nullopt;const int64_t cell=int64_t(*context.cropBase)+b.roadX+228LL*b.roadY;
         if(cell<0||cell>=51984)return std::nullopt;cells.push_back(size_t(cell));}
     std::vector<uint8_t> visited(51984);if(f.cell>=51984)return std::nullopt;
     std::vector<size_t> queue{f.cell};visited[f.cell]=1;constexpr int offsets[]={-228,1,228,-1};size_t selected=0;
@@ -5630,7 +5630,7 @@ inline OriginalFigureFirstUpdate originalTradeEmissaryFirstUpdate(const Original
 inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d0390;out.status=OriginalFigureUpdateStatus::CriminalService;
-    if((saved.type!=14&&saved.type!=15&&saved.type!=17)||!context||!context->figures.count(saved.slot)||!context->buildings||saved.owner<=0)return out;
+    if((saved.type<14||saved.type>17)||!context||!context->figures.count(saved.slot)||!context->buildings||saved.owner<=0)return out;
     const auto owner=context->buildings->find(size_t(saved.owner));
     if(owner==context->buildings->end()||owner->second.type<2||owner->second.type>17)return out;
     const auto model=context->models.find(saved.type);const auto speed=context->modelSpeeds.find(saved.type);
@@ -5662,7 +5662,26 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
             f.route=0;
         }else if(f.direction==10)f.alive=2;
     }else if(f.type==17)return out;
-    else if(f.action==6)f.action=1;
+    else if(f.type==16){
+        // 4D03E3 resets +4C for thieves on each call. 5F0A20 scans
+        // live accepting elite houses with at least one of the seven saved
+        // goods words and asks 4E7FD0 to find a reachable road point.
+        // HYPOTHESIS(thief-house-registry-order): the house registry follows
+        // ascending building slots; compare the loaded 5177B0 vector on ties.
+        f.roamSteps=0;
+        if(f.action==6){std::vector<size_t> candidates;
+            constexpr unsigned goods[]{3,1,2,6,4,5,0};
+            for(const auto& [slot,b]:*local.buildings){if(b.type<11||b.type>17||(b.alive!=1&&b.alive!=3)||!b.accepting)continue;
+                if(!b.houseGoods)return out;bool stocked=false;for(unsigned index:goods)stocked|=b.houseGoods->at(index)>0;
+                if(stocked)candidates.push_back(slot);}
+            if(candidates.empty()||candidates.size()>512)return out; // Empty fallback creates another criminal; not yet bound.
+            const auto selected=originalFigureGoodsRoute(f,local,candidates,false);if(!selected||!*selected)return out;
+            f.delivery=int16_t(*selected);f.action=7;
+        }else if(f.action==7){const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+            if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
+            if(f.direction>=8)return out; // 5F05D0 theft/failed route writes remain withheld.
+        }else return out;
+    }else if(f.action==6)f.action=1;
     else if(f.type==15&&f.action==8){ // 4D0492: finish the victim only after the signed countdown expires.
         f.counter=originalFigureWord(int(f.counter)-1);
         if(f.counter<=0){
@@ -5696,7 +5715,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
         if(f.direction==8||f.direction==9||f.direction==10)f.alive=2;else if(f.direction>7)return out;
         f.roamSteps=originalFigureWord(int(f.roamSteps)+1);if(f.roamSteps>=f.roamLimit)f.alive=2;
     }else return out;
-    const uint32_t code=f.type==14?0x4c05:f.type==17?(f.action==10?0x4c4a:0x4c49):f.action==8?0x4c29:0x4c28;
+    const uint32_t code=f.type==14?0x4c05:f.type==16?0x4c4c:f.type==17?(f.action==10?0x4c4a:0x4c49):f.action==8?0x4c29:0x4c28;
     if(!originalFigureWriteWalkingImage(f,code,archives,context->view,true,false,true)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
@@ -5767,7 +5786,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 1:break;
     case 20:return originalCartFirstUpdate(saved,archives,context,terrainFlags);
     case 19:case 21:case 22:return originalGoodsFirstUpdate(saved,archives,context,terrainFlags);
-    case 14:case 15:case 17:return originalCriminalFirstUpdate(saved,archives,context,terrainFlags);
+    case 14:case 15:case 16:case 17:return originalCriminalFirstUpdate(saved,archives,context,terrainFlags);
     case 10:return saved.subtype==100?originalPalaceLaborerFirstUpdate(saved,archives,context,terrainFlags):
         saved.subtype==101?originalPalaceLaborer101FirstUpdate(saved,archives,context,terrainFlags):
         originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);

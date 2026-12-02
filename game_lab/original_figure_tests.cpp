@@ -4159,6 +4159,20 @@ void criminalUpdateTest(){
         need(!refused.state&&refused.status==OriginalFigureUpdateStatus::CriminalService,
              "unbound criminal target travel remains an explicit refusal");
     }
+    {const size_t base=((228-20)/2)*229;OriginalFigureUpdateContext t;t.cropBase=base;t.activeSide=20;
+        t.buildings.emplace();t.buildings->operator[](4).type=3;t.services.emplace();t.services->directions.assign(500000,0);
+        t.passability.emplace();t.passability->fullMovementMasks=true;t.passability->cells.assign(51984,4);t.passability->spawn.cropBase=base;
+        OriginalFigure f;f.slot=7;f.type=16;f.alive=1;f.action=6;f.owner=4;f.x=3;f.y=3;f.cell=uint32_t(base+3+3*228);
+        f.direction=f.previousDirection=2;f.roamSteps=7;f.counter=17;f.secondaryImage=99;t.figures[7]=f;t.models[16][15]=40;t.modelSpeeds[16]=10;
+        auto& empty=(*t.buildings)[8];empty.type=13;empty.alive=1;empty.accepting=1;empty.roadX=4;empty.roadY=3;empty.houseGoods.emplace();
+        auto& stocked=(*t.buildings)[9];stocked=empty;stocked.roadX=5;stocked.houseGoods->at(3)=10;
+        const auto selected=originalFigureFirstUpdate(f,refs,&t);
+        need(selected.state&&selected.state->action==7&&selected.state->delivery==9&&selected.state->destinationX==5&&
+            selected.state->destinationY==3&&selected.state->roamSteps==0&&selected.state->secondaryImage==0&&selected.state->counter==17&&
+            selected.services&&selected.services->routeOwners[selected.state->route]==7,
+            "thief selects a stocked eligible elite house and allocates the actual road route");
+        t.buildings->at(9).houseGoods->fill(0);const auto noTarget=originalFigureFirstUpdate(f,refs,&t);
+        need(!noTarget.state&&t.figures.at(7).action==6,"unbound no-target fallback does not publish the thief transition");}
     {const size_t base=((228-20)/2)*229,cell=base+3+3*228;c.terrain.assign(51984,0);
      c.services->randomHistory.emplace();c.services->randomHistory->cursor=0;c.services->randomHistory->previous7=0;
      OriginalFigure beggar;beggar.type=14;beggar.x=beggar.y=3;beggar.cell=uint32_t(cell);beggar.destinationX=5;beggar.destinationY=3;
