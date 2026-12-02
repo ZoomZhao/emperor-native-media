@@ -6049,10 +6049,12 @@ void authored(){
             loaded.state->destinationX==4&&loaded.state->destinationY==7&&loaded.buildings->at(8).storage->front().resource==0&&
             loaded.goods->warehouse[25]==0&&context.buildings->at(8).storage->front().amount==100,
             "type21 withdrawal publishes storage accounting and home route transition together after counter4");
-        {auto warehouseGet=context;auto& home=warehouseGet.buildings->at(9);home.type=54;home.primaryFigure=int16_t(carrier.slot);
+        for(const unsigned resource:{19u,25u}){auto warehouseGet=context;auto& home=warehouseGet.buildings->at(9);home.type=54;home.primaryFigure=int16_t(carrier.slot);
             home.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
-            const auto fetched=originalFigureFirstUpdate(carrier,refs,&warehouseGet,0xc0);
-            need(fetched.state&&fetched.state->action==10&&fetched.state->amount==100&&fetched.goods->warehouse[25]==0&&
+            warehouseGet.buildings->at(8).storage->front()={resource,100,400};warehouseGet.goods->warehouse[resource]=100;
+            auto getter=carrier;getter.resource=uint8_t(resource);warehouseGet.figures[getter.slot]=getter;
+            const auto fetched=originalFigureFirstUpdate(getter,refs,&warehouseGet,0xc0);
+            need(fetched.state&&fetched.state->action==10&&fetched.state->amount==100&&fetched.goods->warehouse[resource]==0&&
                  fetched.buildings->at(8).storage->front().amount==0&&warehouseGet.buildings->at(8).storage->front().amount==100,
                 "warehouse-owned get cart withdraws actual source stock atomically and returns loaded");}
         context.terrain=scene.surface.terrain;context.cellHeads.assign(51984,0);context.cellHeads[carrier.cell]=uint16_t(carrier.slot);
@@ -6909,11 +6911,12 @@ void authored(){
             need(tradeReturn.state&&tradeReturn.state->alive==2&&tradeReturn.state->amount==3&&tradeReturn.state->counter==0&&
                 tradeReturn.buildings->at(9).storage->front().amount==3&&tradeReturn.goods->trade7[18]==53,
                 "type21 full station return credits mode7 stock and marks removal while retaining cargo until cleanup");
-            {auto warehouseGet=context;auto& home=warehouseGet.buildings->at(9);home.type=54;home.primaryFigure=int16_t(traded.slot);
-                home.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});warehouseGet.goods->policies[0].accept[18]=2;
-                warehouseGet.goods->policies[0].limit[18]=400;warehouseGet.goods->warehouse[18]=50;
-                const auto arrived=originalFigureFirstUpdate(traded,refs,&warehouseGet,0xc0);
-                need(arrived.state&&arrived.state->alive==2&&arrived.buildings->at(9).storage->front().amount==3&&arrived.goods->warehouse[18]==53,
+            for(const unsigned resource:{19u,25u}){auto warehouseGet=context;auto& home=warehouseGet.buildings->at(9);home.type=54;home.primaryFigure=int16_t(traded.slot);
+                home.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});warehouseGet.goods->policies[0].accept[resource]=2;
+                warehouseGet.goods->policies[0].limit[resource]=400;warehouseGet.goods->warehouse[resource]=50;
+                auto getter=traded;getter.resource=getter.subtype=uint8_t(resource);warehouseGet.figures[getter.slot]=getter;
+                const auto arrived=originalFigureFirstUpdate(getter,refs,&warehouseGet,0xc0);
+                need(arrived.state&&arrived.state->alive==2&&arrived.buildings->at(9).storage->front().amount==3&&arrived.goods->warehouse[resource]==53,
                     "warehouse-owned get cart credits its owner on physical return");
                 auto done=*arrived.state;warehouseGet.buildings=arrived.buildings;warehouseGet.figures[done.slot]=done;
                 warehouseGet.cellHeads[done.cell]=uint16_t(done.slot);
