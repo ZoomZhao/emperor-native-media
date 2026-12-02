@@ -5191,6 +5191,15 @@ void authored(){
                 reverse.figures.at(3).action==5&&reverse.figures.at(3).previousAction==1&&
                 reverse.figures.at(2).combatOpponent==3&&reverse.figures.at(3).combatOpponent==2,
                 "guard29 entering a mugger cell uses the category2-to4 row and starts the same mutual contact");
+            for(unsigned type:{16u,17u}){
+                auto pursuit=context;pursuit.crtRandom=12345u;
+                auto bandit=thief;bandit.type=uint8_t(type);bandit.action=7;
+                pursuit.models[type][0]=4;pursuit.models[29][0]=2;
+                pursuit.figures[2]=sentry;pursuit.figures[3]=bandit;
+                const auto contact=originalFigureFollowRoute(sentry,6,0xc0,&pursuit);
+                need(contact.state&&contact.state->action==5&&pursuit.figures.at(3).previousAction==7&&
+                     pursuit.figures.at(3).combatOpponent==2,"watchman interrupts an offender heading for a building");
+            }
             auto suppressed=context;suppressed.models[15]={};suppressed.models[15][0]=4;suppressed.models[29]={};suppressed.models[29][0]=2;
             suppressed.crtRandom=12345u;auto busy=guard;busy.action=5;busy.attackerCount=2;
             suppressed.figures[3]=busy;suppressed.figures[2]=mugger;

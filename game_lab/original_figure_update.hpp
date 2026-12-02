@@ -1095,6 +1095,11 @@ inline void originalFigureBeginContact(OriginalFigure& a,OriginalFigure& b){
     if(b.attackerCount==0){b.attackers[0]=int16_t(a.slot);b.combatOpponent=int16_t(a.slot);b.attackerCount=1;}
     else if(b.attackerCount==1){b.attackers[1]=int16_t(a.slot);b.attackerCount=2;}
 }
+// Figure types 15..17 share 4D0390 and the ordinary damage case against a Watchman.
+inline bool originalFigureWatchOpponent(unsigned type){return type>=15 && type<=17;}
+inline bool originalFigureWatchPair(unsigned first,unsigned second){
+    return (first==29&&originalFigureWatchOpponent(second))||(second==29&&originalFigureWatchOpponent(first));
+}
 inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,OriginalFigureUpdateContext& context){
     if(f.direction>7||context.terrain.size()!=51984||!context.cropBase||
         int64_t(*context.cropBase)+f.x+228LL*f.y!=f.cell)return OriginalFigureUpdateStatus::CellContext;
@@ -1194,18 +1199,10 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 //4E5340's animal qualifications; zero relation has no writes.
                 if(ordinary(next.type)&&ordinary(other.type)&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     (model->second[0]==1||model->second[0]==2)&&otherModel->second[0]>=0&&otherModel->second[0]<=2)continue;
-                //0x4E5340 reads 84E584/84E590 as nonzero only for category
-                //4 against2 and category2 against4; the bound instance is the
-                //mugger15/guard29 pair in either direction. Everything else
-                //still refuses before4E54E0.
-                if(model==context.models.end()||otherModel==context.models.end())return OriginalFigureUpdateStatus::CellCombat;
-                const bool guardContact=
-                    (next.type==15&&other.type==29&&model->second[0]==4&&otherModel->second[0]==2)||
-                    (next.type==29&&other.type==15&&model->second[0]==2&&otherModel->second[0]==4);
-                if(!guardContact)return OriginalFigureUpdateStatus::CellCombat;
-                //4E58EF zeroes the relation for an alive1 neighbour already in
-                //action4; the bound pair additionally requires a live, non-4
-                //target before any contact state or LCG draw is produced.
+                // 84E5AA and 84E594 are the reciprocal category 4/2 relation bytes.
+                if(!originalFigureWatchPair(next.type,other.type)||model==context.models.end()||otherModel==context.models.end()||
+                   model->second[0]!=(next.type==29?2:4)||otherModel->second[0]!=(other.type==29?2:4))
+                    return OriginalFigureUpdateStatus::CellCombat;
                 if(other.alive!=1||other.action==4)continue;
                 if(other.action==5&&other.attackerCount>=2)continue; //4E59A4 clears the relation
                 //4E54E0 calls4EA120(A,0), which calls7665FD once even with
@@ -4213,7 +4210,7 @@ inline OriginalFigureFirstUpdate originalHunterFirstUpdate(const OriginalFigure&
 // health is column 1. 552060's formation morale effects are not bound here.
 // 4EA090/4EA1D0's sound calls do not advance saved/CRT RNG or alter figures.
 inline bool originalWatchMeleeHit(OriginalFigure& attacker,OriginalFigure& defender,OriginalFigureUpdateContext& context){
-    if(!((attacker.type==29&&defender.type==15)||(attacker.type==15&&defender.type==29))||
+    if(!originalFigureWatchPair(attacker.type,defender.type)||
         attacker.alive!=1||defender.alive!=1||attacker.formation!=0||defender.formation!=0||
         !context.soundEffectsEnabled||!context.services)return false;
     const auto attack=context.models.find(attacker.type),defense=context.models.find(defender.type);
@@ -4978,15 +4975,14 @@ inline bool originalWatchMeleeStep(OriginalFigure& f,OriginalFigureUpdateContext
     auto fighting=[&](){
         return opponent->second.alive==1 && opponent->second.action==5;
     };
-    const int opposingType=f.type==29?15:29;
-    if(f.attackerCount && opponent->second.alive==1 && opponent->second.type!=opposingType)return false;
+    if(f.attackerCount && opponent->second.alive==1 && !originalFigureWatchPair(f.type,opponent->second.type))return false;
     if(f.attackerCount==2 && !fighting()){
         if(f.combatOpponent==f.attackers[0])f.combatOpponent=f.attackers[1];
         else if(f.combatOpponent==f.attackers[1])f.combatOpponent=f.attackers[0];
         opponent=c.figures.find(size_t(f.combatOpponent));
         if(opponent==c.figures.end())return false;
         if(fighting()){
-            if(opponent->second.type!=opposingType)return false;
+            if(!originalFigureWatchPair(f.type,opponent->second.type))return false;
             f.attackerCount=1;f.attackers={f.combatOpponent,0};
         }
     }
@@ -5904,9 +5900,9 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
     f.movementMode=1;f.secondaryImage=0;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
     if(f.type==16||f.type==17)f.roamSteps=0; // 4D03E3
-    if(f.type==15&&f.action==5){
+    if(originalFigureWatchOpponent(f.type)&&f.action==5){
         if(!originalWatchMeleeStep(f,local,terrainFlags))return out;
-    }else if(f.type==15&&f.action==4){
+    }else if(originalFigureWatchOpponent(f.type)&&f.action==4){
         originalFigureCorpseCountdown(f);
     }else if((f.type==16||f.type==17)&&f.action==6){
         if(!originalCriminalChooseTarget(f,local))return out;
@@ -5988,14 +5984,17 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
         if(f.direction==8||f.direction==9||f.direction==10)f.alive=2;else if(f.direction>7)return out;
         f.roamSteps=originalFigureWord(int(f.roamSteps)+1);if(f.roamSteps>=f.roamLimit)f.alive=2;
     }else return out;
-    if(f.type==15&&f.action==4){
-        if(!originalFigureWriteDeathImage(f,0x4c2a,archives)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    if(originalFigureWatchOpponent(f.type)&&f.action==4){
+        const uint32_t death=f.type==15?0x4c2a:f.type==16?0x4c4e:0x4c4b;
+        if(!originalFigureWriteDeathImage(f,death,archives)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;
     }
-    const uint32_t code=f.type==14?0x4c05:f.type==16?0x4c4c:f.type==17?(f.action==10?0x4c4a:0x4c49):(f.action==5||f.action==8)?0x4c29:0x4c28;
+    // 4D0530 selects the next image group for attacking and incident actions.
+    const uint32_t walking=f.type==14?0x4c05:f.type==15?0x4c28:f.type==16?0x4c4c:0x4c49;
+    const uint32_t code=walking+unsigned(f.type!=14&&(f.action==5||f.action==8||f.action==10));
     if(!originalFigureWriteWalkingImage(f,code,archives,context->view,true,false,true)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-    if(f.type==15&&f.action==5&&f.frame==1&&!originalFigureCrtRandomNext(local)){
+    if(originalFigureWatchOpponent(f.type)&&f.action==5&&f.frame==1&&!originalFigureCrtRandomNext(local)){
         out.status=OriginalFigureUpdateStatus::CrtRandomRequired;return out;
     }
     originalFigurePublishWrites(out,f,*context,local);return out;
