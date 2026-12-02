@@ -6274,6 +6274,12 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
                     if(destination->second.incomingFigures>0)--destination->second.incomingFigures;
                     if(destination->second.incomingAmount<f.amount)destination->second.incomingAmount=0;
                     else destination->second.incomingAmount=originalFigureWord(int(destination->second.incomingAmount)-int(f.amount));
+                }else if(f.type==22&&f.action==4&&f.subtype==18&&destination->second.type==43){
+                    // Kiln 7BFC2C: +DC=5F1540 compares the secondary input,
+                    // which is zero; +D8=5F1510 sees main input18 and is true.
+                    // 4C8EC5 releases one positive +AC, never input stock.
+                    auto& kiln=destination->second;
+                    if(kiln.incomingFigures>0)--kiln.incomingFigures;
                 }else if((deadTimber||f.type==22)&&destination->second.type==125){
                     // Tax Office 7B43AC: +DC is false. +D8 (5080E0) returns
                     // true when common+6F is zero; 4C8EC5 then releases +AC
