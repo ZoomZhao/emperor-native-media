@@ -203,7 +203,7 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
     }
     case 23:
         out.selectorVA=0x4d0270;code=0x4c01;
-        if(f.action==4){code=0x4c02;frame=f.counter/2;direction=0;clamp=true;}break;
+        if(f.action==4){code=0x4c02;frame=f.counter/2;direction=int(view);clamp=true;}break;
     case 26:{
         out.selectorVA=0x4cc670;if(!ownerType)return refuse(OriginalFigureImageStatus::OwnerState);
         const auto t=*ownerType;unsigned base;
@@ -215,7 +215,7 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
     }
     case 28:
         out.selectorVA=0x4d3a70;code=0x4c55;
-        if(f.action==4){code=0x4c56;frame=f.counter/2;direction=0;clamp=true;}break;
+        if(f.action==4){code=0x4c56;frame=f.counter/2;direction=int(view);clamp=true;}break;
     case 29:
         out.selectorVA=0x4d3b50;code=0x4c1b;
         if(direction>=8)direction=f.previousDirection;

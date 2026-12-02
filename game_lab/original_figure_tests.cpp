@@ -5743,6 +5743,20 @@ void authored(){
                  !death.state->freeMovement&&!death.state->hidden&&death.state->movementMode==7,
                  "struck tax official runs its final virtual and clamps the linear death image");
         }
+        for(uint8_t type:{23,28}){
+            auto service=context;
+            auto victim=one;victim.type=type;victim.action=4;victim.alive=2;victim.owner=8;
+            victim.frame=11;victim.counter=5;victim.secondaryImage=77;
+            auto& home=service.buildings->at(8);home.type=type==23?60:72;
+            home.primaryFigure=int16_t(victim.slot);home.alive=1;
+            service.figures[victim.slot]=victim;service.models[type][15]=36;
+            service.modelSpeeds[type]=6;service.view=6;
+            const auto removed=originalFigureFirstUpdate(victim,refs,&service);
+            need(removed.state&&removed.state->counter==6&&removed.state->frame==0&&
+                 removed.state->image==(38u<<14)+24&&removed.state->secondaryImage==77&&
+                 figureImage(originalFigureImageInputs(*removed.state),refs,0,6).image==removed.state->image,
+                 "market and water walkers retain the same death image at a rotated view");
+        }
         auto roamer=one;roamer.type=30;roamer.progress=7;roamer.direction=2;roamer.roamState=1;roamer.roamSteps=2688;
         roamer.subX=600;roamer.subY=1040;const auto roaming=originalFigureRoam(roamer,6,0xc0,context);
         need(roaming.state&&roaming.state->roamSteps==2694&&roaming.state->progress==8&&roaming.state->subX==601&&

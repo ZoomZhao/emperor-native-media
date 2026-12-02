@@ -5000,6 +5000,17 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
         originalFigurePublishWrites(out,f,*context,local);return out;}
     f.frame=uint8_t(f.frame+1);if(f.frame>11){f.frame=0;
         if(f.type==29&&(!local.services||!local.services->criminalCount||*local.services->criminalCount>0))return out;}
+    if((f.type==23||f.type==28)&&f.action==4){
+        // Both owners use 4E3A80 -> 4E6470. The two image tails call
+        // 5CFDF0 with counter/2 and direction zero, irrespective of view.
+        originalFigureCorpseCountdown(f);
+        f.secondaryImage=saved.secondaryImage;
+        if(!originalFigureWriteDeathImage(f,f.type==23?0x4c02:0x4c56,archives)){
+            out.status=OriginalFigureUpdateStatus::MissingGroup;return out;
+        }
+        originalFigurePublishWrites(out,f,*context,local);
+        return out;
+    }
     if(f.type==23||f.type==28){if(f.action!=1&&f.action!=2)return out;
         if(f.type==23&&f.action==1){if(!owner->second.marketGoods)return out;
             if(*owner->second.marketGoods<1&&(f.roamSteps>575||(f.x==f.roamOriginX&&f.y==f.roamOriginY)))f.roamSteps=f.roamLimit;}
@@ -5779,7 +5790,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==24 || f.type==27 || f.type==30 || f.type==31 || f.type==35 || f.type==36 || f.type==39))));
+        (f.type==76 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==35 || f.type==36 || f.type==39))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
