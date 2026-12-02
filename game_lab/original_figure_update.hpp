@@ -1128,7 +1128,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                     if(muggerCategory!=4)return OriginalFigureUpdateStatus::CellCombat;
                     if(victim.type>=15&&victim.type<=17&&civilianCategory==4)continue; // 5F09F0 excludes offenders
                     if(!ordinary(victim.type)||civilianCategory<0||civilianCategory>1||
-                       victim.alive!=1||victim.action==4)return OriginalFigureUpdateStatus::CellCombat;
+                       victim.alive!=1)return OriginalFigureUpdateStatus::CellCombat;
                     if(victim.type==14||victim.type==29)continue; // 5F09C0 / 5F09F0
                     if(!context.services)return OriginalFigureUpdateStatus::CellCombat;
                     if(originalFigureRandomNext(*context.services)&3)continue;
