@@ -5584,9 +5584,22 @@ inline OriginalFigureFirstUpdate originalTraderFirstUpdate(const OriginalFigure&
         if(f.action==6){ //4CE386 waits hidden through counter 20 before station selection.
             if(f.counter<20){++f.counter;f.hidden=1;f.frame=0;}
             else {
-                if(context->traderStationGoodsHypothesis!=true||!context->buildings||f.delivery<=0)return out;
+                if(!context->buildings||f.delivery<=0)return out;
                 const auto station=context->buildings->find(size_t(f.delivery));
                 if(station==context->buildings->end())return out;const auto& b=station->second;
+                // 5DBB00 selects the first live station for this faction.
+                // If it is unique and its +24 road distance is nonpositive,
+                // 5DB79C returns zero before either station goods search.
+                const bool unique=std::none_of(context->buildings->begin(),context->buildings->end(),[&](const auto& e){
+                    const auto& other=e.second;return e.first!=size_t(f.delivery)&&(other.type==56||other.type==58)&&
+                        (other.alive==1||other.alive==3)&&other.traderFaction==f.faction;});
+                if(b.type==58&&b.alive==1&&b.traderFaction==f.faction&&b.roadDistance<=0&&unique){
+                    if(!local.migrationRoadEndpoints)return out;
+                    f.action=9;f.counter=0;f.frame=0;
+                    f.destinationX=local.migrationRoadEndpoints->at(2);f.destinationY=local.migrationRoadEndpoints->at(3);
+                    returnedFromTrade=true;
+                }else {
+                if(context->traderStationGoodsHypothesis!=true)return out;
                 if((b.type!=56&&b.type!=58)||b.alive!=1||b.roadDistance<=0||b.serviceCount<33)return out;
                 const auto exports=originalTraderExportCandidates(f,local);
                 const auto imports=originalTraderImportCandidates(f,local);
@@ -5603,6 +5616,7 @@ inline OriginalFigureFirstUpdate originalTraderFirstUpdate(const OriginalFigure&
                     // HYPOTHESIS(trader-station-offers-goods): 5DB640 finds
                     // an eligible trade when the remaining predicates are unknown.
                     f.action=7;f.counter=0;f.frame=0;f.destinationX=b.roadX;f.destinationY=b.roadY;
+                }
                 }
             }
         }else if(f.action==7){ //4CE443: travel toward a live, staffed station.

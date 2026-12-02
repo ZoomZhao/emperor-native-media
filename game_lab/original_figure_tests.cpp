@@ -5875,6 +5875,17 @@ void authored(){
         const auto selected=originalFigureFirstUpdate(waiting,crewRefs,&context,0xc0);
         need(selected.state&&selected.state->action==7&&selected.state->counter==0&&selected.state->destinationX==9&&selected.state->destinationY==8,
              "trader station hypothesis selects the staffed road-connected station after waiting");
+        {auto noRoad=context;noRoad.traderStationGoodsHypothesis.reset();noRoad.migrationRoadEndpoints=std::array<int16_t,4>{1,2,17,18};
+            auto& unreachable=noRoad.buildings->at(7);unreachable.type=58;unreachable.traderFaction=waiting.faction;unreachable.roadDistance=0;
+            const auto rejected=originalFigureFirstUpdate(waiting,crewRefs,&noRoad,0xc0);
+            need(rejected.state&&rejected.state->action==9&&rejected.state->counter==0&&rejected.state->destinationX==17&&
+                 rejected.state->destinationY==18&&rejected.state->frame==0&&noRoad.figures.at(3).action==6,
+                 "unconnected unique station makes waiting trader return without mutating its input");
+            noRoad.migrationRoadEndpoints.reset();need(!originalFigureFirstUpdate(waiting,crewRefs,&noRoad,0xc0).state,
+                 "unconnected station refuses without the saved return endpoint");
+            noRoad.migrationRoadEndpoints=std::array<int16_t,4>{1,2,17,18};(*noRoad.buildings)[8]=unreachable;
+            need(!originalFigureFirstUpdate(waiting,crewRefs,&noRoad,0xc0).state,
+                 "duplicate faction stations retain the station registry selection boundary");}
         context.buildings->erase(7);
         context.figures[3]=returning;
         context.passability.emplace();context.passability->fullMovementMasks=true;context.passability->cells.assign(51984,0x10);context.passability->spawn.cropBase=0;
