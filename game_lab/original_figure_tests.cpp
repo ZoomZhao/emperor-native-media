@@ -3758,6 +3758,12 @@ void combinedAuthored(){
                 need(originalFigureRemoveArrivedWorker(cart,struck)&&!cart.alive&&!dock.primaryFigure&&
                     granary.incomingFigures==2&&granary.incomingAmount==100,
                     "struck empty fish cart with no matching dock link retires without debiting granary reservations");}
+            {auto struck=returned;auto& dock=struck.buildings->at(8);dock.type=31;dock.primaryFigure=0;dock.secondaryFigures[1]=0;
+                auto& granary=struck.buildings->at(10);granary.type=53;granary.incomingFigures=2;granary.incomingAmount=200;
+                auto cart=empty;cart.action=4;cart.subtype=2;cart.amount=100;struck.figures[7]=cart;
+                need(originalFigureRemoveArrivedWorker(cart,struck)&&!cart.alive&&
+                    granary.incomingFigures==1&&granary.incomingAmount==100,
+                    "struck loaded fish cart releases its granary reservation exactly once");}
             auto academyReturned=returned;
             academyReturned.buildings->at(10).type=219;
             academyReturned.buildings->at(10).incomingFigures=2;
