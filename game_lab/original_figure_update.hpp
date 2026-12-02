@@ -5967,7 +5967,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(!context.buildings||f.owner<=0)return false;const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end()||owner->second.type<2||owner->second.type>17)return false;
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
-        else if(f.type==17)return false; // house embedded +6C is unbound.
+        // House 7ABA38+1E8=40E630 returns zero, so 4C8DFA tests +30.
         else if(owner->second.stallSupplier==int(f.slot))owner->second.stallSupplier=0;
     }else if(f.type==80||f.type==81||f.type==82){ // 4C8D4C generic specialist cleanup.
         // HYPOTHESIS(stone-mason-cleanup): owner primaryFigure +2E and the

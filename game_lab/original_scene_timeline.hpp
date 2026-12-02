@@ -3697,6 +3697,7 @@ inline bool originalCombinedCriminalFallback(const OriginalCombinedState& city,O
         c->figures->push_back(figure);c->figureStationary->operator[](slot)=figure.formationStationary;}
     c->allocatedFigures.clear();c->allocationEvents.clear();
     if(originalBuildingSpawnHouseOffender(owner,15,*c)!=OriginalBuildingUpdateBlocker::None)return false;
+    c->buildingLinks->at(owner).roamDirection=c->buildingInputs->at(owner).direction;
     for(const auto& figure:*c->figures)f.figures.at(figure.slot)=figure;
     old=f.figures.at(old.slot);f.buildings=c->buildingLinks;f.services=c->figureServices;
     f.cellHeads=*c->figureCellHeads;f.freeSlots=c->freeFigureSlots;f.highestLiveSlot=c->highestFigureSlot;
