@@ -64,6 +64,15 @@ struct AppCampaignCityView {
 struct AppIronworksInspection {
     int workers, capacity, ore, finishedIron, roadAccess;
 };
+// Right-click info dialog for a building that hires its own workers. The
+// ordinary menu's Working/Not Working button writes the common +0x6E flag;
+// 0x428EB0 returns the model's worker demand only while that byte is clear.
+struct AppBuildingWorkingInspection {
+    size_t slot=0;
+    uint16_t type=0;
+    int workers=0, required=0;
+    bool working=true;
+};
 
 struct AppCityTimelineStep {
     bool complete=false;
@@ -185,6 +194,8 @@ public:
     std::optional<int32_t> adjustCityWages(int direction);
     std::optional<std::array<int32_t,9>> cityLaborPriorities() const;
     std::optional<int32_t> adjustCityLaborPriority(unsigned category,int direction);
+    std::optional<AppBuildingWorkingInspection> inspectCityBuildingWorking(int x,int y) const;
+    std::optional<bool> setCityBuildingWorking(int x,int y,bool working);
     bool placeHouse(uint16_t x,uint16_t y);
     bool placePalace(uint16_t x,uint16_t y);
     bool placeEliteHouse(uint16_t x,uint16_t y);

@@ -114,6 +114,12 @@ public:
     std::optional<int32_t> adjustLaborPriority(unsigned category,int direction) {
         return prepared_ ? surface_.adjustCityLaborPriority(category,direction) : std::nullopt;
     }
+    std::optional<AppBuildingWorkingInspection> inspectBuildingWorking(int x,int y) const {
+        return prepared_ ? surface_.inspectCityBuildingWorking(x,y) : std::nullopt;
+    }
+    std::optional<bool> setBuildingWorking(int x,int y,bool working) {
+        return prepared_ ? surface_.setCityBuildingWorking(x,y,working) : std::nullopt;
+    }
     bool placeGrandMarket(uint16_t x,uint16_t y) { return prepared_ && surface_.placeGrandMarket(x,y); }
     std::optional<int32_t> adjustTaxRate(int direction) { return prepared_ ? surface_.adjustCityTaxRate(direction) : std::nullopt; }
     std::optional<int32_t> adjustWages(int direction) {

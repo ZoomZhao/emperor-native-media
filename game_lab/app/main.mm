@@ -2818,7 +2818,32 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(academy)info=_cityPlayback->inspectAcademy(tile->first,tile->second);
     const bool taxOffice=!info;
     if(taxOffice)info=_cityPlayback->inspectTaxOffice(tile->first,tile->second);
-    if(!info)return;
+    if(!info){
+        // Original manual p.54: a building's right-click dialog carries the
+        // Working/Not Working toggle. It is distinct from the industry-wide
+        // switch and costs nothing.
+        const auto working=_cityPlayback->inspectBuildingWorking(tile->first,tile->second);
+        if(!working)return;
+        const char* name=nullptr;
+        for(const auto& item:cityConstructionItems)if(item.type==NSInteger(working->type)){name=item.name;break;}
+        NSString* title=name?[NSString stringWithUTF8String:name]:[NSString stringWithFormat:@"建筑 %u",unsigned(working->type)];
+        const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
+        [self stopCityPlaybackTimer];
+        NSAlert* panel=[[NSAlert alloc] init];
+        panel.messageText=title;
+        panel.informativeText=[NSString stringWithFormat:@"工人 %d / %d　%@",working->workers,working->required,
+            working->working?@"工作中":@"已停工"];
+        [panel addButtonWithTitle:working->working?@"停止工作":@"恢复工作"];
+        [panel addButtonWithTitle:@"取消"];
+        if([panel runModal]==NSAlertFirstButtonReturn){
+            const bool requested=!working->working;
+            const auto result=_cityPlayback->setBuildingWorking(tile->first,tile->second,requested);
+            _cityPlaybackMessage=result?(requested?"建筑已恢复工作。":"建筑已停止工作，下一轮用工将释放其工人。"):"当前无法改变该建筑的工作状态。";
+            [self updateCityPlaybackStatusText];
+        }
+        if(playing)[self startCityPlaybackTimer];
+        return;
+    }
     const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
     [self stopCityPlaybackTimer];
     NSAlert* panel=[[NSAlert alloc] init];

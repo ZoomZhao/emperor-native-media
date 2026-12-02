@@ -1034,6 +1034,66 @@ std::optional<int32_t> AppMapSurface::adjustCityLaborPriority(unsigned category,
         ++candidate->worldRevision;playback_.swap(candidate);*savedBuildings_=std::move(scene);return result;
     }catch(...){return std::nullopt;}
 }
+// Manual p.54: right-click a building and use its Working/Not Working button.
+// DATA1024 428EB0 reads common +0x6E and returns the model's worker demand
+// (0x44CC50 field 5) as 0 while set; 4B02A0 clears the same byte when a whole
+// industry is resumed. Only buildings that hire independently expose it.
+std::optional<AppBuildingWorkingInspection> AppMapSurface::inspectCityBuildingWorking(int x,int y) const {
+    if(!playback_)return std::nullopt;const auto& p=*playback_;const auto& city=p.chained?p.chainCombined:p.combined;
+    if(!city.buildingContext||!city.figures.buildings)return std::nullopt;
+    const auto& c=*city.buildingContext;
+    if(!c.cropBase||!c.activeSide||!c.employmentModel||x<0||y<0||
+       x>=int(*c.activeSide)||y>=int(*c.activeSide))return std::nullopt;
+    const size_t cell=*c.cropBase+size_t(x)+228*size_t(y);
+    if(cell>=city.figures.buildingOwners.size())return std::nullopt;
+    const auto slot=city.figures.buildingOwners[cell];
+    const auto found=city.buildings.find(slot);
+    if(!slot||found==city.buildings.end())return std::nullopt;
+    const auto& b=found->second.state;const auto type=b.building.type;
+    if((b.inputs.alive!=1&&b.inputs.alive!=3)||b.inputs.parent)return std::nullopt;
+    // Palace/canal parts and markers keep a category demand row but both
+    // staffing entries are 66C960, so they have no independent workers.
+    if(type==82||type==83||type==94)return std::nullopt;
+    const auto model=c.employmentModel->find(type);
+    if(model==c.employmentModel->end()||model->second<=0)return std::nullopt;
+    if(!city.figures.buildings->count(slot))return std::nullopt;
+    return AppBuildingWorkingInspection{slot,type,b.inputs.workers,model->second,b.inputs.laborDisabled==0};
+}
+std::optional<bool> AppMapSurface::setCityBuildingWorking(int x,int y,bool working){
+    try {
+        if(!playback_||playback_->recordReplay||playback_->worldRevision==UINT64_MAX||
+           !playback_->resourcesCurrent()||pendingCampaignChoice()!=AppCampaignChoice::None)return std::nullopt;
+        const auto inspection=inspectCityBuildingWorking(x,y);
+        if(!inspection)return std::nullopt;
+        const size_t slot=inspection->slot;
+        auto candidate=Playback::clone(*playback_);
+        if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
+            candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
+        auto& city=candidate->chainCombined;
+        if(!city.buildingContext||!city.figures.buildings||!city.figures.goods)return std::nullopt;
+        auto& c=*city.buildingContext;
+        if(!c.buildingInputs||!c.buildings||!c.buildingLinks)return std::nullopt;
+        for(const auto& [id,b]:city.buildings){if(!c.buildingInputs->count(id)||!c.buildings->count(id))return std::nullopt;
+            c.buildingInputs->at(id)=b.state.inputs;c.buildings->at(id)=b.state.building;}
+        c.buildingLinks=city.figures.buildings;
+        if(!c.buildingInputs->count(slot)||!c.buildings->count(slot)||
+           !city.figures.buildings->count(slot)||!c.buildingLinks->count(slot))return std::nullopt;
+        const uint8_t disabled=working?0:1;
+        c.buildingInputs->at(slot).laborDisabled=disabled;
+        auto& b=city.buildings.at(slot).state;b.inputs.laborDisabled=disabled;
+        if(b.production)b.production->laborDisabled=disabled;
+        if(c.productionInputs&&c.productionInputs->count(slot))c.productionInputs->at(slot).laborDisabled=disabled;
+        city.figures.buildings->at(slot).laborDisabled=disabled;
+        c.buildingLinks->at(slot).laborDisabled=disabled;
+        // The next regular employment pass (4AE220) drops this building's
+        // demand and releases its workers. The toggle itself must not touch
+        // figures or carts already dispatched.
+        candidate->chainInitial=city.figures;
+        if(publicationProbe_)publicationProbe_("before_publish");
+        ++candidate->worldRevision;playback_.swap(candidate);
+        return working;
+    }catch(...){return std::nullopt;}
+}
 std::optional<int32_t> AppMapSurface::adjustCityWages(int direction){
     if((direction!=1&&direction!=-1)||!playback_||playback_->recordReplay||
        playback_->worldRevision==UINT64_MAX||pendingCampaignChoice()!=AppCampaignChoice::None)return std::nullopt;
