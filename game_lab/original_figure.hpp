@@ -232,6 +232,9 @@ struct OriginalFigureSavedServices {
     std::optional<int32_t> criminalCount;
     std::optional<uint32_t> allocationSerial; //10AEEE8,531580,T+fireCount+8.
     std::optional<std::array<TraderLedger,100>> traderLedgers; //C05920,5315B7;5DBC20/5DBBE0.
+    // 5F0900 increments the monthly and annual totals. Population7 omits
+    // both process fields (+2B70/+2B74) between 594A2E and 594A3E.
+    std::array<uint32_t,2> muggings{}; // 13124D0/13124D4
     std::vector<uint32_t> serviceGrid;
     std::optional<OriginalFigurePopulation> population;
 };

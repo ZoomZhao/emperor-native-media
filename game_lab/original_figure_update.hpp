@@ -1082,7 +1082,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     // category and neighbour checks below also apply to it.
     if(!next.hidden&&next.action!=4&&next.action!=5&&(model==context.models.end()||model->second[0]!=0)){
         for(size_t slot=context.cellHeads[size_t(cell)];slot;slot=context.figures.at(slot).next)
-            if(slot!=f.slot){const auto& other=context.figures.at(slot);
+            if(slot!=f.slot){auto& other=context.figures.at(slot);
                 if(other.type==1||other.type==2||other.type==3||other.type==9)continue; //4E58AC->4E58C6 skips effect neighbours
                 //4E5340: both Pheasants have virtual+80=false; the other's
                 // model attack columns5/2 zero return before relation lookup.
@@ -1106,6 +1106,34 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                    model->second[0]==1&&otherModel->second[0]==0)continue;
                 const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 12:case 13:case 14:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
                     case 27:case 28:case 29:case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 44:case 45:case 47:case 80:case 81:case 82:return true;default:return false;}};
+                // 4E5958 calls 5F0900 for either ordering. The ordinary
+                // civilian relations 4->0/1, 1->4 and 4->4 in 84E578
+                // are zero even when the robbery roll fails.
+                if(next.type==15||other.type==15){
+                    if(other.hidden||other.type==49)continue; // 4E58A1 / 4E5A28
+                    if(model==context.models.end()||otherModel==context.models.end()||
+                       context.figures.at(context.cellHeads[size_t(cell)]).action==4)
+                        return OriginalFigureUpdateStatus::CellCombat;
+                    auto& mugger=next.type==15?next:other;
+                    auto& victim=next.type==15?other:next;
+                    const auto muggerCategory=next.type==15?model->second[0]:otherModel->second[0];
+                    const auto civilianCategory=next.type==15?otherModel->second[0]:model->second[0];
+                    if(muggerCategory!=4)return OriginalFigureUpdateStatus::CellCombat;
+                    if(victim.type==15&&civilianCategory==4)continue; // 5F09F0 excludes offenders
+                    if(!ordinary(victim.type)||civilianCategory<0||civilianCategory>1||
+                       victim.alive!=1||victim.action==4)return OriginalFigureUpdateStatus::CellCombat;
+                    if(victim.type==14||victim.type==29)continue; // 5F09C0 / 5F09F0
+                    if(!context.services)return OriginalFigureUpdateStatus::CellCombat;
+                    if(originalFigureRandomNext(*context.services)&3)continue;
+                    ++context.services->muggings[0];
+                    ++context.services->muggings[1];
+                    victim.action=4;
+                    mugger.action=8;
+                    mugger.counter=20;
+                    mugger.target=int16_t(victim.slot); // 4EBA80
+                    victim.flags120|=2;
+                    break;
+                }
                 // The same zero relation applies to every ordinary type in
                 // these categories, including canal laborer 10 and stone mason 82. Neither
                 // side has a special-pair callback at 4E5958.

@@ -3857,6 +3857,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         if(c.monthlyRolloverHypotheses!=true||!c.scenarioMonths||!c.scenarioMonthCounter||!c.shortageNoticeCountdown)return OriginalBuildingUpdateBlocker::MonthlyCity;
         const unsigned nextMonth=*c.month==11?0:*c.month+1;
         *c.monthPart=15;const auto reset=originalBuildingResetHarvestedCrops(c,*c.month);if(reset!=OriginalBuildingUpdateBlocker::None)return reset;
+        if(c.figureServices)c.figureServices->muggings[0]=0; // 4AC72E
         tail.previousMonthArrivals=c.labor->yearArrivals;c.labor->yearArrivals=0; //4AC70C..4AC721
         *c.monthPart=0;
         // HYPOTHESIS(rollover-manager-empty): 4BFF20/4BFE10's process registry has no monthly action.
@@ -3886,6 +3887,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         result=originalBuildingMonthlyEventCounters(c,messages);if(result!=OriginalBuildingUpdateBlocker::None)return result;
         result=originalBuildingMonthlyGiftRearm(c,messages);if(result!=OriginalBuildingUpdateBlocker::None)return result;
         if(nextMonth==1){
+            if(c.figureServices)c.figureServices->muggings[1]=0; // 4AC853 -> 4AEA50
             result=originalBuildingAnnualPrelude(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
             result=originalBuildingAnnualFinance(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
             result=originalBuildingAnnualQuotaAndWind(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;

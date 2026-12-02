@@ -4992,6 +4992,39 @@ void authored(){
             need(step.state && step.state->cell == 10001 && step.state->progress == 10,
                  "beggar shares a civilian cell and mugger crosses an empty street");
         }
+        for (bool muggerMoving : {false, true}) {
+            for (uint32_t seed : {0u, 1u}) {
+                auto street = context;
+                street.services.emplace();
+                street.services->randomFirst = seed;
+                auto entrant = walker;
+                entrant.type = muggerMoving ? 15 : 11;
+                entrant.alive = 1;
+                entrant.action = 1;
+                street.figures.at(2) = entrant;
+                auto& occupant = street.figures.at(3);
+                occupant.type = muggerMoving ? 11 : 15;
+                occupant.alive = 1;
+                occupant.action = 1;
+                street.models[11][0] = 1;
+                street.models[15][0] = 4;
+                const auto step = originalFigureCrossCell(entrant, street);
+                const auto& mugger = street.figures.at(muggerMoving ? 2 : 3);
+                const auto& victim = street.figures.at(muggerMoving ? 3 : 2);
+                need(step == OriginalFigureUpdateStatus::Computed && entrant.cell == 10001,
+                     "a civilian and mugger resolve a crossing in either order");
+                if (seed == 0) {
+                    need(mugger.action == 8 && mugger.counter == 20 && mugger.target == int(victim.slot) &&
+                         victim.action == 4 && (victim.flags120 & 2) &&
+                         street.services->muggings == std::array<uint32_t,2>{1,1},
+                         "a successful mugging links the victim and records both city counts");
+                } else {
+                    need(mugger.action == 1 && victim.action == 1 && !street.services->muggings[0] &&
+                         street.services->randomFirst != seed,
+                         "a failed mugging advances the random stream and leaves both walkers on patrol");
+                }
+            }
+        }
         // A model0 walker has the original combat early exit.
         const auto crossed=originalFigureFollowRoute(walker,6,0xc0,&context);
         need(crossed.state&&crossed.state->x==6&&crossed.state->y==6&&crossed.state->cell==10001&&crossed.state->progress==10&&

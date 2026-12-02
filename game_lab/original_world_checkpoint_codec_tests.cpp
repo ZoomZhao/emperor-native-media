@@ -58,6 +58,11 @@ void representedCases(){
   need(uint8_t(x.bytes[0])==6&&loaded.importExpense==60,"pending import expense survives the extension");}
  // The Fishing Quay's raft load rides building-link record 62. A v1 section
  // has no such field, so a non-empty load must refuse rather than vanish.
+ {using namespace original_world_codec_detail;OriginalFigureSavedServices city;city.muggings={1,4};
+  Writer v1;bool refused=false;try{v1.value(city);}catch(const Failure&){refused=true;}
+  need(refused,"the earlier checkpoint format refuses live mugging counts");
+  Writer v2;v2.v2=true;v2.value(city);Reader reader(v2.bytes);reader.v2=true;
+  OriginalFigureSavedServices loaded;reader.value(loaded);need(loaded.muggings==city.muggings,"city mugging counts survive reload");}
  {using namespace original_world_codec_detail;OriginalFigureBuildingLink link;link.raftLoad=100;
   Writer v1;v1.v2=false;bool refused=false;try{v1.value(link);}catch(const Failure&){refused=true;}
   need(refused,"v1 checkpoint refuses a non-empty raft load instead of dropping it");
