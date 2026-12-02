@@ -6225,7 +6225,11 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
             if(*owner->second.quarryCartCount)--*owner->second.quarryCartCount;
         }else {
-            if(owner==context.buildings->end()||(f.amount&&(f.type!=19||f.action!=4)))return false;
+            // 4C8E74 tests only the figure amount, not its type: a struck
+            // warehouse cart reaches the delivery virtual exactly like the
+            // shed cart does.
+            const bool loadedCargoDeath=(f.type==19||f.type==22)&&f.action==4;
+            if(owner==context.buildings->end()||(f.amount&&!loadedCargoDeath))return false;
             const auto type=owner->second.type;
             const bool farm=type==0xc0||type==0xc1||type==0xef;
             // 4CC493 removes an empty returning cart. 4C8D4C clears its
@@ -6257,9 +6261,10 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
                     if(destination->second.incomingFigures>0)--destination->second.incomingFigures;
                     if(destination->second.incomingAmount<f.amount)destination->second.incomingAmount=0;
                     else destination->second.incomingAmount=originalFigureWord(int(destination->second.incomingAmount)-int(f.amount));
-                }else if(deadTimber&&destination->second.type==125){
+                }else if((deadTimber||f.type==22)&&destination->second.type==125){
                     // Tax Office 7B43AC: +DC is false. +D8 (5080E0) returns
-                    // true when common+6F is zero; 4C8EC5 then releases +AC.
+                    // true when common+6F is zero; 4C8EC5 then releases +AC
+                    // (incomingFigures) for the shed and warehouse carts.
                     auto& office=destination->second;
                     if(!office.traderPriceBonus&&office.incomingFigures>0)--office.incomingFigures;
                 }else if(destination->second.type!=0x36)return false;

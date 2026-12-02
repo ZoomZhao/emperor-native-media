@@ -3759,6 +3759,18 @@ void combinedAuthored(){
                 need(originalFigureRemoveArrivedWorker(cart,lost)&&!cart.alive&&!shed.primaryFigure&&
                      office.incomingFigures==bonus&&office.incomingAmount==0&&office.industryInput==300,
                      "lost timber cart releases only the tax office's eligible inbound reservation");}
+            for(uint8_t bonus:{0,1}){
+                auto lost=returned;auto& warehouse=lost.buildings->at(8);warehouse.type=54;
+                // 4C8DD6 clears only embedded+6C (secondary1); the dispatched
+                // +6A (secondary0) stays for phase31's stale-link check.
+                warehouse.secondaryFigures[0]=7;warehouse.secondaryFigures[1]=0;
+                auto& office=lost.buildings->at(10);office.type=125;office.traderPriceBonus=bonus;
+                office.industryInput=300;office.incomingFigures=1;office.incomingAmount=0;
+                auto cart=empty;cart.type=22;cart.subtype=10;cart.amount=100;cart.action=4;cart.delivery=10;lost.figures[7]=cart;
+                need(originalFigureRemoveArrivedWorker(cart,lost)&&!cart.alive&&
+                     warehouse.secondaryFigures[0]==7&&warehouse.secondaryFigures[1]==0&&
+                     office.incomingFigures==bonus&&office.incomingAmount==0&&office.industryInput==300,
+                     "struck loaded warehouse cart releases the tax office reservation only when +6F is zero");}
             {auto fishReturned=returned;auto& quay=fishReturned.buildings->at(8);auto& mill=fishReturned.buildings->at(10);
                 quay.type=31;quay.primaryFigure=0;quay.secondaryFigures[1]=7;mill.type=53;mill.incomingFigures=2;mill.incomingAmount=300;
                 auto fish=empty;fish.subtype=2;fishReturned.figures[7]=fish;
