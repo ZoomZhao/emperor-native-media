@@ -2831,15 +2831,26 @@ inline OriginalBuildingUpdateBlocker originalBuildingDestroy(OriginalBuildingUpd
     if(!d.freeBuildingSlots||!d.buildingSerial||!d.effectPlacementCulled||!c.buildings||!c.buildingInputs||!c.terrain||!c.terrainOwners||!c.terrainRandom||!c.resourceGrowth||!c.irrigation||!c.cropBase)return OriginalBuildingUpdateBlocker::MissingContext;
     if(!c.buildings->count(slot)||!c.buildingInputs->count(slot)||c.terrain->size()!=51984||c.terrainOwners->size()!=51984||c.terrainRandom->size()!=51984||!d.ruinImageBase)return OriginalBuildingUpdateBlocker::InvalidState;
     const auto b=c.buildings->at(slot);auto& i=c.buildingInputs->at(slot);if(!b.imageInputs||!b.size||b.size>6)return OriginalBuildingUpdateBlocker::InvalidState;
+    unsigned width=b.size,height=b.size;
+    if(b.type==209){ // 507AB0 -> 42CE60/42BA40: 852660 has 32 ordered cells.
+        width=originalFootprintWidth(b);height=originalFootprintHeight(b);
+        if(!((width==4&&height==8)||(width==8&&height==4)))return OriginalBuildingUpdateBlocker::InvalidState;
+    }
     i.alive=4;if(originalBuildingIsHouse(b.type)&&i.residents){if(!c.populationTotal||!c.populationPeak)return OriginalBuildingUpdateBlocker::MissingContext;
         *c.populationTotal=std::max(0,originalBuildingSub32(*c.populationTotal,i.residents));*c.populationPeak=std::max(*c.populationPeak,*c.populationTotal);i.residents=0;i.houseInUse=0;}
     auto& surface=c.resourceGrowth->surface;
     if(surface.image.size()!=51984||surface.subTile.size()!=51984||surface.draw.size()!=51984||surface.feature.size()!=51984||c.irrigation->image.size()!=51984||c.irrigation->owners.size()!=51984)return OriginalBuildingUpdateBlocker::MissingContext;
-    for(unsigned y=0;y<b.size;++y)for(unsigned x=0;x<b.size;++x){const uint64_t cell=uint64_t(b.imageInputs->gridIndex)+228*y+x;if(cell>=51984)return OriginalBuildingUpdateBlocker::InvalidState;
+    for(unsigned n=0;n<width*height;++n){const unsigned x=b.type==209&&width==8?n/4:n%width;
+        const unsigned y=b.type==209&&width==8?n%4:n/width;
+        const uint64_t cell=uint64_t(b.imageInputs->gridIndex)+228*y+x;if(cell>=51984)return OriginalBuildingUpdateBlocker::InvalidState;
         auto& flags=c.terrain->at(size_t(cell));if(flags&4)continue;
         //4B7870 has special water/river/tree restoration branches. Keep
         //this allocation service within its independently traced dry domain.
         if(flags&(0x100u|0x4000000u|0x10000u))return OriginalBuildingUpdateBlocker::RiskAndFire;
+        if(b.type==209&&debris){ // 42BAB1..D0 emits a size-four burst before each ruin allocation.
+            const auto effect=originalBuildingDebris(c,int16_t(b.x+x),int16_t(b.y+y),4);
+            if(effect!=OriginalBuildingUpdateBlocker::None)return effect;
+        }
         const auto allocation=originalBuildingNextSlot(c);
         if(!allocation)return OriginalBuildingUpdateBlocker::RiskAndFire;
         const auto [next,reuse]=*allocation;
@@ -2875,7 +2886,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingDestroy(OriginalBuildingUpd
                 d.figureEffects.push_back({*allocated,int32_t(c.terrainRandom->at(size_t(cell))%5),161});}}
         if(c.highestBuildingSlot)*c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(next));}
     d.destroyedBuildings.push_back(slot);++d.destructions;c.buildingRedraws.insert(slot);
-    if(debris){const auto result=originalBuildingDebris(c,int16_t(b.x),int16_t(b.y),b.size);if(result!=OriginalBuildingUpdateBlocker::None)return result;}
+    if(debris&&b.type!=209){const auto result=originalBuildingDebris(c,int16_t(b.x),int16_t(b.y),b.size);if(result!=OriginalBuildingUpdateBlocker::None)return result;}
     return OriginalBuildingUpdateBlocker::None;
 }
 //4AF9B0 resets counters before ascending unparented live-building scan.

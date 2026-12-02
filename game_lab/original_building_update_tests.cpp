@@ -2417,6 +2417,20 @@ void authored(){
     need(ruins.context->buildingInputs->at(8).employmentCategory==0&&ruins.context->buildingInputs->at(8).supplierStatus==0,
         "new ruin retains zero-initialized category and serialized supplier status until later passes");
     need(ruins.context->terrainOwners->at(1144)==8&&ruins.context->terrain->at(1144)==0x1008&&ruins.context->resourceGrowth->surface.image[1144]==101&&ruins.context->createdFigureRecords.empty(),"ruin terrain612 image and owner use threshold argument0 without flames while viewport culling skips debris");
+    for(const bool rotated:{false,true}){
+        auto admin=std::make_unique<OriginalBuildingUpdateContext>(collapse);
+        auto building=destroyed.building;building.type=209;building.width=rotated?8:4;building.height=rotated?4:8;building.size=2;
+        admin->buildings->at(7)=building;admin->buildingInputs->at(7)=destroyed.inputs;
+        admin->disasters->freeBuildingSlots->clear();for(size_t n=100;n<132;++n)admin->disasters->freeBuildingSlots->push_back(n);
+        for(unsigned y=0;y<building.height;++y)for(unsigned x=0;x<building.width;++x)admin->terrainOwners->at(1144+228*y+x)=7;
+        need(originalBuildingDestroy(*admin,7,false,false)==OriginalBuildingUpdateBlocker::None&&
+             admin->disasters->createdBuildings.size()==32&&admin->buildingInputs->at(7).alive==4,
+             "administrative destruction creates all 32 ordered ruin records");
+        bool cleared=true;for(unsigned y=0;y<building.height;++y)for(unsigned x=0;x<building.width;++x){
+            const size_t n=rotated?x*4+y:y*4+x;const auto cell=1144+228*y+x;
+            cleared&=admin->terrainOwners->at(cell)==100+n&&(admin->terrain->at(cell)&0x1008)==0x1008;}
+        need(cleared,"administrative descriptor order clears both four-by-four components in either orientation");
+    }
     {auto reuse=std::make_unique<OriginalBuildingUpdateContext>(collapse);auto old=destroyed.building;old.slot=4;
         reuse->buildings->emplace(4,old);auto dead=destroyed.inputs;dead.alive=0;reuse->buildingInputs->emplace(4,dead);
         reuse->houses.emplace();reuse->houses->emplace(4,OriginalBuildingHouseCapacityInputs{});
