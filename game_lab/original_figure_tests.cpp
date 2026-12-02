@@ -5169,6 +5169,20 @@ void authored(){
         const auto immigrated=originalFigureFirstUpdate(worker,refs,&context,0xc0);
         need(immigrated.state&&immigrated.state->frame==0&&immigrated.state->progress==4&&immigrated.state->movementMode==3&&
             immigrated.state->secondaryImage==0,"worker validates house live3, reciprocal home link and accepting byte before movement and frame wrap");
+        {auto dead=worker;dead.action=4;dead.counter=-3;dead.hidden=1;dead.secondaryImage=99;
+            const auto first=originalFigureFirstUpdate(dead,refs,&context,0xc0);
+            need(first.state&&first.state->counter==1&&first.state->frame==0&&first.state->hidden==1&&
+                 first.state->secondaryImage==0&&first.state->image==(38u<<14)+1,
+                 "dying migrant clamps a negative timer, advances it and selects the death image");
+            dead.counter=127;dead.subtype=0;
+            const auto expired=originalFigureFirstUpdate(dead,refs,&context,0xc0);
+            need(expired.state&&expired.state->alive==2&&expired.state->counter==127&&
+                 expired.state->image==(38u<<14)+11,
+                 "dying migrant expires at 128 and uses the subtype-specific clamped death image");
+            auto invalid=context;invalid.buildings->at(8).worker=77;
+            const auto rejected=originalFigureFirstUpdate(dead,refs,&invalid,0xc0);
+            need(rejected.state&&rejected.state->alive==2&&rejected.state->counter==127&&rejected.state->frame==11,
+                 "invalid house removes the dying migrant before its death timer and animation");}
         {auto blocked=context;auto traveler=worker;
             blocked.modelSpeeds[11]=1;traveler.routePhase=0;traveler.direction=9;
             blocked.services.emplace().routeOwners[3]=int(traveler.slot);

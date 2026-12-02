@@ -3312,6 +3312,17 @@ inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure&
     if(rejectedCommon||!home->second.accepting){
         OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.movementMode=3;f.secondaryImage=0;f.alive=2;
         originalFigurePublishWrites(out,f,*context,local);return out;}
+    if(saved.action==4){ // 4CA093 -> shared 4E6470, then 4CA2D4 death image.
+        OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+        f.movementMode=3;f.secondaryImage=0;f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
+        if(f.counter<0)f.counter=0;
+        f.counter=originalFigureWord(int(f.counter)+1);
+        if(f.counter>=128){f.counter=127;f.alive=2;}
+        const auto group=originalFigureImageGroup(f.subtype?0x4c14:0x4c16,archives);
+        if(!group||!group->second->animationSpriteCount){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        f.image=group->first+unsigned(std::min<int>(f.counter,group->second->animationSpriteCount-1));
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }
     if(saved.action!=6&&saved.action!=7&&saved.action!=8)return out;
     const auto speed=context->modelSpeeds.find(11);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.image=f.secondaryImage=0;f.movementMode=3;f.hidden=0;f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
