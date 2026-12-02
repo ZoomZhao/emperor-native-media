@@ -3949,6 +3949,22 @@ void combinedAuthored(){
                 "a later ordered refusal rolls back quarry export and follower cleanup together");
             auto unknownDelivery=ordered;auto bad=stone;bad.alive=2;bad.delivery=9;unknownDelivery.figures[7]=bad;
             need(!originalFigureRemoveArrivedWorker(bad,unknownDelivery),"loaded cart with an unbound destination stays guarded");}
+        {auto ordered=quarryCarts;ordered.figures.clear();ordered.cellHeads.assign(51984,0);
+            ordered.terrain.assign(51984,0xc0);ordered.movementMasks.assign(51984,0x8c);ordered.freeSlots.clear();
+            for(size_t slot=0;slot<2000;++slot){OriginalFigure empty;empty.slot=slot;ordered.figures.emplace(slot,empty);}
+            auto cart=producer;cart.slot=7;cart.type=19;cart.action=6;cart.alive=1;cart.owner=8;
+            cart.subtype=7;cart.amount=100;cart.delivery=0;cart.counter=19;cart.age=19584;
+            cart.leaderLink=0;cart.home=0;cart.route=0;cart.cell=10000;cart.x=cart.y=0;cart.next=0;
+            ordered.figures[7]=cart;ordered.cellHeads[10000]=7;ordered.highestLiveSlot=7;
+            auto& farm=ordered.buildings->at(8);farm.type=193;farm.alive=1;farm.primaryFigure=77;farm.secondaryFigures[1]=7;
+            const auto expired=originalFigureOrderedNextPass(ordered,producerRefs);
+            need(expired.complete&&expired.context&&!expired.context->figures.at(7).alive&&
+                expired.context->buildings->at(8).primaryFigure==77&&!expired.context->buildings->at(8).secondaryFigures[1]&&
+                expired.context->cellHeads[10000]==0&&expired.context->freeSlots==std::vector<size_t>{7},
+                "expired loaded farm search executes its virtual and releases the owner and pool links");
+            ordered.figures[7].counter=30;
+            const auto threshold=originalFigureOrderedNextPass(ordered,producerRefs);
+            need(!threshold.complete&&!threshold.context,"expired search at the supplier threshold remains guarded");}
         auto recycled=quarryCarts;recycled.figures[3]=OriginalFigure{};recycled.figures[3].slot=3;
         recycled.freeSlots.push_back(3);recycled.cellHeads[10000]=7;recycled.buildings->at(8).alive=4;
         recycled.buildings->at(8).quarryCartCount=1;recycled.buildings->at(8).primaryFigure=7;

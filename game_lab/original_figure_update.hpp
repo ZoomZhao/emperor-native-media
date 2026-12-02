@@ -6158,6 +6158,7 @@ inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     // slot marked it for removal. The pool tests alive after the call.
     if(f.alive==2&&f.type==13&&f.action==7)return true;
     return f.alive==1 || (f.alive==2 &&
+        (f.type==19&&f.action==6&&f.age>19584&&f.delivery==0&&f.counter<30)) || (f.alive==2 &&
         (f.type==76 || f.type==47 || (f.type==10&&f.subtype==100&&f.action==11) || (f.action==4 && ((f.type>=10&&f.type<=13) || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==26 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
@@ -6373,7 +6374,12 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             // warehouse cart reaches the delivery virtual exactly like the
             // shed cart does.
             const bool loadedCargoDeath=(f.type==19||f.type==22)&&f.action==4;
-            if(owner==context.buildings->end()||(f.amount&&!loadedCargoDeath))return false;
+            // 4E28B6 marks an over-age cart before its action-6 virtual.
+            // 4C8E4F then calls slot 0's false +DC/+D8 virtuals: a farm
+            // cart still searching has no destination reservation to release.
+            const bool expiredFarmSearch=f.type==19&&f.action==6&&f.age>19584&&f.delivery==0&&f.counter<=30&&
+                owner!=context.buildings->end()&&(owner->second.type==0xc0||owner->second.type==0xc1||owner->second.type==0xef);
+            if(owner==context.buildings->end()||(f.amount&&!loadedCargoDeath&&!expiredFarmSearch))return false;
             const auto type=owner->second.type;
             const bool farm=type==0xc0||type==0xc1||type==0xef;
             // 4CC493 removes an empty returning cart. 4C8D4C clears its
@@ -6401,7 +6407,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             // both false, so only the mill block writes: +AC-=1 when
             // positive and +AE=max(0,+AE-amount). Warehouse0x7BE1BC has the
             // same false virtuals and no other block, so it writes neither.
-            if(f.amount){
+            if(f.amount&&!expiredFarmSearch){
                 if(destination==context.buildings->end())return false;
                 if(destination->second.type==0x35){
                     if(destination->second.incomingFigures>0)--destination->second.incomingFigures;
@@ -6567,11 +6573,14 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
             else {
                 ++f.age;
                 // 4E28B6: past0x4C80 a19/21/22 slot is marked alive2 but
-                // still runs its virtual before4EA080. The shared cart
-                // action4 death branches may dispatch here; other ages keep the
-                // existing transactional refusal.
+                // still runs its virtual before4EA080. Allow the shared
+                // action4 death branches and the bounded farm search below;
+                // other aged-out actions retain the transactional refusal.
                 const bool agedOut=f.age>19584&&(f.type==19||f.type==21||f.type==22);
-                if(agedOut&&f.action!=4)result.status=OriginalFigureUpdateStatus::PoolRemoval;
+                const bool farmSearchExpiry=agedOut&&f.type==19&&f.action==6&&f.delivery==0&&f.counter<30&&context->buildings&&
+                    context->buildings->count(size_t(f.owner))&&
+                    (context->buildings->at(size_t(f.owner)).type==0xc0||context->buildings->at(size_t(f.owner)).type==0xc1||context->buildings->at(size_t(f.owner)).type==0xef);
+                if(agedOut&&f.action!=4&&!farmSearchExpiry)result.status=OriginalFigureUpdateStatus::PoolRemoval;
                 else if(f.leaderLink&& !context->figures.count(size_t(f.leaderLink)))result.status=OriginalFigureUpdateStatus::DispatchGate;
                 else {
                     if(agedOut)f.alive=2;
