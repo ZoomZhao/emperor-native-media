@@ -3104,8 +3104,8 @@ inline std::optional<int16_t> originalBuildingHarvestYield(const OriginalBuildin
     if(*c.elapsedYears> -300)yield=int32_t(static_cast<long double>(yield)*1.15f);
     const uint16_t wire=uint16_t(yield);return int16_t(wire>32767?int(wire)-65536:int(wire));
 }
-//593090 ->40E640/40E6A0. The forecasts use production, not available
-//Mill stock. Positive food-import policies retain refusal pending441590.
+// 593090 combines producer and crop estimates with monthly food imports
+// from staffed trading stations (40E4A0).
 inline OriginalBuildingUpdateBlocker originalBuildingFoodForecastStep(OriginalBuildingUpdateContext& c){
     if(!c.cycleTail||!c.buildingTotals||!c.buildings||!c.buildingInputs||!c.goodsRecords||!c.goods||!c.populationTotal)return OriginalBuildingUpdateBlocker::MonthlyCity;
     int32_t imports=0;
