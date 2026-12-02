@@ -5840,7 +5840,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
             if(*owner->second.quarryCartCount)--*owner->second.quarryCartCount;
         }else {
-            if(owner==context.buildings->end())return false;
+            if(owner==context.buildings->end()||(f.amount&&(f.type!=19||f.action!=4)))return false;
             const auto type=owner->second.type;
             const bool farm=type==0xc0||type==0xc1||type==0xef;
             // 4CC493 removes an empty returning cart. 4C8D4C clears its
