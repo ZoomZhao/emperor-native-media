@@ -4979,6 +4979,19 @@ void authored(){
             const auto crossedTax=originalFigureFollowRoute(tax,6,0xc0,&taxContext);
             need(crossedTax.state&&crossedTax.state->cell==10001&&crossedTax.state->progress==10,
                 "tax official crosses an ordinary road cell through the common movement height path");}
+        for (unsigned type : {14u, 15u}) {
+            auto street = context;
+            auto patroller = walker;
+            patroller.type = uint8_t(type);
+            patroller.action = 1;
+            street.figures.at(2) = patroller;
+            street.models[type][0] = type == 14 ? 1 : 4;
+            street.models[13][0] = 1;
+            if (type == 15) street.cellHeads.at(10001) = 0;
+            const auto step = originalFigureFollowRoute(patroller, 6, 0xc0, &street);
+            need(step.state && step.state->cell == 10001 && step.state->progress == 10,
+                 "beggar shares a civilian cell and mugger crosses an empty street");
+        }
         // A model0 walker has the original combat early exit.
         const auto crossed=originalFigureFollowRoute(walker,6,0xc0,&context);
         need(crossed.state&&crossed.state->x==6&&crossed.state->y==6&&crossed.state->cell==10001&&crossed.state->progress==10&&

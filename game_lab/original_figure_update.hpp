@@ -1067,7 +1067,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     constexpr int dx[]={0,1,1,1,0,-1,-1,-1},dy[]={-1,-1,0,1,1,1,0,-1};
     const int64_t cell=int64_t(f.cell)+dx[f.direction]+228*dy[f.direction];
     if(cell<0||cell>=51984)return OriginalFigureUpdateStatus::CellContext;
-    if((f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
+    if((f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=14&&f.type!=15&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
          f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82))
         return OriginalFigureUpdateStatus::MovementHeight;
     auto next=f;next.priorX=f.x;next.priorY=f.y;
@@ -1104,7 +1104,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 // Market peddler and projectile; neither has a 4E5958 pair callback.
                 if(next.type==23&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
                    model->second[0]==1&&otherModel->second[0]==0)continue;
-                const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 12:case 13:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
+                const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 12:case 13:case 14:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
                     case 27:case 28:case 29:case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 44:case 45:case 47:case 80:case 81:case 82:return true;default:return false;}};
                 // The same zero relation applies to every ordinary type in
                 // these categories, including canal laborer 10 and stone mason 82. Neither
