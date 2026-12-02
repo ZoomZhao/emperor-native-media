@@ -6549,6 +6549,26 @@ void authored(){
         const auto grandReturn=originalFigureRankedRoadTarget(point,context);
         need(grandReturn&&*grandReturn&&(*grandReturn)->first==2&&(*grandReturn)->second==6,
             "grand market road search maps interior candidates to the nearest descriptor entrance");
+        const size_t center=8627+6*228+5;context.terrain[center]=0x40;context.buildingOwners[center]=0;
+        auto centerRoad=originalFigureRankedRoadTarget(point,context);
+        need(centerRoad&&*centerRoad&&(*centerRoad)->first==5&&(*centerRoad)->second==6,
+            "an unowned center road stays at its original cell");
+        OriginalFigureBuildingLink ordinaryRoadOwner;ordinaryRoadOwner.type=62;context.buildings->emplace(9,ordinaryRoadOwner);
+        context.buildingOwners[center]=9;centerRoad=originalFigureRankedRoadTarget(point,context);
+        need(centerRoad&&*centerRoad&&(*centerRoad)->first==5&&(*centerRoad)->second==6,
+            "a center road owned by an offset-preserving building stays at its cell");
+        context.buildingOwners[center]=8;const size_t right=8627+6*228+7;
+        context.terrain[right]=0xc8;context.roadNetworks[right]=1;
+        centerRoad=originalFigureRankedRoadTarget(point,context);
+        need(centerRoad&&*centerRoad&&(*centerRoad)->first==7&&(*centerRoad)->second==6,
+            "a market-owned center road maps to its nearest entrance");
+        marketOwner.roadX=5;marketOwner.roadY=3;context.terrain.assign(51984,0x80);
+        context.buildingOwners.assign(51984,0);context.roadNetworks.assign(51984,0);
+        for(int y=3;y<9;++y)for(int x=2;x<9;++x){const auto cell=8627+y*228+x;context.terrain[cell]=0x88;context.buildingOwners[cell]=8;}
+        const size_t upper=8627+3*228+5;context.terrain[upper]=0xc8;context.roadNetworks[upper]=1;
+        const auto rotatedReturn=originalFigureRankedRoadTarget(point,context);
+        need(rotatedReturn&&*rotatedReturn&&(*rotatedReturn)->first==5&&(*rotatedReturn)->second==3,
+            "rotated grand market maps interior candidates to its vertical entrance");
         OriginalBuildingProfile buildings;buildings.status=OriginalBuildingStatus::Complete;buildings.parsedRecords=4000;
         OriginalMapTerrain map;map.activeSide=84;map.flags.assign(51984,0);map.flags[10000]=0xc0;map.flags[10001]=0x81;map.flags[10002]=0x100;
         const auto masks=originalFigureRoadMovementMasks(map,buildings);

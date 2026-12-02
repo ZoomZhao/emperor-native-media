@@ -1737,10 +1737,16 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
                     const auto type=found->second.type;
                     if(type==60){ // 544E70 -> 544EA0 -> 542350; 857D68 entrance order.
                         const auto& market=found->second;
-                        if(market.roadX!=market.x||market.roadY!=market.y+3)return std::nullopt;
-                        const int left=std::abs(x-market.x)+std::abs(y-(market.y+3));
-                        const int right=std::abs(x-(market.x+5))+std::abs(y-(market.y+3));
-                        targetX=market.x+(left<=right?0:5);targetY=market.y+3;
+                        const bool horizontal=(market.roadY==market.y+3&&
+                            (market.roadX==market.x||market.roadX==market.x+5));
+                        const bool vertical=(market.roadX==market.x+3&&
+                            (market.roadY==market.y||market.roadY==market.y+5));
+                        if(!horizontal&&!vertical)return std::nullopt;
+                        const int firstX=market.x+(vertical?3:0),firstY=market.y+(horizontal?3:0);
+                        const int lastX=market.x+(horizontal?5:3),lastY=market.y+(vertical?5:3);
+                        const int first=std::abs(x-firstX)+std::abs(y-firstY);
+                        const int last=std::abs(x-lastX)+std::abs(y-lastY);
+                        targetX=first<=last?firstX:lastX;targetY=first<=last?firstY:lastY;
                         const int64_t mapped=int64_t(*context.cropBase)+targetX+228LL*targetY;
                         if(mapped<0||mapped>=51984)return std::nullopt;cell=size_t(mapped);
                     }
