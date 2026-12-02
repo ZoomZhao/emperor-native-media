@@ -5705,6 +5705,10 @@ void authored(){
             auto fish=outbound;fish.subtype=2;
             need(originalFigureFollowRoute(fish,6,0xc0,&fishRoad).state.has_value()&&fishRoad.buildings->at(7).serviceCount==300,
                  "the fishing quay cart applies the ordinary owner service cap on its route segment");
+            auto lacquerRoad=quarry;lacquerRoad.buildings->at(7).type=44;lacquerRoad.buildings->at(7).serviceCount=301;
+            auto lacquer=outbound;lacquer.subtype=22;
+            need(originalFigureFollowRoute(lacquer,6,0xc0,&lacquerRoad).state.has_value()&&lacquerRoad.buildings->at(7).serviceCount==300,
+                 "lacquerware cart invokes its maker's zero-return service and applies the signed cap");
             auto supplier=outbound;supplier.type=24;supplier.action=6;
             quarry.buildings->at(7).type=65;quarry.buildings->at(7).serviceCount=301;
             need(originalFigureFollowRoute(supplier,6,0xc0,&quarry).state.has_value()&&quarry.buildings->at(7).serviceCount==300,

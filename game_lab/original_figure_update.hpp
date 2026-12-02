@@ -1281,6 +1281,9 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                     // base whose +28/+2C pair is the ordinary 429DF0/42A210,
                     // so its fish cart crosses segments like 36/40 carts.
                     !(f.type==19&&owner->second.type==31)&&
+                    // Lacquerware maker 5F5010 installs 7BF6C4: +28 is
+                    // 429DF0 and +2C is the zero-return 42A210.
+                    !(f.type==19&&owner->second.type==44)&&
                     !(f.type==19&&f.subtype==20&&owner->second.type==54&&(f.action==19||f.action==13))))
                     return {OriginalFigureUpdateStatus::SegmentService,{}};
                 if(owner->second.serviceCount>300)owner->second.serviceCount=300;}
