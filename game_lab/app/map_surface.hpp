@@ -255,6 +255,7 @@ private:
     struct Archive { SG3Archive index; std::string companion; };
     struct Playback;
     bool publishBuiltScene(std::unique_ptr<Playback>,OriginalBuildingScene);
+    static bool releaseReusedBuildingSlot(Playback&,OriginalBuildingScene&,size_t slot);
     bool bindCampaignFigureArchives(Playback&);
     std::vector<MapImageGridTileset> buildingSceneTilesets(bool includeGround) const;
     bool loadPalaceArchive();
