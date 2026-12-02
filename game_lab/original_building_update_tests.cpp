@@ -1894,6 +1894,22 @@ void authored(){
           "an 800-wood gift changes the later same-month trade decision in event order");
      need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::None&&rel.value==52,
           "completed wood gift and trade reply do not repeat");}
+    {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*eventContext;
+     c.trade.emplace();c.statistics->currentFaction=0;c.labor->difficulty=2;
+     auto& p=c.trade->partners[5];p.alive=1;p.enabled=1;p.kind=2;p.faction=5;p.relationTimers.resize(22);p.buys[0]=25;
+     auto& rel=p.relations[0];rel.state=1;rel.value=42;
+     OriginalBuildingScenarioMessages m;m.count=1;auto& gift=m.records[0];gift[2]=1;gift[4]=25;gift[12]=8;gift[46]=1;gift[48]=3;gift[60]=5;gift[96]=10;
+     need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::None&&rel.value==50&&p.relationTimers[0][1][25]==12,
+          "800 pottery for a buyer uses its initial price and buyer multiplier");
+     gift[40]=0;gift[46]=1;gift[48]=3;p.relationTimers[0][1][25]=16;
+     need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::None&&rel.value==54&&p.relationTimers[0][1][25]==28,
+          "repeat pottery gift uses its own timer and half multiplier");
+     gift[40]=0;gift[4]=24;gift[46]=1;gift[48]=3;
+     need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::None&&rel.value==59&&p.relationTimers[0][1][24]==12&&p.relationTimers[0][1][25]==28,
+          "silk uses its initial price and independent timer");
+     gift[40]=0;gift[4]=27;gift[46]=1;gift[48]=3;const auto before=rel.value;
+     need(originalBuildingMonthlyEventCounters(c,&m)==OriginalBuildingUpdateBlocker::MonthlyCity&&rel.value==before&&gift[46]==1,
+          "unsupported resource refuses without changing relation or event");}
     {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& events=*eventContext;events.trade.emplace();
         events.trade->partners[3].enabled=1;OriginalBuildingScenarioMessages messages;messages.count=4;
         auto& request=messages.records[0];request[2]=1;request[4]=25;request[28]=3;request[46]=2;request[48]=1;request[50]=1;

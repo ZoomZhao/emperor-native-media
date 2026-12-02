@@ -4212,7 +4212,12 @@ void authored(){
      need(originalCombinedDiplomacyDeparture(*city,f)&&city->scenarioMessages->count==2,"wood gift creates a second outgoing event");
      const auto& g=city->scenarioMessages->records[1];
      need(g[2]==1&&g[96]==10&&detail::i16(g.data()+4)==10&&detail::i16(g.data()+12)==8&&
-          detail::i16(g.data()+46)==2&&detail::i16(g.data()+48)==3,"wood gift keeps its real quantity and travel countdown");}
+          detail::i16(g.data()+46)==2&&detail::i16(g.data()+48)==3,"wood gift keeps its real quantity and travel countdown");
+     f.variant=25;f.emissaryPayload[1]=400;
+     need(originalCombinedDiplomacyDeparture(*city,f)&&detail::i16(city->scenarioMessages->records[2].data()+4)==25&&
+          detail::i16(city->scenarioMessages->records[2].data()+12)==4,"pottery departure preserves its goods and quantity");
+     f.variant=24;p.relationTimers[0][1][24]=40;
+     need(!originalCombinedDiplomacyDeparture(*city,f)&&city->scenarioMessages->count==3,"repeat gift at timer 40 refuses atomically");}
     criminalUpdateTest();
     {SG3Archive group;group.version=214;group.numImages=512;group.sprites.resize(512);group.imageIndex.fill(1);group.bitmaps.emplace_back();
         group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;

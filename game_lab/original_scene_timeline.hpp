@@ -3741,7 +3741,7 @@ inline bool originalCombinedDiplomacyDeparture(OriginalCombinedState& city,const
        messages.count>=140||messages.count>=messages.records.size())return false;
     const auto& partner=c.trade->partners[target];if(!partner.alive||!partner.enabled||(partner.blocked&4)||partner.kind==6||partner.faction!=target)return false;
     const bool gift=envoy.linkedBuilding==1;const unsigned resource=uint16_t(envoy.variant),amount=envoy.emissaryPayload[1];
-    if(gift&&(resource!=10||(amount!=400&&amount!=800&&amount!=1600)||partner.relationTimers.size()!=22||
+    if(gift&&((resource<1||resource>28||resource==27)||(amount!=400&&amount!=800&&amount!=1600)||partner.relationTimers.size()!=22||
         partner.relationTimers[size_t(current)][1][resource]<0||partner.relationTimers[size_t(current)][1][resource]>=40))return false;
     // 491E70 reuses a completed record first; that allocator branch remains
     // strict until its full eligibility checks are represented.

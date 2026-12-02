@@ -3562,29 +3562,30 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonthlyEventCounters(
             // and 441940's unrepresented child+1 flags have no additional
             // represented city-state effect in this branch.
             messages->notificationPending=true;c.notificationEffects.push_back(224);
-        }else if(r[2]==1&&r[96]==10&&detail::i16(r.data()+48)==3&&detail::i16(r.data()+4)==10){
-            // 49FFB1 -> 4925F0: bounded outgoing wood-gift response.
+        }else if(r[2]==1&&r[96]==10&&detail::i16(r.data()+48)==3){
+            // 49FFB1 -> 4925F0: bounded outgoing ordinary-goods gift response.
             const int left=detail::i16(r.data()+46);if(left>1){const auto next=uint16_t(left-1);r[46]=uint8_t(next);r[47]=uint8_t(next>>8);continue;}
             if(left!=1||c.monthlyRolloverHypotheses!=true||!c.trade||!c.statistics||!c.labor)return OriginalBuildingUpdateBlocker::MonthlyCity;
-            const int current=c.statistics->currentFaction,target=detail::i16(r.data()+60),units=detail::i16(r.data()+12);
+            const int current=c.statistics->currentFaction,target=detail::i16(r.data()+60),units=detail::i16(r.data()+12),resource=detail::i16(r.data()+4);
             if(current<0||current>=22||target<0||target>=22||target==current||detail::i16(r.data()+58)!=current||
-               (units!=4&&units!=8&&units!=16)||c.labor->difficulty<0||c.labor->difficulty>4)return OriginalBuildingUpdateBlocker::MonthlyCity;
+               (resource<1||resource>28||resource==27)||(units!=4&&units!=8&&units!=16)||c.labor->difficulty<0||c.labor->difficulty>4)return OriginalBuildingUpdateBlocker::MonthlyCity;
             auto& partner=c.trade->partners[size_t(target)];auto& relation=partner.relations[size_t(current)];
             constexpr int low[]={0,5,10,20,30},tribute[]={100,40,40,40,40};const int d=c.labor->difficulty;
             if(!partner.alive||!partner.enabled||(partner.blocked&4)||partner.kind!=2||partner.faction!=target||relation.state!=1||
                partner.relationTimers.size()!=22||(relation.value<low[d]&&relation.tribute>tribute[d]))return OriginalBuildingUpdateBlocker::MonthlyCity;
-            auto& timer=partner.relationTimers[size_t(current)][1][10];if(timer<0||timer>48)return OriginalBuildingUpdateBlocker::MonthlyCity;
+            auto& timer=partner.relationTimers[size_t(current)][1][size_t(resource)];if(timer<0||timer>48)return OriginalBuildingUpdateBlocker::MonthlyCity;
             const int divisor=timer<16?1:timer<24?2:timer<32?4:timer<40?8:10;
-            const bool sells=std::find(partner.sells.begin(),partner.sells.end(),10)!=partner.sells.end();
-            const bool buys=std::find(partner.buys.begin(),partner.buys.end(),10)!=partner.buys.end();
-            // HYPOTHESIS(wood-gift-base-price): the unbound 872134[10]
-            // still has DATA1024's initial value 45; scenario price events
-            // can change it. Strict callers withhold monthly hypotheses.
-            const double value=units*std::sqrt(45.0)*0.3*(sells?0.075:buys?0.4:0.15)/divisor;
+            const bool sells=std::find(partner.sells.begin(),partner.sells.end(),resource)!=partner.sells.end();
+            const bool buys=std::find(partner.buys.begin(),partner.buys.end(),resource)!=partner.buys.end();
+            // HYPOTHESIS(goods-gift-base-price): the unbound 872134 table
+            // retains DATA1024 initial prices; scenario price events can change it.
+            // Strict callers withhold monthly hypotheses. 492983 clamps to 1.
+            constexpr int initialPrices[]={0,32,33,31,34,27,29,28,40,70,45,80,65,55,60,85,90,95,25,36,50,120,210,180,225,75,230,125,0};
+            const double value=units*std::sqrt(double(std::max(1,initialPrices[resource])))*0.3*(sells?0.075:buys?0.4:0.15)/divisor;
             const int gain=std::min(100,int(value));timer=std::min(48,timer+12);
             relation.value=std::clamp(originalBuildingAdd32(relation.value,gain),0,100);
             r[46]=r[47]=0;r[48]=10;r[49]=0;r[40]|=4;
-            // HYPOTHESIS(wood-gift-reply-notice): the 546EA0 synchronous
+            // HYPOTHESIS(goods-gift-reply-notice): the 546EA0 synchronous
             // notice/history and 441940's unrepresented child+1 flags have
             // no additional represented effects in this branch.
             messages->notificationPending=true;c.notificationEffects.push_back(224);
