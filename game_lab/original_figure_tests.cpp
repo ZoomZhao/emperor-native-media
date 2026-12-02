@@ -4232,13 +4232,27 @@ void criminalUpdateTest(){
         f.direction=f.previousDirection=2;f.roamSteps=7;f.counter=17;f.secondaryImage=99;t.figures[7]=f;t.models[16][15]=40;t.modelSpeeds[16]=10;
         auto& empty=(*t.buildings)[8];empty.type=13;empty.alive=1;empty.accepting=1;empty.roadX=4;empty.roadY=3;empty.houseGoods.emplace();
         auto& stocked=(*t.buildings)[9];stocked=empty;stocked.roadX=5;stocked.houseGoods->at(3)=10;
-        const auto selected=originalFigureFirstUpdate(f,refs,&t);
-        need(selected.state&&selected.state->action==7&&selected.state->delivery==9&&selected.state->destinationX==5&&
-            selected.state->destinationY==3&&selected.state->roamSteps==0&&selected.state->secondaryImage==0&&selected.state->counter==17&&
-            selected.services&&selected.services->routeOwners[selected.state->route]==7,
-            "thief selects a stocked eligible elite house and allocates the actual road route");
+        t.criminalFallback=[](OriginalFigureUpdateContext&,OriginalFigure& old){old.alive=2;return true;};
+        f.route=1;t.services->routeOwners[1]=7;t.figures[7]=f;
+        for(unsigned type:{16u,17u}){
+            f.type=uint8_t(type);t.models[type][15]=40;t.modelSpeeds[type]=10;t.figures[7]=f;
+            const auto searched=originalFigureFirstUpdate(f,refs,&t);
+            need(searched.state&&searched.state->action==6&&searched.state->alive==2&&searched.state->delivery==0&&
+                 searched.state->destinationX==5&&searched.state->destinationY==3&&searched.state->route==1&&
+                 searched.state->routeLength==2&&searched.state->roamSteps==0&&searched.services&&
+                 searched.services->routeOwners[1]==7&&searched.services->directions[500]==2,
+                 "discarded rich-house selection retains the road search and calls the replacement spawner");
+        }
         t.buildings->at(9).houseGoods->fill(0);const auto noTarget=originalFigureFirstUpdate(f,refs,&t);
-        need(!noTarget.state&&t.figures.at(7).action==6,"unbound no-target fallback does not publish the thief transition");}
+        need(noTarget.state&&noTarget.state->alive==2&&noTarget.state->destinationX==f.destinationX&&
+             noTarget.state->route==f.route&&noTarget.services->directions==t.services->directions,
+             "empty rich-house search replaces the offender without touching its route");
+        auto& palace=(*t.buildings)[12];palace.type=110;palace.alive=1;palace.roadX=10;palace.roadY=11;
+        t.buildingBurning[12]=0;f.action=10;f.delivery=8;f.counter=20;t.buildings->at(8).alive=0;t.figures[7]=f;
+        const auto retargeted=originalFigureFirstUpdate(f,refs,&t);
+        need(retargeted.state&&retargeted.state->action==7&&retargeted.state->delivery==12&&
+             retargeted.state->destinationX==10&&retargeted.state->counter==20,
+             "bandit with a defunct target retargets the registered palace before decrementing the timer");}
     {const size_t base=((228-20)/2)*229,cell=base+3+3*228;c.terrain.assign(51984,0);
      c.services->randomHistory.emplace();c.services->randomHistory->cursor=0;c.services->randomHistory->previous7=0;
      OriginalFigure beggar;beggar.type=14;beggar.x=beggar.y=3;beggar.cell=uint32_t(cell);beggar.destinationX=5;beggar.destinationY=3;

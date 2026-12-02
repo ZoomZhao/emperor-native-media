@@ -472,6 +472,7 @@ struct OriginalFigureUpdateFields {
     std::optional<int32_t> traderScenarioNetworkMode; //408AC0->4FAE50
     // Bound for one combined ordered pass; never serialized.
     std::function<bool(OriginalFigureUpdateContext&,size_t)> banditIgnite;
+    std::function<bool(OriginalFigureUpdateContext&,OriginalFigure&)> criminalFallback;
 };
 struct OriginalFigureUpdateContext : OriginalFigureUpdateFields {
     std::map<size_t,OriginalFigure> figures;
@@ -5680,6 +5681,44 @@ inline bool originalThiefSteal(OriginalFigureBuildingLink& h,OriginalFigureUpdat
     auto& p=*c.services->population;++p.theftsMonth;++p.theftsYear;
     return true;
 }
+// 5F04A0 keeps the registered civic target in EDI. The house search
+// returns in EAX; its route writes survive even though that return is unused.
+inline bool originalCriminalChooseTarget(OriginalFigure& f,OriginalFigureUpdateContext& c){
+    if(f.type==17){
+        for(int type:{209,110}){
+            // HYPOTHESIS(criminal-civic-register): resolve a unique live instance
+            // for each original registration (130F968, 1312010).
+            size_t registered=0;
+            for(const auto& [slot,b]:*c.buildings){
+                if(b.type!=type||(b.alive!=1&&b.alive!=3))continue;
+                if(registered||!slot||slot>INT16_MAX)return false;
+                registered=slot;
+            }
+            if(!registered)continue;
+            const auto burning=c.buildingBurning.find(registered);
+            if(burning==c.buildingBurning.end())return false;
+            if(burning->second)continue;
+            const auto& target=c.buildings->at(registered);
+            f.delivery=int16_t(registered);
+            f.destinationX=target.roadX;f.destinationY=target.roadY;f.action=7;
+            return true;
+        }
+    }
+    // HYPOTHESIS(thief-house-registry-order): use slot order for 5177B0.
+    std::vector<size_t> candidates;
+    constexpr unsigned goods[]{3,1,2,6,4,5,0};
+    for(const auto& [slot,b]:*c.buildings){
+        if(b.type<11||b.type>17||(b.alive!=1&&b.alive!=3)||!b.accepting)continue;
+        if(!b.houseGoods)return false;
+        for(unsigned index:goods)if(b.houseGoods->at(index)>0){candidates.push_back(slot);break;}
+    }
+    if(!candidates.empty()){
+        // 4E7FEF clears the caller's own route before 4E25A0 scans owners.
+        c.figures.at(f.slot).route=0;
+        if(!originalFigureGoodsRoute(f,c,candidates,false))return false;
+    }
+    return c.criminalFallback&&c.criminalFallback(c,f);
+}
 // 4C7580 dispatches types 14..17 to 4D0390. 5F04A0 changes a freshly
 // allocated beggar/mugger from action 6 to 1 without target selection.
 // The shared criminal effects at 4EACD0 and home/cleanup paths remain strict.
@@ -5694,20 +5733,9 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
         out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
     f.movementMode=1;f.secondaryImage=0;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
-    if(f.type==17)f.roamSteps=0; // 4D03E3
-    if(f.type==17&&f.action==6){
-        // 507690 / 5076C0 / 5076E0 register the first administrative city;
-        // 507880 clears its own registration. Only resolve an unambiguous live slot.
-        size_t target=0;
-        for(const auto& entry:*local.buildings)if(entry.second.type==209){
-            if(target||!entry.first||entry.first>INT16_MAX)return out;
-            target=entry.first;
-        }
-        if(!target)return out; // The palace and rich-house fallback searches differ.
-        const auto& government=local.buildings->at(target);
-        const auto burning=local.buildingBurning.find(target);
-        if((government.alive!=1&&government.alive!=3)||burning==local.buildingBurning.end()||burning->second)return out;
-        f.delivery=int16_t(target);f.destinationX=government.roadX;f.destinationY=government.roadY;f.action=7;
+    if(f.type==16||f.type==17)f.roamSteps=0; // 4D03E3
+    if((f.type==16||f.type==17)&&f.action==6){
+        if(!originalCriminalChooseTarget(f,local))return out;
     }else if(f.type==17&&f.action==7){ // 4D043E -> 4E47A0 then 5F0B50 on arrival.
         const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
@@ -5718,29 +5746,23 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
             f.route=0;
         }else if(f.direction==10)f.alive=2;
     }else if(f.type==17&&f.action==10){ // 5F0800 faces the target, then tests the old signed timer.
-        if(f.delivery<=0)return out;const auto target=local.buildings->find(size_t(f.delivery));
-        if(target==local.buildings->end()||(target->second.type!=209&&target->second.type!=110)||
-           (target->second.alive!=1&&target->second.alive!=3))return out;
-        f.direction=originalFigureAttackDirection(f.x,f.y,target->second.x,target->second.y);
-        const auto before=f.counter;f.counter=originalFigureWord(int(f.counter)-1);
-        if(before<=0){if(!local.banditIgnite||!local.banditIgnite(local,size_t(f.delivery)))return out;f.alive=2;}
+        const auto target=local.buildings->find(size_t(f.delivery));
+        if(target==local.buildings->end())return out;
+        const auto& b=target->second;
+        f.direction=originalFigureAttackDirection(f.x,f.y,b.x,b.y);
+        const bool house=b.type>=11&&b.type<=17;
+        if((!house&&b.type!=209&&b.type!=110)||(b.alive!=1&&b.alive!=3)){
+            if(!originalCriminalChooseTarget(f,local))return out;
+        }else{
+            const auto before=f.counter;f.counter=originalFigureWord(int(f.counter)-1);
+            if(before<=0){
+                if(house||!local.banditIgnite||!local.banditIgnite(local,size_t(f.delivery)))return out;
+                f.alive=2;
+            }
+        }
     }else if(f.type==17)return out;
     else if(f.type==16){
-        // 4D03E3 resets +4C for thieves on each call. 5F0A20 scans
-        // live accepting elite houses with at least one of the seven saved
-        // goods words and asks 4E7FD0 to find a reachable road point.
-        // HYPOTHESIS(thief-house-registry-order): the house registry follows
-        // ascending building slots; compare the loaded 5177B0 vector on ties.
-        f.roamSteps=0;
-        if(f.action==6){std::vector<size_t> candidates;
-            constexpr unsigned goods[]{3,1,2,6,4,5,0};
-            for(const auto& [slot,b]:*local.buildings){if(b.type<11||b.type>17||(b.alive!=1&&b.alive!=3)||!b.accepting)continue;
-                if(!b.houseGoods)return out;bool stocked=false;for(unsigned index:goods)stocked|=b.houseGoods->at(index)>0;
-                if(stocked)candidates.push_back(slot);}
-            if(candidates.empty()||candidates.size()>512)return out; // Empty fallback creates another criminal; not yet bound.
-            const auto selected=originalFigureGoodsRoute(f,local,candidates,false);if(!selected||!*selected)return out;
-            f.delivery=int16_t(*selected);f.action=7;
-        }else if(f.action==7){const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+        if(f.action==7){const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
             if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
             if(f.direction==8){ // 5F0B81 -> 5F05D0, then generic ordered removal.
                 const auto target=local.buildings->find(size_t(f.delivery));
