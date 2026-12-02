@@ -6359,7 +6359,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
                     // is true; 4C8EC5 decrements positive +AC only.
                     auto& academy=destination->second;
                     if(academy.incomingFigures>0)--academy.incomingFigures;
-                }else if(f.type==22&&f.action==4&&f.subtype==18&&destination->second.type==43){
+                }else if(loadedCargoDeath&&f.subtype==18&&destination->second.type==43){
                     // Kiln 7BFC2C: +DC=5F1540 compares the secondary input,
                     // which is zero; +D8=5F1510 sees main input18 and is true.
                     // 4C8EC5 releases one positive +AC, never input stock.

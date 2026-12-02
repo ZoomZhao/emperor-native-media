@@ -3818,6 +3818,13 @@ void combinedAuthored(){
                 need(originalFigureRemoveArrivedWorker(cart,lost)&&!cart.alive&&warehouse.secondaryFigures[0]==7&&
                      kiln.incomingFigures==std::max(0,count-1)&&kiln.incomingAmount==50&&kiln.industryInput==300,
                      "struck clay supplier releases one positive kiln reservation without changing input stock");}
+            {auto lost=returned;auto& pit=lost.buildings->at(8);pit.type=35;pit.primaryFigure=7;
+                auto& kiln=lost.buildings->at(10);kiln.type=43;kiln.incomingFigures=1;kiln.industryInput=300;
+                auto cart=empty;cart.type=19;cart.action=4;cart.subtype=18;cart.amount=100;cart.delivery=10;
+                lost.figures[7]=cart;
+                need(originalFigureRemoveArrivedWorker(cart,lost)&&!cart.alive&&!pit.primaryFigure&&
+                     !kiln.incomingFigures&&kiln.industryInput==300,
+                     "robbed clay pit cart releases the kiln reservation before recycling");}
             {auto fishReturned=returned;auto& quay=fishReturned.buildings->at(8);auto& mill=fishReturned.buildings->at(10);
                 quay.type=31;quay.primaryFigure=0;quay.secondaryFigures[1]=7;mill.type=53;mill.incomingFigures=2;mill.incomingAmount=300;
                 auto fish=empty;fish.subtype=2;fishReturned.figures[7]=fish;
