@@ -10,7 +10,9 @@ void representedCases(){
   old.cashGiftDivisor=3;Writer nw;nw.v2=true;nw.value(old);Reader nr(nw.bytes);nr.v2=true;nr.value(restored);
   need(restored.cashGiftDivisor==3,"cash gift divisor survives a cold checkpoint");
   bool refused=false;try{Writer legacy;legacy.value(old);}catch(const Failure&){refused=true;}
-  need(refused,"legacy checkpoint cannot discard the cash gift divisor");}
+  need(refused,"legacy checkpoint cannot discard the cash gift divisor");
+  old.cashGiftDivisor=0;refused=false;try{Writer legacy;legacy.value(old);}catch(const Failure&){refused=true;}
+  need(refused,"legacy checkpoint cannot turn a known zero divisor into unknown");}
  {using namespace original_world_codec_detail;OriginalCombinedProcessInputs old;
   Writer w;w.v2=true;w.value(old);Reader r(w.bytes);r.v2=true;decltype(old) loaded;r.value(loaded);
   need(!loaded.diplomacyShortRoutes,"old process leaves diplomatic routes unknown");

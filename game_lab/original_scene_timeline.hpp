@@ -3890,8 +3890,7 @@ inline bool originalCombinedDiplomacyDeparture(OriginalCombinedState& city,const
     r[132]=r[133]=0;std::fill(r.begin()+148,r.begin()+258,0);if(!reused)++messages.count;
     if(cashGift){ // 494B05 -> 49D1D0 -> 591AC0, on reaching the exit.
         auto& a=*c.accounting;a.buckets->expense11400=originalBuildingAdd32(a.buckets->expense11400,int(amount));
-        a.expensesOther=originalBuildingAdd32(a.expensesOther,int(amount));a.expenses=originalBuildingAdd32(a.expensesOther,a.wagesPaid);
-        a.profit=originalBuildingSub32(a.income,a.expenses);a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);
+        a.expensesOther=originalBuildingAdd32(a.expensesOther,int(amount));originalCityRefreshActualBudget(a);
         *c.treasury=originalBuildingSub32(*c.treasury,int(amount));}
     return true;
 }

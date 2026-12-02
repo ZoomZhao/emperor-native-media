@@ -2076,6 +2076,14 @@ inline OriginalBuildingUpdateBlocker originalBuildingServiceRatingStep(OriginalB
         if(ratings[n][band]+30<c.serviceRating)c.servicePenalty+=5;}
     c.serviceCombinedRating=std::clamp(c.serviceRating+c.servicePenalty,0,100);return OriginalBuildingUpdateBlocker::None;
 }
+// 591BC0 uses the actual tax and wage buckets after 591AC0 writes.
+inline void originalCityRefreshActualBudget(OriginalBuildingUpdateContext::Accounting& a){
+    a.income=originalBuildingAdd32(a.incomeOther,originalBuildingAdd32(a.taxReceived,a.taxOther));
+    a.expenses=originalBuildingAdd32(a.expensesOther,a.wagesPaid);
+    a.actualProfit=originalBuildingSub32(a.incomeReceived,a.expensesPaid);
+    a.profit=originalBuildingSub32(a.income,a.expenses);
+    a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);
+}
 inline void originalCityRefreshBudget(OriginalBuildingUpdateContext::Accounting& a){
     a.income=originalBuildingAdd32(a.incomeOther,a.taxTotal);a.expenses=originalBuildingAdd32(a.expensesOther,a.wageTotal);
     a.profit=originalBuildingSub32(a.income,a.expenses);a.actualProfit=originalBuildingSub32(a.incomeReceived,a.expensesPaid);

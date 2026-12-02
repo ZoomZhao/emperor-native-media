@@ -552,10 +552,64 @@ bool AppMapSurface::prepareBoundCityPlayback(const OriginalWorldBoundSource& sou
         if(publicationProbe_)publicationProbe_("bound_source_prepared");swapPrepared(candidate);error_.clear();return true;
     }catch(const std::exception& e){error_=e.what();return false;}
 }
+static std::optional<std::array<int32_t,22>> savedCashGiftDivisors(const OriginalWorldBoundSource& source){
+    if(!source.save.layers.figures)return std::nullopt;
+    auto baseline=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);
+    if(!originalBuildingSavedCityContext(source.payload,source.save.sizeOffset,*baseline)||
+       !originalBuildingSavedEmpireStates(source.payload,source.save.layers.figures->end,baseline.get(),true)||!baseline->trade)return std::nullopt;
+    std::array<int32_t,22> values{};
+    for(size_t n=0;n<values.size();++n){const auto value=baseline->trade->partners[n].cashGiftDivisor;
+        if(!value)return std::nullopt;values[n]=*value;}
+    return values;
+}
+// V1 predates these SAV-backed counters. Omit them only when they still
+// equal the bound source; the live state is never changed by export.
+static bool v1FigureCounters(OriginalFigureSavedServices& services,const OriginalFigureSavedServices& baseline,bool restore){
+    if(restore){
+        services.arsonCounters=baseline.arsonCounters;services.muggings=baseline.muggings;
+        if(services.population&&baseline.population){services.population->theftsMonth=baseline.population->theftsMonth;services.population->theftsYear=baseline.population->theftsYear;}
+        return true;
+    }
+    if((services.arsonCounters&&services.arsonCounters!=baseline.arsonCounters)||services.muggings!=baseline.muggings||
+       (services.population&&(!baseline.population||services.population->theftsMonth!=baseline.population->theftsMonth||services.population->theftsYear!=baseline.population->theftsYear)))return false;
+    services.arsonCounters.reset();services.muggings={};
+    if(services.population){services.population->theftsMonth=0;services.population->theftsYear=0;}
+    return true;
+}
+static std::optional<OriginalFigureSavedServices> savedFigureCounters(const OriginalWorldBoundSource& source){
+    auto services=originalFigureSavedServices(source.payload,source.save.terrainOffset);
+    if(!services)return std::nullopt;
+    services->population=originalFigureSavedPopulation(source.payload,source.save.sizeOffset);
+    services->arsonCounters=originalFigureSavedArsonCounters(source.payload,source.save.sizeOffset);
+    if(!services->population||!services->arsonCounters)return std::nullopt;
+    return services;
+}
+static bool v1WorldFigureCounters(OriginalCombinedState& city,OriginalFigureUpdateContext* initial,const OriginalFigureSavedServices& baseline,bool restore){
+    if(city.figures.services&&!v1FigureCounters(*city.figures.services,baseline,restore))return false;
+    if(city.buildingContext&&city.buildingContext->figureServices&&!v1FigureCounters(*city.buildingContext->figureServices,baseline,restore))return false;
+    if(initial&&initial->services&&!v1FigureCounters(*initial->services,baseline,restore))return false;
+    return true;
+}
 std::optional<OriginalWorldSnapshot> AppMapSurface::worldSnapshot(std::string& error)const{
     if(playback_&&!playback_->v1Eligible){error="world_source_context_required";return std::nullopt;}
     if(playback_&&playback_->playerConstruction){error="world_player_construction_unsupported";return std::nullopt;}
-    auto out=captureWorld(error);if(!out)return std::nullopt;
+    if(!playback_||!playback_->worldSource){error="world_source_context_required";return std::nullopt;}
+    // Read and verify the source once for capture and all V1 omissions.
+    const auto source=bindOriginalWorldSource(root_,playback_->worldSource->source.relative,error,true);
+    if(!source)return std::nullopt;
+    auto out=captureWorld(error,&*source);if(!out)return std::nullopt;
+    // Omit a known divisor only when this SAV reconstructs the same value.
+    if(out->city.buildingContext&&out->city.buildingContext->trade){
+        const auto baseline=savedCashGiftDivisors(*source);
+        if(!baseline){if(error.empty())error="world_v1_cash_gift_source";return std::nullopt;}
+        auto& partners=out->city.buildingContext->trade->partners;
+        for(size_t n=0;n<22;++n){auto& value=partners[n].cashGiftDivisor;
+            if(value&&*value!=baseline->at(n)){error="world_v1_cash_gift_divisor_changed";return std::nullopt;}
+            value.reset();}}
+    const auto counters=savedFigureCounters(*source);
+    if(!counters){if(error.empty())error="world_v1_figure_counter_source";return std::nullopt;}
+    if(!v1WorldFigureCounters(out->city,out->continuation.initialFigures?&*out->continuation.initialFigures:nullptr,*counters,false)){
+        error="world_v1_figure_counters_changed";return std::nullopt;}
     error=originalWorldCheckpointValueIssue(*out);if(!error.empty())return std::nullopt;return out;
 }
 std::optional<OriginalAppWorld> AppMapSurface::appWorld(std::string& error)const{
@@ -571,12 +625,19 @@ std::optional<OriginalAppWorld> AppMapSurface::appWorld(std::string& error)const
 bool AppMapSurface::canSaveAppWorld()const{
     return playback_&&savedBuildings_&&!playback_->recordReplay&&(playback_->worldSource||playback_->openingBinding)&&playback_->worldPolicy;
 }
-std::optional<OriginalWorldSnapshot> AppMapSurface::captureWorld(std::string& error)const{
+std::optional<OriginalWorldSnapshot> AppMapSurface::captureWorld(std::string& error,const OriginalWorldBoundSource* verifiedSource)const{
     try{
         if(!playback_||!savedBuildings_||(!playback_->worldSource&&!playback_->openingBinding)||!playback_->worldPolicy){error="world_source_context_required";return std::nullopt;}
         const auto& p=*playback_;
         if(p.openingBinding){if(!verifyOriginalCampaignOpening(root_,*p.openingBinding,error))return std::nullopt;}
-        else if(!verifyOriginalWorldBinding(root_,*p.worldSource,error))return std::nullopt;
+        else if(verifiedSource){
+            const auto& expected=*p.worldSource;const auto& actual=verifiedSource->binding;
+            const auto same=[](const OriginalWorldFileBinding& a,const OriginalWorldFileBinding& b){return a.relative==b.relative&&a.bytes==b.bytes&&a.digest==b.digest;};
+            if(expected.schema!=actual.schema||expected.contract!=actual.contract||expected.legacyRevision!=actual.legacyRevision||
+               expected.payloadDigest!=actual.payloadDigest||!same(expected.source,actual.source)||expected.resources.size()!=actual.resources.size()||
+               !std::equal(expected.resources.begin(),expected.resources.end(),actual.resources.begin(),same)){
+                error="world_binding_content_changed";return std::nullopt;}
+        }else if(!verifyOriginalWorldBinding(root_,*p.worldSource,error))return std::nullopt;
         OriginalWorldSnapshot out;out.commitRevision=p.worldRevision;
         out.source=p.openingBinding?p.openingBinding->assets:*p.worldSource;out.policy=*p.worldPolicy;
         out.city=p.chained?p.chainCombined:p.combined;
@@ -622,7 +683,8 @@ bool AppMapSurface::restoreWorldSnapshot(const OriginalWorldSnapshot& s,std::str
                 error="world_restore_empire_permissions";return false;
             }
             auto& trade=*context.trade;
-            for(size_t n=0;n<trade.partners.size();++n)trade.partners[n].access=baseline->trade->partners[n].access;
+            for(size_t n=0;n<trade.partners.size();++n){trade.partners[n].access=baseline->trade->partners[n].access;
+                trade.partners[n].cashGiftDivisor=baseline->trade->partners[n].cashGiftDivisor;}
             for(size_t n=0;n<trade.partners.size();++n){
                 const auto& before=baseline->trade->partners[n];const auto& after=trade.partners[n];
                 const auto faction=baseline->statistics->currentFaction;
@@ -631,7 +693,10 @@ bool AppMapSurface::restoreWorldSnapshot(const OriginalWorldSnapshot& s,std::str
                     originalBuildingRefreshCityAccess(trade,n,faction);
             }
         }
-        if(p->chained){p->chainInitial=s.city.figures;p->chainCombined=p->combined;}
+        const auto counters=savedFigureCounters(*source);
+        if(!counters){error="world_restore_figure_counter_source";return false;}
+        v1WorldFigureCounters(p->combined,&p->initial,*counters,true);
+        if(p->chained){p->chainInitial=p->combined.figures;p->chainCombined=p->combined;}
         p->process=s.policy.initial;p->v1Eligible=true;return publishRestoredWorld(candidate,std::move(p),s,error);
     }catch(const std::exception& e){error=e.what();return false;}
 }
@@ -692,6 +757,9 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
             if(!verifyOriginalWorldBinding(root_,s.source,error))return false;
             const auto source=bindOriginalWorldSource(root_,s.source.source.relative,error,true);if(!source)return false;
             if(source->binding.payloadDigest!=s.source.payloadDigest||source->binding.legacyRevision!=s.source.legacyRevision){error="world_restore_source_changed";return false;}
+            // HYPOTHESIS(legacy-cash-gift-divisor): old source-kind1 v2 worlds
+            // omitted this field; the bound SAV supplies its baseline in normal mode.
+            if(a.loadHypotheses)legacyCashGiftDivisors=savedCashGiftDivisors(*source);
             if(!candidate.prepareCityPlaybackCandidate(source->save,source->payload,played,&s.continuation.session,false,a.loadHypotheses)){
                 error=candidate.error_;return false;
             }
@@ -1492,8 +1560,7 @@ bool AppMapSurface::dispatchEmissary(unsigned partner,unsigned resource,unsigned
         std::string identityError;const auto identities=candidate->identities.advanced(figures.figures,c.allocationEvents,identityError);
         if(!identities)return false;candidate->identities=*identities;
         auto& a=*c.accounting;a.buckets->expense11400=originalBuildingAdd32(a.buckets->expense11400,*price);
-        a.expensesOther=originalBuildingAdd32(a.expensesOther,*price);a.expenses=originalBuildingAdd32(a.expensesOther,a.wagesPaid);
-        a.profit=originalBuildingSub32(a.income,a.expenses);a.treasuryForecast=originalBuildingAdd32(a.treasuryStart,a.profit);
+        a.expensesOther=originalBuildingAdd32(a.expensesOther,*price);originalCityRefreshActualBudget(a);
         *c.treasury=originalBuildingSub32(*c.treasury,*price);candidate->chainInitial=figures;
         return publishBuiltScene(std::move(candidate),std::move(scene));
     }catch(const std::exception&){return false;}

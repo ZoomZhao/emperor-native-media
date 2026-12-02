@@ -4629,8 +4629,14 @@ void authored(){
           detail::i16(city->scenarioMessages->records[2].data()+12)==4,"pottery departure preserves its goods and quantity");
      f.variant=24;p.relationTimers[0][1][24]=40;
      need(!originalCombinedDiplomacyDeparture(*city,f)&&city->scenarioMessages->count==3,"repeat gift at timer 40 refuses atomically");
-     c.treasury=22568;c.accounting.emplace();c.accounting->buckets.emplace();f.variant=29;f.emissaryPayload[1]=2500;
+     c.treasury=22568;c.accounting.emplace();c.accounting->buckets.emplace();
+     c.accounting->incomeOther=20;c.accounting->taxReceived=30;c.accounting->taxOther=2;
+     c.accounting->incomeReceived=40;c.accounting->expensesPaid=10;c.accounting->wagesPaid=5;
+     c.accounting->treasuryStart=10000;c.accounting->income=-1;c.accounting->actualProfit=-1;
+     f.variant=29;f.emissaryPayload[1]=2500;
      need(originalCombinedDiplomacyDeparture(*city,f)&&*c.treasury==20068&&c.accounting->buckets->expense11400==2500&&
+          c.accounting->income==52&&c.accounting->expenses==2505&&c.accounting->actualProfit==30&&
+          c.accounting->profit==-2453&&c.accounting->treasuryForecast==7547&&
           detail::i16(city->scenarioMessages->records[3].data()+4)==29&&detail::i16(city->scenarioMessages->records[3].data()+12)==2500,
           "cash gift debits on departure and stores its unscaled amount");}
     {const auto make=[](){auto city=std::make_unique<OriginalCombinedState>();city->process.partnerEventHypotheses=true;

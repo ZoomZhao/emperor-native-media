@@ -261,7 +261,7 @@ private:
     bool loadGroundArchives();
     bool loadGeneralArchive();
     bool finishPlaybackPreparation(std::unique_ptr<Playback>);
-    std::optional<OriginalWorldSnapshot> captureWorld(std::string& error)const;
+    std::optional<OriginalWorldSnapshot> captureWorld(std::string& error,const OriginalWorldBoundSource* verifiedSource=nullptr)const;
     bool publishRestoredWorld(AppMapSurface& candidate,std::unique_ptr<Playback>,const OriginalWorldSnapshot&,std::string& error);
     // Post-load figure inputs shared by the one-shot timeline and the
     // replayable playback. Model/scratch premises are the documented

@@ -801,7 +801,7 @@ template<class V> void worldFields(V& v,OriginalBuildingUpdateContext::Trade::Pa
     v.field(6,x.previousState);
     v.field(7,x.war);
 }
-template<class V> void worldFields(V& v,OriginalBuildingUpdateContext::Trade::Partner& x){if(!v.v2&&x.cashGiftDivisor.value_or(0)!=0)throw Failure("world_checkpoint_v1_cash_gift_divisor");v.record(21);
+template<class V> void worldFields(V& v,OriginalBuildingUpdateContext::Trade::Partner& x){if(!v.v2&&x.cashGiftDivisor.has_value())throw Failure("world_checkpoint_v1_cash_gift_divisor");v.record(21);
     v.field(1,x.alive);
     v.field(2,x.kind);
     v.field(3,x.faction);

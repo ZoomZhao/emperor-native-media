@@ -364,11 +364,7 @@ inline bool originalPlayerBuildingCharge(OriginalBuildingUpdateContext& city,int
     auto& bucket=accounting.buckets->expense10534;
     bucket=originalBuildingAdd32(bucket,price);
     accounting.expensesOther=originalBuildingAdd32(accounting.expensesOther,price);
-    accounting.income=originalBuildingAdd32(accounting.incomeOther,originalBuildingAdd32(accounting.taxReceived,accounting.taxOther));
-    accounting.expenses=originalBuildingAdd32(accounting.expensesOther,accounting.wagesPaid);
-    accounting.actualProfit=originalBuildingSub32(accounting.incomeReceived,accounting.expensesPaid);
-    accounting.profit=originalBuildingSub32(accounting.income,accounting.expenses);
-    accounting.treasuryForecast=originalBuildingAdd32(accounting.treasuryStart,accounting.profit);
+    originalCityRefreshActualBudget(accounting);
     const auto treasury=originalBuildingSub32(*city.treasury,price);
     *city.accounting=std::move(accounting);*city.treasury=treasury;
     return true;

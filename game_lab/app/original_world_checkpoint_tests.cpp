@@ -80,6 +80,9 @@ int main(int argc,char** argv){try{
   const auto bound=bindOriginalWorldSource(root,argv[n],error);need(bool(bound),error.c_str());AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
   AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=17;
   AppCityPlayback player(surface,bound->save,bound->payload,prefs,17,0,true,&session,false,&*bound);need(player.prepared(),surface.cityPlaybackError().c_str());
+  std::array<std::optional<int32_t>,22> sourceDivisors{};
+  if(const auto* active=surface.cityPlaybackState();active&&active->buildingContext&&active->buildingContext->trade)
+   for(size_t n=0;n<22;++n)sourceDivisors[n]=active->buildingContext->trade->partners[n].cashGiftDivisor;
   // N0 has a legitimate prepared-input/context lag; preserve both roles.
   const auto initial=player.worldSnapshot(error);need(bool(initial),error.c_str());const auto initialBytes=encodeOriginalWorldCheckpoint(*initial,error);need(bool(initialBytes),error.c_str());
   auto loaded=AppCityPlayback::fromWorldSnapshot(surface,*initial,0,&session,error);need(bool(loaded),error.c_str());const auto initialAgain=loaded->worldSnapshot(error);need(bool(initialAgain)&&originalWorldPersistentEqual(*initial,*initialAgain,error),"N0 source binding andinput lag roundtrip withoutAfterLoad");
@@ -95,7 +98,21 @@ int main(int argc,char** argv){try{
     const auto& a=original[city].access;const auto& b=resumed->buildingContext->trade->partners[city].access;
     need(a.buy==b.buy&&a.sell==b.sell&&a.production==b.production&&a.sourceGrid==b.sourceGrid,
          "disk restore reconstructs the source-bound city resource permissions");
+    need(resumed->buildingContext->trade->partners[city].cashGiftDivisor==sourceDivisors[city],
+         "v1 disk restore recovers the exact bound SAV cash gift divisor");
    }
+   AppMapSurface normalSurface(root);AppCitySessionState normalSession;normalSession.crtRandom=17;
+   AppCityPlayback normal(normalSurface,bound->save,bound->payload,prefs,17,0,false,&normalSession,false,&*bound);
+   need(normal.prepared(),normalSurface.cityPlaybackError().c_str());need(normal.step(0),normal.status().refusal.c_str());auto legacy=normal.appWorld(error);need(bool(legacy),error.c_str());
+   for(auto& p:legacy->world.city.buildingContext->trade->partners)p.cashGiftDivisor.reset();
+   const auto legacyBytes=encodeOriginalAppWorld(*legacy,error);need(bool(legacyBytes),error.c_str());
+   const auto legacyRead=decodeOriginalAppWorld(*legacyBytes,error);need(bool(legacyRead),error.c_str());
+   auto appRestored=AppCityPlayback::fromAppWorld(normalSurface,*legacyRead,0,&normalSession,error);need(bool(appRestored),error.c_str());
+   const auto* appCity=normalSurface.cityPlaybackState();need(appCity&&appCity->buildingContext&&appCity->buildingContext->trade,"legacy v2 trade restored");
+   for(size_t city=0;city<sourceDivisors.size();++city)
+    need(appCity->buildingContext->trade->partners[city].cashGiftDivisor==sourceDivisors[city],
+         "legacy source-kind1 v2 recovers the bound SAV cash gift divisor");
+   restored=AppCityPlayback::fromWorldSnapshot(surface,*decoded,0,&session,error);need(bool(restored),error.c_str());
   }
   const auto fifo=output/("app-fifo-"+std::to_string(sources)+".emworld");need(mkfifo(fifo.c_str(),0600)==0,"own FIFO input forlive oldworld test");
   const auto oldWorld=restored->worldSnapshot(error);need(bool(oldWorld),error.c_str());OriginalWorldSaveReceipt receipt;need(receipt.acknowledge(written,first->commitRevision,surface.worldRevision()),"save receipt currentbeforeFIFO");const auto oldReceipt=receipt.savedRevision;
