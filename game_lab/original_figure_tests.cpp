@@ -7873,6 +7873,10 @@ void authored(){
                 canal.terrain[10228]=0x88;canal.terrain[10001]=0xc0;
                 need(originalFigureInitialRoamDirection(inspector,canal)==2,
                     "a canal without road bits leaves the inspector on the adjoining road");
+                auto beggar=arrival;beggar.type=14;
+                canal.buildings->at(8).type=82;
+                need(originalFigureInitialRoamDirection(beggar,canal)==2,
+                    "a beggar starts along the adjoining road beside a palace part");
                 for(unsigned house=2;house<=17;++house){
                     canal.buildings->at(8).type=house;
                     need(originalFigureInitialRoamDirection(inspector,canal)==2,

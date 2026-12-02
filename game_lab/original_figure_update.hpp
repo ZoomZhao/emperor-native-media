@@ -1499,12 +1499,12 @@ inline std::optional<int> originalFigureInitialRoamDirection(OriginalFigure& f,O
     for(unsigned k=0;k<4;++k){const int64_t cell=int64_t(f.cell)+delta[k];if(cell<0||cell>=51984)return std::nullopt;
         const uint32_t terrain=context.terrain[size_t(cell)];bool open=(terrain&0x440)!=0;
         if(terrain&8){const auto b=context.buildings->find(context.buildingOwners[size_t(cell)]);if(b==context.buildings->end())return std::nullopt;
-            // Canal parts use 7B887C + E8 = 416A70. For type 83 it
-            // returns false, leaving the neighbor's raw road bits in place.
+            // Palace and canal parts share 7B887C + E8 = 416A70.
+            // Both retain the neighbor's raw road bits.
             // House types 2..17 share 7ABA38. Its +E8 (416A70) only
             // blocks type 126, so a house leaves the terrain road bit intact.
             const auto type=b->second.type;
-            if(!(type>=2&&type<=17)&&!originalFigureBuildingPassThroughFalse(type)&&type!=0x3b&&type!=0x3c&&type!=83)return std::nullopt;
+            if(!(type>=2&&type<=17)&&!originalFigureBuildingPassThroughFalse(type)&&type!=0x3b&&type!=0x3c&&type!=82&&type!=83)return std::nullopt;
             if(b->second.type==0x7e)open=false;}
         roads[2*k]=open;count+=open;}
     if(count==1){for(unsigned d=0;d<8;d+=2)if(roads[d]){f.direction=uint8_t(d);return int(d);}}
