@@ -13,6 +13,26 @@ void representedCases(){
   need(refused,"legacy checkpoint cannot discard the cash gift divisor");
   old.cashGiftDivisor=0;refused=false;try{Writer legacy;legacy.value(old);}catch(const Failure&){refused=true;}
   need(refused,"legacy checkpoint cannot turn a known zero divisor into unknown");}
+ {using namespace original_world_codec_detail;OriginalFigureSavedServices old;
+  Writer w;w.v2=true;w.value(old);Reader r(w.bytes);r.v2=true;OriginalFigureSavedServices loaded;r.value(loaded);
+  need(!loaded.traderLedgerCursor,"legacy checkpoint retains an unknown trader cursor");
+  old.traderLedgerCursor=0;Writer next;next.v2=true;next.value(old);Reader nr(next.bytes);nr.v2=true;nr.value(loaded);
+  need(loaded.traderLedgerCursor==0,"known zero trader cursor survives a cold checkpoint");
+  old.traderLedgerCursor=99;Writer end;end.v2=true;end.value(old);Reader er(end.bytes);er.v2=true;er.value(loaded);
+  need(loaded.traderLedgerCursor==99,"trader cursor preserves the last ring slot");
+  bool refused=false;try{Writer legacy;legacy.value(old);}catch(const Failure&){refused=true;}
+  need(refused,"v1 cannot silently discard a known trader cursor");}
+ {using namespace original_world_codec_detail;OriginalFigure trader;trader.slot=23;trader.alive=1;trader.type=45;trader.traderLedgerIndex=7;
+  bool refused=false;try{Writer legacy;legacy.value(trader);}catch(const Failure&){refused=true;}
+  need(refused,"v1 explicitly refuses a live trader whose ledger index is unrepresented");
+  trader.traderLedgerIndex=0;Writer zero;zero.value(trader);Reader zr(zero.bytes);OriginalFigure zeroTrader;zr.value(zeroTrader);
+  need(zeroTrader.alive&&zeroTrader.type==45&&zeroTrader.traderLedgerIndex==0,"v1 retains a zero-state live trader");
+  trader.alive=0;trader.traderLedgerIndex=7;refused=false;try{Writer dead;dead.value(trader);}catch(const Failure&){refused=true;}
+  need(refused,"v1 explicitly refuses a dead trader slot with unrepresented transaction state");
+  trader.alive=1;
+  trader.traderLedgerIndex=7;
+  Writer current;current.v2=true;current.value(trader);Reader r(current.bytes);r.v2=true;OriginalFigure loaded;r.value(loaded);
+  need(loaded.alive&&loaded.type==45&&loaded.traderLedgerIndex==7,"v2 preserves the live trader ledger index");}
  {using namespace original_world_codec_detail;OriginalCombinedProcessInputs old;
   Writer w;w.v2=true;w.value(old);Reader r(w.bytes);r.v2=true;decltype(old) loaded;r.value(loaded);
   need(!loaded.diplomacyShortRoutes,"old process leaves diplomatic routes unknown");

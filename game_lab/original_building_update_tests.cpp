@@ -1265,11 +1265,18 @@ void authored(){
     auto heap_caravan=std::make_unique<OriginalBuildingUpdateContext>(trading); auto& caravan=*heap_caravan;caravan.landTraderDispatch=true;caravan.roadEndpoints=std::array<int16_t,4>{3,4,5,6};caravan.cropBase=229;
     caravan.scenarioFigurePlacementCheck=false;caravan.figureCellHeads=std::vector<uint16_t>(51984);caravan.figureStationary.emplace();
     caravan.figureServices.emplace();caravan.figureServices->allocationSerial=20;caravan.figureServices->randomHistory.emplace();
+    caravan.figureServices->traderLedgers.emplace();caravan.figureServices->traderLedgerCursor=99;
+    caravan.figureServices->traderLedgers->at(99).soldGoods[24]=4;
     caravan.figureSpeechCounters=std::array<int32_t,359>{};caravan.figureSpeechCounts=std::array<uint32_t,359>{};caravan.figureSpeechCounts->at(262)=3;
     caravan.freeFigureSlots={19,18,17};caravan.buildingInputs->at(7).identity=7;
+    {auto unknown=std::make_unique<OriginalBuildingUpdateContext>(caravan);unknown->figureServices->traderLedgerCursor.reset();
+     need(!originalBuildingAllocateService(*unknown,45,1,3,4,0)&&unknown->freeFigureSlots==caravan.freeFigureSlots,
+          "unknown trader ledger cursor refuses before consuming a figure slot");}
     need(originalBuildingTradeStep(caravan)==OriginalBuildingUpdateBlocker::None&&caravan.trade->partners[1].traders[0]==19&&
          caravan.figures->at(19).type==45&&caravan.figures->at(19).delivery==7&&caravan.figures->at(19).faction==1&&
-         caravan.figures->at(19).counter==10&&caravan.figures->at(19).follower==18&&caravan.figures->at(18).leaderLink==19&&
+         caravan.figures->at(19).counter==10&&caravan.figures->at(19).traderLedgerIndex==99&&
+         caravan.figureServices->traderLedgerCursor==0&&caravan.figureServices->traderLedgers->at(99).soldGoods[24]==0&&
+         caravan.figures->at(19).follower==18&&caravan.figures->at(18).leaderLink==19&&
          caravan.figures->at(18).follower==17&&caravan.figures->at(17).leaderLink==18&&caravan.figures->at(17).type==47,
          "land dispatch allocates its merchant and two reciprocal followers at the entrance");
     auto heap_totals=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& totals=*heap_totals;totals.phase=33;totals.figures=std::vector<OriginalFigure>(2000);totals.employmentModel=OriginalBuildingEmployment{{194,0},{71,0}};

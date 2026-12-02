@@ -207,6 +207,8 @@ template<class V> void worldFields(V& v,OriginalFigure& x){v.record(115);
     v.field(113,x.formationOrdinal);
     v.field(114,x.formationStationary);
     v.field(115,x.runtimeClass);
+    if(!v.v2&&(x.type==45||x.type==46)&&(x.traderLedgerIndex||x.traderSold||x.traderTransactionMode||x.traderTransactionTimer))
+        throw Failure("world_checkpoint_v1_trader_state");
 }
 template<class V> void worldFields(V& v,OriginalFigureSavedServices::FormationImpact& x){v.record(2);
     v.field(1,x.alert);
@@ -225,6 +227,7 @@ template<class V> void worldFields(V& v,OriginalFigurePopulation& x){const auto 
     if(count>=5)v.field(5,x.theftsYear);
 }
 template<class V> void worldFields(V& v,OriginalFigureSavedServices& x){
+    if(!v.v2&&(x.traderLedgerCursor||x.traderLedgers))throw Failure("world_checkpoint_v1_trader_ledger");
     const bool hasMuggings=x.muggings[0]||x.muggings[1];
     const auto count=v.evolvingRecord(11,v.v2?13:11,x.arsonCounters?13:hasMuggings?12:11);
     v.field(1,x.formationImpacts);

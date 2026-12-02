@@ -1071,6 +1071,8 @@ inline bool originalBuildingAppendFigureToCell(OriginalBuildingUpdateContext& c,
 inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpdateContext& c,uint8_t type,uint8_t faction,int16_t x,int16_t y,uint8_t direction){
     if(!c.figures||c.figures->size()!=2000||!c.figureServices||!c.figureServices->allocationSerial||!c.cropBase||
         !c.figureCellHeads||c.figureCellHeads->size()!=51984||!c.figureStationary||!c.scenarioFigurePlacementCheck||*c.scenarioFigurePlacementCheck)return std::nullopt;
+    if((type==45||type==46)&&(!c.figureServices->traderLedgers||!c.figureServices->traderLedgerCursor||
+       *c.figureServices->traderLedgerCursor>=100))return std::nullopt;
     size_t slot=0;for(unsigned attempt=0;attempt<6&&!c.freeFigureSlots.empty();++attempt){const auto candidate=c.freeFigureSlots.front();c.freeFigureSlots.erase(c.freeFigureSlots.begin());
         if(attempt==5)break;if(candidate&&candidate<2000&&!c.figures->at(candidate).alive){slot=candidate;break;}}
     if(!slot)return size_t(0);
@@ -1111,6 +1113,10 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     if(!fireEffect&&!animal&&!silent){auto& counter=c.figureSpeechCounters->at(unsigned(speech));c.figureSpeechChoices[slot]=originalBuildingSignedWord(uint16_t(counter%int32_t(divisor)));
         counter=originalBuildingAdd32(counter,1);}
     if(!originalBuildingAppendFigureToCell(c,uint32_t(cell),uint16_t(slot)))return std::nullopt;
+    if(type==45||type==46){ //4E1968 ->5DBB90: allocate and clear the 88-byte trader ledger.
+        auto& cursor=*c.figureServices->traderLedgerCursor;f.traderLedgerIndex=uint8_t(cursor);
+        c.figureServices->traderLedgers->at(cursor)={};cursor=(cursor+1)%100;
+    }
     c.figures->at(slot)=f;c.figureStationary->operator[](slot)=0;c.allocatedFigures.push_back(slot);
     c.highestFigureSlot=std::max(c.highestFigureSlot,slot);c.highestEverFigureSlot=std::max(c.highestEverFigureSlot,slot);return slot;
 }

@@ -562,17 +562,28 @@ static std::optional<std::array<int32_t,22>> savedCashGiftDivisors(const Origina
         if(!value)return std::nullopt;values[n]=*value;}
     return values;
 }
+static bool sameTraderLedgers(const OriginalFigureSavedServices& a,const OriginalFigureSavedServices& b){
+    if(bool(a.traderLedgers)!=bool(b.traderLedgers))return false;
+    if(!a.traderLedgers)return true;
+    for(size_t n=0;n<a.traderLedgers->size();++n){const auto& x=a.traderLedgers->at(n);const auto& y=b.traderLedgers->at(n);
+        if(x.sold!=y.sold||x.purchased!=y.purchased||x.soldGoods!=y.soldGoods||
+           x.purchasedGoods!=y.purchasedGoods||x.income!=y.income||x.expense!=y.expense)return false;}
+    return true;
+}
 // V1 predates these SAV-backed counters. Omit them only when they still
 // equal the bound source; the live state is never changed by export.
 static bool v1FigureCounters(OriginalFigureSavedServices& services,const OriginalFigureSavedServices& baseline,bool restore){
     if(restore){
         services.arsonCounters=baseline.arsonCounters;services.muggings=baseline.muggings;
+        services.traderLedgerCursor=baseline.traderLedgerCursor;services.traderLedgers=baseline.traderLedgers;
         if(services.population&&baseline.population){services.population->theftsMonth=baseline.population->theftsMonth;services.population->theftsYear=baseline.population->theftsYear;}
         return true;
     }
-    if((services.arsonCounters&&services.arsonCounters!=baseline.arsonCounters)||services.muggings!=baseline.muggings||
+    if(!sameTraderLedgers(services,baseline))return false;
+    if(services.traderLedgerCursor!=baseline.traderLedgerCursor||
+       (services.arsonCounters&&services.arsonCounters!=baseline.arsonCounters)||services.muggings!=baseline.muggings||
        (services.population&&(!baseline.population||services.population->theftsMonth!=baseline.population->theftsMonth||services.population->theftsYear!=baseline.population->theftsYear)))return false;
-    services.arsonCounters.reset();services.muggings={};
+    services.traderLedgerCursor.reset();services.traderLedgers.reset();services.arsonCounters.reset();services.muggings={};
     if(services.population){services.population->theftsMonth=0;services.population->theftsYear=0;}
     return true;
 }
@@ -589,6 +600,63 @@ static bool v1WorldFigureCounters(OriginalCombinedState& city,OriginalFigureUpda
     if(city.buildingContext&&city.buildingContext->figureServices&&!v1FigureCounters(*city.buildingContext->figureServices,baseline,restore))return false;
     if(initial&&initial->services&&!v1FigureCounters(*initial->services,baseline,restore))return false;
     return true;
+}
+// V1 has no trader transaction fields. Only omit them when the bound SAV has
+// the same figure identity and values; restore those source values on load.
+static bool v1TraderFields(OriginalCombinedState& city,OriginalFigureUpdateContext* initial,const OriginalFigureProfile& source,bool restore){
+    if(source.slots.size()!=2000)return false;
+    const auto visit=[&](OriginalFigure& f){
+        const bool trader=f.type==45||f.type==46;
+        const bool represented=f.traderLedgerIndex||f.traderSold||f.traderTransactionMode||f.traderTransactionTimer;
+        if(!trader)return true;
+        // V1 does not mark that a dead slot's source fields were omitted.
+        // Do not clear nonzero state which a subsequent load cannot identify.
+        if(!f.alive)return !represented;
+        if(f.slot>=source.slots.size())return false;const auto& b=source.slots[f.slot];
+        if(b.slot!=f.slot||b.type!=f.type||(f.alive&&!b.alive)||b.faction!=f.faction||
+           b.allocationSerial!=f.allocationSerial||b.recordOffset!=f.recordOffset)return false;
+        if(restore){f.traderLedgerIndex=b.traderLedgerIndex;f.traderSold=b.traderSold;
+            f.traderTransactionMode=b.traderTransactionMode;f.traderTransactionTimer=b.traderTransactionTimer;}
+        else {if(f.traderLedgerIndex!=b.traderLedgerIndex||f.traderSold!=b.traderSold||
+                    f.traderTransactionMode!=b.traderTransactionMode||f.traderTransactionTimer!=b.traderTransactionTimer)return false;
+            f.traderLedgerIndex=0;f.traderSold=0;f.traderTransactionMode=0;f.traderTransactionTimer=0;}
+        return true;};
+    for(auto& [slot,f]:city.figures.figures){(void)slot;if(!visit(f))return false;}
+    if(city.buildingContext&&city.buildingContext->figures)for(auto& f:*city.buildingContext->figures)if(!visit(f))return false;
+    if(initial)for(auto& [slot,f]:initial->figures){(void)slot;if(!visit(f))return false;}
+    return true;
+}
+// HYPOTHESIS(legacy-trader-ledger-cursor): old App checkpoints never retained
+// C0591C and constructed every trader with index zero. In ordinary mode, only
+// when every live trader uses zero and rows 1..99 are empty, use the first
+// empty, unheld row. Strict loads leave the cursor unknown.
+static std::optional<uint32_t> legacyTraderLedgerCursor(const OriginalCombinedState& city){
+    if(!city.figures.services||!city.figures.services->traderLedgers)return std::nullopt;
+    bool zeroInUse=false;
+    for(const auto& [slot,f]:city.figures.figures){(void)slot;if(f.alive&&(f.type==45||f.type==46)){
+        if(f.traderLedgerIndex!=0)return std::nullopt;zeroInUse=true;}}
+    const auto empty=[](const OriginalFigureSavedServices::TraderLedger& l){
+        return !l.sold&&!l.purchased&&!l.income&&!l.expense&&
+            std::all_of(l.soldGoods.begin(),l.soldGoods.end(),[](auto v){return v==0;})&&
+            std::all_of(l.purchasedGoods.begin(),l.purchasedGoods.end(),[](auto v){return v==0;});};
+    for(size_t n=1;n<100;++n)if(!empty(city.figures.services->traderLedgers->at(n)))return std::nullopt;
+    return !zeroInUse&&empty(city.figures.services->traderLedgers->at(0))?0u:1u;
+}
+// A source-kind1 N0 checkpoint can recover the SAV cursor exactly if the
+// represented ledgers and all live trader identities still match its source.
+static std::optional<uint32_t> sourceTraderLedgerCursor(const OriginalCombinedState& saved,const OriginalCombinedState& source){
+    if(!saved.figures.services||!source.figures.services||!saved.figures.services->traderLedgers||
+       !source.figures.services->traderLedgers||!source.figures.services->traderLedgerCursor||
+       *source.figures.services->traderLedgerCursor>=100||!sameTraderLedgers(*saved.figures.services,*source.figures.services))return std::nullopt;
+    const auto matches=[](const auto& left,const auto& right){
+        for(const auto& [slot,f]:left)if(f.alive&&(f.type==45||f.type==46)){
+            const auto it=right.find(slot);if(it==right.end())return false;const auto& other=it->second;
+            if(!other.alive||other.type!=f.type||other.allocationSerial!=f.allocationSerial||other.recordOffset!=f.recordOffset||
+               other.traderLedgerIndex!=f.traderLedgerIndex||other.traderSold!=f.traderSold||
+               other.traderTransactionMode!=f.traderTransactionMode||other.traderTransactionTimer!=f.traderTransactionTimer)return false;
+        }return true;};
+    if(!matches(saved.figures.figures,source.figures.figures)||!matches(source.figures.figures,saved.figures.figures))return std::nullopt;
+    return source.figures.services->traderLedgerCursor;
 }
 std::optional<OriginalWorldSnapshot> AppMapSurface::worldSnapshot(std::string& error)const{
     if(playback_&&!playback_->v1Eligible){error="world_source_context_required";return std::nullopt;}
@@ -610,6 +678,8 @@ std::optional<OriginalWorldSnapshot> AppMapSurface::worldSnapshot(std::string& e
     if(!counters){if(error.empty())error="world_v1_figure_counter_source";return std::nullopt;}
     if(!v1WorldFigureCounters(out->city,out->continuation.initialFigures?&*out->continuation.initialFigures:nullptr,*counters,false)){
         error="world_v1_figure_counters_changed";return std::nullopt;}
+    if(!source->save.layers.figures||!v1TraderFields(out->city,out->continuation.initialFigures?&*out->continuation.initialFigures:nullptr,*source->save.layers.figures,false)){
+        error="world_v1_trader_state_changed";return std::nullopt;}
     error=originalWorldCheckpointValueIssue(*out);if(!error.empty())return std::nullopt;return out;
 }
 std::optional<OriginalAppWorld> AppMapSurface::appWorld(std::string& error)const{
@@ -696,6 +766,8 @@ bool AppMapSurface::restoreWorldSnapshot(const OriginalWorldSnapshot& s,std::str
         const auto counters=savedFigureCounters(*source);
         if(!counters){error="world_restore_figure_counter_source";return false;}
         v1WorldFigureCounters(p->combined,&p->initial,*counters,true);
+        if(!save.layers.figures||!v1TraderFields(p->combined,&p->initial,*save.layers.figures,true)){
+            error="world_restore_v1_trader_identity";return false;}
         if(p->chained){p->chainInitial=p->combined.figures;p->chainCombined=p->combined;}
         p->process=s.policy.initial;p->v1Eligible=true;return publishRestoredWorld(candidate,std::move(p),s,error);
     }catch(const std::exception& e){error=e.what();return false;}
@@ -767,7 +839,20 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         }
         auto p=std::move(candidate.playback_);const auto& id=p->campaign;
         if(id.has_value()!=a.campaign.has_value()||(id&&(id->relativePath!=a.campaign->relativePath||id->currentMission!=a.campaign->currentMission))){error="world_restore_campaign_identity";return false;}
+        const auto sourceCursor=!a.opening&&!s.continuation.updates?sourceTraderLedgerCursor(s.city,p->combined):std::nullopt;
         p->initial=s.continuation.initialFigures?*s.continuation.initialFigures:s.city.figures;p->combined=s.city;p->chained=s.continuation.chained;
+        if(p->combined.figures.services&&!p->combined.figures.services->traderLedgerCursor){
+            const auto cursor=sourceCursor?sourceCursor:a.loadHypotheses?legacyTraderLedgerCursor(p->combined):std::nullopt;
+            if(cursor){
+                p->combined.figures.services->traderLedgerCursor=*cursor;
+                if(p->combined.buildingContext&&p->combined.buildingContext->figureServices){
+                    auto& other=p->combined.buildingContext->figureServices->traderLedgerCursor;
+                    if(other&&*other!=*cursor){error="world_restore_trader_ledger_alias";return false;}
+                    if(!other)other=*cursor;
+                }
+                if(p->initial.services&&!p->initial.services->traderLedgerCursor)p->initial.services->traderLedgerCursor=*cursor;
+            }
+        }
         // HYPOTHESIS(legacy-cash-gift-divisor): old campaign checkpoints omitted
         // Grid15+3AB4; restore the bound mission's authored value in normal mode.
         if(legacyCashGiftDivisors&&p->combined.buildingContext&&p->combined.buildingContext->trade)

@@ -112,7 +112,7 @@ inline std::optional<OriginalCampaignFreshCity> originalCampaignFreshCity(
     if(!originalCampaignInitializeCropQuality(*terrain,map.terrain.activeSide))return std::nullopt;
     OriginalFigureSavedServices services;services.allocationSerial=outgoing.allocationSerial;
     services.randomHistory=outgoing.randomHistory;services.serviceGrid=outgoing.serviceGrid;
-    services.directions.assign(500000,0);services.traderLedgers.emplace();services.population.emplace();
+    services.directions.assign(500000,0);services.traderLedgers.emplace();services.traderLedgerCursor=0;services.population.emplace();
     services.fireCount=0;services.criminalCount=0;services.arsonCounters=std::array<uint32_t,3>{};
     auto startup=originalCampaignStartupEffects(mission,map.terrain.activeSide,missionClock,services,canal);if(!startup)return std::nullopt;
     OriginalSavedGround ground;ground.state=std::move(*terrain);ground.material.assign(51984,0);ground.owner.assign(51984,0);

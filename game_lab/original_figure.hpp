@@ -240,6 +240,7 @@ struct OriginalFigureSavedServices {
     std::optional<int32_t> criminalCount;
     std::optional<uint32_t> allocationSerial; //10AEEE8,531580,T+fireCount+8.
     std::optional<std::array<TraderLedger,100>> traderLedgers; //C05920,5315B7;5DBC20/5DBBE0.
+    std::optional<uint32_t> traderLedgerCursor; //C0591C,5315C5;5DBB90 advances modulo100.
     std::vector<uint32_t> serviceGrid;
     std::optional<OriginalFigurePopulation> population;
     // 5F0900 increments the monthly and annual totals. Population7 omits
@@ -273,6 +274,7 @@ inline std::optional<OriginalFigureSavedServices> originalFigureSavedServices(
         for(size_t n=0;n<100;++n){const auto* p=data.data()+terrain+traderLedger+88*n;auto& row=out.traderLedgers->at(n);
             row.sold=detail::u32(p);row.purchased=detail::u32(p+4);std::copy_n(p+8,36,row.soldGoods.begin());
             std::copy_n(p+44,36,row.purchasedGoods.begin());row.income=detail::u32(p+80);row.expense=detail::u32(p+84);}}
+    if(traderLedger+8804<=data.size()-terrain)out.traderLedgerCursor=detail::u32(data.data()+terrain+traderLedger+8800);
     if(serviceGrid+207936<=data.size()-terrain){out.serviceGrid.resize(51984);
         for(size_t n=0;n<51984;++n)out.serviceGrid[n]=detail::u32(data.data()+terrain+serviceGrid+4*n);}
     return out;

@@ -7,6 +7,61 @@ using namespace game_lab;using namespace game_lab::world_test;
 int main(int argc,char** argv){try{
  const char* configured=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!configured||!*configured){std::cout<<"{\"SKIP\":\"EMPEROR_GAMEDATA_ROOT unset\",\"scope\":\"real world disk restore\"}\n";return 0;}
  need(argc>=3,"output directory and explicit source or--child required");const auto root=ResourceRoot::fromAbsolute(configured);const auto output=std::filesystem::absolute(argv[1]);std::filesystem::create_directories(output);std::string error;
+ if(std::string(argv[2])=="--trader-source"||std::string(argv[2])=="--trader-child"){
+  const bool child=std::string(argv[2])=="--trader-child";need(argc==4,"trader test needs a bound SAV");
+  const auto source=bindOriginalWorldSource(root,argv[3],error,true);need(bool(source),error.c_str());
+  const auto saved=originalFigureSavedServices(source->payload,source->save.terrainOffset);
+  need(saved&&saved->traderLedgerCursor&&*saved->traderLedgerCursor>0&&saved->traderLedgers,"source has a nonzero trader cursor");
+  size_t nonzero=0,live=0;for(const auto& l:*saved->traderLedgers)nonzero+=l.sold||l.purchased||l.income||l.expense;
+  for(const auto& f:source->save.layers.figures->slots)if(f.alive&&(f.type==45||f.type==46)&&f.traderLedgerIndex)++live;
+  need(nonzero&&live,"source has active nonzero-index traders and ledger history");
+  AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=17;std::unique_ptr<AppCityPlayback> player;
+  const auto path=output/"legacy-trader-n0.emworld";
+  if(!child){AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
+   player=std::make_unique<AppCityPlayback>(surface,source->save,source->payload,prefs,17,0,false,&session,false,&*source,true);
+   need(player->prepared(),surface.cityPlaybackError().c_str());
+   auto old=player->worldSnapshot(error);
+   if(!old){need(error=="world_source_context_required","source keeps its existing v1 admission refusal");error.clear();}
+   else {{auto* active=const_cast<OriginalCombinedState*>(surface.cityPlaybackState());
+    auto it=std::find_if(active->figures.figures.begin(),active->figures.figures.end(),[](const auto& e){return e.second.alive&&(e.second.type==45||e.second.type==46);});
+    need(it!=active->figures.figures.end(),"live source trader");const auto before=it->second.traderLedgerIndex;
+    it->second.traderLedgerIndex=uint8_t((before+1)%100);
+    need(!player->worldSnapshot(error)&&(error=="world_v1_trader_state_changed"||error=="world_active_figure_alias"),
+         "v1 refuses a trader index changed from its source");
+    it->second.traderLedgerIndex=before;error.clear();}
+   const auto v1path=output/"source-trader-v1.emworld";
+   const auto v1written=writeOriginalWorldCheckpointNew(v1path.string(),configured,*old);
+   need(v1written.state==OriginalWorldPublication::PublishedDurable,v1written.error.c_str());}
+   auto legacy=player->appWorld(error);need(bool(legacy),("trader N0 app capture: "+error).c_str());legacy->loadHypotheses=false;
+   legacy->world.city.figures.services->traderLedgerCursor.reset();
+   if(legacy->world.city.buildingContext->figureServices)legacy->world.city.buildingContext->figureServices->traderLedgerCursor.reset();
+   if(legacy->world.continuation.initialFigures&&legacy->world.continuation.initialFigures->services)
+       legacy->world.continuation.initialFigures->services->traderLedgerCursor.reset();
+   const auto written=writeOriginalAppWorldNew(path.string(),configured,*legacy);need(written.state==OriginalWorldPublication::PublishedDurable,written.error.c_str());
+   const auto pid=fork();need(pid>=0,"spawn legacy trader restore");
+   if(pid==0){execl(argv[0],argv[0],argv[1],"--trader-child",argv[3],static_cast<char*>(nullptr));_exit(42);}
+   int status=0;need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"legacy trader subprocess");
+  }else{const auto wire=readOriginalWorldCheckpointFile(path.string(),configured,error);need(bool(wire),error.c_str());
+   const auto legacy=decodeOriginalAppWorld(*wire,error);need(bool(legacy),error.c_str());
+   player=AppCityPlayback::fromAppWorld(surface,*legacy,0,&session,error);need(bool(player),error.c_str());
+   const auto* city=surface.cityPlaybackState();need(city&&city->figures.services&&city->figures.services->traderLedgerCursor==saved->traderLedgerCursor,
+        "source-consistent strict N0 restores the exact SAV cursor");
+   for(const auto& f:source->save.layers.figures->slots)if(f.alive&&(f.type==45||f.type==46))
+       need(city->figures.figures.at(f.slot).traderLedgerIndex==f.traderLedgerIndex,"source trader ledger index survives cold restore");
+   const auto next=player->appWorld(error);need(bool(next),error.c_str());const auto encoded=encodeOriginalAppWorld(*next,error);need(bool(encoded),error.c_str());
+   const auto reread=decodeOriginalAppWorld(*encoded,error);need(reread&&reread->world.city.figures.services->traderLedgerCursor==saved->traderLedgerCursor,
+        "restored cursor persists in the next v2 save");
+   if(std::filesystem::exists(output/"source-trader-v1.emworld")){
+   const auto v1wire=readOriginalWorldCheckpointFile((output/"source-trader-v1.emworld").string(),configured,error);need(bool(v1wire),error.c_str());
+   const auto v1=decodeOriginalWorldCheckpoint(*v1wire,error);need(bool(v1),error.c_str());
+   AppMapSurface v1surface(root);AppCitySessionState v1session;auto v1player=AppCityPlayback::fromWorldSnapshot(v1surface,*v1,0,&v1session,error);
+   need(bool(v1player),error.c_str());
+   for(const auto& f:source->save.layers.figures->slots)if(f.alive&&(f.type==45||f.type==46))
+       need(v1surface.cityPlaybackState()->figures.figures.at(f.slot).traderLedgerIndex==f.traderLedgerIndex,
+            "v1 application restore recovers the source-matched live trader index");}
+  }
+  std::cout<<"trader source compatibility passed, child="<<child<<std::endl;return 0;
+ }
  if(std::string(argv[2])=="--campaign-child"||std::string(argv[2])=="--campaign"){
   const bool child=std::string(argv[2])=="--campaign-child";
   need(argc==4,"single explicit campaign source or checkpoint");
@@ -80,12 +135,27 @@ int main(int argc,char** argv){try{
   const auto bound=bindOriginalWorldSource(root,argv[n],error);need(bool(bound),error.c_str());AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
   AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=17;
   AppCityPlayback player(surface,bound->save,bound->payload,prefs,17,0,true,&session,false,&*bound);need(player.prepared(),surface.cityPlaybackError().c_str());
+  const auto savedServices=originalFigureSavedServices(bound->payload,bound->save.terrainOffset);
+  need(savedServices&&savedServices->traderLedgerCursor,"source SAV contains the trader ledger cursor");
   std::array<std::optional<int32_t>,22> sourceDivisors{};
   if(const auto* active=surface.cityPlaybackState();active&&active->buildingContext&&active->buildingContext->trade)
    for(size_t n=0;n<22;++n)sourceDivisors[n]=active->buildingContext->trade->partners[n].cashGiftDivisor;
   // N0 has a legitimate prepared-input/context lag; preserve both roles.
   const auto initial=player.worldSnapshot(error);need(bool(initial),error.c_str());const auto initialBytes=encodeOriginalWorldCheckpoint(*initial,error);need(bool(initialBytes),error.c_str());
   auto loaded=AppCityPlayback::fromWorldSnapshot(surface,*initial,0,&session,error);need(bool(loaded),error.c_str());const auto initialAgain=loaded->worldSnapshot(error);need(bool(initialAgain)&&originalWorldPersistentEqual(*initial,*initialAgain,error),"N0 source binding andinput lag roundtrip withoutAfterLoad");
+  need(surface.cityPlaybackState()->figures.services&&
+       surface.cityPlaybackState()->figures.services->traderLedgerCursor==savedServices->traderLedgerCursor,
+       "v1 restore recovers the cursor from its bound source SAV");
+  {auto* active=const_cast<OriginalCombinedState*>(surface.cityPlaybackState());
+   auto& cursor=active->figures.services->traderLedgerCursor;const auto before=cursor;
+   cursor=(*before+1)%100;
+   need(!loaded->worldSnapshot(error)&&error=="world_v1_figure_counters_changed",
+        "v1 snapshot refuses a cursor changed since its bound source");
+   cursor=before;error.clear();
+   auto& sold=active->figures.services->traderLedgers->at(0).sold;const auto oldSold=sold;++sold;
+   need(!loaded->worldSnapshot(error)&&error=="world_v1_figure_counters_changed",
+        "v1 snapshot refuses a ledger changed since its bound source");
+   sold=oldSold;error.clear();}
   need(loaded->step(0),loaded->status().refusal.c_str());const auto first=loaded->worldSnapshot(error);need(bool(first),error.c_str());need(first->continuation.updates==1,"first supported labelled step once");
   const auto path=output/("source-"+std::to_string(sources)+".emworld");const auto written=writeOriginalWorldCheckpointNew(path.string(),configured,*first);need(written.state!=OriginalWorldPublication::NotPublished,written.error.c_str());
   const auto disk=readOriginalWorldCheckpointFile(path.string(),configured,error);need(bool(disk),error.c_str());const auto decoded=decodeOriginalWorldCheckpoint(*disk,error);need(bool(decoded),error.c_str());need(originalWorldPersistentEqual(*first,*decoded,error),"actual file full canonical equality");
@@ -103,7 +173,8 @@ int main(int argc,char** argv){try{
    }
    AppMapSurface normalSurface(root);AppCitySessionState normalSession;normalSession.crtRandom=17;
    AppCityPlayback normal(normalSurface,bound->save,bound->payload,prefs,17,0,false,&normalSession,false,&*bound);
-   need(normal.prepared(),normalSurface.cityPlaybackError().c_str());need(normal.step(0),normal.status().refusal.c_str());auto legacy=normal.appWorld(error);need(bool(legacy),error.c_str());
+   need(normal.prepared(),normalSurface.cityPlaybackError().c_str());
+   need(normal.step(0),normal.status().refusal.c_str());auto legacy=normal.appWorld(error);need(bool(legacy),error.c_str());
    for(auto& p:legacy->world.city.buildingContext->trade->partners)p.cashGiftDivisor.reset();
    const auto legacyBytes=encodeOriginalAppWorld(*legacy,error);need(bool(legacyBytes),error.c_str());
    const auto legacyRead=decodeOriginalAppWorld(*legacyBytes,error);need(bool(legacyRead),error.c_str());

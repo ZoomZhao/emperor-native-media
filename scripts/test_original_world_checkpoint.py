@@ -22,7 +22,7 @@ UNCOVERED = {
     'OriginalFigure': (
         'traderTransactionMode traderTransactionTimer traderSold traderLedgerIndex marketPickupCount '
         'marketPickupSources marketPickupAmounts palaceCompletedJobs combatOpponent emissaryPayload'),
-    'OriginalFigureSavedServices': 'traderLedgers',
+    'OriginalFigureSavedServices': 'traderLedgers traderLedgerCursor',
     'OriginalFigurePopulation': 'rehousedExcess',
     'OriginalFigureBuildingLink::CropDelivery': 'progress monthly harvestYield',
     'OriginalBuildingFormation': 'animalCenter',
