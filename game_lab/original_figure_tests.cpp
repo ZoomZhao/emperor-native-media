@@ -24,6 +24,30 @@ std::optional<uint32_t> farmerWallClock;
 std::optional<uint32_t> combinedCrt;
 const std::vector<unsigned> combinedHorizons{1,20,22,40,51,77,83,100,120,153,180,200};
 void need(bool ok,const char* message){++checks;if(!ok)throw std::runtime_error(message);}
+void watchMeleeHitTest(){
+    OriginalFigureUpdateContext c;c.services.emplace();c.soundEffectsEnabled=false;
+    c.models[29]={};c.models[29][1]=25;c.models[29][2]=6;c.models[29][3]=1;
+    c.models[15]={};c.models[15][1]=10;c.models[15][2]=5;c.models[15][3]=1;
+    OriginalFigure guard;guard.type=29;guard.alive=1;guard.action=5;guard.counter=9;
+    OriginalFigure bandit;bandit.type=15;bandit.alive=1;bandit.action=5;bandit.counter=7;bandit.flags120=2;
+    bandit.damage=4;
+    need(originalWatchMeleeHit(guard,bandit,c)&&bandit.damage==10&&bandit.action==5&&bandit.counter==7,
+         "watch hit leaves equal health alive");
+    need(originalWatchMeleeHit(guard,bandit,c)&&bandit.damage==16&&bandit.action==4&&bandit.counter==0&&bandit.flags120==18,
+         "watch lethal hit sets death flag and resets death counter");
+    guard.damage=20;
+    need(originalWatchMeleeHit(bandit,guard,c)&&guard.damage==25&&guard.action==5,
+         "bandit hit uses its model attack and guard defense");
+    need(originalWatchMeleeHit(bandit,guard,c)&&guard.damage==30&&guard.action==4&&guard.counter==0,
+         "bandit lethal hit resets guard death counter");
+    guard.damage=0x7fffffffu;guard.action=5;
+    need(originalWatchMeleeHit(bandit,guard,c)&&guard.damage==0x80000004u&&guard.action==5,
+         "damage wraps and death comparison is signed");
+    bandit.formation=1;const auto before=guard.damage;
+    need(!originalWatchMeleeHit(bandit,guard,c)&&guard.damage==before,"unbound formation refuses atomically");
+    bandit.formation=0;c.models[15][2]=INT32_MIN;
+    need(!originalWatchMeleeHit(bandit,guard,c)&&guard.damage==before,"missing model column refuses atomically");
+}
 OriginalCombinedProcessInputs combinedTestProcess(){
     OriginalCombinedProcessInputs p;p.cityClocks=combinedClocks;
     p.randomHistory=OriginalFigureRandomHistory{{},0,0};p.eventGate17=0;
@@ -2303,7 +2327,7 @@ void canalMaterialMasonOrderTest(){
          "a second due scan neither duplicates the mason nor orders the live cart again");
 }
 void combinedAuthored(){
-    marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();canalMasonDispatchTest();
+    watchMeleeHitTest();marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();canalMasonDispatchTest();
     canalMaterialWarehouseTest();canalMaterialDispatchTest();canalMaterialOrderedCartTest();canalMaterialBoundaryTest();
     canalMaterialProjectRoadTest();canalMaterialMasonOrderTest();
     {OriginalCombinedState city;city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);

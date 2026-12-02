@@ -4145,6 +4145,26 @@ inline OriginalFigureFirstUpdate originalHunterFirstUpdate(const OriginalFigure&
     }else return out;
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
+// 4E6457 calls 4E5A60 with the third argument zero. The type15 and
+// type29 jump-table cases against one another use model columns 2 and 3;
+// health is column 1. 552060's formation morale effects are not bound here.
+// 4EA090/4EA1D0's sound calls do not advance saved/CRT RNG or alter figures.
+inline bool originalWatchMeleeHit(OriginalFigure& attacker,OriginalFigure& defender,OriginalFigureUpdateContext& context){
+    if(!((attacker.type==29&&defender.type==15)||(attacker.type==15&&defender.type==29))||
+        attacker.alive!=1||defender.alive!=1||attacker.formation!=0||defender.formation!=0||
+        !context.soundEffectsEnabled||!context.services)return false;
+    const auto attack=context.models.find(attacker.type),defense=context.models.find(defender.type);
+    if(attack==context.models.end()||defense==context.models.end()||attack->second[2]==INT32_MIN||
+        defense->second[1]==INT32_MIN||defense->second[3]==INT32_MIN)return false;
+    const auto signed32=[](uint32_t bits){return bits>INT32_MAX?int64_t(bits)-4294967296LL:int64_t(bits);};
+    const auto product=signed32(uint32_t(attack->second[2])*uint32_t(defense->second[3]));
+    const auto raw=signed32(uint32_t(attack->second[2])-uint32_t(product/20));
+    defender.damage+=uint32_t(std::max<int64_t>(0,raw));
+    if(signed32(defender.damage)>defense->second[1]){ // 4E5C89 signed strict comparison.
+        defender.flags120|=0x10;defender.action=4;defender.counter=0;
+    }
+    return true;
+}
 //4E5A60 Hunter->Pheasant only;5E3400 admits action10 and4E5BEA
 //does not filter it.54B930 is an executable stub returning-1,
 //so neither formation relation modifier applies.4EA090/4EA1D0 reach5C4D00 with
