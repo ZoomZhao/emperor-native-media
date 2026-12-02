@@ -4107,6 +4107,16 @@ void stoneMasonLifecycleTest(){
     }
 }
 void criminalUpdateTest(){
+    {OriginalFigureUpdateContext t;t.services.emplace();t.services->population.emplace();
+        OriginalFigureBuildingLink h;h.type=13;h.accepting=1;h.houseModel=5;h.houseGoods.emplace();
+        *h.houseGoods={100,10,3,100,20,1,8,77,0,0,0,0};
+        for(unsigned col=9;col<=13;++col)t.houseMarketModels[col][5]=8;t.houseCapacities[5]=20;
+        need(originalThiefSteal(h,t)&&*h.houseGoods==std::array<int16_t,12>{90,6,0,75,15,0,4,77,0,0,0,0}&&
+             t.services->population->theftsMonth==1&&t.services->population->theftsYear==1,
+             "thief deducts each original model or quarter-stock amount and increments both totals");
+        t.houseMarketModels.erase(11);const auto before=*h.houseGoods;
+        need(!originalThiefSteal(h,t)&&*h.houseGoods==before&&t.services->population->theftsYear==1,
+             "missing theft model refuses before any inventory or statistics write");}
     SG3Archive archive;archive.version=214;archive.numImages=512;archive.sprites.resize(512);archive.imageIndex.fill(1);
     archive.bitmaps.emplace_back();archive.bitmaps[0].filename="China_Figure.bmp";
     archive.sprites[0].animationSpriteCount=4;archive.sprites[0].animationDirections=8;
@@ -4190,6 +4200,14 @@ void criminalUpdateTest(){
           "equal negative-category turns consume exactly one original random draw");}
 }
 void criminalHomeTest(){
+    {OriginalFigureUpdateContext c;c.buildings.emplace();c.services.emplace();c.cellHeads.assign(51984,0);
+        auto& home=(*c.buildings)[4];home.type=3;home.primaryFigure=7;
+        OriginalFigure f;f.slot=7;f.type=16;f.alive=2;f.owner=4;f.cell=229;f.route=2;
+        c.figures[7]=f;c.cellHeads[229]=7;c.services->routeOwners[2]=7;c.highestLiveSlot=7;
+        for(size_t i=0;i<7;++i)c.figures[i].slot=i;
+        need(originalFigureRemoveArrivedWorkerWrites(f,c)&&!home.primaryFigure&&!c.cellHeads[229]&&
+             !c.services->routeOwners[2]&&!f.alive&&c.freeSlots.back()==7,
+             "arrived thief clears its source house and route before recycling the slot");}
     SG3Archive archive;archive.version=214;archive.numImages=512;archive.sprites.resize(512);archive.imageIndex.fill(1);
     archive.bitmaps.emplace_back();archive.bitmaps[0].filename="China_Figure.bmp";
     archive.sprites[0].animationSpriteCount=4;archive.sprites[0].animationDirections=8;

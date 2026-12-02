@@ -109,6 +109,7 @@ inline std::optional<OriginalFigureCropServices> originalFigureSavedCropServices
 }
 struct OriginalFigurePopulation {int32_t total=0,peak=0;std::optional<uint32_t> lastArrival;
     uint32_t rehousedExcess=0; // transient 591930 writes accumulated for the current figure pass
+    uint16_t theftsMonth=0;uint32_t theftsYear=0; // 13124C0/C4, Population7 wire11105/11109.
 };
 struct OriginalFigureStoragePolicy {
     std::array<uint8_t,36> accept{},trade{};
@@ -277,7 +278,8 @@ inline std::optional<OriginalFigurePopulation> originalFigureSavedPopulation(con
     const size_t at=sizeAnchor-28-152-bytes;
     if(detail::u16(data.data()+sizeAnchor-28)!=6||detail::u16(data.data()+at)!=7)return std::nullopt;
     const auto signed32=[](uint32_t bits){return int32_t(bits>INT32_MAX?int64_t(bits)-4294967296LL:bits);};
-    return OriginalFigurePopulation{signed32(detail::u32(data.data()+at+38)),signed32(detail::u32(data.data()+at+11271)),{}};
+    OriginalFigurePopulation p{signed32(detail::u32(data.data()+at+38)),signed32(detail::u32(data.data()+at+11271)),{}};
+    p.theftsMonth=detail::u16(data.data()+at+11105);p.theftsYear=detail::u32(data.data()+at+11109);return p;
 }
 //5D1830 reads five24-column HOUSE MODS then15 ALL HOUSES rows.
 //44CC80(row,17) reads capacity. Difficulty adds then clamps[-99,100];

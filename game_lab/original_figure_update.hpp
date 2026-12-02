@@ -5648,6 +5648,22 @@ inline OriginalFigureFirstUpdate originalTradeEmissaryFirstUpdate(const Original
     if(!originalFigureWriteWalkingImage(f,0x4c17,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
+inline bool originalThiefSteal(OriginalFigureBuildingLink& h,OriginalFigureUpdateContext& c){
+    if(h.type==11||!h.houseGoods||!c.services||!c.services->population)return false;
+    constexpr unsigned columns[]{12,9,10,11,13,13,17},goods[]{3,1,2,6,4,5,0};
+    std::array<int,7> demand{};
+    for(unsigned k=0;k<7;++k){
+        const auto& table=k==6?c.houseCapacities:c.houseMarketModels[columns[k]];
+        const auto row=table.find(h.houseModel);if(row==table.end()||row->second<0||row->second>INT32_MAX/2)return false;
+        const int current=k==6&&!h.accepting?0:h.houseGoods->at(goods[k]);
+        const int baseline=row->second*2;
+        demand[k]=k==6?(current/4>baseline?current/4:baseline/4):std::max(baseline/4,current/4);
+    }
+    for(unsigned k=0;k<7;++k){auto& stock=h.houseGoods->at(goods[k]);
+        stock=originalFigureWord(std::max(0,int(stock)-demand[k]));}
+    auto& p=*c.services->population;++p.theftsMonth;++p.theftsYear;
+    return true;
+}
 // 4C7580 dispatches types 14..17 to 4D0390. 5F04A0 changes a freshly
 // allocated beggar/mugger from action 6 to 1 without target selection.
 // The shared criminal effects at 4EACD0 and home/cleanup paths remain strict.
@@ -5703,7 +5719,20 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
             f.delivery=int16_t(*selected);f.action=7;
         }else if(f.action==7){const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
             if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
-            if(f.direction>=8)return out; // 5F05D0 theft/failed route writes remain withheld.
+            if(f.direction==8){ // 5F0B81 -> 5F05D0, then generic ordered removal.
+                const auto target=local.buildings->find(size_t(f.delivery));
+                if(target==local.buildings->end())return out;
+                auto& h=target->second;
+                if(h.type<11||h.type>17||(h.alive!=1&&h.alive!=3)){f.alive=2;}
+                else {
+                        if(!originalThiefSteal(h,local))return out;
+                        // 547E60(212) is a transient notification; its display gate does not alter city state.
+                        f.alive=2;
+                }
+            }else if(f.direction==9&&f.route>0){
+                if(!local.services||f.route>=1000)return out;
+                if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;
+            }else if(f.direction==10)f.alive=2;else if(f.direction>10)return out;
         }else return out;
     }else if(f.action==6)f.action=1;
     else if(f.type==15&&f.action==8){ // 4D0492: finish the victim only after the signed countdown expires.
@@ -5871,7 +5900,7 @@ struct OriginalFigureOrderedPass {
 // releases the route, unlinks and clears target references, then+E8=4C72B0
 // resets represented fields. The inline17C state and priorProgress190 survive.
 inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=14&&f.type!=15&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=80&&f.type!=82)||f.alive!=2||
+    if((f.type!=1&&f.type!=2&&f.type!=10&&f.type!=11&&f.type!=13&&f.type!=14&&f.type!=15&&f.type!=16&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=54&&f.type!=76&&f.type!=80&&f.type!=82)||f.alive!=2||
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant)&&!(f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary))||f.updateOwner||(f.linkedBuilding&&f.type!=76&&f.type!=44)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
     if(f.type==10){ // 4D6010 has already cleared the camp link and count.
@@ -5881,7 +5910,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(!returned||!context.buildings)return false;
         const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end() || owner->second.type!=233 || !owner->second.canalCampWorkers)return false;
-    }else if(f.type==14||f.type==15){ // 4C911D -> 4C8D4C, ordinary house +2E/+30 links.
+    }else if(f.type==14||f.type==15||f.type==16){ // 4C911D..1F -> 4C8D4C, ordinary house +2E/+30 links.
         if(!context.buildings||f.owner<=0)return false;const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end()||owner->second.type<2||owner->second.type>17)return false;
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;

@@ -217,10 +217,12 @@ template<class V> void worldFields(V& v,OriginalFigureRandomHistory& x){v.record
     v.field(2,x.cursor);
     v.field(3,x.previous7);
 }
-template<class V> void worldFields(V& v,OriginalFigurePopulation& x){v.record(3);
+template<class V> void worldFields(V& v,OriginalFigurePopulation& x){const auto count=v.evolvingRecord(3,v.v2?5:3,(x.theftsMonth||x.theftsYear)?5:3);
     v.field(1,x.total);
     v.field(2,x.peak);
     v.field(3,x.lastArrival);
+    if(count>=4)v.field(4,x.theftsMonth);
+    if(count>=5)v.field(5,x.theftsYear);
 }
 template<class V> void worldFields(V& v,OriginalFigureSavedServices& x){
     const bool hasMuggings=x.muggings[0]||x.muggings[1];
