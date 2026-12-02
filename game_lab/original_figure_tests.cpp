@@ -4131,6 +4131,27 @@ void stoneMasonLifecycleTest(){
             "action4 zeroes the guild count and draws group 4C62 frame 7 without advancing it");
     }
     {
+        auto action4=c;auto w=worker;w.type=80;w.action=4;w.counter=-2;w.hidden=1;w.secondaryImage=99;
+        action4.buildings->at(5).type=52;action4.buildings->at(5).canalCampWorkers=3;
+        action4.modelSpeeds[80]=6;action4.canalTravelJobs=std::map<size_t,size_t>{{9,6}};
+        action4.canalActiveJobs=std::map<size_t,size_t>{{9,6}};action4.figures[9]=w;
+        const std::map<uint32_t,const SG3Archive*> carpenterRefs{{38,&walking},{39,&walking}};
+        const auto struck=originalFigureFirstUpdate(w,carpenterRefs,&action4);
+        need(struck.state&&struck.state->counter==1&&!struck.state->hidden&&!struck.state->secondaryImage&&
+             struck.state->image==((39u<<14)+7*8)&&struck.buildings->at(5).canalCampWorkers==0&&
+             struck.canalTravelJobs&&struck.canalTravelJobs->empty()&&struck.canalActiveJobs&&struck.canalActiveJobs->empty(),
+             "struck carpenter clears its guild and manager assignment before the shared death timer");
+        auto deathArchive=walking;deathArchive.sprites[0].animationDirections=1;w.direction=6;
+        const std::map<uint32_t,const SG3Archive*> oneDirection{{39,&deathArchive}};
+        const auto actualLayout=originalFigureFirstUpdate(w,oneDirection,&action4);
+        need(actualLayout.state&&actualLayout.state->image==(39u<<14)+7,
+             "carpenter death image clamps direction to the original single-direction group");
+        w.alive=2;w.counter=127;const auto expired=originalFigureFirstUpdate(w,carpenterRefs,&action4);
+        need(expired.state&&expired.state->alive==2&&expired.state->counter==127&&
+             expired.canalTravelJobs&&expired.canalTravelJobs->count(9),
+             "carpenter marked for removal still updates its death timer without cancelling a live manager job");
+    }
+    {
         auto wrong=c;wrong.buildings->at(5).type=0xec;auto w=worker;w.action=6;wrong.figures[9]=w;
         const auto retired=originalFigureFirstUpdate(w,refs,&wrong);
         need(retired.state&&retired.state->alive==2&&retired.state->action==6&&

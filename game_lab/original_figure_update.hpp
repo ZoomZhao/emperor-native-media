@@ -3134,12 +3134,11 @@ inline OriginalFigureUpdateStatus originalStoneMasonManagerArrival(OriginalFigur
 // 0x4C5E; the frames are 7, counter/2, 10 and counter/2. Only 0x4D6920
 // increments the separate +5 frame and it stores the image again with the
 // incremented frame (0x4D6988..0x4D6999), so the visible image is the new
-// frame. 0x5CFDF0 uses the group's +20 direction stride, which is 8 for every
-// admitted group.
+// frame. 0x5CFDF0 clamps the direction and uses the group's +20 stride.
 inline bool originalStoneMasonWriteImage(OriginalFigure& f,uint32_t code,unsigned frame,bool advanceFrame,
     const std::map<uint32_t,const SG3Archive*>& archives,unsigned view){
     const auto group=originalFigureImageGroup(code,archives);
-    if(!group||group->second->animationSpriteCount<1||group->second->animationDirections!=8||
+    if(!group||group->second->animationSpriteCount<1||group->second->animationDirections<1||
        view>6||(view&1)||f.direction>127||f.previousDirection>127)return false;
     int direction=f.direction<8?f.direction:f.previousDirection;
     direction-=int(view);if(direction<0)direction+=8;
@@ -3147,7 +3146,9 @@ inline bool originalStoneMasonWriteImage(OriginalFigure& f,uint32_t code,unsigne
     const unsigned frames=group->second->animationSpriteCount;
     if(advanceFrame){f.frame=uint8_t(f.frame+1);if(f.frame>=frames)f.frame=0;frame=f.frame;}
     if(frame>=frames)frame=frames-1;
-    const uint64_t image=uint64_t(group->first)+uint64_t(frame)*8+unsigned(direction);
+    const unsigned directions=unsigned(group->second->animationDirections);
+    direction=std::min(direction,int(directions)-1);
+    const uint64_t image=uint64_t(group->first)+uint64_t(frame)*directions+unsigned(direction);
     const auto archive=archives.find(code>>9);
     if(image>>14!=group->first>>14||archive==archives.end()||!archive->second||
        (image&0x3fff)>=archive->second->sprites.size())return false;
@@ -3168,6 +3169,15 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
     const auto owner=local.buildings->find(size_t(f.owner));
     if(f.owner<=0||owner==local.buildings->end()||owner->second.type!=(potter?236:52)||owner->second.alive!=1)return out;
     f.hidden=0;f.image=f.secondaryImage=0;
+    if(f.type==80&&f.action==4){ // 4D6759: clear guild +78, release the manager if still live, then 4E6470.
+        if(!owner->second.canalCampWorkers)return out;
+        owner->second.canalCampWorkers=0;
+        if(f.alive!=2)originalStoneMasonReleaseManagerJob(local,f.slot);
+        originalFigureCorpseCountdown(f);
+        if(!originalStoneMasonWriteImage(f,0x4e98,7,false,archives,context->view)){
+            out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }
     if(f.action==7||f.action==8){
         f.drawClass=f.action==8;const auto moved=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
         if(!moved.state){out.status=moved.status;return out;}f=*moved.state;
@@ -5869,7 +5879,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || f.type==45))));
+        (f.type==76 || f.type==47 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==23 || f.type==24 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || f.type==45 || f.type==80))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
