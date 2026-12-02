@@ -1067,7 +1067,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     constexpr int dx[]={0,1,1,1,0,-1,-1,-1},dy[]={-1,-1,0,1,1,1,0,-1};
     const int64_t cell=int64_t(f.cell)+dx[f.direction]+228*dy[f.direction];
     if(cell<0||cell>=51984)return OriginalFigureUpdateStatus::CellContext;
-    if((f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=14&&f.type!=15&&f.type!=17&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
+    if((f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&(f.type<14||f.type>17)&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
          f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82))
         return OriginalFigureUpdateStatus::MovementHeight;
     auto next=f;next.priorX=f.x;next.priorY=f.y;
@@ -1121,7 +1121,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                     const auto muggerCategory=next.type==15?model->second[0]:otherModel->second[0];
                     const auto civilianCategory=next.type==15?otherModel->second[0]:model->second[0];
                     if(muggerCategory!=4)return OriginalFigureUpdateStatus::CellCombat;
-                    if(victim.type==15&&civilianCategory==4)continue; // 5F09F0 excludes offenders
+                    if(victim.type>=15&&victim.type<=17&&civilianCategory==4)continue; // 5F09F0 excludes offenders
                     if(!ordinary(victim.type)||civilianCategory<0||civilianCategory>1||
                        victim.alive!=1||victim.action==4)return OriginalFigureUpdateStatus::CellCombat;
                     if(victim.type==14||victim.type==29)continue; // 5F09C0 / 5F09F0
@@ -1135,6 +1135,15 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                     mugger.target=int16_t(victim.slot); // 4EBA80
                     victim.flags120|=2;
                     break;
+                }
+                // 84E578 rows 0/1/4: civilians and other offenders are
+                // neutral to a thief or bandit. Guards use a hostile category.
+                if(model!=context.models.end()&&otherModel!=context.models.end()){
+                    const bool movingOffender=(next.type==16||next.type==17)&&model->second[0]==4;
+                    const bool otherOffender=(other.type==16||other.type==17)&&otherModel->second[0]==4;
+                    if((movingOffender&&otherOffender)||
+                       (movingOffender&&ordinary(other.type)&&otherModel->second[0]>=0&&otherModel->second[0]<=1)||
+                       (otherOffender&&ordinary(next.type)&&model->second[0]>=0&&model->second[0]<=1))continue;
                 }
                 // The same zero relation applies to every ordinary type in
                 // these categories, including canal laborer 10 and stone mason 82. Neither
@@ -1187,10 +1196,10 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             if(!context)return {OriginalFigureUpdateStatus::RouteBoundary,{}};
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
-            if(f.type==14||f.type==15||f.type==17||f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
+            if((f.type>=14&&f.type<=17)||f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
             else if(f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
-            if(f.owner&&f.type!=14&&f.type!=15&&f.type!=17&&f.type!=27&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
+            if(f.owner&&(f.type<14||f.type>17)&&f.type!=27&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
                 // The supported stalls use 7B6C5C+28/+2C=429DF0/42A210.
                 // Individually cited ordinary owner vtables:+28=429DF0,
@@ -1336,7 +1345,7 @@ inline bool originalFigureMarketHouse(OriginalFigureBuildingLink& market,Origina
 // Full clipped radius1 box then radius2 box, preserving repeated callbacks,
 // wall shadow sectors and signed service cap (429E10/42A1A0).
 inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    const bool criminal=f.type==14||f.type==15||f.type==17;
+    const bool criminal=(f.type>=14&&f.type<=17);
     const bool tax=f.type==27,watch=f.type==29,herb=f.type==30,acu=f.type==31,market=f.type==23,inspector=f.type==39,shrine=f.type==35,well=f.type==28,school=f.type==34||f.type==32;
     if((f.type!=36&&!criminal&&!tax&&!watch&&!herb&&!acu&&!market&&!inspector&&!shrine&&!well&&!school)||!context.buildings||!context.services||context.services->serviceGrid.size()!=51984||
         context.buildingOwners.size()!=51984||context.feature.size()!=51984||context.terrain.size()!=51984||
