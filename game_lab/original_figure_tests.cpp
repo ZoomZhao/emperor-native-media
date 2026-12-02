@@ -7785,6 +7785,16 @@ void authored(){
                         partial.state->watchCoverage==1&&partial.state->counter==0&&
                         partial.buildings->at(8).industryInput==400&&!partial.buildings->at(8).incomingFigures,
                         "a partially unloaded lacquer cart keeps its balance while waiting for a recipient");
+                    receiver.type=54;
+                    receiver.storage=std::vector<OriginalStorageCompartment>(8,{18,400,400});
+                    receiver.storage->back()={14,200,400};
+                    outbound.goods->policies[0].limit[resource]=3200;
+                    const auto exhausted=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
+                    need(exhausted.state&&exhausted.state->action==6&&exhausted.state->amount==400&&
+                        exhausted.buildings->at(8).storage->back().amount==400&&
+                        exhausted.goods->warehouse[resource]==outbound.goods->warehouse[resource]+200,
+                        "an exhausted warehouse credits its last space and returns zero to the station cart");
+
 
                 }
             }

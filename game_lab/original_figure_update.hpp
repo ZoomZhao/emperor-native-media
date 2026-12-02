@@ -2545,8 +2545,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
                 f.amount=originalFigureWord(f.amount-accepted);
             }else{
                 const auto accepted=originalFigureWarehouseDeliver(target,f.subtype,unsigned(uint16_t(f.amount)),*local.goods);
-                if(!accepted||*accepted!=unsigned(uint16_t(f.amount)))return out;
-                f.amount=0;
+                if(!accepted)return out;
+                // 4E36B2 subtracts the virtual result. 5D5065 can return
+                // zero after filling the last compatible bay.
+                f.amount=originalFigureWord(int(f.amount)-int(*accepted));
             }
             f.counter=0;
             if(f.amount==0){
