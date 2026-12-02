@@ -1622,6 +1622,14 @@ inline std::optional<bool> originalFigureMusicRoad(const OriginalFigureBuildingL
         if(found)return true;}
     return false;
 }
+// 0x4E6470: the walker updaters' shared action-4 corpse countdown. The
+// signed counter is clamped to zero, incremented, and at 128 the figure is
+// removed with the counter left at 127. No other field is written.
+inline void originalFigureCorpseCountdown(OriginalFigure& f){
+    if(f.counter<0)f.counter=0;
+    f.counter=originalFigureWord(int(f.counter)+1);
+    if(f.counter>=0x80){f.counter=0x7f;f.alive=2;}
+}
 // 4BA580/4BA370: first radius with a road, lowest network rank, row-major ties.
 // The outer optional distinguishes an unbound owner virtual from no road.
 inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRankedRoadTarget(
@@ -3315,9 +3323,7 @@ inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure&
     if(saved.action==4){ // 4CA093 -> shared 4E6470, then 4CA2D4 death image.
         OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
         f.movementMode=3;f.secondaryImage=0;f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
-        if(f.counter<0)f.counter=0;
-        f.counter=originalFigureWord(int(f.counter)+1);
-        if(f.counter>=128){f.counter=127;f.alive=2;}
+        originalFigureCorpseCountdown(f);
         const auto group=originalFigureImageGroup(f.subtype?0x4c14:0x4c16,archives);
         if(!group||!group->second->animationSpriteCount){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         f.image=group->first+unsigned(std::min<int>(f.counter,group->second->animationSpriteCount-1));
@@ -4874,7 +4880,23 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
                 if(local.buildingOwners.size()!=51984||f.cell>=51984)return out;
                 if(local.buildingOwners[f.cell]==f.owner)f.alive=2;
                 else {f.action=8;if(!originalFigureBeginRoam(f,local))return out;}}
+        }else if(f.action==4){ // 4CD2DD -> 4E6470: mugged corpse countdown.
+            originalFigureCorpseCountdown(f);
         }else return out;
+        if(f.action==4){ // 0x4CD890 -> 5CFDF0(0x4C0C,counter/2,0); +5 stays saved.
+            const auto group=originalFigureImageGroup(0x4c0c,archives);
+            const auto archive=archives.find(0x4c0c>>9);
+            if(!group||archive==archives.end()||!archive->second||
+               !group->second->animationSpriteCount||!group->second->animationDirections)
+                {out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+            unsigned frame=unsigned(f.counter/2)&0xffu;
+            if(frame>=group->second->animationSpriteCount)frame=group->second->animationSpriteCount-1;
+            const uint64_t image=uint64_t(group->first)+uint64_t(frame)*group->second->animationDirections;
+            if(image>>14!=group->first>>14||(image&0x3fff)>=archive->second->sprites.size())
+                {out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+            f.image=uint32_t(image);
+            originalFigurePublishWrites(out,f,*context,local);return out;
+        }
         const uint32_t imageCode=f.action==10?0x4c0a:f.action==11?0x4c0b:0x4c09;
         auto imageFigure=f;
         if(f.action==11)imageFigure.direction=f.attackDirection;
