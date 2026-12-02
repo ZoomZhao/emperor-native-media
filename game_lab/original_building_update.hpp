@@ -2360,10 +2360,11 @@ inline std::optional<std::vector<OriginalBuildingMonumentRecord>> originalBuildi
     }
     return parts;
 }
-// 5A8A40 selects deities 0, 11 and 6 for a completed Grand Canal.
+// 5A8A40 selects a deity triple for each monument type.
 // 5A8730 stops at the first disabled worship group and clamps 50FFC0's write.
-inline bool originalBuildingCanalCompletionReward(OriginalBuildingUpdateContext::Religion& religion,bool first){
-    for(const unsigned deity:{0u,11u,6u}){
+inline bool originalBuildingMonumentCompletionReward(OriginalBuildingUpdateContext::Religion& religion,
+    bool first,const std::array<unsigned,3>& deities){
+    for(unsigned deity:deities){
         if(!religion.scenarioEnabled[deity])continue;
         int value=150;
         if(!first){
@@ -2457,12 +2458,15 @@ tradersDone:
         const auto percent=originalMonumentConstructionPercent(*parts,&*c.monumentDefinitions,entry.first);
         if(!percent)return OriginalBuildingUpdateBlocker::Trade;
         if(*percent<100)continue;
-        if(entry.second.type!=83 || !c.religion || !notificationPending)return OriginalBuildingUpdateBlocker::Trade;
+        if((entry.second.type!=82 && entry.second.type!=83) || !c.religion || !notificationPending)return OriginalBuildingUpdateBlocker::Trade;
         auto head=std::find_if(c.monumentRegistry->begin(),c.monumentRegistry->end(),
             [&](const auto& m){return m.slot==entry.first;});
         if(head==c.monumentRegistry->end()||!head->completionAnnounced)return OriginalBuildingUpdateBlocker::Trade;
         const bool first=!*head->completionAnnounced;
-        if(!originalBuildingCanalCompletionReward(*c.religion,first))return OriginalBuildingUpdateBlocker::Trade;
+        // 5A8AC4 and 5A8AE7 select the palace and canal rewards respectively.
+        constexpr std::array<unsigned,3> palaceDeities{2,4,8},canalDeities{0,11,6};
+        if(!originalBuildingMonumentCompletionReward(*c.religion,first,entry.second.type==82?palaceDeities:canalDeities))
+            return OriginalBuildingUpdateBlocker::Trade;
         if(first){
             head->completionAnnounced=true;input->second.laborDisabled=0;
             // HYPOTHESIS(canal-completion-notice): 546EA0 posts message E0.

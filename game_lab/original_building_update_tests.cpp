@@ -1263,6 +1263,18 @@ void authored(){
         city->buildingInputs->at(7).alive=3;
         need(originalBuildingTradeStep(*city)==OriginalBuildingUpdateBlocker::None,
              "the monument completion notification examines only state one");
+        city->buildings->at(7).type=82;
+        city->buildingInputs->at(7).alive=1;
+        city->monumentDefinitions->emplace(82,std::vector<int8_t>{9});
+        auto& palace=city->monumentRegistry->at(0);
+        palace.type=82;palace.completionAnnounced=false;
+        gods.scenarioEnabled.fill(1);
+        for(auto& group:gods.worship)for(auto& deity:group.entries)deity.value=-5;
+        need(originalBuildingTradeStep(*city,&notice)==OriginalBuildingUpdateBlocker::None&&notice&&
+             palace.completionAnnounced==true&&city->notificationEffects.size()==notices+1&&
+             gods.worship[0].entries[2].value==100&&gods.worship[1].entries[1].value==100&&
+             gods.worship[2].entries[2].value==100&&gods.worship[0].entries[0].value==-5,
+             "the palace completion scan rewards deities 2, 4 and 8 and posts the notice once");
     }
     std::vector<uint8_t> tradeBytes(13000);tradeBytes[0]=7;tradeBytes[11091]=9;tradeBytes[11093]=8;tradeBytes[11095]=7;tradeBytes[11097]=6;tradeBytes[11090]=99;
     need(originalBuildingSavedTradeContext(tradeBytes,12287,trading)&&trading.trade->counters==std::array<int16_t,4>{9,8,7,6},"nested Population7 trade shorts use four literal offsets and skip neighboring byte");
