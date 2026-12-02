@@ -1188,6 +1188,7 @@ bool AppMapSurface::placeCeramistsGuild(uint16_t x,uint16_t y){return placePlaye
 bool AppMapSurface::placeWell(uint16_t x,uint16_t y){return placePlayerBuilding(72,x,y);}
 bool AppMapSurface::placeRoadblock(uint16_t x,uint16_t y){return placePlayerBuilding(126,x,y);}
 bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlayerBuilding(124,x,y);}
+bool AppMapSurface::placeWatchtower(uint16_t x,uint16_t y){return placePlayerBuilding(127,x,y);}
 bool AppMapSurface::placeAncestralShrine(uint16_t x,uint16_t y){return placePlayerBuilding(214,x,y);}
 bool AppMapSurface::placeDaoistShrine(uint16_t x,uint16_t y){return placePlayerBuilding(215,x,y);}
 bool AppMapSurface::placeConfucianAcademy(uint16_t x,uint16_t y){return placePlayerBuilding(219,x,y);}
@@ -1481,7 +1482,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         const bool silkFarm=type==239,silkField=type==28;
         const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||wheatField||foodField||soybeanField||silkField;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=31&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=72&&type!=119&&type!=122&&type!=124&&type!=125&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
+        if(!house&&type!=31&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=72&&type!=119&&type!=122&&type!=124&&type!=125&&type!=126&&type!=127&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
         const unsigned side=(cropField||type==126)?1:(type==53||type==122)?5:(type==233||type==11||type==58)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -1632,7 +1633,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // entertainment-school constructor; compare its fresh saved payload.
         // HYPOTHESIS(player-acrobat-school-initial-state): 48A900 uses the
         // same base constructor; compare its fresh saved payload.
-        if(type==72||type==124)f.wellImageInputs=OriginalWellImageInputs{0,0};
+        // Type127 cWatchtower (ctor 0x5B4000, factory 0x5B3B10) shares the
+        // well data block; row 0x824180 selects 0x488/0x489, China_Safety.bmp.
+        if(type==72||type==124||type==127)f.wellImageInputs=OriginalWellImageInputs{0,0};
         if(type==214||type==215||type==219)f.imageInputs->religiousCode=type==214?0x481:type==215?0x49b:0x49f; // 5AAEA0 -> 5AB0D0
         if(type==54||type==58)f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(type==58?15:8,{0,0,400});
         // HYPOTHESIS(player-building-animation-zero): the created footprint's

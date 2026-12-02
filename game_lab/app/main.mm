@@ -180,6 +180,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {72,"水井",2,&game_lab::AppCityPlayback::placeWell,false},
     {126,"路障",1,&game_lab::AppCityPlayback::placeRoadblock,false},
     {124,"巡检塔",2,&game_lab::AppCityPlayback::placeInspectorTower,false},
+    {127,"瞭望塔",2,&game_lab::AppCityPlayback::placeWatchtower,false},
     {214,"祖庙",2,&game_lab::AppCityPlayback::placeAncestralShrine,false},
     {215,"道观",2,&game_lab::AppCityPlayback::placeDaoistShrine,false},
     {219,"书院",3,&game_lab::AppCityPlayback::placeConfucianAcademy,false},

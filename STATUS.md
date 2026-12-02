@@ -15,6 +15,8 @@ Full-source playback passes **30/30 recorded checkpoints**. Default runs have pa
 
 **Well placement.** `player-well-dry-site` reuses the common 2×2 dry placement transaction; verify whether the original imposes an additional underground-water condition and compare a fresh placement.
 
+**Watchtower placement.** The ordinary menu now offers type 127 (32 cash, 2×2, 6 workers). `cWatchtower` shares the well data block; row 0x824180 selects image 0x488/0x489 (`China_Safety.bmp`). DATA1024 maps 127 to guard figure 29, whose watch branch subtracts 50 from each visited ordinary house's `watchRisk` and clamps at the model floor. Verify the natural dispatch count and patrol interval against a player-built tower.
+
 **Player gifts.** Ordinary construction checks the pre-action −2000 debt floor; emissary fees instead require treasury + 2000 to exceed the fee. Trader import selection uses the same pre-purchase debt floor and includes earlier same-pass sales and purchases; compare this ordered transaction with the original. Physical goods gifts withdraw 400, 800 or 1600 units from warehouses and trading stations before dispatching the paid type-44 emissary. DATA1024 4AECB0 walks the building pool from Population+2682. Under `legacy-pak-gift-cursor`, old PAK checkpoints start their first gift scan at the 590A80 reset because the earlier port did not implement this withdrawal. Verify that legacy cursor against the original city. Granary fallback and the recipient's answer require separate evidence.
 
 **Roadblock placement.** `player-roadblock-site` admits an unowned ordinary road cell, using the 51DE5F/4B72B0 stamp; verify other terrain and placement gates against the original.
