@@ -17,6 +17,8 @@ Full-source playback passes **30/30 recorded checkpoints**. Default runs have pa
 
 **Player gifts.** Physical goods gifts withdraw 400, 800 or 1600 units from warehouses and trading stations before dispatching the paid type-44 emissary. DATA1024 4AECB0 walks the building pool from Population+2682. Under `legacy-pak-gift-cursor`, old PAK checkpoints start their first gift scan at the 590A80 reset because the earlier port did not implement this withdrawal. Verify that legacy cursor against the original city. Granary fallback and the recipient's answer require separate evidence.
 
+**Roadblock placement.** `player-roadblock-site` admits an unowned ordinary road cell, using the 51DE5F/4B72B0 stamp; verify other terrain and placement gates against the original.
+
 **Trade station dispatch.** `station-outbound-warehouse` models the 5DE0D0/5D5300 check for imported raw lacquer and stone when a staffed warehouse on the same network can take 400. Check workshop-only demand and follow a naturally imported load through recipient selection, delivery and return in the Qin city.
 
 **Soybean fields.** DATA1024 maps type 199 to resource 1, with planting in month 4 and harvest in month 8. The player menu checks local soybean availability under `player-soybean-availability`, following the millet and wheat controls. A same-city replay showed all 14 fields complete the first season and farm 693 hold 267 soybeans. After the burned mill was replaced, the new mill received 100 soybeans. The grand market bought millet, wheat and soybeans and its quality of 60 persisted on reload.

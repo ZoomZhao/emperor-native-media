@@ -1117,6 +1117,7 @@ bool AppMapSurface::placeLaborersCamp(uint16_t x,uint16_t y){return placePlayerB
 bool AppMapSurface::placeMasonsGuild(uint16_t x,uint16_t y){return placePlayerBuilding(235,x,y);}
 bool AppMapSurface::placeCeramistsGuild(uint16_t x,uint16_t y){return placePlayerBuilding(236,x,y);}
 bool AppMapSurface::placeWell(uint16_t x,uint16_t y){return placePlayerBuilding(72,x,y);}
+bool AppMapSurface::placeRoadblock(uint16_t x,uint16_t y){return placePlayerBuilding(126,x,y);}
 bool AppMapSurface::placeInspectorTower(uint16_t x,uint16_t y){return placePlayerBuilding(124,x,y);}
 bool AppMapSurface::placeAncestralShrine(uint16_t x,uint16_t y){return placePlayerBuilding(214,x,y);}
 bool AppMapSurface::placeDaoistShrine(uint16_t x,uint16_t y){return placePlayerBuilding(215,x,y);}
@@ -1392,8 +1393,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         const bool silkFarm=type==239,silkField=type==28;
         const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||wheatField||foodField||soybeanField||silkField;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&type!=31&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=72&&type!=119&&type!=122&&type!=124&&type!=125&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
-        const unsigned side=cropField?1:(type==53||type==122)?5:(type==233||type==11||type==58)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
+        if(!house&&type!=31&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=72&&type!=119&&type!=122&&type!=124&&type!=125&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
+        const unsigned side=(cropField||type==126)?1:(type==53||type==122)?5:(type==233||type==11||type==58)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -1563,7 +1564,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         bool stamped=false;
         if(type==209){const auto& second=components->at(1).binding;if(second.physicalId<201)return false;
             stamped=originalPlayerAdminCityStamp(c,x,y,uint16_t(slot),0,{image,(second.tileset<<14)|(second.physicalId-201)});
-        }else stamped=originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side);
+        }else if(type==126)stamped=originalPlayerRoadblockFootprint(c,x,y,uint16_t(slot),image);
+        else stamped=originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side);
         if(!weight||!stamped||!originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
         if(type==54||type==58)for(const auto& component:*components){
             if(component.side!=1||component.binding.physicalId<201)return false;
@@ -1772,7 +1774,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
             c.irrigation->owners[cell]=uint16_t(slot);
             // 5AD440 gives the type-194 crop predicate word 0x10;
             // ordinary dry occupied cells with a false +CC receive 2.
-            c.movement->cells[cell]=cropField?0x10:2;
+            c.movement->cells[cell]=type==126?4:cropField?0x10:2;
             city.rebuiltMovementTerrain->at(cell)=city.figures.terrain[cell]=c.terrain->at(cell);
             city.figures.buildingOwners[cell]=uint16_t(slot);
             candidate->seed.surface.terrain[cell]=scene.surface.terrain[cell]=c.terrain->at(cell);

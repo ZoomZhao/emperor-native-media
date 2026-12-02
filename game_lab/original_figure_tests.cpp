@@ -7152,6 +7152,9 @@ void authored(){
             mode19.buildings->at(7).type=161;
             const auto ruins=originalCanalMode19Classes(mode19);
             need(ruins && ruins->at(base)==2,"type161 ruins take the original mode19 class2 owner branch");
+            mode19.buildings->at(7).type=126;
+            const auto roadblock=originalCanalMode19Classes(mode19);
+            need(roadblock&&roadblock->at(base)==2,"roadblock uses 52272C class2 for mode19");
             mode19.buildings->at(7).type=124;
             const auto tower=originalCanalMode19Classes(mode19);
             need(tower && tower->at(base)==4,"inspector towers take the original blocked mode19 owner branch");
@@ -7890,6 +7893,9 @@ void authored(){
         need(watchRoads&&herbRoads&&!watchRoads->at(0)&&watchRoads->at(6)&&!herbRoads->at(6)&&herbRoads->at(0),
             "three-exit road filtering reads the walker's cited service category rather than universal entertainment bits");
         context.terrain[9772]=0xc8;context.buildingOwners[9772]=8;
+        {auto blocked=context;blocked.buildings->at(8).type=126;auto tax=herbalist;tax.type=27;
+            const auto exits=originalFigureRoamRoads(tax,blocked);
+            need(exits&&!exits->at(0),"tax officer excludes a roadblock from roaming exits");}
         const auto builtRoad=originalFigureRoamRoads(herbalist,context);
         need(builtRoad&&builtRoad->at(0),"ordinary building road bit survives4B9590 before service-category filtering");
         std::vector<uint8_t> payload(28+152+12107+1461);const size_t size=28+152+12107;

@@ -797,7 +797,7 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // A house is neither a field nor a monument, so +CC selects
                 // class 2 or 4. Both admit the same mode-19 movement.
                 if(type>=2&&type<=17){result[cell]=2;continue;}
-                switch(type){case 35:case 38:case 43:case 44:case 47:case 52:case 53:
+                switch(type){case 126:case 35:case 38:case 43:case 44:case 47:case 52:case 53:
                     case 59:case 60:case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 82:case 119:case 122:
                     case 192:case 193:case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 239:
                         category=2;result[cell]=category;continue;default:break;}

@@ -299,6 +299,23 @@ inline bool originalPlayerBuildingDryFootprint(OriginalBuildingUpdateContext& ci
     }
     return true;
 }
+// 51DE5F..51DEAB -> 4B72B0: a roadblock stamps one road cell with
+// flags 0x48, keeping the road bit for destination-directed movement.
+// HYPOTHESIS(player-roadblock-site): admit only an unowned ordinary road;
+// other original placement predicates and road variants remain unverified.
+inline bool originalPlayerRoadblockFootprint(OriginalBuildingUpdateContext& city,
+        uint16_t x,uint16_t y,uint16_t slot,uint32_t image){
+    if(!slot||!image||!city.activeSide||!city.cropBase||!city.terrain||!city.terrainOwners||!city.resourceGrowth||
+       x>=*city.activeSide||y>=*city.activeSide)return false;
+    auto& surface=city.resourceGrowth->surface;
+    if(city.terrain->size()!=51984||city.terrainOwners->size()!=51984||surface.terrain.size()!=51984||
+       surface.image.size()!=51984||surface.subTile.size()!=51984||surface.draw.size()!=51984||
+       city.resourceGrowth->owners.size()!=51984)return false;
+    const uint64_t cell=uint64_t(*city.cropBase)+x+228u*y;if(cell>=51984||city.terrain->at(cell)!=0xc0||city.terrainOwners->at(cell))return false;
+    const uint32_t terrain=(city.terrain->at(cell)&0x93872790u)|0x48u;
+    city.terrain->at(cell)=surface.terrain[cell]=terrain;city.terrainOwners->at(cell)=city.resourceGrowth->owners[cell]=slot;
+    surface.image[cell]=image;surface.subTile[cell]&=0xe0;surface.draw[cell]=0x40;return true;
+}
 // 42CEC0/852660: the administrative city is two adjacent 4x4
 // pieces under one owner. Validate both before stamping either piece.
 // HYPOTHESIS(admin-city-dry-stamp): reuse the ordinary 4x4 dry-cell

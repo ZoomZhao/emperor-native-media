@@ -111,6 +111,14 @@ int main(){
          single.resourceGrowth->surface.draw[singleCell]==0x40&&
          single.resourceGrowth->surface.subTile[singleCell]==0x20&&
          single.terrainOwners->at(singleCell+1)==0,"one-cell footprint leaves its neighbours untouched");
+    {auto blocked=untouched;const size_t cell=2+2*228;blocked.terrain->at(cell)=0xc0;blocked.resourceGrowth->surface.terrain[cell]=0xc0;
+        need(originalPlayerRoadblockFootprint(blocked,2,2,13,800),"roadblock stamps an unowned road");
+        need(blocked.terrain->at(cell)==0xc8&&blocked.terrainOwners->at(cell)==13&&blocked.resourceGrowth->owners[cell]==13&&
+             blocked.resourceGrowth->surface.image[cell]==800&&blocked.resourceGrowth->surface.draw[cell]==0x40,
+             "roadblock preserves road and records its owner and image");
+        auto before=blocked;need(!originalPlayerRoadblockFootprint(blocked,2,2,14,801)&&blocked.terrain==before.terrain&&
+            blocked.terrainOwners==before.terrainOwners,"occupied roadblock is refused atomically");
+        need(!originalPlayerRoadblockFootprint(blocked,3,3,14,801),"a roadblock needs road terrain");}
     auto three=untouched;
     need(originalPlayerBuildingDryFootprint(three,2,2,13,800,3),"dry three-cell footprint accepted");
     const auto& surface=three.resourceGrowth->surface;const size_t origin=2+2*228;
