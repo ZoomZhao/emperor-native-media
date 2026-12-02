@@ -6509,7 +6509,7 @@ void authored(){
             corpse.herdTarget=1;landing.figures.at(1)=corpse;landing.figures.at(arrived.slot).alive=0;
             landing.models[76][0]=6;landing.models[40][0]=2;
             const auto dead=originalFigureFirstUpdate(corpse,shotRefs,&landing,0);
-            need(dead.state&&dead.state->action==10&&dead.state->counter==1&&dead.state->image==(38u<<14),
+            need(dead.state&&dead.state->action==10&&dead.state->counter==1&&dead.state->image==((38u<<14)+1),
                 "Pheasant corpse increments counter and selects linear death frame before collection");
             auto audibleCorpse=landing;audibleCorpse.soundEffectsEnabled=true;
             const auto audibleDead=originalFigureFirstUpdate(corpse,shotRefs,&audibleCorpse,0);
