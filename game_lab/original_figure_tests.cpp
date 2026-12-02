@@ -4217,6 +4217,17 @@ void stoneMasonLifecycleTest(){
             running.action==12&&current.buildings->at(5).primaryFigure==0&&
             current.buildings->at(5).canalCampWorkers==0,
             "the guild point retires the mason and clears the primary link and busy count");
+        // 4C8BBC sends types 80 through 82 to the same specialist cleanup.
+        auto potterPool=current;
+        auto potter=running;
+        potter.type=81;
+        potterPool.figures.at(potter.slot)=potter;
+        potterPool.buildings->at(potter.owner).type=236;
+        need(originalFigureRemoveArrivedWorker(potter,potterPool)&&
+             !potterPool.figures.at(9).alive&&
+             std::count(potterPool.freeSlots.begin(),potterPool.freeSlots.end(),9)==1&&
+             potterPool.buildings->at(5).canalCampWorkers==0,
+             "a returned palace potter releases its slot after its guild has cleared the busy count");
         OriginalFigure removing=running;
         need(originalFigureRemoveArrivedWorker(removing,current)&&current.figures.at(9).alive==0&&
             current.figures.at(9).type==0&&std::count(current.freeSlots.begin(),current.freeSlots.end(),9)==1,
