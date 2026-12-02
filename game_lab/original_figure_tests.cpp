@@ -5474,6 +5474,14 @@ void authored(){
             food.figures[buyer.slot]=buyer;food.buildings->at(8).type=66;food.buildings->at(8).stallSupplier=int16_t(buyer.slot);
             (*food.buildings)[9].type=53;food.buildings->at(9).alive=1;food.models[24]={};food.modelSpeeds[24]=6;
             food.services.emplace();food.services->directions.resize(500000);food.services->routeOwners[1]=int16_t(buyer.slot);
+            {auto struck=buyer;struck.action=4;struck.counter=3;
+                auto images=group;
+                images.imageIndex[(0x4c25&511)-1]=101;
+                const std::map<uint32_t,const SG3Archive*> deathRefs{{38,&images}};
+                const auto update=originalFigureFirstUpdate(struck,deathRefs,&food,0x88);
+                need(update.state&&update.state->counter==4&&update.state->frame==0&&
+                     update.state->image==(38u<<14)+100+16&&update.state->route==struck.route,
+                     "struck food supplier uses its stall death group and half-counter without advancing its route");}
             need(!originalFigureFirstUpdate(buyer,refs,&food,0x88).state,"strict food supplier arrival retains transfer refusal");
             food.stallFoodPickupEmptyHypothesis=true;const auto returned=originalFigureFirstUpdate(buyer,refs,&food,0x88);
             need(returned.state&&returned.state->action==7&&returned.state->alive==1&&returned.state->destinationX==4&&
