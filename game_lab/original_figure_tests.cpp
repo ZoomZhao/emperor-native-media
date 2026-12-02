@@ -6976,6 +6976,19 @@ void authored(){
                 "station return cleanup clears every matching cargo slot and resets the returned figure");}
         auto migrant=one;migrant.type=13;migrant.action=9;migrant.counter=30;migrant.route=3;migrant.direction=2;migrant.progress=2;
         context.modelSpeeds[13]=0;context.figures[migrant.slot]=migrant;
+        {auto dead=migrant;dead.action=4;dead.counter=-2;dead.frame=11;dead.secondaryImage=37;dead.hidden=1;
+            const auto dying=originalFigureFirstUpdate(dead,refs,&context,0xc0);
+            need(dying.state&&dying.state->counter==1&&dying.state->frame==0&&dying.state->movementMode==3&&
+                 dying.state->secondaryImage==37&&dying.state->hidden==1&&dying.state->image==(38u<<14)+1,
+                 "type13 corpse advances the shared timer and preserves unrelated fields");
+            dead.counter=127;const auto expired=originalFigureFirstUpdate(dead,refs,&context,0xc0);
+            need(expired.state&&expired.state->alive==2&&expired.state->counter==127&&expired.state->image==(38u<<14)+11,
+                 "type13 corpse expires at 128 and clamps the death image");
+            dead.alive=2;dead.counter=4;const auto pending=originalFigureFirstUpdate(dead,refs,&context,0xc0);
+            need(pending.state&&pending.state->counter==5&&pending.state->alive==2,
+                 "type13 corpse marked for removal still runs its virtual update before pool cleanup");
+            auto missing=refs;missing.clear();need(!originalFigureFirstUpdate(dead,missing,&context,0xc0).state,
+                 "missing death artwork withholds the type13 update");}
         const auto noVacancy=originalFigureFirstUpdate(migrant,refs,&context,0xc0);
         need(noVacancy.state&&noVacancy.state->counter==0&&noVacancy.state->action==9,
             "type13 post-movement counter31 resets after proving no eligible house vacancy");

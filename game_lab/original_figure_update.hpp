@@ -5036,7 +5036,17 @@ inline std::optional<size_t> originalFigureNearestHouse(const OriginalFigure& f,
 inline OriginalFigureFirstUpdate originalMigratingFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4ca960;out.status=OriginalFigureUpdateStatus::CombatRouteAndTarget;
-    if(!context||!context->figures.count(saved.slot)||(saved.action!=6&&saved.action!=7&&saved.action!=8&&saved.action!=9))return out;
+    if(!context||!context->figures.count(saved.slot))return out;
+    if(saved.action==4){ // 4CAA1D -> shared 4E6470; 4CB25A selects the death image.
+        OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
+        f.frame=uint8_t(f.frame+1);if(f.frame>11)f.frame=0;f.movementMode=3;
+        originalFigureCorpseCountdown(f);
+        const auto group=originalFigureImageGroup(0x4c10,archives);
+        if(!group||!group->second->animationSpriteCount){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+        f.image=group->first+unsigned(std::min<int>(f.counter,group->second->animationSpriteCount-1));
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }
+    if(saved.action!=6&&saved.action!=7&&saved.action!=8&&saved.action!=9)return out;
     const auto speed=context->modelSpeeds.find(13);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.image=f.secondaryImage=0;f.movementMode=3;
     f.frame=uint8_t(f.frame+1);if(f.frame>11)f.frame=0;
@@ -5648,7 +5658,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || (f.action==4 && (f.type==11 || f.type==19 || f.type==24 || f.type==39))));
+        (f.type==76 || (f.action==4 && (f.type==11 || f.type==13 || f.type==19 || f.type==24 || f.type==39))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
