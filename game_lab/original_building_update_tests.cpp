@@ -727,6 +727,13 @@ void authored(){
     access=originalBuildingRoadAccess(rf,road);
     need(access&&access->selected&&access->x==22&&access->y==20,
          "private garden beside a ruin preserves the perimeter scan and nearest reachable cell");
+    for(unsigned type:{4,6,8,9,10}){
+        road.ownerTypes->at(7)=type;
+        const auto ranked=originalBuildingRoadAccess(rf,road);
+        need(ranked&&ranked->selected&&ranked->x==22&&ranked->y==20,
+             "ordinary housing beside a ruin preserves its ranked road exit");
+    }
+    road.ownerTypes->at(7)=122;
     road.terrain[4582]=0x40;
     const auto towerRoad=originalBuildingHouseRoadAccess(rf,road);
     need(towerRoad&&towerRoad->selected&&towerRoad->x==22&&towerRoad->y==20,
