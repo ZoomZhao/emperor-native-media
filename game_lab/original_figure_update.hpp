@@ -1083,6 +1083,10 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     if(!next.hidden&&next.action!=4&&next.action!=5&&(model==context.models.end()||model->second[0]!=0)){
         for(size_t slot=context.cellHeads[size_t(cell)];slot;slot=context.figures.at(slot).next)
             if(slot!=f.slot){auto& other=context.figures.at(slot);
+                // 4E5851 tests the original head before scanning its list;
+                // a dying head suppresses the whole encounter, including a
+                // second mugger entering after the first struck that figure.
+                if(next.type==15&&context.figures.at(context.cellHeads[size_t(cell)]).action==4)break;
                 if(other.type==1||other.type==2||other.type==3||other.type==9)continue; //4E58AC->4E58C6 skips effect neighbours
                 //4E5340: both Pheasants have virtual+80=false; the other's
                 // model attack columns5/2 zero return before relation lookup.
@@ -1111,8 +1115,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 // are zero even when the robbery roll fails.
                 if(next.type==15||other.type==15){
                     if(other.hidden||other.type==49)continue; // 4E58A1 / 4E5A28
-                    if(model==context.models.end()||otherModel==context.models.end()||
-                       context.figures.at(context.cellHeads[size_t(cell)]).action==4)
+                    if(model==context.models.end()||otherModel==context.models.end())
                         return OriginalFigureUpdateStatus::CellCombat;
                     auto& mugger=next.type==15?next:other;
                     auto& victim=next.type==15?other:next;

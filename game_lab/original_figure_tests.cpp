@@ -5088,6 +5088,15 @@ void authored(){
                 }
             }
         }
+        {auto street=context;street.services.emplace();street.services->randomFirst=0;
+            auto entrant=walker;entrant.type=15;entrant.alive=1;entrant.action=1;
+            street.figures.at(2)=entrant;auto& victim=street.figures.at(3);
+            victim.type=19;victim.alive=1;victim.action=4;street.models[15][0]=4;street.models[19][0]=1;
+            const auto before=*street.services;
+            need(originalFigureCrossCell(entrant,street)==OriginalFigureUpdateStatus::Computed&&entrant.cell==10001&&
+                 entrant.action==1&&victim.action==4&&street.services->randomFirst==before.randomFirst&&
+                 street.services->randomSecond==before.randomSecond&&street.services->muggings==before.muggings,
+                 "mugger crossing a dying head skips the entire encounter without another draw");}
         // A model0 walker has the original combat early exit.
         const auto crossed=originalFigureFollowRoute(walker,6,0xc0,&context);
         need(crossed.state&&crossed.state->x==6&&crossed.state->y==6&&crossed.state->cell==10001&&crossed.state->progress==10&&
