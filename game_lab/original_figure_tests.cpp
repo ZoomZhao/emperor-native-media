@@ -3718,6 +3718,16 @@ void combinedAuthored(){
                 auto cart=empty;cart.action=4;cart.subtype=10;cart.amount=100;struck.figures[7]=cart;
                 need(originalFigureRemoveArrivedWorker(cart,struck)&&!cart.alive&&shed.primaryFigure==0&&*shed.delegatedCount==1,
                      "struck timber cart releases its shed without changing the dispatched worker count");}
+            {auto fishReturned=returned;auto& quay=fishReturned.buildings->at(8);auto& mill=fishReturned.buildings->at(10);
+                quay.type=31;quay.primaryFigure=0;quay.secondaryFigures[1]=7;mill.type=53;mill.incomingFigures=2;mill.incomingAmount=300;
+                auto fish=empty;fish.subtype=2;fishReturned.figures[7]=fish;
+                need(originalFigureRemoveArrivedWorker(fish,fishReturned)&&!fish.alive&&quay.secondaryFigures[1]==0&&
+                    mill.incomingFigures==2&&mill.incomingAmount==300,"empty fish cart clears its matching quay link without a second granary debit");
+                auto absent=returned;absent.buildings->at(8).type=31;absent.buildings->at(8).primaryFigure=0;
+                absent.buildings->at(8).secondaryFigures[1]=77;absent.buildings->at(10).type=53;
+                fish=empty;fish.subtype=2;absent.figures[7]=fish;
+                need(originalFigureRemoveArrivedWorker(fish,absent)&&absent.buildings->at(8).secondaryFigures[1]==77,
+                     "empty fish cart with no matching owner link leaves unrelated links unchanged");}
             auto academyReturned=returned;
             academyReturned.buildings->at(10).type=219;
             academyReturned.buildings->at(10).incomingFigures=2;
