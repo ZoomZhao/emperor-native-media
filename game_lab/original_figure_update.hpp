@@ -1700,6 +1700,21 @@ inline void originalFigureCorpseCountdown(OriginalFigure& f){
     f.counter=originalFigureWord(int(f.counter)+1);
     if(f.counter>=0x80){f.counter=0x7f;f.alive=2;}
 }
+// These owners use the 426D80 road probe and leave the supplied cell
+// offset intact. This includes Laborers' Camp 7B4FF8 and Palace 7B887C.
+inline bool originalRoadOwnerKeepsOffset(uint16_t type){
+    switch(type){
+    case 2:case 3:case 4:case 5:case 7:case 8:case 9:case 10:
+    case 11:case 12:case 13:case 14:case 15:case 16:case 17:
+    case 28:case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:
+    case 52:case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 68:case 69:
+    case 71:case 72:case 82:case 83:case 94:case 119:case 122:case 124:case 125:case 127:
+    case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:
+    case 207:case 208:case 209:case 211:case 212:case 214:case 215:case 219:
+    case 233:case 235:case 236:case 239:return true;
+    default:return false;
+    }
+}
 // 4BA580/4BA370: first radius with a road, lowest network rank, row-major ties.
 // The outer optional distinguishes an unbound owner virtual from no road.
 inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRankedRoadTarget(
@@ -1715,20 +1730,12 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
             for(int x=std::max(0,int(b.x)-radius);x<=std::min(int(*context.activeSide)-1,int(b.x)+b.size-1+radius);++x){
                 const size_t cell=*context.cropBase+size_t(y)*228+size_t(x);if(cell>=51984)return std::nullopt;
                 const auto owner=context.buildingOwners[cell];if(owner){const auto found=context.buildings->find(owner);if(found==context.buildings->end())return std::nullopt;
-                    switch(found->second.type){case 2:case 3:case 4:case 5:case 7:case 8:case 9:case 10:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 33:case 35:case 43:case 44:case 47:case 53:case 54:case 58:
-                    case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 127:case 28:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:
-                    case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 231:break;
-                    // Ruins use 51C9A0's 7B65E4 vtable. At +D0, 426D80
-                    // returns zero for type 161 with the cell offset unchanged.
-                    case 161:break;
-                    // Palace parts use 7B887C+D0 = 426D80. Type 82 reaches
-                    // 426DBB without changing the road query's cell offset.
-                    case 82:break;
-                    default:
-                        // HYPOTHESIS(house6-road-virtual): a type-7 house
-                        // downgraded to type 6 in place; assume the road
-                        // query's virtual result remains the same.
-                        if(found->second.type!=6||context.house6RoadVirtualHypothesis!=true)return std::nullopt;}}
+                    const auto type=found->second.type;
+                    // 4BA370 uses the offset even for a rejected wall probe.
+                    // Ruins (7B65E4) leave it unchanged. Keep the existing
+                    // HYPOTHESIS(house6-road-virtual) gate for type 6.
+                    if(!originalRoadOwnerKeepsOffset(type)&&type!=231&&type!=161&&
+                       !(type==6&&context.house6RoadVirtualHypothesis==true))return std::nullopt;}
                 if((context.terrain[cell]&0x44)!=0x40)continue;int rank=11;
                 for(size_t n=0;n<std::min<size_t>(5,labels.size());++n)if(labels[n]==context.roadNetworks[cell]){rank=int(n);break;}
                 if(rank<best){best=rank;selected=std::make_pair(int16_t(x),int16_t(y));}}

@@ -3354,11 +3354,14 @@ void combinedAuthored(){
         auto road=originalFigureFirstUpdate(person,walkingRefs,&departure);
         need(road.state&&road.state->counter==5&&road.state->action==7&&road.state->destinationX==5&&road.state->destinationY==4,
              "type12 emigrant starts free movement toward the first ranked nearby road at counter five");
-        departure.buildings->at(8).type=82;
         departure.buildingOwners[915]=8;
-        const auto besidePalace=originalFigureFirstUpdate(person,walkingRefs,&departure);
-        need(besidePalace.state&&besidePalace.state->action==7&&besidePalace.state->destinationX==5&&besidePalace.state->destinationY==4,
-             "emigrant finds the adjacent road when the search crosses a palace part");
+        for(uint16_t type:{82,233}){
+            departure.buildings->at(8).type=type;
+            const auto besideConstruction=originalFigureFirstUpdate(person,walkingRefs,&departure);
+            need(besideConstruction.state&&besideConstruction.state->action==7&&
+                 besideConstruction.state->destinationX==5&&besideConstruction.state->destinationY==4,
+                 "emigrant finds the road alongside a palace part or laborers' camp");
+        }
         departure.terrain[917]=0;departure.roadNetworks[917]=0;
         need(!originalFigureFirstUpdate(person,walkingRefs,&departure).state,
              "type12 no-road branch remains strict without a bound scratch target");

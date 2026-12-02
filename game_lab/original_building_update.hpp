@@ -441,16 +441,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 // CropField 7AEA40 and 7AECC8 use 426D80 at +D0.
                 //Individually cited+D0=426D80;415700 walls and7E reject.
                 if(type==126||type==231||type==89||type==90||type==91||type==104||type==105||type==106||type==232)continue;
-                switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 9:case 10:
-                case 11:case 12:case 13:case 14:case 15:case 16:case 17:
-                case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:
-                case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 127:case 28:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:
-                // 7B887C and 7B8AD4 use 426D80 at +D0. Types 83 and 94 reach
-                // 426DBB with the relative offset unchanged.
-                // Guild tables 7B52AC and 7B5560 use +D0=426D80, the ordinary unchanged probe.
-                // A ruin beside a private garden queries 7AA5C0+D0. For
-                // type 122, 426D80 returns zero and leaves the offset intact.
-                case 82:case 83:case 94:case 119:case 122:case 125:case 207:case 208:case 209:case 211:case 212:case 214:case 215:case 219:case 233:case 235:case 236:resolved=true;break;default:break;}}
+                resolved=type==6||originalRoadOwnerKeepsOffset(type);}
             // HYPOTHESIS(saved-ruin-road-identity): use the same unchanged
             // neighbor probe already used for newly created ruins.
             if(c.savedRuinRoadIdentity&&c.ownerTypes&&owner<4000&&c.ownerTypes->at(owner)==161)resolved=true;
