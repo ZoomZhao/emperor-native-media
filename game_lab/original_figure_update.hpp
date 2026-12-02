@@ -1751,6 +1751,13 @@ inline bool originalFigureWriteWalkingImage(OriginalFigure& f,uint32_t code,
     if(image>>14!=group->first>>14||(image&0x3fff)>=archives.at(code>>9)->sprites.size())return false;
     f.image=uint32_t(image);return true;
 }
+// Migrants use the signed counter directly as a sprite offset from the group base.
+inline bool originalFigureWriteMigrantDeathImage(OriginalFigure& f,uint32_t code,const std::map<uint32_t,const SG3Archive*>& archives){
+    const auto group=originalFigureImageGroup(code,archives);
+    if(!group||!group->second->animationSpriteCount)return false;
+    f.image=group->first+unsigned(std::min<int>(f.counter,group->second->animationSpriteCount-1));
+    return true;
+}
 // 5CFDF0(group, counter / 2, 0), shared by inspectors and stall suppliers.
 inline bool originalFigureWriteDeathImage(OriginalFigure& f,uint32_t code,const std::map<uint32_t,const SG3Archive*>& archives){
     const auto group=originalFigureImageGroup(code,archives);
@@ -3503,9 +3510,7 @@ inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure&
         OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
         f.movementMode=3;f.secondaryImage=0;f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
         originalFigureCorpseCountdown(f);
-        const auto group=originalFigureImageGroup(f.subtype?0x4c14:0x4c16,archives);
-        if(!group||!group->second->animationSpriteCount){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-        f.image=group->first+unsigned(std::min<int>(f.counter,group->second->animationSpriteCount-1));
+        if(!originalFigureWriteMigrantDeathImage(f,f.subtype?0x4c14:0x4c16,archives)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;
     }
     if(saved.action!=6&&saved.action!=7&&saved.action!=8)return out;
@@ -5305,10 +5310,11 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
 inline OriginalFigureFirstUpdate originalEmigrantFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4ca340;
-    if(!context||saved.type!=12||!context->figures.count(saved.slot)||(saved.action!=6&&saved.action!=7&&saved.action!=8))return out;
+    if(!context||saved.type!=12||!context->figures.count(saved.slot)||(saved.action!=4&&saved.action!=6&&saved.action!=7&&saved.action!=8))return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
     f.movementMode=3;f.secondaryImage=0;f.frame=uint8_t((unsigned(f.frame)+1)%12);
-    if(f.action==6){f.hidden=1;f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
+    if(f.action==4)originalFigureCorpseCountdown(f); // 4CA41B calls 4E6470.
+    else if(f.action==6){f.hidden=1;f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>=5){OriginalFigureBuildingLink point;point.x=f.x;point.y=f.y;point.size=1;
             const auto road=originalFigureRankedRoadTarget(point,local,5);if(!road||!*road)return out;
             f.action=7;f.destinationX=(**road).first;f.destinationY=(**road).second;originalFigureFreeTarget(f);f.roamSteps=0;}
@@ -5323,7 +5329,8 @@ inline OriginalFigureFirstUpdate originalEmigrantFirstUpdate(const OriginalFigur
         if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
         if(f.direction==8||f.direction==9||f.direction==10)f.alive=2;
     }
-    if(!originalFigureWriteWalkingImage(f,0x4c07,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    if(!(f.action==4?originalFigureWriteMigrantDeathImage(f,0x4c08,archives):
+         originalFigureWriteWalkingImage(f,0x4c07,archives,context->view,false,false))){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
 //4ADD60 scans ascending live houses with vacancy,positive road distance and
@@ -5347,9 +5354,7 @@ inline OriginalFigureFirstUpdate originalMigratingFirstUpdate(const OriginalFigu
         OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;
         f.frame=uint8_t(f.frame+1);if(f.frame>11)f.frame=0;f.movementMode=3;
         originalFigureCorpseCountdown(f);
-        const auto group=originalFigureImageGroup(0x4c10,archives);
-        if(!group||!group->second->animationSpriteCount){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
-        f.image=group->first+unsigned(std::min<int>(f.counter,group->second->animationSpriteCount-1));
+        if(!originalFigureWriteMigrantDeathImage(f,0x4c10,archives)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;
     }
     if(saved.action!=6&&saved.action!=7&&saved.action!=8&&saved.action!=9)return out;
@@ -6107,7 +6112,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
 // image tail, so a struck goods cart may also run this call before unlink.
 inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     return f.alive==1 || (f.alive==2 &&
-        (f.type==76 || f.type==47 || (f.type==10&&f.subtype==100&&f.action==11) || (f.action==4 && (f.type==10 || f.type==11 || f.type==13 || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==26 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
+        (f.type==76 || f.type==47 || (f.type==10&&f.subtype==100&&f.action==11) || (f.action==4 && ((f.type>=10&&f.type<=13) || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==26 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,

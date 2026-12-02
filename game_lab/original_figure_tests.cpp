@@ -3357,6 +3357,14 @@ void combinedAuthored(){
         departure.terrain[917]=0;departure.roadNetworks[917]=0;
         need(!originalFigureFirstUpdate(person,walkingRefs,&departure).state,
              "type12 no-road branch remains strict without a bound scratch target");
+        for(int counter:{5,127}){
+            person.action=4;person.counter=int16_t(counter);person.frame=11;
+            const auto struck=originalFigureFirstUpdate(person,walkingRefs,&departure);
+            const auto death=originalFigureImageGroup(0x4c08,walkingRefs);
+            need(death&&struck.state&&struck.state->counter==std::min(counter+1,127)&&
+                 struck.state->alive==(counter==127?2:1)&&struck.state->frame==0&&
+                 struck.state->image==death->first+unsigned(std::min(counter+1,11)),
+                 "struck emigrant advances the corpse timer and selects the direct death frame");}
         // 4CA7AE marks the emigrant at the exit. 4C9110 selects 4C8D4C,
         // which skips building writes for a zero owner and home.
         person.action=8;person.direction=8;person.alive=2;person.owner=person.home=0;
