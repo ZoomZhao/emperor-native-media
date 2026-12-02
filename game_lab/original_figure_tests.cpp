@@ -3838,6 +3838,17 @@ void combinedAuthored(){
                 need(originalFigureRemoveArrivedWorker(cart,lost)&&!cart.alive&&!pit.primaryFigure&&
                      !kiln.incomingFigures&&kiln.industryInput==300,
                      "robbed clay pit cart releases the kiln reservation before recycling");}
+            for(int count:{0,1,2})for(int ownerType:{239,54}){
+                auto lost=returned;auto& owner=lost.buildings->at(8);owner.type=ownerType;
+                owner.primaryFigure=ownerType==239?7:0;owner.secondaryFigures={7,0};
+                auto& weaver=lost.buildings->at(10);weaver.type=47;weaver.incomingFigures=count;
+                weaver.incomingAmount=50;weaver.industryInput=300;
+                auto cart=empty;cart.type=ownerType==239?19:22;cart.action=4;cart.subtype=12;
+                cart.amount=100;cart.delivery=10;lost.figures[7]=cart;
+                need(originalFigureRemoveArrivedWorker(cart,lost)&&!cart.alive&&
+                     (ownerType!=239||!owner.primaryFigure)&&
+                     weaver.incomingFigures==std::max(0,count-1)&&weaver.incomingAmount==50&&weaver.industryInput==300,
+                     "struck raw silk cart releases only the weaver's positive inbound count");}
             {auto fishReturned=returned;auto& quay=fishReturned.buildings->at(8);auto& mill=fishReturned.buildings->at(10);
                 quay.type=31;quay.primaryFigure=0;quay.secondaryFigures[1]=7;mill.type=53;mill.incomingFigures=2;mill.incomingAmount=300;
                 auto fish=empty;fish.subtype=2;fishReturned.figures[7]=fish;

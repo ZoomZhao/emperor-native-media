@@ -6367,12 +6367,14 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
                     // is true; 4C8EC5 decrements positive +AC only.
                     auto& academy=destination->second;
                     if(academy.incomingFigures>0)--academy.incomingFigures;
-                }else if(loadedCargoDeath&&f.subtype==18&&destination->second.type==43){
-                    // Kiln 7BFC2C: +DC=5F1540 compares the secondary input,
-                    // which is zero; +D8=5F1510 sees main input18 and is true.
+                }else if(loadedCargoDeath&&((f.subtype==18&&destination->second.type==43)||
+                                           (f.subtype==12&&destination->second.type==47))){
+                    // Kiln 7BFC2C and weaver 7BF410 both have +DC=5F1540,
+                    // secondary input zero, and +D8=5F1510. Their main
+                    // inputs are respectively 18 and 12.
                     // 4C8EC5 releases one positive +AC, never input stock.
-                    auto& kiln=destination->second;
-                    if(kiln.incomingFigures>0)--kiln.incomingFigures;
+                    auto& industry=destination->second;
+                    if(industry.incomingFigures>0)--industry.incomingFigures;
                 }else if((deadTimber||f.type==22)&&destination->second.type==125){
                     // Tax Office 7B43AC: +DC is false. +D8 (5080E0) returns
                     // true when common+6F is zero; 4C8EC5 then releases +AC
