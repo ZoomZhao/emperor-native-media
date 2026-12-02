@@ -4108,6 +4108,18 @@ void criminalUpdateTest(){
     archive.sprites[0].animationSpriteCount=4;archive.sprites[0].animationDirections=8;
     const std::map<uint32_t,const SG3Archive*> refs{{38,&archive}};
     OriginalFigureUpdateContext c;c.buildings.emplace();c.buildings->operator[](4).type=3;
+    {auto targetCity=c;
+        auto& admin=(*targetCity.buildings)[10];admin.type=209;admin.alive=3;admin.roadX=8;admin.roadY=5;
+        targetCity.buildingBurning[10]=0;
+        OriginalFigure rioter;rioter.slot=7;rioter.type=17;rioter.alive=1;rioter.action=6;rioter.owner=4;rioter.roamSteps=9;
+        targetCity.figures[7]=rioter;targetCity.models[17][15]=40;targetCity.modelSpeeds[17]=8;
+        const auto selected=originalFigureFirstUpdate(rioter,refs,&targetCity);
+        need(selected.state&&selected.state->action==7&&selected.state->delivery==10&&selected.state->roamSteps==0&&
+             selected.state->destinationX==8&&selected.state->destinationY==5,
+             "rioter selects the live administrative city's road entrance before ordinary target search");
+        targetCity.buildingBurning[10]=1;
+        need(!originalFigureFirstUpdate(rioter,refs,&targetCity).state,
+             "a burning administrative city requires fallback target selection");}
     for(unsigned type:{14u,15u}){OriginalFigure f;f.slot=7;f.type=uint8_t(type);f.alive=1;f.action=6;f.owner=4;
         f.direction=2;f.frame=2;f.counter=23;f.roamSteps=9;f.secondaryImage=123;
         c.figures[7]=f;c.models[type][15]=40;c.modelSpeeds[type]=8;

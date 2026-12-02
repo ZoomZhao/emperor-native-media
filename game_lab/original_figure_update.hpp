@@ -1080,13 +1080,12 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     const auto model=context.models.find(f.type);
     // Emissary vtable 7ACD68+144 is 413A00 (false), so the ordinary
     // category and neighbour checks below also apply to it.
-    if(!next.hidden&&next.action!=4&&next.action!=5&&(model==context.models.end()||model->second[0]!=0)){
-        for(size_t slot=context.cellHeads[size_t(cell)];slot;slot=context.figures.at(slot).next)
+    const auto head=context.cellHeads[size_t(cell)];
+    // 4E5851 checks the head once before traversing the destination list.
+    if(head&&context.figures.at(head).action!=4&&!next.hidden&&next.action!=4&&next.action!=5&&
+       (model==context.models.end()||model->second[0]!=0)){
+        for(size_t slot=head;slot;slot=context.figures.at(slot).next)
             if(slot!=f.slot){auto& other=context.figures.at(slot);
-                // 4E5851 tests the original head before scanning its list;
-                // a dying head suppresses the whole encounter, including a
-                // second mugger entering after the first struck that figure.
-                if(next.type==15&&context.figures.at(context.cellHeads[size_t(cell)]).action==4)break;
                 if(other.type==1||other.type==2||other.type==3||other.type==9)continue; //4E58AC->4E58C6 skips effect neighbours
                 //4E5340: both Pheasants have virtual+80=false; the other's
                 // model attack columns5/2 zero return before relation lookup.
