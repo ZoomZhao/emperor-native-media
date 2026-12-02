@@ -6037,6 +6037,31 @@ void authored(){
                  debt.tradeBridge->treasuryAtPassStart=-1999;
                  need(originalTraderStationPurchase(debtBuyer,debt)&&debt.tradeBridge->importExpense==60&&
                       !originalTraderImportFunds(*debt.tradeBridge),"one purchase crosses the floor then stops further buying");}
+                {auto dual=purchase;auto& partner=dual.tradeBridge->partners[1];partner.quotaUsed[25]=0;partner.sells={14,19,0,0};
+                 partner.quota[19]=12;partner.price[19]=partner.previousPrice[19]=36;partner.basePrice[19]=72;
+                 auto& config=dual.goods->policies[0];config.trade[19]=5;config.limit[19]=400;config.tradeCursor[0]=20;
+                 dual.buildings->at(7).storage->at(0)={25,200,400};dual.goods->trade7[25]=200;
+                 auto both=buyer;dual.figures[3]=both;
+                 const auto result=originalFigureFirstUpdate(both,crewRefs,&dual,0xc0);
+                 need(result.state&&result.state->traderSold==1&&result.state->amount==1&&result.tradeBridge&&
+                      result.tradeBridge->exportIncome==30&&result.tradeBridge->importExpense==60&&
+                      result.goods->trade7[25]==100&&result.goods->trade5[14]==100&&result.goods->trade5[19]==0&&
+                      result.goods->policies[0].tradeCursor[0]==15&&result.services->traderLedgers->at(3).soldGoods[25]==1&&
+                      result.services->traderLedgers->at(3).purchasedGoods[14]==1&&dual.goods->trade7[25]==200,
+                      "one trader sells pottery then selects raw lacquer before hemp by the saved import cursor");
+                 {auto full=dual;full.buildings->at(7).storage->at(1)={14,400,400};auto select=buyer;
+                  need(originalTraderStationPurchase(select,full)&&full.goods->trade5[19]==100&&full.goods->trade5[14]==0,
+                       "a full first import candidate is skipped for the next configured commodity");}
+                 {auto personal=dual;personal.services->traderLedgers->at(3).purchasedGoods[14]=4;auto select=buyer;
+                  need(originalTraderStationPurchase(select,personal)&&personal.goods->trade5[19]==100&&personal.goods->trade5[14]==0,
+                       "the current trader's exhausted lacquer allowance advances to hemp");
+                  personal=dual;personal.services->traderLedgers->at(4).purchasedGoods[14]=4;select=buyer;
+                  need(originalTraderStationPurchase(select,personal)&&personal.goods->trade5[14]==100,
+                       "another trader's exhausted allowance does not affect this trader");}
+                 auto later=dual;later.goods->policies[0].tradeCursor[0]=15;auto select=buyer;
+                 need(originalTraderStationPurchase(select,later)&&later.goods->trade5[19]==100&&later.goods->trade5[14]==0&&
+                      later.goods->policies[0].tradeCursor[0]==20,
+                      "import cursor selects hemp first when it follows raw lacquer");}
                 const auto received=originalFigureFirstUpdate(buyer,crewRefs,&purchase,0xc0);
                 need(received.state&&received.state->action==8&&received.state->amount==1&&
                     received.buildings->at(7).storage->at(0).resource==14&&received.buildings->at(7).storage->at(0).amount==100&&

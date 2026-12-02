@@ -5568,9 +5568,9 @@ inline std::optional<bool> originalTraderImportCandidates(const OriginalFigure& 
     }
     return false;
 }
-// HYPOTHESIS(trader-single-import): 5DE880's first cursor scan admits one
-// qualifying imported commodity with unchanged quoted price and no deity
-// adjustment. Multiple candidates or unsupported conditions retain refusal.
+// HYPOTHESIS(trader-import-selection): 5DEB80 chooses a candidate from
+// the saved cursor, then 5DE880 delivers that resource. Unsupported physical
+// overflow/fallback and price changes retain the transactional refusal.
 inline bool originalTraderStationPurchase(OriginalFigure& f,OriginalFigureUpdateContext& c){
     if(c.traderStationGoodsHypothesis!=true||!c.tradeBridge||!c.tradeBridge->noGodPriceEffects||!c.goods||!c.buildings||!c.services||
        !c.services->traderLedgers||f.traderLedgerIndex>=100||f.faction>=22||f.delivery<=0||f.amount<0||f.amount>=8)return false;
@@ -5581,18 +5581,24 @@ inline bool originalTraderStationPurchase(OriginalFigure& f,OriginalFigureUpdate
     if(b.type!=58||b.alive!=1||b.traderFaction!=f.faction||!b.storage||b.storage->size()!=15||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return false;
     const auto employment=c.buildingEmployment.find(58);if(employment==c.buildingEmployment.end()||employment->second<=0||int(b.workers)*100/employment->second<50)return false;
     auto& policy=c.goods->policies[*b.storagePolicy];auto& ledger=c.services->traderLedgers->at(f.traderLedgerIndex);
-    unsigned chosen=0,count=0;
-    for(unsigned r=1;r<29;++r){if(policy.trade[r]!=5||c.goods->unavailable[r]||std::find(partner.sells.begin(),partner.sells.end(),r)==partner.sells.end())continue;
-        const unsigned quota=partner.quotaBonus[r]?(partner.quota[r]?(partner.quota[r]==12?24:36):0):partner.quota[r];
-        if(partner.quotaUsed[r]>=quota||policy.limit[r]<=int(ledger.purchasedGoods[r])*100||partner.price[r]<0||
-           partner.price[r]>partner.basePrice[r]||partner.previousPrice[r]!=partner.price[r])continue;
-        uint64_t stock=0,room=0;for(const auto& bay:*b.storage){if(bay.resource==r)stock+=bay.amount;
-            if((bay.resource==r||(!bay.resource&&!bay.amount))&&bay.capacity>=bay.amount)room+=bay.capacity-bay.amount;}
-        if(stock+100>uint64_t(std::max(0,int(policy.limit[r])))||room<100)continue;chosen=r;++count;
+    auto cursor=policy.tradeCursor[0];if(cursor>=29)return false;unsigned chosen=0;
+    // 5DEB80 first tests the current cursor; only a miss advances it.
+    for(unsigned n=0;n<29;++n){const unsigned r=cursor;
+        if(r&&(policy.trade[r]==5||policy.trade[r]==7)&&!c.goods->unavailable[r]&&
+           std::find(partner.sells.begin(),partner.sells.end(),r)!=partner.sells.end()){
+            const unsigned quota=partner.quotaBonus[r]?(partner.quota[r]?(partner.quota[r]==12?24:36):0):partner.quota[r];
+            uint64_t stock=0;for(const auto& bay:*b.storage)if(bay.resource==r)stock+=bay.amount;
+            if(partner.quotaUsed[r]<quota&&policy.limit[r]>int(ledger.purchasedGoods[r])*100&&
+               stock+100<=uint64_t(std::max(0,int(policy.limit[r])))&&partner.price[r]<=partner.basePrice[r]){chosen=r;break;}}
+        cursor=uint8_t(cursor+1);if(cursor>=29)cursor=1;
     }
-    if(count!=1)return false;
-    auto& cursor=policy.tradeCursor[0];for(unsigned n=0;n<28;++n){cursor=uint8_t(cursor+1);if(cursor>=29)cursor=1;if(cursor==chosen)break;}
-    if(cursor!=chosen)return false;cursor=uint8_t(cursor+1);if(cursor>=29)cursor=1;
+    if(!chosen||policy.trade[chosen]!=5||partner.price[chosen]<0||partner.previousPrice[chosen]!=partner.price[chosen])return false;
+    uint64_t room=0;for(const auto& bay:*b.storage)
+        if((bay.resource==chosen||(!bay.resource&&!bay.amount))&&bay.capacity>=bay.amount)room+=bay.capacity-bay.amount;
+    if(room<100)return false;
+    // With a bound choice, 5DE880 scans back to the same resource and then
+    // increments +32 once more before delivery.
+    cursor=uint8_t(cursor+1);if(cursor>=29)cursor=1;policy.tradeCursor[0]=cursor;
     const auto delivered=originalFigureWarehouseDeliver(b,chosen,100,*c.goods);if(!delivered||*delivered!=100)return false;
     int32_t price=partner.price[chosen];if(b.traderPriceBonus)price=int32_t(int64_t(price)*70/100);
     trade.importExpense=int32_t(uint32_t(trade.importExpense)+uint32_t(price));trade.changed=true;
