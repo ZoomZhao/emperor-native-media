@@ -5526,7 +5526,7 @@ void authored(){
         context.figures[4]=goods;context.figures[5]=cart;context.figures[4].secondaryImage=123;
         {auto lost=goods;lost.type=22;lost.action=4;lost.alive=2;lost.amount=0;lost.counter=0;
          const auto tick=originalFigureFirstUpdate(lost,refs,&context);
-         const auto group=originalFigureImageGroup(0x4e64,refs);
+         const auto group=originalFigureImageGroup(0x4ca7,refs);
          need(tick.state&&group&&tick.state->counter==1&&tick.state->alive==2&&
               tick.state->image==group->first+1&&!tick.state->secondaryImage,
               "struck empty warehouse supplier advances the shared cart death frame before removal");}
