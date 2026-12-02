@@ -15,7 +15,7 @@ Full-source playback passes **30/30 recorded checkpoints**. Default runs have pa
 
 **House watch risk.** DATA1024 5F02C0 tests occupied ordinary houses against thresholds 70, 80, 85 and 90. It draws from the highest eligible row first. `house-watch-registry-order` uses slot order for the original house pointer list. Compare the sequence after a demolition and a slot reuse.
 
-**Garden placement.** `single-garden-redraw-domain` admits an isolated flat plain cell; compare the 416BB0 object gate and composite garden redraw with the original.
+**Garden placement.** `single-garden-redraw-domain` admits flat plain cells without nearby composite gardens, including adjacent singles; compare the 416BB0 object gate and composite garden redraw with the original.
 
 **Well placement.** `player-well-dry-site` reuses the common 2×2 dry placement transaction; verify whether the original imposes an additional underground-water condition and compare a fresh placement.
 

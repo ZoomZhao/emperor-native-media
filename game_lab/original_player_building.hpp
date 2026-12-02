@@ -374,8 +374,9 @@ inline bool originalPlayerBuildingCharge(OriginalBuildingUpdateContext& city,int
     return true;
 }
 // 4B36F0 stamps garden terrain; 540230 chooses the isolated cell art.
-// HYPOTHESIS(single-garden-redraw-domain): admit only flat, unowned plain
-// cells without nearby gardens; composite redraw and 416BB0 remain unbound.
+// HYPOTHESIS(single-garden-redraw-domain): admit flat, unowned plain cells
+// when no nearby composite exists or would form; 416BB0 remains unbound.
+// Adjacent singles retain their parity art under 540230's single-cell arm.
 template<class SelectImage>
 inline bool originalPlayerPlaceGarden(OriginalBuildingUpdateContext& c,uint16_t x,uint16_t y,SelectImage&& selectImage){
     if(!c.activeSide||!c.cropBase||!c.terrain||!c.terrainOwners||!c.resourceGrowth||!c.irrigation||
@@ -386,13 +387,27 @@ inline bool originalPlayerPlaceGarden(OriginalBuildingUpdateContext& c,uint16_t 
        s.terrain.size()!=51984||s.image.size()!=51984||s.subTile.size()!=51984||s.draw.size()!=51984||
        s.gBEBF3A.size()!=51984||c.irrigation->image.size()!=51984||c.irrigation->subTile.size()!=51984||
        c.irrigation->owners.size()!=51984||c.movement->cells.size()!=51984)return false;
-    if(*c.activeSide>228||x<1||y<1||unsigned(x)+1>=*c.activeSide||unsigned(y)+1>=*c.activeSide)return false;
+    if(*c.activeSide>228||x<2||y<2||unsigned(x)+2>=*c.activeSide||unsigned(y)+2>=*c.activeSide)return false;
     const size_t cell=size_t(*c.cropBase)+x+228u*y;
     if(cell>=51984||t[cell]!=0x80||s.terrain[cell]!=0x80||c.terrainOwners->at(cell)||
        c.resourceGrowth->owners[cell]||c.irrigation->owners[cell]||c.movement->cells[cell]!=0x10)return false;
     for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
         const auto n=size_t(int64_t(cell)+228*dy+dx);
-        if(n>=51984||s.gBEBF3A[n]!=s.gBEBF3A[cell]||(t[n]&0x20))return false;
+        if(n>=51984||s.gBEBF3A[n]!=s.gBEBF3A[cell])return false;
+    }
+    // A nearby composite could be repartitioned by the rectangle redraw.
+    for(int dy=-2;dy<=2;++dy)for(int dx=-2;dx<=2;++dx){
+        const auto n=size_t(int64_t(cell)+228*dy+dx);
+        if(n>=51984||((t[n]&0x20)&&(s.subTile[n]&0x0f)))return false;
+    }
+    // Refuse only a new 2x2 block; 3x3 necessarily contains one.
+    for(int oy=-1;oy<=0;++oy)for(int ox=-1;ox<=0;++ox){
+        bool full=true;
+        for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){
+            const auto n=size_t(int64_t(cell)+228*(oy+dy)+ox+dx);
+            if(n!=cell&&!(t[n]&0x20))full=false;
+        }
+        if(full)return false;
     }
     const auto image=selectImage(uint8_t(2*(y&1)+(x&1)));
     if(!image||!originalPlayerConstructionFunds(*c.treasury)||!originalPlayerBuildingCharge(c,c.buildingModels->at(115)[0]))return false;

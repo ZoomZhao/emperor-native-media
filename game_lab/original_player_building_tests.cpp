@@ -296,8 +296,10 @@ int main(){
              c.irrigation->image[roadTarget]==0x8100&&c.resourceGrowth->surface.subTile[roadTarget]==0x30&&
              c.movement->cells[roadTarget]==0x10&&*c.treasury==95&&c.accounting->buckets->expense10534==5,
              "garden updates terrain and art and charges model price");
+        need(originalPlayerPlaceGarden(c,7,6,art)&&originalPlayerPlaceGarden(c,6,7,art),
+             "adjacent single gardens accepted");
         const auto before=c;
-        need(!originalPlayerPlaceGarden(c,7,6,art)&&roadSame(c,before),"adjacent garden refuses atomically");
+        need(!originalPlayerPlaceGarden(c,7,7,art)&&roadSame(c,before),"composite garden refuses atomically");
         auto debt=roadCity();(*debt.buildingModels)[115]={5};debt.treasury=-2000;const auto debtBefore=debt;
         need(!originalPlayerPlaceGarden(debt,6,6,art)&&roadSame(debt,debtBefore),"garden debt floor refuses atomically");
     }
