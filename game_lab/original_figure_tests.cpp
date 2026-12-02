@@ -5191,6 +5191,19 @@ void authored(){
         const auto followed=originalFigureFirstUpdate(cart,refs,&context,0xc0);
         need(followed.state&&followed.state->progress==7&&followed.state->frame==9&&followed.linkedWrites.at(4).secondaryImage==0&&
             context.figures.at(4).secondaryImage==123,"cart uses leader minus18 modulo20, copies leader frame and publishes cargo clear atomically");
+        {auto damage=context;
+            auto trailing=cart;trailing.slot=6;trailing.leaderLink=5;trailing.action=4;trailing.counter=1;
+            trailing.hidden=1;trailing.secondaryImage=99;damage.figures[6]=trailing;
+            damage.animationFlags.emplace();damage.animationFlags->fill(true);
+            const auto tick=originalFigureFirstUpdate(trailing,refs,&damage,0xc0);
+            need(tick.state&&tick.state->counter==2&&tick.state->alive==1&&tick.state->hidden==1&&
+                 tick.state->image==(39u<<14)+16&&tick.state->secondaryImage==0&&
+                 tick.linkedWrites.at(4).secondaryImage==0&&tick.state->progress==trailing.progress,
+                 "a struck trailing timber cart advances its own animation and clears both cargo images");
+            trailing.counter=group.sprites[0].animationSpriteCount-1;
+            const auto wrapped=originalFigureFirstUpdate(trailing,refs,&damage,0xc0);
+            need(wrapped.state&&wrapped.state->counter==0&&wrapped.state->alive==2,
+                 "the attached cart retires on animation wrap");}
         cart.homeX=cart.x;cart.homeY=cart.y;cart.progress=20;cart.priorProgress=20;cart.frame=4;
         const auto home=originalFigureFirstUpdate(cart,refs,&context,0xc0);
         need(home.state&&home.state->progress==20&&home.state->frame==4,"cart waiting at home preserves progress20 and its frame");
