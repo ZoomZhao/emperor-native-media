@@ -4135,6 +4135,17 @@ void criminalUpdateTest(){
         need(!refused.state&&refused.status==OriginalFigureUpdateStatus::CriminalService,
              "criminal return stays refused until its actual effects are bound");
     }
+    {const size_t base=((228-20)/2)*229,cell=base+3+3*228;c.terrain.assign(51984,0);
+     c.services->randomHistory.emplace();c.services->randomHistory->cursor=0;c.services->randomHistory->previous7=0;
+     OriginalFigure beggar;beggar.type=14;beggar.x=beggar.y=3;beggar.cell=uint32_t(cell);beggar.destinationX=5;beggar.destinationY=3;
+     c.terrain[cell-228]=0x40;const auto initial=*c.services;
+     need(originalFigureRoamTargetTurn(beggar,c)&&beggar.direction==0&&beggar.roamTurn==254&&beggar.roamCountdown==5&&
+          c.services->randomHistory->cursor==initial.randomHistory->cursor,
+          "negative-category turn chooses the closest road without a tie draw");
+     c.terrain[cell+228]=0x40;auto rng=*c.services;const bool chooseLeft=(originalFigureRandomNext(rng)&1)!=0;
+     need(originalFigureRoamTargetTurn(beggar,c)&&beggar.direction==(chooseLeft?0:4)&&beggar.roamTurn==(chooseLeft?254:2)&&
+          c.services->randomHistory->cursor==rng.randomHistory->cursor&&c.services->randomFirst==rng.randomFirst,
+          "equal negative-category turns consume exactly one original random draw");}
 }
 void authored(){
     {auto city=std::make_unique<OriginalCombinedState>();city->process.partnerEventHypotheses=true;

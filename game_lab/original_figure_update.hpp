@@ -1467,6 +1467,18 @@ inline std::optional<std::array<bool,8>> originalFigureRoamRoads(const OriginalF
 //score, original nonzero-remainder tie replacement, then one turn-sign draw.
 inline bool originalFigureRoamTargetTurn(OriginalFigure& f,OriginalFigureUpdateContext& context){
     if(!context.services||context.services->serviceGrid.size()!=51984||context.terrain.size()!=51984)return false;
+    if(f.type==14){ // 4E7297: negative service category follows the homeward bearing.
+        constexpr int delta[]={-228,-227,1,229,228,227,-1,-229};
+        unsigned bearing=originalFigureDirectionTo(f.x,f.y,f.destinationX,f.destinationY);
+        if(bearing>=8)bearing=0;
+        unsigned clockwise=0,counterclockwise=0,forward=0,backward=4;
+        for(;clockwise<8;++clockwise){const unsigned d=(bearing+clockwise)&7;const int64_t at=int64_t(f.cell)+delta[d];
+            if(at<0||at>=51984)return false;if(!(d&1)&&(context.terrain[size_t(at)]&0x40)){forward=d;break;}}
+        for(;counterclockwise<8;++counterclockwise){const unsigned d=(bearing+8-counterclockwise)&7;const int64_t at=int64_t(f.cell)+delta[d];
+            if(at<0||at>=51984)return false;if(!(d&1)&&(context.terrain[size_t(at)]&0x40)){backward=d;break;}}
+        const bool left=clockwise>counterclockwise||(clockwise==counterclockwise&&(originalFigureRandomNext(*context.services)&1));
+        f.direction=uint8_t(left?backward:forward);f.roamTurn=left?254:2;f.roamCountdown=5;return true;
+    }
     const unsigned shift=f.type==29?6:(f.type==28||f.type==30||f.type==31)?0:f.type==39?3:f.type==23?21:f.type==27?18:(f.type==35||f.type==15)?15:9;
     if(f.type!=15&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=39&&f.type!=23&&f.type!=35&&f.type!=36)return false;
     constexpr int delta[]={-228,1,228,-1};unsigned minimum=8,ties=1;f.direction=0;
