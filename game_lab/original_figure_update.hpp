@@ -219,11 +219,9 @@ inline bool originalFigureCropFieldType(uint16_t type){return type==0x1c||(type>
 // word 0x10080 (0x10000|0x80, nothing stacked), inside the active rectangle,
 // with no building owner on the cell. 41F584 rewrites that word as
 // (old&0x7FF9FF7F)|0x80, which keeps exactly 0x10080, and 5AD7F8 then sets
-// A00 0x10. Any other own-0x10000 word, any building owner, or a river cell
-// outside the crop keeps the prior refusal; 5AD440 never visits outside
-// cells and this port does not model the mixed words (0x10004 and friends)
-// without a per-cell trace. Return nullopt for a refused terrain, true when
-// at least one cell was admitted and false when the terrain has no 0x10000.
+// A00 0x10. Off-diamond 0x90080 is also admitted: the inactive bit
+// takes 5AD440's earlier blocked branch and never reaches the river query.
+// Other stacked words and occupied river cells still require a trace.
 inline std::optional<bool> originalFigureRiverMovementBound(const OriginalTerrainState& terrain,
     const std::vector<uint16_t>& owners,unsigned side){
     if(!side||side>228||terrain.terrain.size()!=51984||owners.size()!=51984)return std::nullopt;
@@ -232,6 +230,7 @@ inline std::optional<bool> originalFigureRiverMovementBound(const OriginalTerrai
     for(size_t cell=0;cell<terrain.terrain.size();++cell){
         if(!(terrain.terrain[cell]&0x10000))continue;
         river=true;
+        if(terrain.terrain[cell]==0x90080&&!owners[cell])continue;
         const unsigned x=unsigned(cell%228),y=unsigned(cell/228);
         if(x<origin||y<origin||x>=origin+side||y>=origin+side)return std::nullopt;
         if(terrain.terrain[cell]!=0x10080||owners[cell])return std::nullopt;

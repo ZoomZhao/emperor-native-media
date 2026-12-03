@@ -2138,6 +2138,37 @@ void authored(){
     checkGoalRollover(101,340,false);
     checkGoalRollover(100,341,false);
     checkGoalRollover(100,340,true);
+    for(const bool heroPresent:{false,true}){
+        auto city=std::make_unique<OriginalBuildingUpdateContext>(rollover);
+        city->trade.emplace();
+        city->statistics->currentFaction=0;
+        city->statistics->religionBonusEnabled=heroPresent;
+        city->statistics->religionBonus=0;
+        city->statistics->alternateBuilding=8;
+        OriginalBuildingFootprint palace;palace.slot=8;palace.type=110;
+        city->buildings->emplace(8,palace);
+        auto& animals=city->buildingInputs->operator[](8);
+        animals.alive=3;animals.menagerieAnimals=std::array<uint8_t,9>{1,0,2,0,0,1};
+        animals.modelUpgrade=0;
+        for(unsigned faction:{1u,2u}){
+            auto& partner=city->trade->partners[faction];
+            partner.alive=1;partner.faction=uint8_t(faction);
+            partner.access.visibleCityCount=1;
+        }
+        auto& conquered=city->trade->partners[2].relations[0];
+        conquered.state=2;conquered.war=1;
+        std::vector<OriginalScenarioGoal> goals{{OriginalScenarioGoal::Homage,0,2,1},
+            {OriginalScenarioGoal::AlliedCities,0,1,0},{OriginalScenarioGoal::Conquer,0,1,0},
+            {OriginalScenarioGoal::Menagerie,0,3,0}};
+        bool victory=false;
+        const auto outcome=originalBuildingCycleTailWithAnnualStep(*city,std::nullopt,nullptr,std::nullopt,&goals,&victory);
+        need(outcome==OriginalBuildingUpdateBlocker::None&&goals[0].current==1+int(heroPresent)&&
+             goals[1].current==1&&goals[2].current==1&&goals[3].current==3&&victory==heroPresent,
+             "four goal predicates share the rollover gate, after the resident hero month is credited");
+        city->trade->partners[2].relations[0].war=2;
+        need(originalBuildingCampaignGoalCurrent(*city,goals[1])==0&&originalBuildingCampaignGoalCurrent(*city,goals[2])==0,
+             "the player city becoming a vassal suppresses both diplomatic counts");
+    }
     // 55B6A0's required monument arm: 5604C0 fails without a live matching
     // main part, wins once 565410 reaches 100, and refuses a partial one.
     const auto checkMonumentRollover=[&](std::optional<std::vector<OriginalBuildingMonumentRecord>> registry,

@@ -9,6 +9,23 @@
 
 Full-source playback passes **30/30 recorded checkpoints**. Default runs have passed **22–23/30** at N=2000, 4000, 6000, 8000 and 9792. Across all 30 recorded checkpoints, the additional diagnostics also match every one of the 484 diplomatic values and all 150 decoded event records per checkpoint. At N=9792 all six compared diplomatic fields agree across all six saves. Earlier regression outcomes remain 89/89 recorded and 80/89 default. The Release and UBSan N=9792 progress gates each pass 6/6.
 
+**Campaign package coverage.** All 72 nonempty goal lists and all 31 opening MAP bindings pass. Sixteen openings embed their MAP and fifteen use the faction MAP selected through DATA1024 43AAC0. Nine reach N=10 in the native App path: Xia, Shang, Zhou, Qin, A Tale of Two Cities, Bronze Age, Securing the Silk Road, Spring and Autumn, and Strength Against Oppression.
+
+| First opening blocker | Packages |
+|---|---|
+| Wildlife 69 | Chenghuang |
+| Wildlife 71 | Eight Kingdoms, Eight Elite Kingdoms, Eight Prosperous Kingdoms, Naval Trade, Supporting the Great Wall, The Usurper |
+| Wildlife 72 | Warring States, Three Kingdoms, Magnificent Tang, Steel Age |
+| Wildlife 74 | Five Dynasties |
+| Starter building 130 | Sui–Tang, Song–Jin, The Strongest Dynasty, X Emperor Jin Wudi |
+| Starter building 131 | Han, Hexi Corridor, Iron Age |
+| Starter building 254 / 256 | Jin Great Wall / Wall of 10000 Li |
+| Canal end banks | Grand Canal has 33 canal sections and 28 authored type-94 fillers. Its map also requests wildlife 74. |
+
+**Transitions.** Authored victory boundaries in Shang and Qin transitioned to mission 1 and advanced 10 updates. Xia's and Zhou's next missions first need wildlife types 71 and 72 respectively. Of 43 later mission slots, 10 reached fresh-city seed construction, 27 first hit an unported type or end-bank fill, and six single-player MAP offsets ended at EOF (zero-based Xia 5, Shang 6, Qin 4, Han 7, Song–Jin 6 and X Emperor Jin Wudi 2). Later seeds also request wildlife type 70 and starter buildings 90, 253, 255 and 257. The footer represents ten mission slots and this corpus uses at most eight.
+
+**Campaign hypotheses.** `campaign-local-player-faction` uses the authored player when eligible, otherwise the first live player with a faction MAP, and runs the local entry services. Compare the opening with the corresponding DATA1024 lobby selection. `campaign-grid14-tail-defaults` supplies zero for the Grid15 fields omitted by the 43EB2C reader. Verify those fields after a DATA1024 Grid14 opening. `legacy-campaign-goal-places` uses the saved visibility bit when an older checkpoint lacks city-place multiplicity. Compare against the bound package's visible Empire3 places. `campaign-cold-city-flags` now also classifies available resources at transition from the new mission's trade data. Compare the result with 5DC860 on a live faction change.
+
 **Qin campaign.** Both missions won through the native App. Mission one completed at N77520 with the Grand Canal at 1/1 and annual finished iron at 2200/1800. Mission two won at N190128 on the retry from its N77521 entry. The stage-16 palace counted 1/1, eleven type-16 estates housed 210/200 people, and the treasury held 5424. Each victory save reopened in a fresh process with the correct mission, goals and enabled victory button. The formal city used player menus and natural updates throughout.
 
 **Trader ledger migration.** `legacy-trader-ledger-cursor` assumes the first empty, unheld ledger after old App saves omitted C0591C, only when all live traders use row zero and rows 1–99 are empty. Strict mode retains an unknown cursor unless an N0 source-kind1 checkpoint matches the bound SAV's trader identities and ledgers; verify other historical cursors against contemporaneous SAVs.

@@ -85,6 +85,7 @@ inline std::optional<OriginalFigureUpdateContext> originalCampaignFreshFigures(
     out.stallFoodPickupEmptyHypothesis=outgoing.stallFoodPickupEmptyHypothesis;out.traderScenarioNetworkMode=outgoing.traderScenarioNetworkMode;
     out.services=fresh.figureServices;out.cellHeads=fresh.startup.pool.cellHeads;out.terrain=fresh.terrain.flags;
     out.cropBase=fresh.ground.cropStorageBase;out.activeSide=fresh.ground.activeSide;out.buildingOwners=fresh.ground.owner;
+    out.quarryRoadDistance=fresh.ground.state.roadDistance;
     out.elevation=fresh.ground.state.gBEBF3A;out.randomByte=fresh.ground.state.randomByte;
     out.feature.resize(51984);for(size_t n=0;n<51984;++n)out.feature[n]=uint8_t(fresh.ground.state.feature[n]);
     out.buildings.emplace();out.buildings->emplace(0,OriginalFigureBuildingLink{});out.hunterLinks.emplace();
@@ -194,28 +195,45 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
     const OriginalCampaignFreshCity& fresh,const OriginalCampaignMission& mission,unsigned difficulty,
     const OriginalBuildingScene& scene,const OriginalCombinedState& outgoing,
     const OriginalBuildingUpdateContext::Trade& carriedTrade,const std::array<uint8_t,22>& empireStates,
-    const std::vector<OriginalScenarioGoal>& goals){
-    if(!outgoing.buildingContext||!scene.accepted||!scene.groundRebuilt)return std::nullopt;
-    auto figures=originalCampaignFreshFigures(fresh,mission,outgoing.figures);if(!figures)return std::nullopt;
-    const auto spawn=originalFigureSpawnServices(mission.mapPayload,56+28);if(!spawn)return std::nullopt;
+    const std::vector<OriginalScenarioGoal>& goals,std::string* error=nullptr){
+    const auto fail=[&](const char* reason)->std::optional<OriginalCombinedState>{if(error)*error=reason;return std::nullopt;};
+    if(!outgoing.buildingContext||!scene.accepted||!scene.groundRebuilt)return fail("campaign_scene_inputs");
+    auto figures=originalCampaignFreshFigures(fresh,mission,outgoing.figures);if(!figures)return fail("campaign_figure_context");
+    const auto spawn=originalFigureSpawnServices(mission.mapPayload,56+28);if(!spawn)return fail("campaign_spawn_context");
     // The fresh MAP word is the input that carries the traced 0x10080 river
     // shape (Qin mission1: 60 cells). Saved-city playback stays on the
     // historical refusal until a saved trace exists.
     constexpr bool freshMapRiver=true;
     const auto& definitions=outgoing.buildingContext->monumentDefinitions;
     auto movement=originalSceneMovementPassability(scene,fresh.buildings,fresh.ground,*spawn,definitions?&*definitions:nullptr,freshMapRiver);
-    if(!movement)return std::nullopt;
-    figures->passability=*movement;figures->movementMasks=movement->cells;figures->terrain=scene.rebuiltMovementTerrain;
-    const auto networks=originalFigureRoadNetworks(*figures);if(!networks)return std::nullopt;figures->roadNetworks=*networks;
+    if(!movement)return fail("campaign_movement_masks");
+    figures->passability=*movement;figures->movementMasks=movement->cells;figures->terrain=scene.surface.terrain;
+    const auto networks=originalFigureRoadNetworks(*figures);if(!networks)return fail("campaign_road_networks");figures->roadNetworks=*networks;
     figures->animationFlags=outgoing.figures.animationFlags;
     OriginalCombinedState result;result.process=outgoing.process;result.figures=std::move(*figures);result.phase=0;
     result.process.randomHistory=result.figures.services->randomHistory;result.process.visualEffectCount=result.figures.visualEffectCount;
     result.annualOffers=outgoing.annualOffers;
     result.rebuiltMovementTerrain=scene.rebuiltMovementTerrain;result.scenarioMessages=fresh.startup.events;result.activeGoals=goals;
     auto c=*outgoing.buildingContext;if(!originalCampaignBindFreshPopulation(mission,difficulty,c)||
-        !originalCampaignBindMapScenario(mission.mapPayload,mission,c))return std::nullopt;
+        !originalCampaignBindMapScenario(mission.mapPayload,mission,c))return fail("campaign_population_scenario");
     c.phase=0;c.cycle=0;c.monthPart=0;c.month=1;c.trade=carriedTrade;c.statistics->empireState=empireStates;
-    c.terrain=scene.rebuiltMovementTerrain;c.terrainOwners=fresh.ground.owner;c.terrainRandom=fresh.ground.state.randomByte;
+    // HYPOTHESIS(campaign-cold-city-flags): classify resources after
+    // the new mission's production and place access refresh (5DC860).
+    c.empireProduction=std::array<bool,36>{};
+    for(unsigned resource:carriedTrade.partners[mission.faction].access.production){
+        if(resource>=c.empireProduction->size())return fail("campaign_production_resource");
+        c.empireProduction->at(resource)=true;
+    }
+    c.warehouseFoodFlags=std::array<uint8_t,10>{};
+    c.warehouseResourceFlags=std::array<uint8_t,36>{};
+    for(unsigned resource=1;resource<=27;++resource){
+        const bool available=c.empireProduction->at(resource)||
+            std::any_of(carriedTrade.partners.begin(),carriedTrade.partners.end(),[resource](const auto& partner){
+                return partner.access.buy[resource]||partner.access.sell[resource];});
+        c.warehouseResourceFlags->at(resource)=available;
+        if(resource<c.warehouseFoodFlags->size())c.warehouseFoodFlags->at(resource)=available;
+    }
+    c.terrain=scene.surface.terrain;c.terrainOwners=fresh.ground.owner;c.terrainRandom=fresh.ground.state.randomByte;
     c.cropBase=fresh.ground.cropStorageBase;c.activeSide=fresh.ground.activeSide;c.cycleTail->cropQuality=fresh.ground.state.gEAC3F0;
     c.cycleTail->waterMode=fresh.ground.waterMode;c.movement=*movement;c.roadNetworks=*networks;
     c.buildingInputs.emplace();c.buildingInputs->clear();c.buildings.emplace();c.buildings->clear();c.productionInputs.emplace();c.productionInputs->clear();
@@ -247,8 +265,8 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
     c.irrigation->subTile=scene.surface.subTile;c.irrigation->owners=fresh.ground.owner;c.irrigation->ownerTypes=fresh.buildings.slotTypes;
     result.postFigureRegistry.resize(fresh.buildings.parsedRecords);
     for(size_t n=0;n<fresh.buildings.parsedRecords;++n)result.postFigureRegistry[n].type0x14=int16_t(fresh.buildings.slotTypes[n]);
-    if(!originalCampaignBindSites(result,c,fresh))return std::nullopt;
+    if(!originalCampaignBindSites(result,c,fresh))return fail("campaign_site_registration");
     result.figures.migrationRoadEndpoints=c.roadEndpoints;
-    result.buildingContext=std::move(c);return result;
+    result.buildingContext=std::move(c);if(error)error->clear();return result;
 }
 }

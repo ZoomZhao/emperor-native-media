@@ -41,6 +41,12 @@ inline int32_t originalBuildingAdd32(int32_t a,int32_t b){return originalBuildin
 inline int32_t originalBuildingSub32(int32_t a,int32_t b){return originalBuildingI32(uint32_t(a)-uint32_t(b));}
 struct OriginalScenarioGoal {
     enum class Kind { Housing, YearlyProduction, TradingPartners, YearlyProfit, Population, Treasury, Monument } kind;
+    // The original App's goal-label switch covers its established seven
+    // labels. Keep the additional campaign kinds outside that label enum.
+    static constexpr Kind Homage=static_cast<Kind>(7);
+    static constexpr Kind AlliedCities=static_cast<Kind>(8);
+    static constexpr Kind Conquer=static_cast<Kind>(9);
+    static constexpr Kind Menagerie=static_cast<Kind>(10);
     int32_t selector=0,target=0,current=0;
 };
 // 564880 loads these Model files once at startup (4757B0, before the game
@@ -122,7 +128,19 @@ inline std::optional<std::vector<OriginalScenarioGoal>> originalDecodeGoalMember
             goal.kind=OriginalScenarioGoal::Kind::Monument;goal.selector=originalBuildingI32(detail::u32(p));
             goal.current=originalBuildingI32(detail::u32(p+4));goal.target=1;
             if(!originalBuildingMonument(goal.selector)||goal.current<0||goal.current>1)return std::nullopt;
-        }else return std::nullopt;
+        }else{
+            // Homage 560A60 saves +C, +8. Menagerie 5608E0, Conquer
+            // 560CA0 and Allied Cities 560DC0 save +8, +C. In every
+            // case the wire order is signed progress, then signed target.
+            const auto id=detail::u32(p-6);
+            if(item.name=="cHomageGoal"&&id==5)goal.kind=OriginalScenarioGoal::Homage;
+            else if(item.name=="cAlliedCitiesGoal"&&id==11)goal.kind=OriginalScenarioGoal::AlliedCities;
+            else if(item.name=="cConquerGoal"&&id==7)goal.kind=OriginalScenarioGoal::Conquer;
+            else if(item.name=="cMenagerieGoal"&&id==4)goal.kind=OriginalScenarioGoal::Menagerie;
+            else return std::nullopt;
+            goal.current=originalBuildingI32(detail::u32(p));
+            goal.target=originalBuildingI32(detail::u32(p+4));
+        }
         if(goal.target<0||(goal.kind==OriginalScenarioGoal::Kind::Housing&&goal.selector<0)||
            (goal.kind==OriginalScenarioGoal::Kind::YearlyProduction&&(goal.selector<0||goal.selector>=36)))return std::nullopt;
         goals.push_back(goal);
@@ -766,6 +784,7 @@ struct OriginalBuildingUpdateContext {
                 std::array<uint8_t,29> production{};
                 int sourceGrid=-1; // place referenced by Grid15 +42
                 std::optional<uint8_t> placeVisible; // 4812E0: a live, visible Empire place for this faction.
+                std::optional<unsigned> visibleCityCount; // 55B310 visits every visible city place.
             } access;
             uint8_t reserveCountdown=0,reserveAmount=0;
             std::array<int32_t,5> reserves{}; //3ADC/E0/E4/E8,3AB8
@@ -2312,9 +2331,11 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
             const auto& place=places[size_t(placeID)];
             if(place.alive==1&&place.faction<22)trade->partners[n].access.sourceGrid=place.faction;
         }
-        for(auto& partner:trade->partners)partner.access.placeVisible=0;
-        for(const auto& place:places)if(place.alive==1&&place.visible&&place.faction<22)
+        for(auto& partner:trade->partners){partner.access.placeVisible=0;partner.access.visibleCityCount=0;}
+        for(const auto& place:places)if(place.alive==1&&place.visible&&place.faction<22){
             trade->partners[place.faction].access.placeVisible=1;
+            ++*trade->partners[place.faction].access.visibleCityCount;
+        }
         if(afterLoad)for(const auto& place:places){
             if(place.alive==1&&place.visible&&place.faction<22)
                 originalBuildingInitializePlaceAccess(trade->partners[place.faction],city->statistics->currentFaction);
@@ -3500,7 +3521,8 @@ struct OriginalBuildingScenarioMessages {
 // advanced the mission RNG through the earlier loader and clock-dependent work.
 // Publish neither records nor RNG if a bounded range or framing is invalid.
 inline std::optional<OriginalBuildingScenarioMessages> originalInitializeCampaignEvents(
-    const std::vector<uint8_t>& wire,OriginalFigureSavedServices& services){
+    const std::vector<uint8_t>& wire,OriginalFigureSavedServices& services,
+    std::optional<std::array<int16_t,2>> entry=std::nullopt){
     constexpr size_t bytes=2+150*263+4;
     if(wire.size()!=bytes||detail::u16(wire.data())!=2||
        (services.randomHistory&&services.randomHistory->cursor>=100))return std::nullopt;
@@ -3512,13 +3534,20 @@ inline std::optional<OriginalBuildingScenarioMessages> originalInitializeCampaig
     auto next=services;
     const auto word=[](auto& r,size_t pos,int value){const auto v=uint16_t(value);r[pos]=uint8_t(v);r[pos+1]=uint8_t(v>>8);};
     for(unsigned n=0;n<out.count;++n){auto& r=out.records[n];
-        if(r[2]==3)return std::nullopt; //497860 and the scenario-coordinate copies are not bound.
         const uint32_t flags=detail::u32(r.data()+40)&0xfffff13bu;for(unsigned k=0;k<4;++k)r[40+k]=uint8_t(flags>>(8*k));
         const auto range=[&](size_t pos){const int fixed=detail::i16(r.data()+pos+2),lo=detail::i16(r.data()+pos+4),hi=detail::i16(r.data()+pos+6);
             const int count=fixed>=0?(lo<0?1:hi<0?2:3):(lo>=0&&hi>=lo?hi-lo+1:0);
             if(!count)return false;if(count==1){if(fixed>=0)word(r,pos,fixed);else word(r,pos+2,detail::i16(r.data()+pos));return true;}
             const int choice=originalFigureRandomNext(next)%count;word(r,pos,fixed<0?lo+choice:choice==0?fixed:choice==1?lo:hi);return true;};
         if(!range(4)||!range(12)||!range(20))return std::nullopt;
+        if(r[2]==3){
+            if(!entry)return std::nullopt;
+            // 49918B calls 497860(1,6), then chooses a value and copies
+            // the current scenario's entry coordinates to four pairs.
+            word(r,30,-1);word(r,32,1);word(r,34,6);
+            if(!range(28))return std::nullopt;
+            for(size_t pos=64;pos<80;pos+=4){word(r,pos,entry->at(0));word(r,pos+2,entry->at(1));}
+        }
         word(r,46,int(detail::i16(r.data()+20))+r[3]);word(r,48,0);r[50]=r[51]=0;word(r,52,-1);word(r,100,-1);
         r[99]=r[116]=r[87]=0;r[97]=uint8_t(4+originalFigureRandomNext(next)%5);r[98]=uint8_t(originalFigureRandomNext(next)&1);
         if(r[2]==2)r[120]=255; //499150's type-2 initialization.
@@ -3796,15 +3825,57 @@ inline bool originalBuildingPartnerType22(OriginalBuildingUpdateContext& c,Origi
     if(changed)originalBuildingRefreshCityAccess(*c.trade,partnerIndex,current);
     c.notificationEffects.push_back(224);return true;
 }
+// 444060 tests every live grid's 444200 relation to the player.
+inline bool originalBuildingCampaignIsVassal(const OriginalBuildingUpdateContext::Trade& trade,unsigned faction){
+    const auto& own=trade.partners[faction];
+    for(unsigned n=0;n<trade.partners.size();++n){
+        const auto& partner=trade.partners[n];const auto& direct=partner.relations[faction];
+        if(n!=faction&&partner.alive&&direct.war==2&&(direct.state==2||own.relations[n].state==2))return true;
+    }
+    return false;
+}
 inline std::optional<int32_t> originalBuildingCampaignGoalCurrent(const OriginalBuildingUpdateContext& c,const OriginalScenarioGoal& goal){
+    if(goal.kind==OriginalScenarioGoal::Homage)return goal.current;
+    if(goal.kind==OriginalScenarioGoal::Menagerie){
+        // 55B1F1 uses the registered Palace slot (1312010). 509640
+        // counts the nine nonzero animal flags through 4454A0.
+        if(!c.statistics||!c.buildings||!c.buildingInputs||c.statistics->alternateBuilding<0)return std::nullopt;
+        const auto slot=size_t(c.statistics->alternateBuilding);
+        if(!slot)return 0;
+        const auto building=c.buildings->find(slot);
+        if(building==c.buildings->end())return std::nullopt;
+        if(building->second.type!=110)return 0;
+        const auto input=c.buildingInputs->find(slot);
+        if(input==c.buildingInputs->end())return std::nullopt;
+        if(input->second.alive!=1&&input->second.alive!=3)return 0;
+        const auto& animals=input->second.menagerieAnimals;
+        if(!animals)return std::nullopt;
+        return int32_t(std::count_if(animals->begin(),animals->end(),[](uint8_t flag){return flag!=0;}));
+    }
     if(goal.kind==OriginalScenarioGoal::Kind::YearlyProfit){if(!c.accounting)return std::nullopt;return std::max(goal.current,c.accounting->actualProfit);}
     // 5593F0 and the 5602F0 result both read 591AA0(false): signed 130F970.
     if(goal.kind==OriginalScenarioGoal::Kind::Treasury){if(!c.treasury)return std::nullopt;return *c.treasury;}
     // 5592B0 displays 130F988; the result uses originalBuildingPopulationGoalResult.
     if(goal.kind==OriginalScenarioGoal::Kind::Population){if(!c.populationTotal)return std::nullopt;return *c.populationTotal;}
-    if(goal.kind!=OriginalScenarioGoal::Kind::TradingPartners||!c.trade||!c.statistics||
-       c.statistics->currentFaction<0||c.statistics->currentFaction>=22)return std::nullopt;
+    if(!c.trade||!c.statistics||c.statistics->currentFaction<0||c.statistics->currentFaction>=22)return std::nullopt;
     const int faction=c.statistics->currentFaction;int32_t count=0;
+    if(goal.kind==OriginalScenarioGoal::AlliedCities||goal.kind==OriginalScenarioGoal::Conquer){
+        if(originalBuildingCampaignIsVassal(*c.trade,unsigned(faction)))return 0;
+        const auto& own=c.trade->partners[size_t(faction)];
+        for(size_t n=0;n<c.trade->partners.size();++n){
+            const auto& p=c.trade->partners[n];const auto& direct=p.relations[size_t(faction)];
+            if(!p.alive||p.faction==faction||p.kind==6||(p.blocked&4)||direct.annualFlag)continue;
+            const bool eligible=goal.kind==OriginalScenarioGoal::AlliedCities?direct.state==0:
+                !(p.blocked&1)&&direct.war!=2&&(direct.state==2||own.relations[n].state==2);
+            if(!eligible)continue;
+            // HYPOTHESIS(legacy-campaign-goal-places): an older checkpoint
+            // with just the visibility bit had one city place per faction.
+            if(!p.access.visibleCityCount&&!p.access.placeVisible)return std::nullopt;
+            count+=p.access.visibleCityCount.value_or(p.access.placeVisible.value_or(0));
+        }
+        return count;
+    }
+    if(goal.kind!=OriginalScenarioGoal::Kind::TradingPartners)return std::nullopt;
     for(const auto& p:c.trade->partners)if(p.alive&&p.kind!=5&&p.kind!=6&&
         !(p.kind==0&&p.faction==faction)&&p.enabled&&!(p.blocked&4)&&!p.relationship)++count;
     return count;
@@ -3926,6 +3997,12 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         // HYPOTHESIS(rollover-food-prelude-neutral): 4AEDF0's other food-registry effects and 5482E0's notice are absent.
         result=originalBuildingMonthlyHouseFood(c);if(result!=OriginalBuildingUpdateBlocker::None)return result;
         // HYPOTHESIS(rollover-monument-timer-inactive): 55AF70 has no qualifying monument timer.
+        // 4AC765 -> 55AF70 increments Homage once per month while 5A8470
+        // reports a hero in residence, before monthly religion advances.
+        if(goals)for(auto& goal:*goals)if(goal.kind==OriginalScenarioGoal::Homage){
+            if(!c.statistics||!c.statistics->religionBonusEnabled)return OriginalBuildingUpdateBlocker::MissingContext;
+            if(*c.statistics->religionBonusEnabled)goal.current=originalBuildingAdd32(goal.current,1);
+        }
         if(c.labor->monthlyTimerActive)c.labor->monthlyTimerRemaining=originalBuildingSub32(c.labor->monthlyTimerRemaining,1); //591DB0
         // HYPOTHESIS(rollover-religion-monthly-neutral): 5A8620 has no additional monthly religion effects.
         if(*c.shortageNoticeCountdown>0)--*c.shortageNoticeCountdown; //547670, the bound shortage entry.
@@ -3958,6 +4035,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingCycleTailStepWrites(Origina
         bool goalResult=false;
         if(goals&&completed&&!*completed){
             goalResult=!goals->empty();
+            if(c.trade&&c.statistics&&c.statistics->currentFaction>=0&&c.statistics->currentFaction<22)
+                goalResult=goalResult&&!originalBuildingCampaignIsVassal(*c.trade,unsigned(c.statistics->currentFaction));
             for(auto& goal:*goals){
                 if(goal.kind==OriginalScenarioGoal::Kind::Population){const auto satisfied=originalBuildingPopulationGoalResult(c,goal);
                     if(!satisfied)return OriginalBuildingUpdateBlocker::MissingContext;goalResult=goalResult&&*satisfied;continue;}

@@ -15,6 +15,13 @@ struct OriginalCampaignFreshCity {
     OriginalFigureSavedServices figureServices;
     std::vector<OriginalFigureStoragePolicy> goodsPolicies;
 };
+// Exact allowlist of the 52F1D0 jump table. Editor records excluded by this
+// selector are discarded when 52F052 rebuilds the live building pool.
+inline bool originalCampaignStarterBuildingType(uint16_t type){
+    return (type>=253&&type<=268)||type==83||type==89||type==90||type==91||
+        type==104||type==105||type==106||type==123||type==129||type==130||
+        type==131||type==210||type==231||type==232;
+}
 // 42D714 recreates the archived Qin canal. The MAP and entry SAV agree on
 // slot, ordinal and geometry, but the MAP depicts a completed monument.
 // HYPOTHESIS(campaign-straight-canal-entry): for this west-to-east plan the
@@ -87,24 +94,36 @@ inline bool originalCampaignInitializeCanal(OriginalBuildingProfile& buildings,O
 // candidate does not yet supply population, empire or scene publication.
 inline std::optional<OriginalCampaignFreshCity> originalCampaignFreshCity(
     const OriginalCampaignMission& mission,unsigned difficulty,uint32_t missionClock,uint8_t waterMode,
-    const OriginalFigureSavedServices& outgoing){
+    const OriginalFigureSavedServices& outgoing,std::string* error=nullptr){
+    if(error)*error="campaign_fresh_inputs";
     const auto map=parseOriginalMapPayload(mission.mapPayload);
     auto terrain=parseOriginalTerrainState(mission.mapPayload);
     const auto finance=originalCampaignFinanceStart(mission.scenario,difficulty);
     if(map.status!=OriginalMapStatus::LoadedTerrain||!terrain||!finance||waterMode!=0||
        outgoing.serviceGrid.size()!=51984||!outgoing.allocationSerial)return std::nullopt;
     auto buildings=parseOriginalMapBuildings(mission.mapPayload,map.terrain);
-    if(buildings.status!=OriginalBuildingStatus::Complete||!buildings.footprints.empty()||!buildings.objectBuildings.empty())return std::nullopt;
-    const bool canal=!buildings.liveTypeCounts.empty();
+    if(buildings.status!=OriginalBuildingStatus::Complete)return std::nullopt;
+    for(size_t slot=1;slot<buildings.slotTypes.size();++slot){
+        const auto type=buildings.slotTypes[slot];
+        if(type==83||!originalCampaignStarterBuildingType(type)||
+           std::binary_search(buildings.inactiveSlots.begin(),buildings.inactiveSlots.end(),slot))continue;
+        // 52F030 creates these starter objects from the archived MAP pool
+        // through 52F1D0 and the type-specific 4B11F0 placement virtual.
+        if(error)*error="campaign_starter_building_type_"+std::to_string(type);
+        return std::nullopt;
+    }
+    const bool canal=buildings.liveTypeCounts.count(83)!=0;
+    if(!buildings.footprints.empty()||!buildings.objectBuildings.empty()){
+        if(error)*error="campaign_starter_fill_geometry";return std::nullopt;
+    }
     if(!canal&&!buildings.unplacedMarkers.empty())return std::nullopt;
-    if(!canal&&!buildings.mapEditorMarkerSlots.empty()){
-        // 52EB09 calls 42D250(1,1) and constructs 4000 base objects. All four
-        // 0xAD editor markers disappear between the Qin mission-0 MAP and its
-        // original entry SAV. HYPOTHESIS(campaign-editor-marker-reset): the
-        // empty mission-1 map creates no runtime building for this marker.
-        // The 52E5C0 objective pass scans types 83 and 253..268.
-        if(buildings.inactiveSlots.size()+buildings.mapEditorMarkerSlots.size()!=3999)return std::nullopt;
+    if(!canal){
+        // Every record was consumed by the MAP parser. The live allocator
+        // starts empty even if the editor pool had occupied markers.
+        if(buildings.parsedRecords!=4000)return std::nullopt;
         buildings.slotTypes.fill(0);
+        buildings.liveTypeCounts.clear();
+        buildings.liveSizedRecords=0;
         buildings.inactiveSlots.resize(3999);
         for(size_t n=0;n<3999;++n)buildings.inactiveSlots[n]=n+1;
         buildings.mapEditorMarkerSlots.clear();
@@ -114,11 +133,13 @@ inline std::optional<OriginalCampaignFreshCity> originalCampaignFreshCity(
     services.randomHistory=outgoing.randomHistory;services.serviceGrid=outgoing.serviceGrid;
     services.directions.assign(500000,0);services.traderLedgers.emplace();services.traderLedgerCursor=0;services.population.emplace();
     services.fireCount=0;services.criminalCount=0;services.arsonCounters=std::array<uint32_t,3>{};
-    auto startup=originalCampaignStartupEffects(mission,map.terrain.activeSide,missionClock,services,canal);if(!startup)return std::nullopt;
+    auto startup=originalCampaignStartupEffects(mission,map.terrain.activeSide,missionClock,services,canal,error);if(!startup)return std::nullopt;
     OriginalSavedGround ground;ground.state=std::move(*terrain);ground.material.assign(51984,0);ground.owner.assign(51984,0);
     ground.activeSide=map.terrain.activeSide;ground.cropStorageBase=(228-ground.activeSide)/2*229;ground.waterMode=waterMode;
     if(!ground.valid())return std::nullopt;
-    if(canal&&!originalCampaignInitializeCanal(buildings,ground))return std::nullopt;
+    if(canal&&!originalCampaignInitializeCanal(buildings,ground)){
+        if(error)*error="campaign_starter_canal_geometry";return std::nullopt;
+    }
     OriginalCampaignFreshCity result;result.terrain=map.terrain;
     if(canal)result.terrain.flags=ground.state.terrain;
     result.ground=std::move(ground);result.buildings=std::move(buildings);

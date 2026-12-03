@@ -3,6 +3,8 @@
 #include "original_terrain.hpp"
 #include "original_goal_walk.hpp"
 #include "asset_bytes.hpp"
+#include "../file_io/include/city19_empire2_layout.hpp"
+#include "../file_io/include/city19_empire_grid15_layout.hpp"
 #include <array>
 
 namespace game_lab {
@@ -28,21 +30,47 @@ inline std::optional<OriginalCampaignFinanceStart> originalCampaignFinanceStart(
     const int64_t signedProduct=product<=INT32_MAX?int64_t(product):int64_t(product)-4294967296LL;
     return OriginalCampaignFinanceStart{int32_t(signedProduct/100),detail::i16(scenario.data()+2)};
 }
+// EventList2 stores 150 fixed records and a live count. The DATA1024
+// 4AA7DA reader for version 8 omits the final two version-9 dwords.
+inline std::optional<size_t> originalCampaignEventListBytes(const std::vector<uint8_t>& data,size_t at){
+    if(at>data.size()||data.size()-at<4||detail::u16(data.data()+at)!=2)return std::nullopt;
+    const auto version=detail::u16(data.data()+at+2);
+    if(version!=8&&version!=9)return std::nullopt;
+    const size_t stride=version==8?255:263,bytes=6+150*stride;
+    if(bytes>data.size()-at||detail::u32(data.data()+at+bytes-4)>150)return std::nullopt;
+    for(size_t n=0;n<150;++n)if(detail::u16(data.data()+at+2+n*stride)!=version)return std::nullopt;
+    return bytes;
+}
+inline std::vector<uint8_t> originalCampaignEventList(
+    const std::vector<uint8_t>& data,size_t at,size_t bytes){
+    if(bytes==6+150*263)return {data.begin()+at,data.begin()+at+bytes};
+    std::vector<uint8_t> events{2,0};
+    events.reserve(6+150*263);
+    for(size_t n=0;n<150;++n){
+        const auto start=data.begin()+at+2+n*255;
+        events.insert(events.end(),start,start+255);
+        events[2+n*263]=9;
+        events.insert(events.end(),8,0);
+    }
+    events.insert(events.end(),data.begin()+at+bytes-4,data.begin()+at+bytes);
+    return events;
+}
 // 52F4D0 reads GoalsLoader3/Goals4 and the ten goal lists, then
 // MissionLoader2/Scenario6 and the dump marker before the two RNG words.
 inline std::optional<OriginalCampaignEmpireStartup> originalCampaignEmpireStartupData(const std::vector<uint8_t>& data){
-    constexpr size_t goals=4+1760+88+88+1320,scenarioBytes=1479,eventBytes=2+150*263+4;
+    constexpr size_t goals=4+1760+88+88+1320,scenarioBytes=1479;
     if(data.size()<goals||detail::u16(data.data())!=3||detail::u16(data.data()+2)!=4)return std::nullopt;
     const auto walk=originalWalkGoalLists(data,goals);if(!walk)return std::nullopt;
     const size_t at=walk->end;if(at>data.size()||data.size()-at<2+scenarioBytes+16||
        detail::u16(data.data()+at)!=2||detail::u16(data.data()+at+2)!=6)return std::nullopt;
     const size_t marker=at+2+scenarioBytes;
-    if(data.size()-marker<14+eventBytes||detail::u32(data.data()+marker)!=0x737||detail::u16(data.data()+marker+12)!=3||
-       detail::u16(data.data()+marker+14)!=2)return std::nullopt;
+    if(detail::u32(data.data()+marker)!=0x737||detail::u16(data.data()+marker+12)!=3)return std::nullopt;
+    const auto eventBytes=originalCampaignEventListBytes(data,marker+14);
+    if(!eventBytes)return std::nullopt;
     OriginalCampaignEmpireStartup result;result.seeds={detail::u32(data.data()+marker+4),detail::u32(data.data()+marker+8)};
     result.scenario.assign(data.begin()+at+2,data.begin()+at+2+scenarioBytes);
-    result.eventEnd=marker+14+eventBytes;
-    result.events.assign(data.begin()+marker+14,data.begin()+result.eventEnd);return result;
+    result.eventEnd=marker+14+*eventBytes;
+    result.events=originalCampaignEventList(data,marker+14,*eventBytes);return result;
 }
 inline std::optional<std::array<uint32_t,2>> originalCampaignRandomSeeds(const std::vector<uint8_t>& data){
     const auto startup=originalCampaignEmpireStartupData(data);return startup?std::make_optional(startup->seeds):std::nullopt;
@@ -57,14 +85,91 @@ inline bool originalCampaignInitializeCropQuality(OriginalTerrainState& state,un
         state.gEAC3F0[cell]=uint8_t(10+55*unsigned(state.fertility[cell])/100);}
     return true;
 }
-// The v16 campaign stream starts with ten Scenario6/EventList2 pairs. These
+struct OriginalCampaignEmpireGridSpan {
+    size_t places=0,grids=0,end=0,gridBytes=0;
+    unsigned version=0;
+    std::array<unsigned,22> visibleCities{};
+};
+inline std::optional<OriginalCampaignEmpireGridSpan> originalCampaignEmpireGrid(
+    const std::vector<uint8_t>& data,size_t start,size_t end){
+    using namespace emperor::file_io::research;
+    if(start>end||end>data.size()||end-start<37||detail::u16(data.data()+start+11)!=1||
+       detail::u16(data.data()+start+29)!=1||detail::u16(data.data()+start+31)!=3)return std::nullopt;
+    OriginalCampaignEmpireGridSpan span;span.places=start+31;span.end=end;
+    const auto count=detail::u32(data.data()+start+33);
+    size_t at=start+37;
+    if(count>8192)return std::nullopt;
+    for(size_t n=0;n<count;++n){
+        if(end-at<2||detail::u16(data.data()+at)!=2)return std::nullopt;
+        at+=2;
+        unsigned type=0,visible=0,faction=0;
+        for(const auto& field:empire2_fields){
+            if(field.bytes>end-at)return std::nullopt;
+            if(field.receiver_offset==4)type=data[at];
+            if(field.receiver_offset==5)visible=data[at];
+            if(field.receiver_offset==28)faction=data[at];
+            at+=field.bytes;
+        }
+        if(type==1&&visible&&faction<22)++span.visibleCities[faction];
+    }
+    if(end-at<2)return std::nullopt;
+    span.grids=at;span.version=detail::u16(data.data()+at);
+    if(span.version!=14&&span.version!=15)return std::nullopt;
+    const auto width=[](const auto& layout){size_t bytes=0;for(const auto& f:layout)bytes+=f.bytes;return bytes;};
+    // Grid14 (43EB2C) skips +3AF3 and the 128 bytes at +3AF4.
+    span.gridBytes=2+width(empire_grid15_pre)+22*(2+width(empire_grid_child5_fields))+
+        width(empire_grid15_post)-(span.version==14?129:0);
+    if(end-at!=22*span.gridBytes+4)return std::nullopt;
+    for(unsigned n=0;n<22;++n)if(detail::u16(data.data()+at+n*span.gridBytes)!=span.version)return std::nullopt;
+    return span;
+}
+
+// The campaign stream starts with ten Scenario6/EventList2 pairs. These
 // spans are source archive data; no saved endpoint participates in selection.
 struct OriginalCampaignMission {
     std::vector<uint8_t> scenario,events,empirePayload,mapPayload;
+    std::string externalMap;
     size_t mapPart=0;
     std::array<uint8_t,11> populationFlags{};
     uint8_t popupMode=0,faction=0;
 };
+// 500440 -> 43AAC0 -> 534660 loads Cities/<Grid+3B74>.map for the
+// selected player faction of a multiplayer package. An embedded city
+// takes precedence when the package supplies one for this mission.
+inline bool originalCampaignExternalCity(const ResourceRoot& root,OriginalCampaignMission& mission){
+    constexpr size_t tail=232*0x144+0x90+4+0x2260+4;
+    const auto& data=mission.empirePayload;
+    const auto archive=originalCampaignEmpireStartupData(data);
+    if(!archive||data.size()<tail)return false;
+    const auto end=data.size()-tail;
+    const auto span=originalCampaignEmpireGrid(data,archive->eventEnd,end);
+    if(!span||detail::u32(data.data()+end)!=0x818)return false;
+    const auto mapName=[&](unsigned n)->std::string{
+        if(n>=22||!span->visibleCities[n])return {};
+        const auto* row=data.data()+span->grids+n*span->gridBytes;
+        if(!row[2]||row[4]!=0)return {};
+        const auto* first=row+span->gridBytes-136;
+        const auto* nul=std::find(first,first+128,0);
+        if(nul==first||nul==first+128||std::any_of(first,nul,[](uint8_t c){
+            return c<32||c=='/'||c=='\\'||c==':';}))return {};
+        return "Cities/"+std::string(first,nul)+".map";
+    };
+    unsigned faction=mission.faction;
+    auto path=mapName(faction);
+    // HYPOTHESIS(campaign-local-player-faction): with no usable authored
+    // faction, stand in for the lobby selection with the first live player
+    // and send its map through the ordinary local entry services.
+    if(path.empty())for(unsigned n=0;n<22;++n){
+        path=mapName(n);
+        if(!path.empty()){faction=n;break;}
+    }
+    std::vector<uint8_t> bytes;
+    if(path.empty()||!detail::readFile(root.resolve(path),4u*1024u*1024u,bytes))return false;
+    auto map=decodeOriginalMapContainer(bytes);
+    if(!map.complete||parseOriginalMapPayload(map.payload).status!=OriginalMapStatus::LoadedTerrain)return false;
+    mission.faction=uint8_t(faction);mission.externalMap=std::move(path);
+    mission.mapPayload=std::move(map.payload);return true;
+}
 struct OriginalCampaignIdentity {std::string relativePath;unsigned currentMission=0;};
 // 42E864..878 restores the current mission from Scenario6 runtime+410;
 // 42E880..8A8 copies runtime+461 to 10DE2EA, the 436570 package stem.
@@ -79,9 +184,9 @@ inline std::optional<OriginalCampaignIdentity> originalSavedCampaignIdentity(
     return OriginalCampaignIdentity{"Campaigns/"+std::string(first,end)+".pak",*mission};
 }
 inline std::optional<OriginalCampaignMission> originalCampaignMission(
-    const std::vector<uint8_t>& bytes,unsigned mission){
-    constexpr size_t footerBytes=68,scenarioBytes=1479,eventBytes=2+150*263+4;
-    constexpr size_t scenarioStart=4688,maxPackage=128u*1024u*1024u;
+    const std::vector<uint8_t>& bytes,unsigned mission,std::string* error=nullptr,const ResourceRoot* root=nullptr){
+    if(error)*error="campaign_mission_archive";
+    constexpr size_t footerBytes=68,scenarioBytes=1479,maxPackage=128u*1024u*1024u;
     if(mission>=10||bytes.size()<footerBytes+4||bytes.size()>maxPackage)return std::nullopt;
     if(decodeOriginalPak(bytes).status!=OriginalPakStatus::Loaded)return std::nullopt;
     const size_t footer=bytes.size()-footerBytes;const auto* table=bytes.data()+footer;
@@ -95,21 +200,25 @@ inline std::optional<OriginalCampaignMission> originalCampaignMission(
     if(bounds.size()<3)return std::nullopt;
     const auto decode=[&](size_t start,size_t end){std::vector<uint8_t> framed(bytes.begin(),bytes.begin()+4);
         framed.insert(framed.end(),bytes.begin()+start,bytes.begin()+end);return decodeOriginalMapContainer(framed);};
-    const auto settings=decode(bounds[0],bounds[1]);if(!settings.complete||settings.payload.size()<scenarioStart||detail::u16(settings.payload.data())!=16)return std::nullopt;
-    size_t cursor=scenarioStart;OriginalCampaignMission result;
+    const auto settings=decode(bounds[0],bounds[1]);if(!settings.complete||settings.payload.size()<2)return std::nullopt;
+    const auto version=detail::u16(settings.payload.data());
+    if(version<14||version>16){if(error)*error="campaign_settings_version";return std::nullopt;}
+    // 43398C (14), 433652 (15), 4332C7 (16) enter the scenario loop.
+    constexpr std::array<size_t,3> starts{4683,4684,4688};
+    size_t cursor=starts[version-14];OriginalCampaignMission result;
     // HYPOTHESIS(campaign-empire-span): 43ACE4 loads the empire/mission
     // stream before the city MAP; the traced v16 campaign uses this span.
     const auto empire=decode(bounds[1],bounds[2]);if(!empire.complete)return std::nullopt;
     result.empirePayload=empire.payload;
     for(unsigned n=0;n<10;++n){
-        if(cursor>settings.payload.size()||scenarioBytes+eventBytes>settings.payload.size()-cursor||
-           detail::u16(settings.payload.data()+cursor)!=6||detail::u16(settings.payload.data()+cursor+scenarioBytes)!=2)return std::nullopt;
+        if(cursor>settings.payload.size()||scenarioBytes>settings.payload.size()-cursor||
+           detail::u16(settings.payload.data()+cursor)!=6)return std::nullopt;
         const size_t events=cursor+scenarioBytes;
-        for(unsigned k=0;k<150;++k)if(detail::u16(settings.payload.data()+events+2+k*263)!=9)return std::nullopt;
-        if(detail::u32(settings.payload.data()+events+eventBytes-4)>150)return std::nullopt;
+        const auto eventBytes=originalCampaignEventListBytes(settings.payload,events);
+        if(!eventBytes)return std::nullopt;
         if(n==mission){result.scenario.assign(settings.payload.begin()+cursor,settings.payload.begin()+events);
-            result.events.assign(settings.payload.begin()+events,settings.payload.begin()+events+eventBytes);}
-        cursor+=scenarioBytes+eventBytes;
+            result.events=originalCampaignEventList(settings.payload,events,*eventBytes);}
+        cursor=events+*eventBytes;
     }
     // 4332F6..4334C8 reads the fixed v16 campaign settings tail.
     constexpr size_t flags=24592,popup=24702,factions=27354,tailBytes=27374;
@@ -122,9 +231,16 @@ inline std::optional<OriginalCampaignMission> originalCampaignMission(
     // verify other campaign versions and mission indices.
     const size_t selected=detail::u32(table+8+4*(mission+1));
     const auto found=std::find(bounds.begin(),bounds.end(),selected);
-    if(found==bounds.end()||found+1==bounds.end())return std::nullopt;
+    if(found==bounds.end()||found+1==bounds.end()){
+        if(error)*error="campaign_embedded_map_missing";
+        if(!root||detail::u32(settings.payload.data()+6)!=1)return std::nullopt; // 4331E0: settings +258
+        if(error)*error="campaign_external_city_missing";
+        if(!originalCampaignExternalCity(*root,result))return std::nullopt;
+        result.mapPart=bounds.size()-1;
+        if(error)error->clear();return result;
+    }
     result.mapPart=size_t(found-bounds.begin());const auto map=decode(*found,*(found+1));
     if(!map.complete||parseOriginalMapPayload(map.payload).status!=OriginalMapStatus::LoadedTerrain)return std::nullopt;
-    result.mapPayload=map.payload;return result;
+    result.mapPayload=map.payload;if(error)error->clear();return result;
 }
 }

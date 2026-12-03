@@ -56,11 +56,20 @@ inline bool originalCampaignInitializePheasants(const std::vector<uint8_t>& map,
 // empire templates, then the selected mission templates. Other intervening
 // RNG consumers are unbound; callers must explicitly opt into this path.
 inline std::optional<OriginalCampaignStartupEffects> originalCampaignStartupEffects(
-    const OriginalCampaignMission& mission,unsigned side,uint32_t missionClock,OriginalFigureSavedServices& services,bool qinCanalEntry=false){
+    const OriginalCampaignMission& mission,unsigned side,uint32_t missionClock,OriginalFigureSavedServices& services,
+    bool qinCanalEntry=false,std::string* error=nullptr){
     constexpr size_t animalX=56+0x2a0,animalY=56+0x2b0;
+    if(error)*error="campaign_startup_inputs";
     if(mission.mapPayload.size()<animalY+16)return std::nullopt;
+    const auto region=detail::i16(mission.mapPayload.data()+56+632);
     for(unsigned n=0;n<8;++n)if(detail::i16(mission.mapPayload.data()+animalX+2*n)>0&&
-        detail::i16(mission.mapPayload.data()+animalY+2*n)>0)return std::nullopt;
+        detail::i16(mission.mapPayload.data()+animalY+2*n)>0){
+        // 4EB04C/59CA80 select a regional formation by position in the
+        // eight-pair list. Report the missing constructor and update type.
+        const unsigned first=region==0?69:region==1?71:73;
+        if(error)*error="campaign_wildlife_figure_type_"+std::to_string(first+(n>=4));
+        return std::nullopt;
+    }
     const auto empire=originalCampaignEmpireStartupData(mission.empirePayload);if(!empire)return std::nullopt;
     auto candidate=services;candidate.randomFirst=empire->seeds[0];candidate.randomSecond=empire->seeds[1];
     auto fish=originalCampaignFishFromMap(mission.mapPayload,side,candidate);if(!fish)return std::nullopt;
@@ -71,11 +80,18 @@ inline std::optional<OriginalCampaignStartupEffects> originalCampaignStartupEffe
     const auto spawn=originalFigureSpawnServices(mission.mapPayload,56+28);
     const bool flocks=qinCanalEntry||(result.pool.figures.empty()&&spawn&&detail::i16(mission.mapPayload.data()+56+632)==1&&
         std::any_of(spawn->spawns.begin(),spawn->spawns.end(),[](const auto& c){return c.first>0&&c.second>0;}));
-    if(flocks&&!originalCampaignInitializePheasants(mission.mapPayload,result,candidate))return std::nullopt;
+    if(flocks&&!originalCampaignInitializePheasants(mission.mapPayload,result,candidate)){
+        if(error)*error="campaign_pheasant_formation";return std::nullopt;
+    }
     for(unsigned n=0;n<(missionClock&15);++n)originalFigureRandomNext(candidate);
-    auto preliminary=originalInitializeCampaignEvents(empire->events,candidate);if(!preliminary)return std::nullopt;
-    auto events=originalInitializeCampaignEvents(mission.events,candidate);if(!events)return std::nullopt;
+    const auto entry=mission.mapPayload.size()>=56+798?
+        std::make_optional(std::array<int16_t,2>{detail::i16(mission.mapPayload.data()+56+794),
+            detail::i16(mission.mapPayload.data()+56+796)}):std::nullopt;
+    auto preliminary=originalInitializeCampaignEvents(empire->events,candidate,entry);
+    if(!preliminary){if(error)*error="campaign_empire_events";return std::nullopt;}
+    auto events=originalInitializeCampaignEvents(mission.events,candidate,entry);
+    if(!events){if(error)*error="campaign_mission_events";return std::nullopt;}
     result.preliminaryEvents=std::move(*preliminary);result.events=std::move(*events);
-    services=std::move(candidate);return result;
+    services=std::move(candidate);if(error)error->clear();return result;
 }
 }

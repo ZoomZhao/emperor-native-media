@@ -11,6 +11,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <array>
+#include <cstdlib>
 #include <unistd.h>
 #include <zlib.h>
 namespace {
@@ -32,7 +33,73 @@ void write(const std::filesystem::path& path,const Bytes& b){std::ofstream f(pat
 using namespace game_lab;
 }
 int main(){try{
+ bool testedCorpus=false;
+ if(const auto* path=std::getenv("EMPEROR_GAMEDATA_ROOT");path&&*path){
+  const auto root=ResourceRoot::fromAbsolute(path);
+  need(root.configured(),"supplied campaign data root");
+  size_t packages=0,decoded=0,embeddedMaps=0,externalMaps=0;
+  for(const auto& entry:std::filesystem::directory_iterator(std::filesystem::path(root.configuredDirectory())/"Campaigns")){
+   if(!entry.is_regular_file()||entry.path().extension()!=".pak")continue;
+   ++packages;
+   Bytes source;
+   const auto relative="Campaigns/"+entry.path().filename().string();
+   need(detail::readFile(root.resolve(relative),128u*1024u*1024u,source),"read supplied campaign");
+   const auto package=decodeOriginalPak(source);
+   need(package.status==OriginalPakStatus::Loaded&&package.parts.size()>=2,"supplied campaign framing");
+   const auto opening=originalCampaignMission(source,0,nullptr,&root);
+   need(bool(opening),relative.c_str());
+   if(opening->externalMap.empty())++embeddedMaps;
+   else ++externalMaps;
+   const size_t footer=source.size()-68;
+   const size_t start=word(source,footer+8),end=word(source,footer+12);
+   Bytes framedEmpire(source.begin(),source.begin()+4);
+   framedEmpire.insert(framedEmpire.end(),source.begin()+start,source.begin()+end);
+   const auto empire=decodeOriginalMapContainer(framedEmpire);
+   need(empire.complete,"supplied empire stream");
+   constexpr size_t goalStart=4+1760+88+88+1320;
+   const auto walk=originalWalkGoalLists(empire.payload,goalStart);
+   need(bool(walk),relative.c_str());
+   for(unsigned n=0;n<10;++n){
+    const auto goalCount=std::count_if(walk->items.begin(),walk->items.end(),[n](const auto& item){return item.member==n;});
+    const auto goals=originalDecodeGoalMember(empire.payload,*walk,n);
+    need(goals&&goals->size()==size_t(goalCount),relative.c_str());
+    if(goalCount)++decoded;
+   }
+  }
+  need(packages==31&&decoded==72,"all nonempty goal lists in the supported 31-package corpus");
+  need(embeddedMaps==16&&externalMaps==15,"every opening uses its embedded MAP or a faction's installed MAP");
+  const auto catalog=enumerateOriginalMapSources(root);
+  need(catalog.complete,"original campaign catalogue");
+  size_t openings=0;
+  for(const auto& source:catalog.sources)if(source.kind==OriginalMapSourceKind::PakCity&&source.mission==0){
+   need(loadOriginalMapSource(root,source).map.status==OriginalMapStatus::LoadedTerrain,source.relativePath.c_str());
+   ++openings;
+  }
+  need(openings==packages,"every mission zero is selectable and previews its resolved MAP");
+  testedCorpus=true;
+  std::cout<<"GOAL LISTS "<<decoded<<"/72 from "<<packages<<" campaigns\n";
+ }else std::cout<<"SKIP supplied campaign corpus (EMPEROR_GAMEDATA_ROOT unset)\n";
  const Bytes a{'s','e','t'},b{'e','m','p'};const auto payload=city();auto bytes=pak({a,b,payload});auto result=decodeOriginalPak(bytes);
+ {Bytes events(6+150*255,0);events[0]=2;
+  for(unsigned n=0;n<150;++n)events[2+n*255]=8;
+  const auto span=originalCampaignEventListBytes(events,0);
+  need(span&&*span==events.size(),"version 8 event record uses the shorter archive span");
+  const auto normalized=originalCampaignEventList(events,0,*span);
+  need(normalized.size()==6+150*263&&originalCampaignEventListBytes(normalized,0)==normalized.size(),
+       "version 8 is promoted with zeroed version 9 extension words");
+  Bytes g(3355,0);g.insert(g.end(),{1,0,4,0,0,0});
+  const auto add=[&](const std::string& name,uint8_t id,uint8_t version){
+   g.insert(g.end(),{255,255,0,0,uint8_t(name.size()),0});g.insert(g.end(),name.begin(),name.end());
+   g.insert(g.end(),{1,0,id,0,0,0,version,0});append(g,2);append(g,5);
+  };
+  add("cHomageGoal",5,3);add("cAlliedCitiesGoal",11,3);add("cConquerGoal",7,2);add("cMenagerieGoal",4,3);
+  const auto goals=originalSavedActiveGoals(g);
+  need(goals&&goals->size()==4&&goals->at(0).kind==OriginalScenarioGoal::Homage&&
+       goals->at(1).kind==OriginalScenarioGoal::AlliedCities&&goals->at(2).kind==OriginalScenarioGoal::Conquer&&
+       goals->at(3).kind==OriginalScenarioGoal::Menagerie&&
+       std::all_of(goals->begin(),goals->end(),[](const auto& goal){return goal.current==2&&goal.target==5;}),
+       "all four original SAV goals decode progress before target");
+ }
  {Bytes g(4+1760+88+88+1320,0);const auto word=[&](uint16_t v){g.push_back(uint8_t(v));g.push_back(uint8_t(v>>8));};
   const auto count=[&](uint32_t n){word(1);append(g,n);};const auto goal=[&](const std::string& name,uint32_t type,uint32_t target,bool current){
    word(0xffff);word(0);word(uint16_t(name.size()));g.insert(g.end(),name.begin(),name.end());word(1);append(g,type);word(1);append(g,target);if(current)append(g,0);};
@@ -246,8 +313,8 @@ int main(){try{
  {constexpr size_t start=4+1760+88+88+1320;Bytes empire(start+60+2+1479+14+2+150*263+4,0);empire[0]=3;empire[2]=4;
   for(unsigned i=0;i<10;++i)empire[start+6*i]=1;const size_t mission=start+60;empire[mission]=2;empire[mission+2]=6;
   const size_t marker=mission+2+1479;put(empire,marker,0x737);put(empire,marker+4,0x12345678);put(empire,marker+8,0xabcdef01);empire[marker+12]=3;empire[marker+14]=2;
-  const auto seeds=originalCampaignRandomSeeds(empire);need(seeds&&(*seeds)[0]==0x12345678&&(*seeds)[1]==0xabcdef01,"mission RNG seeds follow bounded goals and scenario");
   for(unsigned n=0;n<150;++n)empire[marker+16+n*263]=9;
+  const auto seeds=originalCampaignRandomSeeds(empire);need(seeds&&(*seeds)[0]==0x12345678&&(*seeds)[1]==0xabcdef01,"mission RNG seeds follow bounded goals and scenario");
   OriginalCampaignMission m;m.empirePayload=empire;m.events.assign(2+150*263+4,0);m.events[0]=2;
   for(unsigned n=0;n<150;++n)m.events[2+n*263]=9;m.mapPayload.assign(760,0);m.mapPayload[696]=5;m.mapPayload[712]=6;
   OriginalFigureSavedServices rng;rng.allocationSerial=17;auto expected=rng;expected.randomFirst=0x12345678;expected.randomSecond=0xabcdef01;
@@ -356,6 +423,17 @@ int main(){try{
        reset->trade.partners[0].relations[1].previousState==0&&reset->trade.partners[1].relations[0].previousState==0&&
        reset->trade.partners[0].relations[1].annualFlag==0&&reset->trade.partners[1].relations[0].annualFlag==0&&
        neutral.partners[0].relations[1].previousState==2,"campaign trade resets neutral relations on both sides without mutating the source");
+  auto vassal=old;
+  vassal.partners[0].relations[1].state=2;
+  vassal.partners[0].blocked=1;
+  vassal.partners[2].alive=1;
+  vassal.partners[2].relations[0].state=2;
+  vassal.partners[2].relations[0].war=2;
+  const auto carried=originalCampaignTradeStart(m,vassal,2);
+  need(carried&&carried->trade.partners[0].relations[1].war==1&&carried->trade.partners[1].relations[0].war==2&&
+       carried->trade.partners[0].blocked==1&&carried->trade.partners[0].relationship==1&&
+       carried->trade.partners[2].relations[0].state==1&&carried->trade.partners[2].relations[0].war==0&&
+       vassal.partners[0].relations[1].war==0,"481DF4 restores directional vassal states and reconciles other cities");
   e.pop_back();need(!originalCampaignTradeStart(m,old,2),"truncated route table fails before city publication");}
  {constexpr size_t scenario=1479,events=2+150*263+4,start=4688;Bytes settings(start+10*(scenario+events)+27374,0);
   settings[0]=16;for(unsigned i=0;i<10;++i){const size_t p=start+i*(scenario+events);settings[p]=6;settings[p+scenario]=2;
@@ -384,6 +462,7 @@ int main(){try{
   empire[empireMission+2+1461]=1;empire[empireMission+2+1463]=1;empire[empireMission+2+1464]=1;empire[empireMission+2+1466]=1;
   empire[empireMission+2+1467]=1;const size_t empireMarker=empireMission+2+1479;
   put(empire,empireMarker,0x737);empire[empireMarker+12]=3;empire[empireMarker+14]=2;
+  for(unsigned n=0;n<150;++n)empire[empireMarker+16+n*263]=9;
   c.religion.emplace();c.religion->worship[0].entries[0].value=42;c.religion->previousRating=7;
   need(originalCampaignBindMapScenario(mapScenario,*mission,c)&&*c.engineRegion==2&&*c.scenarioFoodOverride==7&&c.academyPaperEnabled==9&&*c.scenarioPartnerConflict==1&&c.roadEndpoints->at(0)==11&&
        c.religion->worship[0].enabled&&c.religion->worship[1].enabled&&!c.religion->worship[2].enabled&&c.religion->worship[3].enabled&&
@@ -465,5 +544,5 @@ int main(){try{
  std::filesystem::create_symlink(rootPath/"Campaigns/own.PAK",rootPath/"Campaigns/alias.pak");auto alias=enumerateOriginalMapSources(root);need(!alias.complete&&alias.sources.empty(),"duplicate canonical file alias refuses catalog");
  std::filesystem::remove(rootPath/"Campaigns/alias.pak");std::filesystem::create_symlink("/etc/hosts",rootPath/"Campaigns/escape.pak");auto escaped=enumerateOriginalMapSources(root);need(!escaped.complete&&escaped.sources.empty(),"outside-root package symlink refused");
  need(!enumerateOriginalMapSources(ResourceRoot{}).complete,"no implicit data root");std::filesystem::remove_all(rootPath);
- std::cout<<"{\"passed\":true,\"checks\":"<<checks<<",\"authored\":true,\"original_data\":false}\n";
+ std::cout<<"{\"passed\":true,\"checks\":"<<checks<<",\"authored\":true,\"original_data\":"<<(testedCorpus?"true":"false")<<"}\n";
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}return 0;}
