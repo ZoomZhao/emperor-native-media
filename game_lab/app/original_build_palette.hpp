@@ -3,6 +3,7 @@
 // category list mirrors Emperor's in-game menu groups; selection still feeds
 // the existing construction-tool popup so placement semantics stay unchanged.
 #pragma once
+#include "../original_building_catalog.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -11,41 +12,42 @@
 
 namespace game_lab {
 struct OriginalPaletteEntry {NSInteger type;const char* name;};
-struct OriginalPaletteCategory {const char* name;const OriginalPaletteEntry* entries;size_t count;};
+struct OriginalPaletteCategory {const char* name;std::vector<OriginalPaletteEntry> entries;};
+// The palette mirrors the complete DATA1024 building catalog so every menu
+// category the original game exposes is discoverable. Entries without a port
+// placement handler stay visible but report that placement is not yet wired;
+// the "拆除" entry is tool 23, which demolishes buildings, roads, gardens,
+// roadblocks and ruins and also clears trees.
 inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategories() {
-    static const OriginalPaletteEntry infrastructure[]={
-        {22,"道路"},{126,"路障"},{23,"清除树木"}};
-    static const OriginalPaletteEntry housing[]={
-        {2,"普通住宅"},{11,"高级住宅"}};
-    static const OriginalPaletteEntry agriculture[]={
-        {193,"粮食农舍"},{192,"麻农"},{196,"粟田"},{195,"小麦田"},{199,"大豆田"},{194,"麻种植地"},
-        {28,"桑树"},{239,"蚕棚"},{31,"渔码头"}};
-    static const OriginalPaletteEntry industry[]={
-        {35,"黏土坑"},{36,"石料场"},{38,"伐木场"},{40,"冶铁场"},{43,"陶器窑"},{44,"漆器作坊"},
-        {47,"织坊"},{52,"木匠行会"},{235,"石匠行会"},{236,"陶工行会"},{233,"劳工营"}};
-    static const OriginalPaletteEntry commerce[]={
-        {53,"粮仓"},{54,"仓库"},{58,"贸易站"},{59,"集市"},{60,"大集市"},
-        {65,"陶器铺"},{66,"食品铺"},{67,"麻布铺"},{68,"漆器铺"},{69,"丝绸铺"},
-        {270,"进口商品"},{271,"出口商品"},{272,"仓库商品"}};
-    static const OriginalPaletteEntry safety[]={
-        {72,"水井"},{124,"巡检塔"},{127,"瞭望塔"}};
-    static const OriginalPaletteEntry health[]={
-        {207,"草药铺"},{208,"针灸诊所"},{211,"音乐学校"},{212,"杂技学校"}};
-    static const OriginalPaletteEntry government[]={
-        {125,"税务所"},{209,"行政城"},{214,"祖庙"},{215,"道观"},{219,"书院"}};
-    static const OriginalPaletteEntry aesthetics[]={
-        {115,"花园"},{119,"路亭"},{122,"私人园林"},{82,"大宫殿"}};
-    static const std::vector<OriginalPaletteCategory> categories={
-        {"基础设施",infrastructure,sizeof(infrastructure)/sizeof(infrastructure[0])},
-        {"住宅",housing,sizeof(housing)/sizeof(housing[0])},
-        {"农业",agriculture,sizeof(agriculture)/sizeof(agriculture[0])},
-        {"工业",industry,sizeof(industry)/sizeof(industry[0])},
-        {"商业",commerce,sizeof(commerce)/sizeof(commerce[0])},
-        {"安全与供水",safety,sizeof(safety)/sizeof(safety[0])},
-        {"医疗与娱乐",health,sizeof(health)/sizeof(health[0])},
-        {"政府与宗教",government,sizeof(government)/sizeof(government[0])},
-        {"景观与纪念物",aesthetics,sizeof(aesthetics)/sizeof(aesthetics[0])}
-    };
+    static const std::vector<OriginalPaletteCategory> categories=[]{
+        struct Group {const char* name;OriginalBuildingUICategory category;};
+        static const Group groups[]={
+            {"基础设施",OriginalBuildingUICategory::Infrastructure},
+            {"住宅",OriginalBuildingUICategory::Housing},
+            {"农业与养殖",OriginalBuildingUICategory::Agriculture},
+            {"工业",OriginalBuildingUICategory::Industry},
+            {"商业",OriginalBuildingUICategory::Commerce},
+            {"安全与供水",OriginalBuildingUICategory::SafetyWater},
+            {"医疗",OriginalBuildingUICategory::Health},
+            {"政府",OriginalBuildingUICategory::Government},
+            {"娱乐",OriginalBuildingUICategory::Entertainment},
+            {"宗教",OriginalBuildingUICategory::Religion},
+            {"军事与防御",OriginalBuildingUICategory::Military},
+            {"景观",OriginalBuildingUICategory::Aesthetics},
+            {"纪念物",OriginalBuildingUICategory::Monuments}
+        };
+        std::vector<OriginalPaletteCategory> out;
+        for(const auto& group:groups){
+            OriginalPaletteCategory palette;palette.name=group.name;
+            if(group.category==OriginalBuildingUICategory::Infrastructure)
+                palette.entries.push_back({23,"拆除"});
+            for(const auto& row:originalBuildingCatalogRows())
+                if(row.uiCategory==group.category)
+                    palette.entries.push_back({NSInteger(row.type),row.nameZh});
+            if(!palette.entries.empty())out.push_back(std::move(palette));
+        }
+        return out;
+    }();
     return categories;
 }
 }
@@ -130,10 +132,10 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
     const auto& category=categories[size_t(selected)];
     const CGFloat width=std::max(80.0,self.bounds.size.width);
     const CGFloat half=(width-6)/2;
-    const size_t rowCount=(category.count+1)/2;
+    const size_t rowCount=(category.entries.size()+1)/2;
     const CGFloat height=std::max(1.0,double(rowCount)*30.0);
     _rows.frame=NSMakeRect(0,0,width,height);
-    for(size_t i=0;i<category.count;++i){
+    for(size_t i=0;i<category.entries.size();++i){
         const auto& entry=category.entries[i];
         const size_t row=i/2,column=i%2;
         OriginalPaletteButton* button=[[OriginalPaletteButton alloc] initWithFrame:

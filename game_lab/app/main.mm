@@ -39,6 +39,9 @@
 #include "native_minimap_view.hpp"
 #include "original_minimap_view.hpp"
 #include "original_build_palette.hpp"
+#include "original_advisors_panel.hpp"
+#include "original_empire_panel.hpp"
+#include "original_mission_browser_panel.hpp"
 #include "native_metal_display.hpp"
 #include "native_visual_transaction.hpp"
 #include <deque>
@@ -225,7 +228,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {53,"粮仓",5,&game_lab::AppCityPlayback::placeMill,false},
     {59,"集市",4,&game_lab::AppCityPlayback::placeMarket,false},
     {60,"大集市",6,&game_lab::AppCityPlayback::placeGrandMarket,false},
-    {23,"清除树木",1,&game_lab::AppCityPlayback::clearTrees,true}
+    {23,"拆除",1,&game_lab::AppCityPlayback::clearTrees,true}
 };
 static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     for(const auto& item:cityConstructionItems)if(item.type==tool.selectedItem.tag)return &item;
@@ -237,6 +240,9 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     BOOL _overlayCameraValid;
     std::optional<std::pair<uint32_t,uint32_t>> _hoverTile;
     NSInteger _hoverWidth,_hoverHeight;
+    std::vector<uint32_t> _overlayTiles;
+    uint32_t _overlaySide;
+    NSInteger _overlayMode;
     NSPoint _panPoint;
     BOOL _pressed,_rightPressed,_panning,_didPan,_rightMoved;
     NSTrackingArea* _tracking;
@@ -254,6 +260,9 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 @property(nonatomic,copy) void (^onRotate)(void);
 @property(nonatomic,copy) void (^onCancel)(void);
 - (void)setOverlayCamera:(const game_lab::OriginalMapCamera&)camera;
+- (void)setOverlayMode:(NSInteger)mode;
+- (void)setOverlayTiles:(const std::vector<uint32_t>&)colors side:(uint32_t)side;
+- (void)clearOverlay;
 - (void)setHoverTileX:(NSInteger)x y:(NSInteger)y width:(NSInteger)w height:(NSInteger)h;
 - (void)clearHoverTile;
 @end
@@ -266,6 +275,18 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _overlayCamera=camera;_overlayCameraValid=camera.width>0&&camera.height>0&&camera.scale>=1&&camera.scale<=4&&
         std::isfinite(camera.centerX)&&std::isfinite(camera.centerY);
     self.needsDisplay=YES;
+}
+- (void)setOverlayMode:(NSInteger)mode {
+    _overlayMode=mode;
+    if(mode==0){_overlayTiles.clear();_overlaySide=0;}
+    self.needsDisplay=YES;
+}
+- (void)setOverlayTiles:(const std::vector<uint32_t>&)colors side:(uint32_t)side {
+    _overlayTiles=colors;_overlaySide=side;
+    self.needsDisplay=YES;
+}
+- (void)clearOverlay {
+    _overlayTiles.clear();_overlaySide=0;self.needsDisplay=YES;
 }
 - (void)setHoverTileX:(NSInteger)x y:(NSInteger)y width:(NSInteger)w height:(NSInteger)h {
     _hoverTile=std::make_pair(uint32_t(std::max(0L,(long)x)),uint32_t(std::max(0L,(long)y)));
@@ -290,7 +311,9 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 }
 - (void)drawRect:(NSRect)dirty {
     [super drawRect:dirty];
-    if(!_overlayCameraValid||!_hoverTile)return;
+    if(!_overlayCameraValid)return;
+    [self drawCityOverlay];
+    if(!_hoverTile)return;
     const double scale=double(_overlayCamera.scale);
     const double halfW=40.0*scale,halfH=20.0*scale;
     NSBezierPath* path=[NSBezierPath bezierPath];
@@ -306,6 +329,52 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     }
     [[NSColor colorWithCalibratedRed:.35 green:.95 blue:.45 alpha:.20] setFill];[path fill];
     [[NSColor colorWithCalibratedRed:.95 green:.90 blue:.35 alpha:.95] setStroke];path.lineWidth=1.5;[path stroke];
+}
+// HYPOTHESIS(ui-overlay-heuristic): overlay colours are a player-facing
+// reading of the active terrain and building data (water flag, catalog
+// category, desirability grid). They do not claim the original executable's
+// advisor-window palette or per-cell risk formula.
+- (void)drawCityOverlay {
+    if(_overlayMode==0||_overlayTiles.empty()||!_overlaySide)return;
+    const double scale=double(_overlayCamera.scale);
+    if(!(scale>0))return;
+    const double halfW=40.0*scale,halfH=20.0*scale;
+    const double side=double(_overlaySide);
+    const double centreX=double(_overlayCamera.width)/2.0,centreY=double(_overlayCamera.height)/2.0;
+    const double rangeX=double(_overlayCamera.width)/(80.0*scale);
+    const double rangeY=double(_overlayCamera.height)/(40.0*scale);
+    const double range=rangeX+rangeY+4.0;
+    const int minX=std::max(0,int(std::floor(_overlayCamera.centerX-range)));
+    const int maxX=std::min(int(_overlaySide)-1,int(std::ceil(_overlayCamera.centerX+range)));
+    const int minY=std::max(0,int(std::floor(_overlayCamera.centerY-range)));
+    const int maxY=std::min(int(_overlaySide)-1,int(std::ceil(_overlayCamera.centerY+range)));
+    if(minX>maxX||minY>maxY)return;
+    NSMutableDictionary<NSNumber*,NSBezierPath*>* buckets=[NSMutableDictionary dictionary];
+    for(int y=minY;y<=maxY;++y)for(int x=minX;x<=maxX;++x){
+        const uint32_t packed=_overlayTiles[size_t(y)*size_t(_overlaySide)+size_t(x)];
+        if(!packed)continue;
+        const double cx=double(x),cy=double(y);
+        const double ix=(cx-_overlayCamera.centerX-(cy-_overlayCamera.centerY))*40.0*scale+centreX;
+        const double iy=(cx-_overlayCamera.centerX+(cy-_overlayCamera.centerY))*20.0*scale+centreY;
+        if(ix+halfW<0||ix-halfW>double(_overlayCamera.width)||iy+halfH<0||iy-halfH>double(_overlayCamera.height))continue;
+        const NSPoint top=[self viewRectForImagePoint:NSMakePoint(ix,iy-halfH)].origin;
+        const NSPoint right=[self viewRectForImagePoint:NSMakePoint(ix+halfW,iy)].origin;
+        const NSPoint bottom=[self viewRectForImagePoint:NSMakePoint(ix,iy+halfH)].origin;
+        const NSPoint left=[self viewRectForImagePoint:NSMakePoint(ix-halfW,iy)].origin;
+        NSNumber* key=@(packed);
+        NSBezierPath* path=buckets[key];
+        if(!path){path=[NSBezierPath bezierPath];buckets[key]=path;}
+        [path moveToPoint:top];[path lineToPoint:right];[path lineToPoint:bottom];[path lineToPoint:left];[path closePath];
+    }
+    for(NSNumber* key in buckets){
+        const uint32_t packed=key.unsignedIntValue;
+        [[NSColor colorWithCalibratedRed:double((packed>>24)&0xFF)/255.0
+            green:double((packed>>16)&0xFF)/255.0
+            blue:double((packed>>8)&0xFF)/255.0
+            alpha:double(packed&0xFF)/255.0] setFill];
+        [buckets[key] fill];
+    }
+    (void)side;
 }
 - (void)mouseDown:(NSEvent*)event {
     [self.window makeFirstResponder:self];
@@ -644,6 +713,18 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     NSButton* _cityTradeButton;
     NSButton* _cityLaborButton;
     NSButton* _cityDevButton;
+    NSButton* _cityAdvisorsButton;
+    NSButton* _cityEmpireButton;
+    NSButton* _cityMusicButton;
+    NSPopUpButton* _cityOverlayPicker;
+    OriginalAdvisorsPanel* _cityAdvisorsPanel;
+    OriginalEmpirePanel* _cityEmpirePanel;
+    OriginalCampaignBrowserPanel* _campaignBrowserPanel;
+    unsigned _cityDifficulty;
+    NSInteger _cityOverlayMode;
+    std::vector<uint32_t> _cityOverlayColors;
+    uint32_t _cityOverlaySide;
+    uint64_t _cityOverlayLastRefreshMs;
     NSButton* _cityZoomInButton;
     NSButton* _cityZoomOutButton;
     NSButton* _cityRotateButton;
@@ -807,6 +888,19 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 - (void)onCityLaborPriorities:(id)sender;
 - (void)onCitySpeedChanged:(id)sender;
 - (void)onCityDevTools:(id)sender;
+- (void)onCityAdvisors:(id)sender;
+- (void)onCityEmpire:(id)sender;
+- (void)onCityOverlayChanged:(id)sender;
+- (void)onCityMusic:(id)sender;
+- (void)onEmpireRequestTrade:(unsigned)partner;
+- (void)onEmpireSendGift:(unsigned)partner;
+- (void)onEmpireDiplomaticAction:(unsigned)partner action:(NSInteger)action;
+- (void)refreshCityOverlay;
+- (void)refreshCityAdvisors;
+- (void)refreshCityEmpire;
+- (void)refreshCampaignBrowser;
+- (void)startCampaignRow:(NSInteger)row difficulty:(NSInteger)difficulty;
+- (game_lab::AdvisorsSnapshot)cityAdvisorsSnapshot;
 - (uint64_t)cityTickNowMs;
 - (game_lab::AppCampaignChoice)pendingCityChoice;
 - (void)refreshAudioStatus;
@@ -830,6 +924,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         _resourceRoot = root;
         // Unix seconds at App start; the original seeds CRT rand the same way.
         _cityPlaybackCrtSeed = uint32_t(std::time(nullptr));
+        _cityDifficulty = 2;
         _citySession.crtRandom = _cityPlaybackCrtSeed;
         _cityPlaybackEpochMs = appMonotonicMs();
         _media = std::make_unique<game_lab::AppMedia>(root, _audioFactory);
@@ -1161,6 +1256,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _playPauseButton.title = _media->musicPlaying() ? @"⏸ 暂停" : @"▶ 播放";
     if (_movieSession) _movieSession->setAudioGain(_media->audioGain());
     _muteButton.title = _media->muted() ? @"🔇 取消静音" : @"🔊 静音";
+    if(_cityMusicButton)[self updateOriginalCityHUD];
 }
 
 - (void)playMusicTrack:(NSString*)relativePath {
@@ -1234,12 +1330,66 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 
 - (void)onChooseOriginalCampaign:(id)sender {
     (void)sender;
-    [self showTab:7];
-    if(!_cityPlayback){
-        _originalMapFilter.stringValue=@"第 1 关";
-        [self onOriginalMapFilterChanged:nil];
+    if(!_campaignBrowserPanel){
+        _campaignBrowserPanel=[[OriginalCampaignBrowserPanel alloc] init];
+        __weak EmperorAppDelegate* weakSelf=self;
+        _campaignBrowserPanel.onStart=^(NSInteger row,NSInteger difficulty){
+            [weakSelf startCampaignRow:row difficulty:difficulty];
+        };
     }
-    [_window makeFirstResponder:_originalMapPicker];
+    [self refreshCampaignBrowser];
+    [_campaignBrowserPanel showCentered];
+}
+- (void)refreshCampaignBrowser {
+    if(!_campaignBrowserPanel)return;
+    std::vector<game_lab::CampaignBrowserRow> rows;
+    std::vector<std::string> seen;
+    for(const auto& source:_originalMapSources){
+        if(source.kind!=game_lab::OriginalMapSourceKind::PakCity||!source.mission||*source.mission!=0)continue;
+        if(std::find(seen.begin(),seen.end(),source.relativePath)!=seen.end())continue;
+        seen.push_back(source.relativePath);
+        game_lab::CampaignBrowserRow row;
+        row.package=source.relativePath;
+        std::string title=source.relativePath;
+        const std::string prefix="Campaigns/";
+        if(title.rfind(prefix,0)==0)title=title.substr(prefix.size());
+        const std::string suffix=".pak";
+        if(title.size()>suffix.size()&&title.compare(title.size()-suffix.size(),suffix.size(),suffix)==0)
+            title.resize(title.size()-suffix.size());
+        row.title=title;row.missionLabel="第 1 关";
+        rows.push_back(std::move(row));
+    }
+    [_campaignBrowserPanel applyCampaigns:rows];
+}
+- (void)startCampaignRow:(NSInteger)row difficulty:(NSInteger)difficulty {
+    if(!_campaignBrowserPanel)return;
+    // Re-enumerate here so a stale panel cannot load a changed package list.
+    std::vector<game_lab::CampaignBrowserRow> rows;
+    std::vector<std::string> seen;
+    for(const auto& source:_originalMapSources){
+        if(source.kind!=game_lab::OriginalMapSourceKind::PakCity||!source.mission||*source.mission!=0)continue;
+        if(std::find(seen.begin(),seen.end(),source.relativePath)!=seen.end())continue;
+        seen.push_back(source.relativePath);
+        game_lab::CampaignBrowserRow entry;entry.package=source.relativePath;rows.push_back(std::move(entry));
+    }
+    if(row<0||size_t(row)>=rows.size())return;
+    const std::string package=rows[size_t(row)].package;
+    _cityDifficulty=unsigned(std::clamp<NSInteger>(difficulty,0,4));
+    // Show every source so the package's mission-zero entry is selectable.
+    _originalMapFilter.stringValue=@"";
+    [self onOriginalMapFilterChanged:nil];
+    NSInteger selected=-1;
+    for(size_t i=0;i<_originalMapVisibleSources.size();++i){
+        const auto& source=_originalMapSources[_originalMapVisibleSources[i]];
+        if(source.kind==game_lab::OriginalMapSourceKind::PakCity&&source.mission&&*source.mission==0&&
+           source.relativePath==package){selected=NSInteger(i);break;}
+    }
+    if(selected<0){_cityPlaybackMessage="战役包已变化，请重新选择。";return;}
+    [_originalMapPicker selectItemAtIndex:selected];
+    [self onOriginalMapChanged:nil];
+    [self showTab:7];
+    if(![self prepareCityPlayback]){[self updateCityPlaybackStatusText];return;}
+    [self renderCityPlaybackFrame];
 }
 - (void)gotoOriginalData:(id)sender {(void)sender;[self showTab:7];}
 - (void)gotoMaps:(id)sender {
@@ -2177,7 +2327,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _originalMapView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     const CGFloat width = _originalMapView.bounds.size.width;
     const CGFloat height = _originalMapView.bounds.size.height;
-    const CGFloat hudHeight=64, sideWidth=250, margin=10, statusHeight=40;
+    const CGFloat hudHeight=96, sideWidth=250, margin=10, statusHeight=40;
     const CGFloat contentTop=height-hudHeight-8;
     const CGFloat contentY=statusHeight+margin;
     const CGFloat contentHeight=std::max(120.0,contentTop-contentY);
@@ -2213,7 +2363,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _cityHudView.wantsLayer=YES;
     _cityHudView.layer.backgroundColor=[NSColor colorWithCalibratedRed:.16 green:.12 blue:.075 alpha:1].CGColor;
     [_originalMapView addSubview:_cityHudView];
-    const CGFloat row1=hudHeight-30,row2=6;
+    const CGFloat row1=hudHeight-30,row2=36,row3=5;
     NSTextField* treasury=[NSTextField labelWithString:@"国库 —"];
     treasury.frame=NSMakeRect(12,row1,168,24);treasury.font=[NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightSemibold];
     treasury.textColor=[NSColor colorWithCalibratedRed:1 green:.88 blue:.55 alpha:1];treasury.accessibilityIdentifier=@"original-city-hud-treasury";
@@ -2272,6 +2422,27 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _cityDevButton.accessibilityIdentifier=@"original-city-dev";
     native.accessibilityIdentifier=@"native-v1-open";
 
+    // Third HUD row: every advisor/empire entry point, the map-overlay picker
+    // and the in-game music toggle.
+    _cityAdvisorsButton=[NSButton buttonWithTitle:@"大臣 / Advisors" target:self action:@selector(onCityAdvisors:)];
+    _cityEmpireButton=[NSButton buttonWithTitle:@"帝国地图 / Empire" target:self action:@selector(onCityEmpire:)];
+    _cityMusicButton=[NSButton buttonWithTitle:@"音乐 ♫" target:self action:@selector(onCityMusic:)];
+    _cityAdvisorsButton.frame=NSMakeRect(12,row3,130,26);
+    _cityEmpireButton.frame=NSMakeRect(150,row3,140,26);
+    _cityMusicButton.frame=NSMakeRect(298,row3,90,26);
+    for(NSButton* b in @[_cityAdvisorsButton,_cityEmpireButton,_cityMusicButton]){
+        b.autoresizingMask=NSViewMinYMargin;b.bezelStyle=NSBezelStyleRounded;[_cityHudView addSubview:b];
+    }
+    _cityAdvisorsButton.accessibilityIdentifier=@"original-city-advisors";
+    _cityEmpireButton.accessibilityIdentifier=@"original-city-empire";
+    _cityMusicButton.accessibilityIdentifier=@"original-city-music";
+    _cityOverlayPicker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(398,row3-1,200,28) pullsDown:NO];
+    [_cityOverlayPicker addItemsWithTitles:@[@"正常视图",@"水源",@"火灾风险",@"坍塌风险",@"环境美观",@"治安",@"健康",@"宗教",@"娱乐"]];
+    _cityOverlayPicker.accessibilityIdentifier=@"original-city-overlay";
+    _cityOverlayPicker.accessibilityLabel=@"地图覆盖层";
+    _cityOverlayPicker.target=self;_cityOverlayPicker.action=@selector(onCityOverlayChanged:);
+    [_cityHudView addSubview:_cityOverlayPicker];
+
     // Sidebar: source selector, live minimap and categorised palette.
     const CGFloat sideHeight=contentHeight;
     _originalMapPicker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(sideX+8,contentY+sideHeight-34,sideWidth-16,28) pullsDown:NO];
@@ -2329,7 +2500,12 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     };
     _cityPalette.onSelect=^(NSInteger type){
         EmperorAppDelegate* owner=weakSelf;if(!owner||!owner->_cityConstructionTool)return;
-        [owner->_cityConstructionTool selectItemWithTag:type];
+        if(![owner->_cityConstructionTool selectItemWithTag:type]){
+            owner->_cityPlaybackMessage="该建筑类型已在目录中显示，但放置处理器尚未接入。";
+            [owner updateCityPlaybackStatusText];
+            if(owner->_cityPalette)owner->_cityPalette.activeType=0;
+            return;
+        }
         [owner onCityConstructionTool:owner->_cityConstructionTool];
     };
     [_originalMapView addSubview:_cityPalette];
@@ -2685,6 +2861,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _cityNoticesText.string=@"";_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
     [_cityConstructionTool selectItemAtIndex:0];if(_cityPalette)_cityPalette.activeType=0;
     _cityHoverTile.reset();if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearHoverTile];
+    _cityOverlayColors.clear();_cityOverlaySide=0;
+    if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearOverlay];
     _cityImageCamera.reset();
     _cityPlayback.reset();_cityCampaignLabel.clear();_worldReceipt={};
     _cityPlaybackMessage.clear();
@@ -2697,8 +2875,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(!game_lab::readAppCityPlaybackPreferences(_resourceRoot,preferences,error)){
         _cityPlaybackMessage="播放未准备："+error;return NO;}
     if(const auto* source=[self selectedCampaignMission]){
-        constexpr unsigned normalDifficulty=2;
-        _cityPlayback=game_lab::AppCityPlayback::fromCampaignOpening(*_originalMapSurface,*source,normalDifficulty,
+        _cityPlayback=game_lab::AppCityPlayback::fromCampaignOpening(*_originalMapSurface,*source,_cityDifficulty,
             preferences,uint32_t([self cityPlaybackNowMs]),_citySession,error);
         if(!_cityPlayback){_cityPlaybackMessage="开局失败："+error;return NO;}
         [self installCampaignCityView];
@@ -3352,6 +3529,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const auto picture=originalCityPresentation(view,_originalMapResult.terrain,_cityCampaignLabel.empty()?_originalSourceRelative:_cityCampaignLabel,_cityPlayback->status(),camera,[self originalWorldCPUImage:view.image]);
     if(picture){[self applyCityPresentationControls];[self publishCityPresentation:*picture];}
     else _cityPlaybackMessage="当前画面未能更新；保留此前已安装的画面。";
+    if(_cityOverlayMode>0)[self refreshCityOverlay];
     if(_cityGoalsPanel.visible&&!_cityCampaignLabel.empty())[self refreshCityGoalDiagnostics];
     [self updateCityPlaybackStatusText];
 }
@@ -3585,6 +3763,343 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     item.tag=choices.indexOfSelectedItem*2+(direction>0?1:0);
     [self onCityAdjustLaborPriority:item];
 }
+- (void)onCityAdvisors:(id)sender {
+    (void)sender;
+    if(!_cityAdvisorsPanel){
+        _cityAdvisorsPanel=[[OriginalAdvisorsPanel alloc] init];
+        __weak EmperorAppDelegate* weakSelf=self;
+        _cityAdvisorsPanel.onTaxAdjust=^(int direction){
+            EmperorAppDelegate* owner=weakSelf;if(!owner)return;
+            NSMenuItem* item=[[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+            item.tag=direction;[owner onCityAdjustTaxRate:item];[owner refreshCityAdvisors];
+        };
+        _cityAdvisorsPanel.onWageAdjust=^(int direction){
+            EmperorAppDelegate* owner=weakSelf;if(!owner)return;
+            NSMenuItem* item=[[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+            item.tag=direction;[owner onCityAdjustWages:item];[owner refreshCityAdvisors];
+        };
+        _cityAdvisorsPanel.onLaborAdjust=^(unsigned category,int direction){
+            EmperorAppDelegate* owner=weakSelf;if(!owner)return;
+            NSMenuItem* item=[[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+            item.tag=NSInteger(category)*2+(direction>0?1:0);
+            [owner onCityAdjustLaborPriority:item];[owner refreshCityAdvisors];
+        };
+    }
+    [self refreshCityAdvisors];
+    [_cityAdvisorsPanel showCentered];
+}
+- (game_lab::AdvisorsSnapshot)cityAdvisorsSnapshot {
+    game_lab::AdvisorsSnapshot snapshot;
+    const auto* city=(_cityPlayback&&_originalMapSurface)?_originalMapSurface->cityPlaybackState():nullptr;
+    const game_lab::OriginalBuildingProfile* profile=_originalMapSurface?_originalMapSurface->playbackBuildings():nullptr;
+    if(!profile&&_originalSaveBuildings)profile=&*_originalSaveBuildings;
+    snapshot.hasCity=profile!=nullptr||city!=nullptr;
+    if(city&&city->buildingContext){
+        const auto& context=*city->buildingContext;
+        if(context.treasury)snapshot.treasury=*context.treasury;
+        if(context.populationTotal)snapshot.population=*context.populationTotal;
+        if(context.accounting){snapshot.taxRate=context.accounting->taxRate;snapshot.wages=context.accounting->wages;}
+        const auto& labor=_cityPlayback?_cityPlayback->laborPriorities():_originalMapSurface->cityLaborPriorities();
+        if(labor)snapshot.laborPriorities=*labor;
+        std::string finance;
+        int ordinary=0,elite=0;
+        if(profile)for(const auto& entry:profile->liveTypeCounts){
+            if(entry.first>=2&&entry.first<=10)ordinary+=int(entry.second);
+            else if(entry.first>=11&&entry.first<=16)elite+=int(entry.second);
+        }
+        finance+="住房：平民 "+std::to_string(ordinary)+" · 高级 "+std::to_string(elite);
+        if(context.cityHouseCapacity)finance+=" · 容量 "+std::to_string(*context.cityHouseCapacity);
+        if(context.cityHouseFree)finance+=" · 空置 "+std::to_string(*context.cityHouseFree);
+        snapshot.financeSummary=finance;
+        if(context.accounting){
+            const auto& a=*context.accounting;
+            snapshot.financeSummary+="\n收入 "+std::to_string(a.income)+" · 支出 "+std::to_string(a.expenses)+
+                " · 利润 "+std::to_string(a.profit)+"\n税收入 "+std::to_string(a.taxTotal)+" · 工资 "+std::to_string(a.wageTotal);
+        }
+        if(context.serviceCombinedRating)snapshot.financeSummary+="\n城市服务评分 "+std::to_string(*context.serviceCombinedRating)+"/100";
+    }
+    auto count=[&](std::initializer_list<uint16_t> types){int total=0;for(uint16_t type:types)total+=game_lab::originalAdvisorBuildingCount(profile,type);return total;};
+    if(profile){
+        const int farms=count({193,192,237,238,239,33,31});
+        const int fields=count({194,195,196,197,198,199,26,27,28});
+        const int industries=count({35,36,37,38,39,40,41,42,43,44,45,46,47,48,49});
+        const int warehouses=count({54,56,58});
+        const int mills=count({53});
+        const int workshops=count({42,43,44,45,46,47,226});
+        const int guilds=count({52,233,235,236});
+        snapshot.agricultureSummary="生产建筑概览\n农舍/渔猎 "+std::to_string(farms)+" · 田地 "+std::to_string(fields)+
+            "\n工业作坊 "+std::to_string(industries)+" · 仓库/贸易 "+std::to_string(warehouses)+
+            "\n磨坊 "+std::to_string(mills)+" · 工坊 "+std::to_string(workshops)+" · 行会/劳工营 "+std::to_string(guilds);
+        const int wells=count({72}),inspectors=count({124}),watchtowers=count({127});
+        const int herbalists=count({207}),acupuncturists=count({208});
+        snapshot.safetySummary="安全设施\n水井 "+std::to_string(wells)+" · 巡检塔 "+std::to_string(inspectors)+
+            " · 瞭望塔 "+std::to_string(watchtowers)+
+            "\n医疗：草药摊 "+std::to_string(herbalists)+" · 针灸诊所 "+std::to_string(acupuncturists);
+        if(city&&city->buildingContext&&city->buildingContext->labor)
+            snapshot.safetySummary+="\n市民健康 "+std::to_string(city->buildingContext->labor->health);
+        if(city&&city->buildingContext&&city->buildingContext->serviceRating)
+            snapshot.safetySummary+="\n基础服务评分 "+std::to_string(city->buildingContext->serviceRating);
+        const int shrines=count({214,215,217}),temples=count({216,218}),academies=count({219});
+        const int schools=count({211,212,213}),theatres=count({75});
+        snapshot.religionSummary="宗教场所\n祠庙 "+std::to_string(shrines)+" · 寺院/塔 "+std::to_string(temples)+
+            " · 儒学院 "+std::to_string(academies)+
+            "\n娱乐：乐师/杂技/戏曲学院 "+std::to_string(schools)+" · 戏台 "+std::to_string(theatres);
+        const int forts=count({220,221,223,224,225}),weaponsmiths=count({226});
+        const int walls=count({129,231}),gates=count({130,232}),towers=count({131});
+        snapshot.militarySummary="军事与防御\n兵营 "+std::to_string(forts)+" · 兵器作坊 "+std::to_string(weaponsmiths)+
+            "\n城墙/围墙 "+std::to_string(walls)+" · 城门/宅门 "+std::to_string(gates)+" · 箭塔 "+std::to_string(towers);
+    }else{
+        snapshot.agricultureSummary="尚无城市建筑数据。";
+        snapshot.safetySummary="尚无城市建筑数据。";
+        snapshot.religionSummary="尚无城市建筑数据。";
+        snapshot.militarySummary="尚无城市建筑数据。";
+    }
+    std::string goals;
+    if(city&&city->activeGoals){
+        goals="任务目标进度（N="+std::to_string(_cityPlayback?_cityPlayback->status().updates:0)+"）\n"+
+            cityMissionGoals(*city->activeGoals,true);
+    }else if(!_cityCampaignLabel.empty()){
+        goals=_cityCampaignLabel+"\n点“播放”后显示目标进度。";
+    }else if([self selectedCampaignMission]){
+        goals="战役任务预览；点“播放”开始后显示目标进度。";
+    }else if(profile){
+        goals="当前城市没有可读任务目标。";
+    }else{
+        goals="尚未开始城市或载入存档。";
+    }
+    int monuments=0;
+    if(profile)for(const auto& row:game_lab::originalBuildingCatalogRows())
+        if(row.uiCategory==game_lab::OriginalBuildingUICategory::Monuments)
+            monuments+=game_lab::originalAdvisorBuildingCount(profile,row.type);
+    goals+="\n\n纪念物登记 "+std::to_string(monuments)+" 座";
+    if(city&&city->buildingContext&&city->buildingContext->monumentRegistry)
+        goals+=" · 原版记录 "+std::to_string(city->buildingContext->monumentRegistry->size())+" 条";
+    if(city&&city->goalCompletionObserved)goals+=" · 胜利目标已达成";
+    snapshot.goalsSummary=goals;
+    return snapshot;
+}
+- (void)refreshCityAdvisors {
+    if(!_cityAdvisorsPanel)return;
+    [_cityAdvisorsPanel applySnapshot:[self cityAdvisorsSnapshot]];
+}
+- (void)refreshCityEmpire {
+    if(!_cityEmpirePanel)return;
+    std::vector<game_lab::EmpirePartnerRow> rows;
+    NSString* status=nil;
+    const auto* city=(_cityPlayback&&_originalMapSurface)?_originalMapSurface->cityPlaybackState():nullptr;
+    if(city&&city->buildingContext&&city->buildingContext->trade){
+        const auto& trade=*city->buildingContext->trade;
+        const int faction=(city->buildingContext->statistics)?city->buildingContext->statistics->currentFaction:-1;
+        for(size_t i=0;i<trade.partners.size();++i){
+            const auto& partner=trade.partners[i];
+            if(!partner.alive&&!partner.faction&&!partner.kind)continue;
+            game_lab::EmpirePartnerRow row;row.index=unsigned(i);row.alive=partner.alive!=0;
+            row.seaRoute=partner.sea!=0;row.blocked=partner.blocked!=0;row.relation=partner.relationship;
+            if(faction>=0&&faction<22)row.relation=partner.relations[size_t(faction)].value;
+            row.status=row.alive?"已接触":"未发现";
+            if(row.blocked)row.status+=" · 阻断";
+            if(partner.enabled)row.status+=" · 通商";
+            row.relationName=row.relation>=50?"友好":row.relation>=0?"中立":"敌对";
+            row.routeName=row.seaRoute?"海路":"陆路";
+            auto names=[&](const std::array<uint8_t,4>& goods,bool buying){
+                std::string out;
+                for(uint8_t resource:goods){
+                    if(!resource||resource>=37)continue;
+                    if(!out.empty())out+="、";
+                    out+=game_lab::originalAdvisorResourceName(resource);
+                }
+                if(out.empty())out=buying?"—":"—";
+                return out;
+            };
+            row.buys=names(partner.buys,true);row.sells=names(partner.sells,false);
+            rows.push_back(std::move(row));
+        }
+        status=rows.empty()?@"当前城市尚未接触任何帝国伙伴。":@"选择伙伴后执行贸易或外交行动。";
+    }else{
+        status=@"开始城市或载入存档后显示帝国伙伴。";
+    }
+    [_cityEmpirePanel applyRows:rows status:status];
+}
+- (void)onCityEmpire:(id)sender {
+    (void)sender;
+    if(!_cityEmpirePanel){
+        _cityEmpirePanel=[[OriginalEmpirePanel alloc] init];
+        __weak EmperorAppDelegate* weakSelf=self;
+        _cityEmpirePanel.onRequestTrade=^(unsigned partner){[weakSelf onEmpireRequestTrade:partner];};
+        _cityEmpirePanel.onSendGift=^(unsigned partner){[weakSelf onEmpireSendGift:partner];};
+        _cityEmpirePanel.onDemandGoods=^(unsigned partner){[weakSelf onEmpireDiplomaticAction:partner action:1];};
+        _cityEmpirePanel.onAlliance=^(unsigned partner){[weakSelf onEmpireDiplomaticAction:partner action:2];};
+        _cityEmpirePanel.onMilitary=^(unsigned partner){[weakSelf onEmpireDiplomaticAction:partner action:3];};
+    }
+    [self refreshCityEmpire];
+    [_cityEmpirePanel showCentered];
+}
+- (void)onEmpireRequestTrade:(unsigned)partner {
+    if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    _cityPlaybackMessage=_cityPlayback->requestTrade(partner)?"使者已出发前往伙伴 "+std::to_string(partner)+"。":
+        "无法派遣使者；请检查资金、住处和可用人物。";
+    [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];[self refreshCityEmpire];
+}
+- (void)onEmpireSendGift:(unsigned)partner {
+    if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"赠送礼物";
+    alert.informativeText=[NSString stringWithFormat:@"选择送给伙伴 %u 的现金或物资。",partner];
+    NSPopUpButton* goods=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,320,26) pullsDown:NO];
+    for(unsigned quantity:_cityPlayback->cashGiftQuantities()){
+        [goods addItemWithTitle:[NSString stringWithFormat:@"现金 · %u 金",quantity]];
+        goods.lastItem.tag=NSInteger(290000+quantity);
+    }
+    for(unsigned r=1;r<=28;++r)for(unsigned quantity:_cityPlayback->giftQuantities(r)){
+        NSString* name=[NSString stringWithUTF8String:game_lab::originalAdvisorResourceName(r)];
+        [goods addItemWithTitle:[NSString stringWithFormat:@"%@ · %u 单位",name,quantity]];
+        goods.lastItem.tag=NSInteger(r*10000+quantity);
+    }
+    if(!goods.numberOfItems){_cityPlaybackMessage="赠礼需要可用的现金或物资。";[self updateCityPlaybackStatusText];return;}
+    alert.accessoryView=goods;[alert addButtonWithTitle:@"派遣"];[alert addButtonWithTitle:@"取消"];
+    if([alert runModal]!=NSAlertFirstButtonReturn)return;
+    const unsigned choice=unsigned(goods.selectedItem.tag);
+    const bool sent=choice/10000==29?_cityPlayback->sendCashGift(partner,choice%10000):
+        _cityPlayback->sendGoodsGift(partner,choice/10000,choice%10000);
+    _cityPlaybackMessage=sent?"赠礼使者已出发。":"未能派出赠礼使者，请检查金库和库存。";
+    [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];[self refreshCityEmpire];
+}
+- (void)onEmpireDiplomaticAction:(unsigned)partner action:(NSInteger)action {
+    // These actions are deliberately routed through one labelled hook so a
+    // future engine backend can replace the message without touching the UI.
+    NSString* title=action==1?@"要求物资":action==2?@"结盟":@"军事行动";
+    _cityPlaybackMessage=[NSString stringWithFormat:@"%@ · 伙伴 %u：引擎后端尚未接入，请求已记录。",
+        title,partner].UTF8String;
+    [self updateCityPlaybackStatusText];[self refreshCityEmpire];
+}
+- (void)onCityOverlayChanged:(id)sender {
+    (void)sender;
+    _cityOverlayMode=_cityOverlayPicker.indexOfSelectedItem;
+    _cityOverlayLastRefreshMs=0;
+    [self refreshCityOverlay];
+}
+- (void)refreshCityOverlay {
+    if(!_originalMapImage)return;
+    auto* view=(OriginalCityMapView*)_originalMapImage;
+    if(_cityOverlayMode<=0){[view setOverlayMode:0];return;}
+    const uint64_t now=appMonotonicMs();
+    if(now-_cityOverlayLastRefreshMs<200&&_cityOverlaySide==_originalMapResult.terrain.activeSide)return;
+    _cityOverlayLastRefreshMs=now;
+    const auto& terrain=_originalMapResult.terrain;
+    if(!terrain.valid()){[view setOverlayMode:_cityOverlayMode];[view clearOverlay];return;}
+    const uint32_t side=terrain.activeSide;
+    _cityOverlaySide=side;
+    _cityOverlayColors.assign(size_t(side)*side,0);
+    const game_lab::OriginalBuildingProfile* profile=_originalMapSurface?_originalMapSurface->playbackBuildings():nullptr;
+    if(!profile&&_originalSaveBuildings)profile=&*_originalSaveBuildings;
+    auto pack=[](uint32_t r,uint32_t g,uint32_t b,uint32_t a){return (r<<24)|(g<<16)|(b<<8)|a;};
+    auto put=[&](int x,int y,uint32_t color){
+        if(x<0||y<0||uint32_t(x)>=side||uint32_t(y)>=side)return;
+        _cityOverlayColors[size_t(y)*side+size_t(x)]=color;
+    };
+    const auto* city=(_cityPlayback&&_originalMapSurface)?_originalMapSurface->cityPlaybackState():nullptr;
+    if(_cityOverlayMode==1){
+        for(uint32_t y=0;y<side;++y)for(uint32_t x=0;x<side;++x)
+            if(terrain.flags[size_t(y)*game_lab::OriginalMapTerrain::storageSide+x]&0x800u)
+                put(int(x),int(y),pack(40,120,230,120));
+    }else if(_cityOverlayMode==4){ // Desirability from the active building context grid.
+        bool used=false;
+        if(city&&city->buildingContext&&city->buildingContext->desirability&&
+           city->buildingContext->desirability->size()==size_t(game_lab::OriginalMapTerrain::storageSide)*game_lab::OriginalMapTerrain::storageSide){
+            for(uint32_t y=0;y<side;++y)for(uint32_t x=0;x<side;++x){
+                const int value=city->buildingContext->desirability->at(
+                    size_t(y)*game_lab::OriginalMapTerrain::storageSide+x);
+                if(value>0)put(int(x),int(y),pack(40,190,70,uint32_t(std::min(180,90+value*2))));
+                else if(value<0)put(int(x),int(y),pack(220,70,50,uint32_t(std::min(180,90-value*2))));
+            }
+            used=true;
+        }
+        if(!used&&profile){
+            for(const auto& footprint:profile->footprints){
+                const auto row=game_lab::originalBuildingCatalogFind(footprint.type);
+                const bool pleasant=row&&(row->uiCategory==game_lab::OriginalBuildingUICategory::Aesthetics||
+                    row->uiCategory==game_lab::OriginalBuildingUICategory::Religion||
+                    row->uiCategory==game_lab::OriginalBuildingUICategory::Entertainment);
+                const uint32_t color=pleasant?pack(40,190,70,110):pack(220,150,50,90);
+                for(uint8_t dy=0;dy<game_lab::originalFootprintHeight(footprint);++dy)
+                    for(uint8_t dx=0;dx<game_lab::originalFootprintWidth(footprint);++dx)
+                        put(int(footprint.x)+dx,int(footprint.y)+dy,color);
+            }
+        }
+    }else{
+        // Fire, collapse, crime, health, religion and entertainment share the
+        // same reading: tint the footprint by catalog family, then add a
+        // service halo around the buildings that serve that need.
+        auto halo=[&](std::initializer_list<uint16_t> types,uint32_t color,int radius){
+            if(!profile)return;
+            for(const auto& footprint:profile->footprints){
+                bool service=false;for(uint16_t type:types)service=service||footprint.type==type;
+                if(!service)continue;
+                const int cx=int(footprint.x)+int(game_lab::originalFootprintWidth(footprint))/2;
+                const int cy=int(footprint.y)+int(game_lab::originalFootprintHeight(footprint))/2;
+                for(int dy=-radius;dy<=radius;++dy)for(int dx=-radius;dx<=radius;++dx)
+                    put(cx+dx,cy+dy,color);
+            }
+        };
+        if(profile)for(const auto& footprint:profile->footprints){
+            const auto row=game_lab::originalBuildingCatalogFind(footprint.type);
+            const auto category=row?row->uiCategory:game_lab::OriginalBuildingUICategory::Infrastructure;
+            uint32_t color=pack(200,200,200,70);
+            switch(_cityOverlayMode){
+            case 2: // Fire risk: timber-heavy families red, stone/industry amber.
+                color=category==game_lab::OriginalBuildingUICategory::Housing||
+                      category==game_lab::OriginalBuildingUICategory::Agriculture||
+                      category==game_lab::OriginalBuildingUICategory::Commerce||
+                      category==game_lab::OriginalBuildingUICategory::Aesthetics
+                    ?pack(225,80,45,115):pack(230,175,40,100);
+                break;
+            case 3: // Collapse risk: heavy structures amber, light ones blue.
+                color=category==game_lab::OriginalBuildingUICategory::Industry||
+                      category==game_lab::OriginalBuildingUICategory::Military||
+                      category==game_lab::OriginalBuildingUICategory::Government||
+                      category==game_lab::OriginalBuildingUICategory::Monuments
+                    ?pack(230,120,30,115):pack(60,150,220,85);
+                break;
+            case 5: // Crime: houses red, safety buildings and their patrols green.
+                color=category==game_lab::OriginalBuildingUICategory::Housing||
+                      category==game_lab::OriginalBuildingUICategory::Commerce
+                    ?pack(225,80,60,105):pack(190,190,190,55);
+                break;
+            case 6: // Health: housing amber, water/medicine green.
+                color=category==game_lab::OriginalBuildingUICategory::Housing||
+                      category==game_lab::OriginalBuildingUICategory::Agriculture
+                    ?pack(220,170,50,90):pack(190,190,190,50);
+                break;
+            case 7: // Religion: houses neutral, worship buildings green.
+                color=category==game_lab::OriginalBuildingUICategory::Religion
+                    ?pack(60,180,120,125):pack(200,200,200,45);
+                break;
+            case 8: // Entertainment: schools/theatres green, houses neutral.
+                color=category==game_lab::OriginalBuildingUICategory::Entertainment
+                    ?pack(160,100,220,125):pack(200,200,200,45);
+                break;
+            default:break;
+            }
+            for(uint8_t dy=0;dy<game_lab::originalFootprintHeight(footprint);++dy)
+                for(uint8_t dx=0;dx<game_lab::originalFootprintWidth(footprint);++dx)
+                    put(int(footprint.x)+dx,int(footprint.y)+dy,color);
+        }
+        if(_cityOverlayMode==5)halo({124,127},pack(50,200,90,80),6);
+        else if(_cityOverlayMode==6)halo({72,207,208},pack(50,200,120,80),5);
+        else if(_cityOverlayMode==7)halo({214,215,216,217,218,219},pack(50,200,150,80),6);
+        else if(_cityOverlayMode==8)halo({211,212,213,75},pack(150,110,230,80),6);
+        else if(_cityOverlayMode==3)halo({52,235,236},pack(80,190,230,60),5);
+    }
+    [view setOverlayMode:_cityOverlayMode];
+    [view setOverlayTiles:_cityOverlayColors side:side];
+}
+- (void)onCityMusic:(id)sender {
+    (void)sender;
+    if(!_media)return;
+    if(_media->muted())_media->setMuted(false);
+    _media->toggleMusic();
+    [self refreshAudioStatus];
+    [self updateOriginalCityHUD];
+}
 - (void)updateOriginalCityHUD {
     if(!_cityHUDTreasury)return;
     NSString* treasury=@"国库 —";NSString* population=@"人口 —";NSString* date=@"日期 —";
@@ -3609,9 +4124,14 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const BOOL waiting=[self pendingCityChoice]!=game_lab::AppCampaignChoice::None;
     _cityGoalsButton.enabled=source;_cityNoticesButton.enabled=source&&!waiting;
     _cityTaxesButton.enabled=source&&!waiting;_cityTradeButton.enabled=source&&!waiting;_cityLaborButton.enabled=source&&!waiting;
+    _cityAdvisorsButton.enabled=source;_cityEmpireButton.enabled=source&&!waiting;
+    _cityOverlayPicker.enabled=_originalMapResult.terrain.valid();
+    _cityMusicButton.title=(_media&&_media->musicPlaying())?@"音乐 ⏸":@"音乐 ♫";
     _citySpeedControl.enabled=source;_cityZoomInButton.enabled=_originalMapResult.terrain.valid();
     _cityZoomOutButton.enabled=_originalMapResult.terrain.valid();_cityRotateButton.enabled=_originalMapResult.terrain.valid();
     _cityDevButton.enabled=YES;
+    if(_cityAdvisorsPanel&&_cityAdvisorsPanel.visible)[self refreshCityAdvisors];
+    if(_cityEmpirePanel&&_cityEmpirePanel.visible)[self refreshCityEmpire];
 }
 - (void)updateCityPlaybackStatusText {
     if(!_cityPlaybackStatus)return;
@@ -3672,6 +4192,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
             [NSString stringWithUTF8String:report.c_str()]];
         if(![_cityNoticesText.string isEqualToString:shown])_cityNoticesText.string=shown;
     }
+    if(_cityOverlayMode>0)[self refreshCityOverlay];
     [self updateOriginalCityHUD];
 }
 - (void)onOriginalBuildingLocate:(id)sender {

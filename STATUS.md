@@ -125,6 +125,7 @@ The southwest seven-smelter AppKit game on `e2d4fc6` reached **3500/1800 annual 
 <details>
 <summary>Open hypotheses and verification</summary>
 
+- `ui-overlay-heuristic`: the new Advisor/Empire/campaign panels are presentation-only and forward every adjustment to the existing AppCityPlayback handlers. The HUD overlay tints active terrain (water flag `0x800`), the desirability grid when present, and catalog building families with service halos; it is a player-facing aid, not a recovered original advisor palette or per-cell risk formula. Verify against original advisor/empire screens and overlays if captures become available.
 - `campaign-cold-empire-grid`, `campaign-cold-figure-services`, `campaign-cold-speech-counters`, `campaign-cold-city-flags`, `campaign-cold-religion` and `campaign-temperate-flocks` bind fresh PAK trade records, allocator and service grids, speech counters, available goods, religion and temperate animal spawn points. Qin entry and N=100 match the scored fields. Compare each initial service with an independent original opening, including a trade-dependent food and a religious mission. `campaign-editor-marker-reset` also covers twelve size-zero Shang industrial editor records of types 162, 163 and 165. Verify the first building allocation against its original entry.
 - `campaign-straight-canal-entry` and `canal-bank-edge-bonus` use the observed Qin bank allocation order and neighbouring inactive diamond cells. Verify using another canal layout.
 
