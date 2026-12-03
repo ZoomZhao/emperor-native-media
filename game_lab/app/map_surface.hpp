@@ -243,6 +243,12 @@ public:
     MapImageGridResult render(const OriginalMapCamera&) const;
     AppSurfacePreviewResult renderPreview(const OriginalMapCamera&) const;
     AppSurfaceDiagnostics diagnostics(const MapImageGridStats&) const;
+    bool proposeAlliance(unsigned partner,std::string* detail=nullptr);
+    bool payHomage(unsigned partner,int32_t amount,std::string* detail=nullptr);
+    bool demandTribute(unsigned partner,int32_t amount,std::string* detail=nullptr);
+    bool dispatchMilitaryExpedition(unsigned partner,std::string* detail=nullptr);
+    bool requestMenagerieAnimal(unsigned partner,std::string* detail=nullptr);
+    int32_t cityMilitaryStrength() const;
 private:
     std::optional<AppIronworksInspection> inspectIndustrial(int x,int y,uint16_t type);
     bool placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int partner=-1);

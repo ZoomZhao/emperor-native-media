@@ -4,6 +4,7 @@
 #include "../original_campaign_cold_start.hpp"
 #include "../original_campaign_source_binding.hpp"
 #include "../original_player_building.hpp"
+#include "../original_diplomacy_actions.hpp"
 #include "../original_campaign_trade.hpp"
 #include "../original_kernel_checkpoint.hpp"
 #include "../original_world_checkpoint_codec.hpp"
@@ -2936,5 +2937,50 @@ std::string describeAppSurfaceDiagnostics(const AppSurfaceDiagnostics& diagnosti
     if(shown<diagnostics.cells.size())text<<"\n显示前 "<<shown<<'/'<<diagnostics.cells.size()<<" 格（列表预算上限）；其余仍未覆盖。";
     if(diagnostics.unlocated)text<<"\n另有 "<<diagnostics.unlocated<<" 格未定位（含解码失败或尚不支持的几何原因）；不能把它们当作已覆盖。";
     return text.str();
+}
+namespace {
+template<class Ptr,class Fn>
+bool runAppDiplomacyAction(Ptr& playback,std::string* detail,Fn&& fn){
+    if(!playback||playback->recordReplay||playback->worldRevision==UINT64_MAX)return false;
+    auto& city=playback->chained?playback->chainCombined:playback->combined;
+    if(!city.buildingContext)return false;
+    const auto res=fn(*city.buildingContext);
+    if(detail)*detail=res.detail;
+    if(res.status!=OriginalDiplomacyActionStatus::Success)return false;
+    playback->playerConstruction=true;
+    ++playback->worldRevision;
+    return true;
+}
+}
+bool AppMapSurface::proposeAlliance(unsigned partner,std::string* detail){
+    return runAppDiplomacyAction(playback_,detail,[&](OriginalBuildingUpdateContext& c){
+        return originalPlayerProposeAlliance(c,partner);
+    });
+}
+bool AppMapSurface::payHomage(unsigned partner,int32_t amount,std::string* detail){
+    return runAppDiplomacyAction(playback_,detail,[&](OriginalBuildingUpdateContext& c){
+        return originalPlayerPayHomage(c,partner,amount);
+    });
+}
+bool AppMapSurface::demandTribute(unsigned partner,int32_t amount,std::string* detail){
+    return runAppDiplomacyAction(playback_,detail,[&](OriginalBuildingUpdateContext& c){
+        return originalPlayerDemandTribute(c,partner,amount);
+    });
+}
+bool AppMapSurface::dispatchMilitaryExpedition(unsigned partner,std::string* detail){
+    return runAppDiplomacyAction(playback_,detail,[&](OriginalBuildingUpdateContext& c){
+        return originalPlayerDispatchMilitaryExpedition(c,partner);
+    });
+}
+bool AppMapSurface::requestMenagerieAnimal(unsigned partner,std::string* detail){
+    return runAppDiplomacyAction(playback_,detail,[&](OriginalBuildingUpdateContext& c){
+        return originalPlayerRequestMenagerieAnimal(c,partner);
+    });
+}
+int32_t AppMapSurface::cityMilitaryStrength() const{
+    if(!playback_)return 0;
+    const auto& city=playback_->chained?playback_->chainCombined:playback_->combined;
+    if(!city.buildingContext)return 0;
+    return originalCityMilitarySummary(*city.buildingContext).totalStrength;
 }
 }
