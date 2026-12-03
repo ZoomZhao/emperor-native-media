@@ -3434,16 +3434,16 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     auto* view=(OriginalCityMapView*)_originalMapImage;
     const auto target=[self cityTileForViewPoint:point];
     if(!target)return YES;
+    BOOL anyPlaced=NO;
     if(!_cityDragActive){
         _cityDragActive=YES;_cityDragLastTile.reset();_cityDragVisited.clear();
         // The press point starts the stroke even when the first drag event has
         // already moved to a neighbouring cell.
         if(const auto begin=[self cityTileForViewPoint:view.clickedPoint]){
-            [self dragPlaceConstruction:item x:begin->first y:begin->second];
+            if([self dragPlaceConstruction:item x:begin->first y:begin->second])anyPlaced=YES;
             _cityDragLastTile=begin;
         }
     }
-    BOOL anyPlaced=NO;
     int x0=_cityDragLastTile?int(_cityDragLastTile->first):int(target->first);
     int y0=_cityDragLastTile?int(_cityDragLastTile->second):int(target->second);
     const int x1=int(target->first),y1=int(target->second);
