@@ -37,6 +37,8 @@
 #include "../native_session_presentation.hpp"
 #include "native_game_chrome.hpp"
 #include "native_minimap_view.hpp"
+#include "original_minimap_view.hpp"
+#include "original_build_palette.hpp"
 #include "native_metal_display.hpp"
 #include "native_visual_transaction.hpp"
 #include <deque>
@@ -230,32 +232,160 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     return nullptr;
 }
 
-@interface OriginalCityMapView : NSImageView
+@interface OriginalCityMapView : NSImageView {
+    game_lab::OriginalMapCamera _overlayCamera;
+    BOOL _overlayCameraValid;
+    std::optional<std::pair<uint32_t,uint32_t>> _hoverTile;
+    NSInteger _hoverWidth,_hoverHeight;
+    NSPoint _panPoint;
+    BOOL _pressed,_rightPressed,_panning,_didPan,_rightMoved;
+    NSTrackingArea* _tracking;
+}
 @property(nonatomic,readonly) NSPoint clickedPoint;
 @property(nonatomic) SEL inspectionAction;
+@property(nonatomic,copy) BOOL (^leftDragPanTest)(void);
+@property(nonatomic,copy) void (^onPan)(double,double);
+@property(nonatomic,copy) void (^onPanKey)(double,double);
+@property(nonatomic,copy) void (^onZoom)(double,double,double);
+@property(nonatomic,copy) void (^onZoomKey)(int);
+@property(nonatomic,copy) void (^onHover)(NSPoint);
+@property(nonatomic,copy) void (^onRightClick)(void);
+@property(nonatomic,copy) void (^onSpace)(void);
+@property(nonatomic,copy) void (^onRotate)(void);
+@property(nonatomic,copy) void (^onCancel)(void);
+- (void)setOverlayCamera:(const game_lab::OriginalMapCamera&)camera;
+- (void)setHoverTileX:(NSInteger)x y:(NSInteger)y width:(NSInteger)w height:(NSInteger)h;
+- (void)clearHoverTile;
 @end
 
-@implementation OriginalCityMapView {
-    BOOL _pressed, _rightPressed;
-}
+@implementation OriginalCityMapView
 - (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event;return YES; }
+- (BOOL)acceptsFirstResponder {return YES;}
+- (BOOL)becomeFirstResponder {return YES;}
+- (void)setOverlayCamera:(const game_lab::OriginalMapCamera&)camera {
+    _overlayCamera=camera;_overlayCameraValid=camera.width>0&&camera.height>0&&camera.scale>=1&&camera.scale<=4&&
+        std::isfinite(camera.centerX)&&std::isfinite(camera.centerY);
+    self.needsDisplay=YES;
+}
+- (void)setHoverTileX:(NSInteger)x y:(NSInteger)y width:(NSInteger)w height:(NSInteger)h {
+    _hoverTile=std::make_pair(uint32_t(std::max(0L,(long)x)),uint32_t(std::max(0L,(long)y)));
+    _hoverWidth=std::max<NSInteger>(1,w);_hoverHeight=std::max<NSInteger>(1,h);self.needsDisplay=YES;
+}
+- (void)clearHoverTile {_hoverTile.reset();self.needsDisplay=YES;}
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if(_tracking)[self removeTrackingArea:_tracking];
+    _tracking=[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseMoved|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
+        owner:self userInfo:nil];
+    [self addTrackingArea:_tracking];
+}
+- (NSRect)viewRectForImagePoint:(NSPoint)point {
+    const NSRect bounds=self.bounds;
+    const CGFloat scale=std::min(NSWidth(bounds)/std::max(1.0,double(_overlayCamera.width)),
+                                 NSHeight(bounds)/std::max(1.0,double(_overlayCamera.height)));
+    const double direction=self.isFlipped?1.0:-1.0;
+    return NSMakeRect(NSMidX(bounds)+(point.x-double(_overlayCamera.width)/2.0)*scale,
+                      NSMidY(bounds)+direction*(point.y-double(_overlayCamera.height)/2.0)*scale,0,0);
+}
+- (void)drawRect:(NSRect)dirty {
+    [super drawRect:dirty];
+    if(!_overlayCameraValid||!_hoverTile)return;
+    const double scale=double(_overlayCamera.scale);
+    const double halfW=40.0*scale,halfH=20.0*scale;
+    NSBezierPath* path=[NSBezierPath bezierPath];
+    for(NSInteger dy=0;dy<_hoverHeight;++dy)for(NSInteger dx=0;dx<_hoverWidth;++dx){
+        const double cx=double(_hoverTile->first)+double(dx),cy=double(_hoverTile->second)+double(dy);
+        const double ix=(cx-_overlayCamera.centerX-(cy-_overlayCamera.centerY))*40.0*scale+double(_overlayCamera.width)/2.0;
+        const double iy=(cx-_overlayCamera.centerX+(cy-_overlayCamera.centerY))*20.0*scale+double(_overlayCamera.height)/2.0;
+        const NSPoint top=[self viewRectForImagePoint:NSMakePoint(ix,iy-halfH)].origin;
+        const NSPoint right=[self viewRectForImagePoint:NSMakePoint(ix+halfW,iy)].origin;
+        const NSPoint bottom=[self viewRectForImagePoint:NSMakePoint(ix,iy+halfH)].origin;
+        const NSPoint left=[self viewRectForImagePoint:NSMakePoint(ix-halfW,iy)].origin;
+        [path moveToPoint:top];[path lineToPoint:right];[path lineToPoint:bottom];[path lineToPoint:left];[path closePath];
+    }
+    [[NSColor colorWithCalibratedRed:.35 green:.95 blue:.45 alpha:.20] setFill];[path fill];
+    [[NSColor colorWithCalibratedRed:.95 green:.90 blue:.35 alpha:.95] setStroke];path.lineWidth=1.5;[path stroke];
+}
 - (void)mouseDown:(NSEvent*)event {
-    _pressed=NSPointInRect([self convertPoint:event.locationInWindow fromView:nil],self.bounds);
+    [self.window makeFirstResponder:self];
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    _clickedPoint=p;
+    const BOOL pan=(event.modifierFlags&NSEventModifierFlagOption)||(_leftDragPanTest&&_leftDragPanTest());
+    if(pan&&NSPointInRect(p,self.bounds)){_panning=YES;_panPoint=p;_didPan=NO;_pressed=NO;return;}
+    _pressed=NSPointInRect(p,self.bounds);_panning=NO;
+}
+- (void)mouseDragged:(NSEvent*)event {
+    if(!_panning)return;
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    const double dx=p.x-_panPoint.x,dy=p.y-_panPoint.y;
+    if(dx||dy){_didPan=YES;if(_onPan)_onPan(dx,dy);}
+    _panPoint=p;
 }
 - (void)mouseUp:(NSEvent*)event {
-    _clickedPoint=[self convertPoint:event.locationInWindow fromView:nil];
-    BOOL inside=_pressed && NSPointInRect(_clickedPoint,self.bounds);
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    _clickedPoint=p;
+    if(_panning){_panning=NO;(void)_didPan;return;}
+    BOOL inside=_pressed && NSPointInRect(p,self.bounds);
     _pressed=NO;
     if(inside)[self sendAction:self.action to:self.target];
 }
 - (void)rightMouseDown:(NSEvent*)event {
-    _rightPressed=NSPointInRect([self convertPoint:event.locationInWindow fromView:nil],self.bounds);
+    [self.window makeFirstResponder:self];
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    _rightPressed=NSPointInRect(p,self.bounds);_rightMoved=NO;_panPoint=p;
+}
+- (void)rightMouseDragged:(NSEvent*)event {
+    if(!_rightPressed)return;
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    const double dx=p.x-_panPoint.x,dy=p.y-_panPoint.y;
+    if(dx||dy){_rightMoved=YES;if(_onPan)_onPan(dx,dy);}
+    _panPoint=p;
 }
 - (void)rightMouseUp:(NSEvent*)event {
-    _clickedPoint=[self convertPoint:event.locationInWindow fromView:nil];
-    const BOOL inside=_rightPressed && NSPointInRect(_clickedPoint,self.bounds);
-    _rightPressed=NO;
-    if(inside)[self sendAction:self.inspectionAction to:self.target];
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    _clickedPoint=p;
+    const BOOL inside=_rightPressed && !_rightMoved && NSPointInRect(p,self.bounds);
+    _rightPressed=NO;_rightMoved=NO;
+    if(!inside)return;
+    if(_onRightClick)_onRightClick();
+    else [self sendAction:self.inspectionAction to:self.target];
+}
+- (void)mouseMoved:(NSEvent*)event {
+    if(_onHover)_onHover([self convertPoint:event.locationInWindow fromView:nil]);
+}
+- (void)scrollWheel:(NSEvent*)event {
+    const double delta=event.scrollingDeltaY?event.scrollingDeltaY:event.deltaY;
+    if(!delta||!_onZoom)return;
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    _onZoom(delta>0?1.0:-1.0,p.x,p.y);
+}
+- (void)magnifyWithEvent:(NSEvent*)event {
+    if(!event.magnification||!_onZoom)return;
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    _onZoom(event.magnification>0?1.0:-1.0,p.x,p.y);
+}
+- (void)keyDown:(NSEvent*)event {
+    const unsigned short code=event.keyCode;
+    NSString* characters=event.charactersIgnoringModifiers.lowercaseString;
+    const double step=2.0;
+    switch(code){
+    case 123:if(_onPanKey)_onPanKey(-step,0);return; // left
+    case 124:if(_onPanKey)_onPanKey(step,0);return;  // right
+    case 125:if(_onPanKey)_onPanKey(0,-step);return; // down
+    case 126:if(_onPanKey)_onPanKey(0,step);return;  // up
+    case 53:if(_onCancel)_onCancel();return;          // escape
+    default:break;
+    }
+    if([characters isEqualToString:@"a"]){if(_onPanKey)_onPanKey(-step,0);return;}
+    if([characters isEqualToString:@"d"]){if(_onPanKey)_onPanKey(step,0);return;}
+    if([characters isEqualToString:@"w"]){if(_onPanKey)_onPanKey(0,step);return;}
+    if([characters isEqualToString:@"s"]){if(_onPanKey)_onPanKey(0,-step);return;}
+    if([characters isEqualToString:@"+"]||[characters isEqualToString:@"="]){if(_onZoomKey)_onZoomKey(1);return;}
+    if([characters isEqualToString:@"-"]||[characters isEqualToString:@"_"]){if(_onZoomKey)_onZoomKey(-1);return;}
+    if([characters isEqualToString:@" "]){if(_onSpace)_onSpace();return;}
+    if([characters isEqualToString:@"r"]){if(_onRotate)_onRotate();return;}
+    [super keyDown:event];
 }
 @end
 
@@ -503,6 +633,32 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     std::optional<game_lab::AppCityTributeId> _cityNoticeSelection;
     std::string _cityNoticeActionMessage;
     NSTextField* _cityPlaybackStatus;
+    // Playable original-city chrome.
+    NSView* _cityHudView;
+    NSTextField* _cityHUDTreasury;
+    NSTextField* _cityHUDPopulation;
+    NSTextField* _cityHUDDate;
+    NSTextField* _cityHUDSpeed;
+    NSSegmentedControl* _citySpeedControl;
+    NSButton* _cityTaxesButton;
+    NSButton* _cityTradeButton;
+    NSButton* _cityLaborButton;
+    NSButton* _cityDevButton;
+    NSButton* _cityZoomInButton;
+    NSButton* _cityZoomOutButton;
+    NSButton* _cityRotateButton;
+    NSPanel* _cityDevPanel;
+    NSScrollView* _cityDevScroll;
+    NSView* _cityDevDocument;
+    OriginalCityMinimapView* _cityMinimap;
+    OriginalBuildPaletteView* _cityPalette;
+    NSButton* _originalMapFilterApply;
+    int _cityConstructionRotation;
+    unsigned _cityPlaybackSpeed;
+    BOOL _citySpeedEverUsed;
+    BOOL _citySpeedAnchorValid;
+    uint64_t _citySpeedAnchorReal,_citySpeedAnchorVirtual,_citySpeedVirtualLast;
+    std::optional<std::pair<uint32_t,uint32_t>> _cityHoverTile;
     game_lab::ResourceRoot _resourceRoot;
     uint32_t _cityPlaybackCrtSeed;
     game_lab::AppCitySessionState _citySession;
@@ -627,6 +783,31 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 - (NSImage*)originalWorldCPUImage:(const game_lab::DecodedImage&)pixels;
 - (void)applyCityPresentationControls;
 - (void)publishCityPresentation:(const OriginalCityPresentation&)p;
+- (void)updateOriginalCityHUD;
+- (void)refreshCityMinimap;
+- (void)installCityDevPanelWithHeight:(CGFloat)height;
+- (void)addCityDevView:(NSView*)view;
+- (std::vector<game_lab::OriginalMinimapObject>)cityMinimapObjects;
+- (game_lab::OriginalMapCamera)currentCityCamera;
+- (void)centerCityCameraOnX:(double)x y:(double)y;
+- (void)panCityCameraByViewDx:(double)dx dy:(double)dy;
+- (void)panCityCameraByCellsX:(double)dx y:(double)dy;
+- (void)zoomCityCameraBy:(int)steps anchorX:(double)x anchorY:(double)y;
+- (void)refreshCityCameraFromFields;
+- (void)onCityMapHover:(NSPoint)point;
+- (void)onCityMapRightClick;
+- (void)onCityZoomIn:(id)sender;
+- (void)onCityZoomOut:(id)sender;
+- (void)onCityRotate:(id)sender;
+- (void)cancelCityConstruction;
+- (void)rotateCityConstruction;
+- (void)toggleCityPlayback;
+- (void)onCityTaxesWages:(id)sender;
+- (void)onCityTradeGifts:(id)sender;
+- (void)onCityLaborPriorities:(id)sender;
+- (void)onCitySpeedChanged:(id)sender;
+- (void)onCityDevTools:(id)sender;
+- (uint64_t)cityTickNowMs;
 - (game_lab::AppCampaignChoice)pendingCityChoice;
 - (void)refreshAudioStatus;
 - (void)updateMovieControls;
@@ -1970,15 +2151,130 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     [_textTableView reloadData];
 }
 
+- (void)installCityDevPanelWithHeight:(CGFloat)height {
+    if(_cityDevPanel)return;
+    _cityDevPanel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,1000,560)
+        styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable
+        backing:NSBackingStoreBuffered defer:NO];
+    _cityDevPanel.title=@"原始地图 · 开发与诊断";
+    _cityDevPanel.releasedWhenClosed=NO;_cityDevPanel.hidesOnDeactivate=NO;
+    _cityDevPanel.minSize=NSMakeSize(760,420);
+    _cityDevScroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,1000,560)];
+    _cityDevScroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+    _cityDevScroll.hasVerticalScroller=YES;_cityDevScroll.hasHorizontalScroller=YES;
+    _cityDevScroll.borderType=NSNoBorder;
+    _cityDevDocument=[[NSView alloc] initWithFrame:NSMakeRect(0,0,1000,std::max(720.0,double(height)))];
+    _cityDevScroll.documentView=_cityDevDocument;
+    [_cityDevPanel.contentView addSubview:_cityDevScroll];
+    [_cityDevPanel center];
+}
+- (void)addCityDevView:(NSView*)view {
+    view.autoresizingMask=NSViewNotSizable;
+    [_cityDevDocument addSubview:view];
+}
 - (void)setupOriginalMapView {
     _originalMapView = [[NSView alloc] initWithFrame:_contentContainer.bounds];
     _originalMapView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    const CGFloat width = _originalMapView.bounds.size.width;
     const CGFloat height = _originalMapView.bounds.size.height;
-    NSTextField* title = [NSTextField labelWithString:@"原始城市数据 · MAP / PAK 地表图素 · SAV 数值"];
-    title.frame = NSMakeRect(20, height - 38, 570, 26);
-    title.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
-    title.font = [NSFont boldSystemFontOfSize:17]; [_originalMapView addSubview:title];
-    _originalMapPicker = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(20, height - 80, 440, 30) pullsDown:NO];
+    const CGFloat hudHeight=64, sideWidth=250, margin=10, statusHeight=40;
+    const CGFloat contentTop=height-hudHeight-8;
+    const CGFloat contentY=statusHeight+margin;
+    const CGFloat contentHeight=std::max(120.0,contentTop-contentY);
+    const CGFloat sideX=width-sideWidth-margin;
+    [self installCityDevPanelWithHeight:height];
+    const CGFloat devH=std::max(720.0,double(height));
+
+    // Main playable map canvas.
+    _originalMapImage = [[OriginalCityMapView alloc] initWithFrame:
+        NSMakeRect(margin,contentY,width-sideWidth-3*margin,contentHeight)];
+    _originalMapImage.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    _originalMapImage.imageScaling = NSImageScaleProportionallyUpOrDown;
+    _originalMapImage.target=self;_originalMapImage.action=@selector(onCityMapPlacement:);
+    ((OriginalCityMapView*)_originalMapImage).inspectionAction=@selector(onCityMapInspection:);
+    _originalMapImage.accessibilityIdentifier = @"original-map-grid";
+    __weak EmperorAppDelegate* weakSelf=self;
+    OriginalCityMapView* mapView=(OriginalCityMapView*)_originalMapImage;
+    mapView.leftDragPanTest=^BOOL{EmperorAppDelegate* owner=weakSelf;return !owner||owner->_cityConstructionTool.selectedItem.tag==0;};
+    mapView.onPan=^(double dx,double dy){[weakSelf panCityCameraByViewDx:dx dy:dy];};
+    mapView.onPanKey=^(double dx,double dy){[weakSelf panCityCameraByCellsX:dx y:dy];};
+    mapView.onZoom=^(double steps,double x,double y){[weakSelf zoomCityCameraBy:int(steps) anchorX:x anchorY:y];};
+    mapView.onZoomKey=^(int steps){[weakSelf zoomCityCameraBy:steps anchorX:-1 anchorY:-1];};
+    mapView.onHover=^(NSPoint point){[weakSelf onCityMapHover:point];};
+    mapView.onRightClick=^{[weakSelf onCityMapRightClick];};
+    mapView.onSpace=^{[weakSelf toggleCityPlayback];};
+    mapView.onRotate=^{[weakSelf rotateCityConstruction];};
+    mapView.onCancel=^{[weakSelf cancelCityConstruction];};
+    [_originalMapView addSubview:_originalMapImage];
+
+    // Top HUD: treasury, population, date, transport and quick actions.
+    _cityHudView=[[NSView alloc] initWithFrame:NSMakeRect(margin,height-hudHeight-4,width-2*margin,hudHeight)];
+    _cityHudView.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+    _cityHudView.wantsLayer=YES;
+    _cityHudView.layer.backgroundColor=[NSColor colorWithCalibratedRed:.16 green:.12 blue:.075 alpha:1].CGColor;
+    [_originalMapView addSubview:_cityHudView];
+    const CGFloat row1=hudHeight-30,row2=6;
+    NSTextField* treasury=[NSTextField labelWithString:@"国库 —"];
+    treasury.frame=NSMakeRect(12,row1,168,24);treasury.font=[NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightSemibold];
+    treasury.textColor=[NSColor colorWithCalibratedRed:1 green:.88 blue:.55 alpha:1];treasury.accessibilityIdentifier=@"original-city-hud-treasury";
+    [_cityHudView addSubview:treasury];_cityHUDTreasury=treasury;
+    NSTextField* population=[NSTextField labelWithString:@"人口 —"];
+    population.frame=NSMakeRect(186,row1,128,24);population.font=[NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightSemibold];
+    population.textColor=[NSColor colorWithCalibratedRed:.85 green:.95 blue:.72 alpha:1];population.accessibilityIdentifier=@"original-city-hud-population";
+    [_cityHudView addSubview:population];_cityHUDPopulation=population;
+    NSTextField* date=[NSTextField labelWithString:@"日期 —"];
+    date.frame=NSMakeRect(320,row1,180,24);date.font=[NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightSemibold];
+    date.textColor=[NSColor colorWithCalibratedRed:.95 green:.93 blue:.82 alpha:1];date.accessibilityIdentifier=@"original-city-hud-date";
+    [_cityHudView addSubview:date];_cityHUDDate=date;
+    _citySpeedControl=[NSSegmentedControl segmentedControlWithLabels:@[@"1×",@"2×",@"4×"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(onCitySpeedChanged:)];
+    _citySpeedControl.frame=NSMakeRect(772,row1-1,132,26);_citySpeedControl.selectedSegment=0;
+    _citySpeedControl.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;
+    _citySpeedControl.accessibilityIdentifier=@"original-city-speed";[_cityHudView addSubview:_citySpeedControl];
+    _cityHUDSpeed=[NSTextField labelWithString:@""];_cityHUDSpeed.frame=NSMakeRect(908,row1,70,24);
+    _cityHUDSpeed.font=[NSFont systemFontOfSize:11];_cityHUDSpeed.textColor=[NSColor colorWithCalibratedWhite:.75 alpha:1];
+    [_cityHudView addSubview:_cityHUDSpeed];
+
+    _cityPlayButton=[NSButton buttonWithTitle:@"▶ 播放" target:self action:@selector(onCityPlay:)];
+    _cityPauseButton=[NSButton buttonWithTitle:@"⏸ 暂停" target:self action:@selector(onCityPause:)];
+    _cityStepButton=[NSButton buttonWithTitle:@"⏭ 单步 +1" target:self action:@selector(onCityStep:)];
+    _cityPlayButton.frame=NSMakeRect(505,row1,80,26);_cityPauseButton.frame=NSMakeRect(590,row1,80,26);_cityStepButton.frame=NSMakeRect(675,row1,90,26);
+    for(NSButton* b in @[_cityPlayButton,_cityPauseButton,_cityStepButton]){b.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;b.bezelStyle=NSBezelStyleRounded;[_cityHudView addSubview:b];}
+    _cityPlayButton.accessibilityIdentifier=@"original-city-play";_cityPauseButton.accessibilityIdentifier=@"original-city-pause";_cityStepButton.accessibilityIdentifier=@"original-city-step";
+
+    _cityProceedButton=[NSButton buttonWithTitle:@"胜利 · 继续" target:self action:@selector(onCityProceed:)];
+    _cityEnterButton=[NSButton buttonWithTitle:@"进入下一座城市" target:self action:@selector(onCityEnter:)];
+    _cityProceedButton.frame=NSMakeRect(505,row1,130,26);
+    _cityEnterButton.frame=NSMakeRect(640,row1,200,26);
+    _cityProceedButton.accessibilityIdentifier=@"original-city-victory-proceed";
+    _cityEnterButton.accessibilityIdentifier=@"original-city-enter-mission";
+    for(NSButton* button in @[_cityProceedButton,_cityEnterButton]){
+        button.hidden=YES;button.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;[_cityHudView addSubview:button];
+    }
+
+    _cityGoalsButton=[NSButton buttonWithTitle:@"目标" target:self action:@selector(onCityGoals:)];
+    _cityNoticesButton=[NSButton buttonWithTitle:@"消息" target:self action:@selector(onCityNotices:)];
+    _cityTaxesButton=[NSButton buttonWithTitle:@"税/薪" target:self action:@selector(onCityTaxesWages:)];
+    _cityTradeButton=[NSButton buttonWithTitle:@"贸易/赠礼" target:self action:@selector(onCityTradeGifts:)];
+    _cityLaborButton=[NSButton buttonWithTitle:@"劳工优先" target:self action:@selector(onCityLaborPriorities:)];
+    _cityDevButton=[NSButton buttonWithTitle:@"开发" target:self action:@selector(onCityDevTools:)];
+    NSButton* native=[NSButton buttonWithTitle:@"新建原生 v6 · 劳动力" target:self action:@selector(onNativeSession:)];
+    NSArray<NSButton*>* quick=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,_cityLaborButton,_cityDevButton,native];
+    const CGFloat quickX[]={12,116,230,344,458,572,666},quickW[]={100,110,110,110,110,90,150};
+    for(NSUInteger i=0;i<quick.count;++i){
+        NSButton* b=quick[i];b.frame=NSMakeRect(quickX[i],row2,quickW[i],26);
+        b.autoresizingMask=NSViewMinYMargin;b.bezelStyle=NSBezelStyleRounded;[_cityHudView addSubview:b];
+    }
+    _cityGoalsButton.accessibilityIdentifier=@"original-city-goals";
+    _cityNoticesButton.accessibilityIdentifier=@"original-city-notices";
+    _cityTaxesButton.accessibilityIdentifier=@"original-city-taxes";
+    _cityTradeButton.accessibilityIdentifier=@"original-city-trade";
+    _cityLaborButton.accessibilityIdentifier=@"original-city-labor";
+    _cityDevButton.accessibilityIdentifier=@"original-city-dev";
+    native.accessibilityIdentifier=@"native-v1-open";
+
+    // Sidebar: source selector, live minimap and categorised palette.
+    const CGFloat sideHeight=contentHeight;
+    _originalMapPicker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(sideX+8,contentY+sideHeight-34,sideWidth-16,28) pullsDown:NO];
     const auto catalog = _media->originalMapCatalog();
     _originalMapSources = catalog.sources;
     _originalMapVisibleSources=game_lab::originalMapSourceMatches(_originalMapSources,"");
@@ -1988,14 +2284,72 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         [_originalMapPicker selectItemAtIndex:static_cast<NSInteger>(i)]; break;
     }
     _originalMapPicker.target = self; _originalMapPicker.action = @selector(onOriginalMapChanged:);
-    _originalMapPicker.autoresizingMask = NSViewMinYMargin;
-    _originalMapPicker.accessibilityIdentifier = @"original-map-file"; [_originalMapView addSubview:_originalMapPicker];
-    _originalMapFilter=[[NSTextField alloc] initWithFrame:NSMakeRect(620,height-40,270,26)];
+    _originalMapPicker.autoresizingMask = NSViewMinYMargin|NSViewMinXMargin;
+    _originalMapPicker.accessibilityIdentifier = @"original-map-file";
+    _originalMapPicker.accessibilityLabel = @"原始城市来源";
+    [_originalMapView addSubview:_originalMapPicker];
+    _cityMinimap=[[OriginalCityMinimapView alloc] initWithFrame:NSMakeRect(sideX+8,contentY+sideHeight-214,sideWidth-16,172)];
+    _cityMinimap.autoresizingMask=NSViewMinYMargin|NSViewMinXMargin;
+    _cityMinimap.accessibilityIdentifier=@"original-city-minimap";
+    _cityMinimap.onLocate=^(double x,double y){[weakSelf centerCityCameraOnX:x y:y];};
+    [_originalMapView addSubview:_cityMinimap];
+    _cityZoomOutButton=[NSButton buttonWithTitle:@"−" target:self action:@selector(onCityZoomOut:)];
+    _cityZoomInButton=[NSButton buttonWithTitle:@"+" target:self action:@selector(onCityZoomIn:)];
+    _cityRotateButton=[NSButton buttonWithTitle:@"旋转 0°" target:self action:@selector(onCityRotate:)];
+    _cityZoomOutButton.frame=NSMakeRect(sideX+8,contentY+sideHeight-248,36,26);
+    _cityZoomInButton.frame=NSMakeRect(sideX+48,contentY+sideHeight-248,36,26);
+    _cityRotateButton.frame=NSMakeRect(sideX+88,contentY+sideHeight-248,sideWidth-96,26);
+    for(NSButton* b in @[_cityZoomOutButton,_cityZoomInButton,_cityRotateButton]){
+        b.autoresizingMask=NSViewMinYMargin|NSViewMinXMargin;b.bezelStyle=NSBezelStyleRounded;[_originalMapView addSubview:b];
+    }
+    _cityZoomOutButton.accessibilityIdentifier=@"original-city-zoom-out";_cityZoomInButton.accessibilityIdentifier=@"original-city-zoom-in";
+    _cityRotateButton.accessibilityIdentifier=@"original-city-rotate";
+
+    _cityConstructionTool=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(sideX+8,contentY+sideHeight-282,sideWidth-16,26) pullsDown:NO];
+    [_cityConstructionTool addItemWithTitle:@"查看地图"];
+    for(const auto& item:cityConstructionItems){
+        [_cityConstructionTool addItemWithTitle:[NSString stringWithFormat:item.clearing?@"%s":@"建%s",item.name]];
+        _cityConstructionTool.lastItem.tag=item.type;
+    }
+    _cityConstructionTool.autoresizingMask=NSViewMinYMargin|NSViewMinXMargin;
+    _cityConstructionTool.accessibilityIdentifier=@"original-city-construction";
+    _cityConstructionTool.accessibilityLabel=@"城市建造工具";
+    _cityConstructionTool.target=self;_cityConstructionTool.action=@selector(onCityConstructionTool:);
+    [_originalMapView addSubview:_cityConstructionTool];
+
+    _cityPalette=[[OriginalBuildPaletteView alloc] initWithFrame:NSMakeRect(sideX+8,contentY+8,sideWidth-16,std::max(80.0,sideHeight-300))];
+    _cityPalette.autoresizingMask=NSViewHeightSizable|NSViewMinXMargin;
+    _cityPalette.accessibilityIdentifier=@"original-city-palette";
+    _cityPalette.costProvider=^NSInteger(NSInteger type){
+        EmperorAppDelegate* owner=weakSelf;if(!owner)return -1;
+        const auto* city=owner->_originalMapSurface?owner->_originalMapSurface->cityPlaybackState():nullptr;
+        if(!city||!city->buildingContext||!city->buildingContext->buildingModels)return -1;
+        const auto model=city->buildingContext->buildingModels->find(uint16_t(type));
+        return model==city->buildingContext->buildingModels->end()?-1:NSInteger(model->second[0]);
+    };
+    _cityPalette.onSelect=^(NSInteger type){
+        EmperorAppDelegate* owner=weakSelf;if(!owner||!owner->_cityConstructionTool)return;
+        [owner->_cityConstructionTool selectItemWithTag:type];
+        [owner onCityConstructionTool:owner->_cityConstructionTool];
+    };
+    [_originalMapView addSubview:_cityPalette];
+
+    _cityPlaybackStatus=[NSTextField wrappingLabelWithString:@"城市时序：选择原始城市或城市存档；播放后可用鼠标拖动、滚轮缩放、空格暂停。"];
+    _cityPlaybackStatus.frame=NSMakeRect(margin,8,width-2*margin,statusHeight);
+    _cityPlaybackStatus.maximumNumberOfLines=3;
+    _cityPlaybackStatus.font=[NSFont systemFontOfSize:11];_cityPlaybackStatus.autoresizingMask=NSViewWidthSizable|NSViewMaxYMargin;
+    _cityPlaybackStatus.accessibilityIdentifier=@"original-city-status";[_originalMapView addSubview:_cityPlaybackStatus];
+
+    // Developer/diagnostic controls remain available in their own panel.
+    NSTextField* devTitle=[NSTextField labelWithString:@"原始地图 · 来源、地表标志与人工候选诊断"];
+    devTitle.frame=NSMakeRect(20,devH-36,900,24);devTitle.font=[NSFont boldSystemFontOfSize:15];
+    [self addCityDevView:devTitle];
+    _originalMapFilter=[[NSTextField alloc] initWithFrame:NSMakeRect(20,devH-80,400,26)];
     _originalMapFilter.placeholderString=@"筛选来源名称或包内城市";_originalMapFilter.target=self;_originalMapFilter.action=@selector(onOriginalMapFilterChanged:);
-    _originalMapFilter.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;_originalMapFilter.accessibilityIdentifier=@"original-map-source-filter";[_originalMapView addSubview:_originalMapFilter];
-    NSButton* filter=[NSButton buttonWithTitle:@"筛选来源" target:self action:@selector(onOriginalMapFilterChanged:)];
-    filter.frame=NSMakeRect(900,height-40,100,26);filter.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;filter.accessibilityIdentifier=@"original-map-filter-apply";[_originalMapView addSubview:filter];
-    _originalMapBitPicker = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(650, height - 80, 350, 30) pullsDown:NO];
+    _originalMapFilter.accessibilityIdentifier=@"original-map-source-filter";[self addCityDevView:_originalMapFilter];
+    _originalMapFilterApply=[NSButton buttonWithTitle:@"筛选来源" target:self action:@selector(onOriginalMapFilterChanged:)];
+    _originalMapFilterApply.frame=NSMakeRect(430,devH-80,110,26);_originalMapFilterApply.accessibilityIdentifier=@"original-map-filter-apply";[self addCityDevView:_originalMapFilterApply];
+    _originalMapBitPicker = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(550, devH - 80, 430, 28) pullsDown:NO];
     _originalMapBitPicker.menu.autoenablesItems=NO;
     [_originalMapBitPicker addItemWithTitle:@"完整标志值（诊断色，非原版调色板）"];
     for(int bit = 0; bit < 32; ++bit) {
@@ -2009,121 +2363,70 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     [_originalMapBitPicker addItemWithTitle:@"存储地表图素（MAP / PAK 城市）"];
     [_originalMapBitPicker selectItemAtIndex:38];
     _originalMapBitPicker.target = self; _originalMapBitPicker.action = @selector(onOriginalMapPlaneChanged:);
-    _originalMapBitPicker.autoresizingMask = NSViewMinYMargin;
-    _originalMapBitPicker.accessibilityIdentifier = @"original-map-plane"; [_originalMapView addSubview:_originalMapBitPicker];
+    _originalMapBitPicker.accessibilityIdentifier = @"original-map-plane"; [self addCityDevView:_originalMapBitPicker];
     _originalMapCrop = [NSButton checkboxWithTitle:@"已验证中心活动框裁剪（按地图外标志留空，保留边缘格）" target:self action:@selector(onOriginalMapPlaneChanged:)];
-    _originalMapCrop.frame = NSMakeRect(20, height - 114, 560, 24);
+    _originalMapCrop.frame = NSMakeRect(20, devH - 114, 560, 24);
     _originalMapCrop.state = NSControlStateValueOn;
-    _originalMapCrop.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
-    _originalMapCrop.accessibilityIdentifier = @"original-map-crop"; [_originalMapView addSubview:_originalMapCrop];
+    _originalMapCrop.accessibilityIdentifier = @"original-map-crop"; [self addCityDevView:_originalMapCrop];
     _originalMapSpatial=[NSButton checkboxWithTitle:@"等距空间（SAV 含已绑定建筑基座）" target:self action:@selector(onOriginalMapPlaneChanged:)];
-    _originalMapSpatial.frame=NSMakeRect(620,height-114,380,24);_originalMapSpatial.autoresizingMask=NSViewMinYMargin;
-    _originalMapSpatial.accessibilityIdentifier=@"original-map-spatial";[_originalMapView addSubview:_originalMapSpatial];
-    // Keep the SAV picture phase selector beside the data-plane selector;
-    // their old frames overlapped and obscured both choices in a real window.
-    _originalFigureSource=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(470,height-80,160,30) pullsDown:NO];
+    _originalMapSpatial.frame=NSMakeRect(600,devH-114,380,24);
+    _originalMapSpatial.accessibilityIdentifier=@"original-map-spatial";[self addCityDevView:_originalMapSpatial];
+    _originalFigureSource=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(600,devH-80,160,28) pullsDown:NO];
     [_originalFigureSource addItemsWithTitles:@[@"Saved snapshot",@"post-load k=1"]];
     _originalFigureSource.target=self;_originalFigureSource.action=@selector(onOriginalFigureSourceChanged:);
-    _originalFigureSource.autoresizingMask=NSViewMinYMargin;_originalFigureSource.enabled=NO;
-    _originalFigureSource.accessibilityIdentifier=@"original-figure-render-source";[_originalMapView addSubview:_originalFigureSource];
+    _originalFigureSource.enabled=NO;
+    _originalFigureSource.accessibilityIdentifier=@"original-figure-render-source";[self addCityDevView:_originalFigureSource];
     NSTextField* cameraLabel=[NSTextField labelWithString:@"相机中心 · 活动格 X / Y"];
-    cameraLabel.frame=NSMakeRect(20,height-146,240,24);cameraLabel.autoresizingMask=NSViewMinYMargin;[_originalMapView addSubview:cameraLabel];
-    _originalMapCameraX=[[NSTextField alloc] initWithFrame:NSMakeRect(264,height-148,104,26)];
-    _originalMapCameraY=[[NSTextField alloc] initWithFrame:NSMakeRect(382,height-148,104,26)];
-    for(NSTextField* field in @[_originalMapCameraX,_originalMapCameraY]){field.target=self;field.action=@selector(onOriginalMapPlaneChanged:);field.autoresizingMask=NSViewMinYMargin;[_originalMapView addSubview:field];}
+    cameraLabel.frame=NSMakeRect(20,devH-146,240,24);[self addCityDevView:cameraLabel];
+    _originalMapCameraX=[[NSTextField alloc] initWithFrame:NSMakeRect(264,devH-148,104,26)];
+    _originalMapCameraY=[[NSTextField alloc] initWithFrame:NSMakeRect(382,devH-148,104,26)];
+    for(NSTextField* field in @[_originalMapCameraX,_originalMapCameraY]){field.target=self;field.action=@selector(onOriginalMapPlaneChanged:);[self addCityDevView:field];}
     _originalMapCameraX.accessibilityIdentifier=@"original-map-camera-x";_originalMapCameraY.accessibilityIdentifier=@"original-map-camera-y";
     _originalMapCameraApply=[NSButton buttonWithTitle:@"应用相机" target:self action:@selector(onOriginalMapPlaneChanged:)];
-    _originalMapCameraApply.frame=NSMakeRect(506,height-148,100,26);_originalMapCameraApply.autoresizingMask=NSViewMinYMargin;
-    _originalMapCameraApply.accessibilityIdentifier=@"original-map-camera-apply";[_originalMapView addSubview:_originalMapCameraApply];
+    _originalMapCameraApply.frame=NSMakeRect(506,devH-148,100,26);
+    _originalMapCameraApply.accessibilityIdentifier=@"original-map-camera-apply";[self addCityDevView:_originalMapCameraApply];
     _originalMapOutlines=[NSButton checkboxWithTitle:@"显示格轮廓" target:self action:@selector(onOriginalMapPlaneChanged:)];
-    _originalMapOutlines.frame=NSMakeRect(620,height-146,300,24);_originalMapOutlines.state=NSControlStateValueOn;
-    _originalMapOutlines.autoresizingMask=NSViewMinYMargin;_originalMapOutlines.accessibilityIdentifier=@"original-map-outlines";[_originalMapView addSubview:_originalMapOutlines];
+    _originalMapOutlines.frame=NSMakeRect(620,devH-146,150,24);
+    _originalMapOutlines.state=NSControlStateValueOn;
+    _originalMapOutlines.accessibilityIdentifier=@"original-map-outlines";[self addCityDevView:_originalMapOutlines];
     _originalMapCandidates=[NSButton checkboxWithTitle:@"候选补全（原版放置未验证）" target:self action:@selector(onOriginalMapPlaneChanged:)];
-    _originalMapCandidates.frame=NSMakeRect(620,height-146,380,24);_originalMapCandidates.state=NSControlStateValueOn;
-    _originalMapCandidates.autoresizingMask=NSViewMinYMargin;_originalMapCandidates.accessibilityIdentifier=@"original-map-candidate-preview";[_originalMapView addSubview:_originalMapCandidates];
+    _originalMapCandidates.frame=NSMakeRect(620,devH-146,380,24);_originalMapCandidates.state=NSControlStateValueOn;
+    _originalMapCandidates.accessibilityIdentifier=@"original-map-candidate-preview";[self addCityDevView:_originalMapCandidates];
     _originalMapInfo = [NSTextField wrappingLabelWithString:@"等待地图载入"];
-    _originalMapInfo.frame = NSMakeRect(20, height - 244, 980, 88);
+    _originalMapInfo.frame = NSMakeRect(20, devH - 244, 960, 88);
     _originalMapInfo.maximumNumberOfLines = 6; _originalMapInfo.font = [NSFont systemFontOfSize:12];
-    _originalMapInfo.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
-    _originalMapInfo.accessibilityIdentifier = @"original-map-info"; [_originalMapView addSubview:_originalMapInfo];
+    _originalMapInfo.accessibilityIdentifier = @"original-map-info"; [self addCityDevView:_originalMapInfo];
     NSTextField* cellLabel=[NSTextField labelWithString:@"SAV 查格 · 0基活动坐标 X / Y"];
-    cellLabel.frame=NSMakeRect(20,height-278,240,24);cellLabel.autoresizingMask=NSViewMinYMargin;[_originalMapView addSubview:cellLabel];
-    _originalSaveCellX=[[NSTextField alloc] initWithFrame:NSMakeRect(264,height-280,104,26)];
-    _originalSaveCellY=[[NSTextField alloc] initWithFrame:NSMakeRect(382,height-280,104,26)];
-    for(NSTextField* field in @[_originalSaveCellX,_originalSaveCellY]){field.stringValue=@"0";field.target=self;field.action=@selector(onOriginalSaveCellChanged:);field.autoresizingMask=NSViewMinYMargin;[_originalMapView addSubview:field];}
+    cellLabel.frame=NSMakeRect(20,devH-278,240,24);[self addCityDevView:cellLabel];
+    _originalSaveCellX=[[NSTextField alloc] initWithFrame:NSMakeRect(264,devH-280,104,26)];
+    _originalSaveCellY=[[NSTextField alloc] initWithFrame:NSMakeRect(382,devH-280,104,26)];
+    for(NSTextField* field in @[_originalSaveCellX,_originalSaveCellY]){field.stringValue=@"0";field.target=self;field.action=@selector(onOriginalSaveCellChanged:);[self addCityDevView:field];}
     _originalSaveCellX.accessibilityIdentifier=@"original-save-cell-x";_originalSaveCellY.accessibilityIdentifier=@"original-save-cell-y";
     _originalSaveCellApply=[NSButton buttonWithTitle:@"查看六个原值" target:self action:@selector(onOriginalSaveCellChanged:)];
-    _originalSaveCellApply.frame=NSMakeRect(506,height-280,160,26);_originalSaveCellApply.autoresizingMask=NSViewMinYMargin;_originalSaveCellApply.accessibilityIdentifier=@"original-save-cell-apply";[_originalMapView addSubview:_originalSaveCellApply];
+    _originalSaveCellApply.frame=NSMakeRect(506,devH-280,160,26);_originalSaveCellApply.accessibilityIdentifier=@"original-save-cell-apply";[self addCityDevView:_originalSaveCellApply];
     _originalBuildingLocate=[NSButton buttonWithTitle:@"定位建筑记录" target:self action:@selector(onOriginalBuildingLocate:)];
-    NSTextField* slotLabel=[NSTextField labelWithString:@"建筑槽"];slotLabel.frame=NSMakeRect(680,height-278,48,24);slotLabel.autoresizingMask=NSViewMinYMargin;[_originalMapView addSubview:slotLabel];
-    _originalBuildingSlot=[[NSTextField alloc]initWithFrame:NSMakeRect(732,height-280,58,26)];_originalBuildingSlot.accessibilityIdentifier=@"original-building-slot";_originalBuildingSlot.target=self;_originalBuildingSlot.action=@selector(onOriginalBuildingLocate:);_originalBuildingSlot.autoresizingMask=NSViewMinYMargin;[_originalMapView addSubview:_originalBuildingSlot];
-    _originalBuildingLocate.frame=NSMakeRect(800,height-280,180,26);_originalBuildingLocate.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;
-    _originalBuildingLocate.accessibilityIdentifier=@"original-building-locate";_originalBuildingLocate.enabled=NO;[_originalMapView addSubview:_originalBuildingLocate];
+    NSTextField* slotLabel=[NSTextField labelWithString:@"建筑槽"];slotLabel.frame=NSMakeRect(680,devH-278,48,24);[self addCityDevView:slotLabel];
+    _originalBuildingSlot=[[NSTextField alloc]initWithFrame:NSMakeRect(732,devH-280,58,26)];_originalBuildingSlot.accessibilityIdentifier=@"original-building-slot";_originalBuildingSlot.target=self;_originalBuildingSlot.action=@selector(onOriginalBuildingLocate:);[self addCityDevView:_originalBuildingSlot];
+    _originalBuildingLocate.frame=NSMakeRect(800,devH-280,180,26);
+    _originalBuildingLocate.accessibilityIdentifier=@"original-building-locate";_originalBuildingLocate.enabled=NO;[self addCityDevView:_originalBuildingLocate];
     _originalManualAdopt=[NSButton buttonWithTitle:@"使用 SG3 当前图素（人工候选）" target:self action:@selector(onOriginalManualAdopt:)];
     _originalManualVisible=[NSButton checkboxWithTitle:@"显示人工候选 · 锚点未验" target:self action:@selector(onOriginalMapPlaneChanged:)];
     _originalManualClear=[NSButton buttonWithTitle:@"清除" target:self action:@selector(onOriginalManualClear:)];
     _originalManualSave=[NSButton buttonWithTitle:@"保存本地候选" target:self action:@selector(onOriginalManualSave:)];
     NSButton* manualLoad=[NSButton buttonWithTitle:@"载入本地候选" target:self action:@selector(onOriginalManualLoad:)];
     NSArray* buttons=@[_originalManualAdopt,_originalManualVisible,_originalManualClear,_originalManualSave,manualLoad];NSArray* ids=@[@"original-manual-adopt",@"original-manual-visible",@"original-manual-clear",@"original-manual-save",@"original-manual-load"];
-    const CGFloat bx[]={20,320,590,680,820},bw[]={290,260,80,130,160};for(NSUInteger i=0;i<buttons.count;++i){NSButton* b=buttons[i];b.frame=NSMakeRect(bx[i],height-318,bw[i],26);b.autoresizingMask=NSViewMinYMargin;b.accessibilityIdentifier=ids[i];[_originalMapView addSubview:b];}
+    const CGFloat bx[]={20,320,590,680,820},bw[]={290,260,80,130,160};for(NSUInteger i=0;i<buttons.count;++i){NSButton* b=buttons[i];b.frame=NSMakeRect(bx[i],devH-318,bw[i],26);b.accessibilityIdentifier=ids[i];[self addCityDevView:b];}
     _originalManualAdopt.enabled=NO;_originalManualSave.enabled=NO;_originalManualClear.enabled=NO;
-    NSScrollView* unknownScroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(20,height-428,980,100)];
+    NSScrollView* unknownScroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(20,devH-428,960,100)];
     unknownScroll.hasVerticalScroller=YES;unknownScroll.borderType=NSBezelBorder;
-    unknownScroll.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
     _originalMapUnknowns=[[NSTextView alloc] initWithFrame:unknownScroll.bounds];
     _originalMapUnknowns.editable=NO;_originalMapUnknowns.selectable=YES;
     _originalMapUnknowns.verticallyResizable=YES;_originalMapUnknowns.horizontallyResizable=NO;
     _originalMapUnknowns.font=[NSFont systemFontOfSize:12];
     _originalMapUnknowns.textContainer.widthTracksTextView=YES;
-    _originalMapUnknowns.autoresizingMask=NSViewWidthSizable;
     _originalMapUnknowns.accessibilityIdentifier=@"original-map-unknown-cells";
     _originalMapUnknowns.accessibilityLabel=@"地表未覆盖格或SAV查格原值";
-    unknownScroll.documentView=_originalMapUnknowns;[_originalMapView addSubview:unknownScroll];
-    _cityPlayButton=[NSButton buttonWithTitle:@"▶ 播放" target:self action:@selector(onCityPlay:)];
-    _cityPauseButton=[NSButton buttonWithTitle:@"⏸ 暂停" target:self action:@selector(onCityPause:)];
-    _cityStepButton=[NSButton buttonWithTitle:@"⏭ 单步 +1" target:self action:@selector(onCityStep:)];
-    _cityPlayButton.frame=NSMakeRect(20,height-454,96,26);_cityPauseButton.frame=NSMakeRect(122,height-454,80,26);_cityStepButton.frame=NSMakeRect(208,height-454,88,26);
-    _cityConstructionTool=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(304,height-454,178,26) pullsDown:NO];
-    [_cityConstructionTool addItemWithTitle:@"查看地图"];
-    for(const auto& item:cityConstructionItems){
-        [_cityConstructionTool addItemWithTitle:[NSString stringWithFormat:item.clearing?@"%s":@"建%s",item.name]];
-        _cityConstructionTool.lastItem.tag=item.type;
-    }
-    _cityConstructionTool.autoresizingMask=NSViewMinYMargin;
-    _cityConstructionTool.accessibilityIdentifier=@"original-city-construction";
-    _cityConstructionTool.accessibilityLabel=@"城市建造工具";
-    _cityConstructionTool.target=self;_cityConstructionTool.action=@selector(onCityConstructionTool:);
-    [_originalMapView addSubview:_cityConstructionTool];
-    for(NSButton* b in @[_cityPlayButton,_cityPauseButton,_cityStepButton]){b.autoresizingMask=NSViewMinYMargin;[_originalMapView addSubview:b];}
-    _cityPlayButton.accessibilityIdentifier=@"original-city-play";_cityPauseButton.accessibilityIdentifier=@"original-city-pause";_cityStepButton.accessibilityIdentifier=@"original-city-step";
-    _cityProceedButton=[NSButton buttonWithTitle:@"胜利 · 继续" target:self action:@selector(onCityProceed:)];
-    _cityEnterButton=[NSButton buttonWithTitle:@"进入下一座城市" target:self action:@selector(onCityEnter:)];
-    _cityProceedButton.frame=_cityPlayButton.frame;
-    _cityEnterButton.frame=NSMakeRect(188,height-454,208,26);
-    _cityProceedButton.accessibilityIdentifier=@"original-city-victory-proceed";
-    _cityEnterButton.accessibilityIdentifier=@"original-city-enter-mission";
-    for(NSButton* button in @[_cityProceedButton,_cityEnterButton]){
-        button.hidden=YES;button.autoresizingMask=NSViewMinYMargin;[_originalMapView addSubview:button];
-    }
-    _cityNoticesButton=[NSButton buttonWithTitle:@"年贡消息" target:self action:@selector(onCityNotices:)];
-    _cityNoticesButton.frame=NSMakeRect(510,height-454,98,26);_cityNoticesButton.autoresizingMask=NSViewMinYMargin;
-    _cityNoticesButton.accessibilityIdentifier=@"original-city-notices";[_originalMapView addSubview:_cityNoticesButton];
-    _cityGoalsButton=[NSButton buttonWithTitle:@"目标诊断" target:self action:@selector(onCityGoals:)];
-    _cityGoalsButton.frame=NSMakeRect(610,height-454,140,26);_cityGoalsButton.autoresizingMask=NSViewMinYMargin;
-    _cityGoalsButton.accessibilityIdentifier=@"original-city-goals";[_originalMapView addSubview:_cityGoalsButton];
-    NSButton* native=[NSButton buttonWithTitle:@"新建原生 v6 · 劳动力" target:self action:@selector(onNativeSession:)];
-    native.frame=NSMakeRect(770,height-454,210,26);native.autoresizingMask=NSViewMinYMargin;
-    native.accessibilityIdentifier=@"native-v1-open";[_originalMapView addSubview:native];
-    _cityPlaybackStatus=[NSTextField wrappingLabelWithString:@"城市时序：Saved snapshot 为默认画面；点“▶ 播放”或 ⌘P 才开始。"];
-    _cityPlaybackStatus.frame=NSMakeRect(20,height-498,980,40);_cityPlaybackStatus.maximumNumberOfLines=3;
-    _cityPlaybackStatus.font=[NSFont systemFontOfSize:11];_cityPlaybackStatus.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
-    _cityPlaybackStatus.accessibilityIdentifier=@"original-city-status";[_originalMapView addSubview:_cityPlaybackStatus];
-    _originalMapImage = [[OriginalCityMapView alloc] initWithFrame:NSMakeRect(20, 20, 980, height - 520)];
-    _originalMapImage.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    _originalMapImage.imageScaling = NSImageScaleProportionallyUpOrDown;
-    _originalMapImage.target=self;_originalMapImage.action=@selector(onCityMapPlacement:);
-    ((OriginalCityMapView*)_originalMapImage).inspectionAction=@selector(onCityMapInspection:);
-    _originalMapImage.accessibilityIdentifier = @"original-map-grid"; [_originalMapView addSubview:_originalMapImage];
+    unknownScroll.documentView=_originalMapUnknowns;[self addCityDevView:unknownScroll];
     [self onOriginalMapChanged:nil];
 }
 - (void)onOriginalMapFilterChanged:(id)sender {
@@ -2139,6 +2442,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     (void)sender;[self resetCityPlayback];const bool priorSurface=_originalMapSurface&&_originalMapSurface->available(); _originalMapResult = {}; _originalMapImage.image = nil;
     _originalMapUnknowns.string=@"地图来源已切换；等待新地表结果，不沿用旧坐标。";
     _originalMapImage.accessibilityLabel = @"没有显示地形网格";
+    if(_cityMinimap)[_cityMinimap clearTerrain];
+    [self updateOriginalCityHUD];
     const NSInteger index = _originalMapPicker.indexOfSelectedItem;
     _originalManualCandidate.reset();_originalSelectedSlot.reset();_originalManualVisible.state=NSControlStateValueOff;_originalManualAdopt.enabled=NO;_originalManualSave.enabled=NO;_originalManualClear.enabled=NO;_originalManualMessage.clear();_originalSaveRevision=0;_originalSourceRelative.clear();_originalBuildingSlot.stringValue=@"";
     if(_cityGoalThreshold)_cityGoalThreshold.stringValue=@"";
@@ -2161,6 +2466,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _originalMapResult = std::move(selection.map);
     _originalMapSourceInfo = std::move(selection.sourceInfo);
     _originalMapPackageSummary = selection.packageSummary;
+    if(_cityMinimap)[_cityMinimap installTerrain:_originalMapResult.terrain];
     _originalSaveLayers=std::move(selection.saveLayers);_originalSaveBuildings=std::move(selection.saveBuildings);
     _originalBuildingLocate.enabled=_originalSaveBuildings&&!_originalSaveBuildings->footprints.empty();
     _originalBuildingSlot.enabled=_originalBuildingLocate.enabled;if(_originalBuildingLocate.enabled)_originalBuildingSlot.stringValue=[NSString stringWithFormat:@"%zu",_originalSaveBuildings->footprints.front().slot];
@@ -2191,6 +2497,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         _originalMapCameraY.stringValue=[NSString stringWithFormat:@"%.2f",double(f.y)+(double(game_lab::originalFootprintHeight(f))-1)/2];
     }
     [self onOriginalMapPlaneChanged:nil];
+    [self refreshCityMinimap];
+    [self updateOriginalCityHUD];
     [self updateCityPlaybackStatusText];
     if(_cityGoalsPanel.visible)[self refreshCityGoalDiagnostics];
 }
@@ -2334,6 +2642,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     // A prepared timeline owns the picture: re-render the last admitted frame
     // instead of falling back to the saved snapshot.
     if(_cityPlayback&&(_cityPlayback->status().updates>0||_cityConstructionTool.selectedItem.tag!=0))[self renderCityPlaybackFrame];
+    [self refreshCityMinimap];
+    [self updateOriginalCityHUD];
 }
 // ----------------------------------------------------
 // Original-SAV city timeline playback (host-clock driven)
@@ -2373,7 +2683,9 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     [self stopCityPlaybackTimer];
     [_cityNoticesPanel orderOut:nil];
     _cityNoticesText.string=@"";_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
-    [_cityConstructionTool selectItemAtIndex:0];_cityImageCamera.reset();
+    [_cityConstructionTool selectItemAtIndex:0];if(_cityPalette)_cityPalette.activeType=0;
+    _cityHoverTile.reset();if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearHoverTile];
+    _cityImageCamera.reset();
     _cityPlayback.reset();_cityCampaignLabel.clear();_worldReceipt={};
     _cityPlaybackMessage.clear();
     [self updateCityPlaybackStatusText];
@@ -2390,6 +2702,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
             preferences,uint32_t([self cityPlaybackNowMs]),_citySession,error);
         if(!_cityPlayback){_cityPlaybackMessage="开局失败："+error;return NO;}
         [self installCampaignCityView];
+        if(_cityPalette)[_cityPalette refresh];
+        [self updateOriginalCityHUD];
         _cityPlaybackMessage.clear();return YES;
     }
     std::string bindingError;
@@ -2400,6 +2714,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _cityPlayback=std::make_unique<game_lab::AppCityPlayback>(*_originalMapSurface,bound->save,bound->payload,preferences,
         _cityPlaybackCrtSeed,uint32_t([self cityPlaybackNowMs]),false,&_citySession,false,&*bound);
     _cityPlaybackMessage=_cityPlayback->prepared()?"":_cityPlayback->status().error;
+    if(_cityPalette)[_cityPalette refresh];
+    [self updateOriginalCityHUD];
     return _cityPlayback->prepared();
 }
 // Checkpoint dialogs are synchronous on the App thread. No worker callback can
@@ -2448,7 +2764,10 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     // No event-loop yield between publishing pixels and their matching labels.
     _cityImageCamera=p.camera;
     _originalMapImage.image=p.image;_originalMapImage.accessibilityLabel=p.accessibility;
+    [((OriginalCityMapView*)_originalMapImage) setOverlayCamera:p.camera];
     _originalMapInfo.stringValue=p.info;_originalMapUnknowns.string=p.detail;
+    [self refreshCityMinimap];
+    [self updateOriginalCityHUD];
 }
 - (BOOL)openWorldCheckpointPath:(NSString*)path error:(std::string&)error {
     if(!path){error="world_open_cancelled";return NO;}
@@ -2515,6 +2834,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         _cityPlayback.swap(player);_originalMapSurface.swap(surface);_cityCampaignLabel.swap(campaignLabel);
         _originalSourceRelative.swap(relative);_originalMapSourceInfo.swap(sourceInfo);_cityPlaybackMessage.swap(message);
         _originalSaveRevision=app->opening?0:source->snapshotRevision;_originalSaveBuildings.swap(buildings);_originalSaveLayers.swap(layers);_originalMapResult=std::move(map);_originalMapPackageSummary=NO;
+        if(_cityMinimap)[_cityMinimap installTerrain:_originalMapResult.terrain];
         _originalMapSources.swap(sources);_originalMapVisibleSources.swap(visible);_originalMapPicker.menu=menu;[_originalMapPicker selectItemAtIndex:NSInteger(selected)];_originalMapFilter.stringValue=@"";
         [_originalMapBitPicker selectItemAtIndex:0];[_originalFigureSource selectItemAtIndex:0];
         _originalMapCameraX.stringValue=x;_originalMapCameraY.stringValue=y;_originalMapOutlines.state=camera.outlines?NSControlStateValueOn:NSControlStateValueOff;
@@ -2682,6 +3002,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const auto city=_originalMapSurface->campaignCityView().value();
     _cityCampaignLabel=city.package+" · 第 "+std::to_string(city.mission+1)+" 关";
     _originalMapResult.terrain=city.terrain;_originalSaveBuildings=city.buildings;_originalSaveLayers.reset();
+    if(_cityMinimap)[_cityMinimap installTerrain:_originalMapResult.terrain];
     _originalSaveRevision=0;_originalSelectedSlot.reset();_originalManualCandidate.reset();
     _originalManualVisible.state=NSControlStateValueOff;
     _originalBuildingLocate.enabled=!city.buildings.footprints.empty();_originalBuildingSlot.enabled=_originalBuildingLocate.enabled;
@@ -2779,6 +3100,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 }
 - (void)onCityConstructionTool:(NSPopUpButton*)tool {
     _cityPlaybackMessage.clear();
+    if(_cityPalette)_cityPalette.activeType=tool.selectedItem.tag;
+    if([self pendingCityChoice]!=game_lab::AppCampaignChoice::None){[tool selectItemAtIndex:0];if(_cityPalette)_cityPalette.activeType=0;return;}
     if(const auto* item=selectedConstruction(tool)){
         if(![self prepareCityPlayback])[tool selectItemAtIndex:0];
         else {
@@ -2807,6 +3130,9 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
             _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==271?"点击贸易站，选择出口商品。":item->type==272?"点击仓库，设置商品和上限。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209?"点击 4×8 空地放置行政城。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
         }
+    }
+    if(tool.selectedItem.tag==0){
+        _cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];
     }
     [self updateCityPlaybackStatusText];
 }
@@ -2959,6 +3285,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         return;
     }
     [_cityConstructionTool selectItemAtIndex:0];
+    if(_cityPalette)_cityPalette.activeType=0;
+    _cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];
     _cityPlaybackMessage=warehousePolicy?"已设置仓库商品，上限 "+std::to_string(tradeLimit)+"。":stationPolicy?(tradeEnabled?"已启用交易，上限 ":"已暂停交易，上限 ")+std::to_string(tradeLimit)+"。":buildingName+"已建在 "+where+"。";
     [self renderCityPlaybackFrame];
 }
@@ -2969,25 +3297,27 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _cityPlayback->play();
     [self startCityPlaybackTimer];
     [self updateCityPlaybackStatusText];
+    [self updateOriginalCityHUD];
 }
 - (void)onCityPause:(id)sender {
     (void)sender;
     if(_cityPlayback)_cityPlayback->pause();
     [self stopCityPlaybackTimer];
     [self updateCityPlaybackStatusText];
+    [self updateOriginalCityHUD];
 }
 - (void)onCityStep:(id)sender {
     (void)sender;
     if(![self prepareCityPlayback]){[self updateCityPlaybackStatusText];return;}
     if([self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     [self stopCityPlaybackTimer];
-    if(_cityPlayback->step([self cityPlaybackNowMs])){[self renderCityPlaybackFrame];[self showCityFireNotices];}
+    if(_cityPlayback->step([self cityTickNowMs])){[self renderCityPlaybackFrame];[self showCityFireNotices];}
     else [self updateCityPlaybackStatusText];
 }
 - (void)onCityPlaybackTimer:(NSTimer*)timer {
     (void)timer;
     if(!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None){[self stopCityPlaybackTimer];return;}
-    if(_cityPlayback->tick([self cityPlaybackNowMs])){[self renderCityPlaybackFrame];[self showCityFireNotices];}
+    if(_cityPlayback->tick([self cityTickNowMs])){[self renderCityPlaybackFrame];[self showCityFireNotices];}
     else [self updateCityPlaybackStatusText];
     if(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Playing)[self stopCityPlaybackTimer];
 }
@@ -3025,6 +3355,264 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(_cityGoalsPanel.visible&&!_cityCampaignLabel.empty())[self refreshCityGoalDiagnostics];
     [self updateCityPlaybackStatusText];
 }
+- (std::vector<game_lab::OriginalMinimapObject>)cityMinimapObjects {
+    std::vector<game_lab::OriginalMinimapObject> objects;
+    const auto* city=_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
+    if(city){
+        for(const auto& [slot,building]:city->buildings){
+            (void)slot;const auto& f=building.state.building;
+            objects.push_back({f.x,f.y,std::max(1u,unsigned(game_lab::originalFootprintWidth(f))),
+                std::max(1u,unsigned(game_lab::originalFootprintHeight(f))),f.type==22});
+        }
+        return objects;
+    }
+    if(_originalSaveBuildings)for(const auto& f:_originalSaveBuildings->footprints)
+        objects.push_back({f.x,f.y,std::max(1u,unsigned(game_lab::originalFootprintWidth(f))),
+            std::max(1u,unsigned(game_lab::originalFootprintHeight(f))),f.type==22});
+    return objects;
+}
+- (void)refreshCityMinimap {
+    if(!_cityMinimap)return;
+    if(!_originalMapResult.terrain.valid()||!_cityImageCamera){if(!_originalMapResult.terrain.valid())[_cityMinimap clearTerrain];return;}
+    [_cityMinimap updateCamera:*_cityImageCamera objects:[self cityMinimapObjects]];
+}
+- (game_lab::OriginalMapCamera)currentCityCamera {
+    if(_cityImageCamera&&_cityImageCamera->width&&_cityImageCamera->height)return *_cityImageCamera;
+    game_lab::OriginalMapCamera camera;
+    const uint32_t side=_originalMapResult.terrain.activeSide;
+    camera.centerX=side?double(side)/2.0:0;
+    camera.centerY=camera.centerX;
+    camera.width=320;camera.height=240;camera.scale=1;
+    camera.outlines=_originalMapOutlines.state==NSControlStateValueOn;
+    readMapCameraNumber(_originalMapCameraX,camera.centerX);
+    readMapCameraNumber(_originalMapCameraY,camera.centerY);
+    return camera;
+}
+- (void)refreshCityCameraFromFields {
+    [self onOriginalMapPlaneChanged:nil];
+    [self refreshCityMinimap];
+}
+- (void)panCityCameraByViewDx:(double)dx dy:(double)dy {
+    if(!_originalMapResult.terrain.valid())return;
+    auto camera=[self currentCityCamera];
+    const auto analysis=game_lab::analyzeOriginalMap(_originalMapResult.terrain);
+    const double side=double(analysis.cropSupported?analysis.cropSide:_originalMapResult.terrain.activeSide);
+    const NSRect bounds=_originalMapImage.bounds;
+    if(side<=0||camera.width<1||camera.height<1||NSIsEmptyRect(bounds))return;
+    const double viewScale=std::min(NSWidth(bounds)/double(camera.width),NSHeight(bounds)/double(camera.height));
+    if(!(viewScale>0))return;
+    const double horizontal=40.0*double(camera.scale)*viewScale;
+    const double vertical=20.0*double(camera.scale)*viewScale;
+    const double a=-dx/(2.0*horizontal)+dy/(2.0*vertical);
+    const double b=dx/(2.0*horizontal)+dy/(2.0*vertical);
+    camera.centerX=std::clamp(camera.centerX+a,0.0,std::max(0.0,side-.001));
+    camera.centerY=std::clamp(camera.centerY+b,0.0,std::max(0.0,side-.001));
+    _originalMapCameraX.stringValue=[NSString stringWithFormat:@"%.3f",camera.centerX];
+    _originalMapCameraY.stringValue=[NSString stringWithFormat:@"%.3f",camera.centerY];
+    _cityImageCamera=camera;
+    [self refreshCityCameraFromFields];
+}
+- (void)panCityCameraByCellsX:(double)dx y:(double)dy {
+    // Keyboard panning uses a fixed screen-space step so arrows match mouse drags.
+    [self panCityCameraByViewDx:dx*46.0 dy:dy*46.0];
+}
+- (void)centerCityCameraOnX:(double)x y:(double)y {
+    if(!_originalMapResult.terrain.valid())return;
+    const auto analysis=game_lab::analyzeOriginalMap(_originalMapResult.terrain);
+    const double side=double(analysis.cropSupported?analysis.cropSide:_originalMapResult.terrain.activeSide);
+    if(side<=0)return;
+    auto camera=[self currentCityCamera];
+    camera.centerX=std::clamp(x,0.0,std::max(0.0,side-.001));
+    camera.centerY=std::clamp(y,0.0,std::max(0.0,side-.001));
+    _originalMapCameraX.stringValue=[NSString stringWithFormat:@"%.3f",camera.centerX];
+    _originalMapCameraY.stringValue=[NSString stringWithFormat:@"%.3f",camera.centerY];
+    _cityImageCamera=camera;
+    [self refreshCityCameraFromFields];
+}
+- (void)zoomCityCameraBy:(int)steps anchorX:(double)x anchorY:(double)y {
+    if(!steps||!_originalMapResult.terrain.valid())return;
+    auto camera=[self currentCityCamera];
+    const int oldScale=int(camera.scale);
+    const int newScale=std::clamp(oldScale+steps,1,4);
+    if(newScale==oldScale)return;
+    const auto analysis=game_lab::analyzeOriginalMap(_originalMapResult.terrain);
+    const double side=double(analysis.cropSupported?analysis.cropSide:_originalMapResult.terrain.activeSide);
+    const NSRect bounds=_originalMapImage.bounds;
+    if(side<=0||camera.width<1||camera.height<1||NSIsEmptyRect(bounds))return;
+    const double viewScale=std::min(NSWidth(bounds)/double(camera.width),NSHeight(bounds)/double(camera.height));
+    const NSPoint anchor=(x<0||y<0)?NSMakePoint(NSMidX(bounds),NSMidY(bounds)):NSMakePoint(x,y);
+    const double direction=_originalMapImage.isFlipped?1.0:-1.0;
+    const double imageX=double(camera.width)/2.0+(anchor.x-NSMidX(bounds))/viewScale;
+    const double imageY=double(camera.height)/2.0+direction*(anchor.y-NSMidY(bounds))/viewScale;
+    const double dx=(imageX-double(camera.width)/2.0)/(40.0*double(camera.scale));
+    const double dy=(imageY-double(camera.height)/2.0)/(20.0*double(camera.scale));
+    const double mapX=camera.centerX+(dx+dy)/2.0,mapY=camera.centerY+(dy-dx)/2.0;
+    camera.scale=uint32_t(newScale);
+    const double ndx=(imageX-double(camera.width)/2.0)/(40.0*double(camera.scale));
+    const double ndy=(imageY-double(camera.height)/2.0)/(20.0*double(camera.scale));
+    camera.centerX=std::clamp(mapX-(ndx+ndy)/2.0,0.0,std::max(0.0,side-.001));
+    camera.centerY=std::clamp(mapY-(ndy-ndx)/2.0,0.0,std::max(0.0,side-.001));
+    _originalMapCameraX.stringValue=[NSString stringWithFormat:@"%.3f",camera.centerX];
+    _originalMapCameraY.stringValue=[NSString stringWithFormat:@"%.3f",camera.centerY];
+    _cityImageCamera=camera;
+    _cityPlaybackMessage="缩放 ×"+std::to_string(newScale)+"。";
+    [self refreshCityCameraFromFields];
+    [self updateCityPlaybackStatusText];
+}
+- (void)onCityZoomIn:(id)sender {(void)sender;[self zoomCityCameraBy:1 anchorX:-1 anchorY:-1];}
+- (void)onCityZoomOut:(id)sender {(void)sender;[self zoomCityCameraBy:-1 anchorX:-1 anchorY:-1];}
+- (void)onCityRotate:(id)sender {(void)sender;[self rotateCityConstruction];}
+- (void)rotateCityConstruction {
+    _cityConstructionRotation=(_cityConstructionRotation+1)&3;
+    const int degrees=_cityConstructionRotation*90;
+    _cityRotateButton.title=[NSString stringWithFormat:@"旋转 %d°",degrees];
+    const auto* item=selectedConstruction(_cityConstructionTool);
+    if(item)_cityPlaybackMessage="建造朝向 "+std::to_string(degrees)+"°（预览）；原版放置仍按其朝向规则执行。";
+    if(_cityHoverTile){
+        NSInteger w=item?item->side:1,h=item?item->side:1;
+        if(_cityConstructionRotation&1)std::swap(w,h);
+        [((OriginalCityMapView*)_originalMapImage) setHoverTileX:_cityHoverTile->first y:_cityHoverTile->second width:w height:h];
+    }
+    [self updateCityPlaybackStatusText];
+}
+- (void)cancelCityConstruction {
+    [_cityConstructionTool selectItemAtIndex:0];
+    _cityPalette.activeType=0;
+    _cityHoverTile.reset();
+    [((OriginalCityMapView*)_originalMapImage) clearHoverTile];
+    _cityPlaybackMessage="已取消建造工具。";
+    [self updateCityPlaybackStatusText];
+}
+- (void)toggleCityPlayback {
+    if(_cityPlayback&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing)[self onCityPause:nil];
+    else if(_cityPlayback&&_cityPlayback->prepared())[self onCityPlay:nil];
+    else [self onCityPlay:nil];
+}
+- (void)onCitySpeedChanged:(NSSegmentedControl*)sender {
+    // HYPOTHESIS(ui-playback-rate): 2x/4x scale the monotonic clock passed to
+    // AppCityPlayback::tick. This is a player-facing fast-forward convenience;
+    // it does not assert the original executable's scheduler-speed mapping.
+    const NSInteger segment=sender.selectedSegment;
+    _cityPlaybackSpeed=segment==1?2u:segment==2?4u:1u;
+    _citySpeedEverUsed=_cityPlaybackSpeed>1||_citySpeedEverUsed;
+    const uint64_t real=[self cityPlaybackNowMs];
+    _citySpeedAnchorReal=real;
+    _citySpeedAnchorVirtual=std::max(_citySpeedVirtualLast,real);
+    _citySpeedAnchorValid=_citySpeedEverUsed;
+    _cityPlaybackMessage="播放速度 ×"+std::to_string(_cityPlaybackSpeed)+"。";
+    [self updateCityPlaybackStatusText];
+}
+- (uint64_t)cityTickNowMs {
+    const uint64_t real=[self cityPlaybackNowMs];
+    if(!_citySpeedEverUsed)return real;
+    if(!_citySpeedAnchorValid){
+        _citySpeedAnchorReal=real;
+        _citySpeedAnchorVirtual=std::max(_citySpeedVirtualLast,real);
+        _citySpeedAnchorValid=YES;
+    }
+    const uint64_t elapsed=real>_citySpeedAnchorReal?real-_citySpeedAnchorReal:0;
+    const uint64_t now=_citySpeedAnchorVirtual+elapsed*uint64_t(std::max(1u,_cityPlaybackSpeed));
+    _citySpeedVirtualLast=now;
+    return now;
+}
+- (void)onCityMapHover:(NSPoint)point {
+    auto* view=(OriginalCityMapView*)_originalMapImage;
+    if(!_cityImageCamera){[view clearHoverTile];return;}
+    const auto& camera=*_cityImageCamera;
+    const NSRect bounds=view.bounds;
+    if(camera.width<1||camera.height<1||NSIsEmptyRect(bounds)){[view clearHoverTile];return;}
+    const CGFloat scale=std::min(NSWidth(bounds)/camera.width,NSHeight(bounds)/camera.height);
+    if(!(scale>0))return;
+    const double direction=view.isFlipped?1.0:-1.0;
+    const double imageX=double(camera.width)/2.0+(point.x-NSMidX(bounds))/scale;
+    const double imageY=double(camera.height)/2.0+direction*(point.y-NSMidY(bounds))/scale;
+    const auto tile=game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,imageX,imageY);
+    const auto* item=selectedConstruction(_cityConstructionTool);
+    if(!tile||!item){_cityHoverTile.reset();[view clearHoverTile];return;}
+    _cityHoverTile=tile;
+    NSInteger w=item->side,h=item->side;
+    if(_cityConstructionRotation&1)std::swap(w,h);
+    [view setHoverTileX:tile->first y:tile->second width:w height:h];
+}
+- (void)onCityMapRightClick {
+    if(_cityConstructionTool.selectedItem.tag!=0){[self cancelCityConstruction];return;}
+    [self onCityMapInspection:(OriginalCityMapView*)_originalMapImage];
+}
+- (void)onCityDevTools:(id)sender {
+    (void)sender;if(!_cityDevPanel)[self installCityDevPanelWithHeight:_originalMapView.bounds.size.height];
+    [_cityDevPanel makeKeyAndOrderFront:nil];
+}
+- (void)onCityTaxesWages:(id)sender {
+    (void)sender;
+    if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"税率与工资";
+    alert.informativeText=@"每次调整一个档位；与原版菜单相同的城市账目路径。";
+    [alert addButtonWithTitle:@"提高税率"];[alert addButtonWithTitle:@"降低税率"];
+    [alert addButtonWithTitle:@"提高工资"];[alert addButtonWithTitle:@"降低工资"];
+    [alert addButtonWithTitle:@"取消"];
+    const NSModalResponse response=[alert runModal];
+    NSMenuItem* item=[[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+    if(response==NSAlertFirstButtonReturn){item.tag=1;[self onCityAdjustTaxRate:item];}
+    else if(response==NSAlertSecondButtonReturn){item.tag=-1;[self onCityAdjustTaxRate:item];}
+    else if(response==NSAlertThirdButtonReturn){item.tag=1;[self onCityAdjustWages:item];}
+    else if(response==NSAlertThirdButtonReturn+1){item.tag=-1;[self onCityAdjustWages:item];}
+}
+- (void)onCityTradeGifts:(id)sender {
+    (void)sender;
+    if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"贸易与赠礼";
+    alert.informativeText=@"派遣使者需要金币和可用人物；赠礼会从仓库或金库发出。";
+    [alert addButtonWithTitle:@"开通贸易…"];[alert addButtonWithTitle:@"赠送物资…"];[alert addButtonWithTitle:@"取消"];
+    const NSModalResponse response=[alert runModal];
+    if(response==NSAlertFirstButtonReturn)[self onCityRequestTrade:nil];
+    else if(response==NSAlertSecondButtonReturn)[self onCityGoodsGift:nil];
+}
+- (void)onCityLaborPriorities:(id)sender {
+    (void)sender;
+    if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    NSArray<NSString*>* names=@[@"农业",@"工业",@"商业",@"安全",@"政府",@"娱乐",@"宗教",@"军事",@"奇观"];
+    NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"行业工人优先级";
+    alert.informativeText=@"选择行业并提高或降低其用工优先级。";
+    NSPopUpButton* choices=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,240,26) pullsDown:NO];
+    [choices addItemsWithTitles:names];alert.accessoryView=choices;
+    [alert addButtonWithTitle:@"提高"];[alert addButtonWithTitle:@"降低"];[alert addButtonWithTitle:@"取消"];
+    const NSModalResponse response=[alert runModal];
+    NSInteger direction=0;
+    if(response==NSAlertFirstButtonReturn)direction=1;
+    else if(response==NSAlertSecondButtonReturn)direction=-1;
+    else return;
+    NSMenuItem* item=[[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+    item.tag=choices.indexOfSelectedItem*2+(direction>0?1:0);
+    [self onCityAdjustLaborPriority:item];
+}
+- (void)updateOriginalCityHUD {
+    if(!_cityHUDTreasury)return;
+    NSString* treasury=@"国库 —";NSString* population=@"人口 —";NSString* date=@"日期 —";
+    const auto* city=(_cityPlayback&&_originalMapSurface)?_originalMapSurface->cityPlaybackState():nullptr;
+    if(city&&city->buildingContext){
+        const auto& context=*city->buildingContext;
+        if(context.treasury)treasury=[NSString stringWithFormat:@"国库 %d",*context.treasury];
+        if(context.populationTotal)population=[NSString stringWithFormat:@"人口 %d",*context.populationTotal];
+        std::optional<uint32_t> month;
+        if(_cityPlayback&&_cityPlayback->status().calendar)month=_cityPlayback->status().calendar->first;
+        else if(context.month)month=*context.month;
+        NSString* monthText=@"—";
+        if(month){const uint32_t shown=*month?*month:12u;monthText=[NSString stringWithFormat:@"%u月",shown];}
+        if(context.elapsedYears)date=[NSString stringWithFormat:@"%d年 %@",*context.elapsedYears,monthText];
+        else date=[NSString stringWithFormat:@"日期 %@",monthText];
+    }else if(!_originalSourceRelative.empty()){
+        date=[NSString stringWithFormat:@"来源 %@",[NSString stringWithUTF8String:_originalSourceRelative.c_str()]];
+    }
+    _cityHUDTreasury.stringValue=treasury;_cityHUDPopulation.stringValue=population;_cityHUDDate.stringValue=date;
+    if(_cityHUDSpeed)_cityHUDSpeed.stringValue=[NSString stringWithFormat:@"×%u",std::max(1u,_cityPlaybackSpeed)];
+    const BOOL source=[self cityPlaybackSourceSelected]||[self selectedCampaignMission];
+    const BOOL waiting=[self pendingCityChoice]!=game_lab::AppCampaignChoice::None;
+    _cityGoalsButton.enabled=source;_cityNoticesButton.enabled=source&&!waiting;
+    _cityTaxesButton.enabled=source&&!waiting;_cityTradeButton.enabled=source&&!waiting;_cityLaborButton.enabled=source&&!waiting;
+    _citySpeedControl.enabled=source;_cityZoomInButton.enabled=_originalMapResult.terrain.valid();
+    _cityZoomOutButton.enabled=_originalMapResult.terrain.valid();_cityRotateButton.enabled=_originalMapResult.terrain.valid();
+    _cityDevButton.enabled=YES;
+}
 - (void)updateCityPlaybackStatusText {
     if(!_cityPlaybackStatus)return;
     NSString* text=nil;
@@ -3056,7 +3644,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const bool waiting=choice!=game_lab::AppCampaignChoice::None;
     _cityConstructionTool.hidden=waiting;
     _cityConstructionTool.enabled=!waiting&&[self cityPlaybackSourceSelected];
-    if(!_cityConstructionTool.enabled)[_cityConstructionTool selectItemAtIndex:0];
+    if(!_cityConstructionTool.enabled){[_cityConstructionTool selectItemAtIndex:0];_cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];}
+    if(_cityPalette)_cityPalette.activeType=_cityConstructionTool.enabled?_cityConstructionTool.selectedItem.tag:0;
     _cityPlayButton.hidden=waiting;_cityPauseButton.hidden=waiting;_cityStepButton.hidden=waiting;
     _cityProceedButton.hidden=choice!=game_lab::AppCampaignChoice::Proceed;
     _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity&&choice!=game_lab::AppCampaignChoice::Bankruptcy;
@@ -3083,6 +3672,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
             [NSString stringWithUTF8String:report.c_str()]];
         if(![_cityNoticesText.string isEqualToString:shown])_cityNoticesText.string=shown;
     }
+    [self updateOriginalCityHUD];
 }
 - (void)onOriginalBuildingLocate:(id)sender {
     (void)sender;
