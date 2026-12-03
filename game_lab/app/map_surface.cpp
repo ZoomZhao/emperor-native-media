@@ -2524,19 +2524,47 @@ bool AppMapSurface::clearTrees(uint16_t x,uint16_t y){
         const auto& archive=candidate->terrainArchive;
         // 53EC90 on the cleared cell: single meadow or plain art in the
         // scene's terrain image-word domain (archive index minus 200).
-        const auto refusal=originalPlayerClearTree(c,x,y,[&](const OriginalTerrainState& cleared,size_t cell)->std::optional<uint32_t>{
+        const auto selectGround=[&](const OriginalTerrainState& cleared,size_t cell)->std::optional<uint32_t>{
             const auto tile=selectGroundTileCode(groundCodeRequest(cleared,cell));size_t index=0;
             if(!tile.known||tile.block||(tile.code!=0x602&&tile.code!=0x603)||
                !resolveGroundTileCode(archive,tile.code,tile.variant,index)||index<200||index-200>0x3fff)return std::nullopt;
             return (3u<<14)|uint32_t(index-200);
-        });
-        if(refusal!=OriginalPlayerTreeClearRefusal::None)return false;
-        const size_t cell=size_t(*c.cropBase)+x+228u*y;
+        };
+        const auto refusal=originalPlayerClearTree(c,x,y,selectGround);
+        bool demolished=false;
+        if(refusal!=OriginalPlayerTreeClearRefusal::None){
+            if(refusal!=OriginalPlayerTreeClearRefusal::NotTree)return false;
+            const auto selectRoad=[&](const OriginalTerrainState& planned,size_t cell)->OriginalPlayerRoadArt{
+                const auto tile=selectGroundTileCode(groundCodeRequest(planned,cell));size_t index=0;
+                if(!tile.known||tile.block||!resolveGroundTileCode(archive,tile.code,tile.variant,index)||
+                   index<200||index-200>0x3fff)return {std::nullopt,true};
+                return {(3u<<14)|uint32_t(index-200),false};
+            };
+            const auto dem=originalPlayerDemolishCell(c,x,y,selectGround,selectRoad);
+            if(dem.refusal!=OriginalPlayerDemolishRefusal::None)return false;
+            demolished=true;
+        }
         const auto& ground=c.resourceGrowth->surface;
-        city.rebuiltMovementTerrain->at(cell)=city.figures.terrain[cell]=c.terrain->at(cell);
-        for(auto* shown:{&candidate->seed.surface,&scene.surface}){
-            shown->terrain[cell]=c.terrain->at(cell);shown->image[cell]=ground.image[cell];
-            shown->subTile[cell]=ground.subTile[cell];shown->draw[cell]=ground.draw[cell];
+        if(demolished){
+            *city.rebuiltMovementTerrain=*c.terrain;
+            city.figures.terrain=*c.terrain;
+            if(c.terrainOwners)city.figures.buildingOwners=*c.terrainOwners;
+            for(auto* shown:{&candidate->seed.surface,&scene.surface}){
+                shown->terrain=*c.terrain;shown->image=ground.image;
+                shown->subTile=ground.subTile;shown->draw=ground.draw;
+            }
+            if(c.buildingInputs){
+                scene.placed.erase(std::remove_if(scene.placed.begin(),scene.placed.end(),[&](const OriginalBuildingPlacement& p){
+                    return c.buildingInputs->count(p.footprint.slot)&&c.buildingInputs->at(p.footprint.slot).alive==0;
+                }),scene.placed.end());
+            }
+        } else {
+            const size_t cell=size_t(*c.cropBase)+x+228u*y;
+            city.rebuiltMovementTerrain->at(cell)=city.figures.terrain[cell]=c.terrain->at(cell);
+            for(auto* shown:{&candidate->seed.surface,&scene.surface}){
+                shown->terrain[cell]=c.terrain->at(cell);shown->image[cell]=ground.image[cell];
+                shown->subTile[cell]=ground.subTile[cell];shown->draw[cell]=ground.draw[cell];
+            }
         }
         candidate->chainInitial=city.figures;
         auto terrain=terrain_;terrain.flags=city.figures.terrain;
