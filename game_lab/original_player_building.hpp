@@ -580,4 +580,189 @@ inline OriginalPlayerTreeClearRefusal originalPlayerClearTree(OriginalBuildingUp
     surface.image[cell]=city.irrigation->image[cell]=*image;
     return Refusal::None;
 }
+enum class OriginalPlayerDemolishRefusal:uint8_t {
+    None,MissingContext,OutsideMap,NothingToClear,Indestructible,EndpointRoad,Ground,Funds
+};
+struct OriginalPlayerDemolishResult {
+    OriginalPlayerDemolishRefusal refusal=OriginalPlayerDemolishRefusal::None;
+    uint16_t clearedCells=0;
+    std::vector<size_t> retiredSlots;
+};
+// 4B1250 type 23 -> 4B2D00 -> 4B3640 / 42D70E: Clear Land / Demolish tool.
+// HYPOTHESIS(player-demolish-cell): clears unowned gardens (0xA0), unowned
+// ordinary roads (0xC0, excluding entry/exit endpoints), roadblocks (126,
+// restoring road 0xC0), ruins (161), and ordinary player buildings (including
+// houses, fields, industries, services, markets and administrative city).
+// Monument roots/parts (76..84, 92..93, 253..268) are refused as
+// indestructible. Charges model 23 price (2) per cleared cell on dry land.
+inline bool originalPlayerIsMonumentType(uint16_t type){
+    return (type>=76&&type<=84)||type==92||type==93||(type>=253&&type<=268);
+}
+template<class SelectGroundImage,class SelectRoadArt>
+inline OriginalPlayerDemolishResult originalPlayerDemolishCell(OriginalBuildingUpdateContext& city,
+        uint16_t x,uint16_t y,SelectGroundImage&& selectGroundImage,SelectRoadArt&& selectRoadArt){
+    using Refusal=OriginalPlayerDemolishRefusal;
+    OriginalPlayerDemolishResult res;
+    if(!city.activeSide||!city.cropBase||!city.terrain||!city.terrainOwners||!city.resourceGrowth||
+       !city.irrigation||!city.movement||!city.buildingModels||!city.buildingModels->count(23)||
+       !city.treasury||!city.accounting||!city.accounting->buckets){
+        res.refusal=Refusal::MissingContext;return res;
+    }
+    auto& growth=*city.resourceGrowth;auto& surface=growth.surface;auto& terrain=*city.terrain;
+    if(surface.terrain.size()!=51984||surface.image.size()!=51984||surface.subTile.size()!=51984||
+       surface.draw.size()!=51984||surface.gBEBF3A.size()!=51984||
+       terrain.size()!=51984||city.terrainOwners->size()!=51984||growth.owners.size()!=51984||
+       city.irrigation->image.size()!=51984||city.irrigation->subTile.size()!=51984||
+       city.irrigation->owners.size()!=51984||city.movement->cells.size()!=51984){
+        res.refusal=Refusal::MissingContext;return res;
+    }
+    const unsigned side=*city.activeSide;
+    if(side>228||x==0||y==0||unsigned(x)+1>=side||unsigned(y)+1>=side){
+        res.refusal=Refusal::OutsideMap;return res;
+    }
+    const uint64_t at=uint64_t(*city.cropBase)+x+228u*y;
+    if(at>=51984){res.refusal=Refusal::OutsideMap;return res;}
+    const size_t cell=size_t(at);
+    const int32_t unitPrice=city.buildingModels->at(23)[0];
+    if(unitPrice<0||!originalPlayerConstructionFunds(*city.treasury)){
+        res.refusal=Refusal::Funds;return res;
+    }
+    const uint16_t owner=city.terrainOwners->at(cell);
+    // Case 1: Unowned cell — garden (0xA0) or ordinary road (0xC0).
+    if(!owner){
+        const uint32_t before=terrain[cell];
+        if(before==0xA0u){
+            auto planned=surface;planned.terrain=terrain;
+            planned.terrain[cell]=0x80u;planned.subTile[cell]&=0xe0u;planned.draw[cell]|=0x40u;
+            const std::optional<uint32_t> img=selectGroundImage(static_cast<const OriginalTerrainState&>(planned),cell);
+            if(!img){res.refusal=Refusal::Ground;return res;}
+            if(!originalPlayerBuildingCharge(city,unitPrice)){res.refusal=Refusal::MissingContext;return res;}
+            terrain[cell]=surface.terrain[cell]=0x80u;
+            surface.subTile[cell]=city.irrigation->subTile[cell]=planned.subTile[cell];
+            surface.draw[cell]=planned.draw[cell];
+            surface.image[cell]=city.irrigation->image[cell]=*img;
+            city.movement->cells[cell]=0x10;
+            res.clearedCells=1;return res;
+        }
+        if(before==0xC0u){
+            if(city.roadEndpoints){
+                if((int(x)==city.roadEndpoints->at(0)&&int(y)==city.roadEndpoints->at(1))||
+                   (int(x)==city.roadEndpoints->at(2)&&int(y)==city.roadEndpoints->at(3))){
+                    res.refusal=Refusal::EndpointRoad;return res;
+                }
+            }
+            auto planned=surface;planned.terrain=terrain;
+            planned.terrain[cell]=0x80u;planned.subTile[cell]&=0xe0u;planned.draw[cell]|=0x40u;
+            const std::optional<uint32_t> img=selectGroundImage(static_cast<const OriginalTerrainState&>(planned),cell);
+            if(!img){res.refusal=Refusal::Ground;return res;}
+            std::vector<std::pair<size_t,OriginalPlayerRoadArt>> adjRoads;
+            for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
+                if(!dx&&!dy)continue;
+                const size_t n=size_t(int64_t(cell)+228*dy+dx);
+                if(n<51984&&(planned.terrain[n]&0x40u)){
+                    auto art=selectRoadArt(static_cast<const OriginalTerrainState&>(planned),n);
+                    if(!art.image&&!art.keep){res.refusal=Refusal::Ground;return res;}
+                    adjRoads.emplace_back(n,art);
+                }
+            }
+            if(!originalPlayerBuildingCharge(city,unitPrice)){res.refusal=Refusal::MissingContext;return res;}
+            terrain[cell]=surface.terrain[cell]=0x80u;
+            surface.subTile[cell]=city.irrigation->subTile[cell]=planned.subTile[cell];
+            surface.draw[cell]=planned.draw[cell];
+            surface.image[cell]=city.irrigation->image[cell]=*img;
+            for(const auto& [n,art]:adjRoads)if(art.image)
+                surface.image[n]=city.irrigation->image[n]=*art.image;
+            city.movement->cells[cell]=0x10;
+            res.clearedCells=1;return res;
+        }
+        res.refusal=Refusal::NothingToClear;return res;
+    }
+    // Case 2: Owned building cell.
+    if(!city.buildings||!city.buildingInputs||!city.buildings->count(owner)||!city.buildingInputs->count(owner)){
+        res.refusal=Refusal::MissingContext;return res;
+    }
+    const auto& b=city.buildings->at(owner);
+    if(originalPlayerIsMonumentType(b.type)){res.refusal=Refusal::Indestructible;return res;}
+    // Subcase 2a: Roadblock (type 126) restores ordinary road 0xC0.
+    if(b.type==126){
+        auto planned=surface;planned.terrain=terrain;
+        planned.terrain[cell]=0xC0u;planned.subTile[cell]&=0xe0u;planned.draw[cell]|=0x40u;
+        const auto art=selectRoadArt(static_cast<const OriginalTerrainState&>(planned),cell);
+        if(!art.image){res.refusal=Refusal::Ground;return res;}
+        if(!originalPlayerBuildingCharge(city,unitPrice)){res.refusal=Refusal::MissingContext;return res;}
+        city.buildingInputs->at(owner).alive=0;
+        if(city.buildingLinks)city.buildingLinks->erase(owner);
+        if(city.disasters)city.disasters->destroyedBuildings.push_back(owner);
+        city.terrainOwners->at(cell)=growth.owners[cell]=city.irrigation->owners[cell]=0;
+        terrain[cell]=surface.terrain[cell]=0xC0u;
+        surface.subTile[cell]=city.irrigation->subTile[cell]=planned.subTile[cell];
+        surface.draw[cell]=planned.draw[cell];
+        surface.image[cell]=city.irrigation->image[cell]=*art.image;
+        city.movement->cells[cell]=4;
+        city.buildingRedraws.insert(owner);
+        res.clearedCells=1;res.retiredSlots.push_back(owner);return res;
+    }
+    // Subcase 2b: Ordinary building (including houses, farms, fields, industries, services, ruins, admin city, markets).
+    // Collect all slots belonging to this building (if a market or stall, collect parent + children).
+    std::vector<size_t> slotsToRetire;
+    size_t rootSlot=owner;
+    if((b.type==62||(b.type>=64&&b.type<=71))&&city.buildingInputs->at(owner).parentSlot&&*city.buildingInputs->at(owner).parentSlot){
+        const size_t p=*city.buildingInputs->at(owner).parentSlot;
+        if(city.buildings->count(p)&&city.buildingInputs->count(p))rootSlot=p;
+    }
+    slotsToRetire.push_back(rootSlot);
+    const uint16_t rootType=city.buildings->at(rootSlot).type;
+    if(rootType==59||rootType==60){
+        for(const auto& [s,inp]:*city.buildingInputs){
+            if(s!=rootSlot&&inp.alive&&inp.parentSlot&&*inp.parentSlot==uint32_t(rootSlot))slotsToRetire.push_back(s);
+        }
+    }
+    std::set<size_t> slotSet(slotsToRetire.begin(),slotsToRetire.end());
+    std::vector<size_t> cells;
+    for(size_t idx=0;idx<51984;++idx){
+        if(slotSet.count(city.terrainOwners->at(idx)))cells.push_back(idx);
+    }
+    if(cells.empty()){res.refusal=Refusal::NothingToClear;return res;}
+    auto planned=surface;planned.terrain=terrain;
+    for(size_t cidx:cells){
+        if(terrain[cidx]&4u){res.refusal=Refusal::Indestructible;return res;}
+        planned.terrain[cidx]=0x80u;planned.subTile[cidx]&=0xe0u;planned.draw[cidx]|=0x40u;
+    }
+    std::vector<uint32_t> groundImages;groundImages.reserve(cells.size());
+    for(size_t cidx:cells){
+        const std::optional<uint32_t> img=selectGroundImage(static_cast<const OriginalTerrainState&>(planned),cidx);
+        if(!img){res.refusal=Refusal::Ground;return res;}
+        groundImages.push_back(*img);
+    }
+    const int64_t totalPrice=int64_t(unitPrice)*int64_t(cells.size());
+    if(totalPrice>INT32_MAX||!originalPlayerBuildingCharge(city,int32_t(totalPrice))){
+        res.refusal=Refusal::MissingContext;return res;
+    }
+    for(size_t s:slotsToRetire){
+        auto& inp=city.buildingInputs->at(s);
+        const auto& bf=city.buildings->at(s);
+        if(originalBuildingIsHouse(bf.type)&&inp.residents&&city.populationTotal){
+            *city.populationTotal=std::max(0,originalBuildingSub32(*city.populationTotal,inp.residents));
+            if(city.populationPeak)*city.populationPeak=std::max(*city.populationPeak,*city.populationTotal);
+            inp.residents=0;inp.houseInUse=0;
+        }
+        inp.alive=0;
+        if(city.buildingLinks)city.buildingLinks->erase(s);
+        if(city.houses)city.houses->erase(s);
+        if(city.disasters)city.disasters->destroyedBuildings.push_back(s);
+        city.buildingRedraws.insert(s);
+    }
+    for(size_t k=0;k<cells.size();++k){
+        const size_t cidx=cells[k];
+        city.terrainOwners->at(cidx)=growth.owners[cidx]=city.irrigation->owners[cidx]=0;
+        terrain[cidx]=surface.terrain[cidx]=0x80u;
+        surface.subTile[cidx]=city.irrigation->subTile[cidx]=planned.subTile[cidx];
+        surface.draw[cidx]=planned.draw[cidx];
+        surface.image[cidx]=city.irrigation->image[cidx]=groundImages[k];
+        city.movement->cells[cidx]=0x10;
+    }
+    res.clearedCells=uint16_t(cells.size());
+    res.retiredSlots=std::move(slotsToRetire);
+    return res;
+}
 } // namespace game_lab

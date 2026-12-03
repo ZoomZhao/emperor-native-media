@@ -376,6 +376,63 @@ int main(){
      need(originalPlayerConstructionFunds(*c.treasury)&&originalPlayerBuildingCharge(c,32)&&*c.treasury==-6,"tower charge from 26 enters debt");
      c.treasury=26;need(originalPlayerConstructionFunds(*c.treasury)&&originalPlayerBuildingCharge(c,140)&&*c.treasury==-114,"station charge from 26 enters debt");}
     need(originalPlayerEmissaryFunds(26,100)&&originalPlayerEmissaryFunds(-1899,100)&&!originalPlayerEmissaryFunds(-1900,100),"emissary checks remaining credit strictly");
+    unsigned demolishChecks=0;
+    {
+        auto c=roadCity();
+        c.buildingModels->emplace(23,std::array<int32_t,13>{2});
+        c.buildings.emplace();c.buildingInputs.emplace();c.buildingLinks.emplace();
+        c.houses.emplace();c.disasters.emplace();c.populationTotal=10;c.populationPeak=10;
+        const auto groundArt=[](const OriginalTerrainState&,size_t)->std::optional<uint32_t>{return 0xA001u;};
+        // 1. Demolish garden
+        const size_t gardenCell=size_t(roadCrop)+8+8*228;
+        c.terrain->at(gardenCell)=c.resourceGrowth->surface.terrain[gardenCell]=0xA0;
+        c.movement->cells[gardenCell]=0x10;
+        auto dr=originalPlayerDemolishCell(c,8,8,groundArt,roadArt);
+        need(dr.refusal==OriginalPlayerDemolishRefusal::None&&dr.clearedCells==1&&
+             c.terrain->at(gardenCell)==0x80&&c.resourceGrowth->surface.image[gardenCell]==0xA001u&&*c.treasury==98,
+             "demolish clears unowned garden and charges model 23");++demolishChecks;
+        // 2. Demolish ordinary road & refuse endpoint road
+        need(originalPlayerPlaceRoad(c,6,6,roadArt)==RoadRefusal::None,"place road before demolish");
+        const int32_t treasuryBeforeRoadDemolish=*c.treasury;
+        dr=originalPlayerDemolishCell(c,6,6,groundArt,roadArt);
+        need(dr.refusal==OriginalPlayerDemolishRefusal::None&&dr.clearedCells==1&&
+             c.terrain->at(roadTarget)==0x80&&c.movement->cells[roadTarget]==0x10&&
+             *c.treasury==treasuryBeforeRoadDemolish-2,"demolish clears ordinary road and restores movement");++demolishChecks;
+        const size_t epCell=size_t(roadCrop)+uint16_t(c.roadEndpoints->at(0))+228u*uint16_t(c.roadEndpoints->at(1));
+        c.terrain->at(epCell)=c.resourceGrowth->surface.terrain[epCell]=0xC0;
+        dr=originalPlayerDemolishCell(c,uint16_t(c.roadEndpoints->at(0)),uint16_t(c.roadEndpoints->at(1)),groundArt,roadArt);
+        need(dr.refusal==OriginalPlayerDemolishRefusal::EndpointRoad,"demolish refuses scenario endpoint road");++demolishChecks;
+        // 3. Demolish roadblock restores road 0xC0
+        const size_t rbCell=size_t(roadCrop)+5+6*228;
+        c.terrain->at(rbCell)=c.resourceGrowth->surface.terrain[rbCell]=0x48;
+        c.terrainOwners->at(rbCell)=c.resourceGrowth->owners[rbCell]=c.irrigation->owners[rbCell]=42;
+        OriginalBuildingFootprint rb;rb.slot=42;rb.type=126;rb.x=5;rb.y=6;rb.size=1;
+        OriginalBuildingUpdateInputs rbi;rbi.identity=42;rbi.alive=3;
+        c.buildings->emplace(42,rb);c.buildingInputs->emplace(42,rbi);
+        dr=originalPlayerDemolishCell(c,5,6,groundArt,roadArt);
+        need(dr.refusal==OriginalPlayerDemolishRefusal::None&&dr.clearedCells==1&&dr.retiredSlots.size()==1&&
+             dr.retiredSlots[0]==42&&c.buildingInputs->at(42).alive==0&&c.terrain->at(rbCell)==0xC0&&
+             c.terrainOwners->at(rbCell)==0&&c.movement->cells[rbCell]==4,"demolish roadblock restores road");++demolishChecks;
+        // 4. Demolish occupied 2x2 house deducts population and clears 4 cells
+        need(originalPlayerBuildingDryFootprint(c,10,10,55,777,2),"place house footprint");
+        OriginalBuildingFootprint hf;hf.slot=55;hf.type=3;hf.x=10;hf.y=10;hf.size=2;
+        OriginalBuildingUpdateInputs hi;hi.identity=55;hi.alive=3;hi.residents=6;hi.houseInUse=1;
+        c.buildings->emplace(55,hf);c.buildingInputs->emplace(55,hi);(*c.houses)[55];
+        const int32_t treasuryBeforeHouse=*c.treasury;
+        dr=originalPlayerDemolishCell(c,10,10,groundArt,roadArt);
+        need(dr.refusal==OriginalPlayerDemolishRefusal::None&&dr.clearedCells==4&&
+             c.buildingInputs->at(55).alive==0&&*c.populationTotal==4&&!c.houses->count(55)&&
+             *c.treasury==treasuryBeforeHouse-8,"demolish house clears 4 cells and deducts residents");++demolishChecks;
+        // 5. Demolish refuses monument
+        need(originalPlayerBuildingDryFootprint(c,13,13,60,888,1),"place monument cell");
+        OriginalBuildingFootprint mf;mf.slot=60;mf.type=82;mf.x=13;mf.y=13;mf.size=1;
+        OriginalBuildingUpdateInputs mi;mi.identity=60;mi.alive=3;
+        c.buildings->emplace(60,mf);c.buildingInputs->emplace(60,mi);
+        dr=originalPlayerDemolishCell(c,13,13,groundArt,roadArt);
+        need(dr.refusal==OriginalPlayerDemolishRefusal::Indestructible&&c.buildingInputs->at(60).alive==3,
+             "demolish refuses monument");++demolishChecks;
+    }
     std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":10,\"identity_checks\":1,"
-               "\"placement_weight_checks\":4,\"tree_clear_checks\":"<<clearChecks<<",\"road_checks\":"<<roadChecks<<"}\n";
+               "\"placement_weight_checks\":4,\"tree_clear_checks\":"<<clearChecks<<",\"road_checks\":"<<roadChecks<<
+               ",\"demolish_checks\":"<<demolishChecks<<"}\n";
 }
