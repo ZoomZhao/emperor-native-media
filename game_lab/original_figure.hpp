@@ -9,6 +9,12 @@
 #include <sstream>
 
 namespace game_lab {
+// DATA1024 59CB20/85CF14 registers the nine regional wildlife models.
+inline constexpr bool originalFigureWildlifeType(unsigned type){return type>=69&&type<=77;}
+inline constexpr unsigned originalFigureWildlifeGroupLimit(unsigned type){
+    constexpr unsigned limits[]={3,2,2,3,4,4,7,7,7};
+    return originalFigureWildlifeType(type)?limits[type-69]:0;
+}
 enum class OriginalFigureClass {Figure,Pheasant,Emissary};
 // Owned executable/hash and every field/branch: docs/SAV_FIGURES.md.
 // These are persisted draw inputs; no original factories or simulation execute.

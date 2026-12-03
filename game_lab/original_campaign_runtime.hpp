@@ -94,7 +94,7 @@ inline std::optional<OriginalFigureUpdateContext> originalCampaignFreshFigures(
     out.crops.emplace();out.crops->month=1;out.festivalVenue=0;out.waterOverride=false;out.entertainmentAvailable=spawn->entertainmentAvailable;
     out.animalRegistry=std::vector<size_t>{};out.visualEffectCount=0;
     for(const auto& f:fresh.startup.pool.figures){
-        if(f.type==76)out.animalRegistry->push_back(f.slot);
+        if(originalFigureWildlifeType(f.type))out.animalRegistry->push_back(f.slot);
         else ++*out.visualEffectCount;
     }
     for(size_t slot=0;slot<2000;++slot){OriginalFigure f;f.slot=slot;out.figures.emplace(slot,f);}
@@ -103,9 +103,9 @@ inline std::optional<OriginalFigureUpdateContext> originalCampaignFreshFigures(
     return out;
 }
 
-// Build the scheduler records for the straight canal admitted by the MAP
-// factory. 428AC0 issues serials before advancing the allocator. The entry
-// autosave retains pending state 3, with no road selection yet published.
+// Build scheduler records for the admitted MAP starters. 428AC0 issues
+// serials before advancing the allocator. Qin retains pending state 3
+// with no road selection yet published.
 inline bool originalCampaignBindSites(OriginalCombinedState& city,OriginalBuildingUpdateContext& c,
     const OriginalCampaignFreshCity& fresh){
     const auto& profile=fresh.buildings;
@@ -118,7 +118,7 @@ inline bool originalCampaignBindSites(OriginalCombinedState& city,OriginalBuildi
        fresh.ground.state.randomByte.size()!=51984||!c.buildings||!c.buildingInputs||!c.disasters||
        !c.poolRoadAccess||!c.poolRoadReachable||!c.poolRoadSelected||!c.poolHookRoadAccess||
        !c.movement||!c.roadEndpoints||!c.employmentModel||!city.figures.buildings||
-       profile.monuments.size()!=33||profile.monumentUpdateRecords.size()!=33||
+       profile.monuments.size()!=profile.monumentUpdateRecords.size()||
        !profile.objectBuildings.empty())return false;
     const auto base=fresh.ground.cropStorageBase;
     const auto endpoint=[&](unsigned n){return int(base)+c.roadEndpoints->at(n)+228*c.roadEndpoints->at(n+1);};
@@ -134,7 +134,8 @@ inline bool originalCampaignBindSites(OriginalCombinedState& city,OriginalBuildi
     c.monumentRegistry=profile.monuments;
     for(const auto* records:{&profile.monumentUpdateRecords,&profile.footprints})for(const auto& f:*records){
         const bool canal=f.type==83;
-        if((!canal&&f.type!=94)||!f.imageInputs||f.slot!=city.buildings.size()+1||
+        const bool monument=originalBuildingMonument(f.type);
+        if(!f.imageInputs||f.slot!=city.buildings.size()+1||
            f.slot>=4000||profile.slotTypes[f.slot]!=f.type)return false;
         const auto cell=f.imageInputs->gridIndex;
         if(cell<228||cell>=51984-228||fresh.ground.owner[cell]!=f.slot)return false;
@@ -151,15 +152,18 @@ inline bool originalCampaignBindSites(OriginalCombinedState& city,OriginalBuildi
         input.modelDesirability=0;input.modelUpgrade=0;input.supplierStatus=0;input.nextPart=0;
         input.sentimentFoodDelay=0;input.sentimentBuildingWeight=0;
         OriginalFigureBuildingLink link;
-        if(canal){
+        if(monument){
+            if(f.slot>profile.monuments.size())return false;
             const auto& part=profile.monuments.at(f.slot-1);
-            if(part.slot!=f.slot||part.part!=int(f.slot-1)||part.state!=3||part.phase||part.stage)return false;
-            input.model=input.parent=int16_t(part.part);
-            input.nextPart=f.slot<profile.monuments.size()?int16_t(f.slot+1):0;
+            if(part.slot!=f.slot||part.type!=f.type||(canal&&(part.state!=3||part.phase||part.stage)))return false;
+            input.alive=part.state;
+            input.model=input.parent=part.part;
+            if(f.slot<profile.monuments.size()&&profile.monuments.at(f.slot).part==part.part+1)
+                input.nextPart=int16_t(f.slot+1);
             input.roadX=input.roadY=-1;input.laborDisabled=1;
-            link.canalPartWorker=0;
-            link.canalConstruction=OriginalFigureBuildingLink::CanalConstruction{0,0,0,0,0,true,0};
-        }else{
+            if(canal){link.canalPartWorker=0;
+                link.canalConstruction=OriginalFigureBuildingLink::CanalConstruction{0,0,0,0,0,true,0};}
+        }else if(f.type==94){
             if(!f.imageInputs->fillArt)return false;
             link.hunterReturnGoods=f.imageInputs->fillArt->at(0);
             // HYPOTHESIS(canal-bank-edge-bonus): every bank tile next to
@@ -216,7 +220,9 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
     result.rebuiltMovementTerrain=scene.rebuiltMovementTerrain;result.scenarioMessages=fresh.startup.events;result.activeGoals=goals;
     auto c=*outgoing.buildingContext;if(!originalCampaignBindFreshPopulation(mission,difficulty,c)||
         !originalCampaignBindMapScenario(mission.mapPayload,mission,c))return fail("campaign_population_scenario");
-    c.phase=0;c.cycle=0;c.monthPart=0;c.month=1;c.trade=carriedTrade;c.statistics->empireState=empireStates;
+    c.phase=0;c.cycle=0;c.monthPart=0;c.month=1;c.trade=carriedTrade;
+    c.trade->seaEntry=std::array<int16_t,2>{detail::i16(mission.mapPayload.data()+56+834),detail::i16(mission.mapPayload.data()+56+836)};
+    c.statistics->empireState=empireStates;
     // HYPOTHESIS(campaign-cold-city-flags): classify resources after
     // the new mission's production and place access refresh (5DC860).
     c.empireProduction=std::array<bool,36>{};

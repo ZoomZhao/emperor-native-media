@@ -557,6 +557,11 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     c.harvestFestivalDeity=originalBuildingSavedHarvestFestival(payload);
     c.harvestYieldHostRounding=true;
     if(!originalBuildingSavedTradeContext(payload,side,c))return false;
+    if(side>=28&&side<=payload.size()&&payload.size()-side>=810){
+        const auto* scenario=payload.data()+side-28;
+        // 52D466/476 restore Scenario6 +344/+346, the sea entrance.
+        c.trade->seaEntry=std::array<int16_t,2>{detail::i16(scenario+834),detail::i16(scenario+836)};
+    }
     c.terrainOwners=ground.owner;c.terrainRandom=ground.state.randomByte;
     c.statistics->empireState=*empire;c.statistics->religionBonusEnabled=city.process.religionBonusEnabled;
     c.religion->previousRating=city.process.religionPreviousRating;c.religion->selected=city.process.religionSelected;
@@ -3670,6 +3675,25 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
         inputs.stepRecord0x56D170=[&,waitingOnly,work=&work](const void*,uint32_t){
             if(!waitingOnly && !originalCombinedCanalFirstDispatch(city,*monuments))dispatchFailed=true;
             return !work->waitingParts.empty();};
+    }
+    if(due&&city.buildingContext&&!city.buildingContext->genericMonumentStages.empty()){
+        const auto dedicatedUpdate=inputs.updateRecord0x56C880;
+        const auto dedicatedStep=inputs.stepRecord0x56D170;
+        inputs.updateRecord0x56C880=[&,dedicatedUpdate](const void* record,uint32_t slot){
+            if(!city.buildingContext->genericMonumentStages.count(city.postFigureRegistry.at(slot).type0x14)){
+                if(dedicatedUpdate)(*dedicatedUpdate)(record,slot);else dispatchFailed=true;
+            }
+        };
+        inputs.stepRecord0x56D170=[&,dedicatedStep](const void* record,uint32_t slot){
+            if(!city.buildingContext->genericMonumentStages.count(city.postFigureRegistry.at(slot).type0x14))
+                return dedicatedStep&&(*dedicatedStep)(record,slot);
+            const auto progressed=originalBuildingAdvanceGenericMonument(*city.buildingContext,slot);
+            if(!progressed)dispatchFailed=true;
+            return progressed.value_or(false);
+        };
+        // HYPOTHESIS(generic-monument-tumulus-service): until the 564EA0
+        // terrain/guide callbacks are bound, the authored parts remain live.
+        inputs.handleTypes76_77_0x564EA0=[](const auto&,uint32_t){};
     }
     auto state=*originalPostFigurePassSessionState(inputs);city.postFigureResult=advanceOriginalPostFigurePass(state,inputs);
     if(!materialBlocker.empty())return materialBlocker;

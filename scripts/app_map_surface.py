@@ -80,7 +80,7 @@ def constraint_summary(metrics):
             'note':'Metadata subclasses first encountered in holdout do not have separate discovery support;marker rule was exploratory after aggregate holdout counts.'}
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('task',choices=['test','metrics','constraints','playback','primary-metric','refusal-census','stall-test']);p.add_argument('--mode',choices=['release','undefined'],default='release');p.add_argument('--build-dir',type=Path);p.add_argument('--updates',type=int,default=100);p.add_argument('--state-hash',action='store_true')
+    p.add_argument('task',choices=['test','metrics','constraints','playback','primary-metric','refusal-census','stall-test','campaign-opening-test']);p.add_argument('--mode',choices=['release','undefined'],default='release');p.add_argument('--build-dir',type=Path);p.add_argument('--updates',type=int,default=100);p.add_argument('--state-hash',action='store_true')
     a=p.parse_args();cache='emperor-app-surface-'+hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
     build=(a.build_dir or Path(tempfile.gettempdir())/cache).resolve()
     configured=os.environ.get('EMPEROR_GAMEDATA_ROOT')
@@ -93,7 +93,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='emperor-stall-',dir=build) as directory:
             return subprocess.run([str(binary),'--stall-test',str(Path(directory)/'stalls.emworld')],check=False).returncode
     fixture=Path(tempfile.mkdtemp(prefix='owned-fixtures-',dir=build))if a.task=='test'else None
-    if a.task in ('playback','primary-metric','refusal-census'):
+    if a.task in ('playback','primary-metric','refusal-census','campaign-opening-test'):
         argv=[str(binary),'--'+a.task]
         if a.task in ('primary-metric','refusal-census'):
             if not 1<=a.updates<=1000000:p.error('--updates needs 1..1000000')

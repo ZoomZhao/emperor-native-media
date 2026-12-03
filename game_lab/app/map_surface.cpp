@@ -159,6 +159,12 @@ std::optional<OriginalMonumentPartDefinitions> loadMonumentDefinitions(const Res
 void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,const OriginalBuildingProfile& profile,
     std::optional<OriginalMonumentPartDefinitions> definitions,std::optional<size_t> canalParts){
     city.buildingContext->monumentDefinitions=std::move(definitions);
+    for(const auto& [type,name]:originalMonumentSubsFiles()){
+        if(type==82||type==83||!profile.liveTypeCounts.count(type))continue;
+        const auto text=readMonumentSubs(root,name);
+        if(text)if(auto plan=originalMonumentParseSubsText(type,{},name,*text))
+            city.buildingContext->genericMonumentStages.emplace(type,std::move(plan->stages));
+    }
     if(!canalParts || !profile.liveTypeCounts.count(83))return;
     for(const auto& entry:profile.liveTypeCounts)
         if(!originalCanalWaitingBuildingType(entry.first))return;
@@ -244,7 +250,7 @@ std::vector<MapImageGridTileset> AppMapSurface::buildingSceneTilesets(bool inclu
         const auto found=archives_.find(slot);
         if(found!=archives_.end())tiles.push_back({slot,&found->second.index,found->second.companion,201});
     };
-    if(includeGround)for(uint32_t slot:{3u,4u,5u,6u,16u})append(slot);
+    if(includeGround)for(uint32_t slot:{3u,4u,5u,6u,8u,16u})append(slot);
     for(uint32_t slot:{14u,17u,38u,39u,40u})append(slot);
     return tiles;
 }
@@ -278,6 +284,16 @@ bool AppMapSurface::selectSavedBuildings(const OriginalMapTerrain& terrain,const
     std::vector<uint8_t> modelBytes;std::optional<OriginalBuildingEmployment> employment;
     if(detail::readFile(root_.resolve("Model/EmperorBuildingModels.txt"),1024u*1024u,modelBytes))
         employment=parseOriginalBuildingEmployment(std::string(modelBytes.begin(),modelBytes.end()));
+    if(profile.campaignStarterArt&&!archives_.count(8)&&
+       std::any_of(profile.liveTypeCounts.begin(),profile.liveTypeCounts.end(),
+           [](const auto& row){return originalBuildingGreatWall(row.first);})){
+        const std::string path=std::string("DATA/")+mapImageGridArchiveName(8);
+        auto archive=loadSG3(root_.resolve(path));
+        if((archive.version==213||archive.version==214)&&archive.numImages&&archive.numImages==archive.sprites.size()){
+            auto companion=std::filesystem::path(path);companion.replace_extension(".555");
+            archives_.emplace(8,Archive{std::move(archive),root_.resolve(companion.generic_string())});
+        }
+    }
     auto scene=composeOriginalBuildingScene(terrain,profile,archives_.at(2).index,tickMs,employment?&*employment:nullptr);
     if(ground) {
         if(!loadGroundArchives())return false;
@@ -291,7 +307,7 @@ bool AppMapSurface::selectSavedBuildings(const OriginalMapTerrain& terrain,const
                 auto companion=std::filesystem::path(relative);companion.replace_extension(".555");
                 archives_.emplace(5,Archive{std::move(index),root_.resolve(companion.generic_string())});}
         }
-        scene=composeOriginalSavedGroundScene(terrain,profile,*ground,archives_.at(2).index,archives_.at(3).index,archives_.at(16).index,tickMs,employment?&*employment:nullptr,canalRoadParts?&*canalRoadParts:nullptr,archives_.count(5)?&archives_.at(5).index:nullptr,rampRoadMode);
+        scene=composeOriginalSavedGroundScene(terrain,profile,*ground,archives_.at(2).index,archives_.at(3).index,archives_.at(16).index,tickMs,employment?&*employment:nullptr,canalRoadParts?&*canalRoadParts:nullptr,archives_.count(5)?&archives_.at(5).index:nullptr,rampRoadMode,archives_.count(8)?&archives_.at(8).index:nullptr);
     }
     if(profile.liveTypeCounts.count(83) && !archives_.count(6)){
         auto index=loadSG3(root_.resolve("DATA/China_Mon_Grand_Canal.sg3"));

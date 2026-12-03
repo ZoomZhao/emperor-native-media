@@ -7,22 +7,20 @@
 | 3 | 6/6 | 4/6 |
 | 4 | **6/6** | **4/6** |
 
-Full-source playback passes **30/30 recorded checkpoints**. Default runs have passed **22–23/30** at N=2000, 4000, 6000, 8000 and 9792. Across all 30 recorded checkpoints, the additional diagnostics also match every one of the 484 diplomatic values and all 150 decoded event records per checkpoint. At N=9792 all six compared diplomatic fields agree across all six saves. Earlier regression outcomes remain 89/89 recorded and 80/89 default. The Release and UBSan N=9792 progress gates each pass 6/6.
+Full-source playback passes **30/30 recorded checkpoints**. Default runs have passed **22–23/30** at N=2000, 4000, 6000, 8000 and 9792. Across all 30 recorded checkpoints, the additional diagnostics also match every one of the 484 diplomatic values and all 150 decoded event records per checkpoint. At N=9792 all six compared diplomatic fields agree across all six saves. Earlier regression outcomes remain 89/89 recorded and 80/89 default. The previous milestone passed the Release and UBSan N=9792 progress gates at 6/6. Wave 2 passes the Release progress gate at **6/6** for both N=100 and N=9792.
 
-**Campaign package coverage.** All 72 nonempty goal lists and all 31 opening MAP bindings pass. Sixteen openings embed their MAP and fifteen use the faction MAP selected through DATA1024 43AAC0. Nine reach N=10 in the native App path: Xia, Shang, Zhou, Qin, A Tale of Two Cities, Bronze Age, Securing the Silk Road, Spring and Autumn, and Strength Against Oppression.
+**Campaign openings.** All 72 nonempty goal lists and 31 opening MAP bindings pass. The native App advances **31/31 mission-zero openings to N=10**. Reproduce with `EMPEROR_GAMEDATA_ROOT="$PWD/GameData" make campaign-opening-test`. In an exploratory N=51 run, 17/31 reached N=51. The first further refusal was the 4E57A0 wildlife contact check after N=16 in Hexi Corridor.
 
-| First opening blocker | Packages |
-|---|---|
-| Wildlife 69 | Chenghuang |
-| Wildlife 71 | Eight Kingdoms, Eight Elite Kingdoms, Eight Prosperous Kingdoms, Naval Trade, Supporting the Great Wall, The Usurper |
-| Wildlife 72 | Warring States, Three Kingdoms, Magnificent Tang, Steel Age |
-| Wildlife 74 | Five Dynasties |
-| Starter building 130 | Sui–Tang, Song–Jin, The Strongest Dynasty, X Emperor Jin Wudi |
-| Starter building 131 | Han, Hexi Corridor, Iron Age |
-| Starter building 254 / 256 | Jin Great Wall / Wall of 10000 Li |
-| Canal end banks | Grand Canal has 33 canal sections and 28 authored type-94 fillers. Its map also requests wildlife 74. |
+**Wave 2 hypotheses.**
 
-**Transitions.** Authored victory boundaries in Shang and Qin transitioned to mission 1 and advanced 10 updates. Xia's and Zhou's next missions first need wildlife types 71 and 72 respectively. Of 43 later mission slots, 10 reached fresh-city seed construction, 27 first hit an unported type or end-bank fill, and six single-player MAP offsets ended at EOF (zero-based Xia 5, Shang 6, Qin 4, Han 7, Song–Jin 6 and X Emperor Jin Wudi 2). Later seeds also request wildlife type 70 and starter buildings 90, 253, 255 and 257. The footer represents ten mission slots and this corpus uses at most eight.
+- `regional-wildlife-behavior` and `regional-hunt-prey` use the DATA1024 formation, route and image tables with bounded movement and the already traced pheasant hunting path. Compare the first destination, same-cell contact, prey selection and type-70 secondary images in original campaign openings.
+- `campaign-archived-defenses`, `campaign-defense-art` and `campaign-authored-canal-banks` use archived defense footprints and packed artwork with the traced Qin bank allocator. Compare site identities and redraws immediately after 52F1D0 and 42D714 in the original.
+- `generic-monument-stage-rollover`, `generic-monument-completion` and `generic-monument-tumulus-service` score live part phases and roll fulfilled ranges forward from the installed subs plans. Trace worker dispatch for pending ranges, the completion deity rewards and the 564EA0 terrain callbacks.
+- `sea-trader-water-route` uses the traced ship constructor and a reachable water berth with the shared trade ledger. Compare 5DC190's selected berth, sailing timings and both transactions at a staffed quay.
+- `extended-building-virtuals`, `defense-labor-reservations` and `military-formation-lifecycle` apply common building passes and gather formations. Compare staffing, specialized walkers, formation orders and combat at an occupied fort or gate.
+- `religion-homage-dispatch` keeps worship eligible when the 5A7440 manifestation is unbound. Compare a staffed temple's deity dispatch and its active bonus. `seasonal-health-outbreak` applies the 4681A0 difficulty loss using the represented health and household order. Compare cached 13128C4, target ordering and disease walkers in a positive original outbreak.
+
+**Later missions.** Wave 1 verified Shang and Qin transitions to mission 1. Six later single-player MAP offsets ended at EOF (zero-based Xia 5, Shang 6, Qin 4, Han 7, Song–Jin 6 and X Emperor Jin Wudi 2). The footer represents ten mission slots and this corpus uses at most eight.
 
 **Campaign hypotheses.** `campaign-local-player-faction` uses the authored player when eligible, otherwise the first live player with a faction MAP, and runs the local entry services. Compare the opening with the corresponding DATA1024 lobby selection. `campaign-grid14-tail-defaults` supplies zero for the Grid15 fields omitted by the 43EB2C reader. Verify those fields after a DATA1024 Grid14 opening. `legacy-campaign-goal-places` uses the saved visibility bit when an older checkpoint lacks city-place multiplicity. Compare against the bound package's visible Empire3 places. `campaign-cold-city-flags` now also classifies available resources at transition from the new mission's trade data. Compare the result with 5DC860 on a live faction change.
 

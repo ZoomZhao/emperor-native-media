@@ -114,6 +114,20 @@ void cycleTailTransactions(){
              "unbound outbreak refuses before consuming RNG in strict mode");
         c.month=3;need(originalBuildingSeasonalHealthCheck(c)==OriginalBuildingUpdateBlocker::None&&c.figureServices->randomFirst==first,
              "other months do not draw");}
+    {auto c=tailFixture();c.month=2;c.monthPart=1;c.monthlyRolloverHypotheses=true;
+        c.figureServices.emplace();c.figureServices->randomHistory.emplace();
+        c.populationTotal=500;
+        c.labor->health=0;c.labor->difficulty=2;
+        for(size_t slot=1;slot<=5;++slot){
+            auto home=field();home.building.type=5;
+            home.inputs.alive=1;home.inputs.house.emplace();home.inputs.houseInUse=1;home.inputs.residents=100;
+            c.buildings->emplace(slot,home.building);c.buildingInputs->emplace(slot,home.inputs);
+        }
+        need(originalBuildingSeasonalHealthCheck(c)==OriginalBuildingUpdateBlocker::None&&
+            c.buildingInputs->at(1).residents==50&&c.buildingInputs->at(1).house->at(55)==2&&
+            c.buildingInputs->at(2).residents==100&&*c.populationTotal==450&&c.notificationEffects.back()==0xdc,
+            "positive seasonal outbreak applies bounded household losses and a notice");
+    }
     need(originalBuildingUnemploymentSentiment(4,0,false)==1&&originalBuildingUnemploymentSentiment(5,0,false)==0&&
          originalBuildingUnemploymentSentiment(11,349,false)==0&&originalBuildingUnemploymentSentiment(11,350,false)==-1&&
          originalBuildingUnemploymentSentiment(18,0,true)==-2&&originalBuildingUnemploymentSentiment(26,350,false)==-3,
@@ -1293,6 +1307,16 @@ void authored(){
     {auto unknown=std::make_unique<OriginalBuildingUpdateContext>(caravan);unknown->figureServices->traderLedgerCursor.reset();
      need(!originalBuildingAllocateService(*unknown,45,1,3,4,0)&&unknown->freeFigureSlots==caravan.freeFigureSlots,
           "unknown trader ledger cursor refuses before consuming a figure slot");}
+    {auto sea=std::make_unique<OriginalBuildingUpdateContext>(caravan);
+        sea->buildings->at(7).type=56;sea->trade->partners[1].sea=1;
+        sea->trade->seaEntry=std::array<int16_t,2>{4,5};sea->trade->counters[2]=0;sea->figureSpeechCounts->at(261)=3;
+        need(originalBuildingTradeStep(*sea)==OriginalBuildingUpdateBlocker::None&&
+             sea->trade->partners[1].traders[0]==19&&sea->trade->partners[1].timer==11&&
+             sea->figures->at(19).type==46&&sea->figures->at(19).delivery==7&&
+             sea->figures->at(19).x==4&&sea->figures->at(19).y==5&&sea->figures->at(19).counter==10&&
+             sea->figures->at(19).traderLedgerIndex==99&&sea->freeFigureSlots==std::vector<size_t>{18,17},
+             "sea dispatch allocates one ship and ledger at the Scenario6 sea entrance");
+    }
     need(originalBuildingTradeStep(caravan)==OriginalBuildingUpdateBlocker::None&&caravan.trade->partners[1].traders[0]==19&&
          caravan.figures->at(19).type==45&&caravan.figures->at(19).delivery==7&&caravan.figures->at(19).faction==1&&
          caravan.figures->at(19).counter==10&&caravan.figures->at(19).traderLedgerIndex==99&&
