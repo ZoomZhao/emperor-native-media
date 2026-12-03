@@ -3438,8 +3438,10 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         _cityDragActive=YES;_cityDragLastTile.reset();_cityDragVisited.clear();
         // The press point starts the stroke even when the first drag event has
         // already moved to a neighbouring cell.
-        if(const auto begin=[self cityTileForViewPoint:view.clickedPoint])
+        if(const auto begin=[self cityTileForViewPoint:view.clickedPoint]){
             [self dragPlaceConstruction:item x:begin->first y:begin->second];
+            _cityDragLastTile=begin;
+        }
     }
     BOOL anyPlaced=NO;
     int x0=_cityDragLastTile?int(_cityDragLastTile->first):int(target->first);
