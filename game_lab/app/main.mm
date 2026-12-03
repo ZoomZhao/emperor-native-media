@@ -3964,12 +3964,18 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];[self refreshCityEmpire];
 }
 - (void)onEmpireDiplomaticAction:(unsigned)partner action:(NSInteger)action {
-    // These actions are deliberately routed through one labelled hook so a
-    // future engine backend can replace the message without touching the UI.
-    NSString* title=action==1?@"要求物资":action==2?@"结盟":@"军事行动";
-    _cityPlaybackMessage=[NSString stringWithFormat:@"%@ · 伙伴 %u：引擎后端尚未接入，请求已记录。",
-        title,partner].UTF8String;
-    [self updateCityPlaybackStatusText];[self refreshCityEmpire];
+    if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None||!_originalMapSurface)return;
+    std::string detail;
+    bool ok=false;
+    NSString* title=@"外交行动";
+    if(action==1){title=@"索取贡金 (500)";ok=_originalMapSurface->demandTribute(partner,500,&detail);}
+    else if(action==2){title=@"提议结盟";ok=_originalMapSurface->proposeAlliance(partner,&detail);}
+    else if(action==3){title=@"军事远征";ok=_originalMapSurface->dispatchMilitaryExpedition(partner,&detail);}
+    else if(action==4){title=@"进贡 (500)";ok=_originalMapSurface->payHomage(partner,500,&detail);}
+    else if(action==5){title=@"请求珍兽";ok=_originalMapSurface->requestMenagerieAnimal(partner,&detail);}
+    _cityPlaybackMessage=[NSString stringWithFormat:@"%@ · 伙伴 %u：%s (%s)",
+        title,partner,ok?"成功":"未通过",detail.c_str()].UTF8String;
+    [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];[self refreshCityAdvisors];[self refreshCityEmpire];
 }
 - (void)onCityOverlayChanged:(id)sender {
     (void)sender;
