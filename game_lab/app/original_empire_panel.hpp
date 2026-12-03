@@ -32,6 +32,8 @@ struct EmpirePartnerRow {
     NSButton* _demandGoods;
     NSButton* _alliance;
     NSButton* _military;
+    NSButton* _payHomage;
+    NSButton* _menagerie;
     std::vector<game_lab::EmpirePartnerRow> _rows;
     std::vector<unsigned> _partnerIndices;
 }
@@ -40,6 +42,8 @@ struct EmpirePartnerRow {
 @property(nonatomic,copy) void (^onDemandGoods)(unsigned partner);
 @property(nonatomic,copy) void (^onAlliance)(unsigned partner);
 @property(nonatomic,copy) void (^onMilitary)(unsigned partner);
+@property(nonatomic,copy) void (^onPayHomage)(unsigned partner);
+@property(nonatomic,copy) void (^onMenagerie)(unsigned partner);
 - (void)applyRows:(const std::vector<game_lab::EmpirePartnerRow>&)rows status:(NSString*)status;
 - (void)showCentered;
 - (NSButton*)actionButton:(NSString*)title action:(SEL)action x:(CGFloat)x identifier:(NSString*)identifier y:(CGFloat)y;
@@ -79,6 +83,8 @@ struct EmpirePartnerRow {
     _demandGoods=[self actionButton:@"要求物资" action:@selector(demandGoods:) x:16 identifier:@"original-empire-demand-goods" y:10];
     _alliance=[self actionButton:@"结盟" action:@selector(alliance:) x:134 identifier:@"original-empire-alliance" y:10];
     _military=[self actionButton:@"军事行动" action:@selector(military:) x:252 identifier:@"original-empire-military" y:10];
+    _payHomage=[self actionButton:@"进贡" action:@selector(payHomage:) x:370 identifier:@"original-empire-pay-homage" y:10];
+    _menagerie=[self actionButton:@"请求珍兽" action:@selector(menagerie:) x:488 identifier:@"original-empire-menagerie" y:10];
     [self updateActionState];
     [self center];
     return self;
@@ -122,7 +128,7 @@ struct EmpirePartnerRow {
 }
 - (void)updateActionState {
     const BOOL has=_table.selectedRow>=0&&size_t(_table.selectedRow)<_rows.size();
-    for(NSButton* button in @[_requestTrade,_sendGift,_demandGoods,_alliance,_military])button.enabled=has;
+    for(NSButton* button in @[_requestTrade,_sendGift,_demandGoods,_alliance,_military,_payHomage,_menagerie])button.enabled=has;
 }
 - (unsigned)selectedPartner {
     const NSInteger row=_table.selectedRow;
@@ -135,5 +141,7 @@ struct EmpirePartnerRow {
 - (void)demandGoods:(id)sender {(void)sender;if([self hasSelection]&&self.onDemandGoods)self.onDemandGoods([self selectedPartner]);}
 - (void)alliance:(id)sender {(void)sender;if([self hasSelection]&&self.onAlliance)self.onAlliance([self selectedPartner]);}
 - (void)military:(id)sender {(void)sender;if([self hasSelection]&&self.onMilitary)self.onMilitary([self selectedPartner]);}
+- (void)payHomage:(id)sender {(void)sender;if([self hasSelection]&&self.onPayHomage)self.onPayHomage([self selectedPartner]);}
+- (void)menagerie:(id)sender {(void)sender;if([self hasSelection]&&self.onMenagerie)self.onMenagerie([self selectedPartner]);}
 - (void)showCentered {[self center];[self makeKeyAndOrderFront:nil];}
 @end

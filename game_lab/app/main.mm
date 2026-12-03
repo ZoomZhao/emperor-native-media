@@ -52,6 +52,7 @@
 #include <ctime>
 #include <chrono>
 #include <vector>
+#include <set>
 #include <string>
 #include <memory>
 
@@ -234,6 +235,25 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     for(const auto& item:cityConstructionItems)if(item.type==tool.selectedItem.tag)return &item;
     return nullptr;
 }
+// Tools whose footprint is a single cell. A drag across the map can place or
+// clear every cell it crosses, matching the original build-mode painting.
+// Wall/ditch/dry-field ids are listed now so they become draggable as soon as
+// their placement handlers exist; the current catalog only exposes the tools
+// whose engines are already wired.
+static bool cityConstructionSupportsDrag(NSInteger type) {
+    switch(type){
+    case 22:  // road
+    case 23:  // clear / demolish
+    case 115: // garden
+    case 129: // city wall
+    case 231: // residential wall
+    case 202: // irrigation ditch
+    case 194: case 195: case 196: case 197: case 198: case 199: // crop fields
+    case 26: case 27: case 28: // hemp / rice / mulberry
+        return true;
+    default: return false;
+    }
+}
 
 @interface OriginalCityMapView : NSImageView {
     game_lab::OriginalMapCamera _overlayCamera;
@@ -245,11 +265,14 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     NSInteger _overlayMode;
     NSPoint _panPoint;
     BOOL _pressed,_rightPressed,_panning,_didPan,_rightMoved;
+    BOOL _suppressClick;
     NSTrackingArea* _tracking;
 }
 @property(nonatomic,readonly) NSPoint clickedPoint;
 @property(nonatomic) SEL inspectionAction;
 @property(nonatomic,copy) BOOL (^leftDragPanTest)(void);
+@property(nonatomic,copy) BOOL (^onLeftDrag)(NSPoint);
+@property(nonatomic,copy) void (^onLeftDragEnd)(void);
 @property(nonatomic,copy) void (^onPan)(double,double);
 @property(nonatomic,copy) void (^onPanKey)(double,double);
 @property(nonatomic,copy) void (^onZoom)(double,double,double);
@@ -380,24 +403,34 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     [self.window makeFirstResponder:self];
     const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
     _clickedPoint=p;
+    _suppressClick=NO;
     const BOOL pan=(event.modifierFlags&NSEventModifierFlagOption)||(_leftDragPanTest&&_leftDragPanTest());
     if(pan&&NSPointInRect(p,self.bounds)){_panning=YES;_panPoint=p;_didPan=NO;_pressed=NO;return;}
     _pressed=NSPointInRect(p,self.bounds);_panning=NO;
 }
 - (void)mouseDragged:(NSEvent*)event {
-    if(!_panning)return;
     const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
-    const double dx=p.x-_panPoint.x,dy=p.y-_panPoint.y;
-    if(dx||dy){_didPan=YES;if(_onPan)_onPan(dx,dy);}
-    _panPoint=p;
+    if(_panning){
+        const double dx=p.x-_panPoint.x,dy=p.y-_panPoint.y;
+        if(dx||dy){_didPan=YES;if(_onPan)_onPan(dx,dy);}
+        _panPoint=p;
+        return;
+    }
+    if(_pressed&&_onLeftDrag){
+        // A build tool consumes the drag; the click action must not repeat the
+        // final cell when the button is released.
+        if(_onLeftDrag(p))_suppressClick=YES;
+    }
 }
 - (void)mouseUp:(NSEvent*)event {
     const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
     _clickedPoint=p;
     if(_panning){_panning=NO;(void)_didPan;return;}
+    const BOOL suppress=_suppressClick;_suppressClick=NO;
+    if(_onLeftDragEnd)_onLeftDragEnd();
     BOOL inside=_pressed && NSPointInRect(p,self.bounds);
     _pressed=NO;
-    if(inside)[self sendAction:self.action to:self.target];
+    if(inside&&!suppress)[self sendAction:self.action to:self.target];
 }
 - (void)rightMouseDown:(NSEvent*)event {
     [self.window makeFirstResponder:self];
@@ -708,6 +741,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     NSTextField* _cityHUDPopulation;
     NSTextField* _cityHUDDate;
     NSTextField* _cityHUDSpeed;
+    NSTextField* _cityHoverLabel;
     NSSegmentedControl* _citySpeedControl;
     NSButton* _cityTaxesButton;
     NSButton* _cityTradeButton;
@@ -716,6 +750,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     NSButton* _cityAdvisorsButton;
     NSButton* _cityEmpireButton;
     NSButton* _cityMusicButton;
+    NSButton* _citySaveButton;
+    NSButton* _cityLoadButton;
     NSPopUpButton* _cityOverlayPicker;
     OriginalAdvisorsPanel* _cityAdvisorsPanel;
     OriginalEmpirePanel* _cityEmpirePanel;
@@ -740,6 +776,9 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     BOOL _citySpeedAnchorValid;
     uint64_t _citySpeedAnchorReal,_citySpeedAnchorVirtual,_citySpeedVirtualLast;
     std::optional<std::pair<uint32_t,uint32_t>> _cityHoverTile;
+    std::optional<std::pair<uint32_t,uint32_t>> _cityDragLastTile;
+    std::set<std::pair<uint32_t,uint32_t>> _cityDragVisited;
+    BOOL _cityDragActive;
     game_lab::ResourceRoot _resourceRoot;
     uint32_t _cityPlaybackCrtSeed;
     game_lab::AppCitySessionState _citySession;
@@ -876,6 +915,11 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 - (void)zoomCityCameraBy:(int)steps anchorX:(double)x anchorY:(double)y;
 - (void)refreshCityCameraFromFields;
 - (void)onCityMapHover:(NSPoint)point;
+- (BOOL)onCityMapDrag:(NSPoint)point;
+- (void)onCityMapDragEnd;
+- (std::optional<std::pair<uint32_t,uint32_t>>)cityTileForViewPoint:(NSPoint)point;
+- (void)updateCityHoverLabel;
+- (NSInteger)cityConstructionCostForType:(NSInteger)type;
 - (void)onCityMapRightClick;
 - (void)onCityZoomIn:(id)sender;
 - (void)onCityZoomOut:(id)sender;
@@ -2351,11 +2395,27 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     mapView.onZoom=^(double steps,double x,double y){[weakSelf zoomCityCameraBy:int(steps) anchorX:x anchorY:y];};
     mapView.onZoomKey=^(int steps){[weakSelf zoomCityCameraBy:steps anchorX:-1 anchorY:-1];};
     mapView.onHover=^(NSPoint point){[weakSelf onCityMapHover:point];};
+    mapView.onLeftDrag=^BOOL(NSPoint point){EmperorAppDelegate* owner=weakSelf;return owner&&[owner onCityMapDrag:point];};
+    mapView.onLeftDragEnd=^{EmperorAppDelegate* owner=weakSelf;if(owner)[owner onCityMapDragEnd];};
     mapView.onRightClick=^{[weakSelf onCityMapRightClick];};
     mapView.onSpace=^{[weakSelf toggleCityPlayback];};
     mapView.onRotate=^{[weakSelf rotateCityConstruction];};
     mapView.onCancel=^{[weakSelf cancelCityConstruction];};
     [_originalMapView addSubview:_originalMapImage];
+
+    // Floating tile readout: coordinates plus the selected tool and its cost.
+    _cityHoverLabel=[NSTextField labelWithString:@""];
+    _cityHoverLabel.frame=NSMakeRect(margin+12,contentTop-30,520,24);
+    _cityHoverLabel.autoresizingMask=NSViewMinYMargin;
+    _cityHoverLabel.font=[NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];
+    _cityHoverLabel.textColor=[NSColor colorWithCalibratedRed:.96 green:.91 blue:.72 alpha:1];
+    _cityHoverLabel.wantsLayer=YES;
+    _cityHoverLabel.layer.backgroundColor=[NSColor colorWithCalibratedRed:.10 green:.075 blue:.04 alpha:.72].CGColor;
+    _cityHoverLabel.layer.cornerRadius=4;
+    _cityHoverLabel.maximumNumberOfLines=1;
+    _cityHoverLabel.hidden=YES;
+    _cityHoverLabel.accessibilityIdentifier=@"original-city-hover";
+    [_originalMapView addSubview:_cityHoverLabel];
 
     // Top HUD: treasury, population, date, transport and quick actions.
     _cityHudView=[[NSView alloc] initWithFrame:NSMakeRect(margin,height-hudHeight-4,width-2*margin,hudHeight)];
@@ -2427,15 +2487,21 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _cityAdvisorsButton=[NSButton buttonWithTitle:@"大臣 / Advisors" target:self action:@selector(onCityAdvisors:)];
     _cityEmpireButton=[NSButton buttonWithTitle:@"帝国地图 / Empire" target:self action:@selector(onCityEmpire:)];
     _cityMusicButton=[NSButton buttonWithTitle:@"音乐 ♫" target:self action:@selector(onCityMusic:)];
+    _citySaveButton=[NSButton buttonWithTitle:@"存档 (Save)" target:self action:@selector(onWorldSave:)];
+    _cityLoadButton=[NSButton buttonWithTitle:@"读档 (Load)" target:self action:@selector(onWorldOpen:)];
     _cityAdvisorsButton.frame=NSMakeRect(12,row3,130,26);
     _cityEmpireButton.frame=NSMakeRect(150,row3,140,26);
     _cityMusicButton.frame=NSMakeRect(298,row3,90,26);
-    for(NSButton* b in @[_cityAdvisorsButton,_cityEmpireButton,_cityMusicButton]){
+    _citySaveButton.frame=NSMakeRect(606,row3,92,26);
+    _cityLoadButton.frame=NSMakeRect(706,row3,92,26);
+    for(NSButton* b in @[_cityAdvisorsButton,_cityEmpireButton,_cityMusicButton,_citySaveButton,_cityLoadButton]){
         b.autoresizingMask=NSViewMinYMargin;b.bezelStyle=NSBezelStyleRounded;[_cityHudView addSubview:b];
     }
     _cityAdvisorsButton.accessibilityIdentifier=@"original-city-advisors";
     _cityEmpireButton.accessibilityIdentifier=@"original-city-empire";
     _cityMusicButton.accessibilityIdentifier=@"original-city-music";
+    _citySaveButton.accessibilityIdentifier=@"original-city-save";
+    _cityLoadButton.accessibilityIdentifier=@"original-city-load";
     _cityOverlayPicker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(398,row3-1,200,28) pullsDown:NO];
     [_cityOverlayPicker addItemsWithTitles:@[@"正常视图",@"水源",@"火灾风险",@"坍塌风险",@"环境美观",@"治安",@"健康",@"宗教",@"娱乐"]];
     _cityOverlayPicker.accessibilityIdentifier=@"original-city-overlay";
@@ -2860,7 +2926,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     [_cityNoticesPanel orderOut:nil];
     _cityNoticesText.string=@"";_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
     [_cityConstructionTool selectItemAtIndex:0];if(_cityPalette)_cityPalette.activeType=0;
-    _cityHoverTile.reset();if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearHoverTile];
+    _cityHoverTile.reset();if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];
     _cityOverlayColors.clear();_cityOverlaySide=0;
     if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearOverlay];
     _cityImageCamera.reset();
@@ -3311,19 +3377,92 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     if(tool.selectedItem.tag==0){
         _cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];
     }
+    [self updateCityHoverLabel];
     [self updateCityPlaybackStatusText];
 }
-- (std::optional<std::pair<uint32_t,uint32_t>>)cityTileForClick:(OriginalCityMapView*)view {
+- (std::optional<std::pair<uint32_t,uint32_t>>)cityTileForViewPoint:(NSPoint)point {
     if(!_cityImageCamera)return std::nullopt;
     const auto& camera=*_cityImageCamera;
     const NSRect bounds=_originalMapImage.bounds;
     if(!camera.width||!camera.height||NSIsEmptyRect(bounds))return std::nullopt;
     const CGFloat scale=std::min(NSWidth(bounds)/camera.width,NSHeight(bounds)/camera.height);
-    const NSPoint point=view.clickedPoint;
     const double x=camera.width/2.0+(point.x-NSMidX(bounds))/scale;
     const double dy=(point.y-NSMidY(bounds))/scale;
     const double y=camera.height/2.0+(_originalMapImage.isFlipped?dy:-dy);
     return game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,x,y);
+}
+- (std::optional<std::pair<uint32_t,uint32_t>>)cityTileForClick:(OriginalCityMapView*)view {
+    return [self cityTileForViewPoint:view.clickedPoint];
+}
+- (NSInteger)cityConstructionCostForType:(NSInteger)type {
+    if(type==23)return -1;
+    const auto* city=(_cityPlayback&&_originalMapSurface)?_originalMapSurface->cityPlaybackState():nullptr;
+    if(!city||!city->buildingContext||!city->buildingContext->buildingModels)return -1;
+    const auto model=city->buildingContext->buildingModels->find(uint16_t(type));
+    return model==city->buildingContext->buildingModels->end()?-1:NSInteger(model->second[0]);
+}
+- (void)updateCityHoverLabel {
+    if(!_cityHoverLabel)return;
+    if(!_cityHoverTile){_cityHoverLabel.hidden=YES;return;}
+    const auto* item=selectedConstruction(_cityConstructionTool);
+    NSString* tool=item?[NSString stringWithUTF8String:item->name]:@"查看";
+    const NSInteger cost=item?[self cityConstructionCostForType:item->type]:-1;
+    NSString* costText=item&&item->clearing?@"拆除":cost>=0?[NSString stringWithFormat:@"费用 %ld",(long)cost]:@"费用 —";
+    _cityHoverLabel.stringValue=[NSString stringWithFormat:@"%@ · 格 (%u, %u) · %@",
+        tool,_cityHoverTile->first,_cityHoverTile->second,costText];
+    _cityHoverLabel.hidden=NO;
+}
+- (BOOL)dragPlaceConstruction:(const CityConstructionItem*)item x:(uint32_t)x y:(uint32_t)y {
+    const auto tile=std::make_pair(x,y);
+    if(!_cityDragVisited.insert(tile).second)return NO;
+    const std::string where="("+std::to_string(x)+", "+std::to_string(y)+")";
+    const bool placed=item->clearing?_cityPlayback->clearTrees(uint16_t(x),uint16_t(y)):
+        item->place?((*_cityPlayback).*(item->place))(uint16_t(x),uint16_t(y)):false;
+    if(!placed){
+        _cityPlaybackMessage=item->clearing?"无法清除 "+where+" 的树木。":"无法在 "+where+" 建造"+item->name+"。";
+        return NO;
+    }
+    if(_media)[self playSFX:item->clearing?@"collapse.wav":@"place_building.wav"];
+    _cityPlaybackMessage=item->clearing?"已清除 "+where+"。":std::string(item->name)+"已建在 "+where+"。";
+    return YES;
+}
+- (BOOL)onCityMapDrag:(NSPoint)point {
+    if(!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return NO;
+    [self onCityMapHover:point];
+    const auto* item=selectedConstruction(_cityConstructionTool);
+    if(!item||!cityConstructionSupportsDrag(item->type))return NO;
+    auto* view=(OriginalCityMapView*)_originalMapImage;
+    const auto target=[self cityTileForViewPoint:point];
+    if(!target)return YES;
+    if(!_cityDragActive){
+        _cityDragActive=YES;_cityDragLastTile.reset();_cityDragVisited.clear();
+        // The press point starts the stroke even when the first drag event has
+        // already moved to a neighbouring cell.
+        if(const auto begin=[self cityTileForViewPoint:view.clickedPoint])
+            [self dragPlaceConstruction:item x:begin->first y:begin->second];
+    }
+    BOOL anyPlaced=NO;
+    int x0=_cityDragLastTile?int(_cityDragLastTile->first):int(target->first);
+    int y0=_cityDragLastTile?int(_cityDragLastTile->second):int(target->second);
+    const int x1=int(target->first),y1=int(target->second);
+    const int dx=std::abs(x1-x0),sx=x0<x1?1:-1;
+    const int dy=-std::abs(y1-y0),sy=y0<y1?1:-1;
+    int error=dx+dy;
+    for(;;){
+        if([self dragPlaceConstruction:item x:uint32_t(x0) y:uint32_t(y0)])anyPlaced=YES;
+        if(x0==x1&&y0==y1)break;
+        const int twice=2*error;
+        if(twice>=dy){error+=dy;x0+=sx;}
+        if(twice<=dx){error+=dx;y0+=sy;}
+    }
+    _cityDragLastTile=target;
+    [self updateCityHoverLabel];
+    if(anyPlaced)[self renderCityPlaybackFrame];
+    else [self updateCityPlaybackStatusText];
+    return YES;
+}
+- (void)onCityMapDragEnd {
+    _cityDragActive=NO;_cityDragLastTile.reset();_cityDragVisited.clear();
 }
 - (void)onCityMapInspection:(OriginalCityMapView*)view {
     if(!_cityPlayback || [self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
@@ -3453,7 +3592,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const std::string where="("+std::to_string(tx)+", "+std::to_string(ty)+")";
     if(item->clearing){
         _cityPlaybackMessage=placed?"已清除 "+where+" 的树木。":"无法清除 "+where+" 的树木。";
-        if(placed)[self renderCityPlaybackFrame];else [self updateCityPlaybackStatusText];
+        if(placed){if(_media)[self playSFX:@"collapse.wav"];[self renderCityPlaybackFrame];}
+        else [self updateCityPlaybackStatusText];
         return;
     }
     if(!placed){
@@ -3463,7 +3603,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     }
     [_cityConstructionTool selectItemAtIndex:0];
     if(_cityPalette)_cityPalette.activeType=0;
-    _cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];
+    _cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];
+    if(_media&&!warehousePolicy&&!stationPolicy)[self playSFX:@"place_building.wav"];
     _cityPlaybackMessage=warehousePolicy?"已设置仓库商品，上限 "+std::to_string(tradeLimit)+"。":stationPolicy?(tradeEnabled?"已启用交易，上限 ":"已暂停交易，上限 ")+std::to_string(tradeLimit)+"。":buildingName+"已建在 "+where+"。";
     [self renderCityPlaybackFrame];
 }
@@ -3658,6 +3799,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _cityPalette.activeType=0;
     _cityHoverTile.reset();
     [((OriginalCityMapView*)_originalMapImage) clearHoverTile];
+    [self updateCityHoverLabel];
     _cityPlaybackMessage="已取消建造工具。";
     [self updateCityPlaybackStatusText];
 }
@@ -3695,10 +3837,10 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
 }
 - (void)onCityMapHover:(NSPoint)point {
     auto* view=(OriginalCityMapView*)_originalMapImage;
-    if(!_cityImageCamera){[view clearHoverTile];return;}
+    if(!_cityImageCamera){[view clearHoverTile];_cityHoverTile.reset();[self updateCityHoverLabel];return;}
     const auto& camera=*_cityImageCamera;
     const NSRect bounds=view.bounds;
-    if(camera.width<1||camera.height<1||NSIsEmptyRect(bounds)){[view clearHoverTile];return;}
+    if(camera.width<1||camera.height<1||NSIsEmptyRect(bounds)){[view clearHoverTile];_cityHoverTile.reset();[self updateCityHoverLabel];return;}
     const CGFloat scale=std::min(NSWidth(bounds)/camera.width,NSHeight(bounds)/camera.height);
     if(!(scale>0))return;
     const double direction=view.isFlipped?1.0:-1.0;
@@ -3706,11 +3848,13 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const double imageY=double(camera.height)/2.0+direction*(point.y-NSMidY(bounds))/scale;
     const auto tile=game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,imageX,imageY);
     const auto* item=selectedConstruction(_cityConstructionTool);
-    if(!tile||!item){_cityHoverTile.reset();[view clearHoverTile];return;}
+    if(!tile){_cityHoverTile.reset();[view clearHoverTile];[self updateCityHoverLabel];return;}
     _cityHoverTile=tile;
+    if(!item){[view clearHoverTile];[self updateCityHoverLabel];return;}
     NSInteger w=item->side,h=item->side;
     if(_cityConstructionRotation&1)std::swap(w,h);
     [view setHoverTileX:tile->first y:tile->second width:w height:h];
+    [self updateCityHoverLabel];
 }
 - (void)onCityMapRightClick {
     if(_cityConstructionTool.selectedItem.tag!=0){[self cancelCityConstruction];return;}
@@ -3876,6 +4020,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         goals+=" · 原版记录 "+std::to_string(city->buildingContext->monumentRegistry->size())+" 条";
     if(city&&city->goalCompletionObserved)goals+=" · 胜利目标已达成";
     snapshot.goalsSummary=goals;
+    if(_originalMapSurface)snapshot.militaryStrength=_originalMapSurface->cityMilitaryStrength();
     return snapshot;
 }
 - (void)refreshCityAdvisors {
@@ -3930,6 +4075,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
         _cityEmpirePanel.onDemandGoods=^(unsigned partner){[weakSelf onEmpireDiplomaticAction:partner action:1];};
         _cityEmpirePanel.onAlliance=^(unsigned partner){[weakSelf onEmpireDiplomaticAction:partner action:2];};
         _cityEmpirePanel.onMilitary=^(unsigned partner){[weakSelf onEmpireDiplomaticAction:partner action:3];};
+        _cityEmpirePanel.onPayHomage=^(unsigned partner){[weakSelf onEmpireDiplomaticAction:partner action:4];};
+        _cityEmpirePanel.onMenagerie=^(unsigned partner){[weakSelf onEmpireDiplomaticAction:partner action:5];};
     }
     [self refreshCityEmpire];
     [_cityEmpirePanel showCentered];
@@ -4131,6 +4278,8 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     _cityGoalsButton.enabled=source;_cityNoticesButton.enabled=source&&!waiting;
     _cityTaxesButton.enabled=source&&!waiting;_cityTradeButton.enabled=source&&!waiting;_cityLaborButton.enabled=source&&!waiting;
     _cityAdvisorsButton.enabled=source;_cityEmpireButton.enabled=source&&!waiting;
+    _citySaveButton.enabled=source&&_originalMapSurface&&_originalMapSurface->canSaveAppWorld();
+    _cityLoadButton.enabled=_originalMapSurface!=nullptr;
     _cityOverlayPicker.enabled=_originalMapResult.terrain.valid();
     _cityMusicButton.title=(_media&&_media->musicPlaying())?@"音乐 ⏸":@"音乐 ♫";
     _citySpeedControl.enabled=source;_cityZoomInButton.enabled=_originalMapResult.terrain.valid();
@@ -4170,7 +4319,7 @@ static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     const bool waiting=choice!=game_lab::AppCampaignChoice::None;
     _cityConstructionTool.hidden=waiting;
     _cityConstructionTool.enabled=!waiting&&[self cityPlaybackSourceSelected];
-    if(!_cityConstructionTool.enabled){[_cityConstructionTool selectItemAtIndex:0];_cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];}
+    if(!_cityConstructionTool.enabled){[_cityConstructionTool selectItemAtIndex:0];_cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];}
     if(_cityPalette)_cityPalette.activeType=_cityConstructionTool.enabled?_cityConstructionTool.selectedItem.tag:0;
     _cityPlayButton.hidden=waiting;_cityPauseButton.hidden=waiting;_cityStepButton.hidden=waiting;
     _cityProceedButton.hidden=choice!=game_lab::AppCampaignChoice::Proceed;

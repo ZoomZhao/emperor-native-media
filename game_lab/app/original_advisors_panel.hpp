@@ -27,6 +27,7 @@ struct AdvisorsSnapshot {
     std::string safetySummary;
     std::string religionSummary;
     std::string militarySummary;
+    int32_t militaryStrength=0;
     std::string goalsSummary;
 };
 
@@ -200,7 +201,10 @@ inline const char* originalAdvisorResourceName(unsigned resource){
     _agricultureText.string=[NSString stringWithUTF8String:snapshot.agricultureSummary.c_str()];
     _safetyText.string=[NSString stringWithUTF8String:snapshot.safetySummary.c_str()];
     _religionText.string=[NSString stringWithUTF8String:snapshot.religionSummary.c_str()];
-    _militaryText.string=[NSString stringWithUTF8String:snapshot.militarySummary.c_str()];
+    _militaryText.string=snapshot.hasCity
+        ?[NSString stringWithFormat:@"城市军事力量 %d\n\n%@",snapshot.militaryStrength,
+            [NSString stringWithUTF8String:snapshot.militarySummary.c_str()]]
+        :[NSString stringWithUTF8String:snapshot.militarySummary.c_str()];
     _goalsText.string=[NSString stringWithUTF8String:snapshot.goalsSummary.c_str()];
 }
 - (void)showCentered {
