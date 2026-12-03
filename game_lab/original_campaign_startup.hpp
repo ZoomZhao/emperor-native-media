@@ -9,45 +9,58 @@ struct OriginalCampaignStartupEffects {
     std::map<size_t,OriginalBuildingFormation> animalFormations;
     OriginalBuildingScenarioMessages preliminaryEvents,events;
 };
-// 53D1DF -> 4EB010, second spawn table (4EB224). The Qin first city has
-// an empty fish pool and the temperate region's seven pheasants per flock.
-inline bool originalCampaignInitializePheasants(const std::vector<uint8_t>& map,
-    OriginalCampaignStartupEffects& result,OriginalFigureSavedServices& services){
+// 53D1DF -> 4EB010 creates the eight regional groups before the four bird
+// groups. The former use offset set 14 (all zero), the latter set 9.
+inline bool originalCampaignInitializeWildlife(const std::vector<uint8_t>& map,
+    OriginalCampaignStartupEffects& result,OriginalFigureSavedServices& services,bool flocks){
     const auto spawn=originalFigureSpawnServices(map,56+28);
-    if(!spawn||detail::i16(map.data()+56+632)!=1||!result.pool.figures.empty())return false;
+    const unsigned region=detail::u16(map.data()+56+632);
+    if(!spawn||region>2)return false;
     auto city=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);
     city->figures.emplace(2000);city->figureServices=services;city->cropBase=spawn->cropBase;
     city->figureCellHeads=result.pool.cellHeads;city->figureStationary.emplace();
     city->freshFigureHeapZero=true;city->scenarioFigurePlacementCheck=false;
-    for(size_t slot=1;slot<=28;++slot)city->freeFigureSlots.push_back(slot);
-    for(const auto& center:spawn->spawns){
-        if(center.first<=0||center.second<=0)continue;
+    for(const auto& f:result.pool.figures)city->figures->at(f.slot)=f;
+    for(size_t slot=result.pool.figures.size()+1;slot<=result.pool.figures.size()+60;++slot)city->freeFigureSlots.push_back(slot);
+    const auto addGroup=[&](int centerX,int centerY,unsigned type,unsigned category){
+        if(centerX<=0||centerY<=0)return true;
         const size_t formation=35+result.animalFormations.size();
         auto& group=result.animalFormations[formation];
-        group.alive=1;group.kind=76;group.limit=7;group.skipLifecycle=3;
-        group.animalCenter=std::array<int16_t,2>{int16_t(center.first),int16_t(center.second)};
-        for(unsigned bird=0;bird<group.limit;++bird){
+        group.alive=1;group.kind=int16_t(type);group.limit=uint8_t(originalFigureWildlifeGroupLimit(type));
+        group.skipLifecycle=uint8_t(category);
+        group.animalCenter=std::array<int16_t,2>{int16_t(centerX),int16_t(centerY)};
+        for(unsigned member=0;member<group.limit;++member){
             originalFigureRandomNext(*city->figureServices);
-            int x=0,y=0;
-            for(unsigned attempt=0;attempt<=16;++attempt){
-                // After 16 misses 4EB314 uses the wrapped starting offset.
-                const auto& offset=originalAnimalFormationOffsets[(bird+attempt)&15];
-                x=center.first+offset[0];y=center.second+offset[1];
-                if(x<0||y<0||unsigned(x)>=spawn->side||unsigned(y)>=spawn->side)return false;
-                const auto at=OriginalTerrainState::terrainOffset+4*(spawn->cropBase+x+228*y);
-                if(at+4>map.size())return false;
-                if(!(detail::u32(map.data()+at)&0x103ed02e))break;
+            int x=centerX,y=centerY;
+            if(category==3){
+                for(unsigned attempt=0;attempt<=16;++attempt){
+                    const auto& offset=originalAnimalFormationOffsets[(member+attempt)&15];
+                    x=centerX+offset[0];y=centerY+offset[1];
+                    if(x<0||y<0||unsigned(x)>=spawn->side||unsigned(y)>=spawn->side)continue;
+                    const auto cell=spawn->cropBase+x+228*y;
+                    if(!(detail::u32(map.data()+OriginalTerrainState::terrainOffset+4*cell)&0x103ed02e))break;
+                }
             }
+            if(x<0||y<0||unsigned(x)>=spawn->side||unsigned(y)>=spawn->side)return false;
             const unsigned direction=originalFigureRandomNext(*city->figureServices)&7;
-            const auto slot=originalBuildingAllocateService(*city,76,0,int16_t(x),int16_t(y),uint8_t(direction));
+            const auto slot=originalBuildingAllocateService(*city,uint8_t(type),0,int16_t(x),int16_t(y),uint8_t(direction));
             if(!slot||!*slot)return false;
             auto& f=city->figures->at(*slot);
             f.effectFrame=f.progress; // Figure7 exposes +41 in both views.
-            f.action=19;f.formation=int16_t(formation);f.formationOrdinal=uint8_t(bird);
-            f.counter=originalFigureRandomNext(*city->figureServices)%25;
+            f.action=19;f.formation=int16_t(formation);f.formationOrdinal=uint8_t(member);
+            f.counter=int16_t((category==3?1:4)*(originalFigureRandomNext(*city->figureServices)%25));
         }
+        return true;
+    };
+    for(unsigned n=0;n<8;++n){
+        const int x=detail::i16(map.data()+56+0x2a0+2*n),y=detail::i16(map.data()+56+0x2b0+2*n);
+        if(!addGroup(x,y,69+2*region+(n>=4),n>=4?2:1))return false;
     }
+    if(flocks)for(const auto& center:spawn->spawns)
+        if(!addGroup(center.first,center.second,77-region,3))return false;
     for(const auto slot:city->allocatedFigures)result.pool.figures.push_back(city->figures->at(slot));
+    // Fish and animals may share the draw chain; retain any changed fish links.
+    for(auto& f:result.pool.figures)f.next=city->figures->at(f.slot).next;
     result.pool.cellHeads=std::move(*city->figureCellHeads);services=std::move(*city->figureServices);
     return true;
 }
@@ -58,18 +71,8 @@ inline bool originalCampaignInitializePheasants(const std::vector<uint8_t>& map,
 inline std::optional<OriginalCampaignStartupEffects> originalCampaignStartupEffects(
     const OriginalCampaignMission& mission,unsigned side,uint32_t missionClock,OriginalFigureSavedServices& services,
     bool qinCanalEntry=false,std::string* error=nullptr){
-    constexpr size_t animalX=56+0x2a0,animalY=56+0x2b0;
     if(error)*error="campaign_startup_inputs";
-    if(mission.mapPayload.size()<animalY+16)return std::nullopt;
-    const auto region=detail::i16(mission.mapPayload.data()+56+632);
-    for(unsigned n=0;n<8;++n)if(detail::i16(mission.mapPayload.data()+animalX+2*n)>0&&
-        detail::i16(mission.mapPayload.data()+animalY+2*n)>0){
-        // 4EB04C/59CA80 select a regional formation by position in the
-        // eight-pair list. Report the missing constructor and update type.
-        const unsigned first=region==0?69:region==1?71:73;
-        if(error)*error="campaign_wildlife_figure_type_"+std::to_string(first+(n>=4));
-        return std::nullopt;
-    }
+    if(mission.mapPayload.size()<56+0x2c0)return std::nullopt;
     const auto empire=originalCampaignEmpireStartupData(mission.empirePayload);if(!empire)return std::nullopt;
     auto candidate=services;candidate.randomFirst=empire->seeds[0];candidate.randomSecond=empire->seeds[1];
     auto fish=originalCampaignFishFromMap(mission.mapPayload,side,candidate);if(!fish)return std::nullopt;
@@ -80,8 +83,12 @@ inline std::optional<OriginalCampaignStartupEffects> originalCampaignStartupEffe
     const auto spawn=originalFigureSpawnServices(mission.mapPayload,56+28);
     const bool flocks=qinCanalEntry||(result.pool.figures.empty()&&spawn&&detail::i16(mission.mapPayload.data()+56+632)==1&&
         std::any_of(spawn->spawns.begin(),spawn->spawns.end(),[](const auto& c){return c.first>0&&c.second>0;}));
-    if(flocks&&!originalCampaignInitializePheasants(mission.mapPayload,result,candidate)){
-        if(error)*error="campaign_pheasant_formation";return std::nullopt;
+    bool regional=false;
+    for(unsigned n=0;n<8;++n)
+        regional|=detail::i16(mission.mapPayload.data()+56+0x2a0+2*n)>0&&
+                  detail::i16(mission.mapPayload.data()+56+0x2b0+2*n)>0;
+    if((flocks||regional)&&!originalCampaignInitializeWildlife(mission.mapPayload,result,candidate,flocks)){
+        if(error)*error="campaign_wildlife_formation";return std::nullopt;
     }
     for(unsigned n=0;n<(missionClock&15);++n)originalFigureRandomNext(candidate);
     const auto entry=mission.mapPayload.size()>=56+798?

@@ -123,7 +123,7 @@ inline OriginalFigurePostLoadImages originalFigurePostLoadImages(size_t slot,con
         out.images=std::make_pair(uint32_t(word),0u);return out;
     }
     case 1:case 2:case 10:case 13:case 19:case 20:case 21:case 22:case 23:case 26:case 27:case 28:case 29:
-    case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 45:case 47:case 76:
+    case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 45:case 46:case 47:case 69:case 70:case 71:case 72:case 73:case 74:case 75:case 76:case 77:
         out.status=OriginalFigurePostLoadStatus::ImagesCleared;out.callbackVA=0x4d6cf0;
         out.images=std::make_pair(0u,0u);return out;
     default:return out;
@@ -131,6 +131,22 @@ inline OriginalFigurePostLoadImages originalFigurePostLoadImages(size_t slot,con
 }
 // Reconstruct the SELECTED saved phase, after the original updater's counter
 // changes. This does not execute the updater or infer elapsed ticks.
+// 59A480 selects a row via 59CB40; terrain substitution selects column 7.
+inline constexpr uint32_t originalWildlifeImageCode(unsigned type,unsigned action,uint32_t terrain){
+    constexpr uint16_t images[9][6]={
+        {0x4cba,0x4cbb,0x4cb9,0x4cb8,0x4cb8,0x4cb8},
+        {0x4ec4,0x4ec5,0x4ec7,0x4ec6,0x4ec6,0x4ec6},
+        {0x4c65,0x4c66,0x4c64,0x4c63,0x4c63,0x4c63},
+        {0x4e99,0x4e9c,0x4e9b,0x4e99,0x4ecc,0x4e99},
+        {0x4e06,0x4e08,0x4e07,0x4e05,0x4e05,0x4e05},
+        {0x4e01,0x4e04,0x4e03,0x4e01,0x4e0c,0x4e01},
+        {0x4e09,0x4e0b,0x4e0a,0x4e09,0x4e09,0x4e09},
+        {0x4c2c,0x4c2d,0x4c2c,0x4c2b,0x4c2b,0x4c2b},
+        {0x4cb4,0x4cb5,0x4cb4,0x4cb3,0x4cb3,0x4cb3}};
+    const unsigned column=action==4||action==10?1:action==5||action==33||action==34?0:
+        terrain&0x0c000100?4:action==31?2:action==32?3:5;
+    return images[type-69][column];
+}
 inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs& f,
     const std::map<uint32_t,const SG3Archive*>& archives,uint32_t terrainFlags=0,unsigned view=0,
     std::optional<uint16_t> ownerType=std::nullopt,const OriginalFigureImageState* state=nullptr){
@@ -272,6 +288,18 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
         if((word>>14)!=(group->first>>14)||(word&0x3fff)>=archives.at(14)->sprites.size())return refuse(OriginalFigureImageStatus::InvalidInput);
         out.code=code;out.base=group->first;out.frames=group->second->animationSpriteCount;out.directions=32;out.frame=frame;out.direction=unsigned(direction);
         out.image=uint32_t(word);out.status=OriginalFigureImageStatus::Selected;return out;}
+    case 46: // 4CF290 / 4CF301 / 4CF344, trading ship.
+        out.selectorVA=0x4cea70;code=f.action==4?0x4c9e:f.action==8?0x4c9f:0x4c9d;
+        if(direction>=8)direction=f.previousDirection;
+        if(f.action==4){frame=std::max(0,int(f.counter)/2);linear=true;direction=0;}
+        clamp=true;break;
+    case 69:case 70:case 71:case 72:case 73:case 74:case 75:case 77:{
+        out.selectorVA=f.type==70?0x59fc50:0x59f310;
+        if(direction>=8)direction=f.previousDirection;
+        code=originalWildlifeImageCode(f.type,f.action,terrainFlags);clamp=true;
+        if(f.action==4||f.action==10){frame=unsigned(std::clamp<int>(f.counter,0,7));linear=true;direction=0;}
+        break;
+    }
     case 76:{
         if(f.runtimeClass!=OriginalFigureClass::Pheasant)return refuse(OriginalFigureImageStatus::ExternalState);
         out.selectorVA=0x59f310;if(direction>=8)direction=f.previousDirection;

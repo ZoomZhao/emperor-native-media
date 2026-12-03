@@ -75,9 +75,16 @@ struct OriginalBuildingObjectSource {
     uint32_t gridIndex=0,parentSlot=0;std::optional<uint8_t> savedView;
 };
 enum class OriginalBuildingStatus {Complete,UnsupportedTail,MissingAnchor,AmbiguousAnchor,Malformed,BudgetExceeded};
+inline constexpr bool originalBuildingGreatWall(unsigned type){return type>=253&&type<=268;}
+inline constexpr bool originalBuildingTradingDepot(unsigned type){return type==56||type==58;}
+inline constexpr bool originalBuildingFort(unsigned type){return type==220||type==221||(type>=223&&type<=225);}
+inline constexpr bool originalBuildingWall(unsigned type){return (type>=89&&type<=91)||type==129||type==231||type==232;}
+inline constexpr bool originalBuildingDefenses(unsigned type){return originalBuildingWall(type)||type==130||type==131;}
+inline constexpr bool originalBuildingExtendedTemple(unsigned type){return type>=216&&type<=218;}
 struct OriginalBuildingProfile {
     OriginalBuildingStatus status=OriginalBuildingStatus::MissingAnchor;
     std::optional<uint32_t> savedView; //SAV19 read0x531419; scene supports view0.
+    bool campaignStarterArt=false;
     size_t tableEnd=0,declaredClasses=0; // Complete list end; archive class declarations.
     size_t parsedRecords=0,namedWellRecords=0,rejectedTerrainFootprints=0,namedInspectorRecords=0,namedWatchtowerRecords=0,liveSizedRecords=0,unsupportedFootprintRecords=0,clearedClassRecords=0,classReferencesVerified=0;
     std::vector<OriginalBuildingFootprint> footprints;
@@ -246,11 +253,17 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     // physical2331 (158x120, tile2) in the installed China_Guilds sheet.
     case 0xeb:out={0x4b2,0,2,"China_Guilds.bmp"};break;
     case 0xec:out={0x4b3,0,2,"China_Guilds.bmp"};break; // Ceramists’ Guild, row 823598+236*24.
-    case 0xe7:{
+    case 89:case 90:case 91:case 129:case 231:case 232:{
         if(!f.imageInputs||!f.imageInputs->wallMask||!f.imageInputs->savedView||*f.imageInputs->savedView!=0)return std::nullopt;
         const auto variant=originalResidentialWallVariant(*f.imageInputs->wallMask,*f.imageInputs->savedView,f.x,f.y);
         if(!variant)return std::nullopt;
-        out={0x4b5,*variant,1,"China_Aesthetic.bmp"};break;}
+        out={uint16_t(f.type==231||f.type==232?0x4b5:0x451),*variant,1,f.type==231||f.type==232?"China_Aesthetic.bmp":"China_Military.bmp"};break;}
+    case 131:out={0x44c,0,2,"China_Military.bmp"};break;
+    case 216:out={0x4b8,0,4,"China_Religion.bmp"};break;
+    case 217:out={0x49c,0,2,"China_Religion.bmp"};break;
+    case 218:out={0x49e,0,4,"China_Religion.bmp"};break;
+    case 220:case 221:case 223:case 224:case 225:out={0x4bd,0,2,"China_Military.bmp"};break;
+    case 226:out={0x44d,0,2,"China_Military.bmp"};break;
     default:return std::nullopt; // Multipart types use the component binder below.
     }
     if(f.size!=out.side||originalFootprintWidth(f)!=out.side||originalFootprintHeight(f)!=out.side)return std::nullopt;
@@ -364,7 +377,7 @@ inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildin
         }
         return out;
     }
-    if(f.type!=0x36&&f.type!=0x3a){
+    if(f.type!=0x36&&!originalBuildingTradingDepot(f.type)){
         const auto binding=bindOriginalBuildingBaseImage(f,archivePath,archive);if(!binding)return std::nullopt;
         return std::vector<OriginalBuildingComponent>{{*binding,0,0,f.size}};
     }
@@ -374,7 +387,7 @@ inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildin
         archivePath!="DATA/China_General.sg3"||(archive.version!=213&&archive.version!=214)||archive.numImages!=archive.sprites.size())return std::nullopt;
     std::vector<OriginalBuildingComponent> out;
     for(unsigned cell=0;cell<unsigned(side)*side;++cell){
-        uint16_t code=f.type==0x36?0x424:0x425,variant=0;const char* bitmap="China_StorNDist.bmp";
+        uint16_t code=f.type==0x36?0x424:f.type==56?0x42b:0x425,variant=0;const char* bitmap="China_StorNDist.bmp";
         if(cell){const auto& c=f.imageInputs->compartments->at(cell-1);bitmap="China_Stor-bays.bmp";
             if(c.capacity!=400||c.amount>400||c.resource>28||(!c.resource&&c.amount))return std::nullopt;
             if(!c.resource&&!c.amount)code=0x456;
@@ -392,9 +405,11 @@ inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildin
 }
 inline bool validOriginalBuildingFootprint(const OriginalMapTerrain& terrain,const OriginalBuildingFootprint& f){
     const auto w=originalFootprintWidth(f),h=originalFootprintHeight(f);const bool market=f.type==0x3b||f.type==0x3c;const bool admin=f.type==0xd1;
-    if(!terrain.valid()||(!originalBuildingSquareType(f.type)&&!market&&!admin)||!f.size||f.size>8||!w||!h||w>8||h>8||uint32_t(f.x)+w>terrain.activeSide||uint32_t(f.y)+h>terrain.activeSide)return false;
+    const bool gate=f.type==130,fort=originalBuildingFort(f.type);
+    if(!terrain.valid()||(!originalBuildingSquareType(f.type)&&!market&&!admin&&!gate&&!fort)||!f.size||f.size>8||!w||!h||w>8||h>8||uint32_t(f.x)+w>terrain.activeSide||uint32_t(f.y)+h>terrain.activeSide)return false;
     if(market){const uint8_t side=f.type==0x3b?4:6;if(!((w==7&&h==side)||(w==side&&h==7)))return false;}
     else if(admin){if(!((w==4&&h==8)||(w==8&&h==4)))return false;}
+    else if(gate){if(!((w==3&&h==5)||(w==5&&h==3)))return false;}
     else if(w!=f.size||h!=f.size)return false;
     const size_t origin=(228-terrain.activeSide)/2;
     for(size_t y=0;y<h;++y)for(size_t x=0;x<w;++x){const auto v=terrain.flags[(origin+f.y+y)*228+origin+f.x+x];if((v&0x80000u)||!(v&8u))return false;}
@@ -444,7 +459,7 @@ inline bool originalBuildingSquareType(uint16_t type){
     // 2x2 square for the port's own placement and checkpoint round-trip.
     // 0x5F3D40 offsets that square by an orientation anchor in the original;
     // the corpus has no saved quay, so that record layout stays unverified.
-    switch(type){case 0x38:case 0xd2: // docks
+    switch(type){case 0xd2: // ferry dock
     case 0x6e:case 0xd1:case 0x82:case 0x3b:case 0x3c: // explicit nonsquare layouts
     case 0xdc:case 0xdd:case 0xdf:case 0xe0:case 0xe1: // multipart forts
     case 0x47:case 0x6f:case 0x71: // no published ordinary footprint placement
@@ -512,7 +527,7 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
             if(namedOriginalBuilding(type,name)){if(type==0x48)++result.namedWellRecords;else if(type==0x7c)++result.namedInspectorRecords;else ++result.namedWatchtowerRecords;}
             if(type&&data[at+2]&&data[at+5]){
                 ++result.liveSizedRecords;++result.liveTypeCounts[type];
-                if(!originalBuildingSquareType(type)&&type!=0x3b&&type!=0x3c&&!(type==0xd1&&version==5)){
+                if(!originalBuildingSquareType(type)&&type!=130&&!originalBuildingFort(type)&&type!=0x3b&&type!=0x3c&&!(type==0xd1&&version==5)){
                     ++result.unsupportedFootprintRecords;
                     result.unplacedMarkers.push_back({type,detail::u16(data.data()+at+8),detail::u16(data.data()+at+10),slot});
                     if(originalBuildingMonument(type)){
@@ -535,6 +550,17 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
                 OriginalBuildingFootprint f;f.type=type;f.x=detail::u16(data.data()+at+8);f.y=detail::u16(data.data()+at+10);f.size=data[at+5];f.slot=slot;f.recordOffset=begin;
                 f.animationInputs=OriginalBuildingAnimationInputs{detail::i16(data.data()+at+62),detail::i16(data.data()+at+72),data[at+(version==5?98:97)],std::nullopt,std::nullopt,std::nullopt};
                 if(type==125&&version==5)f.animationInputs->stock=detail::i16(data.data()+at+58);
+                if(type==130){
+                    // Gates are 5x3 or 3x5. The center road crosses their
+                    // full span along the shorter axis in both orientations.
+                    const size_t origin=(228-terrain.activeSide)/2;
+                    if(f.x+2>=terrain.activeSide||f.y+2>=terrain.activeSide){
+                        ++result.rejectedTerrainFootprints;at+=common+*tail;++result.parsedRecords;continue;
+                    }
+                    const size_t cell=(origin+f.y)*228+origin+f.x;
+                    const bool rotated=(terrain.flags[cell]&0x40)==0&&(terrain.flags[cell+2*228]&0x40)!=0;
+                    f.width=rotated?3:5;f.height=rotated?5:3;
+                }
                 if(type==0xd1){ // 427FF3..428025 serializes runtime+80 at Common5+113.
                     const auto rotation=detail::u32(data.data()+at+113);
                     if(rotation>1){++result.unsupportedFootprintRecords;at+=common+*tail;++result.parsedRecords;continue;}
@@ -561,7 +587,7 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
                     imageLayout=detail::u16(data.data()+at+common)==1&&detail::u16(data.data()+at+common+2)==1&&detail::u16(data.data()+at+common+130)==1&&detail::u16(data.data()+at+common+132)==1&&detail::u16(data.data()+at+common+134)==1;
                     inputs.religiousCode=detail::u32(data.data()+at+common+156);
                 }
-                if(type==0x36||type==0x3a){
+                if(type==0x36||originalBuildingTradingDepot(type)){
                     // 0x5D62D0/0x5E1510 -> 0x5D4890 ->0x51CE00:
                     // industrial tail130, storage version2, then N component
                     // version1 headers and 3 u32s via0x5D26C0 (14 bytes each).
@@ -643,7 +669,7 @@ inline OriginalBuildingProfile parseOriginalSavedBuildings(const std::vector<uin
                 }
                 if(valid){f.imageInputs->marketRandom=std::move(random);f.imageInputs->marketDraw=std::move(draw);f.imageInputs->savedView=uint8_t(view);}
             }
-            for(auto& f:result.footprints)if(f.type==0xe7&&f.imageInputs){
+            for(auto& f:result.footprints)if(originalBuildingWall(f.type)&&f.imageInputs){
                 const size_t cell=(origin+f.y)*228+origin+f.x;
                 if(view>6||(view&1)||f.imageInputs->gridIndex!=cell||
                     detail::u16(data.data()+terrainOffset-103968+2*cell)!=f.slot)continue;
@@ -652,7 +678,7 @@ inline OriginalBuildingProfile parseOriginalSavedBuildings(const std::vector<uin
                     const int adjacent=int(cell)+delta[d];if(adjacent<0||adjacent>=int(cells)){valid=false;break;}
                     const auto owner=detail::u16(data.data()+terrainOffset-103968+2*size_t(adjacent));
                     if(owner>=4000){valid=false;break;}if(!owner)continue;
-                    switch(result.slotTypes[owner]){case 0xe7:case 0x5b:case 0x5a:case 0x59:case 0xe8:case 0x6a:case 0x69:case 0x68:mask|=uint8_t(1u<<d);break;default:break;}
+                    switch(result.slotTypes[owner]){case 0xe7:case 0x5b:case 0x5a:case 0x59:case 0xe8:case 129:case 130:case 0x6a:case 0x69:case 0x68:mask|=uint8_t(1u<<d);break;default:break;}
                 }
                 if(valid){f.imageInputs->wallMask=mask;f.imageInputs->savedView=uint8_t(view);}
             }

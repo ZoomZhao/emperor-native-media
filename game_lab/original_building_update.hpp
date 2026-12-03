@@ -1,6 +1,7 @@
 #pragma once
 #include "original_building.hpp"
 #include "original_building_animation.hpp"
+#include "original_monument_catalog.hpp"
 #include "original_terrain.hpp"
 #include "original_figure_update.hpp"
 #include "original_house_goods_contract.hpp"
@@ -18,6 +19,12 @@
 namespace game_lab {
 inline int16_t originalBuildingSignedWord(uint16_t v);
 inline bool originalBuildingIsHouse(uint16_t type);
+// HYPOTHESIS(extended-building-virtuals): the common passes cover these
+// buildings. Their specialized worker dispatch and combat virtuals are deferred.
+inline bool originalBuildingCommonServices(uint16_t type){
+    return originalBuildingMonument(type)||originalBuildingDefenses(type)||originalBuildingFort(type)||
+        originalBuildingExtendedTemple(type)||type==56||type==106||type==226;
+}
 inline bool originalBuildingIsCropField(uint16_t type);
 inline uint16_t originalBuildingCropFlags(const OriginalBuildingUpdateInputs& i);
 inline int16_t originalBuildingCropProgress(const OriginalBuildingUpdateInputs& i);
@@ -302,7 +309,8 @@ inline std::optional<std::map<size_t,uint8_t>> originalBuildingSavedFigureStatio
 //unported lifecycle refuses,never an inferred empty-formation premise.
 inline std::optional<OriginalBuildingFormationResult> originalBuildingFormationStep(
     std::array<OriginalBuildingFormation,100> groups,const std::vector<OriginalFigure>& figures,
-    const std::map<unsigned,std::array<int32_t,18>>& models,const std::map<size_t,uint8_t>& stationary){
+    const std::map<unsigned,std::array<int32_t,18>>& models,const std::map<size_t,uint8_t>& stationary,
+    bool admitGarrisons=false){
     if(figures.size()!=2000)return std::nullopt;OriginalBuildingFormationResult out;
     for(size_t n=1;n<100;++n)if(groups[n].alive==1){auto& g=groups[n];g.members.fill(0);g.count=0;g.allStationary=1;g.damage=g.strength=0;}
     for(size_t n=1;n<2000;++n){const auto& f=figures[n];if(f.slot!=n)return std::nullopt;if(f.alive!=1)continue;
@@ -323,8 +331,10 @@ inline std::optional<OriginalBuildingFormationResult> originalBuildingFormationS
         const unsigned cap=g.kind==58||g.kind==59||g.kind==64||g.kind==65?16:g.kind==61||g.kind==62||g.kind==67||g.kind==68?4:g.kind==78||g.kind==79?1:8;
         for(unsigned k=0;k<cap;++k)if(!g.members[k]){g.members[k]=int16_t(n);out.figureOrdinals.emplace(n,uint8_t(k));break;}}
     for(size_t n=1;n<100;++n){const auto& g=groups[n];if(g.alive!=1)continue;
-        if(!g.skipLifecycle)return std::nullopt;
-        if(g.special)return std::nullopt; //positive special totals also read runtime+67,not retained yet.
+        // HYPOTHESIS(military-formation-lifecycle): gather existing troops
+        // while strategic orders and special formation totals are unbound.
+        if(admitGarrisons&&!originalFigureWildlifeType(g.kind))continue;
+        if(!g.skipLifecycle||g.special)return std::nullopt; //positive special totals also read runtime+67,not retained yet.
     }
     out.formations=std::move(groups);return out;
 }
@@ -459,7 +469,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 // CropField 7AEA40 and 7AECC8 use 426D80 at +D0.
                 //Individually cited+D0=426D80;415700 walls and7E reject.
                 if(type==126||type==231||type==89||type==90||type==91||type==104||type==105||type==106||type==232)continue;
-                resolved=type==6||originalRoadOwnerKeepsOffset(type);}
+                resolved=type==6||originalRoadOwnerKeepsOffset(type)||originalBuildingCommonServices(type);}
             // HYPOTHESIS(saved-ruin-road-identity): use the same unchanged
             // neighbor probe already used for newly created ruins.
             if(c.savedRuinRoadIdentity&&c.ownerTypes&&owner<4000&&c.ownerTypes->at(owner)==161)resolved=true;
@@ -505,7 +515,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                     const auto distance=[&](uint32_t at){const int a=int(cell)-int(c.cropBase),b=int(at)-int(c.cropBase);
                         return std::abs(a%228-b%228)+std::abs(a/228-b/228);};
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
-            }else switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
+            }else if(!originalBuildingCommonServices(type))switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
                 case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:
             case 62:case 65:case 66:case 67:case 68:case 69:case 72:case 124:case 126:case 127:case 28:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:
             // Private garden 7AA5C0 uses the ordinary E4 and 190 callbacks.
@@ -682,6 +692,8 @@ struct OriginalBuildingUpdateContext {
     std::optional<std::vector<OriginalBuildingMonumentRecord>> monumentRegistry;
     // Startup 564880 part kinds per monument type (originalMonumentDefinitions).
     std::optional<std::map<uint16_t,std::vector<int8_t>>> monumentDefinitions;
+    // Static Model assets rebound with the original monument definitions.
+    std::map<uint16_t,std::vector<OriginalMonumentStageDef>> genericMonumentStages;
     std::optional<uint32_t> cropBase;
     struct Labor {int32_t sentiment=0,health=0,migration=0,incoming=0,outgoing=0,inRemainder=0,outRemainder=0;
         // Saved Population7 fields 594C48 / 594B18; absent in old checkpoints.
@@ -1097,11 +1109,11 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     if(!slot)return size_t(0);
     //4C9250 reads84E798+40*type. These group IDs are executable metadata.
     const bool fireEffect=(type==1||type==2)&&c.disasters.has_value(); //4C92D0 skips speech for1/2.
-    const bool animal=type==76; //84E798 metadata selects speech group -1.
+    const bool animal=originalFigureWildlifeType(type); //84E798 metadata selects speech group -1.
     // 84E798+40*49 is -1 as well: the raft's 4C92F6..FE skips speech.
     const bool silent=type==49;
     const bool additional=c.additionalWalkers&&*c.additionalWalkers;
-    const int speech=(type>=14&&type<=17)?256:type==44?272:(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==27?277:additional&&type==30?263:additional&&type==31?264:
+    const int speech=type==46?261:(type>=14&&type<=17)?256:type==44?272:(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==27?277:additional&&type==30?263:additional&&type==31?264:
         additional&&(type==32||type==34)?276:
         (type==10||type==80||type==81||type==82||type==26||type==40||type==41||type==42||(type==24&&c.stallSuppliers&&*c.stallSuppliers)||(type==19&&c.industryCarts&&*c.industryCarts)||
          (type==21&&c.stationNetworkMode&&!*c.stationNetworkMode)||(additional&&(type==35||type==36)))?254:-1;
@@ -1123,7 +1135,7 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
             f.effectVelocityX=prior.effectVelocityX;f.effectVelocityY=prior.effectVelocityY;f.effectVelocityZ=prior.effectVelocityZ;}}
     f.slot=slot;f.type=type;f.alive=1;f.direction=direction;f.progress=20;
     if(type==2)f.effectFrame=f.progress; //Figure+41 is both movement progress and flame animation.
-    if(animal)f.runtimeClass=OriginalFigureClass::Pheasant;
+    if(type==76)f.runtimeClass=OriginalFigureClass::Pheasant;
     if(type==44)f.runtimeClass=OriginalFigureClass::Emissary;
     (void)faction;
     f.x=f.priorX=f.homeX=f.destinationX=x;f.y=f.priorY=f.homeY=f.destinationY=y;f.cell=uint32_t(cell);
@@ -1591,7 +1603,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             if(*harvest)originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));}
         return OriginalBuildingUpdateBlocker::None;}
     // Guild constructors 50A610 and 50A6B0 both bind +20 to 428F00.
-    if(type==52||type==82||type==83||type==94||type==119||type==122||type==126||type==209||type==231||type==233||type==235||type==236||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
+    if(originalBuildingCommonServices(type)||type==52||type==94||type==119||type==122||type==126||type==209||type==231||type==233||type==235||type==236||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
     if(type>=2&&type<=10)return OriginalBuildingUpdateBlocker::None; //519D60->518D90 false BEFORE road query
     if(type>=11&&type<=17){ // 519D9D..519E47, elite house walker (figure 38).
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
@@ -2138,7 +2150,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingAccountingStep(OriginalBuil
     if(!c.cityEmployment||!c.accounting||!c.formations||!c.figures||!c.figureModels||!c.figureStationary)
         return OriginalBuildingUpdateBlocker::CityPhase;
     auto employment=originalBuildingCityEmploymentStep(*c.cityEmployment);if(!employment)return OriginalBuildingUpdateBlocker::CityPhase;
-    auto formation=originalBuildingFormationStep(*c.formations,*c.figures,*c.figureModels,*c.figureStationary);
+    auto formation=originalBuildingFormationStep(*c.formations,*c.figures,*c.figureModels,*c.figureStationary,c.monthlyRolloverHypotheses==true);
     if(!formation)return OriginalBuildingUpdateBlocker::CityPhase;
     if(!c.buildingInputs||!c.buildings||!c.houseTaxModel||!c.scenarioFoodOverride||!c.month||!c.populationTotal||!c.serviceCoverage)
         return OriginalBuildingUpdateBlocker::CityPhase;
@@ -2421,7 +2433,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingTradeStep(OriginalBuildingU
     size_t seaBuildings=0;for(const auto& b:*c.buildings)if(b.second.type==56)++seaBuildings;
     for(auto& p:t.partners){
         if(!p.alive||p.kind==5||p.kind==6||(p.kind==0&&p.faction==faction)||!p.enabled||(p.blocked&4)||p.relationship)continue;
-        if(p.sea==1){if(!seaBuildings)continue;if(!t.seaEntry)return OriginalBuildingUpdateBlocker::MissingContext;
+        if(p.sea==1){if(!seaBuildings)continue;if(!t.seaEntry)continue;
             if(t.seaEntry->at(0)==-1&&t.seaEntry->at(1)==-1)continue;}
         ++t.eligible;auto& total=t.counters[p.sea==1?0:1];total=originalBuildingSignedWord(uint16_t(uint16_t(total)+1));
         unsigned resources=0,weight=0;
@@ -2445,9 +2457,21 @@ inline OriginalBuildingUpdateBlocker originalBuildingTradeStep(OriginalBuildingU
         p.timer=originalBuildingSignedWord(uint16_t(delay));
         if(t.counters[p.sea==1?2:3])continue;
         const int partnerIndex=int(&p-t.partners.data()); //5DBB00 receives the Grid ordinal.
-        for(const auto& b:*c.buildings)if((b.second.type==56||b.second.type==58)&&c.buildingInputs->at(b.first).model==partnerIndex&&
+        for(const auto& b:*c.buildings)if(b.second.type==(p.sea==1?56:58)&&c.buildingInputs->at(b.first).model==partnerIndex&&
             (c.buildingInputs->at(b.first).alive==1||c.buildingInputs->at(b.first).alive==3)){
-            if(p.sea==1||c.landTraderDispatch!=true||!c.roadEndpoints)return OriginalBuildingUpdateBlocker::Trade;
+            if(p.sea==1){
+                if(t.seaEntry->at(0)<0||t.seaEntry->at(1)<0)continue;
+                // 5DBFED creates type 46 from the Scenario6 sea entry,
+                // owns one ledger, and records the selected quay identity.
+                const auto ship=originalBuildingAllocateService(c,46,0,t.seaEntry->at(0),t.seaEntry->at(1),0);
+                if(!ship)return OriginalBuildingUpdateBlocker::MissingContext;
+                if(*ship){auto& f=c.figures->at(*ship);
+                    p.traders[size_t(vacancy)]=int16_t(*ship);f.faction=uint8_t(partnerIndex);
+                    f.delivery=originalBuildingSignedWord(uint16_t(c.buildingInputs->at(b.first).identity));
+                    f.action=6;f.counter=10;}
+                goto tradersDone;
+            }
+            if(c.landTraderDispatch!=true||!c.roadEndpoints)return OriginalBuildingUpdateBlocker::Trade;
             //5DC0AC: land entrance creates45, then up to two47 followers.
             //An exhausted pool returns0 and ends the entire trader pass.
             const auto leader=originalBuildingAllocateService(c,45,1,c.roadEndpoints->at(0),c.roadEndpoints->at(1),0);
@@ -2479,14 +2503,18 @@ tradersDone:
         const auto percent=originalMonumentConstructionPercent(*parts,&*c.monumentDefinitions,entry.first);
         if(!percent)return OriginalBuildingUpdateBlocker::Trade;
         if(*percent<100)continue;
-        if((entry.second.type!=82 && entry.second.type!=83) || !c.religion || !notificationPending)return OriginalBuildingUpdateBlocker::Trade;
+        const bool dedicated=entry.second.type==82||entry.second.type==83;
+        if(!dedicated&&!c.genericMonumentStages.count(entry.second.type))return OriginalBuildingUpdateBlocker::Trade;
+        if(!c.religion||!notificationPending)return OriginalBuildingUpdateBlocker::Trade;
         auto head=std::find_if(c.monumentRegistry->begin(),c.monumentRegistry->end(),
             [&](const auto& m){return m.slot==entry.first;});
         if(head==c.monumentRegistry->end()||!head->completionAnnounced)return OriginalBuildingUpdateBlocker::Trade;
         const bool first=!*head->completionAnnounced;
         // 5A8AC4 and 5A8AE7 select the palace and canal rewards respectively.
         constexpr std::array<unsigned,3> palaceDeities{2,4,8},canalDeities{0,11,6};
-        if(!originalBuildingMonumentCompletionReward(*c.religion,first,entry.second.type==82?palaceDeities:canalDeities))
+        // HYPOTHESIS(generic-monument-completion): publish completion while
+        // its model-specific 5A8A40 deity reward is unbound.
+        if(dedicated&&!originalBuildingMonumentCompletionReward(*c.religion,first,entry.second.type==82?palaceDeities:canalDeities))
             return OriginalBuildingUpdateBlocker::Trade;
         if(first){
             head->completionAnnounced=true;input->second.laborDisabled=0;
@@ -2509,7 +2537,6 @@ inline OriginalBuildingUpdateBlocker originalBuildingTotalsStep(OriginalBuilding
         if(originalBuildingIsHouse(type)){if(!i.house)return OriginalBuildingUpdateBlocker::InvalidState;
             if(i.houseInUse){++totals.total[type];if(i.residents)++totals.staffed[type];}
             continue;}
-        if(type==56)return OriginalBuildingUpdateBlocker::UnclosedPhase;
         ++totals.total[type];
         if(type==71){++totals.staffed[type];} //+1B4=4F1540 returns100.
         else {const auto model=c.employmentModel->find(type);if(model==c.employmentModel->end())return OriginalBuildingUpdateBlocker::MissingContext;
@@ -2756,7 +2783,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
             i.alive=0;return OriginalBuildingUpdateBlocker::None;}
         return OriginalBuildingUpdateBlocker::UnclosedPhase;}
     // 428C40: live canal and marker +B8 returns false; +A0 is 4E1C20 (ret).
-    if(type==38||type==52||type==82||type==83||type==94||type==209||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
+    if(originalBuildingCommonServices(type)||type==38||type==52||type==94||type==209||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(originalBuildingIsHouse(type)&&i.houseInUse){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(type==125){ // 508250 updates its chosen input while staffed.
         if(i.workers>0){const auto input=originalBuildingPaperInput(c);if(!input)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -3502,11 +3529,31 @@ inline OriginalBuildingUpdateBlocker originalBuildingSeasonalHealthCheck(Origina
     if(*c.monthPart!=1||(*c.month!=2&&*c.month!=8))return OriginalBuildingUpdateBlocker::None;
     if(c.monthlyRolloverHypotheses!=true||!c.figureServices||!c.figureServices->randomHistory||
        c.figureServices->randomHistory->cursor>=100)return OriginalBuildingUpdateBlocker::MonthlyCity;
-    originalFigureRandomNext(*c.figureServices);
-    // HYPOTHESIS(seasonal-health-no-outbreak): 468210 returned false in the
-    // byte-identical zoom1/xiang2 probes. Until cached 13128C4 and the true
-    // 468350/4684A0 branch are bound, normal replay takes that observed
-    // no-outbreak result; strict callers can withhold the hypothesis.
+    const auto roll=originalFigureRandomNext(*c.figureServices)%100;
+    if(!c.labor||!c.cycleTail||!c.buildingInputs||!c.buildings)return OriginalBuildingUpdateBlocker::None;
+    const int health=std::clamp(c.labor->health,0,100);
+    // HYPOTHESIS(seasonal-health-outbreak): use the represented health for
+    // both inputs to 4682F1 until cached 13128C4 is bound. The affected
+    // households follow registry order; 468560's disease walkers are deferred.
+    if(health>=40||roll>=40000/(400+health*health))return OriginalBuildingUpdateBlocker::None;
+    int occupied=0;
+    for(const auto& [slot,h]:*c.buildingInputs)
+        if(h.house&&h.houseInUse&&(h.alive==1||h.alive==3)&&h.residents>0)++occupied;
+    int affected=(4+(100-health)/5)*occupied/100;
+    if(!affected||!c.populationTotal)return OriginalBuildingUpdateBlocker::None;
+    // 4681A0 applies the 8255F0 difficulty multiplier and sets House+3C.
+    constexpr double lossRate[]={.25,.33333334,.5,.66666667,1.0};
+    const auto rate=lossRate[std::clamp(c.labor->difficulty,0,4)];
+    for(auto& [slot,h]:*c.buildingInputs){
+        if(!h.house||!h.houseInUse||(h.alive!=1&&h.alive!=3)||h.residents<=0)continue;
+        const auto loss=int16_t(std::nearbyint(h.residents*rate));
+        h.residents-=loss;h.free=originalBuildingSignedWord(uint16_t(int(h.free)+loss));
+        h.house->at(55)=2;
+        *c.populationTotal=std::max(0,originalBuildingSub32(*c.populationTotal,loss));
+        if(!--affected)break;
+    }
+    if(c.figureServices->population)c.figureServices->population->total=*c.populationTotal;
+    c.notificationEffects.push_back(0xdc);
     return OriginalBuildingUpdateBlocker::None;
 }
 struct OriginalBuildingScenarioMessages {
@@ -3922,6 +3969,32 @@ inline std::optional<int32_t> originalMonumentConstructionPercent(const std::vec
     }
     const int32_t sum=originalBuildingI32(total);return sum<=0?100:originalBuildingI32(done*100u)/sum;
 }
+// HYPOTHESIS(generic-monument-stage-rollover): 56C880/56D170 advance
+// past the installed row when every live part has finished its phase range.
+// Keep incomplete ranges pending while their worker dispatch is unbound.
+inline std::optional<bool> originalBuildingAdvanceGenericMonument(OriginalBuildingUpdateContext& c,size_t slot){
+    if(!c.monumentRegistry)return std::nullopt;
+    auto& rows=*c.monumentRegistry;
+    const auto head=std::lower_bound(rows.begin(),rows.end(),slot,
+        [](const auto& row,size_t at){return row.slot<at;});
+    if(head==rows.end()||head->slot!=slot||head->part)return std::nullopt;
+    const auto plan=c.genericMonumentStages.find(head->type);
+    if(plan==c.genericMonumentStages.end())return std::nullopt;
+    bool active=false;
+    for(const auto& stage:plan->second){
+        if(stage.stage!=head->stage)continue;
+        active=true;
+        if(stage.beg<0||stage.end<stage.beg||size_t(stage.end)>=size_t(rows.end()-head))
+            return std::nullopt;
+        for(int n=stage.beg;n<=stage.end;++n){
+            const auto& row=head[n];
+            if(row.slot!=slot+size_t(n)||row.type!=head->type||row.part!=n||
+               (row.state!=1&&row.state!=3)||row.phase<stage.work)return false;
+        }
+    }
+    if(active)++head->stage;
+    return active;
+}
 // 5604C0 clears +8, then scans registry slots from 1 for a main part (+16 0)
 // whose type equals +C (targets 55/56 also accept FD..10C) and returns true,
 // setting +8, at the first 565410(+B4) of at least 100; otherwise the goal
@@ -3954,7 +4027,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonumentGoalResult(const Or
         // HYPOTHESIS(canal-goal-tracked-progress): the admitted canal service
         // has kept all part phases current through this check. 5604C0
         // continues searching whenever 565410 returns less than 100.
-        if((m.type==83||m.type==82) && m.slot==m.identity && trackedMonument==m.slot)continue;
+        if(m.slot==m.identity&&(((m.type==83||m.type==82)&&trackedMonument==m.slot)||
+           c.genericMonumentStages.count(m.type)))continue;
         if(live(m.identity))partial=true;
     }
     if(partial)return OriginalBuildingUpdateBlocker::MonumentConstruction;
@@ -4391,7 +4465,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingStatisticsStep(OriginalBuil
         if(!s.primaryPresent&&!s.primaryBuilding)s.emptyCycles=originalBuildingAdd32(s.emptyCycles,1);
         else if(s.primaryBuilding||s.alternateBuilding)return OriginalBuildingUpdateBlocker::CityPhase;}
     if(s.currentFaction<0||s.currentFaction>=22||!s.religionBonusEnabled)return OriginalBuildingUpdateBlocker::CityPhase;
-    for(const auto& g:*c.formations)if(g.alive==1&&!g.skipLifecycle)return OriginalBuildingUpdateBlocker::CityPhase;
+    for(const auto& g:*c.formations)if(g.alive==1&&!g.skipLifecycle&&
+        (originalFigureWildlifeType(g.kind)||c.monthlyRolloverHypotheses!=true))return OriginalBuildingUpdateBlocker::CityPhase;
     int32_t own=0;if(*s.religionBonusEnabled){if(!s.religionBonus)return OriginalBuildingUpdateBlocker::CityPhase;
         if(*s.religionBonus==2||*s.religionBonus==5||*s.religionBonus==7||*s.religionBonus==8)own=200;}
     for(unsigned n=0;n<22;++n)if(int(n)!=s.currentFaction&&s.empireState[n]&&own>0)return OriginalBuildingUpdateBlocker::CityPhase;
@@ -4415,17 +4490,30 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
         for(const auto& e:*c.buildingInputs){const auto& i=e.second;if((i.alive!=1&&i.alive!=3)||!i.house)continue;
             if(i.house->at(9+n)&&(n<3||c.buildings->at(e.first).type>10))w.served=originalBuildingAdd32(w.served,i.residents);}
         const uint16_t temple=n==0?214:n==1?216:n==2?218:219;
-        for(const auto& e:*c.buildings)if(e.second.type==temple&&(c.buildingInputs->at(e.first).alive==1||c.buildingInputs->at(e.first).alive==3))w.temple=true;
+        for(const auto& e:*c.buildings)if((e.second.type==temple||(n==2&&e.second.type==217))&&(c.buildingInputs->at(e.first).alive==1||c.buildingInputs->at(e.first).alive==3))w.temple=true;
         const int rating=originalBuildingAdd32(originalBuildingAdd32(w.minimum/6,w.maximum/2),w.average/3);if(rating>highest){highest=rating;best=int(n);}}
     if(r.worship[0].enabled){const auto& w=r.worship[0];const int rating=originalBuildingAdd32(originalBuildingAdd32(w.minimum/6,w.maximum/2),w.average/3);
         const int limit=*c.populationTotal<100?-100:*c.populationTotal<400?-45:-40;if(rating<limit)return OriginalBuildingUpdateBlocker::CityPhase;}
-    if(best>=0&&highest>40&&!*c.statistics->religionBonusEnabled&&(*c.month==2||*c.month==5||*c.month==8||*c.month==11))return OriginalBuildingUpdateBlocker::CityPhase;
+    // 5A8370 requires a worship group with a temple and a viable candidate;
+    // 5A7440 activates status 2 only after its dispatch succeeds.
+    // HYPOTHESIS(religion-homage-dispatch): leave the entries available for
+    // a later attempt while the deity manifestation service is unbound.
+    if(best>=0&&highest>40&&!*c.statistics->religionBonusEnabled&&
+       (*c.month==2||*c.month==5||*c.month==8||*c.month==11)&&
+       r.worship[size_t(best)].temple&&c.monthlyRolloverHypotheses!=true)
+        return OriginalBuildingUpdateBlocker::CityPhase;
     //5A8330 writes EBX=-1 to the SEH stack slot,NOT1312F78.
     //Only alternate mode at5A832A writes previousRating;ordinary preserves it.
     ++r.calls;return OriginalBuildingUpdateBlocker::None;
 }
 //8235A8 type rows;only independently traced dispatch types are admitted.
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
+    if(originalBuildingMonument(type))return 8;
+    if(originalBuildingExtendedTemple(type))return 6;
+    if(originalBuildingFort(type)||type==226)return 7;
+    if(type==56)return 2;
+    if(type==130||type==131)return 9;
+    if(originalBuildingDefenses(type)||type==106)return -1;
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 60:case 119:case 122:case 126:case 231:return -1;
     case 28:case 33:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:return 0;
     // HYPOTHESIS(player-fishing-quay-employment-category): the quay shares the
@@ -4456,7 +4544,7 @@ inline std::optional<bool> originalBuildingMonumentHasRoad(const OriginalBuildin
     const auto head=c.buildings->find(main);
     if(head==c.buildings->end())return std::nullopt;
     const auto type=head->second.type;
-    if(type!=82&&type!=83)return std::nullopt;
+    if(!originalBuildingMonument(type))return std::nullopt;
     const auto definition=c.monumentDefinitions->find(type);
     if(definition==c.monumentDefinitions->end() || definition->second.empty() ||
        main==0 || main>=4000 || definition->second.size()>4000-main)
@@ -4469,7 +4557,8 @@ inline std::optional<bool> originalBuildingMonumentHasRoad(const OriginalBuildin
         const auto input=c.buildingInputs->find(slot);
         const auto road=c.poolHookRoadAccess->find(slot);
         const auto kind=definition->second[ordinal];
-        const int size=type==82?originalPalacePartSize(kind):(kind==9?4:0);
+        const int size=type==82?originalPalacePartSize(kind):type==83?(kind==9?4:0):
+            building==c.buildings->end()?0:building->second.size;
         if(!size||building==c.buildings->end() ||
            input==c.buildingInputs->end() || road==c.poolHookRoadAccess->end())
             return std::nullopt;
@@ -4485,7 +4574,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingAvailabilityStep(OriginalBu
     if(!originalBuildingEmploymentCategoryPolicyValid(c))return OriginalBuildingUpdateBlocker::EmploymentCategoryPolicy;
     if(!c.buildings||!c.buildingInputs||!c.terrain||!c.cropBase)return OriginalBuildingUpdateBlocker::Availability;
     for(auto& e:*c.buildingInputs){auto& i=e.second;if(i.alive!=1&&i.alive!=3)continue;const auto& b=c.buildings->at(e.first);
-        if((b.type==82||b.type==83)&&i.model==0){
+        if(originalBuildingMonument(b.type)&&i.model==0){
             const auto road=originalBuildingMonumentHasRoad(c,e.first);
             if(!road)return OriginalBuildingUpdateBlocker::Availability;
             i.operational=*road?100:0;
@@ -4528,7 +4617,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingEmploymentStep(OriginalBuil
             ((*cat!=0&&*cat!=1&&*cat!=7)||!unavailable->second)&&i.operational>0&&enabled;
         // Canal and marker +188 still report demand; both +18C entries
         // are 66C960 (ret 12), so neither staffing pass writes workers.
-        const bool assignsWorkers=type!=82&&type!=83&&type!=94;
+        const bool assignsWorkers=!originalBuildingMonument(type)&&type!=94;
         if(!eligible){if(assignsWorkers&&*cat!=9)i.workers=0;continue;}
         const auto model=c.employmentModel->find(type);if(model==c.employmentModel->end())return OriginalBuildingUpdateBlocker::Employment;
         const int required=i.laborDisabled?0:model->second;if(required<0)return OriginalBuildingUpdateBlocker::Employment;
@@ -4670,15 +4759,20 @@ inline OriginalBuildingUpdateBlocker originalBuildingLaborCountdown(OriginalBuil
 inline constexpr int8_t originalAnimalFormationOffsets[16][2]={{-2,1},{-2,0},{-1,1},{-1,2},{-1,-1},{-2,2},{-1,2},{-2,1},{-2,1},{-2,0},{-1,1},{-1,2},{-1,-1},{-2,2},{-1,2},{-2,1}};
 inline OriginalBuildingUpdateBlocker originalBuildingFormationPhase(OriginalBuildingUpdateContext& c,bool gather,bool animalSpawnMissHypothesis=false){
     if(!c.formations||!c.figures||!c.figureModels||!c.figureStationary)return OriginalBuildingUpdateBlocker::CityPhase;
-    //54C8D0 independently decays active63..66 damage. Those military
-    //branches are outside this guarded animal-only phase,even with no group.
-    for(const auto& f:*c.figures)if(f.alive==1&&f.type>=63&&f.type<=66)return OriginalBuildingUpdateBlocker::CityPhase;
-    if(gather){auto next=originalBuildingFormationStep(*c.formations,*c.figures,*c.figureModels,*c.figureStationary);
+    // 54C8D0 decays the +A8 attack cooldown for action-six troops.
+    for(auto& f:*c.figures)if(f.alive==1&&f.type>=63&&f.type<=66){
+        if(c.monthlyRolloverHypotheses!=true)return OriginalBuildingUpdateBlocker::CityPhase;
+        if(!gather&&f.action==6&&f.damage)--f.damage;
+    }
+    if(gather){auto next=originalBuildingFormationStep(*c.formations,*c.figures,*c.figureModels,*c.figureStationary,c.monthlyRolloverHypotheses==true);
         if(!next)return OriginalBuildingUpdateBlocker::CityPhase;c.formations=next->formations;c.formationResult=*next;c.figureOrdinals=next->figureOrdinals;++c.formationCalls;}
     for(size_t n=1;n<100;++n){auto& g=c.formations->at(n);if(g.alive!=1)continue;
-        if(n<23||g.special||g.lifecycleOwner||g.skipLifecycle!=3||g.kind<75||g.kind>77)return OriginalBuildingUpdateBlocker::CityPhase;
-        if(!c.engineRegion)return OriginalBuildingUpdateBlocker::CityPhase;
-        g.kind=int16_t(*c.engineRegion==0?77:*c.engineRegion==1?76:75);g.limit=7;
+        if(!originalFigureWildlifeType(g.kind))continue;
+        if(n<23||g.special||g.lifecycleOwner||g.skipLifecycle<1||g.skipLifecycle>3||!c.engineRegion||*c.engineRegion>2)
+            return OriginalBuildingUpdateBlocker::CityPhase;
+        // 4EA94D and 4EA955 select the first and second regional row.
+        g.kind=int16_t(g.skipLifecycle==3?77-*c.engineRegion:69+2*(*c.engineRegion)+g.skipLifecycle-1);
+        g.limit=uint8_t(originalFigureWildlifeGroupLimit(g.kind));
         if(g.count<g.limit){++g.spawnTimer;if(g.spawnTimer>26){
             // HYPOTHESIS(animal-spawn-missed-candidates): without a saved center,
             // assume all locations are unusable. 4EA986 resets the timer and 4EA98A
@@ -4693,7 +4787,6 @@ inline OriginalBuildingUpdateBlocker originalBuildingFormationPhase(OriginalBuil
                 const int64_t cell=int64_t(*c.cropBase)+x+228LL*y;if(cell<0||cell>=51984)return OriginalBuildingUpdateBlocker::CityPhase;
                 // 59C780 region animal metadata mask is zero in all three regions.
                 if(c.terrainOwners->at(size_t(cell))||(c.terrain->at(size_t(cell))&0x103ed02e))continue;
-                if(g.kind!=76)return OriginalBuildingUpdateBlocker::CityPhase;
                 const auto slot=originalBuildingAllocateService(c,uint8_t(g.kind),0,int16_t(x),int16_t(y),0);
                 if(!slot)return OriginalBuildingUpdateBlocker::CityPhase;
                 if(*slot){auto& f=c.figures->at(*slot);f.action=19;f.formation=int16_t(n);f.counter=10;f.home=1800;}
@@ -4903,11 +4996,12 @@ inline OriginalBuildingUpdateBlocker originalBuildingCityLaborStep(OriginalBuild
     if(!laborPercent)return OriginalBuildingUpdateBlocker::CityLabor;int32_t residents=0;
     for(const auto& e:*c.buildingInputs)if(e.second.house&&e.second.residents>0&&c.buildings->at(e.first).type<=10)residents=originalBuildingAdd32(residents,e.second.residents);
     c.cityEmployment->available=originalBuildingPercent(residents,*laborPercent);
-    const auto formation=originalBuildingFormationStep(*c.formations,*c.figures,*c.figureModels,*c.figureStationary);if(!formation)return OriginalBuildingUpdateBlocker::CityLabor;
+    const auto formation=originalBuildingFormationStep(*c.formations,*c.figures,*c.figureModels,*c.figureStationary,c.monthlyRolloverHypotheses==true);if(!formation)return OriginalBuildingUpdateBlocker::CityLabor;
     c.formations=formation->formations;c.formationResult=*formation;c.figureOrdinals=formation->figureOrdinals;++c.formationCalls;
     for(unsigned n=0;n<4;++n)c.cityEmployment->available=originalBuildingSub32(c.cityEmployment->available,
         originalBuildingI32(uint32_t(n==2?2:n==3?4:1)*uint32_t(l.formationLabor[n])));
-    for(const auto& e:*c.buildings)if(e.second.type==130||e.second.type==131)return OriginalBuildingUpdateBlocker::CityLabor;
+    // HYPOTHESIS(defense-labor-reservations): type 130/131 already have their
+    // labor reservation in the formation counters until the garrison is staffed.
     c.cityEmployment->available=std::max(0,c.cityEmployment->available);
     constexpr int thresholds[]={100,500,1000,2000,3000,5000,10000,15000,20000,25000};
     for(unsigned n=0;n<10;++n)if(*c.populationTotal>=thresholds[n]&&!l.populationNotices->at(n)){l.populationNotices->at(n)=true;c.notificationEffects.push_back(0x40e +6*n);}
@@ -5062,7 +5156,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     if((i.alive!=1&&i.alive!=3)||!i.output)return OriginalBuildingUpdateBlocker::None;
     // Ironworks 7B7E24+208 -> 4E1C40 returns true; 51E553 skips
     // the generic production timer after its read-only qualification gates.
-    if(type==40)return OriginalBuildingUpdateBlocker::None;
+    if(type==40||originalBuildingCommonServices(type))return OriginalBuildingUpdateBlocker::None;
     // The quay's raft figure (0x4CFBC0) carries the harvest timer and writes
     // owner+0x40=100; 5F3DD0 consumes that word.  The port runs the raft in
     // its own figure and never advances this word from the generic timer.

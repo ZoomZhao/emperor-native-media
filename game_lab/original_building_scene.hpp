@@ -338,7 +338,8 @@ inline OriginalBuildingScene composeOriginalSavedGroundScene(const OriginalMapTe
     const OriginalBuildingProfile& profile,const OriginalSavedGround& saved,
     const SG3Archive& general,const SG3Archive& ground,const SG3Archive& elevation,uint64_t tickMs=0,
     const OriginalBuildingEmployment* employment=nullptr,const std::vector<uint8_t>* canalRoadParts=nullptr,
-    const SG3Archive* fillArchive=nullptr,std::optional<bool> rampRoadMode=std::nullopt){
+    const SG3Archive* fillArchive=nullptr,std::optional<bool> rampRoadMode=std::nullopt,
+    const SG3Archive* wallArchive=nullptr){
     auto out=composeOriginalBuildingScene(terrain,profile,general,tickMs,employment);
     if(!out.accepted||!saved.valid()||saved.activeSide!=terrain.activeSide||saved.state.terrain!=terrain.flags){out.accepted=false;return out;}
     // 56FC70 stamps each cFillBldg before the ground rebuild. Its common
@@ -359,6 +360,32 @@ inline OriginalBuildingScene composeOriginalSavedGroundScene(const OriginalMapTe
         out.surface.image[cell]=(5u<<14)|uint32_t(id-201);
         out.surface.draw[cell]=0x40;out.surface.subTile[cell]=0;
     }
+    // HYPOTHESIS(campaign-defense-art): authored isometric bases can
+    // seed the ordinary layer. Non-isometric gate pieces use object draws.
+    if(profile.campaignStarterArt)for(size_t cell=0;cell<saved.owner.size();++cell){
+        const auto owner=saved.owner[cell];if(!owner||owner>=profile.slotTypes.size())continue;
+        const auto type=profile.slotTypes[owner];
+        if(!originalBuildingDefenses(type)&&type!=106&&!originalBuildingGreatWall(type))continue;
+        const auto image=saved.state.image[cell],tileset=image>>14;
+        const auto* archive=tileset==2?&general:tileset==8?wallArchive:nullptr;
+        const auto id=(image&0x3fff)+201;
+        if(!archive||id>archive->sprites.size())continue;
+        const auto& sprite=archive->sprites[id-1];
+        const unsigned side=(saved.state.subTile[cell]&15)+1;
+        if(sprite.type==30&&!sprite.mirrorOffset&&side<=6&&sprite.width==int(80*side-2)&&
+           sprite.height>=int(40*side)&&sprite.uncompressedLength==3200*side*side){
+            out.surface.image[cell]=image;out.surface.draw[cell]=saved.state.draw[cell];
+            out.surface.subTile[cell]=uint8_t(side-1);
+        }else if(type==130&&tileset==2&&(sprite.type==0||sprite.type==256)&&!sprite.mirrorOffset&&
+                 sprite.width>0&&sprite.height>0&&sprite.width<=4096&&sprite.height<=4096&&
+                 (saved.state.draw[cell]&0x40)){
+            const auto origin=(228-saved.activeSide)/2;
+            const auto x=uint16_t(cell%228-origin),y=uint16_t(cell/228-origin);
+            if(x<saved.activeSide&&y<saved.activeSide)
+                out.overlays.push_back({"DATA/China_General.sg3",id,2,x,y,0,40-sprite.height,
+                    {uint32_t(x)+y,x,2,cell},0,3,owner});
+        }
+    }
     auto working=saved.state;working.image=out.surface.image;
     const size_t n=OriginalTerrainState::cells;
     out.buildingOccupancy.assign(n,0);
@@ -378,7 +405,7 @@ inline OriginalBuildingScene composeOriginalSavedGroundScene(const OriginalMapTe
     }
     // Unlike 0x4B72B0, storage's final direct writes clear the entire byte.
     const size_t origin=(228-terrain.activeSide)/2;
-    for(const auto& p:out.placed)if(p.footprint.type==0x36||p.footprint.type==0x3a)
+    for(const auto& p:out.placed)if(p.footprint.type==0x36||originalBuildingTradingDepot(p.footprint.type))
         for(const auto& c:p.components)working.subTile[(origin+p.footprint.y+c.y)*228+origin+p.footprint.x+c.x]=0;
     auto rebuilt=selectGroundMapSeeded(working,terrain.activeSide,saved.material,saved.owner,rampRoadMode);
     if(rebuilt.cells.size()!=n||!rebuilt.surface.valid()){out.accepted=false;return out;}
@@ -436,7 +463,7 @@ inline OriginalBuildingScene composeOriginalSavedGroundScene(const OriginalMapTe
         const size_t cell=(origin+p.footprint.y+c.y)*228+origin+p.footprint.x+c.x;
         out.drawWritten[cell]=0x40;out.subTileWritten[cell]=0x1F;
     }
-    for(const auto& p:out.placed)if(p.footprint.type==0x36||p.footprint.type==0x3a)
+    for(const auto& p:out.placed)if(p.footprint.type==0x36||originalBuildingTradingDepot(p.footprint.type))
         for(const auto& c:p.components)out.subTileWritten[(origin+p.footprint.y+c.y)*228+origin+p.footprint.x+c.x]=0xFF;
     for(size_t cell=0;cell<n;++cell)if(!(terrain.flags[cell]&0x80000u)){
         if(out.buildingOccupancy[cell]==1){

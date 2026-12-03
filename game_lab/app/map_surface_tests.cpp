@@ -2,6 +2,7 @@
 #include "map_surface.hpp"
 #include "city_playback.hpp"
 #include "../original_pak.hpp"
+#include "../original_campaign.hpp"
 #include "../asset_bytes.hpp"
 #include "../cg_image_conversion.hpp"
 #include "../sg3_sprite_cache.hpp"
@@ -804,6 +805,37 @@ void metrics(const std::string& path){
     for(size_t i=0;i<cityConstraints.size();++i){if(i)std::cout<<',';std::cout<<cityConstraints[i];}
     std::cout<<"],\"excluded_non_city\":"<<excluded<<",\"first_partial_source\":"<<std::quoted(firstPartial)<<",\"selector_accuracy_measured\":false,\"original_screen_accuracy_measured\":false}\n";
 }
+int campaignOpenings(const std::string& directory){
+    using namespace game_lab;
+    const auto root=ResourceRoot::fromAbsolute(directory);
+    const auto catalog=enumerateOriginalMapSources(root);
+    AppCityPlaybackPreferences preferences;
+    std::string error;need(readAppCityPlaybackPreferences(root,preferences,error),error.c_str());
+    unsigned reached=0,total=0;
+    const auto cache=std::make_shared<SG3SpriteCache>();
+    for(const auto& package:catalog.sources){
+        if(package.kind!=OriginalMapSourceKind::PakSummary)continue;
+        ++total;error.clear();
+        Bytes bytes;unsigned n=0;
+        if(detail::readFile(root.resolve(package.relativePath),128u<<20,bytes)){
+            if(const auto mission=originalCampaignMission(bytes,0,&error,&root)){
+                const OriginalMapSource source{OriginalMapSourceKind::PakCity,package.relativePath,
+                    package.relativePath,mission->mapPart,0};
+                AppMapSurface surface(root,cache);AppCitySessionState session;session.crtRandom=1;
+                if(auto playback=AppCityPlayback::fromCampaignOpening(surface,source,2,preferences,2,session,error)){
+                    for(unsigned tick=1;tick<=10;++tick)
+                        if(!playback->step(uint64_t(tick)*playback->status().intervalMs))break;
+                    n=playback->status().updates;error=playback->status().refusal;
+                }
+            }
+        }else error="campaign_asset_read";
+        if(n==10&&error.empty())++reached;
+        std::cout<<package.relativePath<<'\t'<<n<<'\t'<<(error.empty()?"none":error)<<'\n';
+    }
+    std::cout<<"OPENINGS "<<reached<<'/'<<total<<'\n';
+    return catalog.complete&&total==31&&reached==total?0:1;
+}
+
 }
 int main(int argc,char** argv){try{if(argc==3&&(std::string(argv[1])=="--stall-test"||std::string(argv[1])=="--stall-child"||std::string(argv[1])=="--silk-child")){
     using namespace game_lab;const char* configured=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -900,7 +932,11 @@ int main(int argc,char** argv){try{if(argc==3&&(std::string(argv[1])=="--stall-t
     need(done,"real save with two empty market stalls");std::cout<<"{\"stall_conversion\":true}\n";return 0;
 }else if(argc==2&&std::string(argv[1])=="--metrics"){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"{\"skipped\":true}\n";return 0;}metrics(root);}
     else if(argc>=2&&(std::string(argv[1])=="--playback"||std::string(argv[1])=="--observed-draw-test")){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"{\"skipped\":true,\"reason\":\"EMPEROR_GAMEDATA_ROOT unset or empty\"}\n";return 0;}playback(root,std::vector<std::string>(argv+2,argv+argc),std::string(argv[1])=="--observed-draw-test");}
-    else if(argc>=2&&(std::string(argv[1])=="--primary-metric"||std::string(argv[1])=="--refusal-census"||std::string(argv[1])=="--primary-one")){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
+    else if(argc==2&&std::string(argv[1])=="--campaign-opening-test"){
+        const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");
+        if(!root||!*root){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
+        return campaignOpenings(root);
+    }else if(argc>=2&&(std::string(argv[1])=="--primary-metric"||std::string(argv[1])=="--refusal-census"||std::string(argv[1])=="--primary-one")){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
         const bool one=std::string(argv[1])=="--primary-one";int selected=-1;
         const bool stateHash=one&&argc==7&&std::string(argv[6])=="--state-hash";
         if(one){if((argc!=6&&!stateHash)||std::string(argv[4])!="--index")throw std::runtime_error("--primary-one --updates N --index 0..5 [--state-hash]");

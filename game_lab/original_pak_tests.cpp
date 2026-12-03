@@ -6,6 +6,7 @@
 #include "original_campaign_fresh_city.hpp"
 #include "original_campaign_population.hpp"
 #include "original_campaign_runtime.hpp"
+#include "original_campaign_source_binding.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -76,6 +77,24 @@ int main(){try{
    ++openings;
   }
   need(openings==packages,"every mission zero is selectable and previews its resolved MAP");
+  const auto readSubs=[&](const std::string& name)->std::optional<std::string>{
+   Bytes text;if(!detail::readFile(root.resolve(originalCampaignModelRelative(root,name)),1048576,text))return std::nullopt;
+   return std::string(text.begin(),text.end());
+  };
+  const auto definitions=originalMonumentDefinitions(readSubs);
+  need(definitions&&definitions->size()==27,"all 27 original monument definitions");
+  for(const auto& [type,name]:originalMonumentSubsFiles()){
+   const auto text=readSubs(name);
+   const auto plan=text?originalMonumentParseSubsText(type,{},name,*text):std::nullopt;
+   const auto count=definitions->at(type).size();
+   need(plan&&plan->parts.size()==count&&!plan->stages.empty(),name.c_str());
+   std::vector<OriginalBuildingMonumentRecord> parts;
+   for(size_t n=0;n<count;++n)parts.push_back({n+1,type,3,int16_t(n),uint32_t(n+1),0});
+   need(originalMonumentConstructionPercent(parts,&*definitions,1)==0,name.c_str());
+   for(auto& part:parts)part.phase=100;
+   need(originalMonumentConstructionPercent(parts,&*definitions,1)==100,name.c_str());
+  }
+  std::cout<<"MONUMENTS "<<definitions->size()<<"/27\n";
   testedCorpus=true;
   std::cout<<"GOAL LISTS "<<decoded<<"/72 from "<<packages<<" campaigns\n";
  }else std::cout<<"SKIP supplied campaign corpus (EMPEROR_GAMEDATA_ROOT unset)\n";
@@ -219,6 +238,16 @@ int main(){try{
        "a removed main cannot win using its loaded phase");
   c.buildings->emplace(9,footprint);c.buildingInputs->emplace(9,live);
   need(originalBuildingMonumentGoalResult(c,temple,satisfied)==OriginalBuildingUpdateBlocker::MonumentConstruction,"a live represented building of the type also needs progress");}
+ {
+  OriginalBuildingUpdateContext city(OriginalBuildingUpdateScope::AdmittedTicks,true);
+  city.monumentRegistry=std::vector<OriginalBuildingMonumentRecord>{{1,254,3,0,1,10,7},{2,254,3,1,2,10,7}};
+  city.genericMonumentStages[254]={{7,0,0,0,1,10,11}};
+  need(originalBuildingAdvanceGenericMonument(city,1)==false&&city.monumentRegistry->front().stage==7,
+       "active Great Wall keeps its stage while a part needs work");
+  for(auto& row:*city.monumentRegistry)row.phase=11;
+  need(originalBuildingAdvanceGenericMonument(city,1)==true&&city.monumentRegistry->front().stage==8,
+       "Great Wall stage advances after every part meets the installed phase range");
+ }
  {using Kinds=std::vector<int8_t>;
   need(originalMonumentPartKinds("{1,2,SB_TEMPLE_CENTER,3,a,b}\n{-4,+5, \tSB_TEMPLE_STEPS x,6}{7,8,SB_PALACE\t,}")==Kinds{0,1,24},
        "56B270 parses one part per brace; 56AE80 trims leading blanks and cuts at a blank or comma");
@@ -304,11 +333,27 @@ int main(){try{
   OriginalFigureSavedServices random;random.randomFirst=123;random.randomSecond=456;random.allocationSerial=0;
   OriginalCampaignStartupEffects startup;startup.pool.cellHeads.resize(51984);
   auto expected=random;for(unsigned i=0;i<28;++i)originalFigureRandomNext(expected);
-  need(originalCampaignInitializePheasants(map,startup,random)&&startup.pool.figures.size()==7&&
+  need(originalCampaignInitializeWildlife(map,startup,random,true)&&startup.pool.figures.size()==7&&
        startup.animalFormations.at(35).limit==7&&startup.pool.figures.front().x==8&&startup.pool.figures.front().y==20&&
        startup.pool.figures.front().next==2&&startup.pool.figures.back().formationOrdinal==6&&
        startup.pool.figures.back().effectFrame==20&&random.randomFirst==expected.randomFirst&&random.allocationSerial==7,
        "cold temperate flock uses the formation offset scan, four draws per bird and ordered cell links");
+  put(map,56+0x2a0,9);put(map,56+0x2b0,19);
+  put(map,56+0x2a0+8,12);put(map,56+0x2b0+8,21);
+  OriginalCampaignStartupEffects wildlife;wildlife.pool.cellHeads.resize(51984);
+  need(originalCampaignInitializeWildlife(map,wildlife,random,false)&&wildlife.pool.figures.size()==5&&
+       wildlife.animalFormations.at(35).kind==71&&wildlife.animalFormations.at(35).limit==2&&
+       wildlife.animalFormations.at(36).kind==72&&wildlife.animalFormations.at(36).limit==3&&
+       wildlife.pool.figures.front().next==2&&wildlife.pool.figures.back().formation==36,
+       "both regional spawn tables allocate distinct groups with ordered cell links");
+  map[56+632]=0;
+  OriginalCampaignStartupEffects arid;arid.pool.cellHeads.resize(51984);
+  need(originalCampaignInitializeWildlife(map,arid,random,false)&&arid.pool.figures.size()==5&&
+       arid.animalFormations.at(35).kind==69&&arid.animalFormations.at(36).kind==70&&
+       arid.pool.figures.back().counter%4==0&&originalWildlifeImageCode(70,32,0)==0x4ec6,
+       "arid regions allocate type 70 with its own counter scale and movement image");
+
+
  }
  {constexpr size_t start=4+1760+88+88+1320;Bytes empire(start+60+2+1479+14+2+150*263+4,0);empire[0]=3;empire[2]=4;
   for(unsigned i=0;i<10;++i)empire[start+6*i]=1;const size_t mission=start+60;empire[mission]=2;empire[mission+2]=6;
@@ -323,7 +368,7 @@ int main(){try{
   need(startup&&startup->pool.figures.size()==1&&rng.randomFirst==expected.randomFirst&&rng.randomSecond==expected.randomSecond&&*rng.allocationSerial==18,
        "campaign startup orders fish and clock draws before both event lists");
   m.mapPayload[728]=1;m.mapPayload[744]=1;const auto prior=rng.randomFirst;
-  need(!originalCampaignStartupEffects(m,84,2,rng)&&rng.randomFirst==prior,"unimplemented animal startup preserves RNG");
+  need(!originalCampaignStartupEffects(m,84,2,rng)&&rng.randomFirst==prior,"wildlife startup without a valid scenario preserves RNG");
   m.mapPayload=city();m.mapPayload.resize(OriginalTerrainState::flatEnd);m.mapPayload[56]=6;put(m.mapPayload,88,84);put(m.mapPayload,92,(228-84)/2*229);
   m.mapPayload.insert(m.mapPayload.end(),{1,0,0xa0,0x0f,0,0,0xff,0xff,0,0,8,0,'B','u','i','l','d','i','n','g'});
   Bytes body(182,0);body[0]=5;m.mapPayload.insert(m.mapPayload.end(),body.begin(),body.end());

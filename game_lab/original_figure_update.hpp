@@ -191,6 +191,10 @@ inline bool originalFigureUsesStallParent(uint16_t type){
 // The private garden constructor at 415280 installs 7AA5C0 with the same six entries.
 // HYPOTHESIS(lacquerware-maker-inspection): type 44 uses the ordinary industrial identity and no-house service virtuals.
 inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
+    // HYPOTHESIS(extended-building-virtuals): use the ordinary solid mask
+    // for these types outside their explicit terrain road cells.
+    if(originalBuildingDefenses(type)||originalBuildingGreatWall(type)||originalBuildingFort(type)||
+       originalBuildingExtendedTemple(type)||type==56||type==106||type==226)return true;
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 31:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x77:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
     case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc3:case 0xc4:case 0xc5:case 0xc6:case 0xc7:case 0xef:case 0xd1:case 0x7d:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:case 0xe7:case 0xe9:case 235:case 236:return true;
@@ -1106,7 +1110,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     const int64_t cell=int64_t(f.cell)+dx[f.direction]+228*dy[f.direction];
     if(cell<0||cell>=51984)return OriginalFigureUpdateStatus::CellContext;
     if((f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&(f.type<14||f.type>17)&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
-         f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82))
+         f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=46&&f.type!=47&&!originalFigureWildlifeType(f.type)&&f.type!=80&&f.type!=81&&f.type!=82))
         return OriginalFigureUpdateStatus::MovementHeight;
     auto next=f;next.priorX=f.x;next.priorY=f.y;
     next.x=originalFigureWord(int(f.x)+dx[f.direction]);next.y=originalFigureWord(int(f.y)+dy[f.direction]);
@@ -1252,7 +1256,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
             if((f.type>=14&&f.type<=17)||f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
-            else if(f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=76&&f.type!=80&&f.type!=81&&f.type!=82)
+            else if(f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&!originalFigureWildlifeType(f.type)&&f.type!=80&&f.type!=81&&f.type!=82)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&(f.type<14||f.type>17)&&f.type!=27&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
@@ -1916,7 +1920,7 @@ inline std::optional<size_t> originalFigureStationImportSource(
 //first tie, then repeat. 5D2760 clears identity only when clear is true.
 inline std::optional<unsigned> originalFigureStorageWithdraw(OriginalFigureBuildingLink& b,unsigned resource,
     unsigned wanted,bool clear,OriginalFigureGoodsServices& goods){
-    if((b.type!=0x35&&b.type!=0x36&&b.type!=0x3a)||!b.storage||!b.storagePolicy||*b.storagePolicy>=goods.policies.size()||resource>28||(!resource&&wanted))return std::nullopt;
+    if((b.type!=0x35&&b.type!=0x36&&!originalBuildingTradingDepot(b.type))||!b.storage||!b.storagePolicy||*b.storagePolicy>=goods.policies.size()||resource>28||(!resource&&wanted))return std::nullopt;
     for(const auto& c:*b.storage)if(c.capacity!=400||c.amount>400||c.resource>28||(!c.resource&&c.amount))return std::nullopt;
     while(wanted){size_t selected=b.storage->size();uint32_t minimum=10000;
         for(size_t k=0;k<b.storage->size();++k){const auto& c=b.storage->at(k);
@@ -1938,13 +1942,13 @@ inline std::optional<unsigned> originalFigureStorageWithdraw(OriginalFigureBuild
 // rebinds changed compartments; no stock-based image formula is added here.
 inline std::optional<unsigned> originalFigureWarehouseDeliver(OriginalFigureBuildingLink& b,unsigned resource,
     unsigned amount,OriginalFigureGoodsServices& goods){
-    if((b.type!=0x35&&b.type!=0x36&&b.type!=0x3a)||!b.storage||b.storage->size()!=(b.type==0x3a?15:8)||!b.storagePolicy||*b.storagePolicy>=goods.policies.size()||resource>28||(!resource&&amount)||amount>32767)return std::nullopt;
+    if((b.type!=0x35&&b.type!=0x36&&!originalBuildingTradingDepot(b.type))||!b.storage||b.storage->size()!=(originalBuildingTradingDepot(b.type)?15:8)||!b.storagePolicy||*b.storagePolicy>=goods.policies.size()||resource>28||(!resource&&amount)||amount>32767)return std::nullopt;
     if(b.type==0x35&&(resource<1||resource>9))return 0; //7B72C8+154=555230->5DB4C0 food-only gate.
     for(const auto& c:*b.storage)if(c.capacity!=400||c.amount>400||c.resource>28||(!c.resource&&c.amount))return std::nullopt;
     if((b.alive!=1&&b.alive!=3)||b.workers<=0||b.suppress)return 0;
     const auto& policy=goods.policies[*b.storagePolicy];
     const auto stock=[&](unsigned r){unsigned n=0;for(const auto& c:*b.storage)if(c.resource==r&&c.resource)n+=c.amount;return n;};
-    const auto rejects=[&](unsigned r,unsigned n){return (b.type!=0x3a?(policy.accept[r]!=0&&policy.accept[r]!=2):(policy.trade[r]!=5&&policy.trade[r]!=7))||
+    const auto rejects=[&](unsigned r,unsigned n){return (!originalBuildingTradingDepot(b.type)?(policy.accept[r]!=0&&policy.accept[r]!=2):(policy.trade[r]!=5&&policy.trade[r]!=7))||
         (n?int64_t(stock(r))+n>policy.limit[r]:int64_t(stock(r))>=policy.limit[r]);};
     if(rejects(resource,0))return 0;
     unsigned withheld=0;
@@ -1956,7 +1960,7 @@ inline std::optional<unsigned> originalFigureWarehouseDeliver(OriginalFigureBuil
             if(((c.resource==0&&c.amount==0)||c.resource==resource)&&c.amount<c.capacity&&int(c.amount)>maximum){maximum=int(c.amount);selected=k;}}
         if(selected==b.storage->size())return 0; //5D5065: prior bay/pool writes remain.
         auto& c=b.storage->at(selected);
-        if(b.type!=0x3a)++goods.warehouse[resource];
+        if(!originalBuildingTradingDepot(b.type))++goods.warehouse[resource];
         else if(policy.trade[resource]==7)++goods.trade7[resource];else if(policy.trade[resource]==5)++goods.trade5[resource];
         c.resource=resource;++c.amount;
     }
@@ -3689,7 +3693,8 @@ inline std::optional<size_t> originalFigureHunterPrey(const OriginalFigure& hunt
     for(size_t slot:originalFigureAnimalSlots(context)){const auto it=context.figures.find(slot);if(it==context.figures.end())return std::nullopt;const auto& p=it->second;
         if(p.type<75||p.type>77||p.alive!=1||p.hidden||p.action==4||p.action==10||
             (p.linkedBuilding&&p.linkedBuilding!=unsigned(hunter.owner)))continue;
-        if(p.type!=76)return std::nullopt; //Pheasant virtual+3C=416A50;other prey predicates withheld.
+        // HYPOTHESIS(regional-hunt-prey): the hunter currently qualifies only the traced pheasant.
+        if(p.type!=76)continue;
         candidates.push_back(&p);if(candidates.size()==30)break;}
     if(candidates.empty())return size_t(0);
     if(hunter.cell>=51984)return std::nullopt;
@@ -5500,8 +5505,8 @@ inline bool originalTraderStationSale(OriginalFigure& f,OriginalFigureUpdateCont
     if(partner.kind==5||partner.kind==6||!partner.enabled||(partner.blocked&4)||
        (partner.kind==0&&partner.faction==trade.currentFaction)||partner.relationState!=0)return false;
     auto station=c.buildings->find(size_t(f.delivery));if(station==c.buildings->end())return false;auto& b=station->second;
-    if(b.type!=58||b.alive!=1||b.traderFaction!=f.faction||!b.storage||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return false;
-    const auto employment=c.buildingEmployment.find(58);if(employment==c.buildingEmployment.end()||employment->second<=0||
+    if(!originalBuildingTradingDepot(b.type)||b.alive!=1||b.traderFaction!=f.faction||!b.storage||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return false;
+    const auto employment=c.buildingEmployment.find(b.type);if(employment==c.buildingEmployment.end()||employment->second<=0||
        int(b.workers)*100/employment->second<50)return false;
     auto& policy=c.goods->policies[*b.storagePolicy];auto& ledger=c.services->traderLedgers->at(f.traderLedgerIndex);
     const auto eligible=[&](unsigned r){if(!r||r>=29||c.goods->unavailable[r]||
@@ -5534,8 +5539,8 @@ inline bool originalTraderStationSale(OriginalFigure& f,OriginalFigureUpdateCont
 inline std::optional<bool> originalTraderExportCandidates(const OriginalFigure& f,const OriginalFigureUpdateContext& c){
     if(!c.tradeBridge||!c.goods||!c.buildings||f.faction>=22||f.delivery<=0)return std::nullopt;
     const auto station=c.buildings->find(size_t(f.delivery));if(station==c.buildings->end())return std::nullopt;
-    const auto& b=station->second;if(b.type!=58||b.traderFaction!=f.faction||!b.storage)return std::nullopt;
-    const auto employment=c.buildingEmployment.find(58);
+    const auto& b=station->second;if(!originalBuildingTradingDepot(b.type)||b.traderFaction!=f.faction||!b.storage)return std::nullopt;
+    const auto employment=c.buildingEmployment.find(b.type);
     if(employment==c.buildingEmployment.end()||employment->second<=0)return std::nullopt;
     if(int(b.workers)*100/employment->second<50)return false; // 5DE6D3..5DE70D
     if(f.traderSold>=8)return false;const auto& p=c.tradeBridge->partners[f.faction];
@@ -5571,10 +5576,10 @@ inline std::optional<bool> originalTraderImportCandidates(const OriginalFigure& 
        f.traderLedgerIndex>=100||f.faction>=22||f.delivery<=0)return std::nullopt;
     if(!originalTraderImportFunds(*c.tradeBridge))return false;
     const auto station=c.buildings->find(size_t(f.delivery));if(station==c.buildings->end())return std::nullopt;
-    const auto& b=station->second;if(b.type!=58||!b.storage||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return std::nullopt;
+    const auto& b=station->second;if(!originalBuildingTradingDepot(b.type)||!b.storage||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return std::nullopt;
     const auto& p=c.tradeBridge->partners[f.faction];const auto& policy=c.goods->policies[*b.storagePolicy];
     const auto& ledger=c.services->traderLedgers->at(f.traderLedgerIndex);
-    const auto employment=c.buildingEmployment.find(58);
+    const auto employment=c.buildingEmployment.find(b.type);
     if(employment==c.buildingEmployment.end()||employment->second<=0)return std::nullopt;
     if(f.amount>=8||int(b.workers)*100/employment->second<50)return false; // 5DEB9E..5DEBDB
     for(unsigned r=1;r<29;++r){
@@ -5599,8 +5604,8 @@ inline bool originalTraderStationPurchase(OriginalFigure& f,OriginalFigureUpdate
     if(partner.kind==5||partner.kind==6||!partner.enabled||(partner.blocked&4)||
        (partner.kind==0&&partner.faction==trade.currentFaction)||partner.relationState!=0)return false;
     auto it=c.buildings->find(size_t(f.delivery));if(it==c.buildings->end())return false;auto& b=it->second;
-    if(b.type!=58||b.alive!=1||b.traderFaction!=f.faction||!b.storage||b.storage->size()!=15||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return false;
-    const auto employment=c.buildingEmployment.find(58);if(employment==c.buildingEmployment.end()||employment->second<=0||int(b.workers)*100/employment->second<50)return false;
+    if(!originalBuildingTradingDepot(b.type)||b.alive!=1||b.traderFaction!=f.faction||!b.storage||b.storage->size()!=15||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return false;
+    const auto employment=c.buildingEmployment.find(b.type);if(employment==c.buildingEmployment.end()||employment->second<=0||int(b.workers)*100/employment->second<50)return false;
     auto& policy=c.goods->policies[*b.storagePolicy];auto& ledger=c.services->traderLedgers->at(f.traderLedgerIndex);
     auto cursor=policy.tradeCursor[0];if(cursor>=29)return false;unsigned chosen=0;
     // 5DEB80 first tests the current cursor; only a miss advances it.
@@ -5626,6 +5631,64 @@ inline bool originalTraderStationPurchase(OriginalFigure& f,OriginalFigureUpdate
     ++partner.quotaUsed[chosen];++trade.partners[trade.currentFaction].quotaUsed[chosen];
     ++ledger.purchased;++ledger.purchasedGoods[chosen];ledger.expense+=uint32_t(price);
     f.amount=originalFigureWord(int(f.amount)+1);return true;
+}
+// HYPOTHESIS(sea-trader-water-route): use the existing water flood to
+// approach a staffed quay and reuse the shared trade ledger transactions.
+inline OriginalFigureFirstUpdate originalSeaTraderUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context){
+    OriginalFigureFirstUpdate out;out.updaterVA=0x4cea70;out.status=OriginalFigureUpdateStatus::GoodsRouteAndOwner;
+    if(!context||!context->buildings||!context->cropBase||!context->figures.count(saved.slot))return out;
+    OriginalFigureCandidate candidate(*context);
+    auto& local=candidate.get();
+    auto f=saved;f.hidden=0;f.secondaryImage=0;
+    const auto quay=local.buildings->find(size_t(f.delivery));
+    const bool open=quay!=local.buildings->end()&&quay->second.type==56&&quay->second.alive==1&&quay->second.workers>0;
+    const auto cell=[&](int x,int y){return uint32_t(int64_t(*local.cropBase)+228LL*y+x);};
+    if(f.action==6){
+        if(++f.counter>20){
+            f.action=11;f.counter=0;
+            if(open){
+                const auto& b=quay->second;
+                size_t best=SIZE_MAX;
+                const int side=b.size;
+                for(int y=-1;y<=side;++y)for(int x=-1;x<=side;++x){
+                    if(y>=0&&y<side&&x>=0&&x<side)continue;
+                    const auto path=originalRaftWaterPath(local.terrain,f.cell,cell(b.x+x,b.y+y));
+                    if(!path.empty()&&path.size()<best){
+                        best=path.size();f.destinationX=int16_t(b.x+x);f.destinationY=int16_t(b.y+y);f.action=7;}
+                }
+            }
+        }else f.hidden=1;
+    }else if(f.action==8){
+        if(++f.counter>10){
+            f.counter=0;
+            const bool sold=open&&originalTraderStationSale(f,local);
+            const auto imports=open?originalTraderImportCandidates(f,local):std::nullopt;
+            const bool bought=imports.value_or(false)&&originalTraderStationPurchase(f,local);
+            if(!sold&&!bought)f.action=11;
+        }
+    }else if(f.action==7||f.action==11){
+        const bool leaving=f.action==11||!open;
+        const auto target=leaving?cell(f.homeX,f.homeY):cell(f.destinationX,f.destinationY);
+        const auto path=originalRaftWaterPath(local.terrain,f.cell,target);
+        if(path.empty()){
+            if(leaving)f.alive=2;
+            else f.action=f.cell==target?8:11;
+        }else{
+            const int index=int(path.front())-int(*local.cropBase);
+            f.priorX=f.x;f.priorY=f.y;f.priorCell=f.cell;
+            f.x=int16_t(index%228);f.y=int16_t(index/228);
+            f.direction=f.x>f.priorX?2:f.x<f.priorX?6:f.y>f.priorY?4:0;
+            f.subX=int16_t(f.x*20);f.subY=int16_t(f.y*20);
+            if(!originalFigureRelink(f,path.front(),local))return out;
+        }
+    }else if(f.action==4)originalFigureCorpseCountdown(f);
+    else return out;
+    const auto image=figureImage(originalFigureImageInputs(f),archives,0,context->view);
+    if(image.status!=OriginalFigureImageStatus::Selected){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    f.image=image.image;f.frame=uint8_t((f.frame+1)%12);
+    originalFigurePublishWrites(out,f,*context,local);
+    return out;
 }
 inline OriginalFigureFirstUpdate originalTraderFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
@@ -5782,6 +5845,62 @@ inline OriginalFigureFirstUpdate originalTraderFirstUpdate(const OriginalFigure&
     auto draw=f;if(f.type==47&&selectedLeader->action==8)draw.frame=0;
     if(!originalFigureWriteWalkingImage(draw,code,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     if(f.type==47)f.hidden=0;f.image=draw.image;originalFigurePublishWrites(out,f,*context,local);return out;
+}
+// HYPOTHESIS(regional-wildlife-behavior): 59F310/59FC50 share the route machinery
+// and 59A480 groups. Use the formation's home as the destination search origin
+// until the species-specific threat, herd, and (type 70) overlay virtuals are bound.
+inline OriginalFigureFirstUpdate originalRegionalWildlifeUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrain){
+    OriginalFigureFirstUpdate out;
+    out.updaterVA=saved.type==70?0x59fc50:0x59f310;
+    out.status=OriginalFigureUpdateStatus::PheasantContext;
+    if(!context||!context->services||!context->passability||!context->cropBase)return out;
+    OriginalFigureCandidate candidate(*context);
+    auto& local=candidate.get();
+    auto f=saved;
+    f.freeMovement=f.hidden=0;
+    f.secondaryImage=0;
+    f.movementMode=f.type>=75?5:f.type==70?21:f.type==72||f.type==74?12:16;
+    for(auto& cooldown:f.cooldowns)if(cooldown>0)--cooldown;
+    if(f.action==4||f.action==10){
+        if(f.action==10&&f.type==70)f.action=4;
+        if(f.action==10){if(++f.counter>500)f.action=4;}
+        else if(f.counter>=127)f.alive=2;
+        else f.counter=int16_t(std::max(0,int(f.counter))+1);
+        const auto group=originalFigureImageGroup(originalWildlifeImageCode(f.type,f.action,terrain),archives);
+        if(!group||group->second->animationSpriteCount<=0)return out;
+        f.image=group->first+std::min({unsigned(std::max(0,int(f.counter))),7u,unsigned(group->second->animationSpriteCount-1)});
+    }else{
+        if(f.action==18||f.action==19||f.action==30){
+            const auto& map=*local.passability;
+            for(unsigned attempt=0;attempt<8;++attempt){
+                const int x=f.homeX+7-int(originalFigureRandomNext(*local.services)%15);
+                const int y=f.homeY+7-int(originalFigureRandomNext(*local.services)%15);
+                if(x<0||y<0||unsigned(x)>=map.spawn.side||unsigned(y)>=map.spawn.side)continue;
+                const auto cell=*local.cropBase+228*y+x;
+                if(!(map.cells.at(cell)&0x51c))continue;
+                f.destinationX=int16_t(x);f.destinationY=int16_t(y);f.destinationCell=uint32_t(cell);break;
+            }
+            if(f.route>0&&f.route<1000&&local.services->routeOwners[f.route]==int(f.slot))
+                local.services->routeOwners[f.route]=0;
+            f.route=0;f.action=32;
+        }else if(f.action==32){
+            const auto speed=context->modelSpeeds.find(f.type);
+            if(speed==context->modelSpeeds.end()||speed->second<0||speed->second>255)return out;
+            const auto movementMode=f.movementMode;
+            f.movementMode=5; // Use the admitted wildlife flood until modes 12/16/21 are bound.
+            const auto moved=originalFigureFollowRouteCandidate(f,std::max(1,speed->second/2),terrain,local);
+            if(!moved.state){out.status=moved.status;return out;}
+            f=*moved.state;f.movementMode=movementMode;
+            if(f.direction>=8){f.action=31;f.idleCounter=0;}
+        }else if(f.action==31){
+            if(++f.idleCounter>=200)f.action=30;
+        }else return out;
+        if(!originalFigureWriteWalkingImage(f,originalWildlifeImageCode(f.type,f.action,terrain),archives,context->view,true,true,true)){
+            out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    }
+    originalFigurePublishWrites(out,f,*context,local);
+    return out;
 }
 inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
@@ -6211,13 +6330,14 @@ inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     if(f.alive==2&&f.type==13&&f.action==7)return true;
     return f.alive==1 || (f.alive==2 &&
         (f.type==19&&f.action==6&&f.age>19584&&f.delivery==0&&f.counter<30)) || (f.alive==2 &&
-        (f.type==76 || f.type==47 || (f.type==10&&f.subtype==100&&f.action==11) || (f.action==4 && ((f.type>=10&&f.type<=13) || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==26 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
+        (originalFigureWildlifeType(f.type) || f.type==47 || (f.type==10&&f.subtype==100&&f.action==11) || (f.action==4 && ((f.type>=10&&f.type<=13) || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==26 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
     uint8_t* treeAvailability=nullptr){
     OriginalFigureFirstUpdate out;
     if(!saved.slot||saved.slot>=2000||!originalFigureCanRunVirtual(saved)||saved.updateOwner){out.status=OriginalFigureUpdateStatus::DispatchGate;return out;}
+    if(saved.type!=76&&originalFigureWildlifeType(saved.type))return originalRegionalWildlifeUpdate(saved,archives,context,terrainFlags);
     if(saved.runtimeClass==OriginalFigureClass::Pheasant)return originalPheasantFirstUpdate(saved,archives,context,terrainFlags);
     if(saved.runtimeClass==OriginalFigureClass::Emissary)return originalTradeEmissaryFirstUpdate(saved,archives,context,terrainFlags);
     if(saved.runtimeClass!=OriginalFigureClass::Figure)return out;
@@ -6298,6 +6418,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 13:return originalMigratingFirstUpdate(saved,archives,context,terrainFlags);
     case 27:case 30:case 31:case 32:case 34:case 35:case 36:return originalDelegatedFirstUpdate(saved,archives,context,terrainFlags);
     case 23:case 28:case 29:case 39:return originalServiceFirstUpdate(saved,archives,context,terrainFlags);
+    case 46:return originalSeaTraderUpdate(saved,archives,context);
     case 45:case 47:return originalTraderFirstUpdate(saved,archives,context,terrainFlags);
     default:return out;
     }
@@ -6340,7 +6461,7 @@ struct OriginalFigureOrderedPass {
 // releases the route, unlinks and clears target references, then+E8=4C72B0
 // resets represented fields. The inline17C state and priorProgress190 survive.
 inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFigureUpdateContext& context){
-    if((f.type!=1&&f.type!=2&&(f.type<10||f.type>17)&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&f.type!=49&&f.type!=54&&f.type!=76&&(f.type<80||f.type>82))||f.alive!=2||
+    if((f.type!=1&&f.type!=2&&(f.type<10||f.type>17)&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=25&&f.type!=26&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=46&&f.type!=47&&f.type!=49&&f.type!=54&&!originalFigureWildlifeType(f.type)&&(f.type<80||f.type>82))||f.alive!=2||
         (f.runtimeClass!=OriginalFigureClass::Figure&&!(f.type==76&&f.runtimeClass==OriginalFigureClass::Pheasant)&&!(f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary))||f.updateOwner||(f.linkedBuilding&&f.type!=76&&f.type!=44)||
         !context.services||context.cellHeads.size()!=51984||f.cell>=51984)return false;
     if(f.type==10){ // 4D6010 has already cleared the camp link and count.
@@ -6525,9 +6646,9 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(!context.buildings)return false;auto owner=context.buildings->find(size_t(f.owner));if(owner==context.buildings->end())return false;
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
         else if(owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
-    }else if(f.type==45||f.type==47){ //4C8CA9..4C8D42:station pointer then serialized empire active/three figure slots.
+    }else if(f.type==45||f.type==46||f.type==47){ //4C8CA9..4C8D42:station pointer then serialized empire active/three figure slots.
         if(!context.empireTraders||f.faction>=22||!context.buildings||f.owner)return false;
-        if(f.type==45)for(auto& e:*context.buildings){auto& b=e.second;
+        if(f.type==45||f.type==46)for(auto& e:*context.buildings){auto& b=e.second;
             if(b.alive!=1&&b.alive!=3)continue;
             if((b.type==0x38||b.type==0x3a)&&b.traderFaction==f.faction){
                 if(!b.currentTrader)return false;if(*b.currentTrader==f.slot)b.currentTrader=0;break;}}
