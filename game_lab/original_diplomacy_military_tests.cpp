@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+#include "original_diplomacy_actions.hpp"
+#include <iostream>
+#include <stdexcept>
+
+using namespace game_lab;
+static void need(bool b, const char* msg) { if (!b) throw std::runtime_error(msg); }
+
+int main() {
+    OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks, true);
+    c.treasury = 2000;
+    c.accounting.emplace();
+    c.accounting->buckets.emplace();
+    c.statistics.emplace();
+    c.statistics->currentFaction = 0;
+    c.buildings.emplace();
+    c.buildingInputs.emplace();
+    c.employmentModel.emplace();
+    c.employmentModel->emplace(221, 10);
+    c.employmentModel->emplace(220, 10);
+    c.trade.emplace();
+    auto& p1 = c.trade->partners[1];
+    p1.alive = 1; p1.enabled = 1; p1.relationship = 0; p1.relations[0].value = 55;
+    auto& p2 = c.trade->partners[2];
+    p2.alive = 1; p2.enabled = 1; p2.relationship = 0; p2.relations[0].value = 40;
+
+    // 1. Alliance refused below favor 60
+    auto r = originalPlayerProposeAlliance(c, 1);
+    need(r.status == OriginalDiplomacyActionStatus::InsufficientRelation, "alliance should require favor >= 60");
+    // 2. Pay homage raises favor and deducts cash
+    r = originalPlayerPayHomage(c, 1, 500);
+    need(r.status == OriginalDiplomacyActionStatus::Success && *c.treasury == 1500 && p1.relations[0].value == 60,
+         "homage should deduct 500 and raise favor by 5");
+    // 3. Alliance succeeds at favor 60
+    r = originalPlayerProposeAlliance(c, 1);
+    need(r.status == OriginalDiplomacyActionStatus::Success && p1.relationship == 1 && p1.relations[0].state == 1 && *c.treasury == 1400,
+         "alliance should succeed and set relationship=1");
+    // 4. Military expedition fails with no forts
+    r = originalPlayerDispatchMilitaryExpedition(c, 2);
+    need(r.status == OriginalDiplomacyActionStatus::InsufficientMilitary, "expedition needs forts");
+    // 5. Add staffed Infantry Fort (221) + Crossbow Fort (220) + Weaponsmith (226)
+    OriginalBuildingFootprint f1; f1.slot = 10; f1.type = 221; f1.size = 2;
+    OriginalBuildingUpdateInputs i1; i1.identity = 10; i1.alive = 3; i1.workers = 10;
+    c.buildings->emplace(10, f1); c.buildingInputs->emplace(10, i1);
+    OriginalBuildingFootprint f2; f2.slot = 11; f2.type = 220; f2.size = 2;
+    OriginalBuildingUpdateInputs i2; i2.identity = 11; i2.alive = 3; i2.workers = 10;
+    c.buildings->emplace(11, f2); c.buildingInputs->emplace(11, i2);
+    OriginalBuildingFootprint ws; ws.slot = 12; ws.type = 226; ws.size = 2;
+    OriginalBuildingUpdateInputs wsi; wsi.identity = 12; wsi.alive = 3; wsi.workers = 8;
+    c.buildings->emplace(12, ws); c.buildingInputs->emplace(12, wsi);
+    const auto mil = originalCityMilitarySummary(c);
+    need(mil.forts.size() == 2 && mil.weaponsmithCount == 1 && mil.totalStrength == 134,
+         "military summary strength mismatch");
+    // 6. Expedition succeeds and conquers partner 2
+    r = originalPlayerDispatchMilitaryExpedition(c, 2);
+    need(r.status == OriginalDiplomacyActionStatus::Success && p2.relationship == 2 && p2.relations[0].state == 2 && *c.treasury == 1200,
+         "expedition should conquer partner 2");
+    // 7. Demand tribute from conquered vassal succeeds
+    r = originalPlayerDemandTribute(c, 2, 500);
+    need(r.status == OriginalDiplomacyActionStatus::Success && *c.treasury == 1700,
+         "demand tribute from vassal should credit 500");
+    // 8. Menagerie request needs palace
+    r = originalPlayerRequestMenagerieAnimal(c, 1);
+    need(r.status == OriginalDiplomacyActionStatus::NoPalace, "menagerie should require palace");
+    OriginalBuildingFootprint pal; pal.slot = 20; pal.type = 209; pal.size = 4;
+    OriginalBuildingUpdateInputs pali; pali.identity = 20; pali.alive = 3;
+    c.buildings->emplace(20, pal); c.buildingInputs->emplace(20, pali);
+    r = originalPlayerRequestMenagerieAnimal(c, 1);
+    need(r.status == OriginalDiplomacyActionStatus::Success && *c.treasury == 1450,
+         "menagerie animal request should succeed with live admin city");
+    // 9. Bribe cost scaling
+    need(originalMilitaryBribeCost(50, 0) == 250 && originalMilitaryBribeCost(50, 2) == 500 &&
+         originalMilitaryBribeCost(50, 4) == 1000, "bribe cost difficulty scaling");
+
+    std::cout << "{\"passed\":true,\"diplomacy_military_checks\":9}\n";
+    return 0;
+}
