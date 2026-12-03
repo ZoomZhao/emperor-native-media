@@ -10,6 +10,45 @@ struct OriginalCampaignTrade {
     std::array<uint8_t,22> states{};
     std::array<bool,36> production{};
 };
+// 481DB0 replays the local relation for each Grid15 in index order.
+// 440C10 writes both state words. Its notified 1 -> 2 path also updates
+// the direction of the vassal relation and relations with third parties.
+inline void originalCampaignReplayRelations(OriginalBuildingUpdateContext::Trade& trade,unsigned current){
+    auto& partners=trade.partners;
+    auto& own=partners[current];
+    for(unsigned n=0;n<partners.size();++n){
+        if(n==current)continue;
+        auto& partner=partners[n];
+        auto& direct=partner.relations[current];
+        auto& reverse=own.relations[n];
+        const bool vassal=(direct.state==2||reverse.state==2)&&direct.war!=2;
+        if(!vassal&&direct.state!=0)continue;
+        direct.annualFlag=reverse.annualFlag=0;
+        direct.state=reverse.state=vassal?2:0;
+        direct.previousState=reverse.previousState=vassal?1:0;
+        if(!vassal)continue;
+        direct.war=1;reverse.war=2; // 440F26..440F3F
+        for(unsigned third=0;third<partners.size();++third){
+            auto& other=partners[third];
+            if(third==current||third==n||!other.alive||(!other.enabled&&((other.blocked&4)||other.kind==6)))continue;
+            auto& toPartner=other.relations[n];
+            auto& fromPartner=partner.relations[third];
+            if(toPartner.state==2||fromPartner.state==2){
+                if(toPartner.war==2)toPartner.state=fromPartner.state=1;
+                toPartner.war=fromPartner.war=0;
+            }
+            auto& toOwn=other.relations[current];
+            auto& fromOwn=own.relations[third];
+            if(toOwn.state!=0&&toOwn.state!=2&&fromOwn.state!=2){
+                toPartner.state=fromPartner.state=1;
+            }else{
+                toPartner.state=fromPartner.state=0;
+                toPartner.previousState=fromPartner.previousState=0;
+                toPartner.annualFlag=fromPartner.annualFlag=0;
+            }
+        }
+    }
+}
 
 // 494D20 -> 483410 -> 483450. For these short routes even the largest
 // DATA1024 multiplier (9.0) yields less than three after division by 900;
@@ -37,7 +76,6 @@ inline std::optional<std::array<uint8_t,22>> originalCampaignShortDiplomacyRoute
 inline std::optional<OriginalCampaignTrade> originalCampaignTradeStart(
     const OriginalCampaignMission& mission, const OriginalBuildingUpdateContext::Trade& outgoing,
     unsigned difficulty) {
-    using namespace emperor::file_io::research;
     constexpr size_t routeBytes=0x144, routeCount=232;
     constexpr size_t routeTail=routeCount*routeBytes+0x90+4;
     const auto& data=mission.empirePayload;
@@ -46,37 +84,13 @@ inline std::optional<OriginalCampaignTrade> originalCampaignTradeStart(
        detail::u16(mission.scenario.data())!=6||mission.mapPayload.size()<56+1479||detail::u16(mission.mapPayload.data()+56)!=6||
        data.size()<routeTail+0x2260+4)return std::nullopt;
 
-    // 493FB6..494013 reads the 11-byte manager trailer and its v1 rectangle.
-    // 52F2D6 then opens EmpireLoader1 and the embedded Empire3 places.
-    size_t at=archive->eventEnd;
-    if(data.size()-at<37||detail::u16(data.data()+at+11)!=1||
-       detail::u16(data.data()+at+29)!=1||detail::u16(data.data()+at+31)!=3)return std::nullopt;
-    const auto placeCount=detail::u32(data.data()+at+33);at+=37;
-    if(placeCount>8192)return std::nullopt;
-    std::array<bool,22> active{};
-    for(size_t n=0;n<placeCount;++n){
-        if(data.size()-at<2||detail::u16(data.data()+at)!=2)return std::nullopt;
-        at+=2;
-        unsigned type=0,visible=0,faction=0;
-        for(const auto& field:empire2_fields){
-            if(field.bytes>data.size()-at)return std::nullopt;
-            if(field.receiver_offset==4)type=data[at];
-            if(field.receiver_offset==5)visible=data[at];
-            if(field.receiver_offset==28)faction=data[at];
-            at+=field.bytes;
-        }
-        if(type==1&&visible&&faction<22)active[faction]=true; // 48185C and 481C80
-    }
-    // Verify the precise grid boundary against the end of the v1 non-brief
-    // archive (52F3E2..52F490). The maps can have different numbers of places.
-    const auto width=[](const auto& layout){size_t bytes=0;for(const auto& f:layout)bytes+=f.bytes;return bytes;};
-    const size_t gridBytes=2+width(empire_grid15_pre)+22*(2+width(empire_grid_child5_fields))+width(empire_grid15_post);
     const size_t marker=data.size()-routeTail-0x2260-4;
-    if(at>marker||marker-at!=22*gridBytes+4||detail::u32(data.data()+marker)!=0x818)return std::nullopt;
-    for(unsigned n=0;n<22;++n)if(detail::u16(data.data()+at+n*gridBytes)!=15)return std::nullopt;
+    const auto grids=originalCampaignEmpireGrid(data,archive->eventEnd,marker);
+    if(!grids||detail::u32(data.data()+marker)!=0x818)return std::nullopt;
+    const auto& visibleCities=grids->visibleCities;
     std::array<bool,22> routeFound{},sea{};
     const unsigned current=mission.faction;
-    if(!active[current])return std::nullopt;
+    if(!visibleCities[current])return std::nullopt;
     const auto firstRoute=data.data()+marker+4+0x2260;
     for(size_t i=1;i<routeCount;++i){
         const auto* r=firstRoute+i*routeBytes;
@@ -104,24 +118,19 @@ inline std::optional<OriginalCampaignTrade> originalCampaignTradeStart(
     const long double factor=std::sqrt(std::min(30.L,elapsed/12.L+0.5L))*factors[difficulty];
     trade.counters.fill(0);
     for(unsigned n=0;n<22;++n){
-        auto& p=trade.partners[n];p.access.placeVisible=uint8_t(active[n]);
+        auto& p=trade.partners[n];
         if(n==current)p.kind=0;
         else if(!p.kind)p.kind=2; // 43ABA8..43ABD9
+    }
+    originalCampaignReplayRelations(trade,current);
+    for(unsigned n=0;n<22;++n){
+        auto& p=trade.partners[n];p.access.placeVisible=uint8_t(visibleCities[n]!=0);
+        p.access.visibleCityCount=visibleCities[n];
         p.relationship=p.relations[current].previousState;
-        auto& direct=p.relations[current];
-        const bool allied=(direct.state==2||trade.partners[current].relations[n].state==2)&&direct.war!=2;
-        if(allied)return std::nullopt; // 481DF4 alliance callback remains unbound
-        if(n!=current&&direct.state==0){
-            // 481E1D -> 440C10(state 1, silent), then state 0 with
-            // updates: 441250 clears the previous state and 444320 clears
-            // the annual flag on both sides. 481DBF excludes network mode,
-            // so 444320's network-only notices cannot run here.
-            auto& reverse=trade.partners[current].relations[n];
-            direct.state=reverse.state=0;direct.previousState=reverse.previousState=0;
-            direct.annualFlag=reverse.annualFlag=0;
-        }
-        p.blocked&=uint8_t(~1u); // 42EF3F..42EF51, ordinary non-allied branch
-        if(active[n]){
+        const auto& direct=p.relations[current];
+        const bool vassal=(direct.state==2||trade.partners[current].relations[n].state==2)&&direct.war!=2;
+        if(!vassal)p.blocked&=uint8_t(~1u); // 42EF3F..42EF51
+        if(visibleCities[n]){
             if(p.faction!=n)return std::nullopt;
             p.sea=sea[n];p.suspended=0;p.traders.fill(0);
             // 481905 passes true to 5DBC60. The fresh city has no active god bonus.

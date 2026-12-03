@@ -7,14 +7,14 @@
 namespace game_lab {
 // Only these outgoing services are consumed by the fresh MAP initializer.
 inline std::optional<OriginalCampaignFreshCity> originalCampaignBoundTransitionCity(
-    const OriginalCampaignMission& mission,const OriginalCampaignOpeningBinding& binding){
+    const OriginalCampaignMission& mission,const OriginalCampaignOpeningBinding& binding,std::string* error=nullptr){
     if(!binding.transition||!binding.mission||binding.mission>=10||binding.difficulty>4||
-       binding.initialSession.randomHistory.cursor>=100)return std::nullopt;
+       binding.initialSession.randomHistory.cursor>=100){if(error)*error="campaign_entry_services";return std::nullopt;}
     const auto& carry=*binding.transition;
     OriginalFigureSavedServices services;
     services.serviceGrid=carry.serviceGrid;services.randomHistory=binding.initialSession.randomHistory;
     services.allocationSerial=carry.allocationSerial;
-    return originalCampaignFreshCity(mission,binding.difficulty,binding.missionClock,carry.waterMode,services);
+    return originalCampaignFreshCity(mission,binding.difficulty,binding.missionClock,carry.waterMode,services,error);
 }
 
 // 564880 opens Model files case-insensitively on the original file system.
@@ -51,6 +51,8 @@ inline std::optional<OriginalCampaignOpeningBinding> bindOriginalCampaignOpening
     assets.legacyRevision=14695981039346656037ull;
     for(const auto byte:sourceBytes)assets.legacyRevision=(assets.legacyRevision^byte)*1099511628211ull;
     auto names=binding::resources();
+    if(const auto selected=originalCampaignMission(sourceBytes,mission,nullptr,&root);selected&&!selected->externalMap.empty())
+        names.push_back(selected->externalMap);
     for(const std::string name:{"Model/SB_CANAL.txt","Model/EmperorTaxSentimentModel.txt","DATA/China_Mon_Tumulus.sg3",
         "DATA/China_Mon_Tumulus.555","DATA/China_Mon_Grand_Canal.sg3","DATA/China_Mon_Grand_Canal.555"})
         if(!root.resolve(name).empty())names.push_back(name);

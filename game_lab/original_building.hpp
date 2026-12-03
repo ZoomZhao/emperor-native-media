@@ -686,6 +686,7 @@ struct OriginalBuildingUpdateInputs {
     uint8_t spawnCounter=0,spawnAux=0,roadFailure=0;
     int16_t primaryFigure=0,word30=0,word34=0;
     std::optional<std::array<uint8_t,126>> hookIndustry;
+    std::optional<std::array<uint8_t,9>> menagerieAnimals;
     int16_t stock=0; //common5 runtime+40,wire58,427E75.
     uint8_t faction=0,direction=0,houseInUse=0; //+5/+38/+9,427CD5/427E34/427D09.
     int8_t desirability=0;uint8_t desirabilityBonus=0; //+5E/+60,427F5F/427F79;wire85/87.
@@ -784,6 +785,13 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         case 161:case 192:case 193:case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 239:
             if(data.size()-tail<130||detail::u16(data.data()+tail)!=1||detail::u16(data.data()+tail+2)!=1)return std::nullopt;
             v.hookIndustry.emplace();std::copy_n(data.begin()+tail+4,126,v.hookIndustry->begin());break;default:break;}
+        // 5095C0 wraps the 509BE0 child after the 130-byte Industrial tail.
+        if(type==110){
+            if(data.size()-tail<179||detail::u16(data.data()+tail+130)!=1||
+               detail::u16(data.data()+tail+132)!=1)return std::nullopt;
+            v.menagerieAnimals.emplace();
+            std::copy_n(data.begin()+tail+134,9,v.menagerieAnimals->begin());
+        }
         //Stall541DE0: industrial130,own4,word150 then parent154.
         if(type==62||type==65||type==66||type==67||type==68||type==69){
             if(data.size()-tail<140||detail::u16(data.data()+tail+130)!=4)return std::nullopt;

@@ -1,4 +1,5 @@
 #include "original_pak.hpp"
+#include "original_campaign.hpp"
 #include "asset_bytes.hpp"
 #include <algorithm>
 #include <array>
@@ -31,7 +32,7 @@ OriginalPakResult decodeOriginalPak(const std::vector<uint8_t>& input){
         if(bounds.back()!=footer)bounds.push_back(footer);
         if(bounds.size()<2){result.status=OriginalPakStatus::InvalidContainer;return result;}
         std::vector<OriginalPakPart> parts;size_t total=0,frames=0;
-        bool campaignV16=false;
+        bool campaignSettings=false;
         for(size_t i=0;i+1<bounds.size();++i){
             const size_t start=bounds[i],end=bounds[i+1];
             if(end-start>4u*1024u*1024u-4){result.status=OriginalPakStatus::BudgetExceeded;return result;}
@@ -44,8 +45,11 @@ OriginalPakResult decodeOriginalPak(const std::vector<uint8_t>& input){
             OriginalPakPart part;part.index=i;
             constexpr std::array<uint8_t,8> signature{{5,0,0xfe,0xca,0,0,2,0}};
             part.cityCandidate=decoded.payload.size()>=signature.size()&&std::equal(signature.begin(),signature.end(),decoded.payload.begin());
-            if(i==0)campaignV16=decoded.payload.size()>=2&&detail::u16(decoded.payload.data())==16;
-            if(campaignV16&&part.cityCandidate){
+            if(i==0&&decoded.payload.size()>=2){
+                const auto version=detail::u16(decoded.payload.data());
+                campaignSettings=version>=14&&version<=16;
+            }
+            if(campaignSettings&&part.cityCandidate){
                 // The mission selector uses active footer slots 1..10. Several
                 // slots can point at one MAP, and the EOF slot has no MAP.
                 for(unsigned slot=1;slot<=lastSlot;++slot)
@@ -111,6 +115,13 @@ OriginalMapCatalog enumerateOriginalMapSources(const ResourceRoot& root){
                 for(const auto mission:part.missions)
                     catalog.sources.push_back({OriginalMapSourceKind::PakCity,path,path+" · 第 "+std::to_string(mission+1)+" 关"+suffix,part.index,mission});
             }
+            if(!ordinal){
+                std::vector<uint8_t> bytes;
+                if(!detail::readFile(root.resolve(path),maxPackage,bytes))continue;
+                const auto mission=originalCampaignMission(bytes,0,nullptr,&root);
+                if(mission&&!mission->externalMap.empty())
+                    catalog.sources.push_back({OriginalMapSourceKind::PakCity,path,path+" · 第 1 关",mission->mapPart,0});
+            }
         }
         std::sort(saves.begin(),saves.end());catalog.saveFiles=saves.size();
         for(const auto& path:saves)catalog.sources.push_back({OriginalMapSourceKind::SaveFile,path,path+" · SAV 快照",0});
@@ -136,6 +147,18 @@ OriginalMapSelection loadOriginalMapSource(const ResourceRoot& root,const Origin
     selected.packageSummary=source.kind==OriginalMapSourceKind::PakSummary;
     if(package.status!=OriginalPakStatus::Loaded){selected.map.status=mapFailure(package.status);return selected;}
     if(selected.packageSummary)return selected;
+    if(source.mission&&source.partIndex==package.parts.size()){
+        std::vector<uint8_t> bytes;
+        if(detail::readFile(path,maxPackage,bytes)){
+            const auto mission=originalCampaignMission(bytes,*source.mission,nullptr,&root);
+            if(mission&&mission->mapPart==source.partIndex&&!mission->externalMap.empty()){
+                selected.map=parseOriginalMapPayload(mission->mapPayload);
+                selected.surfaceState=parseOriginalTerrainState(mission->mapPayload);
+                selected.sourceInfo=source.relativePath+" · "+mission->externalMap;
+                return selected;
+            }
+        }
+    }
     if(source.partIndex>=package.parts.size()||!package.parts[source.partIndex].cityCandidate){selected.map.status=OriginalMapStatus::UnsupportedRole;selected.sourceInfo="所选包内城市已不存在或并非城市负载；旧图已清除。\n";return selected;}
     const auto& missions=package.parts[source.partIndex].missions;
     if(source.mission&&std::find(missions.begin(),missions.end(),*source.mission)==missions.end()){

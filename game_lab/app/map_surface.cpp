@@ -786,7 +786,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
             const auto& binding=*a.opening;
             std::vector<uint8_t> bytes;
             if(!detail::readFile(root_.resolve(binding.assets.source.relative),128u<<20,bytes)){error="campaign_asset_read";return false;}
-            const auto mission=originalCampaignMission(bytes,binding.mission);
+            const auto mission=originalCampaignMission(bytes,binding.mission,nullptr,&root_);
             if(!mission){error="world_restore_campaign_mission";return false;}
             if(a.loadHypotheses){
                 const auto stream=originalCampaignColdEmpireStream(*mission);
@@ -800,7 +800,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
             if(a.loadHypotheses)diplomacyRoutes=originalCampaignShortDiplomacyRoutes(*mission);
             const auto empire=originalCampaignEmpireStartupData(mission->empirePayload);
             campaignReligion=empire?originalCampaignReligionFlags(empire->scenario):std::nullopt;
-            const auto first=originalCampaignMission(bytes,0);
+            const auto first=originalCampaignMission(bytes,0,nullptr,&root_);
             if(!campaignReligion||!first||first->mapPayload.size()<56+1479){error="world_restore_campaign_religion";return false;}
             legacyReligionSource=std::vector<uint8_t>(first->mapPayload.begin()+56,first->mapPayload.begin()+56+1479);
             if(!binding.transition){
@@ -991,8 +991,9 @@ bool AppMapSurface::prepareCampaignOpening(const OriginalMapSource& source,unsig
         std::vector<uint8_t> bytes;
         auto binding=bindOriginalCampaignOpening(root_,source.relativePath,0,difficulty,missionClock,session,bytes,error_);
         if(!binding)return false;
-        const auto mission=originalCampaignMission(bytes,0);
-        if(!mission||mission->mapPart!=source.partIndex){error_="campaign_mission_binding";return false;}
+        const auto mission=originalCampaignMission(bytes,0,&error_,&root_);
+        if(!mission)return false;
+        if(mission->mapPart!=source.partIndex){error_="campaign_mission_binding";return false;}
         AppMapSurface candidate(root_,spriteCache_);
         if(!candidate.loadGeneralArchive()||!candidate.loadGroundArchives()){error_=candidate.error_;return false;}
         auto p=std::make_unique<Playback>();
@@ -2680,17 +2681,19 @@ bool AppMapSurface::startNextCampaignCity(uint32_t missionClock,bool allowHypoth
                 session,bytes,error_,OriginalCampaignEntryServices{waterMode,*services.allocationSerial,services.serviceGrid});
             if(!binding)return false;
         }else if(!detail::readFile(root_.resolve(old.campaign->relativePath),128u*1024u*1024u,bytes))return fail("campaign_asset_read");
-        const auto mission=originalCampaignMission(bytes,next);if(!mission)return fail("campaign_mission_unsupported");
-        const auto fresh=binding?originalCampaignBoundTransitionCity(*mission,*binding):
-            originalCampaignFreshCity(*mission,unsigned(difficulty),missionClock,waterMode,services);
+        const auto mission=originalCampaignMission(bytes,next,&error_,&root_);if(!mission)return false;
+        const auto fresh=binding?originalCampaignBoundTransitionCity(*mission,*binding,&error_):
+            originalCampaignFreshCity(*mission,unsigned(difficulty),missionClock,waterMode,services,&error_);
+        if(!fresh)return false;
         const auto trade=originalCampaignTradeStart(*mission,*city.buildingContext->trade,unsigned(difficulty));
-        const auto goals=originalCampaignActiveGoals(*mission,next);if(!fresh)return fail("campaign_fresh_inputs");if(!trade)return fail("campaign_trade_carry");if(!goals)return fail("campaign_active_goals");
+        const auto goals=originalCampaignActiveGoals(*mission,next);if(!trade)return fail("campaign_trade_carry");if(!goals)return fail("campaign_active_goals");
         auto profile=originalCampaignFreshFigureProfile(*fresh);if(!profile)return fail("campaign_figure_profile");
         profile->factionModels=old.figures.factionModels;profile->empireTraders.emplace();
         AppMapSurface candidate(root_,spriteCache_);
         if(!candidate.selectSavedBuildings(fresh->terrain,fresh->buildings,&fresh->ground,0,&*profile)||!candidate.savedBuildings_)return fail("campaign_scene");
-        auto combined=originalCampaignFreshCombined(*fresh,*mission,unsigned(difficulty),*candidate.savedBuildings_,city,trade->trade,trade->states,*goals);
-        if(!combined||!combined->buildingContext)return fail("campaign_combined_state");combined->buildingContext->empireProduction=trade->production;
+        auto combined=originalCampaignFreshCombined(*fresh,*mission,unsigned(difficulty),*candidate.savedBuildings_,city,trade->trade,trade->states,*goals,&error_);
+        if(!combined)return false;
+        if(!combined->buildingContext)return fail("campaign_combined_state");combined->buildingContext->empireProduction=trade->production;
         if(old.loadHypotheses)combined->process.diplomacyShortRoutes=originalCampaignShortDiplomacyRoutes(*mission);
         combined->figures.factionModels=profile->factionModels;combined->figures.empireTraders=profile->empireTraders;
         const auto notices=AppCityNotifications::fromSaved(*combined->scenarioMessages);if(!notices)return fail("campaign_notifications");

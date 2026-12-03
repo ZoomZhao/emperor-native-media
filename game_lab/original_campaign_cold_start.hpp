@@ -22,10 +22,25 @@ inline std::optional<std::vector<uint8_t>> originalCampaignColdEmpireStream(cons
     constexpr size_t routeTail=232*0x144+0x90+4;
     const auto& data=mission.empirePayload;const auto archive=originalCampaignEmpireStartupData(data);
     if(!archive||data.size()<routeTail+0x2260+4)return std::nullopt;
-    const size_t at=archive->eventEnd,marker=data.size()-routeTail-0x2260-4;
-    if(at>marker||marker-at<37||detail::u16(data.data()+at+11)!=1||detail::u16(data.data()+at+29)!=1||
-       detail::u16(data.data()+at+31)!=3||detail::u32(data.data()+marker)!=0x818)return std::nullopt;
-    std::vector<uint8_t> out{1,0,0,0,0,0};out.insert(out.end(),data.begin()+long(at+31),data.begin()+long(marker));
+    const size_t marker=data.size()-routeTail-0x2260-4;
+    const auto span=originalCampaignEmpireGrid(data,archive->eventEnd,marker);
+    if(!span||detail::u32(data.data()+marker)!=0x818)return std::nullopt;
+    std::vector<uint8_t> out{1,0,0,0,0,0};
+    out.insert(out.end(),data.begin()+span->places,data.begin()+span->grids);
+    if(span->version==15)out.insert(out.end(),data.begin()+span->grids,data.begin()+marker);
+    else{
+        // HYPOTHESIS(campaign-grid14-tail-defaults): zero the two fields
+        // added by Grid15 when adapting the old stream to the SAV reader.
+        for(size_t n=0;n<22;++n){
+            const auto start=data.begin()+span->grids+n*span->gridBytes;
+            const auto end=start+span->gridBytes,missing=end-136;
+            out.insert(out.end(),{15,0});
+            out.insert(out.end(),start+2,missing);
+            out.insert(out.end(),129,0);
+            out.insert(out.end(),missing,end);
+        }
+        out.insert(out.end(),data.begin()+marker-4,data.begin()+marker);
+    }
     return out;
 }
 // HYPOTHESIS(campaign-cold-religion): 5A7B90 constructs zero worship entries;
@@ -67,7 +82,7 @@ inline std::optional<OriginalCampaignColdStart> originalCampaignColdStart(
     // HYPOTHESIS(campaign-cold-figure-services): a new game's process has
     // allocation serial zero, a zero service grid and the session RNG history.
     OriginalFigureSavedServices seed;seed.allocationSerial=0;seed.randomHistory=session.randomHistory;seed.serviceGrid.assign(51984,0);
-    auto fresh=originalCampaignFreshCity(mission,difficulty,missionClock,0,seed);if(!fresh)return fail("cold_fresh_city");
+    auto fresh=originalCampaignFreshCity(mission,difficulty,missionClock,0,seed,&error);if(!fresh)return std::nullopt;
     auto profile=originalCampaignFreshFigureProfile(*fresh);if(!profile)return fail("cold_figure_profile");
     profile->factionModels=factionModels;profile->empireTraders=traders;
 
@@ -107,17 +122,6 @@ inline std::optional<OriginalCampaignColdStart> originalCampaignColdStart(
     c.cycleTail->waterMode=0;c.cycleTail->cropQuality=fresh->ground.state.gEAC3F0;
     if(!originalCampaignBindFreshPopulation(mission,difficulty,c)||!originalCampaignBindMapScenario(mission.mapPayload,mission,c))
         return fail("cold_population_scenario");
-    // HYPOTHESIS(campaign-cold-city-flags): 5DC860 classifies the resources
-    // available to the opening city. The Qin entry resource flags match its
-    // PAK production and trade access. Its admitted food set also includes
-    // the available traded foods after the refresh (5DC9A7/5DCA39).
-    c.warehouseFoodFlags=std::array<uint8_t,10>{};c.warehouseResourceFlags=std::array<uint8_t,36>{};
-    for(unsigned resource=1;resource<=27;++resource){
-        const bool available=trade->production[resource]||std::any_of(trade->trade.partners.begin(),trade->trade.partners.end(),
-            [resource](const auto& partner){return partner.access.buy[resource]||partner.access.sell[resource];});
-        c.warehouseResourceFlags->at(resource)=available;
-        if(resource<c.warehouseFoodFlags->size())c.warehouseFoodFlags->at(resource)=available;
-    }
     c.walkersDisabled=false;c.cropFestival=false;c.harvestFestivalDeity=-1;
     const auto scenario=originalCampaignEmpireStartupData(mission.empirePayload);
     const auto religionFlags=scenario?originalCampaignReligionFlags(scenario->scenario):std::nullopt;
@@ -151,12 +155,11 @@ inline std::optional<OriginalCampaignColdStart> originalCampaignColdStart(
 inline std::optional<OriginalCombinedState> originalCampaignColdCombined(
     const OriginalCampaignColdStart& start,const OriginalCampaignMission& mission,unsigned difficulty,
     const OriginalBuildingScene& scene,std::string& error){
-    auto combined=originalCampaignFreshCombined(start.fresh,mission,difficulty,scene,start.services,start.trade.trade,start.trade.states,start.goals);
-    if(!combined||!combined->buildingContext){error="cold_combined_state";return std::nullopt;}
+    auto combined=originalCampaignFreshCombined(start.fresh,mission,difficulty,scene,start.services,start.trade.trade,start.trade.states,start.goals,&error);
+    if(!combined)return std::nullopt;
     auto& c=*combined->buildingContext;c.empireProduction=start.trade.production;
     combined->figures.factionModels=start.profile.factionModels;combined->figures.empireTraders=start.profile.empireTraders;
     combined->figures.stoneArrivalDestinationHypothesis=start.services.figures.stoneArrivalDestinationHypothesis;
-    combined->figures.quarryRoadDistance=start.fresh.ground.state.roadDistance;
     if(c.movement&&c.cropBase&&c.roadEndpoints){
         const int entry=int(*c.cropBase)+c.roadEndpoints->at(0)+228*c.roadEndpoints->at(1);
         const int exit=int(*c.cropBase)+c.roadEndpoints->at(2)+228*c.roadEndpoints->at(3);
