@@ -309,17 +309,17 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
             code=entry0||f.action==31?0x4c2c:0x4c2b;
             if(!entry0&&(terrainFlags&0x0c000100u))code=0x4c2b;clamp=true;}break;
     }
-    case 27:case 30:case 31:case 32:case 34:case 35:case 36:{
+    case 27:case 30:case 31:case 32:case 33:case 34:case 35:case 36:{
         if(!ownerType)return refuse(OriginalFigureImageStatus::OwnerState);
         const auto owner=*ownerType;
-        if(owner==0xd3||owner==0xd4){ // +24=48A9A0, school-specific image pairs.
-            if((owner==0xd3&&f.type!=34)||(owner==0xd4&&f.type!=32))return refuse(OriginalFigureImageStatus::OwnerState);
-            out.selectorVA=0x48a9a0;code=owner==0xd3?(f.action==4?0x4c6a:0x4c67):(f.action==4?0x4c98:0x4c94);
+        if(owner==0xd3||owner==0xd4||owner==213){ // +24=48A9A0, school-specific image pairs.
+            if((owner==0xd3&&f.type!=34)||(owner==0xd4&&f.type!=32)||(owner==213&&f.type!=33))return refuse(OriginalFigureImageStatus::OwnerState);
+            out.selectorVA=0x48a9a0;code=owner==0xd3?(f.action==4?0x4c6a:0x4c67):owner==213?(f.action==4?0x4c6f:0x4c6b):(f.action==4?0x4c98:0x4c94);
         }else{ //+24=0x51D0C0 (type47 thunk0x48B7E0);+24C=0x416A50 returns false.
             if(owner==0x7d&&f.type==27)code=0x4c41; // HYPOTHESIS(tax-official-image-era): normal China branch of 507DE0.
             else if(owner==0xd0)code=0x4c03; // 7B6374+244=51BE10
             else if(owner==0xcf)code=0x4c1e; //vtable7B6114+244=0x51BD50
-            else if(owner==0x47)code=0x4ca0; //vtable7AD878+244=0x48B7C0
+            else if(owner==0x47||owner==75)code=0x4ca0; //vtable7AD878+244=0x48B7C0
             else if(owner==0xdb)code=0x4c3c; //5ABBA0(type 219)
             else if(owner==0xd7)code=0x4c70; //5AB520(type 215)
             else if(owner==0xd6)code=0x4c11; //vtable7BC0B4+244=0x5AB520
@@ -327,7 +327,7 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
             out.selectorVA=0x51d0c0;if(f.action==4)++code;
         }
         if(direction>=8)direction=f.previousDirection;if(f.action==5&&owner!=0xd3&&owner!=0xd4)direction=f.attackDirection;
-        if(f.action==4){frame=(owner==0xd3||owner==0xd4)?std::min(int(f.counter),7):f.counter;linear=true;clamp=true;direction=0;}
+        if(f.action==4){frame=(owner==0xd3||owner==0xd4||owner==213)?std::min(int(f.counter),7):f.counter;linear=true;clamp=true;direction=0;}
         break;
     }
     case 45:case 47:{

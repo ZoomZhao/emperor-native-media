@@ -76,6 +76,9 @@ inline std::optional<bool> originalBuildingAnimationEnabled(const OriginalBuildi
         // +C8=0x427180(-1) is false; +1B0 still enforces workers.
         // Type 122 uses Industrial vtable 7B65E4: +C8=427180,
         // +1B0=428EB0 and +1C0=51E2D0; its model needs no workers.
+        case 26:case 27:case 37:case 39:case 41:case 42:case 45:case 46:
+        case 48:case 49:case 64:case 70:case 75:case 111:case 113:case 116:case 117:case 118:
+        case 120:case 121:case 213:case 237:case 238:
         case 0x1c:case 0x77:case 0x7a:case 0x7c:case 0x7f:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:break;
         // HYPOTHESIS(academy-animation-stock): stock is not yet bound to the animation input; 508160 also gates on stock.
         case 0xdb:break;

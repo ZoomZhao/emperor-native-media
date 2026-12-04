@@ -7,6 +7,10 @@
 #include <limits>
 
 namespace game_lab {
+bool AppCityPlayback::placeBuildingByType(uint16_t type,uint16_t x,uint16_t y,unsigned orientation){
+    return prepared_&&surface_.placeBuildingByType(type,x,y,orientation);
+}
+
 namespace {
 constexpr size_t preferenceBytes = 0x32C;
 uint32_t u32(const uint8_t* p) {

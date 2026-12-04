@@ -515,7 +515,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                     const auto distance=[&](uint32_t at){const int a=int(cell)-int(c.cropBase),b=int(at)-int(c.cropBase);
                         return std::abs(a%228-b%228)+std::abs(a/228-b/228);};
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
-            }else if(!originalBuildingCommonServices(type))switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
+            }else if(!originalBuildingCommonServices(type)&&!originalDynastyExtra(type))switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
                 case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:
             case 62:case 65:case 66:case 67:case 68:case 69:case 72:case 124:case 126:case 127:case 28:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:
             // Private garden 7AA5C0 uses the ordinary E4 and 190 callbacks.
@@ -535,7 +535,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingMultipartRoadAc
     const OriginalBuildingFootprint& f,const OriginalBuildingProfile& profile,const OriginalBuildingRoadInputs& c,
     std::optional<uint32_t> savedParent=std::nullopt){
     if(f.type==59||f.type==60)return originalBuildingMarketRoadAccess(f,c);
-    if((f.type!=62&&f.type!=65&&f.type!=66&&f.type!=67&&f.type!=68&&f.type!=69)||!savedParent)return std::nullopt;
+    if(!originalMarketStallType(f.type)||!savedParent)return std::nullopt;
     const OriginalBuildingFootprint* parent=nullptr;
     for(const auto& p:profile.footprints)if((p.type==59||p.type==60)&&p.imageInputs&&
         std::find(p.imageInputs->marketStalls.begin(),p.imageInputs->marketStalls.end(),f.slot)!=p.imageInputs->marketStalls.end()){
@@ -1114,7 +1114,7 @@ inline std::optional<size_t> originalBuildingAllocateService(OriginalBuildingUpd
     const bool silent=type==49;
     const bool additional=c.additionalWalkers&&*c.additionalWalkers;
     const int speech=type==46?261:(type>=14&&type<=17)?256:type==44?272:(type==45||type==47)?262:type==28?271:type==39?275:additional&&type==23?259:additional&&type==29?273:additional&&type==27?277:additional&&type==30?263:additional&&type==31?264:
-        additional&&(type==32||type==34)?276:
+        additional&&type==33?270:additional&&(type==32||type==34)?276:
         (type==10||type==80||type==81||type==82||type==26||type==40||type==41||type==42||(type==24&&c.stallSuppliers&&*c.stallSuppliers)||(type==19&&c.industryCarts&&*c.industryCarts)||
          (type==21&&c.stationNetworkMode&&!*c.stationNetworkMode)||(additional&&(type==35||type==36)))?254:-1;
     if(!fireEffect&&!animal&&!silent&&(speech<0||!c.figureSpeechCounters||!c.figureSpeechCounts))return std::nullopt;
@@ -1320,7 +1320,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
 inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,unsigned resource,bool singleMillFoodHypothesis=false){
     if(!c.stallSuppliers||!*c.stallSuppliers)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     if(!c.goodsRecords||!c.goods||!c.buildingLinks||!c.buildings||!c.buildingInputs||!c.movement||!c.cropBase||!c.stallHookRoadAccess||!c.stallHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
-    if((resource!=19&&resource!=22&&resource!=24&&resource!=25&&resource!=28)||!s.inputs.parentSlot)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+    const auto descriptor=originalMarketStallDescriptor(s.building.type);
+    if(!descriptor||descriptor->resource!=resource||!s.inputs.parentSlot)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     if(!c.buildingLinks->count(*s.inputs.parentSlot))return OriginalBuildingUpdateBlocker::MissingContext;
     auto& parent=c.buildingLinks->at(*s.inputs.parentSlot);const auto& road=c.stallHookRoadAccess->at(s.building.slot);
     // 544030 and 5440E0 enumerate food stock at live mills after a miss.
@@ -1389,11 +1390,11 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
     if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;if(!*allocated)return OriginalBuildingUpdateBlocker::None;
     auto& f=c.figures->at(*allocated);f.action=6;f.owner=int16_t(s.building.slot);f.delivery=int16_t(selected);s.inputs.word30=int16_t(*allocated);
     // 540D00 reads the selected stall descriptor's +30 speech group.
-    const unsigned group=resource==22?259:resource==24?259:resource==25?267:266;
+    const unsigned group=resource==28?266:descriptor->speech; // Preserve the existing food-grade speech path.
     if(!c.figureSpeechCounters||!c.figureSpeechCounts||!c.figureSpeechCounts->at(group)||c.figureSpeechCounts->at(group)>INT32_MAX)return OriginalBuildingUpdateBlocker::MissingContext;
     auto& speech=c.figureSpeechCounters->at(group);
     c.figureSpeechChoices[*allocated]=originalBuildingSignedWord(uint16_t(speech%int32_t(c.figureSpeechCounts->at(group))));speech=originalBuildingAdd32(speech,1);
-    c.supplierRequests[*allocated]={resource==28?0:resource==22?5:resource==24?3:resource==25?2:1,-1,-1,-1,-1,-1,-1}; //544390 first eligible category,not array[category].
+    c.supplierRequests[*allocated]={descriptor->category,-1,-1,-1,-1,-1,-1}; //544390 first eligible category,not array[category].
     // 540D24..3D copies these dwords to Figure+AC..C4. The same bytes
     // are exposed by Figure7 as threat/herd fields and projectile words.
     f.threat=uint32_t(c.supplierRequests[*allocated][0]);f.projectileDistance=int16_t(f.threat);f.projectileStartHeight=0;
@@ -1439,7 +1440,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallHook(OriginalBuildingU
     if(++i.spawnCounter<=limit)return OriginalBuildingUpdateBlocker::None;
     if(!c.goods||!c.buildingLinks||!c.buildingLinks->count(*i.parentSlot))return OriginalBuildingUpdateBlocker::MissingContext;
     const auto& parentLink=c.buildingLinks->at(*i.parentSlot);if(!parentLink.storagePolicy||*parentLink.storagePolicy>=c.goods->policies.size())return OriginalBuildingUpdateBlocker::MissingContext;
-    const unsigned resource=s.building.type==66?28:s.building.type==65?25:s.building.type==69?24:s.building.type==68?22:19;if(c.goods->policies[*parentLink.storagePolicy].accept[resource]==1)return OriginalBuildingUpdateBlocker::None;
+    const auto descriptor=originalMarketStallDescriptor(s.building.type);
+    if(!descriptor)return OriginalBuildingUpdateBlocker::InvalidState;
+    const unsigned resource=descriptor->resource;if(c.goods->policies[*parentLink.storagePolicy].accept[resource]==1)return OriginalBuildingUpdateBlocker::None;
     if(i.word30){if(!c.figures||i.word30<0||size_t(i.word30)>=c.figures->size())return OriginalBuildingUpdateBlocker::MissingContext;
         const auto& f=c.figures->at(size_t(i.word30));if(f.alive!=1||f.type!=24)i.word30=0;return OriginalBuildingUpdateBlocker::None;}
     if(!c.monthPart)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1482,20 +1485,22 @@ inline std::vector<std::pair<int32_t,size_t>> originalBuildingRankCropCandidates
 inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,int percent){
     auto& i=s.inputs;const auto type=s.building.type;
     if(!i.cropWorkers||!c.cropDispatchModel||!c.buildingInputs||!c.buildings||!c.unavailableResources||!c.month||!c.cropBase)return OriginalBuildingUpdateBlocker::MissingContext;
-    const auto& model=*c.cropDispatchModel;int harvest=model[type==239?1:type==192?2:0],grow=model[type==239?4:type==192?5:3];
+    // HYPOTHESIS(dynasty-orchard-runtime): reuse the Silkworm Shed's
+    // dispatch quotas and harvest-to-cart flow with 4C3440's orchard pair.
+    const auto& model=*c.cropDispatchModel;int harvest=model[originalOrchardShed(type)?1:type==192?2:0],grow=model[originalOrchardShed(type)?4:type==192?5:3];
     if(percent<100){if(percent>=75){harvest=originalBuildingI32(uint32_t(harvest)*3)/4;grow=std::max(1,originalBuildingI32(uint32_t(grow)*3)/4);}
         else if(percent>=50){harvest/=2;grow=std::max(1,grow/2);}else if(percent>=25){harvest/=4;grow=std::max(1,originalBuildingI32(uint32_t(grow)*3)/4);}else harvest=grow=0;}
     const auto distance=originalBuildingCropDistances(i,c);if(!distance)return OriginalBuildingUpdateBlocker::MissingContext;
     if(!c.cropDispatchRadius)return OriginalBuildingUpdateBlocker::MissingContext;
-    const int radius=type==239?3:c.cropDispatchRadius->at(type==192?0:1); // 84C550
+    const int radius=originalOrchardShed(type)?3:c.cropDispatchRadius->at(type==192?0:1); // 84C550
     if(radius<0||radius>228||s.building.size>6)return OriginalBuildingUpdateBlocker::InvalidState;
-    const auto compatible=[&](uint16_t t){return type==239?t==28:type==192?t==194:t>=195&&t<=199;};
+    const auto compatible=[&](uint16_t t){return originalOrchardShed(type)?t==type-211:type==192?t==194:t>=195&&t<=199;};
     constexpr unsigned resources[]={7,5,6,3,1};
     for(unsigned pass=0;pass<2;++pass){const int wanted=pass?grow:harvest,current=i.cropWorkers->at(pass);if(wanted==current)continue;
         if(wanted<0||current<0||wanted>1000||current>1000)return OriginalBuildingUpdateBlocker::InvalidState;
         std::vector<std::pair<int32_t,size_t>> candidates;
         for(auto& e:*c.buildingInputs){auto& field=e.second;const auto& b=c.buildings->at(e.first);if(field.alive!=1||!compatible(b.type)||!field.industry||!field.enabled||!b.imageInputs)continue;
-            const unsigned resource=b.type==28?12:b.type==194?19:resources[b.type-195];if(c.unavailableResources->at(resource))continue;
+            const unsigned resource=originalOrchardField(b.type)?originalOrchardResource(b.type):b.type==194?19:resources[b.type-195];if(c.unavailableResources->at(resource))continue;
             const auto cell=b.imageInputs->gridIndex;if(cell>=51984)return OriginalBuildingUpdateBlocker::InvalidState;
             if(!distance->at(cell))continue;
             const bool ready=(originalBuildingCropFlags(field)&0x8000)!=0;
@@ -1512,7 +1517,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildi
                 candidates.emplace_back(originalBuildingAdd32((originalBuildingCropFlags(field)&255)/2+100-quality,int32_t(distance->at(cell))),e.first);}}
         candidates=originalBuildingRankCropCandidates(candidates);
         // HYPOTHESIS(silkworm-grow-multiplier): index 7 follows the crop model layout; verify 4C3980.
-        const int multiplier=model[type==239?(pass?7:10):type==192?(pass?8:11):(pass?6:9)];if(multiplier<0||multiplier>100)return OriginalBuildingUpdateBlocker::InvalidState;
+        const int multiplier=model[originalOrchardShed(type)?(pass?7:10):type==192?(pass?8:11):(pass?6:9)];if(multiplier<0||multiplier>100)return OriginalBuildingUpdateBlocker::InvalidState;
         const int candidateLimit=pass?std::min(wanted*multiplier,model[12]):wanted*multiplier;
         if(candidateLimit<0)return OriginalBuildingUpdateBlocker::InvalidState;
         if(candidates.size()>size_t(candidateLimit))candidates.resize(size_t(candidateLimit));
@@ -1568,19 +1573,19 @@ inline OriginalBuildingUpdateBlocker originalBuildingCropDispatch(OriginalBuildi
             const auto& road=c.poolHookRoadAccess->at(s.building.slot);
             const auto allocated=originalBuildingAllocateService(c,19,i.faction,road.x,road.y,4);
             if(!allocated)return OriginalBuildingUpdateBlocker::MissingContext;
-            if(*allocated){auto& f=c.figures->at(*allocated);f.action=6;f.subtype=type==239?12:19;
+            if(*allocated){auto& f=c.figures->at(*allocated);f.action=6;f.subtype=originalOrchardShed(type)?originalOrchardResource(type):19;
                 i.stock=originalBuildingSignedWord(uint16_t(i.stock-debit));f.owner=int16_t(s.building.slot);
                 i.primaryFigure=int16_t(*allocated);f.counter=30;f.amount=int16_t(amount);}
         }}
     ++c.cropDispatchCalls;return OriginalBuildingUpdateBlocker::None;
 }
 // 4AF0D0 restores the caller's global coordinates after its source query.
-inline std::optional<bool> originalBuildingIronSourceReachable(const OriginalBuildingUpdateContext& c,int16_t x,int16_t y){
+inline std::optional<bool> originalBuildingIronSourceReachable(const OriginalBuildingUpdateContext& c,int16_t x,int16_t y,unsigned type=40){
     if(!c.terrain||!c.movement||!c.resourceGrowth||!c.cropBase||!c.activeSide||!c.figures||!c.figureCellHeads)return std::nullopt;
     const auto get=[&](size_t slot)->const OriginalFigure*{return slot<c.figures->size()?&c.figures->at(slot):nullptr;};
     const auto found=originalFigureIronSource(*c.terrain,*c.movement,c.resourceGrowth->surface.gBEBF3A,
-        *c.activeSide,*c.cropBase,*c.figureCellHeads,get,x,y);
-    if(!found)return std::nullopt;return true;
+        *c.activeSide,*c.cropBase,*c.figureCellHeads,get,x,y,originalOreTerrain(type));
+    if(!found)return type==40?std::nullopt:std::optional<bool>{false};return true;
 }
 // 4AF0D0 restores the caller's coordinates after its stone-source query.
 inline std::optional<bool> originalBuildingStoneSourceReachable(const OriginalBuildingUpdateContext& c,int16_t x,int16_t y){
@@ -1603,7 +1608,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             if(*harvest)originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));}
         return OriginalBuildingUpdateBlocker::None;}
     // Guild constructors 50A610 and 50A6B0 both bind +20 to 428F00.
-    if(originalBuildingCommonServices(type)||type==52||type==94||type==119||type==122||type==126||type==209||type==231||type==233||type==235||type==236||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
+    if(originalDynastyAesthetic(type)||originalBuildingCommonServices(type)||type==52||type==94||type==119||type==122||type==126||type==209||type==231||type==233||type==235||type==236||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
     if(type>=2&&type<=10)return OriginalBuildingUpdateBlocker::None; //519D60->518D90 false BEFORE road query
     if(type>=11&&type<=17){ // 519D9D..519E47, elite house walker (figure 38).
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1616,7 +1621,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
     }
     unsigned figureType=0;
     switch(type){case 72:figureType=28;break;case 124:figureType=39;break;case 125:figureType=27;break;case 127:figureType=29;break;
-    case 207:figureType=30;break;case 208:figureType=31;break;case 211:figureType=34;break;case 212:figureType=32;break;case 214:case 215:case 219:figureType=35;break;case 71:figureType=36;break;
+    // HYPOTHESIS(dynasty-theatre-entertainment): share the modeled school
+    // and venue dispatch with 48B350's actor and 48CDE0's venue walker.
+    case 207:figureType=30;break;case 208:figureType=31;break;case 211:figureType=34;break;case 212:figureType=32;break;case 213:figureType=33;break;case 75:figureType=36;break;case 214:case 215:case 219:figureType=35;break;case 71:figureType=36;break;
     default:break;}
     bool grandEntertainment=false;
     if(type==71){ //48D950 with param36 bypasses its festival-only37 arm.
@@ -1645,7 +1652,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
         if(!c.poolRoadSelected->at(s.building.slot))return OriginalBuildingUpdateBlocker::None;
         int percent=0;
-        if(type==71){if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;
+        if(type==71||type==75){if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;
             // 48B780 checks the three 48A950 descriptor bytes; with any
             // active, +1B4=4F1540 returns 100 (not 48B950's road byte).
             for(unsigned off:{0x5du,0x5eu,0x5fu})if(i.hookIndustry->at(off-4))percent=100;
@@ -1654,7 +1661,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         if(percent<1||((type==219||type==125)&&i.stock<=0))return OriginalBuildingUpdateBlocker::None;
         if(type==72&&(i.model>0||i.upgrade))percent*=2;
         if(extra&&type!=125)percent=percent*120/100;
-        const int limit=type==125?(percent>=100?1:percent>=75?3:percent>=50?5:percent>=25?10:16):type==219?(percent>=100?6:percent>=75?12:percent>=50?24:percent>=25?32:48):type==71||type==211||type==212||type==214||type==215?(percent>=100?3:percent>=75?6:percent>=50?12:percent>=25?24:32):
+        const int limit=type==125?(percent>=100?1:percent>=75?3:percent>=50?5:percent>=25?10:16):type==219?(percent>=100?6:percent>=75?12:percent>=50?24:percent>=25?32:48):type==71||type==75||type==211||type==212||type==213||type==214||type==215?(percent>=100?3:percent>=75?6:percent>=50?12:percent>=25?24:32):
             percent>=100?1:percent>=75?3:percent>=50?5:percent>=25?10:15;
         ++i.spawnCounter;if(i.spawnCounter>limit){
             if(type!=72&&type!=124&&(!c.additionalWalkers||!*c.additionalWalkers))return OriginalBuildingUpdateBlocker::BuildingVirtual20;
@@ -1666,7 +1673,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
                 const size_t off=grandEntertainment&&secondPresent?0x6c-4:secondaryOffset;
                 i.hookIndustry->at(off)=uint8_t(*slot);i.hookIndustry->at(off+1)=uint8_t(*slot>>8);}else i.primaryFigure=int16_t(*slot);
             auto& f=c.figures->at(*slot);f.owner=int16_t(s.building.slot);f.action=6;f.counter=30;
-            if(type==71)f.counter=int16_t(200+originalFigureRandomNext(*c.figureServices)%50); //48B980..A4 after 51D0A0.
+            if(type==71||type==75)f.counter=int16_t(200+originalFigureRandomNext(*c.figureServices)%50); //48B980..A4 after 51D0A0.
             i.direction=uint8_t((i.direction+4)&7);f.previousDirection=i.direction;
             if(!originalBuildingBeginServiceRoam(f,i,c))return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         }
@@ -1781,7 +1788,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             auto& f=c.figures->at(*slot);f.action=6;f.owner=int16_t(s.building.slot);f.counter=int16_t(originalFigureRandomNext(*c.figureServices)&31);++active;}
         return OriginalBuildingUpdateBlocker::None;
     }
-    if(type==36||type==40){ // 5574E0: shared road and employment gates precede virtual +2B4.
+    if(type==36||type==40||originalDynastyMine(type)){ // 5574E0: shared road and employment gates precede virtual +2B4.
         if(i.operational<=0)i.roadFailure=2;
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
         if(!c.poolRoadSelected->at(s.building.slot))return OriginalBuildingUpdateBlocker::None;
@@ -1838,7 +1845,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
            !c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         auto& production=*s.production;
         if(production.industry[0]!=i.hookIndustry->at(0) || production.industry[1]!=i.hookIndustry->at(1))return OriginalBuildingUpdateBlocker::MissingContext;
-        if(production.secondaryStock>=100){
+        if(production.secondaryStock>=100&&(type!=41||i.stock>=100)){
             const int progress=detail::i16(production.industry.data());
             if(progress<100){
                 const int rate=percent>=100?6:percent>=75?4:percent>=50?3:percent>=25?1:0;
@@ -1846,6 +1853,16 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
                 production.industry[0]=i.hookIndustry->at(0)=uint8_t(next);
                 production.industry[1]=i.hookIndustry->at(1)=uint8_t(uint16_t(next)>>8);
             }else{
+                if(type==48){ // 5581F0 credits 100 cash instead of dispatching a cart.
+                    if(!c.treasury||!c.accounting||!c.accounting->buckets)return OriginalBuildingUpdateBlocker::MissingContext;
+                    *c.treasury=originalBuildingAdd32(*c.treasury,100);
+                    auto& income=c.accounting->buckets->otherIncome11061;
+                    income=originalBuildingAdd32(income,100);
+                    c.accounting->incomeOther=originalBuildingAdd32(c.accounting->incomeOther,100);
+                    production.secondaryStock-=100;
+                    production.industry[0]=production.industry[1]=i.hookIndustry->at(0)=i.hookIndustry->at(1)=0;
+                    return OriginalBuildingUpdateBlocker::None;
+                }
                 const auto present=originalBuildingHookFigure(i.primaryFigure,19,s.building.slot,c);
                 if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
                 if(!*present){
@@ -1855,6 +1872,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
                     if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
                     if(*slot){auto& cart=c.figures->at(*slot);cart.action=6;cart.counter=30;cart.subtype=i.output;
                         cart.owner=int16_t(s.building.slot);cart.amount=100;i.primaryFigure=int16_t(*slot);
+                        if(type==41)i.stock-=100;
                         production.secondaryStock=originalBuildingSignedWord(uint16_t(uint16_t(production.secondaryStock)-100u));
                         production.industry[0]=production.industry[1]=i.hookIndustry->at(0)=i.hookIndustry->at(1)=0;
                         c.dispatchedProduction[i.output]=originalBuildingAdd32(c.dispatchedProduction[i.output],100);
@@ -1869,8 +1887,11 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         auto& active=i.hookIndustry->at(0x5c-4);if(active>5)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         if(int(active)>=wanted)return OriginalBuildingUpdateBlocker::None;
         const auto& road=c.poolHookRoadAccess->at(s.building.slot);
-        const auto source=originalBuildingIronSourceReachable(c,road.x,road.y);
-        if(!source||!*source)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+        // HYPOTHESIS(dynasty-mine-cycle): share the iron worker state machine
+        // with the 558B50 deposit selector and wait if the deposit is busy.
+        const auto source=originalBuildingIronSourceReachable(c,road.x,road.y,type);
+        if(!source)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
+        if(!*source)return OriginalBuildingUpdateBlocker::None;
         while(int(active)<wanted){
             const auto slot=originalBuildingAllocateService(c,42,i.faction,road.x,road.y,0);
             if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1880,14 +1901,14 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         }
         return OriginalBuildingUpdateBlocker::None;
     }
-    if(type==35||type==43||type==44||type==47){ //5F1280,+29C=5F14A0
+    if(type==37||(originalDynastyWorkshop(type)&&type!=49)||type==35||type==43||type==44||type==47){ //5F1280,+29C=5F14A0
         if(i.operational<=0)i.roadFailure=2;
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
         if(!c.poolRoadSelected->at(s.building.slot))return OriginalBuildingUpdateBlocker::None;
         const auto present=originalBuildingHookFigure(i.primaryFigure,19,s.building.slot,c);if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
         if(*present)return OriginalBuildingUpdateBlocker::None;
         if(!s.production)return OriginalBuildingUpdateBlocker::MissingContext;
-        if(detail::i16(s.production->industry.data())<(type==43?320:160))return OriginalBuildingUpdateBlocker::None;
+        if(detail::i16(s.production->industry.data())<(type==43||originalDynastyWorkshop(type)?320:160))return OriginalBuildingUpdateBlocker::None;
         if(!c.industryCarts||!*c.industryCarts)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         if(!c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot)||i.output>=36)return OriginalBuildingUpdateBlocker::MissingContext;
         auto& p=*s.production;const int amount=i.upgrade?400:100;i.upgrade=0; //5F12D3 runtime70,legacy wire99
@@ -1904,6 +1925,18 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             //4D6AC0 uses10/18/20;4D6A80 uses11/14..17/21/23/25..27.
             if(i.output==10||i.output==18||i.output==20)f.action=17;
             else if(i.output==11||(i.output>=14&&i.output<=17)||i.output==21||i.output==23||(i.output>=25&&i.output<=27))f.action=21;}
+        return OriginalBuildingUpdateBlocker::None;
+    }
+    if(type==49){ // 5F2FE0: paper stock and 320 progress buy 200 cash.
+        if(!s.production||!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;
+        if(i.stock<100||detail::i16(s.production->industry.data())<320)return OriginalBuildingUpdateBlocker::None;
+        if(!c.treasury||!c.accounting||!c.accounting->buckets)return OriginalBuildingUpdateBlocker::MissingContext;
+        *c.treasury=originalBuildingAdd32(*c.treasury,200);
+        auto& income=c.accounting->buckets->otherIncome11061;
+        income=originalBuildingAdd32(income,200);
+        c.accounting->incomeOther=originalBuildingAdd32(c.accounting->incomeOther,200);
+        i.stock-=100;s.production->primaryStock=i.stock;
+        s.production->industry[0]=s.production->industry[1]=i.hookIndustry->at(0)=i.hookIndustry->at(1)=0;
         return OriginalBuildingUpdateBlocker::None;
     }
     if(type==33){ //5F3730:counter gate precedes every cart/hunter allocation.
@@ -1928,12 +1961,12 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             auto& f=c.figures->at(*slot);f.owner=int16_t(s.building.slot);f.action=12;f.counter=int16_t((originalFigureRandomNext(*c.figureServices)&31)+20);++active;}
         return OriginalBuildingUpdateBlocker::None;
     }
-    if(type==192||type==193||type==239){ //4C50E0/4C4B90 ->4C3550 old-byte threshold.
+    if(originalCropHold(type)){ //4C50E0/4C4B90 ->4C3550 old-byte threshold.
         if(i.operational<=0)i.roadFailure=2;
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot)||!c.employmentModel)return OriginalBuildingUpdateBlocker::MissingContext;
         if(!c.poolRoadSelected->at(s.building.slot))return OriginalBuildingUpdateBlocker::None;
         if(!c.typeDisabled||!c.unavailableResources)return OriginalBuildingUpdateBlocker::MissingContext;if(*c.typeDisabled)return OriginalBuildingUpdateBlocker::None;
-        if(type==192||type==239){if(c.unavailableResources->at(type==239?12:19)||!i.enabled)return OriginalBuildingUpdateBlocker::None;}
+        if(type==192||originalOrchardShed(type)){if(c.unavailableResources->at(originalOrchardShed(type)?originalOrchardResource(type):19)||!i.enabled)return OriginalBuildingUpdateBlocker::None;}
         else{bool all=true;for(unsigned r:{1u,3u,5u,6u,7u})all=all&&c.unavailableResources->at(r)!=0;if(all||!i.enabled)return OriginalBuildingUpdateBlocker::None;}
         const auto required=c.employmentModel->find(type);if(required==c.employmentModel->end())return OriginalBuildingUpdateBlocker::MissingContext;
         const int workers=i.laborDisabled?0:required->second,percent=workers>0?int(i.workers)*100/workers:0;
@@ -1945,7 +1978,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         if(!c.cropDispatchModel)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         i.spawnCounter=0;return originalBuildingCropDispatch(s,c,percent);
     }
-    if(type==53||type==54||type==58||type==59||type==60||type==62||type==65||type==66||type==67||type==68||type==69){
+    if(type==53||type==54||type==58||type==59||type==60||originalMarketStallType(type)){
         if(!c.walkersDisabled)return OriginalBuildingUpdateBlocker::MissingContext;
         if(*c.walkersDisabled)return OriginalBuildingUpdateBlocker::None;
         if(type==59||type==60){if(i.operational<=0)i.roadFailure=2;
@@ -1996,7 +2029,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             if(percent<50)return OriginalBuildingUpdateBlocker::None;
         }
         if(type==53||type==54||type==58)return originalBuildingStorageHook(s,c,stationCargoDeniedHypothesis);
-        if(type==65||type==66||type==67||type==68||type==69)return originalBuildingStallHook(s,c,singleMillFoodHypothesis);
+        if(originalMarketStallDescriptor(type))return originalBuildingStallHook(s,c,singleMillFoodHypothesis);
         //Storage/market/stall dispatches have positive supplier/reservation
         //effects;retain the named refusal until those complete services exist.
         return OriginalBuildingUpdateBlocker::BuildingVirtual20;
@@ -2361,7 +2394,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingUnavailableStep(OriginalBui
     if(!c.buildings||!c.buildingInputs||!c.unavailableResources||!c.empireProduction)return OriginalBuildingUpdateBlocker::Employment;
     c.buildingUnavailable.emplace();for(const auto& e:*c.buildingInputs){const auto type=c.buildings->at(e.first).type;const auto& i=e.second;bool unavailable=!i.enabled;
         if(!unavailable){if(originalBuildingIsCropField(type))unavailable=false;
-            else if(type==192||type==239){const unsigned resource=type==239?12:19;unavailable=c.unavailableResources->at(resource)!=0||!c.empireProduction->at(resource);}
+            else if(type==192||originalOrchardShed(type)){const unsigned resource=originalOrchardShed(type)?originalOrchardResource(type):19;unavailable=c.unavailableResources->at(resource)!=0||!c.empireProduction->at(resource);}
             else if(type==193){unavailable=true;for(unsigned r:{1u,3u,5u,6u,7u})if(!c.unavailableResources->at(r)&&c.empireProduction->at(r))unavailable=false;}
             else {if(i.output>=36)return OriginalBuildingUpdateBlocker::Employment;unavailable=c.unavailableResources->at(i.output)!=0;}}
         c.buildingUnavailable->emplace(e.first,unavailable);}
@@ -2541,10 +2574,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingTotalsStep(OriginalBuilding
         if(type==71){++totals.staffed[type];} //+1B4=4F1540 returns100.
         else {const auto model=c.employmentModel->find(type);if(model==c.employmentModel->end())return OriginalBuildingUpdateBlocker::MissingContext;
             if(!i.laborDisabled&&model->second>0&&int(i.workers)*100/model->second>0)++totals.staffed[type];}
-        if(type==33||type==35||type==43||type==44||type==47||originalBuildingIsCropField(type)){
+        if((originalDynastyExtra(type)&&i.output&&i.output<29)||type==33||type==35||type==43||type==44||type==47||originalBuildingIsCropField(type)){
             const unsigned resource=type==28?12:type==194?19:type==196?1:i.output;if(resource>=36)return OriginalBuildingUpdateBlocker::InvalidState;
             ++totals.producers[resource];if(i.workers>0)++totals.staffedProducers[resource];}
-        if(type==71||type==211||type==212){if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;unsigned active=0;
+        if(type==71||type==75||type==211||type==212||type==213){if(!i.hookIndustry)return OriginalBuildingUpdateBlocker::MissingContext;unsigned active=0;
             for(unsigned off:{0x5du,0x5eu,0x5fu}){auto& v=i.hookIndustry->at(off-4);if(v){--v;++active;}}i.hookIndustry->at(0x5c-4)=uint8_t(active);}
         if(i.migrant){if(i.migrant<0||size_t(i.migrant)>=c.figures->size())return OriginalBuildingUpdateBlocker::InvalidState;
             const auto& f=c.figures->at(size_t(i.migrant));if(f.alive!=1||f.delivery!=int(e.first))i.migrant=0;}
@@ -2783,7 +2816,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
             i.alive=0;return OriginalBuildingUpdateBlocker::None;}
         return OriginalBuildingUpdateBlocker::UnclosedPhase;}
     // 428C40: live canal and marker +B8 returns false; +A0 is 4E1C20 (ret).
-    if(originalBuildingCommonServices(type)||type==38||type==52||type==94||type==209||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
+    if(originalDynastyExtra(type)||originalBuildingCommonServices(type)||type==38||type==52||type==94||type==209||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(originalBuildingIsHouse(type)&&i.houseInUse){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(type==125){ // 508250 updates its chosen input while staffed.
         if(i.workers>0){const auto input=originalBuildingPaperInput(c);if(!input)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -3007,7 +3040,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingRiskStep(OriginalBuildingUp
     if(c.terrain->size()!=51984||c.terrainRandom->size()!=51984)return OriginalBuildingUpdateBlocker::InvalidState;
     const unsigned phase=originalFigureRandomNext(*c.figureServices)%4;
     for(auto& e:*c.buildingInputs){auto& i=e.second;const auto& b=c.buildings->at(e.first);
-        if((i.alive!=1&&i.alive!=3)||b.type==161||i.burning||b.type==62||b.type==65||b.type==66||b.type==67||b.type==68||b.type==69||b.type==71)continue;
+        if((i.alive!=1&&i.alive!=3)||b.type==161||i.burning||originalMarketStallType(b.type)||b.type==71)continue;
         if(!b.imageInputs||b.imageInputs->gridIndex>=51984||!c.buildingModels->count(b.type))return OriginalBuildingUpdateBlocker::MissingContext;
         const auto& m=c.buildingModels->at(b.type);i.fireRisk=originalBuildingSignedWord(uint16_t(uint32_t(uint16_t(i.fireRisk))+uint32_t(m[7])));
         if((originalBuildingIsHouse(b.type)&&i.model<2)||b.type==11||(c.terrain->at(b.imageInputs->gridIndex)&0x10000))i.fireRisk=0;
@@ -3093,7 +3126,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingMonumentStep(OriginalBuildi
 //4C1DD0 and 4C1F70 both index this table after that row mapping.
 inline unsigned originalBuildingCropRateRow(uint16_t type){
     if(type>=195&&type<=199)return unsigned(type-195);
-    if(type==194)return 5;if(type==28)return 8;return 9;
+    if(type==194)return 5;if(originalOrchardField(type))return type-20;return 9;
 }
 inline float originalBuildingCropRate(uint16_t type,unsigned region){
     constexpr float rate[9][3]={{.7f,.8f,.65f},{.7f,.8f,.65f},{.45f,.65f,1.f},{.6f,.8f,.65f},{.7f,.8f,.65f},
@@ -3206,6 +3239,8 @@ inline std::optional<bool> originalBuildingCropHarvestMonth(uint16_t type,uint32
     int row=-1;
     if(type>=195&&type<=199)row=int(type-195);
     else if(type==194)row=5;
+    if(type==26)return month==4||month==7||month==10;
+    if(type==27)return month==6||month==7;
     if(type==28)return month==5||month==8;
     if(row<0)return false;
     constexpr int harvest[]={6,10,9,11,8,8};
@@ -4507,6 +4542,12 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
 }
 //8235A8 type rows;only independently traced dispatch types are admitted.
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
+    if(originalDynastyAesthetic(type))return -1;
+    if(originalDynastyOre(type)||type==42||type==45||type==46)return 1;
+    if(type==48||type==49)return 4;
+    if(type==64||type==70)return 2;
+    if(type==75||type==213)return 5;
+    if(type==26||type==27||type==237||type==238)return 0;
     if(originalBuildingMonument(type))return 8;
     if(originalBuildingExtendedTemple(type))return 6;
     if(originalBuildingFort(type)||type==226)return 7;
@@ -4581,7 +4622,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingAvailabilityStep(OriginalBu
         }
         // Canal secondary parts and 5E markers reach +1A4=4273F0 and +1A0=427420.
         if((!originalBuildingEmploymentCategory(b.type,c)&&!(b.type==161&&c.disasters))||!b.imageInputs||b.imageInputs->gridIndex>=c.terrain->size())return OriginalBuildingUpdateBlocker::Availability;
-        bool inputIndustry=false;if(b.type==33||b.type==35||b.type==43||b.type==44||b.type==47){if(!c.productionInputs)return OriginalBuildingUpdateBlocker::Availability;
+        bool inputIndustry=false;if(originalDynastyWorkshopInput(b.type)||b.type==33||b.type==35||b.type==43||b.type==44||b.type==47){if(!c.productionInputs)return OriginalBuildingUpdateBlocker::Availability;
             const auto p=c.productionInputs->find(e.first);if(p==c.productionInputs->end())return OriginalBuildingUpdateBlocker::Availability;
             inputIndustry=p->second.primaryResource!=0||p->second.secondaryResource!=0;} //5F1510 tests input-resource virtuals, not stored quantities.
         if(inputIndustry){if(!c.poolRoadSelected)return OriginalBuildingUpdateBlocker::Availability;
@@ -5044,7 +5085,10 @@ inline std::optional<bool> originalBuildingSavedProductionBoost(const std::vecto
     const size_t festival=at;if(!version(4)||!version(1)||!take(16+32+8+1+1+4+1+4+4+4+4))return std::nullopt;
     // HYPOTHESIS(player-weaver-festival): preserve the no-boost assumption
     // for type 47 until the original 48E680 table is traced.
-    if(end)*end=at;return type!=44&&type!=47&&data[festival+66]&&detail::u32(data.data()+festival+67)==3&&detail::u32(data.data()+festival+71)==(type==38?0u:2u);
+    if(end)*end=at;if(!data[festival+66]||detail::u32(data.data()+festival+67)!=3)return false;
+    const auto deity=detail::u32(data.data()+festival+71);
+    if(originalDynastyExtra(type))return originalBuildingCropFestivalBoost(type,int32_t(deity));
+    return type!=44&&type!=47&&deity==(type==38?0u:2u);
 }
 //48E110 calls608620 then checks saved+54==3,+58==4. Reuse the
 //bounded goal/Flood1/Festival4 framing above;the deity differs from5F1440.
@@ -5122,7 +5166,7 @@ inline void originalBuildingDecayCropFlags(OriginalBuildingUpdateInputs& i){
 }
 inline bool originalBuildingIsHouse(uint16_t type){return type>=2&&type<=17;}
 //4C11B0 -> 4C0600/4C0630/4C0640: fields are orchard26..28 and 194..199.
-inline bool originalBuildingIsCropField(uint16_t type){return type==28||(type>=194&&type<=199);}
+inline bool originalBuildingIsCropField(uint16_t type){return originalOrchardField(type)||(type>=194&&type<=199);}
 //0x517280, tail bytes from0x517410 (runtime data offsets+1 in wire).
 inline void originalBuildingDecayHouseServices(OriginalBuildingUpdateInputs& i){
     for(unsigned offset:{41u,42u,43u,44u,45u,49u,50u,51u,13u,14u,15u,16u}){
@@ -5155,7 +5199,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     if((i.alive!=1&&i.alive!=3)||!i.output)return OriginalBuildingUpdateBlocker::None;
     // Ironworks 7B7E24+208 -> 4E1C40 returns true; 51E553 skips
     // the generic production timer after its read-only qualification gates.
-    if(type==40||originalBuildingCommonServices(type))return OriginalBuildingUpdateBlocker::None;
+    if(type==40||originalDynastyMine(type)||originalOrchardShed(type)||originalBuildingCommonServices(type))return OriginalBuildingUpdateBlocker::None;
     // The quay's raft figure (0x4CFBC0) carries the harvest timer and writes
     // owner+0x40=100; 5F3DD0 consumes that word.  The port runs the raft in
     // its own figure and never advances this word from the generic timer.
@@ -5164,7 +5208,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     if(type==31)return OriginalBuildingUpdateBlocker::None;
     if(!originalBuildingIsCropField(type)){
         // Stoneworks 7B75E0 shares the production gates and caps progress at 160 (+204).
-        if(type!=33&&type!=35&&type!=36&&type!=38&&type!=43&&type!=44&&type!=47)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
+        if(!originalDynastyWorkshop(type)&&type!=37&&type!=33&&type!=35&&type!=36&&type!=38&&type!=43&&type!=44&&type!=47)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
         if(!s.production)return OriginalBuildingUpdateBlocker::MissingContext;
         auto& p=*s.production;
         //+198=416AE0 ->+F8=416A90; +78=4289F0. These precede
@@ -5185,7 +5229,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
         //51E581 is a word addition BEFORE the signed virtual+204 cap.
         const int delta=int(percent)/(*c.festivalProductionBoost?5:10);
         auto progress=originalBuildingSignedWord(uint16_t(uint32_t(detail::u16(p.industry.data()))+uint32_t(delta)));
-        const int cap=type==43?320:160; //416B70 /558FF0
+        const int cap=type==43||originalDynastyWorkshop(type)?320:160; //416B70 /558FF0
         if(progress>cap)progress=int16_t(cap);
         p.industry[0]=uint8_t(progress);p.industry[1]=uint8_t(uint16_t(progress)>>8);
         return OriginalBuildingUpdateBlocker::None;
@@ -5201,7 +5245,12 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     //at month8.Otherwise the low flag byte selects157/79 or125/63.
     int growth;
     if(type==194)growth=low>32?125:low?63:0;
-    else if(type==28)growth=*c.month==8?0:low>32?157:low?79:0;
+    else if(type==26||type==27){
+        // 4C2730 calls 4C16C0 for tea (last harvest month) and
+        // 4C16F0 for lacquer (every listed harvest month).
+        const bool stop=type==26?*c.month==10:(*c.month==6||*c.month==7);
+        growth=stop||!low?0:type==26?(low>32?105:53):(low>32?125:63);
+    }else if(type==28)growth=*c.month==8?0:low>32?157:low?79:0;
     else{const auto harvest=originalBuildingCropHarvestMonth(type,uint32_t(*c.month));
         if(!harvest)return OriginalBuildingUpdateBlocker::InvalidState;
         growth=*harvest?0:low>32?157:low?79:0;}

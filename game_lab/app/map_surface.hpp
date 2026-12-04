@@ -160,6 +160,8 @@ public:
     bool placeWeaver(uint16_t x,uint16_t y);
     bool placeClayPit(uint16_t x,uint16_t y);
     bool placeFishingQuay(uint16_t x,uint16_t y);
+    bool placeBronzewareStall(uint16_t x,uint16_t y);
+    bool placeTeaStall(uint16_t x,uint16_t y);
     bool placePotteryStall(uint16_t x,uint16_t y);
     bool placeFoodStall(uint16_t x,uint16_t y);
     bool placeLinenStall(uint16_t x,uint16_t y);

@@ -433,14 +433,28 @@ struct OriginalFigureBuildingLink {
     std::optional<int16_t> raftLoad;
     std::optional<std::array<uint8_t,2>> taxService; // common+52 and house data+3B.
 };
+inline unsigned originalFigureIndustryInput(const OriginalFigureBuildingLink& b){
+    if(b.type==125||b.type==219)return unsigned(b.traderFaction);
+    if(b.type==43)return 18;
+    if(b.type==44)return 14;
+    if(b.type==47)return 12;
+    return originalDynastyWorkshopInput(b.type);
+}
+inline bool originalFigureIndustryTakes(const OriginalFigureBuildingLink& b,unsigned resource){
+    return resource&&(resource==originalFigureIndustryInput(b)||(b.type==42&&resource==18));
+}
+inline int16_t& originalFigureIndustryStock(OriginalFigureBuildingLink& b,unsigned resource){
+    return b.type==42&&resource==18?b.hunterReturnGoods:b.industryInput;
+}
+inline unsigned originalFigureIndustryCapacity(unsigned type){return type==41?100:400;}
 inline void originalFigureBindCropRegistry(const std::array<uint16_t,4000>& types,
         std::map<size_t,OriginalFigureBuildingLink>& buildings){
     bool complete=true;
     for(size_t slot=1;slot<types.size();++slot){
-        if((types[slot]==28||(types[slot]>=194&&types[slot]<=199))&&!buildings.count(slot)){complete=false;break;}
+        if((originalOrchardField(types[slot])||(types[slot]>=194&&types[slot]<=199))&&!buildings.count(slot)){complete=false;break;}
     }
     for(auto& [slot,building]:buildings){
-        if(building.type==192||building.type==193||building.type==239)building.cropSearchComplete=complete;
+        if(originalCropHold(building.type))building.cropSearchComplete=complete;
     }
 }
 // Common5:0x427430 reads live+4,type+14,worker+32,accepting+9 individually;
@@ -511,7 +525,7 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
                 int32_t(detail::u32(data.data()+tail+56)),
                 originalCanalRemainingResetFieldsZero(data.data()+tail),detail::u32(data.data()+tail+32)};
         }
-        if((type==0xd3||type==0xd4||type==0xd6||type==0xd7||type==0xdb||type==0x21||type==0x24||type==0x26||type==0x28)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
+        if((type==0xd3||type==0xd4||type==213||originalDynastyMine(type)||type==0xd6||type==0xd7||type==0xdb||type==0x21||type==0x24||type==0x26||type==0x28)&&data.size()-tail>=130&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
             link.delegatedCount=data[tail+92];
         if(type==0x24&&link.delegatedCount)link.quarryCartCount=data[tail+93];
         for(const auto& footprint:buildings.footprints)if(footprint.slot==b.first&&footprint.imageInputs&&footprint.imageInputs->compartments)
@@ -521,13 +535,13 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
             for(unsigned n=0;n<8;++n){const size_t pos=tail+132+14*n;framed&=detail::u16(data.data()+pos)==1;
                 storage.push_back({detail::u32(data.data()+pos+2),detail::u32(data.data()+pos+6),detail::u32(data.data()+pos+10)});}
             if(framed)link.storage=std::move(storage);}
-        if((type==0x1c||(type>=0xc2&&type<=0xc7))&&data.size()-tail>=140&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1&&
+        if((originalOrchardField(type)||(type>=0xc2&&type<=0xc7))&&data.size()-tail>=140&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1&&
             (detail::u16(data.data()+tail+130)==1||detail::u16(data.data()+tail+130)==2)&&
             detail::u16(data.data()+tail+132)==1&&detail::u16(data.data()+tail+138)==1)
             {link.cropDelivery=OriginalFigureBuildingLink::CropDelivery{detail::u16(data.data()+tail+106),detail::u32(data.data()+tail+134)};
              link.cropDelivery->progress=detail::i16(data.data()+tail+4);link.cropDelivery->monthly.emplace();
              for(unsigned n=0;n<12;++n)link.cropDelivery->monthly->at(n)=detail::i16(data.data()+tail+6+2*n);}
-        if((type==0xc0||type==0xc1||type==0xef)&&data.size()-tail>=142&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1&&
+        if(originalCropHold(type)&&data.size()-tail>=142&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1&&
             detail::u16(data.data()+tail+130)==1&&detail::u16(data.data()+tail+140)==1){
             const auto n=detail::u32(data.data()+tail+136);link.suppliers=int32_t(n>INT32_MAX?int64_t(n)-4294967296LL:n);}
         if(type>=2&&type<18&&data.size()-tail>=64&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1){
@@ -542,7 +556,11 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
         if(type==0x47&&data.size()-tail>=352&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1)
             {link.entertainment=std::array<uint8_t,3>{data[tail+93],data[tail+94],data[tail+95]};link.inspectorParent=detail::u32(data.data()+tail+348);
              link.entertainmentRoad=data[tail+105];}
-        if((type==0x36||type==0x3a||type==0x3b||type==0x3c||type==0x47||type==0x7c||type==0x7d||type==0xc0||type==0xc1||type==0xef)&&data.size()-at>=312&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1){
+        if(type==75&&data.size()-tail>=236&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1){
+            link.entertainment=std::array<uint8_t,3>{data[tail+93],data[tail+94],data[tail+95]};
+            link.entertainmentRoad=data[tail+105];
+        }
+        if((type==0x36||type==0x3a||type==0x3b||type==0x3c||type==0x47||type==0x7c||type==0x7d||originalCropHold(type))&&data.size()-at>=312&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1){
             for(unsigned n=0;n<2;++n)link.secondaryFigures[n]=detail::i16(data.data()+tail+106+2*n);
             for(unsigned n=0;n<8;++n)link.cargoFigures[n]=detail::i16(data.data()+tail+112+2*n);
             if((type==0x3b||type==0x3c)&&data.size()-tail>=266&&detail::u16(data.data()+tail+130)==2&&detail::u16(data.data()+tail+216)==6){

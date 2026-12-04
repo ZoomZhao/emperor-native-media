@@ -1,4 +1,5 @@
 #pragma once
+#include "original_building_catalog.hpp"
 #include "original_map.hpp"
 #include "original_building_risk.hpp"
 #include "asset_bytes.hpp"
@@ -49,7 +50,7 @@ struct OriginalBuildingImageInputs {
     std::optional<uint8_t> randomByte;
     std::optional<uint8_t> wallMask,savedView;
     std::optional<std::vector<OriginalStorageCompartment>> compartments;
-    std::optional<uint8_t> marketOrientation;
+    std::optional<uint8_t> marketOrientation; // Industrial +60 also holds sculpture orientation.
     std::array<uint32_t,6> marketStalls{}; //544F3F restores six common-market child slots
     std::vector<uint8_t> marketRandom,marketDraw;
 };
@@ -160,6 +161,9 @@ inline std::optional<uint16_t> originalResidentialWallVariant(uint8_t mask,unsig
 // Variant is added AFTER T(code), never to the packed code/group number.
 inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelection(const OriginalBuildingFootprint& f){
     OriginalBuildingBaseSelection out;
+    if(const auto stall=originalMarketStallDescriptor(f.type))
+        return f.size==2&&originalFootprintWidth(f)==2&&originalFootprintHeight(f)==2?
+            std::optional<OriginalBuildingBaseSelection>{{stall->image,0,2,"China_StorNDist.bmp"}}:std::nullopt;
     switch(f.type){
     // 518DE0 maps occupied small houses through 8232F8 and the terrain low bit.
     // Independent snapshots also confirm the occupied odd type4 variant.
@@ -188,11 +192,32 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     case 52:out={0x4b1,0,2,"China_Guilds.bmp"};break;
     case 0x28:out={0x443,0,3,"China_Industry_1.bmp"};break; // 5F1EE0 -> 4F13F0, table row40
 
+    case 37:out={0x44b,0,3,"China_Industry_1.bmp"};break;
+    case 39:out={0x442,0,3,"China_Industry_1.bmp"};break;
+    case 41:out={0x444,0,3,"China_Industry_1.bmp"};break;
+    case 42:out={0x447,0,2,"China_Industry_2.bmp"};break;
+    case 45:out={0x44a,0,2,"China_Industry_2.bmp"};break;
+    case 46:out={0x4ae,0,2,"China_Industry_2.bmp"};break;
+    case 48:out={0x440,0,3,"China_Industry_1.bmp"};break;
+    case 49:out={0x441,0,3,"China_Industry_1.bmp"};break;
     case 0x2b:out={0x449,0,2,"China_Industry_2.bmp"};break;
     case 0x2c:out={0x445,0,2,"China_Industry_2.bmp"};break; // DATA1024 model row 44
     case 0x2f:out={0x446,0,2,"China_Industry_2.bmp"};break; // 5F1EE0 / row47
     // 415190 installs 7A9E4C. Its 414830 selector reads row 8240C0;
     // +25C (40E630) adds zero to the group base.
+    // The placement table gives the logical footprint. Group 408 is
+    // one-cell paving, emitted as components for both ways.
+    case 111:case 113:out={0x408,0,uint8_t(f.type==111?2:3),"China_Aesthetic.bmp"};break;
+    case 116:case 117:{
+        if(!f.imageInputs||!f.imageInputs->marketOrientation||*f.imageInputs->marketOrientation>3)return std::nullopt;
+        // 414910 -> 4148E0 adds Industrial +60 and half the view.
+        out={uint16_t(f.type==116?0x402:0x403),*f.imageInputs->marketOrientation,
+             uint8_t(f.type==117?2:1),"China_Aesthetic.bmp"};break;}
+    case 118:{
+        if(!f.imageInputs||!f.imageInputs->randomByte)return std::nullopt;
+        out={0x404,uint16_t(*f.imageInputs->randomByte%3),1,"China_Aesthetic.bmp"};break;}
+
+    case 120:case 121:out={uint16_t(0x406+f.type-120),0,uint8_t(f.type-117),"China_Aesthetic2.bmp"};break;
     case 119:out={0x405,0,2,"China_Aesthetic.bmp"};break;
     // DATA1024 type 122: generic selector reads row 823598 + 122*24.
     case 122:out={0x409,0,5,"China_Aesthetic.bmp"};break;
@@ -200,11 +225,6 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     case 0x3e:
         if(!f.imageInputs||!f.imageInputs->randomByte)return std::nullopt;
         out={0x42a,uint16_t(*f.imageInputs->randomByte%3),2,"China_StorNDist.bmp"};break; // 0x541CAD
-    case 0x41:out={0x41a,0,2,"China_StorNDist.bmp"};break; // 0x5416A0 / descriptor0x8573A8
-    case 0x42:out={0x414,0,2,"China_StorNDist.bmp"};break; // 0x5416A0 / table0x8572E8
-    case 0x43:out={0x416,0,2,"China_StorNDist.bmp"};break;
-    case 0x44:out={0x420,0,2,"China_StorNDist.bmp"};break; // 5416A0 / descriptor857428
-    case 0x45:out={0x41c,0,2,"China_StorNDist.bmp"};break; // 5416A0 / descriptor857468
     // Fishing Quay. DATA1024 0x823880 reads code0x438 with variant0 and
     // side2; China_General slot0x38 resolves physical721 (158x107,
     // China_Husbandry.bmp). 0x5F4C60 stores vtable+0x260's 2 into data+0x47.
@@ -217,8 +237,10 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     case 0x7e:out={0x492,0,1,"China_Government2.bmp"};break; // 0x51DE5F..0x51DEAB; flags do not change code
     case 0xc0:out={0x4ad,0,2,"China_Husbandry.bmp"};break; // 0x4C5BF0 -> 0x4C2AC0
     case 0xc1:out={0x43a,0,3,"China_Husbandry.bmp"};break;
+    case 237:out={0x43b,0,2,"China_Husbandry.bmp"};break;
+    case 238:out={0x43d,0,2,"China_Husbandry.bmp"};break;
     case 0xef:out={0x43c,0,2,"China_Husbandry.bmp"};break; // 4C5CC0
-    case 0x1c:case 0xc2:case 0xc3:case 0xc4:case 0xc5:case 0xc6:case 0xc7:{
+    case 26:case 27:case 0x1c:case 0xc2:case 0xc3:case 0xc4:case 0xc5:case 0xc6:case 0xc7:{
         if(!f.imageInputs||!f.imageInputs->randomByte||f.imageInputs->cropWord4<0)return std::nullopt;
         const int word=f.imageInputs->cropWord4;
         // 0x7AE2BC holds the row base code: 195/196/197/198/199 ->
@@ -229,6 +251,11 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
         const int pct=word*100/10000;
         uint16_t code=0;int stage=0;
         switch(f.type){
+        // 4C2820 uses the second calendar table's row length (3 for
+        // tea, 1 for lacquer). HYPOTHESIS(dynasty-orchard-runtime):
+        // render the growth stage without the transient tea overlay.
+        case 26:code=0x432;stage=std::min(3,pct*3/32);break;
+        case 27:code=0x434;stage=std::min(5,pct/20);break;
         case 0x1c:code=0x433;stage=std::min(5,pct/5);break;
         case 0xc2:code=0x431;stage=pct>0?std::min(5,pct/20):0;break;
         // HYPOTHESIS(rice-paddy-image): 4C2360 only draws 42D plus a paddy
@@ -242,6 +269,8 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
         out={code,uint16_t(stage+((*f.imageInputs->randomByte&1u)?6:0)),1,"China_Fields.bmp"};break;}
     case 0xd0:out={0x485,0,2,"China_Safety.bmp"};break; // 0x51BD70
     case 0xcf:out={0x484,0,2,"China_Safety.bmp"};break; // 0x51BCB0
+    case 75:out={0x413,0,4,"China_Entertainment.bmp"};break;
+    case 213:out={0x411,0,3,"China_Entertainment.bmp"};break;
     case 0xd4:out={0x410,0,3,"China_Entertainment.bmp"};break; // row 824978, vtable+214=416B80
     case 0xd3:out={0x412,0,2,"China_Entertainment.bmp"};break; // zero override0x416B80 -> default row
     case 0xd6:case 0xd7:case 0xdb:{
@@ -279,7 +308,7 @@ inline std::optional<OriginalBuildingImageBinding> bindOriginalBuildingBaseImage
     if((archive.version!=213&&archive.version!=214)||archive.numImages!=archive.sprites.size()||group>=archive.imageIndex.size())return std::nullopt;
     const size_t first=archive.imageIndex[group],id=first+selected->variant;
     if(!first||id>archive.numImages)return std::nullopt;
-    const auto& s=archive.sprites[id-1];const int side=selected->side;
+    const auto& s=archive.sprites[id-1];const int side=f.type==111||f.type==113?1:selected->side;
     if(s.mirrorOffset<0||s.type!=30||s.width!=80*side-2||s.height<40*side||s.uncompressedLength!=uint32_t(3200*side*side)||(s.tileSize&&s.tileSize!=side))return std::nullopt;
     if(s.bitmapId>=archive.bitmaps.size()||archive.bitmaps[s.bitmapId].filename!=selected->bitmap)return std::nullopt;
     // The selected variant must retain the base's independent bitmap family.
@@ -331,7 +360,7 @@ inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildin
         for(unsigned n=0;n<6;++n){const uint8_t x=uint8_t((n%3)*2),y=uint8_t((n/3)*5);const auto slot=f.imageInputs->marketStalls[n];
             auto child=std::find_if(profile->footprints.begin(),profile->footprints.end(),[&](const auto& c){return c.slot==slot;});
             if(child==profile->footprints.end()||child->slot<=f.slot||child->x!=f.x+x||child->y!=f.y+y||child->size!=2||
-               (child->type!=0x3e&&child->type!=0x41&&child->type!=0x42&&child->type!=0x43&&child->type!=0x44&&child->type!=0x45))return std::nullopt;
+               !originalMarketStallType(child->type))return std::nullopt;
             auto b=bindOriginalBuildingBaseImage(*child,archivePath,archive);if(!b)return std::nullopt;out.push_back({*b,x,y,2});}
         constexpr uint8_t variants[3][6]={{12,13,30,31,14,15},{16,17,32,33,18,19},{20,21,34,35,22,23}};
         // HYPOTHESIS(player-grand-market-season-variant): view 0 uses the
@@ -359,7 +388,7 @@ inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildin
             const auto slot=f.imageInputs->marketStalls[stall];
             auto child=std::find_if(profile->footprints.begin(),profile->footprints.end(),[&](const auto& c){return c.slot==slot;});
             if(child==profile->footprints.end()||child->slot<=f.slot||child->x!=f.x+x||child->y!=f.y+y||child->size!=2||
-                (child->type!=0x3e&&child->type!=0x41&&child->type!=0x42&&child->type!=0x43&&child->type!=0x44&&child->type!=0x45))return std::nullopt;
+                !originalMarketStallType(child->type))return std::nullopt;
             auto b=bindOriginalBuildingBaseImage(*child,archivePath,archive);if(!b)return std::nullopt;
             out.push_back({*b,x,y,2});
         }
@@ -376,6 +405,14 @@ inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildin
             out.push_back({b,uint8_t(rotated?y:x),uint8_t(rotated?x:y),1,uint8_t(f.imageInputs->marketDraw[y*4+x]|0x40)});
         }
         return out;
+    }
+    if(f.type==111||f.type==113){
+        // HYPOTHESIS(player-dynasty-way-paving): use the installed group on
+        // each cell. Compare road and neighboring-cell writes in the original tool.
+        const auto binding=bindOriginalBuildingBaseImage(f,archivePath,archive);if(!binding)return std::nullopt;
+        std::vector<OriginalBuildingComponent> components;
+        for(uint8_t y=0;y<f.size;++y)for(uint8_t x=0;x<f.size;++x)components.push_back({*binding,x,y,1});
+        return components;
     }
     if(f.type!=0x36&&!originalBuildingTradingDepot(f.type)){
         const auto binding=bindOriginalBuildingBaseImage(f,archivePath,archive);if(!binding)return std::nullopt;
@@ -577,10 +614,11 @@ inline OriginalBuildingProfile parseOriginalBuildingTable(const std::vector<uint
                     // outer+data versions1; runtime data+0x3C is tail+59.
                     imageLayout=detail::u16(data.data()+at+common)==1&&detail::u16(data.data()+at+common+2)==1;inputs.houseByte3c=data[at+common+59];
                 }
-                if(type==0x1c||(type>=0xc2&&type<=0xc7)){
+                if(originalOrchardField(type)||(type>=0xc2&&type<=0xc7)){
                     // 0x51CE00 / 0x51C3A0: outer+data headers, word at tail+4.
                     imageLayout=detail::u16(data.data()+at+common)==1&&detail::u16(data.data()+at+common+2)==1;inputs.cropWord4=detail::i16(data.data()+at+common+4);
                 }
+                if(type==116||type==117)inputs.marketOrientation=data[at+common+96];
                 if(type==0xd6||type==0xd7||type==0xdb){
                     // 0x5AB280 -> 0x5AAC80, nested rect0x4F8CA0 (18 bytes):
                     // outer+industrial+religious headers put data+8 at tail+156.
@@ -794,7 +832,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         const size_t tail=at+182;const uint16_t type=profile.slotTypes[e.first];
         // 4C05C0's parent version carries no fields in versions 1 or 2;
         // 4C08C0 then reads crop version1 and its four-byte pending value.
-        if(type==0x1c||(type>=0xc2&&type<=0xc7)){
+        if(originalOrchardField(type)||(type>=0xc2&&type<=0xc7)){
             if(data.size()-tail<140||detail::u16(data.data()+tail)!=1||detail::u16(data.data()+tail+2)!=1||
                 (detail::u16(data.data()+tail+130)!=1&&detail::u16(data.data()+tail+130)!=2)||
                 detail::u16(data.data()+tail+132)!=1||detail::u16(data.data()+tail+138)!=1)return std::nullopt;
@@ -806,9 +844,10 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         }
         //All these separately cited class serializers start with51CE00->
         //51C3A0;the126-byte data payload is contiguous after outer/data1.
-        switch(type){case 31:case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:case 59:
-        case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 72:case 124:case 126:case 127:
-        case 161:case 192:case 193:case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 239:
+        switch(type){case 31:case 33:case 35:case 36:case 37:case 38:case 39:case 40:case 41:case 42:case 43:case 44:case 45:case 46:case 47:case 48:case 49:
+        case 52:case 53:case 54:case 58:case 59:case 75:case 111:case 113:case 116:case 117:case 118:case 120:case 121:
+        case 62:case 64:case 65:case 66:case 67:case 68:case 69:case 70:case 71:case 72:case 124:case 126:case 127:
+        case 161:case 192:case 193:case 207:case 208:case 211:case 212:case 213:case 214:case 215:case 219:case 237:case 238:case 239:
             if(data.size()-tail<130||detail::u16(data.data()+tail)!=1||detail::u16(data.data()+tail+2)!=1)return std::nullopt;
             v.hookIndustry.emplace();std::copy_n(data.begin()+tail+4,126,v.hookIndustry->begin());break;default:break;}
         // 5095C0 wraps the 509BE0 child after the 130-byte Industrial tail.
@@ -819,7 +858,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
             std::copy_n(data.begin()+tail+134,9,v.menagerieAnimals->begin());
         }
         //Stall541DE0: industrial130,own4,word150 then parent154.
-        if(type==62||type==65||type==66||type==67||type==68||type==69){
+        if(originalMarketStallType(type)){
             if(data.size()-tail<140||detail::u16(data.data()+tail+130)!=4)return std::nullopt;
             const auto index=detail::u32(data.data()+tail+132);v.stallResourceIndex=int32_t(index>INT32_MAX?int64_t(index)-4294967296LL:index);
             v.parentSlot=detail::u32(data.data()+tail+136);
@@ -827,7 +866,7 @@ inline std::optional<std::map<size_t,OriginalBuildingUpdateInputs>> originalBuil
         //48CDB5 restores Entertainment5 parent+150 at tail348.
         if(type==71){if(data.size()-tail<352||detail::u16(data.data()+tail+134)!=5)return std::nullopt;
             v.parentSlot=detail::u32(data.data()+tail+348);}
-        if(type==192||type==193||type==239){if(data.size()-tail<142||detail::u16(data.data()+tail+130)!=1||detail::u16(data.data()+tail+140)!=1)return std::nullopt;
+        if(originalCropHold(type)){if(data.size()-tail<142||detail::u16(data.data()+tail+130)!=1||detail::u16(data.data()+tail+140)!=1)return std::nullopt;
             std::array<int32_t,2> workers{};for(unsigned n=0;n<2;++n){const auto bits=detail::u32(data.data()+tail+132+4*n);workers[n]=int32_t(bits>INT32_MAX?int64_t(bits)-4294967296LL:bits);}v.cropWorkers=workers;}
         if(type==193){if(data.size()-tail<222)return std::nullopt;v.cropBays.emplace();
             for(unsigned n=0;n<5;++n){const auto* bay=data.data()+tail+142+16*n;
@@ -853,13 +892,13 @@ inline std::optional<std::map<size_t,OriginalBuildingProductionInputs>> original
     // carries its raft progress in the same 51CE00 payload position (tail+4)
     // as the other industry classes. 0x5F3DD0 reads it at +0x40 in the
     // runtime object; that runtime-to-wire offset has no saved instance yet.
-    for(const auto& f:profile.footprints){if(f.type!=31&&f.type!=33&&f.type!=35&&f.type!=36&&f.type!=38&&f.type!=40&&f.type!=43&&f.type!=44&&f.type!=47)continue;
+    for(const auto& f:profile.footprints){if(!originalDynastyOre(f.type)&&!originalDynastyWorkshop(f.type)&&f.type!=48&&f.type!=31&&f.type!=33&&f.type!=35&&f.type!=36&&f.type!=38&&f.type!=40&&f.type!=43&&f.type!=44&&f.type!=47)continue;
         size_t at=f.recordOffset;if(at>data.size()||data.size()-at<2)return std::nullopt;
         const auto tag=detail::u16(data.data()+at);at+=2;
         if(tag==0xffff){if(data.size()-at<4)return std::nullopt;const size_t n=detail::u16(data.data()+at+2);
             if(n>data.size()-at-4)return std::nullopt;at+=4+n;}
         else if(tag<0x8000)return std::nullopt;
-        const size_t tailBytes=f.type==35||f.type==36||f.type==40?136:134;
+        const size_t tailBytes=*originalBuildingTailBytes(f.type);
         if(data.size()-at<182+tailBytes||detail::u16(data.data()+at)!=5||detail::u16(data.data()+at+16)!=f.type||
             detail::u32(data.data()+at+162)!=f.slot)return std::nullopt;
         const auto* p=data.data()+at;const auto* tail=p+182;
@@ -872,6 +911,10 @@ inline std::optional<std::map<size_t,OriginalBuildingProductionInputs>> original
         OriginalBuildingProductionInputs v;v.primaryResource=detail::i16(p+18);v.operational=detail::i16(p+23);
         v.primaryStock=detail::i16(p+58);v.workers=detail::i16(p+62);v.laborDisabled=p[98];
         v.secondaryStock=detail::i16(p+101);v.secondaryResource=detail::i16(p+103);v.enabled=p[129];
+        if(originalDynastyWorkshop(f.type)||originalDynastyMine(f.type)||f.type==37){
+            v.primaryResource=int16_t(originalDynastyWorkshopInput(f.type));
+            v.secondaryResource=f.type==42?18:0;
+        }
         std::copy_n(tail+4,126,v.industry.begin());if(!out.emplace(f.slot,v).second)return std::nullopt;
     }
     return out;

@@ -51,6 +51,44 @@ struct OriginalBuildingCatalogRow {
     const char* nameZh = "";
 };
 
+struct OriginalMarketStallDescriptor {
+    uint8_t resource, category;
+    uint16_t image, walkingGroup, speech;
+};
+// 5416C0 searches seven 0x40-byte rows beginning at 8572E8 by type.
+inline constexpr std::optional<OriginalMarketStallDescriptor> originalMarketStallDescriptor(unsigned type){
+    constexpr OriginalMarketStallDescriptor rows[]={
+        {23,4,0x41e,0x4c0d,268}, {25,2,0x41a,0x4c47,267},
+        {28,0,0x414,0x4c24,258}, {19,1,0x416,0x4c19,266},
+        {22,5,0x420,0x4c45,259}, {24,3,0x41c,0x4c2e,259},
+        {13,6,0x418,0x4c43,259},
+    };
+    if(type<64||type>70)return std::nullopt;
+    return rows[type-64];
+}
+inline constexpr bool originalMarketGoodsStall(unsigned type){return type>=64&&type<=70&&type!=66;}
+inline constexpr bool originalMarketStallType(unsigned type){return type==62||(type>=64&&type<=70);}
+inline constexpr bool originalOrchardShed(unsigned type){return type>=237&&type<=239;}
+inline constexpr bool originalOrchardField(unsigned type){return type>=26&&type<=28;}
+inline constexpr bool originalCropHold(unsigned type){return type==192||type==193||originalOrchardShed(type);}
+inline constexpr unsigned originalOrchardResource(unsigned type){
+    constexpr unsigned resources[]={13,14,12}; // 4C18C0; 4C3440 pairs field and shed.
+    return resources[type-(type>=237?237:26)];
+}
+inline constexpr bool originalDynastyAesthetic(unsigned type){
+    return type==111||type==113||(type>=116&&type<=121&&type!=119);
+}
+inline constexpr bool originalDynastyWorkshop(unsigned type){return type==42||type==45||type==46||type==49;}
+inline constexpr bool originalDynastyOre(unsigned type){return type==37||type==39||type==41;}
+inline constexpr unsigned originalOreTerrain(unsigned type){return type==39||type==48?0x100002u:0x200002u;}
+inline constexpr bool originalDynastyMine(unsigned type){return type==39||type==41||type==48;}
+inline constexpr bool originalDynastyExtra(unsigned type){
+    return originalDynastyOre(type)||originalDynastyWorkshop(type)||originalDynastyAesthetic(type)||
+        type==48||type==75||type==213||type==26||type==27||type==237||type==238||type==64||type==70;
+}
+inline constexpr unsigned originalDynastyWorkshopInput(unsigned type){
+    return type==41?10:type==42?11:type==45?19:type==46?17:type==49?27:0;
+}
 inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRows() {
     static const std::vector<OriginalBuildingCatalogRow> kRows = {
         // Infrastructure
@@ -72,10 +110,10 @@ inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRow
         {197, 1, 0x042d,  0, 0,  6,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Rice Paddy",           "稻田"},
         {198, 1, 0x042f,  0, 0,  4,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Cabbage Field",        "白菜田"},
         {199, 1, 0x0430,  0, 0,  1,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Soybean Field",        "大豆田"},
-        {26,  1, 0x0432,  0, 0,  15, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Tea Bush",             "茶树"},
+        {26,  1, 0x0432,  0, 0,  13, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Tea Bush",             "茶树"},
         {27,  1, 0x0434,  0, 0,  14, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Lacquer Tree",         "漆树"},
         {28,  1, 0x0433,  0, 0,  12, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Mulberry Tree",        "桑树"},
-        {237, 2, 0x043b,  0, 15, 26, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Tea Curing Shed",      "制茶棚"},
+        {237, 2, 0x043b,  0, 13, 13, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Tea Curing Shed",      "制茶棚"},
         {238, 2, 0x043d,  0, 14, 14, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Lacquer Refinery",     "采漆棚"},
         {239, 2, 0x043c,  0, 12, 12, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Silkworm Shed",        "养蚕棚"},
         {31,  2, 0x0438,  0, 0,  2,  OriginalBuildingSiteKind::ShoreWater,        OriginalBuildingUICategory::Agriculture,    "Fishing Quay",         "渔码头"},
@@ -85,17 +123,17 @@ inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRow
         {36,  2, 0x043f,  1, 0,  20, OriginalBuildingSiteKind::RockOre,           OriginalBuildingUICategory::Industry,       "Stoneworks",           "采石场"},
         {37,  3, 0x044b,  1, 0,  8,  OriginalBuildingSiteKind::RockOre,           OriginalBuildingUICategory::Industry,       "Salt Mine",            "盐矿"},
         {38,  2, 0x043e,  1, 0,  17, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Logging Shed",         "伐木场"},
-        {39,  3, 0x0442,  1, 0,  10, OriginalBuildingSiteKind::RockOre,           OriginalBuildingUICategory::Industry,       "Bronze Smelter",       "炼铜厂"},
+        {39,  3, 0x0442,  1, 0,  11, OriginalBuildingSiteKind::RockOre,           OriginalBuildingUICategory::Industry,       "Bronze Smelter",       "炼铜厂"},
         {40,  3, 0x0443,  1, 0,  13, OriginalBuildingSiteKind::RockOre,           OriginalBuildingUICategory::Industry,       "Iron Smelter",         "炼铁厂"},
-        {41,  3, 0x0444,  1, 0,  16, OriginalBuildingSiteKind::RockOre,           OriginalBuildingUICategory::Industry,       "Steel Furnace",        "炼钢炉"},
-        {42,  2, 0x0447,  1, 10, 21, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Bronzeware Maker",     "青铜器作坊"},
+        {41,  3, 0x0444,  1, 10, 16, OriginalBuildingSiteKind::RockOre,           OriginalBuildingUICategory::Industry,       "Steel Furnace",        "炼钢炉"},
+        {42,  2, 0x0447,  1, 11, 23, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Bronzeware Maker",     "青铜器作坊"},
         {43,  2, 0x0449,  1, 18, 25, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Kiln",                 "窑炉"},
         {44,  2, 0x0445,  1, 14, 22, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Lacquerware Maker",    "漆器作坊"},
         {45,  2, 0x044a,  1, 19, 27, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Paper Maker",          "造纸坊"},
-        {46,  2, 0x04ae,  1, 11, 23, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Jade Carver's Studio", "玉器作坊"},
+        {46,  2, 0x04ae,  1, 17, 26, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Jade Carver's Studio", "玉器作坊"},
         {47,  2, 0x0446,  1, 12, 24, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Weaver",               "织丝坊"},
-        {48,  3, 0x0440,  4, 10, 0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Mint",                 "铸币厂"},
-        {49,  3, 0x0441,  4, 27, 0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Money Printer",        "印钞厂"},
+        {48,  3, 0x0440,  4, 0,  29,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Mint",                 "铸币厂"},
+        {49,  3, 0x0441,  4, 27, 29,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Money Printer",        "印钞厂"},
         {52,  2, 0x04b1,  8, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Carpenters' Guild",    "木匠行会"},
         {233, 4, 0x04b4,  8, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Laborers' Camp",       "劳工营"},
         {235, 2, 0x04b2,  8, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Industry,       "Masons' Guild",        "石匠行会"},
@@ -107,13 +145,13 @@ inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRow
         {58,  4, 0x0425,  2, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Commerce,       "Trading Station",      "贸易站"},
         {59,  1, 0x0000, -1, 0,  0,  OriginalBuildingSiteKind::MarketSquare,      OriginalBuildingUICategory::Commerce,       "Common Market",        "普通市场"},
         {60,  1, 0x0000, -1, 0,  0,  OriginalBuildingSiteKind::MarketSquare,      OriginalBuildingUICategory::Commerce,       "Grand Market",         "大市场"},
-        {64,  2, 0x041e,  2, 21, 0,  OriginalBuildingSiteKind::MarketStall,       OriginalBuildingUICategory::Commerce,       "Bronzeware Shop",      "青铜摊位"},
+        {64,  2, 0x041e,  2, 23, 0,  OriginalBuildingSiteKind::MarketStall,       OriginalBuildingUICategory::Commerce,       "Bronzeware Shop",      "青铜摊位"},
         {65,  2, 0x041a,  2, 25, 0,  OriginalBuildingSiteKind::MarketStall,       OriginalBuildingUICategory::Commerce,       "Ceramics Shop",        "陶瓷摊位"},
         {66,  2, 0x0414,  2, 28, 0,  OriginalBuildingSiteKind::MarketStall,       OriginalBuildingUICategory::Commerce,       "Food Shop",            "食品摊位"},
         {67,  2, 0x0416,  2, 19, 0,  OriginalBuildingSiteKind::MarketStall,       OriginalBuildingUICategory::Commerce,       "Hemp Shop",            "麻布摊位"},
         {68,  2, 0x0420,  2, 22, 0,  OriginalBuildingSiteKind::MarketStall,       OriginalBuildingUICategory::Commerce,       "Lacquerware Shop",     "漆器摊位"},
         {69,  2, 0x041c,  2, 24, 0,  OriginalBuildingSiteKind::MarketStall,       OriginalBuildingUICategory::Commerce,       "Silk Shop",            "丝绸摊位"},
-        {70,  2, 0x0418,  2, 26, 0,  OriginalBuildingSiteKind::MarketStall,       OriginalBuildingUICategory::Commerce,       "Tea Shop",             "茶叶摊位"},
+        {70,  2, 0x0418,  2, 13, 0,  OriginalBuildingSiteKind::MarketStall,       OriginalBuildingUICategory::Commerce,       "Tea Shop",             "茶叶摊位"},
         // Safety & Water
         {72,  2, 0x0482,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::SafetyWater,    "Well",                 "水井"},
         {124, 2, 0x0486,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::SafetyWater,    "Inspector's Tower",    "巡检塔"},
