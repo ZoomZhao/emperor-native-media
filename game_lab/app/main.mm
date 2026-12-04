@@ -944,6 +944,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (NSURL*)chooseWorldCheckpointURL;
 - (NSURL*)chooseNewWorldCheckpointURL;
 - (BOOL)openWorldCheckpointPath:(NSString*)path error:(std::string&)error;
+- (BOOL)openSavedCityContinuationCampaign:(NSString*)campaignRelativePath targetMission:(unsigned)targetMission
+    sourceCheckpointPath:(NSString*)sourcePath error:(NSString**)outError;
+- (void)onReturnSavedCity:(id)sender;
 - (NSImage*)originalWorldCPUImage:(const game_lab::DecodedImage&)pixels;
 - (void)applyCityPresentationControls;
 - (void)publishCityPresentation:(const OriginalCityPresentation&)p;
@@ -1133,6 +1136,8 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     NSMenu* game=[[NSMenu alloc]initWithTitle:@"游戏"];gameItem.submenu=game;
     NSArray* gameActions=@[@[@"新建原生城市…",@"onNativeNew:",@""],@[@"继续游戏…",@"onNativeContinue:",@""],@[@"保存会话…",@"onNativeSaveAs:",@"s"],@[@"返回当前城市",@"onNativeReturn:",@""],@[@"首页并暂停",@"onNativeClose:",@""],@[@"原生规则与兼容范围…",@"onNativeRules:",@""]];
     for(NSArray* action in gameActions){NSMenuItem* item=[[NSMenuItem alloc]initWithTitle:action[0] action:NSSelectorFromString(action[1]) keyEquivalent:action[2]];item.target=self;[game addItem:item];}
+    NSMenuItem* returnSavedCity=[[NSMenuItem alloc] initWithTitle:@"返回旧城续玩…" action:@selector(onReturnSavedCity:) keyEquivalent:@""];
+    returnSavedCity.target=self;[game addItem:returnSavedCity];
     [game addItem:NSMenuItem.separatorItem];
     NSMenuItem* original=[[NSMenuItem alloc] initWithTitle:@"打开原版城市" action:@selector(onDevelopmentPanel:) keyEquivalent:@""];
     original.target=self;original.tag=7;[game addItem:original];
@@ -3142,6 +3147,137 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     std::string error;if(![self openWorldCheckpointPath:url.path error:error])_cityPlaybackMessage="打开失败："+error;
     [self updateCityPlaybackStatusText];
 }
+static NSString* SavedCityContinuationExplanation(const std::string& raw,NSString* path) {
+    NSString* token=raw.empty()?@"unknown":[NSString stringWithUTF8String:raw.c_str()];
+    if(raw=="campaign_saved_city_wrong_campaign")
+        return @"所选旧城存档属于其他战役，不能用于此续玩任务。（campaign_saved_city_wrong_campaign）";
+    if(raw=="campaign_saved_city_wrong_mission")
+        return @"该存档不是此续玩任务要求的前置城市关卡。（campaign_saved_city_wrong_mission）";
+    if(raw=="campaign_saved_city_not_continuation")
+        return @"所选战役任务不是旧城续玩任务。（campaign_saved_city_not_continuation）";
+    if(raw=="campaign_mission_out_of_range")
+        return @"续玩任务编号超出战役范围。（campaign_mission_out_of_range）";
+    if(raw.find("world_checkpoint")!=std::string::npos||raw=="world_io_read_bounds")
+        return [NSString stringWithFormat:@"旧城存档已损坏、被截断或格式不符：%@（%@）",path,token];
+    return [NSString stringWithFormat:@"无法读取旧城存档：%@（%@）",path,token];
+}
+// Adopt a verified saved-city continuation. The backend is transactional: a
+// missing, damaged, wrong-campaign or wrong-mission checkpoint leaves the live
+// city exactly as it was, and this App never falls back to an empty city.
+- (BOOL)openSavedCityContinuationCampaign:(NSString*)campaignRelativePath targetMission:(unsigned)targetMission
+        sourceCheckpointPath:(NSString*)sourcePath error:(NSString**)outError {
+    if(outError)*outError=nil;
+    if(campaignRelativePath.length==0||sourcePath.length==0){
+        NSString* message=@"旧城续玩需要战役任务和来源存档。";
+        if(outError)*outError=message;
+        _cityPlaybackMessage=message.UTF8String;[self updateCityPlaybackStatusText];return NO;
+    }
+    BOOL directory=NO;
+    if(![NSFileManager.defaultManager fileExistsAtPath:sourcePath isDirectory:&directory]||directory){
+        NSString* message=[NSString stringWithFormat:@"找不到旧城存档文件：%@（world_io_read_bounds）",sourcePath];
+        if(outError)*outError=message;
+        _cityPlaybackMessage=message.UTF8String;[self updateCityPlaybackStatusText];return NO;
+    }
+    std::string error;
+    auto player=game_lab::AppCityPlayback::fromSavedCityContinuation(*_originalMapSurface,
+        campaignRelativePath.UTF8String,targetMission,sourcePath.UTF8String,[self cityPlaybackNowMs],
+        _citySession,error);
+    if(!player||!player->prepared()){
+        if(error.empty())error="campaign_saved_city_unprepared";
+        NSString* message=SavedCityContinuationExplanation(error,sourcePath);
+        if(outError)*outError=message;
+        _cityPlaybackMessage=message.UTF8String;[self updateCityPlaybackStatusText];return NO;
+    }
+    [self stopCityPlaybackTimer];
+    _cityPlayback=std::move(player);
+    const auto view=_originalMapSurface->campaignCityView();
+    if(!view){
+        _cityPlaybackMessage="旧城续玩已载入，但战役身份不可读取。";[self updateCityPlaybackStatusText];return NO;
+    }
+    [self installCampaignCityView];
+    _originalSourceRelative=view->package;
+    _originalMapSourceInfo="来源："+view->package+" · 旧城续玩";
+    _originalMapPackageSummary=NO;
+    _cityPlaybackMessage="已返回旧城续玩："+view->package+" 第 "+std::to_string(view->mission+1)+" 关。";
+    if(_cityPalette)[_cityPalette refresh];
+    [self showTab:7];
+    if(_window)[_window makeKeyAndOrderFront:nil];
+    [self renderCityPlaybackFrame];
+    [self refreshCityOverlay];
+    [self refreshCityMinimap];
+    [self refreshCityAdvisors];
+    [self refreshCityEmpire];
+    [self updateOriginalCityHUD];
+    [self updateCityPlaybackStatusText];
+    if(outError)*outError=nil;
+    return YES;
+}
+- (void)onReturnSavedCity:(id)sender {
+    (void)sender;
+    NSMutableArray<NSString*>* titles=[NSMutableArray array];
+    std::vector<std::string> packages;
+    for(const auto& source:_originalMapSources){
+        if(source.kind!=game_lab::OriginalMapSourceKind::PakCity)continue;
+        if(std::find(packages.begin(),packages.end(),source.relativePath)!=packages.end())continue;
+        packages.push_back(source.relativePath);
+        std::string title=source.relativePath;const std::string prefix="Campaigns/";
+        if(title.rfind(prefix,0)==0)title=title.substr(prefix.size());
+        if(title.size()>4&&title.compare(title.size()-4,4,".pak")==0)title.resize(title.size()-4);
+        [titles addObject:[NSString stringWithUTF8String:title.c_str()]];
+    }
+    if(titles.count==0){
+        NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"没有可续玩的战役";
+        alert.informativeText=@"请先用 --data-root 指定包含 Campaigns/*.pak 的原版数据目录。";
+        [alert addButtonWithTitle:@"确定"];[alert runModal];return;
+    }
+    NSString* current=nil;
+    if(const auto* mission=[self selectedCampaignMission])
+        current=[NSString stringWithUTF8String:mission->relativePath.c_str()];
+    else if(const auto view=_originalMapSurface?_originalMapSurface->campaignCityView():std::nullopt)
+        current=[NSString stringWithUTF8String:view->package.c_str()];
+    NSPopUpButton* campaigns=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,360,26) pullsDown:NO];
+    [campaigns addItemsWithTitles:titles];
+    if(current)for(size_t i=0;i<packages.size();++i)
+        if(packages[i]==current.UTF8String){[campaigns selectItemAtIndex:NSInteger(i)];break;}
+    NSAlert* choose=[[NSAlert alloc] init];choose.messageText=@"返回旧城续玩：选择战役";
+    choose.informativeText=@"续玩任务会从所选前置城市存档继续，不会创建空城。";
+    choose.accessoryView=campaigns;[choose addButtonWithTitle:@"下一步"];[choose addButtonWithTitle:@"取消"];
+    if([choose runModal]!=NSAlertFirstButtonReturn)return;
+    const NSInteger selectedCampaign=campaigns.indexOfSelectedItem;
+    if(selectedCampaign<0||size_t(selectedCampaign)>=packages.size())return;
+    const std::string package=packages[size_t(selectedCampaign)];
+    std::vector<uint8_t> bytes;std::string readError;
+    if(!game_lab::detail::readFile(_resourceRoot.resolve(package),128u<<20,bytes)){
+        NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"无法读取战役包";
+        alert.informativeText=[NSString stringWithUTF8String:readError.c_str()];[alert addButtonWithTitle:@"确定"];[alert runModal];return;
+    }
+    std::vector<unsigned> targets;std::vector<unsigned> sources;
+    for(unsigned mission=0;mission<10;++mission)
+        if(const auto source=game_lab::originalCampaignSavedCitySourceMission(bytes,mission)){
+            targets.push_back(mission);sources.push_back(*source);
+        }
+    if(targets.empty()){
+        NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"该战役没有旧城续玩任务";
+        alert.informativeText=@"请选择带有 saved-city 续玩目标的战役。";[alert addButtonWithTitle:@"确定"];[alert runModal];return;
+    }
+    NSPopUpButton* missions=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,360,26) pullsDown:NO];
+    for(size_t i=0;i<targets.size();++i)
+        [missions addItemWithTitle:[NSString stringWithFormat:@"第 %u 关（前置：第 %u 关）",targets[i]+1,sources[i]+1]];
+    NSAlert* chooseMission=[[NSAlert alloc] init];chooseMission.messageText=@"返回旧城续玩：选择任务";
+    chooseMission.informativeText=@"随后选择该前置城市的 .emworld 存档。";
+    chooseMission.accessoryView=missions;[chooseMission addButtonWithTitle:@"选择存档…"];[chooseMission addButtonWithTitle:@"取消"];
+    if([chooseMission runModal]!=NSAlertFirstButtonReturn)return;
+    const NSInteger selectedMission=missions.indexOfSelectedItem;
+    if(selectedMission<0||size_t(selectedMission)>=targets.size())return;
+    NSURL* url=[self chooseWorldCheckpointURL];if(!url)return;
+    NSString* error=nil;
+    const BOOL opened=[self openSavedCityContinuationCampaign:[NSString stringWithUTF8String:package.c_str()]
+        targetMission:targets[size_t(selectedMission)] sourceCheckpointPath:url.path error:&error];
+    if(!opened){
+        NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"无法返回旧城续玩";
+        alert.informativeText=error.length?error:@"未知错误";[alert addButtonWithTitle:@"确定"];[alert runModal];
+    }
+}
 #include "native_visual_app.inc"
 #include "native_session_app.inc"
 
@@ -3316,6 +3452,23 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         [self updateCityPlaybackStatusText];return;
     }
     if([self pendingCityChoice]!=game_lab::AppCampaignChoice::EnterCity)return;
+    if(const auto city=_originalMapSurface->campaignCityView()){
+        std::vector<uint8_t> bytes;std::string readError;
+        const unsigned next=city->mission+1;
+        if(game_lab::detail::readFile(_resourceRoot.resolve(city->package),128u<<20,bytes))
+            if(const auto source=game_lab::originalCampaignSavedCitySourceMission(bytes,next)){
+                NSURL* url=[self chooseWorldCheckpointURL];if(!url)return;
+                NSString* error=nil;
+                if(![self openSavedCityContinuationCampaign:[NSString stringWithUTF8String:city->package.c_str()]
+                    targetMission:next sourceCheckpointPath:url.path error:&error]){
+                    NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"无法进入旧城续玩";
+                    alert.informativeText=error.length?error:[NSString stringWithFormat:
+                        @"下一关需要第 %u 关的旧城存档。",*source+1];
+                    [alert addButtonWithTitle:@"确定"];[alert runModal];
+                }
+                return;
+            }
+    }
     if(!_cityPlayback->startNextCampaignCity(uint32_t([self cityPlaybackNowMs]))){
         _cityPlaybackMessage="进入下一城失败："+_originalMapSurface->cityPlaybackError();
         [self updateCityPlaybackStatusText];return;
