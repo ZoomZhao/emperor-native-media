@@ -189,7 +189,7 @@ app-playback-test:
 app-playback-test-undefined:
 	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/app_map_surface.py playback --mode undefined
 campaign-opening-test:
-	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/app_map_surface.py campaign-opening-test
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/app_map_surface.py campaign-opening-test --updates $(or $(UPDATES),100)
 primary-metric:
 	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/app_map_surface.py primary-metric --updates $(or $(UPDATES),100)
 refusal-census:

@@ -1,7 +1,7 @@
 """App stored-surface adapter checks; metrics only read process-local data root."""
 import os
 import sys
-if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','primary-metric','refusal-census') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
+if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','primary-metric','refusal-census','campaign-opening-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
     print('{"skipped":true,"reason":"EMPEROR_GAMEDATA_ROOT unset or empty"}')
     raise SystemExit(0)
 from pathlib import Path
@@ -95,7 +95,7 @@ def main():
     fixture=Path(tempfile.mkdtemp(prefix='owned-fixtures-',dir=build))if a.task=='test'else None
     if a.task in ('playback','primary-metric','refusal-census','campaign-opening-test'):
         argv=[str(binary),'--'+a.task]
-        if a.task in ('primary-metric','refusal-census'):
+        if a.task in ('primary-metric','refusal-census','campaign-opening-test'):
             if not 1<=a.updates<=1000000:p.error('--updates needs 1..1000000')
             argv+=['--updates',str(a.updates)]
         if a.task=='primary-metric':

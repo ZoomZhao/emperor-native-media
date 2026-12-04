@@ -1103,6 +1103,34 @@ inline bool originalFigureWatchOpponent(unsigned type){return type>=15 && type<=
 inline bool originalFigureWatchPair(unsigned first,unsigned second){
     return (first==29&&originalFigureWatchOpponent(second))||(second==29&&originalFigureWatchOpponent(first));
 }
+// 59A3B0 identifies both figures as animals. 4E53EF checks the mover's
+// action first, then 4E5410 calls its +80 virtual. All wildlife vtables
+// use the direct model getter 4C9310 for the neighbour's attack columns.
+inline std::optional<bool> originalFigureWildlifeContact(
+    OriginalFigure& mover,const std::array<int32_t,18>& moverModel,
+    const std::array<int32_t,18>& neighbourModel,OriginalFigureUpdateContext& context){
+    const int first=moverModel[0],second=neighbourModel[0];
+    if(first<5||first>6||second<5||second>6)return std::nullopt;
+    if(mover.action==20)return false;
+    // 59F240 checks signed +D4 and +D0. Types 75..77 use 413A00.
+    bool aggressive=mover.type<=74&&mover.cooldowns[0]<=0&&mover.cooldowns[1]<=0;
+    if(aggressive&&mover.type==71){
+        // Panda +80 (7BB120 -> 5A0340) can draw and write +D4 even
+        // when the relation byte is zero.
+        if(!context.services)return std::nullopt;
+        if(originalFigureRandomNext(*context.services)%100<75){
+            mover.cooldowns[1]=250; // +D0 virtual 4C97C0
+            aggressive=false;
+        }
+    }
+    if(!aggressive&&!neighbourModel[5]){
+        if(neighbourModel[2]==INT32_MIN)return std::nullopt;
+        if(!neighbourModel[2])return false;
+    }
+    // 4E54D7 reads 84E578 + 12*first + second. The four wildlife
+    // entries (5,5), (5,6), (6,5), (6,6) are 0,1,1,0.
+    return first!=second;
+}
 inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,OriginalFigureUpdateContext& context){
     if(f.direction>7||context.terrain.size()!=51984||!context.cropBase||
         int64_t(*context.cropBase)+f.x+228LL*f.y!=f.cell)return OriginalFigureUpdateStatus::CellContext;
@@ -1123,8 +1151,10 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     // Emissary vtable 7ACD68+144 is 413A00 (false), so the ordinary
     // category and neighbour checks below also apply to it.
     const auto head=context.cellHeads[size_t(cell)];
-    // 4E5851 checks the head once before traversing the destination list.
-    if(head&&context.figures.at(head).action!=4&&!next.hidden&&next.action!=4&&next.action!=5&&
+    // Vulture 7BAEF8+144 returns true for either argument at 4E5802/5814.
+    // The second argument is the head, even when the cell has later links.
+    if(head&&next.type!=70&&context.figures.at(head).type!=70&&
+       context.figures.at(head).action!=4&&!next.hidden&&next.action!=4&&next.action!=5&&
        (model==context.models.end()||model->second[0]!=0)){
         for(size_t slot=head;slot;slot=context.figures.at(slot).next)
             if(slot!=f.slot){auto& other=context.figures.at(slot);
@@ -1133,6 +1163,15 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 // model attack columns5/2 zero return before relation lookup.
                 if(next.type==76&&other.type==76&&model!=context.models.end()&&model->second[2]==0&&model->second[5]==0)continue;
                 const auto otherModel=context.models.find(other.type);
+                if(originalFigureWildlifeType(next.type)&&originalFigureWildlifeType(other.type)){
+                    if(other.hidden)continue; // 4E58A1 follows the next link.
+                    if(model==context.models.end()||otherModel==context.models.end())
+                        return OriginalFigureUpdateStatus::CellCombat;
+                    const auto hostile=originalFigureWildlifeContact(next,model->second,otherModel->second,context);
+                    if(!hostile)return OriginalFigureUpdateStatus::CellCombat;
+                    if(!*hostile||other.alive!=1||other.action==4||(other.action==5&&other.attackerCount>=2))continue;
+                    return OriginalFigureUpdateStatus::CellCombat;
+                }
                 if(next.type==11&&other.type==76&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     model->second[0]==1&&otherModel->second[0]==6)continue; //4E5340 relation(1,6)=0;4E5958 has no special pair callback.
                 if(next.type==76&&other.type==11&&model!=context.models.end()&&otherModel!=context.models.end()&&
@@ -5922,10 +5961,9 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
     const auto distance=[&](const OriginalFigure& f){return std::max(std::abs(int(saved.x)-f.x),std::abs(int(saved.y)-f.y));};
     const auto linked=[&](uint32_t slot)->const OriginalFigure*{
         const auto found=context->figures.find(slot);return found==context->figures.end()?nullptr:&found->second;};
-    //0x59DB70 rejects types75..77 before the unresolved combat qualification.
-    //0x59DDE0 scans all live slots for radius>=10; threat search radius is3.
-    // The radius<10 branch scans rings0..2. Nearby candidates require a cited
-    // false combat branch; unresolved candidates withhold the whole update.
+    // 59DB70 excludes types 75..77. 59EB5C passes 3 as the distance
+    // cutoff and 4 as the exclusive ring limit to 59DDE0. The latter
+    // scans rings 0..3 at 59E06C. A positive threat remains a refusal.
     const auto harmlessLink=[&](int slot){const auto it=context->figures.find(size_t(slot));return it!=context->figures.end()&&
         (!it->second.alive||it->second.action==4||(it->second.type>=75&&it->second.type<=77)||originalFigureHarmlessToPheasant(it->second,*context));};
     if((saved.target>0&&!harmlessLink(saved.target))||(saved.threat>0&&!harmlessLink(int(saved.threat)))||saved.attackerCount>2||

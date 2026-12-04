@@ -220,16 +220,27 @@ inline std::optional<OriginalCampaignMission> originalCampaignMission(
             result.events=originalCampaignEventList(settings.payload,events,*eventBytes);}
         cursor=events+*eventBytes;
     }
-    // 4332F6..4334C8 reads the fixed v16 campaign settings tail.
-    constexpr size_t flags=24592,popup=24702,factions=27354,tailBytes=27374;
-    if(cursor>settings.payload.size()||tailBytes>settings.payload.size()-cursor)return std::nullopt;
-    std::copy_n(settings.payload.begin()+cursor+flags+mission*11,11,result.populationFlags.begin());
-    result.popupMode=settings.payload[cursor+popup+mission];result.faction=settings.payload[cursor+factions+mission];
+    // The v14/v15 tail reads +7DC2C before the population flags (433B1A,
+    // 4337E0). v16 already read that dword in the settings header.
+    constexpr size_t flags=24592,popup=24702,mapFlags=27344,factions=27354,tailBytes=27374;
+    const size_t tail=cursor+(version==16?0:4);
+    if(tail>settings.payload.size()||tailBytes>settings.payload.size()-tail)return std::nullopt;
+    std::copy_n(settings.payload.begin()+tail+flags+mission*11,11,result.populationFlags.begin());
+    result.popupMode=settings.payload[tail+popup+mission];result.faction=settings.payload[tail+factions+mission];
     // HYPOTHESIS(campaign-footer-selector): the live +676B4 table is
     // refreshed from active footer slots 1..10. The fixed-clock mission-1
     // trace observes every table entry and its seek matching those slots;
     // verify other campaign versions and mission indices.
     const size_t selected=detail::u32(table+8+4*(mission+1));
+    // 42E746 enters the saved-city loader when Scenario6 +45C is nonzero.
+    // The six terminal continuation slots have mode 2, no authored MAP flag,
+    // and a footer offset equal to the end of the compressed payloads.
+    constexpr size_t savedCityMode=1107; // Scenario6 runtime +45C
+    if(selected==footer&&detail::u32(settings.payload.data()+6)==0&&
+       !settings.payload[tail+mapFlags+mission]&&detail::u32(result.scenario.data()+savedCityMode)==2){
+        if(error)*error="campaign_saved_city_required";
+        return std::nullopt;
+    }
     const auto found=std::find(bounds.begin(),bounds.end(),selected);
     if(found==bounds.end()||found+1==bounds.end()){
         if(error)*error="campaign_embedded_map_missing";
