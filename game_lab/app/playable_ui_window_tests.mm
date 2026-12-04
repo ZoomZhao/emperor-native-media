@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Player-facing AppKit verification for the playable original-city window:
 // campaign startup through the real browser, palette tool selection, road and
-// newly admitted building placement, demolition, update advancement, overlay,
+// newly admitted building placement, rotated 7x4 Common Market and 8x4
+// Administrative City placement, demolition, update advancement, overlay,
 // advisors/empire panels, HUD refresh and a same-window .emworld round trip.
 // Mouse events are delivered only to this test application's own window.
 #define main emperorAppEntryNotExecuted
@@ -26,6 +27,7 @@ static NSView* findViewWithIdentifier(NSView* root,NSString* identifier) {
 }
 
 struct UICandidate {uint32_t roadX,roadY,siteX,siteY;};
+struct UISite {uint32_t x,y;};
 
 @interface PlayableUIWindowHarness : EmperorAppDelegate
 - (void)exercisePlayableWindow;
@@ -171,6 +173,66 @@ struct UICandidate {uint32_t roadX,roadY,siteX,siteY;};
     }
     return std::nullopt;
 }
+// Player-visible rotated site search: a flat, dry rectangle with every cell
+// unowned and a perimeter road cell that belongs to a ranked network. The
+// search uses the same production grids the placement transactions check.
+- (std::optional<UISite>)connectedFlatSiteWidth:(unsigned)width height:(unsigned)height {
+    const auto* state=_originalMapSurface->cityPlaybackState();
+    requireUI(state&&state->buildingContext,"no committed city state");
+    const auto& c=*state->buildingContext;
+    requireUI(c.movement&&c.movement->cells.size()==51984&&c.activeSide&&c.cropBase&&c.terrain&&
+        c.terrainOwners&&c.irrigation&&c.resourceGrowth&&c.roadEndpoints&&c.roadNetworks.size()==51984,
+        "large-site inputs are incomplete");
+    const uint32_t side=*c.activeSide,crop=*c.cropBase;
+    const auto& terrain=*c.terrain;
+    const auto& owners=*c.terrainOwners;
+    const auto& heights=c.resourceGrowth->surface.gBEBF3A;
+    requireUI(heights.size()==51984,"height grid is incomplete");
+    const int64_t entry=int64_t(crop)+c.roadEndpoints->at(0)+228LL*c.roadEndpoints->at(1);
+    const auto distance=entry>=0?game_lab::originalBuildingRoadDistances(c.movement->cells,uint32_t(entry)):
+        std::nullopt;
+    requireUI(distance.has_value(),"entry road distance is unavailable");
+    const auto ranked=game_lab::originalBuildingRankedRoadNetworks(c.roadNetworks);
+    requireUI(ranked.has_value(),"ranked road networks are unavailable");
+    const auto plain=[&](uint32_t x,uint32_t y){
+        const size_t cell=size_t(crop)+x+228u*y;
+        return terrain[cell]==0x80&&!owners[cell]&&!c.resourceGrowth->owners[cell]&&
+            !c.irrigation->owners[cell]&&c.movement->cells[cell]==0x10;
+    };
+    const auto roadAt=[&](uint32_t x,uint32_t y){
+        const size_t cell=size_t(crop)+x+228u*y;
+        if(!(terrain[cell]&0x40)||!distance->at(cell)||owners[cell])return false;
+        return std::find(ranked->begin(),ranked->end(),c.roadNetworks[cell])!=ranked->end();
+    };
+    for(uint32_t y=1;y+height+1<side;++y)for(uint32_t x=1;x+width+1<side;++x){
+        bool ok=true;
+        for(unsigned dy=0;dy<height&&ok;++dy)for(unsigned dx=0;dx<width;++dx)
+            if(!plain(x+dx,y+dy)){ok=false;break;}
+        if(!ok)continue;
+        const size_t origin=size_t(crop)+x+228u*y;
+        const int baseHeight=int8_t(heights[origin]);
+        for(int dy=-1;dy<=int(height)&&ok;++dy)for(int dx=-1;dx<=int(width);++dx){
+            const size_t n=size_t(int64_t(origin)+228*dy+dx);
+            if(heights[n]!=uint8_t(baseHeight)||(terrain[n]&0x94800u)){ok=false;break;}
+        }
+        if(!ok)continue;
+        bool connected=false;
+        for(int dx=-1;dx<=int(width)&&!connected;++dx)
+            connected=roadAt(x+uint32_t(dx),y-1)||roadAt(x+uint32_t(dx),y+height);
+        for(int dy=0;dy<int(height)&&!connected;++dy)
+            connected=roadAt(x-1,y+uint32_t(dy))||roadAt(x+width,y+uint32_t(dy));
+        if(connected)return UISite{x,y};
+    }
+    return std::nullopt;
+}
+- (const game_lab::OriginalBuildingFootprint*)footprintForType:(unsigned)type
+        atX:(uint32_t)x y:(uint32_t)y {
+    const auto* profile=_originalMapSurface->playbackBuildings();
+    requireUI(profile!=nullptr,"playbackBuildings() is empty");
+    for(const auto& footprint:profile->footprints)
+        if(footprint.type==type&&footprint.x==x&&footprint.y==y)return &footprint;
+    return nullptr;
+}
 - (void)exercisePlayableWindow {
     [self setupWindow];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
     [_window makeKeyAndOrderFront:nil];
@@ -313,6 +375,65 @@ struct UICandidate {uint32_t roadX,roadY,siteX,siteY;};
         "HUD did not refresh after post-demolition updates");
     std::cout<<"advanced "<<(_cityPlayback->status().updates-updatesBeforeDemolition)<<" updates after demolition\n";
 
+    // Real rotated placement through the player palette. Both sites come from
+    // the live production grids: flat, dry, unowned, and adjacent to a road
+    // cell that belongs to a ranked network. The rotated Common Market is 7x4
+    // and the rotated Administrative City is 8x4; each is clicked in the map
+    // exactly like a player after pressing the rotate button once.
+    const auto marketSite=[self connectedFlatSiteWidth:7 height:4];
+    requireUI(marketSite.has_value(),
+        "no road-connected flat 7x4 dry site for the rotated Common Market");
+    requireUI([self selectPaletteType:59],"palette did not select the Common Market for placement");
+    [self clickButton:_cityRotateButton];
+    requireUI(_cityConstructionRotation==1&&[_cityRotateButton.title containsString:@"90"],
+        "market placement rotation did not reach 90 degrees");
+    [self centerCityCameraOnX:marketSite->x y:marketSite->y];
+    [self onCityMapHover:[self viewPointForCellX:marketSite->x y:marketSite->y]];
+    requireUI(mapView.hoverFootprint.width==7&&mapView.hoverFootprint.height==4,
+        "rotated market hover footprint is not 7x4 at the placement site");
+    const auto revisionBeforeMarket=_originalMapSurface->worldRevision();
+    [self clickMapAtX:marketSite->x y:marketSite->y];
+    requireUI(_originalMapSurface->worldRevision()==revisionBeforeMarket+1,
+        "rotated Common Market palette click did not publish exactly one transaction: "+_cityPlaybackMessage);
+    const auto* marketFootprint=[self footprintForType:59 atX:marketSite->x y:marketSite->y];
+    requireUI(marketFootprint!=nullptr,
+        "rotated Common Market footprint is missing from playbackBuildings()");
+    requireUI(marketFootprint->width==7&&marketFootprint->height==4,
+        "rotated Common Market footprint is not 7x4");
+    requireUI(marketFootprint->imageInputs&&marketFootprint->imageInputs->marketOrientation&&
+        *marketFootprint->imageInputs->marketOrientation==1,
+        "rotated Common Market marketOrientation is not 1");
+    std::cout<<"placed rotated Common Market 7x4 at ("<<marketSite->x<<","<<marketSite->y<<")\n";
+
+    const auto adminSite=[self connectedFlatSiteWidth:8 height:4];
+    requireUI(adminSite.has_value(),
+        "no road-connected flat 8x4 dry site for the rotated Administrative City");
+    requireUI([self selectPaletteType:209],"palette did not select the Administrative City");
+    requireUI(_cityConstructionRotation==1,
+        "rotation did not stay at 90 degrees for the Administrative City");
+    [self centerCityCameraOnX:adminSite->x y:adminSite->y];
+    [self onCityMapHover:[self viewPointForCellX:adminSite->x y:adminSite->y]];
+    requireUI(mapView.hoverFootprint.width==8&&mapView.hoverFootprint.height==4,
+        "rotated administrative city hover footprint is not 8x4 at the placement site");
+    const auto revisionBeforeAdmin=_originalMapSurface->worldRevision();
+    [self clickMapAtX:adminSite->x y:adminSite->y];
+    requireUI(_originalMapSurface->worldRevision()==revisionBeforeAdmin+1,
+        "rotated Administrative City palette click did not publish exactly one transaction: "+_cityPlaybackMessage);
+    const auto* adminFootprint=[self footprintForType:209 atX:adminSite->x y:adminSite->y];
+    requireUI(adminFootprint!=nullptr,
+        "rotated Administrative City footprint is missing from playbackBuildings()");
+    requireUI(adminFootprint->width==8&&adminFootprint->height==4,
+        "rotated Administrative City footprint is not 8x4");
+    std::cout<<"placed rotated Administrative City 8x4 at ("<<adminSite->x<<","<<adminSite->y<<")\n";
+
+    const auto updatesBeforeRotatedAdvance=_cityPlayback->status().updates;
+    [self advanceUpdates:5];
+    requireUI(_cityPlayback->status().updates==updatesBeforeRotatedAdvance+5,
+        "updates did not advance after the rotated placements");
+    requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused&&
+        _cityPlayback->status().refusal.empty(),"city refused after the rotated placements");
+    std::cout<<"advanced 5 updates after both rotated placements\n";
+
     [_cityOverlayPicker selectItemAtIndex:1];
     [self onCityOverlayChanged:_cityOverlayPicker];
     requireUI(_cityOverlayMode==1&&_cityOverlayColors.size()>0,
@@ -348,6 +469,19 @@ struct UICandidate {uint32_t roadX,roadY,siteX,siteY;};
         [_cityHUDPopulation.stringValue isEqualToString:savedPopulation]&&
         [_cityHUDDate.stringValue isEqualToString:savedDate],
         "restored checkpoint did not refresh the HUD to the saved values");
+    requireUI(marketSite.has_value()&&adminSite.has_value(),
+        "rotated placement sites were not recorded");
+    const auto* reloadedMarket=[self footprintForType:59 atX:marketSite->x y:marketSite->y];
+    requireUI(reloadedMarket!=nullptr,"rotated Common Market footprint did not survive reload");
+    requireUI(reloadedMarket->width==7&&reloadedMarket->height==4&&reloadedMarket->imageInputs&&
+        reloadedMarket->imageInputs->marketOrientation&&
+        *reloadedMarket->imageInputs->marketOrientation==1,
+        "reloaded rotated Common Market is not 7x4 with marketOrientation 1");
+    const auto* reloadedAdmin=[self footprintForType:209 atX:adminSite->x y:adminSite->y];
+    requireUI(reloadedAdmin!=nullptr,"rotated Administrative City footprint did not survive reload");
+    requireUI(reloadedAdmin->width==8&&reloadedAdmin->height==4,
+        "reloaded rotated Administrative City is not 8x4");
+    std::cout<<"rotated 7x4 market and 8x4 administrative footprints survived reload\n";
     NSError* error=nil;
     requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&error],
         "could not remove the generated checkpoint");
@@ -367,7 +501,7 @@ int main(int argc,char** argv) {
             [NSApp finishLaunching];
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, palette road/tent/demolish, overlay, advisors, empire, HUD and emworld round trip\n";
+            std::cout<<"PASS: campaign browser, palette road/tent/demolish, rotated 7x4 market and 8x4 administrative city, overlay, advisors, empire, HUD and emworld round trip\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }
