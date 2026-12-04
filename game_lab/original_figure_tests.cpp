@@ -2106,6 +2106,86 @@ void canalMaterialWarehouseTest(){
     need(!originalCanalStoneSource(city,1,400),
          "an undecoded storage bay refuses instead of guessing capacity");
 }
+void genericMonumentConstructionTest(){
+    struct Case {uint16_t type;int kind,phase,worker,resource,amount;bool sharedEntrance=false;};
+    constexpr Case cases[]={{254,14,9,82,20,200},{256,14,8,10,0,0},{76,8,1,10,0,0},
+        {92,19,5,80,16,400},{93,21,9,81,18,25},{76,8,0,10,0,0,true}};
+    SG3Archive group;group.version=214;group.numImages=512;group.sprites.resize(512);group.imageIndex.fill(1);
+    group.bitmaps.emplace_back();group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;
+    const std::map<uint32_t,const SG3Archive*> archives{{38,&group},{39,&group}};
+    for(const auto& test:cases){
+        OriginalCombinedState city;
+        auto& c=city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        auto& f=city.figures=canalStoneSourceCity();
+        c.cropBase=f.cropBase;c.roadNetworks=f.roadNetworks;c.freshFigureHeapZero=true;c.scenarioFigurePlacementCheck=false;
+        c.monumentRegistry.emplace().push_back({1,test.type,1,0,1,test.phase,0});
+        c.monumentDefinitions.emplace()[test.type]={int8_t(test.kind)};
+        c.genericMonumentStages[test.type]={{0,0,0,0,0,test.phase,test.phase+1,{{3}},{0}}};
+        c.poolHookRoadAccess.emplace()[1]={1,2,2,std::nullopt,true};
+        OriginalCombinedBuilding root{{},{OriginalBuildingUpdateScope::AdmittedTicks,true}};
+        root.state.building.type=test.type;root.state.building.slot=1;
+        root.state.inputs.alive=1;root.state.inputs.identity=1;
+        city.buildings.emplace(1,root);
+        const int guildType=originalGenericMonumentGuild(test.worker);
+        auto guild=root;guild.state.building.type=uint16_t(guildType);guild.state.building.slot=2;
+        guild.state.inputs.identity=2;guild.state.inputs.enabled=1;guild.state.inputs.supplierStatus=0;
+        guild.state.building.x=guild.state.inputs.roadX=test.sharedEntrance?2:4;
+        guild.state.building.y=guild.state.inputs.roadY=2;
+        city.buildings.emplace(2,guild);c.employmentModel.emplace()[guildType]=10;
+        auto& part=f.buildings->at(1);part.type=test.type;part.canalConstruction.reset();
+        auto& source=f.buildings->operator[](2);source.type=uint16_t(guildType);source.alive=1;
+        source.roadX=guild.state.inputs.roadX;source.roadY=2;
+        f.buildings->erase(11);f.goods->warehouse.fill(0);
+        if(test.resource){
+            f.buildings->at(10).storage=std::vector<OriginalStorageCompartment>{{unsigned(test.resource),400,400}};
+            f.goods->warehouse[test.resource]=400;
+        }
+        f.services.emplace().allocationSerial=1;f.services->directions.assign(500000,255);
+        f.speechCounters.emplace();f.speechCounts.emplace().at(254)=1;
+        for(size_t slot=0;slot<2000;++slot)f.figures[slot].slot=slot;
+        f.freeSlots={20,21,22,23,24};f.cellHeads.assign(51984,0);
+        f.terrain.assign(51984,0x40);f.movementMasks.assign(51984,4);
+        f.elevation.assign(51984,0);f.buildingOwners.assign(51984,0);
+        f.modelSpeeds[19]=f.modelSpeeds[test.worker]=6;
+        f.models[19][0]=0;f.models[20][0]=0;f.models[test.worker][0]=1;
+        need(originalBuildingAdvanceGenericMonument(c,1)==false,"a pending range cannot roll over early");
+        auto dispatch=[&]{const auto error=originalCombinedGenericMonumentDispatch(city,1);need(error.empty(),error.c_str());};
+        auto tick=[&]{
+            const auto pass=originalFigureOrderedNextPass(f,archives);
+            if(!pass.complete)throw std::runtime_error("generic monument "+std::to_string(test.type)+" walker "+
+                std::to_string(pass.firstBlockedSlot)+" "+(pass.firstBlockedSlot?
+                    originalFigureUpdateStatusName(pass.figures.at(pass.firstBlockedSlot).status):"pool inputs"));
+            f=*pass.context;
+            need(originalCombinedGenericMonumentPhases(city),"synchronize the constructed part");
+        };
+        dispatch();
+        need(!city.buildings.at(2).state.inputs.primaryFigure,"an unstaffed guild cannot dispatch");
+        if(test.resource){
+            need(f.figures.at(20).type==19&&f.figures.at(20).amount==test.amount&&
+                f.goods->warehouse[test.resource]==unsigned(400-test.amount),"material order debits the warehouse once");
+            dispatch();need(f.freeSlots==std::vector<size_t>({23,24}),"an in-flight cart owns its part order");
+            for(int n=0;n<200&&f.figures.at(20).alive;++n)tick();
+            need(!f.figures.at(20).alive&&f.buildings->at(1).canalConstruction->materialBalance==test.amount,
+                "cart credits the part and returns to the warehouse");
+        }
+        city.buildings.at(2).state.inputs.workers=10;
+        dispatch();
+        const auto worker=size_t(city.buildings.at(2).state.inputs.primaryFigure);
+        need(worker&&f.figures.at(worker).type==test.worker,"the staffed guild dispatches a construction worker");
+        need(test.sharedEntrance?f.figures.at(worker).direction==8:f.figures.at(worker).route>0,
+            "the construction worker reaches a shared road directly or routes to the part");
+        dispatch();need(f.buildings->at(1).canalPartWorker==int32_t(worker),"the claimed phase keeps its existing worker");
+        for(int n=0;n<200&&f.figures.at(worker).alive;++n)tick();
+        need(!f.figures.at(worker).alive&&f.buildings->at(2).canalCampWorkers==0&&
+            f.buildings->at(1).canalConstruction->materialBalance==0&&c.monumentRegistry->front().phase==test.phase+1,
+            "the worker completes its phase, consumes the material and releases the guild on return");
+        need(originalBuildingAdvanceGenericMonument(c,1)==true&&c.monumentRegistry->front().stage==1,
+            "the completed range rolls over on the manager's next scan");
+        const auto percent=originalMonumentConstructionPercent(*c.monumentRegistry,&*c.monumentDefinitions,1);
+        const int completed=test.sharedEntrance?50:test.type==256?90:100;
+        need(percent&&*percent==completed,"completion scoring uses the updated part phase");
+    }
+}
 void canalMaterialDispatchTest(){
     auto city=canalStoneSourceCity();
     city.services.emplace();city.services->allocationSerial=1;
@@ -2343,7 +2423,7 @@ void canalMaterialMasonOrderTest(){
 }
 void combinedAuthored(){
     watchMeleeHitTest();marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();canalMasonDispatchTest();
-    canalMaterialWarehouseTest();canalMaterialDispatchTest();canalMaterialOrderedCartTest();canalMaterialBoundaryTest();
+    canalMaterialWarehouseTest();genericMonumentConstructionTest();canalMaterialDispatchTest();canalMaterialOrderedCartTest();canalMaterialBoundaryTest();
     canalMaterialProjectRoadTest();canalMaterialMasonOrderTest();
     {OriginalCombinedState city;city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
         city.figures.harvestProductionDelta=std::make_shared<std::vector<std::pair<uint8_t,uint32_t>>>();
@@ -5338,6 +5418,21 @@ void authored(){
             !originalFigureFirstUpdate(bird,supplied,&*context).state,"nearby non-animal refuses unresolved combat qualification");
         context->figures.at(2).x=4;
         need(originalFigureFirstUpdate(bird,supplied,&*context).state.has_value(),"outside conservative threat radius does not require combat predicate");
+        auto threats=*context;threats.cropBase=10000;threats.cellHeads.assign(51984,0);
+        threats.models[76][0]=6;threats.models[72][0]=5;threats.models[72][2]=3;
+        auto predator=bird;predator.type=72;predator.alive=1;predator.action=32;predator.slot=2;
+        predator.x=bird.x+2;predator.y=bird.y-2;predator.cell=10000+predator.x+228*predator.y;
+        threats.figures[2]=predator;threats.cellHeads[predator.cell]=2;
+        predator.slot=6;predator.x=bird.x-2;predator.y=bird.y;predator.cell=10000+predator.x+228*predator.y;
+        threats.figures[6]=predator;threats.cellHeads[predator.cell]=6;
+        auto fleeing=bird;fleeing.action=32;
+        const auto flight=originalFigureFirstUpdate(fleeing,supplied,&threats);
+        need(flight.state&&flight.state->action==30&&flight.state->threat==2&&flight.state->threatDistance==2&&
+            flight.state->projectileDistance==2&&flight.state->progress==fleeing.progress,
+            "the first hostile ring link wins and action32 leaves its movement untouched");
+        fleeing.target=6;
+        const auto targeted=originalFigureFirstUpdate(fleeing,supplied,&threats);
+        need(targeted.state&&targeted.state->threat==6,"the existing target is qualified ahead of the ring");
         bird.linkedBuilding=1;need(originalFigureFirstUpdate(bird,supplied,&*context).status==OriginalFigureUpdateStatus::PheasantBuilding,
             "linked building validity is refused before publishing a Pheasant state");
         bird.linkedBuilding=0;bird.action=32;bird.herdTarget=bird.slot;context->figures[bird.slot]=bird;context->modelSpeeds[76]=11;
@@ -5514,6 +5609,11 @@ void authored(){
             need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2,
                 "pheasant enters a projectile cell when both projectile attack columns are zero");}
         context.models[11][0]=0;
+        {auto peaceful=context;peaceful.models[11][0]=1;peaceful.models[54]={};
+            peaceful.figures[3].type=54;peaceful.figures[3].action=0;
+            const auto share=originalFigureFollowRoute(walker,6,0xc0,&peaceful);
+            need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2&&
+                peaceful.figures.at(3).damage==0,"an immigrant crosses a hunter projectile without entering combat");}
         {auto peaceful=context;peaceful.models[11][0]=1;peaceful.models[13]={};peaceful.models[13][0]=2;
             const auto share=originalFigureFollowRoute(walker,6,0xc0,&peaceful);
             need(share.state&&share.state->cell==10001&&peaceful.figures.at(3).next==2,
@@ -5828,9 +5928,9 @@ void authored(){
         cart.homeX=cart.x;cart.homeY=cart.y;cart.progress=20;cart.priorProgress=20;cart.frame=4;
         const auto home=originalFigureFirstUpdate(cart,refs,&context,0xc0);
         need(home.state&&home.state->progress==20&&home.state->frame==4,"cart waiting at home preserves progress20 and its frame");
-        OriginalFigure innocent;innocent.type=11;context.models[11][2]=context.models[11][5]=0;
-        need(originalFigureHarmlessToPheasant(innocent,context),"zero attack and missile attack prove prey combat qualification false");
-        context.models[11][5]=1;need(!originalFigureHarmlessToPheasant(innocent,context),"nonzero missile attack cannot use harmless prey branch");
+        OriginalFigure innocent;innocent.type=11;innocent.alive=1;context.models[11][2]=context.models[11][5]=0;
+        need(originalFigurePheasantThreat(innocent,context)==false,"zero attack and missile attack prove prey combat qualification false");
+        context.models[11][5]=1;need(!originalFigurePheasantThreat(innocent,context),"nonzero missile attack requires the prey category");
         auto worker=one;worker.type=11;worker.action=7;worker.home=8;worker.route=3;worker.progress=3;worker.direction=2;
         worker.frame=11;worker.subtype=1;context.figures[worker.slot]=worker;context.modelSpeeds[11]=8;
         OriginalFigureBuildingLink house;house.type=3;house.alive=3;house.worker=int16_t(worker.slot);house.accepting=1;
@@ -6443,9 +6543,9 @@ void authored(){
         need(originalFigureFollowerSteps(13,2)==2&&originalFigureFollowerSteps(13,3)==1&&
             originalFigureMovementSteps(13,3).first==3,"follower speed13 observes two then one rather than mutating leader's route schedule");
         context.models[76]={};context.models[76][0]=6;context.models[40]={};context.models[40][0]=2;context.models[40][2]=3;context.models[40][5]=6;
-        auto hunter=one;hunter.type=40;
-        need(originalFigureHarmlessToPheasant(hunter,context),"category6 versus category2 relation byte is false even with nonzero Hunter attacks");
-        context.models[76][0]=5;need(!originalFigureHarmlessToPheasant(hunter,context),"uncited predator relation does not inherit the prey table fact");
+        auto hunter=one;hunter.type=40;hunter.alive=1;
+        need(originalFigurePheasantThreat(hunter,context)==false,"category6 versus category2 relation byte is false even with nonzero Hunter attacks");
+        context.models[76][0]=5;need(!originalFigurePheasantThreat(hunter,context),"uncited predator relation does not inherit the prey table fact");
         auto inspector=one;inspector.type=39;inspector.action=8;inspector.owner=8;context.figures[inspector.slot]=inspector;
         context.modelSpeeds[39]=8;
         context.models[39]={};context.buildings->at(8).type=0x7c;context.buildings->at(8).primaryFigure=int16_t(inspector.slot);
@@ -9784,6 +9884,9 @@ void corpus(){
 }
 }
 int main(int argc,char** argv){std::cout.setf(std::ios::unitbuf);try{
+    if(argc==2&&std::string(argv[1])=="--generic-monument-test"){
+        genericMonumentConstructionTest();std::cout<<"GENERIC MONUMENTS 6/6\n";return 0;
+    }
     for(int i=1;i<argc;++i){const std::string option=argv[i];if(++i==argc)throw std::runtime_error("missing timeline option value");
         const std::string value=argv[i];
         if(option=="--timeline-audio"){if(value=="off")timelineAudio={false};else if(value=="on")timelineAudio={true};

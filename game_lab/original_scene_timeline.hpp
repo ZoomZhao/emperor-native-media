@@ -102,7 +102,7 @@ inline bool originalCanalPhaseOnePlan(const std::string& text,size_t count){retu
 
 // 448AC0 sums the duration at +44 in each 22-integer animation row.
 inline std::optional<std::array<int,2>> originalCanalPhaseDurations(const std::string& text,int phase){
-    if(phase<0||phase>6)return std::nullopt;
+    if(phase<0||phase>55)return std::nullopt;
     std::istringstream file(text);std::string line;int remaining=-1,current=-1;
     std::array<int,2> total{};
     while(std::getline(file,line)){
@@ -114,8 +114,9 @@ inline std::optional<std::array<int,2>> originalCanalPhaseDurations(const std::s
         std::istringstream row(line.substr(first+1,end-first-1));
         if(remaining<0){
             char extra;
-            if(!(row>>remaining) || remaining<1 || remaining>4000 || (row>>extra))return std::nullopt;
+            if(!(row>>remaining) || remaining<0 || remaining>4000 || (row>>extra))return std::nullopt;
             ++current;
+            if(!remaining){if(current==phase)return total;remaining=-1;}
             continue;
         }
         for(int i=0;i<22;++i){
@@ -2099,11 +2100,8 @@ inline std::optional<size_t> originalCanalAllocateFigure(OriginalFigureUpdateCon
 // 56EA60's three figures. The type-19 leader carries the withdrawn load and
 // the part slot; the two type-20 companions only follow the chain. Home is the
 // warehouse road point, destination is the part's road point.
-// HYPOTHESIS(canal-cart-companions): both companions are allocated with the
-// traced constructor fields. 4D6AC0's direction byte selects (7,9) or (6,8);
-// the port takes the nonzero branch (6,8) because that is the pair its existing
-// type-20 image/action table covers. The exact saved direction byte remains
-// open for a player-trajectory comparison.
+// 56EB3D calls 4D6AC0 on the leader: bulk goods get actions 6/8,
+// other construction cargo gets 7/9.
 inline std::string originalMonumentDispatchCart(OriginalFigureUpdateContext& figures,size_t partSlot,
     int32_t amount,OriginalCanalCartOrder& order,int resource,int partType,
     const std::optional<OriginalBuildingRoadAccess>& access=std::nullopt){
@@ -2120,10 +2118,11 @@ inline std::string originalMonumentDispatchCart(OriginalFigureUpdateContext& fig
     leader.destinationY=access?access->y:part->second.roadY;
     const auto cart=originalCanalAllocateFigure(figures,leader,source->roadX,source->roadY);
     if(!cart)return "canal_material_figure_pool";
-    OriginalFigure second;second.type=20;second.action=6;second.leaderLink=int16_t(*cart);
+    const bool bulk=originalFigureBulkGoods(leader);
+    OriginalFigure second;second.type=20;second.action=bulk?6:7;second.leaderLink=int16_t(*cart);
     const auto secondSlot=originalCanalAllocateFigure(figures,second,source->roadX,source->roadY);
     if(!secondSlot)return "canal_material_figure_pool";
-    OriginalFigure third;third.type=20;third.action=8;third.subtype=uint8_t(resource);third.leaderLink=int16_t(*secondSlot);
+    OriginalFigure third;third.type=20;third.action=bulk?8:9;third.subtype=uint8_t(resource);third.leaderLink=int16_t(*secondSlot);
     const auto thirdSlot=originalCanalAllocateFigure(figures,third,source->roadX,source->roadY);
     if(!thirdSlot)return "canal_material_figure_pool";
     figures.figures.at(*cart).follower=int16_t(*secondSlot);
@@ -2535,7 +2534,8 @@ inline bool originalCombinedAllocateConstructionWorker(OriginalCombinedState& ci
     worker.roamTurn=2;worker.movementMode=1;worker.action=type==kOriginalCanalLaborerType?(requirement==102?12:requirement==101?17:7):7;
     if(type==kOriginalCanalLaborerType){worker.subtype=uint8_t(requirement);if(requirement==100)worker.amount=100;}
     if(!originalFigureGenerateRoute(worker,f))return false;
-    if(!worker.route){
+    const bool sharedEntrance=worker.direction==8&&originalGenericMonumentConstructionType(city.buildings.at(job).state.building.type);
+    if(!worker.route&&!sharedEntrance){
         if(type==kOriginalCanalLaborerType&&requirement==102)return false;
         worker.movementMode=19;
         if(!originalFigureGenerateRoute(worker,f))return false;
@@ -2571,12 +2571,18 @@ inline std::optional<OriginalBuildingRoadAccess> originalCombinedCanalJobRoad(
 // 56D4D0 starts at capacity three for camp 233 and one for guild 235.
 // The staffing adjustment carries forward as it scans buildings in slot order.
 inline std::optional<size_t> originalCombinedWorkerSource(const OriginalCombinedState& city,
-    const OriginalBuildingRoadAccess& target,int ownerType,const OriginalPostFigureRecordScalars& profile){
+    const OriginalBuildingRoadAccess& target,int ownerType,const OriginalPostFigureRecordScalars& profile,
+    bool sameNetwork=false){
     const auto& c=*city.buildingContext;
     size_t campId=0;
     int limit=ownerType==233?3:1,distanceBest=INT32_MAX;
     for(const auto& [id,b]:city.buildings){const auto& in=b.state.inputs;
         if(b.state.building.type!=ownerType||(in.alive!=1&&in.alive!=3)||!in.enabled)continue;
+        if(sameNetwork){
+            if(!c.cropBase||!target.network||c.roadNetworks.size()!=51984)return std::nullopt;
+            const int cell=int(*c.cropBase)+in.roadX+228*in.roadY;
+            if(!in.workers||in.laborDisabled||cell<0||cell>=51984||c.roadNetworks[cell]!=*target.network)continue;
+        }
         // 56D5B4 compares the signed +78 with the staffing limit.
         if(!in.supplierStatus)return std::nullopt;
         if(profile.field0x20<500){
@@ -2591,6 +2597,109 @@ inline std::optional<size_t> originalCombinedWorkerSource(const OriginalCombined
         if(distance<distanceBest){distanceBest=distance;campId=id;}
     }
     return campId;
+}
+
+inline bool originalCombinedGenericMonumentPhases(OriginalCombinedState& city){
+    if(!city.buildingContext||!city.buildingContext->monumentRegistry)return true;
+    for(auto& row:*city.buildingContext->monumentRegistry){
+        if(!originalGenericMonumentConstructionType(row.type)||!city.figures.buildings)continue;
+        const auto link=city.figures.buildings->find(row.slot);
+        if(link==city.figures.buildings->end()||!link->second.canalConstruction)continue;
+        const auto phase=link->second.canalConstruction->phase;
+        if(link->second.type!=row.type||phase<row.phase||phase>row.phase+1)return false;
+        row.phase=phase;
+    }
+    return true;
+}
+
+// 56C880 queues each pending phase; 56D170 tries workers before the material
+// orders. HYPOTHESIS(generic-monument-dispatch): unresolved joined-part and
+// stock batching rules use one complete order per part and one dispatch of
+// each kind per manager pass. Both links survive reload in the existing pool.
+inline std::string originalCombinedGenericMonumentDispatch(OriginalCombinedState& city,size_t slot){
+    auto& c=*city.buildingContext;
+    auto& f=city.figures;
+    auto& parts=*c.monumentRegistry;
+    const auto head=std::lower_bound(parts.begin(),parts.end(),slot,
+        [](const auto& row,size_t at){return row.slot<at;});
+    if(head==parts.end()||head->slot!=slot||head->part)return "generic_monument_root";
+    if(!originalGenericMonumentConstructionType(head->type))return {};
+    const auto& stages=c.genericMonumentStages.at(head->type);
+    if(std::none_of(stages.begin(),stages.end(),[&](const auto& row){return row.stage==head->stage;}))return {};
+    if(!c.monumentDefinitions||!c.monumentDefinitions->count(head->type)||!c.poolHookRoadAccess||
+        !c.cropBase||c.roadNetworks.size()!=51984||!f.buildings||!f.goods)
+        return "generic_monument_dispatch_inputs";
+    const auto& kinds=c.monumentDefinitions->at(head->type);
+    if(kinds.size()>size_t(parts.end()-head))return "generic_monument_part_range";
+    const std::vector<OriginalBuildingMonumentRecord> project(head,head+kinds.size());
+    std::set<size_t> inTransit;
+    for(const auto& [_,figure]:f.figures){
+        if(figure.type==19&&figure.alive==1&&figure.delivery>0&&(figure.action==19||figure.action==20))
+            inTransit.insert(size_t(figure.delivery));
+    }
+    bool sentWorker=false,sentCart=false;
+    for(const auto& stage:stages){
+        if(stage.stage!=head->stage)continue;
+        if(stage.beg<0||stage.end<stage.beg||size_t(stage.end)>=kinds.size())return "generic_monument_stage_range";
+        for(int ordinal=stage.beg;ordinal<=stage.end;++ordinal){
+            auto& row=head[ordinal];
+            if(row.slot!=slot+size_t(ordinal)||row.type!=head->type||row.part!=ordinal)return "generic_monument_part_order";
+            if((row.state!=1&&row.state!=3)||row.phase>=stage.work||inTransit.count(row.slot))continue;
+            const size_t index=size_t(ordinal-stage.beg);
+            if(row.phase<stage.dir||index>=stage.durations.size()||index>=stage.elevations.size()||
+                size_t(row.phase-stage.dir)>=stage.durations[index].size())return "generic_monument_work_model";
+            auto link=f.buildings->find(row.slot);
+            if(link==f.buildings->end())return "generic_monument_part_link";
+            auto& part=link->second;
+            // HYPOTHESIS(generic-monument-wall-variant): the installed
+            // earthen artwork identifies +5C=2; the stone model uses 3.
+            const bool earthen=originalBuildingGreatWall(row.type)&&c.resourceGrowth&&
+                part.cell<c.resourceGrowth->surface.image.size()&&
+                (c.resourceGrowth->surface.image.at(part.cell)>>14)==8;
+            const auto req=originalGenericMonumentRequirement(kinds[ordinal],row.phase,stage.elevations[index],earthen);
+            if(!req)return "generic_monument_requirement";
+            if(part.canalPartWorker.value_or(0))continue;
+            if(!req->worker){
+                ++row.phase;
+                if(part.canalConstruction)part.canalConstruction->phase=row.phase;
+                continue;
+            }
+            auto road=originalCombinedCanalJobRoad(city,project,row.slot);
+            if(!road)continue;
+            const int roadCell=int(*c.cropBase)+road->x+228*road->y;
+            if(roadCell<0||roadCell>=51984)return "generic_monument_road_cell";
+            road->network=c.roadNetworks[roadCell];
+            if(!*road->network)continue;
+            if(!part.canalConstruction)part.canalConstruction=OriginalFigureBuildingLink::CanalConstruction{row.phase,0,0,0,0,true,0};
+            if(!part.canalPartWorker)part.canalPartWorker=0;
+            auto& work=*part.canalConstruction;
+            if(work.phase!=row.phase||!work.materialBalance||*work.materialBalance<0)return "generic_monument_part_balance";
+            const int needed=req->resource>0&&req->resource<100?req->amount-*work.materialBalance:0;
+            if(needed>0){
+                if(sentCart||f.goods->warehouse.at(size_t(req->resource))<unsigned(needed)||
+                    !originalMonumentMaterialSource(f,row.slot,needed,req->resource,row.type,road))continue;
+                OriginalCanalCartOrder order;
+                const auto error=originalMonumentDispatchCart(f,row.slot,needed,order,req->resource,row.type,road);
+                if(!error.empty())return error;
+                originalCombinedCanalPublishWarehouseDebit(city,order.warehouse);
+                sentCart=true;
+            }else if(!sentWorker){
+                OriginalPostFigureRecordScalars profile;originalPostFigureRecordProfile0x56A910(profile);
+                const auto source=originalCombinedWorkerSource(city,*road,originalGenericMonumentGuild(req->worker),profile,true);
+                if(!source)return "generic_monument_guild_inputs";
+                if(!*source)continue;
+                const int ticks=stage.durations[index][row.phase-stage.dir];
+                if(ticks<0)return "generic_monument_work_duration";
+                const auto busy=city.buildings.at(*source).state.inputs.supplierStatus;
+                if(!busy||!originalCombinedAllocateConstructionWorker(city,row.slot,*source,*busy,*road,
+                    uint8_t(req->worker),req->resource))return "generic_monument_worker_allocation";
+                work.workTicks=std::max(1,ticks); // Empty movement scripts still complete the claimed phase.
+                part.canalPartWorker=city.buildings.at(*source).state.inputs.primaryFigure;
+                sentWorker=true;
+            }
+        }
+    }
+    return {};
 }
 
 inline std::optional<size_t> originalCombinedCanalWorkerSource(const OriginalCombinedState& city,
@@ -3687,8 +3796,10 @@ inline std::string originalCombinedAfterFigures(OriginalCombinedState& city,std:
         inputs.stepRecord0x56D170=[&,dedicatedStep](const void* record,uint32_t slot){
             if(!city.buildingContext->genericMonumentStages.count(city.postFigureRegistry.at(slot).type0x14))
                 return dedicatedStep&&(*dedicatedStep)(record,slot);
-            const auto progressed=originalBuildingAdvanceGenericMonument(*city.buildingContext,slot);
+            auto& target=materialCity?*materialCity:city;
+            const auto progressed=originalBuildingAdvanceGenericMonument(*target.buildingContext,slot);
             if(!progressed)dispatchFailed=true;
+            else if(!*progressed&&materialBlocker.empty())materialBlocker=originalCombinedGenericMonumentDispatch(target,slot);
             return progressed.value_or(false);
         };
         // HYPOTHESIS(generic-monument-tumulus-service): until the 564EA0
@@ -4184,6 +4295,7 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 if(!originalCombinedCommitTrader(*city))out.refusal="trader_accounting_commit_required";
                 if(out.refusal.empty())out.refusal=originalCombinedSyncBuildings(*city);
                 if(out.refusal.empty())out.refusal=originalKernelAuthorityIssue(*city);
+                if(out.refusal.empty()&&!originalCombinedGenericMonumentPhases(*city))out.refusal="generic_monument_phase_sync";
                 if(out.refusal.empty())out.refusal=originalCombinedAfterFigures(*city,out.lastUpdateOrder);
                 if(!out.refusal.empty()){out.refusedUpdate=out.updates+1;out.lastPass={};return out;}
                 // The post-figure manager may allocate a laborer. Publish its

@@ -3971,7 +3971,6 @@ inline std::optional<int32_t> originalMonumentConstructionPercent(const std::vec
 }
 // HYPOTHESIS(generic-monument-stage-rollover): 56C880/56D170 advance
 // past the installed row when every live part has finished its phase range.
-// Keep incomplete ranges pending while their worker dispatch is unbound.
 inline std::optional<bool> originalBuildingAdvanceGenericMonument(OriginalBuildingUpdateContext& c,size_t slot){
     if(!c.monumentRegistry)return std::nullopt;
     auto& rows=*c.monumentRegistry;

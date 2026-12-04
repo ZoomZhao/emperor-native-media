@@ -1,7 +1,7 @@
 """App stored-surface adapter checks; metrics only read process-local data root."""
 import os
 import sys
-if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','primary-metric','refusal-census','campaign-opening-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
+if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','primary-metric','refusal-census','campaign-opening-test','non-qin-playthrough-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
     print('{"skipped":true,"reason":"EMPEROR_GAMEDATA_ROOT unset or empty"}')
     raise SystemExit(0)
 from pathlib import Path
@@ -80,7 +80,7 @@ def constraint_summary(metrics):
             'note':'Metadata subclasses first encountered in holdout do not have separate discovery support;marker rule was exploratory after aggregate holdout counts.'}
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('task',choices=['test','metrics','constraints','playback','primary-metric','refusal-census','stall-test','campaign-opening-test']);p.add_argument('--mode',choices=['release','undefined'],default='release');p.add_argument('--build-dir',type=Path);p.add_argument('--updates',type=int,default=100);p.add_argument('--state-hash',action='store_true')
+    p.add_argument('task',choices=['test','metrics','constraints','playback','primary-metric','refusal-census','stall-test','campaign-opening-test','non-qin-playthrough-test']);p.add_argument('--mode',choices=['release','undefined'],default='release');p.add_argument('--build-dir',type=Path);p.add_argument('--updates',type=int,default=100);p.add_argument('--state-hash',action='store_true')
     a=p.parse_args();cache='emperor-app-surface-'+hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
     build=(a.build_dir or Path(tempfile.gettempdir())/cache).resolve()
     configured=os.environ.get('EMPEROR_GAMEDATA_ROOT')
@@ -92,6 +92,9 @@ def main():
     if a.task=='stall-test':
         with tempfile.TemporaryDirectory(prefix='emperor-stall-',dir=build) as directory:
             return subprocess.run([str(binary),'--stall-test',str(Path(directory)/'stalls.emworld')],check=False).returncode
+    if a.task=='non-qin-playthrough-test':
+        with tempfile.TemporaryDirectory(prefix='emperor-xia-',dir=build) as directory:
+            return subprocess.run([str(binary),'--non-qin-playthrough-test',str(Path(directory)/'xia.emworld')],check=False).returncode
     fixture=Path(tempfile.mkdtemp(prefix='owned-fixtures-',dir=build))if a.task=='test'else None
     if a.task in ('playback','primary-metric','refusal-census','campaign-opening-test'):
         argv=[str(binary),'--'+a.task]

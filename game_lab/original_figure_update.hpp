@@ -1,6 +1,7 @@
 #pragma once
 #include "original_figure_image.hpp"
 #include "original_kernel_contract.hpp"
+#include "original_monument_catalog.hpp"
 #include <set>
 #include <memory>
 #include <type_traits>
@@ -939,13 +940,21 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
     }
     return true;
 }
-// Sufficient false branches of0x4E5340 for type76: virtual+80=false,
-// zero candidate attacks, or relation(category6,category2)=0 at84E5C2.
-inline bool originalFigureHarmlessToPheasant(const OriginalFigure& candidate,const OriginalFigureUpdateContext& context){
-    const auto model=context.models.find(candidate.type),prey=context.models.find(76);
-    return candidate.runtimeClass==OriginalFigureClass::Figure&&candidate.type!=78&&candidate.type!=79&&
-        model!=context.models.end()&&((model->second[2]==0&&model->second[5]==0)||
-            (prey!=context.models.end()&&prey->second[0]==6&&model->second[0]==2)); //84E5C2: relation(6,2)=0.
+// 59DB70 pushes the candidate first: the cdecl relation call sees the
+// pheasant as its first argument. Its +80 virtual is always false.
+inline std::optional<bool> originalFigurePheasantThreat(const OriginalFigure& candidate,
+    const OriginalFigureUpdateContext& context){
+    if(!candidate.alive||candidate.action==4||(candidate.type>=75&&candidate.type<=77)||
+        candidate.type==46||candidate.type==49||candidate.type==79)return false;
+    if(candidate.type==78)return std::nullopt; // 4E539F needs the candidate's formation gate.
+    const auto model=context.models.find(candidate.type);
+    if(model==context.models.end()||model->second[0]<0||model->second[0]>=12)return std::nullopt;
+    if(model->second[5]==INT32_MIN||(!model->second[5]&&model->second[2]==INT32_MIN))return std::nullopt;
+    if(!model->second[5]&&!model->second[2])return false;
+    const auto prey=context.models.find(76);
+    if(prey==context.models.end()||prey->second[0]!=6)return std::nullopt;
+    // 84E5C0: the category-6 row is positive only against category 5.
+    return model->second[0]==5;
 }
 // Complete, correctly linked acyclic lists are the bounded domain of the
 // original repair-capable unlink/append helpers. Mutate a private context only.
@@ -1185,8 +1194,9 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 if(next.type==76&&other.type==40&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     model->second[0]==6&&otherModel->second[0]>=0&&otherModel->second[0]<=2)continue; //4E53DE/4E54D0: row6,columns0..2=0.
                 // 4E5340 reads relation row1,column0 as zero for the
-                // Market peddler and projectile; neither has a 4E5958 pair callback.
-                if(next.type==23&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
+                // immigrant or market peddler crossing a projectile. None
+                // of these types has a 4E5958 pair callback.
+                if((next.type==11||next.type==23)&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
                    model->second[0]==1&&otherModel->second[0]==0)continue;
                 const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 12:case 13:case 14:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
                     case 27:case 28:case 29:case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 44:case 45:case 47:case 80:case 81:case 82:return true;default:return false;}};
@@ -2266,6 +2276,16 @@ inline bool originalCanalCartUnload(OriginalFigureUpdateContext& context,Origina
     cart.amount=0;if(!originalMonumentCartReturn(next,cart))return false;
     context=std::move(next);f=cart;return true;
 }
+inline bool originalGenericMonumentCartUnload(OriginalFigureUpdateContext& context,OriginalFigure& cart){
+    if(!context.buildings||!context.services||cart.amount<=0||cart.amount>400)return false;
+    auto& construction=context.buildings->at(size_t(cart.delivery)).canalConstruction;
+    if(!construction||!construction->materialBalance||*construction->materialBalance<0||
+        *construction->materialBalance>400-cart.amount)return false;
+    *construction->materialBalance+=cart.amount;
+    construction->remainingResetFieldsZero=false;
+    cart.amount=0;
+    return originalMonumentCartReturn(context,cart);
+}
 // 56ED10 scans the ordered +40 requests, selecting the nearest part to the
 // cart for each credit; strict distance comparison retains the first tie.
 inline bool originalPalaceCartUnload(OriginalFigureUpdateContext& context,OriginalFigure& f){
@@ -2310,7 +2330,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     // 4CC201/4CC57B: the phase-two stone cart. Action 19 walks the leader to
     // the part; arrival writes the traced action 20, whose first call invokes
     // 56F100 with resource 20 and adds the load to the part data +0x38.
-    const OriginalFigureBuildingLink* canalPart=nullptr;bool palacePart=false;
+    const OriginalFigureBuildingLink* canalPart=nullptr;bool palacePart=false,genericPart=false;
     if(local.buildings&&f.type==19&&(f.action==19||f.action==20)&&f.subtype==20&&f.delivery>0){
         const auto found=local.buildings->find(size_t(f.delivery));
         const auto owner=local.buildings->find(size_t(f.owner));
@@ -2323,7 +2343,13 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         palacePart=part!=local.buildings->end()&&part->second.type==82&&owner!=local.buildings->end()&&
             owner->second.type==54&&local.palaceTimberRequests&&local.palaceTimberBalances;
     }
-    if(canalPart||palacePart){
+    if(local.buildings&&f.type==19&&(f.action==19||f.action==20)&&f.delivery>0&&
+        (f.subtype==10||f.subtype==16||f.subtype==18||f.subtype==20)){
+        const auto part=local.buildings->find(size_t(f.delivery)),owner=local.buildings->find(size_t(f.owner));
+        genericPart=part!=local.buildings->end()&&originalGenericMonumentConstructionType(part->second.type)&&
+            owner!=local.buildings->end()&&owner->second.type==54;
+    }
+    if(canalPart||palacePart||genericPart){
         out.status=OriginalFigureUpdateStatus::GoodsRouteAndOwner;
         if(f.action==19){
             const auto speed=context->modelSpeeds.find(f.type);
@@ -2338,7 +2364,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
                 f.route=0;if(!(local.movementMasks[f.cell]&8))f.action=6;f.counter=0;
             }else if(f.direction==10){ //5688F0 sets the root failure bit before retirement.
                 out.status=OriginalFigureUpdateStatus::GoodsArrival;return out;
-            }else if(f.direction<8){ //5688F0(resource20,0) clears the root's failure bit.
+            }else if(f.direction<8&&!genericPart){ //5688F0(resource20,0) clears the root's failure bit.
                 const auto part=local.buildings->find(size_t(f.delivery));
                 if(part==local.buildings->end()||part->second.traderFaction<0||part->second.traderFaction>=f.delivery)return out;
                 const size_t root=size_t(f.delivery-part->second.traderFaction);
@@ -2347,10 +2373,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
                    !main->second.canalConstruction->resourceFlags)return out;
                 const uint32_t resourceFlag=palacePart?(f.subtype==20?8u:f.subtype==18?4u:1u):8u;
                 *main->second.canalConstruction->resourceFlags&=~resourceFlag;
-            }else return out;
+            }else if(f.direction>=8)return out;
         }else{
             out.status=OriginalFigureUpdateStatus::GoodsArrival;
-            if(palacePart?!originalPalaceCartUnload(local,f):!originalCanalCartUnload(local,f))return out;
+            if(genericPart?!originalGenericMonumentCartUnload(local,f):palacePart?!originalPalaceCartUnload(local,f):!originalCanalCartUnload(local,f))return out;
         }
         // 4CB910's common tail: the handler leaves image and visibility to the
         // saved selector; only this narrow action branch is new.
@@ -3442,6 +3468,58 @@ inline OriginalFigureFirstUpdate originalPalaceCarpenterFirstUpdate(const Origin
     if(!originalStoneMasonWriteImage(f,imageCode,imageFrame,f.action!=9&&f.action!=10,archives,context->view)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
+}
+inline int originalGenericMonumentGuild(unsigned type){
+    switch(type){case 10:return 233;case 80:return 52;case 81:return 236;case 82:return 235;default:return 0;}
+}
+inline uint8_t originalGenericMonumentReturnAction(const OriginalFigure& f){
+    return f.type!=10?12:f.subtype==100?11:f.subtype==101?21:16;
+}
+// HYPOTHESIS(generic-monument-worker-route): use the picked project's road
+// for the work location and the installed aggregate work time. The per-model
+// interior offsets, redraws and worker reselection are separate callbacks.
+inline OriginalFigureFirstUpdate originalGenericMonumentWorkerUpdate(const OriginalFigure& saved,
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext& context,uint32_t terrain){
+    OriginalFigureFirstUpdate out;out.status=OriginalFigureUpdateStatus::StoneMasonWork;
+    out.updaterVA=saved.type==10?0x4d6060:0x4d6620;
+    OriginalFigureCandidate candidate(context);auto& local=candidate.get();auto f=saved;
+    const auto owner=local.buildings->find(size_t(f.owner));
+    if(owner==local.buildings->end()||owner->second.type!=originalGenericMonumentGuild(f.type)||
+        (owner->second.alive!=1&&owner->second.alive!=3)||!owner->second.canalCampWorkers||
+        *owner->second.canalCampWorkers<=0||!local.services)return out;
+    auto& part=local.buildings->at(size_t(f.delivery));
+    if(!part.canalConstruction||!part.canalPartWorker)return out;
+    auto& work=*part.canalConstruction;
+    const auto returnAction=originalGenericMonumentReturnAction(f);
+    if(f.action==9){
+        if(*part.canalPartWorker!=int32_t(f.slot)||work.workTicks<=0)return out;
+        if(!--work.workTicks){
+            ++work.phase;work.materialBalance=0;work.animationTick=0;work.remainingResetFieldsZero=true;
+            *part.canalPartWorker=0;
+            originalStoneMasonReleaseRoute(f,local);
+            f.destinationX=f.homeX;f.destinationY=f.homeY;f.action=returnAction;
+            f.movementMode=1;f.hidden=0;
+        }
+    }else if(f.action==returnAction||f.action==7||(f.type==10&&(f.action==12||f.action==17))){
+        const auto speed=local.modelSpeeds.find(f.type);
+        if(speed==local.modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+        const auto moved=originalFigureFollowRouteInContext(f,unsigned(speed->second),terrain,&local);
+        if(!moved.state){out.status=moved.status;return out;}
+        f=*moved.state;
+        if(f.direction==8){
+            if(f.action==returnAction){--*owner->second.canalCampWorkers;f.alive=2;}
+            else {
+                if(*part.canalPartWorker!=int32_t(f.slot)||work.workTicks<=0)return out;
+                f.action=9;f.hidden=1;f.amount=0;
+            }
+        }else if(f.direction>=9)return out;
+    }else return out;
+    f.secondaryImage=0;
+    const uint32_t group=f.type==10?0x4c58:f.type==80?0x4e94:f.type==81?0x4e83:0x4c5e;
+    if(!originalStoneMasonWriteImage(f,group,0,true,archives,context.view)){
+        out.status=OriginalFigureUpdateStatus::MissingGroup;return out;
+    }
+    originalFigurePublishWrites(out,f,context,local);return out;
 }
 inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
@@ -5961,27 +6039,74 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
     const auto distance=[&](const OriginalFigure& f){return std::max(std::abs(int(saved.x)-f.x),std::abs(int(saved.y)-f.y));};
     const auto linked=[&](uint32_t slot)->const OriginalFigure*{
         const auto found=context->figures.find(slot);return found==context->figures.end()?nullptr:&found->second;};
-    // 59DB70 excludes types 75..77. 59EB5C passes 3 as the distance
-    // cutoff and 4 as the exclusive ring limit to 59DDE0. The latter
-    // scans rings 0..3 at 59E06C. A positive threat remains a refusal.
-    const auto harmlessLink=[&](int slot){const auto it=context->figures.find(size_t(slot));return it!=context->figures.end()&&
-        (!it->second.alive||it->second.action==4||(it->second.type>=75&&it->second.type<=77)||originalFigureHarmlessToPheasant(it->second,*context));};
-    if((saved.target>0&&!harmlessLink(saved.target))||(saved.threat>0&&!harmlessLink(int(saved.threat)))||saved.attackerCount>2||
-        (saved.attackerCount&&std::any_of(saved.attackers.begin(),saved.attackers.end(),[&](int slot){return !harmlessLink(slot);})))
-        {out.status=OriginalFigureUpdateStatus::PheasantThreat;return out;}
-    for(const auto& entry:context->figures){const auto& f=entry.second;
-        if(f.slot!=saved.slot&&f.alive&&f.action!=4&&!(f.type>=75&&f.type<=77)&&distance(f)<=3){
-            if(!originalFigureHarmlessToPheasant(f,*context)){out.status=OriginalFigureUpdateStatus::PheasantThreat;return out;}}}
     auto f=saved;f.image=f.secondaryImage=0;
     std::optional<OriginalFigureCandidate> candidate;OriginalFigureUpdateContext* local=nullptr;
     bool clearRoadblock=false;
     std::optional<OriginalFigureSavedServices> updatedServices;
     f.linkedBuilding=linkedBuilding;
-    f.threat=0;f.threatDistance=100; //0x59EB33..4A: no qualified threat in this domain.
-    // The two dwords at +AC/+B0 are also the projectile's four signed words.
-    // The original setters write the shared bytes, not separate properties.
-    f.projectileDistance=0;f.projectileStartHeight=0;
-    f.projectileTargetHeight=100;f.projectileEndHeight=0;
+    bool threatened=false;
+    if(f.action!=4){
+        const auto setThreat=[&](uint32_t slot,int range){
+            // +AC and +B0 also alias the four projectile words.
+            f.threat=slot;f.threatDistance=uint32_t(range);
+            f.projectileDistance=int16_t(slot);f.projectileStartHeight=0;
+            f.projectileTargetHeight=int16_t(range);f.projectileEndHeight=0;
+        };
+        const auto qualifies=[&](uint32_t slot)->std::optional<bool>{
+            if(!slot)return false;
+            const auto* other=linked(slot);
+            if(!other)return std::nullopt;
+            return originalFigurePheasantThreat(*other,*context);
+        };
+        out.status=OriginalFigureUpdateStatus::PheasantThreat;
+        const auto targetQualified=qualifies(f.target>0?uint32_t(f.target):0);
+        if(!targetQualified)return out;
+        if(*targetQualified)setThreat(uint32_t(f.target),distance(*linked(f.target)));
+        else if(f.attackerCount){
+            // 59EA3F visits both saved attacker words in order.
+            for(const auto slot:f.attackers){
+                const auto valid=qualifies(uint32_t(slot));
+                if(!valid)return out;
+                if(*valid&&distance(*linked(slot))<=3){setThreat(uint32_t(slot),distance(*linked(slot)));break;}
+            }
+        }
+        const auto previousQualified=qualifies(f.threat);
+        if(!previousQualified)return out;
+        threatened=*previousQualified&&distance(*linked(f.threat))<=3;
+        if(!threatened){
+            setThreat(0,100);
+            if(context->cellHeads.size()!=51984||!context->cropBase){
+                // A detached figure can establish an empty search, but cannot
+                // choose between candidates without the original cell links.
+                for(const auto& [slot,other]:context->figures){
+                    if(distance(other)<=3&&originalFigurePheasantThreat(other,*context)!=false)return out;
+                }
+            }else{
+                const auto visit=[&](int x,int y){
+                    const int cell=int(*context->cropBase)+x+228*y;
+                    if(cell<0||cell>=51984)return true;
+                    unsigned visited=0;
+                    for(size_t slot=context->cellHeads[cell];slot;){
+                        const auto* other=linked(uint32_t(slot));
+                        if(!other||++visited>=2000)return false;
+                        const auto valid=originalFigurePheasantThreat(*other,*context);
+                        if(!valid)return false;
+                        if(*valid&&distance(*other)<=3){setThreat(uint32_t(slot),distance(*other));threatened=true;break;}
+                        slot=other->next;
+                    }
+                    return true;
+                };
+                // 59DDE0: top, left, right, bottom in ascending coordinate
+                // order. 59DCE0 keeps the first qualifying link of a cell.
+                for(int ring=0;ring<=3&&!threatened;++ring){
+                    for(int x=f.x-ring;x<=f.x+ring&&!threatened;++x)if(!visit(x,f.y-ring))return out;
+                    for(int y=f.y-ring;y<=f.y+ring&&!threatened;++y)if(!visit(f.x-ring,y))return out;
+                    for(int y=f.y-ring;y<=f.y+ring&&!threatened;++y)if(!visit(f.x+ring,y))return out;
+                    for(int x=f.x-ring;x<=f.x+ring&&!threatened;++x)if(!visit(x,f.y+ring))return out;
+                }
+            }
+        }
+    }
     //0x59E670 preserves a valid target INCLUDING self. Search0x59DBD0 excludes
     // self, visits the process animal vector, and returns the
     // nearest<=16, stopping early at <=12. Its output is the VECTOR ORDINAL, which
@@ -6014,14 +6139,19 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
     if(saved.action==18||saved.action==19||saved.action==30){
         // 59F7EC maps action18 to the default predicate chain at 59F5DE,
         // just like action30. It does not enter action31 before that chain.
-        // No threat/mate. When outside spawn proximity, 59EDD0 invokes
+        // 59F080 uses the usual spawn search when the threat is within five
+        // cells. 59EFD0 cannot make this species attack (+80 returns false).
+        // When outside spawn proximity, 59EDD0 invokes
         // 59EDE0 first; its successful destination ends the chain. When near
         // a spawn, 59F624 skips that call and an unsuccessful herd predicate
         // admits 59E7B0 before the final destination call. No movement follows.
         out.status=OriginalFigureUpdateStatus::PheasantDestination;
         const bool nearSpawn=std::any_of(context->passability->spawn.spawns.begin(),context->passability->spawn.spawns.end(),[&](const auto& p){
             return std::max(std::abs(int(f.x)-p.first),std::abs(int(f.y)-p.second))<=14;});
-        if(!herdQualified&&nearSpawn){
+        // HYPOTHESIS(pheasant-threat-no-reachable-spawn): the positive
+        // 59F080 path expects a reachable spawn. The existing no-spawn
+        // retirement guard below still covers the bounded fallback domain.
+        if(!herdQualified&&nearSpawn&&(!threatened||f.threatDistance>5)){
             //59E7B0 retries herd search with maximum100/early12. Its search
             // returns an animal-vector ordinal, then pool-rereads that ordinal.
             // EBX/EDI stay -1 on this search branch (59E860..59E8D7).
@@ -6075,6 +6205,8 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
                 if(services.routeOwners[f.route]==int(f.slot))services.routeOwners[f.route]=0;f.route=0;}
             f.action=32;updatedServices=std::move(services);
         }
+    }else if(threatened){
+        f.action=30; // 59F449 / 59F485 branch before either idle or route updates.
     }else if(saved.action==31){
         f.idleCounter+=1; //0x4C9750 increments modulo32 before signed >=200.
         const int64_t idle=f.idleCounter>INT32_MAX?int64_t(f.idleCounter)-4294967296LL:f.idleCounter;
@@ -6424,6 +6556,11 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
         if(unsigned(f.frame)>=9u*f.speed)f.alive=2;
         if(f.alive==1)f.image=group->first+f.frame/f.speed;
         originalFigurePublishWrites(out,f,*context,local);return out;}
+    if(context&&context->buildings&&saved.delivery>0&&originalGenericMonumentGuild(saved.type)){
+        const auto part=context->buildings->find(size_t(saved.delivery));
+        if(part!=context->buildings->end()&&originalGenericMonumentConstructionType(part->second.type))
+            return originalGenericMonumentWorkerUpdate(saved,archives,*context,terrainFlags);
+    }
     switch(saved.type){
     case 43:return originalDiplomatFirstUpdate(saved,archives,context);
     case 1:break;
@@ -6573,7 +6710,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             destination!=context.buildings->end()&&destination->second.type==54;
         // 56F065 returns both monument cargoes to their warehouse. 4C8D4C
         // releases its matching link without a reservation write on empty return.
-        const bool monumentReturn=f.type==19&&(f.subtype==20||f.subtype==10||f.subtype==18)&&!f.amount&&f.delivery==f.owner&&
+        const bool monumentReturn=f.type==19&&(f.subtype==20||f.subtype==10||f.subtype==16||f.subtype==18)&&!f.amount&&f.delivery==f.owner&&
             (f.action==12||f.action==13)&&owner!=context.buildings->end()&&owner->second.type==54;
         if(owner!=context.buildings->end()&&owner->second.type==36&&(quarryLost||quarryDeadWaiting||(delivered&&f.subtype==20))){
             if(!owner->second.quarryCartCount)return false;
