@@ -32,13 +32,69 @@ Bytes pak(const std::vector<Bytes>& payloads,const std::vector<uint32_t>& inacti
 }
 void write(const std::filesystem::path& path,const Bytes& b){std::ofstream f(path,std::ios::binary);f.write(reinterpret_cast<const char*>(b.data()),b.size());if(!f)throw std::runtime_error("authored fixture write");}
 using namespace game_lab;
+
+// 43A1AE skips writing a MAP when +7DBEC[mission] is zero. 43A268
+// still records that position, and 43A7C0 writes it to the footer.
+// These final offsets equal the footer start, whose first dword is
+// AAABCDEF. Compressed MAP frames start with ABCDEFFF. 42E746 takes
+// the saved-city branch and 43B549 follows +7DC00 to an earlier city.
+struct SavedCitySlot {
+ const char* path;
+ unsigned mission,sourceMission,goals,events;
+ uint32_t footer,settingsFlag;
+};
+constexpr SavedCitySlot savedCitySlots[]{
+ {"1 Xia Dynasty - Tutorials.pak",5,4,2,3,0x2d7df,0x6bc2b},
+ {"2 Shang Dynasty.pak",6,4,3,14,0x6f8f4,0x6bc2c},
+ {"4 Qin Dynasty.pak",4,1,4,15,0x6eac8,0x6bc2a},
+ {"5 Han Dynasty.pak",7,5,5,14,0xade4b,0x6bc2d},
+ {"7 Song - Jin  Dynasties.pak",6,4,4,6,0xa4e3a,0x68d4b},
+ {"X Emperor Jin Wudi.pak",2,0,5,2,0x4453a,0x68d47},
+};
+void checkSavedCitySlot(const SavedCitySlot& slot,const Bytes& source,const OriginalPakResult& package,
+                        const ResourceRoot& root,size_t goalCount){
+ const size_t footer=source.size()-68;
+ need(footer==slot.footer&&word(source,footer+52)==slot.mission+1&&
+      word(source,footer+12+4*slot.mission)==footer&&word(source,footer)==0xaaabcdef,
+      "terminal mission offset is exactly the beginning of the footer");
+ Bytes framedSettings(source.begin(),source.begin()+4);
+ framedSettings.insert(framedSettings.end(),source.begin()+4,source.begin()+word(source,footer+8));
+ const auto settings=decodeOriginalMapContainer(framedSettings);
+ need(settings.complete&&settings.payload.size()>=2,"terminal saved-city settings stream");
+ const auto& wire=settings.payload;
+ const auto version=detail::u16(wire.data());
+ const std::array<size_t,3> scenarioStarts{4683,4684,4688};
+ need(version>=14&&version<=16,"terminal saved-city settings version");
+ size_t at=scenarioStarts[version-14];
+ for(unsigned mission=0;mission<10;++mission){
+  need(at+1479<=wire.size()&&detail::u16(wire.data()+at)==6,"terminal audit Scenario6 record");
+  const auto size=originalCampaignEventListBytes(wire,at+1479);
+  need(size.has_value(),"terminal audit EventList2 record");
+  if(mission==slot.mission)
+   need(wire[at+1031]==mission+1&&word(wire,at+1103)==3&&word(wire,at+1107)==2&&
+        word(wire,at+1479+*size-4)==slot.events&&goalCount==slot.goals,
+        "terminal slot has a numbered scenario, saved-city mode, authored events and goals");
+  at+=1479+*size;
+ }
+ const size_t flag=at+27344+(version<16?4:0)+slot.mission;
+ need(flag==slot.settingsFlag&&flag+20<wire.size()&&wire[flag]==0&&wire[flag+20]==slot.sourceMission&&
+      wire[flag-slot.mission+slot.sourceMission]==1,
+      "terminal mission has no MAP and links to a prior authored city");
+ const auto earlier=originalCampaignMission(source,slot.sourceMission,nullptr,&root);
+ need(earlier&&earlier->externalMap.empty(),"referenced city has an embedded MAP at its own offset");
+ std::string error;
+ need(!originalCampaignMission(source,slot.mission,&error,&root)&&error=="campaign_saved_city_required"&&
+      std::none_of(package.parts.begin(),package.parts.end(),[&](const auto& part){
+       return std::find(part.missions.begin(),part.missions.end(),slot.mission)!=part.missions.end();
+      }),"terminal saved-city slot cannot be opened as a fresh MAP");
+}
 }
 int main(){try{
  bool testedCorpus=false;
  if(const auto* path=std::getenv("EMPEROR_GAMEDATA_ROOT");path&&*path){
   const auto root=ResourceRoot::fromAbsolute(path);
   need(root.configured(),"supplied campaign data root");
-  size_t packages=0,decoded=0,embeddedMaps=0,externalMaps=0;
+  size_t packages=0,decoded=0,embeddedMaps=0,externalMaps=0,savedCityAudits=0;
   for(const auto& entry:std::filesystem::directory_iterator(std::filesystem::path(root.configuredDirectory())/"Campaigns")){
    if(!entry.is_regular_file()||entry.path().extension()!=".pak")continue;
    ++packages;
@@ -65,9 +121,14 @@ int main(){try{
     const auto goals=originalDecodeGoalMember(empire.payload,*walk,n);
     need(goals&&goals->size()==size_t(goalCount),relative.c_str());
     if(goalCount)++decoded;
+    for(const auto& slot:savedCitySlots)if(n==slot.mission&&entry.path().filename()==slot.path){
+     checkSavedCitySlot(slot,source,package,root,goalCount);
+     ++savedCityAudits;
+    }
    }
   }
   need(packages==31&&decoded==72,"all nonempty goal lists in the supported 31-package corpus");
+  need(savedCityAudits==std::size(savedCitySlots),"all six terminal saved-city slots audited");
   need(embeddedMaps==16&&externalMaps==15,"every opening uses its embedded MAP or a faction's installed MAP");
   const auto catalog=enumerateOriginalMapSources(root);
   need(catalog.complete,"original campaign catalogue");

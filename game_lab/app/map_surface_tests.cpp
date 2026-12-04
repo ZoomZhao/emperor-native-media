@@ -805,7 +805,13 @@ void metrics(const std::string& path){
     for(size_t i=0;i<cityConstraints.size();++i){if(i)std::cout<<',';std::cout<<cityConstraints[i];}
     std::cout<<"],\"excluded_non_city\":"<<excluded<<",\"first_partial_source\":"<<std::quoted(firstPartial)<<",\"selector_accuracy_measured\":false,\"original_screen_accuracy_measured\":false}\n";
 }
-int campaignOpenings(const std::string& directory){
+unsigned parseUpdateCount(const char* argument){
+    char* end=nullptr;
+    const auto value=std::strtoul(argument,&end,10);
+    if(*end||!value||value>1000000ul)throw std::runtime_error("--updates needs 1..1000000");
+    return unsigned(value);
+}
+int campaignOpenings(const std::string& directory,unsigned updates){
     using namespace game_lab;
     const auto root=ResourceRoot::fromAbsolute(directory);
     const auto catalog=enumerateOriginalMapSources(root);
@@ -823,13 +829,13 @@ int campaignOpenings(const std::string& directory){
                     package.relativePath,mission->mapPart,0};
                 AppMapSurface surface(root,cache);AppCitySessionState session;session.crtRandom=1;
                 if(auto playback=AppCityPlayback::fromCampaignOpening(surface,source,2,preferences,2,session,error)){
-                    for(unsigned tick=1;tick<=10;++tick)
+                    for(unsigned tick=1;tick<=updates;++tick)
                         if(!playback->step(uint64_t(tick)*playback->status().intervalMs))break;
                     n=playback->status().updates;error=playback->status().refusal;
                 }
             }
         }else error="campaign_asset_read";
-        if(n==10&&error.empty())++reached;
+        if(n==updates&&error.empty())++reached;
         std::cout<<package.relativePath<<'\t'<<n<<'\t'<<(error.empty()?"none":error)<<'\n';
     }
     std::cout<<"OPENINGS "<<reached<<'/'<<total<<'\n';
@@ -932,16 +938,19 @@ int main(int argc,char** argv){try{if(argc==3&&(std::string(argv[1])=="--stall-t
     need(done,"real save with two empty market stalls");std::cout<<"{\"stall_conversion\":true}\n";return 0;
 }else if(argc==2&&std::string(argv[1])=="--metrics"){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"{\"skipped\":true}\n";return 0;}metrics(root);}
     else if(argc>=2&&(std::string(argv[1])=="--playback"||std::string(argv[1])=="--observed-draw-test")){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"{\"skipped\":true,\"reason\":\"EMPEROR_GAMEDATA_ROOT unset or empty\"}\n";return 0;}playback(root,std::vector<std::string>(argv+2,argv+argc),std::string(argv[1])=="--observed-draw-test");}
-    else if(argc==2&&std::string(argv[1])=="--campaign-opening-test"){
+    else if(argc>=2&&std::string(argv[1])=="--campaign-opening-test"){
+        unsigned updates=100;
+        if(argc==4&&std::string(argv[2])=="--updates")updates=parseUpdateCount(argv[3]);
+        else if(argc!=2)throw std::runtime_error("--campaign-opening-test [--updates N]");
         const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");
         if(!root||!*root){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
-        return campaignOpenings(root);
+        return campaignOpenings(root,updates);
     }else if(argc>=2&&(std::string(argv[1])=="--primary-metric"||std::string(argv[1])=="--refusal-census"||std::string(argv[1])=="--primary-one")){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
         const bool one=std::string(argv[1])=="--primary-one";int selected=-1;
         const bool stateHash=one&&argc==7&&std::string(argv[6])=="--state-hash";
         if(one){if((argc!=6&&!stateHash)||std::string(argv[4])!="--index")throw std::runtime_error("--primary-one --updates N --index 0..5 [--state-hash]");
             char* end=nullptr;const unsigned long value=std::strtoul(argv[5],&end,10);if(!end||*end||value>5)throw std::runtime_error("--index needs 0..5");selected=int(value);}
-        unsigned updates=100;if((argc==4||one)&&std::string(argv[2])=="--updates"){char* end=nullptr;const unsigned long value=std::strtoul(argv[3],&end,10);if(!end||*end||!value||value>1000000ul)throw std::runtime_error("--updates needs 1..1000000");updates=unsigned(value);}
+        unsigned updates=100;if((argc==4||one)&&std::string(argv[2])=="--updates")updates=parseUpdateCount(argv[3]);
         else if(argc!=2)throw std::runtime_error("--primary-metric [--updates N]");primaryMetric(root,updates,std::string(argv[1])=="--refusal-census",selected,stateHash);}
     else if(argc==2)authored(std::filesystem::absolute(argv[1]));else throw std::runtime_error("fixture directory or --metrics required");return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

@@ -9,7 +9,9 @@
 
 Full-source playback passes **30/30 recorded checkpoints**. Default runs have passed **22–23/30** at N=2000, 4000, 6000, 8000 and 9792. Across all 30 recorded checkpoints, the additional diagnostics also match every one of the 484 diplomatic values and all 150 decoded event records per checkpoint. At N=9792 all six compared diplomatic fields agree across all six saves. Earlier regression outcomes remain 89/89 recorded and 80/89 default. The previous milestone passed the Release and UBSan N=9792 progress gates at 6/6. Wave 2 passes the Release progress gate at **6/6** for both N=100 and N=9792.
 
-**Campaign openings.** All 72 nonempty goal lists and 31 opening MAP bindings pass. The native App advances **31/31 mission-zero openings to N=10**. Reproduce with `EMPEROR_GAMEDATA_ROOT="$PWD/GameData" make campaign-opening-test`. In an exploratory N=51 run, 17/31 reached N=51. The first further refusal was the 4E57A0 wildlife contact check after N=16 in Hexi Corridor.
+**Campaign openings.** All 72 nonempty goal lists and 31 opening MAP bindings pass. Release advances **30/31 mission-zero openings to N=100**, up from 17/31. Reproduce with `EMPEROR_GAMEDATA_ROOT="$PWD/GameData" make campaign-opening-test UPDATES=100`. All 14 action-32 contact refusals cleared, including Hexi Corridor after N=16. DATA1024 4E5802/4E5814 use the vulture's 7BAEF8+144 exclusion. 4E5340 uses the animal model getter 4C9310 and relation table 84E578. Category 5 pairs have relation 0, with the panda's 5A0340 RNG draw and cooldown retained. Positive wildlife contacts keep the explicit refusal at the 4E5A0F dispatch boundary. The Release SAV gates pass **6/6** at N=100 and N=9792.
+
+**First remaining opening blocker.** `Campaigns/4 Three Kingdoms.pak` completes N=68 and refuses N=69 with `pheasant_threat_qualification_4e5340_slot_18_type_76_action_32`. DATA1024 59E980 checks existing target and attacker links, then 59EB5C/59DDE0 searches rings 0–3. The next port needs the ordered threat selection and the action-30 destination branch 59F5DA → 59F080/59EDE0.
 
 **Wave 2 hypotheses.**
 
@@ -20,7 +22,18 @@ Full-source playback passes **30/30 recorded checkpoints**. Default runs have pa
 - `extended-building-virtuals`, `defense-labor-reservations` and `military-formation-lifecycle` apply common building passes and gather formations. Compare staffing, specialized walkers, formation orders and combat at an occupied fort or gate.
 - `religion-homage-dispatch` keeps worship eligible when the 5A7440 manifestation is unbound. Compare a staffed temple's deity dispatch and its active bonus. `seasonal-health-outbreak` applies the 4681A0 difficulty loss using the represented health and household order. Compare cached 13128C4, target ordering and disease walkers in a positive original outbreak.
 
-**Later missions.** Wave 1 verified Shang and Qin transitions to mission 1. Six later single-player MAP offsets ended at EOF (zero-based Xia 5, Shang 6, Qin 4, Han 7, Song–Jin 6 and X Emperor Jin Wudi 2). The footer represents ten mission slots and this corpus uses at most eight.
+**Later missions.** The six terminal slots have playable scenarios with goals and events. Their last active MAP word points to the start of the 68-byte footer, which opens with `AAABCDEF 0000003C` and ends with `AAABCDEF 00000004 AAAABBCC` (LE32). DATA1024 43A1AE skips the MAP write when settings +7DBEC is zero, 43A268 records the unchanged position, and 43A7C0 writes it to the table read at 433F6D. Each audited Scenario6 has +458=3 and +45C=2. 42E746 selects the saved-city path and 43B549 follows +7DC00 to a prior city for the `.dat` load. 43AAC0 is the faction MAP lookup called by the multiplayer path. The fresh-MAP reader reports `campaign_saved_city_required` for these six slots. v14/v15 settings include an extra dword before the population flags at 433B1A/4337E0.
+
+| Package | Slot → saved city slot | MAP word value (footer start) | Settings MAP flag offset → value |
+|---|---:|---:|---:|
+| Xia | 5 → 4 | 0x2D7DF | 0x6BC2B → 0 |
+| Shang | 6 → 4 | 0x6F8F4 | 0x6BC2C → 0 |
+| Qin | 4 → 1 | 0x6EAC8 | 0x6BC2A → 0 |
+| Han | 7 → 5 | 0xADE4B | 0x6BC2D → 0 |
+| Song–Jin | 6 → 4 | 0xA4E3A | 0x68D4B → 0 |
+| X Emperor Jin Wudi | 2 → 0 | 0x4453A | 0x68D47 → 0 |
+
+Slot numbers are zero based. The MAP word is at footer + 12 + 4 × slot. The saved city index is 20 decoded settings bytes after the MAP flag. `original_pak_tests.cpp` checks all six records.
 
 **Campaign hypotheses.** `campaign-local-player-faction` uses the authored player when eligible, otherwise the first live player with a faction MAP, and runs the local entry services. Compare the opening with the corresponding DATA1024 lobby selection. `campaign-grid14-tail-defaults` supplies zero for the Grid15 fields omitted by the 43EB2C reader. Verify those fields after a DATA1024 Grid14 opening. `legacy-campaign-goal-places` uses the saved visibility bit when an older checkpoint lacks city-place multiplicity. Compare against the bound package's visible Empire3 places. `campaign-cold-city-flags` now also classifies available resources at transition from the new mission's trade data. Compare the result with 5DC860 on a live faction change.
 

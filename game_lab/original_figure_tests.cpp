@@ -5430,6 +5430,33 @@ void authored(){
         const auto blocked=originalFigureFollowRoute(walker,6,0xc0,&context);
         need(!blocked.state&&blocked.status==OriginalFigureUpdateStatus::CellCombat&&context.figures.at(1).next==2&&
             context.cellHeads[10000]==1&&context.figures.at(2).cell==10000,"neighbour combat refusal rolls back unlink, position and bridge writes");
+        for(uint8_t type:{69,70,71,72,74}){
+            auto wildlife=context;
+            auto moving=walker;moving.type=type;moving.action=32;moving.state85=0;moving.drawClass=0;
+            auto neighbour=other;neighbour.type=type;neighbour.action=32;
+            wildlife.figures.at(2)=moving;wildlife.figures.at(3)=neighbour;
+            wildlife.models[type][0]=5;wildlife.models[type][2]=12;
+            wildlife.services.emplace().randomHistory.emplace();
+            const auto moved=originalFigureFollowRoute(moving,6,0xc0,&wildlife);
+            need(moved.state&&moved.state->cell==10001&&moved.state->action==32&&wildlife.figures.at(3).next==2&&
+                wildlife.figures.at(3).action==32,"regional wildlife share a cell with ordered links and no combat writes");
+            need(moved.state->cooldowns[1]==(type==71?250:0)&&wildlife.services->randomHistory->cursor==(type==71?1u:0u),
+                "only panda contact draws at 5A035D and sets its cooldown with the zero seed");
+        }
+        {
+            auto wildlife=context;
+            auto moving=walker;moving.type=69;moving.action=32;moving.state85=0;moving.drawClass=0;
+            auto prey=other;prey.type=76;prey.action=32;
+            wildlife.figures.at(2)=moving;wildlife.figures.at(3)=prey;
+            wildlife.models[69][0]=5;wildlife.models[76][0]=6;
+            const auto contact=originalFigureFollowRoute(moving,6,0xc0,&wildlife);
+            need(contact.status==OriginalFigureUpdateStatus::CellCombat&&!contact.state&&
+                wildlife.cellHeads[10000]==1&&wildlife.figures.at(3).next==0,
+                "positive predator contact keeps its refusal and rolls back the cell crossing");
+            auto vulture=prey;vulture.type=70;wildlife.figures.at(3)=vulture;
+            need(originalFigureFollowRoute(moving,6,0xc0,&wildlife).state.has_value(),
+                "vulture at the cell head terminates 4E57A0 before the model lookup");
+        }
         { //4E5340 category4 against2 is1;4E57A0 then runs 4E54E0 contact.
             auto combat=context;combat.crtRandom=12345u;combat.crtRandomCalls=0;
             combat.models[15]={};combat.models[15][0]=4;combat.models[29]={};combat.models[29][0]=2;
