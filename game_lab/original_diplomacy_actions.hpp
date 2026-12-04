@@ -27,6 +27,7 @@ struct OriginalDiplomacyActionResult {
     int32_t favorDelta = 0;
     bool victoryOrRelationChanged = false;
     std::string detail;
+    size_t updatedBuildingSlot = 0;
 };
 
 inline int originalDiplomacyCurrentFaction(const OriginalBuildingUpdateContext& c) {
@@ -164,22 +165,49 @@ inline OriginalDiplomacyActionResult originalPlayerRequestMenagerieAnimal(
     if (!p.alive || !p.enabled || (p.blocked & 4) || partnerIndex == me)
         return {S::InvalidPartner, 0, 0, false, "partner unavailable"};
     auto& rel = p.relations[me];
-    bool hasPalace = false;
-    for (const auto& [slot, b] : *c.buildings) {
-        if ((b.type == 209 || b.type == 110) && c.buildingInputs->count(slot)) {
-            const auto a = c.buildingInputs->at(slot).alive;
-            if (a == 1 || a == 3) { hasPalace = true; break; }
+    size_t palaceSlot = 0;
+    auto isLivePalace = [&](size_t slot, bool allowAdmin) -> bool {
+        if (!slot || !c.buildings->count(slot) || !c.buildingInputs->count(slot)) return false;
+        const auto t = c.buildings->at(slot).type;
+        if (t != 110 && (!allowAdmin || t != 209)) return false;
+        const auto a = c.buildingInputs->at(slot).alive;
+        return a == 1 || a == 3;
+    };
+    if (c.statistics && c.statistics->alternateBuilding > 0 && isLivePalace(size_t(c.statistics->alternateBuilding), false)) {
+        palaceSlot = size_t(c.statistics->alternateBuilding);
+    }
+    if (!palaceSlot) {
+        for (const auto& [slot, b] : *c.buildings) {
+            if (isLivePalace(slot, false)) { palaceSlot = slot; break; }
+        }
+        if (palaceSlot && c.statistics && c.statistics->alternateBuilding == 0) {
+            c.statistics->alternateBuilding = int32_t(palaceSlot);
         }
     }
-    if (!hasPalace)
+    if (!palaceSlot) {
+        for (const auto& [slot, b] : *c.buildings) {
+            if (isLivePalace(slot, true)) { palaceSlot = slot; break; }
+        }
+    }
+    if (!palaceSlot)
         return {S::NoPalace, 0, 0, false, "no live administrative city or palace for menagerie"};
+    auto& palaceInput = c.buildingInputs->at(palaceSlot);
+    auto animals = palaceInput.menagerieAnimals.value_or(std::array<uint8_t, 9>{});
+    size_t emptySlot = animals.size();
+    for (size_t k = 0; k < animals.size(); ++k) {
+        if (animals[k] == 0) { emptySlot = k; break; }
+    }
+    if (emptySlot >= animals.size())
+        return {S::AlreadyInState, 0, 0, false, "palace menagerie is already full (9/9)"};
     if (p.relationship != 1 && p.relationship != 2 && rel.state != 1 && rel.state != 2 && rel.value < 50)
         return {S::InsufficientRelation, 0, 0, false, "partner favor below 50"};
     if (!originalPlayerEmissaryFunds(*c.treasury, fee))
         return {S::InsufficientFunds, 0, 0, false, "insufficient funds"};
     if (!originalPlayerBuildingCharge(c, fee))
         return {S::MissingContext, 0, 0, false, "failed to charge fee"};
-    return {S::Success, -fee, 0, true, "menagerie animal acquired"};
+    animals[emptySlot] = uint8_t(1u + (partnerIndex % 8u));
+    palaceInput.menagerieAnimals = animals;
+    return {S::Success, -fee, 0, true, "menagerie animal acquired", palaceSlot};
 }
 
 } // namespace game_lab

@@ -62,12 +62,20 @@ int main() {
     // 8. Menagerie request needs palace
     r = originalPlayerRequestMenagerieAnimal(c, 1);
     need(r.status == OriginalDiplomacyActionStatus::NoPalace, "menagerie should require palace");
-    OriginalBuildingFootprint pal; pal.slot = 20; pal.type = 209; pal.size = 4;
+    OriginalBuildingFootprint pal; pal.slot = 20; pal.type = 110; pal.size = 4;
     OriginalBuildingUpdateInputs pali; pali.identity = 20; pali.alive = 3;
     c.buildings->emplace(20, pal); c.buildingInputs->emplace(20, pali);
     r = originalPlayerRequestMenagerieAnimal(c, 1);
-    need(r.status == OriginalDiplomacyActionStatus::Success && *c.treasury == 1450,
-         "menagerie animal request should succeed with live admin city");
+    need(r.status == OriginalDiplomacyActionStatus::Success && *c.treasury == 1450 && r.updatedBuildingSlot == 20,
+         "menagerie animal request should succeed with live palace");
+    need(c.buildingInputs->at(20).menagerieAnimals.has_value() &&
+         c.buildingInputs->at(20).menagerieAnimals->at(0) != 0 &&
+         c.buildingInputs->at(20).menagerieAnimals->at(1) == 0,
+         "menagerie animal request must populate first empty menagerieAnimals slot");
+    // Verify DATA1024 cMenagerieGoal evaluator counts the acquired animal
+    OriginalScenarioGoal mGoal{OriginalScenarioGoal::Menagerie, 0, 1, 0};
+    const auto mEval = originalBuildingCampaignGoalCurrent(c, mGoal);
+    need(mEval && *mEval == 1, "cMenagerieGoal progress should read 1 after acquiring animal");
     // 9. Bribe cost scaling
     need(originalMilitaryBribeCost(50, 0) == 250 && originalMilitaryBribeCost(50, 2) == 500 &&
          originalMilitaryBribeCost(50, 4) == 1000, "bribe cost difficulty scaling");

@@ -144,7 +144,7 @@ public:
     bool placeAncestralShrine(uint16_t x,uint16_t y);
     bool placeDaoistShrine(uint16_t x,uint16_t y);
     bool placeConfucianAcademy(uint16_t x,uint16_t y);
-    bool placeAdministrativeCity(uint16_t x,uint16_t y);
+    bool placeAdministrativeCity(uint16_t x,uint16_t y,unsigned orientation=0);
     bool placeTaxOffice(uint16_t x,uint16_t y);
     bool placeStoneworks(uint16_t x,uint16_t y);
     bool placeLoggingShed(uint16_t x,uint16_t y);
@@ -191,8 +191,9 @@ public:
     bool configureWarehousePolicy(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit);
     bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource) { return configureStationTrade(x,y,resource,AppTradeDirection::Import); }
     bool placeMill(uint16_t x,uint16_t y);
-    bool placeMarket(uint16_t x,uint16_t y);
+    bool placeMarket(uint16_t x,uint16_t y,unsigned orientation=0);
     bool placeGrandMarket(uint16_t x,uint16_t y);
+    bool placeBuildingByType(uint16_t type,uint16_t x,uint16_t y,unsigned orientation=0);
     std::optional<int32_t> adjustCityTaxRate(int direction);
     std::optional<int32_t> adjustCityWages(int direction);
     std::optional<std::array<int32_t,9>> cityLaborPriorities() const;
@@ -251,7 +252,7 @@ public:
     int32_t cityMilitaryStrength() const;
 private:
     std::optional<AppIronworksInspection> inspectIndustrial(int x,int y,uint16_t type);
-    bool placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int partner=-1);
+    bool placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int partner=-1,unsigned orientation=0);
     bool dispatchEmissary(unsigned partner,unsigned resource,unsigned giftQuantity);
     bool convertPlayerStall(uint16_t type,uint16_t x,uint16_t y);
     bool prepareCityPlaybackCandidate(const OriginalSaveResult&,const std::vector<uint8_t>&,const OriginalCombinedProcessInputs&,const AppCitySessionState*,bool,bool);

@@ -63,7 +63,7 @@ public:
     bool placeAncestralShrine(uint16_t x,uint16_t y) { return prepared_ && surface_.placeAncestralShrine(x,y); }
     bool placeDaoistShrine(uint16_t x,uint16_t y) { return prepared_ && surface_.placeDaoistShrine(x,y); }
     bool placeConfucianAcademy(uint16_t x,uint16_t y) { return prepared_ && surface_.placeConfucianAcademy(x,y); }
-    bool placeAdministrativeCity(uint16_t x,uint16_t y) { return prepared_ && surface_.placeAdministrativeCity(x,y); }
+    bool placeAdministrativeCity(uint16_t x,uint16_t y,unsigned orientation=0) { return prepared_ && surface_.placeAdministrativeCity(x,y,orientation); }
     bool placeTaxOffice(uint16_t x,uint16_t y) { return prepared_ && surface_.placeTaxOffice(x,y); }
     bool placeStoneworks(uint16_t x,uint16_t y) { return prepared_ && surface_.placeStoneworks(x,y); }
     bool placeLoggingShed(uint16_t x,uint16_t y) { return prepared_ && surface_.placeLoggingShed(x,y); }
@@ -112,7 +112,8 @@ public:
     bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource) { return prepared_ && surface_.configureTradeImport(x,y,resource); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }
     bool placeMill(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMill(x,y); }
-    bool placeMarket(uint16_t x,uint16_t y) { return prepared_ && surface_.placeMarket(x,y); }
+    bool placeMarket(uint16_t x,uint16_t y,unsigned orientation=0) { return prepared_ && surface_.placeMarket(x,y,orientation); }
+    bool placeBuildingByType(uint16_t type,uint16_t x,uint16_t y,unsigned orientation=0) { return prepared_ && surface_.placeBuildingByType(type,x,y,orientation); }
     std::optional<std::array<int32_t,9>> laborPriorities() const { return prepared_ ? surface_.cityLaborPriorities() : std::nullopt; }
     std::optional<int32_t> adjustLaborPriority(unsigned category,int direction) {
         return prepared_ ? surface_.adjustCityLaborPriority(category,direction) : std::nullopt;
