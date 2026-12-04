@@ -82,6 +82,10 @@ void checkSavedCitySlot(const SavedCitySlot& slot,const Bytes& source,const Orig
       "terminal mission has no MAP and links to a prior authored city");
  const auto earlier=originalCampaignMission(source,slot.sourceMission,nullptr,&root);
  need(earlier&&earlier->externalMap.empty(),"referenced city has an embedded MAP at its own offset");
+ need(originalCampaignSavedCitySourceMission(source,slot.mission)==slot.sourceMission&&
+      !originalCampaignSavedCitySourceMission(source,slot.sourceMission)&&
+      !originalCampaignSavedCitySourceMission(source,slot.mission+1),
+      "continuation helper returns the authored source slot only for a continuation");
  std::string error;
  need(!originalCampaignMission(source,slot.mission,&error,&root)&&error=="campaign_saved_city_required"&&
       std::none_of(package.parts.begin(),package.parts.end(),[&](const auto& part){

@@ -10,6 +10,19 @@ struct OriginalCampaignTrade {
     std::array<uint8_t,22> states{};
     std::array<bool,36> production{};
 };
+// Both mission entry paths install the selected Scenario6's 29 production
+// and quota bytes (42E9C9..42E9EA and 42EF68..42EF8C).
+inline bool originalCampaignApplyProduction(const OriginalCampaignMission& mission,
+    OriginalBuildingUpdateContext::Trade::Partner& city,std::array<bool,36>& production){
+    for(size_t n=0;n<city.access.production.size();++n){
+        const unsigned resource=mission.scenario[1375+n];
+        if(resource>=production.size())return false;
+        production[resource]=true;
+        city.access.production[n]=uint8_t(resource);
+        city.quota[n]=mission.scenario[1413+n];
+    }
+    return true;
+}
 // 481DB0 replays the local relation for each Grid15 in index order.
 // 440C10 writes both state words. Its notified 1 -> 2 path also updates
 // the direction of the vassal relation and relations with third parties.
@@ -104,14 +117,7 @@ inline std::optional<OriginalCampaignTrade> originalCampaignTradeStart(
 
     OriginalCampaignTrade result{outgoing};
     auto& trade=result.trade;
-    // 42EF68..42EF8C copies the first 29 selected-mission resources and quotas.
-    for(size_t i=0;i<29;++i){
-        const unsigned resource=mission.scenario[1375+i];
-        if(resource>=result.production.size())return std::nullopt;
-        result.production[resource]=true;
-        trade.partners[current].access.production[i]=uint8_t(resource);
-        trade.partners[current].quota[i]=mission.scenario[1413+i];
-    }
+    if(!originalCampaignApplyProduction(mission,trade.partners[current],result.production))return std::nullopt;
     const int elapsed=originalBuildingI32(detail::u32(mission.mapPayload.data()+56+1449));
     if(elapsed<0)return std::nullopt;
     constexpr std::array<long double,5> factors{3,4,4.5L,5,6};

@@ -107,6 +107,8 @@ public:
         const OriginalCombinedProcessInputs&,const AppCitySessionState* session=nullptr,bool recordReplay=false,bool loadGroundHypothesis=false);
     bool prepareCampaignOpening(const OriginalMapSource&,unsigned difficulty,uint32_t missionClock,
         const OriginalCombinedProcessInputs&,const AppCitySessionState&,const OriginalWorldPolicy&);
+    bool openSavedCityContinuation(const std::string& campaignRelativePath,unsigned targetMission,
+        const std::string& sourceCheckpointPath,const AppCitySessionState&,std::string& error);
     AppCityTimelineStep advanceCityPlayback(const OriginalSceneTimelineFrame&);
     // `recorded` is what a later world snapshot reports. `played`, when set,
     // is the process state the first update actually runs; it exists so a
@@ -251,6 +253,9 @@ public:
     bool requestMenagerieAnimal(unsigned partner,std::string* detail=nullptr);
     int32_t cityMilitaryStrength() const;
 private:
+    friend class AppCityPlayback;
+    std::optional<OriginalAppWorld> savedCityContinuationWorld(const std::string& campaignRelativePath,
+        unsigned targetMission,const std::string& sourceCheckpointPath,const AppCitySessionState&,std::string& error)const;
     std::optional<AppIronworksInspection> inspectIndustrial(int x,int y,uint16_t type);
     bool placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int partner=-1,unsigned orientation=0);
     bool dispatchEmissary(unsigned partner,unsigned resource,unsigned giftQuantity);
