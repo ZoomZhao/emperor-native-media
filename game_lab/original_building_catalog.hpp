@@ -94,7 +94,7 @@ inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRow
         // Infrastructure
         {22,  1, 0x061e, -1, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Infrastructure, "Road",                 "道路"},
         {126, 1, 0x0492, -1, 0,  0,  OriginalBuildingSiteKind::RoadCell,          OriginalBuildingUICategory::Infrastructure, "Roadblock",            "路障"},
-        {123, 1, 0x0000,  4, 0,  0,  OriginalBuildingSiteKind::WaterBridge,       OriginalBuildingUICategory::Infrastructure, "Bridge",               "桥梁"},
+        {123, 1, 0x0491,  4, 0,  0,  OriginalBuildingSiteKind::WaterBridge,       OriginalBuildingUICategory::Infrastructure, "Bridge",               "桥梁"},
         {210, 2, 0x048c, -1, 0,  0,  OriginalBuildingSiteKind::ShoreWater,        OriginalBuildingUICategory::Infrastructure, "Ferry",                "渡口"},
         {202, 1, 0x0435, -1, 0,  0,  OriginalBuildingSiteKind::IrrigationChannel, OriginalBuildingUICategory::Infrastructure, "Irrigation Ditch",     "灌溉渠"},
         {203, 2, 0x0439,  0, 0,  0,  OriginalBuildingSiteKind::ShoreWater,        OriginalBuildingUICategory::Infrastructure, "Irrigation Pump",      "水泵"},
@@ -162,7 +162,7 @@ inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRow
         // Government
         {125, 2, 0x048b,  4, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Government,     "Tax Office",           "税务所"},
         {209, 4, 0x0481,  4, 0,  0,  OriginalBuildingSiteKind::AdminComplex,      OriginalBuildingUICategory::Government,     "Administrative City",  "行政城"},
-        {110, 4, 0x0000,  4, 0,  0,  OriginalBuildingSiteKind::AdminComplex,      OriginalBuildingUICategory::Government,     "Palace",               "宫殿"},
+        {110, 5, 0x048d,  4, 0,  0,  OriginalBuildingSiteKind::AdminComplex,      OriginalBuildingUICategory::Government,     "Palace",               "宫殿"},
         // Entertainment
         {211, 2, 0x0412,  5, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Entertainment,  "Music School",         "乐师学院"},
         {212, 3, 0x0410,  5, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Entertainment,  "Acrobat School",       "杂技学院"},
@@ -183,7 +183,7 @@ inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRow
         {225, 2, 0x04bd,  7, 28, 0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Military,       "Chariot Fort",         "战车营"},
         {226, 2, 0x044d,  7, 10, 28, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Military,       "Weaponsmith",          "兵器作坊"},
         {129, 1, 0x0451, -1, 0,  0,  OriginalBuildingSiteKind::WallOrDry,         OriginalBuildingUICategory::Military,       "City Wall",            "城墙"},
-        {130, 1, 0x0000,  9, 0,  0,  OriginalBuildingSiteKind::RoadCell,          OriginalBuildingUICategory::Military,       "City Gate",            "城门"},
+        {130, 1, 0x04af,  9, 0,  0,  OriginalBuildingSiteKind::RoadCell,          OriginalBuildingUICategory::Military,       "City Gate",            "城门"},
         {131, 2, 0x044c,  9, 0,  0,  OriginalBuildingSiteKind::WallOrDry,         OriginalBuildingUICategory::Military,       "Tower",                "箭塔"},
         // Aesthetics & Residential Walls
         {115, 1, 0x0401, -1, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Aesthetics,     "Garden",               "花园"},
@@ -197,7 +197,7 @@ inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRow
         {111, 2, 0x0408, -1, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Aesthetics,     "Grand Way",            "大道"},
         {113, 3, 0x0408, -1, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Aesthetics,     "Imperial Way",         "御道"},
         {231, 1, 0x0451, -1, 0,  0,  OriginalBuildingSiteKind::WallOrDry,         OriginalBuildingUICategory::Aesthetics,     "Residential Wall",     "围墙"},
-        {232, 1, 0x0451, -1, 0,  0,  OriginalBuildingSiteKind::RoadCell,          OriginalBuildingUICategory::Aesthetics,     "Residential Gate",     "宅门"},
+        {232, 1, 0x04b5, -1, 0,  0,  OriginalBuildingSiteKind::RoadCell,          OriginalBuildingUICategory::Aesthetics,     "Residential Gate",     "宅门"},
         // Monuments
         {76,  1, 0x0471,  8, 0,  0,  OriginalBuildingSiteKind::Monument,          OriginalBuildingUICategory::Monuments,      "Tumulus",              "土丘陵墓"},
         {77,  1, 0x0472,  8, 0,  0,  OriginalBuildingSiteKind::Monument,          OriginalBuildingUICategory::Monuments,      "Grand Tumulus",        "大陵墓"},

@@ -77,6 +77,9 @@ struct OriginalBuildingObjectSource {
 };
 enum class OriginalBuildingStatus {Complete,UnsupportedTail,MissingAnchor,AmbiguousAnchor,Malformed,BudgetExceeded};
 inline constexpr bool originalBuildingGreatWall(unsigned type){return type>=253&&type<=268;}
+inline constexpr bool originalBuildingSpecialSite(unsigned type){
+    return type==56||type==110||type==123||type==130||type==202||type==203||type==210||type==232;
+}
 inline constexpr bool originalBuildingTradingDepot(unsigned type){return type==56||type==58;}
 inline constexpr bool originalBuildingFort(unsigned type){return type==220||type==221||(type>=223&&type<=225);}
 inline constexpr bool originalBuildingWall(unsigned type){return (type>=89&&type<=91)||type==129||type==231||type==232;}
@@ -284,9 +287,20 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     case 0xec:out={0x4b3,0,2,"China_Guilds.bmp"};break; // Ceramists’ Guild, row 823598+236*24.
     case 89:case 90:case 91:case 129:case 231:case 232:{
         if(!f.imageInputs||!f.imageInputs->wallMask||!f.imageInputs->savedView||*f.imageInputs->savedView!=0)return std::nullopt;
+        if(f.type==232&&f.imageInputs->marketOrientation){
+            out={0x4b5,uint16_t(13+(*f.imageInputs->marketOrientation&1)),1,"China_Aesthetic.bmp"};break;
+        }
         const auto variant=originalResidentialWallVariant(*f.imageInputs->wallMask,*f.imageInputs->savedView,f.x,f.y);
         if(!variant)return std::nullopt;
         out={uint16_t(f.type==231||f.type==232?0x4b5:0x451),*variant,1,f.type==231||f.type==232?"China_Aesthetic.bmp":"China_Military.bmp"};break;}
+    case 203:{
+        // 5245A0 indexes 8546A8 with the shore orientation.
+        if(!f.imageInputs||!f.imageInputs->marketOrientation||*f.imageInputs->marketOrientation>3)return std::nullopt;
+        constexpr uint16_t codes[]={0x439,0x4b6,0x4b7,0x436};
+        out={codes[*f.imageInputs->marketOrientation],0,2,"China_Husbandry.bmp"};break;}
+    case 210:{
+        if(!f.imageInputs||!f.imageInputs->marketOrientation||*f.imageInputs->marketOrientation>3)return std::nullopt;
+        out={0x48c,*f.imageInputs->marketOrientation,2,"China_Government1.bmp"};break;}
     case 131:out={0x44c,0,2,"China_Military.bmp"};break;
     case 216:out={0x4b8,0,4,"China_Religion.bmp"};break;
     case 217:out={0x49c,0,2,"China_Religion.bmp"};break;
@@ -351,6 +365,30 @@ inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildin
             out.push_back({b,uint8_t(rotated&&part?4:0),uint8_t(!rotated&&part?4:0),4});
         }
         return out;
+    }
+    if((f.type==110||f.type==130)&&f.imageInputs&&f.imageInputs->marketOrientation){
+        const bool palace=f.type==110;
+        const unsigned width=originalFootprintWidth(f),height=originalFootprintHeight(f);
+        const bool rotated=palace?width==10:height==5;
+        if(width!=(palace?(rotated?10u:5u):(rotated?3u:5u))||
+           height!=(palace?(rotated?5u:10u):(rotated?5u:3u))||
+           archivePath!="DATA/China_General.sg3")return std::nullopt;
+        const uint16_t code=palace?0x48d:0x4af;
+        const unsigned side=palace?5:1;
+        const size_t first=archive.imageIndex[code&511];
+        std::vector<OriginalBuildingComponent> result;
+        // 507510 and 4F9170 select view-zero entries in descriptor order.
+        for(unsigned n=0;n<(palace?2u:15u);++n){
+            const unsigned variant=palace?1-n:n+(rotated?0:15);
+            const size_t id=first+variant;
+            if(!first||id>archive.sprites.size())return std::nullopt;
+            OriginalBuildingImageBinding binding;
+            binding.imageCode=code;binding.variant=uint16_t(variant);binding.physicalId=uint32_t(id);binding.archiveIndex=id-1;
+            const unsigned x=palace?(rotated?5*n:0):(rotated?2-n/5:n%5);
+            const unsigned y=palace?(rotated?0:5*n):(rotated?n%5:n/5);
+            result.push_back({binding,uint8_t(x),uint8_t(y),uint8_t(side)});
+        }
+        return result;
     }
     if(f.type==0x3c){
         if(!profile||!f.imageInputs||!f.imageInputs->marketOrientation||*f.imageInputs->marketOrientation!=0||

@@ -1677,6 +1677,9 @@ bool AppMapSurface::placeWheatField(uint16_t x,uint16_t y){return placePlayerBui
 bool AppMapSurface::placeSoybeanField(uint16_t x,uint16_t y){return placePlayerBuilding(199,x,y);}
 bool AppMapSurface::placeHempField(uint16_t x,uint16_t y){return placePlayerBuilding(194,x,y);}
 bool AppMapSurface::placeWarehouse(uint16_t x,uint16_t y){return placePlayerBuilding(54,x,y);}
+bool AppMapSurface::placeTradingQuay(uint16_t x,uint16_t y,unsigned partner,unsigned orientation){
+    return partner<22&&placePlayerBuilding(56,x,y,int(partner),orientation);
+}
 bool AppMapSurface::placeTradingStation(uint16_t x,uint16_t y,unsigned partner){return partner<22&&placePlayerBuilding(58,x,y,int(partner));}
 std::optional<int> AppMapSurface::emissaryFee(unsigned partner) const{
     if(partner>=22||!playback_)return std::nullopt;
@@ -1862,22 +1865,6 @@ bool AppMapSurface::releaseReusedBuildingSlot(Playback& candidate,OriginalBuildi
 }
 bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int partner,unsigned orientation){
     try {
-        const bool house=type==2||type==11;
-        const bool hempFarm=type==192,hempField=type==194;
-        const bool foodFarm=type==193,wheatField=type==195,foodField=type==196,riceField=type==197,cabbageField=type==198,soybeanField=type==199;
-        const bool orchard=originalOrchardShed(type)||(type>=26&&type<=28);
-        const bool cropFarm=originalCropHold(type),cropField=originalBuildingIsCropField(type);
-        const bool dynasty=originalDynastyOre(type)||originalDynastyWorkshop(type)||originalDynastyAesthetic(type)||
-            type==48||type==75||type==213||orchard;
-        const auto descriptor=dynasty?originalBuildingCatalogFind(type):std::nullopt;
-        if(dynasty&&!descriptor)return false;
-        const bool paving=type==111||type==113;
-        const bool wallType=type==129||type==231;
-        const bool fortOrDefense=type==131||type==220||type==221||type==223||type==224||type==225||type==226;
-        const bool extraReligion=type==216||type==217||type==218;
-        const int16_t initialHouseModel=type==11?8:0;
-        if(!dynasty&&!house&&!wallType&&!fortOrDefense&&!extraReligion&&type!=31&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=72&&type!=119&&type!=122&&type!=124&&type!=125&&type!=126&&type!=127&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
-        const unsigned side=descriptor?descriptor->side:(cropField||type==126||wallType)?1:(type==53||type==122)?5:(type==233||type==11||type==58||type==216||type==218)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -1886,9 +1873,249 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
             candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;
             candidate->chained=true;
         }
+        if(type==210){
+            const auto& city=candidate->chainCombined;
+            if(!city.buildingContext)return false;
+            const auto opposite=originalPlayerFerryOpposite(*city.buildingContext,x,y,orientation);
+            if(!opposite)return false;
+            size_t first=0,second=0;
+            if(!stagePlayerBuilding(candidate.get(),scene,type,x,y,-1,orientation,true,&first)||
+               !stagePlayerBuilding(candidate.get(),scene,type,opposite->first,opposite->second,-1,(orientation+2)%4,false,&second))return false;
+            auto& next=candidate->chainCombined;auto& c=*next.buildingContext;
+            // cFerryBldg +150 is a reciprocal landing slot. Store it in the
+            // existing checkpoint's building-link field for this class.
+            for(const auto& [from,to]:{std::make_pair(first,second),std::make_pair(second,first)}){
+                next.buildings.at(from).state.inputs.nextPart=int16_t(to);
+                c.buildingInputs->at(from).nextPart=int16_t(to);
+                next.figures.buildings->at(from).nextBuilding=int16_t(to);
+            }
+            c.buildingLinks=next.figures.buildings;candidate->chainInitial=next.figures;
+        }else if(!stagePlayerBuilding(candidate.get(),scene,type,x,y,partner,orientation,true,nullptr))return false;
+        return publishBuiltScene(std::move(candidate),std::move(scene));
+    }catch(const std::exception&){return false;}
+}
+bool AppMapSurface::stageSpecialTerrain(Playback& candidate,OriginalBuildingScene& scene,
+        uint16_t type,uint16_t x,uint16_t y,unsigned orientation){
+    auto& city=candidate.chainCombined;
+    auto& c=*city.buildingContext;
+    if(!c.cropBase||!c.activeSide||!c.terrain||!c.terrainOwners||!c.resourceGrowth||!c.irrigation||
+       !c.movement||!c.treasury||!c.buildingModels||!c.buildingModels->count(type)||
+       !originalPlayerConstructionFunds(*c.treasury)||!city.rebuiltMovementTerrain||
+       x>=*c.activeSide||y>=*c.activeSide)return false;
+    auto& ground=c.resourceGrowth->surface;
+    const auto cell=[&](int xx,int yy){return *c.cropBase+size_t(xx)+228u*size_t(yy);};
+    const auto inside=[&](int xx,int yy){return xx>=0&&yy>=0&&xx<int(*c.activeSide)&&yy<int(*c.activeSide);};
+    const auto sync=[&](size_t at){
+        ground.terrain[at]=city.rebuiltMovementTerrain->at(at)=city.figures.terrain[at]=c.terrain->at(at);
+        c.irrigation->image[at]=ground.image[at];c.irrigation->subTile[at]=ground.subTile[at];
+        for(auto* layer:{&candidate.seed.surface,&scene.surface}){
+            layer->terrain[at]=ground.terrain[at];layer->image[at]=ground.image[at];
+            layer->subTile[at]=ground.subTile[at];layer->draw[at]=ground.draw[at];
+        }
+        city.figures.movementMasks[at]=c.movement->cells[at];
+    };
+    auto price=c.buildingModels->at(type)[0];
+    constexpr int offsets[]={-228,1,228,-1};
+    if(type==202){
+        const size_t at=cell(x,y);
+        // 525750 -> 524E90: the channel occupies the terrain plane only.
+        // HYPOTHESIS(player-ditch-site): admit the clear dry path through
+        // the original predicate. Road intersections require a drag preview.
+        if(c.terrain->at(at)!=0x80||c.terrainOwners->at(at)||(c.movement->cells[at]&0x1eb))return false;
+        c.terrain->at(at)|=0x800;c.movement->cells[at]=0x4000;
+        ground.image[at]=c.irrigation->baseImage+18;
+        for(int offset:{0,-228,1,228,-1}){
+            const auto n=size_t(int64_t(at)+offset);
+            if(n>=51984||!(c.terrain->at(n)&0x800)||c.terrainOwners->at(n))continue;
+            unsigned mask=0;
+            for(unsigned d=0;d<4;++d){
+                const auto adjacent=size_t(int64_t(n)+offsets[d]);
+                if(adjacent<51984&&(c.terrain->at(adjacent)&0x800))mask|=1u<<d;
+            }
+            constexpr unsigned variants[]={0,1,2,7,3,5,8,11,4,10,6,14,9,13,12,15}; // 84B408, view zero
+            const bool dry=ground.image[n]>=c.irrigation->baseImage+18;
+            ground.image[n]=c.irrigation->baseImage+variants[mask]+(dry?18:0);
+            ground.subTile[n]&=0xf0;ground.draw[n]|=0x40;sync(n);
+        }
+    }else{
+        if(orientation>=4)return false;
+        const auto [dx,dy]=originalShoreOutward[orientation];
+        const auto bank=[&](int xx,int yy){
+            if(!inside(xx,yy)||c.terrainOwners->at(cell(xx,yy)))return false;
+            const auto flags=c.terrain->at(cell(xx,yy));
+            return flags==0x80||flags==0xc0;
+        };
+        // HYPOTHESIS(player-bridge-bank): admit flat unowned abutments.
+        // 4243E0 also probes river-object neighbors and map-edge geometry.
+        if(!bank(x-dx,y-dy))return false;
+        std::vector<size_t> span;
+        for(int xx=x,yy=y;inside(xx,yy)&&span.size()<7;xx+=dx,yy+=dy){
+            const size_t at=cell(xx,yy);
+            if((c.terrain->at(at)&0x9004c)!=4||c.terrainOwners->at(at))break;
+            for(int offset:offsets){
+                const auto near=size_t(int64_t(at)+offset);
+                if(near<51984&&(c.terrain->at(near)&0x44)==0x44)return false;
+            }
+            span.push_back(at);
+        }
+        if(span.empty()||!bank(int(x)+dx*int(span.size()),int(y)+dy*int(span.size())))return false;
+        // 424640 stamps road over water. 424690 selects the overlay from
+        // T(491) by span length, direction and position, leaving water art intact.
+        const size_t length=span.size(),first=candidate.general.imageIndex[0x91];
+        for(size_t n=0;n<length;++n){
+            const size_t variant=length*(length-1)+(orientation==0?n:orientation==1?2*length-1-n:orientation==2?length-1-n:length+n);
+            const size_t id=first+variant,at=span[n];
+            if(!first||id>candidate.general.sprites.size())return false;
+            const auto& sprite=candidate.general.sprites[id-1];
+            const auto xx=uint16_t(x+dx*int(n)),yy=uint16_t(y+dy*int(n));
+            OriginalSceneOverlay overlay{"DATA/China_General.sg3",uint32_t(id),2,xx,yy,0,40-sprite.height,
+                {uint32_t(xx)+yy,xx,4,at},0,2,0};
+            candidate.seed.overlays.push_back(overlay);scene.overlays.push_back(overlay);
+            c.terrain->at(at)|=0x40;c.movement->cells[at]=4;sync(at);
+        }
+        price*=int32_t(length);
+    }
+    if(!originalPlayerBuildingCharge(c,price))return false;
+    city.figures.passability=c.movement;
+    const auto networks=originalFigureRoadNetworks(city.figures);
+    const auto ranks=networks?originalBuildingRankedRoadNetworks(*networks):std::nullopt;
+    if(!networks||!ranks)return false;
+    city.figures.roadNetworks=c.roadNetworks=*networks;c.rankedNetworks=*ranks;
+    candidate.chainInitial=city.figures;
+    return true;
+}
+bool AppMapSurface::stageSpecialFootprint(Playback& candidate,OriginalBuildingScene& scene,
+    const OriginalBuildingFootprint& f,const std::vector<OriginalBuildingComponent>& parts,std::vector<size_t>& extra){
+    auto& c=*candidate.chainCombined.buildingContext;
+    if(!c.resourceGrowth||!c.terrain||!c.terrainOwners)return false;
+    auto& growth=*c.resourceGrowth;
+    auto& ground=growth.surface;
+    const unsigned orientation=*f.imageInputs->marketOrientation;
+    const int x=f.x,y=f.y,width=originalFootprintWidth(f),height=originalFootprintHeight(f);
+    const auto cell=[&](int xx,int yy){return *c.cropBase+size_t(xx)+228u*size_t(yy);};
+    const auto inside=[&](int xx,int yy){return xx>=0&&yy>=0&&xx<int(*c.activeSide)&&yy<int(*c.activeSide);};
+    if(!inside(x,y)||!inside(x+width-1,y+height-1))return false;
+    const auto word=[](const OriginalBuildingComponent& part){
+        return (part.binding.tileset<<14)|(part.binding.physicalId-201);
+    };
+    if(f.type==110){
+        // 5074D0 tests the underground water byte >=5 somewhere in 852E70.
+        bool water=false;
+        for(int yy=y;yy<y+height;++yy)for(int xx=x;xx<x+width;++xx)
+            water|=ground.fertility.at(cell(xx,yy))>=5;
+        if(!water)return false;
+        for(const auto& part:parts)
+            if(!originalPlayerBuildingDryFootprint(c,x+part.x,y+part.y,uint16_t(f.slot),word(part),part.side))return false;
+        return true;
+    }
+    const auto stamp=[&](int xx,int yy,unsigned side,uint32_t image,uint32_t flags){
+        for(unsigned dy=0;dy<side;++dy)for(unsigned dx=0;dx<side;++dx){
+            const auto at=cell(xx+dx,yy+dy);
+            c.terrain->at(at)=ground.terrain[at]|=flags;
+            c.terrainOwners->at(at)=growth.owners[at]=uint16_t(f.slot);
+            ground.image[at]=image;ground.subTile[at]=uint8_t((ground.subTile[at]&0xe0)|(side-1));
+            ground.draw[at]=uint8_t(dx+8*dy+(dx==0&&dy+1==side?0x40:0));
+        }
+    };
+    if(f.type==130||f.type==232){
+        // 850FC0 has three road descriptors and four replacement wall
+        // descriptors. 414830 places a residential gate over a single road.
+        std::vector<size_t> walls;
+        for(const auto& part:parts){
+            const auto at=cell(x+part.x,y+part.y);
+            const auto flags=c.terrain->at(at);
+            const auto owner=c.terrainOwners->at(at);
+            const bool road=f.type==232||(orientation&1?part.y==2:part.x==2);
+            const bool wall=f.type==130&&(orientation&1?part.x==1:part.y==1)&&!road;
+            if(wall){
+                const auto old=candidate.chainCombined.buildings.find(owner);
+                if(!owner||old==candidate.chainCombined.buildings.end()||
+                   old->second.state.building.type!=129||old->second.state.building.size!=1)return false;
+                walls.push_back(owner);
+            }else if(owner||(road?flags!=0xc0:flags!=0x80))return false;
+        }
+        for(const auto& part:parts){
+            const bool road=f.type==232||(orientation&1?part.y==2:part.x==2);
+            stamp(x+part.x,y+part.y,1,word(part),road?8u:0x8008u);
+        }
+        if(f.type==232){
+            // 415635 chooses the base orientation and 415694 adds its arch.
+            const auto& part=parts.front();
+            const OriginalSceneOverlay arch{"DATA/China_General.sg3",part.binding.physicalId+2,2,f.x,f.y,
+                (orientation&1)?0:10,-39,{uint32_t(f.x)+f.y,f.x,4,cell(x,y)},0,2,f.slot};
+            candidate.seed.overlays.push_back(arch);scene.overlays.push_back(arch);
+        }
+        for(size_t slot:walls){
+            candidate.chainCombined.buildings.at(slot).state.inputs.alive=0;
+            if(!releaseReusedBuildingSlot(candidate,scene,slot))return false;
+            candidate.chainSelections.erase(slot);
+            candidate.buildings.slotTypes[slot]=c.irrigation->ownerTypes[slot]=0;
+            c.disasters->freeBuildingSlots->push_back(slot);
+            --candidate.seed.liveRecords;--scene.liveRecords;
+        }
+        return true;
+    }
+    const bool quay=f.type==56;
+    const auto [dx,dy]=originalQuayLanding[orientation];
+    const auto [jx,jy]=originalShoreJetty[orientation];
+    const int shoreX=quay?x+dx:x,shoreY=quay?y+dy:y;
+    if(!originalPlayerShoreSite(c,shoreX,shoreY,orientation))return false;
+    if(quay&&!originalPlayerBuildingDryFootprint(c,x,y,uint16_t(f.slot),word(parts.front()),4))return false;
+    const auto& archive=candidate.general;
+    const size_t first=quay?archive.imageIndex[0x26]:parts.front().binding.physicalId-orientation;
+    if(!first||first<201||first+orientation+4>archive.sprites.size())return false;
+    const uint32_t image=quay?(2u<<14)|uint32_t(first+orientation-201):word(parts.front());
+    stamp(shoreX,shoreY,2,image,8);
+    if(quay)for(int yy=0;yy<2;++yy)for(int xx=0;xx<2;++xx)extra.push_back(cell(shoreX+xx,shoreY+yy));
+    if(f.type!=203){
+        stamp(shoreX+jx,shoreY+jy,1,(2u<<14)|uint32_t(first+orientation+4-201),0x400000c);
+        extra.push_back(cell(shoreX+jx,shoreY+jy));
+    }
+    return true;
+}
+bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScene& scene,
+        uint16_t type,uint16_t x,uint16_t y,int partner,unsigned orientation,bool charge,size_t* placedSlot) try {
+        const bool house=type==2||type==11;
+        const bool hempFarm=type==192,hempField=type==194;
+        const bool foodFarm=type==193,wheatField=type==195,foodField=type==196,riceField=type==197,cabbageField=type==198,soybeanField=type==199;
+        const bool orchard=originalOrchardShed(type)||(type>=26&&type<=28);
+        const bool cropFarm=originalCropHold(type),cropField=originalBuildingIsCropField(type);
+        const bool dynasty=originalDynastyOre(type)||originalDynastyWorkshop(type)||originalDynastyAesthetic(type)||
+            type==48||type==75||type==213||orchard;
+        const bool special=originalBuildingSpecialSite(type);
+        const auto descriptor=(dynasty||special)?originalBuildingCatalogFind(type):std::nullopt;
+        if(dynasty&&!descriptor)return false;
+        const bool paving=type==111||type==113;
+        const bool wallType=type==129||type==231;
+        const bool fortOrDefense=type==131||type==220||type==221||type==223||type==224||type==225||type==226;
+        const bool extraReligion=type==216||type==217||type==218;
+        const int16_t initialHouseModel=type==11?8:0;
+        if(!special&&!dynasty&&!house&&!wallType&&!fortOrDefense&&!extraReligion&&type!=31&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=72&&type!=119&&type!=122&&type!=124&&type!=125&&type!=126&&type!=127&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
+        const unsigned side=descriptor?descriptor->side:(cropField||type==126||wallType)?1:(type==53||type==122)?5:(type==233||type==11||type==58||type==216||type==218)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         auto& city=candidate->chainCombined;
         if(!city.buildingContext||!city.figures.buildings)return false;
         auto& c=*city.buildingContext;
+        if(type==123||type==202)return stageSpecialTerrain(*candidate,scene,type,x,y,orientation);
+        if(special&&orientation>=4)return false;
+        const auto live=[](const auto& building){
+            const auto alive=building.state.inputs.alive;
+            return alive==1||alive==3;
+        };
+        if(type==56){
+            const auto eligible=[&](unsigned index){
+                return originalPlayerTradePartnerHasQuota(c,index,true)&&
+                    std::none_of(city.buildings.begin(),city.buildings.end(),[&](const auto& entry){
+                        const auto& b=entry.second;
+                        return live(b)&&originalBuildingTradingDepot(b.state.building.type)&&b.state.inputs.model==int(index);
+                    });
+            };
+            if(partner<0)for(unsigned index=0;index<22;++index)if(eligible(index)){partner=int(index);break;}
+            if(partner<0||!eligible(unsigned(partner)))return false;
+        }
+        if(type==110&&(!c.statistics||c.statistics->alternateBuilding||
+            std::any_of(city.buildings.begin(),city.buildings.end(),[&](const auto& entry){
+                return live(entry.second)&&entry.second.state.building.type==110;
+            })))return false;
         // 5DB960/5DB9C0: listed partner and at least one positive trade quota.
         // HYPOTHESIS(player-trading-station-access): the scenario's station
         // availability and route topology still require live-original comparison.
@@ -1976,9 +2203,16 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         const unsigned orient=orientation&1u;
         OriginalBuildingFootprint f;f.type=type;f.slot=slot;f.x=x;f.y=y;f.size=uint8_t(side);
         if(type==209){f.width=orient?8:4;f.height=orient?4:8;}
+        if(type==110){f.width=orient?10:5;f.height=orient?5:10;}
+        if(type==130){f.width=orient?3:5;f.height=orient?5:3;}
         f.imageInputs.emplace();f.imageInputs->gridIndex=uint32_t(at);f.imageInputs->randomByte=c.terrainRandom->at(at);
-        if(type==116||type==117)f.imageInputs->marketOrientation=uint8_t(orientation&3u);
-        if(wallType){f.imageInputs->wallMask=0;f.imageInputs->savedView=0;}
+        if(special||type==116||type==117)f.imageInputs->marketOrientation=uint8_t(orientation&3u);
+        if(type==232&&y>0&&unsigned(y)+1<*c.activeSide&&c.terrain){
+            const auto road=[&](size_t cell){return (c.terrain->at(cell)&0x40)!=0;};
+            if(road(at-228)||road(at+228))f.imageInputs->marketOrientation=0;
+            else if((x>0&&road(at-1))||(unsigned(x)+1<*c.activeSide&&road(at+1)))f.imageInputs->marketOrientation=1;
+        }
+        if(wallType||type==232){f.imageInputs->wallMask=0;f.imageInputs->savedView=0;}
         // 426DF0/4BA6F0 feed the later ordered road and dispatch passes.
         // HYPOTHESIS(player-building-road-cache-refresh): placeRoad rebuilds
         // the movement masks and network labels before a following building
@@ -1991,10 +2225,12 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         OriginalBuildingRoadInputs roads;roads.cropBase=*c.cropBase;roads.terrain=*city.rebuiltMovementTerrain;
         roads.owners=*c.terrainOwners;roads.distance=*distance;roads.networks=c.roadNetworks;roads.rankedNetworks=*ranks;
         roads.ownerTypes=c.irrigation->ownerTypes;roads.savedRuinRoadIdentity=city.process.savedRuinRoadIdentity==true;
-        const auto road=house?originalBuildingHouseRoadAccess(f,roads,false):originalBuildingRoadAccess(f,roads);
-        const auto adjacent=type==209?road:originalBuildingHouseRoadAccess(f,roads,false);
+        auto road=house?originalBuildingHouseRoadAccess(f,roads,false):originalBuildingRoadAccess(f,roads);
+        auto adjacent=(type==209||type==110||type==130)?road:originalBuildingHouseRoadAccess(f,roads,false);
         if(!road||!adjacent)return false;
         if(house||type==209)f.imageInputs->savedView=0;
+        // HYPOTHESIS(player-special-constructor): reuse the common payload
+        // defaults for fresh special sites and the trading-depot Goods record.
         // HYPOTHESIS(player-dynasty-constructor): initialize the newly
         // admitted classes through their shared fresh-building payloads.
         // HYPOTHESIS(player-garden-initial-state): generic Industrial defaults
@@ -2011,13 +2247,13 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // well data block; row 0x824180 selects 0x488/0x489, China_Safety.bmp.
         if(type==72||type==124||type==127)f.wellImageInputs=OriginalWellImageInputs{0,0};
         if(type==214||type==215||type==219)f.imageInputs->religiousCode=type==214?0x481:type==215?0x49b:0x49f; // 5AAEA0 -> 5AB0D0
-        if(type==54||type==58)f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(type==58?15:8,{0,0,400});
+        if(type==54||originalBuildingTradingDepot(type))f.imageInputs->compartments=std::vector<OriginalStorageCompartment>(type==54?8:15,{0,0,400});
         // HYPOTHESIS(player-building-animation-zero): the created footprint's
         // fresh draw-corner animation byte starts at zero.
         f.animationInputs=OriginalBuildingAnimationInputs{0,0,0,uint8_t(0),uint8_t(0),uint16_t(slot)};
         if(type==125)f.animationInputs->stock=0;
         const auto components=bindOriginalBuildingComponents(f,"DATA/China_General.sg3",candidate->general);
-        if(!components||components->size()!=(type==58?16u:type==54?9u:type==209?2u:paving?side*side:1u)||components->front().binding.physicalId<201)return false;
+        if(!components||components->size()!=(originalBuildingTradingDepot(type)?16u:type==54?9u:(type==209||type==110)?2u:type==130?15u:paving?side*side:1u)||components->front().binding.physicalId<201)return false;
         const auto& binding=components->front().binding;
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
         if(!c.terrain)return false;
@@ -2029,12 +2265,16 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         const auto perimeterBonus=house?originalPlayerPerimeterBonus(*c.terrain,size_t(at),side):std::optional<bool>{false};
         if(!perimeterBonus)return false;
         bool stamped=false;
-        if(type==209){const auto& second=components->at(1).binding;if(second.physicalId<201)return false;
+        std::vector<size_t> extraCells;
+        if(type==203||type==210||type==56||type==110||type==130||type==232){
+            if(!stageSpecialFootprint(*candidate,scene,f,*components,extraCells))return false;
+            stamped=true;
+        }else if(type==209){const auto& second=components->at(1).binding;if(second.physicalId<201)return false;
             stamped=originalPlayerAdminCityStamp(c,x,y,uint16_t(slot),orient,{image,(second.tileset<<14)|(second.physicalId-201)});
         }else if(type==126)stamped=originalPlayerRoadblockFootprint(c,x,y,uint16_t(slot),image);
         else stamped=originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side,type==37);
-        if(!weight||!stamped||!originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
-        if(type==54||type==58||paving)for(const auto& component:*components){
+        if(!weight||!stamped||(charge&&!originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0])))return false;
+        if(type==54||originalBuildingTradingDepot(type)||paving)for(const auto& component:*components){
             if(component.side!=1||component.binding.physicalId<201)return false;
             const size_t cell=size_t(at)+component.x+228*component.y;
             auto& ground=c.resourceGrowth->surface;
@@ -2046,7 +2286,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         i.desirabilityBonus=uint8_t(*perimeterBonus);
         i.modelDesirability=0;i.modelDesirabilityBonus=i.desirabilityBonus;i.modelUpgrade=0;i.supplierStatus=0;i.nextPart=0;
         i.sentimentFoodDelay=0;i.sentimentBuildingWeight=*weight;
-        if(type==58)i.model=int16_t(partner);
+        if(originalBuildingTradingDepot(type))i.model=int16_t(partner);
+        if(type==110){i.menagerieAnimals.emplace();c.statistics->alternateBuilding=int32_t(slot);}
+        if(type==210)i.direction=uint8_t(orientation);
         if(house){
             // The new House object already holds 10 at +8C on return from 42D540.
             i.house.emplace();i.houseInUse=1;i.watchRisk=10;
@@ -2059,7 +2301,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
             // HYPOTHESIS(inspector-fresh-hook-enabled): the new inspector data's
             // +69 byte is initialized to one by the factory.
             i.hookIndustry->at(0x69-4)=1;
-            if(type==116||type==117)i.hookIndustry->at(0x60-4)=uint8_t(orientation&3u);
+            if(special||type==116||type==117)i.hookIndustry->at(0x60-4)=uint8_t(orientation&3u);
         }
         // At N140, common initialization sets the ironworks output at +47 to 15.
         if(type==40)i.output=15;
@@ -2141,7 +2383,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
             records[*storagePolicy]={int16_t(slot),1,policy.accept};policies[*storagePolicy]=policy;
             c.goods=city.figures.goods;
         }
-        if(type==58){
+        if(originalBuildingTradingDepot(type)){
             if(!c.goodsRecords||!city.figures.goods||!c.trade||c.goodsRecords->size()!=city.figures.goods->policies.size())return false;
             auto& records=*c.goodsRecords;auto& policies=city.figures.goods->policies;
             for(size_t n=1;n<records.size();++n)if(!records[n].alive){storagePolicy=n;break;}
@@ -2229,8 +2471,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
             city.figures.workerRoadExits[slot]=adjacent->selected?
                 std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt;
         }
-        if(type==54||type==58){link.storage=f.imageInputs->compartments;link.storagePolicy=storagePolicy;}
-        if(type==58){link.traderFaction=partner;link.currentTrader=0;} // 5DDBDC constructs the station pointer null.
+        if(type==54||originalBuildingTradingDepot(type)){link.storage=f.imageInputs->compartments;link.storagePolicy=storagePolicy;}
+        if(originalBuildingTradingDepot(type)){link.traderFaction=partner;link.currentTrader=0;} // 5DDBDC constructs the station pointer null.
         if(type==53){link.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});link.storagePolicy=storagePolicy;}
         link.destinationEnabled=1;link.laborDisabled=0;link.roamDirection=i.direction;
         city.figures.buildings->emplace(slot,link);city.figures.buildingBurning[slot]=0;
@@ -2244,7 +2486,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         *c.disasters->buildingSerial=serial+1;*c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(slot));
         c.poolRoadAccess->emplace(slot,*road);c.poolRoadReachable->emplace(slot,road->distance!=0);
         c.poolRoadSelected->emplace(slot,adjacent->selected);c.poolHookRoadAccess->emplace(slot,*adjacent);
-        if(type==53||type==54||type==58){if(!c.storageRoadStatus)return false;c.storageRoadStatus->emplace(slot,adjacent->selected?1:0);}
+        if(type==53||type==54||originalBuildingTradingDepot(type)){if(!c.storageRoadStatus)return false;c.storageRoadStatus->emplace(slot,adjacent->selected?1:0);}
         candidate->buildings.slotTypes[slot]=type;candidate->buildings.footprints.push_back(f);
         if(cropFarm||cropField){
             originalFigureBindCropRegistry(candidate->buildings.slotTypes,*city.figures.buildings);
@@ -2254,13 +2496,15 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         OriginalBuildingPlacement placed{f,binding,x,y,*components};
         candidate->seed.placed.push_back(placed);scene.placed.push_back(placed);
         ++candidate->seed.liveRecords;++scene.liveRecords;
-        for(unsigned dy=0;dy<(type==209?8:side);++dy)for(unsigned dx=0;dx<(type==209?4:side);++dx){const size_t cell=at+dx+228*dy;
+        for(unsigned dy=0;dy<(type==209?8:originalFootprintHeight(f));++dy)
+            for(unsigned dx=0;dx<(type==209?4:originalFootprintWidth(f));++dx)extraCells.push_back(at+dx+228*dy);
+        for(const size_t cell:extraCells){
             const uint32_t cellImage=c.resourceGrowth->surface.image[cell];
             c.irrigation->image[cell]=cellImage;c.irrigation->subTile[cell]=c.resourceGrowth->surface.subTile[cell];
             c.irrigation->owners[cell]=uint16_t(slot);
             // 5AD440 gives the type-194 crop predicate word 0x10;
             // ordinary dry occupied cells with a false +CC receive 2.
-            c.movement->cells[cell]=type==126?4:cropField?0x10:2;
+            c.movement->cells[cell]=(type==126||(special&&(c.terrain->at(cell)&0x40)))?4:cropField?0x10:2;
             city.rebuiltMovementTerrain->at(cell)=city.figures.terrain[cell]=c.terrain->at(cell);
             city.figures.buildingOwners[cell]=uint16_t(slot);
             candidate->seed.surface.terrain[cell]=scene.surface.terrain[cell]=c.terrain->at(cell);
@@ -2272,9 +2516,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         }
         c.irrigation->ownerTypes[slot]=type;city.figures.passability=c.movement;city.figures.movementMasks=c.movement->cells;
         candidate->chainInitial=city.figures;candidate->chainSelections[slot]=placed;
-        return publishBuiltScene(std::move(candidate),std::move(scene));
-    } catch(const std::exception&){return false;}
-}
+        if(placedSlot)*placedSlot=slot;
+        return true;
+    }catch(const std::exception&){return false;}
 bool AppMapSurface::placeMarket(uint16_t x,uint16_t y,unsigned orientation){
     try{
         const unsigned orient=orientation&1u;

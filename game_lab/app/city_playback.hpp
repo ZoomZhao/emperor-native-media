@@ -100,6 +100,9 @@ public:
     bool placeWheatField(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWheatField(x,y); }
     bool placeSoybeanField(uint16_t x,uint16_t y) { return prepared_ && surface_.placeSoybeanField(x,y); }
     bool placeHempField(uint16_t x,uint16_t y) { return prepared_ && surface_.placeHempField(x,y); }
+    bool placeTradingQuay(uint16_t x,uint16_t y,unsigned partner,unsigned orientation=0) {
+        return prepared_ && surface_.placeTradingQuay(x,y,partner,orientation);
+    }
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner) { return prepared_ && surface_.placeTradingStation(x,y,partner); }
     std::optional<int> tradeRequestPrice(unsigned partner) const { return prepared_ ? surface_.tradeRequestPrice(partner) : std::nullopt; }
     std::optional<int> emissaryFee(unsigned partner) const { return prepared_ ? surface_.emissaryFee(partner) : std::nullopt; }

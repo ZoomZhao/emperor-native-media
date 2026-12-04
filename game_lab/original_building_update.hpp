@@ -434,17 +434,18 @@ inline std::optional<std::array<int16_t,4>> originalBuildingSavedRoadEndpoints(c
 //Checked geometric order is clockwise top,right,bottom,left; corners excluded.
 inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
     const OriginalBuildingFootprint& f,const OriginalBuildingRoadInputs& c){
-    if(f.type==209){ // 507950 probes the first 4x4 piece, then the other if it lacks road.
+    if(f.type==110||f.type==209){ // 508D50/507950 probe each piece in order.
+        const unsigned side=f.type==110?5:4;
         const auto w=originalFootprintWidth(f),h=originalFootprintHeight(f);
-        if(!f.imageInputs||!((w==4&&h==8)||(w==8&&h==4)))return std::nullopt;
-        auto part=f;part.type=0;part.size=part.width=part.height=4;
+        if(!f.imageInputs||!((w==side&&h==2*side)||(w==2*side&&h==side)))return std::nullopt;
+        auto part=f;part.type=0;part.size=part.width=part.height=uint8_t(side);
         const auto first=originalBuildingRoadAccess(part,c);if(!first)return std::nullopt;
         const auto road=[&](const OriginalBuildingRoadAccess& v){
             if(!v.selected)return false;const int64_t cell=int64_t(c.cropBase)+v.x+228LL*v.y;
             return cell>=0&&cell<51984&&(c.terrain[size_t(cell)]&0x40)!=0;
         };
         if(road(*first))return first;
-        part.x=uint16_t(part.x+(w==8?4:0));part.y=uint16_t(part.y+(h==8?4:0));
+        part.x=uint16_t(part.x+(w==2*side?side:0));part.y=uint16_t(part.y+(h==2*side?side:0));
         part.imageInputs->gridIndex=uint32_t(c.cropBase)+part.x+228u*part.y;
         const auto second=originalBuildingRoadAccess(part,c);if(!second)return std::nullopt;
         if(road(*second))return second;
@@ -1608,7 +1609,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             if(*harvest)originalBuildingSetCropFlags(i,uint16_t(originalBuildingCropFlags(i)|0x8000));}
         return OriginalBuildingUpdateBlocker::None;}
     // Guild constructors 50A610 and 50A6B0 both bind +20 to 428F00.
-    if(originalDynastyAesthetic(type)||originalBuildingCommonServices(type)||type==52||type==94||type==119||type==122||type==126||type==209||type==231||type==233||type==235||type==236||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
+    if(originalDynastyAesthetic(type)||originalBuildingCommonServices(type)||type==110||type==203||type==210||type==52||type==94||type==119||type==122||type==126||type==209||type==231||type==233||type==235||type==236||(type==161&&c.disasters))return OriginalBuildingUpdateBlocker::None; // +20 = 428F00
     if(type>=2&&type<=10)return OriginalBuildingUpdateBlocker::None; //519D60->518D90 false BEFORE road query
     if(type>=11&&type<=17){ // 519D9D..519E47, elite house walker (figure 38).
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
@@ -2092,7 +2093,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageStep(OriginalBuildin
     for(unsigned n=0;n<29;++n)c.goods->warehouse[n]=c.goods->trade5[n]=c.goods->trade7[n]=0;
     for(size_t n=1;n<c.goodsRecords->size();++n){const auto& g=c.goodsRecords->at(n);if(!g.alive)continue;
         const auto found=c.buildingLinks->find(size_t(g.owner));if(found==c.buildingLinks->end())return OriginalBuildingUpdateBlocker::CityPhase;
-        auto& b=found->second;if((b.type!=53&&b.type!=54&&b.type!=58)||(b.alive!=1&&b.alive!=3))continue;
+        auto& b=found->second;if((b.type!=53&&b.type!=54&&!originalBuildingTradingDepot(b.type))||(b.alive!=1&&b.alive!=3))continue;
         const auto road=c.storageRoadStatus->find(found->first);auto input=c.buildingInputs->find(found->first);
         if(road==c.storageRoadStatus->end()||input==c.buildingInputs->end()||!b.storage)return OriginalBuildingUpdateBlocker::CityPhase;
         b.roadAccess=input->second.available=road->second;if(!road->second)continue;
@@ -2275,6 +2276,17 @@ inline OriginalBuildingUpdateBlocker originalBuildingIrrigationStep(OriginalBuil
     auto& s=*c.irrigation;if(s.image.size()!=51984||s.subTile.size()!=51984||s.owners.size()!=51984||s.baseImage>INT32_MAX-18)
         return OriginalBuildingUpdateBlocker::InvalidState;
     const auto base=int32_t(s.baseImage);
+    // 524310 holds the live pumps. Rebuild their entries from the pool after
+    // labor allocation so placement, working toggles and reload use one path.
+    if(c.buildings&&c.buildingInputs){
+        s.sources.clear();
+        for(const auto& [slot,b]:*c.buildings)if(b.type==203){
+            const auto& i=c.buildingInputs->at(slot);
+            if(i.alive!=1&&i.alive!=3)continue;
+            if(!b.imageInputs||!b.imageInputs->marketOrientation)return OriginalBuildingUpdateBlocker::InvalidState;
+            s.sources.push_back({b.imageInputs->gridIndex,i.workers,*b.imageInputs->marketOrientation});
+        }
+    }
     for(unsigned y=0;y<*c.activeSide;++y)for(unsigned x=0;x<*c.activeSide;++x){const uint64_t cell=uint64_t(*c.cropBase)+228u*y+x;
         if(cell>=51984)return OriginalBuildingUpdateBlocker::InvalidState;const size_t p=size_t(cell);const auto flags=c.terrain->at(p);
         //525540's final owner==0 gate excludes the earlier Roadblock allowance.
@@ -2816,7 +2828,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
             i.alive=0;return OriginalBuildingUpdateBlocker::None;}
         return OriginalBuildingUpdateBlocker::UnclosedPhase;}
     // 428C40: live canal and marker +B8 returns false; +A0 is 4E1C20 (ret).
-    if(originalDynastyExtra(type)||originalBuildingCommonServices(type)||type==38||type==52||type==94||type==209||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
+    if(originalDynastyExtra(type)||originalBuildingCommonServices(type)||type==110||type==203||type==210||type==38||type==52||type==94||type==209||type==233||(type==161&&c.disasters)){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(originalBuildingIsHouse(type)&&i.houseInUse){++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;}
     if(type==125){ // 508250 updates its chosen input while staffed.
         if(i.workers>0){const auto input=originalBuildingPaperInput(c);if(!input)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -4497,7 +4509,11 @@ inline OriginalBuildingUpdateBlocker originalBuildingStatisticsStep(OriginalBuil
     c.hostileFlag=uint8_t(c.hostileCount!=0);
     if(!c.hostileCount){c.statisticsScratch=0;s.demand.fill(0);s.groups.fill(0);
         if(!s.primaryPresent&&!s.primaryBuilding)s.emptyCycles=originalBuildingAdd32(s.emptyCycles,1);
-        else if(s.primaryBuilding||s.alternateBuilding)return OriginalBuildingUpdateBlocker::CityPhase;}
+        // HYPOTHESIS(player-palace-statistics): the palace occupies the
+        // independently registered alternate slot, with no tax-office role.
+        else if(s.primaryBuilding||(s.alternateBuilding&&
+            (!c.buildings||!c.buildings->count(size_t(s.alternateBuilding))||
+             c.buildings->at(size_t(s.alternateBuilding)).type!=110)))return OriginalBuildingUpdateBlocker::CityPhase;}
     if(s.currentFaction<0||s.currentFaction>=22||!s.religionBonusEnabled)return OriginalBuildingUpdateBlocker::CityPhase;
     for(const auto& g:*c.formations)if(g.alive==1&&!g.skipLifecycle&&
         (originalFigureWildlifeType(g.kind)||c.monthlyRolloverHypotheses!=true))return OriginalBuildingUpdateBlocker::CityPhase;
@@ -4554,14 +4570,14 @@ inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     if(type==56)return 2;
     if(type==130||type==131)return 9;
     if(originalBuildingDefenses(type)||type==106)return -1;
-    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 60:case 119:case 122:case 126:case 231:return -1;
-    case 28:case 33:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:return 0;
+    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 60:case 119:case 122:case 126:case 202:case 210:case 231:return -1;
+    case 203:case 28:case 33:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:return 0;
     // HYPOTHESIS(player-fishing-quay-employment-category): the quay shares the
     // 51C9A0 industry base and the ordinary producer cart, so its +188
     // eligibility virtual is treated as category1. Compare DATA1024
     // 0x7C0C68+188 with the Hunter and Clay class slots to prove it.
     case 31:case 35:case 36:case 38:case 40:case 43:case 44:case 47:return 1;case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 68:case 69:case 71:return 2;
-    case 72:case 124:case 127:case 207:case 208:return 3;case 125:case 209:return 4;case 94:case 211:case 212:return 5;case 214:case 215:case 219:return 6;case 52:case 82:case 83:case 233:case 235:case 236:return 8;default:return std::nullopt;}
+    case 72:case 124:case 127:case 207:case 208:return 3;case 110:case 123:case 125:case 209:return 4;case 94:case 211:case 212:return 5;case 214:case 215:case 219:return 6;case 52:case 82:case 83:case 233:case 235:case 236:return 8;default:return std::nullopt;}
 }
 inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuildingUpdateContext& c){
     if(c.employmentCategoryOverrides)for(const auto& entry:*c.employmentCategoryOverrides)
@@ -4661,7 +4677,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingEmploymentStep(OriginalBuil
         if(!eligible){if(assignsWorkers&&*cat!=9)i.workers=0;continue;}
         const auto model=c.employmentModel->find(type);if(model==c.employmentModel->end())return OriginalBuildingUpdateBlocker::Employment;
         const int required=i.laborDisabled?0:model->second;if(required<0)return OriginalBuildingUpdateBlocker::Employment;
-        const bool preferred=type==58||type==124||type==127||type==207;auto& row=city.rows[unsigned(*cat)];
+        const bool preferred=originalBuildingTradingDepot(type)||type==124||type==127||type==207;auto& row=city.rows[unsigned(*cat)];
         if(!savedDemand){row.demand=originalBuildingAdd32(row.demand,required);if(preferred)row.preferred=originalBuildingAdd32(row.preferred,required);}
         if(assignsWorkers)candidates.push_back({e.first,*cat,required,preferred});}
     const int oldShortage=city.shortage;const auto allocated=originalBuildingCityEmploymentStep(city);if(!allocated)return OriginalBuildingUpdateBlocker::Employment;

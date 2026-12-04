@@ -1458,8 +1458,289 @@ int dynastyBuildingsTest(const char* executable,const game_lab::ResourceRoot& ro
     std::cout<<"DYNASTY BUYERS "<<buyers<<"/2 dispatch, pickup and credit\n";
     return passed.size()==std::size(dynastyCases)&&buyers==2?0:1;
 }
+constexpr std::array<unsigned,8> specialTypes{{56,110,123,130,202,203,210,232}};
+
+std::set<unsigned> checkSpecialBuildings(const game_lab::AppMapSurface& surface){
+    using namespace game_lab;
+    const auto& city=*surface.cityPlaybackState();const auto& c=*city.buildingContext;
+    std::set<unsigned> types;
+    const auto checkRoad=[&](size_t at){return (c.terrain->at(at)&0x40)&&c.movement->cells.at(at)==4;};
+    for(const auto& [slot,b]:city.buildings){
+        const auto& f=b.state.building;const auto& i=b.state.inputs;
+        if(!originalBuildingSpecialSite(f.type))continue;
+        const size_t at=*c.cropBase+f.x+228u*f.y;
+        const auto orientation=f.imageInputs->marketOrientation.value();
+        need((i.alive==1||i.alive==3)&&c.terrainOwners->at(at)==slot,"special building retains its owner");
+        types.insert(f.type);
+        switch(f.type){
+        case 56:{
+            const auto& link=city.figures.buildings->at(slot);
+            need(i.model>=0&&originalPlayerTradePartnerHasQuota(c,unsigned(i.model),true)&&
+                link.traderFaction==i.model&&link.storage&&link.storage->size()==15&&
+                c.goodsRecords->at(*link.storagePolicy).owner==int(slot),"quay binds eligible sea partner and storage");
+            break;}
+        case 110:
+            need(c.statistics->alternateBuilding==int(slot)&&i.menagerieAnimals&&
+                originalFootprintWidth(f)==(orientation&1?10:5)&&originalFootprintHeight(f)==(orientation&1?5:10),
+                "Palace registry and both descriptor pieces");
+            break;
+        case 130:
+            for(unsigned n=0;n<3;++n)
+                need(checkRoad(at+(orientation&1?456+n:2+228*n)),"City Gate preserves its road");
+            break;
+        case 203:{
+            auto irrigation=c;
+            auto& pump=irrigation.buildingInputs->at(slot);
+            pump.workers=0;
+            need(originalBuildingIrrigationStep(irrigation)==OriginalBuildingUpdateBlocker::None,"uncrewed irrigation pass");
+            auto crop=f;crop.type=196;
+            constexpr int outlets[]={456,227,-228,2};
+            const size_t ditch=size_t(int64_t(at)+outlets[orientation]);
+            need((irrigation.terrain->at(ditch)&0x800)!=0,"pump has an adjacent channel");
+            crop.x=uint16_t((ditch-*c.cropBase)%228+1);
+            crop.y=uint16_t((ditch-*c.cropBase)/228);
+            crop.imageInputs->gridIndex=*c.cropBase+crop.x+228u*crop.y;
+            const auto dry=originalBuildingCropForecast(crop,irrigation);
+            const auto dryImage=irrigation.irrigation->image.at(ditch);
+            pump.workers=10;
+            need(originalBuildingIrrigationStep(irrigation)==OriginalBuildingUpdateBlocker::None&&
+                irrigation.irrigation->image.at(ditch)+18==dryImage,"staffed pump floods a connected channel");
+            const auto wet=originalBuildingCropForecast(crop,irrigation);
+            need(dry&&wet&&*wet>*dry,"irrigation increases nearby farmland forecast");
+            break;}
+        case 210:{
+            const auto& link=city.figures.buildings->at(slot);
+            need(i.nextPart&&*i.nextPart>0&&link.nextBuilding==i.nextPart&&
+                city.figures.buildings->at(size_t(*i.nextPart)).nextBuilding==int(slot),
+                "Ferry reciprocal landing links survive");
+            if(i.alive==1){
+                const auto& peer=city.figures.buildings->at(size_t(*i.nextPart));
+                const auto [x,y]=originalFerryApproach(link);const auto [tx,ty]=originalFerryApproach(peer);
+                OriginalFigure walker;walker.type=11;walker.x=int16_t(x);walker.y=int16_t(y);
+                walker.destinationX=int16_t(tx);walker.destinationY=int16_t(ty);
+                need(originalFerryRoute(walker,city.figures)==std::vector<uint8_t>{originalFerryRouteStep},
+                    "Ferry provides a crossing between reciprocal approaches");
+                auto figures=city.figures;
+                walker.slot=figures.freeSlots.front();walker.alive=1;walker.movementMode=1;
+                walker.cell=*c.cropBase+x+228*y;
+                walker.subX=int16_t(20*x);walker.subY=int16_t(20*y);
+                walker.next=figures.cellHeads.at(walker.cell);
+                figures.cellHeads.at(walker.cell)=uint16_t(walker.slot);figures.figures.at(walker.slot)=walker;
+                const auto crossed=originalFigureFollowRouteInContext(walker,6,figures.terrain.at(walker.cell),&figures);
+                need(crossed.state&&crossed.state->x==tx&&crossed.state->y==ty&&
+                    figures.cellHeads.at(crossed.state->cell)!=0,"Ferry route transfers a walker to the opposite cell list");
+            }
+            break;}
+        case 232:need(checkRoad(at),"Residential Gate preserves its road");break;
+        }
+    }
+    for(size_t at=0;at<51984;++at){
+        if((c.terrain->at(at)&0x804)==0x800&&!c.terrainOwners->at(at)&&
+            c.irrigation->image.at(at)>=c.irrigation->baseImage&&c.irrigation->image.at(at)<c.irrigation->baseImage+36)
+            types.insert(202);
+        if((c.terrain->at(at)&0x44)==0x44&&!c.terrainOwners->at(at)&&checkRoad(at)&&c.roadNetworks.at(at))
+            types.insert(123);
+    }
+    return types;
+}
+
+void advanceSpecial(game_lab::AppCityPlayback& player){
+    const auto start=player.status().updates;
+    for(unsigned n=1;n<=100;++n)
+        if(!player.step(uint64_t(n)*player.status().intervalMs))
+            throw std::runtime_error("special building update "+std::to_string(start+n)+" "+player.status().refusal);
+    need(player.status().updates==start+100&&player.status().refusal.empty(),"100 special building updates admitted");
+}
+
+int specialBuildingsTest(const char* executable,const game_lab::ResourceRoot& root,
+        const std::filesystem::path& directory,const char* expected){
+    using namespace game_lab;
+    std::string error;
+    if(expected){
+        const auto saved=readReturnCity(directory,root);
+        AppMapSurface surface(root);AppCitySessionState session;
+        auto player=AppCityPlayback::fromAppWorld(surface,saved,0,&session,error);
+        if(!player)throw std::runtime_error(error);
+        const auto before=checkSpecialBuildings(surface);
+        need(!before.empty()&&surface.installedSceneDigest()==std::stoull(expected),
+            "fresh checkpoint preserves each special building and its image");
+        advanceSpecial(*player);
+        need(checkSpecialBuildings(surface)==before,"special buildings survive 100 updates after reopening");
+        std::cout<<"  fresh process checked";for(auto type:before)std::cout<<' '<<type;
+        std::cout<<" and advanced 100 updates\n";
+        return 0;
+    }
+    AppCityPlaybackPreferences prefs;
+    need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
+    std::set<unsigned> passed;
+    for(const char* name:{"Naval Trade.pak","1 Xia Dynasty - Tutorials.pak","2 Shang Dynasty.pak",
+                          "4 Qin Dynasty.pak","6 Magnificent Tang.pak","Steel Age.pak"}){
+        if(passed.size()==specialTypes.size())break;
+        const auto packageName=std::string("Campaigns/")+name;
+        Bytes package;
+        need(detail::readFile(root.resolve(packageName),128u<<20,package),"read special building campaign opening");
+        const auto opening=originalCampaignMission(package,0,&error,&root);
+        need(bool(opening),error.c_str());
+        const OriginalMapSource source{OriginalMapSourceKind::PakCity,packageName,packageName,opening->mapPart,0};
+        AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=1;
+        auto player=AppCityPlayback::fromCampaignOpening(surface,source,2,prefs,2,session,error);
+        if(!player)throw std::runtime_error(packageName+" "+error);
+        const auto context=[&]() -> const OriginalBuildingUpdateContext& {return *surface.cityPlaybackState()->buildingContext;};
+        const int side=int(*context().activeSide);
+        const size_t base=*context().cropBase;
+        const auto index=[&](int x,int y){return base+size_t(x)+228u*size_t(y);};
+        const auto dry=[&](int x,int y,int w,int h){
+            return x>=0&&y>=0&&x+w<=side&&y+h<=side&&dynastyDrySite(context(),unsigned(x),unsigned(y),unsigned(w),unsigned(h));
+        };
+        const auto road=[&](int x,int y){
+            return x>=0&&y>=0&&x<side&&y<side&&context().terrain->at(index(x,y))==0xc0&&!context().terrainOwners->at(index(x,y));
+        };
+        const auto place=[&](unsigned type,int x,int y,unsigned o=0){
+            return player->placeBuildingByType(uint16_t(type),uint16_t(x),uint16_t(y),o);
+        };
+        if(std::string_view(name)=="Naval Trade.pak"){
+            // The opening has authored sea routes but starts with all sea
+            // relations closed. Exercise that refusal, then open two authored
+            // routes in a test-owned checkpoint to exercise partner selection.
+            const auto revision=surface.worldRevision();
+            bool checkedClosed=false;
+            for(int y=1;y+4<side&&!checkedClosed;++y)for(int x=1;x+4<side&&!checkedClosed;++x)
+                for(unsigned o=0;o<4&&!checkedClosed;++o){
+                    const auto [dx,dy]=originalQuayLanding[o];
+                    if(!dry(x,y,4,4)||!originalPlayerShoreSite(context(),x+dx,y+dy,o))continue;
+                    need(!place(56,x,y,o)&&surface.worldRevision()==revision,"quay refuses a valid shore with no trading partner");
+                    checkedClosed=true;
+                }
+            need(checkedClosed,"Naval Trade provides a valid quay shore");
+            auto fixture=player->appWorld(error);
+            need(bool(fixture),error.c_str());
+            auto& c=*fixture->world.city.buildingContext;
+            unsigned opened=0;
+            for(auto& p:c.trade->partners){
+                if(p.sea!=1||!p.alive||!p.enabled||p.blocked&4)continue;
+                if(std::none_of(p.quota.begin()+1,p.quota.end(),[](unsigned quota){return quota>0;}))continue;
+                p.relationship=0;
+                p.relations[size_t(c.statistics->currentFaction)].previousState=0;
+                if(++opened==2)break;
+            }
+            need(opened==2,"Naval Trade provides two sea partners with authored quotas");
+            auto restored=AppCityPlayback::fromAppWorld(surface,*fixture,0,&session,error);
+            if(!restored)throw std::runtime_error(error);
+            player=std::move(restored);
+        }
+        std::set<unsigned> placed;
+        for(unsigned type:specialTypes){
+            if(type==202||passed.count(type))continue;
+            bool done=false;
+            for(int y=3;y<side-10&&!done;++y)for(int x=3;x<side-10&&!done;++x){
+                if(type==110){
+                    if(!dry(x,y,10,5))continue;
+                    done=place(type,x,y,1);
+                    if(done){
+                        const auto rev=surface.worldRevision();
+                        need(!place(type,x+10,y,1)&&surface.worldRevision()==rev,"duplicate Palace refused atomically");
+                    }
+                }else if(type==130){
+                    if(!road(x+2,y)||!road(x+2,y+1)||!road(x+2,y+2)||!dry(x,y,2,3)||!dry(x+3,y,2,3))continue;
+                    for(int dx:{0,1,3,4})need(place(129,x+dx,y+1),"place City Gate wall fixture");
+                    done=place(type,x,y);
+                    need(done,"place City Gate over city wall and road");
+                }else if(type==232){
+                    if(road(x,y))done=place(type,x,y);
+                }else if(type==123){
+                    if((context().terrain->at(index(x,y))&0x1004c)!=4)continue;
+                    for(unsigned o=0;o<4&&!done;++o){
+                        const auto [dx,dy]=originalShoreOutward[o];
+                        if(!dry(x-dx,y-dy,1,1)&&!road(x-dx,y-dy))continue;
+                        int n=0;
+                        while(n<7&&x+n*dx>=1&&y+n*dy>=1&&x+n*dx<side-1&&y+n*dy<side-1&&
+                              (context().terrain->at(index(x+n*dx,y+n*dy))&0x1004c)==4)++n;
+                        const int xx=x+n*dx,yy=y+n*dy;
+                        if(!n||(!dry(xx,yy,1,1)&&!road(xx,yy)))continue;
+                        if(!road(x-dx,y-dy)&&!player->placeRoad(uint16_t(x-dx),uint16_t(y-dy)))continue;
+                        if(!road(xx,yy)&&!player->placeRoad(uint16_t(xx),uint16_t(yy)))continue;
+                        done=place(type,x,y,o);
+                        if(done){
+                            const auto label=context().roadNetworks.at(index(xx,yy));
+                            need(label&&label==context().roadNetworks.at(index(x-dx,y-dy)),"bridge joins the bank networks");
+                            auto route=originalFigureEngineRoute(*context().movement,x-dx,y-dy,xx,yy,4,4);
+                            need(route&&route->size()==size_t(n+1),"bridge gives walkers a direct crossing");
+                        }
+                    }
+                }else for(unsigned o=0;o<4&&!done;++o){
+                    if(type==56){
+                        const auto [dx,dy]=originalQuayLanding[o];
+                        const bool eligible=std::any_of(context().trade->partners.begin(),context().trade->partners.end(),
+                            [&](const auto& p){return originalPlayerTradePartnerHasQuota(context(),size_t(&p-context().trade->partners.data()),true);});
+                        if(!eligible||!dry(x,y,4,4)||
+                           !originalPlayerShoreSite(context(),x+dx,y+dy,o))continue;
+                        const auto rev=surface.worldRevision();
+                        need(!player->placeTradingQuay(uint16_t(x),uint16_t(y),22,o)&&surface.worldRevision()==rev,"quay refuses invalid partner");
+                        done=place(type,x,y,o);
+                        if(done){
+                            unsigned first=0;
+                            while(!originalPlayerTradePartnerHasQuota(context(),first,true))++first;
+                            const size_t slot=context().terrainOwners->at(index(x,y));
+                            need(context().buildingInputs->at(slot).model==int(first),"automatic quay selection uses first eligible sea partner");
+                            const auto version=surface.worldRevision();
+                            need(!player->placeTradingQuay(uint16_t(x),uint16_t(y),first,o)&&surface.worldRevision()==version,
+                                "quay rejects partner with an existing depot");
+                        }
+                    }else if(type==203){
+                        constexpr int ox[]={0,-1,0,2},oy[]={2,1,-1,0};
+                        if(!originalPlayerShoreSite(context(),x,y,o)||!dry(x+ox[o],y+oy[o],1,1))continue;
+                        done=place(type,x,y,o);
+                        if(done){
+                            const int xx=x+ox[o],yy=y+oy[o];
+                            need(place(202,xx,yy),"place irrigation channel at pump outlet");
+                            placed.insert(202);
+                        }
+                    }else if(originalPlayerFerryOpposite(context(),x,y,o))done=place(type,x,y,o);
+                }
+            }
+            if(done)placed.insert(type);
+        }
+        if(placed.empty())continue;
+        std::cout<<packageName<<" placed";for(auto type:placed)std::cout<<' '<<type;
+        std::cout<<std::endl;
+        for(int y=1;y+5<side;++y)for(int x=1;x+5<side;++x)if(dry(x,y,4,4)){
+            const auto revision=surface.worldRevision();
+            for(unsigned type:{56,123,130,203,210,232})
+                need(!place(type,x,y)&&surface.worldRevision()==revision,"special tool rejects inland dry site atomically");
+            x=side;y=side;
+        }
+        for(size_t at=base;at<51984;++at)if((context().terrain->at(at)&0x4c)==4){
+            const auto revision=surface.worldRevision();
+            need(!place(202,int((at-base)%228),int((at-base)/228))&&surface.worldRevision()==revision,
+                "ditch refuses water atomically");break;
+        }
+        need(checkSpecialBuildings(surface)==placed,"placed special building state");
+        advanceSpecial(*player);
+        need(checkSpecialBuildings(surface)==placed,"special buildings survive first 100 updates");
+        const auto path=directory/(std::filesystem::path(name).stem().string()+".emworld");
+        writeReturnCity(path,root,*player);
+        const auto digest=std::to_string(surface.installedSceneDigest());
+        const auto pid=fork();
+        need(pid>=0,"fork fresh special checkpoint reader");
+        if(!pid){execl(executable,executable,"--special-buildings-reload",path.c_str(),digest.c_str(),static_cast<char*>(nullptr));_exit(42);}
+        int status=0;
+        need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"fresh special checkpoint reload passed");
+        passed.insert(placed.begin(),placed.end());
+    }
+    std::cout<<"SPECIAL BUILDINGS "<<passed.size()<<'/'<<specialTypes.size()<<'\n';
+    for(auto type:specialTypes)std::cout<<"  type "<<type<<' '<<passed.count(type)<<"/1\n";
+    return passed.size()==specialTypes.size()?0:1;
+}
+
 }
 int main(int argc,char** argv){try{
+    if((argc==3&&std::string(argv[1])=="--special-buildings-test")||
+       (argc==4&&std::string(argv[1])=="--special-buildings-reload")){
+        const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
+        if(!directory||!*directory){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
+        return specialBuildingsTest(argv[0],game_lab::ResourceRoot::fromAbsolute(directory),argv[2],
+            argc==4?argv[3]:nullptr);
+    }
     if(argc==3&&(std::string(argv[1])=="--dynasty-buildings-test"||std::string(argv[1])=="--dynasty-buildings-reload")){
         const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
         if(!directory||!*directory){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}

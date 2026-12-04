@@ -182,6 +182,7 @@ public:
     bool placeSoybeanField(uint16_t x,uint16_t y);
     bool placeHempField(uint16_t x,uint16_t y);
     bool placeWarehouse(uint16_t x,uint16_t y);
+    bool placeTradingQuay(uint16_t x,uint16_t y,unsigned partner,unsigned orientation=0);
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner);
     std::optional<int> tradeRequestPrice(unsigned partner) const;
     bool requestTrade(unsigned partner);
@@ -268,6 +269,10 @@ private:
     bool adoptState(const OriginalMapTerrain&,std::optional<OriginalTerrainState>);
     struct Archive { SG3Archive index; std::string companion; };
     struct Playback;
+    bool stagePlayerBuilding(Playback*,OriginalBuildingScene&,uint16_t,uint16_t,uint16_t,int,unsigned,bool,size_t*);
+    bool stageSpecialTerrain(Playback&,OriginalBuildingScene&,uint16_t,uint16_t,uint16_t,unsigned);
+    bool stageSpecialFootprint(Playback&,OriginalBuildingScene&,const OriginalBuildingFootprint&,
+        const std::vector<OriginalBuildingComponent>&,std::vector<size_t>&);
     bool publishBuiltScene(std::unique_ptr<Playback>,OriginalBuildingScene);
     static bool releaseReusedBuildingSlot(Playback&,OriginalBuildingScene&,size_t slot);
     bool bindCampaignFigureArchives(Playback&);
