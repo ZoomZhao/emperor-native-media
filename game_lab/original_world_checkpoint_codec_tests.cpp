@@ -89,6 +89,34 @@ void representedCases(){
   need(uint8_t(next.bytes[0])==10&&loaded.combatOpponent==42,"combat opponent survives the tenth field");
   bool refused=false;try{Writer legacy;legacy.value(active);}catch(const Failure&){refused=true;}
   need(refused,"v1 refuses an unrepresentable combat opponent");}
+ // Menagerie animals (v2 evolving field 4 on OriginalBuildingUpdateInputs)
+ // and visibleCityCount (v2 evolving field 6 on ResourceAccess) preserve
+ // canonical legacy wire lengths when absent and round-trip when present.
+ {using namespace original_world_codec_detail;
+  OriginalBuildingUpdateInputs legacyInput;legacyInput.serialLowWord=7;legacyInput.sentimentFoodDelay=2;legacyInput.sentimentBuildingWeight=1;
+  Writer w3;w3.v2=true;worldExtra(w3,legacyInput);need(uint8_t(w3.bytes[0])==3,"legacy building inputs extra retains three fields");
+  Reader r3(w3.bytes);r3.v2=true;OriginalBuildingUpdateInputs loaded3;worldExtra(r3,loaded3);
+  need(!loaded3.menagerieAnimals,"legacy 3-field building inputs leaves menagerie animals unknown");
+  Writer same3;same3.v2=true;worldExtra(same3,loaded3);need(same3.bytes==w3.bytes,"legacy 3-field building inputs bytes remain canonical");
+  OriginalBuildingUpdateInputs withAnimals=legacyInput;withAnimals.menagerieAnimals=std::array<uint8_t,9>{1,0,2,0,0,1,0,0,0};
+  Writer w4;w4.v2=true;worldExtra(w4,withAnimals);need(uint8_t(w4.bytes[0])==4,"menagerie animals uses fourth evolving field");
+  Reader r4(w4.bytes);r4.v2=true;OriginalBuildingUpdateInputs loaded4;worldExtra(r4,loaded4);
+  need(loaded4.menagerieAnimals==withAnimals.menagerieAnimals,"menagerie animals survive v2 checkpoint");
+  bool v1Refused=false;try{Writer v1;v1.value(withAnimals);}catch(const Failure&){v1Refused=true;}
+  need(v1Refused,"v1 refuses non-empty menagerie animals instead of dropping them");
+  OriginalBuildingUpdateContext::Trade::Partner::ResourceAccess ra4;ra4.sourceGrid=3;
+  Writer wra4;wra4.v2=true;worldFields(wra4,ra4);need(uint8_t(wra4.bytes[0])==4,"legacy 4-field ResourceAccess remains canonical");
+  Reader rra4(wra4.bytes);rra4.v2=true;OriginalBuildingUpdateContext::Trade::Partner::ResourceAccess lra4;worldFields(rra4,lra4);
+  need(!lra4.placeVisible&&!lra4.visibleCityCount,"4-field ResourceAccess leaves visibility fields unknown");
+  OriginalBuildingUpdateContext::Trade::Partner::ResourceAccess ra5=ra4;ra5.placeVisible=1;
+  Writer wra5;wra5.v2=true;worldFields(wra5,ra5);need(uint8_t(wra5.bytes[0])==5,"legacy 5-field ResourceAccess remains canonical");
+  Reader rra5(wra5.bytes);rra5.v2=true;OriginalBuildingUpdateContext::Trade::Partner::ResourceAccess lra5;worldFields(rra5,lra5);
+  need(lra5.placeVisible==1&&!lra5.visibleCityCount,"5-field ResourceAccess leaves visibleCityCount unknown");
+  Writer same5;same5.v2=true;worldFields(same5,lra5);need(same5.bytes==wra5.bytes,"5-field ResourceAccess bytes remain canonical");
+  OriginalBuildingUpdateContext::Trade::Partner::ResourceAccess ra6=ra5;ra6.visibleCityCount=3;
+  Writer wra6;wra6.v2=true;worldFields(wra6,ra6);need(uint8_t(wra6.bytes[0])==6,"visibleCityCount uses sixth evolving field");
+  Reader rra6(wra6.bytes);rra6.v2=true;OriginalBuildingUpdateContext::Trade::Partner::ResourceAccess lra6;worldFields(rra6,lra6);
+  need(lra6.placeVisible==1&&lra6.visibleCityCount==3,"visibleCityCount survives v2 checkpoint");}
  // The original five-field trade bridge remains canonical, while an
  // uncommitted import expense survives a six-field checkpoint.
  {using namespace original_world_codec_detail;OriginalFigureTradeBridge old;old.treasuryAtPassStart=123;
@@ -311,6 +339,24 @@ int main(){try{
  const auto failed=decodeOriginalAppWorld(*failedBytes,error);
  need(failed&&failed->world.city.bankruptcyObserved&&!failed->world.city.goalCompletionObserved,"bankruptcy survives a cold checkpoint");
  campaign.world.city.bankruptcyObserved=false;
+ // New goal kinds (Homage, AlliedCities, Conquer, Menagerie) survive v2
+ // checkpoints; out-of-range kinds and transient genericMonumentStages refuse.
+ {auto goalsWorld=campaign;goalsWorld.world.city.activeGoals=std::vector<OriginalScenarioGoal>{
+      {OriginalScenarioGoal::Homage,0,5,2},{OriginalScenarioGoal::AlliedCities,0,3,1},
+      {OriginalScenarioGoal::Conquer,0,2,1},{OriginalScenarioGoal::Menagerie,0,4,3}};
+  const auto gb=encodeOriginalAppWorld(goalsWorld,error);need(bool(gb),error.c_str());
+  const auto gr=decodeOriginalAppWorld(*gb,error);
+  need(gr&&gr->world.city.activeGoals&&gr->world.city.activeGoals->size()==4&&
+       gr->world.city.activeGoals->at(0).kind==OriginalScenarioGoal::Homage&&
+       gr->world.city.activeGoals->at(3).kind==OriginalScenarioGoal::Menagerie&&
+       gr->world.city.activeGoals->at(3).current==3,"all four extended campaign goal kinds survive v2 checkpoint");
+  goalsWorld.world.city.activeGoals->at(0).kind=static_cast<OriginalScenarioGoal::Kind>(11);
+  need(!encodeOriginalAppWorld(goalsWorld,error)&&error=="world_checkpoint_enum","out-of-range goal kind refuses");
+  goalsWorld.world.city.activeGoals=campaign.world.city.activeGoals;
+  if(!goalsWorld.world.city.buildingContext)goalsWorld.world.city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+  goalsWorld.world.city.buildingContext->genericMonumentStages[254]={{0,0,0,0,1,0,1}};
+  need(!encodeOriginalAppWorld(goalsWorld,error)&&error=="world_app_transient_monument_stages",
+       "transient genericMonumentStages must be empty on save");}
  need(!decodeOriginalWorldCheckpoint(*appBytes,error)&&!decodeOriginalAppWorld(*encoded,error),"versions retain distinct headers");
  campaign.loadHypotheses=true;campaign.world.city.process.managerGate8=1;
  need(!encodeOriginalAppWorld(campaign,error),"normal load premises reject an active manager gate");

@@ -39,7 +39,7 @@ UNCOVERED = {
         'marketClockSample routeTerrainClasses quarryRoadDistance quarryExtractions treeExtractions stoneArrivalDestinationHypothesis canalWaitingParts canalAssignedJobs canalJobRoads canalCompletionRoots canalWorkPhase canalTravelJobs canalActiveJobs animalRegion '
         'effectViewportCenter effectViewportRequired inspectorFireRegistry inspectorFireFields palaceTimberRequests palaceTimberBalances palaceTimberReady '
         'palaceStageTwoDuration palaceLaborerLimit palaceJobsPerWorkerLimit palaceLaborFirstPhase banditIgnite criminalFallback'),
-    'OriginalBuildingUpdateInputs': 'serialLowWord sentimentFoodDelay sentimentBuildingWeight',
+    'OriginalBuildingUpdateInputs': 'serialLowWord menagerieAnimals sentimentFoodDelay sentimentBuildingWeight',
     # Accounting::Buckets is a single omitted optional containing all of these
     # current and previous-year ledger values, including scratch/reset words.
     'OriginalBuildingUpdateContext::Accounting': 'buckets diplomaticFeeRaised goodsWithdrawalSlot',
@@ -55,7 +55,7 @@ UNCOVERED = {
         'monthlyRolloverHypotheses partnerEventHypotheses landTraderDispatch scenarioPartnerConflict '
         'previousYearProduction sentimentHypotheses sentimentTaxTable scenarioMonthCounter '
         'inactiveHouseRegistryHypothesis farmerClockSample stationNetworkMode harvestFestivalDeity '
-        'harvestYieldHostRounding houseRegistry monumentRegistry monumentDefinitions academyPaperEnabled'),
+        'harvestYieldHostRounding houseRegistry monumentRegistry monumentDefinitions genericMonumentStages academyPaperEnabled'),
     'OriginalCombinedProcessInputs': (
         'freshFigureHeapZero animalSpawnMissHypothesis singleMillFoodHypothesis '
         'stationCargoDeniedHypothesis stallFoodPickupEmptyHypothesis wellRankedReturn '
@@ -69,7 +69,7 @@ UNCOVERED = {
 # process state; the pass scratch pointers are reset when a pass commits,
 # and v2 refuses a world in which they are still set.
 V2_TRANSIENT = {
-    'OriginalBuildingUpdateContext': ['farmerClockSample'],
+    'OriginalBuildingUpdateContext': ['farmerClockSample', 'genericMonumentStages'],
     'OriginalFigureUpdateContext': ['marketClockSample', 'harvestProductionDelta', 'quarryExtractions', 'treeExtractions',
                                     'palaceTimberRequests', 'palaceTimberBalances', 'palaceTimberReady',
                                     'palaceStageTwoDuration', 'palaceLaborerLimit', 'palaceJobsPerWorkerLimit', 'palaceLaborFirstPhase',
@@ -238,6 +238,9 @@ def main():
             if name == 'OriginalCombinedState':
                 want.remove('bankruptcyObserved')
                 want.append('bankruptcyObserved')
+            if name == 'OriginalBuildingUpdateInputs':
+                want.remove('menagerieAnimals')
+                want.append('menagerieAnimals')
             if name == 'OriginalBuildingAnimationInputs':
                 want.remove('stock')
                 if not re.search(r'if\(count>=7\)v\.field\(7,x\.stock\)', schema):

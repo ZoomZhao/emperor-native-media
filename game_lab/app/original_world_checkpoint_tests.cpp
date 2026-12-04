@@ -102,6 +102,100 @@ int main(int argc,char** argv){try{
   }
   std::cout<<"campaign disk continuation N1 to N2 passed, child="<<child<<std::endl;return 0;
  }
+ if(std::string(argv[2])=="--compat-smoke"||std::string(argv[2])=="--compat-smoke-child"){
+  const bool child=std::string(argv[2])=="--compat-smoke-child";
+  need(argc==4,"compat smoke needs a campaign relative path");
+  const auto legacyFile=output/"compat-legacy-v2.emworld";
+  const auto modernFile=output/"compat-modern-v2.emworld";
+  const auto modernOracle=output/"compat-modern-next.sha256";
+  const auto slotFile=output/"compat-meta.txt";
+  const std::array<uint8_t,9> expectedAnimals{1,0,2,0,0,1,0,0,0};
+  const std::vector<std::pair<uint8_t,uint32_t>> farmer;const std::vector<uint32_t> market;
+  if(!child){
+   AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=17;
+   AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
+   std::vector<uint8_t> pakBytes;
+   need(detail::readFile(root.resolve(argv[3]),128u<<20,pakBytes),"read campaign pak");
+   const auto mission=originalCampaignMission(pakBytes,0,&error,&root);
+   need(bool(mission),("compat mission: "+error).c_str());
+   OriginalMapSource source{OriginalMapSourceKind::PakCity,argv[3],argv[3],mission->mapPart,0};
+   auto player=AppCityPlayback::fromCampaignOpening(surface,source,2,prefs,15,session,error);
+   need(bool(player),("compat open: "+error).c_str());
+   need(player->step(0,&farmer,&market),player->status().refusal.c_str());
+   const auto* live=surface.cityPlaybackState();
+   need(live&&live->buildingContext&&!live->buildingContext->genericMonumentStages.empty(),
+        "campaign opening populates genericMonumentStages");
+   const size_t expectedStageTypes=live->buildingContext->genericMonumentStages.size();
+   // 1. Old v2 checkpoint (no menagerieAnimals, no visibleCityCount, empty genericMonumentStages).
+   auto legacy=player->appWorld(error);need(bool(legacy),error.c_str());
+   need(legacy->world.city.buildingContext&&legacy->world.city.buildingContext->genericMonumentStages.empty(),
+        "captureWorld omits derived genericMonumentStages from wire");
+   if(legacy->world.city.buildingContext->trade)
+       for(auto& p:legacy->world.city.buildingContext->trade->partners)p.access.visibleCityCount.reset();
+   if(legacy->world.city.buildingContext->buildingInputs)
+       for(auto& [_,inp]:*legacy->world.city.buildingContext->buildingInputs)inp.menagerieAnimals.reset();
+   for(auto& [_,b]:legacy->world.city.buildings)b.state.inputs.menagerieAnimals.reset();
+   const auto wLegacy=writeOriginalAppWorldNew(legacyFile.string(),configured,*legacy);
+   need(wLegacy.state==OriginalWorldPublication::PublishedDurable,wLegacy.error.c_str());
+   // 2. New v2 checkpoint covering menagerieAnimals, visibleCityCount=3, and reconstructed genericMonumentStages.
+   auto* mut=const_cast<OriginalCombinedState*>(surface.cityPlaybackState());
+   need(mut&&mut->buildingContext&&mut->buildingContext->buildingInputs&&!mut->buildingContext->buildingInputs->empty()&&
+        mut->buildingContext->trade,"live city has buildings and trade");
+   const size_t animalSlot=mut->buildingContext->buildingInputs->begin()->first;
+   mut->buildingContext->buildingInputs->at(animalSlot).menagerieAnimals=expectedAnimals;
+   if(mut->buildings.count(animalSlot))mut->buildings.at(animalSlot).state.inputs.menagerieAnimals=expectedAnimals;
+   size_t partnerIndex=22;
+   for(size_t i=0;i<22;++i)if(mut->buildingContext->trade->partners[i].alive){partnerIndex=i;break;}
+   need(partnerIndex<22,"campaign has at least one live trade partner");
+   mut->buildingContext->trade->partners[partnerIndex].access.visibleCityCount=3u;
+   auto modern=player->appWorld(error);need(bool(modern),error.c_str());
+   need(modern->world.city.buildingContext->genericMonumentStages.empty(),"modern capture clears genericMonumentStages");
+   const auto wModern=writeOriginalAppWorldNew(modernFile.string(),configured,*modern);
+   need(wModern.state==OriginalWorldPublication::PublishedDurable,wModern.error.c_str());
+   for(int k=0;k<3;++k)need(player->step(0,&farmer,&market),player->status().refusal.c_str());
+   const auto after=player->appWorld(error);need(bool(after),error.c_str());
+   const auto enc=encodeOriginalAppWorld(*after,error);need(bool(enc),error.c_str());
+   const auto digest=originalWorldDigest(enc->data(),enc->size());
+   {std::ofstream out(modernOracle,std::ios::binary);out.write(reinterpret_cast<const char*>(digest.data()),digest.size());need(bool(out),"write oracle");}
+   {std::ofstream meta(slotFile);meta<<animalSlot<<" "<<partnerIndex<<" "<<expectedStageTypes<<"\n";need(bool(meta),"write meta");}
+   const auto pid=fork();need(pid>=0,"spawn compat child");
+   if(pid==0){execl(argv[0],argv[0],argv[1],"--compat-smoke-child",argv[3],static_cast<char*>(nullptr));_exit(42);}
+   int status=0;need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"compat child subprocess");
+   std::cout<<"{\"compat_smoke\":true,\"legacy_v2_restored\":true,\"modern_v2_fresh_process_match\":true,\"stage_types\":"<<expectedStageTypes<<"}\n";
+   return 0;
+  }else{
+   size_t animalSlot=0,partnerIndex=0,expectedStageTypes=0;
+   {std::ifstream meta(slotFile);meta>>animalSlot>>partnerIndex>>expectedStageTypes;need(bool(meta),"read meta");}
+   // Verify old v2 checkpoint loads, reconstructs genericMonumentStages, and advances 3 updates.
+   {AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=17;
+    const auto disk=readOriginalWorldCheckpointFile(legacyFile.string(),configured,error);need(bool(disk),error.c_str());
+    const auto world=decodeOriginalAppWorld(*disk,error);need(bool(world),error.c_str());
+    auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
+    const auto* live=surface.cityPlaybackState();
+    need(live&&live->buildingContext&&live->buildingContext->genericMonumentStages.size()==expectedStageTypes,
+         "old v2 restore deterministically rebuilds genericMonumentStages");
+    for(int k=0;k<3;++k)need(player->step(0,&farmer,&market),player->status().refusal.c_str());}
+   // Verify new v2 checkpoint restores menagerieAnimals + visibleCityCount + genericMonumentStages and matches parent digest after 3 updates.
+   {AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=17;
+    const auto disk=readOriginalWorldCheckpointFile(modernFile.string(),configured,error);need(bool(disk),error.c_str());
+    const auto world=decodeOriginalAppWorld(*disk,error);need(bool(world),error.c_str());
+    auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
+    const auto* live=surface.cityPlaybackState();
+    need(live&&live->buildingContext&&live->buildingContext->genericMonumentStages.size()==expectedStageTypes,
+         "new v2 restore deterministically rebuilds genericMonumentStages");
+    need(live->buildingContext->buildingInputs&&live->buildingContext->buildingInputs->at(animalSlot).menagerieAnimals==expectedAnimals,
+         "new v2 restore preserves menagerieAnimals");
+    need(live->buildingContext->trade&&live->buildingContext->trade->partners[partnerIndex].access.visibleCityCount==3u,
+         "new v2 restore preserves visibleCityCount");
+    for(int k=0;k<3;++k)need(player->step(0,&farmer,&market),player->status().refusal.c_str());
+    const auto after=player->appWorld(error);need(bool(after),error.c_str());
+    const auto enc=encodeOriginalAppWorld(*after,error);need(bool(enc),error.c_str());
+    const auto digest=originalWorldDigest(enc->data(),enc->size());
+    OriginalWorldDigest expected{};std::ifstream in(modernOracle,std::ios::binary);in.read(reinterpret_cast<char*>(expected.data()),expected.size());
+    need(bool(in)&&expected==digest,"fresh-process modern v2 continuation matches parent byte-for-byte");}
+   return 0;
+  }
+ }
  if(std::string(argv[2])=="--child"){
   need(argc==4,"child has only an explicit checkpoint file");const auto bytes=readOriginalWorldCheckpointFile(argv[3],configured,error);need(bool(bytes),error.c_str());const auto saved=decodeOriginalWorldCheckpoint(*bytes,error);need(bool(saved),error.c_str());
   AppMapSurface surface(root);AppCitySessionState session;auto player=AppCityPlayback::fromWorldSnapshot(surface,*saved,0,&session,error);need(bool(player),error.c_str());const auto captured=player->worldSnapshot(error);need(bool(captured),error.c_str());need(originalWorldPersistentEqual(*saved,*captured,error),"fresh process full persistent world equals disk value");

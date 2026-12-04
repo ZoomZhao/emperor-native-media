@@ -157,15 +157,28 @@ std::optional<OriginalMonumentPartDefinitions> loadMonumentDefinitions(const Res
         auto text=readMonumentSubs(root,name);if(text && name=="Mon_Grand_Canal_subs.txt")canalParts=originalCanalInitialPlan(*text);
         return text;});
 }
-void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,const OriginalBuildingProfile& profile,
-    std::optional<OriginalMonumentPartDefinitions> definitions,std::optional<size_t> canalParts){
-    city.buildingContext->monumentDefinitions=std::move(definitions);
+void bindGenericMonumentStages(const ResourceRoot& root,OriginalCombinedState& city,const OriginalBuildingProfile& profile){
+    if(!city.buildingContext)return;
+    city.buildingContext->genericMonumentStages.clear();
+    std::set<uint16_t> needed;
+    for(const auto& [type,count]:profile.liveTypeCounts)if(count&&type!=82&&type!=83)needed.insert(type);
+    if(city.buildingContext->buildings){
+        for(const auto& [slot,b]:*city.buildingContext->buildings)if(b.type!=82&&b.type!=83)needed.insert(b.type);
+    }
+    if(city.buildingContext->monumentRegistry){
+        for(const auto& rec:*city.buildingContext->monumentRegistry)if(rec.type!=82&&rec.type!=83)needed.insert(rec.type);
+    }
     for(const auto& [type,name]:originalMonumentSubsFiles()){
-        if(type==82||type==83||!profile.liveTypeCounts.count(type))continue;
+        if(type==82||type==83||!needed.count(type))continue;
         const auto text=readMonumentSubs(root,name);
         if(text)if(auto plan=originalMonumentParseSubsText(type,{},name,*text))
             city.buildingContext->genericMonumentStages.emplace(type,std::move(plan->stages));
     }
+}
+void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,const OriginalBuildingProfile& profile,
+    std::optional<OriginalMonumentPartDefinitions> definitions,std::optional<size_t> canalParts){
+    city.buildingContext->monumentDefinitions=std::move(definitions);
+    bindGenericMonumentStages(root,city,profile);
     if(!canalParts || !profile.liveTypeCounts.count(83))return;
     for(const auto& entry:profile.liveTypeCounts)
         if(!originalCanalWaitingBuildingType(entry.first))return;
@@ -728,6 +741,7 @@ std::optional<OriginalWorldSnapshot> AppMapSurface::captureWorld(std::string& er
         OriginalWorldSnapshot out;out.commitRevision=p.worldRevision;
         out.source=p.openingBinding?p.openingBinding->assets:*p.worldSource;out.policy=*p.worldPolicy;
         out.city=p.chained?p.chainCombined:p.combined;
+        if(out.city.buildingContext)out.city.buildingContext->genericMonumentStages.clear();
         const auto& actual=p.chained?p.chainInitial:p.initial;
         // The complete value copies must have the same authoritative pool.
         original_world_codec_detail::Writer a,b;a.v2=b.v2=true;a.value(actual.figures);b.value(out.city.figures.figures);if(a.bytes!=b.bytes){error="world_active_figure_alias";return std::nullopt;}
@@ -785,6 +799,7 @@ bool AppMapSurface::restoreWorldSnapshot(const OriginalWorldSnapshot& s,std::str
         v1WorldFigureCounters(p->combined,&p->initial,*counters,true);
         if(!save.layers.figures||!v1TraderFields(p->combined,&p->initial,*save.layers.figures,true)){
             error="world_restore_v1_trader_identity";return false;}
+        bindGenericMonumentStages(root_,p->combined,p->buildings);
         if(p->chained){p->chainInitial=p->combined.figures;p->chainCombined=p->combined;}
         p->process=s.policy.initial;p->v1Eligible=true;return publishRestoredWorld(candidate,std::move(p),s,error);
     }catch(const std::exception& e){error=e.what();return false;}
@@ -910,6 +925,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
                 p->initial.buildings=p->combined.figures.buildings;
             }
         }
+        bindGenericMonumentStages(root_,p->combined,p->buildings);
         if(p->chained){p->chainInitial=p->combined.figures;p->chainCombined=p->combined;}
         p->v1Eligible=v1Eligible;p->loadHypotheses=a.loadHypotheses;p->victoryProceeded=a.victoryProceeded;
         return publishRestoredWorld(candidate,std::move(p),s,error);
