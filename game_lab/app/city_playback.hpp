@@ -50,6 +50,8 @@ public:
     // requires interval+2 ms elapsed. False when the speed has no interval.
     static std::unique_ptr<AppCityPlayback> fromCampaignOpening(AppMapSurface&,const OriginalMapSource&,
         unsigned difficulty,const AppCityPlaybackPreferences&,uint32_t missionClock,AppCitySessionState&,std::string& error);
+    static std::unique_ptr<AppCityPlayback> fromSavedCityContinuation(AppMapSurface&,const std::string& campaignRelativePath,
+        unsigned targetMission,const std::string& sourceCheckpointPath,uint64_t hostNow,AppCitySessionState&,std::string& error);
     static bool admissionIntervalMs(int32_t speed, unsigned& out);
     bool prepared() const { return prepared_; }
     const AppCityPlaybackStatus& status() const { return status_; }

@@ -1,6 +1,7 @@
 #pragma once
 #include "original_campaign_fresh_city.hpp"
 #include "original_campaign_population.hpp"
+#include "original_campaign_trade.hpp"
 #include "original_player_building.hpp"
 #include "original_scene_timeline.hpp"
 
@@ -13,6 +14,102 @@ inline std::optional<std::vector<OriginalScenarioGoal>> originalCampaignActiveGo
     constexpr size_t lists=4+1760+88+88+1320;if(index>=10)return std::nullopt;
     const auto walk=originalWalkGoalLists(mission.empirePayload,lists);if(!walk)return std::nullopt;
     return originalDecodeGoalMember(mission.empirePayload,*walk,index);
+}
+
+// HYPOTHESIS(campaign-cold-city-flags): classify resources after the
+// mission's production and place access refresh (5DC860).
+inline void originalCampaignClassifyResources(OriginalBuildingUpdateContext& city){
+    city.warehouseFoodFlags=std::array<uint8_t,10>{};
+    city.warehouseResourceFlags=std::array<uint8_t,36>{};
+    for(unsigned resource=1;resource<=27;++resource){
+        const bool available=city.empireProduction->at(resource)||
+            std::any_of(city.trade->partners.begin(),city.trade->partners.end(),[resource](const auto& partner){
+                return partner.access.buy[resource]||partner.access.sell[resource];});
+        city.warehouseResourceFlags->at(resource)=available;
+        if(resource<city.warehouseFoodFlags->size())city.warehouseFoodFlags->at(resource)=available;
+    }
+}
+
+// 55EE60 dispatches victory events before 55E8F0 -> 534880 saves the
+// outgoing city. Entry at 42E827 reads that full city via 52FDA0; 534BF0
+// rebuilds its scene before the target's overrides at 42E90D..42EC67.
+// The source's pools, terrain, stocks, monuments and monthly phase persist.
+inline bool originalCampaignRebindSavedCity(OriginalCombinedState& city,
+    const OriginalCampaignMission& mission,unsigned target,std::string& error){
+    error="campaign_saved_city_services";
+    if(!mission.savedCitySource||!city.buildingContext||!city.figures.services||mission.faction>=22)return false;
+    auto& c=*city.buildingContext;
+    if(!c.trade||!c.statistics||!c.accounting||!c.treasury||!c.religion||!c.labor||
+       !c.roadEndpoints||!c.scenarioMonths||*c.scenarioMonths<0||c.labor->difficulty<0||c.labor->difficulty>4)return false;
+    const auto goals=originalCampaignActiveGoals(mission,target);
+    const auto religion=originalCampaignReligionFlags(mission.scenario);
+    if(!goals||!religion){error="campaign_saved_city_scenario";return false;}
+
+    // 42E94E reads the target event templates and 42E96E initializes them.
+    // HYPOTHESIS(saved-city-event-rng): use the restored city's RNG words
+    // and the current process history for the represented event initializer.
+    const auto events=originalInitializeCampaignEvents(mission.events,*city.figures.services,
+        std::array<int16_t,2>{c.roadEndpoints->at(0),c.roadEndpoints->at(1)});
+    if(!events){error="campaign_saved_city_events";return false;}
+    city.scenarioMessages=*events;
+    city.activeGoals=*goals;
+    city.goalCompletionObserved=false;
+    city.bankruptcyObserved=false;
+    c.figureServices=city.figures.services;
+    city.process.randomHistory=city.figures.services->randomHistory;
+    originalCampaignApplyReligionFlags(*c.religion,*religion); // 42E926 -> 42F190, then 5A7DC0
+    c.academyPaperEnabled=detail::i16(mission.scenario.data()+905); // 42EA65 bulk scenario copy
+
+    auto& trade=*c.trade;
+    const unsigned faction=mission.faction;
+    c.statistics->currentFaction=int(faction); // 42E99B -> 43AB50
+    c.empireProduction=std::array<bool,36>{};
+    if(!originalCampaignApplyProduction(mission,trade.partners[faction],*c.empireProduction)){
+        error="campaign_saved_city_production";
+        return false;
+    }
+    constexpr std::array<long double,5> factors{3,4,4.5L,5,6};
+    const auto strengthFactor=std::sqrt(std::min(30.L,*c.scenarioMonths/12.L+0.5L))*factors[c.labor->difficulty];
+    for(unsigned n=0;n<trade.partners.size();++n){
+        auto& partner=trade.partners[n];
+        if(n==faction)partner.kind=0;
+        else if(!partner.kind)partner.kind=2;
+        if(partner.alive)partner.quotaUsed.fill(0); // 4810D0 -> 441560
+    }
+    originalCampaignReplayRelations(trade,faction); // 42E9A7 -> 481DB0
+    for(unsigned n=0;n<trade.partners.size();++n){
+        auto& partner=trade.partners[n];
+        partner.relationship=partner.relations[faction].previousState;
+        if(n!=faction&&partner.access.placeVisible.value_or(0)){ // 42EA09 -> 480A90
+            const auto strength=strengthFactor*partner.reserves[4];
+            if(strength<INT32_MIN||strength>INT32_MAX){error="campaign_saved_city_reserves";return false;}
+            partner.reserves[0]=int32_t(strength);
+            partner.reserveAmount=partner.reserveCountdown=0;
+        }
+        if(partner.access.placeVisible.value_or(0))originalBuildingInitializePlaceAccess(partner,int(faction));
+        partner.state=0; // 42EA4C..42EA63
+    }
+    trade.partners[faction].cashGiftDivisor=originalBuildingI32(mission.cashGiftDivisor);
+    trade.partners[faction].reserves[4]=originalBuildingI32(mission.reserveBase);
+    c.statistics->empireState.fill(0);
+    originalCampaignClassifyResources(c);
+    // HYPOTHESIS(saved-city-postload-callbacks): retain the live figure and
+    // formation links. The 42EBB8 type-79 mark, 43CA20 cleanup of types
+    // 58..62/78, 54E920 formation return, 443EF0 place propagation, and
+    // 5A7DC0 worship callbacks still need their represented effects bound.
+    city.process.diplomacyShortRoutes=originalCampaignShortDiplomacyRoutes(mission);
+    city.figures.tradeBridge.reset();
+
+    // 42EAF7..42EB0A stores the authored year in both calendar fields and
+    // skips year zero on the positive side. 42EB15..42EB58 uses the authored
+    // nonzero cash at face value, or copies the saved treasury as starting cash.
+    const int year=detail::i16(mission.scenario.data()+2);
+    c.elapsedYears=c.scenarioStartYears=year-(year>0);
+    const int cash=originalBuildingI32(detail::u32(mission.scenario.data()+18));
+    if(cash)c.treasury=cash;
+    c.accounting->treasuryStart=*c.treasury;
+    error.clear();
+    return true;
 }
 // HYPOTHESIS(victory-proceed-city-status): 55EE60/4933B0 dispatches the
 // admitted pending type-22 city-status events before the empire is carried.
@@ -230,15 +327,7 @@ inline std::optional<OriginalCombinedState> originalCampaignFreshCombined(
         if(resource>=c.empireProduction->size())return fail("campaign_production_resource");
         c.empireProduction->at(resource)=true;
     }
-    c.warehouseFoodFlags=std::array<uint8_t,10>{};
-    c.warehouseResourceFlags=std::array<uint8_t,36>{};
-    for(unsigned resource=1;resource<=27;++resource){
-        const bool available=c.empireProduction->at(resource)||
-            std::any_of(carriedTrade.partners.begin(),carriedTrade.partners.end(),[resource](const auto& partner){
-                return partner.access.buy[resource]||partner.access.sell[resource];});
-        c.warehouseResourceFlags->at(resource)=available;
-        if(resource<c.warehouseFoodFlags->size())c.warehouseFoodFlags->at(resource)=available;
-    }
+    originalCampaignClassifyResources(c);
     c.terrain=scene.surface.terrain;c.terrainOwners=fresh.ground.owner;c.terrainRandom=fresh.ground.state.randomByte;
     c.cropBase=fresh.ground.cropStorageBase;c.activeSide=fresh.ground.activeSide;c.cycleTail->cropQuality=fresh.ground.state.gEAC3F0;
     c.cycleTail->waterMode=fresh.ground.waterMode;c.movement=*movement;c.roadNetworks=*networks;

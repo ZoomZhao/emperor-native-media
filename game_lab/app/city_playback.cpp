@@ -375,6 +375,12 @@ std::unique_ptr<AppCityPlayback> AppCityPlayback::fromCampaignOpening(AppMapSurf
 std::unique_ptr<AppCityPlayback> AppCityPlayback::fromWorldSnapshot(AppMapSurface& surface,const OriginalWorldSnapshot& s,uint64_t hostNow,AppCitySessionState* session,std::string& error){
     return restored(surface,s,hostNow,session,error,false,[&](std::string& e){return surface.restoreWorldSnapshot(s,e);});
 }
+std::unique_ptr<AppCityPlayback> AppCityPlayback::fromSavedCityContinuation(AppMapSurface& surface,
+    const std::string& campaignRelativePath,unsigned targetMission,const std::string& sourceCheckpointPath,
+    uint64_t hostNow,AppCitySessionState& session,std::string& error){
+    const auto world=surface.savedCityContinuationWorld(campaignRelativePath,targetMission,sourceCheckpointPath,session,error);
+    return world?fromAppWorld(surface,*world,hostNow,&session,error):nullptr;
+}
 std::unique_ptr<AppCityPlayback> AppCityPlayback::fromAppWorld(AppMapSurface& surface,const OriginalAppWorld& a,uint64_t hostNow,AppCitySessionState* session,std::string& error){
     auto played=a.world.policy.initial;if(a.loadHypotheses)applyLoadHypotheses(played);
     auto out=restored(surface,a.world,hostNow,session,error,!a.world.policy.experimental&&!a.loadHypotheses,[&](std::string& e){return surface.restoreAppWorld(a,played,e);});

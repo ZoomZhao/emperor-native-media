@@ -129,8 +129,10 @@ inline std::optional<OriginalCampaignEmpireGridSpan> originalCampaignEmpireGrid(
 struct OriginalCampaignMission {
     std::vector<uint8_t> scenario,events,empirePayload,mapPayload;
     std::string externalMap;
+    std::optional<unsigned> savedCitySource;
     size_t mapPart=0;
     std::array<uint8_t,11> populationFlags{};
+    uint32_t cashGiftDivisor=0,reserveBase=0;
     uint8_t popupMode=0,faction=0;
 };
 // 500440 -> 43AAC0 -> 534660 loads Cities/<Grid+3B74>.map for the
@@ -183,16 +185,18 @@ inline std::optional<OriginalCampaignIdentity> originalSavedCampaignIdentity(
     if(end==first||end==last||std::find_if(first,end,[](uint8_t c){return c=='/'||c=='\\';})!=end)return std::nullopt;
     return OriginalCampaignIdentity{"Campaigns/"+std::string(first,end)+".pak",*mission};
 }
-inline std::optional<OriginalCampaignMission> originalCampaignMission(
+inline std::optional<OriginalCampaignMission> originalCampaignMissionData(
     const std::vector<uint8_t>& bytes,unsigned mission,std::string* error=nullptr,const ResourceRoot* root=nullptr){
     if(error)*error="campaign_mission_archive";
     constexpr size_t footerBytes=68,scenarioBytes=1479,maxPackage=128u*1024u*1024u;
-    if(mission>=10||bytes.size()<footerBytes+4||bytes.size()>maxPackage)return std::nullopt;
+    if(mission>=10){if(error)*error="campaign_mission_out_of_range";return std::nullopt;}
+    if(bytes.size()<footerBytes+4||bytes.size()>maxPackage)return std::nullopt;
     if(decodeOriginalPak(bytes).status!=OriginalPakStatus::Loaded)return std::nullopt;
     const size_t footer=bytes.size()-footerBytes;const auto* table=bytes.data()+footer;
     if(detail::u32(bytes.data())!=0xfedcbaaa||detail::u32(table)!=0xaaabcdef||detail::u32(table+4)!=60||
        detail::u32(table+56)!=0xaaabcdef||detail::u32(table+60)!=4||detail::u32(table+64)!=0xaaaabbcc)return std::nullopt;
-    const uint32_t last=detail::u32(table+52);if(last>=11||mission+1>last)return std::nullopt;
+    const uint32_t last=detail::u32(table+52);if(last>=11)return std::nullopt;
+    if(mission+1>last){if(error)*error="campaign_mission_out_of_range";return std::nullopt;}
     std::vector<size_t> bounds{4};
     for(unsigned i=0;i<=last;++i){const size_t v=detail::u32(table+8+4*i);
         if(v<bounds.back()||v>footer)return std::nullopt;if(v!=bounds.back())bounds.push_back(v);}
@@ -225,6 +229,9 @@ inline std::optional<OriginalCampaignMission> originalCampaignMission(
     constexpr size_t flags=24592,popup=24702,mapFlags=27344,factions=27354,tailBytes=27374;
     const size_t tail=cursor+(version==16?0:4);
     if(tail>settings.payload.size()||tailBytes>settings.payload.size()-tail)return std::nullopt;
+    // 4333A6/4333B6 (v16) read the arrays used by 43B1F0/43B200.
+    result.reserveBase=detail::u32(settings.payload.data()+cursor+44+4*mission);
+    result.cashGiftDivisor=detail::u32(settings.payload.data()+cursor+84+4*mission);
     std::copy_n(settings.payload.begin()+tail+flags+mission*11,11,result.populationFlags.begin());
     result.popupMode=settings.payload[tail+popup+mission];result.faction=settings.payload[tail+factions+mission];
     // HYPOTHESIS(campaign-footer-selector): the live +676B4 table is
@@ -233,13 +240,23 @@ inline std::optional<OriginalCampaignMission> originalCampaignMission(
     // verify other campaign versions and mission indices.
     const size_t selected=detail::u32(table+8+4*(mission+1));
     // 42E746 enters the saved-city loader when Scenario6 +45C is nonzero.
-    // The six terminal continuation slots have mode 2, no authored MAP flag,
-    // and a footer offset equal to the end of the compressed payloads.
+    // 43A1AE leaves the MAP offset at the footer. 43B549 reads +7DC00,
+    // twenty decoded settings bytes after the per-slot MAP flag at +7DBEC.
+    // HYPOTHESIS(saved-city-direct-link): the six local mode-2 slots point
+    // directly to an earlier authored MAP. Keep other 43B500 chain and
+    // empty-name branches outside the explicit checkpoint contract.
     constexpr size_t savedCityMode=1107; // Scenario6 runtime +45C
     if(selected==footer&&detail::u32(settings.payload.data()+6)==0&&
        !settings.payload[tail+mapFlags+mission]&&detail::u32(result.scenario.data()+savedCityMode)==2){
-        if(error)*error="campaign_saved_city_required";
-        return std::nullopt;
+        const unsigned source=settings.payload[tail+mapFlags+20+mission];
+        if(source>=mission||!settings.payload[tail+mapFlags+source]||
+           detail::u32(table+8+4*(source+1))>=footer){
+            if(error)*error="campaign_saved_city_source_slot";
+            return std::nullopt;
+        }
+        result.savedCitySource=source;
+        if(error)error->clear();
+        return result;
     }
     const auto found=std::find(bounds.begin(),bounds.end(),selected);
     if(found==bounds.end()||found+1==bounds.end()){
@@ -253,5 +270,19 @@ inline std::optional<OriginalCampaignMission> originalCampaignMission(
     result.mapPart=size_t(found-bounds.begin());const auto map=decode(*found,*(found+1));
     if(!map.complete||parseOriginalMapPayload(map.payload).status!=OriginalMapStatus::LoadedTerrain)return std::nullopt;
     result.mapPayload=map.payload;if(error)error->clear();return result;
+}
+inline std::optional<OriginalCampaignMission> originalCampaignMission(
+    const std::vector<uint8_t>& bytes,unsigned mission,std::string* error=nullptr,const ResourceRoot* root=nullptr){
+    auto result=originalCampaignMissionData(bytes,mission,error,root);
+    if(result&&result->savedCitySource){
+        if(error)*error="campaign_saved_city_required";
+        return std::nullopt;
+    }
+    return result;
+}
+inline std::optional<unsigned> originalCampaignSavedCitySourceMission(
+    const std::vector<uint8_t>& bytes,unsigned targetMission){
+    const auto mission=originalCampaignMissionData(bytes,targetMission);
+    return mission?mission->savedCitySource:std::nullopt;
 }
 }

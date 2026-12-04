@@ -8,6 +8,7 @@
 #include "../original_campaign_trade.hpp"
 #include "../original_kernel_checkpoint.hpp"
 #include "../original_world_checkpoint_codec.hpp"
+#include "../original_world_checkpoint_io.hpp"
 #include "../../file_io/include/city19_goal_archive.hpp"
 #include <cctype>
 #include <filesystem>
@@ -822,11 +823,92 @@ bool AppMapSurface::restoreWorldSnapshot(const OriginalWorldSnapshot& s,std::str
         p->process=s.policy.initial;p->v1Eligible=true;return publishRestoredWorld(candidate,std::move(p),s,error);
     }catch(const std::exception& e){error=e.what();return false;}
 }
+std::optional<OriginalAppWorld> AppMapSurface::savedCityContinuationWorld(const std::string& campaignRelativePath,
+    unsigned targetMission,const std::string& sourceCheckpointPath,const AppCitySessionState& session,std::string& error)const{
+    try{
+        const auto fail=[&](const char* reason)->std::optional<OriginalAppWorld>{error=reason;return std::nullopt;};
+        if(targetMission>=10)return fail("campaign_mission_out_of_range");
+        if(!originalWorldRelative(campaignRelativePath)||std::filesystem::path(campaignRelativePath).parent_path()!="Campaigns"||
+           std::filesystem::path(campaignRelativePath).extension()!=".pak")return fail("campaign_source_identity");
+        std::vector<uint8_t> package;
+        const auto asset=original_world_binding_detail::file(root_,campaignRelativePath,error,&package,128u<<20);
+        if(!asset)return std::nullopt;
+        const auto mission=originalCampaignMissionData(package,targetMission,&error,&root_);
+        if(!mission)return std::nullopt;
+        if(!mission->savedCitySource)return fail("campaign_saved_city_not_continuation");
+
+        const auto bytes=readOriginalWorldCheckpointFile(sourceCheckpointPath,root_.configuredDirectory(),error);
+        if(!bytes)return std::nullopt;
+        auto source=decodeOriginalAppWorld(*bytes,error);
+        if(!source)return std::nullopt;
+        if(!source->campaign||source->campaign->relativePath!=campaignRelativePath)
+            return fail("campaign_saved_city_wrong_campaign");
+        if(source->campaign->currentMission!=*mission->savedCitySource)
+            return fail("campaign_saved_city_wrong_mission");
+        if(source->opening&&source->opening->assets.source.digest!=asset->digest)
+            return fail("campaign_source_changed");
+
+        auto& world=source->world;
+        auto& continuation=world.continuation;
+        auto& city=world.city;
+        const auto revision=std::max(world.commitRevision,worldRevision());
+        if(revision==UINT64_MAX)return fail("world_commit_revision_exhausted");
+        if(session.randomHistory.cursor>=100||!city.figures.services||!city.figures.goods)
+            return fail("campaign_saved_city_session");
+        // The checkpoint supplies the city pools and RNG words. The App
+        // session owns the process clocks, search cursors and CRT state.
+        continuation.session=session;
+        continuation.admission=session.admissionClock;
+        continuation.clocks=session.animationClock;
+        city.process.cityClocks=session.cityClocks;
+        city.process.crtRandom=session.crtRandom;
+        city.process.wildlifeCounter=session.wildlifeCounter;
+        city.process.wildlifePeriod=session.wildlifePeriod;
+        city.figures.crtRandom=session.crtRandom;
+        city.figures.crtRandomCalls=session.crtRandomCalls;
+        city.figures.watchMaximum=session.watchMaximum;
+        city.figures.inspectorMaximum=session.inspectorMaximum;
+        city.figures.goods->storageSearch=session.storageSearch;
+        city.figures.goods->industrySearch=session.industrySearch;
+        city.figures.services->randomHistory=session.randomHistory;
+        if(!originalCampaignRebindSavedCity(city,*mission,targetMission,error))return std::nullopt;
+        city.buildingContext->goods=city.figures.goods;
+        continuation.session.randomHistory=*city.process.randomHistory;
+        if(!source->loadHypotheses)city.process.diplomacyShortRoutes.reset();
+        if(continuation.initialFigures)continuation.initialFigures=city.figures;
+        continuation.controller={};
+        const auto notices=AppCityNotifications::fromSaved(*city.scenarioMessages);
+        if(!notices)return fail("campaign_notifications");
+        world.notifications=notices->persistent();
+        world.commitRevision=revision+1;
+        source->campaign->currentMission=targetMission;
+        source->victoryProceeded=false;
+        source->pendingFireNotices=0;
+        if(source->opening){
+            // A v2 campaign binding records the active mission. Its MAP
+            // baseline follows the PAK link on restore. Mission-zero entry
+            // has no outgoing services, so the required transition value
+            // for a nonzero binding records its zeroed entry grid.
+            source->opening->mission=targetMission;
+            if(!source->opening->transition)
+                source->opening->transition=OriginalCampaignEntryServices{0,0,std::vector<uint32_t>(OriginalTerrainState::cells)};
+        }
+        error=originalAppWorldIssue(*source);
+        if(!error.empty())return std::nullopt;
+        return source;
+    }catch(const std::exception& e){error=e.what();return std::nullopt;}
+}
+bool AppMapSurface::openSavedCityContinuation(const std::string& campaignRelativePath,unsigned targetMission,
+    const std::string& sourceCheckpointPath,const AppCitySessionState& session,std::string& error){
+    const auto world=savedCityContinuationWorld(campaignRelativePath,targetMission,sourceCheckpointPath,session,error);
+    return world&&restoreAppWorld(*world,world->world.city.process,error);
+}
 bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalCombinedProcessInputs& played,std::string& error){
     try{
         error=originalAppWorldIssue(a);if(!error.empty())return false;const auto& s=a.world;
         AppMapSurface candidate(root_,spriteCache_);
         bool v1Eligible=false;
+        std::optional<unsigned> savedCitySource;
         std::optional<OriginalCampaignReligionFlags> campaignReligion;
         std::optional<std::array<uint8_t,22>> diplomacyRoutes;
         std::optional<std::array<int32_t,22>> legacyCashGiftDivisors;
@@ -836,8 +918,13 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
             const auto& binding=*a.opening;
             std::vector<uint8_t> bytes;
             if(!detail::readFile(root_.resolve(binding.assets.source.relative),128u<<20,bytes)){error="campaign_asset_read";return false;}
-            const auto mission=originalCampaignMission(bytes,binding.mission,nullptr,&root_);
-            if(!mission){error="world_restore_campaign_mission";return false;}
+            const auto selected=originalCampaignMissionData(bytes,binding.mission,nullptr,&root_);
+            if(!selected){error="world_restore_campaign_mission";return false;}
+            savedCitySource=selected->savedCitySource;
+            const auto mapMission=savedCitySource.value_or(binding.mission);
+            const auto sourceMission=savedCitySource?originalCampaignMission(bytes,mapMission,nullptr,&root_):std::nullopt;
+            if(savedCitySource&&!sourceMission){error="world_restore_campaign_mission";return false;}
+            const auto* mission=sourceMission?&*sourceMission:&*selected;
             if(a.loadHypotheses){
                 const auto stream=originalCampaignColdEmpireStream(*mission);
                 auto baseline=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);
@@ -847,16 +934,20 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
                     for(size_t n=0;n<values.size();++n){const auto v=baseline->trade->partners[n].cashGiftDivisor;
                         if(!v){complete=false;break;}values[n]=*v;}
                     if(complete)legacyCashGiftDivisors=values;}}
-            if(a.loadHypotheses)diplomacyRoutes=originalCampaignShortDiplomacyRoutes(*mission);
+            if(a.loadHypotheses)diplomacyRoutes=originalCampaignShortDiplomacyRoutes(*selected);
             const auto empire=originalCampaignEmpireStartupData(mission->empirePayload);
             campaignReligion=empire?originalCampaignReligionFlags(empire->scenario):std::nullopt;
             const auto first=originalCampaignMission(bytes,0,nullptr,&root_);
             if(!campaignReligion||!first||first->mapPayload.size()<56+1479){error="world_restore_campaign_religion";return false;}
             legacyReligionSource=std::vector<uint8_t>(first->mapPayload.begin()+56,first->mapPayload.begin()+56+1479);
-            if(!binding.transition){
-                OriginalMapSource source{OriginalMapSourceKind::PakCity,binding.assets.source.relative,"",mission->mapPart,binding.mission};
+            if(!mapMission){
+                OriginalMapSource source{OriginalMapSourceKind::PakCity,binding.assets.source.relative,"",mission->mapPart,mapMission};
                 if(!candidate.prepareCampaignOpening(source,binding.difficulty,binding.missionClock,played,binding.initialSession,s.policy)){
                     error=candidate.error_;return false;
+                }
+                if(savedCitySource){
+                    candidate.playback_->campaign=a.campaign;
+                    candidate.playback_->openingBinding=binding;
                 }
             }else{
                 const auto fresh=originalCampaignBoundTransitionCity(*mission,binding);
@@ -886,6 +977,21 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
                 error=candidate.error_;return false;
             }
             v1Eligible=source->checkpointEligible;
+            const auto& sourceCampaign=candidate.playback_->campaign;
+            if(a.campaign&&sourceCampaign&&a.campaign->relativePath==sourceCampaign->relativePath&&
+               a.campaign->currentMission!=sourceCampaign->currentMission){
+                std::vector<uint8_t> package;
+                if(!detail::readFile(root_.resolve(a.campaign->relativePath),128u<<20,package)){
+                    error="campaign_asset_read";return false;
+                }
+                const auto selected=originalCampaignMissionData(package,a.campaign->currentMission,nullptr,&root_);
+                if(selected&&selected->savedCitySource==sourceCampaign->currentMission){
+                    savedCitySource=selected->savedCitySource;
+                    if(a.loadHypotheses)diplomacyRoutes=originalCampaignShortDiplomacyRoutes(*selected);
+                    candidate.playback_->campaign=a.campaign;
+                    v1Eligible=false;
+                }
+            }
         }
         auto p=std::move(candidate.playback_);const auto& id=p->campaign;
         if(id.has_value()!=a.campaign.has_value()||(id&&(id->relativePath!=a.campaign->relativePath||id->currentMission!=a.campaign->currentMission))){error="world_restore_campaign_identity";return false;}

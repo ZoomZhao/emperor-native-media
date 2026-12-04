@@ -21,6 +21,7 @@
 #include <sstream>
 #include <limits>
 #include <sys/wait.h>
+#include <sys/stat.h>
 #include "../original_world_checkpoint_io.hpp"
 #include <zlib.h>
 namespace {
@@ -924,8 +925,284 @@ int xiaPlaythrough(const char* executable,const char* filename,bool reload){
     need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"fresh Xia process reaches victory and enters mission one");
     return 0;
 }
+
+struct ReturnCitySlot {
+    const char* campaign;
+    unsigned target,source,goals,events;
+    int year,cash;
+    bool required=false;
+};
+constexpr ReturnCitySlot returnCitySlots[]{
+    {"Campaigns/X Emperor Jin Wudi.pak",2,0,5,2,274,0,true},
+    {"Campaigns/4 Qin Dynasty.pak",4,1,4,15,-212,0,true},
+    {"Campaigns/1 Xia Dynasty - Tutorials.pak",5,4,2,3,-1876,6000},
+    {"Campaigns/2 Shang Dynasty.pak",6,4,3,14,-1250,6000},
+    {"Campaigns/5 Han Dynasty.pak",7,5,5,14,145,0},
+    {"Campaigns/7 Song - Jin  Dynasties.pak",6,4,4,6,1209,30000},
+};
+constexpr unsigned returnCityUpdates=12;
+
+game_lab::OriginalAppWorld readReturnCity(const std::filesystem::path& path,const game_lab::ResourceRoot& root){
+    using namespace game_lab;
+    std::string error;
+    const auto bytes=readOriginalWorldCheckpointFile(path.string(),root.configuredDirectory(),error);
+    if(!bytes)throw std::runtime_error(error);
+    auto world=decodeOriginalAppWorld(*bytes,error);
+    if(!world)throw std::runtime_error(error);
+    return std::move(*world);
+}
+void writeReturnCity(const std::filesystem::path& path,const game_lab::ResourceRoot& root,const game_lab::AppCityPlayback& player){
+    using namespace game_lab;
+    std::string error;
+    const auto world=player.appWorld(error);
+    if(!world)throw std::runtime_error(error);
+    const auto receipt=writeOriginalAppWorldNew(path.string(),root.configuredDirectory(),*world);
+    need(receipt.state==OriginalWorldPublication::PublishedDurable,receipt.error.c_str());
+}
+void compareReturnCityEntry(const game_lab::OriginalAppWorld& source,const game_lab::OriginalAppWorld& target,
+    const ReturnCitySlot& slot,const game_lab::OriginalCampaignMission& mission){
+    using namespace game_lab;
+    const auto& old=source.world;
+    const auto& now=target.world;
+    const auto equal=[](const auto& left,const auto& right){
+        original_world_codec_detail::Writer a,b;
+        a.v2=b.v2=true;a.value(left);b.value(right);
+        return a.bytes==b.bytes;
+    };
+    need(target.campaign&&target.campaign->relativePath==slot.campaign&&target.campaign->currentMission==slot.target&&
+        !target.victoryProceeded&&!now.city.goalCompletionObserved&&!now.city.bankruptcyObserved&&
+        now.city.activeGoals&&now.city.activeGoals->size()==slot.goals&&now.city.scenarioMessages&&
+        now.city.scenarioMessages->count==slot.events,"target goal list, events and victory state");
+    need(equal(old.terrain,now.terrain)&&equal(old.scene,now.scene)&&equal(old.ledger,now.ledger)&&
+        equal(old.city.figures.figures,now.city.figures.figures)&&equal(old.city.buildings,now.city.buildings)&&
+        equal(old.city.figures.buildings,now.city.figures.buildings)&&equal(old.city.figures.goods,now.city.figures.goods)&&
+        equal(source.construction,target.construction)&&
+        equal(old.city.palaceWork,now.city.palaceWork)&&equal(old.city.canalWork,now.city.canalWork),
+        "terrain, building scene, figure slots, goods and monument work carry over");
+    const auto& before=*old.city.buildingContext;
+    const auto& after=*now.city.buildingContext;
+    const auto religion=originalCampaignReligionFlags(mission.scenario);
+    need(after.month==before.month&&after.monthPart==before.monthPart&&after.cycle==before.cycle&&
+        after.scenarioMonths==before.scenarioMonths&&after.elapsedYears==slot.year&&after.scenarioStartYears==slot.year&&
+        after.treasury==(slot.cash?std::make_optional(slot.cash):before.treasury)&&
+        after.accounting->treasuryStart==after.treasury,"calendar and conditional treasury entry");
+    need(religion&&after.religion->scenarioEnabled==religion->deity&&
+        after.statistics->currentFaction==mission.faction&&
+        after.trade->partners[mission.faction].cashGiftDivisor==originalBuildingI32(mission.cashGiftDivisor)&&
+        std::all_of(after.statistics->empireState.begin(),after.statistics->empireState.end(),[](auto state){return state==0;})&&
+        std::equal(after.trade->partners[mission.faction].access.production.begin(),
+            after.trade->partners[mission.faction].access.production.end(),mission.scenario.begin()+1375),
+        "target religion, trade production and empire state");
+    for(size_t n=0;n<religion->worship.size();++n)
+        need(after.religion->worship[n].enabled==bool(religion->worship[n]),"target worship availability");
+}
+int returnCityChild(const game_lab::ResourceRoot& root,const ReturnCitySlot& slot,
+    const std::filesystem::path& sourcePath,const std::filesystem::path& targetPath,bool reload){
+    using namespace game_lab;
+    AppMapSurface surface(root);
+    AppCitySessionState session;
+    std::string error;
+    if(reload){
+        const auto saved=readReturnCity(targetPath,root);
+        auto player=AppCityPlayback::fromAppWorld(surface,saved,0,&session,error);
+        if(!player)throw std::runtime_error(error);
+        const auto view=surface.campaignCityView();
+        need(view&&view->mission==slot.target&&view->package==slot.campaign&&
+            player->status().updates==saved.world.continuation.updates,"fresh process reloads the target mission's checkpoint");
+        if(!player->step(player->status().intervalMs))throw std::runtime_error(player->status().refusal);
+        return 0;
+    }
+    const auto source=readReturnCity(sourcePath,root);
+    session=source.world.continuation.session;
+    auto player=AppCityPlayback::fromSavedCityContinuation(surface,slot.campaign,slot.target,sourcePath.string(),0,session,error);
+    if(!player)throw std::runtime_error(error);
+    const auto entry=player->appWorld(error);
+    if(!entry)throw std::runtime_error(error);
+    Bytes package;
+    need(detail::readFile(root.resolve(slot.campaign),128u<<20,package),"read target package in fresh process");
+    const auto mission=originalCampaignMissionData(package,slot.target,&error,&root);
+    need(bool(mission),error.c_str());
+    compareReturnCityEntry(source,*entry,slot,*mission);
+    const auto first=player->status().updates;
+    for(unsigned n=1;n<=returnCityUpdates;++n)
+        if(!player->step(uint64_t(n)*player->status().intervalMs))
+            throw std::runtime_error("target update "+std::to_string(n)+" "+player->status().refusal);
+    need(player->status().updates==first+returnCityUpdates,"admit all continuation updates");
+    writeReturnCity(targetPath,root,*player);
+    return 0;
+}
+
+void returnCityGuards(const game_lab::ResourceRoot& root,const std::filesystem::path& directory){
+    using namespace game_lab;
+    const auto jin=directory/"source-0.emworld",qin=directory/"source-1.emworld";
+    const auto qinOpening=directory/"qin-opening.emworld";
+    auto seed=readReturnCity(jin,root);
+    AppMapSurface surface(root);
+    AppCitySessionState session;
+    std::string error;
+    auto player=AppCityPlayback::fromAppWorld(surface,seed,0,&session,error);
+    if(!player)throw std::runtime_error(error);
+    const auto encoded=encodeOriginalAppWorld(seed,error);
+    need(bool(encoded),error.c_str());
+    const auto bad=directory/"checksum.emworld",shortFile=directory/"truncated.emworld",folder=directory/"folder.emworld";
+    auto damaged=*encoded;
+    damaged.back()^=1;
+    std::ofstream(bad,std::ios::binary).write(damaged.data(),std::streamsize(damaged.size()));
+    std::ofstream(shortFile,std::ios::binary).write(damaged.data(),2048);
+    std::filesystem::create_directory(folder);
+    const auto fifo=directory/"fifo.emworld";
+    need(mkfifo(fifo.c_str(),0600)==0,"create a non-regular checkpoint fixture");
+    const auto check=[&](const ReturnCitySlot& slot,unsigned target,const std::filesystem::path& path,const char* expected){
+        const auto revision=surface.worldRevision(),digest=surface.installedSceneDigest();
+        const auto* state=surface.cityPlaybackState();
+        const bool opened=surface.openSavedCityContinuation(slot.campaign,target,path.string(),session,error);
+        need(!opened&&error==expected,("expected "+std::string(expected)+", got "+error).c_str());
+        need(surface.worldRevision()==revision&&surface.installedSceneDigest()==digest&&surface.cityPlaybackState()==state,
+            "continuation refusal leaves the live city untouched");
+        std::cout<<"GUARD "<<path.filename().string()<<' '<<expected<<'\n';
+    };
+    check(returnCitySlots[0],2,directory/"missing.emworld","world_io_read_bounds");
+    check(returnCitySlots[0],2,bad,"world_checkpoint_checksum");
+    check(returnCitySlots[0],2,qin,"campaign_saved_city_wrong_campaign");
+    check(returnCitySlots[1],4,qinOpening,"campaign_saved_city_wrong_mission");
+    check(returnCitySlots[0],2,shortFile,"world_checkpoint_framing");
+    check(returnCitySlots[0],2,folder,"world_io_read_bounds");
+    check(returnCitySlots[0],2,fifo,"world_io_read_bounds");
+    check(returnCitySlots[0],1,jin,"campaign_saved_city_not_continuation");
+    check(returnCitySlots[0],3,jin,"campaign_mission_out_of_range");
+    need(surface.openSavedCityContinuation(returnCitySlots[0].campaign,2,jin.string(),session,error),error.c_str());
+    need(surface.campaignCityView()&&surface.campaignCityView()->mission==2,"direct surface API opens the verified continuation");
+}
+
+void stockReturnCityWarehouse(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player,
+    const game_lab::ResourceRoot& root,const std::filesystem::path& path){
+    using namespace game_lab;
+    const auto& c=*surface.cityPlaybackState()->buildingContext;
+    const auto side=*c.activeSide,base=*c.cropBase;
+    bool placed=false;
+    for(unsigned y=0;y+3<=side&&!placed;++y)for(unsigned x=0;x+3<=side&&!placed;++x){
+        bool dry=true;
+        for(unsigned dy=0;dy<3;++dy)for(unsigned dx=0;dx<3;++dx){
+            const size_t at=base+x+dx+228*(y+dy);
+            dry&=c.terrain->at(at)==0x80&&!c.terrainOwners->at(at);
+        }
+        if(dry)placed=player.placeWarehouse(uint16_t(x),uint16_t(y));
+    }
+    need(placed,"place a real warehouse in the transitioned Qin source");
+    std::string error;
+    auto saved=player.appWorld(error);
+    if(!saved)throw std::runtime_error(error);
+    auto& city=saved->world.city;
+    auto& links=*city.figures.buildings;
+    const auto warehouse=std::find_if(links.begin(),links.end(),[](const auto& row){return row.second.type==54;});
+    need(warehouse!=links.end(),"new warehouse is in the figure-side registry");
+    // Test stock delivered through the production storage contract. The
+    // checkpoint represents that delivery plus a pending victory choice.
+    auto& link=warehouse->second;
+    const auto workers=link.workers;
+    link.workers=1;
+    need(originalFigureWarehouseDeliver(link,10,200,*city.figures.goods)==200,"seed Qin warehouse timber");
+    link.workers=workers;
+    city.buildingContext->goods=city.figures.goods;
+    city.buildingContext->buildingLinks=links;
+    need(originalCombinedSyncBuildings(city).empty(),"synchronize seeded warehouse stock");
+    city.goalCompletionObserved=true;
+    saved->victoryProceeded=true;
+    const auto receipt=writeOriginalAppWorldNew(path.string(),root.configuredDirectory(),*saved);
+    need(receipt.state==OriginalWorldPublication::PublishedDurable,receipt.error.c_str());
+}
+
+int returnCityTest(const char* executable,const game_lab::ResourceRoot& root,const std::filesystem::path& directory){
+    using namespace game_lab;
+    AppCityPlaybackPreferences prefs;
+    std::string error;
+    need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
+    unsigned mappings=0,restored=0,required=0,failed=0;
+    for(unsigned n=0;n<std::size(returnCitySlots);++n){
+        const auto& slot=returnCitySlots[n];
+        Bytes package;
+        need(detail::readFile(root.resolve(slot.campaign),128u<<20,package),"read return-city package");
+        need(originalCampaignSavedCitySourceMission(package,slot.target)==slot.source,"authored target-to-source link");
+        ++mappings;
+        std::cout<<slot.campaign<<" "<<slot.target<<" -> "<<slot.source<<std::endl;
+        const auto opening=originalCampaignMission(package,0,&error,&root);
+        need(bool(opening),error.c_str());
+        const OriginalMapSource source{OriginalMapSourceKind::PakCity,slot.campaign,slot.campaign,opening->mapPart,0};
+        AppMapSurface surface(root);
+        AppCitySessionState session;
+        session.crtRandom=1;
+        auto player=AppCityPlayback::fromCampaignOpening(surface,source,2,prefs,2,session,error);
+        if(!player)throw std::runtime_error(error);
+        if(n==1)writeReturnCity(directory/"qin-opening.emworld",root,*player);
+        for(unsigned current=0;current<slot.source;++current){
+            if(!player->step(player->status().intervalMs)){
+                error="mission "+std::to_string(current)+" update "+player->status().refusal;
+                break;
+            }
+            // Test precondition only. Enter the next authored city through
+            // the production transition without playing each victory goal.
+            auto state=player->appWorld(error);
+            if(!state)throw std::runtime_error(error);
+            state->world.city.goalCompletionObserved=true;
+            state->victoryProceeded=true;
+            player=AppCityPlayback::fromAppWorld(surface,*state,0,&session,error);
+            if(!player)throw std::runtime_error(error);
+            if(!player->startNextCampaignCity(2)){
+                error="mission "+std::to_string(current+1)+" entry "+surface.cityPlaybackError();
+                break;
+            }
+        }
+        if(!error.empty()){
+            std::cout<<"  SOURCE BLOCKED "<<error<<std::endl;
+            failed+=slot.required;
+            continue;
+        }
+        const auto view=surface.campaignCityView();
+        need(view&&view->mission==slot.source,"active checkpoint source matches the authored slot");
+        const auto sourcePath=(directory/("source-"+std::to_string(n)+".emworld")).string();
+        const auto targetPath=(directory/("target-"+std::to_string(n)+".emworld")).string();
+        if(n==1)stockReturnCityWarehouse(surface,*player,root,sourcePath);
+        else writeReturnCity(sourcePath,root,*player);
+        const auto index=std::to_string(n);
+        const auto runChild=[&](const char* mode){
+            const auto pid=fork();
+            need(pid>=0,"fork a return-city process");
+            if(!pid){execl(executable,executable,mode,index.c_str(),sourcePath.c_str(),targetPath.c_str(),static_cast<char*>(nullptr));_exit(42);}
+            int status=0;
+            return waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0;
+        };
+        if(!runChild("--return-city-child")||!runChild("--return-city-reload")){
+            std::cout<<"  CONTINUATION FAILED"<<std::endl;
+            ++failed;
+            continue;
+        }
+        ++restored;
+        required+=slot.required;
+        std::cout<<"  RESTORED + "<<returnCityUpdates<<" updates + reload from "
+            <<(slot.source?"authored mission transition with test-seeded victory":"a cold-start mission-zero checkpoint")
+            <<(n==1?" and a test-stocked player warehouse":"")<<std::endl;
+    }
+    std::cout<<"RETURN CITY mappings "<<mappings<<"/6, restored and advanced "<<restored<<"/6\n";
+    if(required!=2)return 1;
+    returnCityGuards(root,directory);
+    std::cout<<"RETURN CITY guards 4/4 required, 9/9 total\n";
+    return failed?1:0;
+}
 }
 int main(int argc,char** argv){try{
+    if(argc>=2&&(std::string(argv[1])=="--return-city-test"||std::string(argv[1])=="--return-city-child"||
+        std::string(argv[1])=="--return-city-reload")){
+        const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
+        if(!directory||!*directory){std::cout<<"{\"skipped\":true}\n";return 0;}
+        const auto root=game_lab::ResourceRoot::fromAbsolute(directory);
+        if(argc==3&&std::string(argv[1])=="--return-city-test")return returnCityTest(argv[0],root,argv[2]);
+        if(argc==5){
+            const auto index=std::stoul(argv[2]);
+            if(index<std::size(returnCitySlots))return returnCityChild(root,returnCitySlots[index],argv[3],argv[4],
+                std::string(argv[1])=="--return-city-reload");
+        }
+        throw std::runtime_error("return-city test arguments");
+    }
     if(argc==3&&(std::string(argv[1])=="--non-qin-playthrough-test"||std::string(argv[1])=="--non-qin-playthrough-child"))
         return xiaPlaythrough(argv[0],argv[2],std::string(argv[1])=="--non-qin-playthrough-child");
     if(argc==3&&(std::string(argv[1])=="--stall-test"||std::string(argv[1])=="--stall-child"||std::string(argv[1])=="--silk-child")){
