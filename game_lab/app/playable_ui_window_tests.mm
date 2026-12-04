@@ -31,6 +31,7 @@ struct UISite {uint32_t x,y;};
 
 @interface PlayableUIWindowHarness : EmperorAppDelegate
 - (void)exercisePlayableWindow;
+- (void)exerciseReturnSavedCity;
 @end
 
 @implementation PlayableUIWindowHarness {
@@ -232,6 +233,155 @@ struct UISite {uint32_t x,y;};
     for(const auto& footprint:profile->footprints)
         if(footprint.type==type&&footprint.x==x&&footprint.y==y)return &footprint;
     return nullptr;
+}
+- (void)exerciseReturnSavedCity {
+    // The acceptance path starts from a clean process state, exactly as a
+    // relaunched App would: no live timeline, no surface playback, no session.
+    auto restart=[&]{
+        [self resetCityPlayback];
+        _cityPlayback.reset();
+        _originalMapSurface->clearCityPlayback();
+        _citySession=game_lab::AppCitySessionState{};
+        _worldLogicalClock=false;_worldHostAnchor=0;_worldLogicalAnchor=0;
+    };
+    restart();
+    requireUI(!_cityPlayback&&_originalMapSurface->cityPlaybackState()==nullptr,
+        "restart did not clear the live timeline");
+
+    [self setupPlaybackMenu];
+    NSMenuItem* returnItem=nil;
+    for(NSMenuItem* top in NSApp.mainMenu.itemArray)
+        if([top.title isEqualToString:@"游戏"])
+            for(NSMenuItem* item in top.submenu.itemArray)
+                if([item.title isEqualToString:@"返回旧城续玩…"])returnItem=item;
+    requireUI(returnItem!=nil&&returnItem.action==@selector(onReturnSavedCity:),
+        "the 游戏 menu does not expose 返回旧城续玩…");
+
+    NSError* fsError=nil;
+    NSString* workDir=[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingString:@"-return-city"]];
+    requireUI([NSFileManager.defaultManager createDirectoryAtPath:workDir
+        withIntermediateDirectories:YES attributes:nil error:&fsError],
+        std::string("could not create isolated return-city directory: ")+
+            (fsError.localizedDescription.UTF8String?fsError.localizedDescription.UTF8String:""));
+    NSString* savedJinWudiM0Path=[workDir stringByAppendingPathComponent:@"jin-wudi-m0.emworld"];
+
+    std::string package;
+    for(const auto& source:_originalMapSources)
+        if(source.kind==game_lab::OriginalMapSourceKind::PakCity&&source.relativePath.rfind("Campaigns/X Emperor ",0)==0){
+            package=source.relativePath;break;
+        }
+    requireUI(!package.empty(),"X Emperor continuation campaign is missing from the real campaign list");
+    NSInteger row=-1;
+    std::vector<std::string> seen;
+    for(const auto& source:_originalMapSources){
+        if(source.kind!=game_lab::OriginalMapSourceKind::PakCity||!source.mission||*source.mission!=0)continue;
+        if(std::find(seen.begin(),seen.end(),source.relativePath)!=seen.end())continue;
+        seen.push_back(source.relativePath);
+        if(source.relativePath==package){row=NSInteger(seen.size()-1);break;}
+    }
+    requireUI(row>=0,"X Emperor continuation campaign is missing from the browser rows");
+    [self startCampaignRow:row difficulty:0];
+    if(_campaignBrowserPanel)[_campaignBrowserPanel orderOut:nil];
+    [_window makeKeyAndOrderFront:nil];
+    requireUI(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
+    auto opening=_originalMapSurface->campaignCityView();
+    requireUI(opening&&opening->package==package&&opening->mission==0,
+        "X Emperor mission 0 did not open through the campaign browser");
+    _testNow=500000;
+    [self advanceUpdates:5];
+    requireUI(_cityPlayback->status().updates==5,"X Emperor mission 0 did not reach N=5");
+
+    _checkpointURL=[NSURL fileURLWithPath:savedJinWudiM0Path];
+    [self clickButton:_citySaveButton];
+    requireUI(_worldReceipt.savedRevision.has_value(),_cityPlaybackMessage);
+    requireUI([NSFileManager.defaultManager fileExistsAtPath:savedJinWudiM0Path],
+        "X Emperor mission 0 checkpoint was not written");
+    std::cout<<"saved "<<package<<" mission 0 N=5 checkpoint\n";
+
+    restart();
+    requireUI(!_cityPlayback&&_originalMapSurface->cityPlaybackState()==nullptr&&
+        !_originalMapSurface->campaignCityView(),"restart left campaign playback installed");
+    const auto liveRevision=_originalMapSurface->worldRevision();
+    const auto liveDigest=_originalMapSurface->installedSceneDigest();
+    auto guard=[&](NSString* campaign,unsigned target,NSString* path,NSString* expectedToken){
+        NSString* error=nil;
+        const BOOL opened=[self openSavedCityContinuationCampaign:campaign targetMission:target
+            sourceCheckpointPath:path error:&error];
+        requireUI(!opened,"negative guard unexpectedly opened "+std::string(path.UTF8String));
+        requireUI(error.length>0,"negative guard left an empty error");
+        if(expectedToken)requireUI([error containsString:expectedToken],
+            std::string("negative guard error does not mention ")+expectedToken.UTF8String+
+            ": "+(error.UTF8String?error.UTF8String:""));
+        requireUI(!_cityPlayback,"negative guard installed playback");
+        requireUI(_originalMapSurface->cityPlaybackState()==nullptr,
+            "negative guard replaced the live city timeline");
+        requireUI(_originalMapSurface->worldRevision()==liveRevision&&
+            _originalMapSurface->installedSceneDigest()==liveDigest,
+            "negative guard mutated the live city");
+        std::cout<<"guard "<<path.lastPathComponent.UTF8String<<": "<<error.UTF8String<<'\n';
+    };
+    guard([NSString stringWithUTF8String:package.c_str()],2,
+        [workDir stringByAppendingPathComponent:@"missing.emworld"],nil);
+    NSData* seedData=[NSData dataWithContentsOfFile:savedJinWudiM0Path];
+    requireUI(seedData.length>2048,"saved checkpoint is too short for a truncation fixture");
+    NSString* truncatedPath=[workDir stringByAppendingPathComponent:@"truncated.emworld"];
+    requireUI([[seedData subdataWithRange:NSMakeRange(0,2048)] writeToFile:truncatedPath atomically:YES],
+        "could not write the truncated checkpoint fixture");
+    guard([NSString stringWithUTF8String:package.c_str()],2,truncatedPath,nil);
+    guard(@"Campaigns/4 Qin Dynasty.pak",4,savedJinWudiM0Path,@"campaign_saved_city_wrong_campaign");
+
+    // Produce a genuine X Emperor mission 2 checkpoint, then feed it back as the
+    // source for mission 2: the required pre-city is mission 0, so this must be
+    // refused by name instead of accepting the wrong mission.
+    NSString* jinWudiM2Path=[workDir stringByAppendingPathComponent:@"jin-wudi-m2.emworld"];
+    std::string fixtureError;
+    const auto seedBytes=game_lab::readOriginalWorldCheckpointFile(savedJinWudiM0Path.UTF8String,
+        _resourceRoot.configuredDirectory(),fixtureError);
+    requireUI(seedBytes.has_value(),fixtureError);
+    const auto seed=game_lab::decodeOriginalAppWorld(*seedBytes,fixtureError);
+    requireUI(seed.has_value(),fixtureError);
+    auto fixture=std::make_unique<game_lab::AppMapSurface>(_resourceRoot,
+        std::make_shared<game_lab::SG3SpriteCache>());
+    requireUI(fixture->openSavedCityContinuation(package,2,savedJinWudiM0Path.UTF8String,
+        seed->world.continuation.session,fixtureError),fixtureError);
+    const auto targetWorld=fixture->appWorld(fixtureError);
+    requireUI(targetWorld.has_value(),fixtureError);
+    const auto targetReceipt=game_lab::writeOriginalAppWorldNew(jinWudiM2Path.UTF8String,
+        _resourceRoot.configuredDirectory(),*targetWorld);
+    requireUI(targetReceipt.state==game_lab::OriginalWorldPublication::PublishedDurable,
+        targetReceipt.error);
+    guard([NSString stringWithUTF8String:package.c_str()],2,jinWudiM2Path,
+        @"campaign_saved_city_wrong_mission");
+
+    NSString* error=nil;
+    const BOOL opened=[self openSavedCityContinuationCampaign:
+        [NSString stringWithUTF8String:package.c_str()] targetMission:2
+        sourceCheckpointPath:savedJinWudiM0Path error:&error];
+    requireUI(opened,error.length?std::string(error.UTF8String):"continuation open failed");
+    requireUI(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
+    const auto identity=[&]()->std::optional<game_lab::OriginalCampaignIdentity>{
+        if(const auto view=_originalMapSurface->campaignCityView())
+            return game_lab::OriginalCampaignIdentity{view->package,view->mission};
+        return std::nullopt;
+    }();
+    requireUI(identity&&identity->relativePath==package&&identity->currentMission==2,
+        "returned campaign identity is not X Emperor mission 2");
+    requireUI(_originalMapResult.terrain.valid()&&_cityImageCamera.has_value(),
+        "returned city did not publish a camera and terrain");
+    requireUI(_cityHUDDate.stringValue.length>0&&_cityHUDTreasury.stringValue.length>0&&
+        _cityHUDPopulation.stringValue.length>0,"returned city did not refresh the HUD");
+    requireUI(identity->relativePath==package&&identity->currentMission==2,
+        "surface campaign identity changed after the window opened");
+    const auto before=_cityPlayback->status().updates;
+    [self advanceUpdates:10];
+    requireUI(_cityPlayback->status().updates==before+10,
+        "returned city did not admit 10 updates in the AppKit window");
+    requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused&&
+        _cityPlayback->status().refusal.empty(),"returned city refused an update");
+    std::cout<<"returned to "<<package<<" mission 2 at N="<<before<<" and advanced 10 updates\n";
+
+    [NSFileManager.defaultManager removeItemAtPath:workDir error:&fsError];
 }
 - (void)exercisePlayableWindow {
     [self setupWindow];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
@@ -486,6 +636,7 @@ struct UISite {uint32_t x,y;};
     requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&error],
         "could not remove the generated checkpoint");
     std::cout<<"saved and reloaded N="<<savedUpdates<<" checkpoint\n";
+    [self exerciseReturnSavedCity];
     [_window orderOut:nil];
 }
 @end
@@ -501,7 +652,7 @@ int main(int argc,char** argv) {
             [NSApp finishLaunching];
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, palette road/tent/demolish, rotated 7x4 market and 8x4 administrative city, overlay, advisors, empire, HUD and emworld round trip\n";
+            std::cout<<"PASS: campaign browser, palette road/tent/demolish, rotated 7x4 market and 8x4 administrative city, overlay, advisors, empire, HUD, emworld round trip and return-to-saved-city guards\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }
