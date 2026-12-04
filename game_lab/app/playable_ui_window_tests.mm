@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: MIT
+// Player-facing AppKit verification for the playable original-city window:
+// campaign startup through the real browser, palette tool selection, road and
+// newly admitted building placement, demolition, update advancement, overlay,
+// advisors/empire panels, HUD refresh and a same-window .emworld round trip.
+// Mouse events are delivered only to this test application's own window.
+#define main emperorAppEntryNotExecuted
+#include "main.mm"
+#undef main
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+static void requireUI(bool ok,const std::string& message) {
+    if(!ok)throw std::runtime_error(message);
+}
+
+static NSView* findViewWithIdentifier(NSView* root,NSString* identifier) {
+    if(!root)return nil;
+    if([root.accessibilityIdentifier isEqualToString:identifier])return root;
+    for(NSView* child in root.subviews){
+        if(NSView* found=findViewWithIdentifier(child,identifier))return found;
+    }
+    return nil;
+}
+
+struct UICandidate {uint32_t roadX,roadY,siteX,siteY;};
+
+@interface PlayableUIWindowHarness : EmperorAppDelegate
+- (void)exercisePlayableWindow;
+@end
+
+@implementation PlayableUIWindowHarness {
+    uint64_t _testNow;
+    NSURL* _checkpointURL;
+}
+- (uint64_t)cityPlaybackNowMs { return _testNow; }
+- (NSURL*)chooseWorldCheckpointURL { return _checkpointURL; }
+- (NSURL*)chooseNewWorldCheckpointURL { return _checkpointURL; }
+- (void)clickButton:(NSButton*)button {
+    NSPoint point=[button convertPoint:NSMakePoint(NSMidX(button.bounds),NSMidY(button.bounds)) toView:nil];
+    requireUI(button.window==_window && _window.visible && !button.hidden && button.enabled &&
+              [_window.contentView hitTest:point]==button,"button must be visible and hittable");
+    auto event=[&](NSEventType type){
+        return [NSEvent mouseEventWithType:type location:point modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:_window.windowNumber
+            context:nil eventNumber:1 clickCount:1 pressure:type==NSEventTypeLeftMouseDown?1:0];
+    };
+    [_window sendEvent:event(NSEventTypeLeftMouseDown)];
+    [_window sendEvent:event(NSEventTypeLeftMouseUp)];
+}
+- (NSPoint)viewPointForCellX:(uint32_t)x y:(uint32_t)y {
+    requireUI(_cityImageCamera.has_value(),"no published city camera");
+    const auto projected=game_lab::projectOriginalMapCell(_originalMapResult.terrain,*_cityImageCamera,x,y);
+    requireUI(projected.has_value(),"cell outside the projected active grid");
+    const auto& camera=*_cityImageCamera;
+    const NSRect bounds=_originalMapImage.bounds;
+    const CGFloat scale=std::min(NSWidth(bounds)/camera.width,NSHeight(bounds)/camera.height);
+    const double dx=(projected->x-double(camera.width)/2.0)*double(scale);
+    const double dy=(projected->y-double(camera.height)/2.0)*double(scale);
+    return NSMakePoint(NSMidX(bounds)+dx,NSMidY(bounds)+(_originalMapImage.isFlipped?dy:-dy));
+}
+- (void)clickMapAtX:(uint32_t)x y:(uint32_t)y {
+    const NSPoint point=[self viewPointForCellX:x y:y];
+    const NSPoint windowPoint=[_originalMapImage convertPoint:point toView:nil];
+    requireUI(_window.visible&&_originalMapImage.window==_window&&
+        [_window.contentView hitTest:windowPoint]==_originalMapImage,
+        "map cell is not visible and hittable in the test window");
+    auto event=[&](NSEventType type){
+        return [NSEvent mouseEventWithType:type location:windowPoint modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:_window.windowNumber
+            context:nil eventNumber:1 clickCount:1 pressure:type==NSEventTypeLeftMouseDown?1:0];
+    };
+    [_window sendEvent:event(NSEventTypeLeftMouseDown)];
+    [_window sendEvent:event(NSEventTypeLeftMouseUp)];
+}
+- (NSButton*)paletteButtonForType:(NSInteger)type {
+    const auto& categories=game_lab::originalBuildPaletteCategories();
+    NSPopUpButton* category=(NSPopUpButton*)findViewWithIdentifier(_cityPalette,@"original-palette-category");
+    requireUI(category!=nil,"palette category control is missing");
+    for(size_t i=0;i<categories.size();++i){
+        const bool contains=std::any_of(categories[i].entries.begin(),categories[i].entries.end(),
+            [&](const game_lab::OriginalPaletteEntry& entry){return entry.type==type;});
+        if(!contains)continue;
+        [category selectItemAtIndex:NSInteger(i)];
+        [category sendAction:category.action to:category.target];
+        NSString* identifier=[NSString stringWithFormat:@"original-palette-%ld",(long)type];
+        return (NSButton*)findViewWithIdentifier(_cityPalette,identifier);
+    }
+    return nil;
+}
+// Select a tool exactly as a player does: switch the palette category, then
+// click the palette entry. The construction popup follows the palette.
+- (BOOL)selectPaletteType:(NSInteger)type {
+    NSButton* button=[self paletteButtonForType:type];
+    requireUI(button!=nil,"palette entry is missing for tool "+std::to_string(type));
+    requireUI(button.enabled,"palette entry stayed disabled for wired tool "+std::to_string(type));
+    [self clickButton:button];
+    return _cityConstructionTool.selectedItem.tag==type;
+}
+- (void)advanceUpdates:(unsigned)count {
+    const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+    for(unsigned n=0;n<count;++n){
+        _testNow+=cadence;
+        requireUI(_cityPlayback->step(_testNow),
+            "update refused after demolition: "+_cityPlayback->status().refusal);
+    }
+    [self renderCityPlaybackFrame];
+    requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused,
+        "city refused during post-demolition updates");
+}
+- (std::optional<UICandidate>)connectedRoadCandidate {
+    const auto* state=_originalMapSurface->cityPlaybackState();
+    requireUI(state&&state->buildingContext,"no committed city state");
+    const auto& c=*state->buildingContext;
+    requireUI(c.movement&&c.movement->cells.size()==51984,"no full player-construction movement grid");
+    requireUI(c.activeSide&&c.cropBase&&c.terrain&&c.terrainOwners&&c.irrigation&&
+        c.resourceGrowth&&c.roadEndpoints&&c.treasury&&c.buildingModels&&c.buildingModels->count(22),
+        "road inputs are incomplete");
+    const uint32_t side=*c.activeSide,crop=*c.cropBase;
+    const auto& terrain=*c.terrain;
+    const auto& owners=*c.terrainOwners;
+    const int64_t entry=int64_t(crop)+c.roadEndpoints->at(0)+228LL*c.roadEndpoints->at(1);
+    const auto distance=entry>=0?game_lab::originalBuildingRoadDistances(c.movement->cells,uint32_t(entry)):
+        std::nullopt;
+    requireUI(distance.has_value(),"scenario-entry road distance is unavailable");
+    const auto plain=[&](uint32_t x,uint32_t y){
+        const size_t cell=size_t(crop)+x+228u*y;
+        return terrain[cell]==0x80&&!owners[cell]&&!c.resourceGrowth->owners[cell]&&
+            !c.irrigation->owners[cell]&&c.movement->cells[cell]==0x10;
+    };
+    // Same production search as the road-window test: a flat connected road
+    // extension with an adjacent 2x2 plain site.
+    for(uint32_t y=1;y+1<side;++y)for(uint32_t x=1;x+1<side;++x){
+        if(!plain(x,y))continue;
+        const size_t cell=size_t(crop)+x+228u*y;
+        const int height=int8_t(c.resourceGrowth->surface.gBEBF3A[cell]);
+        bool flat=true;for(int dy=-1;dy<=1&&flat;++dy)for(int dx=-1;dx<=1;++dx){
+            const size_t n=size_t(int64_t(cell)+228*dy+dx);
+            if(c.resourceGrowth->surface.gBEBF3A[n]!=uint8_t(height)||(terrain[n]&0x94800u)){flat=false;break;}}
+        if(!flat)continue;
+        size_t networkCell=51984;bool mixedNetwork=false;
+        for(int delta:{-228,1,228,-1}){const size_t n=size_t(int64_t(cell)+delta);
+            if(!(terrain[n]&0x40)||!distance->at(n))continue;
+            if(networkCell==51984)networkCell=n;
+            else if(state->figures.roadNetworks[n]!=state->figures.roadNetworks[networkCell])mixedNetwork=true;}
+        if(networkCell==51984||mixedNetwork)continue;
+        auto movementPlan=c.movement->cells;movementPlan[cell]=4;
+        const auto distancePlan=game_lab::originalBuildingRoadDistances(movementPlan,uint32_t(entry));
+        auto networksPlan=state->figures.roadNetworks;networksPlan[cell]=networksPlan[networkCell];
+        const auto ranksPlan=game_lab::originalBuildingRankedRoadNetworks(networksPlan);
+        if(!distancePlan||!ranksPlan)continue;
+        auto terrainPlan=*state->rebuiltMovementTerrain;
+        terrainPlan[cell]=(terrain[cell]&0x93872790u)|0x40u;
+        game_lab::OriginalBuildingRoadInputs roads;roads.cropBase=crop;roads.terrain=terrainPlan;
+        roads.owners=owners;roads.distance=*distancePlan;roads.networks=networksPlan;roads.rankedNetworks=*ranksPlan;
+        for(int hy=int(y)-2;hy<=int(y)+1;++hy)for(int hx=int(x)-2;hx<=int(x)+1;++hx){
+            if(hx<1||hy<1||hx+2>=int(side)||hy+2>=int(side))continue;
+            bool plainSite=true;
+            for(int yy=hy;yy<hy+2&&plainSite;++yy)for(int xx=hx;xx<hx+2;++xx)
+                if(!plain(uint32_t(xx),uint32_t(yy))){plainSite=false;break;}
+            if(!plainSite)continue;
+            game_lab::OriginalBuildingFootprint f;f.type=2;f.slot=0;f.x=uint16_t(hx);f.y=uint16_t(hy);f.size=2;
+            f.imageInputs.emplace();
+            f.imageInputs->gridIndex=uint32_t(int64_t(crop)+hx+228LL*hy);
+            const auto access=game_lab::originalBuildingHouseRoadAccess(f,roads,false);
+            if(access&&access->selected&&access->x==int16_t(x)&&access->y==int16_t(y))
+                return UICandidate{x,y,uint32_t(hx),uint32_t(hy)};
+        }
+    }
+    return std::nullopt;
+}
+- (void)exercisePlayableWindow {
+    [self setupWindow];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
+    [_window makeKeyAndOrderFront:nil];
+    NSButton* choose=nil;
+    for(NSView* group in _mainMenuView.subviews)for(NSView* item in group.subviews)
+        if([item isKindOfClass:[NSButton class]]&&
+           [item.accessibilityIdentifier isEqualToString:@"original-campaign-picker"])choose=(NSButton*)item;
+    requireUI(choose!=nil,"campaign chooser on home screen");
+    [self clickButton:choose];
+    requireUI(_campaignBrowserPanel!=nil&&_campaignBrowserPanel.visible,
+        "campaign browser did not open from the home screen");
+    const char* wanted[]={"Campaigns/1 Xia Dynasty - Tutorials.pak","Campaigns/2 Shang Dynasty.pak"};
+    std::string package;
+    NSInteger row=-1;
+    for(const char* want:wanted){
+        std::vector<std::string> seen;
+        NSInteger index=0;
+        for(const auto& source:_originalMapSources){
+            if(source.kind!=game_lab::OriginalMapSourceKind::PakCity||!source.mission||*source.mission!=0)continue;
+            if(std::find(seen.begin(),seen.end(),source.relativePath)!=seen.end())continue;
+            seen.push_back(source.relativePath);
+            if(source.relativePath==want){package=want;row=index;break;}
+            ++index;
+        }
+        if(row>=0)break;
+    }
+    requireUI(row>=0&&!package.empty(),"no Xia/Shang campaign opening in the real source list");
+    [self startCampaignRow:row difficulty:0];
+    if(_campaignBrowserPanel)[_campaignBrowserPanel orderOut:nil];
+    [_window makeKeyAndOrderFront:nil];
+    requireUI(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
+    requireUI(_cityPlayback->status().updates==0,"campaign opening must not advance before play");
+    auto view=_originalMapSurface->campaignCityView();
+    requireUI(view&&view->package==package&&view->mission==0,"running city matches the selected campaign");
+    _testNow=1000;
+    [self advanceUpdates:100];
+    requireUI(_cityPlayback->status().updates==100,"campaign did not reach N=100");
+    std::cout<<"campaign "<<package<<" reached N=100\n";
+
+    const auto candidate=[self connectedRoadCandidate];
+    requireUI(candidate.has_value(),"no connected road extension with an adjacent building site");
+    const auto [roadX,roadY,siteX,siteY]=*candidate;
+    std::cout<<"road ("<<roadX<<","<<roadY<<") site ("<<siteX<<","<<siteY<<")\n";
+
+    // Rotation preview must follow the real rectangular footprints. Market is
+    // 4x7 upright and 7x4 when rotated; Administrative City is 4x8 / 8x4.
+    [self centerCityCameraOnX:roadX y:roadY];
+    requireUI([self selectPaletteType:59],"palette did not select the Common Market");
+    [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
+    auto* mapView=(OriginalCityMapView*)_originalMapImage;
+    requireUI(mapView.hoverFootprint.width==4&&mapView.hoverFootprint.height==7,
+        "market upright hover footprint is not 4x7");
+    [self clickButton:_cityRotateButton];
+    requireUI(_cityConstructionRotation==1&&[_cityRotateButton.title containsString:@"90"],
+        "rotate button did not select 90 degrees");
+    requireUI([_cityPlaybackStatus.stringValue containsString:@"7×4"],
+        "rotation status does not report the rotated market footprint");
+    requireUI(mapView.hoverFootprint.width==7&&mapView.hoverFootprint.height==4,
+        "market rotated hover footprint is not 7x4");
+    [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
+    [self selectPaletteType:209];
+    [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
+    requireUI(mapView.hoverFootprint.width==8&&mapView.hoverFootprint.height==4,
+        "administrative city rotated hover footprint is not 8x4");
+    [self clickButton:_cityRotateButton];[self clickButton:_cityRotateButton];
+    requireUI(_cityConstructionRotation==3,"rotation did not reach 270 degrees");
+    [self clickButton:_cityRotateButton];
+    requireUI(_cityConstructionRotation==0&&[_cityRotateButton.title containsString:@"0"],
+        "rotation did not return to 0 degrees");
+    [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
+    requireUI(mapView.hoverFootprint.width==4&&mapView.hoverFootprint.height==8,
+        "administrative city upright hover footprint is not 4x8");
+    [self cancelCityConstruction];
+
+    requireUI([self selectPaletteType:22],"palette did not select the road tool");
+    [self centerCityCameraOnX:roadX y:roadY];
+    const auto revisionBeforeRoadClick=_originalMapSurface->worldRevision();
+    [self clickMapAtX:roadX y:roadY];
+    requireUI(_originalMapSurface->worldRevision()==revisionBeforeRoadClick+1,
+        "road palette click did not publish exactly one transaction");
+    _cityPlayback->pause();
+    const auto* roadState=_originalMapSurface->cityPlaybackState();
+    requireUI(roadState&&roadState->buildingContext,"road placement left no state");
+    const auto roadCell=size_t(*roadState->buildingContext->cropBase)+roadX+228u*roadY;
+    requireUI(roadState->buildingContext->terrain->at(roadCell)==0xC0&&
+        roadState->buildingContext->movement->cells[roadCell]==4,
+        "road placement did not stamp the road cell");
+    std::cout<<"placed road through palette\n";
+
+    NSString* treasuryAfterRoad=_cityHUDTreasury.stringValue;
+    requireUI([self selectPaletteType:33],"palette did not select Hunter's Tent");
+    [self centerCityCameraOnX:siteX y:siteY];
+    const auto revisionBeforeTent=_originalMapSurface->worldRevision();
+    [self clickMapAtX:siteX y:siteY];
+    requireUI(_originalMapSurface->worldRevision()==revisionBeforeTent+1,
+        "Hunter's Tent palette click did not publish exactly one transaction: "+_cityPlaybackMessage);
+    const auto* tentState=_originalMapSurface->cityPlaybackState();
+    requireUI(tentState&&tentState->buildingContext,"Hunter's Tent placement left no state");
+    bool tentFound=false;
+    for(const auto& row:tentState->buildings){
+        const auto& f=row.second.state.building;
+        if(f.type==33&&f.x>=siteX&&f.x<siteX+2&&f.y>=siteY&&f.y<siteY+2){tentFound=true;break;}
+    }
+    requireUI(tentFound,"Hunter's Tent was not registered at the click site");
+    requireUI(![_cityHUDTreasury.stringValue isEqualToString:treasuryAfterRoad],
+        "HUD treasury did not refresh after the paid Hunter's Tent placement");
+    requireUI(_cityHUDPopulation.stringValue.length>0&&_cityHUDDate.stringValue.length>0,
+        "HUD population/date are empty after construction");
+    std::cout<<"placed Hunter's Tent through palette\n";
+
+    for(NSInteger type:{33,197,198,216,217,218,220,221,223,224,225,226,131,129,231}){
+        NSButton* entry=[self paletteButtonForType:type];
+        requireUI(entry!=nil&&entry.enabled,
+            "newly admitted palette entry is disabled: "+std::to_string(type));
+    }
+    NSButton* unwired=[self paletteButtonForType:26];
+    requireUI(unwired!=nil&&!unwired.enabled&&[unwired.toolTip containsString:@"未接入"],
+        "unwired catalog entry is not visibly disabled");
+    std::cout<<"15 admitted palette entries enabled; unwired tea bush stays disabled\n";
+
+    const auto updatesBeforeDemolition=_cityPlayback->status().updates;
+    requireUI([self selectPaletteType:23],"palette did not select Demolish");
+    [self centerCityCameraOnX:roadX y:roadY];
+    const auto revisionBeforeDemolition=_originalMapSurface->worldRevision();
+    [self clickMapAtX:roadX y:roadY];
+    requireUI(_originalMapSurface->worldRevision()==revisionBeforeDemolition+1,
+        "Demolish palette click did not publish exactly one transaction");
+    const auto* clearedState=_originalMapSurface->cityPlaybackState();
+    requireUI(clearedState&&clearedState->buildingContext,"demolition left no state");
+    requireUI(clearedState->buildingContext->terrain->at(roadCell)!=0xC0,
+        "demolition did not clear the road cell");
+    std::cout<<"demolished the placed road\n";
+
+    [self advanceUpdates:5];
+    requireUI(_cityPlayback->status().updates==updatesBeforeDemolition+5,
+        "post-demolition updates did not advance");
+    requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused&&
+        _cityPlayback->status().refusal.empty(),"city refused after demolition");
+    requireUI(_cityHUDDate.stringValue.length>0&&_cityHUDTreasury.stringValue.length>0,
+        "HUD did not refresh after post-demolition updates");
+    std::cout<<"advanced "<<(_cityPlayback->status().updates-updatesBeforeDemolition)<<" updates after demolition\n";
+
+    [_cityOverlayPicker selectItemAtIndex:1];
+    [self onCityOverlayChanged:_cityOverlayPicker];
+    requireUI(_cityOverlayMode==1&&_cityOverlayColors.size()>0,
+        "water overlay did not build an overlay grid");
+    [self clickButton:_cityAdvisorsButton];
+    requireUI(_cityAdvisorsPanel!=nil&&_cityAdvisorsPanel.visible,"Advisors panel did not open");
+    [_cityAdvisorsPanel orderOut:nil];
+    [self clickButton:_cityEmpireButton];
+    requireUI(_cityEmpirePanel!=nil&&_cityEmpirePanel.visible,"Empire panel did not open");
+    [_cityEmpirePanel orderOut:nil];
+    [_window makeKeyAndOrderFront:nil];
+    std::cout<<"overlay, advisors and empire panels verified\n";
+
+    const auto savedUpdates=_cityPlayback->status().updates;
+    const auto savedRevision=_originalMapSurface->worldRevision();
+    NSString* savedTreasury=[_cityHUDTreasury.stringValue copy];
+    NSString* savedPopulation=[_cityHUDPopulation.stringValue copy];
+    NSString* savedDate=[_cityHUDDate.stringValue copy];
+    NSString* name=[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"];
+    _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    [self clickButton:_citySaveButton];
+    requireUI(_worldReceipt.savedRevision.has_value(),_cityPlaybackMessage);
+    requireUI([NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],
+        "saved checkpoint file does not exist");
+    [self clickButton:_cityLoadButton];
+    requireUI(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
+    requireUI(_cityPlayback->status().updates==savedUpdates&&
+        _cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+        "restored checkpoint did not resume paused at the saved update");
+    requireUI(_originalMapSurface->worldRevision()==savedRevision,
+        "restored checkpoint did not preserve the world revision");
+    requireUI([_cityHUDTreasury.stringValue isEqualToString:savedTreasury]&&
+        [_cityHUDPopulation.stringValue isEqualToString:savedPopulation]&&
+        [_cityHUDDate.stringValue isEqualToString:savedDate],
+        "restored checkpoint did not refresh the HUD to the saved values");
+    NSError* error=nil;
+    requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&error],
+        "could not remove the generated checkpoint");
+    std::cout<<"saved and reloaded N="<<savedUpdates<<" checkpoint\n";
+    [_window orderOut:nil];
+}
+@end
+
+int main(int argc,char** argv) {
+    @autoreleasepool {
+        (void)argc;(void)argv;
+        const auto configured=std::getenv("EMPEROR_GAMEDATA_ROOT");
+        if(!configured||!*configured){std::cout<<"SKIP: EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
+        try {
+            auto root=game_lab::ResourceRoot::fromAbsolute(configured);
+            [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+            [NSApp finishLaunching];
+            auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
+            [harness exercisePlayableWindow];
+            std::cout<<"PASS: campaign browser, palette road/tent/demolish, overlay, advisors, empire, HUD and emworld round trip\n";
+            return 0;
+        } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+    }
+}
