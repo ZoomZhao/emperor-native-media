@@ -615,7 +615,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
         b.context.unavailable=originalBuildingSavedUnavailable(payload,side,b.state.inputs.output);
         const auto required=c.employmentModel->find(f.type);if(required!=c.employmentModel->end())b.context.requiredWorkers=required->second;
         if(b.state.production)b.context.festivalProductionBoost=originalBuildingSavedProductionBoost(payload,f.type);
-        if(roads){auto access=f.type==59||f.type==60||f.type==62||f.type==65||f.type==66||f.type==67||f.type==68||f.type==69?
+        if(roads){auto access=f.type==59||f.type==60||originalMarketStallType(f.type)?
                 originalBuildingMultipartRoadAccess(f,profile,*roads,b.state.inputs.parentSlot):
                 originalBuildingIsHouse(f.type)?originalBuildingHouseRoadAccess(f,*roads):originalBuildingRoadAccess(f,*roads);
             const auto adjacent=originalBuildingHouseRoadAccess(f,*roads,false);
@@ -651,7 +651,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
             c.poolRoadAccess->emplace(e.first,*access);c.poolRoadReachable->emplace(e.first,access->distance!=0);
             // HYPOTHESIS(crop-hold-road-exit-stable): the cached adjacent exit
             // remains valid during playback; strict contexts may omit it.
-            if((originalBuildingIsHouse(f.type)||f.type==192||f.type==193||f.type==239)&&adjacent)city.figures.workerRoadExits.emplace(e.first,
+            if((originalBuildingIsHouse(f.type)||originalCropHold(f.type))&&adjacent)city.figures.workerRoadExits.emplace(e.first,
                 adjacent->selected?std::make_optional(std::make_pair(adjacent->x,adjacent->y)):std::nullopt);
             if(adjacent){c.poolRoadSelected->emplace(e.first,adjacent->selected);c.poolHookRoadAccess->emplace(e.first,*adjacent);}
             if(f.type==53||f.type==54||f.type==58){if(!adjacent)return false;uint8_t status=adjacent->selected?1:0;
@@ -761,8 +761,8 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
         if(s.inputs.hookIndustry){auto& data=*s.inputs.hookIndustry;
             if(link.delegatedCount)data.at(0x5c-4)=*link.delegatedCount;
             if(link.quarryCartCount)data.at(0x5d-4)=*link.quarryCartCount;
-            if(link.type==71&&link.entertainment)for(unsigned n=0;n<3;++n)data.at(0x5d-4+n)=link.entertainment->at(n);
-            if(link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==125||link.type==192||link.type==193||link.type==239)
+            if((link.type==71||link.type==75)&&link.entertainment)for(unsigned n=0;n<3;++n)data.at(0x5d-4+n)=link.entertainment->at(n);
+            if(link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==125||originalCropHold(link.type))
                 for(unsigned n=0;n<2;++n){const uint16_t id=uint16_t(link.secondaryFigures[n]);data.at(0x6a-4+2*n)=uint8_t(id);data.at(0x6b-4+2*n)=uint8_t(id>>8);}}
         if(!s.inputs.house)continue;
         if(!link.religion||!link.entertainment||!link.herbalist||!link.waterService||!link.houseGoods||!link.foodQuality)
@@ -1020,7 +1020,7 @@ inline bool originalCombinedTreeRedraw(OriginalCombinedState& city,const Origina
 // their virtual predicates; their existing reservation state is retained.
 inline void originalCombinedRebuildKilnReservations(OriginalBuildingUpdateContext& c){
     if(!c.buildingLinks||!c.figures)return;
-    for(auto& entry:*c.buildingLinks)if((entry.second.type==43||entry.second.type==44||entry.second.type==47||entry.second.type==125||entry.second.type==219)&&(entry.second.alive==1||entry.second.alive==3)){
+    for(auto& entry:*c.buildingLinks)if((entry.second.type==43||entry.second.type==44||entry.second.type==47||entry.second.type==125||entry.second.type==219||originalDynastyWorkshopInput(entry.second.type))&&(entry.second.alive==1||entry.second.alive==3)){
         auto& kiln=entry.second;kiln.incomingFigures=0;kiln.incomingAmount=0;
         for(const auto& figure:*c.figures)if(figure.alive&&figure.amount&&figure.delivery==int(entry.first))
             kiln.incomingFigures=originalFigureWord(int(kiln.incomingFigures)+1);
@@ -1064,9 +1064,12 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
     const int16_t exporter=detail::i16(s.inputs.hookIndustry->data()+0x6a-4);
     if(!exporter&&percent){bool mismatch=false;c.storageSupplierMismatch[s.building.slot]=0;
         for(const auto& e:*c.buildingInputs){const auto& target=e.second;const auto& link=c.buildingLinks->at(e.first);
-            if((target.alive!=1&&target.alive!=3)||!target.workers||!target.enabled||(link.type!=43&&link.type!=44&&link.type!=47&&link.type!=125&&link.type!=219))continue;
-            for(const auto& bay:*b.storage){const unsigned raw=(link.type==125||link.type==219)?unsigned(target.model):link.type==47?12:link.type==44?14:18;if(raw>=29)continue;if(bay.resource!=raw||!bay.amount||c.goods->unavailable[raw])continue;
-                if(target.stock>300||(link.incomingFigures>0&&400-link.incomingFigures*100-target.stock<=0))continue;
+            if((target.alive!=1&&target.alive!=3)||!target.workers||!target.enabled||(link.type!=43&&link.type!=44&&link.type!=47&&link.type!=125&&link.type!=219&&!originalDynastyWorkshopInput(link.type)))continue;
+            for(const auto& bay:*b.storage){const unsigned raw=bay.resource;
+                if(raw>=29||!originalFigureIndustryTakes(link,raw)||!bay.amount||c.goods->unavailable[raw])continue;
+                const int stock=link.type==42&&raw==18?link.hunterReturnGoods:target.stock;
+                const int capacity=int(originalFigureIndustryCapacity(link.type));
+                if(stock>capacity-100||(link.incomingFigures>0&&capacity-link.incomingFigures*100-stock<=0))continue;
                 if(link.category==b.category){
                     //19 and22 share constructor speech254 and identical common
                     //fields/table groups84E798;the API19 gate admits that common
@@ -1074,7 +1077,7 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
                     const auto slot=originalBuildingAllocateService(c,19,s.inputs.faction,s.inputs.roadX,s.inputs.roadY,4);
                     if(!slot)return OriginalBuildingUpdateBlocker::MissingContext;
                     if(*slot){auto& figure=c.figures->at(*slot);figure.type=22;figure.action=6;figure.owner=int16_t(s.building.slot);figure.subtype=uint8_t(raw);
-                        unsigned amount=0;for(const auto& stock:*b.storage)if(stock.resource==raw)amount+=stock.amount;
+                        unsigned amount=0;for(const auto& item:*b.storage)if(item.resource==raw)amount+=item.amount;
                         figure.amount=originalFigureWord(int(std::min(400u,amount)));figure.action=(raw==10||raw==18||raw==20)?10:(raw==14||raw==27)?11:6; // 4D6A40 bulk; 4D6A00 selects lacquer and paper companion carts.
                         const auto remaining=originalFigureStorageWithdraw(b,raw,unsigned(figure.amount),true,*c.goods);
                         if(!remaining||*remaining)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1534,8 +1537,8 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
         if(i.hookIndustry){const auto& data=*i.hookIndustry;
             if(link.delegatedCount||link.type==38)link.delegatedCount=data.at(0x5c-4);
             if(link.quarryCartCount)link.quarryCartCount=data.at(0x5d-4);
-            if(link.type==71&&link.entertainment)for(unsigned n=0;n<3;++n)link.entertainment->at(n)=data.at(0x5d-4+n);
-            if(link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==125||link.type==192||link.type==193||link.type==239)
+            if((link.type==71||link.type==75)&&link.entertainment)for(unsigned n=0;n<3;++n)link.entertainment->at(n)=data.at(0x5d-4+n);
+            if(link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==125||originalCropHold(link.type))
                 for(unsigned n=0;n<2;++n)link.secondaryFigures[n]=detail::i16(data.data()+0x6a-4+2*n);}}
     // Prepare only the crop fields whose harvest countdown expires in the
     // following figure pass; their inputs are owned by the building context.

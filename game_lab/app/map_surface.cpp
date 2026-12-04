@@ -1519,7 +1519,10 @@ bool AppMapSurface::placeAncestralShrine(uint16_t x,uint16_t y){return placePlay
 bool AppMapSurface::placeDaoistShrine(uint16_t x,uint16_t y){return placePlayerBuilding(215,x,y);}
 bool AppMapSurface::placeConfucianAcademy(uint16_t x,uint16_t y){return placePlayerBuilding(219,x,y);}
 bool AppMapSurface::placeAdministrativeCity(uint16_t x,uint16_t y,unsigned orientation){return placePlayerBuilding(209,x,y,-1,orientation);}
-bool AppMapSurface::placeBuildingByType(uint16_t type,uint16_t x,uint16_t y,unsigned orientation){return placePlayerBuilding(type,x,y,-1,orientation);}
+bool AppMapSurface::placeBuildingByType(uint16_t type,uint16_t x,uint16_t y,unsigned orientation){
+    if(originalMarketStallDescriptor(type))return convertPlayerStall(type,x,y);
+    return placePlayerBuilding(type,x,y,-1,orientation);
+}
 bool AppMapSurface::placeTaxOffice(uint16_t x,uint16_t y){return placePlayerBuilding(125,x,y);}
 bool AppMapSurface::placeStoneworks(uint16_t x,uint16_t y){return placePlayerBuilding(36,x,y);}
 bool AppMapSurface::placeLoggingShed(uint16_t x,uint16_t y){return placePlayerBuilding(38,x,y);}
@@ -1535,9 +1538,12 @@ bool AppMapSurface::placeFoodStall(uint16_t x,uint16_t y){return convertPlayerSt
 bool AppMapSurface::placeLinenStall(uint16_t x,uint16_t y){return convertPlayerStall(67,x,y);}
 bool AppMapSurface::placeLacquerwareStall(uint16_t x,uint16_t y){return convertPlayerStall(68,x,y);}
 bool AppMapSurface::placeSilkStall(uint16_t x,uint16_t y){return convertPlayerStall(69,x,y);}
+bool AppMapSurface::placeBronzewareStall(uint16_t x,uint16_t y){return convertPlayerStall(64,x,y);}
+bool AppMapSurface::placeTeaStall(uint16_t x,uint16_t y){return convertPlayerStall(70,x,y);}
 bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
     try {
-        if((type!=65&&type!=66&&type!=67&&type!=68&&type!=69)||!playback_||!savedBuildings_||playback_->recordReplay||
+        const auto descriptor=originalMarketStallDescriptor(type);
+        if(!descriptor||!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
         if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
@@ -1580,7 +1586,7 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
         if(!originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
         input.stallResourceIndex=int32_t(bay);input.spawnCounter=0;input.word30=0;input.supplierStatus=0;
-        const unsigned resource=type==65?25:type==66?28:type==69?24:type==68?22:19;
+        const unsigned resource=descriptor->resource;
         if(!city.figures.goods||!marketLink.storagePolicy||*marketLink.storagePolicy>=city.figures.goods->policies.size())return false;
         auto& limit=city.figures.goods->policies[*marketLink.storagePolicy].limit[resource];
         const auto capacity=stallCapacity(resource);
@@ -1859,14 +1865,19 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         const bool house=type==2||type==11;
         const bool hempFarm=type==192,hempField=type==194;
         const bool foodFarm=type==193,wheatField=type==195,foodField=type==196,riceField=type==197,cabbageField=type==198,soybeanField=type==199;
-        const bool silkFarm=type==239,silkField=type==28;
-        const bool cropFarm=hempFarm||foodFarm||silkFarm,cropField=hempField||wheatField||foodField||riceField||cabbageField||soybeanField||silkField;
+        const bool orchard=originalOrchardShed(type)||(type>=26&&type<=28);
+        const bool cropFarm=originalCropHold(type),cropField=originalBuildingIsCropField(type);
+        const bool dynasty=originalDynastyOre(type)||originalDynastyWorkshop(type)||originalDynastyAesthetic(type)||
+            type==48||type==75||type==213||orchard;
+        const auto descriptor=dynasty?originalBuildingCatalogFind(type):std::nullopt;
+        if(dynasty&&!descriptor)return false;
+        const bool paving=type==111||type==113;
         const bool wallType=type==129||type==231;
         const bool fortOrDefense=type==131||type==220||type==221||type==223||type==224||type==225||type==226;
         const bool extraReligion=type==216||type==217||type==218;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!house&&!wallType&&!fortOrDefense&&!extraReligion&&type!=31&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=72&&type!=119&&type!=122&&type!=124&&type!=125&&type!=126&&type!=127&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
-        const unsigned side=(cropField||type==126||wallType)?1:(type==53||type==122)?5:(type==233||type==11||type==58||type==216||type==218)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
+        if(!dynasty&&!house&&!wallType&&!fortOrDefense&&!extraReligion&&type!=31&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=72&&type!=119&&type!=122&&type!=124&&type!=125&&type!=126&&type!=127&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
+        const unsigned side=descriptor?descriptor->side:(cropField||type==126||wallType)?1:(type==53||type==122)?5:(type==233||type==11||type==58||type==216||type==218)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -1908,6 +1919,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
            city.figures.terrain.size()!=51984||city.figures.buildingOwners.size()!=51984||
            !scene.surface.valid()||!candidate->seed.surface.valid())return false;
         if(type==35&&!originalPlayerClaySite(c,x,y))return false;
+        if((type==39||type==41)&&!originalPlayerSmelterSite(c,x,y,type,side))return false;
         // HYPOTHESIS(player-hunter-site): use the ordinary dry 2x2 tool at
         // locally available meat sites. 7C09B4+260 -> 416CA0 returns 4.
         if(type==33&&(!c.empireProduction||!c.unavailableResources||
@@ -1938,10 +1950,13 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
            !c.empireProduction->at(6)||c.unavailableResources->at(6)))return false;
         if(cabbageField&&(!c.empireProduction||!c.unavailableResources||
            !c.empireProduction->at(4)||c.unavailableResources->at(4)))return false;
-        // HYPOTHESIS(player-silk-availability): use the local raw silk gate for both tools.
-        // HYPOTHESIS(player-silk-availability): match local resource 12 availability.
-        if((silkFarm||silkField)&&(!c.empireProduction||!c.unavailableResources||
-           !c.empireProduction->at(12)||c.unavailableResources->at(12)))return false;
+        // HYPOTHESIS(player-dynasty-constructor): orchard tools use the
+        // shared crop-hold availability gate and the common fresh payload.
+        if(orchard){
+            const unsigned resource=originalOrchardResource(type);
+            if(!c.empireProduction||!c.unavailableResources||
+               !c.empireProduction->at(resource)||c.unavailableResources->at(resource))return false;
+        }
         // HYPOTHESIS(player-fishing-quay-availability): expose the tool only
         // while local fish resource2 production is permitted.
         if(type==31&&(!c.empireProduction||!c.unavailableResources||
@@ -1962,6 +1977,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         OriginalBuildingFootprint f;f.type=type;f.slot=slot;f.x=x;f.y=y;f.size=uint8_t(side);
         if(type==209){f.width=orient?8:4;f.height=orient?4:8;}
         f.imageInputs.emplace();f.imageInputs->gridIndex=uint32_t(at);f.imageInputs->randomByte=c.terrainRandom->at(at);
+        if(type==116||type==117)f.imageInputs->marketOrientation=uint8_t(orientation&3u);
         if(wallType){f.imageInputs->wallMask=0;f.imageInputs->savedView=0;}
         // 426DF0/4BA6F0 feed the later ordered road and dispatch passes.
         // HYPOTHESIS(player-building-road-cache-refresh): placeRoad rebuilds
@@ -1979,6 +1995,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         const auto adjacent=type==209?road:originalBuildingHouseRoadAccess(f,roads,false);
         if(!road||!adjacent)return false;
         if(house||type==209)f.imageInputs->savedView=0;
+        // HYPOTHESIS(player-dynasty-constructor): initialize the newly
+        // admitted classes through their shared fresh-building payloads.
         // HYPOTHESIS(player-garden-initial-state): generic Industrial defaults
         // are used for freshly placed pavilions and private gardens; compare an original placement.
         // HYPOTHESIS(player-herbalist-initial-state): 51C0B0 uses the common
@@ -1999,7 +2017,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         f.animationInputs=OriginalBuildingAnimationInputs{0,0,0,uint8_t(0),uint8_t(0),uint16_t(slot)};
         if(type==125)f.animationInputs->stock=0;
         const auto components=bindOriginalBuildingComponents(f,"DATA/China_General.sg3",candidate->general);
-        if(!components||components->size()!=(type==58?16u:type==54?9u:type==209?2u:1u)||components->front().binding.physicalId<201)return false;
+        if(!components||components->size()!=(type==58?16u:type==54?9u:type==209?2u:paving?side*side:1u)||components->front().binding.physicalId<201)return false;
         const auto& binding=components->front().binding;
         const uint32_t image=(binding.tileset<<14)|(binding.physicalId-201);
         if(!c.terrain)return false;
@@ -2014,9 +2032,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         if(type==209){const auto& second=components->at(1).binding;if(second.physicalId<201)return false;
             stamped=originalPlayerAdminCityStamp(c,x,y,uint16_t(slot),orient,{image,(second.tileset<<14)|(second.physicalId-201)});
         }else if(type==126)stamped=originalPlayerRoadblockFootprint(c,x,y,uint16_t(slot),image);
-        else stamped=originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side);
+        else stamped=originalPlayerBuildingDryFootprint(c,x,y,uint16_t(slot),image,side,type==37);
         if(!weight||!stamped||!originalPlayerBuildingCharge(c,c.buildingModels->at(type)[0]))return false;
-        if(type==54||type==58)for(const auto& component:*components){
+        if(type==54||type==58||paving)for(const auto& component:*components){
             if(component.side!=1||component.binding.physicalId<201)return false;
             const size_t cell=size_t(at)+component.x+228*component.y;
             auto& ground=c.resourceGrowth->surface;
@@ -2041,6 +2059,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
             // HYPOTHESIS(inspector-fresh-hook-enabled): the new inspector data's
             // +69 byte is initialized to one by the factory.
             i.hookIndustry->at(0x69-4)=1;
+            if(type==116||type==117)i.hookIndustry->at(0x60-4)=uint8_t(orientation&3u);
         }
         // At N140, common initialization sets the ironworks output at +47 to 15.
         if(type==40)i.output=15;
@@ -2069,7 +2088,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // HYPOTHESIS(player-food-farm-initial-state): fresh MultipleCropHold
         // starts with five empty 400-unit bays and no workers.
         if(foodFarm)i.cropBays=std::array<OriginalStorageCompartment,5>{{{0,0,400},{0,0,400},{0,0,400},{0,0,400},{0,0,400}}};
-        if(cropField){i.output=silkField?12:hempField?19:wheatField?7:soybeanField?1:5;i.industry.emplace();}
+        if(descriptor&&type!=239)i.output=descriptor->outputResource;
+        if(cropField){if(!orchard)i.output=hempField?19:wheatField?7:soybeanField?1:5;i.industry.emplace();}
         std::optional<size_t> storagePolicy;
         if(type==53){
             if(!c.goodsRecords||!city.figures.goods||!c.warehouseFoodFlags||
@@ -2136,10 +2156,13 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         std::optional<OriginalBuildingProductionInputs> production;
         // HYPOTHESIS(player-hunter-initial-state): the newly built tent
         // starts with empty production, a zero dispatch count and no prey link.
-        if(type==31||type==33||type==35||type==36||type==38||type==40||type==43||type==44||type==47){
+        if(originalDynastyOre(type)||originalDynastyWorkshop(type)||type==48||
+           type==31||type==33||type==35||type==36||type==38||type==40||type==43||type==44||type==47){
             production.emplace();
             production->enabled=1;
             production->industry=*i.hookIndustry;
+            if(descriptor)production->primaryResource=descriptor->inputResource;
+            if(type==42)production->secondaryResource=18; // 7BFEE0+268 -> 5F5130
             if(type==43||type==44||type==47)production->primaryResource=type==47?12:type==44?14:18;
         }
         OriginalBuildingUpdateContext local(OriginalBuildingUpdateScope::AdmittedTicks,true);
@@ -2158,6 +2181,8 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
             // HYPOTHESIS(player-weaver-festival): no festival boost until 48E680 is traced.
             local.festivalProductionBoost=(type==44||type==47)?false:*c.harvestFestivalDeity==(type==38?0:2);
         }
+        if(production&&descriptor)local.festivalProductionBoost=c.harvestFestivalDeity&&
+            originalBuildingCropFestivalBoost(type,*c.harvestFestivalDeity);
         if(type==33)local.festivalProductionBoost=false; // 48E680 has no Hunter row.
         if(c.unavailableResources)local.unavailable=c.unavailableResources->at(i.output);
         if(production&&!c.productionInputs)return false;
@@ -2178,7 +2203,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         if(foodFarm)link.storage=std::vector<OriginalStorageCompartment>(i.cropBays->begin(),i.cropBays->end());
         if(cropField){link.cropDelivery.emplace();link.cropDelivery->progress=0;
             link.cropDelivery->monthly.emplace();}
-        if(type==33||type==40||type==36||type==38||type==211||type==212||type==214||type==215||type==219)link.delegatedCount=0;
+        if(type==39||type==41||type==48||type==75||type==213||type==33||type==40||type==36||type==38||type==211||type==212||type==214||type==215||type==219)link.delegatedCount=0;
         if(type==214||type==215||type==219){
             link.shrineReligion=type==214?0:type==215?1:3; // 5AB080 maps 214/215/219 to 0/1/3.
             // HYPOTHESIS(player-shrine-elite): 5AB0D0 copies the religion
@@ -2190,6 +2215,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
                 link.shrineElite=*entry.second.shrineElite;break;
             }
         }
+        // HYPOTHESIS(dynasty-theatre-entertainment): keep the three service
+        // timers in the existing entertainment payload for live playback.
+        if(type==75){link.entertainment=std::array<uint8_t,3>{};link.entertainmentRoad=1;}
         if(type==36)link.quarryCartCount=0;
         link.outputResource=i.output;
         if(type==219||type==125)link.traderFaction=i.model; // Combined mirrors common+16 from the figure link.

@@ -293,10 +293,26 @@ inline bool originalPlayerMarketStamp(OriginalBuildingUpdateContext& city,uint16
     }
     return true;
 }
+// 558B50 selects the deposit for the shared smelter class.
+// HYPOTHESIS(player-dynasty-ore-site): require a matching unowned deposit
+// along the dry footprint perimeter. The staffed search has a wider radius.
+inline bool originalPlayerSmelterSite(const OriginalBuildingUpdateContext& city,
+        uint16_t x,uint16_t y,unsigned type,unsigned side){
+    if(!city.activeSide||!city.cropBase||!city.terrain||!city.terrainOwners||
+       unsigned(x)+side>*city.activeSide||unsigned(y)+side>*city.activeSide)return false;
+    for(int dy=-1;dy<=int(side);++dy)for(int dx=-1;dx<=int(side);++dx){
+        if(dx>=0&&dx<int(side)&&dy>=0&&dy<int(side))continue;
+        const int xx=x+dx,yy=y+dy;
+        if(xx<0||yy<0||xx>=int(*city.activeSide)||yy>=int(*city.activeSide))continue;
+        const size_t cell=*city.cropBase+size_t(xx)+228u*size_t(yy);
+        if(!city.terrainOwners->at(cell)&&(city.terrain->at(cell)&0x380002u)==originalOreTerrain(type))return true;
+    }
+    return false;
+}
 // 4B72B0: observed dry square placements. The image word is resolved
 // from installed assets by the caller. Checks precede every write.
 inline bool originalPlayerBuildingDryFootprint(OriginalBuildingUpdateContext& city,
-        uint16_t x,uint16_t y,uint16_t slot,uint32_t image,unsigned side=2){
+        uint16_t x,uint16_t y,uint16_t slot,uint32_t image,unsigned side=2,bool saltMine=false){
     if(!slot||!image||(side<1||side>5)||!city.activeSide||!city.cropBase||!city.terrain||
        !city.terrainOwners||!city.resourceGrowth||unsigned(x)+side>*city.activeSide||unsigned(y)+side>*city.activeSide)return false;
     auto& surface=city.resourceGrowth->surface;
@@ -307,7 +323,11 @@ inline bool originalPlayerBuildingDryFootprint(OriginalBuildingUpdateContext& ci
     std::array<size_t,25> cells{};
     for(unsigned dy=0;dy<side;++dy)for(unsigned dx=0;dx<side;++dx){
         const uint64_t cell=uint64_t(*city.cropBase)+x+dx+228u*(y+dy);
-        if(cell>=51984||city.terrain->at(cell)!=0x80||city.terrainOwners->at(cell)!=0)return false;
+        if(cell>=51984||city.terrainOwners->at(cell)!=0)return false;
+        const uint32_t terrain=city.terrain->at(cell);
+        // 5AC760 requires salt bit 0x40000 on every cell, excludes
+        // road, occupied cells, and terrain bit 0x1000.
+        if(saltMine?((terrain&0x41048u)!=0x40000u):terrain!=0x80)return false;
         cells[dy*side+dx]=size_t(cell);
     }
     for(unsigned dy=0;dy<side;++dy)for(unsigned dx=0;dx<side;++dx){

@@ -23,6 +23,7 @@
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include "../original_world_checkpoint_io.hpp"
+#include "../original_player_building.hpp"
 #include <zlib.h>
 namespace {
 using Bytes=std::vector<uint8_t>;
@@ -1188,8 +1189,283 @@ int returnCityTest(const char* executable,const game_lab::ResourceRoot& root,con
     std::cout<<"RETURN CITY guards 4/4 required, 9/9 total\n";
     return failed?1:0;
 }
+struct DynastyBuildingCase {
+    uint16_t type;
+    uint8_t side;
+    uint16_t image;
+    int8_t employment;
+    uint8_t input, output, secondary=0;
+};
+constexpr DynastyBuildingCase dynastyCases[]={
+    {37,3,0x44b,1,0,8}, {39,3,0x442,1,0,11}, {41,3,0x444,1,10,16},
+    {237,2,0x43b,0,13,13}, {26,1,0x432,0,0,13},
+    {238,2,0x43d,0,14,14}, {27,1,0x434,0,0,14},
+    {42,2,0x447,1,11,23,18}, {45,2,0x44a,1,19,27}, {46,2,0x4ae,1,17,26},
+    {48,3,0x440,4,0,29}, {49,3,0x441,4,27,29},
+    {213,3,0x411,5,0,0}, {75,4,0x413,5,0,0},
+    {116,1,0x402,-1,0,0}, {117,2,0x403,-1,0,0}, {118,1,0x404,-1,0,0},
+    {120,3,0x406,-1,0,0}, {121,4,0x407,-1,0,0}, {111,2,0x408,-1,0,0}, {113,3,0x408,-1,0,0},
+    {64,2,0x41e,2,23,0}, {70,2,0x418,2,13,0},
+};
+constexpr unsigned dynastyUpdates=100;
+
+void advanceDynasty(game_lab::AppCityPlayback& player){
+    const auto start=player.status().updates;
+    for(unsigned n=1;n<=dynastyUpdates;++n)
+        if(!player.step(uint64_t(n)*player.status().intervalMs))
+            throw std::runtime_error("dynasty update "+std::to_string(start+n)+" "+player.status().refusal);
+    need(player.status().updates==start+dynastyUpdates&&player.status().refusal.empty(),"all Dynasty updates admitted");
+}
+
+bool dynastyDrySite(const game_lab::OriginalBuildingUpdateContext& city,unsigned x,unsigned y,
+                    unsigned width,unsigned height,bool salt=false){
+    if(x+width>*city.activeSide||y+height>*city.activeSide)return false;
+    for(unsigned dy=0;dy<height;++dy)for(unsigned dx=0;dx<width;++dx){
+        const size_t at=*city.cropBase+x+dx+228*(y+dy);
+        const auto flags=city.terrain->at(at);
+        if(city.terrainOwners->at(at)||(salt?(flags&0x41048u)!=0x40000u:flags!=0x80))return false;
+    }
+    return true;
+}
+
+void checkDynastyBuilding(const game_lab::OriginalCombinedState& city,size_t slot,
+                          const DynastyBuildingCase& spec,const game_lab::SG3Archive& archive){
+    using namespace game_lab;
+    const auto& state=city.buildings.at(slot).state;
+    const auto& f=state.building;
+    const auto& c=*city.buildingContext;
+    const auto& link=city.figures.buildings->at(slot);
+    const std::string label=std::to_string(spec.type);
+    need(f.type==spec.type&&f.size==spec.side&&link.type==spec.type,("Dynasty footprint "+label).c_str());
+    need(originalBuildingEmploymentCategory(spec.type)==spec.employment,("Dynasty category "+label).c_str());
+    const auto image=bindOriginalBuildingBaseImage(f,"DATA/China_General.sg3",archive);
+    need(image&&image->imageCode==spec.image,("Dynasty image group "+label).c_str());
+    for(unsigned dy=0;dy<spec.side;++dy)for(unsigned dx=0;dx<spec.side;++dx){
+        const size_t at=*c.cropBase+f.x+dx+228*(f.y+dy);
+        need(c.terrainOwners->at(at)==slot&&c.resourceGrowth->surface.image.at(at)==
+            ((image->tileset<<14)|(image->physicalId-201)),("Dynasty image and owner cells "+label).c_str());
+    }
+    need(state.inputs.output==spec.output&&link.outputResource==spec.output,("Dynasty output "+label).c_str());
+    if(originalDynastyWorkshop(spec.type)||originalDynastyOre(spec.type)||spec.type==48)
+        need(state.production&&state.production->primaryResource==spec.input&&
+            state.production->secondaryResource==spec.secondary,("Dynasty production inputs "+label).c_str());
+    if(originalOrchardShed(spec.type))
+        need(state.inputs.cropWorkers&&link.cropSearchComplete,("Dynasty orchard binding "+label).c_str());
+    if(originalOrchardField(spec.type))
+        need(state.inputs.industry&&link.cropDelivery,("Dynasty field state "+label).c_str());
+    if(originalMarketGoodsStall(spec.type)){
+        const auto descriptor=originalMarketStallDescriptor(spec.type);
+        need(descriptor&&descriptor->resource==spec.input&&state.inputs.parentSlot&&state.inputs.stallResourceIndex,
+             ("Dynasty stall descriptor "+label).c_str());
+        const auto& parent=city.figures.buildings->at(*state.inputs.parentSlot);
+        const auto& bay=parent.marketStorage->at(size_t(*state.inputs.stallResourceIndex));
+        need(bay.resource==spec.input&&bay.capacity==400&&
+             city.figures.goods->policies.at(*parent.storagePolicy).limit[spec.input]>=400,
+             ("Dynasty stall bay "+label).c_str());
+    }
+}
+
+void checkDynastyBuyer(const game_lab::OriginalCombinedState& city,size_t slot,
+                      const game_lab::SG3Archive& people){
+    using namespace game_lab;
+    auto stall=city.buildings.at(slot).state;
+    const unsigned type=stall.building.type;
+    const unsigned resource=type==64?23:13,category=type==64?4:6,speech=type==64?268:259;
+    const auto parent=*stall.inputs.parentSlot;
+    auto figures=city.figures;
+    auto context=*city.buildingContext;
+    // Stock a test supplier on the buyer's road cell. The real market and
+    // stall records come from placement. This exercises transfers without
+    // depending on how long the opening takes to acquire workers and goods.
+    const size_t supplier=3999,policy=context.goodsRecords->size()-1;
+    need(!context.buildings->count(supplier)&&!context.goodsRecords->at(policy).alive,"unused supplier fixture slots");
+    auto warehouse=stall.building;warehouse.type=54;warehouse.slot=supplier;
+    context.buildings->emplace(supplier,warehouse);
+    context.goodsRecords->at(policy)={int16_t(supplier),1,{}};
+    OriginalFigureBuildingLink link;
+    link.type=54;link.alive=1;link.storagePolicy=policy;link.roadAccess=1;link.roadDistance=1;
+    link.roadX=warehouse.x;link.roadY=warehouse.y;
+    link.storage=std::vector<OriginalStorageCompartment>{{resource,100,400}};
+    figures.buildings->emplace(supplier,link);
+    figures.goods->warehouse[resource]=100;
+    figures.goods->unavailable[resource]=0;
+    context.goods=figures.goods;context.buildingLinks=figures.buildings;
+    context.stallHookRoadAccess.emplace();
+    (*context.stallHookRoadAccess)[slot]={0,link.roadX,link.roadY,std::nullopt,true};
+    (*context.poolHookRoadAccess)[supplier]=context.stallHookRoadAccess->at(slot);
+    context.figures.emplace(2000);context.figureStationary.emplace();
+    for(const auto& [id,f]:figures.figures)context.figures->at(id)=f;
+    context.figureServices=figures.services;context.figureCellHeads=figures.cellHeads;context.freeFigureSlots=figures.freeSlots;
+    context.figureSpeechCounters=figures.speechCounters;context.figureSpeechCounts=figures.speechCounts;
+    context.stallSuppliers=true;context.freshFigureHeapZero=true;context.scenarioFigurePlacementCheck=false;
+    const auto speechBefore=context.figureSpeechCounters->at(speech);
+    const auto dispatch=originalBuildingStallSupplier(stall,context,resource);
+    need(dispatch==OriginalBuildingUpdateBlocker::None&&stall.inputs.word30>0,
+         ("Dynasty buyer "+std::to_string(type)+" dispatch "+originalBuildingUpdateBlockerName(dispatch)+
+          ", stock status "+std::to_string(stall.inputs.supplierStatus.value_or(-1))).c_str());
+    auto buyer=context.figures->at(size_t(stall.inputs.word30));
+    need(buyer.type==24&&buyer.owner==int(slot)&&buyer.delivery==int(supplier)&&buyer.threat==category&&
+        context.figureSpeechCounters->at(speech)==speechBefore+1,"buyer carries the DATA1024 category and speech");
+    figures.services=context.figureServices;figures.cellHeads=*context.figureCellHeads;figures.freeSlots=context.freeFigureSlots;
+    figures.figures.at(buyer.slot)=buyer;
+    figures.marketClockReads=std::vector<uint32_t>{123};
+    figures.marketClockCursor=0;
+    need(originalFigureMarketGoodsPickup(buyer,figures)==OriginalMarketPickup::Completed&&buyer.marketPickupAmounts[0]==100&&
+        figures.goods->warehouse[resource]==0,"Dynasty buyer picks up and debits 100 units");
+    const auto companion=std::find_if(figures.figures.begin(),figures.figures.end(),[&](const auto& entry){
+        return entry.second.type==25&&entry.second.alive==1&&entry.second.leaderLink==int(buyer.slot);
+    });
+    need(companion!=figures.figures.end(),"goods pickup allocates a returning companion");
+    figures.figures.at(buyer.slot).alive=2;
+    figures.stallFoodPickupEmptyHypothesis=true;
+    const auto delivered=originalMarketCompanionFirstUpdate(companion->second,{{39,&people}},&figures,0);
+    need(delivered.state&&delivered.state->alive==2&&delivered.buildings&&
+        delivered.buildings->at(parent).marketStorage->at(size_t(*stall.inputs.stallResourceIndex)).amount==100,
+        "Dynasty companion credits the designated market bay");
+}
+
+int dynastyBuildingsTest(const char* executable,const game_lab::ResourceRoot& root,
+                        const std::filesystem::path& directory,bool reload){
+    using namespace game_lab;
+    const auto archive=loadSG3(root.resolve("DATA/China_General.sg3"));
+    if(reload){
+        const auto saved=readReturnCity(directory,root);
+        AppMapSurface surface(root);
+        AppCitySessionState session;
+        std::string error;
+        auto player=AppCityPlayback::fromAppWorld(surface,saved,0,&session,error);
+        if(!player)throw std::runtime_error(error);
+        const auto& city=*surface.cityPlaybackState();
+        unsigned found=0;
+        for(const auto& [slot,b]:city.buildings)for(const auto& spec:dynastyCases)
+            if(b.state.building.type==spec.type){
+                checkDynastyBuilding(city,slot,spec,archive);
+                ++found;
+            }
+        need(found>0,"reopened city contains Dynasty buildings");
+        advanceDynasty(*player);
+        std::cout<<"  fresh process checked "<<found<<" buildings and advanced "<<dynastyUpdates<<" updates\n";
+        return 0;
+    }
+    AppCityPlaybackPreferences prefs;
+    std::string error;
+    need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
+    constexpr const char* campaigns[]={
+        "2 Shang Dynasty.pak","3 Zhou Dynasty.pak","6 Magnificent Tang.pak","Steel Age.pak"
+    };
+    std::set<unsigned> passed;
+    unsigned buyers=0;
+    const auto people=loadSG3(root.resolve(std::string("DATA/")+originalFigureArchiveName(39)));
+    for(const auto* name:campaigns){
+        if(passed.size()==std::size(dynastyCases))break;
+        const auto campaign=std::string("Campaigns/")+name;
+        Bytes package;
+        need(detail::readFile(root.resolve(campaign),128u<<20,package),"read Dynasty campaign package");
+        const auto opening=originalCampaignMission(package,0,&error,&root);
+        need(bool(opening),error.c_str());
+        const OriginalMapSource source{OriginalMapSourceKind::PakCity,campaign,campaign,opening->mapPart,0};
+        AppMapSurface surface(root);
+        AppCitySessionState session;
+        session.crtRandom=1;
+        auto player=AppCityPlayback::fromCampaignOpening(surface,source,2,prefs,2,session,error);
+        if(!player)throw std::runtime_error(campaign+" "+error);
+        const unsigned side=*surface.cityPlaybackState()->buildingContext->activeSide;
+        std::vector<std::pair<unsigned,size_t>> placed;
+        bool market=false;
+        for(const auto& spec:dynastyCases){
+            if(passed.count(spec.type))continue;
+            const bool stall=originalMarketGoodsStall(spec.type);
+            if(stall&&!market){
+                for(unsigned y=0;y+7<=side&&!market;++y)for(unsigned x=0;x+4<=side&&!market;++x)
+                    if(dynastyDrySite(*surface.cityPlaybackState()->buildingContext,x,y,4,7))
+                        market=player->placeMarket(uint16_t(x),uint16_t(y));
+                need(market,"place a market in the real campaign opening");
+            }
+            const auto& city=*surface.cityPlaybackState();
+            const auto& c=*city.buildingContext;
+            const auto before=*c.treasury;
+            const auto price=c.buildingModels->at(spec.type)[0];
+            const auto base=*c.cropBase;
+            if(spec.type==26||spec.type==27||spec.type==237||spec.type==238){
+                if(!c.empireProduction->at(spec.type==26||spec.type==237?13:14))continue;
+            }
+            const bool ore=spec.type==39||spec.type==41;
+            const bool salt=spec.type==37;
+            const auto depot=[&](unsigned x,unsigned y){
+                return originalPlayerSmelterSite(c,uint16_t(x),uint16_t(y),spec.type,spec.side);
+            };
+            if(ore||salt){
+                for(unsigned y=0;y+spec.side<=side;++y){
+                    bool rejected=false;
+                    for(unsigned x=0;x+spec.side<=side;++x)
+                        if(dynastyDrySite(c,x,y,spec.side,spec.side)&&(!ore||!depot(x,y))){
+                            const auto revision=surface.worldRevision();
+                            need(!player->placeBuildingByType(spec.type,uint16_t(x),uint16_t(y))&&
+                                surface.worldRevision()==revision,"ore building rejects a dry non-deposit site atomically");
+                            rejected=true;
+                            break;
+                        }
+                    if(rejected)break;
+                }
+            }
+            size_t slot=0;
+            if(stall){
+                for(const auto& [id,b]:city.buildings)if(b.state.building.type==62){
+                    const auto f=b.state.building;
+                    if(player->placeBuildingByType(spec.type,f.x,f.y,1)){slot=id;break;}
+                }
+            }else for(unsigned y=0;y+spec.side<=side&&!slot;++y)for(unsigned x=0;x+spec.side<=side&&!slot;++x){
+                if(!dynastyDrySite(c,x,y,spec.side,spec.side,salt)||(ore&&!depot(x,y)))continue;
+                if(originalOrchardField(spec.type)){
+                    const auto shed=std::find_if(placed.begin(),placed.end(),[&](auto item){return item.first==spec.type+211u;});
+                    if(shed==placed.end())continue;
+                    const auto& f=city.buildings.at(shed->second).state.building;
+                    if(std::abs(int(f.x)-int(x))>3||std::abs(int(f.y)-int(y))>3)continue;
+                }
+                if(player->placeBuildingByType(spec.type,uint16_t(x),uint16_t(y),1))
+                    slot=surface.cityPlaybackState()->buildingContext->terrainOwners->at(base+x+228*y);
+            }
+            if(!slot)continue;
+            const auto& updated=*surface.cityPlaybackState();
+            need(*updated.buildingContext->treasury==before-price,"placement debits the exact installed model price");
+            checkDynastyBuilding(updated,slot,spec,archive);
+            if(stall){
+                checkDynastyBuyer(updated,slot,people);
+                ++buyers;
+                const auto f=updated.buildings.at(slot).state.building;
+                const auto revision=surface.worldRevision();
+                need(!player->placeBuildingByType(spec.type,f.x,f.y)&&surface.worldRevision()==revision,
+                    "repeat stall conversion is atomic");
+            }
+            placed.emplace_back(spec.type,slot);
+            passed.insert(spec.type);
+        }
+        if(placed.empty())continue;
+        std::cout<<campaign<<" placed";
+        for(const auto& entry:placed)std::cout<<' '<<entry.first;
+        std::cout<<std::endl;
+        advanceDynasty(*player);
+        const auto path=directory/(std::filesystem::path(name).stem().string()+".emworld");
+        writeReturnCity(path,root,*player);
+        const auto pid=fork();
+        need(pid>=0,"fork fresh Dynasty checkpoint reader");
+        if(!pid){execl(executable,executable,"--dynasty-buildings-reload",path.c_str(),static_cast<char*>(nullptr));_exit(42);}
+        int status=0;
+        need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"fresh Dynasty reload passed");
+    }
+    std::cout<<"DYNASTY BUILDINGS "<<passed.size()<<'/'<<std::size(dynastyCases)<<'\n';
+    for(const auto& spec:dynastyCases)if(!passed.count(spec.type))std::cerr<<"No placement for type "<<spec.type<<'\n';
+    std::cout<<"DYNASTY BUYERS "<<buyers<<"/2 dispatch, pickup and credit\n";
+    return passed.size()==std::size(dynastyCases)&&buyers==2?0:1;
+}
 }
 int main(int argc,char** argv){try{
+    if(argc==3&&(std::string(argv[1])=="--dynasty-buildings-test"||std::string(argv[1])=="--dynasty-buildings-reload")){
+        const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
+        if(!directory||!*directory){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
+        const auto root=game_lab::ResourceRoot::fromAbsolute(directory);
+        return dynastyBuildingsTest(argv[0],root,argv[2],std::string(argv[1])=="--dynasty-buildings-reload");
+    }
     if(argc>=2&&(std::string(argv[1])=="--return-city-test"||std::string(argv[1])=="--return-city-child"||
         std::string(argv[1])=="--return-city-reload")){
         const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");

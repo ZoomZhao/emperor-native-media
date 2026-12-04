@@ -181,7 +181,7 @@ struct OriginalFigurePassability {
 // The represented stalls use 7B6C5C+C8 = 5408D0. A query for -2
 // selects the parent's slot at +154 through 4B38C0 -> 490700.
 inline bool originalFigureUsesStallParent(uint16_t type){
-    return type==62||type==65||type==66||type==67||type==68||type==69;
+    return originalMarketStallType(type);
 }
 // +CC=416A50 in the individually cited building vtables (SAV_FIGURES).
 // Fishing quay 7C0C68 shares all six entries listed for the ironworks below.
@@ -195,14 +195,14 @@ inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
     // HYPOTHESIS(extended-building-virtuals): use the ordinary solid mask
     // for these types outside their explicit terrain road cells.
     if(originalBuildingDefenses(type)||originalBuildingGreatWall(type)||originalBuildingFort(type)||
-       originalBuildingExtendedTemple(type)||type==56||type==106||type==226)return true;
+       originalBuildingExtendedTemple(type)||type==56||type==106||type==226||originalDynastyExtra(type))return true;
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 31:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x77:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
     case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc3:case 0xc4:case 0xc5:case 0xc6:case 0xc7:case 0xef:case 0xd1:case 0x7d:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:case 0xe7:case 0xe9:case 235:case 236:return true;
     default:return false;}
 }
 //4C11B0: orchard26..28 and fields194..199 share the crop predicate.
-inline bool originalFigureCropFieldType(uint16_t type){return type==0x1c||(type>=0xc2&&type<=0xc7);}
+inline bool originalFigureCropFieldType(uint16_t type){return originalOrchardField(type)||(type>=0xc2&&type<=0xc7);}
 // 0x5344BD runs FUN_0041F400 after the ground prepass. It clears the whole
 // 0x890210 pointer grid (0x41F414 -> 0x41F3B0) and, for a cell whose stored
 // word carries 0x10000, creates one 28-byte object (0x41F54E..0x41F57C),
@@ -806,7 +806,7 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // All house levels are below the jump table and reach 52260E.
                 // A house is neither a field nor a monument, so +CC selects
                 // class 2 or 4. Both admit the same mode-19 movement.
-                if(type>=2&&type<=17){result[cell]=2;continue;}
+                if((type>=2&&type<=17)||originalDynastyExtra(type)){result[cell]=2;continue;}
                 switch(type){case 126:case 35:case 38:case 43:case 44:case 47:case 52:case 53:
                     case 59:case 60:case 62:case 65:case 66:case 67:case 68:case 69:case 71:case 82:case 119:case 122:
                     case 192:case 193:case 207:case 208:case 211:case 212:case 214:case 215:case 219:case 239:
@@ -1304,7 +1304,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             if(!context)return {OriginalFigureUpdateStatus::RouteBoundary,{}};
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
-            if((f.type>=14&&f.type<=17)||f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
+            if((f.type>=14&&f.type<=17)||f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==33||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
             else if(f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&!originalFigureWildlifeType(f.type)&&f.type!=80&&f.type!=81&&f.type!=82)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&(f.type<14||f.type>17)&&f.type!=27&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
@@ -1336,6 +1336,8 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                     // Lacquerware maker 5F5010 installs 7BF6C4: +28 is
                     // 429DF0 and +2C is the zero-return 42A210.
                     !(f.type==19&&owner->second.type==44)&&
+                    !((f.type==19||f.type==42)&&originalDynastyExtra(owner->second.type))&&
+                    !(f.type==26&&originalOrchardShed(owner->second.type))&&
                     !(f.type==19&&f.subtype==20&&owner->second.type==54&&(f.action==19||f.action==13))))
                     return {OriginalFigureUpdateStatus::SegmentService,{}};
                 if(owner->second.serviceCount>300)owner->second.serviceCount=300;}
@@ -1465,7 +1467,7 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
         (tax?owner->second.type!=125:watch?(owner->second.type!=0x7f||!context.watchtowerReduction||!context.watchMaximum):herb?owner->second.type!=0xcf:acu?owner->second.type!=0xd0:market?(owner->second.type!=0x3b&&owner->second.type!=0x3c):
             inspector?(owner->second.type!=0x7c||!context.inspectorReduction||!context.inspectorMaximum):
              shrine?((owner->second.type!=0xd6&&owner->second.type!=0xd7&&owner->second.type!=0xdb)||!owner->second.shrineReligion||!owner->second.shrineElite||*owner->second.shrineReligion>=4):well?owner->second.type!=0x48:
-             school?owner->second.type!=(f.type==34?211:212):criminal?(owner->second.type<2||owner->second.type>17):(owner->second.type!=0x47||!owner->second.entertainment)))return false;
+             school?owner->second.type!=(f.type==34?211:f.type==33?213:212):criminal?(owner->second.type<2||owner->second.type>17):((owner->second.type!=71&&owner->second.type!=75)||!owner->second.entertainment)))return false;
     int count=0;std::array<int,16> shadows{};
     for(int radius=1;radius<=2;++radius)for(int y=std::max(0,int(f.y)-radius);y<=std::min(int(*context.activeSide)-1,int(f.y)+radius);++y)
         for(int x=std::max(0,int(f.x)-radius);x<=std::min(int(*context.activeSide)-1,int(f.x)+radius);++x){
@@ -1519,7 +1521,7 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
                 h.waterService->at(index)=96;++count;continue;}
             if(acu){if(!h.acupuncture)return false;h.acupuncture=96;++count;continue;}
             if(herb){if(!h.herbalist)return false;h.herbalist=96;++count;continue;}
-            if(school){if(!h.entertainment)return false;h.entertainment->at(f.type==34?1:0)=96;++count;continue;} //48AD20,type32/34
+            if(school){if(!h.entertainment)return false;h.entertainment->at(f.type==33?2:f.type==34?1:0)=96;++count;continue;} //48AD20,type32/34
             if(watch){const auto floor=context.houseWatchFloors.find(h.houseModel);if(floor==context.houseWatchFloors.end())return false;
                 context.watchMaximum=std::max(*context.watchMaximum,h.watchRisk);
                 const uint32_t bits=uint32_t(h.watchRisk)-uint32_t(*context.watchtowerReduction);
@@ -1758,6 +1760,7 @@ inline void originalFigureCorpseCountdown(OriginalFigure& f){
 // These owners use the 426D80 road probe and leave the supplied cell
 // offset intact. This includes Laborers' Camp 7B4FF8 and Palace 7B887C.
 inline bool originalRoadOwnerKeepsOffset(uint16_t type){
+    if(originalDynastyExtra(type))return true;
     switch(type){
     case 2:case 3:case 4:case 5:case 7:case 8:case 9:case 10:
     case 11:case 12:case 13:case 14:case 15:case 16:case 17:
@@ -2103,20 +2106,25 @@ inline std::optional<size_t> originalFigureGoodsSupplier(OriginalFigure& f,Origi
                 if(((b.type>=0x21&&b.type<=0x2f)||b.type==125||b.type==219)&&b.alive==1&&b.destinationEnabled){
                     // The quarry (7B75E0) and logging shed (7C06FC) both
                     // bind input-resource virtuals +264 and +268 to 4FA3F0 (zero).
-                    if(b.type!=0x21&&b.type!=0x23&&b.type!=0x24&&b.type!=0x26&&b.type!=0x28&&b.type!=0x2b&&b.type!=0x2c&&b.type!=0x2f&&b.type!=125&&b.type!=219)return std::nullopt;
-                    if((b.type==0x2b&&resource==18)||(b.type==0x2c&&resource==14)||(b.type==0x2f&&resource==12)||((b.type==125||b.type==219)&&resource==unsigned(b.traderFaction)&&(resource==10||resource==27))){
+                    if(b.type!=0x21&&b.type!=0x23&&b.type!=0x24&&b.type!=0x26&&b.type!=0x28&&b.type!=0x2b&&b.type!=0x2c&&b.type!=0x2f&&b.type!=125&&b.type!=219&&!originalDynastyExtra(b.type))return std::nullopt;
+                    if(originalFigureIndustryTakes(b,resource)&&
+                       ((b.type!=125&&b.type!=219)||resource==10||resource==27)){
+                        // HYPOTHESIS(dynasty-industry-delivery): reuse the
+                        // measured reservation and delivery sequence for each input.
+                        const int stock=b.type==42&&resource==18?b.hunterReturnGoods:b.industryInput;
+                        const int capacity=int(originalFigureIndustryCapacity(b.type));
                         const auto required=context.buildingEmployment.find(b.type);if(required==context.buildingEmployment.end()||!context.crops)return std::nullopt;
                         if(b.type!=125&&b.type!=219&&b.outputResource>=context.crops->unavailable.size())return std::nullopt;
                         //5F2060 main resource18,capacity400,reserve100 for each incoming figure.
                         if(!b.roadAccess||b.roadDistance<=0||b.storageLaborDisabled||required->second<=0||
                             int64_t(b.workers)*100/required->second==0||(b.type!=125&&b.type!=219&&context.crops->unavailable[b.outputResource])||
-                            b.industryInput>300||(b.incomingFigures>0&&400-int(b.incomingFigures)*100-b.industryInput<=0))continue;
+                            stock>capacity-100||(b.incomingFigures>0&&capacity-int(b.incomingFigures)*100-stock<=0))continue;
                         industry=2;if(context.roadNetworks.size()!=51984||f.cell>=51984)return std::nullopt;
                         if(b.category!=context.roadNetworks[f.cell])continue;
                         const int distance=std::max(std::abs(int(f.x)-b.x),std::abs(int(f.y)-b.y));
                         const auto signed32=[](uint32_t bits){return bits>INT32_MAX?int64_t(bits)-4294967296LL:int64_t(bits);};
-                        const auto weight=std::max<int64_t>(1,signed32(uint32_t(goods.industryPriority[b.type==125?4:b.type==219?6:1])*20u-uint32_t(distance)));
-                        const int fullness=100-(int(b.industryInput)+100*int(b.incomingFigures))*100/400;
+                        const auto weight=std::max<int64_t>(1,signed32(uint32_t(goods.industryPriority[b.type==125||b.type==49?4:b.type==219?6:1])*20u-uint32_t(distance)));
+                        const int fullness=100-(stock+100*int(b.incomingFigures))*100/capacity;
                         const auto score=signed32(uint32_t(fullness)*uint32_t(weight)); //8235A8[type43*24]=1;low32 x86 products.
                         if(score>bestScore){bestScore=score;best=e.first;}
                     }}}
@@ -2459,18 +2467,20 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(owner==local.buildings->end()||owner->second.alive!=1||owner->second.type!=54||owner->second.secondaryFigures[0]!=int(f.slot))return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>2){const auto selected=originalFigureGoodsSupplier(f,local);if(!selected)return out;
-            if(*selected){if(local.buildings->at(*selected).type!=43&&local.buildings->at(*selected).type!=44&&local.buildings->at(*selected).type!=47&&local.buildings->at(*selected).type!=125&&local.buildings->at(*selected).type!=219)return out;f.action=7;f.stationary=0;}
+            if(*selected){if(local.buildings->at(*selected).type!=43&&local.buildings->at(*selected).type!=44&&local.buildings->at(*selected).type!=47&&local.buildings->at(*selected).type!=125&&local.buildings->at(*selected).type!=219&&!originalDynastyWorkshopInput(local.buildings->at(*selected).type))return out;f.action=7;f.stationary=0;}
             else{f.action=9;f.delivery=f.owner;f.destinationX=f.homeX;f.destinationY=f.homeY;f.stationary=f.x==f.homeX&&f.y==f.homeY;}
             f.counter=0;}
     }else if(f.type==22&&f.action==8){ //4D1615..1704: wait5, virtual154 delivery, then debit the reservation.
         out.status=OriginalFigureUpdateStatus::GoodsArrival;if(!local.buildings)return out;
         const auto destination=local.buildings->find(size_t(f.delivery));
-        if(destination==local.buildings->end()||(destination->second.type!=43&&destination->second.type!=44&&destination->second.type!=47&&destination->second.type!=125&&destination->second.type!=219))return out;
+        if(destination==local.buildings->end()||(destination->second.type!=43&&destination->second.type!=44&&destination->second.type!=47&&destination->second.type!=125&&destination->second.type!=219&&!originalDynastyWorkshopInput(destination->second.type)))return out;
         f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>4){auto& b=destination->second;
-            if(f.subtype!=((b.type==125||b.type==219)?b.traderFaction:b.type==47?12:b.type==44?14:18)||f.amount<0||b.industryInput<0||b.industryInput>400)return out;
-            const int accepted=(b.alive==1||b.alive==3)?std::min<int>(f.amount,400-b.industryInput):0;
-            if(accepted)b.industryInput=originalFigureWord((int(b.industryInput)+accepted)/100*100);
+            auto& stock=originalFigureIndustryStock(b,f.subtype);
+            const int capacity=int(originalFigureIndustryCapacity(b.type));
+            if(!originalFigureIndustryTakes(b,f.subtype)||f.amount<0||stock<0||stock>capacity)return out;
+            const int accepted=(b.alive==1||b.alive==3)?std::min<int>(f.amount,capacity-stock):0;
+            if(accepted)stock=originalFigureWord((int(stock)+accepted)/100*100);
             b.incomingFigures=originalFigureWord(int(b.incomingFigures)-1);
             f.amount=originalFigureWord(int(f.amount)-accepted);f.counter=0;
             if(!f.amount){f.action=9;f.destinationX=f.homeX;f.destinationY=f.homeY;}
@@ -2580,12 +2590,14 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     }else if(f.type==19&&f.action==12){ //4CC493..515:industrial delivery waits through counter5;zero cargo removes before image write.
         if(!f.amount){f.alive=2;originalFigurePublishWrites(out,f,*context,local);return out;}
         out.status=OriginalFigureUpdateStatus::GoodsArrival;if(!local.buildings)return out;
-        auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end()||(destination->second.type!=0x2b&&destination->second.type!=0x2c&&destination->second.type!=0x2f&&destination->second.type!=125&&destination->second.type!=219))return out;
+        auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end()||(destination->second.type!=0x2b&&destination->second.type!=0x2c&&destination->second.type!=0x2f&&destination->second.type!=125&&destination->second.type!=219&&!originalDynastyWorkshopInput(destination->second.type)))return out;
         auto& b=destination->second;f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>5){ //5F2140 main resource18/capacity400;508190 rounds stock after accepted addition.
-            if(f.subtype!=((b.type==125||b.type==219)?b.traderFaction:b.type==47?12:b.type==44?14:18)||f.amount<0||b.industryInput<0||b.industryInput>400)return out;
-            const int accepted=(b.alive==1||b.alive==3)?std::min<int>(f.amount,400-b.industryInput):0;
-            if(accepted){b.industryInput=originalFigureWord((int(b.industryInput)+accepted)/100*100);}
+            auto& stock=originalFigureIndustryStock(b,f.subtype);
+            const int capacity=int(originalFigureIndustryCapacity(b.type));
+            if(!originalFigureIndustryTakes(b,f.subtype)||f.amount<0||stock<0||stock>capacity)return out;
+            const int accepted=(b.alive==1||b.alive==3)?std::min<int>(f.amount,capacity-stock):0;
+            if(accepted)stock=originalFigureWord((int(stock)+accepted)/100*100);
             b.incomingFigures=originalFigureWord(std::max<int>(1,b.incomingFigures)-1); //4E2AB7..AE0.
             f.amount=originalFigureWord(int(f.amount)-accepted);
             if(!f.amount){f.action=13;f.counter=0;f.destinationX=f.homeX;f.destinationY=f.homeY;}
@@ -2649,7 +2661,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(f.type==19&&f.action!=13){if(!context->buildings)return out;
             const auto dest=context->buildings->find(size_t(f.delivery));
             // 4CC12C calls +78; station 7BE7A4+78 is the Warehouse's 4289F0.
-            if(dest==context->buildings->end()||(dest->second.type!=0x35&&dest->second.type!=0x36&&dest->second.type!=0x3a&&dest->second.type!=0x2b&&dest->second.type!=0x2f&&dest->second.type!=125&&dest->second.type!=219)||!dest->second.destinationEnabled)return out;
+            if(dest==context->buildings->end()||(dest->second.type!=0x35&&dest->second.type!=0x36&&dest->second.type!=0x3a&&dest->second.type!=0x2b&&dest->second.type!=0x2f&&dest->second.type!=125&&dest->second.type!=219&&!originalDynastyWorkshopInput(dest->second.type))||!dest->second.destinationEnabled)return out;
             f.hidden=0;}
         const auto speed=context->modelSpeeds.find(f.type);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
         const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
@@ -2690,7 +2702,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             // No withdrawal or accounting happens on this arrival call.
             if(destination->second.type==0x35)f.action=11;
             else if(destination->second.type==0x36||destination->second.type==0x3a)f.action=10;
-            else if((destination->second.type==0x2b||destination->second.type==0x2f||destination->second.type==125||destination->second.type==219))f.action=12;else return out;}
+            else if((destination->second.type==0x2b||destination->second.type==0x2f||destination->second.type==125||destination->second.type==219||originalDynastyWorkshopInput(destination->second.type)))f.action=12;else return out;}
         else if(f.type==19&&f.action==13&&f.direction==8)f.action=12; //4CC5D6.
         else if(f.type==19&&f.action==13&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
             if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
@@ -3833,7 +3845,7 @@ struct OriginalIronSource {int16_t x,y,oreX,oreY;};
 template<class GetFigure>
 inline std::optional<OriginalIronSource> originalFigureIronSource(
     const std::vector<uint32_t>& terrain,const OriginalFigurePassability& movement,const std::vector<uint8_t>& elevation,
-    unsigned side,uint32_t crop,const std::vector<uint16_t>& heads,GetFigure get,int16_t x,int16_t y){
+    unsigned side,uint32_t crop,const std::vector<uint16_t>& heads,GetFigure get,int16_t x,int16_t y,unsigned oreMask=0x200002){
     if(!side||side>228||crop!=((228-side)/2)*229||terrain.size()!=51984||!movement.fullMovementMasks||
        movement.cells.size()!=51984||elevation.size()!=51984||heads.size()!=51984||x<0||y<0||x>=int(side)||y>=int(side))return std::nullopt;
     constexpr int around[]={-228,-227,1,229,228,227,-1,-229};
@@ -3841,7 +3853,7 @@ inline std::optional<OriginalIronSource> originalFigureIronSource(
     for(unsigned row=0;row<side;++row){const uint32_t inset=row<=middle?middle-row:row-middle-1;
         const uint32_t width=2*middle+2-2*inset;
         for(unsigned col=inset;col<inset+width;++col){const size_t ore=crop+row*228+col;const auto t=terrain[ore];
-            if((t&0x80000)||((t&0x300002)!=0x200002))continue;
+            if((t&0x80000)||((t&0x300002)!=oreMask))continue;
             const auto occupied=[&](size_t cell,bool onOre)->std::optional<bool>{size_t slot=heads[cell];std::set<size_t> seen;
                 while(slot){if(slot>=2000||!seen.insert(slot).second)return std::nullopt;const auto* f=get(slot);if(!f)return std::nullopt;
                     if(f->type==42&&(onOre||f->action==8))return true;slot=f->next;}return false;};
@@ -4312,14 +4324,18 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
             out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;
     }
-    if(owner->second.type!=40)return out;
+    if(owner->second.type!=40&&!originalDynastyMine(owner->second.type))return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.movementMode=3;f.hidden=0;
     if(f.action==6){f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
     if(f.counter>10){
         if(!context->activeSide||!context->cropBase||!context->passability)return out;
         const auto get=[&](size_t slot)->const OriginalFigure*{const auto it=context->figures.find(slot);return it==context->figures.end()?nullptr:&it->second;};
         const auto source=originalFigureIronSource(context->terrain,*context->passability,context->elevation,*context->activeSide,
-            *context->cropBase,context->cellHeads,get,f.x,f.y);if(!source)return out;
+            *context->cropBase,context->cellHeads,get,f.x,f.y,originalOreTerrain(owner->second.type));
+        if(!source){
+            if(!originalDynastyMine(owner->second.type))return out;
+            f.alive=2;originalFigurePublishWrites(out,f,*context,local);return out;
+        }
         f.action=7;f.destinationX=source->x;f.destinationY=source->y;f.home=source->oreX;f.variant=source->oreY;
         const auto group=originalFigureImageGroup(0x4c30,archives);if(!group||group->second->animationSpriteCount<1)return out;
         f.frame=group->second->animationSpriteCount>1?1:0;
@@ -4572,6 +4588,8 @@ inline OriginalFigureFirstUpdate originalProjectileFirstUpdate(const OriginalFig
 //4C0760 reads four half-open month intervals from7AE22C/7AE19C.
 //4C1060 maps C3..C7 to rows0..4;4C18C0 maps them to goods7/5/6/3/1.
 inline std::optional<bool> originalFigureCropInSeason(unsigned type,int32_t month){
+    if(type==26)return (month>=2&&month<4)||(month>=5&&month<7)||(month>=8&&month<10);
+    if(type==27)return month>=1&&month<6;
     if(type==28)return (month>=3&&month<5)||(month>=6&&month<8); // row8, 7AE1/7AE22C
     if(type==0xc2)return month>=3&&month<8; //row5,7AE27C/7AE1EC.
     if(type<0xc3||type>0xc7)return std::nullopt;
@@ -4584,7 +4602,7 @@ inline std::optional<bool> originalFigureCropInSeason(unsigned type,int32_t mont
 inline std::optional<size_t> originalFigureSupplierCrop(const OriginalFigure& f,const OriginalFigureUpdateContext& context){
     if(!context.buildings)return std::nullopt;
     const auto owner=context.buildings->find(size_t(f.owner));if(owner==context.buildings->end())return std::nullopt;
-    const auto compatible=[&](unsigned type){return owner->second.type==0xef?type==0x1c:owner->second.type==0xc0?type==0xc2:type>=0xc3&&type<=0xc7;};
+    const auto compatible=[&](unsigned type){return originalOrchardShed(owner->second.type)?type==unsigned(owner->second.type-211):owner->second.type==0xc0?type==0xc2:type>=0xc3&&type<=0xc7;};
     bool reciprocal=false;for(const auto& e:*context.buildings)if(e.second.alive==1&&compatible(e.second.type)&&
         e.second.primaryFigure==int(f.slot))reciprocal=true;
     if(!reciprocal)return size_t(0);
@@ -4691,8 +4709,9 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
 inline OriginalMarketPickup originalFigureMarketGoodsPickup(OriginalFigure& f,OriginalFigureUpdateContext& c){
     if(!c.buildings||!c.buildings->count(size_t(f.owner)))return OriginalMarketPickup::Unsupported;
     const auto ownerType=c.buildings->at(size_t(f.owner)).type;
-    if(ownerType!=65&&ownerType!=67&&ownerType!=68&&ownerType!=69)return OriginalMarketPickup::Unsupported;
-    const unsigned resource=ownerType==65?25:ownerType==69?24:ownerType==68?22:19,category=ownerType==65?2:ownerType==69?3:ownerType==68?5:1;
+    const auto descriptor=originalMarketStallDescriptor(ownerType);
+    if(!descriptor||!originalMarketGoodsStall(ownerType))return OriginalMarketPickup::Unsupported;
+    const unsigned resource=descriptor->resource,category=descriptor->category;
     if(!c.buildings||!c.goods||!c.services||!c.services->allocationSerial||!c.speechCounters||!c.speechCounts||
        !c.stallParents.count(size_t(f.owner))||f.marketPickupCount||f.marketPickupAmounts[0]||f.threat!=category||
        f.threatDistance!=UINT32_MAX||f.herdTarget!=UINT32_MAX||f.herdDistance!=UINT32_MAX)return OriginalMarketPickup::Unsupported;
@@ -4773,7 +4792,7 @@ inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const Origin
         // HYPOTHESIS(stall-companion-credit): 4D2AF9 -> 541760 credits
         // the reserved bay; compare full/partial-capacity handling in-game.
         if(context->stallFoodPickupEmptyHypothesis!=true||!local.stallParents.count(size_t(f.owner))||
-           !((f.resource==28&&f.subtype>=1&&f.subtype<=4)||((f.resource==19||f.resource==22||f.resource==24||f.resource==25)&&f.subtype==0)))return out;
+           !((f.resource==28&&f.subtype>=1&&f.subtype<=4)||((f.resource==13||f.resource==19||f.resource==22||f.resource==23||f.resource==24||f.resource==25)&&f.subtype==0)))return out;
         auto market=local.buildings->find(local.stallParents.at(size_t(f.owner)));
         if(market==local.buildings->end()||(market->second.type!=59&&market->second.type!=60)||
             !market->second.marketStorage||!market->second.marketGoods)return out;
@@ -4786,7 +4805,7 @@ inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const Origin
         // HYPOTHESIS(market-goods-companion-credit): a 100-unit goods
         // companion fills a compatible Market compartment, as for food.
         bool credited=false;for(auto& bay:*market->second.marketStorage)if(bay.resource==f.resource&&bay.amount+100<=bay.capacity){bay.amount+=100;credited=true;break;}
-        if(!credited&&(f.resource==19||f.resource==22||f.resource==24||f.resource==25))for(auto& bay:*market->second.marketStorage)if(!bay.resource&&bay.capacity>=100){bay.resource=f.resource;bay.amount=100;credited=true;break;}
+        if(!credited&&(f.resource==13||f.resource==19||f.resource==22||f.resource==23||f.resource==24||f.resource==25))for(auto& bay:*market->second.marketStorage)if(!bay.resource&&bay.capacity>=100){bay.resource=f.resource;bay.amount=100;credited=true;break;}
         if(!credited)return out;if(f.resource==28)*market->second.marketQuality=foodQuality;
         *market->second.marketGoods+=100;f.alive=2;
     }
@@ -4806,7 +4825,7 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d1810;out.status=OriginalFigureUpdateStatus::SupplierArrival;
     if(!context||!context->buildings||!context->figures.count(saved.slot))return out;
     const auto owner=context->buildings->find(size_t(saved.owner));
-    if(owner==context->buildings->end()||(owner->second.type!=65&&owner->second.type!=66&&owner->second.type!=67&&owner->second.type!=68&&owner->second.type!=69)||
+    if(owner==context->buildings->end()||!originalMarketStallDescriptor(owner->second.type)||
        owner->second.alive!=1||owner->second.stallSupplier!=int(saved.slot))return out;
     const auto model=context->models.find(24);const auto speed=context->modelSpeeds.find(24);
     if(model==context->models.end()||model->second[15]==INT32_MIN||speed==context->modelSpeeds.end())return out;
@@ -4814,7 +4833,7 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.movementMode=1;f.freeMovement=0;
     f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
     f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
-    const uint32_t walkingGroup=owner->second.type==66?0x4c24:owner->second.type==65?0x4c47:owner->second.type==69?0x4c2e:owner->second.type==68?0x4c45:0x4c19;
+    const uint32_t walkingGroup=originalMarketStallDescriptor(owner->second.type)->walkingGroup;
     if(f.action==4){ // 4D190E and 4D19CE: the stall descriptor supplies the base image group.
         originalFigureCorpseCountdown(f);
         if(!originalFigureWriteDeathImage(f,walkingGroup+1,archives)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
@@ -4829,9 +4848,9 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
         const auto sourceType=local.buildings->at(size_t(f.delivery)).type;
         OriginalFigureCandidate pickup(local);auto loaded=f;
         const auto picked=owner->second.type==66&&sourceType==53?originalFigureMarketFoodPickup(loaded,pickup.get()):
-            (owner->second.type==65||owner->second.type==67||owner->second.type==68||owner->second.type==69)&&
+            originalMarketGoodsStall(owner->second.type)&&
             (sourceType==54||sourceType==58)?originalFigureMarketGoodsPickup(loaded,pickup.get()):OriginalMarketPickup::Unsupported;
-        if(picked==OriginalMarketPickup::ClockMismatch||((owner->second.type==65||owner->second.type==67||owner->second.type==68||owner->second.type==69)&&picked!=OriginalMarketPickup::Completed))return out;
+        if(picked==OriginalMarketPickup::ClockMismatch||(originalMarketGoodsStall(owner->second.type)&&picked!=OriginalMarketPickup::Completed))return out;
         if(picked==OriginalMarketPickup::Completed){local=std::move(pickup.get());f=loaded;}
         // HYPOTHESIS(stall-food-pickup-empty): unbound food selections find
         // nothing; strict callers retain refusal instead of this fallback.
@@ -4856,7 +4875,7 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
     // 4CC6F9 marks the farmer for retirement before dispatching the current
     // action. 4CCB05 then releases the farm's tending or harvesting count.
     if(owner->second.alive!=1){
-        if(owner->second.type!=192&&owner->second.type!=193&&owner->second.type!=239)return out;
+        if(!originalCropHold(owner->second.type))return out;
         f.alive=2;
     }
     if(f.action==4){ // 4CC7BB -> 4E6470; the common retirement tail still runs.
@@ -4873,10 +4892,10 @@ inline OriginalFigureFirstUpdate originalSupplierFirstUpdate(const OriginalFigur
         if(f.action==13&&f.direction>=8){
             if(f.direction==8){ // 4CCC24..CCBF -> CropHold +268 (4C2E50/4C4EE0).
                 const auto field=local.buildings->find(size_t(f.delivery));
-                if((owner->second.type!=192&&owner->second.type!=193&&owner->second.type!=239)||field==local.buildings->end()||f.traderSold<=0)return out;
+                if(!originalCropHold(owner->second.type)||field==local.buildings->end()||f.traderSold<=0)return out;
                 const auto type=field->second.type;
-                if(type!=28&&(type<194||type>199))return out;
-                const unsigned resource=type==28?12:type==194?19:std::array<unsigned,5>{7,5,6,3,1}[type-195];
+                if(!originalFigureCropFieldType(type))return out;
+                const unsigned resource=originalOrchardField(type)?originalOrchardResource(type):type==194?19:std::array<unsigned,5>{7,5,6,3,1}[type-195];
                 auto& hold=local.buildings->at(size_t(f.owner));OriginalStorageCompartment* bay=nullptr;
                 bool accepted=true;int stock=0;
                 if(hold.type==193){ // 4C5090: matching resource, else the first empty bay.
@@ -5022,9 +5041,9 @@ inline std::optional<size_t> originalFigureMusicVenue(OriginalFigure& f,Original
     if(!c.buildings)return std::nullopt;
     std::vector<std::pair<size_t,int>> candidates;
     for(int threshold:{8,16}){for(const auto& e:*c.buildings){const auto& b=e.second;
-            if(b.type!=71||(b.alive!=1&&b.alive!=3))continue;
+            if((b.type!=71&&b.type!=75)||(f.type==33&&b.type!=75)||(b.alive!=1&&b.alive!=3))continue;
             if(!b.entertainmentRoad||!b.entertainment)return std::nullopt;
-            const unsigned kind=f.type==32?0:1;
+            const unsigned kind=f.type==32?0:f.type==33?2:1;
             if(*b.entertainmentRoad&&b.entertainment->at(kind)<=threshold)candidates.emplace_back(e.first,2*b.entertainment->at(kind));}
         if(!candidates.empty())break;}
     if(candidates.empty())return size_t(0);
@@ -5081,9 +5100,10 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         code=0x4c41;
     }else     if(type==0xd3&&saved.type==34)code=0x4c67;
     else if(type==0xd4&&saved.type==32)code=0x4c94;
+    else if(type==213&&saved.type==33)code=0x4c6b;
     else if(type==0xd0&&saved.type==31)code=0x4c03;
-    else if(type==0xcf)code=0x4c1e;else if(type==0xdb)code=0x4c3c;else if(type==0xd7)code=0x4c70;else if(type==0xd6)code=0x4c11;else if(type==0x47)code=0x4ca0;else return out;
-    const bool school=type==0xd3||type==0xd4;
+    else if(type==0xcf)code=0x4c1e;else if(type==0xdb)code=0x4c3c;else if(type==0xd7)code=0x4c70;else if(type==0xd6)code=0x4c11;else if((type==0x47||type==75))code=0x4ca0;else return out;
+    const bool school=type==0xd3||type==0xd4||type==213;
     const auto model=context->models.find(saved.type);
     if(model==context->models.end()||model->second[15]==INT32_MIN)return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.image=f.secondaryImage=0;f.freeMovement=0;f.movementMode=school?18:7;
@@ -5101,7 +5121,7 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         // image, using the counter rather than the walking frame or direction.
         const bool supportedOwner=(type==125&&f.type==27)||(type==207&&f.type==30)||
             (type==208&&f.type==31)||((type==214||type==215||type==219)&&f.type==35)||
-            (type==71&&f.type==36);
+            ((type==71||type==75)&&f.type==36);
         if(!supportedOwner)return out;
         originalFigureCorpseCountdown(f);
         const auto selection=figureImage(originalFigureImageInputs(f),archives,terrainFlags,context->view,type);
@@ -5133,12 +5153,12 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
         // 48A9AE obtains model field8; 48AB7A passes it to 4E47A0.
         const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
-        if(f.direction==8){const auto venue=local.buildings->find(size_t(f.delivery));if(venue==local.buildings->end()||venue->second.type!=71||!venue->second.entertainment)return out;
-            venue->second.entertainment->at(saved.type==32?0:1)=32;f.alive=2;} // 48ABAB -> 48B710, type32/34.
+        if(f.direction==8){const auto venue=local.buildings->find(size_t(f.delivery));if(venue==local.buildings->end()||(venue->second.type!=71&&venue->second.type!=75)||!venue->second.entertainment)return out;
+            venue->second.entertainment->at(saved.type==32?0:saved.type==33?2:1)=32;f.alive=2;} // 48ABAB -> 48B710, type32/34.
         else if(f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
         else if(f.direction==10)f.alive=2;
     }else if(!school&&f.action==8){if(f.roamSteps>=f.roamLimit){ //51D13C..19D still roams after choosing the return road.
-            if(type!=125&&type!=0xcf&&type!=0xd0&&type!=0xd6&&type!=0xd7&&type!=0xdb&&type!=0x47)return out;
+            if(type!=125&&type!=0xcf&&type!=0xd0&&type!=0xd6&&type!=0xd7&&type!=0xdb&&type!=0x47&&type!=75)return out;
             const auto road=originalFigureMusicRoad(owner->second,local);if(!road)return out;
             if(!*road)f.alive=2;
             else {if(!local.services||f.route<0||f.route>=1000)return out;
@@ -5147,9 +5167,9 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
         const auto movement=originalFigureRoamCandidate(f,6,terrainFlags,local);if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
     }else if(!school&&f.action==9){const auto movement=originalFigureFollowRouteCandidate(f,6,terrainFlags,local);
         if(!movement.state){out.status=movement.status;return out;}f=*movement.state;
-        if(f.direction==8&&(type==125||type==0xcf||type==0xd0||type==0xd6||type==0xd7||type==0xdb||type==0x47)){
+        if(f.direction==8&&(type==125||type==0xcf||type==0xd0||type==0xd6||type==0xd7||type==0xdb||type==0x47||type==75)){
             //47 +23C=48B9B0 returns true for type36;51D31B removes on road arrival.
-            if(type==0x47&&f.type==36)f.alive=2;
+            if((type==0x47||type==75)&&f.type==36)f.alive=2;
             else {f.action=7;f.destinationX=owner->second.x;f.destinationY=owner->second.y;originalFigureFreeTarget(f);f.roamSteps=0;}}
         else if(f.direction==9||f.direction==10)f.alive=2;
         else if(f.direction>10)return out;
@@ -6591,7 +6611,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     case 24:return originalStallSupplierFirstUpdate(saved,archives,context,terrainFlags);
     case 25:return originalMarketCompanionFirstUpdate(saved,archives,context,terrainFlags);
     case 13:return originalMigratingFirstUpdate(saved,archives,context,terrainFlags);
-    case 27:case 30:case 31:case 32:case 34:case 35:case 36:return originalDelegatedFirstUpdate(saved,archives,context,terrainFlags);
+    case 27:case 30:case 31:case 32:case 33:case 34:case 35:case 36:return originalDelegatedFirstUpdate(saved,archives,context,terrainFlags);
     case 23:case 28:case 29:case 39:return originalServiceFirstUpdate(saved,archives,context,terrainFlags);
     case 46:return originalSeaTraderUpdate(saved,archives,context);
     case 45:case 47:return originalTraderFirstUpdate(saved,archives,context,terrainFlags);
@@ -6670,11 +6690,11 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             if(delivery==context.buildings->end()||f.amount)return false;
             if(delivery->second.canalPartWorker&&*delivery->second.canalPartWorker==int32_t(f.slot))
                 delivery->second.canalPartWorker=0;}
-    }else if(f.type==32||f.type==34||f.type==35||f.type==40||f.type==41||f.type==42){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
+    }else if(f.type==32||f.type==33||f.type==34||f.type==35||f.type==40||f.type==41||f.type==42){if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
         // 4C8BBD/4C9110 map 32/34/35 to 4C8BD1 and 40/41/42 to 4C8C34:
         // decrement owner data+5C when nonzero, leaving the primary link intact.
         if(owner==context.buildings->end()||
-           (f.type==42?(owner->second.type!=0x28&&owner->second.type!=0x24):owner->second.type!=(f.type==32?0xd4:f.type==34?0xd3:f.type==35?owner->second.type:f.type==41?0x26:0x21))||
+           (f.type==42?(owner->second.type!=0x28&&owner->second.type!=0x24&&!originalDynastyMine(owner->second.type)):owner->second.type!=(f.type==32?0xd4:f.type==33?213:f.type==34?0xd3:f.type==35?owner->second.type:f.type==41?0x26:0x21))||
            (f.type==35&&owner->second.type!=0xd6&&owner->second.type!=0xd7&&owner->second.type!=0xdb)||!owner->second.delegatedCount)return false;
         if(*owner->second.delegatedCount)--*owner->second.delegatedCount;
         if(f.type==40){if(!context.hunterLinks||!context.hunterLinks->count(size_t(f.owner)))return false;
@@ -6726,10 +6746,10 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             // 4C8E4F then calls slot 0's false +DC/+D8 virtuals: a farm
             // cart still searching has no destination reservation to release.
             const bool expiredFarmSearch=f.type==19&&f.action==6&&f.age>19584&&f.delivery==0&&f.counter<=30&&
-                owner!=context.buildings->end()&&(owner->second.type==0xc0||owner->second.type==0xc1||owner->second.type==0xef);
+                owner!=context.buildings->end()&&(originalCropHold(owner->second.type));
             if(owner==context.buildings->end()||(f.amount&&!loadedCargoDeath&&!expiredFarmSearch))return false;
             const auto type=owner->second.type;
-            const bool farm=type==0xc0||type==0xc1||type==0xef;
+            const bool farm=originalCropHold(type);
             // 4CC493 removes an empty returning cart. 4C8D4C clears its
             // owner link for both warehouse and direct academy deliveries.
             const bool academyReturn=f.type==19&&f.action==12&&type==38&&f.subtype==10&&
@@ -6746,7 +6766,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             // struck timber cart; warehouse +DC/+D8 have no reservation.
             const bool deadTimber=f.type==19&&f.action==4&&type==38&&f.subtype==10&&
                 destination!=context.buildings->end()&&(destination->second.type==54||destination->second.type==125||destination->second.type==219);
-            if(f.type==22?type!=54:(!farm&&!returnedExport&&!fishCart&&!monumentReturn&&!deadTimber&&type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f))return false;
+            if(f.type==22?type!=54:(!farm&&!returnedExport&&!fishCart&&!monumentReturn&&!deadTimber&&type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f&&!originalDynastyExtra(type)))return false;
             if(f.type==19&&!farm&&!monumentReturn&&!fishCart&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
             else if((f.type==22||farm||monumentReturn||fishCart)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
@@ -6767,7 +6787,8 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
                     auto& academy=destination->second;
                     if(academy.incomingFigures>0)--academy.incomingFigures;
                 }else if(loadedCargoDeath&&((f.subtype==18&&destination->second.type==43)||
-                                           (f.subtype==12&&destination->second.type==47))){
+                                           (f.subtype==12&&destination->second.type==47)||
+                                           (originalDynastyWorkshopInput(destination->second.type)&&originalFigureIndustryTakes(destination->second,f.subtype)))){
                     // Kiln 7BFC2C and weaver 7BF410 both have +DC=5F1540,
                     // secondary input zero, and +D8=5F1510. Their main
                     // inputs are respectively 18 and 12.
@@ -6787,13 +6808,13 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         //that supplier link on the next phase31 hook before allocating again.
     }else if(f.type==24){ //4C8DFA: stall has no embedded industrial link.
         if(!context.buildings)return false;auto owner=context.buildings->find(size_t(f.owner));
-        if(owner==context.buildings->end()||(owner->second.type!=65&&owner->second.type!=66&&owner->second.type!=67&&owner->second.type!=68&&owner->second.type!=69))return false;
+        if(owner==context.buildings->end()||!originalMarketStallDescriptor(owner->second.type))return false;
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
         else if(owner->second.stallSupplier==int(f.slot))owner->second.stallSupplier=0;
     }else if(f.type==25){if(!context.buildings||!context.buildings->count(size_t(f.owner)))return false;
     }else if(f.type==26){ //4CC9CF/4CCA07 then4C8BFA->4BFDC0.
         if(!context.buildings)return false;
-        for(auto& e:*context.buildings)if(e.second.alive==1&&(e.second.type==0x1c||(e.second.type>=0xc2&&e.second.type<=0xc7))&&e.second.primaryFigure==int(f.slot))e.second.primaryFigure=0;
+        for(auto& e:*context.buildings)if(e.second.alive==1&&originalFigureCropFieldType(e.second.type)&&e.second.primaryFigure==int(f.slot))e.second.primaryFigure=0;
     }else if(f.type==27){ // 4C8D4C clears primary or the embedded second walker.
         if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
         if(owner==context.buildings->end()||owner->second.type!=125)return false;
@@ -6802,7 +6823,8 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         // 4C8DD6 checks +6C, leaving +6A to the next stale-link check.
     }else if(f.type==28||f.type==30||f.type==31||f.type==36){ //ordinary primary-first/embedded+6C cleanup.
         if(!context.buildings)return false;const auto owner=context.buildings->find(size_t(f.owner));
-        if(owner==context.buildings->end()||owner->second.type!=(f.type==28?0x48:f.type==30?0xcf:f.type==31?0xd0:0x47))return false;
+        if(owner==context.buildings->end()||(owner->second.type!=(f.type==28?0x48:f.type==30?0xcf:f.type==31?0xd0:0x47)&&
+            !(f.type==36&&owner->second.type==75)))return false;
         if(f.type!=36&&owner->second.primaryFigure!=int(f.slot))return false;
         if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
         else if(f.type==36&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
