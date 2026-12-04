@@ -842,8 +842,93 @@ int campaignOpenings(const std::string& directory,unsigned updates){
     return catalog.complete&&total==31&&reached==total?0:1;
 }
 
+constexpr unsigned xiaCheckpointUpdate=1224;
+constexpr const char* xiaTutorials="Campaigns/1 Xia Dynasty - Tutorials.pak";
+
+void stepCampaign(game_lab::AppCityPlayback& player){
+    const unsigned next=player.status().updates+1;
+    if(!player.step(uint64_t(next)*player.status().intervalMs))
+        throw std::runtime_error("Xia update "+std::to_string(next)+" "+player.status().refusal+" "+player.status().error);
+    need(player.status().updates==next&&player.status().refusal.empty(),"Xia advances one admitted update");
 }
-int main(int argc,char** argv){try{if(argc==3&&(std::string(argv[1])=="--stall-test"||std::string(argv[1])=="--stall-child"||std::string(argv[1])=="--silk-child")){
+
+int xiaPlaythrough(const char* executable,const char* filename,bool reload){
+    using namespace game_lab;
+    const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
+    if(!directory||!*directory){std::cout<<"{\"skipped\":true}\n";return 0;}
+    const auto root=ResourceRoot::fromAbsolute(directory);
+    AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=1;
+    std::string error;
+    if(reload){
+        const auto bytes=readOriginalWorldCheckpointFile(filename,directory,error);need(bool(bytes),error.c_str());
+        const auto world=decodeOriginalAppWorld(*bytes,error);need(bool(world),error.c_str());
+        auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
+        const auto view=surface.campaignCityView();
+        need(view&&view->package==xiaTutorials&&view->mission==0&&player->status().updates==xiaCheckpointUpdate,
+            "fresh process resumes Xia mission zero at its checkpoint");
+        while(!surface.cityPlaybackState()->goalCompletionObserved&&player->status().updates<19584)
+            stepCampaign(*player);
+        const auto& won=*surface.cityPlaybackState();
+        need(won.goalCompletionObserved&&won.activeGoals&&won.activeGoals->size()==1,"Xia mission zero completes the original goal");
+        const auto goal=won.activeGoals->front();
+        need(goal.kind==OriginalScenarioGoal::Kind::Housing&&goal.selector==5&&goal.target==150&&goal.current>=goal.target,
+            "Xia houses reach the required level and population");
+        const unsigned victoryUpdate=player->status().updates;
+        need(surface.pendingCampaignChoice()==AppCampaignChoice::Proceed&&player->proceedCampaignVictory(),"proceed from Xia victory");
+        need(surface.pendingCampaignChoice()==AppCampaignChoice::EnterCity,"Xia offers entry into its next city");
+        const bool entered=player->startNextCampaignCity(uint32_t(victoryUpdate*player->status().intervalMs));
+        need(entered,surface.cityPlaybackError().c_str());
+        const auto next=surface.campaignCityView();
+        need(next&&next->package==xiaTutorials&&next->mission==1,"Xia mission one is active");
+        const auto transitionUpdate=player->status().updates;
+        for(unsigned n=0;n<10;++n)stepCampaign(*player);
+        std::cout<<"XIA PLAYTHROUGH 1/1 checkpoint N="<<xiaCheckpointUpdate<<" victory N="<<victoryUpdate
+            <<" housing "<<goal.current<<'/'<<goal.target<<" mission 1 updates "<<player->status().updates-transitionUpdate<<"/10\n";
+        return 0;
+    }
+    Bytes pak;need(detail::readFile(root.resolve(xiaTutorials),128u<<20,pak),"read Xia campaign package");
+    const auto mission=originalCampaignMission(pak,0,&error,&root);need(bool(mission),error.c_str());
+    AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
+    const OriginalMapSource source{OriginalMapSourceKind::PakCity,xiaTutorials,xiaTutorials,mission->mapPart,0};
+    auto player=AppCityPlayback::fromCampaignOpening(surface,source,2,prefs,2,session,error);need(bool(player),error.c_str());
+    need(player->status().updates==0&&surface.cityPlaybackState()->buildings.empty(),"cold-start the empty Xia city");
+    need(player->placeRoad(62,102)&&player->placeRoad(49,50),"extend the authored Xia roads");
+    for(uint16_t y=63;y<=71;++y)need(player->placeRoad(49,y),"build the farm and residential road");
+    for(uint16_t x=59;x<=62;++x)need(player->placeRoad(x,66),"connect the Xia market aisle to the main road");
+    need(player->placeWell(50,49)&&player->placeWell(53,63)&&player->placeWell(47,62),"build Xia wells");
+    need(player->placeInspectorTower(50,63)&&player->placeInspectorTower(47,51),"build Xia inspector towers");
+    need(player->placeAncestralShrine(47,55)&&player->placeAncestralShrine(59,58),"build Xia ancestral shrines");
+    need(player->placeMarket(59,63)&&player->placeFoodStall(59,63)&&player->placeMill(59,53),"build the Xia food market and mill");
+    need(surface.placeBuildingByType(33,47,53)&&surface.placeBuildingByType(33,47,57)&&
+        surface.placeBuildingByType(33,50,68),"build Xia hunter tents");
+    const std::pair<uint16_t,uint16_t> houses[]={{47,47},{47,49},{50,52},{50,54},{50,56},{50,58},{50,60},
+        {52,60},{54,60},{56,60},{56,58},{56,56},{56,54},{56,52},{47,64},{47,66},{50,65},{56,64},{56,66}};
+    for(const auto& [x,y]:houses)need(player->placeHouse(x,y),"build a Xia house");
+    // Offset the mill and hunting sites' desirability penalties near the housing.
+    need(player->placePrivateGarden(52,46)&&player->placePrivateGarden(53,68)&&
+        player->placePrivateGarden(42,59),"build Xia neighborhood gardens");
+    const std::pair<uint16_t,uint16_t> gardens[]={{52,52},{54,52},{53,53},{55,53},{52,54},{54,54},
+        {55,55},{52,56},{54,56},{53,57},{55,57},{52,58},{54,58},{53,59},{55,59}};
+    for(const auto& [x,y]:gardens)need(player->placeGarden(x,y),"plant the central Xia gardens");
+    while(player->status().updates<xiaCheckpointUpdate)stepCampaign(*player);
+    const auto& city=*surface.cityPlaybackState();
+    need(city.buildingContext&&city.buildingContext->populationTotal.value_or(0)>0&&!city.goalCompletionObserved,
+        "the Xia checkpoint contains a growing city before victory");
+    const auto world=player->appWorld(error);need(bool(world),error.c_str());
+    const auto receipt=writeOriginalAppWorldNew(filename,directory,*world);
+    need(receipt.state==OriginalWorldPublication::PublishedDurable,receipt.error.c_str());
+    std::cout<<"Xia mission 0 checkpoint N="<<xiaCheckpointUpdate<<std::endl;
+    const auto pid=fork();need(pid>=0,"fork the Xia checkpoint reload");
+    if(!pid){execl(executable,executable,"--non-qin-playthrough-child",filename,static_cast<char*>(nullptr));_exit(42);}
+    int status=0;
+    need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"fresh Xia process reaches victory and enters mission one");
+    return 0;
+}
+}
+int main(int argc,char** argv){try{
+    if(argc==3&&(std::string(argv[1])=="--non-qin-playthrough-test"||std::string(argv[1])=="--non-qin-playthrough-child"))
+        return xiaPlaythrough(argv[0],argv[2],std::string(argv[1])=="--non-qin-playthrough-child");
+    if(argc==3&&(std::string(argv[1])=="--stall-test"||std::string(argv[1])=="--stall-child"||std::string(argv[1])=="--silk-child")){
     using namespace game_lab;const char* configured=std::getenv("EMPEROR_GAMEDATA_ROOT");
     if(!configured||!*configured){std::cout<<"{\"skipped\":true}\n";return 0;}
     const auto root=ResourceRoot::fromAbsolute(configured);std::string error;

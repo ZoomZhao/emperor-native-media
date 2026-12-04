@@ -168,11 +168,29 @@ void bindGenericMonumentStages(const ResourceRoot& root,OriginalCombinedState& c
     if(city.buildingContext->monumentRegistry){
         for(const auto& rec:*city.buildingContext->monumentRegistry)if(rec.type!=82&&rec.type!=83)needed.insert(rec.type);
     }
+    std::map<std::pair<std::string,int>,int> durations;
     for(const auto& [type,name]:originalMonumentSubsFiles()){
         if(type==82||type==83||!needed.count(type))continue;
         const auto text=readMonumentSubs(root,name);
-        if(text)if(auto plan=originalMonumentParseSubsText(type,{},name,*text))
+        if(text)if(auto plan=originalMonumentParseSubsText(type,{},name,*text)){
+            if(originalGenericMonumentConstructionType(type))for(auto& stage:plan->stages){
+                if(stage.beg<0||stage.end<stage.beg||size_t(stage.end)>=plan->parts.size()||
+                    stage.dir<0||stage.work>56||stage.work<=stage.dir)continue;
+                for(int i=stage.beg;i<=stage.end;++i){
+                    const auto& part=plan->parts.at(size_t(i));
+                    stage.elevations.push_back(part.elevation);
+                    auto& ticks=stage.durations.emplace_back();
+                    for(int phase=stage.dir;phase<stage.work;++phase){
+                        const auto key=std::make_pair(part.sbType,phase);
+                        const auto row=durations.try_emplace(key,-1);
+                        if(row.second)if(const auto model=readMonumentSubs(root,part.sbType+".txt"))
+                            if(const auto parsed=originalCanalPhaseDurations(*model,phase))row.first->second=parsed->at(0);
+                        ticks.push_back(row.first->second);
+                    }
+                }
+            }
             city.buildingContext->genericMonumentStages.emplace(type,std::move(plan->stages));
+        }
     }
 }
 void bindSavedMonuments(const ResourceRoot& root,OriginalCombinedState& city,const OriginalBuildingProfile& profile,
@@ -1698,6 +1716,7 @@ bool AppMapSurface::releaseReusedBuildingSlot(Playback& candidate,OriginalBuildi
     if(std::find(c.terrainOwners->begin(),c.terrainOwners->end(),slot)!=c.terrainOwners->end())return false;
     city.buildings.erase(old);c.buildings->erase(slot);c.buildingInputs->erase(slot);
     city.figures.buildings->erase(slot);city.figures.workerRoadExits.erase(slot);
+    if(city.figures.hunterLinks)city.figures.hunterLinks->erase(slot);
     if(c.productionInputs)c.productionInputs->erase(slot);
     if(c.houses)c.houses->erase(slot);
     if(c.storageRoadStatus)c.storageRoadStatus->erase(slot);
@@ -1783,6 +1802,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
            city.figures.terrain.size()!=51984||city.figures.buildingOwners.size()!=51984||
            !scene.surface.valid()||!candidate->seed.surface.valid())return false;
         if(type==35&&!originalPlayerClaySite(c,x,y))return false;
+        // HYPOTHESIS(player-hunter-site): use the ordinary dry 2x2 tool at
+        // locally available meat sites. 7C09B4+260 -> 416CA0 returns 4.
+        if(type==33&&(!c.empireProduction||!c.unavailableResources||
+            !c.empireProduction->at(4)||c.unavailableResources->at(4)))return false;
         // HYPOTHESIS(player-fishing-quay-site): the quay tool needs dry 2x2
         // cells beside actual water. Its original orientation anchor is
         // recorded in STATUS.md as unverified.
@@ -1928,6 +1951,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         // 0x5F4C60 stores vtable+0x260's constant2 into data+0x47; the hook's
         // cart carries that byte as resource2.  No stock or progress is invented.
         if(type==31)i.output=2;
+        if(type==33)i.output=4; // 5F3855 supplies the Hunter's meat cargo from +47.
         // HYPOTHESIS(stoneworks-initial-output): the pending quarry in the
         // original Qin save one update after placement has output 20.
         if(type==36)i.output=20;
@@ -2004,7 +2028,9 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
             records[*storagePolicy]={int16_t(slot),1,policy.accept};policies[*storagePolicy]=policy;c.goods=city.figures.goods;
         }
         std::optional<OriginalBuildingProductionInputs> production;
-        if(type==31||type==35||type==36||type==38||type==40||type==43||type==44||type==47){
+        // HYPOTHESIS(player-hunter-initial-state): the newly built tent
+        // starts with empty production, a zero dispatch count and no prey link.
+        if(type==31||type==33||type==35||type==36||type==38||type==40||type==43||type==44||type==47){
             production.emplace();
             production->enabled=1;
             production->industry=*i.hookIndustry;
@@ -2026,6 +2052,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
             // HYPOTHESIS(player-weaver-festival): no festival boost until 48E680 is traced.
             local.festivalProductionBoost=(type==44||type==47)?false:*c.harvestFestivalDeity==(type==38?0:2);
         }
+        if(type==33)local.festivalProductionBoost=false; // 48E680 has no Hunter row.
         if(c.unavailableResources)local.unavailable=c.unavailableResources->at(i.output);
         if(production&&!c.productionInputs)return false;
         if(house&&(!c.houses||!c.houseModelCapacity||!c.houseModelCapacity->count(initialHouseModel)))return false;
@@ -2045,7 +2072,7 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         if(foodFarm)link.storage=std::vector<OriginalStorageCompartment>(i.cropBays->begin(),i.cropBays->end());
         if(cropField){link.cropDelivery.emplace();link.cropDelivery->progress=0;
             link.cropDelivery->monthly.emplace();}
-        if(type==40||type==36||type==38||type==211||type==212||type==214||type==215||type==219)link.delegatedCount=0;
+        if(type==33||type==40||type==36||type==38||type==211||type==212||type==214||type==215||type==219)link.delegatedCount=0;
         if(type==214||type==215||type==219){
             link.shrineReligion=type==214?0:type==215?1:3; // 5AB080 maps 214/215/219 to 0/1/3.
             // HYPOTHESIS(player-shrine-elite): 5AB0D0 copies the religion
@@ -2073,6 +2100,10 @@ bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int 
         if(type==53){link.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});link.storagePolicy=storagePolicy;}
         link.destinationEnabled=1;link.laborDisabled=0;link.roamDirection=i.direction;
         city.figures.buildings->emplace(slot,link);city.figures.buildingBurning[slot]=0;
+        if(type==33){
+            if(!city.figures.hunterLinks)return false;
+            city.figures.hunterLinks->emplace(slot,OriginalFigureHunterLink{3,0,0});
+        }
         c.buildingLinks=city.figures.buildings;city.postFigureRegistry[slot].type0x14=int16_t(type);
         city.postFigureRegistry[slot].live0x04=3;
         if(!reused)c.disasters->freeBuildingSlots->erase(c.disasters->freeBuildingSlots->begin());

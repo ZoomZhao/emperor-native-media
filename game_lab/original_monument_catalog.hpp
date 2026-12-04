@@ -29,7 +29,67 @@ struct OriginalMonumentStageDef {
     int end = 0;
     int dir = 0;
     int work = 0;
+    // Rebuilt from each part's installed SB model, indexed by (ordinal-beg, phase-dir).
+    std::vector<std::vector<int>> durations = {};
+    std::vector<int16_t> elevations = {};
 };
+
+inline bool originalGenericMonumentConstructionType(unsigned type) {
+    return type==76||type==92||type==93||type==254||type==256;
+}
+
+struct OriginalGenericMonumentRequirement {
+    int worker=0, resource=0, amount=0;
+};
+
+// Sub-building virtuals +50/+54 select the figure, resource and quantity.
+// HYPOTHESIS(generic-monument-tumulus-material): the elevation formula uses
+// descriptor +14. Lower-part timber assumes the ordinary 577F40 placement.
+inline std::optional<OriginalGenericMonumentRequirement> originalGenericMonumentRequirement(
+    int kind,int phase,int elevation,bool earthenWall=false) {
+    using Requirement=OriginalGenericMonumentRequirement;
+    if(phase<0)return std::nullopt;
+    switch(kind){
+    case 6:case 7:{
+        const bool lower=kind==7;
+        if(elevation<(lower?3:1)||elevation>(lower?4:2))return std::nullopt;
+        if(phase==0)return Requirement{10,102,0};
+        if(phase==1)return lower?Requirement{10,102,0}:Requirement{10,100,100};
+        if(lower&&phase==5)return Requirement{80,10,100};
+        if(lower&&phase==6)return Requirement{10,100,100};
+        const int offset=lower?8:3;
+        if(phase<offset)return Requirement{};
+        const int level=(phase-offset)/8,step=(phase-offset)%8;
+        if(level==elevation-1){
+            if(step==0||step==3)return Requirement{80,10,25};
+            if(step==6)return Requirement{80,0,0};
+        }
+        if(level<elevation&&(step==1||step==4))return Requirement{10,100,100};
+        if(level<elevation&&(step==2||step==5))return Requirement{10,101,0};
+        return Requirement{};
+    }
+    case 8:return phase==0?Requirement{10,102,0}:Requirement{10,100,100};
+    case 14:case 16:
+        if(phase>10)return std::nullopt;
+        if(kind==16&&phase==10)return earthenWall?Requirement{10,100,100}:Requirement{82,20,200};
+        if(phase%3==0){
+            if(!earthenWall)return Requirement{82,20,200};
+            return phase==9?Requirement{80,0,0}:Requirement{80,10,200};
+        }
+        return Requirement{10,phase%3==1?100:101,200};
+    case 15:return earthenWall?Requirement{10,100,100}:Requirement{82,20,200};
+    case 17:case 23:return Requirement{};
+    case 19:
+        if(phase>=6)return std::nullopt;
+        return phase==0?Requirement{82,20,400}:Requirement{80,phase==5?16:10,400};
+    case 20:case 22:return Requirement{82,20,25};
+    case 21:
+        if(phase>=10)return std::nullopt;
+        if(phase==9)return Requirement{81,18,25};
+        return phase<8&&phase%2==0?Requirement{82,20,400}:Requirement{80,10,400};
+    default:return std::nullopt;
+    }
+}
 
 struct OriginalMonumentCatalogEntry {
     uint16_t buildingType = 0;

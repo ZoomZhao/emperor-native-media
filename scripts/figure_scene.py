@@ -18,6 +18,7 @@ def main():
     p.add_argument('--city-clocks', help='Required combined initial values: ten unsigned dwords in executable order')
     p.add_argument('--farmer-wall-clock', type=int, help='Explicit 766DA0 value at farmer creation; absent refuses when consumed')
     p.add_argument('--crt-random-state', type=int, help='Explicit CRT rand state, independent of farmer wall time')
+    p.add_argument('--generic-monument-test', action='store_true')
     a = p.parse_args()
     if a.timeline_mode == 'combined' and not a.city_clocks:
         p.error('--timeline-mode combined requires --city-clocks')
@@ -50,6 +51,8 @@ def main():
     subprocess.run(['/usr/bin/clang++', '-std=c++17', '-Wall', '-Wextra', '-Werror', *flags,
                     *[str(ROOT / 'game_lab' / s) for s in sources], '-framework', 'CoreGraphics',
                     '-framework', 'CoreFoundation', '-lz', '-o', str(binary)], check=True)
+    if a.generic_monument_test:
+        return subprocess.run([str(binary), '--generic-monument-test'], check=False).returncode
     command = [str(binary), '--timeline-audio', a.timeline_audio]
     command += ['--timeline-mode', a.timeline_mode]
     if a.city_clocks:
