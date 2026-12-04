@@ -15,7 +15,7 @@ struct OriginalPaletteEntry {NSInteger type;const char* name;};
 struct OriginalPaletteCategory {const char* name;std::vector<OriginalPaletteEntry> entries;};
 // The palette mirrors the complete DATA1024 building catalog so every menu
 // category the original game exposes is discoverable. Entries without a port
-// placement handler stay visible but report that placement is not yet wired;
+// placement handler stay visible but are disabled and labelled as not wired;
 // the "拆除" entry is tool 23, which demolishes buildings, roads, gardens,
 // roadblocks and ruins and also clears trees.
 inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategories() {
@@ -82,6 +82,9 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
 }
 @property(nonatomic,copy) void (^onSelect)(NSInteger type);
 @property(nonatomic,copy) NSInteger (^costProvider)(NSInteger type);
+// Entries without a wired placement handler stay visible but disabled, so a
+// click can never look like a silent failure.
+@property(nonatomic,copy) BOOL (^supportProvider)(NSInteger type);
 @property(nonatomic) NSInteger activeType;
 - (void)refresh;
 @end
@@ -146,7 +149,11 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
         button.tag=entry.type;
         button.accessibilityIdentifier=[NSString stringWithFormat:@"original-palette-%ld",(long)entry.type];
         NSInteger cost=_costProvider?_costProvider(entry.type):-1;
-        button.toolTip=cost>=0
+        const BOOL supported=!_supportProvider||_supportProvider(entry.type);
+        button.enabled=supported;
+        button.toolTip=!supported
+            ?[NSString stringWithFormat:@"%s · 暂未接入放置（目录条目仅展示）",entry.name]
+            :cost>=0
             ?[NSString stringWithFormat:@"%s · 费用 %ld · 点击选择后在地图放置；Esc 取消",entry.name,(long)cost]
             :[NSString stringWithFormat:@"%s · 点击选择后在地图放置；Esc 取消",entry.name];
         [_rows addSubview:button];_buttons.push_back(button);

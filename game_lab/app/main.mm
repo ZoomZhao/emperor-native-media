@@ -174,13 +174,29 @@ struct CityConstructionItem {
     unsigned side;
     bool (game_lab::AppCityPlayback::*place)(uint16_t,uint16_t);
     bool clearing;
+    // Generic types route through placeBuildingByType(type,x,y,orientation).
+    // width/height are the unrotated footprint; 0 means side×side.
+    bool byType;
+    unsigned width,height;
+    constexpr CityConstructionItem(NSInteger t,const char* n,unsigned s,
+        bool (game_lab::AppCityPlayback::*p)(uint16_t,uint16_t),bool c,
+        bool generic=false,unsigned w=0,unsigned h=0)
+        :type(t),name(n),side(s),place(p),clearing(c),byType(generic),width(w),height(h){}
 };
+static std::pair<unsigned,unsigned> cityConstructionFootprint(const CityConstructionItem& item,unsigned rotation) {
+    unsigned w=item.width?item.width:item.side,h=item.height?item.height:item.side;
+    if(rotation&1u)std::swap(w,h);
+    return {w,h};
+}
 static constexpr CityConstructionItem cityConstructionItems[] = {
     {22,"道路",1,&game_lab::AppCityPlayback::placeRoad,false},
     {115,"花园",1,&game_lab::AppCityPlayback::placeGarden,false},
+    {129,"城墙",1,nullptr,false,true},
+    {231,"围墙",1,nullptr,false,true},
     {2,"普通住宅",2,&game_lab::AppCityPlayback::placeHouse,false},
     {11,"高级住宅",4,&game_lab::AppCityPlayback::placeEliteHouse,false},
     {82,"大宫殿",16,&game_lab::AppCityPlayback::placePalace,false},
+    {33,"猎人帐篷",2,nullptr,false,true},
     {233,"劳工营",4,&game_lab::AppCityPlayback::placeLaborersCamp,false},
     {235,"石匠行会",2,&game_lab::AppCityPlayback::placeMasonsGuild,false},
     {236,"陶工行会",2,&game_lab::AppCityPlayback::placeCeramistsGuild,false},
@@ -188,10 +204,20 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {126,"路障",1,&game_lab::AppCityPlayback::placeRoadblock,false},
     {124,"巡检塔",2,&game_lab::AppCityPlayback::placeInspectorTower,false},
     {127,"瞭望塔",2,&game_lab::AppCityPlayback::placeWatchtower,false},
+    {131,"箭塔",2,nullptr,false,true},
+    {220,"弩兵营",2,nullptr,false,true},
+    {221,"步兵营",2,nullptr,false,true},
+    {223,"投石车营",2,nullptr,false,true},
+    {224,"骑兵营",2,nullptr,false,true},
+    {225,"战车营",2,nullptr,false,true},
+    {226,"兵器作坊",2,nullptr,false,true},
     {214,"祖庙",2,&game_lab::AppCityPlayback::placeAncestralShrine,false},
     {215,"道观",2,&game_lab::AppCityPlayback::placeDaoistShrine,false},
+    {216,"大道观",4,nullptr,false,true},
+    {217,"佛龛",2,nullptr,false,true},
+    {218,"佛塔",4,nullptr,false,true},
     {219,"书院",3,&game_lab::AppCityPlayback::placeConfucianAcademy,false},
-    {209,"行政城",4,&game_lab::AppCityPlayback::placeAdministrativeCity,false},
+    {209,"行政城",4,nullptr,false,false,4,8},
     {125,"税务所",2,&game_lab::AppCityPlayback::placeTaxOffice,false},
     {40,"冶铁场",3,&game_lab::AppCityPlayback::placeIronworks,false},
     {43,"陶器窑",2,&game_lab::AppCityPlayback::placeKiln,false},
@@ -215,6 +241,8 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {193,"粮食农舍",3,&game_lab::AppCityPlayback::placeFoodFarm,false},
     {195,"小麦田",1,&game_lab::AppCityPlayback::placeWheatField,false},
     {196,"粟田",1,&game_lab::AppCityPlayback::placeMilletField,false},
+    {197,"稻田",1,nullptr,false,true},
+    {198,"白菜田",1,nullptr,false,true},
     {199,"大豆田",1,&game_lab::AppCityPlayback::placeSoybeanField,false},
     {194,"麻种植地",1,&game_lab::AppCityPlayback::placeHempField,false},
     {36,"石料场",2,&game_lab::AppCityPlayback::placeStoneworks,false},
@@ -227,13 +255,27 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {271,"设置出口商品",4,nullptr,false},
     {272,"设置仓库商品",3,nullptr,false},
     {53,"粮仓",5,&game_lab::AppCityPlayback::placeMill,false},
-    {59,"集市",4,&game_lab::AppCityPlayback::placeMarket,false},
+    {59,"集市",4,nullptr,false,false,4,7},
     {60,"大集市",6,&game_lab::AppCityPlayback::placeGrandMarket,false},
     {23,"拆除",1,&game_lab::AppCityPlayback::clearTrees,true}
 };
 static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
     for(const auto& item:cityConstructionItems)if(item.type==tool.selectedItem.tag)return &item;
     return nullptr;
+}
+static bool cityConstructionSupportsType(NSInteger type) {
+    for(const auto& item:cityConstructionItems)if(item.type==type)return true;
+    return false;
+}
+// Orientation 0/2 use the unrotated footprint; 1/3 swap width and height.
+// Market and Administrative City have rectangular footprints; generic types
+// are forwarded to the backend so it applies the same orientation rules there.
+static bool placeCityConstruction(game_lab::AppCityPlayback& playback,const CityConstructionItem& item,
+    uint16_t x,uint16_t y,unsigned rotation) {
+    if(item.byType)return playback.placeBuildingByType(uint16_t(item.type),x,y,rotation);
+    if(item.type==59)return playback.placeMarket(x,y,rotation);
+    if(item.type==209)return playback.placeAdministrativeCity(x,y,rotation);
+    return item.place?(playback.*(item.place))(x,y):false;
 }
 // Tools whose footprint is a single cell. A drag across the map can place or
 // clear every cell it crosses, matching the original build-mode painting.
@@ -287,6 +329,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)setOverlayTiles:(const std::vector<uint32_t>&)colors side:(uint32_t)side;
 - (void)clearOverlay;
 - (void)setHoverTileX:(NSInteger)x y:(NSInteger)y width:(NSInteger)w height:(NSInteger)h;
+- (NSSize)hoverFootprint;
 - (void)clearHoverTile;
 @end
 
@@ -316,6 +359,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _hoverWidth=std::max<NSInteger>(1,w);_hoverHeight=std::max<NSInteger>(1,h);self.needsDisplay=YES;
 }
 - (void)clearHoverTile {_hoverTile.reset();self.needsDisplay=YES;}
+- (NSSize)hoverFootprint {return NSMakeSize(_hoverWidth,_hoverHeight);}
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if(_tracking)[self removeTrackingArea:_tracking];
@@ -2557,6 +2601,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _cityPalette=[[OriginalBuildPaletteView alloc] initWithFrame:NSMakeRect(sideX+8,contentY+8,sideWidth-16,std::max(80.0,sideHeight-300))];
     _cityPalette.autoresizingMask=NSViewHeightSizable|NSViewMinXMargin;
     _cityPalette.accessibilityIdentifier=@"original-city-palette";
+    _cityPalette.supportProvider=^BOOL(NSInteger type){
+        return cityConstructionSupportsType(type)?YES:NO;
+    };
     _cityPalette.costProvider=^NSInteger(NSInteger type){
         EmperorAppDelegate* owner=weakSelf;if(!owner)return -1;
         const auto* city=owner->_originalMapSurface?owner->_originalMapSurface->cityPlaybackState():nullptr;
@@ -3369,8 +3416,10 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
                 if([alert runModal]!=NSAlertFirstButtonReturn){[tool selectItemAtIndex:0];return;}
                 _cityTradePartner=int(choices.selectedItem.tag);
             }
-            const auto size=std::to_string(item->side);
-            _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==271?"点击贸易站，选择出口商品。":item->type==272?"点击仓库，设置商品和上限。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209?"点击 4×8 空地放置行政城。":item->clearing?std::string("点击一格树木将其清除。"):"点击 "+size+"×"+size+" 空地放置"+item->name+"。";
+            const auto [footW,footH]=cityConstructionFootprint(*item,unsigned(_cityConstructionRotation));
+            _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==271?"点击贸易站，选择出口商品。":item->type==272?"点击仓库，设置商品和上限。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209||item->type==59?
+                "点击 "+std::to_string(footW)+"×"+std::to_string(footH)+" 空地放置"+item->name+((_cityConstructionRotation&1)?"（已旋转）":"")+"。":
+                item->clearing?std::string("点击一格树木、道路或建筑将其拆除。"):"点击 "+std::to_string(item->side)+"×"+std::to_string(item->side)+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
         }
     }
@@ -3417,7 +3466,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     if(!_cityDragVisited.insert(tile).second)return NO;
     const std::string where="("+std::to_string(x)+", "+std::to_string(y)+")";
     const bool placed=item->clearing?_cityPlayback->clearTrees(uint16_t(x),uint16_t(y)):
-        item->place?((*_cityPlayback).*(item->place))(uint16_t(x),uint16_t(y)):false;
+        placeCityConstruction(*_cityPlayback,*item,uint16_t(x),uint16_t(y),unsigned(_cityConstructionRotation));
     if(!placed){
         _cityPlaybackMessage=item->clearing?"无法清除 "+where+" 的树木。":"无法在 "+where+" 建造"+item->name+"。";
         return NO;
@@ -3590,7 +3639,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     const bool placed=warehousePolicy?(tradeResource>0&&_cityPlayback->configureWarehousePolicy(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),warehouseMode,tradeLimit)):
         stationPolicy?(tradeResource>0&&_cityPlayback->configureStationTrade(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),direction,tradeLimit,tradeEnabled)):
         item->type==58?(_cityTradePartner>=0&&_cityPlayback->placeTradingStation(uint16_t(tx),uint16_t(ty),unsigned(_cityTradePartner))):
-        ((*_cityPlayback).*(item->place))(uint16_t(tx),uint16_t(ty));
+        placeCityConstruction(*_cityPlayback,*item,uint16_t(tx),uint16_t(ty),unsigned(_cityConstructionRotation));
     const std::string where="("+std::to_string(tx)+", "+std::to_string(ty)+")";
     if(item->clearing){
         _cityPlaybackMessage=placed?"已清除 "+where+" 的树木。":"无法清除 "+where+" 的树木。";
@@ -3788,10 +3837,18 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     const int degrees=_cityConstructionRotation*90;
     _cityRotateButton.title=[NSString stringWithFormat:@"旋转 %d°",degrees];
     const auto* item=selectedConstruction(_cityConstructionTool);
-    if(item)_cityPlaybackMessage="建造朝向 "+std::to_string(degrees)+"°（预览）；原版放置仍按其朝向规则执行。";
+    if(item){
+        if(item->type==59||item->type==209){
+            const auto [w,h]=cityConstructionFootprint(*item,unsigned(_cityConstructionRotation));
+            _cityPlaybackMessage="建造朝向 "+std::to_string(degrees)+"°：占地 "+std::to_string(w)+"×"+std::to_string(h)+"，旋转放置已生效。";
+        }else if(item->byType){
+            _cityPlaybackMessage="建造朝向 "+std::to_string(degrees)+"°（该类建筑为方形，占地不变）。";
+        }else{
+            _cityPlaybackMessage="建造朝向 "+std::to_string(degrees)+"°（该工具不使用朝向）。";
+        }
+    }
     if(_cityHoverTile){
-        NSInteger w=item?item->side:1,h=item?item->side:1;
-        if(_cityConstructionRotation&1)std::swap(w,h);
+        const auto [w,h]=cityConstructionFootprint(item?*item:CityConstructionItem(0,"",1,nullptr,false),unsigned(_cityConstructionRotation));
         [((OriginalCityMapView*)_originalMapImage) setHoverTileX:_cityHoverTile->first y:_cityHoverTile->second width:w height:h];
     }
     [self updateCityPlaybackStatusText];
@@ -3853,8 +3910,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     if(!tile){_cityHoverTile.reset();[view clearHoverTile];[self updateCityHoverLabel];return;}
     _cityHoverTile=tile;
     if(!item){[view clearHoverTile];[self updateCityHoverLabel];return;}
-    NSInteger w=item->side,h=item->side;
-    if(_cityConstructionRotation&1)std::swap(w,h);
+    const auto [w,h]=cityConstructionFootprint(*item,unsigned(_cityConstructionRotation));
     [view setHoverTileX:tile->first y:tile->second width:w height:h];
     [self updateCityHoverLabel];
 }

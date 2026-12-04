@@ -19,6 +19,11 @@ elif [ "${1:-}" = "--road-window-test" ]; then
     if [ -z "${EMPEROR_GAMEDATA_ROOT:-}" ]; then echo "SKIP: EMPEROR_GAMEDATA_ROOT unset"; exit 0; fi
     MAIN_SOURCE="$APP_ROOT/original_road_window_tests.mm"
     BINARY="$BUILD_DIR/original-road-window-tests"
+elif [ "${1:-}" = "--playable-ui-window-test" ]; then
+    shift
+    if [ -z "${EMPEROR_GAMEDATA_ROOT:-}" ]; then echo "SKIP: EMPEROR_GAMEDATA_ROOT unset"; exit 0; fi
+    MAIN_SOURCE="$APP_ROOT/playable_ui_window_tests.mm"
+    BINARY="$BUILD_DIR/playable-ui-window-tests"
 elif [ -e "$APP_BUNDLE" ]; then echo "Use a fresh build directory; bundle already exists" >&2; exit 2; fi
 
 mkdir -p "$BUILD_DIR"
@@ -47,7 +52,8 @@ echo "Compiling EmperorApp binary..."
     -o "$BINARY"
 
 if [ "$MAIN_SOURCE" = "$APP_ROOT/campaign_window_tests.mm" ] ||
-   [ "$MAIN_SOURCE" = "$APP_ROOT/original_road_window_tests.mm" ]; then
+   [ "$MAIN_SOURCE" = "$APP_ROOT/original_road_window_tests.mm" ] ||
+   [ "$MAIN_SOURCE" = "$APP_ROOT/playable_ui_window_tests.mm" ]; then
     exec "$BINARY" "$@"
 fi
 
