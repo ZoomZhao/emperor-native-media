@@ -57,7 +57,7 @@ inline std::optional<OriginalBuildingEmployment> parseOriginalBuildingEmployment
 //0x418B5E..0x418C61 chooses +1BC for these bound types; all other bound
 // records with nonzero SG counts are unsupported until their dispatch is cited.
 inline bool originalBuildingAnimationLaborGate(uint16_t type){
-    switch(type){case 0x21:case 0x23:case 38:case 0x35:case 0x48:case 0xc0:case 0xc1:case 0xef:return true; // HYPOTHESIS(silkworm-animation-gate): same labor gate as crop holds.
+    switch(type){case 0x21:case 0x23:case 38:case 0x35:case 0x48:case 0xc0:case 0xc1:case 203:case 0xef:return true; // HYPOTHESIS(silkworm-animation-gate): same labor gate as crop holds.
     default:return false;}
 }
 inline std::optional<bool> originalBuildingAnimationEnabled(const OriginalBuildingFootprint& f,
@@ -76,6 +76,9 @@ inline std::optional<bool> originalBuildingAnimationEnabled(const OriginalBuildi
         // +C8=0x427180(-1) is false; +1B0 still enforces workers.
         // Type 122 uses Industrial vtable 7B65E4: +C8=427180,
         // +1B0=428EB0 and +1C0=51E2D0; its model needs no workers.
+        // HYPOTHESIS(player-special-animation): use the SG3 base timing
+        // and normal workforce check until the specialized draw hooks are traced.
+        case 56:case 110:case 130:case 210:case 232:
         case 26:case 27:case 37:case 39:case 41:case 42:case 45:case 46:
         case 48:case 49:case 64:case 70:case 75:case 111:case 113:case 116:case 117:case 118:
         case 120:case 121:case 213:case 237:case 238:

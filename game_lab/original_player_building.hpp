@@ -33,18 +33,24 @@ inline bool originalPlayerStationSetTrade(OriginalFigureGoodsServices& goods,siz
 // established relation. 5DB9C0 -> 443E80 disables the station entry when
 // none of its offered resources has a positive quota. This local-city path
 // covers land stations; sea routes use a different building type.
-inline bool originalPlayerLandTradePartnerListed(const OriginalBuildingUpdateContext& c,size_t index){
+inline bool originalPlayerTradePartnerListed(const OriginalBuildingUpdateContext& c,size_t index,bool sea){
     if(!c.trade||!c.statistics||c.statistics->currentFaction<0||c.statistics->currentFaction>=22||index>=c.trade->partners.size())return false;
     const auto& p=c.trade->partners[index];const int current=c.statistics->currentFaction;
-    return p.alive&&p.enabled&&p.sea!=1&&p.kind!=5&&p.kind!=6&&
+    return p.alive&&p.enabled&&(p.sea==1)==sea&&p.kind!=5&&p.kind!=6&&
         !(p.kind==0&&p.faction==current)&&int(index)!=current&&!(p.blocked&4)&&p.relationship==0;
 }
-inline bool originalPlayerLandTradePartnerHasQuota(const OriginalBuildingUpdateContext& c,size_t index){
-    if(!originalPlayerLandTradePartnerListed(c,index)||!c.stationNetworkMode||*c.stationNetworkMode!=0)return false;
+inline bool originalPlayerLandTradePartnerListed(const OriginalBuildingUpdateContext& c,size_t index){
+    return originalPlayerTradePartnerListed(c,index,false);
+}
+inline bool originalPlayerTradePartnerHasQuota(const OriginalBuildingUpdateContext& c,size_t index,bool sea=false){
+    if(!originalPlayerTradePartnerListed(c,index,sea)||!c.stationNetworkMode||*c.stationNetworkMode!=0)return false;
     const auto& p=c.trade->partners[index];
     for(unsigned r:p.buys)if(r>0&&r<p.quota.size()&&p.quota[r])return true;
     for(unsigned r:p.sells)if(r>0&&r<p.quota.size()&&p.quota[r])return true;
     return false;
+}
+inline bool originalPlayerLandTradePartnerHasQuota(const OriginalBuildingUpdateContext& c,size_t index){
+    return originalPlayerTradePartnerHasQuota(c,index);
 }
 // Academy and Tax Office use the same empire paper availability selector.
 inline std::optional<int16_t> originalPlayerAcademyInput(const OriginalBuildingUpdateContext& c){return originalBuildingPaperInput(c);}
@@ -308,6 +314,51 @@ inline bool originalPlayerSmelterSite(const OriginalBuildingUpdateContext& city,
         if(!city.terrainOwners->at(cell)&&(city.terrain->at(cell)&0x380002u)==originalOreTerrain(type))return true;
     }
     return false;
+}
+// 4B8200 uses two water cells and two clear land cells, with the same
+// water continuing across the seaward edge and both of its corners.
+inline bool originalPlayerShoreSite(const OriginalBuildingUpdateContext& c,
+        int x,int y,unsigned orientation){
+    if(orientation>=4||!c.activeSide||!c.cropBase||!c.terrain||!c.terrainOwners)return false;
+    constexpr int inland[][4]={{0,1,1,1},{0,0,0,1},{0,0,1,0},{1,0,1,1}};
+    constexpr int shoreX[][6]={{0,1,-1,2,0,1},{1,1,1,1,2,2},{0,1,-1,2,0,1},{0,0,0,0,-1,-1}};
+    constexpr int shoreY[][6]={{0,0,0,0,-1,-1},{0,1,-1,2,0,1},{1,1,1,1,2,2},{0,1,-1,2,0,1}};
+    constexpr int endX[][2]={{-1,2},{2,2},{-1,2},{-1,-1}};
+    constexpr int endY[][2]={{-1,-1},{-1,2},{2,2},{-1,2}};
+    const auto matches=[&](int dx,int dy,bool wet){
+        const int xx=x+dx,yy=y+dy;
+        if(xx<0||yy<0||xx>=int(*c.activeSide)||yy>=int(*c.activeSide))return false;
+        const size_t cell=*c.cropBase+size_t(xx)+228u*size_t(yy);
+        const auto flags=c.terrain->at(cell);
+        return !c.terrainOwners->at(cell)&&(wet?(flags&0x1004c)==4:flags==0x80);
+    };
+    for(unsigned n=0;n<6;++n)if(!matches(shoreX[orientation][n],shoreY[orientation][n],true))return false;
+    for(unsigned n=0;n<2;++n)if(!matches(endX[orientation][n],endY[orientation][n],true)||
+        !matches(inland[orientation][2*n],inland[orientation][2*n+1],false))return false;
+    return true;
+}
+
+inline constexpr std::array<std::pair<int,int>,4> originalShoreOutward{{{0,-1},{1,0},{0,1},{-1,0}}};
+// 5DD940's view-zero offsets, inverted to locate the landing from the yard.
+inline constexpr std::array<std::pair<int,int>,4> originalQuayLanding{{{1,-2},{4,1},{1,4},{-2,1}}};
+inline constexpr std::array<std::pair<int,int>,4> originalShoreJetty{{{0,-1},{2,0},{1,2},{-1,1}}};
+
+// 4C62C0 and 4C6C70 test a water route before linking both landings.
+// HYPOTHESIS(player-ferry-crossing): a single backend click picks the first
+// straight opposite landing within the original preview's 30-cell search.
+inline std::optional<std::pair<uint16_t,uint16_t>> originalPlayerFerryOpposite(
+        const OriginalBuildingUpdateContext& c,int x,int y,unsigned orientation){
+    if(!originalPlayerShoreSite(c,x,y,orientation))return std::nullopt;
+    const auto [dx,dy]=originalShoreOutward[orientation];
+    for(int n=3;n<=30;++n){
+        const int xx=x+dx*n,yy=y+dy*n;
+        if(originalPlayerShoreSite(c,xx,yy,(orientation+2)%4))return std::make_pair(uint16_t(xx),uint16_t(yy));
+        const int px=xx+(dx<0),py=yy+(dy<0);
+        if(px<0||py<0||px>=int(*c.activeSide)||py>=int(*c.activeSide))break;
+        const size_t cell=*c.cropBase+size_t(px)+228u*size_t(py);
+        if((c.terrain->at(cell)&0x1004c)!=4||c.terrainOwners->at(cell))break;
+    }
+    return std::nullopt;
 }
 // 4B72B0: observed dry square placements. The image word is resolved
 // from installed assets by the caller. Checks precede every write.

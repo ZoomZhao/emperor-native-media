@@ -195,7 +195,7 @@ inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
     // HYPOTHESIS(extended-building-virtuals): use the ordinary solid mask
     // for these types outside their explicit terrain road cells.
     if(originalBuildingDefenses(type)||originalBuildingGreatWall(type)||originalBuildingFort(type)||
-       originalBuildingExtendedTemple(type)||type==56||type==106||type==226||originalDynastyExtra(type))return true;
+       originalBuildingExtendedTemple(type)||type==56||type==110||type==203||type==210||type==106||type==226||originalDynastyExtra(type))return true;
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 31:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x77:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
     case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc3:case 0xc4:case 0xc5:case 0xc6:case 0xc7:case 0xef:case 0xd1:case 0x7d:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:case 0xe7:case 0xe9:case 235:case 236:return true;
@@ -792,7 +792,7 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
                 // 52272C selects 52260E for both guilds. Their +CC is 416A50, so
                 // 522670 enters the same class-4 branch as the tower.
                 // Watchtower 127 indexes 522775 to entry 7; 7BD4D4+CC is 416A50.
-                if(type==31||type==36||type==40||type==54||type==58||type==72||type==124||type==125||type==127||type==209||type==235||type==236){category=4;result[cell]=category;continue;}
+                if(type==31||type==36||type==40||type==54||originalBuildingSpecialSite(type)||type==58||type==72||type==124||type==125||type==127||type==209||type==235||type==236){category=4;result[cell]=category;continue;}
                 // 52260E -> 4C11B0 identifies mulberry, hemp and millet
                 // plots before the building virtual and writes class 2.
                 if(originalFigureCropFieldType(type)){result[cell]=2;continue;}
@@ -821,6 +821,37 @@ inline std::optional<std::vector<uint32_t>> originalCanalMode19Classes(const Ori
         result[cell]=category;
     }
     return result;
+}
+// HYPOTHESIS(player-ferry-walker): try a linked landing pair when the
+// ordinary route fails. A route marker transfers the walker between the two
+// landward approaches. DATA1024 spawns a timed sampan for this crossing.
+inline constexpr uint8_t originalFerryRouteStep=0x80;
+inline std::pair<int,int> originalFerryApproach(const OriginalFigureBuildingLink& b){
+    constexpr int dx[]={0,-1,1,2},dy[]={2,1,-1,0};
+    const auto o=b.roamDirection&3;
+    return {b.x+dx[o],b.y+dy[o]};
+}
+inline const OriginalFigureBuildingLink* originalFerryPeer(const OriginalFigureUpdateContext& c,size_t slot,
+        const OriginalFigureBuildingLink& b){
+    if(b.type!=210||b.alive!=1||!b.nextBuilding||*b.nextBuilding<=0)return nullptr;
+    const auto peer=c.buildings->find(size_t(*b.nextBuilding));
+    return peer!=c.buildings->end()&&peer->second.type==210&&peer->second.alive==1&&
+        peer->second.nextBuilding==int(slot)?&peer->second:nullptr;
+}
+inline std::vector<uint8_t> originalFerryRoute(const OriginalFigure& f,const OriginalFigureUpdateContext& c){
+    if(!c.buildings||!c.passability||originalFigureWildlifeType(f.type)||f.type==46||f.type==49)return {};
+    for(const auto& [slot,b]:*c.buildings)if(const auto* peer=originalFerryPeer(c,slot,b)){
+        const auto [x,y]=originalFerryApproach(b);const auto [tx,ty]=originalFerryApproach(*peer);
+        bool before=false,after=false;
+        auto first=originalFigureEngineRoute(*c.passability,f.x,f.y,x,y,0xb1d,4,&before);
+        if(!before||!first||(first->empty()&&(f.x!=x||f.y!=y)))continue;
+        const auto last=originalFigureEngineRoute(*c.passability,tx,ty,f.destinationX,f.destinationY,0xb1d,4,&after);
+        if(!after||!last||(last->empty()&&(tx!=f.destinationX||ty!=f.destinationY))||
+            first->size()+last->size()>=499)continue;
+        first->push_back(originalFerryRouteStep);first->insert(first->end(),last->begin(),last->end());
+        return std::move(*first);
+    }
+    return {};
 }
 inline bool originalFigureGenerateRoute(OriginalFigure& f,OriginalFigureUpdateContext& context){
     if((f.movementMode!=0&&f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=11&&f.movementMode!=17&&f.movementMode!=18&&f.movementMode!=19)||f.effectDraw||!context.services||context.services->directions.size()!=500000||!context.passability)return false;
@@ -872,6 +903,7 @@ inline bool originalFigureGenerateRoute(OriginalFigure& f,OriginalFigureUpdateCo
             route=originalFigureEngineRoute(map,f.x,f.y,f.destinationX,f.destinationY,0x13d);}
     }
     if(!route)return false;
+    if(route->empty()&&(f.x!=f.destinationX||f.y!=f.destinationY))route=originalFerryRoute(f,context);
     f.route=f.routeCursor=f.routeLength=0;size_t selected=0;
     for(size_t n=1;n<1000;++n){const int owner=context.services->routeOwners[n];const auto found=context.figures.find(size_t(owner));
         if(!owner||owner<0||found==context.figures.end()||found->second.route!=int(n)||found->second.alive!=1){
@@ -902,7 +934,7 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
         if(blocked || (t&0x100))f.direction=9;
         return true;
     }
-    if(mask==0xffff||(mask&0x200)||(t&4)||
+    if(mask==0xffff||(mask&0x200)||((t&4)&&!(terrain&0x40))||
         (f.movementMode!=0&&f.movementMode!=1&&f.movementMode!=3&&f.movementMode!=5&&f.movementMode!=7&&f.movementMode!=11&&f.movementMode!=17&&f.movementMode!=18))return false;
     if(t&0x100){f.direction=9;return true;}
     if(mask&0x800)return true; //4E8D7F jumps to final terrain100 test
@@ -1275,7 +1307,11 @@ inline bool originalFigureMoveSubstep(OriginalFigure& f,uint32_t terrainFlags,co
         f.subX=originalFigureWord(int(f.subX)+dx[f.direction]);f.subY=originalFigureWord(int(f.subY)+dy[f.direction]);
     }
     if(!f.state85){if(f.height)--f.height;}
-    else if(f.state85==100||f.state85==101){if(!context||!originalFigureCanalBridgeHeight(f,*context))return false;}
+    else if(f.state85==100){
+        // HYPOTHESIS(player-bridge-height): route on a level deck until the
+        // 8169C0 span and direction-dependent height profiles are bound.
+        f.height=0;
+    }else if(f.state85==101){if(!context||!originalFigureCanalBridgeHeight(f,*context))return false;}
     else {--f.state85;
         if(!f.state85){f.hidden=0;f.drawClass=0;}
         else {const auto approach=[&](){if(f.height<f.cartStyle)++f.height;else if(f.height>f.cartStyle)--f.height;};
@@ -1295,7 +1331,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
     if(speed>0&&!schedule.first){f.routePhase=schedule.second;return {OriginalFigureUpdateStatus::Computed,f};}
     if(f.route<1){if(!context||!originalFigureGenerateRoute(f,*context))return {OriginalFigureUpdateStatus::RouteGeneration,{}};
         if(!originalFigureValidateNextDirection(f,*context))return {OriginalFigureUpdateStatus::NextDirection,{}};
-        if(f.direction>7){f.routePhase=schedule.second;return {OriginalFigureUpdateStatus::Computed,f};}}
+        if(f.direction>7&&f.direction!=originalFerryRouteStep){f.routePhase=schedule.second;return {OriginalFigureUpdateStatus::Computed,f};}}
     //4E7EEA accepts a query-installed route with the previous arrival direction.
     //At progress19/20 the first step selects its new direction before movement.
     if((f.direction>7&&f.progress<19)||f.progress>20)return {OriginalFigureUpdateStatus::RouteBoundary,{}};
@@ -1349,6 +1385,21 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             f.progress=20;const auto selected=originalFigureSavedRouteDirection(f,*context->services);
             if(!selected)return {OriginalFigureUpdateStatus::NextDirection,{}};
             f=selected->state;context->services=selected->services;
+            if(f.direction==originalFerryRouteStep){
+                const OriginalFigureBuildingLink* peer=nullptr;
+                if(context->buildings)for(const auto& [slot,b]:*context->buildings)
+                    if(b.type==210&&originalFerryApproach(b)==std::make_pair(int(f.x),int(f.y))&&
+                        (peer=originalFerryPeer(*context,slot,b)))break;
+                if(!peer||!context->cropBase)return {OriginalFigureUpdateStatus::RouteBoundary,{}};
+                const auto [x,y]=originalFerryApproach(*peer);
+                f.priorX=f.x;f.priorY=f.y;f.priorCell=f.cell;
+                f.subX=int16_t(f.subX+20*(x-f.x));f.subY=int16_t(f.subY+20*(y-f.y));
+                f.x=int16_t(x);f.y=int16_t(y);f.direction=f.previousDirection&7;
+                ++f.routeCursor;
+                if(!originalFigureRelink(f,*context->cropBase+x+228*y,*context)||!originalFigureCellHeight(f,*context))
+                    return {OriginalFigureUpdateStatus::CellContext,{}};
+                continue;
+            }
             if(f.direction>7){f.routePhase=schedule.second;return {OriginalFigureUpdateStatus::Computed,f};}
             if(!originalFigureValidateNextDirection(f,*context))return {OriginalFigureUpdateStatus::NextDirection,{}};
             if(f.direction>7){f.routePhase=schedule.second;return {OriginalFigureUpdateStatus::Computed,f};}
@@ -1582,7 +1633,11 @@ inline std::optional<std::array<bool,8>> originalFigureRoamRoads(const OriginalF
             const auto found=context.buildings->find(context.buildingOwners[size_t(cell)]);if(found==context.buildings->end())return std::nullopt;
             const auto type=found->second.type;
             if(type==0x82||type==0x7e)roads[d]=false;
-            else if(type==0xe8||type==0x68||type==0x69||type==0x6a)return std::nullopt; //415770/+278.
+            else if(type==232){
+                // 416600 queries the three service toggles. New gates start
+                // with all three closed (HYPOTHESIS(player-residential-gate-defaults)).
+                roads[d]=false;
+            }else if(type==0x68||type==0x69||type==0x6a)return std::nullopt; //415770/+278.
         }
         if(t&0x100)roads[d]=false;
         count+=roads[d];if(roads[d])min=std::min(min,f.type==14?0u:(context.services->serviceGrid[size_t(cell)]>>shift)&7);}
@@ -1769,7 +1824,7 @@ inline bool originalRoadOwnerKeepsOffset(uint16_t type){
     case 71:case 72:case 82:case 83:case 94:case 119:case 122:case 124:case 125:case 127:
     case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:
     case 207:case 208:case 209:case 211:case 212:case 214:case 215:case 219:
-    case 233:case 235:case 236:case 239:return true;
+    case 56:case 110:case 130:case 203:case 210:case 232:case 233:case 235:case 236:case 239:return true;
     default:return false;
     }
 }
@@ -2181,7 +2236,8 @@ inline OriginalFigureUpdateStatus originalCartCrossToLeader(OriginalFigure& f,co
 // uses the same 424EB0 canal profile as an independent walker at 4E9346.
 inline bool originalCartFollowHeight(OriginalFigure& f,uint32_t terrainFlags,const OriginalFigureUpdateContext& context){
     if(!f.state85){if(f.height)--f.height;else f.hidden=0;return true;}
-    if(f.state85==100||f.state85==101)return originalFigureCanalBridgeHeight(f,context);
+    if(f.state85==100){f.height=0;return true;} // HYPOTHESIS(player-bridge-height)
+    if(f.state85==101)return originalFigureCanalBridgeHeight(f,context);
     if(!--f.state85){f.hidden=f.drawClass=0;return true;}
     const int step=(terrainFlags&0x800000)?1:2;
     if(f.height<f.cartStyle)f.height=uint8_t(std::min(int(f.cartStyle),int(f.height)+step));
