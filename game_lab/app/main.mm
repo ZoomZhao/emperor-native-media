@@ -257,6 +257,34 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {53,"粮仓",5,&game_lab::AppCityPlayback::placeMill,false},
     {59,"集市",4,nullptr,false,false,4,7},
     {60,"大集市",6,&game_lab::AppCityPlayback::placeGrandMarket,false},
+    // Dynasty economy, entertainment and aesthetics (catalog rows 64/70, 26/27,
+    // 237/238, 37/39/41, 42/45/46/48/49, 213/75, 116/117/118/120/121, 111/113).
+    // Every entry routes through placeBuildingByType: stalls convert an empty
+    // Common Market child, the remaining types use the shared fresh-building
+    // placement transaction.
+    {64,"青铜摊位",2,nullptr,false,true},
+    {70,"茶叶摊位",2,nullptr,false,true},
+    {26,"茶树",1,nullptr,false,true},
+    {27,"漆树",1,nullptr,false,true},
+    {237,"制茶棚",2,nullptr,false,true},
+    {238,"采漆棚",2,nullptr,false,true},
+    {37,"盐矿",3,nullptr,false,true},
+    {39,"炼铜厂",3,nullptr,false,true},
+    {41,"炼钢炉",3,nullptr,false,true},
+    {42,"青铜器作坊",2,nullptr,false,true},
+    {45,"造纸坊",2,nullptr,false,true},
+    {46,"玉器作坊",2,nullptr,false,true},
+    {48,"铸币厂",3,nullptr,false,true},
+    {49,"印钞厂",3,nullptr,false,true},
+    {213,"戏曲学院",3,nullptr,false,true},
+    {75,"戏台",4,nullptr,false,true},
+    {116,"石雕",1,nullptr,false,true},
+    {117,"华丽石雕",2,nullptr,false,true},
+    {118,"花树",1,nullptr,false,true},
+    {120,"池塘",3,nullptr,false,true},
+    {121,"太极公园",4,nullptr,false,true},
+    {111,"大道",2,nullptr,false,true},
+    {113,"御道",3,nullptr,false,true},
     {23,"拆除",1,&game_lab::AppCityPlayback::clearTrees,true}
 };
 static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
@@ -291,7 +319,8 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     case 231: // residential wall
     case 202: // irrigation ditch
     case 194: case 195: case 196: case 197: case 198: case 199: // crop fields
-    case 26: case 27: case 28: // hemp / rice / mulberry
+    case 26: case 27: case 28: // tea / lacquer / mulberry
+    case 116: case 118: // 1x1 dry aesthetics: sculpture / flowering tree
         return true;
     default: return false;
     }
