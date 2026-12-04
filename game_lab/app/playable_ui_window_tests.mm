@@ -234,6 +234,12 @@ struct UISite {uint32_t x,y;};
         if(footprint.type==type&&footprint.x==x&&footprint.y==y)return &footprint;
     return nullptr;
 }
+- (const game_lab::OriginalBuildingFootprint*)footprintForSlot:(size_t)slot {
+    const auto* profile=_originalMapSurface->playbackBuildings();
+    requireUI(profile!=nullptr,"playbackBuildings() is empty");
+    for(const auto& footprint:profile->footprints)if(footprint.slot==slot)return &footprint;
+    return nullptr;
+}
 - (void)exerciseReturnSavedCity {
     // The acceptance path starts from a clean process state, exactly as a
     // relaunched App would: no live timeline, no surface playback, no session.
@@ -493,15 +499,29 @@ struct UISite {uint32_t x,y;};
         "HUD population/date are empty after construction");
     std::cout<<"placed Hunter's Tent through palette\n";
 
-    for(NSInteger type:{33,197,198,216,217,218,220,221,223,224,225,226,131,129,231}){
+    // The 23 newly admitted Dynasty rows join the 15 previously admitted
+    // catalog tools; every one must be visible and enabled in the real palette.
+    const NSInteger admitted[]={33,197,198,216,217,218,220,221,223,224,225,226,131,129,231,
+        64,70,26,27,237,238,37,39,41,42,45,46,48,49,213,75,116,117,118,120,121,111,113};
+    for(NSInteger type:admitted){
         NSButton* entry=[self paletteButtonForType:type];
         requireUI(entry!=nil&&entry.enabled,
             "newly admitted palette entry is disabled: "+std::to_string(type));
     }
-    NSButton* unwired=[self paletteButtonForType:26];
+    NSButton* unwired=[self paletteButtonForType:123];
     requireUI(unwired!=nil&&!unwired.enabled&&[unwired.toolTip containsString:@"未接入"],
         "unwired catalog entry is not visibly disabled");
-    std::cout<<"15 admitted palette entries enabled; unwired tea bush stays disabled\n";
+    size_t catalogRows=0,coveredRows=0;
+    for(const auto& row:game_lab::originalBuildingCatalogRows()){
+        ++catalogRows;
+        if(cityConstructionSupportsType(row.type))++coveredRows;
+    }
+    requireUI(catalogRows==106&&coveredRows==88,
+        "construction catalog coverage is not 88/106: "+std::to_string(coveredRows)+"/"+
+        std::to_string(catalogRows));
+    std::cout<<sizeof(admitted)/sizeof(admitted[0])
+        <<" admitted palette entries enabled; unwired bridge stays disabled; catalog "
+        <<coveredRows<<"/"<<catalogRows<<" enabled\n";
 
     const auto updatesBeforeDemolition=_cityPlayback->status().updates;
     requireUI([self selectPaletteType:23],"palette did not select Demolish");
@@ -584,6 +604,69 @@ struct UISite {uint32_t x,y;};
         _cityPlayback->status().refusal.empty(),"city refused after the rotated placements");
     std::cout<<"advanced 5 updates after both rotated placements\n";
 
+    // Palette-driven placements for the newly admitted Dynasty rows: two 1x1
+    // dry aesthetics, a 2x2 workshop and a 3x3 entertainment school. Each site
+    // comes from the live production grids (flat, dry, unowned, road-adjacent)
+    // and is clicked in the map exactly like a player after selecting the
+    // palette entry.
+    struct UIPlacement {NSInteger type;uint32_t x,y;};
+    std::vector<UIPlacement> placedDynasty;
+    auto placeDynastyType=[&](NSInteger type,unsigned width,unsigned height,const char* label){
+        const auto site=[self connectedFlatSiteWidth:width height:height];
+        requireUI(site.has_value(),
+            std::string("no road-connected flat site for ")+label);
+        requireUI([self selectPaletteType:type],
+            std::string("palette did not select ")+label);
+        [self centerCityCameraOnX:site->x y:site->y];
+        const auto revisionBefore=_originalMapSurface->worldRevision();
+        [self clickMapAtX:site->x y:site->y];
+        requireUI(_originalMapSurface->worldRevision()==revisionBefore+1,
+            std::string(label)+" palette click did not publish exactly one transaction: "+
+            _cityPlaybackMessage);
+        const auto* footprint=[self footprintForType:(unsigned)type atX:site->x y:site->y];
+        requireUI(footprint!=nullptr,std::string(label)+" footprint is missing from playbackBuildings()");
+        placedDynasty.push_back(UIPlacement{type,site->x,site->y});
+        std::cout<<"placed "<<label<<" "<<width<<"x"<<height<<" at ("<<site->x<<","<<site->y<<")\n";
+    };
+    placeDynastyType(116,1,1,"Decorative Sculpture");
+    placeDynastyType(118,1,1,"Flowering Tree");
+    placeDynastyType(42,2,2,"Bronzeware Maker");
+    placeDynastyType(213,3,3,"Drama School");
+
+    // Convert two empty stalls of the placed rotated Common Market into the
+    // Bronzeware Shop (64) and Tea Shop (70) through the same palette flow.
+    const auto* placedMarket=[self footprintForType:59 atX:marketSite->x y:marketSite->y];
+    requireUI(placedMarket!=nullptr&&placedMarket->imageInputs,
+        "placed rotated Common Market is missing its stall image inputs");
+    const auto marketStallSlots=placedMarket->imageInputs->marketStalls;
+    const NSInteger stallTypes[2]={64,70};
+    for(size_t n=0;n<2;++n){
+        const auto* child=[self footprintForSlot:size_t(marketStallSlots[n])];
+        requireUI(child!=nullptr&&child->type==62,
+            "placed Common Market is missing empty child stall "+std::to_string(marketStallSlots[n]));
+        const UIPlacement site{stallTypes[n],child->x,child->y};
+        requireUI([self selectPaletteType:site.type],
+            "palette did not select stall type "+std::to_string(site.type));
+        [self centerCityCameraOnX:site.x y:site.y];
+        const auto revisionBefore=_originalMapSurface->worldRevision();
+        [self clickMapAtX:site.x y:site.y];
+        requireUI(_originalMapSurface->worldRevision()==revisionBefore+1,
+            "stall conversion did not publish exactly one transaction: "+_cityPlaybackMessage);
+        requireUI([self footprintForType:(unsigned)site.type atX:site.x y:site.y]!=nullptr,
+            "converted stall footprint is missing from playbackBuildings()");
+        placedDynasty.push_back(site);
+        std::cout<<"converted Common Market stall to type "<<site.type<<" at ("
+            <<site.x<<","<<site.y<<")\n";
+    }
+
+    const auto updatesBeforeDynastyAdvance=_cityPlayback->status().updates;
+    [self advanceUpdates:5];
+    requireUI(_cityPlayback->status().updates==updatesBeforeDynastyAdvance+5,
+        "updates did not advance after the Dynasty placements");
+    requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused&&
+        _cityPlayback->status().refusal.empty(),"city refused after the Dynasty placements");
+    std::cout<<"advanced 5 updates with zero refusals after the Dynasty placements\n";
+
     [_cityOverlayPicker selectItemAtIndex:1];
     [self onCityOverlayChanged:_cityOverlayPicker];
     requireUI(_cityOverlayMode==1&&_cityOverlayColors.size()>0,
@@ -632,6 +715,13 @@ struct UISite {uint32_t x,y;};
     requireUI(reloadedAdmin->width==8&&reloadedAdmin->height==4,
         "reloaded rotated Administrative City is not 8x4");
     std::cout<<"rotated 7x4 market and 8x4 administrative footprints survived reload\n";
+    for(const auto& placement:placedDynasty){
+        const auto* footprint=[self footprintForType:(unsigned)placement.type
+            atX:placement.x y:placement.y];
+        requireUI(footprint!=nullptr,
+            "Dynasty placement did not survive reload: type "+std::to_string(placement.type));
+    }
+    std::cout<<placedDynasty.size()<<" Dynasty placements and stall conversions survived reload\n";
     NSError* error=nil;
     requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&error],
         "could not remove the generated checkpoint");
@@ -652,7 +742,7 @@ int main(int argc,char** argv) {
             [NSApp finishLaunching];
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, palette road/tent/demolish, rotated 7x4 market and 8x4 administrative city, overlay, advisors, empire, HUD, emworld round trip and return-to-saved-city guards\n";
+            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty placements, rotated 7x4 market and 8x4 administrative city, overlay, advisors, empire, HUD, emworld round trip and return-to-saved-city guards\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }
