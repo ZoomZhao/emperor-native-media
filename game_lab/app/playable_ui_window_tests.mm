@@ -2,7 +2,8 @@
 // Player-facing AppKit verification for the playable original-city window:
 // campaign startup through the real browser, palette tool selection, road and
 // newly admitted building placement, rotated 7x4 Common Market and 8x4
-// Administrative City placement, demolition, update advancement, overlay,
+// Administrative City placement, special-site irrigation pump/ditch and
+// residential-gate placement, demolition, update advancement, overlay,
 // advisors/empire panels, HUD refresh and a same-window .emworld round trip.
 // Mouse events are delivered only to this test application's own window.
 #define main emperorAppEntryNotExecuted
@@ -28,6 +29,7 @@ static NSView* findViewWithIdentifier(NSView* root,NSString* identifier) {
 
 struct UICandidate {uint32_t roadX,roadY,siteX,siteY;};
 struct UISite {uint32_t x,y;};
+struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 
 @interface PlayableUIWindowHarness : EmperorAppDelegate
 - (void)exercisePlayableWindow;
@@ -225,6 +227,83 @@ struct UISite {uint32_t x,y;};
         if(connected)return UISite{x,y};
     }
     return std::nullopt;
+}
+// Rotation goes through the real on-screen button, so the construction popup,
+// hover preview and backend all see the same orientation.
+- (BOOL)setCityConstructionRotation:(unsigned)rotation {
+    const unsigned target=rotation&3u;
+    for(unsigned n=0;n<4&&(unsigned(_cityConstructionRotation)&3u)!=target;++n)
+        [self clickButton:_cityRotateButton];
+    return (unsigned(_cityConstructionRotation)&3u)==target;
+}
+// Player-visible shore sites for the 2x2 Irrigation Pump. Each candidate uses
+// the production shore predicate and leaves a plain cell at its dry outlet for
+// the 1x1 Irrigation Ditch, exactly like the backend placement transaction.
+- (std::vector<UIPumpSite>)shorePumpSites {
+    const auto* state=_originalMapSurface->cityPlaybackState();
+    requireUI(state&&state->buildingContext,"no committed city state");
+    const auto& c=*state->buildingContext;
+    requireUI(c.movement&&c.movement->cells.size()==51984&&c.activeSide&&c.cropBase&&c.terrain&&
+        c.terrainOwners&&c.irrigation&&c.resourceGrowth,"pump-site inputs are incomplete");
+    const uint32_t side=*c.activeSide,crop=*c.cropBase;
+    const auto& terrain=*c.terrain;
+    const auto& owners=*c.terrainOwners;
+    const auto plain=[&](uint32_t x,uint32_t y){
+        const size_t cell=size_t(crop)+x+228u*y;
+        return terrain[cell]==0x80&&!owners[cell]&&!c.resourceGrowth->owners[cell]&&
+            !c.irrigation->owners[cell]&&c.movement->cells[cell]==0x10;
+    };
+    std::vector<UIPumpSite> sites;
+    for(uint32_t y=1;y+2<side;++y)for(uint32_t x=1;x+2<side;++x)
+        for(unsigned orientation=0;orientation<4;++orientation){
+            if(!game_lab::originalPlayerShoreSite(c,int(x),int(y),orientation))continue;
+            constexpr int outletX[]={0,-1,0,2},outletY[]={2,1,-1,0};
+            const int64_t ox=int64_t(x)+outletX[orientation];
+            const int64_t oy=int64_t(y)+outletY[orientation];
+            if(ox<0||oy<0||ox>=int64_t(side)||oy>=int64_t(side))continue;
+            if(!plain(uint32_t(ox),uint32_t(oy)))continue;
+            sites.push_back(UIPumpSite{x,y,uint32_t(ox),uint32_t(oy),orientation});
+        }
+    return sites;
+}
+// Plain cells with a distance-qualified road neighbour in a ranked network,
+// used to extend the road and then place a Residential Gate on the new cell.
+- (std::vector<UISite>)roadExtensionSites {
+    const auto* state=_originalMapSurface->cityPlaybackState();
+    requireUI(state&&state->buildingContext,"no committed city state");
+    const auto& c=*state->buildingContext;
+    requireUI(c.movement&&c.movement->cells.size()==51984&&c.activeSide&&c.cropBase&&c.terrain&&
+        c.terrainOwners&&c.irrigation&&c.resourceGrowth&&c.roadEndpoints&&c.roadNetworks.size()==51984,
+        "road-extension inputs are incomplete");
+    const uint32_t side=*c.activeSide,crop=*c.cropBase;
+    const auto& terrain=*c.terrain;
+    const auto& owners=*c.terrainOwners;
+    const int64_t entry=int64_t(crop)+c.roadEndpoints->at(0)+228LL*c.roadEndpoints->at(1);
+    const auto distance=entry>=0?game_lab::originalBuildingRoadDistances(c.movement->cells,uint32_t(entry)):
+        std::nullopt;
+    requireUI(distance.has_value(),"entry road distance is unavailable");
+    const auto ranked=game_lab::originalBuildingRankedRoadNetworks(c.roadNetworks);
+    requireUI(ranked.has_value(),"ranked road networks are unavailable");
+    const auto plain=[&](uint32_t x,uint32_t y){
+        const size_t cell=size_t(crop)+x+228u*y;
+        return terrain[cell]==0x80&&!owners[cell]&&!c.resourceGrowth->owners[cell]&&
+            !c.irrigation->owners[cell]&&c.movement->cells[cell]==0x10;
+    };
+    std::vector<UISite> sites;
+    for(uint32_t y=1;y+1<side;++y)for(uint32_t x=1;x+1<side;++x){
+        if(!plain(x,y))continue;
+        const size_t cell=size_t(crop)+x+228u*y;
+        bool adjacent=false;
+        for(int delta:{-228,1,228,-1}){
+            const size_t n=size_t(int64_t(cell)+delta);
+            if((terrain[n]&0x40)&&distance->at(n)&&
+               std::find(ranked->begin(),ranked->end(),c.roadNetworks[n])!=ranked->end()){
+                adjacent=true;break;
+            }
+        }
+        if(adjacent)sites.push_back(UISite{x,y});
+    }
+    return sites;
 }
 - (const game_lab::OriginalBuildingFootprint*)footprintForType:(unsigned)type
         atX:(uint32_t)x y:(uint32_t)y {
@@ -499,8 +578,9 @@ struct UISite {uint32_t x,y;};
         "HUD population/date are empty after construction");
     std::cout<<"placed Hunter's Tent through palette\n";
 
-    // The 23 newly admitted Dynasty rows join the 15 previously admitted
-    // catalog tools; every one must be visible and enabled in the real palette.
+    // The 23 newly admitted Dynasty rows and the 8 DATA1024 special sites join
+    // the 15 previously admitted catalog tools; every one must be visible and
+    // enabled. Only the ten player-placeable monuments stay visibly disabled.
     const NSInteger admitted[]={33,197,198,216,217,218,220,221,223,224,225,226,131,129,231,
         64,70,26,27,237,238,37,39,41,42,45,46,48,49,213,75,116,117,118,120,121,111,113};
     for(NSInteger type:admitted){
@@ -508,20 +588,49 @@ struct UISite {uint32_t x,y;};
         requireUI(entry!=nil&&entry.enabled,
             "newly admitted palette entry is disabled: "+std::to_string(type));
     }
-    NSButton* unwired=[self paletteButtonForType:123];
+    const NSInteger specialAdmitted[]={56,110,123,130,202,203,210,232};
+    for(NSInteger type:specialAdmitted){
+        NSButton* entry=[self paletteButtonForType:type];
+        requireUI(entry!=nil&&entry.enabled,
+            "newly wired special-site palette entry is disabled: "+std::to_string(type));
+    }
+    NSButton* unwired=[self paletteButtonForType:76];
     requireUI(unwired!=nil&&!unwired.enabled&&[unwired.toolTip containsString:@"未接入"],
-        "unwired catalog entry is not visibly disabled");
+        "unwired monument entry is not visibly disabled");
     size_t catalogRows=0,coveredRows=0;
     for(const auto& row:game_lab::originalBuildingCatalogRows()){
         ++catalogRows;
         if(cityConstructionSupportsType(row.type))++coveredRows;
     }
-    requireUI(catalogRows==106&&coveredRows==88,
-        "construction catalog coverage is not 88/106: "+std::to_string(coveredRows)+"/"+
+    requireUI(catalogRows==106&&coveredRows==96,
+        "construction catalog coverage is not 96/106: "+std::to_string(coveredRows)+"/"+
         std::to_string(catalogRows));
-    std::cout<<sizeof(admitted)/sizeof(admitted[0])
-        <<" admitted palette entries enabled; unwired bridge stays disabled; catalog "
+    std::cout<<sizeof(admitted)/sizeof(admitted[0])+sizeof(specialAdmitted)/sizeof(specialAdmitted[0])
+        <<" admitted palette entries enabled; unwired Tumulus stays disabled; catalog "
         <<coveredRows<<"/"<<catalogRows<<" enabled\n";
+
+    // Hover previews must follow the real special-site footprints: Palace is
+    // 5x10 upright and 10x5 rotated, City Gate is 5x3, Trading Quay is 4x4.
+    [self centerCityCameraOnX:roadX y:roadY];
+    requireUI([self selectPaletteType:110],"palette did not select the Palace");
+    [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
+    requireUI(mapView.hoverFootprint.width==5&&mapView.hoverFootprint.height==10,
+        "upright Palace hover footprint is not 5x10");
+    requireUI([self setCityConstructionRotation:1],"rotation did not reach 90 degrees for the Palace");
+    [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
+    requireUI(mapView.hoverFootprint.width==10&&mapView.hoverFootprint.height==5,
+        "rotated Palace hover footprint is not 10x5");
+    requireUI([self setCityConstructionRotation:0],"rotation did not return to 0 degrees");
+    requireUI([self selectPaletteType:130],"palette did not select the City Gate");
+    [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
+    requireUI(mapView.hoverFootprint.width==5&&mapView.hoverFootprint.height==3,
+        "City Gate hover footprint is not 5x3");
+    requireUI([self selectPaletteType:56],"palette did not select the Trading Quay");
+    [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
+    requireUI(mapView.hoverFootprint.width==4&&mapView.hoverFootprint.height==4,
+        "Trading Quay hover footprint is not 4x4");
+    [self cancelCityConstruction];
+    std::cout<<"Palace 5x10/10x5, City Gate 5x3 and Trading Quay 4x4 previews verified\n";
 
     const auto updatesBeforeDemolition=_cityPlayback->status().updates;
     requireUI([self selectPaletteType:23],"palette did not select Demolish");
@@ -667,6 +776,77 @@ struct UISite {uint32_t x,y;};
         _cityPlayback->status().refusal.empty(),"city refused after the Dynasty placements");
     std::cout<<"advanced 5 updates with zero refusals after the Dynasty placements\n";
 
+    // Real palette-driven placements for the newly wired special sites. The
+    // pump site comes from the production shore predicate and leaves a plain
+    // dry outlet; the gate sits on a road extension published by the road tool.
+    const auto pumpSites=[self shorePumpSites];
+    requireUI(!pumpSites.empty(),"no Irrigation Pump shore site on the Xia map");
+    requireUI([self selectPaletteType:203],"palette did not select the Irrigation Pump");
+    std::optional<UIPumpSite> pumpSite;
+    for(const auto& site:pumpSites){
+        requireUI([self setCityConstructionRotation:site.orientation],
+            "rotation did not reach the Irrigation Pump orientation");
+        [self centerCityCameraOnX:site.x y:site.y];
+        [self onCityMapHover:[self viewPointForCellX:site.x y:site.y]];
+        const auto revisionBeforePump=_originalMapSurface->worldRevision();
+        [self clickMapAtX:site.x y:site.y];
+        if(_originalMapSurface->worldRevision()!=revisionBeforePump+1)continue;
+        pumpSite=site;break;
+    }
+    requireUI(pumpSite.has_value(),
+        "Irrigation Pump palette click did not publish a transaction: "+_cityPlaybackMessage);
+    requireUI([self footprintForType:203 atX:pumpSite->x y:pumpSite->y]!=nullptr,
+        "Irrigation Pump footprint is missing from playbackBuildings()");
+    std::cout<<"placed Irrigation Pump 2x2 at ("<<pumpSite->x<<","<<pumpSite->y<<")\n";
+
+    // The pump's dry outlet is a valid 1x1 Irrigation Ditch.
+    requireUI([self selectPaletteType:202],"palette did not select the Irrigation Ditch");
+    [self centerCityCameraOnX:pumpSite->outletX y:pumpSite->outletY];
+    const auto revisionBeforeDitch=_originalMapSurface->worldRevision();
+    [self clickMapAtX:pumpSite->outletX y:pumpSite->outletY];
+    requireUI(_originalMapSurface->worldRevision()==revisionBeforeDitch+1,
+        "Irrigation Ditch palette click did not publish exactly one transaction: "+_cityPlaybackMessage);
+    {
+        const auto* state=_originalMapSurface->cityPlaybackState();
+        requireUI(state&&state->buildingContext,"ditch placement left no state");
+        const auto& c=*state->buildingContext;
+        const size_t cell=size_t(*c.cropBase)+pumpSite->outletX+228u*pumpSite->outletY;
+        requireUI((c.terrain->at(cell)&0x800)!=0,"Irrigation Ditch did not stamp its channel");
+    }
+    std::cout<<"placed Irrigation Ditch 1x1 at ("<<pumpSite->outletX<<","<<pumpSite->outletY<<")\n";
+
+    const auto roadExtensions=[self roadExtensionSites];
+    requireUI(!roadExtensions.empty(),"no road extension cell for the Residential Gate");
+    std::optional<UISite> gateSite;
+    const size_t gateAttempts=std::min<size_t>(roadExtensions.size(),32);
+    for(size_t n=0;n<gateAttempts&&!gateSite;++n){
+        const auto& site=roadExtensions[n];
+        requireUI([self selectPaletteType:22],"palette did not select the road tool for the gate");
+        [self centerCityCameraOnX:site.x y:site.y];
+        const auto revisionBeforeExtension=_originalMapSurface->worldRevision();
+        [self clickMapAtX:site.x y:site.y];
+        if(_originalMapSurface->worldRevision()!=revisionBeforeExtension+1)continue;
+        requireUI([self selectPaletteType:232],"palette did not select the Residential Gate");
+        [self centerCityCameraOnX:site.x y:site.y];
+        const auto revisionBeforeGate=_originalMapSurface->worldRevision();
+        [self clickMapAtX:site.x y:site.y];
+        if(_originalMapSurface->worldRevision()!=revisionBeforeGate+1)continue;
+        gateSite=site;
+    }
+    requireUI(gateSite.has_value(),
+        "Residential Gate palette click did not publish a transaction: "+_cityPlaybackMessage);
+    requireUI([self footprintForType:232 atX:gateSite->x y:gateSite->y]!=nullptr,
+        "Residential Gate footprint is missing from playbackBuildings()");
+    std::cout<<"placed Residential Gate 1x1 on road ("<<gateSite->x<<","<<gateSite->y<<")\n";
+
+    const auto updatesBeforeSpecialAdvance=_cityPlayback->status().updates;
+    [self advanceUpdates:5];
+    requireUI(_cityPlayback->status().updates==updatesBeforeSpecialAdvance+5,
+        "updates did not advance after the special-site placements");
+    requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused&&
+        _cityPlayback->status().refusal.empty(),"city refused after the special-site placements");
+    std::cout<<"advanced 5 updates with zero refusals after the special-site placements\n";
+
     [_cityOverlayPicker selectItemAtIndex:1];
     [self onCityOverlayChanged:_cityOverlayPicker];
     requireUI(_cityOverlayMode==1&&_cityOverlayColors.size()>0,
@@ -722,6 +902,20 @@ struct UISite {uint32_t x,y;};
             "Dynasty placement did not survive reload: type "+std::to_string(placement.type));
     }
     std::cout<<placedDynasty.size()<<" Dynasty placements and stall conversions survived reload\n";
+    requireUI(pumpSite.has_value()&&gateSite.has_value(),
+        "special-site placement sites were not recorded");
+    requireUI([self footprintForType:203 atX:pumpSite->x y:pumpSite->y]!=nullptr,
+        "Irrigation Pump did not survive reload");
+    requireUI([self footprintForType:232 atX:gateSite->x y:gateSite->y]!=nullptr,
+        "Residential Gate did not survive reload");
+    {
+        const auto* state=_originalMapSurface->cityPlaybackState();
+        requireUI(state&&state->buildingContext,"reload left no city state");
+        const auto& c=*state->buildingContext;
+        const size_t cell=size_t(*c.cropBase)+pumpSite->outletX+228u*pumpSite->outletY;
+        requireUI((c.terrain->at(cell)&0x800)!=0,"Irrigation Ditch did not survive reload");
+    }
+    std::cout<<"Irrigation Pump, Irrigation Ditch and Residential Gate survived reload\n";
     NSError* error=nil;
     requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&error],
         "could not remove the generated checkpoint");
@@ -742,7 +936,7 @@ int main(int argc,char** argv) {
             [NSApp finishLaunching];
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty placements, rotated 7x4 market and 8x4 administrative city, overlay, advisors, empire, HUD, emworld round trip and return-to-saved-city guards\n";
+            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire, HUD, emworld round trip and return-to-saved-city guards\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }

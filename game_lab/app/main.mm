@@ -285,6 +285,17 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {121,"太极公园",4,nullptr,false,true},
     {111,"大道",2,nullptr,false,true},
     {113,"御道",3,nullptr,false,true},
+    // DATA1024 special sites (rows 56, 110, 123, 130, 202, 203, 210, 232).
+    // Palace and City Gate carry rectangular unrotated footprints; the other
+    // tools are square and every one routes through placeBuildingByType.
+    {56,"贸易码头",4,nullptr,false,true,4,4},
+    {110,"宫殿",5,nullptr,false,true,5,10},
+    {123,"桥梁",1,nullptr,false,true},
+    {130,"城门",5,nullptr,false,true,5,3},
+    {202,"灌溉渠",1,nullptr,false,true},
+    {203,"水泵",2,nullptr,false,true},
+    {210,"渡口",2,nullptr,false,true},
+    {232,"宅门",1,nullptr,false,true},
     {23,"拆除",1,&game_lab::AppCityPlayback::clearTrees,true}
 };
 static const CityConstructionItem* selectedConstruction(NSPopUpButton* tool) {
@@ -3599,7 +3610,8 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
                 _cityTradePartner=int(choices.selectedItem.tag);
             }
             const auto [footW,footH]=cityConstructionFootprint(*item,unsigned(_cityConstructionRotation));
-            _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==271?"点击贸易站，选择出口商品。":item->type==272?"点击仓库，设置商品和上限。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209||item->type==59?
+            _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==271?"点击贸易站，选择出口商品。":item->type==272?"点击仓库，设置商品和上限。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209||item->type==59||
+                (item->byType&&(item->width||item->height))?
                 "点击 "+std::to_string(footW)+"×"+std::to_string(footH)+" 空地放置"+item->name+((_cityConstructionRotation&1)?"（已旋转）":"")+"。":
                 item->clearing?std::string("点击一格树木、道路或建筑将其拆除。"):"点击 "+std::to_string(item->side)+"×"+std::to_string(item->side)+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
@@ -4020,7 +4032,9 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     _cityRotateButton.title=[NSString stringWithFormat:@"旋转 %d°",degrees];
     const auto* item=selectedConstruction(_cityConstructionTool);
     if(item){
-        if(item->type==59||item->type==209){
+        const bool rectangular=item->type==59||item->type==209||
+            (item->byType&&item->width&&item->height&&item->width!=item->height);
+        if(rectangular){
             const auto [w,h]=cityConstructionFootprint(*item,unsigned(_cityConstructionRotation));
             _cityPlaybackMessage="建造朝向 "+std::to_string(degrees)+"°：占地 "+std::to_string(w)+"×"+std::to_string(h)+"，旋转放置已生效。";
         }else if(item->byType){
