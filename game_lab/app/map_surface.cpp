@@ -2608,11 +2608,11 @@ bool AppMapSurface::placeMarket(uint16_t x,uint16_t y,unsigned orientation){
         const auto overlays=bindOriginalEntertainmentOverlays(object,candidate->buildings,candidate->general);if(!overlays)return false;
         candidate->seed.overlays.insert(candidate->seed.overlays.end(),overlays->begin(),overlays->end());scene.overlays.insert(scene.overlays.end(),overlays->begin(),overlays->end());
         candidate->seed.liveRecords+=5;scene.liveRecords+=5;
-        for(unsigned dy=0;dy<7;++dy)for(unsigned dx=0;dx<4;++dx){const size_t at=origin+dy*228+dx;const auto owner=c.terrainOwners->at(at);
+        for(unsigned dy=0;dy<layout->height;++dy)for(unsigned dx=0;dx<layout->width;++dx){const size_t at=origin+dy*228+dx;const auto owner=c.terrainOwners->at(at);
             c.irrigation->owners[at]=owner;c.irrigation->image[at]=c.resourceGrowth->surface.image[at];c.irrigation->subTile[at]=c.resourceGrowth->surface.subTile[at];
             // 5AD6F6 uses the market pass-through virtual for non-road
             // pavement. An existing road keeps mask 4 on any paved row.
-            c.movement->cells[at]=(c.terrain->at(at)&0x40)||originalCommonMarketAisle(false,dx,dy)?4:2;
+            c.movement->cells[at]=(c.terrain->at(at)&0x40)||originalCommonMarketAisle(orient!=0,dx,dy)?4:2;
             city.rebuiltMovementTerrain->at(at)=city.figures.terrain[at]=c.terrain->at(at);city.figures.buildingOwners[at]=owner;
             for(auto* surface:{&candidate->seed.surface,&scene.surface}){surface->terrain[at]=c.terrain->at(at);surface->image[at]=c.resourceGrowth->surface.image[at];
                 surface->draw[at]=c.resourceGrowth->surface.draw[at];surface->subTile[at]=c.resourceGrowth->surface.subTile[at];}

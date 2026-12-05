@@ -910,11 +910,11 @@ int campaignMissions(const std::string& directory,unsigned updates,bool allMissi
 constexpr unsigned xiaCheckpointUpdate=1224;
 constexpr const char* xiaTutorials="Campaigns/1 Xia Dynasty - Tutorials.pak";
 
-void stepCampaign(game_lab::AppCityPlayback& player){
+void stepCampaign(game_lab::AppCityPlayback& player,const char* campaign="Xia"){
     const unsigned next=player.status().updates+1;
     if(!player.step(uint64_t(next)*player.status().intervalMs))
-        throw std::runtime_error("Xia update "+std::to_string(next)+" "+player.status().refusal+" "+player.status().error);
-    need(player.status().updates==next&&player.status().refusal.empty(),"Xia advances one admitted update");
+        throw std::runtime_error(std::string(campaign)+" update "+std::to_string(next)+" "+player.status().refusal+" "+player.status().error);
+    need(player.status().updates==next&&player.status().refusal.empty(),"campaign advances one admitted update");
 }
 
 int xiaPlaythrough(const char* executable,const char* filename,bool reload){
@@ -987,6 +987,208 @@ int xiaPlaythrough(const char* executable,const char* filename,bool reload){
     if(!pid){execl(executable,executable,"--non-qin-playthrough-child",filename,static_cast<char*>(nullptr));_exit(42);}
     int status=0;
     need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"fresh Xia process reaches victory and enters mission one");
+    return 0;
+}
+
+constexpr char shangDynasty[]="Campaigns/2 Shang Dynasty.pak";
+constexpr unsigned shangCheckpointUpdate=2448;
+constexpr unsigned shangFarmExpansionUpdate=4896;
+constexpr unsigned shangUpdatesPerYear=9792;
+constexpr unsigned shangVictoryDeadline=4*shangUpdatesPerYear;
+
+void needShangPlacement(bool placed,const char* building,uint16_t x,uint16_t y){
+    if(!placed)throw std::runtime_error(std::string("Shang placement ")+building+" at "+std::to_string(x)+","+std::to_string(y));
+}
+
+void buildShangCity(game_lab::AppCityPlayback& player){
+    const auto place=needShangPlacement;
+    const auto road=[&](uint16_t x,uint16_t y){place(player.placeRoad(x,y),"road",x,y);};
+    for(uint16_t y=70;y<=75;++y){road(22,y);road(44,y);}
+    for(uint16_t x=23;x<44;++x)road(x,75);
+    for(uint16_t y=68;y>=65;--y)road(48,y);
+    road(55,69);road(56,69);
+
+    // Housing and services share the southern loop and the authored road.
+    // The clay and pottery district sits east of the residential blocks.
+    const struct {uint16_t type,x,y;const char* name;} buildings[]{
+        {124,20,67,"inspector"},{214,22,67,"shrine"},{72,24,67,"well"},
+        {72,20,70,"well"},{124,42,70,"inspector"},{214,42,73,"shrine"},
+        {72,23,73,"well"},{124,52,67,"inspector"},
+        {33,16,67,"hunter"},{33,18,67,"hunter"},{33,17,70,"hunter"},
+        {53,45,70,"mill"},{54,50,70,"warehouse"},{35,53,70,"clay pit"},
+        {43,55,70,"kiln"},{43,54,67,"kiln"},
+        {193,23,76,"food farm"},{192,32,76,"hemp farm"},{192,40,76,"hemp farm"},
+        {122,20,62,"garden"},{122,32,62,"garden"},{122,37,62,"garden"},
+    };
+    for(const auto& [type,x,y,name]:buildings)place(player.placeBuildingByType(type,x,y),name,x,y);
+    place(player.placeMarket(45,65,1),"market",45,65);
+    place(player.placeFoodStall(45,65),"food stall",45,65);
+    place(player.placeLinenStall(50,65),"hemp stall",50,65);
+    place(player.placePotteryStall(50,67),"pottery stall",50,67);
+    for(uint16_t x=26;x<=42;x+=2)place(player.placeHouse(x,67),"house",x,67);
+    for(uint16_t x=23;x<=39;x+=2)place(player.placeHouse(x,70),"house",x,70);
+    for(uint16_t x=25;x<=39;x+=2)place(player.placeHouse(x,73),"house",x,73);
+    for(uint16_t x=23;x<=43;++x)place(player.placeGarden(x,72),"garden",x,72);
+    for(uint16_t x=26;x<=30;++x)for(uint16_t y=76;y<=78;++y)
+        place(player.placeMilletField(x,y),"millet field",x,y);
+    for(uint16_t x=33;x<=43;++x)for(uint16_t y=76;y<=78;++y){
+        if((y<=77&&(x==33||x==40||x==41)))continue;
+        place(player.placeHempField(x,y),"hemp field",x,y);
+    }
+}
+
+void expandShangFarms(game_lab::AppCityPlayback& player){
+    for(uint16_t y=64;y>=59;--y)needShangPlacement(player.placeRoad(48,y),"farm road",48,y);
+    needShangPlacement(player.placeFoodFarm(49,59),"food farm",49,59);
+    needShangPlacement(player.placeFoodFarm(45,60),"food farm",45,60);
+    for(uint16_t x=44;x<=47;++x)for(uint16_t y:{59,63})
+        needShangPlacement(player.placeMilletField(x,y),"millet field",x,y);
+    for(uint16_t y=60;y<=62;++y)needShangPlacement(player.placeMilletField(44,y),"millet field",44,y);
+    for(uint16_t x:{44,45,47,49,50,51})needShangPlacement(player.placeMilletField(x,58),"millet field",x,58);
+    for(uint16_t y=59;y<=62;++y)for(uint16_t x=52;x<=55;++x)
+        needShangPlacement(player.placeMilletField(x,y),"millet field",x,y);
+}
+
+void addShangHousingServices(game_lab::AppCityPlayback& player){
+    // Attractive Cottages need herbalist and music service to reach
+    // Spacious Dwellings. Serve both ends of the residential road.
+    needShangPlacement(player.placeMusicSchool(20,73),"music school",20,73);
+    needShangPlacement(player.placeHerbalist(20,75),"herbalist",20,75);
+    needShangPlacement(player.placeMusicSchool(45,76),"music school",45,76);
+    needShangPlacement(player.placeHerbalist(50,73),"herbalist",50,73);
+}
+
+void expandShangPottery(game_lab::AppCityPlayback& player){
+    for(uint16_t x=45;x<=55;++x)needShangPlacement(player.placeRoad(x,75),"industry road",x,75);
+    needShangPlacement(player.placeInspectorTower(52,73),"industry inspector",52,73);
+    needShangPlacement(player.placeClayPit(54,73),"clay pit",54,73);
+    for(uint16_t x:{47,49})needShangPlacement(player.placeKiln(x,76),"kiln",x,76);
+}
+
+bool shangMillCanBlendFood(const game_lab::AppMapSurface& surface){
+    const auto& buildings=*surface.cityPlaybackState()->figures.buildings;
+    const auto mill=std::find_if(buildings.begin(),buildings.end(),[](const auto& entry){return entry.second.type==53;});
+    need(mill!=buildings.end()&&mill->second.storage.has_value(),"Shang mill remains available");
+    unsigned meat=0,millet=0;
+    for(const auto& bay:*mill->second.storage){
+        if(bay.resource==4)meat+=bay.amount;
+        if(bay.resource==5)millet+=bay.amount;
+    }
+    return meat>=200&&millet>=200;
+}
+
+int shangNaturalPlaythrough(const char* executable,const char* filename,bool reload){
+    using namespace game_lab;
+    using Kind=OriginalScenarioGoal::Kind;
+    const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
+    if(!directory||!*directory){std::cout<<"{\"skipped\":true}\n";return 0;}
+    const auto root=ResourceRoot::fromAbsolute(directory);
+    AppMapSurface surface(root,std::make_shared<SG3SpriteCache>());
+    AppCitySessionState session;
+    session.crtRandom=1;
+    std::string error;
+    const auto goals=[&](Kind first,int firstSelector,int firstTarget,Kind second,int secondSelector,int secondTarget){
+        const auto* city=surface.cityPlaybackState();
+        need(city&&city->activeGoals&&city->activeGoals->size()==2,"Shang authored goal count");
+        const auto& a=city->activeGoals->at(0);
+        const auto& b=city->activeGoals->at(1);
+        need(a.kind==first&&a.selector==firstSelector&&a.target==firstTarget&&
+             b.kind==second&&b.selector==secondSelector&&b.target==secondTarget,"Shang authored goal identities and targets");
+        return *city->activeGoals;
+    };
+    const auto cityIs=[&](unsigned mission){
+        const auto view=surface.campaignCityView();
+        need(view&&view->package==shangDynasty&&view->mission==mission,"active Shang campaign and mission");
+    };
+    if(reload){
+        const auto bytes=readOriginalWorldCheckpointFile(filename,directory,error);need(bool(bytes),error.c_str());
+        const auto world=decodeOriginalAppWorld(*bytes,error);need(bool(world),error.c_str());
+        auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
+        cityIs(0);
+        need(player->status().updates==shangCheckpointUpdate&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
+            "fresh process resumes the growing Shang city before victory");
+        const auto restoredGoals=goals(Kind::Housing,7,600,Kind::YearlyProduction,25,1200);
+        need(restoredGoals[1].current==0,"Shang reload precedes the first annual pottery settlement");
+        int yearlyPottery=0;
+        bool foodStallWorking=true;
+        while(surface.pendingCampaignChoice()==AppCampaignChoice::None&&player->status().updates<shangVictoryDeadline){
+            stepCampaign(*player,"Shang mission 0");
+            const unsigned updates=player->status().updates;
+            if(updates==shangFarmExpansionUpdate)expandShangFarms(*player);
+            if(updates==shangUpdatesPerYear){
+                expandShangPottery(*player);
+                addShangHousingServices(*player);
+            }
+            // At the second and later millet harvests, let the mill collect
+            // two cartloads of each food before reopening the food stall.
+            // Keep ordinary food service through the rest of the year.
+            if(updates>=shangUpdatesPerYear&&updates%204==0&&surface.pendingCampaignChoice()==AppCampaignChoice::None){
+                const unsigned season=updates%shangUpdatesPerYear;
+                const bool blending=season>=6528||(updates>=2*shangUpdatesPerYear&&season<1632);
+                const bool ready=!blending||shangMillCanBlendFood(surface);
+                if(ready!=foodStallWorking){
+                    need(player->setBuildingWorking(45,65,ready)==ready,"Shang player sets the food stall's working state");
+                    foodStallWorking=ready;
+                }
+            }
+            const auto& c=*surface.cityPlaybackState()->buildingContext;
+            yearlyPottery=std::max(yearlyPottery,c.previousYearProduction[25]);
+            if(updates%2448==0){
+                std::cout<<"Shang N="<<updates<<" population "<<c.populationTotal.value_or(0)
+                    <<" goals ";
+                for(const auto& g:*surface.cityPlaybackState()->activeGoals)std::cout<<g.current<<'/'<<g.target<<' ';
+                std::cout<<std::endl;
+            }
+        }
+        need(surface.pendingCampaignChoice()==AppCampaignChoice::Proceed,"Shang mission 0 reaches natural victory");
+        const auto won=goals(Kind::Housing,7,600,Kind::YearlyProduction,25,1200);
+        for(const auto& goal:won)need(goal.current>=goal.target,"Shang victory meets every authored goal");
+        int qualifyingResidents=0;
+        for(const auto& [slot,building]:surface.cityPlaybackState()->buildings){
+            const auto& state=building.state;
+            if(state.building.type>=won[0].selector&&state.building.type<=10&&state.inputs.houseInUse&&
+               (state.inputs.alive==1||state.inputs.alive==3))qualifyingResidents+=state.inputs.residents;
+        }
+        need(won[0].current==qualifyingResidents&&won[1].current==yearlyPottery,
+            "Shang victory agrees with live households and settled annual pottery output");
+        const unsigned victoryUpdate=player->status().updates;
+        need(player->proceedCampaignVictory()&&surface.pendingCampaignChoice()==AppCampaignChoice::EnterCity,
+            "Proceed offers entry into Shang mission 1");
+        const bool entered=player->startNextCampaignCity(uint32_t(victoryUpdate*player->status().intervalMs));
+        need(entered,surface.cityPlaybackError().c_str());
+        cityIs(1);
+        goals(Kind::TradingPartners,0,4,Kind::YearlyProfit,0,1200);
+        const auto transitionUpdate=player->status().updates;
+        for(unsigned n=0;n<100;++n)stepCampaign(*player,"Shang mission 1");
+        std::cout<<"SHANG NATURAL PLAYTHROUGH 1/1 checkpoint N="<<shangCheckpointUpdate<<" victory N="<<victoryUpdate
+            <<" spacious housing "<<won[0].current<<'/'<<won[0].target
+            <<" yearly pottery "<<won[1].current<<'/'<<won[1].target
+            <<" mission 1 updates "<<player->status().updates-transitionUpdate<<"/100\n";
+        return 0;
+    }
+
+    Bytes pak;need(detail::readFile(root.resolve(shangDynasty),128u<<20,pak),"read Shang campaign package");
+    const auto mission=originalCampaignMission(pak,0,&error,&root);need(bool(mission),error.c_str());
+    AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
+    const OriginalMapSource source{OriginalMapSourceKind::PakCity,shangDynasty,shangDynasty,mission->mapPart,0};
+    auto player=AppCityPlayback::fromCampaignOpening(surface,source,2,prefs,2,session,error);need(bool(player),error.c_str());
+    cityIs(0);
+    const auto authored=goals(Kind::Housing,7,600,Kind::YearlyProduction,25,1200);
+    need(player->status().updates==0&&authored[0].current==0&&authored[1].current==0,"cold-start the Shang goals at zero");
+    buildShangCity(*player);
+    while(player->status().updates<shangCheckpointUpdate)stepCampaign(*player,"Shang mission 0");
+    const auto& city=*surface.cityPlaybackState();
+    need(city.buildingContext&&city.buildingContext->populationTotal.value_or(0)>0&&
+         surface.pendingCampaignChoice()==AppCampaignChoice::None,"Shang checkpoint contains a growing city before victory");
+    const auto world=player->appWorld(error);need(bool(world),error.c_str());
+    const auto receipt=writeOriginalAppWorldNew(filename,directory,*world);
+    need(receipt.state==OriginalWorldPublication::PublishedDurable,receipt.error.c_str());
+    std::cout<<"Shang mission 0 checkpoint N="<<shangCheckpointUpdate<<std::endl;
+    const auto pid=fork();need(pid>=0,"fork the Shang checkpoint reload");
+    if(!pid){execl(executable,executable,"--shang-natural-playthrough-child",filename,static_cast<char*>(nullptr));_exit(42);}
+    int status=0;
+    need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,
+        "fresh Shang process reaches victory and advances mission 1");
     return 0;
 }
 
@@ -1825,6 +2027,8 @@ int main(int argc,char** argv){try{
     }
     if(argc==3&&(std::string(argv[1])=="--non-qin-playthrough-test"||std::string(argv[1])=="--non-qin-playthrough-child"))
         return xiaPlaythrough(argv[0],argv[2],std::string(argv[1])=="--non-qin-playthrough-child");
+    if(argc==3&&(std::string(argv[1])=="--shang-natural-playthrough-test"||std::string(argv[1])=="--shang-natural-playthrough-child"))
+        return shangNaturalPlaythrough(argv[0],argv[2],std::string(argv[1])=="--shang-natural-playthrough-child");
     if(argc==3&&(std::string(argv[1])=="--stall-test"||std::string(argv[1])=="--stall-child"||std::string(argv[1])=="--silk-child")){
     using namespace game_lab;const char* configured=std::getenv("EMPEROR_GAMEDATA_ROOT");
     if(!configured||!*configured){std::cout<<"{\"skipped\":true}\n";return 0;}
