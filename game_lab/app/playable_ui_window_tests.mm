@@ -49,7 +49,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)clickButton:(NSButton*)button {
     NSPoint point=[button convertPoint:NSMakePoint(NSMidX(button.bounds),NSMidY(button.bounds)) toView:nil];
     requireUI(button.window==_window && _window.visible && !button.hidden && button.enabled &&
-              [_window.contentView hitTest:point]==button,"button must be visible and hittable");
+              [_window.contentView hitTest:point]==button,
+        std::string("button must be visible and hittable: ")+
+            (button.accessibilityIdentifier.UTF8String?button.accessibilityIdentifier.UTF8String:"")+
+            " / "+(button.title.UTF8String?button.title.UTF8String:"")+
+            " window="+std::to_string(button.window==_window)+
+            " visible="+std::to_string(_window.visible)+
+            " hidden="+std::to_string(button.hidden)+
+            " enabled="+std::to_string(button.enabled)+
+            " hit="+(button.window?std::string([_window.contentView hitTest:point].description.UTF8String?:"nil"):"nil"));
     auto event=[&](NSEventType type){
         return [NSEvent mouseEventWithType:type location:point modifierFlags:0
             timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:_window.windowNumber
@@ -411,8 +419,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_cityEmpirePanel orderOut:nil];
     [_window makeKeyAndOrderFront:nil];
 }
-// The in-game 音乐 button must be reachable by its identifier, pick a default
-// track when Tab 3 never selected one, toggle playback and go quiet again.
+// The in-game 音乐 button must be reachable by its identifier, pick a
+// context-appropriate peaceful track, toggle playback and go quiet again.
 - (void)exerciseCityMusic {
     // applicationDidFinishLaunching normally fills the track list; this harness
     // calls setupWindow directly, so run that launch step before the toggle.
@@ -424,10 +432,33 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "in-game music button is not reachable from the city HUD");
     requireUI(!_cityMusicTrackSelected,
         "the music test expected no prior Tab 3 track selection");
+
+    // Main Menu (Tab 0) prefers MENU1-*, never a battle track.
+    [self showTab:0];
+    NSString* menuTrack=[self recommendedMusicTrackForCurrentContext];
+    requireUI(menuTrack.length>0,"main menu has no recommended soundtrack");
+    requireUI([menuTrack.lastPathComponent hasPrefix:@"MENU1-"],
+        "main menu soundtrack is not MENU1-*: "+std::string(menuTrack.UTF8String));
+    requireUI([menuTrack.uppercaseString rangeOfString:@"BAT"].location==NSNotFound,
+        "main menu soundtrack resolved to a BAT* battle track");
+
+    // Peaceful campaign city (Tab 7) must resolve to a peaceful BG* track.
+    [self showTab:7];
+    NSString* cityTrack=[self recommendedMusicTrackForCurrentContext];
+    requireUI(cityTrack.length>0,"campaign city has no recommended soundtrack");
+    requireUI([cityTrack hasPrefix:@"Audio/Music/BG"],
+        "campaign city soundtrack is not Audio/Music/BG*: "+std::string(cityTrack.UTF8String));
+    requireUI([cityTrack.lastPathComponent hasPrefix:@"BG"],
+        "campaign city soundtrack file is not BG*: "+std::string(cityTrack.UTF8String));
+    requireUI([cityTrack.uppercaseString rangeOfString:@"BAT"].location==NSNotFound,
+        "campaign city soundtrack resolved to a BAT* battle track");
+
     const auto cityState=_cityPlayback->status().state;
     [_cityMusicButton performClick:nil];
     requireUI(_cityMusicTrackSelected,
         "音乐 click did not select a default Audio/Music track");
+    requireUI([[self currentMusicRelativePath] isEqualToString:cityTrack],
+        "音乐 click did not select the recommended peaceful BG track");
     requireUI(!_media->muted(),"音乐 click did not unmute audio");
     requireUI([_cityMusicButton.title isEqualToString:
         (_media->musicPlaying()?@"音乐 ⏸":@"音乐 ♫")],
@@ -444,8 +475,20 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback->status().refusal.empty(),"音乐 toggle left a city refusal");
     _media->stopAll();_media->setMuted(true);[self refreshAudioStatus];
     requireUI(!_media->musicPlaying()&&_media->muted(),"music did not go quiet after the test");
+
+    // Graceful intro discovery: a found path must resolve to a real .bik file.
+    NSString* intro=[self discoveredIntroBinkRelativePath];
+    if(intro.length){
+        requireUI([intro.lowercaseString hasSuffix:@".bik"],
+            "discovered intro path is not a .bik file: "+std::string(intro.UTF8String));
+        requireUI(!_media->resourcePath(intro.UTF8String).empty(),
+            "discovered intro path does not resolve inside the data root");
+        std::cout<<"discovered intro Bink "<<intro.UTF8String<<"; ";
+    }else{
+        std::cout<<"no intro Bink installed (absence handled gracefully); ";
+    }
     std::cout<<"in-game 音乐 toggle "<<(started?"started and paused":"stayed responsive without audio hardware")<<
-        "; audio muted and stopped\n";
+        " using "<<cityTrack.UTF8String<<"; audio muted and stopped\n";
 }
 - (void)exerciseReturnSavedCity {
     // The acceptance path starts from a clean process state, exactly as a
@@ -463,12 +506,17 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 
     [self setupPlaybackMenu];
     NSMenuItem* returnItem=nil;
+    NSMenuItem* introItem=nil;
     for(NSMenuItem* top in NSApp.mainMenu.itemArray)
         if([top.title isEqualToString:@"游戏"])
-            for(NSMenuItem* item in top.submenu.itemArray)
+            for(NSMenuItem* item in top.submenu.itemArray){
                 if([item.title isEqualToString:@"返回旧城续玩…"])returnItem=item;
+                if([item.title isEqualToString:@"播放片头动画 (Bink)"])introItem=item;
+            }
     requireUI(returnItem!=nil&&returnItem.action==@selector(onReturnSavedCity:),
         "the 游戏 menu does not expose 返回旧城续玩…");
+    requireUI(introItem!=nil&&introItem.action==@selector(onPlayIntroBink:),
+        "the 游戏 menu does not expose 播放片头动画 (Bink)");
 
     NSError* fsError=nil;
     NSString* workDir=[NSTemporaryDirectory() stringByAppendingPathComponent:
