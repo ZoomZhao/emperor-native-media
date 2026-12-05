@@ -28,6 +28,28 @@ static NSView* findViewWithIdentifier(NSView* root,NSString* identifier) {
     return nil;
 }
 
+static BOOL viewTreeContainsClass(NSView* root,Class cls) {
+    if(!root)return NO;
+    if([root isKindOfClass:cls])return YES;
+    for(NSView* child in root.subviews)if(viewTreeContainsClass(child,cls))return YES;
+    return NO;
+}
+
+static bool uiVisible(NSView* view) {
+    return view&&view.superview&&!view.hidden&&view.alphaValue>0.01&&
+        NSWidth(view.frame)>0.5&&NSHeight(view.frame)>0.5;
+}
+
+static NSString* uiRectText(NSRect rect) {
+    return [NSString stringWithFormat:@"(%.0f,%.0f %.0fx%.0f)",
+        rect.origin.x,rect.origin.y,rect.size.width,rect.size.height];
+}
+
+static std::string uiIdentifier(NSView* view) {
+    NSString* identifier=view.accessibilityIdentifier;
+    return identifier?std::string(identifier.UTF8String):std::string("(no-id)");
+}
+
 struct UICandidate {uint32_t roadX,roadY,siteX,siteY;};
 struct UISite {uint32_t x,y;};
 struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
@@ -37,6 +59,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseReturnSavedCity;
 - (void)exerciseEmpireDiplomacy;
 - (void)exerciseCityMusic;
+- (void)exerciseWindowLayoutAudit;
+- (void)exerciseCityKeyboardControls;
+- (void)exerciseMovieSkipReturn;
+- (void)pumpRunLoopFor:(NSTimeInterval)seconds;
+- (void)sendKey:(NSString*)characters;
 @end
 
 @implementation PlayableUIWindowHarness {
@@ -93,14 +120,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 }
 - (NSButton*)paletteButtonForType:(NSInteger)type {
     const auto& categories=game_lab::originalBuildPaletteCategories();
-    NSPopUpButton* category=(NSPopUpButton*)findViewWithIdentifier(_cityPalette,@"original-palette-category");
-    requireUI(category!=nil,"palette category control is missing");
     for(size_t i=0;i<categories.size();++i){
         const bool contains=std::any_of(categories[i].entries.begin(),categories[i].entries.end(),
             [&](const game_lab::OriginalPaletteEntry& entry){return entry.type==type;});
         if(!contains)continue;
-        [category selectItemAtIndex:NSInteger(i)];
-        [category sendAction:category.action to:category.target];
+        // Data1024-style ministry tabs drive the in-place building grid; no
+        // NSPopUpButton remains inside OriginalBuildPaletteView.
+        requireUI(findViewWithIdentifier(_cityPalette,
+            [NSString stringWithFormat:@"original-palette-cat-%zu",i])!=nil,
+            "palette category tab is missing for index "+std::to_string(i));
+        [_cityPalette selectCategoryIndex:NSInteger(i)];
         NSString* identifier=[NSString stringWithFormat:@"original-palette-%ld",(long)type];
         return (NSButton*)findViewWithIdentifier(_cityPalette,identifier);
     }
@@ -645,8 +674,165 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 
     [NSFileManager.defaultManager removeItemAtPath:workDir error:&fsError];
 }
+- (void)pumpRunLoopFor:(NSTimeInterval)seconds {
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+- (void)sendKey:(NSString*)characters {
+    [_window makeKeyAndOrderFront:nil];
+    [_window makeFirstResponder:_originalMapImage];
+    NSEvent* event=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:_window.windowNumber context:nil characters:characters
+        charactersIgnoringModifiers:characters isARepeat:NO keyCode:0];
+    [_window sendEvent:event];
+}
+// Reclaim-the-viewport audit against DATA1024 proportions at the three real
+// AppKit content sizes. Every visible HUD control must stay strictly inside
+// the 64pt HUD with zero pairwise overlap.
+- (void)exerciseWindowLayoutAudit {
+    const NSSize sizes[]={NSMakeSize(1024,768),NSMakeSize(1280,800),NSMakeSize(1440,900)};
+    NSArray<NSView*>* row1=@[_cityHUDTreasury,_cityHUDPopulation,_cityHUDDate,
+        _cityPlayButton,_cityPauseButton,_cityStepButton,_citySpeedControl,_cityHUDSpeed];
+    NSArray<NSView*>* row2=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
+        _cityLaborButton,_cityAdvisorsButton,_cityEmpireButton,_cityOverlayPicker,_cityMusicButton,
+        _citySaveButton,_cityLoadButton,_cityMenuButton,_cityDevButton,_cityNativeButton];
+    requireUI(_navBar.hidden&&_browserAudioBar.hidden,
+        "Tab 7 must hide the top navigation and browser audio bars");
+    for(const NSSize& size:sizes){
+        [_window setContentSize:size];
+        [self pumpRunLoopFor:0.08];
+        requireUI(_navBar.hidden&&_browserAudioBar.hidden,
+            "Tab 7 chrome reappeared after resize");
+        requireUI(_originalMapView.superview==_contentContainer,
+            "Tab 7 map view is not attached during the layout audit");
+        const NSRect map=_originalMapImage.frame;
+        requireUI(map.size.height>=580.0,
+            "city map viewport is too short at "+std::to_string(int(size.width))+"x"+
+            std::to_string(int(size.height))+": "+std::string(uiRectText(map).UTF8String));
+        if(size.width<=1024.5){
+            requireUI(map.size.width>=750.0,
+                "city map viewport is narrower than 750pt at 1024x768: "+
+                std::string(uiRectText(map).UTF8String));
+            requireUI(map.size.height>=640.0,
+                "city map viewport is shorter than 640pt at 1024x768: "+
+                std::string(uiRectText(map).UTF8String));
+        }
+        const NSRect hudBounds=_cityHudView.bounds;
+        auto auditRow=[&](NSArray<NSView*>* controls,const char* rowName){
+            for(NSView* control in controls){
+                if(!uiVisible(control))continue;
+                requireUI(NSContainsRect(hudBounds,control.frame),
+                    std::string(rowName)+" control is clipped by the HUD: "+
+                    uiIdentifier(control)+" "+
+                    std::string(uiRectText(control.frame).UTF8String));
+            }
+            for(NSUInteger i=0;i<controls.count;++i)for(NSUInteger j=i+1;j<controls.count;++j){
+                NSView* a=controls[i];NSView* b=controls[j];
+                if(!uiVisible(a)||!uiVisible(b))continue;
+                requireUI(!NSIntersectsRect(a.frame,b.frame),
+                    std::string(rowName)+" controls overlap: "+
+                    uiIdentifier(a)+" "+
+                    std::string(uiRectText(a.frame).UTF8String)+" / "+
+                    uiIdentifier(b)+" "+
+                    std::string(uiRectText(b.frame).UTF8String));
+            }
+        };
+        auditRow(row1,"HUD row 1");
+        auditRow(row2,"HUD row 2");
+        requireUI(!viewTreeContainsClass(_cityPalette,[NSPopUpButton class]),
+            "OriginalBuildPaletteView still contains an NSPopUpButton category dropdown");
+        requireUI(_cityPalette.selectedCategoryIndex>=0,
+            "palette ministry tabs are not selectable");
+        const NSRect palette=_cityPalette.frame;
+        const NSRect minimap=_cityMinimap.frame;
+        requireUI(NSMaxY(minimap)<=NSMinY(palette)+0.5,
+            "minimap is not below the palette: palette "+
+            std::string(uiRectText(palette).UTF8String)+" minimap "+
+            std::string(uiRectText(minimap).UTF8String));
+        requireUI(!NSIntersectsRect(palette,minimap),
+            "palette and minimap overlap: "+std::string(uiRectText(palette).UTF8String)+
+            " / "+std::string(uiRectText(minimap).UTF8String));
+        requireUI(minimap.size.width>=220.0&&minimap.size.height>=150.0,
+            "lower-right minimap is not ~230x156: "+std::string(uiRectText(minimap).UTF8String));
+        std::cout<<"layout "<<int(size.width)<<"x"<<int(size.height)
+            <<": map "<<uiRectText(map).UTF8String
+            <<", hud "<<uiRectText(_cityHudView.frame).UTF8String
+            <<", palette "<<uiRectText(palette).UTF8String
+            <<", minimap "<<uiRectText(minimap).UTF8String<<"\n";
+    }
+    [_window setContentSize:NSMakeSize(1024,768)];
+    [self pumpRunLoopFor:0.08];
+    requireUI(_cityPlayback!=nil,"layout audit lost city playback");
+    std::cout<<"layout audit: zero overlap/clipping at 1024x768, 1280x800 and 1440x900\n";
+}
+- (void)exerciseCityKeyboardControls {
+    requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"keyboard control test needs a live city");
+    // P toggles pause exactly like Space (DATA1024 0x477233).
+    [self onCityPlay:nil];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,
+        "P test could not start city playback");
+    [self sendKey:@"p"];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+        "P did not pause city playback");
+    [self sendKey:@"p"];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,
+        "second P did not resume city playback");
+    [self onCityPause:nil];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+        "P test did not return city playback to paused");
+    // ] / [ step the real speed control (DATA1024 0x477218 / 0x4771FD).
+    _citySpeedControl.selectedSegment=0;
+    [self onCitySpeedChanged:_citySpeedControl];
+    [self sendKey:@"]"];
+    requireUI(_citySpeedControl.selectedSegment==1,"] did not increase speed to 2x");
+    [self sendKey:@"]"];
+    requireUI(_citySpeedControl.selectedSegment==2,"] did not increase speed to 4x");
+    [self sendKey:@"]"];
+    requireUI(_citySpeedControl.selectedSegment==2,"] exceeded the 4x speed limit");
+    [self sendKey:@"["];
+    requireUI(_citySpeedControl.selectedSegment==1,"[ did not decrease speed to 2x");
+    _citySpeedControl.selectedSegment=0;
+    [self onCitySpeedChanged:_citySpeedControl];
+    // 1-9 / 0 switch the ministry tab strip (DATA1024 0x477738).
+    for(NSInteger digit=1;digit<=9;++digit){
+        [self sendKey:[NSString stringWithFormat:@"%ld",(long)digit]];
+        requireUI(_cityPalette.selectedCategoryIndex==digit-1,
+            "digit hotkey did not select palette category "+std::to_string(digit-1));
+    }
+    [self sendKey:@"0"];
+    requireUI(_cityPalette.selectedCategoryIndex==9,"0 did not select palette category 9");
+    [_cityPalette selectCategoryIndex:0];
+    requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused,
+        "keyboard controls refused city playback");
+    std::cout<<"keyboard controls: P pause/resume, ]/[ speed, 1-9/0 ministry tabs verified\n";
+}
+- (void)exerciseMovieSkipReturn {
+    if(!_movieView)[self setupMovieView];
+    // Give the fixed-width movie controls their designed 720pt content height
+    // so the skip button is fully hittable, then launch the intro from Tab 7.
+    [_window setContentSize:NSMakeSize(1024,820)];
+    [self pumpRunLoopFor:0.08];
+    [self showTab:7];
+    _movieReturnTab=-1;
+    [self onPlayIntroBink:nil];
+    requireUI(_navBar.selectedSegment==5,"intro Bink did not open Tab 5");
+    requireUI(_movieReturnTab==7,"intro Bink did not remember Tab 7 as its return tab");
+    NSButton* skip=(NSButton*)findViewWithIdentifier(_movieView,@"movie-skip-return");
+    requireUI(skip!=nil&&!skip.hidden&&skip.enabled,
+        "movie skip-and-return button is missing or disabled");
+    [self clickButton:skip];
+    requireUI(_navBar.selectedSegment==7,"Bink skip did not return to Tab 7");
+    requireUI(_contentContainer.subviews.count==1&&
+        _contentContainer.subviews.firstObject==_originalMapView,
+        "Bink skip did not restore the original-city view");
+    requireUI(_cityPlayback&&_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused,
+        "Bink skip left city playback refused");
+    [_window setContentSize:NSMakeSize(1024,768)];
+    [self pumpRunLoopFor:0.08];
+    std::cout<<"Bink skip-and-return: Tab 5 -> Tab 7 with zero errors\n";
+}
 - (void)exercisePlayableWindow {
-    [self setupWindow];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
     [_window makeKeyAndOrderFront:nil];
     NSButton* choose=nil;
     for(NSView* group in _mainMenuView.subviews)for(NSView* item in group.subviews)
@@ -683,6 +869,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self advanceUpdates:100];
     requireUI(_cityPlayback->status().updates==100,"campaign did not reach N=100");
     std::cout<<"campaign "<<package<<" reached N=100\n";
+
+    [self exerciseWindowLayoutAudit];
 
     const auto candidate=[self connectedRoadCandidate];
     requireUI(candidate.has_value(),"no connected road extension with an adjacent building site");
@@ -1097,8 +1285,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&error],
         "could not remove the generated checkpoint");
     std::cout<<"saved and reloaded N="<<savedUpdates<<" checkpoint\n";
+    [self exerciseCityKeyboardControls];
     [self exerciseCityMusic];
     [self exerciseReturnSavedCity];
+    [self exerciseMovieSkipReturn];
     [_window orderOut:nil];
 }
 @end
