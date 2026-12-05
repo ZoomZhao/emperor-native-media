@@ -952,6 +952,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     NSArray<NSString*>* _musicTracks;
     NSTableView* _musicTableView;
     NSArray<NSString*>* _sfxFiles;
+    // Set once a track is chosen in Tab 3; the in-game 音乐 button picks the
+    // first readable Audio/Music track when no choice has been made yet.
+    BOOL _cityMusicTrackSelected;
     
     // Text database
     std::vector<std::string> _chineseTexts;
@@ -1394,6 +1397,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 
 - (void)playMusicTrack:(NSString*)relativePath {
     _media->selectMusic(relativePath.UTF8String ? relativePath.UTF8String : "");
+    _cityMusicTrackSelected=YES;
 }
 
 - (void)playSFX:(NSString*)filename {
@@ -4374,8 +4378,8 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     else if(action==3){title=@"军事远征";ok=_originalMapSurface->dispatchMilitaryExpedition(partner,&detail);}
     else if(action==4){title=@"进贡 (500)";ok=_originalMapSurface->payHomage(partner,500,&detail);}
     else if(action==5){title=@"请求珍兽";ok=_originalMapSurface->requestMenagerieAnimal(partner,&detail);}
-    _cityPlaybackMessage=[NSString stringWithFormat:@"%@ · 伙伴 %u：%s (%s)",
-        title,partner,ok?"成功":"未通过",detail.c_str()].UTF8String;
+    _cityPlaybackMessage=[NSString stringWithFormat:@"%@ · 伙伴 %u：%@ (%@)",
+        title,partner,ok?@"成功":@"未通过",[NSString stringWithUTF8String:detail.c_str()]].UTF8String;
     [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];[self refreshCityAdvisors];[self refreshCityEmpire];
 }
 - (void)onCityOverlayChanged:(id)sender {
@@ -4502,6 +4506,24 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 - (void)onCityMusic:(id)sender {
     (void)sender;
     if(!_media)return;
+    // HYPOTHESIS(city-music-default-track): a campaign 音乐 click before any
+    // Tab 3 selection picks the first readable Audio/Music track so the
+    // in-game toggle starts music instead of retrying an unset choice.
+    if(!_cityMusicTrackSelected&&_musicTracks.count){
+        NSString* chosen=nil;
+        for(NSString* track in _musicTracks){
+            NSString* relative=[NSString stringWithFormat:@"Audio/Music/%@",track];
+            const char* path=relative.UTF8String;
+            if(path&&!_media->resourcePath(path).empty()){chosen=relative;break;}
+        }
+        if(!chosen)chosen=[NSString stringWithFormat:@"Audio/Music/%@",_musicTracks.firstObject];
+        // Record the track while muted so the toggle below remains the single
+        // play/pause transition and nothing starts before the click.
+        const bool wasMuted=_media->muted();
+        if(!wasMuted)_media->setMuted(true);
+        [self playMusicTrack:chosen];
+        if(!wasMuted)_media->setMuted(false);
+    }
     if(_media->muted())_media->setMuted(false);
     _media->toggleMusic();
     [self refreshAudioStatus];

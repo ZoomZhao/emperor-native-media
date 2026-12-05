@@ -34,6 +34,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 @interface PlayableUIWindowHarness : EmperorAppDelegate
 - (void)exercisePlayableWindow;
 - (void)exerciseReturnSavedCity;
+- (void)exerciseEmpireDiplomacy;
+- (void)exerciseCityMusic;
 @end
 
 @implementation PlayableUIWindowHarness {
@@ -318,6 +320,100 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(profile!=nullptr,"playbackBuildings() is empty");
     for(const auto& footprint:profile->footprints)if(footprint.slot==slot)return &footprint;
     return nullptr;
+}
+// Exercise the five Empire diplomacy actions through the real panel: select a
+// live partner row, then press each button so the panel's blocks reach
+// onEmpireDiplomaticAction:action:1..5. Every result must be reported in the
+// playback message and the city must still admit updates afterwards.
+- (void)exerciseEmpireDiplomacy {
+    [self clickButton:_cityEmpireButton];
+    requireUI(_cityEmpirePanel!=nil&&_cityEmpirePanel.visible,
+        "Empire panel did not open for diplomacy");
+    NSTableView* table=nil;
+    for(NSView* view in _cityEmpirePanel.contentView.subviews)
+        if([view isKindOfClass:[NSScrollView class]]&&
+           [((NSScrollView*)view).documentView isKindOfClass:[NSTableView class]])
+            table=(NSTableView*)((NSScrollView*)view).documentView;
+    requireUI(table!=nil,"Empire panel has no partner table");
+    requireUI(table.numberOfRows>=1,
+        "Empire panel has no visible partner row during the live campaign");
+    [table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+    [_cityEmpirePanel updateActionState];
+    requireUI([_cityEmpirePanel hasSelection],"Empire partner row 0 is not selectable");
+    std::cout<<"empire panel shows "<<table.numberOfRows<<" partner row(s); row 0 selected\n";
+
+    struct DiplomacyStep {NSString* identifier;const char* title;};
+    const DiplomacyStep steps[]={
+        {@"original-empire-demand-goods","索取贡金"},
+        {@"original-empire-alliance","提议结盟"},
+        {@"original-empire-military","军事远征"},
+        {@"original-empire-pay-homage","进贡"},
+        {@"original-empire-menagerie","请求珍兽"}};
+    for(const auto& step:steps){
+        NSButton* button=(NSButton*)findViewWithIdentifier(_cityEmpirePanel.contentView,step.identifier);
+        requireUI(button!=nil&&button.enabled,
+            std::string("Empire action button is missing or disabled: ")+step.identifier.UTF8String);
+        const std::string before=_cityPlaybackMessage;
+        [button performClick:nil];
+        requireUI(!_cityPlaybackMessage.empty()&&_cityPlaybackMessage!=before,
+            std::string("Empire action left no playback result: ")+step.title);
+        requireUI(_cityPlaybackMessage.find("伙伴")!=std::string::npos,
+            std::string("Empire action result is not structured: ")+_cityPlaybackMessage);
+        requireUI(_cityPlaybackMessage.find(step.title)!=std::string::npos,
+            std::string("Empire action result does not name ")+step.title+": "+_cityPlaybackMessage);
+        requireUI([table numberOfRows]>=1&&[_cityEmpirePanel hasSelection],
+            std::string("Empire panel lost its live partner row after ")+step.title);
+        requireUI(_cityPlayback&&_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused&&
+            _cityPlayback->status().refusal.empty(),
+            std::string("Empire action refused live playback: ")+_cityPlaybackMessage);
+        std::cout<<"empire diplomacy "<<step.title<<": "<<_cityPlaybackMessage<<'\n';
+    }
+    const auto before=_cityPlayback->status().updates;
+    [self advanceUpdates:5];
+    requireUI(_cityPlayback->status().updates==before+5,
+        "updates did not advance after the Empire diplomacy actions");
+    requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused&&
+        _cityPlayback->status().refusal.empty(),
+        "city refused after the Empire diplomacy actions");
+    std::cout<<"advanced 5 updates with zero refusals after 5 Empire diplomacy actions\n";
+    [_cityEmpirePanel orderOut:nil];
+    [_window makeKeyAndOrderFront:nil];
+}
+// The in-game 音乐 button must be reachable by its identifier, pick a default
+// track when Tab 3 never selected one, toggle playback and go quiet again.
+- (void)exerciseCityMusic {
+    // applicationDidFinishLaunching normally fills the track list; this harness
+    // calls setupWindow directly, so run that launch step before the toggle.
+    [self setupAudio];
+    requireUI(_cityMusicButton!=nil,"in-game music button is missing");
+    requireUI([_cityMusicButton.accessibilityIdentifier isEqualToString:@"original-city-music"],
+        "in-game music button identifier changed");
+    requireUI(findViewWithIdentifier(_cityHudView,@"original-city-music")==_cityMusicButton,
+        "in-game music button is not reachable from the city HUD");
+    requireUI(!_cityMusicTrackSelected,
+        "the music test expected no prior Tab 3 track selection");
+    const auto cityState=_cityPlayback->status().state;
+    [_cityMusicButton performClick:nil];
+    requireUI(_cityMusicTrackSelected,
+        "音乐 click did not select a default Audio/Music track");
+    requireUI(!_media->muted(),"音乐 click did not unmute audio");
+    requireUI([_cityMusicButton.title isEqualToString:
+        (_media->musicPlaying()?@"音乐 ⏸":@"音乐 ♫")],
+        "音乐 title does not follow the playback state");
+    requireUI(!_media->status().message.empty(),"音乐 click left no audio status");
+    const bool started=_media->musicPlaying();
+    [_cityMusicButton performClick:nil];
+    requireUI(!_media->musicPlaying(),"second 音乐 click did not pause music");
+    requireUI([_cityMusicButton.title isEqualToString:@"音乐 ♫"],
+        "音乐 title did not return to the idle label after pausing");
+    requireUI(_cityPlayback->status().state==cityState&&
+        _cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused,
+        "音乐 toggle changed or refused city playback");
+    requireUI(_cityPlayback->status().refusal.empty(),"音乐 toggle left a city refusal");
+    _media->stopAll();_media->setMuted(true);[self refreshAudioStatus];
+    requireUI(!_media->musicPlaying()&&_media->muted(),"music did not go quiet after the test");
+    std::cout<<"in-game 音乐 toggle "<<(started?"started and paused":"stayed responsive without audio hardware")<<
+        "; audio muted and stopped\n";
 }
 - (void)exerciseReturnSavedCity {
     // The acceptance path starts from a clean process state, exactly as a
@@ -920,6 +1016,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&error],
         "could not remove the generated checkpoint");
     std::cout<<"saved and reloaded N="<<savedUpdates<<" checkpoint\n";
+    [self exerciseEmpireDiplomacy];
+    [self exerciseCityMusic];
     [self exerciseReturnSavedCity];
     [_window orderOut:nil];
 }
@@ -936,7 +1034,7 @@ int main(int argc,char** argv) {
             [NSApp finishLaunching];
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire, HUD, emworld round trip and return-to-saved-city guards\n";
+            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD, emworld round trip and return-to-saved-city guards\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }
