@@ -31,22 +31,22 @@ void watchMeleeHitTest(){
     OriginalFigure guard;guard.type=29;guard.alive=1;guard.action=5;guard.counter=9;
     OriginalFigure bandit;bandit.type=15;bandit.alive=1;bandit.action=5;bandit.counter=7;bandit.flags120=2;
     bandit.damage=4;
-    need(originalWatchMeleeHit(guard,bandit,c)&&bandit.damage==10&&bandit.action==5&&bandit.counter==7,
+    need(originalFigureMeleeHit(guard,bandit,c)&&bandit.damage==10&&bandit.action==5&&bandit.counter==7,
          "watch hit leaves equal health alive");
-    need(originalWatchMeleeHit(guard,bandit,c)&&bandit.damage==16&&bandit.action==4&&bandit.counter==0&&bandit.flags120==18,
+    need(originalFigureMeleeHit(guard,bandit,c)&&bandit.damage==16&&bandit.action==4&&bandit.counter==0&&bandit.flags120==18,
          "watch lethal hit sets death flag and resets death counter");
     guard.damage=20;
-    need(originalWatchMeleeHit(bandit,guard,c)&&guard.damage==25&&guard.action==5,
+    need(originalFigureMeleeHit(bandit,guard,c)&&guard.damage==25&&guard.action==5,
          "bandit hit uses its model attack and guard defense");
-    need(originalWatchMeleeHit(bandit,guard,c)&&guard.damage==30&&guard.action==4&&guard.counter==0,
+    need(originalFigureMeleeHit(bandit,guard,c)&&guard.damage==30&&guard.action==4&&guard.counter==0,
          "bandit lethal hit resets guard death counter");
     guard.damage=0x7fffffffu;guard.action=5;
-    need(originalWatchMeleeHit(bandit,guard,c)&&guard.damage==0x80000004u&&guard.action==5,
+    need(originalFigureMeleeHit(bandit,guard,c)&&guard.damage==0x80000004u&&guard.action==5,
          "damage wraps and death comparison is signed");
     bandit.formation=1;const auto before=guard.damage;
-    need(!originalWatchMeleeHit(bandit,guard,c)&&guard.damage==before,"unbound formation refuses atomically");
+    need(!originalFigureMeleeHit(bandit,guard,c)&&guard.damage==before,"unbound formation refuses atomically");
     bandit.formation=0;c.models[15][2]=INT32_MIN;
-    need(!originalWatchMeleeHit(bandit,guard,c)&&guard.damage==before,"missing model column refuses atomically");
+    need(!originalFigureMeleeHit(bandit,guard,c)&&guard.damage==before,"missing model column refuses atomically");
 }
 OriginalCombinedProcessInputs combinedTestProcess(){
     OriginalCombinedProcessInputs p;p.cityClocks=combinedClocks;
@@ -5503,8 +5503,9 @@ void authored(){
         need(skipped.state&&skipped.state->route==0&&skipped.state->direction==8&&skipped.state->routePhase==1,
              "fractional speed pause skips route creation and preserves arrival direction");
         need(!originalFigureFollowRoute(paused,0,0).state,"zero speed still invokes route following and requires its context");
-        walker.routePhase=0;walker.progress=2;walker.state85=100;
-        need(originalFigureFollowRoute(walker,5,0).status==OriginalFigureUpdateStatus::MovementHeight,"bridge lookup refuses missing table context");
+        walker.routePhase=0;walker.progress=2;walker.state85=101;
+        need(originalFigureFollowRoute(walker,5,0).status==OriginalFigureUpdateStatus::MovementHeight,
+             "canal bridge lookup refuses missing table context");
         walker.state85=1;const auto clear=originalFigureFollowRoute(walker,5,0);
         need(clear.state&&clear.state->state85==0&&clear.state->drawClass==0&&clear.state->hidden==0&&clear.state->height==5,"last height transition clears draw overrides without changing height");
         walker.progress=8;walker.state85=0;walker.subX=50;
@@ -5551,6 +5552,34 @@ void authored(){
             auto vulture=prey;vulture.type=70;wildlife.figures.at(3)=vulture;
             need(originalFigureFollowRoute(moving,6,0xc0,&wildlife).state.has_value(),
                 "vulture at the cell head terminates 4E57A0 before the model lookup");
+        }
+        {
+            auto wildlife=context;
+            auto salamander=walker;salamander.type=72;salamander.action=32;salamander.state85=0;salamander.formation=35;
+            auto pheasant=other;pheasant.type=76;pheasant.action=30;pheasant.alive=1;pheasant.formation=36;
+            pheasant.frame=3;
+            wildlife.figures.at(2)=salamander;wildlife.figures.at(3)=pheasant;
+            wildlife.models[72][0]=5;wildlife.models[72][2]=6;
+            wildlife.models[76][0]=6;wildlife.models[76][1]=5;
+            wildlife.crtRandom=1;wildlife.soundEffectsEnabled=false;wildlife.services.emplace();
+            auto retreat=wildlife;
+            auto fleeing=salamander;fleeing.cooldowns[1]=200;retreat.figures.at(2)=fleeing;
+            const auto pass=originalFigureFollowRoute(fleeing,6,0xc0,&retreat);
+            need(pass.state&&pass.state->action==32&&retreat.figures.at(3).action==30&&!retreat.crtRandomCalls,
+                 "the flee cooldown suppresses a fresh attack on a pheasant with zero attack columns");
+            const auto contact=originalFigureFollowRoute(salamander,6,0xc0,&wildlife);
+            need(contact.state&&contact.state->action==5&&contact.state->previousAction==32&&
+                 contact.state->combatOpponent==3&&wildlife.crtRandomCalls==1,
+                 "salamander crosses into combat and consumes the contact sound draw");
+            auto& bird=wildlife.figures.at(3);
+            need(bird.action==5&&bird.previousAction==30&&bird.frame==3&&bird.combatOpponent==2,
+                 "pheasant enters combat with its flee action saved and its animation frame intact");
+            auto attacker=*contact.state;attacker.attackFrame=23;
+            need(originalFigureMeleeStep(attacker,wildlife,0xc0)&&bird.action==4&&bird.damage==6,
+                 "the model damage on frame 24 kills the pheasant");
+            need(originalFigureMeleeStep(attacker,wildlife,0xc0)&&attacker.action==32&&
+                 !attacker.attackerCount&&!attacker.combatOpponent&&!attacker.route,
+                 "the salamander releases its combat links and resumes action 32");
         }
         { //4E5340 category4 against2 is1;4E57A0 then runs 4E54E0 contact.
             auto combat=context;combat.crtRandom=12345u;combat.crtRandomCalls=0;
@@ -5884,7 +5913,7 @@ void authored(){
             quarry.buildings->at(7).type=65;quarry.buildings->at(7).serviceCount=301;
             need(originalFigureFollowRoute(supplier,6,0xc0,&quarry).state.has_value()&&quarry.buildings->at(7).serviceCount==300,
                  "pottery supplier applies the stall service cap at its route boundary");
-            quarry.buildings->at(7).type=41;
+            quarry.buildings->at(7).type=51; // Sculpture Studio has no freight service binding.
             need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).status==OriginalFigureUpdateStatus::SegmentService,
                  "an unknown industrial owner cannot use the quarry cart service chain");
             quarry.buildings->at(7).type=161;quarry.buildings->at(7).alive=3;
@@ -6969,7 +6998,7 @@ void authored(){
             auto output=carrier;output.subtype=15;output.delivery=0;
             need(originalFigureGoodsSupplier(output,ironSearch)==size_t(0),
                  "finished iron skips both the ironworks and quarry when looking for an industry that consumes it");
-            iron.type=41;ironSearch.goods->industrySearch->at(15)=0;
+            iron.type=34;ironSearch.goods->industrySearch->at(15)=0; // Reserved slot in the industry scan.
             need(!originalFigureGoodsSupplier(output,ironSearch),
                  "an unbound neighboring industry type remains guarded");}
         auto absent=context;absent.goods->storageSearch.reset();

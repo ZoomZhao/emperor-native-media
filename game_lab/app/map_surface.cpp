@@ -3145,6 +3145,13 @@ bool AppMapSurface::startNextCampaignCity(uint32_t missionClock,bool allowHypoth
         auto combined=originalCampaignFreshCombined(*fresh,*mission,unsigned(difficulty),*candidate.savedBuildings_,city,trade->trade,trade->states,*goals,&error_);
         if(!combined)return false;
         if(!combined->buildingContext)return fail("campaign_combined_state");combined->buildingContext->empireProduction=trade->production;
+        // The new MAP owns the active sub-building plans. The outgoing city
+        // can be empty or have an entirely different authored monument.
+        std::optional<size_t> canalParts;
+        if(fresh->buildings.liveTypeCounts.count(83)){
+            auto definitions=loadMonumentDefinitions(root_,canalParts);
+            bindSavedMonuments(root_,*combined,fresh->buildings,std::move(definitions),canalParts);
+        }else bindGenericMonumentStages(root_,*combined,fresh->buildings);
         if(old.loadHypotheses)combined->process.diplomacyShortRoutes=originalCampaignShortDiplomacyRoutes(*mission);
         combined->figures.factionModels=profile->factionModels;combined->figures.empireTraders=profile->empireTraders;
         const auto notices=AppCityNotifications::fromSaved(*combined->scenarioMessages);if(!notices)return fail("campaign_notifications");

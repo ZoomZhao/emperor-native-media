@@ -23,7 +23,7 @@ inline bool originalBuildingIsHouse(uint16_t type);
 // buildings. Their specialized worker dispatch and combat virtuals are deferred.
 inline bool originalBuildingCommonServices(uint16_t type){
     return originalBuildingMonument(type)||originalBuildingDefenses(type)||originalBuildingFort(type)||
-        originalBuildingExtendedTemple(type)||type==56||type==106||type==226;
+        originalBuildingExtendedTemple(type)||type==56||type==226;
 }
 inline bool originalBuildingIsCropField(uint16_t type);
 inline uint16_t originalBuildingCropFlags(const OriginalBuildingUpdateInputs& i);
@@ -4569,7 +4569,7 @@ inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type){
     if(originalBuildingFort(type)||type==226)return 7;
     if(type==56)return 2;
     if(type==130||type==131)return 9;
-    if(originalBuildingDefenses(type)||type==106)return -1;
+    if(originalBuildingDefenses(type))return -1;
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 11:case 12:case 13:case 14:case 15:case 16:case 17:case 59:case 60:case 119:case 122:case 126:case 202:case 210:case 231:return -1;
     case 203:case 28:case 33:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:return 0;
     // HYPOTHESIS(player-fishing-quay-employment-category): the quay shares the

@@ -562,6 +562,9 @@ void authored(){
         need(originalBuildingProductionStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None,
              "ironworks virtual 208 prevents generic production writes even when staffed");
         iron.building.type=41;
+        need(originalBuildingProductionStep(iron,ironContext)==OriginalBuildingUpdateBlocker::None,
+             "steel furnace uses the mine cycle instead of generic production");
+        iron.building.type=51; // Sculpture Studio
         need(originalBuildingProductionStep(iron,ironContext)==OriginalBuildingUpdateBlocker::ProductionVirtuals,
              "an unbound industry still refuses generic production");
         iron.building.type=40;iron.inputs.alive=3;

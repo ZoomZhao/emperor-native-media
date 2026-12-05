@@ -195,7 +195,7 @@ inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
     // HYPOTHESIS(extended-building-virtuals): use the ordinary solid mask
     // for these types outside their explicit terrain road cells.
     if(originalBuildingDefenses(type)||originalBuildingGreatWall(type)||originalBuildingFort(type)||
-       originalBuildingExtendedTemple(type)||type==56||type==110||type==203||type==210||type==106||type==226||originalDynastyExtra(type))return true;
+       originalBuildingExtendedTemple(type)||type==56||type==110||type==203||type==210||type==226||originalDynastyExtra(type))return true;
     switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 31:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x77:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
     case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc3:case 0xc4:case 0xc5:case 0xc6:case 0xc7:case 0xef:case 0xd1:case 0x7d:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:case 0xe7:case 0xe9:case 235:case 236:return true;
@@ -1134,7 +1134,7 @@ inline void originalFigureBeginContact(OriginalFigure& a,OriginalFigure& b){
     a.attackDirection=uint8_t(direction);
     if(b.action!=5){
         b.previousAction=b.action;b.action=5;b.attackFrame=0;
-        b.attackDirection=uint8_t((a.attackDirection+4)&7);b.frame=0;
+        b.attackDirection=uint8_t((a.attackDirection+4)&7);
     }
     if(b.attackerCount==0){b.attackers[0]=int16_t(a.slot);b.combatOpponent=int16_t(a.slot);b.attackerCount=1;}
     else if(b.attackerCount==1){b.attackers[1]=int16_t(a.slot);b.attackerCount=2;}
@@ -1143,6 +1143,9 @@ inline void originalFigureBeginContact(OriginalFigure& a,OriginalFigure& b){
 inline bool originalFigureWatchOpponent(unsigned type){return type>=15 && type<=17;}
 inline bool originalFigureWatchPair(unsigned first,unsigned second){
     return (first==29&&originalFigureWatchOpponent(second))||(second==29&&originalFigureWatchOpponent(first));
+}
+inline bool originalFigureSalamanderPheasantPair(unsigned first,unsigned second){
+    return (first==72&&second==76)||(first==76&&second==72);
 }
 // 59A3B0 identifies both figures as animals. 4E53EF checks the mover's
 // action first, then 4E5410 calls its +80 virtual. All wildlife vtables
@@ -1211,7 +1214,11 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                     const auto hostile=originalFigureWildlifeContact(next,model->second,otherModel->second,context);
                     if(!hostile)return OriginalFigureUpdateStatus::CellCombat;
                     if(!*hostile||other.alive!=1||other.action==4||(other.action==5&&other.attackerCount>=2))continue;
-                    return OriginalFigureUpdateStatus::CellCombat;
+                    if(!originalFigureSalamanderPheasantPair(next.type,other.type))return OriginalFigureUpdateStatus::CellCombat;
+                    // 4E5A0D calls the same 4E54E0 contact as a watchman.
+                    if(!originalFigureCrtRandomNext(context))return OriginalFigureUpdateStatus::CrtRandomRequired;
+                    originalFigureBeginContact(next,other);
+                    break;
                 }
                 if(next.type==11&&other.type==76&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     model->second[0]==1&&otherModel->second[0]==6)continue; //4E5340 relation(1,6)=0;4E5958 has no special pair callback.
@@ -4538,14 +4545,18 @@ inline OriginalFigureFirstUpdate originalHunterFirstUpdate(const OriginalFigure&
     }else return out;
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
-// 4E6457 calls 4E5A60 with the third argument zero. The type15 and
-// type29 jump-table cases against one another use model columns 2 and 3;
-// health is column 1. 552060's formation morale effects are not bound here.
+// 4E6457 calls 4E5A60 with the third argument zero. The admitted pairs
+// across types 15..17, 29, 72 and 76 use model columns 2 and 3;
+// health is column 1. 54B930 returns -1 even with both formations present.
 // 4EA090/4EA1D0's sound calls do not advance saved/CRT RNG or alter figures.
-inline bool originalWatchMeleeHit(OriginalFigure& attacker,OriginalFigure& defender,OriginalFigureUpdateContext& context){
-    if(!originalFigureWatchPair(attacker.type,defender.type)||
-        attacker.alive!=1||defender.alive!=1||attacker.formation!=0||defender.formation!=0||
+inline bool originalFigureMeleeHit(OriginalFigure& attacker,OriginalFigure& defender,OriginalFigureUpdateContext& context){
+    const bool wildlife=originalFigureSalamanderPheasantPair(attacker.type,defender.type);
+    if((!originalFigureWatchPair(attacker.type,defender.type)&&!wildlife)||
+        attacker.alive!=1||defender.alive!=1||
         !context.soundEffectsEnabled||!context.services)return false;
+    if(wildlife){
+        if(attacker.formation<0||attacker.formation>=100||defender.formation<0||defender.formation>=100)return false;
+    }else if(attacker.formation||defender.formation)return false;
     const auto attack=context.models.find(attacker.type),defense=context.models.find(defender.type);
     if(attack==context.models.end()||defense==context.models.end()||attack->second[2]==INT32_MIN||
         defense->second[1]==INT32_MIN||defense->second[3]==INT32_MIN)return false;
@@ -4554,6 +4565,10 @@ inline bool originalWatchMeleeHit(OriginalFigure& attacker,OriginalFigure& defen
     const auto raw=signed32(uint32_t(attack->second[2])-uint32_t(product/20));
     defender.damage+=uint32_t(std::max<int64_t>(0,raw));
     if(signed32(defender.damage)>defense->second[1]){ // 4E5C89 signed strict comparison.
+        // HYPOTHESIS(salamander-combat-formation-morale): 552060's
+        // immediate gather and +2C morale loss, and the 5521D0 kill tally,
+        // do not feed back into the bound animal actions. The scheduled
+        // formation pass still updates membership and damage.
         defender.flags120|=0x10;defender.action=4;defender.counter=0;
     }
     return true;
@@ -5328,30 +5343,46 @@ inline bool originalInspectorDispatchFire(OriginalFigure& caller,OriginalFigureU
     if(chosen==caller.slot)caller=selected;else c.figures.at(chosen)=selected;
     return true;
 }
-// 4E6280, for Watchmen and Muggers in the ordinary category 2/4 encounter.
-inline bool originalWatchMeleeStep(OriginalFigure& f,OriginalFigureUpdateContext& c,uint32_t terrainFlags){
+// 4E6280 for the bound civilian and wildlife encounters.
+inline bool originalFigureMeleeStep(OriginalFigure& f,OriginalFigureUpdateContext& c,uint32_t terrainFlags){
     if(int8_t(f.progress)<=5){
         ++f.progress;
         if(!originalFigureMoveSubstep(f,terrainFlags,&c))return false;
     }
     if(f.attackerCount>2 || f.combatOpponent<0)return false;
     auto opponent=c.figures.find(size_t(f.combatOpponent));
-    if(opponent==c.figures.end())return false;
-    auto fighting=[&](){
-        return opponent->second.alive==1 && opponent->second.action==5;
+    if(f.attackerCount&&opponent==c.figures.end())return false;
+    const auto boundPair=[&](const OriginalFigure& other){
+        return originalFigureWatchPair(f.type,other.type)||originalFigureSalamanderPheasantPair(f.type,other.type);
     };
-    if(f.attackerCount && opponent->second.alive==1 && !originalFigureWatchPair(f.type,opponent->second.type))return false;
-    if(f.attackerCount==2 && !fighting()){
+    const auto fighting=[&](){
+        return opponent!=c.figures.end()&&opponent->second.alive==1&&opponent->second.action==5;
+    };
+    bool qualified=false;
+    if(f.attackerCount&&opponent->second.alive==1){
+        const auto& other=opponent->second;
+        if(!boundPair(other))return false;
+        qualified=fighting();
+        if(originalFigureSalamanderPheasantPair(f.type,other.type)){
+            const auto model=c.models.find(f.type),otherModel=c.models.find(other.type);
+            if(model==c.models.end()||otherModel==c.models.end())return false;
+            const auto hostile=originalFigureWildlifeContact(f,model->second,otherModel->second,c);
+            if(!hostile)return false;
+            qualified=qualified&&*hostile; // 4E6310 and 4E63AE recheck the ordered relation.
+        }
+    }
+    if(f.attackerCount==2&&!qualified){
         if(f.combatOpponent==f.attackers[0])f.combatOpponent=f.attackers[1];
         else if(f.combatOpponent==f.attackers[1])f.combatOpponent=f.attackers[0];
         opponent=c.figures.find(size_t(f.combatOpponent));
         if(opponent==c.figures.end())return false;
         if(fighting()){
-            if(!originalFigureWatchPair(f.type,opponent->second.type))return false;
+            if(!boundPair(opponent->second))return false;
             f.attackerCount=1;f.attackers={f.combatOpponent,0};
+            qualified=true;
         }
     }
-    if(!f.attackerCount || !fighting()){ // 4E65E0 restores the action and releases only +42.
+    if(!qualified){ // 4E65E0 restores the action and releases only +42.
         if(f.route>0){
             if(f.route>=1000 || !c.services)return false;
             auto& owner=c.services->routeOwners[size_t(f.route)];
@@ -5361,9 +5392,9 @@ inline bool originalWatchMeleeStep(OriginalFigure& f,OriginalFigureUpdateContext
         f.action=f.previousAction;f.attackerCount=0;f.attackers={};f.combatOpponent=0;
         return true;
     }
-    // 4E5E20 returns zero for these two pedestrian types.
+    // 4E5E20 returns zero for these encounters.
     if(++f.attackFrame>=24){
-        if(!originalWatchMeleeHit(f,opponent->second,c))return false;
+        if(!originalFigureMeleeHit(f,opponent->second,c))return false;
         f.attackFrame=0;
     }
     return true;
@@ -5511,7 +5542,7 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
         if(f.type==29&&f.action!=5&&f.action!=4&&(!local.services||!local.services->criminalCount||*local.services->criminalCount>0))return out;}
     if(f.type==29&&(f.action==5||f.action==4)){
         if(f.action==4)originalFigureCorpseCountdown(f);
-        else if(!originalWatchMeleeStep(f,local,terrainFlags))return out;
+        else if(!originalFigureMeleeStep(f,local,terrainFlags))return out;
         if(!originalWatchImage(f,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
         originalFigurePublishWrites(out,f,*context,local);return out;
     }
@@ -6039,6 +6070,22 @@ inline OriginalFigureFirstUpdate originalTraderFirstUpdate(const OriginalFigure&
     if(!originalFigureWriteWalkingImage(draw,code,archives,context->view)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     if(f.type==47)f.hidden=0;f.image=draw.image;originalFigurePublishWrites(out,f,*context,local);return out;
 }
+// 59F6FB selects column zero using the movement heading. Frame 1 reaches
+// 4EA120 even if the current animation flag held the counter at that frame.
+inline OriginalFigureUpdateStatus originalFigureWildlifeCombatImage(OriginalFigure& f,
+    const std::map<uint32_t,const SG3Archive*>& archives,OriginalFigureUpdateContext& context){
+    const auto code=originalWildlifeImageCode(f.type,5,0);
+    const auto group=originalFigureImageGroup(code,archives);
+    if(!group||!context.animationFlags)return OriginalFigureUpdateStatus::MissingGroup;
+    const auto frame=originalFigureAdvanceFrame(f.frame,group->second->animationSpriteCount,
+        group->second->animationSpeedId,100,*context.animationFlags);
+    if(!frame)return OriginalFigureUpdateStatus::MissingGroup;
+    f.frame=frame->counter;
+    if(!originalFigureWriteWalkingImage(f,code,archives,context.view,false,true,true))
+        return OriginalFigureUpdateStatus::MissingGroup;
+    if(f.frame==1&&!originalFigureCrtRandomNext(context))return OriginalFigureUpdateStatus::CrtRandomRequired;
+    return OriginalFigureUpdateStatus::Computed;
+}
 // HYPOTHESIS(regional-wildlife-behavior): 59F310/59FC50 share the route machinery
 // and 59A480 groups. Use the formation's home as the destination search origin
 // until the species-specific threat, herd, and (type 70) overlay virtuals are bound.
@@ -6064,7 +6111,9 @@ inline OriginalFigureFirstUpdate originalRegionalWildlifeUpdate(const OriginalFi
         if(!group||group->second->animationSpriteCount<=0)return out;
         f.image=group->first+std::min({unsigned(std::max(0,int(f.counter))),7u,unsigned(group->second->animationSpriteCount-1)});
     }else{
-        if(f.action==18||f.action==19||f.action==30){
+        if(f.action==5&&f.type==72){
+            if(!originalFigureMeleeStep(f,local,terrain)){out.status=OriginalFigureUpdateStatus::CellCombat;return out;}
+        }else if(f.action==18||f.action==19||f.action==30){
             const auto& map=*local.passability;
             for(unsigned attempt=0;attempt<8;++attempt){
                 const int x=f.homeX+7-int(originalFigureRandomNext(*local.services)%15);
@@ -6085,11 +6134,14 @@ inline OriginalFigureFirstUpdate originalRegionalWildlifeUpdate(const OriginalFi
             const auto moved=originalFigureFollowRouteCandidate(f,std::max(1,speed->second/2),terrain,local);
             if(!moved.state){out.status=moved.status;return out;}
             f=*moved.state;f.movementMode=movementMode;
-            if(f.direction>=8){f.action=31;f.idleCounter=0;}
+            if(f.action==32&&f.direction>=8){f.action=31;f.idleCounter=0;}
         }else if(f.action==31){
             if(++f.idleCounter>=200)f.action=30;
         }else return out;
-        if(!originalFigureWriteWalkingImage(f,originalWildlifeImageCode(f.type,f.action,terrain),archives,context->view,true,true,true)){
+        if(f.action==5){
+            out.status=originalFigureWildlifeCombatImage(f,archives,local);
+            if(out.status!=OriginalFigureUpdateStatus::Computed)return out;
+        }else if(!originalFigureWriteWalkingImage(f,originalWildlifeImageCode(f.type,f.action,terrain),archives,context->view,true,true,true)){
             out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     }
     originalFigurePublishWrites(out,f,*context,local);
@@ -6099,7 +6151,7 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x59f310;out.status=OriginalFigureUpdateStatus::PheasantPredicates;
     if(saved.type!=76)return out;
-    if(saved.action!=4&&saved.action!=10&&saved.action!=18&&saved.action!=19&&saved.action!=30&&saved.action!=31&&saved.action!=32)return out;
+    if(saved.action!=4&&saved.action!=5&&saved.action!=10&&saved.action!=18&&saved.action!=19&&saved.action!=30&&saved.action!=31&&saved.action!=32)return out;
     if((saved.action==18||saved.action==19||saved.action==30)&&(!context||!context->services||!context->passability)){
         out.status=OriginalFigureUpdateStatus::PheasantDestination;return out;}
     if(!context||context->view>6||(context->view&1)||!context->figures.count(saved.slot)||!originalFigureAnimalRegistryBound(*context)){
@@ -6212,7 +6264,10 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
         const auto group=originalFigureImageGroup(0x4c2d,archives);if(!group||f.counter<0)return out;
         f.image=group->first+unsigned(std::min<int>(f.counter,7));originalFigurePublishUnchanged(out,f,*context);return out;
     }
-    if(saved.action==18||saved.action==19||saved.action==30){
+    if(saved.action==5){
+        candidate.emplace(*context);local=&candidate->get();
+        if(!originalFigureMeleeStep(f,*local,terrainFlags)){out.status=OriginalFigureUpdateStatus::CellCombat;return out;}
+    }else if(saved.action==18||saved.action==19||saved.action==30){
         // 59F7EC maps action18 to the default predicate chain at 59F5DE,
         // just like action30. It does not enter action31 before that chain.
         // 59F080 uses the usual spawn search when the threat is within five
@@ -6311,6 +6366,13 @@ inline OriginalFigureFirstUpdate originalPheasantFirstUpdate(const OriginalFigur
         }else if(f.direction>=8){out.status=OriginalFigureUpdateStatus::PheasantRoute;return out;}
         //0x4E1B00/0x59D880/0x59D860/0x4E1AF0 inspect only direction
         //10/9/8 respectively;in-cell direction0..7 reaches no arrival writes.
+    }
+    if(f.action==5){
+        if(!local){out.status=OriginalFigureUpdateStatus::CellCombat;return out;}
+        out.status=originalFigureWildlifeCombatImage(f,archives,*local);
+        if(out.status!=OriginalFigureUpdateStatus::Computed)return out;
+        originalFigurePublishWrites(out,f,*context,*local);
+        return out;
     }
     //Action31 uses entry3;the just-entered30 uses entry9. Terrain replacement
     // applies before frame advance;both speed arguments are0.
@@ -6467,7 +6529,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
     f.movementMode=1;f.secondaryImage=0;f.roamLimit=originalFigureWord(int((int64_t(model->second[15])*96)%65536));
     if(f.type==16||f.type==17)f.roamSteps=0; // 4D03E3
     if(originalFigureWatchOpponent(f.type)&&f.action==5){
-        if(!originalWatchMeleeStep(f,local,terrainFlags))return out;
+        if(!originalFigureMeleeStep(f,local,terrainFlags))return out;
     }else if(originalFigureWatchOpponent(f.type)&&f.action==4){
         originalFigureCorpseCountdown(f);
     }else if((f.type==16||f.type==17)&&f.action==6){

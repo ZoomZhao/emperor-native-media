@@ -35,7 +35,8 @@ struct OriginalMonumentStageDef {
 };
 
 inline bool originalGenericMonumentConstructionType(unsigned type) {
-    return type==76||type==92||type==93||type==254||type==256;
+    // The five authored wall layouts use the same sub-building virtuals.
+    return type==76||type==92||type==93||(type>=253&&type<=257);
 }
 
 struct OriginalGenericMonumentRequirement {
