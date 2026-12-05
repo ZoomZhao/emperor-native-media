@@ -367,6 +367,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 @property(nonatomic,copy) void (^onSpace)(void);
 @property(nonatomic,copy) void (^onRotate)(void);
 @property(nonatomic,copy) void (^onCancel)(void);
+// DATA1024 transport and ministry hotkeys: P pause, [ / ] speed, 1-9/0/- categories.
+@property(nonatomic,copy) void (^onSpeedStep)(int);
+@property(nonatomic,copy) void (^onSelectCategory)(NSInteger);
 - (void)setOverlayCamera:(const game_lab::OriginalMapCamera&)camera;
 - (void)setOverlayMode:(NSInteger)mode;
 - (void)setOverlayTiles:(const std::vector<uint32_t>&)colors side:(uint32_t)side;
@@ -571,11 +574,45 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     if([characters isEqualToString:@"w"]){if(_onPanKey)_onPanKey(0,step);return;}
     if([characters isEqualToString:@"s"]){if(_onPanKey)_onPanKey(0,-step);return;}
     if([characters isEqualToString:@"+"]||[characters isEqualToString:@"="]){if(_onZoomKey)_onZoomKey(1);return;}
-    if([characters isEqualToString:@"-"]||[characters isEqualToString:@"_"]){if(_onZoomKey)_onZoomKey(-1);return;}
+    // DATA1024 maps '-' to ministry category 10; keep zoom-out on shift-minus
+    // and the wheel so both original bindings remain available.
+    if([characters isEqualToString:@"_"]){if(_onZoomKey)_onZoomKey(-1);return;}
     if([characters isEqualToString:@" "]){if(_onSpace)_onSpace();return;}
     if([characters isEqualToString:@"r"]){if(_onRotate)_onRotate();return;}
+    if([characters isEqualToString:@"p"]){if(_onSpace)_onSpace();return;}
+    if([characters isEqualToString:@"["]){if(_onSpeedStep)_onSpeedStep(-1);return;}
+    if([characters isEqualToString:@"]"]){if(_onSpeedStep)_onSpeedStep(1);return;}
+    if([characters isEqualToString:@"-"]){if(_onSelectCategory)_onSelectCategory(10);return;}
+    if([characters isEqualToString:@"0"]){if(_onSelectCategory)_onSelectCategory(9);return;}
+    if(characters.length==1){
+        const unichar c=[characters characterAtIndex:0];
+        if(c>='1'&&c<='9'){if(_onSelectCategory)_onSelectCategory(NSInteger(c-'1'));return;}
+    }
     [super keyDown:event];
 }
+@end
+
+// DATA1024 closes a playing Bink clip on Esc / Space / left-click and returns
+// to the screen it came from (0x4766C0 -> 0x420900 -> 0x41FD60).
+@interface MovieSkipImageView : NSImageView
+@property(nonatomic,copy) void (^onSkip)(void);
+@end
+@implementation MovieSkipImageView
+- (BOOL)acceptsFirstResponder {return YES;}
+- (BOOL)acceptsFirstMouse:(NSEvent*)event {(void)event;return YES;}
+- (void)keyDown:(NSEvent*)event {
+    const unsigned short code=event.keyCode;
+    NSString* characters=event.charactersIgnoringModifiers.lowercaseString;
+    if(code==53||[characters isEqualToString:@" "]){if(_onSkip)_onSkip();return;}
+    [super keyDown:event];
+}
+- (void)keyUp:(NSEvent*)event {
+    const unsigned short code=event.keyCode;
+    NSString* characters=event.charactersIgnoringModifiers.lowercaseString;
+    if(code==53||[characters isEqualToString:@" "])return;
+    [super keyUp:event];
+}
+- (void)mouseDown:(NSEvent*)event {(void)event;if(_onSkip)_onSkip();}
 @end
 
 @interface InteractiveMapView : NSImageView {
@@ -834,11 +871,14 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     NSButton* _cityTradeButton;
     NSButton* _cityLaborButton;
     NSButton* _cityDevButton;
+    NSButton* _cityNativeButton;
     NSButton* _cityAdvisorsButton;
     NSButton* _cityEmpireButton;
     NSButton* _cityMusicButton;
     NSButton* _citySaveButton;
     NSButton* _cityLoadButton;
+    NSButton* _cityMenuButton;
+    NSButton* _cityCancelButton;
     NSPopUpButton* _cityOverlayPicker;
     OriginalAdvisorsPanel* _cityAdvisorsPanel;
     OriginalEmpirePanel* _cityEmpirePanel;
@@ -986,6 +1026,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     BOOL _movieTerminating;
     BOOL _movieExitForced;
     BOOL _movieQuitRejected;
+    // Tab to return to when a Bink intro/cutscene is skipped or closed.
+    NSInteger _movieReturnTab;
+    NSButton* _movieSkipButton;
     CFAbsoluteTime _movieTerminationDeadline;
 }
 - (instancetype)initWithResourceRoot:(const game_lab::ResourceRoot&)root selfAuthored:(BOOL)selfAuthored;
@@ -1037,6 +1080,11 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (NSString*)discoveredIntroBinkRelativePath;
 - (void)applyRecommendedSoundtrackForCurrentContextIfPlaying;
 - (void)onPlayIntroBink:(id)sender;
+- (void)onMovieSkipAndReturn:(id)sender;
+- (void)skipMovieAndReturn;
+- (void)layoutOriginalCityUI;
+- (void)onCityReturnHome:(id)sender;
+- (void)onCityCancelConstruction:(id)sender;
 - (void)onEmpireRequestTrade:(unsigned)partner;
 - (void)onEmpireSendGift:(unsigned)partner;
 - (void)onEmpireDiplomaticAction:(unsigned)partner action:(NSInteger)action;
@@ -2478,8 +2526,10 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _originalMapView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     const CGFloat width = _originalMapView.bounds.size.width;
     const CGFloat height = _originalMapView.bounds.size.height;
-    const CGFloat hudHeight=96, sideWidth=250, margin=10, statusHeight=40;
-    const CGFloat contentTop=height-hudHeight-8;
+    // DATA1024: main map 77.9% of 1024, right panel 22.1%. A 246pt sidebar
+    // keeps that proportion and leaves the playable canvas >750x640 at 1024x768.
+    const CGFloat hudHeight=64, sideWidth=246, margin=8, statusHeight=24;
+    const CGFloat contentTop=height-hudHeight-6;
     const CGFloat contentY=statusHeight+margin;
     const CGFloat contentHeight=std::max(120.0,contentTop-contentY);
     const CGFloat sideX=width-sideWidth-margin;
@@ -2508,6 +2558,15 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     mapView.onSpace=^{[weakSelf toggleCityPlayback];};
     mapView.onRotate=^{[weakSelf rotateCityConstruction];};
     mapView.onCancel=^{[weakSelf cancelCityConstruction];};
+    mapView.onSpeedStep=^(int delta){
+        EmperorAppDelegate* owner=weakSelf;if(!owner||!owner->_citySpeedControl)return;
+        const NSInteger next=std::max<NSInteger>(0,std::min<NSInteger>(2,owner->_citySpeedControl.selectedSegment+delta));
+        owner->_citySpeedControl.selectedSegment=next;
+        [owner onCitySpeedChanged:owner->_citySpeedControl];
+    };
+    mapView.onSelectCategory=^(NSInteger index){
+        EmperorAppDelegate* owner=weakSelf;if(owner&&owner->_cityPalette)[owner->_cityPalette selectCategoryIndex:index];
+    };
     [_originalMapView addSubview:_originalMapImage];
 
     // Floating tile readout: coordinates plus the selected tool and its cost.
@@ -2524,101 +2583,100 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _cityHoverLabel.accessibilityIdentifier=@"original-city-hover";
     [_originalMapView addSubview:_cityHoverLabel];
 
-    // Top HUD: treasury, population, date, transport and quick actions.
-    _cityHudView=[[NSView alloc] initWithFrame:NSMakeRect(margin,height-hudHeight-4,width-2*margin,hudHeight)];
-    _cityHudView.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+    // Compact two-row top HUD (64pt). Row 1 is status/transport, row 2 is the
+    // player quick-action strip. layoutOriginalCityUI owns every frame so the
+    // right-hand transport is laid out right-to-left from the HUD edge.
+    _cityHudView=[[NSView alloc] initWithFrame:NSMakeRect(margin,height-hudHeight-6,width-2*margin,hudHeight)];
+    _cityHudView.autoresizingMask=NSViewNotSizable;
     _cityHudView.wantsLayer=YES;
     _cityHudView.layer.backgroundColor=[NSColor colorWithCalibratedRed:.16 green:.12 blue:.075 alpha:1].CGColor;
     [_originalMapView addSubview:_cityHudView];
-    const CGFloat row1=hudHeight-30,row2=36,row3=5;
     NSTextField* treasury=[NSTextField labelWithString:@"国库 —"];
-    treasury.frame=NSMakeRect(12,row1,168,24);treasury.font=[NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightSemibold];
+    treasury.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightSemibold];
     treasury.textColor=[NSColor colorWithCalibratedRed:1 green:.88 blue:.55 alpha:1];treasury.accessibilityIdentifier=@"original-city-hud-treasury";
     [_cityHudView addSubview:treasury];_cityHUDTreasury=treasury;
     NSTextField* population=[NSTextField labelWithString:@"人口 —"];
-    population.frame=NSMakeRect(186,row1,128,24);population.font=[NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightSemibold];
+    population.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightSemibold];
     population.textColor=[NSColor colorWithCalibratedRed:.85 green:.95 blue:.72 alpha:1];population.accessibilityIdentifier=@"original-city-hud-population";
     [_cityHudView addSubview:population];_cityHUDPopulation=population;
     NSTextField* date=[NSTextField labelWithString:@"日期 —"];
-    date.frame=NSMakeRect(320,row1,180,24);date.font=[NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightSemibold];
+    date.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightSemibold];
     date.textColor=[NSColor colorWithCalibratedRed:.95 green:.93 blue:.82 alpha:1];date.accessibilityIdentifier=@"original-city-hud-date";
     [_cityHudView addSubview:date];_cityHUDDate=date;
-    _citySpeedControl=[NSSegmentedControl segmentedControlWithLabels:@[@"1×",@"2×",@"4×"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(onCitySpeedChanged:)];
-    _citySpeedControl.frame=NSMakeRect(772,row1-1,132,26);_citySpeedControl.selectedSegment=0;
-    _citySpeedControl.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;
-    _citySpeedControl.accessibilityIdentifier=@"original-city-speed";[_cityHudView addSubview:_citySpeedControl];
-    _cityHUDSpeed=[NSTextField labelWithString:@""];_cityHUDSpeed.frame=NSMakeRect(908,row1,70,24);
-    _cityHUDSpeed.font=[NSFont systemFontOfSize:11];_cityHUDSpeed.textColor=[NSColor colorWithCalibratedWhite:.75 alpha:1];
-    [_cityHudView addSubview:_cityHUDSpeed];
 
     _cityPlayButton=[NSButton buttonWithTitle:@"▶ 播放" target:self action:@selector(onCityPlay:)];
     _cityPauseButton=[NSButton buttonWithTitle:@"⏸ 暂停" target:self action:@selector(onCityPause:)];
-    _cityStepButton=[NSButton buttonWithTitle:@"⏭ 单步 +1" target:self action:@selector(onCityStep:)];
-    _cityPlayButton.frame=NSMakeRect(505,row1,80,26);_cityPauseButton.frame=NSMakeRect(590,row1,80,26);_cityStepButton.frame=NSMakeRect(675,row1,90,26);
-    for(NSButton* b in @[_cityPlayButton,_cityPauseButton,_cityStepButton]){b.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;b.bezelStyle=NSBezelStyleRounded;[_cityHudView addSubview:b];}
+    _cityStepButton=[NSButton buttonWithTitle:@"⏭ 单步" target:self action:@selector(onCityStep:)];
+    for(NSButton* b in @[_cityPlayButton,_cityPauseButton,_cityStepButton]){
+        b.autoresizingMask=NSViewNotSizable;b.bezelStyle=NSBezelStyleRounded;
+        b.font=[NSFont systemFontOfSize:11];[_cityHudView addSubview:b];
+    }
     _cityPlayButton.accessibilityIdentifier=@"original-city-play";_cityPauseButton.accessibilityIdentifier=@"original-city-pause";_cityStepButton.accessibilityIdentifier=@"original-city-step";
+
+    _citySpeedControl=[NSSegmentedControl segmentedControlWithLabels:@[@"1×",@"2×",@"4×"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(onCitySpeedChanged:)];
+    _citySpeedControl.selectedSegment=0;
+    _citySpeedControl.autoresizingMask=NSViewNotSizable;
+    _citySpeedControl.accessibilityIdentifier=@"original-city-speed";[_cityHudView addSubview:_citySpeedControl];
+    _cityHUDSpeed=[NSTextField labelWithString:@""];
+    _cityHUDSpeed.font=[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium];
+    _cityHUDSpeed.textColor=[NSColor colorWithCalibratedWhite:.78 alpha:1];
+    _cityHUDSpeed.accessibilityIdentifier=@"original-city-hud-speed";
+    [_cityHudView addSubview:_cityHUDSpeed];
 
     _cityProceedButton=[NSButton buttonWithTitle:@"胜利 · 继续" target:self action:@selector(onCityProceed:)];
     _cityEnterButton=[NSButton buttonWithTitle:@"进入下一座城市" target:self action:@selector(onCityEnter:)];
-    _cityProceedButton.frame=NSMakeRect(505,row1,130,26);
-    _cityEnterButton.frame=NSMakeRect(640,row1,200,26);
     _cityProceedButton.accessibilityIdentifier=@"original-city-victory-proceed";
     _cityEnterButton.accessibilityIdentifier=@"original-city-enter-mission";
     for(NSButton* button in @[_cityProceedButton,_cityEnterButton]){
-        button.hidden=YES;button.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;[_cityHudView addSubview:button];
+        button.hidden=YES;button.autoresizingMask=NSViewNotSizable;button.bezelStyle=NSBezelStyleRounded;
+        button.font=[NSFont systemFontOfSize:11];[_cityHudView addSubview:button];
     }
 
     _cityGoalsButton=[NSButton buttonWithTitle:@"目标" target:self action:@selector(onCityGoals:)];
     _cityNoticesButton=[NSButton buttonWithTitle:@"消息" target:self action:@selector(onCityNotices:)];
     _cityTaxesButton=[NSButton buttonWithTitle:@"税/薪" target:self action:@selector(onCityTaxesWages:)];
-    _cityTradeButton=[NSButton buttonWithTitle:@"贸易/赠礼" target:self action:@selector(onCityTradeGifts:)];
-    _cityLaborButton=[NSButton buttonWithTitle:@"劳工优先" target:self action:@selector(onCityLaborPriorities:)];
+    _cityTradeButton=[NSButton buttonWithTitle:@"贸易" target:self action:@selector(onCityTradeGifts:)];
+    _cityLaborButton=[NSButton buttonWithTitle:@"劳工" target:self action:@selector(onCityLaborPriorities:)];
+    _cityAdvisorsButton=[NSButton buttonWithTitle:@"大臣" target:self action:@selector(onCityAdvisors:)];
+    _cityEmpireButton=[NSButton buttonWithTitle:@"帝国" target:self action:@selector(onCityEmpire:)];
+    _cityMusicButton=[NSButton buttonWithTitle:@"音乐 ♫" target:self action:@selector(onCityMusic:)];
+    _citySaveButton=[NSButton buttonWithTitle:@"存档" target:self action:@selector(onWorldSave:)];
+    _cityLoadButton=[NSButton buttonWithTitle:@"读档" target:self action:@selector(onWorldOpen:)];
+    _cityMenuButton=[NSButton buttonWithTitle:@"主菜单" target:self action:@selector(onCityReturnHome:)];
     _cityDevButton=[NSButton buttonWithTitle:@"开发" target:self action:@selector(onCityDevTools:)];
-    NSButton* native=[NSButton buttonWithTitle:@"新建原生 v6 · 劳动力" target:self action:@selector(onNativeSession:)];
-    NSArray<NSButton*>* quick=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,_cityLaborButton,_cityDevButton,native];
-    const CGFloat quickX[]={12,116,230,344,458,572,666},quickW[]={100,110,110,110,110,90,150};
-    for(NSUInteger i=0;i<quick.count;++i){
-        NSButton* b=quick[i];b.frame=NSMakeRect(quickX[i],row2,quickW[i],26);
-        b.autoresizingMask=NSViewMinYMargin;b.bezelStyle=NSBezelStyleRounded;[_cityHudView addSubview:b];
+    _cityNativeButton=[NSButton buttonWithTitle:@"新建原生 v6" target:self action:@selector(onNativeSession:)];
+    _cityOverlayPicker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,136,24) pullsDown:NO];
+    [_cityOverlayPicker addItemsWithTitles:@[@"正常视图",@"水源",@"火灾风险",@"坍塌风险",@"环境美观",@"治安",@"健康",@"宗教",@"娱乐"]];
+    _cityOverlayPicker.accessibilityIdentifier=@"original-city-overlay";
+    _cityOverlayPicker.accessibilityLabel=@"地图覆盖层";
+    _cityOverlayPicker.font=[NSFont systemFontOfSize:11];
+    _cityOverlayPicker.target=self;_cityOverlayPicker.action=@selector(onCityOverlayChanged:);
+    [_cityHudView addSubview:_cityOverlayPicker];
+    NSArray<NSButton*>* quick=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
+        _cityLaborButton,_cityAdvisorsButton,_cityEmpireButton,_cityMusicButton,_citySaveButton,
+        _cityLoadButton,_cityMenuButton,_cityDevButton,_cityNativeButton];
+    for(NSButton* b in quick){
+        b.autoresizingMask=NSViewNotSizable;b.bezelStyle=NSBezelStyleRounded;
+        b.font=[NSFont systemFontOfSize:11];[_cityHudView addSubview:b];
     }
     _cityGoalsButton.accessibilityIdentifier=@"original-city-goals";
     _cityNoticesButton.accessibilityIdentifier=@"original-city-notices";
     _cityTaxesButton.accessibilityIdentifier=@"original-city-taxes";
     _cityTradeButton.accessibilityIdentifier=@"original-city-trade";
     _cityLaborButton.accessibilityIdentifier=@"original-city-labor";
-    _cityDevButton.accessibilityIdentifier=@"original-city-dev";
-    native.accessibilityIdentifier=@"native-v1-open";
-
-    // Third HUD row: every advisor/empire entry point, the map-overlay picker
-    // and the in-game music toggle.
-    _cityAdvisorsButton=[NSButton buttonWithTitle:@"大臣 / Advisors" target:self action:@selector(onCityAdvisors:)];
-    _cityEmpireButton=[NSButton buttonWithTitle:@"帝国地图 / Empire" target:self action:@selector(onCityEmpire:)];
-    _cityMusicButton=[NSButton buttonWithTitle:@"音乐 ♫" target:self action:@selector(onCityMusic:)];
-    _citySaveButton=[NSButton buttonWithTitle:@"存档 (Save)" target:self action:@selector(onWorldSave:)];
-    _cityLoadButton=[NSButton buttonWithTitle:@"读档 (Load)" target:self action:@selector(onWorldOpen:)];
-    _cityAdvisorsButton.frame=NSMakeRect(12,row3,130,26);
-    _cityEmpireButton.frame=NSMakeRect(150,row3,140,26);
-    _cityMusicButton.frame=NSMakeRect(298,row3,90,26);
-    _citySaveButton.frame=NSMakeRect(606,row3,92,26);
-    _cityLoadButton.frame=NSMakeRect(706,row3,92,26);
-    for(NSButton* b in @[_cityAdvisorsButton,_cityEmpireButton,_cityMusicButton,_citySaveButton,_cityLoadButton]){
-        b.autoresizingMask=NSViewMinYMargin;b.bezelStyle=NSBezelStyleRounded;[_cityHudView addSubview:b];
-    }
     _cityAdvisorsButton.accessibilityIdentifier=@"original-city-advisors";
     _cityEmpireButton.accessibilityIdentifier=@"original-city-empire";
     _cityMusicButton.accessibilityIdentifier=@"original-city-music";
     _citySaveButton.accessibilityIdentifier=@"original-city-save";
     _cityLoadButton.accessibilityIdentifier=@"original-city-load";
-    _cityOverlayPicker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(398,row3-1,200,28) pullsDown:NO];
-    [_cityOverlayPicker addItemsWithTitles:@[@"正常视图",@"水源",@"火灾风险",@"坍塌风险",@"环境美观",@"治安",@"健康",@"宗教",@"娱乐"]];
-    _cityOverlayPicker.accessibilityIdentifier=@"original-city-overlay";
-    _cityOverlayPicker.accessibilityLabel=@"地图覆盖层";
-    _cityOverlayPicker.target=self;_cityOverlayPicker.action=@selector(onCityOverlayChanged:);
-    [_cityHudView addSubview:_cityOverlayPicker];
+    _cityMenuButton.accessibilityIdentifier=@"original-city-menu";
+    _cityDevButton.accessibilityIdentifier=@"original-city-dev";
+    _cityNativeButton.accessibilityIdentifier=@"native-v1-open";
 
-    // Sidebar: source selector, live minimap and categorised palette.
-    const CGFloat sideHeight=contentHeight;
-    _originalMapPicker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(sideX+8,contentY+sideHeight-34,sideWidth-16,28) pullsDown:NO];
+    // Sidebar follows DATA1024's right-panel proportion: a 24pt source picker,
+    // a compact utility strip, the in-place building palette, and the live
+    // radar/minimap anchored at the lower-right.
+    _originalMapPicker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(sideX+8,contentTop-24,sideWidth-16,24) pullsDown:NO];
     const auto catalog = _media->originalMapCatalog();
     _originalMapSources = catalog.sources;
     _originalMapVisibleSources=game_lab::originalMapSourceMatches(_originalMapSources,"");
@@ -2628,41 +2686,48 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         [_originalMapPicker selectItemAtIndex:static_cast<NSInteger>(i)]; break;
     }
     _originalMapPicker.target = self; _originalMapPicker.action = @selector(onOriginalMapChanged:);
-    _originalMapPicker.autoresizingMask = NSViewMinYMargin|NSViewMinXMargin;
+    _originalMapPicker.autoresizingMask = NSViewNotSizable;
     _originalMapPicker.accessibilityIdentifier = @"original-map-file";
     _originalMapPicker.accessibilityLabel = @"原始城市来源";
+    _originalMapPicker.font=[NSFont systemFontOfSize:11];
     [_originalMapView addSubview:_originalMapPicker];
-    _cityMinimap=[[OriginalCityMinimapView alloc] initWithFrame:NSMakeRect(sideX+8,contentY+sideHeight-214,sideWidth-16,172)];
-    _cityMinimap.autoresizingMask=NSViewMinYMargin|NSViewMinXMargin;
-    _cityMinimap.accessibilityIdentifier=@"original-city-minimap";
-    _cityMinimap.onLocate=^(double x,double y){[weakSelf centerCityCameraOnX:x y:y];};
-    [_originalMapView addSubview:_cityMinimap];
+
     _cityZoomOutButton=[NSButton buttonWithTitle:@"−" target:self action:@selector(onCityZoomOut:)];
     _cityZoomInButton=[NSButton buttonWithTitle:@"+" target:self action:@selector(onCityZoomIn:)];
     _cityRotateButton=[NSButton buttonWithTitle:@"旋转 0°" target:self action:@selector(onCityRotate:)];
-    _cityZoomOutButton.frame=NSMakeRect(sideX+8,contentY+sideHeight-248,36,26);
-    _cityZoomInButton.frame=NSMakeRect(sideX+48,contentY+sideHeight-248,36,26);
-    _cityRotateButton.frame=NSMakeRect(sideX+88,contentY+sideHeight-248,sideWidth-96,26);
-    for(NSButton* b in @[_cityZoomOutButton,_cityZoomInButton,_cityRotateButton]){
-        b.autoresizingMask=NSViewMinYMargin|NSViewMinXMargin;b.bezelStyle=NSBezelStyleRounded;[_originalMapView addSubview:b];
+    _cityCancelButton=[NSButton buttonWithTitle:@"取消" target:self action:@selector(onCityCancelConstruction:)];
+    for(NSButton* b in @[_cityZoomOutButton,_cityZoomInButton,_cityRotateButton,_cityCancelButton]){
+        b.autoresizingMask=NSViewNotSizable;b.bezelStyle=NSBezelStyleRounded;
+        b.font=[NSFont systemFontOfSize:11];[_originalMapView addSubview:b];
     }
     _cityZoomOutButton.accessibilityIdentifier=@"original-city-zoom-out";_cityZoomInButton.accessibilityIdentifier=@"original-city-zoom-in";
     _cityRotateButton.accessibilityIdentifier=@"original-city-rotate";
+    _cityCancelButton.accessibilityIdentifier=@"original-city-cancel";
 
-    _cityConstructionTool=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(sideX+8,contentY+sideHeight-282,sideWidth-16,26) pullsDown:NO];
+    // Backing model only: the 97-item popup stays alive and synchronised for
+    // placement, but it is fully transparent and placed outside the view so it
+    // cannot waste sidebar space or capture clicks.
+    _cityConstructionTool=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(width+4,contentY,1,1) pullsDown:NO];
     [_cityConstructionTool addItemWithTitle:@"查看地图"];
     for(const auto& item:cityConstructionItems){
         [_cityConstructionTool addItemWithTitle:[NSString stringWithFormat:item.clearing?@"%s":@"建%s",item.name]];
         _cityConstructionTool.lastItem.tag=item.type;
     }
-    _cityConstructionTool.autoresizingMask=NSViewMinYMargin|NSViewMinXMargin;
+    _cityConstructionTool.autoresizingMask=NSViewNotSizable;
     _cityConstructionTool.accessibilityIdentifier=@"original-city-construction";
     _cityConstructionTool.accessibilityLabel=@"城市建造工具";
+    _cityConstructionTool.alphaValue=0.0;
     _cityConstructionTool.target=self;_cityConstructionTool.action=@selector(onCityConstructionTool:);
     [_originalMapView addSubview:_cityConstructionTool];
 
-    _cityPalette=[[OriginalBuildPaletteView alloc] initWithFrame:NSMakeRect(sideX+8,contentY+8,sideWidth-16,std::max(80.0,sideHeight-300))];
-    _cityPalette.autoresizingMask=NSViewHeightSizable|NSViewMinXMargin;
+    _cityMinimap=[[OriginalCityMinimapView alloc] initWithFrame:NSMakeRect(sideX+8,contentY,sideWidth-16,156)];
+    _cityMinimap.autoresizingMask=NSViewNotSizable;
+    _cityMinimap.accessibilityIdentifier=@"original-city-minimap";
+    _cityMinimap.onLocate=^(double x,double y){[weakSelf centerCityCameraOnX:x y:y];};
+    [_originalMapView addSubview:_cityMinimap];
+
+    _cityPalette=[[OriginalBuildPaletteView alloc] initWithFrame:NSMakeRect(sideX+8,contentY+162,sideWidth-16,std::max(120.0,contentHeight-260))];
+    _cityPalette.autoresizingMask=NSViewNotSizable;
     _cityPalette.accessibilityIdentifier=@"original-city-palette";
     _cityPalette.supportProvider=^BOOL(NSInteger type){
         return cityConstructionSupportsType(type)?YES:NO;
@@ -2687,9 +2752,11 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     [_originalMapView addSubview:_cityPalette];
 
     _cityPlaybackStatus=[NSTextField wrappingLabelWithString:@"城市时序：选择原始城市或城市存档；播放后可用鼠标拖动、滚轮缩放、空格暂停。"];
-    _cityPlaybackStatus.frame=NSMakeRect(margin,8,width-2*margin,statusHeight);
-    _cityPlaybackStatus.maximumNumberOfLines=3;
-    _cityPlaybackStatus.font=[NSFont systemFontOfSize:11];_cityPlaybackStatus.autoresizingMask=NSViewWidthSizable|NSViewMaxYMargin;
+    _cityPlaybackStatus.frame=NSMakeRect(margin,2,width-2*margin,statusHeight);
+    _cityPlaybackStatus.maximumNumberOfLines=1;
+    _cityPlaybackStatus.usesSingleLineMode=YES;
+    _cityPlaybackStatus.lineBreakMode=NSLineBreakByTruncatingTail;
+    _cityPlaybackStatus.font=[NSFont systemFontOfSize:10.5];_cityPlaybackStatus.autoresizingMask=NSViewNotSizable;
     _cityPlaybackStatus.accessibilityIdentifier=@"original-city-status";[_originalMapView addSubview:_cityPlaybackStatus];
 
     // Developer/diagnostic controls remain available in their own panel.
@@ -2779,7 +2846,125 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _originalMapUnknowns.accessibilityIdentifier=@"original-map-unknown-cells";
     _originalMapUnknowns.accessibilityLabel=@"地表未覆盖格或SAV查格原值";
     unknownScroll.documentView=_originalMapUnknowns;[self addCityDevView:unknownScroll];
+    [self layoutOriginalCityUI];
     [self onOriginalMapChanged:nil];
+}
+// Single source of truth for the playable original-city chrome. Called after
+// setup, on every Tab 7 switch and on window resize so the FULL content height
+// is reclaimed (the top navigation and audio bars are hidden in city play).
+- (void)layoutOriginalCityUI {
+    if(!_originalMapView||!_cityHudView||!_originalMapImage)return;
+    const CGFloat width=_originalMapView.bounds.size.width;
+    const CGFloat height=_originalMapView.bounds.size.height;
+    if(width<2||height<2)return;
+    const CGFloat hudHeight=64, sideWidth=246, margin=8, statusHeight=24;
+    const CGFloat hudW=std::max(360.0,width-2*margin);
+    const CGFloat hudY=height-hudHeight-6;
+    const CGFloat contentTop=hudY;
+    const CGFloat contentY=statusHeight+margin;
+    const CGFloat contentHeight=std::max(120.0,contentTop-contentY);
+    const CGFloat mapWidth=std::max(200.0,width-sideWidth-3*margin);
+    const CGFloat sideX=width-sideWidth-margin;
+    const CGFloat innerX=sideX+8, innerW=sideWidth-16;
+
+    _cityHudView.frame=NSMakeRect(margin,hudY,hudW,hudHeight);
+    _originalMapImage.frame=NSMakeRect(margin,contentY,mapWidth,contentHeight);
+    _cityHoverLabel.frame=NSMakeRect(margin+6,contentTop-28,std::min<CGFloat>(520.0,mapWidth-16),22);
+
+    // Row 1: status on the left, transport laid out right-to-left so nothing
+    // can overlap at 1024x768, 1280x800 or 1440x900.
+    const CGFloat row1Y=hudHeight-30;
+    const CGFloat controlY=row1Y+3;
+    _cityHUDTreasury.frame=NSMakeRect(10,controlY+2,150,20);
+    _cityHUDPopulation.frame=NSMakeRect(168,controlY+2,112,20);
+    _cityHUDDate.frame=NSMakeRect(288,controlY+2,148,20);
+    const auto choice=[self pendingCityChoice];
+    const BOOL choiceVisible=choice==game_lab::AppCampaignChoice::Proceed||
+        choice==game_lab::AppCampaignChoice::EnterCity||choice==game_lab::AppCampaignChoice::Bankruptcy;
+    _cityPlayButton.hidden=choice!=game_lab::AppCampaignChoice::None;
+    _cityPauseButton.hidden=_cityPlayButton.hidden;
+    _cityStepButton.hidden=_cityPlayButton.hidden;
+    _citySpeedControl.hidden=choiceVisible;
+    _cityHUDSpeed.hidden=choiceVisible;
+    _cityProceedButton.hidden=choice!=game_lab::AppCampaignChoice::Proceed;
+    _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity&&
+        choice!=game_lab::AppCampaignChoice::Bankruptcy;
+    if(choiceVisible){
+        CGFloat x=hudW-10;
+        if(!_cityEnterButton.hidden){
+            x-=MIN(200.0,std::max(150.0,hudW*0.2));
+            _cityEnterButton.frame=NSMakeRect(x,controlY,MIN(200.0,std::max(150.0,hudW*0.2)),24);
+            x-=6;
+        }
+        if(!_cityProceedButton.hidden){
+            const CGFloat w=MIN(140.0,std::max(110.0,hudW*0.14));
+            x-=w;_cityProceedButton.frame=NSMakeRect(x,controlY,w,24);
+        }
+    }else{
+        CGFloat x=hudW-10;
+        const struct {NSView* view;CGFloat w;} rightItems[]={
+            {_cityHUDSpeed,42},{_citySpeedControl,96},{_cityStepButton,72},
+            {_cityPauseButton,66},{_cityPlayButton,66}};
+        for(const auto& item:rightItems){
+            x-=item.w;
+            NSRect frame=NSMakeRect(x,controlY,item.w,24);
+            if(item.view==(NSView*)_citySpeedControl){frame.origin.y=controlY-1;frame.size.height=26;}
+            item.view.frame=frame;
+            x-=6;
+        }
+    }
+
+    // Row 2: compact player quick actions, left-to-right, scaled to fit the
+    // available HUD width before any frame is applied.
+    const CGFloat row2Y=3,row2H=24;
+    NSArray<NSView*>* row2=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
+        _cityLaborButton,_cityAdvisorsButton,_cityEmpireButton,_cityOverlayPicker,_cityMusicButton,
+        _citySaveButton,_cityLoadButton,_cityMenuButton,_cityDevButton,_cityNativeButton];
+    const CGFloat desired[]={50,66,52,50,50,50,50,136,62,50,50,58,46,100};
+    const CGFloat gap=6;
+    CGFloat total=0;for(NSUInteger i=0;i<14;++i)total+=desired[i];
+    const CGFloat available=std::max(200.0,hudW-2*10);
+    const CGFloat gaps=gap*13;
+    CGFloat scale=1.0;
+    if(total+gaps>available)scale=std::max(0.55,(available-gaps)/total);
+    CGFloat x=10;
+    for(NSUInteger i=0;i<row2.count;++i){
+        NSView* view=row2[i];if(!view)continue;
+        const CGFloat w=std::max<CGFloat>(40.0,desired[i]*scale);
+        view.frame=NSMakeRect(x,row2Y,w,row2H);
+        x+=w+gap;
+    }
+
+    // Sidebar: 24pt source picker, utility strip, palette and lower-right radar.
+    _originalMapPicker.frame=NSMakeRect(innerX,contentTop-24,innerW,24);
+    const CGFloat utilityY=contentTop-24-4-26;
+    const CGFloat cancelW=54;
+    const CGFloat utilityUsed=32+4+32+4+96+4+cancelW;
+    const CGFloat stretch=std::max<CGFloat>(0.0,innerW-utilityUsed);
+    _cityZoomOutButton.frame=NSMakeRect(innerX,utilityY,32,26);
+    _cityZoomInButton.frame=NSMakeRect(innerX+36,utilityY,32,26);
+    _cityRotateButton.frame=NSMakeRect(innerX+72,utilityY,96+stretch,26);
+    _cityCancelButton.frame=NSMakeRect(innerX+172+stretch,utilityY,cancelW,26);
+    const CGFloat minimapH=156;
+    const CGFloat minimapY=contentY;
+    _cityMinimap.frame=NSMakeRect(innerX,minimapY,innerW,minimapH);
+    const CGFloat paletteY=minimapY+minimapH+6;
+    _cityPalette.frame=NSMakeRect(innerX,paletteY,innerW,std::max(80.0,utilityY-4-paletteY));
+    _cityPlaybackStatus.frame=NSMakeRect(margin,2,width-2*margin,statusHeight);
+    // Backing construction popup stays active for tests/placement but is
+    // transparent and parked outside the visible sidebar.
+    _cityConstructionTool.frame=NSMakeRect(width+4,contentY,1,1);
+    _cityConstructionTool.alphaValue=0.0;
+    [_cityPalette setNeedsLayout:YES];
+}
+- (void)onCityReturnHome:(id)sender {
+    (void)sender;
+    if(_cityPlayback&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing)[self onCityPause:nil];
+    [self showTab:0];
+    [_window makeKeyAndOrderFront:nil];
+}
+- (void)onCityCancelConstruction:(id)sender {
+    (void)sender;[self cancelCityConstruction];
 }
 - (void)onOriginalMapFilterChanged:(id)sender {
     (void)sender;const NSInteger previous=_originalMapPicker.indexOfSelectedItem;
@@ -4698,6 +4883,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     }
     if(_cityOverlayMode>0)[self refreshCityOverlay];
     [self updateOriginalCityHUD];
+    [self layoutOriginalCityUI];
 }
 - (void)onOriginalBuildingLocate:(id)sender {
     (void)sender;
@@ -4867,6 +5053,14 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     clearBtn.bezelStyle = NSBezelStyleRounded;
     [_movieView addSubview:clearBtn];
 
+    // DATA1024 closes a playing Bink clip on Esc / Space / left-click and returns
+    // to the previous screen; this button is the discoverable equivalent.
+    _movieSkipButton = [NSButton buttonWithTitle:@"跳过并返回 (Esc)" target:self action:@selector(onMovieSkipAndReturn:)];
+    _movieSkipButton.frame = NSMakeRect(780, 662, 200, 30);
+    _movieSkipButton.bezelStyle = NSBezelStyleRounded;
+    _movieSkipButton.accessibilityIdentifier = @"movie-skip-return";
+    [_movieView addSubview:_movieSkipButton];
+
     _moviePlayButton = [NSButton buttonWithTitle:@"播放" target:self action:@selector(onMoviePlay:)];
     _moviePlayButton.frame = NSMakeRect(20, 558, 75, 30);
     _moviePlayButton.bezelStyle = NSBezelStyleRounded;
@@ -4907,11 +5101,15 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     _movieStatusLabel.accessibilityIdentifier = @"movie-status";
     [_movieView addSubview:_movieStatusLabel];
 
-    _movieImageView = [[NSImageView alloc] initWithFrame:NSMakeRect(20, 220, 384, 288)];
+    _movieImageView = [[MovieSkipImageView alloc] initWithFrame:NSMakeRect(20, 220, 384, 288)];
     _movieImageView.imageScaling = NSImageScaleProportionallyUpOrDown;
     _movieImageView.wantsLayer = YES;
     _movieImageView.layer.borderColor = [NSColor grayColor].CGColor;
     _movieImageView.layer.borderWidth = 1;
+    __weak EmperorAppDelegate* weakMovieSelf=self;
+    ((MovieSkipImageView*)_movieImageView).onSkip=^{
+        EmperorAppDelegate* owner=weakMovieSelf;if(owner)[owner skipMovieAndReturn];
+    };
     [_movieView addSubview:_movieImageView];
 
     // Keep the fixed movie controls below navigation when the window is fitted to a shorter screen.
@@ -5084,6 +5282,9 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 - (void)onPlayIntroBink:(id)sender {
     (void)sender;
     NSString* bink=[self discoveredIntroBinkRelativePath];
+    // DATA1024 returns to the screen the clip was launched from.
+    const NSInteger current=_navBar.selectedSegment;
+    _movieReturnTab=(current>=0&&current<=7&&current!=5)?current:0;
     [self showTab:5];
     [_window makeKeyAndOrderFront:nil];
     if(!bink.length){
@@ -5093,6 +5294,18 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     _moviePathField.stringValue=bink;
     _movieStatusLabel.stringValue=[NSString stringWithFormat:@"已发现片头动画：%@",bink];
     [self onLoadMoviePoster:nil];
+}
+- (void)skipMovieAndReturn {
+    [self invalidateMovieTimer];
+    _movieTickQueued=NO;
+    if(_movieSession)[self requestMovieAction:media_demo::Action::Stop frame:0];
+    const NSInteger target=(_movieReturnTab>=0&&_movieReturnTab<=7&&_movieReturnTab!=5)?_movieReturnTab:0;
+    [self showTab:target];
+    [_window makeKeyAndOrderFront:nil];
+}
+- (void)onMovieSkipAndReturn:(id)sender {
+    (void)sender;
+    [self skipMovieAndReturn];
 }
 - (void)onMoviePlay:(id)sender {
     if (_movieTerminating) return;
@@ -5194,14 +5407,15 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     [_navBar setSelectedSegment:idx];
     // Data-browser controls stay in the explicit Development surface. The home
     // and native city keep their normal save/continue/quit lifecycle unchanged.
-    _navBar.hidden=idx==0;_browserAudioBar.hidden=idx==0;
+    // Tab 7 (original city) reclaims the full window height like Tab 0.
+    _navBar.hidden=idx==0||idx==7;_browserAudioBar.hidden=idx==0||idx==7;
     // Detach first: resizing the container while a tab is still attached would
     // autoresize that hidden tab, so returning to it would overlap the nav bar.
     for (NSView* sub in [_contentContainer.subviews copy]) {
         [sub removeFromSuperview];
     }
     const NSRect bounds=_window.contentView.bounds;
-    _contentContainer.frame=idx==0?bounds:NSMakeRect(0,48,bounds.size.width,MAX(1.,bounds.size.height-100.));
+    _contentContainer.frame=(idx==0||idx==7)?bounds:NSMakeRect(0,48,bounds.size.width,MAX(1.,bounds.size.height-100.));
     NSView* target=nil;
     switch (idx) {
         case 0: target=_mainMenuView; break;
@@ -5217,7 +5431,13 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
         target.frame=_contentContainer.bounds;
         [_contentContainer addSubview:target];
     }
+    if(idx==7)[self layoutOriginalCityUI];
+    if(idx==5&&_movieImageView)[_window makeFirstResponder:_movieImageView];
     [self applyRecommendedSoundtrackForCurrentContextIfPlaying];
+}
+- (void)windowDidResize:(NSNotification*)notification {
+    if(notification.object!=_window)return;
+    if(_navBar.selectedSegment==7&&_originalMapView)[self layoutOriginalCityUI];
 }
 
 // ----------------------------------------------------
