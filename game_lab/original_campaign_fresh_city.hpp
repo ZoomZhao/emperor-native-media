@@ -158,7 +158,7 @@ inline std::optional<OriginalCampaignFreshCity> originalCampaignFreshCity(
         const auto type=buildings.slotTypes[slot];
         if(type==83||!originalCampaignStarterBuildingType(type)||
            std::binary_search(buildings.inactiveSlots.begin(),buildings.inactiveSlots.end(),slot))continue;
-        if(originalBuildingDefenses(type)||originalBuildingGreatWall(type)||type==106){defenses=true;continue;}
+        if(originalBuildingDefenses(type)||originalBuildingGreatWall(type)){defenses=true;continue;}
         // 52F030 creates these starter objects from the archived MAP pool
         // through 52F1D0 and the type-specific 4B11F0 placement virtual.
         if(error)*error="campaign_starter_building_type_"+std::to_string(type);

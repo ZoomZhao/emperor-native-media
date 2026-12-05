@@ -813,35 +813,98 @@ unsigned parseUpdateCount(const char* argument){
     if(*end||!value||value>1000000ul)throw std::runtime_error("--updates needs 1..1000000");
     return unsigned(value);
 }
-int campaignOpenings(const std::string& directory,unsigned updates){
+int campaignMissions(const std::string& directory,unsigned updates,bool allMissions){
     using namespace game_lab;
     const auto root=ResourceRoot::fromAbsolute(directory);
     const auto catalog=enumerateOriginalMapSources(root);
     AppCityPlaybackPreferences preferences;
     std::string error;need(readAppCityPlaybackPreferences(root,preferences,error),error.c_str());
-    unsigned reached=0,total=0;
+    unsigned reached=0,total=0,continuations=0;
     const auto cache=std::make_shared<SG3SpriteCache>();
     for(const auto& package:catalog.sources){
         if(package.kind!=OriginalMapSourceKind::PakSummary)continue;
-        ++total;error.clear();
-        Bytes bytes;unsigned n=0;
-        if(detail::readFile(root.resolve(package.relativePath),128u<<20,bytes)){
-            if(const auto mission=originalCampaignMission(bytes,0,&error,&root)){
+        const auto report=[&](unsigned mission,unsigned advanced,const std::string& refusal){
+            ++total;
+            if(advanced==updates&&refusal.empty())++reached;
+            std::cout<<package.relativePath<<'\t';
+            if(allMissions)std::cout<<mission<<'\t';
+            std::cout<<advanced<<'\t'<<(refusal.empty()?"none":refusal)<<std::endl;
+        };
+        Bytes bytes;
+        if(!detail::readFile(root.resolve(package.relativePath),128u<<20,bytes)){
+            report(0,0,"campaign_asset_read");
+            continue;
+        }
+        // Validate each authored slot so a missing MAP is counted as a
+        // failure, alongside entries whose city refuses an update.
+        struct Mission {unsigned index;size_t part;std::string error;};
+        std::vector<Mission> missions;
+        for(unsigned index=0;index<(allMissions?10u:1u);++index){
+            const auto mission=originalCampaignMission(bytes,index,&error,&root);
+            if(index&&error=="campaign_mission_out_of_range")break;
+            if(error=="campaign_saved_city_required"&&originalCampaignSavedCitySourceMission(bytes,index)){
+                ++continuations;
+                continue;
+            }
+            missions.push_back({index,mission?mission->mapPart:0,error});
+        }
+        AppMapSurface surface(root,cache);
+        AppCitySessionState session;
+        session.crtRandom=1;
+        std::unique_ptr<AppCityPlayback> playback;
+        std::optional<OriginalAppWorld> transition;
+        std::string transitionError;
+        for(size_t i=0;i<missions.size();++i){
+            const auto& mission=missions[i];
+            if(!mission.error.empty()){
+                report(mission.index,0,mission.error);
+                transition.reset();
+                continue;
+            }
+            if(!mission.index){
                 const OriginalMapSource source{OriginalMapSourceKind::PakCity,package.relativePath,
-                    package.relativePath,mission->mapPart,0};
-                AppMapSurface surface(root,cache);AppCitySessionState session;session.crtRandom=1;
-                if(auto playback=AppCityPlayback::fromCampaignOpening(surface,source,2,preferences,2,session,error)){
-                    for(unsigned tick=1;tick<=updates;++tick)
-                        if(!playback->step(uint64_t(tick)*playback->status().intervalMs))break;
-                    n=playback->status().updates;error=playback->status().refusal;
+                    package.relativePath,mission.part,mission.index};
+                playback=AppCityPlayback::fromCampaignOpening(surface,source,2,preferences,2,session,error);
+            }else if(transition&&missions[i-1].index+1==mission.index){
+                playback=AppCityPlayback::fromAppWorld(surface,*transition,0,&session,error);
+                if(playback&&!playback->startNextCampaignCity(2)){
+                    error=surface.cityPlaybackError();
+                    playback.reset();
+                }
+            }else{
+                error=transitionError.empty()?"campaign_previous_mission_unavailable":transitionError;
+                playback.reset();
+            }
+            transition.reset();
+            if(!playback){
+                report(mission.index,0,error);
+                continue;
+            }
+            const unsigned start=playback->status().updates;
+            for(unsigned tick=1;tick<=updates;++tick){
+                if(!playback->step(uint64_t(tick)*playback->status().intervalMs))break;
+                // Seed only the victory choice, as in return-city-test. Save
+                // the first admitted state so a later refusal here cannot
+                // prevent testing the next authored MAP.
+                if(tick==1&&i+1<missions.size()){
+                    transition=playback->appWorld(transitionError);
+                    if(transition){
+                        transition->world.city.goalCompletionObserved=true;
+                        transition->victoryProceeded=true;
+                    }
                 }
             }
-        }else error="campaign_asset_read";
-        if(n==updates&&error.empty())++reached;
-        std::cout<<package.relativePath<<'\t'<<n<<'\t'<<(error.empty()?"none":error)<<'\n';
+            const auto& status=playback->status();
+            report(mission.index,status.updates-start,status.refusal.empty()?status.error:status.refusal);
+        }
     }
-    std::cout<<"OPENINGS "<<reached<<'/'<<total<<'\n';
-    return catalog.complete&&total==31&&reached==total?0:1;
+    std::cout<<(allMissions?"ALL MISSIONS ":"OPENINGS ")<<reached<<'/'<<total;
+    if(allMissions)std::cout<<" ("<<continuations<<" saved-city continuations skipped)";
+    std::cout<<'\n';
+    // The 31 PAKs have 53 playable embedded MAP slots and 15 faction
+    // MAP slots, including the three goal-free Age sandbox openings.
+    return catalog.complete&&catalog.pakFiles==31&&total==(allMissions?68u:31u)&&
+        continuations==(allMissions?6u:0u)&&reached==total?0:1;
 }
 
 constexpr unsigned xiaCheckpointUpdate=1224;
@@ -1857,13 +1920,13 @@ int main(int argc,char** argv){try{
     need(done,"real save with two empty market stalls");std::cout<<"{\"stall_conversion\":true}\n";return 0;
 }else if(argc==2&&std::string(argv[1])=="--metrics"){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"{\"skipped\":true}\n";return 0;}metrics(root);}
     else if(argc>=2&&(std::string(argv[1])=="--playback"||std::string(argv[1])=="--observed-draw-test")){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"{\"skipped\":true,\"reason\":\"EMPEROR_GAMEDATA_ROOT unset or empty\"}\n";return 0;}playback(root,std::vector<std::string>(argv+2,argv+argc),std::string(argv[1])=="--observed-draw-test");}
-    else if(argc>=2&&std::string(argv[1])=="--campaign-opening-test"){
+    else if(argc>=2&&(std::string(argv[1])=="--campaign-opening-test"||std::string(argv[1])=="--campaign-all-missions-test")){
         unsigned updates=100;
         if(argc==4&&std::string(argv[2])=="--updates")updates=parseUpdateCount(argv[3]);
-        else if(argc!=2)throw std::runtime_error("--campaign-opening-test [--updates N]");
+        else if(argc!=2)throw std::runtime_error(std::string(argv[1])+" [--updates N]");
         const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");
         if(!root||!*root){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
-        return campaignOpenings(root,updates);
+        return campaignMissions(root,updates,std::string(argv[1])=="--campaign-all-missions-test");
     }else if(argc>=2&&(std::string(argv[1])=="--primary-metric"||std::string(argv[1])=="--refusal-census"||std::string(argv[1])=="--primary-one")){const char* root=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!root||!*root){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
         const bool one=std::string(argv[1])=="--primary-one";int selected=-1;
         const bool stateHash=one&&argc==7&&std::string(argv[6])=="--state-hash";

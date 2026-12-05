@@ -2648,12 +2648,23 @@ inline std::string originalCombinedGenericMonumentDispatch(OriginalCombinedState
             auto& row=head[ordinal];
             if(row.slot!=slot+size_t(ordinal)||row.type!=head->type||row.part!=ordinal)return "generic_monument_part_order";
             if((row.state!=1&&row.state!=3)||row.phase>=stage.work||inTransit.count(row.slot))continue;
-            const size_t index=size_t(ordinal-stage.beg);
-            if(row.phase<stage.dir||index>=stage.durations.size()||index>=stage.elevations.size()||
-                size_t(row.phase-stage.dir)>=stage.durations[index].size())return "generic_monument_work_model";
             auto link=f.buildings->find(row.slot);
             if(link==f.buildings->end())return "generic_monument_part_link";
             auto& part=link->second;
+            // 56C996 -> 56C9B3 sends a phase below the interval to the
+            // end-phase setter. Great Wall road virtual 7B99F0+24 is
+            // 571090, and 576C40 admits phase 2. The archived stage-8
+            // roads start at zero with no constructed worker state.
+            if(row.type==253&&kinds[ordinal]==17&&row.phase==0&&stage.dir==1&&stage.work==2&&
+               !part.canalConstruction&&!part.canalPartWorker.value_or(0)){
+                // HYPOTHESIS(campaign-wall-road-phase-reset): no +25
+                // pending-request flag survives the fresh MAP reconstruction.
+                row.phase=stage.work;
+                continue;
+            }
+            const size_t index=size_t(ordinal-stage.beg);
+            if(row.phase<stage.dir||index>=stage.durations.size()||index>=stage.elevations.size()||
+                size_t(row.phase-stage.dir)>=stage.durations[index].size())return "generic_monument_work_model";
             // HYPOTHESIS(generic-monument-wall-variant): the installed
             // earthen artwork identifies +5C=2; the stone model uses 3.
             const bool earthen=originalBuildingGreatWall(row.type)&&c.resourceGrowth&&

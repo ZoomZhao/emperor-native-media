@@ -1,7 +1,8 @@
 """App stored-surface adapter checks; metrics only read process-local data root."""
 import os
 import sys
-if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','primary-metric','refusal-census','campaign-opening-test','non-qin-playthrough-test','return-city-test','dynasty-buildings-test','special-buildings-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
+CAMPAIGN_TESTS=('campaign-opening-test','campaign-all-missions-test')
+if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','primary-metric','refusal-census',*CAMPAIGN_TESTS,'non-qin-playthrough-test','return-city-test','dynasty-buildings-test','special-buildings-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
     print('{"skipped":true,"reason":"EMPEROR_GAMEDATA_ROOT unset or empty"}')
     raise SystemExit(0)
 from pathlib import Path
@@ -80,7 +81,7 @@ def constraint_summary(metrics):
             'note':'Metadata subclasses first encountered in holdout do not have separate discovery support;marker rule was exploratory after aggregate holdout counts.'}
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('task',choices=['test','metrics','constraints','playback','primary-metric','refusal-census','stall-test','campaign-opening-test','non-qin-playthrough-test','return-city-test','dynasty-buildings-test','special-buildings-test']);p.add_argument('--mode',choices=['release','undefined'],default='release');p.add_argument('--build-dir',type=Path);p.add_argument('--updates',type=int,default=100);p.add_argument('--state-hash',action='store_true')
+    p.add_argument('task',choices=['test','metrics','constraints','playback','primary-metric','refusal-census','stall-test',*CAMPAIGN_TESTS,'non-qin-playthrough-test','return-city-test','dynasty-buildings-test','special-buildings-test']);p.add_argument('--mode',choices=['release','undefined'],default='release');p.add_argument('--build-dir',type=Path);p.add_argument('--updates',type=int,default=100);p.add_argument('--state-hash',action='store_true')
     a=p.parse_args();cache='emperor-app-surface-'+hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
     build=(a.build_dir or Path(tempfile.gettempdir())/cache).resolve()
     configured=os.environ.get('EMPEROR_GAMEDATA_ROOT')
@@ -102,9 +103,9 @@ def main():
         with tempfile.TemporaryDirectory(prefix='emperor-return-city-',dir=build) as directory:
             return subprocess.run([str(binary),'--return-city-test',directory],check=False).returncode
     fixture=Path(tempfile.mkdtemp(prefix='owned-fixtures-',dir=build))if a.task=='test'else None
-    if a.task in ('playback','primary-metric','refusal-census','campaign-opening-test'):
+    if a.task in ('playback','primary-metric','refusal-census',*CAMPAIGN_TESTS):
         argv=[str(binary),'--'+a.task]
-        if a.task in ('primary-metric','refusal-census','campaign-opening-test'):
+        if a.task in ('primary-metric','refusal-census',*CAMPAIGN_TESTS):
             if not 1<=a.updates<=1000000:p.error('--updates needs 1..1000000')
             argv+=['--updates',str(a.updates)]
         if a.task=='primary-metric':
@@ -123,6 +124,8 @@ def main():
                 names.add(columns[0]);qualified+=int(columns[1])>=a.updates and columns[3]=='none'
                 print(rows[0])
             print('PRIMARY %d/6'%qualified);return 0
+        if a.task in CAMPAIGN_TESTS:
+            return subprocess.run(argv,check=False).returncode
         result=subprocess.run(argv,check=False,capture_output=True,text=True)
         sys.stdout.write(result.stdout);sys.stderr.write(result.stderr)
         return result.returncode

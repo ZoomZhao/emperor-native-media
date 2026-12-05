@@ -83,7 +83,7 @@ inline constexpr bool originalBuildingSpecialSite(unsigned type){
 inline constexpr bool originalBuildingTradingDepot(unsigned type){return type==56||type==58;}
 inline constexpr bool originalBuildingFort(unsigned type){return type==220||type==221||(type>=223&&type<=225);}
 inline constexpr bool originalBuildingWall(unsigned type){return (type>=89&&type<=91)||type==129||type==231||type==232;}
-inline constexpr bool originalBuildingDefenses(unsigned type){return originalBuildingWall(type)||type==130||type==131;}
+inline constexpr bool originalBuildingDefenses(unsigned type){return originalBuildingWall(type)||(type>=104&&type<=106)||type==130||type==131;}
 inline constexpr bool originalBuildingExtendedTemple(unsigned type){return type>=216&&type<=218;}
 struct OriginalBuildingProfile {
     OriginalBuildingStatus status=OriginalBuildingStatus::MissingAnchor;

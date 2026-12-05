@@ -365,7 +365,7 @@ inline OriginalBuildingScene composeOriginalSavedGroundScene(const OriginalMapTe
     if(profile.campaignStarterArt)for(size_t cell=0;cell<saved.owner.size();++cell){
         const auto owner=saved.owner[cell];if(!owner||owner>=profile.slotTypes.size())continue;
         const auto type=profile.slotTypes[owner];
-        if(!originalBuildingDefenses(type)&&type!=106&&!originalBuildingGreatWall(type))continue;
+        if(!originalBuildingDefenses(type)&&!originalBuildingGreatWall(type))continue;
         const auto image=saved.state.image[cell],tileset=image>>14;
         const auto* archive=tileset==2?&general:tileset==8?wallArchive:nullptr;
         const auto id=(image&0x3fff)+201;
