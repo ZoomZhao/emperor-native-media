@@ -49,8 +49,11 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
 #include <ctime>
 #include <chrono>
+#include <algorithm>
+#include <filesystem>
 #include <vector>
 #include <set>
 #include <string>
@@ -953,8 +956,11 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     NSTableView* _musicTableView;
     NSArray<NSString*>* _sfxFiles;
     // Set once a track is chosen in Tab 3; the in-game 音乐 button picks the
-    // first readable Audio/Music track when no choice has been made yet.
+    // context-appropriate Audio/Music track when no choice has been made yet.
     BOOL _cityMusicTrackSelected;
+    // Relative Audio/Music path of the currently selected soundtrack. Used to
+    // avoid restarting the same track when the campaign context changes.
+    NSString* _currentMusicRelativePath;
     
     // Text database
     std::vector<std::string> _chineseTexts;
@@ -1026,6 +1032,11 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)onCityEmpire:(id)sender;
 - (void)onCityOverlayChanged:(id)sender;
 - (void)onCityMusic:(id)sender;
+- (NSString*)recommendedMusicTrackForCurrentContext;
+- (NSString*)currentMusicRelativePath;
+- (NSString*)discoveredIntroBinkRelativePath;
+- (void)applyRecommendedSoundtrackForCurrentContextIfPlaying;
+- (void)onPlayIntroBink:(id)sender;
 - (void)onEmpireRequestTrade:(unsigned)partner;
 - (void)onEmpireSendGift:(unsigned)partner;
 - (void)onEmpireDiplomaticAction:(unsigned)partner action:(NSInteger)action;
@@ -1181,6 +1192,8 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     for(NSArray* action in gameActions){NSMenuItem* item=[[NSMenuItem alloc]initWithTitle:action[0] action:NSSelectorFromString(action[1]) keyEquivalent:action[2]];item.target=self;[game addItem:item];}
     NSMenuItem* returnSavedCity=[[NSMenuItem alloc] initWithTitle:@"返回旧城续玩…" action:@selector(onReturnSavedCity:) keyEquivalent:@""];
     returnSavedCity.target=self;[game addItem:returnSavedCity];
+    NSMenuItem* introBink=[[NSMenuItem alloc] initWithTitle:@"播放片头动画 (Bink)" action:@selector(onPlayIntroBink:) keyEquivalent:@""];
+    introBink.target=self;[game addItem:introBink];
     [game addItem:NSMenuItem.separatorItem];
     NSMenuItem* original=[[NSMenuItem alloc] initWithTitle:@"打开原版城市" action:@selector(onDevelopmentPanel:) keyEquivalent:@""];
     original.target=self;original.tag=7;[game addItem:original];
@@ -1396,6 +1409,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 }
 
 - (void)playMusicTrack:(NSString*)relativePath {
+    _currentMusicRelativePath=[relativePath copy];
     _media->selectMusic(relativePath.UTF8String ? relativePath.UTF8String : "");
     _cityMusicTrackSelected=YES;
 }
@@ -4503,26 +4517,84 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     [view setOverlayMode:_cityOverlayMode];
     [view setOverlayTiles:_cityOverlayColors side:side];
 }
+- (NSString*)recommendedMusicTrackForCurrentContext {
+    if(!_media)return nil;
+    const auto isAvailable=[&](NSString* filename)->BOOL{
+        if(!filename.length)return NO;
+        NSString* relative=[NSString stringWithFormat:@"Audio/Music/%@",filename];
+        const char* path=relative.UTF8String;
+        return path&&!_media->resourcePath(path).empty();
+    };
+    // HYPOTHESIS(campaign-soundtrack-routing): DATA1024's exact menu/era/track
+    // bindings have not been traced yet. Use only peaceful families here and
+    // keep BAT* reserved for explicit Tab 3/jukebox playback. Verification:
+    // compare a logged original session's selected track with this mapping.
+    const auto choice=[self pendingCityChoice];
+    if(_navBar.selectedSegment==7){
+        if(choice==game_lab::AppCampaignChoice::Proceed){
+            for(NSString* track in _musicTracks)
+                if([track hasPrefix:@"VIC1"]&&isAvailable(track))
+                    return [NSString stringWithFormat:@"Audio/Music/%@",track];
+            for(NSString* track in _musicTracks)
+                if([track hasPrefix:@"VIC2"]&&isAvailable(track))
+                    return [NSString stringWithFormat:@"Audio/Music/%@",track];
+        }
+        // Peaceful campaign city: map campaign identity + mission index onto a
+        // stable BG01..BG12 choice so every dynasty gets calm background music.
+        NSMutableArray<NSString*>* backgrounds=[NSMutableArray array];
+        for(NSString* track in _musicTracks)
+            if([track hasPrefix:@"BG"]&&isAvailable(track))[backgrounds addObject:track];
+        if(backgrounds.count){
+            const auto* mission=[self selectedCampaignMission];
+            std::string key="campaign-city";
+            if(mission){
+                key=mission->relativePath+"|"+std::to_string(*mission->mission);
+            }else if(!_cityCampaignLabel.empty()){
+                key=_cityCampaignLabel;
+            }else if(!_originalSourceRelative.empty()){
+                key=_originalSourceRelative;
+            }
+            uint64_t hash=1469598103934665603ull;
+            for(unsigned char byte:key){hash^=byte;hash*=1099511628211ull;}
+            NSString* track=backgrounds[size_t(hash%backgrounds.count)];
+            return [NSString stringWithFormat:@"Audio/Music/%@",track];
+        }
+    }else if(_navBar.selectedSegment==0){
+        for(NSString* track in _musicTracks)
+            if([track hasPrefix:@"MENU1"]&&isAvailable(track))
+                return [NSString stringWithFormat:@"Audio/Music/%@",track];
+        for(NSString* track in _musicTracks)
+            if([track hasPrefix:@"BG"]&&isAvailable(track))
+                return [NSString stringWithFormat:@"Audio/Music/%@",track];
+    }
+    return nil;
+}
+- (NSString*)currentMusicRelativePath {
+    return _currentMusicRelativePath;
+}
+- (void)applyRecommendedSoundtrackForCurrentContextIfPlaying {
+    if(!_media||!_media->musicPlaying())return;
+    NSString* recommended=[self recommendedMusicTrackForCurrentContext];
+    if(!recommended.length)return;
+    if([recommended isEqualToString:_currentMusicRelativePath])return;
+    [self playMusicTrack:recommended];
+}
 - (void)onCityMusic:(id)sender {
     (void)sender;
     if(!_media)return;
-    // HYPOTHESIS(city-music-default-track): a campaign 音乐 click before any
-    // Tab 3 selection picks the first readable Audio/Music track so the
-    // in-game toggle starts music instead of retrying an unset choice.
-    if(!_cityMusicTrackSelected&&_musicTracks.count){
-        NSString* chosen=nil;
-        for(NSString* track in _musicTracks){
-            NSString* relative=[NSString stringWithFormat:@"Audio/Music/%@",track];
-            const char* path=relative.UTF8String;
-            if(path&&!_media->resourcePath(path).empty()){chosen=relative;break;}
+    // HYPOTHESIS(campaign-soundtrack-routing): starting music from the peaceful
+    // city selects the context track (BG*/VIC*), never the alphabetically first
+    // BAT1 battle track that the old default picked.
+    if(!_media->musicPlaying()){
+        NSString* chosen=[self recommendedMusicTrackForCurrentContext];
+        if(chosen.length&&![chosen isEqualToString:_currentMusicRelativePath]){
+            // Record the track while muted so the toggle below remains the
+            // single play/pause transition and nothing starts before the click.
+            const bool wasMuted=_media->muted();
+            if(!wasMuted)_media->setMuted(true);
+            [self playMusicTrack:chosen];
+            if(!wasMuted)_media->setMuted(false);
         }
-        if(!chosen)chosen=[NSString stringWithFormat:@"Audio/Music/%@",_musicTracks.firstObject];
-        // Record the track while muted so the toggle below remains the single
-        // play/pause transition and nothing starts before the click.
-        const bool wasMuted=_media->muted();
-        if(!wasMuted)_media->setMuted(true);
-        [self playMusicTrack:chosen];
-        if(!wasMuted)_media->setMuted(false);
     }
     if(_media->muted())_media->setMuted(false);
     _media->toggleMusic();
@@ -4563,6 +4635,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     _cityDevButton.enabled=YES;
     if(_cityAdvisorsPanel&&_cityAdvisorsPanel.visible)[self refreshCityAdvisors];
     if(_cityEmpirePanel&&_cityEmpirePanel.visible)[self refreshCityEmpire];
+    [self applyRecommendedSoundtrackForCurrentContextIfPlaying];
 }
 - (void)updateCityPlaybackStatusText {
     if(!_cityPlaybackStatus)return;
@@ -4941,6 +5014,86 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     }, _moviePresenter.get());
 }
 
+- (NSString*)discoveredIntroBinkRelativePath {
+    if(!_media||!_resourceRoot.configured())return nil;
+    namespace fs=std::filesystem;
+    const fs::path root(_resourceRoot.configuredDirectory());
+    std::error_code scanError;
+    fs::path binks;
+    {
+        // Some installs use a differently-cased directory name; match Binks
+        // case-insensitively but never search outside the configured root.
+        fs::directory_iterator it(root,scanError),end;
+        for(;!scanError&&it!=end;it.increment(scanError)){
+            std::error_code typeError;
+            if(!it->is_directory(typeError)||typeError)continue;
+            std::string lower=it->path().filename().string();
+            std::transform(lower.begin(),lower.end(),lower.begin(),
+                [](unsigned char c){return char(std::tolower(c));});
+            if(lower=="binks"){binks=it->path();break;}
+        }
+    }
+    if(scanError||binks.empty())return nil;
+    struct IntroCandidate {int priority;std::string relative;};
+    std::vector<IntroCandidate> candidates;
+    const auto addDirectory=[&](const fs::path& directory,int depth){
+        std::error_code listError;
+        fs::directory_iterator it(directory,listError),end;
+        for(;!listError&&it!=end;it.increment(listError)){
+            std::error_code typeError;
+            if(!it->is_regular_file(typeError)||typeError)continue;
+            std::string lower=it->path().filename().string();
+            std::transform(lower.begin(),lower.end(),lower.begin(),
+                [](unsigned char c){return char(std::tolower(c));});
+            const std::string suffix=".bik";
+            if(lower.size()<suffix.size()||
+               lower.compare(lower.size()-suffix.size(),suffix.size(),suffix)!=0)continue;
+            std::error_code relativeError;
+            const std::string relative=fs::relative(it->path(),root,relativeError).generic_string();
+            if(relativeError||relative.empty()||_media->resourcePath(relative).empty())continue;
+            const bool intro=lower=="emperor_intro_hiq.bik";
+            candidates.push_back({intro?0:depth+1,relative});
+        }
+    };
+    addDirectory(binks,0);
+    // Include exactly one subdirectory level, as some installs place the intro
+    // under e.g. Binks/新建文件夹/emperor_intro_hiq.bik.
+    std::vector<fs::path> subdirectories;
+    {
+        std::error_code listError;
+        fs::directory_iterator it(binks,listError),end;
+        for(;!listError&&it!=end;it.increment(listError)){
+            std::error_code typeError;
+            if(!it->is_directory(typeError)||typeError)continue;
+            std::error_code symlinkError;
+            if(it->is_symlink(symlinkError)&&!symlinkError)continue;
+            subdirectories.push_back(it->path());
+        }
+    }
+    std::sort(subdirectories.begin(),subdirectories.end(),[](const fs::path& a,const fs::path& b){
+        return a.generic_string()<b.generic_string();
+    });
+    for(const fs::path& directory:subdirectories)addDirectory(directory,1);
+    if(candidates.empty())return nil;
+    std::sort(candidates.begin(),candidates.end(),[](const IntroCandidate& a,const IntroCandidate& b){
+        if(a.priority!=b.priority)return a.priority<b.priority;
+        return a.relative<b.relative;
+    });
+    return [NSString stringWithUTF8String:candidates.front().relative.c_str()];
+}
+- (void)onPlayIntroBink:(id)sender {
+    (void)sender;
+    NSString* bink=[self discoveredIntroBinkRelativePath];
+    [self showTab:5];
+    [_window makeKeyAndOrderFront:nil];
+    if(!bink.length){
+        _movieStatusLabel.stringValue=@"未找到片头动画：Binks/ 下没有 .bik 文件（可在上方输入相对路径后加载）";
+        return;
+    }
+    _moviePathField.stringValue=bink;
+    _movieStatusLabel.stringValue=[NSString stringWithFormat:@"已发现片头动画：%@",bink];
+    [self onLoadMoviePoster:nil];
+}
 - (void)onMoviePlay:(id)sender {
     if (_movieTerminating) return;
     _movieQuitRejected = NO;
@@ -5042,21 +5195,29 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     // Data-browser controls stay in the explicit Development surface. The home
     // and native city keep their normal save/continue/quit lifecycle unchanged.
     _navBar.hidden=idx==0;_browserAudioBar.hidden=idx==0;
-    const NSRect bounds=_window.contentView.bounds;
-    _contentContainer.frame=idx==0?bounds:NSMakeRect(0,48,bounds.size.width,MAX(1.,bounds.size.height-100.));
+    // Detach first: resizing the container while a tab is still attached would
+    // autoresize that hidden tab, so returning to it would overlap the nav bar.
     for (NSView* sub in [_contentContainer.subviews copy]) {
         [sub removeFromSuperview];
     }
+    const NSRect bounds=_window.contentView.bounds;
+    _contentContainer.frame=idx==0?bounds:NSMakeRect(0,48,bounds.size.width,MAX(1.,bounds.size.height-100.));
+    NSView* target=nil;
     switch (idx) {
-        case 0: [_contentContainer addSubview:_mainMenuView]; break;
-        case 1: [_contentContainer addSubview:_mapView]; break;
-        case 2: [_contentContainer addSubview:_spriteView]; break;
-        case 3: [_contentContainer addSubview:_musicView]; break;
-        case 4: [_contentContainer addSubview:_textView]; break;
-        case 5: [_contentContainer addSubview:_movieView]; break;
-        case 6: [_contentContainer addSubview:_candidateView]; break;
-        case 7: [_contentContainer addSubview:_originalMapView]; break;
+        case 0: target=_mainMenuView; break;
+        case 1: target=_mapView; break;
+        case 2: target=_spriteView; break;
+        case 3: target=_musicView; break;
+        case 4: target=_textView; break;
+        case 5: target=_movieView; break;
+        case 6: target=_candidateView; break;
+        case 7: target=_originalMapView; break;
     }
+    if(target){
+        target.frame=_contentContainer.bounds;
+        [_contentContainer addSubview:target];
+    }
+    [self applyRecommendedSoundtrackForCurrentContextIfPlaying];
 }
 
 // ----------------------------------------------------
