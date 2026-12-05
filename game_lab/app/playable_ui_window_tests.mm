@@ -4,7 +4,8 @@
 // newly admitted building placement, rotated 7x4 Common Market and 8x4
 // Administrative City placement, special-site irrigation pump/ditch and
 // residential-gate placement, demolition, update advancement, overlay,
-// advisors/empire panels, HUD refresh and a same-window .emworld round trip.
+// advisors/empire panels, five Empire diplomacy actions, the in-game music
+// toggle, HUD refresh and a same-window .emworld round trip.
 // Mouse events are delivered only to this test application's own window.
 #define main emperorAppEntryNotExecuted
 #include "main.mm"
@@ -349,7 +350,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         {@"original-empire-military","军事远征"},
         {@"original-empire-pay-homage","进贡"},
         {@"original-empire-menagerie","请求珍兽"}};
-    for(const auto& step:steps){
+    auto pressStep=[&](const DiplomacyStep& step,const std::string& scope)->std::string{
         NSButton* button=(NSButton*)findViewWithIdentifier(_cityEmpirePanel.contentView,step.identifier);
         requireUI(button!=nil&&button.enabled,
             std::string("Empire action button is missing or disabled: ")+step.identifier.UTF8String);
@@ -366,8 +367,39 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(_cityPlayback&&_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused&&
             _cityPlayback->status().refusal.empty(),
             std::string("Empire action refused live playback: ")+_cityPlaybackMessage);
-        std::cout<<"empire diplomacy "<<step.title<<": "<<_cityPlaybackMessage<<'\n';
+        std::cout<<scope<<" "<<step.title<<": "<<_cityPlaybackMessage<<'\n';
+        return _cityPlaybackMessage;
+    };
+    for(const auto& step:steps)(void)pressStep(step,"empire diplomacy row 0");
+
+    // Row 0 is the current faction in campaign grids, so it reports the
+    // invalid-partner guard. The continuation city also exposes live,
+    // unblocked non-player partners: run the same five actions on the first
+    // one so they reach the real diplomacy engine.
+    const auto* state=_originalMapSurface->cityPlaybackState();
+    requireUI(state&&state->buildingContext&&state->buildingContext->trade&&
+        state->buildingContext->statistics,"no live trade context for Empire diplomacy");
+    const auto& trade=*state->buildingContext->trade;
+    const int me=state->buildingContext->statistics->currentFaction;
+    NSInteger liveRow=-1;unsigned livePartner=0;
+    for(NSInteger row=0;row<table.numberOfRows&&liveRow<0;++row){
+        [table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(row)] byExtendingSelection:NO];
+        [_cityEmpirePanel updateActionState];
+        const unsigned partner=[_cityEmpirePanel selectedPartner];
+        if(int(partner)==me||partner>=trade.partners.size())continue;
+        const auto& entry=trade.partners[partner];
+        if(!entry.alive||!entry.enabled||(entry.blocked&4))continue;
+        liveRow=row;livePartner=partner;
     }
+    requireUI(liveRow>=0,"Empire panel has no live non-player partner row");
+    requireUI([_cityEmpirePanel hasSelection],"live Empire partner row is not selectable");
+    std::cout<<"empire panel live partner "<<livePartner<<" selected on row "<<liveRow<<'\n';
+    for(const auto& step:steps){
+        const auto message=pressStep(step,"empire diplomacy live");
+        requireUI(message.find("partner unavailable")==std::string::npos,
+            std::string("live partner action still hit the invalid-partner guard: ")+message);
+    }
+
     const auto before=_cityPlayback->status().updates;
     [self advanceUpdates:5];
     requireUI(_cityPlayback->status().updates==before+5,
@@ -375,7 +407,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused&&
         _cityPlayback->status().refusal.empty(),
         "city refused after the Empire diplomacy actions");
-    std::cout<<"advanced 5 updates with zero refusals after 5 Empire diplomacy actions\n";
+    std::cout<<"advanced 5 updates with zero refusals after the row-0 and live-partner diplomacy actions\n";
     [_cityEmpirePanel orderOut:nil];
     [_window makeKeyAndOrderFront:nil];
 }
@@ -561,6 +593,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused&&
         _cityPlayback->status().refusal.empty(),"returned city refused an update");
     std::cout<<"returned to "<<package<<" mission 2 at N="<<before<<" and advanced 10 updates\n";
+    [self exerciseEmpireDiplomacy];
 
     [NSFileManager.defaultManager removeItemAtPath:workDir error:&fsError];
 }
@@ -1016,7 +1049,6 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&error],
         "could not remove the generated checkpoint");
     std::cout<<"saved and reloaded N="<<savedUpdates<<" checkpoint\n";
-    [self exerciseEmpireDiplomacy];
     [self exerciseCityMusic];
     [self exerciseReturnSavedCity];
     [_window orderOut:nil];
