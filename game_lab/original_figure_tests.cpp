@@ -8034,6 +8034,16 @@ void authored(){
         need(deposited.state&&deposited.state->alive==2&&deposited.buildings->at(9).hunterReturnGoods==-32726&&
             context.buildings->at(9).hunterReturnGoods==32760,
             "Hunter action10 arrival adds50 to signed common72 with x86 wrapping before marking removal");
+        {
+            auto blocked=context;
+            auto loaded=hunter;loaded.route=3;loaded.direction=9;loaded.routePhase=0;
+            blocked.modelSpeeds[40]=1;blocked.figures.at(loaded.slot)=loaded;
+            blocked.services->routeOwners[3]=int16_t(loaded.slot);
+            const auto retry=originalFigureFirstUpdate(loaded,refs,&blocked,0xc0);
+            need(retry.state&&retry.state->alive==1&&retry.state->action==10&&retry.state->route==0&&
+                retry.services&&retry.services->routeOwners[3]==0&&retry.buildings->at(9).hunterReturnGoods==32760,
+                "Hunter with meat releases a blocked homeward route without depositing early");
+        }
         hunter.action=7;hunter.target=99;hunter.counter=20;context.models[40][6]=1;
         auto prey=hunter;prey.slot=99;prey.type=76;prey.alive=1;prey.action=32;prey.x=hunter.x+5;
         context.figures[prey.slot]=prey;context.figures[hunter.slot]=hunter;

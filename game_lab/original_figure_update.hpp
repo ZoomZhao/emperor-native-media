@@ -4522,7 +4522,8 @@ inline OriginalFigureFirstUpdate originalHunterFirstUpdate(const OriginalFigure&
                 if(f.route>0){if(!local.services||f.route>=1000)return out;if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}}
         if(saved.action==11&&f.direction==8){if(!local.services||f.route<0||f.route>=1000)return out;
             if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}f.alive=2;f.counter=0;}
-        else if(saved.action==11&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
+        // 4D3416 and 4D3515 both send a blocked homeward route to 4E8A30.
+        else if((saved.action==10||saved.action==11)&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
             if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
         else if((f.direction==9||f.direction==8)&&f.action==7){ //4D3249/4D3299:retarget a still-qualified prey after route end.
             const auto target=local.figures.find(size_t(f.target));if(target==local.figures.end()||!local.services)return out;
