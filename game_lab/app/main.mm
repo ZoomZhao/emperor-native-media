@@ -352,8 +352,12 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     BOOL _pressed,_rightPressed,_panning,_didPan,_rightMoved;
     BOOL _suppressClick;
     NSTrackingArea* _tracking;
+    NSPoint _edgeScrollPoint;
+    BOOL _edgeScrollActive;
 }
 @property(nonatomic,readonly) NSPoint clickedPoint;
+@property(nonatomic,readonly) NSPoint edgeScrollPoint;
+@property(nonatomic,readonly) BOOL edgeScrollActive;
 @property(nonatomic) SEL inspectionAction;
 @property(nonatomic,copy) BOOL (^leftDragPanTest)(void);
 @property(nonatomic,copy) BOOL (^onLeftDrag)(NSPoint);
@@ -363,6 +367,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 @property(nonatomic,copy) void (^onZoom)(double,double,double);
 @property(nonatomic,copy) void (^onZoomKey)(int);
 @property(nonatomic,copy) void (^onHover)(NSPoint);
+@property(nonatomic,copy) void (^onEdgeScrollChange)(void);
 @property(nonatomic,copy) void (^onRightClick)(void);
 @property(nonatomic,copy) void (^onSpace)(void);
 @property(nonatomic,copy) void (^onRotate)(void);
@@ -377,6 +382,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)setHoverTileX:(NSInteger)x y:(NSInteger)y width:(NSInteger)w height:(NSInteger)h;
 - (NSSize)hoverFootprint;
 - (void)clearHoverTile;
+- (void)clearEdgeScroll;
 @end
 
 @implementation OriginalCityMapView
@@ -410,10 +416,13 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     [super updateTrackingAreas];
     if(_tracking)[self removeTrackingArea:_tracking];
     _tracking=[[NSTrackingArea alloc] initWithRect:NSZeroRect
-        options:NSTrackingMouseMoved|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
+        options:NSTrackingMouseMoved|NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
         owner:self userInfo:nil];
     [self addTrackingArea:_tracking];
 }
+- (NSPoint)edgeScrollPoint {return _edgeScrollPoint;}
+- (BOOL)edgeScrollActive {return _edgeScrollActive;}
+- (void)clearEdgeScroll {_edgeScrollActive=NO;if(_onEdgeScrollChange)_onEdgeScrollChange();}
 - (NSRect)viewRectForImagePoint:(NSPoint)point {
     const NSRect bounds=self.bounds;
     const CGFloat scale=std::min(NSWidth(bounds)/std::max(1.0,double(_overlayCamera.width)),
@@ -543,8 +552,23 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     if(_onRightClick)_onRightClick();
     else [self sendAction:self.inspectionAction to:self.target];
 }
+- (void)mouseEntered:(NSEvent*)event {
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    _edgeScrollActive=NSPointInRect(p,self.bounds);
+    if(_edgeScrollActive)_edgeScrollPoint=p;
+    if(_onEdgeScrollChange)_onEdgeScrollChange();
+}
+- (void)mouseExited:(NSEvent*)event {
+    (void)event;
+    _edgeScrollActive=NO;
+    if(_onEdgeScrollChange)_onEdgeScrollChange();
+}
 - (void)mouseMoved:(NSEvent*)event {
-    if(_onHover)_onHover([self convertPoint:event.locationInWindow fromView:nil]);
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    _edgeScrollActive=NSPointInRect(p,self.bounds);
+    if(_edgeScrollActive)_edgeScrollPoint=p;
+    if(_onEdgeScrollChange)_onEdgeScrollChange();
+    if(_onHover)_onHover(p);
 }
 - (void)scrollWheel:(NSEvent*)event {
     const double delta=event.scrollingDeltaY?event.scrollingDeltaY:event.deltaY;
@@ -561,13 +585,44 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     const unsigned short code=event.keyCode;
     NSString* characters=event.charactersIgnoringModifiers.lowercaseString;
     const double step=2.0;
-    switch(code){
-    case 123:if(_onPanKey)_onPanKey(-step,0);return; // left
-    case 124:if(_onPanKey)_onPanKey(step,0);return;  // right
-    case 125:if(_onPanKey)_onPanKey(0,-step);return; // down
-    case 126:if(_onPanKey)_onPanKey(0,step);return;  // up
-    case 53:if(_onCancel)_onCancel();return;          // escape
-    default:break;
+    // Physical key codes are checked first: under Chinese Pinyin/Shuangpin the
+    // IME can turn [ ] into 【 】 and letters into fullwidth glyphs, so logical
+    // characters are not a reliable shortcut identity. Synthetic events with
+    // keyCode 0 and characters set fall through to the logical fallback below.
+    const BOOL commandHeld=(event.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagControl))!=0;
+    BOOL logicalFallback=NO;
+    if(code==0&&characters.length==1){
+        const unichar c=[characters characterAtIndex:0];
+        logicalFallback=c=='p'||c=='r'||c=='['||c==']'||c=='-'||c=='_'||c==' '||
+            c=='+'||c=='='||(c>='0'&&c<='9');
+    }
+    const BOOL syntheticText=code==0&&characters.length>0&&logicalFallback;
+    if(!commandHeld&&!syntheticText){
+        switch(code){
+        case 53:if(_onCancel)_onCancel();return;            // Esc
+        case 49:if(_onSpace)_onSpace();return;              // Space
+        case 35:if(_onSpace)_onSpace();return;              // P pause
+        case 15:if(_onRotate)_onRotate();return;            // R rotate
+        case 33:if(_onSpeedStep)_onSpeedStep(-1);return;    // [ speed down
+        case 30:if(_onSpeedStep)_onSpeedStep(1);return;     // ] speed up
+        case 24:if(_onZoomKey)_onZoomKey(1);return;         // = / + zoom in
+        case 0:if(_onPanKey)_onPanKey(-step,0);return;      // A
+        case 1:if(_onPanKey)_onPanKey(0,-step);return;      // S
+        case 2:if(_onPanKey)_onPanKey(step,0);return;       // D
+        case 13:if(_onPanKey)_onPanKey(0,step);return;      // W
+        case 123:if(_onPanKey)_onPanKey(-step,0);return;    // left
+        case 124:if(_onPanKey)_onPanKey(step,0);return;     // right
+        case 125:if(_onPanKey)_onPanKey(0,-step);return;    // down
+        case 126:if(_onPanKey)_onPanKey(0,step);return;     // up
+        case 18:case 19:case 20:case 21:case 23:case 22:case 26:case 28:case 25:case 29:case 27:{
+            static const NSInteger categories[]={0,1,2,3,4,5,6,7,8,9,10};
+            static const unsigned short codes[]={18,19,20,21,23,22,26,28,25,29,27};
+            for(size_t i=0;i<sizeof(codes)/sizeof(codes[0]);++i)
+                if(codes[i]==code){if(_onSelectCategory)_onSelectCategory(categories[i]);return;}
+            break;
+        }
+        default:break;
+        }
     }
     if([characters isEqualToString:@"a"]){if(_onPanKey)_onPanKey(-step,0);return;}
     if([characters isEqualToString:@"d"]){if(_onPanKey)_onPanKey(step,0);return;}
@@ -896,6 +951,8 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     NSView* _cityDevDocument;
     OriginalCityMinimapView* _cityMinimap;
     OriginalBuildPaletteView* _cityPalette;
+    NSTimer* _cityEdgeScrollTimer;
+    NSArray* _cityMinistryIcons;
     NSButton* _originalMapFilterApply;
     int _cityConstructionRotation;
     unsigned _cityPlaybackSpeed;
@@ -1046,6 +1103,11 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)refreshCityMinimap;
 - (void)installCityDevPanelWithHeight:(CGFloat)height;
 - (void)addCityDevView:(NSView*)view;
+- (void)ensureCityMinistryIcons;
+- (void)updateCityEdgeScrollTimer;
+- (BOOL)stepCityEdgeScroll;
+- (void)restoreCityMapFocusIfActive;
+- (void)cityAuxiliaryWindowDidClose:(NSNotification*)notification;
 - (std::vector<game_lab::OriginalMinimapObject>)cityMinimapObjects;
 - (game_lab::OriginalMapCamera)currentCityCamera;
 - (void)centerCityCameraOnX:(double)x y:(double)y;
@@ -1126,6 +1188,12 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         _media->setStatusChangedCallback([weakSelf](const game_lab::PlaybackStatus&) {
             [weakSelf refreshAudioStatus];
         });
+        [[NSNotificationCenter defaultCenter] addObserver:self
+            selector:@selector(cityAuxiliaryWindowDidClose:)
+            name:NSWindowWillCloseNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+            selector:@selector(cityAuxiliaryWindowDidClose:)
+            name:NSWindowDidResignKeyNotification object:nil];
     }
     return self;
 }
@@ -1346,6 +1414,14 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 
 - (BOOL)windowShouldClose:(NSWindow*)window {
     if(window==_window){[NSApp terminate:nil];return NO;}return YES;
+}
+- (void)windowDidResignKey:(NSNotification*)notification {
+    if(notification.object==_window)[self updateCityEdgeScrollTimer];
+}
+- (void)windowDidBecomeKey:(NSNotification*)notification {
+    if(notification.object!=_window)return;
+    [self updateCityEdgeScrollTimer];
+    [self restoreCityMapFocusIfActive];
 }
 
 - (void)setupWindow {
@@ -2567,6 +2643,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     mapView.onSelectCategory=^(NSInteger index){
         EmperorAppDelegate* owner=weakSelf;if(owner&&owner->_cityPalette)[owner->_cityPalette selectCategoryIndex:index];
     };
+    mapView.onEdgeScrollChange=^{[weakSelf updateCityEdgeScrollTimer];};
     [_originalMapView addSubview:_originalMapImage];
 
     // Floating tile readout: coordinates plus the selected tool and its cost.
@@ -2600,8 +2677,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     population.textColor=[NSColor colorWithCalibratedRed:.85 green:.95 blue:.72 alpha:1];population.accessibilityIdentifier=@"original-city-hud-population";
     [_cityHudView addSubview:population];_cityHUDPopulation=population;
     NSTextField* date=[NSTextField labelWithString:@"日期 —"];
-    date.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightSemibold];
+    date.font=[NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
     date.textColor=[NSColor colorWithCalibratedRed:.95 green:.93 blue:.82 alpha:1];date.accessibilityIdentifier=@"original-city-hud-date";
+    date.maximumNumberOfLines=1;date.usesSingleLineMode=YES;date.lineBreakMode=NSLineBreakByTruncatingTail;
     [_cityHudView addSubview:date];_cityHUDDate=date;
 
     _cityPlayButton=[NSButton buttonWithTitle:@"▶ 播放" target:self action:@selector(onCityPlay:)];
@@ -2723,7 +2801,11 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _cityMinimap=[[OriginalCityMinimapView alloc] initWithFrame:NSMakeRect(sideX+8,contentY,sideWidth-16,156)];
     _cityMinimap.autoresizingMask=NSViewNotSizable;
     _cityMinimap.accessibilityIdentifier=@"original-city-minimap";
-    _cityMinimap.onLocate=^(double x,double y){[weakSelf centerCityCameraOnX:x y:y];};
+    _cityMinimap.onLocate=^(double x,double y){
+        EmperorAppDelegate* owner=weakSelf;if(!owner)return;
+        [owner centerCityCameraOnX:x y:y];
+        [owner restoreCityMapFocusIfActive];
+    };
     [_originalMapView addSubview:_cityMinimap];
 
     _cityPalette=[[OriginalBuildPaletteView alloc] initWithFrame:NSMakeRect(sideX+8,contentY+162,sideWidth-16,std::max(120.0,contentHeight-260))];
@@ -2748,6 +2830,13 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
             return;
         }
         [owner onCityConstructionTool:owner->_cityConstructionTool];
+    };
+    _cityPalette.categoryIconProvider=^NSImage*(NSInteger categoryIndex){
+        EmperorAppDelegate* owner=weakSelf;if(!owner)return nil;
+        [owner ensureCityMinistryIcons];
+        if(categoryIndex<0||categoryIndex>=NSInteger(owner->_cityMinistryIcons.count))return nil;
+        id icon=owner->_cityMinistryIcons[size_t(categoryIndex)];
+        return icon==[NSNull null]?nil:(NSImage*)icon;
     };
     [_originalMapView addSubview:_cityPalette];
 
@@ -3274,16 +3363,21 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     else if(result.state==game_lab::OriginalWorldPublication::PublishedDurabilityUnknown)_cityPlaybackMessage="文件已经发布，持久性尚未确认："+result.error+"；请核对该文件，勿盲目重试。";
     else _cityPlaybackMessage="保存失败："+result.error;
     [self updateCityPlaybackStatusText];
+    [self restoreCityMapFocusIfActive];
 }
 - (NSURL*)chooseNewWorldCheckpointURL {
     NSSavePanel* panel=[NSSavePanel savePanel];panel.title=@"保存原版世界 checkpoint";
     panel.nameFieldStringValue=@"original-world.emworld";panel.canCreateDirectories=YES;
-    return [panel runModal]==NSModalResponseOK?panel.URL:nil;
+    NSURL* url=[panel runModal]==NSModalResponseOK?panel.URL:nil;
+    [self restoreCityMapFocusIfActive];
+    return url;
 }
 - (NSURL*)chooseWorldCheckpointURL {
     NSOpenPanel* panel=[NSOpenPanel openPanel];panel.title=@"打开原版世界 checkpoint";
     panel.canChooseFiles=YES;panel.canChooseDirectories=NO;panel.allowsMultipleSelection=NO;
-    return [panel runModal]==NSModalResponseOK?panel.URL:nil;
+    NSURL* url=[panel runModal]==NSModalResponseOK?panel.URL:nil;
+    [self restoreCityMapFocusIfActive];
+    return url;
 }
 - (NSImage*)originalWorldCPUImage:(const game_lab::DecodedImage&)pixels {
     return imageFromPixels(pixels.width,pixels.height,pixels.pixelsBGRA);
@@ -3389,6 +3483,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     (void)sender;if(_cityPlayback)_cityPlayback->pause();[self stopCityPlaybackTimer];NSURL* url=[self chooseWorldCheckpointURL];if(!url)return;
     std::string error;if(![self openWorldCheckpointPath:url.path error:error])_cityPlaybackMessage="打开失败："+error;
     [self updateCityPlaybackStatusText];
+    [self restoreCityMapFocusIfActive];
 }
 static NSString* SavedCityContinuationExplanation(const std::string& raw,NSString* path) {
     NSString* token=raw.empty()?@"unknown":[NSString stringWithUTF8String:raw.c_str()];
@@ -3638,7 +3733,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     [self updateCityPlaybackStatusText];
     [_cityNoticesPanel makeKeyAndOrderFront:nil];
 }
-- (void)onCloseCityNotices:(id)sender {(void)sender;[_cityNoticesPanel orderOut:nil];}
+- (void)onCloseCityNotices:(id)sender {(void)sender;[_cityNoticesPanel orderOut:nil];[self restoreCityMapFocusIfActive];}
 - (void)respondToCityNotice:(game_lab::AppCityTributeDecision)decision {
     if(!_cityPlayback||!_cityNoticeSelection||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     const auto result=_cityPlayback->respondNotification(*_cityNoticeSelection,decision);
@@ -4182,6 +4277,88 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 - (void)panCityCameraByCellsX:(double)dx y:(double)dy {
     // Keyboard panning uses a fixed screen-space step so arrows match mouse drags.
     [self panCityCameraByViewDx:dx*46.0 dy:dy*46.0];
+}
+- (void)ensureCityMinistryIcons {
+    if(_cityMinistryIcons)return;
+    // HYPOTHESIS(ui-ministry-icon-bindings): the eleven China_Interface
+    // category images follow the archive's documented category row order
+    // (housing/food/industry/commerce/water/health/government/entertainment/
+    // religion/military/roads). Physical IDs 1319/1323/1327/1339 are bound by
+    // docs/ENCITY.md; the intermediate IDs follow the same 4-ID stride. The
+    // aesthetics and monuments tabs keep the text-only fallback. Decoded once,
+    // never per frame.
+    static const unsigned physicalIDs[]={1319,1323,1327,1331,1335,1339,1343,1347,1351,1355,1359,0,0};
+    NSMutableArray* icons=[NSMutableArray arrayWithCapacity:sizeof(physicalIDs)/sizeof(physicalIDs[0])];
+    const auto archive=_media?_media->sg3("DATA/China_Interface.sg3"):game_lab::SG3Archive{};
+    for(unsigned physicalID:physicalIDs){
+        NSImage* image=nil;
+        if(_media&&physicalID&&physicalID<=archive.sprites.size()){
+            const auto result=_media->sprite(archive,size_t(physicalID)-1,"DATA/China_Interface.555");
+            if(result.image.valid())
+                image=imageFromPixels(result.image.width,result.image.height,result.image.pixelsBGRA);
+        }
+        [icons addObject:image?image:(id)[NSNull null]];
+    }
+    _cityMinistryIcons=[icons copy];
+}
+- (BOOL)cityEdgeScrollEligible {
+    OriginalCityMapView* map=(OriginalCityMapView*)_originalMapImage;
+    return map!=nil&&_navBar!=nil&&_navBar.selectedSegment==7&&
+        _originalMapResult.terrain.valid()&&map.edgeScrollActive&&
+        _window!=nil&&!_window.attachedSheet&&NSApp.modalWindow==nil;
+}
+- (BOOL)cityEdgeScrollShouldRun {
+    // The repeating timer is key-window only; the step itself is a pure camera
+    // movement so tests and direct callers can drive the same code path.
+    return [self cityEdgeScrollEligible]&&_window.isKeyWindow;
+}
+- (void)updateCityEdgeScrollTimer {
+    if(![self cityEdgeScrollShouldRun]){
+        if(_cityEdgeScrollTimer){[_cityEdgeScrollTimer invalidate];_cityEdgeScrollTimer=nil;}
+        return;
+    }
+    if(_cityEdgeScrollTimer)return;
+    __weak EmperorAppDelegate* weakSelf=self;
+    _cityEdgeScrollTimer=[NSTimer scheduledTimerWithTimeInterval:0.03 repeats:YES
+        block:^(NSTimer* timer){
+            EmperorAppDelegate* owner=weakSelf;
+            if(!owner){[timer invalidate];return;}
+            if(![owner stepCityEdgeScroll])[owner updateCityEdgeScrollTimer];
+        }];
+}
+// One 30ms edge-scroll step. Cursor within 18pt of any side pans that way;
+// corners pan diagonally. Returning NO stops the timer.
+- (BOOL)stepCityEdgeScroll {
+    if(![self cityEdgeScrollEligible])return NO;
+    OriginalCityMapView* map=(OriginalCityMapView*)_originalMapImage;
+    const NSRect bounds=map.bounds;
+    if(NSIsEmptyRect(bounds))return NO;
+    const NSPoint p=map.edgeScrollPoint;
+    if(!NSPointInRect(p,bounds))return NO;
+    const CGFloat edge=18.0;
+    double directionX=0,directionY=0;
+    if(p.x<NSMinX(bounds)+edge)directionX=-1;
+    else if(p.x>NSMaxX(bounds)-edge)directionX=1;
+    if(p.y<NSMinY(bounds)+edge)directionY=map.isFlipped?1:-1;
+    else if(p.y>NSMaxY(bounds)-edge)directionY=map.isFlipped?-1:1;
+    if(directionX==0&&directionY==0)return NO;
+    // panCityCameraByCellsX: uses view-drag sign convention: dragging right
+    // moves the camera west. A cursor at the left edge therefore passes +1.
+    [self panCityCameraByCellsX:-directionX*0.5 y:directionY*0.5];
+    return YES;
+}
+- (void)restoreCityMapFocusIfActive {
+    if(!_window||!_originalMapImage||!_navBar)return;
+    if(_navBar.selectedSegment!=7)return;
+    if(_window.attachedSheet)return;
+    if(_window.firstResponder==_originalMapImage)return;
+    [_window makeFirstResponder:_originalMapImage];
+}
+- (void)cityAuxiliaryWindowDidClose:(NSNotification*)notification {
+    id object=notification.object;
+    if(object==_cityGoalsPanel||object==_cityNoticesPanel||object==_cityDevPanel||
+       object==_cityAdvisorsPanel||object==_cityEmpirePanel||object==_window)
+        [self restoreCityMapFocusIfActive];
 }
 - (void)centerCityCameraOnX:(double)x y:(double)y {
     if(!_originalMapResult.terrain.valid())return;
@@ -5433,6 +5610,8 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     }
     if(idx==7)[self layoutOriginalCityUI];
     if(idx==5&&_movieImageView)[_window makeFirstResponder:_movieImageView];
+    if(idx==7)[self restoreCityMapFocusIfActive];
+    [self updateCityEdgeScrollTimer];
     [self applyRecommendedSoundtrackForCurrentContextIfPlaying];
 }
 - (void)windowDidResize:(NSNotification*)notification {

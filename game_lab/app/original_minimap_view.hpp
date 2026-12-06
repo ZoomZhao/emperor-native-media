@@ -141,17 +141,31 @@ static uint32_t minimapColour(uint32_t value) {
     [NSGraphicsContext restoreGraphicsState];
 }
 
+// Convert an in-bounds point to an original-map coordinate. Clicks must land
+// inside the minimap; drags are clamped by locateClampedAtPoint: below so the
+// camera keeps tracking the map edge instead of stalling at the border.
 - (void)locateAtPoint:(NSPoint)p {
     if(!_side||!NSPointInRect(p,self.bounds))return;
-    const double x=std::clamp(p.x/self.bounds.size.width*double(_side),0.0,double(_side)-.001);
-    const double y=std::clamp(p.y/self.bounds.size.height*double(_side),0.0,double(_side)-.001);
+    [self locateClampedAtPoint:p];
+}
+- (void)locateClampedAtPoint:(NSPoint)p {
+    const NSSize size=self.bounds.size;
+    if(!_side||size.width<=0||size.height<=0)return;
+    const double px=std::clamp(p.x,0.0,double(size.width));
+    const double py=std::clamp(p.y,0.0,double(size.height));
+    const double x=std::clamp(px/double(size.width)*double(_side),0.0,double(_side)-.001);
+    const double y=std::clamp(py/double(size.height)*double(_side),0.0,double(_side)-.001);
     if(_onLocate)_onLocate(x,y);
 }
 - (void)mouseDown:(NSEvent*)event {
-    _pressed=YES;[self locateAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    _pressed=NSPointInRect(p,self.bounds);
+    if(_pressed)[self locateAtPoint:p];
 }
 - (void)mouseDragged:(NSEvent*)event {
-    if(_pressed)[self locateAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    // Clamp while dragging: the cursor may leave the minimap and the camera
+    // still follows the corresponding edge.
+    if(_pressed)[self locateClampedAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
 }
 - (void)mouseUp:(NSEvent*)event {(void)event;_pressed=NO;}
 - (void)rightMouseDown:(NSEvent*)event {(void)event;_pressed=NO;}

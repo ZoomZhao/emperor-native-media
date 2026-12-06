@@ -80,25 +80,65 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
 @end
 
 // Compact ministry/category tab used by the DATA1024-style vertical strip.
-@interface OriginalPaletteTabButton : NSButton
+// It renders normal / hover / selected / disabled states and, when the App
+// supplies one, a crisp original China_Interface ministry icon.
+@interface OriginalPaletteTabButton : NSButton {
+    BOOL _hovered;
+    NSTrackingArea* _hoverTracking;
+}
+@property(nonatomic,strong) NSImage* categoryIcon;
+@property(nonatomic,readonly) BOOL hovered;
 @end
 @implementation OriginalPaletteTabButton
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if(_hoverTracking)[self removeTrackingArea:_hoverTracking];
+    _hoverTracking=[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
+        owner:self userInfo:nil];
+    [self addTrackingArea:_hoverTracking];
+}
+- (void)mouseEntered:(NSEvent*)event {(void)event;_hovered=YES;self.needsDisplay=YES;}
+- (void)mouseExited:(NSEvent*)event {(void)event;_hovered=NO;self.needsDisplay=YES;}
+- (BOOL)hovered {return _hovered;}
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
     const BOOL selected=self.state==NSControlStateValueOn;
-    [[NSColor colorWithCalibratedRed:(selected?.42:.17) green:(selected?.27:.12) blue:(selected?.09:.065) alpha:1] setFill];
+    const BOOL active=self.enabled;
+    CGFloat red=.17,green=.12,blue=.065;
+    if(selected){red=.42;green=.27;blue=.09;}
+    else if(_hovered&&active){red=.31;green=.20;blue=.11;}
+    [[NSColor colorWithCalibratedRed:red green:green blue:blue alpha:active?1:.55] setFill];
     NSRectFill(self.bounds);
     NSColor* border=selected?[NSColor colorWithCalibratedRed:.96 green:.79 blue:.36 alpha:1]
-                           :[NSColor colorWithCalibratedRed:.62 green:.46 blue:.25 alpha:.55];
+                            :_hovered&&active?[NSColor colorWithCalibratedRed:.88 green:.68 blue:.30 alpha:.95]
+                            :[NSColor colorWithCalibratedRed:.62 green:.46 blue:.25 alpha:active?.55:.25];
     [border setStroke];
     NSBezierPath* path=[NSBezierPath bezierPathWithRect:NSInsetRect(self.bounds,0.5,0.5)];
-    path.lineWidth=selected?1.6:1.0;[path stroke];
+    path.lineWidth=selected?1.6:_hovered&&active?1.3:1.0;[path stroke];
     NSMutableParagraphStyle* p=[[NSMutableParagraphStyle alloc] init];
-    p.alignment=NSTextAlignmentCenter;p.lineBreakMode=NSLineBreakByClipping;
-    NSFont* font=[NSFont systemFontOfSize:11 weight:selected?NSFontWeightSemibold:NSFontWeightMedium];
-    [self.title drawInRect:NSMakeRect(0,MAX(0.0,(self.bounds.size.height-15)/2),self.bounds.size.width,16)
+    p.lineBreakMode=NSLineBreakByClipping;
+    const CGFloat opacity=active?1:.34;
+    NSColor* textColor=selected?[NSColor colorWithCalibratedRed:1 green:.90 blue:.58 alpha:opacity]
+                              :[NSColor colorWithCalibratedRed:1 green:(_hovered?.84:.78) blue:(_hovered?.54:.42) alpha:opacity];
+    NSImage* icon=active?self.categoryIcon:nil;
+    CGFloat textX=0,textW=self.bounds.size.width;
+    if(icon){
+        const CGFloat iconSide=MIN(18.0,MAX(12.0,self.bounds.size.height-6.0));
+        const NSRect iconRect=NSMakeRect(2,floor((self.bounds.size.height-iconSide)/2),iconSide,iconSide);
+        [icon drawInRect:iconRect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+                  fraction:opacity respectFlipped:YES
+                     hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
+        textX=iconSide+4;
+        textW=MAX(1.0,self.bounds.size.width-textX-2);
+        p.alignment=NSTextAlignmentLeft;
+    }else{
+        p.alignment=NSTextAlignmentCenter;
+    }
+    NSFont* font=[NSFont systemFontOfSize:icon?10.5:11 weight:selected?NSFontWeightSemibold:NSFontWeightMedium];
+    [self.title drawInRect:NSMakeRect(textX,MAX(0.0,(self.bounds.size.height-15)/2),textW,16)
             withAttributes:@{NSFontAttributeName:font,
-                             NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:1 green:(selected?.90:.78) blue:(selected?.58:.42) alpha:1],
+                             NSForegroundColorAttributeName:textColor,
                              NSParagraphStyleAttributeName:p}];
     if(self.highlighted){[[NSColor colorWithWhite:1 alpha:.12] setFill];NSRectFill(self.bounds);}
 }
@@ -112,17 +152,22 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
     std::vector<NSButton*> _buttons;
     NSInteger _selectedCategory;
     CGFloat _lastWidth;
+    NSImage* (^_categoryIconProvider)(NSInteger categoryIndex);
 }
 @property(nonatomic,copy) void (^onSelect)(NSInteger type);
 @property(nonatomic,copy) NSInteger (^costProvider)(NSInteger type);
 // Entries without a wired placement handler stay visible but disabled, so a
 // click can never look like a silent failure.
 @property(nonatomic,copy) BOOL (^supportProvider)(NSInteger type);
+// Original China_Interface ministry icon for a category tab. Nil keeps the
+// text-only fallback when the user has no original GameData.
+@property(nonatomic,copy) NSImage* (^categoryIconProvider)(NSInteger categoryIndex);
 @property(nonatomic) NSInteger activeType;
 // Active ministry/category tab. DATA1024 hotkeys 1-9, 0 and - select 0..10.
 @property(nonatomic) NSInteger selectedCategoryIndex;
 - (void)selectCategoryIndex:(NSInteger)index;
 - (NSInteger)selectedCategoryIndex;
+- (void)refreshCategoryIcons;
 - (void)refresh;
 @end
 
@@ -157,6 +202,7 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
     _scroll.documentView=_rows;
     [self addSubview:_scroll];
     [self updateTabStates];
+    [self refreshCategoryIcons];
     [self refresh];
     return self;
 }
@@ -176,6 +222,19 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
         NSButton* tab=_tabButtons[i];
         tab.state=NSInteger(i)==_selectedCategory?NSControlStateValueOn:NSControlStateValueOff;
         tab.needsDisplay=YES;
+    }
+}
+- (void)setCategoryIconProvider:(NSImage* (^)(NSInteger categoryIndex))provider {
+    _categoryIconProvider=[provider copy];
+    [self refreshCategoryIcons];
+}
+- (void)refreshCategoryIcons {
+    for(size_t i=0;i<_tabButtons.size();++i){
+        NSButton* tab=_tabButtons[i];
+        if(![tab isKindOfClass:[OriginalPaletteTabButton class]])continue;
+        OriginalPaletteTabButton* ministry=(OriginalPaletteTabButton*)tab;
+        ministry.categoryIcon=_categoryIconProvider?_categoryIconProvider(NSInteger(i)):nil;
+        ministry.needsDisplay=YES;
     }
 }
 - (void)setActiveType:(NSInteger)activeType {
