@@ -5730,9 +5730,19 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 int main(int argc, const char* argv[]) {
     @autoreleasepool {
         const char* environment = std::getenv("EMPEROR_GAMEDATA_ROOT");
+        std::string defaultRoot = environment ? environment : "";
+        if (defaultRoot.empty()) {
+            NSString* resourceDir = NSBundle.mainBundle.resourcePath;
+            if (resourceDir.length) {
+                NSString* bundled = [resourceDir stringByAppendingPathComponent:@"GameData"];
+                BOOL isDir = NO;
+                if ([NSFileManager.defaultManager fileExistsAtPath:bundled isDirectory:&isDir] && isDir)
+                    defaultRoot = bundled.UTF8String ? bundled.UTF8String : "";
+            }
+        }
         std::vector<std::string> arguments;
         for (int i = 1; i < argc; ++i) arguments.emplace_back(argv[i]);
-        const auto plan = game_lab::prepareLaunch(arguments, environment ? environment : "", [] {
+        const auto plan = game_lab::prepareLaunch(arguments, defaultRoot, [] {
             NSApplication* app = [NSApplication sharedApplication];
             [app setActivationPolicy:NSApplicationActivationPolicyRegular];
             NSOpenPanel* chooser = [NSOpenPanel openPanel];
