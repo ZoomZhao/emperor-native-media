@@ -362,7 +362,12 @@ inline OriginalFigureImageSelection figureImage(const OriginalFigureImageInputs&
     if(!group)return refuse(OriginalFigureImageStatus::MissingGroup);
     const auto& s=*group->second;out.base=group->first;out.frames=s.animationSpriteCount;
     out.directions=s.animationDirections;out.speed=s.animationSpeedId;
-    if(!out.frames||out.frames>255||!out.directions||out.directions>8)return refuse(OriginalFigureImageStatus::MissingGroup);
+    const bool sixteenWayShip=f.type==46&&out.directions==16;
+    if(!out.frames||out.frames>255||!out.directions||(out.directions>8&&!sixteenWayShip))
+        return refuse(OriginalFigureImageStatus::MissingGroup);
+    // HYPOTHESIS(sea-trader-animation-heading): the sailing group has
+    // sixteen SG3 directions. Map each eight-way movement heading onto it.
+    if(sixteenWayShip)direction*=2;
     if(clamp){if(!linear)frame&=255; //0x5CFDF0 masks the frame argument to u8.
         frame=std::min(frame,out.frames-1);direction=std::min(unsigned(direction),out.directions-1);}
     // Direct updaters explicitly multiply by8, including saved direction8..10.

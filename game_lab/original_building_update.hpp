@@ -210,7 +210,9 @@ inline std::optional<OriginalBuildingCityEmploymentResult> originalBuildingCityE
     if(!city.shortageNotice||!city.unemploymentNotice||city.available<0||city.available>INT32_MAX/100)return std::nullopt;
     int64_t demand=0;for(unsigned n=0;n<9;++n){auto& r=city.rows[n];
         if(r.demand<0||r.preferred<0||r.preferred>r.demand||r.priority<0)return std::nullopt;
-        r.allocated=0;if(r.priority>5)r.priority=3;demand+=r.demand;}
+        // Exhausting labor can leave lower priorities unvisited. Both
+        // allocation fields must describe this pass in those rows too.
+        r.allocated=r.preferredAllocated=0;if(r.priority>5)r.priority=3;demand+=r.demand;}
     //Bound this entry point to nonoverflowing nonnegative allocations. The
     //standalone percentage/ratio helpers retain the original wrap contract.
     if(demand>INT32_MAX/100)return std::nullopt;
@@ -516,7 +518,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                     const auto distance=[&](uint32_t at){const int a=int(cell)-int(c.cropBase),b=int(at)-int(c.cropBase);
                         return std::abs(a%228-b%228)+std::abs(a/228-b/228);};
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
-            }else if(!originalBuildingCommonServices(type)&&!originalDynastyExtra(type))switch(type){case 2:case 3:case 5:case 7:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
+            }else if(!originalBuildingCommonServices(type)&&!originalDynastyExtra(type))switch(type){case 2:case 3:case 5:case 7:case 9:case 10:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
                 case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:
             case 62:case 65:case 66:case 67:case 68:case 69:case 72:case 124:case 126:case 127:case 28:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:
             // Private garden 7AA5C0 uses the ordinary E4 and 190 callbacks.
@@ -2722,7 +2724,7 @@ inline std::optional<std::map<int,std::array<int32_t,24>>> originalBuildingHouse
 //offset-1; religion runtimeD..10 has no displacement. No missing input is0.
 inline std::optional<bool> originalBuildingHouseRequirements(const OriginalBuildingUpdateState& s,const OriginalBuildingUpdateContext& c,bool next){
     if(!s.inputs.house||!c.houseModels)return std::nullopt;int model=s.inputs.model;
-    if(next)model=s.building.type==11?model+2:model==14||model==8?model:model+1; //51A370
+    if(next)model=s.building.type==11?model+2:model==7||model==14||model==8?model:model+1; //51A370
     const auto found=c.houseModels->find(model);if(found==c.houseModels->end())return std::nullopt;const auto& m=found->second;const auto& h=*s.inputs.house;
     const auto byte=[&](unsigned runtime){return h.at(runtime-(runtime>=0x12?1:0)-4);};
     const auto word=[&](unsigned runtime){return detail::i16(h.data()+runtime-1-4);};
@@ -2740,11 +2742,12 @@ inline bool originalBuildingLoadVacantHouse(OriginalBuildingUpdateState& state){
     if((i.alive!=1&&i.alive!=3)||b.type<2||b.type>10||!i.house||i.house->at(55)||i.residents!=0)return false;
     b.type=3;i.model=0;return true;
 }
-//519120/518EF0,typed8541BC dispatch. Port ordinary2..8; larger
-//house geometry is a separate allocation/merge path and remains refused.
+// 519120/518EF0, typed 8541BC dispatch.
+// HYPOTHESIS(common-apartment-evolution): installed apartment graphics have
+// the same footprint as cottages, so use the ordinary in-place conversion.
 inline OriginalBuildingUpdateBlocker originalBuildingHouseEvolutionStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c){
     auto& i=s.inputs;auto& b=s.building;if(!originalBuildingIsHouse(b.type)||(i.alive!=1&&i.alive!=3))return OriginalBuildingUpdateBlocker::None;
-    if(b.type==9||b.type==10)return OriginalBuildingUpdateBlocker::HousingEvolution;
+    if((b.type==9||b.type==10)&&c.monthlyRolloverHypotheses!=true)return OriginalBuildingUpdateBlocker::HousingEvolution;
     if(!c.cropBase||!c.activeSide||!c.terrainOwners||c.terrainOwners->size()!=51984||!b.imageInputs||!i.house)return OriginalBuildingUpdateBlocker::HousingEvolution;
     auto& image=*b.imageInputs;const uint64_t expected=uint64_t(*c.cropBase)+b.x+228u*b.y;
     if(image.gridIndex>=51984)return OriginalBuildingUpdateBlocker::InvalidState;
@@ -2772,10 +2775,11 @@ inline OriginalBuildingUpdateBlocker originalBuildingHouseEvolutionStep(Original
             if(b.type!=2){if(direction==-1&&delay<grace){++delay;deferred=true;}else delay=0;}
             if(!deferred&&direction){
                 const int lower=b.type>=12?12:b.type==2?2:3;
-                const int upper=b.type>=12?17:9;
+                const int upper=b.type>=12?17:10;
                 const int target=std::clamp(int(b.type)+direction,lower,upper);
                 //518DE0 updates the semantic type/model,then existing selector.
                 if(target!=b.type){auto converted=b;converted.type=uint16_t(target);
+                    if((target==9||target==10)&&c.monthlyRolloverHypotheses!=true)return OriginalBuildingUpdateBlocker::HousingEvolution;
                     if(!originalBuildingBaseSelection(converted))return OriginalBuildingUpdateBlocker::HousingEvolution;
                     b=std::move(converted);i.model=int16_t(std::max(0,target-3));
                     // 518E0B/518E1E write the same object observed by 4AD415.
@@ -4543,7 +4547,33 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
         for(const auto& e:*c.buildings)if((e.second.type==temple||(n==2&&e.second.type==217))&&(c.buildingInputs->at(e.first).alive==1||c.buildingInputs->at(e.first).alive==3))w.temple=true;
         const int rating=originalBuildingAdd32(originalBuildingAdd32(w.minimum/6,w.maximum/2),w.average/3);if(rating>highest){highest=rating;best=int(n);}}
     if(r.worship[0].enabled){const auto& w=r.worship[0];const int rating=originalBuildingAdd32(originalBuildingAdd32(w.minimum/6,w.maximum/2),w.average/3);
-        const int limit=*c.populationTotal<100?-100:*c.populationTotal<400?-45:-40;if(rating<limit)return OriginalBuildingUpdateBlocker::CityPhase;}
+        const int limit=*c.populationTotal<100?-100:*c.populationTotal<400?-45:-40;
+        // A group with no enabled entries has a fallback rating for the
+        // religion summary. No ancestor is present to trigger a disaster.
+        const bool ancestorsPresent=std::any_of(w.entries.begin(),w.entries.end(),[](const auto& e){return e.status!=0;});
+        if(ancestorsPresent&&rating<limit){
+            // HYPOTHESIS(ancestral-disaster-drought): the manual (p. 88)
+            // documents crop loss and temporary appeasement. Use drought
+            // for the adverse ancestor branch until disaster selection is
+            // bound, with greater growth loss for fields than orchards.
+            if(c.monthlyRolloverHypotheses!=true)return OriginalBuildingUpdateBlocker::CityPhase;
+            for(auto& [slot,i]:*c.buildingInputs){
+                const auto found=c.buildings->find(slot);
+                if(found==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
+                auto& field=found->second;
+                if((i.alive!=1&&i.alive!=3)||!originalBuildingIsCropField(field.type))continue;
+                if(!i.industry||!field.imageInputs)return OriginalBuildingUpdateBlocker::MissingContext;
+                const int progress=originalBuildingCropProgress(i);
+                if(progress<=0)continue;
+                const uint16_t remaining=uint16_t(originalOrchardField(field.type)?3*progress/4:progress/2);
+                i.industry->at(0)=uint8_t(remaining);
+                i.industry->at(1)=uint8_t(remaining>>8);
+                field.imageInputs->cropWord4=int16_t(remaining);
+                c.buildingRedraws.insert(slot);
+            }
+            for(auto& e:r.worship[0].entries)if(e.status==1)
+                e.value=std::clamp(0,e.minimum,e.maximum);
+        }}
     // 5A8370 requires a worship group with a temple and a viable candidate;
     // 5A7440 activates status 2 only after its dispatch succeeds.
     // HYPOTHESIS(religion-homage-dispatch): leave the entries available for
@@ -4587,6 +4617,8 @@ inline bool originalBuildingEmploymentCategoryPolicyValid(const OriginalBuilding
 inline std::optional<int> originalBuildingEmploymentCategory(uint16_t type,const OriginalBuildingUpdateContext& c){
     if(c.employmentCategoryOverrides){const auto row=c.employmentCategoryOverrides->find(type);
         if(row!=c.employmentCategoryOverrides->end())return row->second< -1||row->second>9?std::nullopt:std::optional<int>(row->second);}
+    // Apartment rows have zero workplace demand in the installed model.
+    if((type==9||type==10)&&c.monthlyRolloverHypotheses==true)return -1;
     return originalBuildingEmploymentCategory(type);
 }
 // 4ACF1D calls 567540 with a fresh list of road candidates. 567130

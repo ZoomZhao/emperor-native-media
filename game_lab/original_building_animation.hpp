@@ -83,6 +83,9 @@ inline std::optional<bool> originalBuildingAnimationEnabled(const OriginalBuildi
         case 48:case 49:case 64:case 70:case 75:case 111:case 113:case 116:case 117:case 118:
         case 120:case 121:case 213:case 237:case 238:
         case 0x1c:case 0x77:case 0x7a:case 0x7c:case 0x7f:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:break;
+        // HYPOTHESIS(player-fort-animation): apply the common worker gate
+        // to the installed fort animations pending a specialized draw trace.
+        case 220:case 221:case 223:case 224:case 225:break;
         // HYPOTHESIS(academy-animation-stock): stock is not yet bound to the animation input; 508160 also gates on stock.
         case 0xdb:break;
         case 0x7d:if(!a.stock)return std::nullopt;return *a.stock>0&&required>0&&int64_t(a.workers)*100/required>0; // 508160 gates labor percentage on stock.

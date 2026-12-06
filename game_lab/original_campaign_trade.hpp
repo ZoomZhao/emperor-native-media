@@ -63,12 +63,14 @@ inline void originalCampaignReplayRelations(OriginalBuildingUpdateContext::Trade
     }
 }
 
-// 494D20 -> 483410 -> 483450. For these short routes even the largest
-// DATA1024 multiplier (9.0) yields less than three after division by 900;
-// 494E04 therefore selects three regardless of the unavailable mode index.
+// 494D20 -> 483410 -> 483450. The largest DATA1024 multiplier is 9.0.
+// HYPOTHESIS(campaign-diplomacy-route-month-rounding): truncate the scaled
+// route length to whole months before applying 494E04's minimum of three.
+// Only admit routes whose upper bound still fits that minimum.
 // HYPOTHESIS(campaign-diplomacy-route-carry): normal campaign transitions keep
 // the authored route geometry; strict callers withhold this projection.
-inline std::optional<std::array<uint8_t,22>> originalCampaignShortDiplomacyRoutes(const OriginalCampaignMission& mission){
+inline std::optional<std::array<uint8_t,22>> originalCampaignShortDiplomacyRoutes(
+    const OriginalCampaignMission& mission,bool legacyProjection=false){
     constexpr size_t routeBytes=0x144,routeCount=232,routeTail=routeCount*routeBytes+0x90+4;
     const auto& data=mission.empirePayload;if(mission.faction>=22||data.size()<routeTail+0x2260+4)return std::nullopt;
     const size_t marker=data.size()-routeTail-0x2260-4;if(detail::u32(data.data()+marker)!=0x818)return std::nullopt;
@@ -78,7 +80,8 @@ inline std::optional<std::array<uint8_t,22>> originalCampaignShortDiplomacyRoute
         const int target=a==mission.faction?b:b==mission.faction?a:-1;
         if(target<0||target>=22||found[size_t(target)])continue;found[size_t(target)]=true;
         const int32_t length=originalBuildingI32(detail::u32(r+0x134));
-        if(length>=0&&int64_t(r[0])*length*9<2700)result[size_t(target)]=3;
+        const int upperLimit=legacyProjection?2700:3600;
+        if(length>=0&&int64_t(r[0])*length*9<upperLimit)result[size_t(target)]=3;
     }
     return result;
 }

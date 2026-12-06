@@ -798,6 +798,10 @@ void authored(){
     city.rows[0]={10,99,4,99,5};city.rows[1]={10,99,4,99,5};city.rows[9]={99,98,97,96,95};
     auto account=originalBuildingCityEmploymentStep(city);need(account&&account->state.rows[0].allocated==4&&account->state.rows[1].allocated==3&&account->state.rows[0].preferredAllocated==4&&account->state.rows[1].preferredAllocated==3,"accounting preferred shortage distributes ordered integer remainder");
     need(account->state.rows[9].allocated==98&&account->state.rows[9].priority==95,"accounting touches nine of ten saved category rows");
+    city.rows[1].priority=4;account=originalBuildingCityEmploymentStep(city);
+    need(account&&account->state.rows[0].allocated==7&&account->state.rows[1].allocated==0&&
+        account->state.rows[1].preferredAllocated==0,"reallocation clears preferred workers when a higher priority exhausts labor");
+    city.rows[1].priority=5;
     city.available=12;account=originalBuildingCityEmploymentStep(city);need(account&&account->state.rows[0].allocated==6&&account->state.rows[1].allocated==6&&account->state.shortage==8,"accounting ordinary remainder follows preferred allocation");
     city.available=30;city.shortageNotice=true;city.unemploymentNotice=true;account=originalBuildingCityEmploymentStep(city);
     need(account&&account->state.employed==20&&account->state.unemployed==10&&account->state.unemploymentPercent==33&&account->unemploymentNotification&&!account->shortageNotification,"accounting excess labor preserves exact notification branch order");

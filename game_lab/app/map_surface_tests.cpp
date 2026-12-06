@@ -1192,6 +1192,276 @@ int shangNaturalPlaythrough(const char* executable,const char* filename,bool rel
     return 0;
 }
 
+constexpr char zhouDynasty[]="Campaigns/3 Zhou Dynasty.pak";
+constexpr unsigned zhouCheckpointUpdate=2448;
+constexpr unsigned zhouUpdatesPerYear=9792;
+constexpr unsigned zhouVictoryDeadline=6*zhouUpdatesPerYear;
+constexpr unsigned zhouBronzewarePartner=6,zhouFoodPartner=9,zhouExpeditionTarget=10;
+
+void buildZhouCity(game_lab::AppCityPlayback& player){
+    const auto place=[](bool placed,const char* building,uint16_t x,uint16_t y){
+        if(!placed)throw std::runtime_error(std::string("Zhou placement ")+building+" at "+
+            std::to_string(x)+","+std::to_string(y));
+    };
+    const auto road=[&](uint16_t x,uint16_t y){place(player.placeRoad(x,y),"road",x,y);};
+    const auto build=[&](uint16_t type,uint16_t x,uint16_t y){
+        const auto name=std::to_string(type);
+        place(player.placeBuildingByType(type,x,y),name.c_str(),x,y);
+    };
+    for(uint16_t x=89;x<=100;++x)road(x,80);
+    for(uint16_t y=88;y<=99;++y)road(115,y);
+    for(uint16_t x=114;x>=95;--x)road(x,99);
+    for(uint16_t x=116;x<=121;++x)road(x,99);
+    for(uint16_t y=74;y>=52;--y)road(104,y);
+    road(103,52);
+
+    // The market opens onto the authored residential loop. The farms and
+    // silkworm sheds use its southern extension, outside the elite court.
+    place(player.placeGrandMarket(95,77),"Grand Market",95,77);
+    for(const auto& [type,x,y]:std::array<std::array<uint16_t,3>,5>{{
+        {66,95,77},{67,97,77},{65,99,77},{69,95,82},{64,97,82}}})build(type,x,y);
+    for(const auto& [x,y]:std::array<std::pair<uint16_t,uint16_t>,4>{{
+        {107,76},{111,76},{111,80},{107,88}}})place(player.placeEliteHouse(x,y),"elite house",x,y);
+    const std::pair<uint16_t,uint16_t> houses[]{
+        {89,76},{89,81},{89,84},{92,76},{93,84},{103,76},{105,76},{103,85},{108,85}};
+    for(const auto& [x,y]:houses)place(player.placeHouse(x,y),"house",x,y);
+    for(uint16_t x=115;x<=131;x+=2)place(player.placeHouse(x,73),"house",x,73);
+    for(uint16_t x=131;x<=143;x+=2)place(player.placeHouse(x,76),"house",x,76);
+
+    const struct {uint16_t type,x,y;} buildings[]{
+        {124,89,73},{124,102,80},{124,116,86},{124,133,73},{124,145,76},{124,105,53},
+        {72,89,78},{72,116,78},{72,102,73},{72,144,73},
+        {214,116,84},{214,99,73},{207,116,82},{208,116,80},{211,116,76},{212,111,88},
+        {122,106,80},{122,116,89},{122,93,88},
+        {119,105,73},{119,107,73},{119,109,73},{119,111,73},{119,113,73},{119,111,84},{119,113,84},
+        {119,105,88},{119,105,90},{119,107,92},{119,109,92},
+        {35,94,73},{43,148,73},{47,147,76},{220,140,73},{221,142,73},
+        {193,102,96},{193,108,96},{193,116,100},{192,104,100},{239,109,100},
+    };
+    for(const auto& [type,x,y]:buildings)build(type,x,y);
+    for(uint16_t x=96;x<=101;++x)for(uint16_t y:{97,98})build(195,x,y);
+    for(uint16_t x=105;x<=112;++x)for(uint16_t y:{94,95})build(196,x,y);
+    for(uint16_t x=119;x<=122;++x){
+        for(uint16_t y:{101,102})build(198,x,y);
+        for(uint16_t y:{103,104})build(196,x,y);
+    }
+    for(uint16_t x=105;x<=107;++x)for(uint16_t y:{103,104,105})build(194,x,y);
+    for(uint16_t x=108;x<=113;++x)for(uint16_t y:{103,104,105})build(28,x,y);
+}
+
+void expandZhouNeighborhoods(game_lab::AppCityPlayback& player){
+    // More ordinary households supply labor for the two depots, workshops,
+    // and resident services. The elite lots remain in the original court.
+    for(uint16_t y:{76,78,80,82,84,86})need(player.placeHouse(86,y),"Zhou west-side house");
+    for(uint16_t y:{59,61,63,65,67,69,71})need(player.placeHouse(102,y),"Zhou west quay-road house");
+    for(uint16_t y:{55,57,61,63,65})need(player.placeHouse(105,y),"Zhou east quay-road house");
+    need(player.placeWell(105,59)&&player.placeWell(102,55),"Zhou quay-road wells");
+    need(player.placeFoodFarm(95,100),"Zhou second wheat farm");
+    for(uint16_t x=98;x<=101;++x)for(uint16_t y:{100,101})
+        need(player.placeWheatField(x,y),"Zhou second wheat field");
+    for(uint16_t x=106;x<=108;++x)for(uint16_t y:{100,101})
+        need(player.placeHempField(x,y),"Zhou hemp beside the farm road");
+    for(uint16_t x=104;x<=107;++x)
+        need(player.placeHempField(x,102),"Zhou hemp beside the farm");
+    for(const auto& [x,y]:std::array<std::pair<uint16_t,uint16_t>,16>{{
+        {103,78},{104,78},{106,78},{104,79},{106,79},
+        {105,80},{105,81},{105,82},{105,83},{105,84},
+        {104,88},{104,89},{104,90},{114,89},{114,90},{114,91}}})
+        need(player.placeBuildingByType(116,x,y),"Zhou courtyard sculpture");
+    need(player.placePrivateGarden(109,68)&&player.placePrivateGarden(118,76)&&
+         player.placeBuildingByType(121,118,81)&&player.placeBuildingByType(121,114,69)&&
+         player.placeBuildingByType(116,105,78),
+         "Zhou elite court amenities");
+}
+
+bool zhouMillCanBlendFood(const game_lab::AppMapSurface& surface){
+    const auto& buildings=*surface.cityPlaybackState()->figures.buildings;
+    const auto mill=std::find_if(buildings.begin(),buildings.end(),[](const auto& entry){
+        return entry.second.type==53&&(entry.second.alive==1||entry.second.alive==3);
+    });
+    need(mill!=buildings.end()&&mill->second.storage,"Zhou mill is active");
+    std::array<unsigned,8> basicFoods{};
+    for(const auto& bay:*mill->second.storage)if(bay.resource&&bay.resource<basicFoods.size())basicFoods[bay.resource]+=bay.amount;
+    return std::count_if(basicFoods.begin(),basicFoods.end(),[](unsigned amount){return amount>=100;})>=4;
+}
+
+void openZhouCourtMarket(game_lab::AppCityPlayback& player){
+    // The court market's aisle opens onto the same street as the elite lots.
+    // Roadblocks keep its vendor within the residential district.
+    for(uint16_t y=76;y<=79;++y)need(player.placeRoad(129,y),"Zhou court market entrance");
+    for(uint16_t x=128;x>=123;--x)need(player.placeRoad(x,79),"Zhou court market aisle");
+    need(player.placeGrandMarket(123,76),"Zhou court market");
+    for(const auto& [type,x,y]:std::array<std::array<uint16_t,3>,10>{{
+        {66,123,76},{67,125,76},{65,127,76},{69,123,81},{64,125,81},
+        {207,105,71},{212,96,72},{211,99,85},{212,101,88},{214,105,85}}})
+        need(player.placeBuildingByType(type,x,y),"Zhou court stalls and residential services");
+    need(player.placeRoadblock(130,75)&&player.placeRoadblock(102,75),"Zhou residential roadblocks");
+    need(player.setBuildingWorking(95,77,false)==false&&player.setBuildingWorking(97,77,false)==false,
+         "route the mill's meals and new hemp deliveries to the court market");
+}
+
+int zhouNaturalPlaythrough(const char* executable,const char* filename,bool reload){
+    using namespace game_lab;
+    using Kind=OriginalScenarioGoal::Kind;
+    const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
+    if(!directory||!*directory){std::cout<<"{\"skipped\":true}\n";return 0;}
+    const auto root=ResourceRoot::fromAbsolute(directory);
+    AppMapSurface surface(root,std::make_shared<SG3SpriteCache>());
+    AppCitySessionState session;
+    session.crtRandom=1;
+    std::string error;
+    const auto cityIs=[&](unsigned mission){
+        const auto view=surface.campaignCityView();
+        need(view&&view->package==zhouDynasty&&view->mission==mission,"active Zhou campaign city");
+    };
+    const auto openingGoals=[&]{
+        const auto& city=*surface.cityPlaybackState();
+        need(city.activeGoals&&city.activeGoals->size()==3,"Zhou authored goal count");
+        const auto& goals=*city.activeGoals;
+        need(goals[0].kind==OriginalScenarioGoal::AlliedCities&&goals[0].target==1&&
+             goals[1].kind==Kind::Housing&&goals[1].selector==15&&goals[1].target==40&&
+             goals[2].kind==OriginalScenarioGoal::Conquer&&goals[2].target==3,
+             "Zhou requires one ally, 40 residents at type 15 or better and three conquests");
+        return goals;
+    };
+    if(reload){
+        const auto bytes=readOriginalWorldCheckpointFile(filename,directory,error);need(bool(bytes),error.c_str());
+        const auto world=decodeOriginalAppWorld(*bytes,error);need(bool(world),error.c_str());
+        auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
+        cityIs(0);
+        const auto restored=openingGoals();
+        need(player->status().updates==zhouCheckpointUpdate&&surface.pendingCampaignChoice()==AppCampaignChoice::None&&
+             restored[0].current==0&&restored[1].current==0&&restored[2].current==2,
+             "fresh process restores Zhou before victory with its two authored vassals");
+        expandZhouNeighborhoods(*player);
+
+        bool portsBuilt=false,allied=false,expedition=false,mobilizing=false,foodStallWorking=true;
+        bool courtMarketOpen=false;
+        while(surface.pendingCampaignChoice()==AppCampaignChoice::None&&player->status().updates<zhouVictoryDeadline){
+            stepCampaign(*player,"Zhou mission 0");
+            if(surface.pendingCampaignChoice()!=AppCampaignChoice::None)break;
+            const auto& c=*surface.cityPlaybackState()->buildingContext;
+            const auto updates=player->status().updates;
+            const auto& trade=*c.trade;
+            if(!portsBuilt&&!trade.partners[zhouBronzewarePartner].relationship&&!trade.partners[zhouFoodPartner].relationship){
+                need(player->placeTradingQuay(99,49,zhouBronzewarePartner,3)&&
+                     player->configureStationTrade(99,49,23,AppTradeDirection::Import,400)&&
+                     player->configureStationTrade(99,49,3,AppTradeDirection::Import,400)&&
+                     player->placeTradingStation(136,71,zhouFoodPartner)&&
+                     player->configureStationTrade(136,71,2,AppTradeDirection::Import,400)&&
+                     player->configureStationTrade(136,71,6,AppTradeDirection::Import,400)&&
+                     player->placeWarehouse(112,96)&&player->placeMill(117,94),
+                     "open Zhou's import depots and storage after both trade agreements");
+                portsBuilt=true;
+                need(player->setBuildingWorking(95,77,false)==false,"reserve food in the Zhou mill for a varied meal");
+                foodStallWorking=false;
+            }
+            if(portsBuilt&&!allied){
+                need(surface.payHomage(zhouBronzewarePartner,500)&&surface.proposeAlliance(zhouBronzewarePartner),
+                     "establish an alliance with the Zhou bronzeware partner");
+                allied=true;
+            }
+            if(portsBuilt&&updates%204==0){
+                const bool ready=zhouMillCanBlendFood(surface);
+                if(ready!=foodStallWorking){
+                    const uint16_t x=courtMarketOpen?123:95,y=courtMarketOpen?76:77;
+                    need(player->setBuildingWorking(x,y,ready)==ready,"set Zhou food stall working state for available ingredients");
+                    foodStallWorking=ready;
+                }
+            }
+            if(updates==6528){
+                need(player->adjustLaborPriority(0,1)==4&&player->adjustLaborPriority(0,1)==5,
+                     "staff Zhou's farms for the autumn harvest");
+                need(player->adjustLaborPriority(2,1)==4&&player->adjustLaborPriority(2,1)==5,
+                     "staff Zhou's mill and market for the autumn harvest");
+            }
+            if(updates==zhouUpdatesPerYear){
+                need(player->adjustLaborPriority(0,-1)==4&&player->adjustLaborPriority(2,-1)==4,
+                     "restore the seasonal farm and market workforce priorities");
+                if(!expedition){
+                    need(player->adjustLaborPriority(7,1)==4&&player->adjustLaborPriority(7,1)==5,
+                         "prioritize Zhou's garrisons for the second-year expedition");
+                    mobilizing=true;
+                }
+            }
+            if(!expedition&&surface.cityMilitaryStrength()>=60&&(!mobilizing||updates>=zhouUpdatesPerYear+816)){
+                need(surface.dispatchMilitaryExpedition(zhouExpeditionTarget),"conquer a third city with staffed Zhou forts");
+                expedition=true;
+                if(mobilizing)need(player->adjustLaborPriority(7,-1)==4&&player->adjustLaborPriority(7,-1)==3,
+                    "restore the ordinary workforce priorities after the Zhou expedition");
+            }
+            if(expedition&&updates>=zhouUpdatesPerYear&&!courtMarketOpen){
+                for(unsigned category:{1u,3u,5u,6u})
+                    need(player->adjustLaborPriority(category,1)==4,"staff Zhou's workshops and residential services");
+                openZhouCourtMarket(*player);
+                courtMarketOpen=true;
+                foodStallWorking=true;
+            }
+            if(updates%2448==0){
+                const auto& city=*surface.cityPlaybackState()->buildingContext;
+                std::cout<<"Zhou N="<<updates<<" population "<<city.populationTotal.value_or(0)
+                    <<" treasury "<<city.treasury.value_or(0);
+                for(const auto& goal:openingGoals())std::cout<<' '<<goal.current<<'/'<<goal.target;
+                std::cout<<std::endl;
+            }
+        }
+        need(portsBuilt&&allied&&expedition&&courtMarketOpen&&surface.pendingCampaignChoice()==AppCampaignChoice::Proceed,
+             "Zhou mission 0 offers Proceed after natural victory");
+        const auto won=openingGoals();
+        for(const auto& goal:won)need(goal.current>=goal.target,"every Zhou goal reaches its authored target");
+        int qualifyingResidents=0;
+        for(const auto& [slot,building]:surface.cityPlaybackState()->buildings){
+            const auto& state=building.state;
+            if(state.building.type>=won[1].selector&&state.building.type<=17&&state.inputs.houseInUse&&
+               (state.inputs.alive==1||state.inputs.alive==3))qualifyingResidents+=state.inputs.residents;
+        }
+        need(won[1].current==qualifyingResidents,"Zhou housing victory agrees with live elite households");
+        const unsigned victoryUpdate=player->status().updates;
+        need(player->proceedCampaignVictory()&&surface.pendingCampaignChoice()==AppCampaignChoice::EnterCity,
+             "Proceed offers entry into Zhou mission 1");
+        const bool entered=player->startNextCampaignCity(uint32_t(victoryUpdate*player->status().intervalMs));
+        need(entered,surface.cityPlaybackError().c_str());
+        cityIs(1);
+        const auto transitionUpdate=player->status().updates;
+        for(unsigned n=0;n<100;++n)stepCampaign(*player,"Zhou mission 1");
+        std::cout<<"ZHOU NATURAL PLAYTHROUGH 1/1 checkpoint N="<<zhouCheckpointUpdate<<" victory N="<<victoryUpdate
+            <<" allies "<<won[0].current<<'/'<<won[0].target
+            <<" Humble Compound residents "<<won[1].current<<'/'<<won[1].target
+            <<" conquests "<<won[2].current<<'/'<<won[2].target
+            <<" mission 1 updates "<<player->status().updates-transitionUpdate<<"/100\n";
+        return 0;
+    }
+
+    Bytes pak;need(detail::readFile(root.resolve(zhouDynasty),128u<<20,pak),"read Zhou campaign package");
+    const auto mission=originalCampaignMission(pak,0,&error,&root);need(bool(mission),error.c_str());
+    AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
+    const OriginalMapSource source{OriginalMapSourceKind::PakCity,zhouDynasty,zhouDynasty,mission->mapPart,0};
+    auto player=AppCityPlayback::fromCampaignOpening(surface,source,2,prefs,2,session,error);need(bool(player),error.c_str());
+    cityIs(0);
+    const auto authored=openingGoals();
+    need(player->status().updates==0&&std::all_of(authored.begin(),authored.end(),[](const auto& g){return g.current==0;}),
+         "cold-start Zhou at normal difficulty with zero scored goals");
+    buildZhouCity(*player);
+    need(player->adjustWages(1)==34&&player->adjustWages(1)==40,"raise wages to attract Zhou workers");
+    for(unsigned n=0;n<100;++n)stepCampaign(*player,"Zhou mission 0");
+    need(surface.payHomage(zhouFoodPartner,500)&&player->requestTrade(zhouFoodPartner)&&
+         player->requestTrade(zhouBronzewarePartner),"dispatch both Zhou trade requests");
+    while(player->status().updates<zhouCheckpointUpdate)stepCampaign(*player,"Zhou mission 0");
+    const auto& city=*surface.cityPlaybackState();
+    need(city.buildingContext&&city.buildingContext->populationTotal.value_or(0)>0&&
+         surface.pendingCampaignChoice()==AppCampaignChoice::None,"Zhou checkpoint has a growing city before victory");
+    const auto world=player->appWorld(error);need(bool(world),error.c_str());
+    const auto receipt=writeOriginalAppWorldNew(filename,directory,*world);
+    need(receipt.state==OriginalWorldPublication::PublishedDurable,receipt.error.c_str());
+    std::cout<<"Zhou mission 0 checkpoint N="<<zhouCheckpointUpdate<<std::endl;
+    const auto pid=fork();need(pid>=0,"fork the Zhou checkpoint reload");
+    if(!pid){execl(executable,executable,"--zhou-natural-playthrough-child",filename,static_cast<char*>(nullptr));_exit(42);}
+    int status=0;
+    need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,
+         "fresh Zhou process reaches victory and advances mission 1");
+    return 0;
+}
+
 struct ReturnCitySlot {
     const char* campaign;
     unsigned target,source,goals,events;
@@ -2029,6 +2299,8 @@ int main(int argc,char** argv){try{
         return xiaPlaythrough(argv[0],argv[2],std::string(argv[1])=="--non-qin-playthrough-child");
     if(argc==3&&(std::string(argv[1])=="--shang-natural-playthrough-test"||std::string(argv[1])=="--shang-natural-playthrough-child"))
         return shangNaturalPlaythrough(argv[0],argv[2],std::string(argv[1])=="--shang-natural-playthrough-child");
+    if(argc==3&&(std::string(argv[1])=="--zhou-natural-playthrough-test"||std::string(argv[1])=="--zhou-natural-playthrough-child"))
+        return zhouNaturalPlaythrough(argv[0],argv[2],std::string(argv[1])=="--zhou-natural-playthrough-child");
     if(argc==3&&(std::string(argv[1])=="--stall-test"||std::string(argv[1])=="--stall-child"||std::string(argv[1])=="--silk-child")){
     using namespace game_lab;const char* configured=std::getenv("EMPEROR_GAMEDATA_ROOT");
     if(!configured||!*configured){std::cout<<"{\"skipped\":true}\n";return 0;}
