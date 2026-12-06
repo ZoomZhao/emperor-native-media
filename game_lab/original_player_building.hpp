@@ -338,11 +338,6 @@ inline bool originalPlayerShoreSite(const OriginalBuildingUpdateContext& c,
     return true;
 }
 
-inline constexpr std::array<std::pair<int,int>,4> originalShoreOutward{{{0,-1},{1,0},{0,1},{-1,0}}};
-// 5DD940's view-zero offsets, inverted to locate the landing from the yard.
-inline constexpr std::array<std::pair<int,int>,4> originalQuayLanding{{{1,-2},{4,1},{1,4},{-2,1}}};
-inline constexpr std::array<std::pair<int,int>,4> originalShoreJetty{{{0,-1},{2,0},{1,2},{-1,1}}};
-
 // 4C62C0 and 4C6C70 test a water route before linking both landings.
 // HYPOTHESIS(player-ferry-crossing): a single backend click picks the first
 // straight opposite landing within the original preview's 30-cell search.

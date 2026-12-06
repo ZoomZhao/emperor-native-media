@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <array>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace game_lab {
+
+inline constexpr std::array<std::pair<int,int>,4> originalShoreOutward{{{0,-1},{1,0},{0,1},{-1,0}}};
+// 5DD940's view-zero offsets, inverted to locate the landing from the yard.
+inline constexpr std::array<std::pair<int,int>,4> originalQuayLanding{{{1,-2},{4,1},{1,4},{-2,1}}};
+inline constexpr std::array<std::pair<int,int>,4> originalShoreJetty{{{0,-1},{2,0},{1,2},{-1,1}}};
 
 enum class OriginalBuildingSiteKind : uint8_t {
     DrySquare = 0,
@@ -108,7 +115,7 @@ inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRow
         {195, 1, 0x042e,  0, 0,  7,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Wheat Field",          "小麦田"},
         {196, 1, 0x042c,  0, 0,  5,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Millet Field",         "小米田"},
         {197, 1, 0x042d,  0, 0,  6,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Rice Paddy",           "稻田"},
-        {198, 1, 0x042f,  0, 0,  4,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Cabbage Field",        "白菜田"},
+        {198, 1, 0x042f,  0, 0,  3,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Cabbage Field",        "白菜田"},
         {199, 1, 0x0430,  0, 0,  1,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Soybean Field",        "大豆田"},
         {26,  1, 0x0432,  0, 0,  13, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Tea Bush",             "茶树"},
         {27,  1, 0x0434,  0, 0,  14, OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Agriculture,    "Lacquer Tree",         "漆树"},

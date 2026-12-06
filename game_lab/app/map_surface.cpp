@@ -910,7 +910,12 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         bool v1Eligible=false;
         std::optional<unsigned> savedCitySource;
         std::optional<OriginalCampaignReligionFlags> campaignReligion;
-        std::optional<std::array<uint8_t,22>> diplomacyRoutes;
+        std::optional<std::array<uint8_t,22>> diplomacyRoutes,legacyDiplomacyRoutes;
+        const auto bindDiplomacyRoutes=[&](const OriginalCampaignMission& mission){
+            if(!a.loadHypotheses)return;
+            diplomacyRoutes=originalCampaignShortDiplomacyRoutes(mission);
+            legacyDiplomacyRoutes=originalCampaignShortDiplomacyRoutes(mission,true);
+        };
         std::optional<std::array<int32_t,22>> legacyCashGiftDivisors;
         std::optional<std::vector<uint8_t>> legacyReligionSource;
         if(a.opening){
@@ -934,7 +939,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
                     for(size_t n=0;n<values.size();++n){const auto v=baseline->trade->partners[n].cashGiftDivisor;
                         if(!v){complete=false;break;}values[n]=*v;}
                     if(complete)legacyCashGiftDivisors=values;}}
-            if(a.loadHypotheses)diplomacyRoutes=originalCampaignShortDiplomacyRoutes(*selected);
+            bindDiplomacyRoutes(*selected);
             const auto empire=originalCampaignEmpireStartupData(mission->empirePayload);
             campaignReligion=empire?originalCampaignReligionFlags(empire->scenario):std::nullopt;
             const auto first=originalCampaignMission(bytes,0,nullptr,&root_);
@@ -987,7 +992,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
                 const auto selected=originalCampaignMissionData(package,a.campaign->currentMission,nullptr,&root_);
                 if(selected&&selected->savedCitySource==sourceCampaign->currentMission){
                     savedCitySource=selected->savedCitySource;
-                    if(a.loadHypotheses)diplomacyRoutes=originalCampaignShortDiplomacyRoutes(*selected);
+                    bindDiplomacyRoutes(*selected);
                     candidate.playback_->campaign=a.campaign;
                     v1Eligible=false;
                 }
@@ -1014,7 +1019,10 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         if(legacyCashGiftDivisors&&p->combined.buildingContext&&p->combined.buildingContext->trade)
             for(size_t n=0;n<22;++n){auto& value=p->combined.buildingContext->trade->partners[n].cashGiftDivisor;
                 if(!value)value=legacyCashGiftDivisors->at(n);}
-        if(p->combined.process.diplomacyShortRoutes&&diplomacyRoutes&&*p->combined.process.diplomacyShortRoutes!=*diplomacyRoutes){error="campaign_diplomacy_routes_changed";return false;}
+        const auto& savedDiplomacyRoutes=p->combined.process.diplomacyShortRoutes;
+        if(savedDiplomacyRoutes&&diplomacyRoutes&&savedDiplomacyRoutes!=diplomacyRoutes&&savedDiplomacyRoutes!=legacyDiplomacyRoutes){
+            error="campaign_diplomacy_routes_changed";return false;
+        }
         p->combined.process.diplomacyShortRoutes=diplomacyRoutes;
         if(campaignReligion&&legacyReligionSource&&p->combined.buildingContext&&p->combined.buildingContext->religion)
             originalCampaignRepairLegacyReligion(*p->combined.buildingContext->religion,*legacyReligionSource,*campaignReligion);
@@ -1651,7 +1659,8 @@ bool AppMapSurface::configureStationTrade(uint16_t x,uint16_t y,unsigned resourc
         auto& c=*city.buildingContext;if(!c.cropBase||!c.activeSide||!c.terrainOwners||!c.trade||x>=*c.activeSide||y>=*c.activeSide)return false;
         const size_t cell=size_t(*c.cropBase)+x+228u*y;if(cell>=c.terrainOwners->size())return false;
         const auto slot=c.terrainOwners->at(cell);auto found=city.figures.buildings->find(slot);
-        if(found==city.figures.buildings->end()||found->second.type!=58||(found->second.alive!=1&&found->second.alive!=3)||!found->second.storagePolicy||
+        if(found==city.figures.buildings->end()||!originalBuildingTradingDepot(found->second.type)||
+           (found->second.alive!=1&&found->second.alive!=3)||!found->second.storagePolicy||
            *found->second.storagePolicy>=city.figures.goods->policies.size()||found->second.traderFaction<0||found->second.traderFaction>=22)return false;
         const auto& partner=c.trade->partners[size_t(found->second.traderFaction)];
         const auto& offered=direction==AppTradeDirection::Import?partner.sells:partner.buys;
@@ -2176,7 +2185,7 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
         if(riceField&&(!c.empireProduction||!c.unavailableResources||
            !c.empireProduction->at(6)||c.unavailableResources->at(6)))return false;
         if(cabbageField&&(!c.empireProduction||!c.unavailableResources||
-           !c.empireProduction->at(4)||c.unavailableResources->at(4)))return false;
+           !c.empireProduction->at(3)||c.unavailableResources->at(3)))return false;
         // HYPOTHESIS(player-dynasty-constructor): orchard tools use the
         // shared crop-hold availability gate and the common fresh payload.
         if(orchard){
@@ -2331,7 +2340,12 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
         // starts with five empty 400-unit bays and no workers.
         if(foodFarm)i.cropBays=std::array<OriginalStorageCompartment,5>{{{0,0,400},{0,0,400},{0,0,400},{0,0,400},{0,0,400}}};
         if(descriptor&&type!=239)i.output=descriptor->outputResource;
-        if(cropField){if(!orchard)i.output=hempField?19:wheatField?7:soybeanField?1:5;i.industry.emplace();}
+        if(cropField){
+            const auto crop=originalBuildingCatalogFind(type);
+            if(!crop)return false;
+            i.output=crop->outputResource;
+            i.industry.emplace();
+        }
         std::optional<size_t> storagePolicy;
         if(type==53){
             if(!c.goodsRecords||!city.figures.goods||!c.warehouseFoodFlags||

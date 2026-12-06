@@ -196,7 +196,7 @@ inline bool originalFigureBuildingPassThroughFalse(uint16_t type){
     // for these types outside their explicit terrain road cells.
     if(originalBuildingDefenses(type)||originalBuildingGreatWall(type)||originalBuildingFort(type)||
        originalBuildingExtendedTemple(type)||type==56||type==110||type==203||type==210||type==226||originalDynastyExtra(type))return true;
-    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 31:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
+    switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 9:case 10:case 31:case 0x21:case 0x23:case 0x24:case 38:case 0x28:case 0x2b:case 0x2c:case 0x2f:case 52:case 0x35:case 0x36:case 0x3a:
     case 0x3e:case 0x42:case 0x43:case 0x47:case 0x48:case 0x77:case 0x7a:case 0x7c:case 0x7e:case 0x7f:
     case 0x1c:case 0xa1:case 0xc0:case 0xc1:case 0xc2:case 0xc3:case 0xc4:case 0xc5:case 0xc6:case 0xc7:case 0xef:case 0xd1:case 0x7d:case 0xcf:case 0xd0:case 0xd3:case 0xd4:case 0xd6:case 0xd7:case 0xdb:case 0xe7:case 0xe9:case 235:case 236:return true;
     default:return false;}
@@ -1669,7 +1669,11 @@ inline bool originalFigureRoamTargetTurn(OriginalFigure& f,OriginalFigureUpdateC
         f.direction=uint8_t(left?backward:forward);f.roamTurn=left?254:2;f.roamCountdown=5;return true;
     }
     const unsigned shift=f.type==29?6:(f.type==28||f.type==30||f.type==31)?0:f.type==39?3:f.type==23?21:f.type==27?18:f.type==17?12:(f.type==35||f.type==15)?15:9;
-    if(f.type!=15&&f.type!=17&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=39&&f.type!=23&&f.type!=35&&f.type!=36)return false;
+    // HYPOTHESIS(school-walker-turn-category): the three school walkers
+    // keep their entertainment grid category when choosing a turn.
+    const bool school=f.type>=32&&f.type<=34;
+    if(!school&&f.type!=15&&f.type!=17&&f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&
+       f.type!=31&&f.type!=39&&f.type!=23&&f.type!=35&&f.type!=36)return false;
     constexpr int delta[]={-228,1,228,-1};unsigned minimum=8,ties=1;f.direction=0;
     for(unsigned k=0;k<4;++k){const int64_t cell=int64_t(f.cell)+delta[k];if(cell<0||cell>=51984)return false;
         if(!(context.terrain[size_t(cell)]&0x40))continue;
@@ -1977,9 +1981,14 @@ inline std::optional<size_t> originalWarehouseGetForResource(
     const int limit=policy.limit[resource];if(limit<=0||stock>=limit)return size_t(0);
     if(std::none_of(h->second.storage->begin(),h->second.storage->end(),[&](const auto& bay){return bay.amount<bay.capacity&&(bay.resource==resource||(!bay.resource&&!bay.amount));}))return size_t(0);
     std::vector<std::pair<size_t,size_t>> choices;
-    for(const auto& e:buildings){const auto& b=e.second;if(e.first==home||(b.type!=53&&b.type!=54&&b.type!=58)||b.alive!=1)continue;
+    for(const auto& e:buildings){const auto& b=e.second;
+        const bool depot=originalBuildingTradingDepot(b.type);
+        if(e.first==home||(b.type!=53&&b.type!=54&&!depot)||b.alive!=1)continue;
         if(!b.storage||!b.storagePolicy||*b.storagePolicy>=goods.policies.size())return std::nullopt;
-        if(b.type==58&&(goods.policies[*b.storagePolicy].trade[resource]==7||goods.policies[*b.storagePolicy].trade[resource]==9))continue;
+        // HYPOTHESIS(storage-get-quay-import): the manual (p. 58) includes
+        // trade buildings in mill deliveries. Apply the station's import and
+        // stock gates to the quay's shared Goods record.
+        if(depot&&(goods.policies[*b.storagePolicy].trade[resource]==7||goods.policies[*b.storagePolicy].trade[resource]==9))continue;
         if(goods.policies[*b.storagePolicy].accept[resource]==2)continue;
         if(std::none_of(b.storage->begin(),b.storage->end(),[&](const auto& bay){return bay.resource==resource&&bay.amount;}))continue;
         const int64_t cell=int64_t(cropBase)+b.roadX+228LL*b.roadY;if(cell<0||cell>=51984)return std::nullopt;
@@ -2205,8 +2214,7 @@ inline std::optional<size_t> originalFigureGoodsSupplier(OriginalFigure& f,Origi
         std::vector<size_t> candidates;
         const uint8_t bit=query<2?8:16;if(!cache||(cache&0x1c))cache=uint8_t((cache&0x1c)|bit);
         for(const auto& e:*context.buildings){const auto& b=e.second;
-            if(query==2&&b.type==0x38&&b.alive==1&&b.roadAccess&&b.roadDistance>0)return std::nullopt; //5DDAF0 admits38 too.
-            if(b.alive!=1||b.type!=(query<2?0x36:0x3a)||!b.roadAccess||b.roadDistance<=0)continue;
+            if(b.alive!=1||(query<2?b.type!=54:!originalBuildingTradingDepot(b.type))||!b.roadAccess||b.roadDistance<=0)continue;
             const auto required=context.buildingEmployment.find(b.type);if(required==context.buildingEmployment.end())return std::nullopt;
             if(b.storageLaborDisabled||required->second<=0||int64_t(b.workers)*100/required->second<=0){++noLabor;continue;}
             if(!b.storage||!b.storagePolicy||*b.storagePolicy>=goods.policies.size())return std::nullopt;
@@ -2216,7 +2224,12 @@ inline std::optional<size_t> originalFigureGoodsSupplier(OriginalFigure& f,Origi
             cache=2;const auto mode=query<2?policy.accept[resource]:policy.trade[resource];
             if(mode!=(query==0?2:query==1?0:7))continue;
             if(context.roadNetworks.size()!=51984||f.cell>=51984||b.roadAccess!=1)return std::nullopt;
-            if(b.category==context.roadNetworks[f.cell])candidates.push_back(e.first);
+            if(b.category==context.roadNetworks[f.cell]){
+                // 5DDAF0 includes quays. Only a quay actively accepting
+                // this cargo reaches the unbound positive delivery path.
+                if(query==2&&b.type==56)return std::nullopt;
+                candidates.push_back(e.first);
+            }
         }
         if(!candidates.empty()){const auto selected=originalFigureGoodsRoute(f,context,candidates);if(!selected)return std::nullopt;
             if(*selected){f.delivery=int16_t(*selected);return selected;}}}
@@ -2563,11 +2576,17 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(!local.goods||!local.passability||!local.cropBase)return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>2){f.counter=0;
-            const auto selected=originalWarehouseGetSource(*local.buildings,*local.goods,*local.passability,*local.cropBase,size_t(f.owner),true,local.buildings->at(size_t(f.owner)).secondaryFigures[1]==int(f.slot)?1:0);
-            if(!selected)return out;
-            if(!selected->first)f.alive=2;
-            else {const auto& destination=local.buildings->at(selected->second);f.resource=uint8_t(selected->first);f.amount=0;
-                f.delivery=int16_t(selected->second);f.action=11;f.destinationX=destination.roadX;f.destinationY=destination.roadY;f.movementMode=3;}}
+            const auto& owner=local.buildings->at(size_t(f.owner));
+            // HYPOTHESIS(mill-get-partial-return-wait): a cart rejected by
+            // its full mill keeps its remaining food until space opens.
+            if(owner.type==53&&f.amount>0&&f.x==f.homeX&&f.y==f.homeY&&context->stationPartialReturnHypothesis==true){
+                f.action=10;f.destinationX=f.homeX;f.destinationY=f.homeY;
+            }else{
+                const auto selected=originalWarehouseGetSource(*local.buildings,*local.goods,*local.passability,*local.cropBase,size_t(f.owner),true,owner.secondaryFigures[1]==int(f.slot)?1:0);
+                if(!selected)return out;
+                if(!selected->first)f.alive=2;
+                else {const auto& destination=local.buildings->at(selected->second);f.resource=uint8_t(selected->first);f.amount=0;
+                    f.delivery=int16_t(selected->second);f.action=11;f.destinationX=destination.roadX;f.destinationY=destination.roadY;f.movementMode=3;}}}
     }else if(f.type==21&&f.action==6&&(f.resource==19||f.resource==24||f.resource==25)){ //4CDA86..B23, station import search.
         if(!local.buildings||!local.goods||!local.passability||!local.cropBase)return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
@@ -2710,7 +2729,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         out.status=OriginalFigureUpdateStatus::GoodsArrival;
         if(!local.buildings)return out;auto destination=local.buildings->find(size_t(f.delivery));
         if(destination==local.buildings->end())return out;
-        if(destination->second.type!=0x35&&destination->second.type!=0x36&&destination->second.type!=0x3a)return out;
+        if(destination->second.type!=53&&destination->second.type!=54&&!originalBuildingTradingDepot(destination->second.type))return out;
         f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>4){if(!local.goods)return out;
             const auto remaining=originalFigureStorageWithdraw(destination->second,f.resource,400,true,*local.goods);if(!remaining)return out;
@@ -4788,8 +4807,10 @@ inline OriginalMarketPickup originalFigureMarketGoodsPickup(OriginalFigure& f,Or
        !c.stallParents.count(size_t(f.owner))||f.marketPickupCount||f.marketPickupAmounts[0]||f.threat!=category||
        f.threatDistance!=UINT32_MAX||f.herdTarget!=UINT32_MAX||f.herdDistance!=UINT32_MAX)return OriginalMarketPickup::Unsupported;
     auto market=c.buildings->find(c.stallParents.at(size_t(f.owner)));auto source=c.buildings->find(size_t(f.delivery));
+    // HYPOTHESIS(quay-market-supplier): use the same Goods withdrawal for
+    // both trading depots already enumerated by the stall's supplier search.
     if(market==c.buildings->end()||source==c.buildings->end()||(market->second.type!=59&&market->second.type!=60)||
-       (source->second.type!=54&&source->second.type!=58)||
+       (source->second.type!=54&&!originalBuildingTradingDepot(source->second.type))||
        !market->second.marketStorage||!source->second.storage||!market->second.storagePolicy||
        *market->second.storagePolicy>=c.goods->policies.size()||!c.speechCounts->at(260))return OriginalMarketPickup::Unsupported;
     int stock=0,available=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==resource)stock+=int(bay.amount);
@@ -4921,7 +4942,8 @@ inline OriginalFigureFirstUpdate originalStallSupplierFirstUpdate(const Original
         OriginalFigureCandidate pickup(local);auto loaded=f;
         const auto picked=owner->second.type==66&&sourceType==53?originalFigureMarketFoodPickup(loaded,pickup.get()):
             originalMarketGoodsStall(owner->second.type)&&
-            (sourceType==54||sourceType==58)?originalFigureMarketGoodsPickup(loaded,pickup.get()):OriginalMarketPickup::Unsupported;
+            (sourceType==54||originalBuildingTradingDepot(sourceType))?
+            originalFigureMarketGoodsPickup(loaded,pickup.get()):OriginalMarketPickup::Unsupported;
         if(picked==OriginalMarketPickup::ClockMismatch||(originalMarketGoodsStall(owner->second.type)&&picked!=OriginalMarketPickup::Completed))return out;
         if(picked==OriginalMarketPickup::Completed){local=std::move(pickup.get());f=loaded;}
         // HYPOTHESIS(stall-food-pickup-empty): unbound food selections find
@@ -5415,11 +5437,14 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
     out.updaterVA=saved.type==23?0x4d0270:saved.type==28?0x4d3a70:saved.type==29?0x4d3b50:0x4cd230;
     if(!context||!context->buildings||!context->figures.count(saved.slot))return out;
     const auto owner=context->buildings->find(size_t(saved.owner));const auto model=context->models.find(saved.type);
-    if(owner==context->buildings->end()||model==context->models.end()||owner->second.alive!=1||
-        (owner->second.primaryFigure!=int(saved.slot)&&
-         !((saved.type==23||(saved.type==39&&owner->second.inspectorSecondary))&&
-           std::find(owner->second.secondaryFigures.begin(),owner->second.secondaryFigures.end(),int(saved.slot))!=owner->second.secondaryFigures.end()))||
-        model->second[15]==INT32_MIN)return out;
+    if(owner==context->buildings->end()||model==context->models.end()||owner->second.alive!=1||model->second[15]==INT32_MIN)return out;
+    const auto& secondary=owner->second.secondaryFigures;
+    const bool marketAuxiliary=saved.type==23&&std::find(secondary.begin(),secondary.end(),int(saved.slot))!=secondary.end();
+    // HYPOTHESIS(inspector-return-after-upgrade): the dispatch gate may close
+    // while its existing second inspector is returning. Cleanup still owns +6C.
+    const bool inspectorAuxiliary=saved.type==39&&(secondary[1]==int(saved.slot)||
+        (owner->second.inspectorSecondary&&secondary[0]==int(saved.slot)));
+    if(owner->second.primaryFigure!=int(saved.slot)&&!marketAuxiliary&&!inspectorAuxiliary)return out;
     // These vtables all use0x4295C0/+48; a matching primary+2E proves
     // membership before the optional secondary slots for category2/3.
     const unsigned ownerType=owner->second.type;
@@ -5875,12 +5900,29 @@ inline OriginalFigureFirstUpdate originalSeaTraderUpdate(const OriginalFigure& s
             if(open){
                 const auto& b=quay->second;
                 size_t best=SIZE_MAX;
+                const auto considerBerth=[&](int x,int y){
+                    const auto berth=cell(x,y);
+                    const auto path=originalRaftWaterPath(local.terrain,f.cell,berth);
+                    if((!path.empty()||(f.cell==berth&&originalRaftWaterCell(local.terrain,berth)))&&path.size()<best){
+                        best=path.size();f.destinationX=int16_t(x);f.destinationY=int16_t(y);f.action=7;
+                    }
+                };
+                // HYPOTHESIS(sea-trader-jetty-berth): the owned jetty lies
+                // beyond the storage yard. Berth on its seaward water cell.
+                for(unsigned orientation=0;orientation<originalQuayLanding.size();++orientation){
+                    const auto [lx,ly]=originalQuayLanding[orientation];
+                    const auto [jx,jy]=originalShoreJetty[orientation];
+                    const int x=b.x+lx+jx,y=b.y+ly+jy;
+                    const auto jetty=cell(x,y);
+                    if(jetty>=local.buildingOwners.size()||jetty>=local.terrain.size()||
+                       local.buildingOwners[jetty]!=f.delivery||(local.terrain[jetty]&0x400000cu)!=0x400000cu)continue;
+                    const auto [dx,dy]=originalShoreOutward[orientation];
+                    considerBerth(x+dx,y+dy);
+                }
                 const int side=b.size;
-                for(int y=-1;y<=side;++y)for(int x=-1;x<=side;++x){
+                if(best==SIZE_MAX)for(int y=-1;y<=side;++y)for(int x=-1;x<=side;++x){
                     if(y>=0&&y<side&&x>=0&&x<side)continue;
-                    const auto path=originalRaftWaterPath(local.terrain,f.cell,cell(b.x+x,b.y+y));
-                    if(!path.empty()&&path.size()<best){
-                        best=path.size();f.destinationX=int16_t(b.x+x);f.destinationY=int16_t(b.y+y);f.action=7;}
+                    considerBerth(b.x+x,b.y+y);
                 }
             }
         }else f.hidden=1;

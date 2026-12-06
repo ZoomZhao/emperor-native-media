@@ -21,6 +21,7 @@ int main() {
     c.trade.emplace();
     auto& p1 = c.trade->partners[1];
     p1.alive = 1; p1.enabled = 1; p1.relationship = 0; p1.relations[0].value = 55;
+    p1.relations[0].state = c.trade->partners[0].relations[1].state = 1;
     auto& p2 = c.trade->partners[2];
     p2.alive = 1; p2.enabled = 1; p2.relationship = 0; p2.relations[0].value = 40;
 
@@ -33,8 +34,9 @@ int main() {
          "homage should deduct 500 and raise favor by 5");
     // 3. Alliance succeeds at favor 60
     r = originalPlayerProposeAlliance(c, 1);
-    need(r.status == OriginalDiplomacyActionStatus::Success && p1.relationship == 1 && p1.relations[0].state == 1 && *c.treasury == 1400,
-         "alliance should succeed and set relationship=1");
+    need(r.status == OriginalDiplomacyActionStatus::Success && p1.relationship == 0 && p1.relations[0].state == 0 &&
+         c.trade->partners[0].relations[1].state == 0 && *c.treasury == 1400,
+         "alliance sets both relation states and retains the trade agreement");
     // 4. Military expedition fails with no forts
     r = originalPlayerDispatchMilitaryExpedition(c, 2);
     need(r.status == OriginalDiplomacyActionStatus::InsufficientMilitary, "expedition needs forts");
@@ -53,7 +55,8 @@ int main() {
          "military summary strength mismatch");
     // 6. Expedition succeeds and conquers partner 2
     r = originalPlayerDispatchMilitaryExpedition(c, 2);
-    need(r.status == OriginalDiplomacyActionStatus::Success && p2.relationship == 2 && p2.relations[0].state == 2 && *c.treasury == 1200,
+    need(r.status == OriginalDiplomacyActionStatus::Success && p2.relationship == 2 && p2.relations[0].state == 2 &&
+         p2.relations[0].war == 1 && p2.relations[0].annualFlag == 0 && *c.treasury == 1200,
          "expedition should conquer partner 2");
     // 7. Demand tribute from conquered vassal succeeds
     r = originalPlayerDemandTribute(c, 2, 500);

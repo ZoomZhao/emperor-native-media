@@ -38,8 +38,8 @@ inline int originalDiplomacyCurrentFaction(const OriginalBuildingUpdateContext& 
 
 // HYPOTHESIS(player-diplomacy-propose-alliance): proposes an alliance with an
 // active non-player partner when relation value >= 60 and emissary fee (100)
-// is affordable. Sets both partner relationship and relation state to allied
-// so cAlliedCitiesGoal (0x444100) evaluates the new ally.
+// is affordable. State 0 is the symmetric allied state used by the
+// campaign replay and cAlliedCitiesGoal. Keep the existing trade agreement.
 inline OriginalDiplomacyActionResult originalPlayerProposeAlliance(
         OriginalBuildingUpdateContext& c, size_t partnerIndex, int32_t emissaryFee = 100) {
     using S = OriginalDiplomacyActionStatus;
@@ -52,17 +52,17 @@ inline OriginalDiplomacyActionResult originalPlayerProposeAlliance(
     if (!p.alive || !p.enabled || (p.blocked & 4) || partnerIndex == me)
         return {S::InvalidPartner, 0, 0, false, "partner unavailable"};
     auto& rel = p.relations[me];
-    if (p.relationship == 1 || rel.state == 1)
+    if (rel.state == 0)
         return {S::AlreadyInState, 0, 0, false, "already allied"};
+    if (rel.state != 1 || c.trade->partners[me].relations[partnerIndex].state != 1)
+        return {S::InvalidPartner, 0, 0, false, "partner is not independent"};
     if (!originalPlayerEmissaryFunds(*c.treasury, emissaryFee))
         return {S::InsufficientFunds, 0, 0, false, "insufficient funds for emissary"};
     if (rel.value < 60)
         return {S::InsufficientRelation, 0, 0, false, "partner favor below 60"};
     if (!originalPlayerBuildingCharge(c, emissaryFee))
         return {S::MissingContext, 0, 0, false, "failed to charge emissary fee"};
-    rel.previousState = rel.state;
-    rel.state = 1;
-    p.relationship = 1; // Allied
+    rel.state = c.trade->partners[me].relations[partnerIndex].state = 0;
     rel.value = std::min<int32_t>(100, rel.value + 10);
     return {S::Success, -emissaryFee, 10, true, "alliance established"};
 }
@@ -120,8 +120,8 @@ inline OriginalDiplomacyActionResult originalPlayerDemandTribute(
 
 // HYPOTHESIS(player-diplomacy-military-expedition): dispatches a military
 // expedition from staffed forts to conquer a partner city. If city military
-// strength >= target defense threshold (default 60), marks partner conquered/
-// vassal (relationship = 2, state = 2) so cConquerGoal (0x444160) advances.
+// strength >= target defense threshold (default 60), marks the partner a
+// vassal using the same state and war values as authored campaign vassals.
 inline OriginalDiplomacyActionResult originalPlayerDispatchMilitaryExpedition(
         OriginalBuildingUpdateContext& c, size_t partnerIndex, int32_t targetDefense = 60, int32_t campaignCost = 200) {
     using S = OriginalDiplomacyActionStatus;
@@ -145,6 +145,8 @@ inline OriginalDiplomacyActionResult originalPlayerDispatchMilitaryExpedition(
         return {S::MissingContext, 0, 0, false, "failed to charge expedition cost"};
     rel.previousState = rel.state;
     rel.state = 2;
+    rel.war = 1;
+    rel.annualFlag = 0;
     p.relationship = 2; // Vassal / Conquered
     rel.value = std::max<int32_t>(0, rel.value - 30);
     return {S::Success, -campaignCost, -30, true, "partner conquered"};

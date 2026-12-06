@@ -43,14 +43,18 @@ inline std::optional<std::vector<uint8_t>> originalCampaignColdEmpireStream(cons
     }
     return out;
 }
-// HYPOTHESIS(campaign-cold-religion): 5A7B90 constructs zero worship entries;
-// 5A7DE0 reads the nested Scenario6 religion flags after empire loading.
+// HYPOTHESIS(campaign-cold-religion): start at neutral with the deity order
+// and rating bounds shared by the six original SAVs. 5A7DE0 reads the
+// nested Scenario6 flags after empire loading.
 inline OriginalBuildingUpdateContext::Religion originalCampaignColdReligion(const OriginalCampaignReligionFlags& flags){
     OriginalBuildingUpdateContext::Religion r;
     originalCampaignApplyReligionFlags(r,flags);
     for(unsigned n=0;n<4;++n){auto& w=r.worship[n];
-        for(auto& e:w.entries){if(!w.enabled||!r.scenarioEnabled[unsigned(e.type)]){e.status=0;e.value=std::clamp(0,e.minimum,e.maximum);}
-            else if(e.status!=2)e.status=1;}}
+        for(unsigned k=0;k<w.entries.size();++k){
+            const unsigned deity=3*n+k;
+            const bool active=w.enabled&&r.scenarioEnabled[deity];
+            w.entries[k]={n==0?-50:0,150,int32_t(active),int32_t(deity),0};
+        }}
     return r;
 }
 // Stage one: assets, mission and process inputs. The caller builds the scene
