@@ -61,9 +61,18 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseCityMusic;
 - (void)exerciseWindowLayoutAudit;
 - (void)exerciseCityKeyboardControls;
+- (void)exerciseEdgeScroll;
+- (void)exerciseMinimapClickAndDrag;
+- (void)exerciseMinistryIcons;
+- (void)exerciseIMEHotkeys;
+- (void)exerciseChineseCheckpointAndFocus;
+- (void)exerciseHoverPreviewAndCancel;
 - (void)exerciseMovieSkipReturn;
 - (void)pumpRunLoopFor:(NSTimeInterval)seconds;
 - (void)sendKey:(NSString*)characters;
+- (void)sendKeyCode:(unsigned short)code characters:(NSString*)characters;
+- (void)moveMouseToMapPoint:(NSPoint)point;
+- (NSEvent*)mouseEventForView:(NSView*)view type:(NSEventType)type point:(NSPoint)point;
 @end
 
 @implementation PlayableUIWindowHarness {
@@ -678,13 +687,35 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
 }
 - (void)sendKey:(NSString*)characters {
+    [self sendKeyCode:0 characters:characters];
+}
+- (void)sendKeyCode:(unsigned short)code characters:(NSString*)characters {
     [_window makeKeyAndOrderFront:nil];
     [_window makeFirstResponder:_originalMapImage];
     NSEvent* event=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
         windowNumber:_window.windowNumber context:nil characters:characters
-        charactersIgnoringModifiers:characters isARepeat:NO keyCode:0];
+        charactersIgnoringModifiers:characters isARepeat:NO keyCode:code];
     [_window sendEvent:event];
+}
+- (void)moveMouseToMapPoint:(NSPoint)point {
+    [_window makeKeyAndOrderFront:nil];
+    OriginalCityMapView* map=(OriginalCityMapView*)_originalMapImage;
+    const NSPoint windowPoint=[map convertPoint:point toView:nil];
+    NSEvent* event=[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:windowPoint
+        modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:_window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0];
+    // Deliver through the window first (real tracking-area path), then call the
+    // view directly so the test is deterministic on headless window servers.
+    [_window sendEvent:event];
+    [map mouseMoved:event];
+}
+- (NSEvent*)mouseEventForView:(NSView*)view type:(NSEventType)type point:(NSPoint)point {
+    const NSPoint windowPoint=[view convertPoint:point toView:nil];
+    const BOOL down=type==NSEventTypeLeftMouseDown||type==NSEventTypeRightMouseDown;
+    return [NSEvent mouseEventWithType:type location:windowPoint modifierFlags:0
+        timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:_window.windowNumber
+        context:nil eventNumber:1 clickCount:1 pressure:down?1:0];
 }
 // Reclaim-the-viewport audit against DATA1024 proportions at the three real
 // AppKit content sizes. Every visible HUD control must stay strictly inside
@@ -805,6 +836,254 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused,
         "keyboard controls refused city playback");
     std::cout<<"keyboard controls: P pause/resume, ]/[ speed, 1-9/0 ministry tabs verified\n";
+}
+// Real pointer edge scrolling: the cursor must be within 18pt of a side, the
+// camera must pan that way, and leaving the strip must stop immediately.
+- (void)exerciseEdgeScroll {
+    requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"edge scroll needs a live city");
+    [self showTab:7];[_window makeKeyAndOrderFront:nil];[self pumpRunLoopFor:0.05];
+    const auto analysis=game_lab::analyzeOriginalMap(_originalMapResult.terrain);
+    const double side=double(analysis.cropSupported?analysis.cropSide:_originalMapResult.terrain.activeSide);
+    if(side>20)[self centerCityCameraOnX:side/2 y:side/2];
+    OriginalCityMapView* map=(OriginalCityMapView*)_originalMapImage;
+    const NSRect bounds=map.bounds;
+    const double start=[self currentCityCamera].centerX;
+    [self moveMouseToMapPoint:NSMakePoint(NSMinX(bounds)+4,NSMidY(bounds))];
+    requireUI(map.edgeScrollActive,"left-edge hover did not activate edge scrolling");
+    requireUI([self stepCityEdgeScroll],"left-edge step did not pan");
+    const double left=[self currentCityCamera].centerX;
+    requireUI(left<start-1e-9,"left-edge hover did not pan the camera left");
+    [self moveMouseToMapPoint:NSMakePoint(NSMaxX(bounds)-4,NSMidY(bounds))];
+    requireUI(map.edgeScrollActive,"right-edge hover did not activate edge scrolling");
+    requireUI([self stepCityEdgeScroll],"right-edge step did not pan");
+    const double right=[self currentCityCamera].centerX;
+    requireUI(right>left+1e-9,"right-edge hover did not pan the camera right");
+    [self moveMouseToMapPoint:NSMakePoint(NSMidX(bounds),NSMidY(bounds))];
+    requireUI(![self stepCityEdgeScroll],"center hover must not edge-scroll");
+    const double stopped=[self currentCityCamera].centerX;
+    requireUI(![self stepCityEdgeScroll]&&
+        std::fabs([self currentCityCamera].centerX-stopped)<1e-9,
+        "camera kept moving after leaving the edge strip");
+    std::cout<<"edge scroll: left/right pan verified; center stops immediately\n";
+}
+- (void)exerciseMinimapClickAndDrag {
+    requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"minimap test needs a live city");
+    [self showTab:7];[_window makeKeyAndOrderFront:nil];[self pumpRunLoopFor:0.05];
+    const NSSize size=_cityMinimap.bounds.size;
+    requireUI(size.width>1&&size.height>1,"minimap has no drawable bounds");
+    const auto before=[self currentCityCamera];
+    const NSPoint click=NSMakePoint(size.width*0.25,size.height*0.25);
+    [_cityMinimap mouseDown:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDown point:click]];
+    [_cityMinimap mouseUp:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseUp point:click]];
+    requireUI(_window.firstResponder==_originalMapImage,
+        "minimap click did not restore map keyboard focus");
+    const auto clicked=[self currentCityCamera];
+    requireUI(std::fabs(clicked.centerX-before.centerX)>1e-6||
+        std::fabs(clicked.centerY-before.centerY)>1e-6,
+        "minimap click did not move the camera");
+    const NSPoint from=NSMakePoint(size.width*0.2,size.height*0.2);
+    [_cityMinimap mouseDown:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDown point:from]];
+    const auto pressed=[self currentCityCamera];
+    // Drag well past the bottom-right corner: locateClampedAtPoint: must keep
+    // tracking the map edge instead of stalling.
+    const NSPoint beyond=NSMakePoint(size.width+40,size.height+40);
+    [_cityMinimap mouseDragged:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDragged point:beyond]];
+    const auto far=[self currentCityCamera];
+    requireUI(far.centerX>pressed.centerX+1e-6&&far.centerY>pressed.centerY+1e-6,
+        "minimap drag past the bottom-right edge did not track continuously");
+    const NSPoint outside=NSMakePoint(-30,-30);
+    [_cityMinimap mouseDragged:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDragged point:outside]];
+    const auto nearZero=[self currentCityCamera];
+    requireUI(nearZero.centerX<far.centerX-1e-6&&nearZero.centerY<far.centerY-1e-6,
+        "minimap drag past the top-left edge did not clamp/track");
+    [_cityMinimap mouseUp:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseUp point:outside]];
+    requireUI(_window.firstResponder==_originalMapImage,
+        "minimap drag disturbed map keyboard focus");
+    std::cout<<"minimap click and clamped drag verified; map focus preserved\n";
+}
+- (void)exerciseMinistryIcons {
+    requireUI(_cityPalette!=nil,"palette view is missing");
+    requireUI(_cityPalette.categoryIconProvider!=nil,"categoryIconProvider is not wired");
+    NSInteger found=0,total=0;
+    for(NSInteger index=0;index<13;++index){
+        ++total;
+        NSImage* icon=_cityPalette.categoryIconProvider(index);
+        if(icon&&icon.size.width>0&&icon.size.height>0)++found;
+    }
+    requireUI(found>=11,"original ministry icons decoded only "+
+        std::to_string(found)+"/"+std::to_string(total));
+    std::cout<<"ministry icons: "<<found<<"/"<<total
+        <<" non-empty China_Interface images (aesthetics/monuments text-only)\n";
+}
+- (void)exerciseIMEHotkeys {
+    requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"IME hotkeys need a live city");
+    [self showTab:7];[_window makeKeyAndOrderFront:nil];[self pumpRunLoopFor:0.05];
+    [self onCityPlay:nil];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,
+        "IME key test could not start playback");
+    [self sendKeyCode:0 characters:@"p"];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+        "English p did not pause");
+    [self sendKeyCode:35 characters:@"Ｐ"];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,
+        "Shuangpin Ｐ (keyCode 35) did not resume");
+    [self sendKeyCode:0 characters:@"p"];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+        "English p did not pause the second time");
+    [self sendKeyCode:35 characters:@"Ｐ"];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,
+        "Shuangpin Ｐ did not resume the second time");
+    _citySpeedControl.selectedSegment=0;[self onCitySpeedChanged:_citySpeedControl];
+    [self sendKeyCode:0 characters:@"]"];
+    requireUI(_citySpeedControl.selectedSegment==1,"English ] did not speed up");
+    [self sendKeyCode:30 characters:@"】"];
+    requireUI(_citySpeedControl.selectedSegment==2,"Shuangpin 】 (keyCode 30) did not speed up");
+    [self sendKeyCode:0 characters:@"["];
+    requireUI(_citySpeedControl.selectedSegment==1,"English [ did not slow down");
+    [self sendKeyCode:33 characters:@"【"];
+    requireUI(_citySpeedControl.selectedSegment==0,"Shuangpin 【 (keyCode 33) did not slow down");
+    const NSInteger rotation=_cityConstructionRotation;
+    [self sendKeyCode:0 characters:@"r"];
+    requireUI(_cityConstructionRotation==((rotation+1)&3),"English r did not rotate");
+    [self sendKeyCode:15 characters:@"Ｒ"];
+    requireUI(_cityConstructionRotation==((rotation+2)&3),"Shuangpin Ｒ (keyCode 15) did not rotate identically");
+    [self sendKeyCode:0 characters:@"2"];
+    requireUI(_cityPalette.selectedCategoryIndex==1,"English 2 did not select ministry tab 1");
+    [self sendKeyCode:19 characters:@"２"];
+    requireUI(_cityPalette.selectedCategoryIndex==1,"Shuangpin ２ (keyCode 19) did not select tab 1");
+    [self sendKeyCode:29 characters:@"０"];
+    requireUI(_cityPalette.selectedCategoryIndex==9,"Shuangpin ０ (keyCode 29) did not select tab 9");
+    [self sendKeyCode:27 characters:@"－"];
+    requireUI(_cityPalette.selectedCategoryIndex==10,"Shuangpin － (keyCode 27) did not select tab 10");
+    [_cityPalette selectCategoryIndex:0];
+    _citySpeedControl.selectedSegment=0;[self onCitySpeedChanged:_citySpeedControl];
+    [self onCityPause:nil];
+    std::cout<<"IME hotkeys: English and Chinese Shuangpin P/]/[/R/2/0/- behaved identically\n";
+}
+- (void)exerciseChineseCheckpointAndFocus {
+    requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"Chinese checkpoint test needs a live city");
+    [self showTab:7];[_window makeKeyAndOrderFront:nil];[self pumpRunLoopFor:0.05];
+    const auto savedUpdates=_cityPlayback->status().updates;
+    NSString* name=@"测试中文存档_夏朝.emworld";
+    _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    NSError* removeError=nil;
+    [NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&removeError];
+    [self clickButton:_citySaveButton];
+    requireUI(_worldReceipt.savedRevision.has_value(),"Chinese-filename save failed: "+_cityPlaybackMessage);
+    requireUI([NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],
+        "Chinese-filename checkpoint file does not exist");
+    [self clickButton:_cityLoadButton];
+    requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),
+        "Chinese-filename load failed: "+_cityPlaybackMessage);
+    requireUI(_cityPlayback->status().updates==savedUpdates&&
+        _cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+        "Chinese-filename checkpoint did not restore paused at the saved update");
+    requireUI(_window.firstResponder==_originalMapImage,
+        "Save/Load dialog completion did not restore map focus");
+    [self onCityPlay:nil];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,
+        "focus test could not start playback");
+    [self clickButton:_cityAdvisorsButton];
+    requireUI(_cityAdvisorsPanel!=nil&&_cityAdvisorsPanel.visible,
+        "Advisors panel did not open");
+    [_cityAdvisorsPanel orderOut:nil];
+    requireUI(_window.firstResponder==_originalMapImage,
+        "closing the Advisors panel did not restore map focus");
+    [self sendKeyCode:0 characters:@"p"];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+        "P did not work immediately after closing Advisors");
+    [self sendKeyCode:0 characters:@"p"];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,
+        "P did not resume after closing Advisors");
+    [self clickButton:_cityEmpireButton];
+    requireUI(_cityEmpirePanel!=nil&&_cityEmpirePanel.visible,
+        "Empire panel did not open");
+    [_cityEmpirePanel orderOut:nil];
+    requireUI(_window.firstResponder==_originalMapImage,
+        "closing the Empire panel did not restore map focus");
+    [self sendKeyCode:0 characters:@"p"];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+        "P did not work immediately after closing Empire");
+    [self sendKeyCode:0 characters:@"p"];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,
+        "P did not resume after closing Empire");
+    [self onCityPause:nil];
+    NSError* cleanupError=nil;
+    requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&cleanupError],
+        "could not remove the Chinese-filename checkpoint");
+    std::cout<<"Chinese-filename .emworld save/load and panel-close map focus restoration verified\n";
+}
+// Hover preview must be the placement tile at every real window size, and
+// cancelling (Esc or right-click) must never touch the treasury.
+- (void)exerciseHoverPreviewAndCancel {
+    const NSSize sizes[]={NSMakeSize(1024,768),NSMakeSize(1280,800),NSMakeSize(1440,900)};
+    for(const NSSize& size:sizes){
+        [_window setContentSize:size];[self pumpRunLoopFor:0.08];
+        [self showTab:7];[self layoutOriginalCityUI];
+        requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),
+            "hover/cancel test lost the live city at "+std::to_string(int(size.width))+"x"+
+            std::to_string(int(size.height)));
+        requireUI([self selectPaletteType:33],"palette did not select Hunter's Tent");
+        const auto site=[self connectedFlatSiteWidth:2 height:2];
+        requireUI(site.has_value(),"no valid Hunter's Tent site at "+
+            std::to_string(int(size.width))+"x"+std::to_string(int(size.height)));
+        [self centerCityCameraOnX:site->x y:site->y];
+        const NSPoint point=[self viewPointForCellX:site->x y:site->y];
+        [self onCityMapHover:point];
+        requireUI(_cityHoverTile.has_value(),"hover did not resolve a tile");
+        const auto hover=*_cityHoverTile;
+        const auto* city=_originalMapSurface->cityPlaybackState();
+        requireUI(city&&city->buildingContext&&city->buildingContext->treasury,
+            "city treasury is unavailable");
+        const int treasuryBefore=*city->buildingContext->treasury;
+        const auto revisionBefore=_originalMapSurface->worldRevision();
+        [self sendKeyCode:53 characters:@"\x1b"];
+        requireUI(_cityConstructionTool.selectedItem.tag==0,"Esc did not cancel the build tool");
+        requireUI(!_cityHoverTile.has_value(),"Esc left a stale hover tile");
+        requireUI(_originalMapSurface->worldRevision()==revisionBefore,
+            "Esc cancel changed the world revision");
+        const auto* afterEscape=_originalMapSurface->cityPlaybackState();
+        requireUI(afterEscape&&afterEscape->buildingContext&&afterEscape->buildingContext->treasury&&
+            *afterEscape->buildingContext->treasury==treasuryBefore,
+            "Esc cancel deducted treasury");
+        requireUI([self footprintForType:33 atX:hover.first y:hover.second]==nullptr,
+            "Esc cancel placed a Hunter's Tent");
+        requireUI([self selectPaletteType:33],"palette did not reselect Hunter's Tent");
+        [self centerCityCameraOnX:site->x y:site->y];
+        [self onCityMapHover:point];
+        requireUI(_cityHoverTile.has_value(),"right-click hover did not resolve a tile");
+        const auto hoverRight=*_cityHoverTile;
+        OriginalCityMapView* map=(OriginalCityMapView*)_originalMapImage;
+        [map rightMouseDown:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:point]];
+        [map rightMouseUp:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:point]];
+        requireUI(_cityConstructionTool.selectedItem.tag==0,"right-click did not cancel the build tool");
+        requireUI(_originalMapSurface->worldRevision()==revisionBefore,
+            "right-click cancel changed the world revision");
+        const auto* afterRight=_originalMapSurface->cityPlaybackState();
+        requireUI(afterRight&&afterRight->buildingContext&&afterRight->buildingContext->treasury&&
+            *afterRight->buildingContext->treasury==treasuryBefore,
+            "right-click cancel deducted treasury");
+        requireUI([self footprintForType:33 atX:hoverRight.first y:hoverRight.second]==nullptr,
+            "right-click cancel placed a Hunter's Tent");
+        requireUI([self selectPaletteType:33],"palette did not reselect Hunter's Tent after right-click");
+        [self centerCityCameraOnX:site->x y:site->y];
+        [self onCityMapHover:point];
+        requireUI(_cityHoverTile.has_value(),"placement hover did not resolve a tile");
+        const auto hoverPlace=*_cityHoverTile;
+        [map mouseDown:[self mouseEventForView:map type:NSEventTypeLeftMouseDown point:point]];
+        [map mouseUp:[self mouseEventForView:map type:NSEventTypeLeftMouseUp point:point]];
+        requireUI(_originalMapSurface->worldRevision()==revisionBefore+1,
+            "clicking the hovered point did not publish one placement: "+_cityPlaybackMessage);
+        requireUI([self footprintForType:33 atX:hoverPlace.first y:hoverPlace.second]!=nullptr,
+            "placed Hunter's Tent did not land on the hovered tile ("+
+            std::to_string(hoverPlace.first)+","+std::to_string(hoverPlace.second)+")");
+        std::cout<<"hover preview == placement tile at "<<int(size.width)<<"x"<<int(size.height)
+            <<": ("<<hoverPlace.first<<","<<hoverPlace.second
+            <<"), Esc+right-click left treasury at "<<treasuryBefore<<" (0 deducted)\n";
+    }
+    [_window setContentSize:NSMakeSize(1024,768)];[self pumpRunLoopFor:0.08];
+    [_cityPalette selectCategoryIndex:0];
+    std::cout<<"resize/retina hover preview, cancel-never-deducts and exact placement verified at 3 sizes\n";
 }
 - (void)exerciseMovieSkipReturn {
     if(!_movieView)[self setupMovieView];
@@ -1285,6 +1564,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&error],
         "could not remove the generated checkpoint");
     std::cout<<"saved and reloaded N="<<savedUpdates<<" checkpoint\n";
+    [self exerciseEdgeScroll];
+    [self exerciseMinimapClickAndDrag];
+    [self exerciseMinistryIcons];
+    [self exerciseIMEHotkeys];
+    [self exerciseChineseCheckpointAndFocus];
+    [self exerciseHoverPreviewAndCancel];
     [self exerciseCityKeyboardControls];
     [self exerciseCityMusic];
     [self exerciseReturnSavedCity];
@@ -1304,7 +1589,7 @@ int main(int argc,char** argv) {
             [NSApp finishLaunching];
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD, emworld round trip and return-to-saved-city guards\n";
+            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD, emworld round trip, return-to-saved-city guards, edge scroll, minimap click/drag, SG3 ministry icons, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus and hover-preview cancel/placement parity\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }
