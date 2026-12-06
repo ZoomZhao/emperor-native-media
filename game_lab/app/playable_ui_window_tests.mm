@@ -68,9 +68,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseChineseCheckpointAndFocus;
 - (void)exerciseHoverPreviewAndCancel;
 - (void)exerciseMovieSkipReturn;
+- (void)exerciseStartupIntroFromMainMenu;
 - (void)pumpRunLoopFor:(NSTimeInterval)seconds;
 - (void)sendKey:(NSString*)characters;
 - (void)sendKeyCode:(unsigned short)code characters:(NSString*)characters;
+- (void)sendMovieKeyCode:(unsigned short)code characters:(NSString*)characters;
 - (void)moveMouseToMapPoint:(NSPoint)point;
 - (NSEvent*)mouseEventForView:(NSView*)view type:(NSEventType)type point:(NSPoint)point;
 @end
@@ -698,6 +700,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         charactersIgnoringModifiers:characters isARepeat:NO keyCode:code];
     [_window sendEvent:event];
 }
+- (void)sendMovieKeyCode:(unsigned short)code characters:(NSString*)characters {
+    [_window makeKeyAndOrderFront:nil];
+    [_window makeFirstResponder:_movieImageView];
+    NSEvent* event=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:_window.windowNumber context:nil characters:characters
+        charactersIgnoringModifiers:characters isARepeat:NO keyCode:code];
+    [_window sendEvent:event];
+}
 - (void)moveMouseToMapPoint:(NSPoint)point {
     [_window makeKeyAndOrderFront:nil];
     OriginalCityMapView* map=(OriginalCityMapView*)_originalMapImage;
@@ -770,6 +781,29 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         };
         auditRow(row1,"HUD row 1");
         auditRow(row2,"HUD row 2");
+        // The date now carries the Chinese zodiac and five-element cycle and
+        // must still fit without text clipping at every audited size.
+        NSString* dateText=_cityHUDDate.stringValue;
+        requireUI(dateText.length>0&&[dateText rangeOfString:@"/"].location!=NSNotFound,
+            "HUD date is missing the zodiac/element readout at "+
+            std::to_string(int(size.width))+"x"+std::to_string(int(size.height))+": "+
+            (dateText.UTF8String?dateText.UTF8String:"nil"));
+        NSArray<NSString*>* zodiac=@[@"鼠",@"牛",@"虎",@"兔",@"龙",@"蛇",
+            @"马",@"羊",@"猴",@"鸡",@"狗",@"猪"];
+        NSArray<NSString*>* elements=@[@"木",@"火",@"土",@"金",@"水"];
+        BOOL zodiacFound=NO,elementFound=NO;
+        for(NSString* name in zodiac)if([dateText containsString:name]){zodiacFound=YES;break;}
+        for(NSString* name in elements)if([dateText containsString:name]){elementFound=YES;break;}
+        requireUI(zodiacFound&&elementFound,
+            "HUD date lacks a known zodiac/element at "+
+            std::to_string(int(size.width))+"x"+std::to_string(int(size.height))+": "+
+            (dateText.UTF8String?dateText.UTF8String:"nil"));
+        const NSSize dateNeeded=[dateText sizeWithAttributes:@{NSFontAttributeName:_cityHUDDate.font}];
+        requireUI(dateNeeded.width<=NSWidth(_cityHUDDate.frame)+0.5,
+            "HUD date text clips at "+std::to_string(int(size.width))+"x"+
+            std::to_string(int(size.height))+": needs "+
+            std::to_string(dateNeeded.width)+"pt, frame "+
+            std::to_string(NSWidth(_cityHUDDate.frame))+"pt");
         requireUI(!viewTreeContainsClass(_cityPalette,[NSPopUpButton class]),
             "OriginalBuildPaletteView still contains an NSPopUpButton category dropdown");
         requireUI(_cityPalette.selectedCategoryIndex>=0,
@@ -904,16 +938,28 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseMinistryIcons {
     requireUI(_cityPalette!=nil,"palette view is missing");
     requireUI(_cityPalette.categoryIconProvider!=nil,"categoryIconProvider is not wired");
-    NSInteger found=0,total=0;
+    NSInteger found=0,total=0,stateFound=0,stateTotal=0,distinctStates=0;
     for(NSInteger index=0;index<13;++index){
         ++total;
-        NSImage* icon=_cityPalette.categoryIconProvider(index);
-        if(icon&&icon.size.width>0&&icon.size.height>0)++found;
+        NSImage* normal=_cityPalette.categoryIconProvider(index,OriginalPaletteIconStateNormal);
+        if(normal&&normal.size.width>0&&normal.size.height>0)++found;
+        NSImage* selected=_cityPalette.categoryIconProvider(index,OriginalPaletteIconStateSelected);
+        if(normal&&selected&&normal!=selected)++distinctStates;
+        for(NSInteger state=OriginalPaletteIconStateNormal;state<=OriginalPaletteIconStateDisabled;++state){
+            ++stateTotal;
+            NSImage* icon=_cityPalette.categoryIconProvider(index,state);
+            if(icon&&icon.size.width>0&&icon.size.height>0)++stateFound;
+        }
     }
-    requireUI(found>=11,"original ministry icons decoded only "+
+    requireUI(found==total,"original ministry icons decoded only "+
         std::to_string(found)+"/"+std::to_string(total));
+    requireUI(stateFound==stateTotal,"ministry icon states decoded only "+
+        std::to_string(stateFound)+"/"+std::to_string(stateTotal));
+    requireUI(distinctStates==13,"state-aware ministry lookup is not distinct for "+
+        std::to_string(distinctStates)+"/13 categories");
     std::cout<<"ministry icons: "<<found<<"/"<<total
-        <<" non-empty China_Interface images (aesthetics/monuments text-only)\n";
+        <<" categories and "<<stateFound<<"/"<<stateTotal
+        <<" normal/hover/selected/disabled China_Interface images\n";
 }
 - (void)exerciseIMEHotkeys {
     requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"IME hotkeys need a live city");
@@ -1109,6 +1155,52 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_window setContentSize:NSMakeSize(1024,768)];
     [self pumpRunLoopFor:0.08];
     std::cout<<"Bink skip-and-return: Tab 5 -> Tab 7 with zero errors\n";
+}
+- (void)exerciseStartupIntroFromMainMenu {
+    if(!_movieView)[self setupMovieView];
+    [_window setContentSize:NSMakeSize(1024,820)];
+    [self pumpRunLoopFor:0.08];
+    const auto launchFromMainMenu=[&]{
+        [self showTab:0];
+        [_window makeKeyAndOrderFront:nil];
+        [self pumpRunLoopFor:0.05];
+        _movieReturnTab=-1;
+        const BOOL opened=[self triggerStartupIntroBinkIfAvailable];
+        requireUI(opened,"startup intro helper did not launch an installed .bik");
+        requireUI(_navBar.selectedSegment==5,"startup intro did not open Tab 5");
+        requireUI(_movieReturnTab==0,"startup intro did not remember Main Menu Tab 0");
+        requireUI([[_moviePathField.stringValue lowercaseString] hasSuffix:@".bik"],
+            "startup intro did not select the .bik path");
+        requireUI(_window.firstResponder==_movieImageView,
+            "startup intro did not focus the video canvas for Esc/Space");
+    };
+    const auto assertMainMenu=[&](const char* how){
+        requireUI(_navBar.selectedSegment==0,
+            std::string("startup intro ")+how+" did not return to Main Menu Tab 0");
+        requireUI(_contentContainer.subviews.count==1&&
+            _contentContainer.subviews.firstObject==_mainMenuView,
+            std::string("startup intro ")+how+" did not restore the Main Menu view");
+    };
+    launchFromMainMenu();
+    [self sendMovieKeyCode:53 characters:@"\x1b"];
+    assertMainMenu("Esc");
+    launchFromMainMenu();
+    [self sendMovieKeyCode:49 characters:@" "];
+    assertMainMenu("Space");
+    launchFromMainMenu();
+    const NSPoint canvasPoint=NSMakePoint(NSMidX(_movieImageView.bounds),NSMidY(_movieImageView.bounds));
+    [_movieImageView mouseDown:[self mouseEventForView:_movieImageView
+        type:NSEventTypeLeftMouseDown point:canvasPoint]];
+    assertMainMenu("left-click");
+    launchFromMainMenu();
+    NSButton* skip=(NSButton*)findViewWithIdentifier(_movieView,@"movie-skip-return");
+    requireUI(skip!=nil&&!skip.hidden&&skip.enabled,
+        "startup intro skip-and-return button is missing or disabled");
+    [self clickButton:skip];
+    assertMainMenu("skip button");
+    [_window setContentSize:NSMakeSize(1024,768)];
+    [self pumpRunLoopFor:0.08];
+    std::cout<<"startup intro: Tab 0 -> Tab 5 (return 0); Esc/Space/left-click/skip return to Tab 0\n";
 }
 - (void)exercisePlayableWindow {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
@@ -1574,6 +1666,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self exerciseCityMusic];
     [self exerciseReturnSavedCity];
     [self exerciseMovieSkipReturn];
+    [self exerciseStartupIntroFromMainMenu];
     [_window orderOut:nil];
 }
 @end
@@ -1589,7 +1682,7 @@ int main(int argc,char** argv) {
             [NSApp finishLaunching];
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD, emworld round trip, return-to-saved-city guards, edge scroll, minimap click/drag, SG3 ministry icons, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus and hover-preview cancel/placement parity\n";
+            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, edge scroll, minimap click/drag, 13/13 SG3 ministry icons with four states, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }

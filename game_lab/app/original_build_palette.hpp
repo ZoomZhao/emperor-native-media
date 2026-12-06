@@ -79,14 +79,28 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
 }
 @end
 
+// State order for the four consecutive China_Interface records that follow a
+// ministry icon base ID. HYPOTHESIS(ui-ministry-icon-bindings): the archive's
+// +0/+1/+2/+3 records are normal/hover/selected/disabled; alternate records
+// are optional and the tab falls back to the normal image when one is absent.
+typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
+    OriginalPaletteIconStateNormal = 0,
+    OriginalPaletteIconStateHover = 1,
+    OriginalPaletteIconStateSelected = 2,
+    OriginalPaletteIconStateDisabled = 3,
+};
+
 // Compact ministry/category tab used by the DATA1024-style vertical strip.
 // It renders normal / hover / selected / disabled states and, when the App
-// supplies one, a crisp original China_Interface ministry icon.
+// supplies them, crisp original China_Interface ministry icons.
 @interface OriginalPaletteTabButton : NSButton {
     BOOL _hovered;
     NSTrackingArea* _hoverTracking;
 }
 @property(nonatomic,strong) NSImage* categoryIcon;
+@property(nonatomic,strong) NSImage* hoverIcon;
+@property(nonatomic,strong) NSImage* selectedIcon;
+@property(nonatomic,strong) NSImage* disabledIcon;
 @property(nonatomic,readonly) BOOL hovered;
 @end
 @implementation OriginalPaletteTabButton
@@ -121,7 +135,9 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
     const CGFloat opacity=active?1:.34;
     NSColor* textColor=selected?[NSColor colorWithCalibratedRed:1 green:.90 blue:.58 alpha:opacity]
                               :[NSColor colorWithCalibratedRed:1 green:(_hovered?.84:.78) blue:(_hovered?.54:.42) alpha:opacity];
-    NSImage* icon=active?self.categoryIcon:nil;
+    NSImage* icon=selected?(self.selectedIcon?:self.categoryIcon)
+        :(_hovered&&active)?(self.hoverIcon?:self.categoryIcon)
+        :(active?self.categoryIcon:(self.disabledIcon?:self.categoryIcon));
     CGFloat textX=0,textW=self.bounds.size.width;
     if(icon){
         const CGFloat iconSide=MIN(18.0,MAX(12.0,self.bounds.size.height-6.0));
@@ -152,16 +168,17 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
     std::vector<NSButton*> _buttons;
     NSInteger _selectedCategory;
     CGFloat _lastWidth;
-    NSImage* (^_categoryIconProvider)(NSInteger categoryIndex);
+    NSImage* (^_categoryIconProvider)(NSInteger categoryIndex, NSInteger state);
 }
 @property(nonatomic,copy) void (^onSelect)(NSInteger type);
 @property(nonatomic,copy) NSInteger (^costProvider)(NSInteger type);
 // Entries without a wired placement handler stay visible but disabled, so a
 // click can never look like a silent failure.
 @property(nonatomic,copy) BOOL (^supportProvider)(NSInteger type);
-// Original China_Interface ministry icon for a category tab. Nil keeps the
-// text-only fallback when the user has no original GameData.
-@property(nonatomic,copy) NSImage* (^categoryIconProvider)(NSInteger categoryIndex);
+// Original China_Interface ministry icon for a category tab, selected by
+// OriginalPaletteIconState. Nil keeps the text-only fallback when the user has
+// no original GameData or the archive has no alternate state record.
+@property(nonatomic,copy) NSImage* (^categoryIconProvider)(NSInteger categoryIndex, NSInteger state);
 @property(nonatomic) NSInteger activeType;
 // Active ministry/category tab. DATA1024 hotkeys 1-9, 0 and - select 0..10.
 @property(nonatomic) NSInteger selectedCategoryIndex;
@@ -224,7 +241,7 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
         tab.needsDisplay=YES;
     }
 }
-- (void)setCategoryIconProvider:(NSImage* (^)(NSInteger categoryIndex))provider {
+- (void)setCategoryIconProvider:(NSImage* (^)(NSInteger categoryIndex, NSInteger state))provider {
     _categoryIconProvider=[provider copy];
     [self refreshCategoryIcons];
 }
@@ -233,7 +250,15 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
         NSButton* tab=_tabButtons[i];
         if(![tab isKindOfClass:[OriginalPaletteTabButton class]])continue;
         OriginalPaletteTabButton* ministry=(OriginalPaletteTabButton*)tab;
-        ministry.categoryIcon=_categoryIconProvider?_categoryIconProvider(NSInteger(i)):nil;
+        if(_categoryIconProvider){
+            ministry.categoryIcon=_categoryIconProvider(NSInteger(i),OriginalPaletteIconStateNormal);
+            ministry.hoverIcon=_categoryIconProvider(NSInteger(i),OriginalPaletteIconStateHover);
+            ministry.selectedIcon=_categoryIconProvider(NSInteger(i),OriginalPaletteIconStateSelected);
+            ministry.disabledIcon=_categoryIconProvider(NSInteger(i),OriginalPaletteIconStateDisabled);
+        }else{
+            ministry.categoryIcon=nil;ministry.hoverIcon=nil;
+            ministry.selectedIcon=nil;ministry.disabledIcon=nil;
+        }
         ministry.needsDisplay=YES;
     }
 }

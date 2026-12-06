@@ -952,7 +952,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     OriginalCityMinimapView* _cityMinimap;
     OriginalBuildPaletteView* _cityPalette;
     NSTimer* _cityEdgeScrollTimer;
-    NSArray* _cityMinistryIcons;
+    NSArray<NSArray*>* _cityMinistryIcons;
     NSButton* _originalMapFilterApply;
     int _cityConstructionRotation;
     unsigned _cityPlaybackSpeed;
@@ -1140,6 +1140,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (NSString*)recommendedMusicTrackForCurrentContext;
 - (NSString*)currentMusicRelativePath;
 - (NSString*)discoveredIntroBinkRelativePath;
+- (BOOL)triggerStartupIntroBinkIfAvailable;
 - (void)applyRecommendedSoundtrackForCurrentContextIfPlaying;
 - (void)onPlayIntroBink:(id)sender;
 - (void)onMovieSkipAndReturn:(id)sender;
@@ -1407,6 +1408,8 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     [self setupCandidateView];
     [self setupOriginalMapView];
     [self showTab:0];
+    const char* autoIntro=std::getenv("EMPEROR_AUTO_INTRO");
+    if(autoIntro&&std::strcmp(autoIntro,"1")==0)[self triggerStartupIntroBinkIfAvailable];
     
     // Start the self-authored city tick timer
     _simTimer = [NSTimer scheduledTimerWithTimeInterval:0.25 target:self selector:@selector(onSimulationStep:) userInfo:nil repeats:YES];
@@ -1597,6 +1600,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         @[@"新建原生城市…",@"onNativeNew:",@"native-home-new"],
         @[@"继续游戏 · 选择会话…",@"onNativeContinue:",@"native-home-continue"],
         @[@"返回当前城市",@"onNativeReturn:",@"native-home-return"],
+        @[@"播放片头动画 (Bink)",@"onPlayIntroBink:",@"main-menu-intro-bink"],
         @[@"退出应用",@"terminate:",@"native-home-quit"]];
     CGFloat y=370;for(NSArray* item in buttons){NSButton* button=[NSButton buttonWithTitle:item[0] target:self action:NSSelectorFromString(item[1])];button.frame=NSMakeRect(20,y,360,36);button.accessibilityIdentifier=item[2];[menuOverlay addSubview:button];y-=48;}
     NSTextField* root=[NSTextField wrappingLabelWithString:[NSString stringWithFormat:@"当前原始数据目录（只读）\n%@",[NSString stringWithUTF8String:_resourceRoot.configuredDirectory().c_str()]]];
@@ -2831,11 +2835,13 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         }
         [owner onCityConstructionTool:owner->_cityConstructionTool];
     };
-    _cityPalette.categoryIconProvider=^NSImage*(NSInteger categoryIndex){
+    _cityPalette.categoryIconProvider=^NSImage*(NSInteger categoryIndex,NSInteger state){
         EmperorAppDelegate* owner=weakSelf;if(!owner)return nil;
         [owner ensureCityMinistryIcons];
         if(categoryIndex<0||categoryIndex>=NSInteger(owner->_cityMinistryIcons.count))return nil;
-        id icon=owner->_cityMinistryIcons[size_t(categoryIndex)];
+        NSArray* states=owner->_cityMinistryIcons[size_t(categoryIndex)];
+        if(state<0||state>=NSInteger(states.count))return nil;
+        id icon=states[size_t(state)];
         return icon==[NSNull null]?nil:(NSImage*)icon;
     };
     [_originalMapView addSubview:_cityPalette];
@@ -2966,7 +2972,10 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     const CGFloat controlY=row1Y+3;
     _cityHUDTreasury.frame=NSMakeRect(10,controlY+2,150,20);
     _cityHUDPopulation.frame=NSMakeRect(168,controlY+2,112,20);
-    _cityHUDDate.frame=NSMakeRect(288,controlY+2,148,20);
+    // The date carries the Chinese zodiac and five-element cycle. Reserve the
+    // full width (ending at x=508) so the right-to-left transport, which starts
+    // at hudW-10-366, can never overlap it at 1024x768 or larger.
+    _cityHUDDate.frame=NSMakeRect(288,controlY+2,220,20);
     const auto choice=[self pendingCityChoice];
     const BOOL choiceVisible=choice==game_lab::AppCampaignChoice::Proceed||
         choice==game_lab::AppCampaignChoice::EnterCity||choice==game_lab::AppCampaignChoice::Bankruptcy;
@@ -4280,26 +4289,49 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 }
 - (void)ensureCityMinistryIcons {
     if(_cityMinistryIcons)return;
-    // HYPOTHESIS(ui-ministry-icon-bindings): the eleven China_Interface
-    // category images follow the archive's documented category row order
-    // (housing/food/industry/commerce/water/health/government/entertainment/
-    // religion/military/roads). Physical IDs 1319/1323/1327/1339 are bound by
-    // docs/ENCITY.md; the intermediate IDs follow the same 4-ID stride. The
-    // aesthetics and monuments tabs keep the text-only fallback. Decoded once,
-    // never per frame.
-    static const unsigned physicalIDs[]={1319,1323,1327,1331,1335,1339,1343,1347,1351,1355,1359,0,0};
-    NSMutableArray* icons=[NSMutableArray arrayWithCapacity:sizeof(physicalIDs)/sizeof(physicalIDs[0])];
+    // HYPOTHESIS(ui-ministry-icon-bindings): China_Interface.sg3 stores the
+    // eleven ministry glyphs as four consecutive state records per category at
+    // physical IDs 1319..1362 (46x37/38, +0 normal / +1 hover / +2 selected /
+    // +3 disabled; every record decodes non-empty). Visual order is roads,
+    // housing, agriculture, industry, commerce, well/water, office gate,
+    // entertainment fan, religion yin-yang, military swords, garden plant.
+    // The port's SafetyWater and Health categories share the well glyph because
+    // the original row has one water/health glyph. Monuments uses the
+    // 1522..1525 pagoda run, which also decodes non-empty in all four states.
+    // Alternate-state absence falls back to the normal image in the tab.
+    static const unsigned physicalIDs[][4]={
+        {1319,1320,1321,1322}, // 基础设施 roads
+        {1323,1324,1325,1326}, // 住宅 housing
+        {1327,1328,1329,1330}, // 农业与养殖 agriculture
+        {1331,1332,1333,1334}, // 工业 industry
+        {1335,1336,1337,1338}, // 商业 commerce
+        {1339,1340,1341,1342}, // 安全与供水 well/water
+        {1339,1340,1341,1342}, // 医疗 shares the original water/health glyph
+        {1343,1344,1345,1346}, // 政府 office gate
+        {1347,1348,1349,1350}, // 娱乐 fan
+        {1351,1352,1353,1354}, // 宗教 yin-yang
+        {1355,1356,1357,1358}, // 军事与防御 swords
+        {1359,1360,1361,1362}, // 景观 garden plant
+        {1522,1523,1524,1525}  // 纪念物 pagoda
+    };
+    static const size_t categoryCount=sizeof(physicalIDs)/sizeof(physicalIDs[0]);
+    NSMutableArray* categories=[NSMutableArray arrayWithCapacity:categoryCount];
     const auto archive=_media?_media->sg3("DATA/China_Interface.sg3"):game_lab::SG3Archive{};
-    for(unsigned physicalID:physicalIDs){
-        NSImage* image=nil;
-        if(_media&&physicalID&&physicalID<=archive.sprites.size()){
-            const auto result=_media->sprite(archive,size_t(physicalID)-1,"DATA/China_Interface.555");
-            if(result.image.valid())
-                image=imageFromPixels(result.image.width,result.image.height,result.image.pixelsBGRA);
+    for(size_t category=0;category<categoryCount;++category){
+        NSMutableArray* states=[NSMutableArray arrayWithCapacity:4];
+        for(size_t state=0;state<4;++state){
+            NSImage* image=nil;
+            const unsigned physicalID=physicalIDs[category][state];
+            if(_media&&physicalID&&physicalID<=archive.sprites.size()){
+                const auto result=_media->sprite(archive,size_t(physicalID)-1,"DATA/China_Interface.555");
+                if(result.image.valid())
+                    image=imageFromPixels(result.image.width,result.image.height,result.image.pixelsBGRA);
+            }
+            [states addObject:image?image:(id)[NSNull null]];
         }
-        [icons addObject:image?image:(id)[NSNull null]];
+        [categories addObject:[states copy]];
     }
-    _cityMinistryIcons=[icons copy];
+    _cityMinistryIcons=[categories copy];
 }
 - (BOOL)cityEdgeScrollEligible {
     OriginalCityMapView* map=(OriginalCityMapView*)_originalMapImage;
@@ -4976,8 +5008,28 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
         else if(context.month)month=*context.month;
         NSString* monthText=@"—";
         if(month){const uint32_t shown=*month?*month:12u;monthText=[NSString stringWithFormat:@"%u月",shown];}
-        if(context.elapsedYears)date=[NSString stringWithFormat:@"%d年 %@",*context.elapsedYears,monthText];
-        else date=[NSString stringWithFormat:@"日期 %@",monthText];
+        if(context.elapsedYears){
+            // HYPOTHESIS(hud-zodiac-element-cycle): EmperorText.txt lists the
+            // twelve animals (鼠牛虎兔龙蛇马羊猴鸡狗猪) and five elements
+            // (木火土金水) in this order. Use the standard sexagenary cycle with
+            // astronomical year = elapsedYears+1 (1984 = 甲子/木鼠). The exact
+            // BCE offset the original HUD uses still needs a live screenshot.
+            static NSString* const zodiac[]={@"鼠",@"牛",@"虎",@"兔",@"龙",@"蛇",
+                @"马",@"羊",@"猴",@"鸡",@"狗",@"猪"};
+            static NSString* const elements[]={@"木",@"火",@"土",@"金",@"水"};
+            const auto positiveMod=[](int64_t value,int64_t modulus){
+                const int64_t remainder=value%modulus;
+                return remainder<0?remainder+modulus:remainder;
+            };
+            const int64_t elapsed=int64_t(*context.elapsedYears);
+            const int64_t astronomical=elapsed+1;
+            const int64_t cycle=positiveMod(astronomical-4,60);
+            NSString* yearText=elapsed<0
+                ?[NSString stringWithFormat:@"公元前%lld年",(long long)(-elapsed)]
+                :[NSString stringWithFormat:@"%lld年",(long long)astronomical];
+            date=[NSString stringWithFormat:@"%@ %@ · %@/%@",yearText,monthText,
+                zodiac[positiveMod(cycle,12)],elements[(cycle/2)%5]];
+        }else date=[NSString stringWithFormat:@"日期 %@",monthText];
     }else if(!_originalSourceRelative.empty()){
         date=[NSString stringWithFormat:@"来源 %@",[NSString stringWithUTF8String:_originalSourceRelative.c_str()]];
     }
@@ -5456,6 +5508,20 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     });
     return [NSString stringWithUTF8String:candidates.front().relative.c_str()];
 }
+- (BOOL)triggerStartupIntroBinkIfAvailable {
+    NSString* bink=[self discoveredIntroBinkRelativePath];
+    if(!bink.length)return NO;
+    // Startup intro always returns to Main Menu. The .bik is opened on Tab 5
+    // and starts playing; Esc / Space / left-click / the skip button stop it and
+    // restore Tab 0 through skipMovieAndReturn.
+    _movieReturnTab=0;
+    [self showTab:5];
+    [_window makeKeyAndOrderFront:nil];
+    _moviePathField.stringValue=bink;
+    _movieStatusLabel.stringValue=[NSString stringWithFormat:@"已发现片头动画：%@",bink];
+    [self onMoviePlay:nil];
+    return YES;
+}
 - (void)onPlayIntroBink:(id)sender {
     (void)sender;
     NSString* bink=[self discoveredIntroBinkRelativePath];
@@ -5470,7 +5536,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     }
     _moviePathField.stringValue=bink;
     _movieStatusLabel.stringValue=[NSString stringWithFormat:@"已发现片头动画：%@",bink];
-    [self onLoadMoviePoster:nil];
+    [self onMoviePlay:nil];
 }
 - (void)skipMovieAndReturn {
     [self invalidateMovieTimer];
