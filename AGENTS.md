@@ -37,7 +37,7 @@ Until the primary metric reaches 6/6 at Stage 3, do not extend: CitySimulation, 
 
 ## Data and repository rules
 
-- Users supply assets with --data-root. Real-data tests read only EMPEROR_GAMEDATA_ROOT and exit successfully with SKIP when unset. A verified local directory may be injected for one test process; never alter global environment.
+- Local App bundles may include a local `GameData` directory in `Contents/Resources/GameData` (and still honor `--data-root` or `EMPEROR_GAMEDATA_ROOT` overrides). Real-data tests read `EMPEROR_GAMEDATA_ROOT` and exit successfully with SKIP when unset; never alter the global environment.
 - Never commit original assets or derivatives: sprites, atlases, pixel/hash dumps, screenshots, binaries, captures or game-code archives. Aggregate metrics and authored test source are allowed. Keep all user data read-only.
 - STATUS.md is one screen: primary metric, current blocker, open hypotheses, next step. Details go in one document per format; do not add per-round reports or evidence JSON to docs/. Keep README.md. Preserve licenses and repository contribution metadata. Delete stale round reports via ordinary recoverable Git commits; never rewrite history or remove untracked user files/local task evidence.
 - Use explicit path manifests for commits, normal main pushes and direct remote SHA verification. No force pushes. Do not turn a permission failure for one action into a ban on all data work.

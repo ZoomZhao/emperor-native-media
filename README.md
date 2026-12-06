@@ -1,6 +1,6 @@
 # Emperor native data on macOS
 
-The macOS app loads legally owned Emperor data through `--data-root`. The current phase is **original city fidelity**. Six original saves have been replayed through one game year against the original executable. The window also supports the verified Shang victory and entry into its next city. The campaign, construction and presentation coverage needed for a full playthrough is tracked in [STATUS.md](STATUS.md).
+The macOS app loads local Emperor `GameData` automatically from `EmperorApp.app/Contents/Resources/GameData` when bundled, or via `--data-root` / `EMPEROR_GAMEDATA_ROOT`. The current phase is **original city fidelity**. Six original saves have been replayed through one game year against the original executable. The window also supports the verified Shang victory and entry into its next city. The campaign, construction and presentation coverage needed for a full playthrough is tracked in [STATUS.md](STATUS.md).
 
 Original-world checkpoints have a separate versioned disk format, source/resource SHA-256 bindings and atomic paused restoration of the represented kernel state. In a newly built App, use **开发 → 严格原版城市时序 → 保存原版世界 checkpoint… / 打开原版世界 checkpoint…** and choose a new `.emworld` file outside the original data directory. Keep the same original relative source/model/resource contents available through `--data-root`; an explicit relocated root with identical contents is accepted. Existing files are never overwritten. Loading rejects nonregular files, including a FIFO with no writer, before reading. A post-publication durability error reports that the file may already exist and must be checked before retrying.
 
@@ -15,8 +15,7 @@ The checkpoint preserves current process/input knownness, complete slots and raw
 Versioned native deliveries contain `EmperorApp.app`, `Start.command`,
 `Start-Metal.command`, `PLAY.txt` and a hash manifest. Keep that version folder
 together; both launchers use its relative App path and can be moved with it.
-No original data is included. Pass `--data-root /absolute/owned/data`, set
-`EMPEROR_GAMEDATA_ROOT` for that process, or use the normal directory chooser.
+Local builds automatically bundle `$REPO_ROOT/GameData` into `EmperorApp.app/Contents/Resources/GameData` when present (or use `EMPEROR_BUNDLE_GAMEDATA=/path/to/GameData`, or `EMPEROR_BUNDLE_GAMEDATA=none` to omit). At runtime you can still override with `--data-root /absolute/path/to/GameData`, set `EMPEROR_GAMEDATA_ROOT` for that process, or use the directory chooser when unbundled.
 An explicit missing directory is refused; restart with the correct directory
 instead of silently switching resources. Existing-source/model mismatches also
 refuse to replace a running city. `scripts/package_native_release.py` publishes

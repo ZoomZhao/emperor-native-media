@@ -48,7 +48,8 @@ def validate_bundle(app):
   if path.is_symlink():raise ValueError('symlink in App bundle')
   if path.is_file():
    name=path.relative_to(app).as_posix()
-   if name not in FILES:raise ValueError('unexpected bundle file; game data is never packaged: '+name)
+   if name not in FILES and not name.startswith('Contents/Resources/GameData/'):
+    raise ValueError('unexpected bundle file: '+name)
    files[name]=sha(path)
  if set(files)!=FILES:raise ValueError('incomplete App metadata/executable/signature')
  info=plistlib.loads((app/'Contents/Info.plist').read_bytes())

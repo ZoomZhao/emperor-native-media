@@ -68,10 +68,14 @@ printf 'APPL????' > "$APP_BUNDLE/Contents/PkgInfo"
 
 /usr/bin/python3 -I -B "$APP_ROOT/build_provenance.py" "$APP_BUNDLE"
 
-if [ -n "${EMPEROR_BUNDLE_GAMEDATA:-}" ]; then
-    if [ ! -d "$EMPEROR_BUNDLE_GAMEDATA" ]; then echo "EMPEROR_BUNDLE_GAMEDATA is not a directory: $EMPEROR_BUNDLE_GAMEDATA" >&2; exit 2; fi
+BUNDLE_GAMEDATA="${EMPEROR_BUNDLE_GAMEDATA:-}"
+if [ -z "$BUNDLE_GAMEDATA" ] && [ -d "$REPO_ROOT/GameData" ]; then
+    BUNDLE_GAMEDATA="$REPO_ROOT/GameData"
+fi
+if [ -n "$BUNDLE_GAMEDATA" ] && [ "$BUNDLE_GAMEDATA" != "none" ]; then
+    if [ ! -d "$BUNDLE_GAMEDATA" ]; then echo "EMPEROR_BUNDLE_GAMEDATA is not a directory: $BUNDLE_GAMEDATA" >&2; exit 2; fi
     echo "Bundling local GameData into app Resources..."
-    /usr/bin/ditto "$EMPEROR_BUNDLE_GAMEDATA" "$APP_BUNDLE/Contents/Resources/GameData"
+    /bin/cp -cR "$BUNDLE_GAMEDATA" "$APP_BUNDLE/Contents/Resources/GameData" 2>/dev/null || /usr/bin/ditto "$BUNDLE_GAMEDATA" "$APP_BUNDLE/Contents/Resources/GameData"
 fi
 
 echo "Signing EmperorApp bundle..."
