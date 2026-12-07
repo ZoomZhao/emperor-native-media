@@ -841,6 +841,73 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 }
 @end
 
+// Stretched original SG3 artwork with an imperial fallback when the user has no
+// GameData. Used for the single-row top bar and the carved right-hand panels.
+@interface ImperialArtView : NSView
+@property(nonatomic,strong) NSImage* art;
+@property(nonatomic,strong) NSColor* fallbackColor;
+@end
+@implementation ImperialArtView
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    if(self.art){
+        [self.art drawInRect:self.bounds fromRect:NSZeroRect
+            operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES
+            hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
+        return;
+    }
+    NSColor* base=self.fallbackColor?:[NSColor colorWithCalibratedRed:.15 green:.105 blue:.058 alpha:1];
+    [base setFill];NSRectFill(self.bounds);
+    NSBezierPath* border=[NSBezierPath bezierPathWithRect:NSInsetRect(self.bounds,0.5,0.5)];
+    [[NSColor colorWithCalibratedRed:.62 green:.47 blue:.24 alpha:.55] setStroke];
+    border.lineWidth=1.0;[border stroke];
+}
+@end
+
+// Compact 1x/2x/4x transport control drawn as three carved bronze segments.
+// It remains an NSSegmentedControl so selectedSegment and the existing keyboard
+// and menu paths keep their original semantics.
+@interface ImperialSpeedControl : NSSegmentedControl
+@end
+@implementation ImperialSpeedControl
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,0.5,0.5)
+        xRadius:3 yRadius:3];
+    NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:
+        [NSColor colorWithCalibratedRed:.30 green:.19 blue:.085 alpha:1]
+        endingColor:[NSColor colorWithCalibratedRed:.16 green:.105 blue:.055 alpha:1]];
+    [gradient drawInBezierPath:plate angle:90];
+    [[NSColor colorWithCalibratedRed:.80 green:.62 blue:.30 alpha:.95] setStroke];
+    plate.lineWidth=1.0;[plate stroke];
+    const NSInteger count=self.segmentCount;
+    if(count<=0)return;
+    const CGFloat segW=NSWidth(self.bounds)/CGFloat(count);
+    for(NSInteger i=0;i<count;++i){
+        NSRect seg=NSMakeRect(segW*CGFloat(i)+1,2,segW-2,NSHeight(self.bounds)-4);
+        if(i==self.selectedSegment){
+            NSBezierPath* fill=[NSBezierPath bezierPathWithRoundedRect:seg xRadius:2 yRadius:2];
+            [[NSColor colorWithCalibratedRed:.46 green:.28 blue:.09 alpha:1] setFill];
+            [fill fill];
+            [[NSColor colorWithCalibratedRed:1 green:.86 blue:.47 alpha:.95] setStroke];
+            fill.lineWidth=1.0;[fill stroke];
+        }
+        NSString* label=[self labelForSegment:i]?:@"";
+        NSMutableParagraphStyle* p=[[NSMutableParagraphStyle alloc] init];
+        p.alignment=NSTextAlignmentCenter;
+        NSDictionary* attrs=@{
+            NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],
+            NSForegroundColorAttributeName:i==self.selectedSegment
+                ?[NSColor colorWithCalibratedRed:1 green:.95 blue:.76 alpha:1]
+                :[NSColor colorWithCalibratedRed:.94 green:.84 blue:.60 alpha:.92],
+            NSParagraphStyleAttributeName:p};
+        const NSSize ts=[label sizeWithAttributes:attrs];
+        [label drawInRect:NSMakeRect(NSMinX(seg),
+                NSMidY(seg)-ts.height/2,NSWidth(seg),ts.height+1) withAttributes:attrs];
+    }
+}
+@end
+
 @interface EmperorAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTableViewDelegate, NSTableViewDataSource, NSPopoverDelegate> {
     NSWindow* _window;
     NSPanel* _nativePanel;
@@ -965,17 +1032,17 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     // Original-SAV combined timeline playback (host-clock driven).
     std::unique_ptr<game_lab::AppCityPlayback> _cityPlayback;
     NSTimer* _cityPlaybackTimer;
-    NSButton* _cityPlayButton;
-    NSButton* _cityPauseButton;
-    NSButton* _cityStepButton;
+    ImperialChromeButton* _cityPlayButton;
+    ImperialChromeButton* _cityPauseButton;
+    ImperialChromeButton* _cityStepButton;
     NSPopUpButton* _cityConstructionTool;
     int _cityTradePartner;
     std::optional<game_lab::OriginalMapCamera> _cityImageCamera;
-    NSButton* _cityProceedButton;
-    NSButton* _cityEnterButton;
+    ImperialChromeButton* _cityProceedButton;
+    ImperialChromeButton* _cityEnterButton;
     std::string _cityCampaignLabel;
-    NSButton* _cityNoticesButton;
-    NSButton* _cityGoalsButton;
+    ImperialChromeButton* _cityNoticesButton;
+    ImperialChromeButton* _cityGoalsButton;
     NSPanel* _cityGoalsPanel;
     NSTextView* _cityGoalsText;
     NSTextField* _cityGoalThreshold;
@@ -996,18 +1063,18 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     NSTextField* _cityHUDSpeed;
     NSTextField* _cityHoverLabel;
     NSSegmentedControl* _citySpeedControl;
-    NSButton* _cityTaxesButton;
-    NSButton* _cityTradeButton;
-    NSButton* _cityLaborButton;
-    NSButton* _cityDevButton;
-    NSButton* _cityNativeButton;
-    NSButton* _cityAdvisorsButton;
-    NSButton* _cityEmpireButton;
-    NSButton* _cityMusicButton;
-    NSButton* _citySaveButton;
-    NSButton* _cityLoadButton;
-    NSButton* _cityMenuButton;
-    NSButton* _cityCancelButton;
+    ImperialChromeButton* _cityTaxesButton;
+    ImperialChromeButton* _cityTradeButton;
+    ImperialChromeButton* _cityLaborButton;
+    ImperialChromeButton* _cityDevButton;
+    ImperialChromeButton* _cityNativeButton;
+    ImperialChromeButton* _cityAdvisorsButton;
+    ImperialChromeButton* _cityEmpireButton;
+    ImperialChromeButton* _cityMusicButton;
+    ImperialChromeButton* _citySaveButton;
+    ImperialChromeButton* _cityLoadButton;
+    ImperialChromeButton* _cityMenuButton;
+    ImperialChromeButton* _cityCancelButton;
     NSPopUpButton* _cityOverlayPicker;
     OriginalAdvisorsPanel* _cityAdvisorsPanel;
     OriginalEmpirePanel* _cityEmpirePanel;
@@ -1017,14 +1084,32 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     std::vector<uint32_t> _cityOverlayColors;
     uint32_t _cityOverlaySide;
     uint64_t _cityOverlayLastRefreshMs;
-    NSButton* _cityZoomInButton;
-    NSButton* _cityZoomOutButton;
-    NSButton* _cityRotateButton;
+    ImperialChromeButton* _cityZoomInButton;
+    ImperialChromeButton* _cityZoomOutButton;
+    ImperialChromeButton* _cityRotateButton;
     NSPanel* _cityDevPanel;
     NSScrollView* _cityDevScroll;
     NSView* _cityDevDocument;
     OriginalCityMinimapView* _cityMinimap;
     OriginalBuildPaletteView* _cityPalette;
+    // Authentic China_Interface.sg3 chrome (top bar, carved panels, buttons).
+    NSImage* _cityTopBarArt;
+    NSImage* _cityTopBarEdgeArt;
+    NSImage* _citySidebarUpperArt;
+    NSImage* _citySidebarLowerArt;
+    NSImage* _citySidebarPillarArt;
+    NSArray<NSArray*>* _cityGlobalButtonIcons;
+    ImperialArtView* _cityHudArtView;
+    ImperialArtView* _cityHudEdgeArtView;
+    ImperialArtView* _citySidebarUpperArtView;
+    ImperialArtView* _citySidebarLowerArtView;
+    ImperialArtView* _citySidebarPillarArtView;
+    ImperialChromeButton* _cityFileButton;
+    ImperialChromeButton* _cityOptionsButton;
+    ImperialChromeButton* _cityHelpButton;
+    ImperialChromeButton* _cityRoadButton;
+    ImperialChromeButton* _cityRoadblockButton;
+    ImperialChromeButton* _cityClearButton;
     // Warm imperial city chrome: sidebar/status backdrops and gold hairlines.
     NSView* _citySidebarBackdrop;
     NSView* _cityStatusBar;
@@ -1182,6 +1267,13 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)installCityDevPanelWithHeight:(CGFloat)height;
 - (void)addCityDevView:(NSView*)view;
 - (void)ensureCityMinistryIcons;
+- (void)ensureCityInterfaceArt;
+- (void)onCityFileMenu:(id)sender;
+- (void)onCityOptionsMenu:(id)sender;
+- (void)onCityHelpMenu:(id)sender;
+- (void)onCityMenuSpeed:(id)sender;
+- (void)onCityControlsHelp:(id)sender;
+- (void)onCitySelectToolType:(id)sender;
 - (void)updateCityEdgeScrollTimer;
 - (BOOL)stepCityEdgeScroll;
 - (void)restoreCityMapFocusIfActive;
@@ -1711,6 +1803,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     (void)sender;
     if(!_campaignBrowserPanel){
         _campaignBrowserPanel=[[OriginalCampaignBrowserPanel alloc] init];
+        const auto art=_media?_media->jpeg("DATA/China_FE_CampaignSelection.jpg"):game_lab::DecodedImage{};
+        if(art.valid())
+            _campaignBrowserPanel.backgroundImage=imageFromPixels(art.width,art.height,art.pixelsBGRA);
         __weak EmperorAppDelegate* weakSelf=self;
         // A real player presses the browser's 开始战役 button, so begin running
         // the city right away and, when audio is not muted, bring up peaceful
@@ -2779,11 +2874,12 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     const CGFloat height = _originalMapView.bounds.size.height;
     // DATA1024: main map 77.9% of 1024, right panel 22.1%. A 246pt sidebar
     // keeps that proportion and leaves the playable canvas >750x640 at 1024x768.
-    const CGFloat hudHeight=64, sideWidth=246, margin=8, statusHeight=24;
+    const CGFloat hudHeight=40, sideWidth=246, margin=8, statusHeight=24;
     const CGFloat contentTop=height-hudHeight-6;
     const CGFloat contentY=statusHeight+margin;
     const CGFloat contentHeight=std::max(120.0,contentTop-contentY);
     const CGFloat sideX=width-sideWidth-margin;
+    [self ensureCityInterfaceArt];
     [self installCityDevPanelWithHeight:height];
     const CGFloat devH=std::max(720.0,double(height));
 
@@ -2830,6 +2926,21 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _citySidebarBackdrop.layer.borderColor=[NSColor colorWithCalibratedRed:.72 green:.56 blue:.29 alpha:.45].CGColor;
     _citySidebarBackdrop.layer.borderWidth=1.0;
     [_originalMapView addSubview:_citySidebarBackdrop];
+    // Original China_Interface carved upper/lower panels sit above the flat
+    // backdrop but below every control, so the lacquer texture shows through the
+    // palette gaps and around the minimap.
+    _citySidebarUpperArtView=[[ImperialArtView alloc] initWithFrame:NSZeroRect];
+    _citySidebarUpperArtView.art=_citySidebarUpperArt;
+    _citySidebarUpperArtView.fallbackColor=[NSColor colorWithCalibratedRed:.19 green:.125 blue:.065 alpha:1];
+    [_originalMapView addSubview:_citySidebarUpperArtView];
+    _citySidebarLowerArtView=[[ImperialArtView alloc] initWithFrame:NSZeroRect];
+    _citySidebarLowerArtView.art=_citySidebarLowerArt;
+    _citySidebarLowerArtView.fallbackColor=[NSColor colorWithCalibratedRed:.17 green:.115 blue:.062 alpha:1];
+    [_originalMapView addSubview:_citySidebarLowerArtView];
+    _citySidebarPillarArtView=[[ImperialArtView alloc] initWithFrame:NSZeroRect];
+    _citySidebarPillarArtView.art=_citySidebarPillarArt;
+    _citySidebarPillarArtView.fallbackColor=[NSColor colorWithCalibratedRed:.24 green:.16 blue:.08 alpha:1];
+    [_originalMapView addSubview:_citySidebarPillarArtView];
     _cityStatusBar=[[NSView alloc] initWithFrame:NSZeroRect];
     _cityStatusBar.wantsLayer=YES;
     _cityStatusBar.layer.backgroundColor=[NSColor colorWithCalibratedRed:.11 green:.082 blue:.05 alpha:1].CGColor;
@@ -2849,14 +2960,38 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityHoverLabel.accessibilityIdentifier=@"original-city-hover";
     [_originalMapView addSubview:_cityHoverLabel];
 
-    // Compact two-row top HUD (64pt). Row 1 is status/transport, row 2 is the
-    // player quick-action strip. layoutOriginalCityUI owns every frame so the
-    // right-hand transport is laid out right-to-left from the HUD edge.
+    // Single-row 40pt top bar textured with the original China_Interface stone/
+    // bronze bar (798x40, physical sprite 1221). Imperial text menus sit on the
+    // left; treasury/population/date and the compact transport sit on the right.
     _cityHudView=[[NSView alloc] initWithFrame:NSMakeRect(margin,height-hudHeight-6,width-2*margin,hudHeight)];
     _cityHudView.autoresizingMask=NSViewNotSizable;
     _cityHudView.wantsLayer=YES;
-    _cityHudView.layer.backgroundColor=[NSColor colorWithCalibratedRed:.16 green:.12 blue:.075 alpha:1].CGColor;
+    _cityHudView.layer.backgroundColor=[NSColor colorWithCalibratedRed:.15 green:.11 blue:.065 alpha:1].CGColor;
     [_originalMapView addSubview:_cityHudView];
+    _cityHudArtView=[[ImperialArtView alloc] initWithFrame:_cityHudView.bounds];
+    _cityHudArtView.art=_cityTopBarArt;
+    _cityHudArtView.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+    [_cityHudView addSubview:_cityHudArtView];
+    _cityHudEdgeArtView=[[ImperialArtView alloc] initWithFrame:NSZeroRect];
+    _cityHudEdgeArtView.art=_cityTopBarEdgeArt;
+    _cityHudEdgeArtView.autoresizingMask=NSViewWidthSizable|NSViewMaxYMargin;
+    [_cityHudView addSubview:_cityHudEdgeArtView];
+    _cityFileButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityFileButton.title=@"文件";_cityFileButton.chromeFontSize=12.0;
+    _cityFileButton.target=self;_cityFileButton.action=@selector(onCityFileMenu:);
+    _cityFileButton.accessibilityIdentifier=@"original-city-file-menu";
+    _cityFileButton.toolTip=@"保存 / 读取 / 返回旧城 / 主菜单";
+    _cityOptionsButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityOptionsButton.title=@"选项";_cityOptionsButton.chromeFontSize=12.0;
+    _cityOptionsButton.target=self;_cityOptionsButton.action=@selector(onCityOptionsMenu:);
+    _cityOptionsButton.accessibilityIdentifier=@"original-city-options-menu";
+    _cityOptionsButton.toolTip=@"播放 / 速度 / 音乐 / 大臣 / 税薪 / 贸易 / 劳工";
+    _cityHelpButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityHelpButton.title=@"帮助";_cityHelpButton.chromeFontSize=12.0;
+    _cityHelpButton.target=self;_cityHelpButton.action=@selector(onCityHelpMenu:);
+    _cityHelpButton.accessibilityIdentifier=@"original-city-help-menu";
+    _cityHelpButton.toolTip=@"控制说明 / 片头动画";
+    for(NSButton* b in @[_cityFileButton,_cityOptionsButton,_cityHelpButton])[_cityHudView addSubview:b];
     NSTextField* treasury=[NSTextField labelWithString:@"国库 —"];
     treasury.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightSemibold];
     treasury.textColor=[NSColor colorWithCalibratedRed:1 green:.88 blue:.55 alpha:1];treasury.accessibilityIdentifier=@"original-city-hud-treasury";
@@ -2866,65 +3001,115 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     population.textColor=[NSColor colorWithCalibratedRed:.85 green:.95 blue:.72 alpha:1];population.accessibilityIdentifier=@"original-city-hud-population";
     [_cityHudView addSubview:population];_cityHUDPopulation=population;
     NSTextField* date=[NSTextField labelWithString:@"日期 —"];
-    date.font=[NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+    date.font=[NSFont systemFontOfSize:12.5 weight:NSFontWeightSemibold];
     date.textColor=[NSColor colorWithCalibratedRed:.95 green:.93 blue:.82 alpha:1];date.accessibilityIdentifier=@"original-city-hud-date";
     date.maximumNumberOfLines=1;date.usesSingleLineMode=YES;date.lineBreakMode=NSLineBreakByTruncatingTail;
     [_cityHudView addSubview:date];_cityHUDDate=date;
 
-    _cityPlayButton=[NSButton buttonWithTitle:@"▶ 播放" target:self action:@selector(onCityPlay:)];
-    _cityPauseButton=[NSButton buttonWithTitle:@"⏸ 暂停" target:self action:@selector(onCityPause:)];
-    _cityStepButton=[NSButton buttonWithTitle:@"⏭ 单步" target:self action:@selector(onCityStep:)];
-    for(NSButton* b in @[_cityPlayButton,_cityPauseButton,_cityStepButton]){
-        b.autoresizingMask=NSViewNotSizable;b.bezelStyle=NSBezelStyleRounded;
-        b.font=[NSFont systemFontOfSize:11];[_cityHudView addSubview:b];
+    _cityPlayButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityPlayButton.title=@"▶";_cityPlayButton.toolTip=@"播放";
+    _cityPlayButton.target=self;_cityPlayButton.action=@selector(onCityPlay:);
+    _cityPauseButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityPauseButton.title=@"⏸";_cityPauseButton.toolTip=@"暂停";
+    _cityPauseButton.target=self;_cityPauseButton.action=@selector(onCityPause:);
+    _cityStepButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityStepButton.title=@"⏭";_cityStepButton.toolTip=@"单步";
+    _cityStepButton.target=self;_cityStepButton.action=@selector(onCityStep:);
+    for(ImperialChromeButton* b in @[_cityPlayButton,_cityPauseButton,_cityStepButton]){
+        b.chromeFontSize=13.0;b.autoresizingMask=NSViewNotSizable;[_cityHudView addSubview:b];
     }
     _cityPlayButton.accessibilityIdentifier=@"original-city-play";_cityPauseButton.accessibilityIdentifier=@"original-city-pause";_cityStepButton.accessibilityIdentifier=@"original-city-step";
 
-    _citySpeedControl=[NSSegmentedControl segmentedControlWithLabels:@[@"1×",@"2×",@"4×"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(onCitySpeedChanged:)];
+    _citySpeedControl=[[ImperialSpeedControl alloc] initWithFrame:NSMakeRect(0,0,96,24)];
+    _citySpeedControl.segmentCount=3;
+    [_citySpeedControl setLabel:@"1×" forSegment:0];
+    [_citySpeedControl setLabel:@"2×" forSegment:1];
+    [_citySpeedControl setLabel:@"4×" forSegment:2];
+    _citySpeedControl.segmentStyle=NSSegmentStyleTexturedSquare;
+    _citySpeedControl.trackingMode=NSSegmentSwitchTrackingSelectOne;
+    _citySpeedControl.target=self;_citySpeedControl.action=@selector(onCitySpeedChanged:);
     _citySpeedControl.selectedSegment=0;
     _citySpeedControl.autoresizingMask=NSViewNotSizable;
     _citySpeedControl.accessibilityIdentifier=@"original-city-speed";[_cityHudView addSubview:_citySpeedControl];
     _cityHUDSpeed=[NSTextField labelWithString:@""];
     _cityHUDSpeed.font=[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium];
-    _cityHUDSpeed.textColor=[NSColor colorWithCalibratedWhite:.78 alpha:1];
+    _cityHUDSpeed.textColor=[NSColor colorWithCalibratedRed:.96 green:.88 blue:.66 alpha:1];
     _cityHUDSpeed.accessibilityIdentifier=@"original-city-hud-speed";
     [_cityHudView addSubview:_cityHUDSpeed];
 
-    _cityProceedButton=[NSButton buttonWithTitle:@"胜利 · 继续" target:self action:@selector(onCityProceed:)];
-    _cityEnterButton=[NSButton buttonWithTitle:@"进入下一座城市" target:self action:@selector(onCityEnter:)];
+    _cityProceedButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityProceedButton.title=@"胜利 · 继续";_cityProceedButton.chromeFontSize=11.5;
+    _cityProceedButton.target=self;_cityProceedButton.action=@selector(onCityProceed:);
+    _cityEnterButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityEnterButton.title=@"进入下一座城市";_cityEnterButton.chromeFontSize=11.5;
+    _cityEnterButton.target=self;_cityEnterButton.action=@selector(onCityEnter:);
     _cityProceedButton.accessibilityIdentifier=@"original-city-victory-proceed";
     _cityEnterButton.accessibilityIdentifier=@"original-city-enter-mission";
     for(NSButton* button in @[_cityProceedButton,_cityEnterButton]){
-        button.hidden=YES;button.autoresizingMask=NSViewNotSizable;button.bezelStyle=NSBezelStyleRounded;
-        button.font=[NSFont systemFontOfSize:11];[_cityHudView addSubview:button];
+        button.hidden=YES;button.autoresizingMask=NSViewNotSizable;[_cityHudView addSubview:button];
     }
 
-    _cityGoalsButton=[NSButton buttonWithTitle:@"目标" target:self action:@selector(onCityGoals:)];
-    _cityNoticesButton=[NSButton buttonWithTitle:@"消息" target:self action:@selector(onCityNotices:)];
-    _cityTaxesButton=[NSButton buttonWithTitle:@"税/薪" target:self action:@selector(onCityTaxesWages:)];
-    _cityTradeButton=[NSButton buttonWithTitle:@"贸易" target:self action:@selector(onCityTradeGifts:)];
-    _cityLaborButton=[NSButton buttonWithTitle:@"劳工" target:self action:@selector(onCityLaborPriorities:)];
-    _cityAdvisorsButton=[NSButton buttonWithTitle:@"大臣" target:self action:@selector(onCityAdvisors:)];
-    _cityEmpireButton=[NSButton buttonWithTitle:@"帝国" target:self action:@selector(onCityEmpire:)];
-    _cityMusicButton=[NSButton buttonWithTitle:@"音乐 ♫" target:self action:@selector(onCityMusic:)];
-    _citySaveButton=[NSButton buttonWithTitle:@"存档" target:self action:@selector(onWorldSave:)];
-    _cityLoadButton=[NSButton buttonWithTitle:@"读档" target:self action:@selector(onWorldOpen:)];
-    _cityMenuButton=[NSButton buttonWithTitle:@"主菜单" target:self action:@selector(onCityReturnHome:)];
-    _cityDevButton=[NSButton buttonWithTitle:@"开发" target:self action:@selector(onCityDevTools:)];
-    _cityNativeButton=[NSButton buttonWithTitle:@"新建原生 v6" target:self action:@selector(onNativeSession:)];
-    _cityOverlayPicker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,136,24) pullsDown:NO];
+    // Right-hand action rail. Goals/advisors/empire/notices/music are the five
+    // original bottom-row actions; taxes/trade/labor/save/load/menu sit in a
+    // compact 24pt sub-bar so every existing test hook stays visible.
+    _cityGoalsButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityGoalsButton.title=@"目标";_cityGoalsButton.target=self;_cityGoalsButton.action=@selector(onCityGoals:);
+    _cityNoticesButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityNoticesButton.title=@"消息";_cityNoticesButton.target=self;_cityNoticesButton.action=@selector(onCityNotices:);
+    _cityTaxesButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityTaxesButton.title=@"税/薪";_cityTaxesButton.target=self;_cityTaxesButton.action=@selector(onCityTaxesWages:);
+    _cityTradeButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityTradeButton.title=@"贸易";_cityTradeButton.target=self;_cityTradeButton.action=@selector(onCityTradeGifts:);
+    _cityLaborButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityLaborButton.title=@"劳工";_cityLaborButton.target=self;_cityLaborButton.action=@selector(onCityLaborPriorities:);
+    _cityAdvisorsButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityAdvisorsButton.title=@"大臣";_cityAdvisorsButton.target=self;_cityAdvisorsButton.action=@selector(onCityAdvisors:);
+    _cityEmpireButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityEmpireButton.title=@"帝国";_cityEmpireButton.target=self;_cityEmpireButton.action=@selector(onCityEmpire:);
+    _cityMusicButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityMusicButton.title=@"音乐 ♫";_cityMusicButton.target=self;_cityMusicButton.action=@selector(onCityMusic:);
+    _citySaveButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _citySaveButton.title=@"存档";_citySaveButton.target=self;_citySaveButton.action=@selector(onWorldSave:);
+    _cityLoadButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityLoadButton.title=@"读档";_cityLoadButton.target=self;_cityLoadButton.action=@selector(onWorldOpen:);
+    _cityMenuButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityMenuButton.title=@"主菜单";_cityMenuButton.target=self;_cityMenuButton.action=@selector(onCityReturnHome:);
+    _cityDevButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityDevButton.title=@"开发";_cityDevButton.target=self;_cityDevButton.action=@selector(onCityDevTools:);
+    _cityNativeButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityNativeButton.title=@"新建原生 v6";_cityNativeButton.target=self;_cityNativeButton.action=@selector(onNativeSession:);
+    _cityOverlayPicker=[[ImperialPopUpButton alloc] initWithFrame:NSMakeRect(0,0,120,22) pullsDown:NO];
     [_cityOverlayPicker addItemsWithTitles:@[@"正常视图",@"水源",@"火灾风险",@"坍塌风险",@"环境美观",@"治安",@"健康",@"宗教",@"娱乐"]];
     _cityOverlayPicker.accessibilityIdentifier=@"original-city-overlay";
     _cityOverlayPicker.accessibilityLabel=@"地图覆盖层";
     _cityOverlayPicker.font=[NSFont systemFontOfSize:11];
     _cityOverlayPicker.target=self;_cityOverlayPicker.action=@selector(onCityOverlayChanged:);
-    [_cityHudView addSubview:_cityOverlayPicker];
-    NSArray<NSButton*>* quick=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
+    [_originalMapView addSubview:_cityOverlayPicker];
+    NSArray<ImperialChromeButton*>* quick=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
         _cityLaborButton,_cityAdvisorsButton,_cityEmpireButton,_cityMusicButton,_citySaveButton,
         _cityLoadButton,_cityMenuButton,_cityDevButton,_cityNativeButton];
-    for(NSButton* b in quick){
-        b.autoresizingMask=NSViewNotSizable;b.bezelStyle=NSBezelStyleRounded;
-        b.font=[NSFont systemFontOfSize:11];[_cityHudView addSubview:b];
+    for(ImperialChromeButton* b in quick){
+        b.autoresizingMask=NSViewNotSizable;
+        b.chromeFontSize=10.5;
+        [_originalMapView addSubview:b];
+    }
+    _cityGoalsButton.chromeFontSize=10.0;
+    _cityNoticesButton.chromeFontSize=10.0;
+    _cityAdvisorsButton.chromeFontSize=10.0;
+    _cityEmpireButton.chromeFontSize=10.0;
+    _cityMusicButton.chromeFontSize=10.0;
+    // Attach the original four-state China_Interface button faces to the five
+    // bottom-row actions (HYPOTHESIS(original-city-icon-bindings): exact original
+    // icon-to-action mapping still needs a live screenshot, so the Chinese label
+    // remains authoritative).
+    if(_cityGlobalButtonIcons.count==5){
+        NSArray<ImperialChromeButton*>* bottom=@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,
+            _cityNoticesButton,_cityMusicButton];
+        for(NSUInteger i=0;i<bottom.count&&i<_cityGlobalButtonIcons.count;++i){
+            NSArray* states=_cityGlobalButtonIcons[i];
+            bottom[i].faceArt=states.count>0&&states[0]!=[NSNull null]?(NSImage*)states[0]:nil;
+            bottom[i].faceArtHover=states.count>1&&states[1]!=[NSNull null]?(NSImage*)states[1]:nil;
+        }
     }
     _cityGoalsButton.accessibilityIdentifier=@"original-city-goals";
     _cityNoticesButton.accessibilityIdentifier=@"original-city-notices";
@@ -2964,13 +3149,36 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _originalMapPicker.alphaValue=0.0;
     [_originalMapView addSubview:_originalMapPicker];
 
-    _cityZoomOutButton=[NSButton buttonWithTitle:@"−" target:self action:@selector(onCityZoomOut:)];
-    _cityZoomInButton=[NSButton buttonWithTitle:@"+" target:self action:@selector(onCityZoomIn:)];
-    _cityRotateButton=[NSButton buttonWithTitle:@"旋转 0°" target:self action:@selector(onCityRotate:)];
-    _cityCancelButton=[NSButton buttonWithTitle:@"取消" target:self action:@selector(onCityCancelConstruction:)];
-    for(NSButton* b in @[_cityZoomOutButton,_cityZoomInButton,_cityRotateButton,_cityCancelButton]){
-        b.autoresizingMask=NSViewNotSizable;b.bezelStyle=NSBezelStyleRounded;
-        b.font=[NSFont systemFontOfSize:11];[_originalMapView addSubview:b];
+    _cityZoomOutButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityZoomOutButton.title=@"−";_cityZoomOutButton.toolTip=@"缩小地图";
+    _cityZoomOutButton.target=self;_cityZoomOutButton.action=@selector(onCityZoomOut:);
+    _cityZoomInButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityZoomInButton.title=@"+";_cityZoomInButton.toolTip=@"放大地图";
+    _cityZoomInButton.target=self;_cityZoomInButton.action=@selector(onCityZoomIn:);
+    _cityRoadButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityRoadButton.title=@"道路";_cityRoadButton.tag=22;_cityRoadButton.chromeFontSize=10.0;
+    _cityRoadButton.target=self;_cityRoadButton.action=@selector(onCitySelectToolType:);
+    _cityRoadButton.accessibilityIdentifier=@"original-city-road";
+    _cityRoadButton.toolTip=@"铺设道路";
+    _cityRoadblockButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityRoadblockButton.title=@"路障";_cityRoadblockButton.tag=126;_cityRoadblockButton.chromeFontSize=10.0;
+    _cityRoadblockButton.target=self;_cityRoadblockButton.action=@selector(onCitySelectToolType:);
+    _cityRoadblockButton.accessibilityIdentifier=@"original-city-roadblock";
+    _cityRoadblockButton.toolTip=@"设置路障";
+    _cityClearButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityClearButton.title=@"拆除";_cityClearButton.tag=23;_cityClearButton.chromeFontSize=10.0;
+    _cityClearButton.target=self;_cityClearButton.action=@selector(onCitySelectToolType:);
+    _cityClearButton.accessibilityIdentifier=@"original-city-clear";
+    _cityClearButton.toolTip=@"拆除建筑、道路与树木";
+    _cityRotateButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityRotateButton.title=@"旋转 0°";_cityRotateButton.chromeFontSize=10.0;
+    _cityRotateButton.target=self;_cityRotateButton.action=@selector(onCityRotate:);
+    _cityCancelButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityCancelButton.title=@"取消";_cityCancelButton.chromeFontSize=10.0;
+    _cityCancelButton.target=self;_cityCancelButton.action=@selector(onCityCancelConstruction:);
+    for(NSButton* b in @[_cityZoomOutButton,_cityZoomInButton,_cityRoadButton,_cityRoadblockButton,
+            _cityClearButton,_cityRotateButton,_cityCancelButton]){
+        b.autoresizingMask=NSViewNotSizable;[_originalMapView addSubview:b];
     }
     _cityZoomOutButton.accessibilityIdentifier=@"original-city-zoom-out";_cityZoomInButton.accessibilityIdentifier=@"original-city-zoom-in";
     _cityRotateButton.accessibilityIdentifier=@"original-city-rotate";
@@ -3024,6 +3232,9 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
             return;
         }
         [owner onCityConstructionTool:owner->_cityConstructionTool];
+    };
+    _cityPalette.onHeading=^{
+        EmperorAppDelegate* owner=weakSelf;if(!owner)return;[owner onCityAdvisors:nil];
     };
     _cityPalette.categoryIconProvider=^NSImage*(NSInteger categoryIndex,NSInteger state){
         EmperorAppDelegate* owner=weakSelf;if(!owner)return nil;
@@ -3154,7 +3365,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     const CGFloat width=_originalMapView.bounds.size.width;
     const CGFloat height=_originalMapView.bounds.size.height;
     if(width<2||height<2)return;
-    const CGFloat hudHeight=64, sideWidth=246, margin=8, statusHeight=24;
+    const CGFloat hudHeight=40, sideWidth=246, margin=8, statusHeight=24;
     const CGFloat hudW=std::max(360.0,width-2*margin);
     const CGFloat hudY=height-hudHeight-6;
     const CGFloat contentTop=hudY;
@@ -3165,19 +3376,29 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     const CGFloat innerX=sideX+8, innerW=sideWidth-16;
 
     _cityHudView.frame=NSMakeRect(margin,hudY,hudW,hudHeight);
+    _cityHudArtView.frame=_cityHudView.bounds;
+    _cityHudEdgeArtView.frame=NSMakeRect(0,0,hudW,4);
     _originalMapImage.frame=NSMakeRect(margin,contentY,mapWidth,contentHeight);
     _cityHoverLabel.frame=NSMakeRect(margin+6,contentTop-28,std::min<CGFloat>(520.0,mapWidth-16),22);
 
-    // Row 1: status on the left, transport laid out right-to-left so nothing
-    // can overlap at 1024x768, 1280x800 or 1440x900.
-    const CGFloat row1Y=hudHeight-30;
-    const CGFloat controlY=row1Y+3;
-    _cityHUDTreasury.frame=NSMakeRect(10,controlY+2,150,20);
-    _cityHUDPopulation.frame=NSMakeRect(168,controlY+2,112,20);
-    // The date carries the Chinese zodiac and five-element cycle. Reserve the
-    // full width (ending at x=508) so the right-to-left transport, which starts
-    // at hudW-10-366, can never overlap it at 1024x768 or larger.
-    _cityHUDDate.frame=NSMakeRect(288,controlY+2,220,20);
+    // Single-row top bar: 文件/选项/帮助 on the left; treasury/population/date
+    // and the compact transport on the right. Every control sits inside the
+    // 40pt bar with a 5-8pt gutter.
+    const CGFloat hudY0=8,hudH0=24;
+    CGFloat menuX=8;
+    for(NSButton* menu in @[_cityFileButton,_cityOptionsButton,_cityHelpButton]){
+        menu.frame=NSMakeRect(menuX,hudY0,48,hudH0);
+        menuX+=48+6;
+    }
+    const CGFloat playW=42,pauseW=42,stepW=42,speedW=96,hudSpeedW=38,gap0=5;
+    const CGFloat transportW=playW+gap0+pauseW+gap0+stepW+gap0+speedW+gap0+hudSpeedW;
+    const CGFloat transportLeft=hudW-8-transportW;
+    const CGFloat treasuryW=142,populationW=104,dateW=220,statusGap=14,innerGap=8;
+    const CGFloat statusW=treasuryW+innerGap+populationW+innerGap+dateW;
+    const CGFloat statusLeft=MAX(menuX+10,transportLeft-statusGap-statusW);
+    _cityHUDTreasury.frame=NSMakeRect(statusLeft,10,treasuryW,20);
+    _cityHUDPopulation.frame=NSMakeRect(statusLeft+treasuryW+innerGap,10,populationW,20);
+    _cityHUDDate.frame=NSMakeRect(statusLeft+treasuryW+innerGap+populationW+innerGap,10,dateW,20);
     const auto choice=[self pendingCityChoice];
     const BOOL choiceVisible=choice==game_lab::AppCampaignChoice::Proceed||
         choice==game_lab::AppCampaignChoice::EnterCity||choice==game_lab::AppCampaignChoice::Bankruptcy;
@@ -3190,76 +3411,84 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity&&
         choice!=game_lab::AppCampaignChoice::Bankruptcy;
     if(choiceVisible){
-        CGFloat x=hudW-10;
+        CGFloat x=hudW-8;
         if(!_cityEnterButton.hidden){
-            x-=MIN(200.0,std::max(150.0,hudW*0.2));
-            _cityEnterButton.frame=NSMakeRect(x,controlY,MIN(200.0,std::max(150.0,hudW*0.2)),24);
+            const CGFloat w=MIN(220.0,std::max(160.0,hudW*0.2));
+            x-=w;_cityEnterButton.frame=NSMakeRect(x,hudY0,w,hudH0);
             x-=6;
         }
         if(!_cityProceedButton.hidden){
-            const CGFloat w=MIN(140.0,std::max(110.0,hudW*0.14));
-            x-=w;_cityProceedButton.frame=NSMakeRect(x,controlY,w,24);
+            const CGFloat w=MIN(150.0,std::max(116.0,hudW*0.15));
+            x-=w;_cityProceedButton.frame=NSMakeRect(x,hudY0,w,hudH0);
         }
     }else{
-        CGFloat x=hudW-10;
-        const struct {NSView* view;CGFloat w;} rightItems[]={
-            {_cityHUDSpeed,42},{_citySpeedControl,96},{_cityStepButton,72},
-            {_cityPauseButton,66},{_cityPlayButton,66}};
-        for(const auto& item:rightItems){
-            x-=item.w;
-            NSRect frame=NSMakeRect(x,controlY,item.w,24);
-            if(item.view==(NSView*)_citySpeedControl){frame.origin.y=controlY-1;frame.size.height=26;}
-            item.view.frame=frame;
-            x-=6;
-        }
+        CGFloat x=transportLeft;
+        _cityPlayButton.frame=NSMakeRect(x,hudY0,playW,hudH0);x+=playW+gap0;
+        _cityPauseButton.frame=NSMakeRect(x,hudY0,pauseW,hudH0);x+=pauseW+gap0;
+        _cityStepButton.frame=NSMakeRect(x,hudY0,stepW,hudH0);x+=stepW+gap0;
+        _citySpeedControl.frame=NSMakeRect(x,hudY0,speedW,hudH0);x+=speedW+gap0;
+        _cityHUDSpeed.frame=NSMakeRect(x,10,hudSpeedW,20);
     }
 
-    // Row 2: compact player quick actions, left-to-right, scaled to fit the
-    // available HUD width before any frame is applied. Developer/prototype
-    // entries are not part of the player strip.
-    const CGFloat row2Y=3,row2H=24;
-    NSArray<NSView*>* row2=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
-        _cityLaborButton,_cityAdvisorsButton,_cityEmpireButton,_cityOverlayPicker,_cityMusicButton,
-        _citySaveButton,_cityLoadButton,_cityMenuButton];
-    const CGFloat desired[]={50,66,52,50,50,50,50,136,62,50,50,58};
-    const CGFloat gap=6;
-    CGFloat total=0;for(NSUInteger i=0;i<row2.count;++i)total+=desired[i];
-    const CGFloat available=std::max(200.0,hudW-2*10);
-    const CGFloat gaps=gap*CGFloat(row2.count-1);
-    CGFloat scale=1.0;
-    if(total+gaps>available)scale=std::max(0.55,(available-gaps)/total);
-    CGFloat x=10;
-    for(NSUInteger i=0;i<row2.count;++i){
-        NSView* view=row2[i];if(!view)continue;
-        const CGFloat w=std::max<CGFloat>(40.0,desired[i]*scale);
-        view.frame=NSMakeRect(x,row2Y,w,row2H);
-        x+=w+gap;
+    // Right-hand action rail. The five bottom-row actions match Emperor's
+    // y=735 bar; taxes/trade/labor/save/load/menu sit in a 24pt sub-bar above it
+    // so every existing identifier remains visible and hittable.
+    const CGFloat railGap=4,globalH=40,secondaryH=24,minimapH=156,utilityH=26;
+    const CGFloat globalY=contentY;
+    const CGFloat secondaryY=globalY+globalH+railGap;
+    const CGFloat minimapY=secondaryY+secondaryH+railGap;
+    const CGFloat utilityY=minimapY+minimapH+railGap;
+    const CGFloat paletteY=utilityY+utilityH+railGap;
+    const CGFloat paletteH=std::max(120.0,contentTop-paletteY);
+
+    CGFloat gx=innerX;
+    const CGFloat gw=(innerW-railGap*4)/5.0;
+    for(NSButton* button in @[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,
+            _cityNoticesButton,_cityMusicButton]){
+        button.frame=NSMakeRect(gx,globalY,gw,globalH);
+        gx+=gw+railGap;
     }
+    CGFloat sx=innerX;
+    const CGFloat sw=(innerW-railGap*5)/6.0;
+    for(NSButton* button in @[_cityTaxesButton,_cityTradeButton,_cityLaborButton,
+            _citySaveButton,_cityLoadButton,_cityMenuButton]){
+        button.frame=NSMakeRect(sx,secondaryY,sw,secondaryH);
+        sx+=sw+railGap;
+    }
+    _cityMinimap.frame=NSMakeRect(innerX,minimapY,innerW,minimapH);
+    _cityZoomInButton.frame=NSMakeRect(innerX+innerW-58,minimapY+minimapH-26,26,22);
+    _cityZoomOutButton.frame=NSMakeRect(innerX+innerW-30,minimapY+minimapH-26,26,22);
+    // Utility strip: 道路 / 路障 / 拆除 / 旋转 / 取消 (DATA1024's y=429 row).
+    CGFloat ux=innerX;
+    const CGFloat utilityWidths[]={34,34,34,74,34};
+    NSArray<NSButton*>* utilities=@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,
+        _cityRotateButton,_cityCancelButton];
+    for(NSUInteger i=0;i<utilities.count;++i){
+        utilities[i].frame=NSMakeRect(ux,utilityY,utilityWidths[i],utilityH);
+        ux+=utilityWidths[i]+railGap;
+    }
+    _cityPalette.frame=NSMakeRect(innerX,paletteY,innerW,paletteH);
+    _cityOverlayPicker.frame=NSMakeRect(innerX+innerW-118,paletteY+paletteH-24,118,22);
     // Parked developer buttons keep working from menus/code but never draw.
-    _cityDevButton.frame=NSMakeRect(width+4,row2Y,1,1);
-    _cityNativeButton.frame=NSMakeRect(width+6,row2Y,1,1);
+    _cityDevButton.frame=NSMakeRect(width+4,secondaryY,1,1);
+    _cityNativeButton.frame=NSMakeRect(width+6,secondaryY,1,1);
     _cityDevButton.hidden=YES;
     _cityNativeButton.hidden=YES;
 
-    // Sidebar: the raw source picker is parked offscreen; the utility strip
-    // moves up by its 28pt so the building palette gets the full height.
     _originalMapPicker.frame=NSMakeRect(width+4,contentTop-24,innerW,24);
     _originalMapPicker.alphaValue=0.0;
-    const CGFloat utilityY=contentTop-4-26;
-    const CGFloat cancelW=54;
-    const CGFloat utilityUsed=32+4+32+4+96+4+cancelW;
-    const CGFloat stretch=std::max<CGFloat>(0.0,innerW-utilityUsed);
-    _cityZoomOutButton.frame=NSMakeRect(innerX,utilityY,32,26);
-    _cityZoomInButton.frame=NSMakeRect(innerX+36,utilityY,32,26);
-    _cityRotateButton.frame=NSMakeRect(innerX+72,utilityY,96+stretch,26);
-    _cityCancelButton.frame=NSMakeRect(innerX+172+stretch,utilityY,cancelW,26);
-    const CGFloat minimapH=156;
-    const CGFloat minimapY=contentY;
-    _cityMinimap.frame=NSMakeRect(innerX,minimapY,innerW,minimapH);
-    const CGFloat paletteY=minimapY+minimapH+6;
-    _cityPalette.frame=NSMakeRect(innerX,paletteY,innerW,std::max(80.0,utilityY-4-paletteY));
+    // Moving these to the front keeps the palette header and minimap art from
+    // covering the overlay selector and the zoom pair.
+    [_originalMapView addSubview:_cityOverlayPicker positioned:NSWindowAbove relativeTo:_cityPalette];
+    [_originalMapView addSubview:_cityZoomInButton positioned:NSWindowAbove relativeTo:_cityMinimap];
+    [_originalMapView addSubview:_cityZoomOutButton positioned:NSWindowAbove relativeTo:_cityMinimap];
     // Warm imperial sidebar/status chrome and gold separators.
     _citySidebarBackdrop.frame=NSMakeRect(sideX,contentY,sideWidth,contentHeight);
+    _citySidebarUpperArtView.frame=NSMakeRect(sideX,utilityY,sideWidth,
+        std::max(1.0,contentTop-utilityY));
+    _citySidebarLowerArtView.frame=NSMakeRect(sideX,contentY,sideWidth,
+        std::max(1.0,utilityY-contentY-railGap));
+    _citySidebarPillarArtView.frame=NSMakeRect(sideX,contentY,8,contentHeight);
     _cityStatusBar.frame=NSMakeRect(0,0,width,statusHeight+2);
     _cityPlaybackStatus.frame=NSMakeRect(margin+8,3,width-2*margin-12,statusHeight-6);
     if(_cityHairlines.count==3){
@@ -3278,6 +3507,78 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     if(_cityPlayback&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing)[self onCityPause:nil];
     [self showTab:0];
     [_window makeKeyAndOrderFront:nil];
+}
+- (void)onCitySelectToolType:(id)sender {
+    const NSInteger type=[sender isKindOfClass:[NSMenuItem class]]?[(NSMenuItem*)sender tag]
+        :[sender isKindOfClass:[NSButton class]]?[(NSButton*)sender tag]:0;
+    if(type==0||!_cityConstructionTool)return;
+    if(![_cityConstructionTool selectItemWithTag:type])return;
+    [self onCityConstructionTool:_cityConstructionTool];
+}
+- (void)onCityMenuSpeed:(id)sender {
+    (void)sender;
+    const NSInteger index=[sender isKindOfClass:[NSMenuItem class]]?[(NSMenuItem*)sender tag]:0;
+    _citySpeedControl.selectedSegment=std::max<NSInteger>(0,std::min<NSInteger>(2,index));
+    [self onCitySpeedChanged:_citySpeedControl];
+}
+- (void)onCityFileMenu:(id)sender {
+    NSMenu* menu=[[NSMenu alloc] initWithTitle:@"文件"];
+    const struct {NSString* title;SEL action;} items[]={
+        {@"保存城市…",@selector(onWorldSave:)},
+        {@"读取存档…",@selector(onWorldOpen:)},
+        {@"返回旧城续玩…",@selector(onReturnSavedCity:)},
+        {@"返回主菜单",@selector(onCityReturnHome:)}};
+    for(const auto& item:items){
+        NSMenuItem* entry=[[NSMenuItem alloc] initWithTitle:item.title action:item.action keyEquivalent:@""];
+        entry.target=self;[menu addItem:entry];
+    }
+    NSView* view=[sender isKindOfClass:[NSView class]]?(NSView*)sender:nil;
+    if(view)[menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,-2) inView:view];
+}
+- (void)onCityOptionsMenu:(id)sender {
+    NSMenu* menu=[[NSMenu alloc] initWithTitle:@"选项"];
+    const struct {NSString* title;SEL action;} items[]={
+        {@"播放",@selector(onCityPlay:)},
+        {@"暂停",@selector(onCityPause:)},
+        {@"单步",@selector(onCityStep:)},
+        {@"音乐",@selector(onCityMusic:)},
+        {@"大臣",@selector(onCityAdvisors:)},
+        {@"税/薪",@selector(onCityTaxesWages:)},
+        {@"贸易",@selector(onCityTradeGifts:)},
+        {@"劳工",@selector(onCityLaborPriorities:)}};
+    for(const auto& item:items){
+        NSMenuItem* entry=[[NSMenuItem alloc] initWithTitle:item.title action:item.action keyEquivalent:@""];
+        entry.target=self;[menu addItem:entry];
+    }
+    [menu addItem:[NSMenuItem separatorItem]];
+    NSMenu* speeds=[[NSMenu alloc] initWithTitle:@"速度"];
+    NSArray<NSString*>* labels=@[@"1×",@"2×",@"4×"];
+    for(NSInteger i=0;i<3;++i){
+        NSMenuItem* entry=[[NSMenuItem alloc] initWithTitle:labels[NSUInteger(i)]
+            action:@selector(onCityMenuSpeed:) keyEquivalent:@""];
+        entry.tag=i;entry.target=self;[speeds addItem:entry];
+    }
+    NSMenuItem* speedItem=[[NSMenuItem alloc] initWithTitle:@"速度" action:nil keyEquivalent:@""];
+    speedItem.submenu=speeds;[menu addItem:speedItem];
+    NSView* view=[sender isKindOfClass:[NSView class]]?(NSView*)sender:nil;
+    if(view)[menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,-2) inView:view];
+}
+- (void)onCityHelpMenu:(id)sender {
+    NSMenu* menu=[[NSMenu alloc] initWithTitle:@"帮助"];
+    NSMenuItem* controls=[[NSMenuItem alloc] initWithTitle:@"控制说明…" action:@selector(onCityControlsHelp:) keyEquivalent:@""];
+    controls.target=self;[menu addItem:controls];
+    NSMenuItem* intro=[[NSMenuItem alloc] initWithTitle:@"播放片头动画" action:@selector(onPlayIntroBink:) keyEquivalent:@""];
+    intro.target=self;[menu addItem:intro];
+    NSView* view=[sender isKindOfClass:[NSView class]]?(NSView*)sender:nil;
+    if(view)[menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,-2) inView:view];
+}
+- (void)onCityControlsHelp:(id)sender {
+    (void)sender;
+    NSAlert* alert=[[NSAlert alloc] init];
+    alert.messageText=@"城市控制";
+    alert.informativeText=@"左键建造 / 右键取消或查看 · R 旋转 · P 暂停 · [/] 调速 · 方向键或边缘移图 · 1-9/0/- 切换营造类别";
+    [alert addButtonWithTitle:@"确定"];
+    [alert runModal];
 }
 - (void)onCityCancelConstruction:(id)sender {
     (void)sender;[self cancelCityConstruction];
@@ -4506,6 +4807,41 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     // Keyboard panning uses a fixed screen-space step so arrows match mouse drags.
     [self panCityCameraByViewDx:dx*46.0 dy:dy*46.0];
 }
+- (void)ensureCityInterfaceArt {
+    if(_cityTopBarArt)return;
+    const auto archive=_media?_media->sg3("DATA/China_Interface.sg3"):game_lab::SG3Archive{};
+    auto load=^NSImage*(unsigned physicalID){
+        if(!_media||!physicalID||physicalID>archive.sprites.size())return nil;
+        const auto result=_media->sprite(archive,size_t(physicalID)-1,"DATA/China_Interface.555");
+        return result.image.valid()?imageFromPixels(result.image.width,result.image.height,result.image.pixelsBGRA):nil;
+    };
+    // Physical record IDs verified read-only against China_Interface.sg3:
+    // 1221 = 798x40 top bar, 1222 = 798x8 lower edge, 1223 = 226x458 carved
+    // upper-right panel, 1224 = 226x310 lower-right panel, 1226 = 16x600 pillar.
+    _cityTopBarArt=load(1221);
+    _cityTopBarEdgeArt=load(1222);
+    _citySidebarUpperArt=load(1223);
+    _citySidebarLowerArt=load(1224);
+    _citySidebarPillarArt=load(1226);
+    // HYPOTHESIS(original-city-icon-bindings): the four-state button records are
+    // used for goals (1271, 38x28), advisors (1279, 33x33), empire (1263, 38x28),
+    // notices (1275, 33x33) and music (1283, 33x33). Each +0/+1 pair is
+    // normal/hover; the Chinese label stays authoritative until a live original
+    // screenshot confirms the mapping.
+    static const unsigned physicalIDs[5][2]={
+        {1271,1272},{1279,1280},{1263,1264},{1275,1276},{1283,1284}
+    };
+    NSMutableArray* groups=[NSMutableArray arrayWithCapacity:5];
+    for(const auto& pair:physicalIDs){
+        NSMutableArray* states=[NSMutableArray arrayWithCapacity:2];
+        for(unsigned physicalID:pair){
+            NSImage* image=load(physicalID);
+            [states addObject:image?image:(id)[NSNull null]];
+        }
+        [groups addObject:[states copy]];
+    }
+    _cityGlobalButtonIcons=[groups copy];
+}
 - (void)ensureCityMinistryIcons {
     if(_cityMinistryIcons)return;
     // HYPOTHESIS(ui-ministry-icon-bindings): China_Interface.sg3 stores the
@@ -5307,7 +5643,8 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr;
     _cityNoticesButton.enabled=!waiting&&[self cityPlaybackSourceSelected];
     _cityGoalsButton.enabled=[self cityPlaybackSourceSelected]||[self selectedCampaignMission];
-    _cityNoticesButton.title=notices?[NSString stringWithFormat:@"年贡消息（%zu）",notices->saved().size()+notices->generated().size()]:@"年贡消息";
+    _cityNoticesButton.title=@"消息";
+    _cityNoticesButton.toolTip=notices?[NSString stringWithFormat:@"年贡消息（%zu）",notices->saved().size()+notices->generated().size()]:@"年贡消息";
     if(_cityNoticesText){
         std::string report=notices?notices->report():"没有已准备的城市消息";
         const auto* selected=notices&&_cityNoticeSelection?notices->find(*_cityNoticeSelection):nullptr;

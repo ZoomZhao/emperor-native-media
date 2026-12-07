@@ -468,8 +468,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityMusicButton!=nil,"in-game music button is missing");
     requireUI([_cityMusicButton.accessibilityIdentifier isEqualToString:@"original-city-music"],
         "in-game music button identifier changed");
-    requireUI(findViewWithIdentifier(_cityHudView,@"original-city-music")==_cityMusicButton,
-        "in-game music button is not reachable from the city HUD");
+    requireUI(findViewWithIdentifier(_originalMapView,@"original-city-music")==_cityMusicButton,
+        "in-game music button is not reachable from the city chrome");
     requireUI(!_cityMusicTrackSelected,
         "the music test expected no prior Tab 3 track selection");
 
@@ -729,11 +729,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         context:nil eventNumber:1 clickCount:1 pressure:down?1:0];
 }
 // Reclaim-the-viewport audit against DATA1024 proportions at the three real
-// AppKit content sizes. Every visible HUD control must stay strictly inside
-// the 64pt HUD with zero pairwise overlap.
+// AppKit content sizes. The single-row top bar is 40pt; the five bottom-row
+// actions and the compact sub-bar live on the right sidebar rail with zero
+// pairwise overlap.
 - (void)exerciseWindowLayoutAudit {
     const NSSize sizes[]={NSMakeSize(1024,768),NSMakeSize(1280,800),NSMakeSize(1440,900)};
-    NSArray<NSView*>* row1=@[_cityHUDTreasury,_cityHUDPopulation,_cityHUDDate,
+    NSArray<NSView*>* row1=@[_cityFileButton,_cityOptionsButton,_cityHelpButton,
+        _cityHUDTreasury,_cityHUDPopulation,_cityHUDDate,
         _cityPlayButton,_cityPauseButton,_cityStepButton,_citySpeedControl,_cityHUDSpeed];
     NSArray<NSView*>* row2=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
         _cityLaborButton,_cityAdvisorsButton,_cityEmpireButton,_cityOverlayPicker,_cityMusicButton,
@@ -760,11 +762,27 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 std::string(uiRectText(map).UTF8String));
         }
         const NSRect hudBounds=_cityHudView.bounds;
-        auto auditRow=[&](NSArray<NSView*>* controls,const char* rowName){
+        const NSRect sidebarBounds=_citySidebarBackdrop.frame;
+        requireUI(NSHeight(hudBounds)<=40.5,
+            "top bar is not the original single 40pt row: "+
+            std::string(uiRectText(hudBounds).UTF8String));
+        requireUI(NSContainsRect(_originalMapView.bounds,sidebarBounds),
+            "right sidebar escapes the city chrome: "+
+            std::string(uiRectText(sidebarBounds).UTF8String));
+        requireUI(_cityTopBarArt!=nil&&_cityTopBarArt.size.width>700&&_cityTopBarArt.size.height>=38,
+            "China_Interface 798x40 top bar artwork is missing");
+        requireUI(_citySidebarUpperArt!=nil&&_citySidebarLowerArt!=nil&&_citySidebarPillarArt!=nil,
+            "China_Interface carved right-panel artwork is missing");
+        requireUI(_cityGlobalButtonIcons.count==5,
+            "five China_Interface bottom-row button faces are missing");
+        for(NSArray* states in _cityGlobalButtonIcons)
+            requireUI(states.count>=2&&states[0]!=[NSNull null],
+                "a bottom-row China_Interface button face failed to decode");
+        auto auditRow=[&](NSArray<NSView*>* controls,const char* rowName,NSRect container){
             for(NSView* control in controls){
                 if(!uiVisible(control))continue;
-                requireUI(NSContainsRect(hudBounds,control.frame),
-                    std::string(rowName)+" control is clipped by the HUD: "+
+                requireUI(NSContainsRect(container,control.frame),
+                    std::string(rowName)+" control is clipped by its container: "+
                     uiIdentifier(control)+" "+
                     std::string(uiRectText(control.frame).UTF8String));
             }
@@ -779,8 +797,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                     std::string(uiRectText(b.frame).UTF8String));
             }
         };
-        auditRow(row1,"HUD row 1");
-        auditRow(row2,"HUD row 2");
+        auditRow(row1,"HUD row 1",hudBounds);
+        auditRow(row2,"Sidebar action rail",sidebarBounds);
         // The date now carries the Chinese zodiac and five-element cycle and
         // must still fit without text clipping at every audited size.
         NSString* dateText=_cityHUDDate.stringValue;
@@ -1213,6 +1231,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self clickButton:choose];
     requireUI(_campaignBrowserPanel!=nil&&_campaignBrowserPanel.visible,
         "campaign browser did not open from the home screen");
+    requireUI(_campaignBrowserPanel.backgroundImage!=nil,
+        "campaign selection China_FE_CampaignSelection.jpg artwork is missing");
     const char* wanted[]={"Campaigns/1 Xia Dynasty - Tutorials.pak","Campaigns/2 Shang Dynasty.pak"};
     std::string package;
     NSInteger row=-1;

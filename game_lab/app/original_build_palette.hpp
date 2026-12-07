@@ -5,12 +5,156 @@
 // selection still feeds the existing construction-tool popup so placement
 // semantics stay unchanged.
 #pragma once
+#import <AppKit/AppKit.h>
 #include "../original_building_catalog.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+// Shared imperial chrome for the playable city view. The original Emperor
+// interface has no Aqua buttons: every control is a carved bronze/lacquer plate
+// with a thin gold frame, warm ivory/gold Chinese type and a brighter
+// hover/pressed state. The class keeps the synchronous mouseDown/mouseUp action
+// path used by the AppKit window tests, so both real clicks and clickButton:
+// helpers fire immediately.
+@interface ImperialChromeButton : NSButton {
+    BOOL _hovered;
+    BOOL _pressed;
+    NSTrackingArea* _hoverTracking;
+}
+// Optional China_Interface.sg3 button face (original 38x28 / 33x33 records)
+// drawn above the label. Nil keeps the pure lacquer/gold fallback when GameData is absent.
+@property(nonatomic,strong) NSImage* faceArt;
+@property(nonatomic,strong) NSImage* faceArtHover;
+@property(nonatomic) CGFloat chromeFontSize;
+@end
+
+@implementation ImperialChromeButton
+- (instancetype)initWithFrame:(NSRect)frame {
+    self=[super initWithFrame:frame];
+    if(self){
+        [self setButtonType:NSButtonTypeMomentaryPushIn];
+        self.bezelStyle=NSBezelStyleSmallSquare;
+        self.focusRingType=NSFocusRingTypeNone;
+        self.chromeFontSize=11.0;
+        self.font=[NSFont systemFontOfSize:11.0 weight:NSFontWeightSemibold];
+    }
+    return self;
+}
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if(_hoverTracking)[self removeTrackingArea:_hoverTracking];
+    _hoverTracking=[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
+        owner:self userInfo:nil];
+    [self addTrackingArea:_hoverTracking];
+}
+- (void)mouseEntered:(NSEvent*)event {(void)event;_hovered=YES;self.needsDisplay=YES;}
+- (void)mouseExited:(NSEvent*)event {(void)event;_hovered=NO;_pressed=NO;self.needsDisplay=YES;}
+- (void)mouseDown:(NSEvent*)event {
+    if(!self.enabled)return;
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    _pressed=NSPointInRect(p,self.bounds);self.needsDisplay=YES;
+}
+- (void)mouseUp:(NSEvent*)event {
+    const BOOL wasPressed=_pressed;_pressed=NO;self.needsDisplay=YES;
+    if(!wasPressed||!self.enabled)return;
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    if(NSPointInRect(p,self.bounds))[self sendAction:self.action to:self.target];
+}
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    const BOOL active=self.enabled;
+    const BOOL pressed=_pressed||self.highlighted;
+    const BOOL selected=self.state==NSControlStateValueOn;
+    const BOOL lit=active&&(_hovered||pressed||selected);
+    CGFloat red=.195,green=.125,blue=.060;
+    if(pressed){red=.315;green=.195;blue=.080;}
+    else if(selected){red=.300;green=.190;blue=.078;}
+    else if(_hovered&&active){red=.265;green=.170;blue=.078;}
+    if(!active){red=.125;green=.090;blue=.052;}
+    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,0.5,0.5)
+        xRadius:3 yRadius:3];
+    NSColor* top=[NSColor colorWithCalibratedRed:red*1.22 green:green*1.22 blue:blue*1.15 alpha:active?1:.55];
+    NSColor* bottom=[NSColor colorWithCalibratedRed:red*.72 green:green*.72 blue:blue*.72 alpha:active?1:.55];
+    NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:top endingColor:bottom];
+    [gradient drawInBezierPath:plate angle:90];
+    NSColor* gold=lit?[NSColor colorWithCalibratedRed:1 green:.86 blue:.49 alpha:1]
+                     :[NSColor colorWithCalibratedRed:.80 green:.62 blue:.30 alpha:active?.92:.32];
+    [gold setStroke];plate.lineWidth=lit?1.6:1.0;[plate stroke];
+    [[NSColor colorWithCalibratedRed:.96 green:.80 blue:.40 alpha:active?.55:.18] setFill];
+    NSRectFill(NSMakeRect(3,NSHeight(self.bounds)-3,MAX(0.0,NSWidth(self.bounds)-6),1));
+    NSImage* art=lit&&self.faceArtHover?self.faceArtHover:self.faceArt;
+    const BOOL hasTitle=self.title.length>0;
+    CGFloat textY=0,textH=NSHeight(self.bounds);
+    if(art&&active){
+        const CGFloat labelH=hasTitle?13.0:0.0;
+        const NSRect area=NSMakeRect(2,labelH+1,MAX(1.0,NSWidth(self.bounds)-4),MAX(1.0,NSHeight(self.bounds)-labelH-4));
+        const NSSize is=art.size;
+        if(is.width>0&&is.height>0){
+            const CGFloat s=MIN(NSWidth(area)/is.width,NSHeight(area)/is.height);
+            const NSRect rect=NSMakeRect(NSMidX(area)-is.width*s/2,NSMidY(area)-is.height*s/2,
+                is.width*s,is.height*s);
+            [art drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+                    fraction:active?1:.45 respectFlipped:YES
+                       hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
+        }
+        textY=0;textH=labelH;
+    }
+    if(hasTitle){
+        NSMutableParagraphStyle* style=[[NSMutableParagraphStyle alloc] init];
+        style.alignment=NSTextAlignmentCenter;style.lineBreakMode=NSLineBreakByClipping;
+        NSDictionary* attrs=@{
+            NSFontAttributeName:[NSFont systemFontOfSize:self.chromeFontSize weight:NSFontWeightSemibold],
+            NSForegroundColorAttributeName:lit?[NSColor colorWithCalibratedRed:1 green:.95 blue:.75 alpha:1]
+                :[NSColor colorWithCalibratedRed:.96 green:.87 blue:.64 alpha:active?1:.42],
+            NSParagraphStyleAttributeName:style};
+        const NSSize ts=[self.title sizeWithAttributes:attrs];
+        const CGFloat y=art&&active?textY:std::floor((NSHeight(self.bounds)-ts.height)/2.0);
+        [self.title drawInRect:NSMakeRect(2,y,MAX(1.0,NSWidth(self.bounds)-4),textH)
+                withAttributes:attrs];
+    }
+    if(pressed){[[NSColor colorWithWhite:1 alpha:.10] setFill];NSRectFillUsingOperation(self.bounds,NSCompositingOperationSourceOver);}
+}
+@end
+
+// Imperial lacquer pop-up used for the map overlay selector and the campaign
+// difficulty selector.
+@interface ImperialPopUpButton : NSPopUpButton
+@end
+@implementation ImperialPopUpButton
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,0.5,0.5)
+        xRadius:3 yRadius:3];
+    NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:
+        [NSColor colorWithCalibratedRed:.27 green:.175 blue:.080 alpha:1]
+        endingColor:[NSColor colorWithCalibratedRed:.145 green:.095 blue:.050 alpha:1]];
+    [gradient drawInBezierPath:plate angle:90];
+    [[NSColor colorWithCalibratedRed:.80 green:.62 blue:.30 alpha:.95] setStroke];
+    plate.lineWidth=1.0;[plate stroke];
+    NSString* title=self.titleOfSelectedItem?:@"";
+    NSMutableParagraphStyle* p=[[NSMutableParagraphStyle alloc] init];
+    p.alignment=NSTextAlignmentLeft;p.lineBreakMode=NSLineBreakByTruncatingTail;
+    NSDictionary* attrs=@{
+        NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:.98 green:.90 blue:.68 alpha:1],
+        NSParagraphStyleAttributeName:p};
+    const NSSize ts=[title sizeWithAttributes:attrs];
+    [title drawInRect:NSMakeRect(7,NSMidY(self.bounds)-ts.height/2,
+            MAX(1.0,NSWidth(self.bounds)-24),ts.height+1) withAttributes:attrs];
+    NSBezierPath* chevron=[NSBezierPath bezierPath];
+    const CGFloat x=NSWidth(self.bounds)-12,y=NSMidY(self.bounds);
+    [chevron moveToPoint:NSMakePoint(x-3,y+2)];
+    [chevron lineToPoint:NSMakePoint(x,y-2)];
+    [chevron lineToPoint:NSMakePoint(x+3,y+2)];
+    chevron.lineWidth=1.5;
+    [[NSColor colorWithCalibratedRed:1 green:.85 blue:.47 alpha:.95] setStroke];
+    [chevron stroke];
+}
+@end
 
 namespace game_lab {
 struct OriginalPaletteEntry {NSInteger type;const char* name;};
@@ -138,24 +282,29 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     NSImage* icon=selected?(self.selectedIcon?:self.categoryIcon)
         :(_hovered&&active)?(self.hoverIcon?:self.categoryIcon)
         :(active?self.categoryIcon:(self.disabledIcon?:self.categoryIcon));
-    CGFloat textX=0,textW=self.bounds.size.width;
     if(icon){
-        const CGFloat iconSide=MIN(18.0,MAX(12.0,self.bounds.size.height-6.0));
-        const NSRect iconRect=NSMakeRect(2,floor((self.bounds.size.height-iconSide)/2),iconSide,iconSide);
-        [icon drawInRect:iconRect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
-                  fraction:opacity respectFlipped:YES
-                     hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
-        textX=iconSide+4;
-        textW=MAX(1.0,self.bounds.size.width-textX-2);
-        p.alignment=NSTextAlignmentLeft;
+        // The original ministry glyph is the visual star of the strip: scale the
+        // 46x37/38 record to fill the 36-42pt tab and keep the Chinese name in
+        // the heading/tooltip rather than cramming it beside the icon.
+        const NSSize is=icon.size;
+        const NSRect area=NSInsetRect(self.bounds,2,2);
+        if(is.width>0&&is.height>0){
+            const CGFloat s=MIN(NSWidth(area)/is.width,NSHeight(area)/is.height);
+            const NSRect iconRect=NSMakeRect(NSMidX(area)-is.width*s/2,
+                NSMidY(area)-is.height*s/2,is.width*s,is.height*s);
+            [icon drawInRect:iconRect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+                      fraction:opacity respectFlipped:YES
+                         hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
+        }
     }else{
         p.alignment=NSTextAlignmentCenter;
+        NSFont* font=[NSFont systemFontOfSize:11 weight:selected?NSFontWeightSemibold:NSFontWeightMedium];
+        [self.title drawInRect:NSMakeRect(0,MAX(0.0,(self.bounds.size.height-15)/2),
+                self.bounds.size.width,16)
+                withAttributes:@{NSFontAttributeName:font,
+                                 NSForegroundColorAttributeName:textColor,
+                                 NSParagraphStyleAttributeName:p}];
     }
-    NSFont* font=[NSFont systemFontOfSize:icon?10.5:11 weight:selected?NSFontWeightSemibold:NSFontWeightMedium];
-    [self.title drawInRect:NSMakeRect(textX,MAX(0.0,(self.bounds.size.height-15)/2),textW,16)
-            withAttributes:@{NSFontAttributeName:font,
-                             NSForegroundColorAttributeName:textColor,
-                             NSParagraphStyleAttributeName:p}];
     if(self.highlighted){[[NSColor colorWithWhite:1 alpha:.12] setFill];NSRectFill(self.bounds);}
 }
 @end
@@ -169,6 +318,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     NSInteger _selectedCategory;
     CGFloat _lastWidth;
     NSImage* (^_categoryIconProvider)(NSInteger categoryIndex, NSInteger state);
+    ImperialChromeButton* _headingButton;
 }
 @property(nonatomic,copy) void (^onSelect)(NSInteger type);
 @property(nonatomic,copy) NSInteger (^costProvider)(NSInteger type);
@@ -182,9 +332,13 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 @property(nonatomic) NSInteger activeType;
 // Active ministry/category tab. DATA1024 hotkeys 1-9, 0 and - select 0..10.
 @property(nonatomic) NSInteger selectedCategoryIndex;
+// DATA1024's active ministry heading sits above the building grid and opens the
+// Advisors panel when clicked.
+@property(nonatomic,copy) void (^onHeading)(void);
 - (void)selectCategoryIndex:(NSInteger)index;
 - (NSInteger)selectedCategoryIndex;
 - (void)refreshCategoryIcons;
+- (void)refreshHeading;
 - (void)refresh;
 @end
 
@@ -193,8 +347,13 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     if(!(self=[super initWithFrame:frame]))return nil;
     _selectedCategory=0;
     _lastWidth=frame.size.width;
+    _headingButton=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(0,frame.size.height-26,frame.size.width-126,24)];
+    _headingButton.chromeFontSize=11.5;
+    _headingButton.target=self;_headingButton.action=@selector(headingClicked:);
+    _headingButton.accessibilityIdentifier=@"original-city-ministry-heading";
+    [self addSubview:_headingButton];
     const CGFloat tabWidth=MIN(48.0,MAX(38.0,frame.size.width*0.22));
-    _tabs=[[NSView alloc] initWithFrame:NSMakeRect(0,0,tabWidth,frame.size.height)];
+    _tabs=[[NSView alloc] initWithFrame:NSMakeRect(0,0,tabWidth,std::max(1.0,frame.size.height-26))];
     [self addSubview:_tabs];
     const auto& categories=game_lab::originalBuildPaletteCategories();
     for(size_t i=0;i<categories.size();++i){
@@ -207,11 +366,12 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
         tab.accessibilityIdentifier=[NSString stringWithFormat:@"original-palette-cat-%ld",(long)i];
         tab.accessibilityLabel=[NSString stringWithUTF8String:category.name];
         NSString* hotkey=i<9?[NSString stringWithFormat:@"%zu",i+1]:i==9?@"0":i==10?@"-":nil;
-        tab.toolTip=hotkey?[NSString stringWithFormat:@"%s（快捷键 %@）",category.name,hotkey]
-                          :[NSString stringWithFormat:@"%s",category.name];
+        NSString* categoryName=[NSString stringWithUTF8String:category.name];
+        tab.toolTip=hotkey?[NSString stringWithFormat:@"%@（快捷键 %@）",categoryName,hotkey]
+                          :categoryName;
         [_tabs addSubview:tab];_tabButtons.push_back(tab);
     }
-    _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(tabWidth+4,0,std::max(1.0,frame.size.width-tabWidth-4),frame.size.height)];
+    _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(tabWidth+4,0,std::max(1.0,frame.size.width-tabWidth-4),std::max(1.0,frame.size.height-26))];
     _scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
     _scroll.hasVerticalScroller=YES;_scroll.hasHorizontalScroller=NO;
     _scroll.drawsBackground=NO;_scroll.borderType=NSNoBorder;
@@ -220,8 +380,26 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     [self addSubview:_scroll];
     [self updateTabStates];
     [self refreshCategoryIcons];
+    [self refreshHeading];
     [self refresh];
     return self;
+}
+- (void)refreshHeading {
+    const auto& categories=game_lab::originalBuildPaletteCategories();
+    if(categories.empty()){_headingButton.title=@"营造";return;}
+    const NSInteger selected=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,_selectedCategory));
+    const auto& category=categories[size_t(selected)];
+    NSString* hotkey=selected<9?[NSString stringWithFormat:@"%ld",(long)selected+1]
+        :selected==9?@"0":selected==10?@"-":nil;
+    NSString* categoryName=[NSString stringWithUTF8String:category.name];
+    _headingButton.title=hotkey
+        ?[NSString stringWithFormat:@"%@ · %@",categoryName,hotkey]
+        :categoryName;
+    _headingButton.toolTip=[NSString stringWithFormat:@"%@：打开大臣面板",categoryName];
+}
+- (void)headingClicked:(id)sender {
+    (void)sender;
+    if(self.onHeading)self.onHeading();
 }
 - (NSInteger)selectedCategoryIndex {return _selectedCategory;}
 - (void)setSelectedCategoryIndex:(NSInteger)index {[self selectCategoryIndex:index];}
@@ -229,9 +407,10 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     const auto& categories=game_lab::originalBuildPaletteCategories();
     if(categories.empty()){_selectedCategory=0;[self updateTabStates];return;}
     const NSInteger clamped=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,index));
-    if(clamped==_selectedCategory&&!_buttons.empty()){[self updateTabStates];return;}
+    if(clamped==_selectedCategory&&!_buttons.empty()){[self updateTabStates];[self refreshHeading];return;}
     _selectedCategory=clamped;
     [self updateTabStates];
+    [self refreshHeading];
     [self refresh];
 }
 - (void)updateTabStates {
@@ -287,7 +466,8 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     const CGFloat width=std::max(80.0,_scroll.frame.size.width);
     const CGFloat half=(width-6)/2;
     const size_t rowCount=(category.entries.size()+1)/2;
-    const CGFloat height=std::max(1.0,double(rowCount)*28.0);
+    const CGFloat rowHeight=28.0;
+    const CGFloat height=std::max(std::max(1.0,_scroll.frame.size.height),double(rowCount)*rowHeight);
     _rows.frame=NSMakeRect(0,0,width,height);
     for(size_t i=0;i<category.entries.size();++i){
         const auto& entry=category.entries[i];
@@ -303,11 +483,12 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
         NSInteger cost=_costProvider?_costProvider(entry.type):-1;
         const BOOL supported=!_supportProvider||_supportProvider(entry.type);
         button.enabled=supported;
+        NSString* entryName=[NSString stringWithUTF8String:entry.name];
         button.toolTip=!supported
-            ?[NSString stringWithFormat:@"%s · 暂未接入放置（战役预置奇观正常生效）",entry.name]
+            ?[NSString stringWithFormat:@"%@ · 暂未接入放置（战役预置奇观正常生效）",entryName]
             :cost>=0
-            ?[NSString stringWithFormat:@"%s · 费用 %ld · R旋转 / 右键取消",entry.name,(long)cost]
-            :[NSString stringWithFormat:@"%s · R旋转 / 右键取消",entry.name];
+            ?[NSString stringWithFormat:@"%@ · 费用 %ld · R旋转 / 右键取消",entryName,(long)cost]
+            :[NSString stringWithFormat:@"%@ · R旋转 / 右键取消",entryName];
         [_rows addSubview:button];_buttons.push_back(button);
     }
     [self setActiveType:_activeType];
@@ -318,16 +499,26 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     const CGFloat width=self.bounds.size.width;
     const CGFloat height=self.bounds.size.height;
     const CGFloat tabWidth=MIN(48.0,MAX(38.0,width*0.22));
-    _tabs.frame=NSMakeRect(0,0,tabWidth,height);
+    const CGFloat headerH=26.0;
+    const CGFloat body=MAX(1.0,height-headerH);
+    _headingButton.frame=NSMakeRect(0,height-headerH,MAX(40.0,width-126.0),headerH-2);
+    _tabs.frame=NSMakeRect(0,0,tabWidth,body);
     const CGFloat gridX=tabWidth+4;
-    _scroll.frame=NSMakeRect(gridX,0,MAX(1.0,width-gridX),height);
+    _scroll.frame=NSMakeRect(gridX,0,MAX(1.0,width-gridX),body);
     const auto& categories=game_lab::originalBuildPaletteCategories();
     if(!categories.empty()){
-        const CGFloat step=MIN(28.0,MAX(19.0,(height-4.0)/double(categories.size())));
-        const CGFloat top=height-2.0;
+        const CGFloat step=MIN(34.0,MAX(19.0,(body-4.0)/double(categories.size())));
+        const CGFloat top=body-2.0;
         for(size_t i=0;i<_tabButtons.size();++i)
             _tabButtons[i].frame=NSMakeRect(0,top-step*double(i+1),tabWidth,step-2.0);
     }
     if(std::fabs(_scroll.frame.size.width-_lastWidth)>0.5)[self refresh];
+}
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    // A faint lacquer wash keeps the underlying China_Interface carved panel
+    // visible while the grid stays legible.
+    [[NSColor colorWithCalibratedRed:0 green:0 blue:0 alpha:.16] setFill];
+    NSRectFill(self.bounds);
 }
 @end
