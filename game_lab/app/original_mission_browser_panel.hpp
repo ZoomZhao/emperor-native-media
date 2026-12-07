@@ -33,10 +33,10 @@ struct CampaignBrowserRow {
     if(!(self=[super initWithContentRect:NSMakeRect(0,0,700,480)
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable
         backing:NSBackingStoreBuffered defer:NO]))return nil;
-    self.title=@"选择原版战役 · Campaign Browser";
+    self.title=@"开始历史战役";
     self.releasedWhenClosed=NO;self.hidesOnDeactivate=NO;
     self.minSize=NSMakeSize(560,360);
-    NSTextField* title=[NSTextField labelWithString:@"战役包（Campaigns/*.pak）"];
+    NSTextField* title=[NSTextField labelWithString:@"选择战役"];
     title.frame=NSMakeRect(16,436,400,22);title.font=[NSFont boldSystemFontOfSize:13];
     title.autoresizingMask=NSViewMinYMargin;[self.contentView addSubview:title];
     NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(16,84,668,344)];

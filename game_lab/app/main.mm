@@ -767,6 +767,80 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 }
 @end
 
+// Warm lacquer-and-gold button used by the player-facing title screen. The
+// original title screen has no aqua chrome: menu entries sit directly on the
+// artwork with a lacquer fill, a thin gold frame and a brighter hover/press
+// state. `title` still drives accessibility and the existing click helpers.
+@interface ImperialMenuButton : NSButton {
+    BOOL _hovered;
+    BOOL _pressed;
+    NSTrackingArea* _hoverTracking;
+}
+@end
+@implementation ImperialMenuButton
+- (instancetype)initWithFrame:(NSRect)frame {
+    self=[super initWithFrame:frame];
+    if(self){
+        [self setButtonType:NSButtonTypeMomentaryPushIn];
+        self.bezelStyle=NSBezelStyleSmallSquare;
+        self.focusRingType=NSFocusRingTypeNone;
+        self.font=[NSFont systemFontOfSize:17 weight:NSFontWeightSemibold];
+    }
+    return self;
+}
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if(_hoverTracking)[self removeTrackingArea:_hoverTracking];
+    _hoverTracking=[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
+        owner:self userInfo:nil];
+    [self addTrackingArea:_hoverTracking];
+}
+- (void)mouseEntered:(NSEvent*)event {(void)event;_hovered=YES;self.needsDisplay=YES;}
+- (void)mouseExited:(NSEvent*)event {(void)event;_hovered=NO;_pressed=NO;self.needsDisplay=YES;}
+- (void)mouseDown:(NSEvent*)event {
+    if(!self.enabled)return;
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    _pressed=NSPointInRect(p,self.bounds);self.needsDisplay=YES;
+}
+- (void)mouseUp:(NSEvent*)event {
+    const BOOL wasPressed=_pressed;_pressed=NO;self.needsDisplay=YES;
+    if(!wasPressed||!self.enabled)return;
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    if(NSPointInRect(p,self.bounds))[self sendAction:self.action to:self.target];
+}
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    const BOOL active=self.enabled;
+    const BOOL pressed=_pressed||self.highlighted;
+    const BOOL lit=active&&(_hovered||pressed);
+    CGFloat red=.155,green=.10,blue=.052;
+    if(pressed){red=.27;green=.175;blue=.075;}
+    else if(_hovered&&active){red=.245;green=.155;blue=.072;}
+    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,1,1)
+        xRadius:3 yRadius:3];
+    [[NSColor colorWithCalibratedRed:red green:green blue:blue alpha:active?1:.5] setFill];
+    [plate fill];
+    NSColor* gold=lit?[NSColor colorWithCalibratedRed:1 green:.85 blue:.47 alpha:1]
+                     :[NSColor colorWithCalibratedRed:.80 green:.62 blue:.30 alpha:active?.95:.35];
+    [gold setStroke];plate.lineWidth=lit?1.8:1.0;[plate stroke];
+    // Inner gold accent on the left edge, echoing the original carved frame.
+    [[NSColor colorWithCalibratedRed:.96 green:.79 blue:.38 alpha:active?.8:.28] setFill];
+    NSRectFill(NSMakeRect(4,5,2,NSHeight(self.bounds)-10));
+    NSMutableParagraphStyle* style=[[NSMutableParagraphStyle alloc] init];
+    style.alignment=NSTextAlignmentCenter;style.lineBreakMode=NSLineBreakByTruncatingTail;
+    NSDictionary* attributes=@{
+        NSFontAttributeName:[NSFont systemFontOfSize:17 weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName:lit?[NSColor colorWithCalibratedRed:1 green:.95 blue:.76 alpha:1]
+                                          :[NSColor colorWithCalibratedRed:.96 green:.87 blue:.66 alpha:active?1:.45],
+        NSParagraphStyleAttributeName:style};
+    const NSSize textSize=[self.title sizeWithAttributes:attributes];
+    const NSRect textRect=NSMakeRect(12,std::floor((NSHeight(self.bounds)-textSize.height)/2.0),
+        NSWidth(self.bounds)-24,textSize.height+1);
+    [self.title drawInRect:textRect withAttributes:attributes];
+}
+@end
+
 @interface EmperorAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTableViewDelegate, NSTableViewDataSource, NSPopoverDelegate> {
     NSWindow* _window;
     NSPanel* _nativePanel;
@@ -951,6 +1025,10 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     NSView* _cityDevDocument;
     OriginalCityMinimapView* _cityMinimap;
     OriginalBuildPaletteView* _cityPalette;
+    // Warm imperial city chrome: sidebar/status backdrops and gold hairlines.
+    NSView* _citySidebarBackdrop;
+    NSView* _cityStatusBar;
+    NSArray<NSView*>* _cityHairlines;
     NSTimer* _cityEdgeScrollTimer;
     NSArray<NSArray*>* _cityMinistryIcons;
     NSButton* _originalMapFilterApply;
@@ -1340,6 +1418,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     NSArray* diagnosticNames=@[@"首页",@"旧自写营建实验",@"图素与贴图",@"音乐预览",@"文本资料",@"影片音画预览",@"候选存档",@"原始数据与兼容性诊断"];
     for(NSInteger index=1;index<8;++index){NSMenuItem* item=[[NSMenuItem alloc]initWithTitle:diagnosticNames[index] action:@selector(onDevelopmentPanel:) keyEquivalent:@""];item.tag=index;item.target=self;[development addItem:item];}
     NSMenuItem* sessionDetails=[[NSMenuItem alloc]initWithTitle:@"当前原生会话诊断…" action:@selector(onNativeDiagnostics:) keyEquivalent:@""];sessionDetails.target=self;[development addItem:sessionDetails];
+    // The city HUD no longer shows a developer button; keep the diagnostic
+    // panel reachable from the 开发 menu for the same reference workflows.
+    NSMenuItem* cityDev=[[NSMenuItem alloc]initWithTitle:@"城市开发与诊断面板…" action:@selector(onCityDevTools:) keyEquivalent:@""];cityDev.target=self;[development addItem:cityDev];
     [development addItem:NSMenuItem.separatorItem];
     NSMenuItem* playbackItem=[[NSMenuItem alloc] init];
     [development addItem:playbackItem];
@@ -1434,7 +1515,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
                                             backing:NSBackingStoreBuffered
                                               defer:NO];
     _window.contentMinSize=NSMakeSize(1024,760);
-    _window.title = @"Emperor · 原始数据浏览器";
+    _window.title = @"皇帝：龙之崛起";
     _window.delegate=self;
     [_window center];
     
@@ -1580,31 +1661,50 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _mainMenuImageView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [_mainMenuView addSubview:_mainMenuImageView];
     
-    // Classical styled menu buttons panel on top of the background
-    NSView* menuOverlay = [[NSView alloc] initWithFrame:NSMakeRect(40, 70, 400, 560)];
-    menuOverlay.wantsLayer = YES;
-    menuOverlay.layer.backgroundColor = [NSColor colorWithCalibratedRed:0.08 green:0.08 blue:0.1 alpha:0.75].CGColor;
-    menuOverlay.layer.cornerRadius = 10;
+    // Player-facing title screen: a warm lacquer-and-gold menu anchored over
+    // the original China_FE_MainMenu artwork. No developer subtitles, no raw
+    // filesystem paths, no prototype scene buttons.
+    const CGFloat panelWidth=372,panelHeight=356;
+    const NSRect host=_mainMenuView.bounds;
+    NSView* menuOverlay=[[NSView alloc] initWithFrame:NSMakeRect(
+        std::floor((NSWidth(host)-panelWidth)/2.0),
+        std::floor((NSHeight(host)-panelHeight)/2.0),panelWidth,panelHeight)];
+    // Flexible margins on every side keep the fixed-size title panel centred
+    // when the window is resized, so the composition never drifts off the art.
+    menuOverlay.autoresizingMask=NSViewMinXMargin|NSViewMaxXMargin|NSViewMinYMargin|NSViewMaxYMargin;
+    menuOverlay.wantsLayer=YES;
+    menuOverlay.layer.backgroundColor=[NSColor colorWithCalibratedRed:0.115 green:0.075 blue:0.040 alpha:0.88].CGColor;
+    menuOverlay.layer.borderColor=[NSColor colorWithCalibratedRed:0.80 green:0.62 blue:0.30 alpha:0.95].CGColor;
+    menuOverlay.layer.borderWidth=1.5;
+    menuOverlay.layer.cornerRadius=6;
     [_mainMenuView addSubview:menuOverlay];
     
-    NSTextField* titleLabel = [NSTextField labelWithString:@"皇帝：龙之崛起"];
-    titleLabel.frame = NSMakeRect(20, 500, 360, 36);
-    titleLabel.font = [NSFont boldSystemFontOfSize:22];
-    titleLabel.textColor = [NSColor colorWithCalibratedRed:0.95 green:0.85 blue:0.4 alpha:1.0];
+    NSTextField* titleLabel=[NSTextField labelWithString:@"皇帝：龙之崛起"];
+    titleLabel.frame=NSMakeRect(20,panelHeight-64,panelWidth-40,38);
+    titleLabel.alignment=NSTextAlignmentCenter;
+    titleLabel.font=[NSFont systemFontOfSize:29 weight:NSFontWeightBold];
+    titleLabel.textColor=[NSColor colorWithCalibratedRed:0.98 green:0.87 blue:0.52 alpha:1.0];
     [menuOverlay addSubview:titleLabel];
-    
-    NSTextField* subLabel=[NSTextField wrappingLabelWithString:@"原始画面 · 原生玩法 v6\n道路、住宅、供水、食物、税收、拆建与原版劳动力。"];
-    subLabel.frame=NSMakeRect(20,420,360,72);subLabel.font=[NSFont systemFontOfSize:13];[menuOverlay addSubview:subLabel];
+    NSView* titleRule=[[NSView alloc] initWithFrame:NSMakeRect(34,panelHeight-74,panelWidth-68,1)];
+    titleRule.wantsLayer=YES;
+    titleRule.layer.backgroundColor=[NSColor colorWithCalibratedRed:0.80 green:0.62 blue:0.30 alpha:0.7].CGColor;
+    [menuOverlay addSubview:titleRule];
     NSArray* buttons=@[
-        @[@"选择原版战役…",@"onChooseOriginalCampaign:",@"original-campaign-picker"],
-        @[@"新建原生城市…",@"onNativeNew:",@"native-home-new"],
-        @[@"继续游戏 · 选择会话…",@"onNativeContinue:",@"native-home-continue"],
-        @[@"返回当前城市",@"onNativeReturn:",@"native-home-return"],
-        @[@"播放片头动画 (Bink)",@"onPlayIntroBink:",@"main-menu-intro-bink"],
-        @[@"退出应用",@"terminate:",@"native-home-quit"]];
-    CGFloat y=370;for(NSArray* item in buttons){NSButton* button=[NSButton buttonWithTitle:item[0] target:self action:NSSelectorFromString(item[1])];button.frame=NSMakeRect(20,y,360,36);button.accessibilityIdentifier=item[2];[menuOverlay addSubview:button];y-=48;}
-    NSTextField* root=[NSTextField wrappingLabelWithString:[NSString stringWithFormat:@"当前原始数据目录（只读）\n%@",[NSString stringWithUTF8String:_resourceRoot.configuredDirectory().c_str()]]];
-    root.frame=NSMakeRect(20,10,360,70);root.font=[NSFont systemFontOfSize:11];root.accessibilityIdentifier=@"native-home-root";[menuOverlay addSubview:root];
+        @[@"开始历史战役",@"onChooseOriginalCampaign:",@"original-campaign-picker"],
+        @[@"读取游戏存档",@"onWorldOpen:",@"main-menu-load-save"],
+        @[@"返回旧城续玩",@"onReturnSavedCity:",@"main-menu-return-city"],
+        @[@"播放片头动画",@"onPlayIntroBink:",@"main-menu-intro-bink"],
+        @[@"退出游戏",@"terminate:",@"native-home-quit"]];
+    CGFloat y=panelHeight-78-44;
+    for(NSArray* item in buttons){
+        NSButton* button=[[ImperialMenuButton alloc] initWithFrame:NSMakeRect(22,y,panelWidth-44,44)];
+        button.title=item[0];
+        button.target=self;
+        button.action=NSSelectorFromString(item[1]);
+        button.accessibilityIdentifier=item[2];
+        [menuOverlay addSubview:button];
+        y-=54;
+    }
 }
 
 - (void)onChooseOriginalCampaign:(id)sender {
@@ -1612,13 +1712,83 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     if(!_campaignBrowserPanel){
         _campaignBrowserPanel=[[OriginalCampaignBrowserPanel alloc] init];
         __weak EmperorAppDelegate* weakSelf=self;
+        // A real player presses the browser's 开始战役 button, so begin running
+        // the city right away and, when audio is not muted, bring up peaceful
+        // campaign music. Automated tests call startCampaignRow: directly (not
+        // through this callback), so their timelines stay paused/deterministic.
         _campaignBrowserPanel.onStart=^(NSInteger row,NSInteger difficulty){
-            [weakSelf startCampaignRow:row difficulty:difficulty];
+            EmperorAppDelegate* owner=weakSelf;
+            if(!owner)return;
+            [owner startCampaignRow:row difficulty:difficulty];
+            if(owner->_window)[owner->_window makeKeyAndOrderFront:nil];
+            if(!owner->_cityPlayback||!owner->_cityPlayback->prepared())return;
+            [owner onCityPlay:nil];
+            if(!owner->_media||owner->_media->muted())return;
+            NSString* track=[owner recommendedMusicTrackForCurrentContext];
+            if(track.length&&![track isEqualToString:[owner currentMusicRelativePath]])
+                [owner playMusicTrack:track];
+            if(!owner->_media->musicPlaying())owner->_media->toggleMusic();
+            [owner refreshAudioStatus];
         };
     }
     [self refreshCampaignBrowser];
     [_campaignBrowserPanel showCentered];
 }
+// Chinese display names for the campaign packages shipped with the original
+// game. Keys are the package basename without "Campaigns/" and ".pak"; the
+// lookup never touches the load path, so `row.package` stays exact.
+static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath) {
+    std::string name=relativePath;
+    const std::string prefix="Campaigns/";
+    if(name.rfind(prefix,0)==0)name=name.substr(prefix.size());
+    const std::string suffix=".pak";
+    if(name.size()>suffix.size()&&name.compare(name.size()-suffix.size(),suffix.size(),suffix)==0)
+        name.resize(name.size()-suffix.size());
+    static NSDictionary<NSString*,NSString*>* titles=nil;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        titles=@{
+            @"1 Xia Dynasty - Tutorials":@"夏朝 · 教学战役",
+            @"2 Shang Dynasty":@"商朝",
+            @"3 Zhou Dynasty":@"周朝",
+            @"4 Qin Dynasty":@"秦朝",
+            @"5 Han Dynasty":@"汉朝",
+            @"6 Sui - Tang Dynasties":@"隋唐",
+            @"7 Song - Jin  Dynasties":@"宋金",
+            @"1 Eight Kingdoms":@"八国争雄",
+            @"2 Warring States":@"战国七雄",
+            @"3 Wall of 10000 Li":@"万里长城",
+            @"4 Three Kingdoms":@"三国鼎立",
+            @"5 Grand Canal":@"大运河",
+            @"6 Magnificent Tang":@"盛唐气象",
+            @"7 Five Dynasties":@"五代十国",
+            @"8 Jin Great Wall":@"金朝长城",
+            @"A Tale of Two Cities":@"双城记",
+            @"Bronze Age":@"青铜时代",
+            @"Chenghuang":@"城隍",
+            @"Eight Elite Kingdoms":@"八大强国",
+            @"Eight Prosperous Kingdoms":@"八大盛世",
+            @"Hexi Corridor":@"河西走廊",
+            @"Iron Age":@"铁器时代",
+            @"Naval Trade":@"海上贸易",
+            @"Securing the Silk Road":@"守护丝绸之路",
+            @"Spring and Autumn":@"春秋",
+            @"Steel Age":@"钢铁时代",
+            @"Strength Against Oppression":@"反抗暴政",
+            @"Supporting the Great Wall":@"支援长城",
+            @"The Strongest Dynasty":@"最强王朝",
+            @"The Usurper":@"篡位者"
+        };
+    });
+    NSString* key=[NSString stringWithUTF8String:name.c_str()];
+    if(!key)return @"";
+    NSString* mapped=titles[key];
+    if(mapped)return mapped;
+    // The Jing emperor campaign keeps its personal name in the file name.
+    if([key hasPrefix:@"X Emperor "])return @"晋武帝";
+    return key;
+}
+
 - (void)refreshCampaignBrowser {
     if(!_campaignBrowserPanel)return;
     std::vector<game_lab::CampaignBrowserRow> rows;
@@ -1629,13 +1799,11 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         seen.push_back(source.relativePath);
         game_lab::CampaignBrowserRow row;
         row.package=source.relativePath;
-        std::string title=source.relativePath;
-        const std::string prefix="Campaigns/";
-        if(title.rfind(prefix,0)==0)title=title.substr(prefix.size());
-        const std::string suffix=".pak";
-        if(title.size()>suffix.size()&&title.compare(title.size()-suffix.size(),suffix.size(),suffix)==0)
-            title.resize(title.size()-suffix.size());
-        row.title=title;row.missionLabel="第 1 关";
+        // row.package stays the exact byte-identical .pak path for loading;
+        // only the displayed row title is mapped to its Chinese campaign name.
+        NSString* displayTitle=CampaignDisplayTitleForPackage(source.relativePath);
+        row.title=displayTitle?displayTitle.UTF8String:"";
+        row.missionLabel="第 1 关";
         rows.push_back(std::move(row));
     }
     [_campaignBrowserPanel applyCampaigns:rows];
@@ -2604,6 +2772,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)setupOriginalMapView {
     _originalMapView = [[NSView alloc] initWithFrame:_contentContainer.bounds];
     _originalMapView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    // Warm imperial lacquer base; the map canvas and sidebar sit on top.
+    _originalMapView.wantsLayer=YES;
+    _originalMapView.layer.backgroundColor=[NSColor colorWithCalibratedRed:.12 green:.09 blue:.055 alpha:1].CGColor;
     const CGFloat width = _originalMapView.bounds.size.width;
     const CGFloat height = _originalMapView.bounds.size.height;
     // DATA1024: main map 77.9% of 1024, right panel 22.1%. A 246pt sidebar
@@ -2649,6 +2820,20 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     };
     mapView.onEdgeScrollChange=^{[weakSelf updateCityEdgeScrollTimer];};
     [_originalMapView addSubview:_originalMapImage];
+
+    // Unified warm backdrop behind the utility strip, building palette and
+    // minimap, plus the dark lacquer status bar. Both sit below their controls
+    // and above the window background.
+    _citySidebarBackdrop=[[NSView alloc] initWithFrame:NSZeroRect];
+    _citySidebarBackdrop.wantsLayer=YES;
+    _citySidebarBackdrop.layer.backgroundColor=[NSColor colorWithCalibratedRed:.095 green:.070 blue:.042 alpha:1].CGColor;
+    _citySidebarBackdrop.layer.borderColor=[NSColor colorWithCalibratedRed:.72 green:.56 blue:.29 alpha:.45].CGColor;
+    _citySidebarBackdrop.layer.borderWidth=1.0;
+    [_originalMapView addSubview:_citySidebarBackdrop];
+    _cityStatusBar=[[NSView alloc] initWithFrame:NSZeroRect];
+    _cityStatusBar.wantsLayer=YES;
+    _cityStatusBar.layer.backgroundColor=[NSColor colorWithCalibratedRed:.11 green:.082 blue:.05 alpha:1].CGColor;
+    [_originalMapView addSubview:_cityStatusBar];
 
     // Floating tile readout: coordinates plus the selected tool and its cost.
     _cityHoverLabel=[NSTextField labelWithString:@""];
@@ -2754,11 +2939,15 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _cityMenuButton.accessibilityIdentifier=@"original-city-menu";
     _cityDevButton.accessibilityIdentifier=@"original-city-dev";
     _cityNativeButton.accessibilityIdentifier=@"native-v1-open";
+    // Developer/prototype entries stay alive for the macOS menu bar and for
+    // code paths, but they are parked off the player HUD.
+    _cityDevButton.hidden=YES;
+    _cityNativeButton.hidden=YES;
 
-    // Sidebar follows DATA1024's right-panel proportion: a 24pt source picker,
-    // a compact utility strip, the in-place building palette, and the live
-    // radar/minimap anchored at the lower-right.
-    _originalMapPicker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(sideX+8,contentTop-24,sideWidth-16,24) pullsDown:NO];
+    // Backing model only: the raw .map/.pak/.sav dropdown stays alive and
+    // synchronised for campaign loading, but it is fully transparent and
+    // parked outside the visible sidebar so players never see raw filenames.
+    _originalMapPicker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(width+4,contentTop-24,sideWidth-16,24) pullsDown:NO];
     const auto catalog = _media->originalMapCatalog();
     _originalMapSources = catalog.sources;
     _originalMapVisibleSources=game_lab::originalMapSourceMatches(_originalMapSources,"");
@@ -2772,6 +2961,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _originalMapPicker.accessibilityIdentifier = @"original-map-file";
     _originalMapPicker.accessibilityLabel = @"原始城市来源";
     _originalMapPicker.font=[NSFont systemFontOfSize:11];
+    _originalMapPicker.alphaValue=0.0;
     [_originalMapView addSubview:_originalMapPicker];
 
     _cityZoomOutButton=[NSButton buttonWithTitle:@"−" target:self action:@selector(onCityZoomOut:)];
@@ -2846,13 +3036,25 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     };
     [_originalMapView addSubview:_cityPalette];
 
-    _cityPlaybackStatus=[NSTextField wrappingLabelWithString:@"城市时序：选择原始城市或城市存档；播放后可用鼠标拖动、滚轮缩放、空格暂停。"];
-    _cityPlaybackStatus.frame=NSMakeRect(margin,2,width-2*margin,statusHeight);
+    _cityPlaybackStatus=[NSTextField wrappingLabelWithString:@"左键建造 / 右键取消或查看 · R 旋转 · P 暂停 · [/] 调速 · 方向键或边缘移图"];
+    _cityPlaybackStatus.frame=NSMakeRect(margin+8,3,width-2*margin-12,statusHeight-6);
     _cityPlaybackStatus.maximumNumberOfLines=1;
     _cityPlaybackStatus.usesSingleLineMode=YES;
     _cityPlaybackStatus.lineBreakMode=NSLineBreakByTruncatingTail;
-    _cityPlaybackStatus.font=[NSFont systemFontOfSize:10.5];_cityPlaybackStatus.autoresizingMask=NSViewNotSizable;
+    _cityPlaybackStatus.font=[NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
+    _cityPlaybackStatus.textColor=[NSColor colorWithCalibratedRed:.92 green:.85 blue:.68 alpha:1];
+    _cityPlaybackStatus.autoresizingMask=NSViewNotSizable;
     _cityPlaybackStatus.accessibilityIdentifier=@"original-city-status";[_originalMapView addSubview:_cityPlaybackStatus];
+    // Crisp gold hairlines separate the HUD, the map canvas and the sidebar.
+    NSMutableArray<NSView*>* hairlines=[NSMutableArray arrayWithCapacity:3];
+    for(NSInteger index=0;index<3;++index){
+        NSView* line=[[NSView alloc] initWithFrame:NSZeroRect];
+        line.wantsLayer=YES;
+        line.layer.backgroundColor=[NSColor colorWithCalibratedRed:.74 green:.60 blue:.32 alpha:.8].CGColor;
+        [_originalMapView addSubview:line];
+        [hairlines addObject:line];
+    }
+    _cityHairlines=[hairlines copy];
 
     // Developer/diagnostic controls remain available in their own panel.
     NSTextField* devTitle=[NSTextField labelWithString:@"原始地图 · 来源、地表标志与人工候选诊断"];
@@ -3013,16 +3215,17 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     }
 
     // Row 2: compact player quick actions, left-to-right, scaled to fit the
-    // available HUD width before any frame is applied.
+    // available HUD width before any frame is applied. Developer/prototype
+    // entries are not part of the player strip.
     const CGFloat row2Y=3,row2H=24;
     NSArray<NSView*>* row2=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
         _cityLaborButton,_cityAdvisorsButton,_cityEmpireButton,_cityOverlayPicker,_cityMusicButton,
-        _citySaveButton,_cityLoadButton,_cityMenuButton,_cityDevButton,_cityNativeButton];
-    const CGFloat desired[]={50,66,52,50,50,50,50,136,62,50,50,58,46,100};
+        _citySaveButton,_cityLoadButton,_cityMenuButton];
+    const CGFloat desired[]={50,66,52,50,50,50,50,136,62,50,50,58};
     const CGFloat gap=6;
-    CGFloat total=0;for(NSUInteger i=0;i<14;++i)total+=desired[i];
+    CGFloat total=0;for(NSUInteger i=0;i<row2.count;++i)total+=desired[i];
     const CGFloat available=std::max(200.0,hudW-2*10);
-    const CGFloat gaps=gap*13;
+    const CGFloat gaps=gap*CGFloat(row2.count-1);
     CGFloat scale=1.0;
     if(total+gaps>available)scale=std::max(0.55,(available-gaps)/total);
     CGFloat x=10;
@@ -3032,10 +3235,17 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         view.frame=NSMakeRect(x,row2Y,w,row2H);
         x+=w+gap;
     }
+    // Parked developer buttons keep working from menus/code but never draw.
+    _cityDevButton.frame=NSMakeRect(width+4,row2Y,1,1);
+    _cityNativeButton.frame=NSMakeRect(width+6,row2Y,1,1);
+    _cityDevButton.hidden=YES;
+    _cityNativeButton.hidden=YES;
 
-    // Sidebar: 24pt source picker, utility strip, palette and lower-right radar.
-    _originalMapPicker.frame=NSMakeRect(innerX,contentTop-24,innerW,24);
-    const CGFloat utilityY=contentTop-24-4-26;
+    // Sidebar: the raw source picker is parked offscreen; the utility strip
+    // moves up by its 28pt so the building palette gets the full height.
+    _originalMapPicker.frame=NSMakeRect(width+4,contentTop-24,innerW,24);
+    _originalMapPicker.alphaValue=0.0;
+    const CGFloat utilityY=contentTop-4-26;
     const CGFloat cancelW=54;
     const CGFloat utilityUsed=32+4+32+4+96+4+cancelW;
     const CGFloat stretch=std::max<CGFloat>(0.0,innerW-utilityUsed);
@@ -3048,7 +3258,15 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _cityMinimap.frame=NSMakeRect(innerX,minimapY,innerW,minimapH);
     const CGFloat paletteY=minimapY+minimapH+6;
     _cityPalette.frame=NSMakeRect(innerX,paletteY,innerW,std::max(80.0,utilityY-4-paletteY));
-    _cityPlaybackStatus.frame=NSMakeRect(margin,2,width-2*margin,statusHeight);
+    // Warm imperial sidebar/status chrome and gold separators.
+    _citySidebarBackdrop.frame=NSMakeRect(sideX,contentY,sideWidth,contentHeight);
+    _cityStatusBar.frame=NSMakeRect(0,0,width,statusHeight+2);
+    _cityPlaybackStatus.frame=NSMakeRect(margin+8,3,width-2*margin-12,statusHeight-6);
+    if(_cityHairlines.count==3){
+        _cityHairlines[0].frame=NSMakeRect(margin,hudY-1,width-2*margin,1);
+        _cityHairlines[1].frame=NSMakeRect(sideX-4,contentY,1,contentHeight);
+        _cityHairlines[2].frame=NSMakeRect(0,statusHeight+2,width,1);
+    }
     // Backing construction popup stays active for tests/placement but is
     // transparent and parked outside the visible sidebar.
     _cityConstructionTool.frame=NSMakeRect(width+4,contentY,1,1);
@@ -3490,7 +3708,11 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 }
 - (void)onWorldOpen:(id)sender {
     (void)sender;if(_cityPlayback)_cityPlayback->pause();[self stopCityPlaybackTimer];NSURL* url=[self chooseWorldCheckpointURL];if(!url)return;
-    std::string error;if(![self openWorldCheckpointPath:url.path error:error])_cityPlaybackMessage="打开失败："+error;
+    std::string error;const BOOL opened=[self openWorldCheckpointPath:url.path error:error];
+    if(!opened)_cityPlaybackMessage="打开失败："+error;
+    // Loading from the title screen moves the player into the restored city;
+    // the headless presentation harness has no window and stays on its view.
+    if(opened&&_originalMapView&&_window)[self showTab:7];
     [self updateCityPlaybackStatusText];
     [self restoreCityMapFocusIfActive];
 }
@@ -3567,10 +3789,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
         if(source.kind!=game_lab::OriginalMapSourceKind::PakCity)continue;
         if(std::find(packages.begin(),packages.end(),source.relativePath)!=packages.end())continue;
         packages.push_back(source.relativePath);
-        std::string title=source.relativePath;const std::string prefix="Campaigns/";
-        if(title.rfind(prefix,0)==0)title=title.substr(prefix.size());
-        if(title.size()>4&&title.compare(title.size()-4,4,".pak")==0)title.resize(title.size()-4);
-        [titles addObject:[NSString stringWithUTF8String:title.c_str()]];
+        [titles addObject:CampaignDisplayTitleForPackage(source.relativePath)];
     }
     if(titles.count==0){
         NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"没有可续玩的战役";
@@ -5053,31 +5272,24 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 }
 - (void)updateCityPlaybackStatusText {
     if(!_cityPlaybackStatus)return;
-    NSString* text=nil;
-    if(!_cityPlayback){
-        NSString* mode=@"未解析输入不供给：时序需要时显示具名拒绝。";
-        NSString* message=_cityPlaybackMessage.empty()?@"":[NSString stringWithFormat:@"\n%@",[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()]];
-        text=[NSString stringWithFormat:@"城市时序：Saved snapshot 为默认画面；点“▶ 播放”或 ⌘P 才开始。%@%@",mode,message];
-        if(const auto* mission=[self selectedCampaignMission]){
-            NSString* mode=*mission->mission==0?@"战役首关 · 点“播放”开始（普通难度）。":@"战役任务预览 · 可查看地图和任务目标。";
-            text=[mode stringByAppendingString:message];
-        }
-    }else{
+    // Player-facing hint only. Fidelity counters, premises and frame cadence
+    // stay in the Development surface and accessibility labels, never here.
+    NSString* hint=@"左键建造 / 右键取消或查看 · R 旋转 · P 暂停 · [/] 调速 · 方向键或边缘移图";
+    NSString* message=_cityPlaybackMessage.empty()?@"":[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()];
+    NSString* text=hint;
+    if(_cityPlayback){
         const auto& s=_cityPlayback->status();
         NSString* state=@"已准备";
         if(s.state==game_lab::AppCityPlaybackState::Playing)state=@"播放中";
         else if(s.state==game_lab::AppCityPlaybackState::Paused)state=@"已暂停";
-        else if(s.state==game_lab::AppCityPlaybackState::Refused)state=@"已拒绝";
-        NSString* refusal=s.refusal.empty()?@"":[NSString stringWithFormat:@"\n拒绝：%@（第 %llu 次更新）",[NSString stringWithUTF8String:s.refusal.c_str()],s.refusedUpdate];
-        NSString* error=s.error.empty()?@"":[NSString stringWithFormat:@"\n未准备：%@",[NSString stringWithUTF8String:s.error.c_str()]];
-        NSString* limit=s.continuous?@"连续模式":[NSString stringWithFormat:@"目标 %u",s.target];
-        text=[NSString stringWithFormat:@"城市时序：%@ · N=%u · %@ · 绘制帧 %llu · 间隔 %u ms · %@%@%@\n%@",
-            state,s.updates,limit,s.frames,s.intervalMs,@"严格前提",refusal,error,
-            [NSString stringWithUTF8String:s.premise.c_str()]];
-        if(s.calendar)text=[text stringByAppendingFormat:@" · 月份 %u",s.calendar->first?s.calendar->first:12];
+        else if(s.state==game_lab::AppCityPlaybackState::Refused)state=@"无法继续";
+        text=[state stringByAppendingFormat:@" · %@",hint];
+        if(!s.refusal.empty())
+            text=[text stringByAppendingFormat:@" · %@",[NSString stringWithUTF8String:s.refusal.c_str()]];
+        else if(!s.error.empty())
+            text=[text stringByAppendingFormat:@" · 尚未准备：%@",[NSString stringWithUTF8String:s.error.c_str()]];
     }
-    if(_cityPlayback&&_originalMapSurface->canSaveAppWorld())text=[text stringByAppendingString:(_worldReceipt.savedRevision&&*_worldReceipt.savedRevision==_originalMapSurface->worldRevision())?@" · 当前版本已保存":@" · 当前版本尚未保存 checkpoint"];
-    if(_cityPlayback&&!_cityPlaybackMessage.empty())text=[text stringByAppendingFormat:@"\n%@",[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()]];
+    if(message.length)text=[text stringByAppendingFormat:@" · %@",message];
     const auto choice=[self pendingCityChoice];
     const bool waiting=choice!=game_lab::AppCampaignChoice::None;
     _cityConstructionTool.hidden=waiting;
@@ -5088,9 +5300,9 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     _cityProceedButton.hidden=choice!=game_lab::AppCampaignChoice::Proceed;
     _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity&&choice!=game_lab::AppCampaignChoice::Bankruptcy;
     _cityEnterButton.title=choice==game_lab::AppCampaignChoice::Bankruptcy?@"打开先前存档":@"进入下一座城市";
-    if(waiting)text=[NSString stringWithFormat:@"%@ · N=%u%@",
+    if(waiting)text=[NSString stringWithFormat:@"%@%@",
         choice==game_lab::AppCampaignChoice::Proceed?@"已达成胜利目标":choice==game_lab::AppCampaignChoice::Bankruptcy?@"任务失败：城市连续负债 36 个月；可打开先前存档重试":@"战役已结算，请进入下一城",
-        _cityPlayback->status().updates,_cityPlaybackMessage.empty()?@"":[NSString stringWithFormat:@" · %@",[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()]]];
+        message.length?[NSString stringWithFormat:@" · %@",message]:@""];
     _cityPlaybackStatus.stringValue=text;
     const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr;
     _cityNoticesButton.enabled=!waiting&&[self cityPlaybackSourceSelected];
