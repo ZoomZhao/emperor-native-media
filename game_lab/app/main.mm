@@ -4823,10 +4823,11 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     _citySidebarUpperArt=load(1223);
     _citySidebarLowerArt=load(1224);
     _citySidebarPillarArt=load(1226);
-    // HYPOTHESIS(original-city-icon-bindings): the 44x28 four-state button runs
-    // are used for goals (1271), advisors (1279), empire (1263), notices (1275)
-    // and music (1283). Each +0/+1 pair is normal/hover; the Chinese label stays
-    // authoritative until a live original screenshot confirms the mapping.
+    // HYPOTHESIS(original-city-icon-bindings): the four-state button records are
+    // used for goals (1271, 38x28), advisors (1279, 33x33), empire (1263, 38x28),
+    // notices (1275, 33x33) and music (1283, 33x33). Each +0/+1 pair is
+    // normal/hover; the Chinese label stays authoritative until a live original
+    // screenshot confirms the mapping.
     static const unsigned physicalIDs[5][2]={
         {1271,1272},{1279,1280},{1263,1264},{1275,1276},{1283,1284}
     };

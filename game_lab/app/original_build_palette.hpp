@@ -24,8 +24,8 @@
     BOOL _pressed;
     NSTrackingArea* _hoverTracking;
 }
-// Optional China_Interface.sg3 button face (44x28 original records) drawn above
-// the label. Nil keeps the pure lacquer/gold fallback when GameData is absent.
+// Optional China_Interface.sg3 button face (original 38x28 / 33x33 records)
+// drawn above the label. Nil keeps the pure lacquer/gold fallback when GameData is absent.
 @property(nonatomic,strong) NSImage* faceArt;
 @property(nonatomic,strong) NSImage* faceArtHover;
 @property(nonatomic) CGFloat chromeFontSize;
