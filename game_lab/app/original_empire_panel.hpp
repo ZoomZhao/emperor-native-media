@@ -3,6 +3,11 @@
 // context; actions are forwarded through blocks so the App keeps a single
 // trade/gift/diplomacy path. Buttons without an engine backend are still wired
 // and report a named "not connected" result instead of pretending to act.
+//
+// The window uses the same warm imperial lacquer-and-gold chrome as the
+// China_Interface.sg3 city screen: a dark lacquer frame, gold header rule,
+// a dark partner table with gold column headings and a bronze selection, and
+// carved lacquer action plates instead of gray Aqua buttons.
 #pragma once
 #import <AppKit/AppKit.h>
 #include <cstdint>
@@ -24,9 +29,222 @@ struct EmpirePartnerRow {
 };
 }
 
+// ---------------------------------------------------------------------------
+// Imperial lacquer palette for the Empire dialog. Self-contained so the panel
+// never depends on private classes in main.mm or another worker's header.
+// ---------------------------------------------------------------------------
+static inline NSColor* OriginalEmpireLacquerColor(void) {
+    return [NSColor colorWithCalibratedRed:0.125 green:0.085 blue:0.048 alpha:1.0];
+}
+static inline NSColor* OriginalEmpireTableColor(void) {
+    return [NSColor colorWithCalibratedRed:0.100 green:0.068 blue:0.038 alpha:1.0];
+}
+static inline NSColor* OriginalEmpireTableAltColor(void) {
+    return [NSColor colorWithCalibratedRed:0.122 green:0.084 blue:0.047 alpha:1.0];
+}
+static inline NSColor* OriginalEmpireGoldColor(void) {
+    return [NSColor colorWithCalibratedRed:0.80 green:0.62 blue:0.30 alpha:1.0];
+}
+static inline NSColor* OriginalEmpireBrightGoldColor(void) {
+    return [NSColor colorWithCalibratedRed:1.0 green:0.86 blue:0.49 alpha:1.0];
+}
+static inline NSColor* OriginalEmpireGoldTextColor(void) {
+    return [NSColor colorWithCalibratedRed:0.96 green:0.84 blue:0.55 alpha:1.0];
+}
+static inline NSColor* OriginalEmpireIvoryColor(void) {
+    return [NSColor colorWithCalibratedRed:0.96 green:0.91 blue:0.78 alpha:1.0];
+}
+// PingFang SC carries the game's Chinese voice; fall back to the macOS system
+// font when the family is unavailable so builds never depend on it.
+static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
+    NSString* name=semibold?@"PingFangSC-Semibold":@"PingFangSC-Regular";
+    NSFont* font=[NSFont fontWithName:name size:size];
+    if(font)return font;
+    return semibold?[NSFont systemFontOfSize:size weight:NSFontWeightSemibold]:
+                   [NSFont systemFontOfSize:size];
+}
+
+// Lacquer backdrop with the double carved-gold frame used by the city chrome.
+@interface OriginalEmpireBackdropView : NSView
+@end
+@implementation OriginalEmpireBackdropView
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    const NSRect bounds=self.bounds;
+    NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:
+        [NSColor colorWithCalibratedRed:0.155 green:0.104 blue:0.058 alpha:1.0]
+        endingColor:[NSColor colorWithCalibratedRed:0.095 green:0.064 blue:0.036 alpha:1.0]];
+    [gradient drawInRect:bounds angle:90];
+    NSBezierPath* outer=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,0.5,0.5)];
+    [OriginalEmpireGoldColor() setStroke];outer.lineWidth=1.0;[outer stroke];
+    NSBezierPath* inner=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,4.5,4.5)];
+    [[OriginalEmpireGoldColor() colorWithAlphaComponent:0.28] setStroke];
+    inner.lineWidth=1.0;[inner stroke];
+}
+@end
+
+// Column header cell: lacquer plate, gold type and a carved bottom rule.
+@interface OriginalEmpireHeaderCell : NSTableHeaderCell
+@end
+@implementation OriginalEmpireHeaderCell
+- (void)drawWithFrame:(NSRect)cellFrame inView:(NSView*)controlView {
+    (void)controlView;
+    [[NSColor colorWithCalibratedRed:0.145 green:0.100 blue:0.056 alpha:1.0] setFill];
+    NSRectFill(cellFrame);
+    [[OriginalEmpireGoldColor() colorWithAlphaComponent:0.30] setFill];
+    NSRectFill(NSMakeRect(NSMaxX(cellFrame)-1,NSMinY(cellFrame)+3,1,MAX(1.0,NSHeight(cellFrame)-6)));
+    [[OriginalEmpireGoldColor() colorWithAlphaComponent:0.55] setFill];
+    NSRectFill(NSMakeRect(NSMinX(cellFrame),NSMinY(cellFrame),NSWidth(cellFrame),1));
+    NSMutableParagraphStyle* style=[[NSMutableParagraphStyle alloc] init];
+    style.alignment=self.alignment;style.lineBreakMode=NSLineBreakByTruncatingTail;
+    NSDictionary* attributes=@{
+        NSFontAttributeName:self.font?self.font:OriginalEmpireFont(11.0,YES),
+        NSForegroundColorAttributeName:self.textColor?self.textColor:OriginalEmpireGoldTextColor(),
+        NSParagraphStyleAttributeName:style};
+    const NSSize textSize=[self.stringValue sizeWithAttributes:attributes];
+    NSRect textRect=NSMakeRect(NSMinX(cellFrame)+8,NSMidY(cellFrame)-textSize.height/2.0,
+        MAX(1.0,NSWidth(cellFrame)-16),textSize.height+1);
+    [self.stringValue drawInRect:textRect withAttributes:attributes];
+}
+@end
+
+// Header view: paints the lacquer strip, then lets every column header cell draw
+// itself, and finishes with a gold rule along the table edge.
+@interface OriginalEmpireHeaderView : NSTableHeaderView
+@end
+@implementation OriginalEmpireHeaderView
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    [[NSColor colorWithCalibratedRed:0.145 green:0.100 blue:0.056 alpha:1.0] setFill];
+    NSRectFill(self.bounds);
+    NSTableView* table=self.tableView;
+    if(table){
+        for(NSInteger index=0;index<table.numberOfColumns;++index){
+            const NSRect rect=[self headerRectOfColumn:index];
+            if(!NSIntersectsRect(rect,dirty))continue;
+            NSCell* cell=table.tableColumns[NSUInteger(index)].headerCell;
+            [cell drawWithFrame:rect inView:self];
+        }
+    }
+    [[OriginalEmpireGoldColor() colorWithAlphaComponent:0.60] setFill];
+    NSRectFill(NSMakeRect(0,0,NSWidth(self.bounds),1));
+}
+@end
+
+// Row view: subtle lacquer alternation and a bronze selection with a gold edge
+// so the ivory/gold partner text stays crisp when a row is active.
+@interface OriginalEmpireRowView : NSTableRowView
+@end
+@implementation OriginalEmpireRowView
+- (void)drawBackgroundInRect:(NSRect)dirtyRect {
+    NSColor* background=self.backgroundColor?self.backgroundColor:OriginalEmpireTableColor();
+    [background setFill];NSRectFill(dirtyRect);
+}
+- (void)drawSelectionInRect:(NSRect)dirtyRect {
+    (void)dirtyRect;
+    const NSRect bounds=self.bounds;
+    NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:
+        [NSColor colorWithCalibratedRed:0.360 green:0.235 blue:0.100 alpha:1.0]
+        endingColor:[NSColor colorWithCalibratedRed:0.255 green:0.160 blue:0.070 alpha:1.0]];
+    [gradient drawInRect:bounds angle:90];
+    [[OriginalEmpireGoldColor() colorWithAlphaComponent:0.90] setFill];
+    NSRectFill(NSMakeRect(NSMinX(bounds)+1,NSMinY(bounds),2,NSHeight(bounds)));
+    NSBezierPath* border=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,0.5,0.5)];
+    [[OriginalEmpireBrightGoldColor() colorWithAlphaComponent:0.50] setStroke];
+    border.lineWidth=1.0;[border stroke];
+}
+- (void)drawSeparatorInRect:(NSRect)dirtyRect {
+    [[OriginalEmpireGoldColor() colorWithAlphaComponent:0.14] setFill];
+    NSRectFill(NSMakeRect(NSMinX(dirtyRect),NSMinY(dirtyRect),NSWidth(dirtyRect),1));
+}
+@end
+
+// Carved lacquer-and-gold action plate. mouseDown:/mouseUp: never run a modal
+// tracking loop, so real clicks and -performClick: both fire immediately while
+// hover/press/disabled states stay visible.
+@interface OriginalEmpireChromeButton : NSButton {
+    BOOL _hovered;
+    BOOL _pressed;
+    NSTrackingArea* _hoverTracking;
+}
+@end
+@implementation OriginalEmpireChromeButton
+- (instancetype)initWithFrame:(NSRect)frame {
+    self=[super initWithFrame:frame];
+    if(self){
+        [self setButtonType:NSButtonTypeMomentaryPushIn];
+        self.bezelStyle=NSBezelStyleSmallSquare;
+        self.focusRingType=NSFocusRingTypeNone;
+        self.font=OriginalEmpireFont(12.0,YES);
+    }
+    return self;
+}
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if(_hoverTracking)[self removeTrackingArea:_hoverTracking];
+    _hoverTracking=[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
+        owner:self userInfo:nil];
+    [self addTrackingArea:_hoverTracking];
+}
+- (void)mouseEntered:(NSEvent*)event {(void)event;_hovered=YES;self.needsDisplay=YES;}
+- (void)mouseExited:(NSEvent*)event {(void)event;_hovered=NO;_pressed=NO;self.needsDisplay=YES;}
+- (void)mouseDown:(NSEvent*)event {
+    if(!self.enabled)return;
+    const NSPoint point=[self convertPoint:event.locationInWindow fromView:nil];
+    _pressed=NSPointInRect(point,self.bounds);self.needsDisplay=YES;
+}
+- (void)mouseUp:(NSEvent*)event {
+    const BOOL wasPressed=_pressed;_pressed=NO;self.needsDisplay=YES;
+    if(!wasPressed||!self.enabled)return;
+    const NSPoint point=[self convertPoint:event.locationInWindow fromView:nil];
+    if(NSPointInRect(point,self.bounds))[self sendAction:self.action to:self.target];
+}
+- (void)setEnabled:(BOOL)enabled {
+    [super setEnabled:enabled];
+    self.needsDisplay=YES;
+}
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    const BOOL active=self.enabled;
+    const BOOL pressed=_pressed||self.highlighted;
+    const BOOL lit=active&&(_hovered||pressed);
+    CGFloat red=.185,green=.120,blue=.060;
+    if(!active){red=.112;green=.080;blue=.046;}
+    else if(pressed){red=.300;green=.190;blue=.082;}
+    else if(_hovered){red=.250;green=.160;blue=.076;}
+    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,0.5,0.5)
+        xRadius:3 yRadius:3];
+    NSColor* top=[NSColor colorWithCalibratedRed:red*1.22 green:green*1.22 blue:blue*1.15 alpha:active?1.0:0.55];
+    NSColor* bottom=[NSColor colorWithCalibratedRed:red*0.72 green:green*0.72 blue:blue*0.72 alpha:active?1.0:0.55];
+    [[[NSGradient alloc] initWithStartingColor:top endingColor:bottom] drawInBezierPath:plate angle:90];
+    NSColor* gold=lit?OriginalEmpireBrightGoldColor():
+        [OriginalEmpireGoldColor() colorWithAlphaComponent:active?0.92:0.32];
+    [gold setStroke];plate.lineWidth=lit?1.6:1.0;[plate stroke];
+    [[NSColor colorWithCalibratedRed:0.96 green:0.80 blue:0.40 alpha:active?0.55:0.18] setFill];
+    NSRectFill(NSMakeRect(3,NSHeight(self.bounds)-3,MAX(0.0,NSWidth(self.bounds)-6),1));
+    if(self.title.length){
+        NSMutableParagraphStyle* style=[[NSMutableParagraphStyle alloc] init];
+        style.alignment=NSTextAlignmentCenter;style.lineBreakMode=NSLineBreakByTruncatingTail;
+        NSDictionary* attributes=@{
+            NSFontAttributeName:self.font?self.font:OriginalEmpireFont(12.0,YES),
+            NSForegroundColorAttributeName:!active?
+                [OriginalEmpireGoldColor() colorWithAlphaComponent:0.38]:
+                (lit?[NSColor colorWithCalibratedRed:1.0 green:0.95 blue:0.76 alpha:1.0]:
+                     OriginalEmpireIvoryColor()),
+            NSParagraphStyleAttributeName:style};
+        const NSSize textSize=[self.title sizeWithAttributes:attributes];
+        const NSRect textRect=NSMakeRect(6,(NSHeight(self.bounds)-textSize.height)/2.0,
+            MAX(1.0,NSWidth(self.bounds)-12),textSize.height+1);
+        [self.title drawInRect:textRect withAttributes:attributes];
+    }
+}
+@end
+
 @interface OriginalEmpirePanel : NSPanel <NSTableViewDataSource,NSTableViewDelegate> {
     NSTableView* _table;
     NSTextField* _status;
+    NSTextField* _header;
     NSButton* _requestTrade;
     NSButton* _sendGift;
     NSButton* _demandGoods;
@@ -54,30 +272,79 @@ struct EmpirePartnerRow {
 
 @implementation OriginalEmpirePanel
 - (instancetype)init {
-    if(!(self=[super initWithContentRect:NSMakeRect(0,0,880,560)
+    const NSRect content=NSMakeRect(0,0,880,560);
+    if(!(self=[super initWithContentRect:content
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskUtilityWindow
         backing:NSBackingStoreBuffered defer:NO]))return nil;
     self.title=@"帝国地图 · Empire";
     self.releasedWhenClosed=NO;self.hidesOnDeactivate=NO;self.floatingPanel=YES;
-    self.minSize=NSMakeSize(720,420);
-    NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(12,72,856,472)];
+    self.minSize=NSMakeSize(760,460);
+    self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    self.backgroundColor=OriginalEmpireLacquerColor();
+    OriginalEmpireBackdropView* backdrop=[[OriginalEmpireBackdropView alloc] initWithFrame:content];
+    backdrop.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+    self.contentView=backdrop;
+
+    _header=[NSTextField labelWithString:@"帝国 · 伙伴与外交"];
+    _header.frame=NSMakeRect(18,content.size.height-38,content.size.width-36,22);
+    _header.font=OriginalEmpireFont(15.0,YES);
+    _header.textColor=OriginalEmpireGoldTextColor();
+    _header.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+    [backdrop addSubview:_header];
+    NSView* rule=[[NSView alloc] initWithFrame:NSMakeRect(16,content.size.height-46,content.size.width-32,1)];
+    rule.wantsLayer=YES;
+    rule.layer.backgroundColor=[OriginalEmpireGoldColor() colorWithAlphaComponent:0.75].CGColor;
+    rule.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+    [backdrop addSubview:rule];
+
+    NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:
+        NSMakeRect(12,76,content.size.width-24,content.size.height-76-58)];
     scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
-    scroll.hasVerticalScroller=YES;scroll.borderType=NSBezelBorder;
-    _table=[[NSTableView alloc] initWithFrame:scroll.bounds];
+    scroll.hasVerticalScroller=YES;scroll.borderType=NSNoBorder;scroll.drawsBackground=YES;
+    scroll.backgroundColor=OriginalEmpireTableColor();
+    scroll.contentView.backgroundColor=OriginalEmpireTableColor();
+    scroll.contentView.drawsBackground=YES;
+    scroll.scrollerStyle=NSScrollerStyleOverlay;
+    scroll.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    scroll.wantsLayer=YES;scroll.layer.cornerRadius=3.0;
+    scroll.layer.borderWidth=1.0;
+    scroll.layer.borderColor=[OriginalEmpireGoldColor() colorWithAlphaComponent:0.45].CGColor;
+    _table=[[NSTableView alloc] initWithFrame:scroll.contentView.bounds];
+    _table.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
     NSArray<NSArray*>* columns=@[
-        @[@"伙伴",@50],@[@"状态",@90],@[@"关系",@80],@[@"路线",@80],@[@"买入",@230],@[@"卖出",@230]];
+        @[@"伙伴",@60],@[@"状态",@100],@[@"关系",@90],@[@"路线",@90],@[@"买入",@240],@[@"卖出",@240]];
     for(NSArray* spec in columns){
         NSTableColumn* column=[[NSTableColumn alloc] initWithIdentifier:spec[0]];
-        column.title=spec[0];column.width=[spec[1] doubleValue];
+        column.width=[spec[1] doubleValue];
+        column.minWidth=44.0;
+        column.resizingMask=NSTableColumnUserResizingMask|NSTableColumnAutoresizingMask;
+        OriginalEmpireHeaderCell* header=[[OriginalEmpireHeaderCell alloc] initTextCell:spec[0]];
+        header.font=OriginalEmpireFont(11.0,YES);
+        header.textColor=OriginalEmpireGoldTextColor();
+        header.alignment=NSTextAlignmentLeft;
+        column.headerCell=header;
         [_table addTableColumn:column];
     }
-    _table.delegate=self;_table.dataSource=self;_table.usesAlternatingRowBackgroundColors=YES;
+    _table.delegate=self;_table.dataSource=self;
+    _table.backgroundColor=OriginalEmpireTableColor();
+    _table.gridStyleMask=NSTableViewSolidHorizontalGridLineMask;
+    _table.gridColor=[OriginalEmpireGoldColor() colorWithAlphaComponent:0.14];
+    _table.usesAlternatingRowBackgroundColors=NO;
     _table.allowsMultipleSelection=NO;_table.allowsEmptySelection=YES;
-    scroll.documentView=_table;[self.contentView addSubview:scroll];
+    _table.rowHeight=22.0;
+    _table.intercellSpacing=NSMakeSize(6,2);
+    _table.selectionHighlightStyle=NSTableViewSelectionHighlightStyleRegular;
+    _table.columnAutoresizingStyle=NSTableViewLastColumnOnlyAutoresizingStyle;
+    OriginalEmpireHeaderView* headerView=[[OriginalEmpireHeaderView alloc]
+        initWithFrame:NSMakeRect(0,0,NSWidth(scroll.contentView.bounds),24)];
+    _table.headerView=headerView;
+    headerView.tableView=_table;
+    scroll.documentView=_table;[backdrop addSubview:scroll];
+
     _status=[NSTextField wrappingLabelWithString:@"开始城市或载入存档后显示帝国伙伴。"];
-    _status.frame=NSMakeRect(16,42,470,24);_status.font=[NSFont systemFontOfSize:12];
-    _status.textColor=[NSColor secondaryLabelColor];_status.maximumNumberOfLines=1;
-    [self.contentView addSubview:_status];
+    _status.frame=NSMakeRect(16,42,470,24);_status.font=OriginalEmpireFont(12.0,NO);
+    _status.textColor=OriginalEmpireGoldTextColor();_status.maximumNumberOfLines=1;
+    [backdrop addSubview:_status];
     _requestTrade=[self actionButton:@"派遣贸易使节" action:@selector(requestTrade:) x:494 identifier:@"original-empire-request-trade" y:42];
     _sendGift=[self actionButton:@"赠送礼物" action:@selector(sendGift:) x:612 identifier:@"original-empire-send-gift" y:42];
     _demandGoods=[self actionButton:@"要求物资" action:@selector(demandGoods:) x:16 identifier:@"original-empire-demand-goods" y:10];
@@ -90,8 +357,9 @@ struct EmpirePartnerRow {
     return self;
 }
 - (NSButton*)actionButton:(NSString*)title action:(SEL)action x:(CGFloat)x identifier:(NSString*)identifier y:(CGFloat)y {
-    NSButton* button=[NSButton buttonWithTitle:title target:self action:action];
-    button.frame=NSMakeRect(x,y,110,26);button.accessibilityIdentifier=identifier;
+    OriginalEmpireChromeButton* button=[[OriginalEmpireChromeButton alloc] initWithFrame:NSMakeRect(x,y,110,26)];
+    button.title=title;button.target=self;button.action=action;
+    button.accessibilityIdentifier=identifier;
     [self.contentView addSubview:button];
     return button;
 }
@@ -103,16 +371,30 @@ struct EmpirePartnerRow {
     NSTextField* cell=[tableView makeViewWithIdentifier:identifier owner:self];
     if(!cell){
         cell=[NSTextField labelWithString:@""];
-        cell.identifier=identifier;cell.font=[NSFont systemFontOfSize:12];
+        cell.identifier=identifier;
         cell.lineBreakMode=NSLineBreakByTruncatingTail;
+        cell.drawsBackground=NO;
+        cell.bordered=NO;
     }
-    if([identifier isEqualToString:@"伙伴"])cell.stringValue=[NSString stringWithFormat:@"%u",partner.index];
+    const BOOL partnerColumn=[identifier isEqualToString:@"伙伴"];
+    cell.font=OriginalEmpireFont(12.0,partnerColumn);
+    cell.textColor=partnerColumn?OriginalEmpireGoldTextColor():OriginalEmpireIvoryColor();
+    cell.alignment=partnerColumn?NSTextAlignmentCenter:NSTextAlignmentLeft;
+    if(partnerColumn)cell.stringValue=[NSString stringWithFormat:@"%u",partner.index];
     else if([identifier isEqualToString:@"状态"])cell.stringValue=[NSString stringWithUTF8String:partner.status.c_str()];
     else if([identifier isEqualToString:@"关系"])cell.stringValue=[NSString stringWithUTF8String:partner.relationName.c_str()];
     else if([identifier isEqualToString:@"路线"])cell.stringValue=[NSString stringWithUTF8String:partner.routeName.c_str()];
     else if([identifier isEqualToString:@"买入"])cell.stringValue=[NSString stringWithUTF8String:partner.buys.c_str()];
     else if([identifier isEqualToString:@"卖出"])cell.stringValue=[NSString stringWithUTF8String:partner.sells.c_str()];
     return cell;
+}
+- (NSTableRowView*)tableView:(NSTableView*)tableView rowViewForRow:(NSInteger)row {
+    (void)tableView;(void)row;
+    return [[OriginalEmpireRowView alloc] initWithFrame:NSZeroRect];
+}
+- (void)tableView:(NSTableView*)tableView didAddRowView:(NSTableRowView*)rowView forRow:(NSInteger)row {
+    (void)tableView;
+    rowView.backgroundColor=(row%2==0)?OriginalEmpireTableColor():OriginalEmpireTableAltColor();
 }
 - (void)tableViewSelectionDidChange:(NSNotification*)notification {
     (void)notification;[self updateActionState];
