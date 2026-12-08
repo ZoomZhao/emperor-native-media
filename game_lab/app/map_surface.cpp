@@ -12,6 +12,7 @@
 #include "../../file_io/include/city19_goal_archive.hpp"
 #include <cctype>
 #include <filesystem>
+#include <limits>
 #include <set>
 #include <sstream>
 #include <algorithm>
@@ -3116,6 +3117,55 @@ std::optional<AppCampaignCityView> AppMapSurface::campaignCityView() const {
     if (!playback_ || !playback_->campaign) return std::nullopt;
     const auto& campaign = *playback_->campaign;
     return AppCampaignCityView{campaign.relativePath, campaign.currentMission, terrain_, playback_->buildings};
+}
+OriginalMapPoint AppMapSurface::campaignOpeningCameraCenter() const {
+    const auto crop=analyzeOriginalMap(terrain_);
+    const double middle=crop.cropSide/2.0;
+    if(!playback_||!crop.cropValid())return {middle,middle};
+
+    OriginalMapPoint settlement;
+    size_t buildings=0;
+    for(const auto& footprint:playback_->buildings.footprints){
+        if(footprint.type==22)continue;
+        settlement.x+=footprint.x+(originalFootprintWidth(footprint)-1)/2.0;
+        settlement.y+=footprint.y+(originalFootprintHeight(footprint)-1)/2.0;
+        ++buildings;
+    }
+    const OriginalMapPoint target=buildings
+        ?OriginalMapPoint{settlement.x/buildings,settlement.y/buildings}
+        :OriginalMapPoint{middle,middle};
+
+    // The native opening shows a road serving the settlement. For an empty
+    // city, prefer the part of the entry network nearest the map interior.
+    constexpr uint32_t stride=OriginalMapTerrain::storageSide;
+    std::optional<std::vector<uint32_t>> reachable;
+    const auto* city=cityPlaybackState();
+    if(city&&city->buildingContext){
+        const auto& context=*city->buildingContext;
+        if(context.cropBase&&context.roadEndpoints&&context.movement){
+            const auto& entry=*context.roadEndpoints;
+            const int64_t cell=int64_t(*context.cropBase)+entry[0]+int64_t(entry[1])*stride;
+            if(cell>=0&&cell<int64_t(terrain_.flags.size()))
+                reachable=originalBuildingRoadDistances(context.movement->cells,uint32_t(cell));
+        }
+    }
+    OriginalMapPoint center=target;
+    double best=std::numeric_limits<double>::infinity();
+    for(uint32_t y=0;y<crop.cropSide;++y)for(uint32_t x=0;x<crop.cropSide;++x){
+        const size_t cell=size_t(y+crop.cropOrigin)*stride+x+crop.cropOrigin;
+        const auto flags=terrain_.flags[cell];
+        if((flags&0x80040u)!=0x40u||(reachable&&!(*reachable)[cell]))continue;
+        const double dx=x-target.x,dy=y-target.y;
+        const double distance=dx*dx+dy*dy;
+        if(distance>=best)continue;
+        best=distance;
+        center={double(x),double(y)};
+    }
+    // A short road can end at the map edge. Leave some room for the land
+    // inside the city while keeping that road within the opening viewport.
+    const double last=crop.cropSide-1.0;
+    const double inset=std::min(4.0,last/2.0);
+    return {std::clamp(center.x,inset,last-inset),std::clamp(center.y,inset,last-inset)};
 }
 bool AppMapSurface::proceedCampaignVictory(bool allowHypothesis){
     if(!allowHypothesis||!playback_||!playback_->chained||!playback_->campaign||playback_->victoryProceeded||

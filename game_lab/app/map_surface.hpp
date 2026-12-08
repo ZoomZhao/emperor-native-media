@@ -234,6 +234,7 @@ public:
     const OriginalSaveResult* playbackSource()const;
     const OriginalBuildingProfile* playbackBuildings()const;
     std::optional<AppCampaignCityView> campaignCityView() const;
+    OriginalMapPoint campaignOpeningCameraCenter() const;
     bool proceedCampaignVictory(bool allowHypothesis);
     bool startNextCampaignCity(uint32_t missionClock,bool allowHypothesis);
     std::optional<AppCitySessionState> cityPlaybackSession() const;
