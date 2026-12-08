@@ -376,6 +376,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 @property(nonatomic,copy) void (^onSpeedStep)(int);
 @property(nonatomic,copy) void (^onSelectCategory)(NSInteger);
 - (void)setOverlayCamera:(const game_lab::OriginalMapCamera&)camera;
+- (NSRect)imageRectForCamera:(const game_lab::OriginalMapCamera&)camera;
 - (void)setOverlayMode:(NSInteger)mode;
 - (void)setOverlayTiles:(const std::vector<uint32_t>&)colors side:(uint32_t)side;
 - (void)clearOverlay;
@@ -423,17 +424,19 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (NSPoint)edgeScrollPoint {return _edgeScrollPoint;}
 - (BOOL)edgeScrollActive {return _edgeScrollActive;}
 - (void)clearEdgeScroll {_edgeScrollActive=NO;if(_onEdgeScrollChange)_onEdgeScrollChange();}
-- (NSRect)viewRectForImagePoint:(NSPoint)point {
-    const NSRect bounds=self.bounds;
-    const CGFloat scale=std::min(NSWidth(bounds)/std::max(1.0,double(_overlayCamera.width)),
-                                 NSHeight(bounds)/std::max(1.0,double(_overlayCamera.height)));
-    const double direction=self.isFlipped?1.0:-1.0;
-    return NSMakeRect(NSMidX(bounds)+(point.x-double(_overlayCamera.width)/2.0)*scale,
-                      NSMidY(bounds)+direction*(point.y-double(_overlayCamera.height)/2.0)*scale,0,0);
+- (NSRect)imageRectForCamera:(const game_lab::OriginalMapCamera&)camera {
+    return NSMakeRect(std::floor(NSMidX(self.bounds)-camera.width/2.0),
+                      std::floor(NSMidY(self.bounds)-camera.height/2.0),camera.width,camera.height);
+}
+- (NSPoint)viewPointForImagePoint:(NSPoint)point {
+    const NSRect image=[self imageRectForCamera:_overlayCamera];
+    return NSMakePoint(NSMinX(image)+point.x,self.isFlipped?NSMinY(image)+point.y:NSMaxY(image)-point.y);
 }
 - (void)drawRect:(NSRect)dirty {
-    [super drawRect:dirty];
-    if(!_overlayCameraValid)return;
+    if(self.imageScaling!=NSImageScaleNone||!_overlayCameraValid){[super drawRect:dirty];return;}
+    const NSRect image=[self imageRectForCamera:_overlayCamera];
+    [self.image drawInRect:image fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+        fraction:1 respectFlipped:YES hints:@{NSImageHintInterpolation:@(NSImageInterpolationNone)}];
     [self drawCityOverlay];
     if(!_hoverTile)return;
     const double scale=double(_overlayCamera.scale);
@@ -443,10 +446,10 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         const double cx=double(_hoverTile->first)+double(dx),cy=double(_hoverTile->second)+double(dy);
         const double ix=(cx-_overlayCamera.centerX-(cy-_overlayCamera.centerY))*40.0*scale+double(_overlayCamera.width)/2.0;
         const double iy=(cx-_overlayCamera.centerX+(cy-_overlayCamera.centerY))*20.0*scale+double(_overlayCamera.height)/2.0;
-        const NSPoint top=[self viewRectForImagePoint:NSMakePoint(ix,iy-halfH)].origin;
-        const NSPoint right=[self viewRectForImagePoint:NSMakePoint(ix+halfW,iy)].origin;
-        const NSPoint bottom=[self viewRectForImagePoint:NSMakePoint(ix,iy+halfH)].origin;
-        const NSPoint left=[self viewRectForImagePoint:NSMakePoint(ix-halfW,iy)].origin;
+        const NSPoint top=[self viewPointForImagePoint:NSMakePoint(ix,iy-halfH)];
+        const NSPoint right=[self viewPointForImagePoint:NSMakePoint(ix+halfW,iy)];
+        const NSPoint bottom=[self viewPointForImagePoint:NSMakePoint(ix,iy+halfH)];
+        const NSPoint left=[self viewPointForImagePoint:NSMakePoint(ix-halfW,iy)];
         [path moveToPoint:top];[path lineToPoint:right];[path lineToPoint:bottom];[path lineToPoint:left];[path closePath];
     }
     [[NSColor colorWithCalibratedRed:.35 green:.95 blue:.45 alpha:.20] setFill];[path fill];
@@ -479,10 +482,10 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         const double ix=(cx-_overlayCamera.centerX-(cy-_overlayCamera.centerY))*40.0*scale+centreX;
         const double iy=(cx-_overlayCamera.centerX+(cy-_overlayCamera.centerY))*20.0*scale+centreY;
         if(ix+halfW<0||ix-halfW>double(_overlayCamera.width)||iy+halfH<0||iy-halfH>double(_overlayCamera.height))continue;
-        const NSPoint top=[self viewRectForImagePoint:NSMakePoint(ix,iy-halfH)].origin;
-        const NSPoint right=[self viewRectForImagePoint:NSMakePoint(ix+halfW,iy)].origin;
-        const NSPoint bottom=[self viewRectForImagePoint:NSMakePoint(ix,iy+halfH)].origin;
-        const NSPoint left=[self viewRectForImagePoint:NSMakePoint(ix-halfW,iy)].origin;
+        const NSPoint top=[self viewPointForImagePoint:NSMakePoint(ix,iy-halfH)];
+        const NSPoint right=[self viewPointForImagePoint:NSMakePoint(ix+halfW,iy)];
+        const NSPoint bottom=[self viewPointForImagePoint:NSMakePoint(ix,iy+halfH)];
+        const NSPoint left=[self viewPointForImagePoint:NSMakePoint(ix-halfW,iy)];
         NSNumber* key=@(packed);
         NSBezierPath* path=buckets[key];
         if(!path){path=[NSBezierPath bezierPath];buckets[key]=path;}
@@ -562,6 +565,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     (void)event;
     _edgeScrollActive=NO;
     if(_onEdgeScrollChange)_onEdgeScrollChange();
+    if(_onHover)_onHover(NSMakePoint(NSMinX(self.bounds)-1,NSMinY(self.bounds)-1));
 }
 - (void)mouseMoved:(NSEvent*)event {
     const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
@@ -1038,6 +1042,8 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     NSPopUpButton* _cityConstructionTool;
     int _cityTradePartner;
     std::optional<game_lab::OriginalMapCamera> _cityImageCamera;
+    NSTimer* _cityViewportResizeTimer;
+    NSPoint _cityHoverWindowPoint;
     ImperialChromeButton* _cityProceedButton;
     ImperialChromeButton* _cityEnterButton;
     std::string _cityCampaignLabel;
@@ -1264,6 +1270,10 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)publishCityPresentation:(const OriginalCityPresentation&)p;
 - (void)updateOriginalCityHUD;
 - (void)refreshCityMinimap;
+- (game_lab::OriginalMapCamera)cityCameraForViewport:(game_lab::OriginalMapCamera)camera;
+- (void)updateOriginalCityCameraForViewport;
+- (void)updateOriginalCityCamera:(game_lab::OriginalMapCamera)camera;
+- (BOOL)renderCityPlaybackFrameWithCamera:(game_lab::OriginalMapCamera)camera;
 - (void)installCityDevPanelWithHeight:(CGFloat)height;
 - (void)addCityDevView:(NSView*)view;
 - (void)ensureCityMinistryIcons;
@@ -1284,7 +1294,6 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)panCityCameraByViewDx:(double)dx dy:(double)dy;
 - (void)panCityCameraByCellsX:(double)dx y:(double)dy;
 - (void)zoomCityCameraBy:(int)steps anchorX:(double)x anchorY:(double)y;
-- (void)refreshCityCameraFromFields;
 - (void)onCityMapHover:(NSPoint)point;
 - (BOOL)onCityMapDrag:(NSPoint)point;
 - (void)onCityMapDragEnd;
@@ -2887,6 +2896,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _originalMapImage = [[OriginalCityMapView alloc] initWithFrame:
         NSMakeRect(margin,contentY,width-sideWidth-3*margin,contentHeight)];
     _originalMapImage.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    _originalMapImage.clipsToBounds = YES;
     _originalMapImage.imageScaling = NSImageScaleProportionallyUpOrDown;
     _originalMapImage.target=self;_originalMapImage.action=@selector(onCityMapPlacement:);
     ((OriginalCityMapView*)_originalMapImage).inspectionAction=@selector(onCityMapInspection:);
@@ -3501,6 +3511,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityConstructionTool.frame=NSMakeRect(width+4,contentY,1,1);
     _cityConstructionTool.alphaValue=0.0;
     [_cityPalette setNeedsLayout:YES];
+    [self updateOriginalCityCameraForViewport];
 }
 - (void)onCityReturnHome:(id)sender {
     (void)sender;
@@ -3686,6 +3697,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         return;
     }
     _cityImageCamera.reset();
+    _originalMapImage.imageScaling=NSImageScaleProportionallyUpOrDown;
     _originalMapImage.image = nil;
     _originalMapUnknowns.string=@"当前为数值视图；不提供已验证的原版地表覆盖。";
     _originalMapImage.accessibilityLabel = @"没有显示地形网格";
@@ -3922,9 +3934,16 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
 }
 - (void)publishCityPresentation:(const OriginalCityPresentation&)p {
     // No event-loop yield between publishing pixels and their matching labels.
+    const bool cameraChanged=!_cityImageCamera||p.camera.centerX!=_cityImageCamera->centerX||
+        p.camera.centerY!=_cityImageCamera->centerY||p.camera.scale!=_cityImageCamera->scale||
+        p.camera.width!=_cityImageCamera->width||p.camera.height!=_cityImageCamera->height;
     _cityImageCamera=p.camera;
+    _originalMapImage.imageScaling=NSImageScaleNone;
     _originalMapImage.image=p.image;_originalMapImage.accessibilityLabel=p.accessibility;
-    [((OriginalCityMapView*)_originalMapImage) setOverlayCamera:p.camera];
+    if([_originalMapImage isKindOfClass:OriginalCityMapView.class])
+        [(OriginalCityMapView*)_originalMapImage setOverlayCamera:p.camera];
+    if(cameraChanged&&_cityHoverTile)
+        [self onCityMapHover:[_originalMapImage convertPoint:_cityHoverWindowPoint fromView:nil]];
     _originalMapInfo.stringValue=p.info;_originalMapUnknowns.string=p.detail;
     [self refreshCityMinimap];
     [self updateOriginalCityHUD];
@@ -4451,14 +4470,11 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     [self updateCityPlaybackStatusText];
 }
 - (std::optional<std::pair<uint32_t,uint32_t>>)cityTileForViewPoint:(NSPoint)point {
-    if(!_cityImageCamera)return std::nullopt;
+    if(!_cityImageCamera||!NSPointInRect(point,_originalMapImage.bounds))return std::nullopt;
     const auto& camera=*_cityImageCamera;
-    const NSRect bounds=_originalMapImage.bounds;
-    if(!camera.width||!camera.height||NSIsEmptyRect(bounds))return std::nullopt;
-    const CGFloat scale=std::min(NSWidth(bounds)/camera.width,NSHeight(bounds)/camera.height);
-    const double x=camera.width/2.0+(point.x-NSMidX(bounds))/scale;
-    const double dy=(point.y-NSMidY(bounds))/scale;
-    const double y=camera.height/2.0+(_originalMapImage.isFlipped?dy:-dy);
+    const NSRect image=[(OriginalCityMapView*)_originalMapImage imageRectForCamera:camera];
+    const double x=point.x-NSMinX(image);
+    const double y=_originalMapImage.isFlipped?point.y-NSMinY(image):NSMaxY(image)-point.y;
     return game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,x,y);
 }
 - (std::optional<std::pair<uint32_t,uint32_t>>)cityTileForClick:(OriginalCityMapView*)view {
@@ -4727,15 +4743,27 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 }
 - (void)renderCityPlaybackFrame {
     if(!_cityPlayback||!_originalSaveBuildings){[self updateCityPlaybackStatusText];return;}
+    auto camera=[self currentCityCamera];
+    const bool opening=!_cityImageCamera&&!_cityCampaignLabel.empty();
+    if(opening){
+        const auto center=_originalMapSurface->campaignOpeningCameraCenter();
+        camera.centerX=center.x;camera.centerY=center.y;
+    }else if(!readMapCameraNumber(_originalMapCameraX,camera.centerX)||
+             !readMapCameraNumber(_originalMapCameraY,camera.centerY)){
+        [self updateCityPlaybackStatusText];return;
+    }
+    camera.outlines=_originalMapOutlines.state==NSControlStateValueOn;
+    if([self renderCityPlaybackFrameWithCamera:camera]&&opening){
+        _originalMapCameraX.doubleValue=camera.centerX;
+        _originalMapCameraY.doubleValue=camera.centerY;
+    }
+}
+- (BOOL)renderCityPlaybackFrameWithCamera:(game_lab::OriginalMapCamera)camera {
     if([self pendingCityChoice]!=game_lab::AppCampaignChoice::None){
         if(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing)_cityPlaybackMessage.clear();
         _cityPlayback->pause();[self stopCityPlaybackTimer];
     }
-    auto camera=_cityImageCamera ? *_cityImageCamera :
-        game_lab::originalBuildingFocusCamera(_originalSaveBuildings->footprints,game_lab::OriginalMapCamera{});
-    camera.outlines=_originalMapOutlines.state==NSControlStateValueOn;
-    if(!readMapCameraNumber(_originalMapCameraX,camera.centerX)||!readMapCameraNumber(_originalMapCameraY,camera.centerY)){
-        [self updateCityPlaybackStatusText];return;}
+    camera=[self cityCameraForViewport:camera];
     const NSInteger index=_originalMapBitPicker.indexOfSelectedItem;
     const int bit=index>=0&&index<=32?int(index)-1:-1;
     auto view=_cityPlayback->render(camera,bit);
@@ -4745,6 +4773,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     if(_cityOverlayMode>0)[self refreshCityOverlay];
     if(_cityGoalsPanel.visible&&!_cityCampaignLabel.empty())[self refreshCityGoalDiagnostics];
     [self updateCityPlaybackStatusText];
+    return picture.has_value();
 }
 - (std::vector<game_lab::OriginalMinimapObject>)cityMinimapObjects {
     std::vector<game_lab::OriginalMinimapObject> objects;
@@ -4773,35 +4802,64 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     const uint32_t side=_originalMapResult.terrain.activeSide;
     camera.centerX=side?double(side)/2.0:0;
     camera.centerY=camera.centerX;
-    camera.width=320;camera.height=240;camera.scale=1;
     camera.outlines=_originalMapOutlines.state==NSControlStateValueOn;
     readMapCameraNumber(_originalMapCameraX,camera.centerX);
     readMapCameraNumber(_originalMapCameraY,camera.centerY);
+    return [self cityCameraForViewport:camera];
+}
+- (game_lab::OriginalMapCamera)cityCameraForViewport:(game_lab::OriginalMapCamera)camera {
+    const NSSize size=_originalMapImage.bounds.size;
+    if(size.width>0&&size.height>0){
+        camera.width=uint32_t(std::round(std::clamp(size.width,320.0,2048.0)));
+        camera.height=uint32_t(std::round(std::clamp(size.height,240.0,1440.0)));
+    }
     return camera;
 }
-- (void)refreshCityCameraFromFields {
-    [self onOriginalMapPlaneChanged:nil];
-    [self refreshCityMinimap];
+- (void)updateOriginalCityCameraForViewport {
+    if(_cityViewportResizeTimer||!_cityImageCamera||!_cityPlayback||!_originalMapImage.window)return;
+    const auto viewport=[self cityCameraForViewport:*_cityImageCamera];
+    if(viewport.width==_cityImageCamera->width&&viewport.height==_cityImageCamera->height)return;
+
+    // Coalesce resize notifications, including events in AppKit's tracking loop.
+    __weak EmperorAppDelegate* weakSelf=self;
+    _cityViewportResizeTimer=[NSTimer timerWithTimeInterval:1.0/30.0 repeats:NO block:^(NSTimer* timer){
+        (void)timer;
+        EmperorAppDelegate* owner=weakSelf;
+        if(!owner)return;
+        if(owner->_cityPlayback&&owner->_cityImageCamera&&owner->_originalMapImage.window){
+            const auto& current=*owner->_cityImageCamera;
+            const auto next=[owner cityCameraForViewport:current];
+            if(next.width!=current.width||next.height!=current.height)
+                [owner renderCityPlaybackFrameWithCamera:next];
+        }
+        owner->_cityViewportResizeTimer=nil;
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:_cityViewportResizeTimer forMode:NSRunLoopCommonModes];
+}
+- (void)updateOriginalCityCamera:(game_lab::OriginalMapCamera)camera {
+    const double side=_originalMapResult.terrain.activeSide;
+    if(side<=0||!std::isfinite(camera.centerX)||!std::isfinite(camera.centerY))return;
+    camera.centerX=std::clamp(camera.centerX,0.0,side-1.0);
+    camera.centerY=std::clamp(camera.centerY,0.0,side-1.0);
+    camera=[self cityCameraForViewport:camera];
+    if(_cityImageCamera){
+        const auto& current=*_cityImageCamera;
+        if(camera.centerX==current.centerX&&camera.centerY==current.centerY&&camera.scale==current.scale&&
+           camera.width==current.width&&camera.height==current.height)return;
+        if(![self renderCityPlaybackFrameWithCamera:camera])return;
+    }
+    _originalMapCameraX.stringValue=[NSString stringWithFormat:@"%.17g",camera.centerX];
+    _originalMapCameraY.stringValue=[NSString stringWithFormat:@"%.17g",camera.centerY];
+    if(!_cityImageCamera)[self onOriginalMapPlaneChanged:nil];
 }
 - (void)panCityCameraByViewDx:(double)dx dy:(double)dy {
     if(!_originalMapResult.terrain.valid())return;
     auto camera=[self currentCityCamera];
-    const auto analysis=game_lab::analyzeOriginalMap(_originalMapResult.terrain);
-    const double side=double(analysis.cropSupported?analysis.cropSide:_originalMapResult.terrain.activeSide);
-    const NSRect bounds=_originalMapImage.bounds;
-    if(side<=0||camera.width<1||camera.height<1||NSIsEmptyRect(bounds))return;
-    const double viewScale=std::min(NSWidth(bounds)/double(camera.width),NSHeight(bounds)/double(camera.height));
-    if(!(viewScale>0))return;
-    const double horizontal=40.0*double(camera.scale)*viewScale;
-    const double vertical=20.0*double(camera.scale)*viewScale;
-    const double a=-dx/(2.0*horizontal)+dy/(2.0*vertical);
-    const double b=dx/(2.0*horizontal)+dy/(2.0*vertical);
-    camera.centerX=std::clamp(camera.centerX+a,0.0,std::max(0.0,side-.001));
-    camera.centerY=std::clamp(camera.centerY+b,0.0,std::max(0.0,side-.001));
-    _originalMapCameraX.stringValue=[NSString stringWithFormat:@"%.3f",camera.centerX];
-    _originalMapCameraY.stringValue=[NSString stringWithFormat:@"%.3f",camera.centerY];
-    _cityImageCamera=camera;
-    [self refreshCityCameraFromFields];
+    const double horizontal=dx/(80.0*camera.scale);
+    const double vertical=(_originalMapImage.isFlipped?-dy:dy)/(40.0*camera.scale);
+    camera.centerX+=vertical-horizontal;
+    camera.centerY+=vertical+horizontal;
+    [self updateOriginalCityCamera:camera];
 }
 - (void)panCityCameraByCellsX:(double)dx y:(double)dy {
     // Keyboard panning uses a fixed screen-space step so arrows match mouse drags.
@@ -4926,12 +4984,11 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     double directionX=0,directionY=0;
     if(p.x<NSMinX(bounds)+edge)directionX=-1;
     else if(p.x>NSMaxX(bounds)-edge)directionX=1;
-    if(p.y<NSMinY(bounds)+edge)directionY=map.isFlipped?1:-1;
-    else if(p.y>NSMaxY(bounds)-edge)directionY=map.isFlipped?-1:1;
+    if(p.y<NSMinY(bounds)+edge)directionY=-1;
+    else if(p.y>NSMaxY(bounds)-edge)directionY=1;
     if(directionX==0&&directionY==0)return NO;
-    // panCityCameraByCellsX: uses view-drag sign convention: dragging right
-    // moves the camera west. A cursor at the left edge therefore passes +1.
-    [self panCityCameraByCellsX:-directionX*0.5 y:directionY*0.5];
+    // A drag moves the scene, so drag away from the edge to move the camera toward it.
+    [self panCityCameraByCellsX:-directionX*0.5 y:-directionY*0.5];
     return YES;
 }
 - (void)restoreCityMapFocusIfActive {
@@ -4949,46 +5006,30 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 }
 - (void)centerCityCameraOnX:(double)x y:(double)y {
     if(!_originalMapResult.terrain.valid())return;
-    const auto analysis=game_lab::analyzeOriginalMap(_originalMapResult.terrain);
-    const double side=double(analysis.cropSupported?analysis.cropSide:_originalMapResult.terrain.activeSide);
-    if(side<=0)return;
     auto camera=[self currentCityCamera];
-    camera.centerX=std::clamp(x,0.0,std::max(0.0,side-.001));
-    camera.centerY=std::clamp(y,0.0,std::max(0.0,side-.001));
-    _originalMapCameraX.stringValue=[NSString stringWithFormat:@"%.3f",camera.centerX];
-    _originalMapCameraY.stringValue=[NSString stringWithFormat:@"%.3f",camera.centerY];
-    _cityImageCamera=camera;
-    [self refreshCityCameraFromFields];
+    camera.centerX=x;
+    camera.centerY=y;
+    [self updateOriginalCityCamera:camera];
 }
 - (void)zoomCityCameraBy:(int)steps anchorX:(double)x anchorY:(double)y {
-    if(!steps||!_originalMapResult.terrain.valid())return;
+    if(!steps||!_cityImageCamera||!_originalMapResult.terrain.valid())return;
     auto camera=[self currentCityCamera];
     const int oldScale=int(camera.scale);
     const int newScale=std::clamp(oldScale+steps,1,4);
     if(newScale==oldScale)return;
-    const auto analysis=game_lab::analyzeOriginalMap(_originalMapResult.terrain);
-    const double side=double(analysis.cropSupported?analysis.cropSide:_originalMapResult.terrain.activeSide);
-    const NSRect bounds=_originalMapImage.bounds;
-    if(side<=0||camera.width<1||camera.height<1||NSIsEmptyRect(bounds))return;
-    const double viewScale=std::min(NSWidth(bounds)/double(camera.width),NSHeight(bounds)/double(camera.height));
-    const NSPoint anchor=(x<0||y<0)?NSMakePoint(NSMidX(bounds),NSMidY(bounds)):NSMakePoint(x,y);
+    auto* view=(OriginalCityMapView*)_originalMapImage;
+    const NSRect previous=[view imageRectForCamera:camera];
+    const NSPoint anchor=(x<0||y<0)?NSMakePoint(NSMidX(previous),NSMidY(previous)):NSMakePoint(x,y);
     const double direction=_originalMapImage.isFlipped?1.0:-1.0;
-    const double imageX=double(camera.width)/2.0+(anchor.x-NSMidX(bounds))/viewScale;
-    const double imageY=double(camera.height)/2.0+direction*(anchor.y-NSMidY(bounds))/viewScale;
-    const double dx=(imageX-double(camera.width)/2.0)/(40.0*double(camera.scale));
-    const double dy=(imageY-double(camera.height)/2.0)/(20.0*double(camera.scale));
-    const double mapX=camera.centerX+(dx+dy)/2.0,mapY=camera.centerY+(dy-dx)/2.0;
+    camera=[self cityCameraForViewport:camera];
+    const NSRect next=[view imageRectForCamera:camera];
+    const double dx=((anchor.x-NSMidX(previous))/oldScale-(anchor.x-NSMidX(next))/newScale)/40.0;
+    const double dy=direction*((anchor.y-NSMidY(previous))/oldScale-(anchor.y-NSMidY(next))/newScale)/20.0;
     camera.scale=uint32_t(newScale);
-    const double ndx=(imageX-double(camera.width)/2.0)/(40.0*double(camera.scale));
-    const double ndy=(imageY-double(camera.height)/2.0)/(20.0*double(camera.scale));
-    camera.centerX=std::clamp(mapX-(ndx+ndy)/2.0,0.0,std::max(0.0,side-.001));
-    camera.centerY=std::clamp(mapY-(ndy-ndx)/2.0,0.0,std::max(0.0,side-.001));
-    _originalMapCameraX.stringValue=[NSString stringWithFormat:@"%.3f",camera.centerX];
-    _originalMapCameraY.stringValue=[NSString stringWithFormat:@"%.3f",camera.centerY];
-    _cityImageCamera=camera;
+    camera.centerX+=(dx+dy)/2.0;
+    camera.centerY+=(dy-dx)/2.0;
     _cityPlaybackMessage="缩放 ×"+std::to_string(newScale)+"。";
-    [self refreshCityCameraFromFields];
-    [self updateCityPlaybackStatusText];
+    [self updateOriginalCityCamera:camera];
 }
 - (void)onCityZoomIn:(id)sender {(void)sender;[self zoomCityCameraBy:1 anchorX:-1 anchorY:-1];}
 - (void)onCityZoomOut:(id)sender {(void)sender;[self zoomCityCameraBy:-1 anchorX:-1 anchorY:-1];}
@@ -5059,16 +5100,8 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 }
 - (void)onCityMapHover:(NSPoint)point {
     auto* view=(OriginalCityMapView*)_originalMapImage;
-    if(!_cityImageCamera){[view clearHoverTile];_cityHoverTile.reset();[self updateCityHoverLabel];return;}
-    const auto& camera=*_cityImageCamera;
-    const NSRect bounds=view.bounds;
-    if(camera.width<1||camera.height<1||NSIsEmptyRect(bounds)){[view clearHoverTile];_cityHoverTile.reset();[self updateCityHoverLabel];return;}
-    const CGFloat scale=std::min(NSWidth(bounds)/camera.width,NSHeight(bounds)/camera.height);
-    if(!(scale>0))return;
-    const double direction=view.isFlipped?1.0:-1.0;
-    const double imageX=double(camera.width)/2.0+(point.x-NSMidX(bounds))/scale;
-    const double imageY=double(camera.height)/2.0+direction*(point.y-NSMidY(bounds))/scale;
-    const auto tile=game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,imageX,imageY);
+    _cityHoverWindowPoint=[view convertPoint:point toView:nil];
+    const auto tile=[self cityTileForViewPoint:point];
     const auto* item=selectedConstruction(_cityConstructionTool);
     if(!tile){_cityHoverTile.reset();[view clearHoverTile];[self updateCityHoverLabel];return;}
     _cityHoverTile=tile;
@@ -6231,7 +6264,12 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 }
 - (void)windowDidResize:(NSNotification*)notification {
     if(notification.object!=_window)return;
-    if(_navBar.selectedSegment==7&&_originalMapView)[self layoutOriginalCityUI];
+    if(_navBar.selectedSegment!=7||!_originalMapView)return;
+    [self layoutOriginalCityUI];
+    if(!_window.inLiveResize)[_cityViewportResizeTimer fire];
+}
+- (void)windowDidEndLiveResize:(NSNotification*)notification {
+    if(notification.object==_window)[_cityViewportResizeTimer fire];
 }
 
 // ----------------------------------------------------
