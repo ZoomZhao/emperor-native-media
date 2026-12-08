@@ -868,6 +868,14 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 }
 @end
 
+// Read-only overlay text drawn over the map canvas. It never takes the mouse,
+// so clicks, drags and edge scrolling underneath reach the map unchanged.
+@interface PassthroughOverlayLabel : NSTextField
+@end
+@implementation PassthroughOverlayLabel
+- (NSView*)hitTest:(NSPoint)point {(void)point;return nil;}
+@end
+
 // Compact 1x/2x/4x transport control drawn as three carved bronze segments.
 // It remains an NSSegmentedControl so selectedSegment and the existing keyboard
 // and menu paths keep their original semantics.
@@ -1119,6 +1127,8 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     // Warm imperial city chrome: sidebar/status backdrops and gold hairlines.
     NSView* _citySidebarBackdrop;
     NSView* _cityStatusBar;
+    ImperialArtView* _cityBottomTrimArtView;
+    NSMutableArray<NSString*>* _cityMessageLog;
     NSArray<NSView*>* _cityHairlines;
     NSTimer* _cityEdgeScrollTimer;
     NSArray<NSArray*>* _cityMinistryIcons;
@@ -1293,6 +1303,10 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)centerCityCameraOnX:(double)x y:(double)y;
 - (void)panCityCameraByViewDx:(double)dx dy:(double)dy;
 - (void)panCityCameraByCellsX:(double)dx y:(double)dy;
+- (void)panCityCameraScreenEast:(double)east south:(double)south;
+- (NSArray<NSString*>*)cityRecentMessages;
+- (NSString*)cityMessageWithDate:(NSString*)text;
+- (void)refreshCityRecentMessages;
 - (void)zoomCityCameraBy:(int)steps anchorX:(double)x anchorY:(double)y;
 - (void)onCityMapHover:(NSPoint)point;
 - (BOOL)onCityMapDrag:(NSPoint)point;
@@ -2881,20 +2895,21 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _originalMapView.layer.backgroundColor=[NSColor colorWithCalibratedRed:.12 green:.09 blue:.055 alpha:1].CGColor;
     const CGFloat width = _originalMapView.bounds.size.width;
     const CGFloat height = _originalMapView.bounds.size.height;
-    // DATA1024: main map 77.9% of 1024, right panel 22.1%. A 246pt sidebar
-    // keeps that proportion and leaves the playable canvas >750x640 at 1024x768.
-    const CGFloat hudHeight=40, sideWidth=246, margin=8, statusHeight=24;
-    const CGFloat contentTop=height-hudHeight-6;
-    const CGFloat contentY=statusHeight+margin;
+    // DATA1024 (China_Interface.sg3 1221..1224): 798x40 top bar, 798x720 map,
+    // 798x8 lower trim and a full-height 226pt right panel. layoutOriginalCityUI
+    // applies the exact frames; these are only the initial placements.
+    const CGFloat hudHeight=40, sideWidth=226, margin=0, statusHeight=8;
+    const CGFloat contentTop=height-hudHeight;
+    const CGFloat contentY=statusHeight;
     const CGFloat contentHeight=std::max(120.0,contentTop-contentY);
-    const CGFloat sideX=width-sideWidth-margin;
+    const CGFloat sideX=width-sideWidth;
     [self ensureCityInterfaceArt];
     [self installCityDevPanelWithHeight:height];
     const CGFloat devH=std::max(720.0,double(height));
 
     // Main playable map canvas.
     _originalMapImage = [[OriginalCityMapView alloc] initWithFrame:
-        NSMakeRect(margin,contentY,width-sideWidth-3*margin,contentHeight)];
+        NSMakeRect(margin,contentY,width-sideWidth,contentHeight)];
     _originalMapImage.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     _originalMapImage.clipsToBounds = YES;
     _originalMapImage.imageScaling = NSImageScaleProportionallyUpOrDown;
@@ -2955,9 +2970,15 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityStatusBar.wantsLayer=YES;
     _cityStatusBar.layer.backgroundColor=[NSColor colorWithCalibratedRed:.11 green:.082 blue:.05 alpha:1].CGColor;
     [_originalMapView addSubview:_cityStatusBar];
+    // 798x8 lower trim under the map (China_Interface.sg3 physical 1222).
+    _cityBottomTrimArtView=[[ImperialArtView alloc] initWithFrame:_cityStatusBar.bounds];
+    _cityBottomTrimArtView.art=_cityTopBarEdgeArt;
+    _cityBottomTrimArtView.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+    _cityBottomTrimArtView.accessibilityIdentifier=@"original-city-bottom-trim";
+    [_cityStatusBar addSubview:_cityBottomTrimArtView];
 
     // Floating tile readout: coordinates plus the selected tool and its cost.
-    _cityHoverLabel=[NSTextField labelWithString:@""];
+    _cityHoverLabel=[PassthroughOverlayLabel labelWithString:@""];
     _cityHoverLabel.frame=NSMakeRect(margin+12,contentTop-30,520,24);
     _cityHoverLabel.autoresizingMask=NSViewMinYMargin;
     _cityHoverLabel.font=[NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];
@@ -3257,8 +3278,14 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     };
     [_originalMapView addSubview:_cityPalette];
 
-    _cityPlaybackStatus=[NSTextField wrappingLabelWithString:@"左键建造 / 右键取消或查看 · R 旋转 · P 暂停 · [/] 调速 · 方向键或边缘移图"];
-    _cityPlaybackStatus.frame=NSMakeRect(margin+8,3,width-2*margin-12,statusHeight-6);
+    // Compact translucent one-line readout tucked inside the bottom-left of the
+    // map canvas, so the map keeps the full 798x720 at 1024x768.
+    _cityPlaybackStatus=[PassthroughOverlayLabel wrappingLabelWithString:@"左键建造 / 右键取消或查看 · R 旋转 · P 暂停 · [/] 调速 · 方向键或边缘移图"];
+    _cityPlaybackStatus.frame=NSMakeRect(6,statusHeight+6,std::max(40.0,width-sideWidth-12),17);
+    _cityPlaybackStatus.wantsLayer=YES;
+    _cityPlaybackStatus.drawsBackground=NO;
+    _cityPlaybackStatus.layer.backgroundColor=[NSColor colorWithCalibratedRed:.08 green:.055 blue:.03 alpha:.62].CGColor;
+    _cityPlaybackStatus.layer.cornerRadius=3;
     _cityPlaybackStatus.maximumNumberOfLines=1;
     _cityPlaybackStatus.usesSingleLineMode=YES;
     _cityPlaybackStatus.lineBreakMode=NSLineBreakByTruncatingTail;
@@ -3375,37 +3402,52 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     const CGFloat width=_originalMapView.bounds.size.width;
     const CGFloat height=_originalMapView.bounds.size.height;
     if(width<2||height<2)return;
-    const CGFloat hudHeight=40, sideWidth=246, margin=8, statusHeight=24;
-    const CGFloat hudW=std::max(360.0,width-2*margin);
-    const CGFloat hudY=height-hudHeight-6;
+    // Exact DATA1024 geometry (docs/SG3.md Stage 51, China_Interface.sg3
+    // 1221..1224), in AppKit bottom-left coordinates for a WxH content view:
+    //   top bar      (0, H-40, W-226, 40)   = 798x40 at 1024x768
+    //   map viewport (0, 8,    W-226, H-48) = 798x720
+    //   lower trim   (0, 0,    W-226, 8)    = 798x8
+    //   right panel  (W-226, 0, 226, H)     = 226x768 (458 upper + 310 lower art)
+    const CGFloat hudHeight=40, sideWidth=226, trimHeight=8;
+    const CGFloat sideX=std::max(0.0,width-sideWidth);
+    const CGFloat hudW=sideX;
+    const CGFloat hudY=height-hudHeight;
     const CGFloat contentTop=hudY;
-    const CGFloat contentY=statusHeight+margin;
-    const CGFloat contentHeight=std::max(120.0,contentTop-contentY);
-    const CGFloat mapWidth=std::max(200.0,width-sideWidth-3*margin);
-    const CGFloat sideX=width-sideWidth-margin;
-    const CGFloat innerX=sideX+8, innerW=sideWidth-16;
+    const CGFloat contentY=trimHeight;
+    const CGFloat contentHeight=std::max(1.0,contentTop-contentY);
+    const CGFloat mapWidth=std::max(1.0,sideX);
+    // 3pt padding each side: 46pt ministry strip + 174pt building grid = 220.
+    const CGFloat panelPad=3, innerX=sideX+panelPad, innerW=sideWidth-2*panelPad;
 
-    _cityHudView.frame=NSMakeRect(margin,hudY,hudW,hudHeight);
+    _cityHudView.frame=NSMakeRect(0,hudY,hudW,hudHeight);
     _cityHudArtView.frame=_cityHudView.bounds;
-    _cityHudEdgeArtView.frame=NSMakeRect(0,0,hudW,4);
-    _originalMapImage.frame=NSMakeRect(margin,contentY,mapWidth,contentHeight);
-    _cityHoverLabel.frame=NSMakeRect(margin+6,contentTop-28,std::min<CGFloat>(520.0,mapWidth-16),22);
+    // The 798x8 edge record now textures the lower trim, not the top bar.
+    _cityHudEdgeArtView.frame=NSZeroRect;_cityHudEdgeArtView.hidden=YES;
+    _originalMapImage.frame=NSMakeRect(0,contentY,mapWidth,contentHeight);
+    _cityHoverLabel.frame=NSMakeRect(6,contentTop-28,std::max(1.0,std::min<CGFloat>(520.0,mapWidth-12)),22);
 
     // Single-row top bar: 文件/选项/帮助 on the left; treasury/population/date
     // and the compact transport on the right. Every control sits inside the
-    // 40pt bar with a 5-8pt gutter.
-    const CGFloat hudY0=8,hudH0=24;
-    CGFloat menuX=8;
+    // 798x40 bar with a 6pt outer gutter; the status block compresses only
+    // when the bar is narrower than the comfortable widths.
+    const CGFloat hudY0=8,hudH0=24,outer=6;
+    CGFloat menuX=outer;
     for(NSButton* menu in @[_cityFileButton,_cityOptionsButton,_cityHelpButton]){
-        menu.frame=NSMakeRect(menuX,hudY0,48,hudH0);
-        menuX+=48+6;
+        menu.frame=NSMakeRect(menuX,hudY0,44,hudH0);
+        menuX+=44+4;
     }
-    const CGFloat playW=42,pauseW=42,stepW=42,speedW=96,hudSpeedW=38,gap0=5;
+    const CGFloat playW=32,pauseW=32,stepW=32,speedW=84,hudSpeedW=30,gap0=4;
     const CGFloat transportW=playW+gap0+pauseW+gap0+stepW+gap0+speedW+gap0+hudSpeedW;
-    const CGFloat transportLeft=hudW-8-transportW;
-    const CGFloat treasuryW=142,populationW=104,dateW=220,statusGap=14,innerGap=8;
+    const CGFloat transportLeft=hudW-outer-transportW;
+    const CGFloat statusGap=8,innerGap=6;
+    const CGFloat statusRoom=std::max(0.0,transportLeft-statusGap-(menuX+statusGap));
+    CGFloat treasuryW=142,populationW=104,dateW=220;
+    if(treasuryW+populationW+dateW+2*innerGap>statusRoom){
+        treasuryW=110;populationW=86;
+        dateW=std::max(120.0,statusRoom-treasuryW-populationW-2*innerGap);
+    }
     const CGFloat statusW=treasuryW+innerGap+populationW+innerGap+dateW;
-    const CGFloat statusLeft=MAX(menuX+10,transportLeft-statusGap-statusW);
+    const CGFloat statusLeft=MAX(menuX+statusGap,transportLeft-statusGap-statusW);
     _cityHUDTreasury.frame=NSMakeRect(statusLeft,10,treasuryW,20);
     _cityHUDPopulation.frame=NSMakeRect(statusLeft+treasuryW+innerGap,10,populationW,20);
     _cityHUDDate.frame=NSMakeRect(statusLeft+treasuryW+innerGap+populationW+innerGap,10,dateW,20);
@@ -3421,7 +3463,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity&&
         choice!=game_lab::AppCampaignChoice::Bankruptcy;
     if(choiceVisible){
-        CGFloat x=hudW-8;
+        CGFloat x=hudW-outer;
         if(!_cityEnterButton.hidden){
             const CGFloat w=MIN(220.0,std::max(160.0,hudW*0.2));
             x-=w;_cityEnterButton.frame=NSMakeRect(x,hudY0,w,hudH0);
@@ -3444,12 +3486,12 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     // y=735 bar; taxes/trade/labor/save/load/menu sit in a 24pt sub-bar above it
     // so every existing identifier remains visible and hittable.
     const CGFloat railGap=4,globalH=40,secondaryH=24,minimapH=156,utilityH=26;
-    const CGFloat globalY=contentY;
+    const CGFloat globalY=railGap;
     const CGFloat secondaryY=globalY+globalH+railGap;
     const CGFloat minimapY=secondaryY+secondaryH+railGap;
     const CGFloat utilityY=minimapY+minimapH+railGap;
     const CGFloat paletteY=utilityY+utilityH+railGap;
-    const CGFloat paletteH=std::max(120.0,contentTop-paletteY);
+    const CGFloat paletteH=std::max(120.0,height-railGap-paletteY);
 
     CGFloat gx=innerX;
     const CGFloat gw=(innerW-railGap*4)/5.0;
@@ -3470,7 +3512,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityZoomOutButton.frame=NSMakeRect(innerX+innerW-30,minimapY+minimapH-26,26,22);
     // Utility strip: 道路 / 路障 / 拆除 / 旋转 / 取消 (DATA1024's y=429 row).
     CGFloat ux=innerX;
-    const CGFloat utilityWidths[]={34,34,34,74,34};
+    const CGFloat utilityWidths[]={36,36,36,60,36}; // 204 + 4x4 gaps = 220
     NSArray<NSButton*>* utilities=@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,
         _cityRotateButton,_cityCancelButton];
     for(NSUInteger i=0;i<utilities.count;++i){
@@ -3492,20 +3534,29 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     [_originalMapView addSubview:_cityOverlayPicker positioned:NSWindowAbove relativeTo:_cityPalette];
     [_originalMapView addSubview:_cityZoomInButton positioned:NSWindowAbove relativeTo:_cityMinimap];
     [_originalMapView addSubview:_cityZoomOutButton positioned:NSWindowAbove relativeTo:_cityMinimap];
-    // Warm imperial sidebar/status chrome and gold separators.
-    _citySidebarBackdrop.frame=NSMakeRect(sideX,contentY,sideWidth,contentHeight);
-    _citySidebarUpperArtView.frame=NSMakeRect(sideX,utilityY,sideWidth,
-        std::max(1.0,contentTop-utilityY));
-    _citySidebarLowerArtView.frame=NSMakeRect(sideX,contentY,sideWidth,
-        std::max(1.0,utilityY-contentY-railGap));
-    _citySidebarPillarArtView.frame=NSMakeRect(sideX,contentY,8,contentHeight);
-    _cityStatusBar.frame=NSMakeRect(0,0,width,statusHeight+2);
-    _cityPlaybackStatus.frame=NSMakeRect(margin+8,3,width-2*margin-12,statusHeight-6);
-    if(_cityHairlines.count==3){
-        _cityHairlines[0].frame=NSMakeRect(margin,hudY-1,width-2*margin,1);
-        _cityHairlines[1].frame=NSMakeRect(sideX-4,contentY,1,contentHeight);
-        _cityHairlines[2].frame=NSMakeRect(0,statusHeight+2,width,1);
+    // Full-height 226pt panel: 1224 (226x310) lower plate under 1223 (226x458)
+    // upper plate. At 768pt tall the records draw 1:1; taller windows scale
+    // both plates by the same height ratio.
+    _citySidebarBackdrop.frame=NSMakeRect(sideX,0,sideWidth,height);
+    const CGFloat lowerArtH=std::round(height*310.0/768.0);
+    _citySidebarLowerArtView.frame=NSMakeRect(sideX,0,sideWidth,std::max(1.0,lowerArtH));
+    _citySidebarUpperArtView.frame=NSMakeRect(sideX,lowerArtH,sideWidth,std::max(1.0,height-lowerArtH));
+    // There is no gutter between the 798pt map and the 226pt panel in the
+    // original layout, so the 16x600 pillar and gold hairlines are not drawn.
+    _citySidebarPillarArtView.frame=NSZeroRect;_citySidebarPillarArtView.hidden=YES;
+    _cityStatusBar.frame=NSMakeRect(0,0,mapWidth,trimHeight);
+    _cityBottomTrimArtView.frame=_cityStatusBar.bounds;
+    // Translucent single-line status strip inside the map's bottom-left. It is
+    // sized to its text and never takes mouse events (PassthroughOverlayLabel).
+    {
+        const CGFloat maxW=std::max(40.0,mapWidth-12);
+        NSString* text=_cityPlaybackStatus.stringValue?:@"";
+        const CGFloat needed=text.length?std::ceil([text sizeWithAttributes:
+            @{NSFontAttributeName:_cityPlaybackStatus.font?:[NSFont systemFontOfSize:11]}].width)+12:0;
+        _cityPlaybackStatus.hidden=text.length==0;
+        _cityPlaybackStatus.frame=NSMakeRect(6,contentY+6,std::min(maxW,std::max(40.0,needed)),17);
     }
+    for(NSView* line in _cityHairlines){line.frame=NSZeroRect;line.hidden=YES;}
     // Backing construction popup stays active for tests/placement but is
     // transparent and parked outside the visible sidebar.
     _cityConstructionTool.frame=NSMakeRect(width+4,contentY,1,1);
@@ -3849,6 +3900,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     [self stopCityPlaybackTimer];
     [_cityNoticesPanel orderOut:nil];
     _cityNoticesText.string=@"";_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
+    [_cityMessageLog removeAllObjects];
     [_cityConstructionTool selectItemAtIndex:0];if(_cityPalette)_cityPalette.activeType=0;
     _cityHoverTile.reset();if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];
     _cityOverlayColors.clear();_cityOverlaySide=0;
@@ -4737,9 +4789,54 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
         alert.informativeText=@"城市中有建筑起火。";[alert addButtonWithTitle:@"确定"];
         if([alert runModal]!=NSAlertFirstButtonReturn)break;
         _cityPlayback->acknowledgeFireNotice();
+        if(!_cityMessageLog)_cityMessageLog=[NSMutableArray array];
+        [_cityMessageLog addObject:[self cityMessageWithDate:@"发生火灾：城市中有建筑起火。"]];
     }
+    [self refreshCityRecentMessages];
     if(_cityPlayback && !_cityPlayback->hasFireNotice() &&
        _cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing)[self startCityPlaybackTimer];
+}
+// HYPOTHESIS(minimap-message-toggle): the right-click message view of the radar
+// box lists the city's recent notices. The port feeds it, oldest first, with
+// the native tribute notices (saved history + this run's live notices and their
+// disposition), acknowledged fire alerts and distinct player-facing status
+// messages. The original's exact message set, ordering and wording are not
+// yet verified against a live DATA1024 screenshot.
+- (NSString*)cityMessageWithDate:(NSString*)text {
+    NSString* date=_cityHUDDate.stringValue;
+    if(!date.length||[date hasPrefix:@"日期 —"]||[date hasPrefix:@"来源 "])return text;
+    return [NSString stringWithFormat:@"%@ · %@",date,text];
+}
+- (NSArray<NSString*>*)cityRecentMessages {
+    NSMutableArray<NSString*>* out=[NSMutableArray array];
+    const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr;
+    if(notices){
+        const auto describe=[](const game_lab::AppCityTributeRecord& row,const char* state){
+            NSString* what=row.resource==29
+                ?[NSString stringWithFormat:@"资金 %d",int(row.amount)]
+                :[NSString stringWithFormat:@"资源 %d · 数量 %d",int(row.resource),int(row.amount)];
+            return [NSString stringWithFormat:@"年贡消息 %u · 来源 %d · %@ · %s",
+                unsigned(row.slot),int(row.faction),what,state];
+        };
+        for(const auto& row:notices->saved())
+            [out addObject:describe(row,game_lab::AppCityNotifications::stateName(row.state))];
+        for(const auto& row:notices->generated())
+            [out addObject:describe(row,game_lab::AppCityNotifications::stateName(row.state))];
+    }
+    if(_cityMessageLog)[out addObjectsFromArray:_cityMessageLog];
+    return out;
+}
+- (void)refreshCityRecentMessages {
+    if(!_cityMinimap)return;
+    if(!_cityMessageLog)_cityMessageLog=[NSMutableArray array];
+    if(!_cityPlaybackMessage.empty()){
+        NSString* message=[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()];
+        NSString* last=_cityMessageLog.lastObject;
+        if(message.length&&(!last||![last hasSuffix:message]))
+            [_cityMessageLog addObject:[self cityMessageWithDate:message]];
+        if(_cityMessageLog.count>40)[_cityMessageLog removeObjectsInRange:NSMakeRange(0,_cityMessageLog.count-40)];
+    }
+    [_cityMinimap updateRecentMessages:[self cityRecentMessages]];
 }
 - (void)renderCityPlaybackFrame {
     if(!_cityPlayback||!_originalSaveBuildings){[self updateCityPlaybackStatusText];return;}
@@ -4981,15 +5078,31 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     const NSPoint p=map.edgeScrollPoint;
     if(!NSPointInRect(p,bounds))return NO;
     const CGFloat edge=18.0;
-    double directionX=0,directionY=0;
-    if(p.x<NSMinX(bounds)+edge)directionX=-1;
-    else if(p.x>NSMaxX(bounds)-edge)directionX=1;
-    if(p.y<NSMinY(bounds)+edge)directionY=-1;
-    else if(p.y>NSMaxY(bounds)-edge)directionY=1;
-    if(directionX==0&&directionY==0)return NO;
-    // A drag moves the scene, so drag away from the edge to move the camera toward it.
-    [self panCityCameraByCellsX:-directionX*0.5 y:-directionY*0.5];
+    // Screen-space intent, independent of the view's flippedness: east = +1 at
+    // the right edge, south = +1 at the visual bottom edge.
+    double east=0,south=0;
+    if(p.x<NSMinX(bounds)+edge)east=-1;
+    else if(p.x>NSMaxX(bounds)-edge)east=1;
+    const BOOL nearLowY=p.y<NSMinY(bounds)+edge,nearHighY=p.y>NSMaxY(bounds)-edge;
+    if(nearLowY||nearHighY){
+        const BOOL visualTop=map.isFlipped?nearLowY:nearHighY;
+        south=visualTop?-1:1;
+    }
+    if(east==0&&south==0)return NO;
+    [self panCityCameraScreenEast:east*23.0 south:south*23.0];
     return YES;
+}
+// Moves the camera by screen pixels: +east reveals tiles to the right, +south
+// reveals tiles below. The projection is ix=(dx-dy)*40s, iy=(dx+dy)*20s with
+// image y growing downward, so east is +(x-y) and south is +(x+y).
+- (void)panCityCameraScreenEast:(double)east south:(double)south {
+    if(!_originalMapResult.terrain.valid())return;
+    auto camera=[self currentCityCamera];
+    const double scale=std::max(1.0,double(camera.scale));
+    const double alongEast=east/(80.0*scale),alongSouth=south/(40.0*scale);
+    camera.centerX+=alongSouth+alongEast;
+    camera.centerY+=alongSouth-alongEast;
+    [self updateOriginalCityCamera:camera];
 }
 - (void)restoreCityMapFocusIfActive {
     if(!_window||!_originalMapImage||!_navBar)return;
@@ -5694,6 +5807,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     }
     if(_cityOverlayMode>0)[self refreshCityOverlay];
     [self updateOriginalCityHUD];
+    [self refreshCityRecentMessages];
     [self layoutOriginalCityUI];
 }
 - (void)onOriginalBuildingLocate:(id)sender {

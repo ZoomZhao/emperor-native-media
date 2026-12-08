@@ -10,6 +10,7 @@
 #define main emperorAppEntryNotExecuted
 #include "main.mm"
 #undef main
+#include <objc/runtime.h>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -50,6 +51,15 @@ static std::string uiIdentifier(NSView* view) {
     return identifier?std::string(identifier.UTF8String):std::string("(no-id)");
 }
 
+// Test-only: a 1440x900pt display cannot fit a 1440x900 content view under
+// the menu bar and title bar, so AppKit clamps it. The harness window skips the
+// screen clamp so every audited content size is exact.
+@interface UnconstrainedTestWindow : NSWindow
+@end
+@implementation UnconstrainedTestWindow
+- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen*)screen {(void)screen;return frameRect;}
+@end
+
 struct UICandidate {uint32_t roadX,roadY,siteX,siteY;};
 struct UISite {uint32_t x,y;};
 struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
@@ -75,6 +85,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)sendMovieKeyCode:(unsigned short)code characters:(NSString*)characters;
 - (void)moveMouseToMapPoint:(NSPoint)point;
 - (NSEvent*)mouseEventForView:(NSView*)view type:(NSEventType)type point:(NSPoint)point;
+- (void)requireOriginalGeometryForSize:(NSSize)size;
+- (void)captureWindowPNG:(NSString*)name;
+- (void)setExactContentSize:(NSSize)size;
+- (void)exerciseMinimapMessagesToggle;
 @end
 
 @implementation PlayableUIWindowHarness {
@@ -728,6 +742,131 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:_window.windowNumber
         context:nil eventNumber:1 clickCount:1 pressure:down?1:0];
 }
+// Exact DATA1024 frames (China_Interface.sg3 1221..1224) for a WxH content
+// view in AppKit bottom-left coordinates: 798x40 top bar, 798x720 map, 798x8
+// lower trim and a full-height 226pt right panel at 1024x768.
+- (void)requireOriginalGeometryForSize:(NSSize)size {
+    const CGFloat W=size.width,H=size.height;
+    const std::string at=std::to_string(int(W))+"x"+std::to_string(int(H));
+    requireUI(NSEqualSizes(_originalMapView.bounds.size,size),
+        "city chrome is not the full content view at "+at+": "+
+        std::string(uiRectText(_originalMapView.bounds).UTF8String));
+    auto same=[&](NSRect actual,NSRect expected,const char* what){
+        requireUI(std::fabs(NSMinX(actual)-NSMinX(expected))<0.5&&std::fabs(NSMinY(actual)-NSMinY(expected))<0.5&&
+            std::fabs(NSWidth(actual)-NSWidth(expected))<0.5&&std::fabs(NSHeight(actual)-NSHeight(expected))<0.5,
+            std::string(what)+" at "+at+" is "+std::string(uiRectText(actual).UTF8String)+
+            ", expected "+std::string(uiRectText(expected).UTF8String));
+    };
+    same(_cityHudView.frame,NSMakeRect(0,H-40,W-226,40),"top bar");
+    same(_originalMapImage.frame,NSMakeRect(0,8,W-226,H-48),"map viewport");
+    same(_cityStatusBar.frame,NSMakeRect(0,0,W-226,8),"lower trim");
+    same(_citySidebarBackdrop.frame,NSMakeRect(W-226,0,226,H),"right panel");
+    // Status readout is an overlay inside the map, never a strip below it.
+    if(uiVisible(_cityPlaybackStatus))
+        requireUI(NSContainsRect(_originalMapImage.frame,_cityPlaybackStatus.frame)&&
+            NSHeight(_cityPlaybackStatus.frame)<=18.5,
+            "status readout is not a compact overlay inside the map at "+at+": "+
+            std::string(uiRectText(_cityPlaybackStatus.frame).UTF8String));
+    const NSPoint statusCenter=[_originalMapView convertPoint:NSMakePoint(NSMidX(_cityPlaybackStatus.frame),
+        NSMidY(_cityPlaybackStatus.frame)) toView:nil];
+    requireUI([_window.contentView hitTest:statusCenter]==_originalMapImage,
+        "status overlay intercepts map clicks at "+at);
+    // Every visible right-panel control stays inside the 226pt panel; the
+    // palette is exactly 46pt ministry strip + 174pt grid with 3pt padding.
+    const NSRect panel=_citySidebarBackdrop.frame;
+    for(NSView* control in @[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
+            _cityMusicButton,_cityTaxesButton,_cityTradeButton,_cityLaborButton,_citySaveButton,
+            _cityLoadButton,_cityMenuButton,_cityMinimap,_cityZoomInButton,_cityZoomOutButton,
+            _cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityRotateButton,_cityCancelButton,
+            _cityPalette,_cityOverlayPicker]){
+        if(!uiVisible(control))continue;
+        requireUI(NSContainsRect(panel,control.frame),
+            "right-panel control is clipped at "+at+": "+uiIdentifier(control)+" "+
+            std::string(uiRectText(control.frame).UTF8String));
+    }
+    NSArray<NSView*>* panelRows=@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
+        _cityMusicButton,_cityTaxesButton,_cityTradeButton,_cityLaborButton,_citySaveButton,
+        _cityLoadButton,_cityMenuButton,_cityMinimap,_cityRoadButton,_cityRoadblockButton,
+        _cityClearButton,_cityRotateButton,_cityCancelButton,_cityPalette];
+    for(NSUInteger i=0;i<panelRows.count;++i)for(NSUInteger j=i+1;j<panelRows.count;++j){
+        NSView* a=panelRows[i];NSView* b=panelRows[j];
+        if(!uiVisible(a)||!uiVisible(b))continue;
+        requireUI(!NSIntersectsRect(a.frame,b.frame),"right-panel controls overlap at "+at+": "+
+            uiIdentifier(a)+" "+std::string(uiRectText(a.frame).UTF8String)+" / "+
+            uiIdentifier(b)+" "+std::string(uiRectText(b.frame).UTF8String));
+    }
+    same(_cityPalette.frame,NSMakeRect(W-223,NSMinY(_cityPalette.frame),220,NSHeight(_cityPalette.frame)),"palette");
+    [_cityPalette layoutSubtreeIfNeeded];
+    NSView* tabs=nil;NSView* grid=nil;
+    for(NSView* child in _cityPalette.subviews){
+        if([child isKindOfClass:[NSScrollView class]])grid=child;
+        else if(!tabs&&NSMinX(child.frame)<0.5&&NSHeight(child.frame)>100&&![child isKindOfClass:[NSButton class]])tabs=child;
+    }
+    requireUI(grid!=nil&&std::fabs(NSWidth(grid.frame)-174)<0.5&&std::fabs(NSMinX(grid.frame)-46)<0.5,
+        "palette building grid is not 174pt at x=46 at "+at+": "+
+        (grid?std::string(uiRectText(grid.frame).UTF8String):std::string("missing")));
+    if(tabs)requireUI(std::fabs(NSWidth(tabs.frame)-46)<0.5,
+        "palette ministry strip is not 46pt at "+at+": "+std::string(uiRectText(tabs.frame).UTF8String));
+    // Every top-bar control sits inside the W-226 x 40 bar without overlap.
+    NSArray<NSView*>* bar=@[_cityFileButton,_cityOptionsButton,_cityHelpButton,_cityHUDTreasury,
+        _cityHUDPopulation,_cityHUDDate,_cityPlayButton,_cityPauseButton,_cityStepButton,
+        _citySpeedControl,_cityHUDSpeed,_cityProceedButton,_cityEnterButton];
+    for(NSUInteger i=0;i<bar.count;++i){
+        NSView* a=bar[i];if(!uiVisible(a))continue;
+        requireUI(NSContainsRect(_cityHudView.bounds,a.frame),"top-bar control is clipped at "+at+": "+
+            uiIdentifier(a)+" "+std::string(uiRectText(a.frame).UTF8String));
+        for(NSUInteger j=i+1;j<bar.count;++j){
+            NSView* b=bar[j];if(!uiVisible(b))continue;
+            requireUI(!NSIntersectsRect(a.frame,b.frame),"top-bar controls overlap at "+at+": "+
+                uiIdentifier(a)+" / "+uiIdentifier(b));
+        }
+    }
+}
+// setContentSize: is constrained to the visible screen (a 1440x900 display
+// yields 1440x872 under the menu bar); setFrame:display: applies the exact
+// content size so all three audited sizes are real.
+- (void)setExactContentSize:(NSSize)size {
+    if(object_getClass(_window)==[NSWindow class])object_setClass(_window,[UnconstrainedTestWindow class]);
+    const NSRect current=_window.frame;
+    NSRect frame=[_window frameRectForContentRect:NSMakeRect(0,0,size.width,size.height)];
+    frame.origin=NSMakePoint(NSMinX(current),NSMaxY(current)-NSHeight(frame));
+    [_window setFrame:frame display:YES];
+    [self pumpRunLoopFor:0.08];
+    requireUI(NSEqualSizes(_window.contentView.bounds.size,size),
+        "window content could not be set to "+std::to_string(int(size.width))+"x"+
+        std::to_string(int(size.height))+": "+std::string(uiRectText(_window.contentView.bounds).UTF8String));
+}
+// Optional visual evidence: only when EMPEROR_CAPTURE_DIR is set, and never
+// inside the current working tree. Captures exactly the content view at its
+// point size (1 pixel per point) as PNG.
+- (void)captureWindowPNG:(NSString*)name {
+    const char* configured=std::getenv("EMPEROR_CAPTURE_DIR");
+    if(!configured||!*configured)return;
+    NSString* dir=[[NSString stringWithUTF8String:configured] stringByStandardizingPath];
+    if(!dir.isAbsolutePath)dir=[[NSFileManager.defaultManager.currentDirectoryPath
+        stringByAppendingPathComponent:dir] stringByStandardizingPath];
+    NSString* cwd=[NSFileManager.defaultManager.currentDirectoryPath stringByStandardizingPath];
+    NSString* resolvedDir=dir.stringByResolvingSymlinksInPath,*resolvedCwd=cwd.stringByResolvingSymlinksInPath;
+    requireUI(!([resolvedDir isEqualToString:resolvedCwd]||[resolvedDir hasPrefix:[resolvedCwd stringByAppendingString:@"/"]]),
+        "EMPEROR_CAPTURE_DIR must be outside the working tree: "+std::string(dir.UTF8String));
+    NSError* error=nil;
+    requireUI([NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES
+        attributes:nil error:&error],"could not create EMPEROR_CAPTURE_DIR");
+    NSView* content=_window.contentView;
+    [content layoutSubtreeIfNeeded];[content displayIfNeeded];
+    const NSRect bounds=content.bounds;
+    NSBitmapImageRep* rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
+        pixelsWide:NSInteger(NSWidth(bounds)) pixelsHigh:NSInteger(NSHeight(bounds))
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    requireUI(rep!=nil,"could not allocate the capture bitmap");
+    rep.size=bounds.size;
+    [content cacheDisplayInRect:bounds toBitmapImageRep:rep];
+    NSData* png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    NSString* path=[dir stringByAppendingPathComponent:name];
+    requireUI(png.length>0&&[png writeToFile:path atomically:YES],"could not write capture "+std::string(path.UTF8String));
+    std::cout<<"captured "<<path.UTF8String<<" ("<<rep.pixelsWide<<"x"<<rep.pixelsHigh<<" px)\n";
+}
 // Reclaim-the-viewport audit against DATA1024 proportions at the three real
 // AppKit content sizes. The single-row top bar is 40pt; the five bottom-row
 // actions and the compact sub-bar live on the right sidebar rail with zero
@@ -743,8 +882,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_navBar.hidden&&_browserAudioBar.hidden,
         "Tab 7 must hide the top navigation and browser audio bars");
     for(const NSSize& size:sizes){
-        [_window setContentSize:size];
-        [self pumpRunLoopFor:0.08];
+        [self setExactContentSize:size];
         requireUI(_navBar.hidden&&_browserAudioBar.hidden,
             "Tab 7 chrome reappeared after resize");
         requireUI(_originalMapView.superview==_contentContainer,
@@ -799,6 +937,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         };
         auditRow(row1,"HUD row 1",hudBounds);
         auditRow(row2,"Sidebar action rail",sidebarBounds);
+        [self requireOriginalGeometryForSize:size];
         // The date now carries the Chinese zodiac and five-element cycle and
         // must still fit without text clipping at every audited size.
         NSString* dateText=_cityHUDDate.stringValue;
@@ -840,10 +979,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         std::cout<<"layout "<<int(size.width)<<"x"<<int(size.height)
             <<": map "<<uiRectText(map).UTF8String
             <<", hud "<<uiRectText(_cityHudView.frame).UTF8String
+            <<", trim "<<uiRectText(_cityStatusBar.frame).UTF8String
+            <<", panel "<<uiRectText(_citySidebarBackdrop.frame).UTF8String
             <<", palette "<<uiRectText(palette).UTF8String
             <<", minimap "<<uiRectText(minimap).UTF8String<<"\n";
     }
-    [_window setContentSize:NSMakeSize(1024,768)];
+    [self setExactContentSize:NSMakeSize(1024,768)];
     [self pumpRunLoopFor:0.08];
     requireUI(_cityPlayback!=nil,"layout audit lost city playback");
     std::cout<<"layout audit: zero overlap/clipping at 1024x768, 1280x800 and 1440x900\n";
@@ -899,24 +1040,104 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     if(side>20)[self centerCityCameraOnX:side/2 y:side/2];
     OriginalCityMapView* map=(OriginalCityMapView*)_originalMapImage;
     const NSRect bounds=map.bounds;
-    const double start=[self currentCityCamera].centerX;
-    [self moveMouseToMapPoint:NSMakePoint(NSMinX(bounds)+4,NSMidY(bounds))];
-    requireUI(map.edgeScrollActive,"left-edge hover did not activate edge scrolling");
-    requireUI([self stepCityEdgeScroll],"left-edge step did not pan");
-    const double left=[self currentCityCamera].centerX;
-    requireUI(left<start-1e-9,"left-edge hover did not pan the camera left");
-    [self moveMouseToMapPoint:NSMakePoint(NSMaxX(bounds)-4,NSMidY(bounds))];
-    requireUI(map.edgeScrollActive,"right-edge hover did not activate edge scrolling");
-    requireUI([self stepCityEdgeScroll],"right-edge step did not pan");
-    const double right=[self currentCityCamera].centerX;
-    requireUI(right>left+1e-9,"right-edge hover did not pan the camera right");
+    // Visual top/bottom in view coordinates, whatever the view's flippedness.
+    const CGFloat topY=map.isFlipped?NSMinY(bounds)+4:NSMaxY(bounds)-4;
+    const CGFloat bottomY=map.isFlipped?NSMaxY(bounds)-4:NSMinY(bounds)+4;
+    // Screen-space camera motion from the isometric projection
+    // ix=(dx-dy)*40s, iy=(dx+dy)*20s (image y grows downward): east is +(x-y),
+    // south is +(x+y). A tile's screen position moves opposite to the camera.
+    struct Case {const char* name;NSPoint point;int east,south;};
+    const Case cases[]={
+        {"left",NSMakePoint(NSMinX(bounds)+4,NSMidY(bounds)),-1,0},
+        {"right",NSMakePoint(NSMaxX(bounds)-4,NSMidY(bounds)),1,0},
+        {"top",NSMakePoint(NSMidX(bounds),topY),0,-1},
+        {"bottom",NSMakePoint(NSMidX(bounds),bottomY),0,1},
+    };
+    for(const auto& c:cases){
+        if(side>20)[self centerCityCameraOnX:side/2 y:side/2];
+        const auto before=[self currentCityCamera];
+        const uint32_t probeX=uint32_t(std::lround(before.centerX)),probeY=uint32_t(std::lround(before.centerY));
+        const NSPoint probeBefore=[self viewPointForCellX:probeX y:probeY];
+        [self moveMouseToMapPoint:c.point];
+        requireUI(map.edgeScrollActive,std::string(c.name)+"-edge hover did not activate edge scrolling");
+        requireUI([self stepCityEdgeScroll],std::string(c.name)+"-edge step did not pan");
+        const auto after=[self currentCityCamera];
+        const double east=(after.centerX-after.centerY)-(before.centerX-before.centerY);
+        const double south=(after.centerX+after.centerY)-(before.centerX+before.centerY);
+        auto sign=[](double v){return v>1e-9?1:v<-1e-9?-1:0;};
+        requireUI(sign(east)==c.east&&sign(south)==c.south,
+            std::string(c.name)+"-edge hover moved the camera the wrong way: east "+std::to_string(east)+
+            " south "+std::to_string(south));
+        // The terrain must move the opposite way on screen (top edge: tiles
+        // slide down to reveal the north; right edge: tiles slide left).
+        const NSPoint probeAfter=[self viewPointForCellX:probeX y:probeY];
+        const double screenDx=probeAfter.x-probeBefore.x;
+        const double screenDown=map.isFlipped?probeAfter.y-probeBefore.y:probeBefore.y-probeAfter.y;
+        requireUI(sign(screenDx)==-c.east&&sign(screenDown)==-c.south,
+            std::string(c.name)+"-edge hover moved the terrain the wrong way on screen: dx "+
+            std::to_string(screenDx)+" down "+std::to_string(screenDown));
+        std::cout<<"edge scroll "<<c.name<<": camera east "<<east<<" south "<<south
+            <<"; terrain moved dx "<<screenDx<<" down "<<screenDown<<"\n";
+    }
     [self moveMouseToMapPoint:NSMakePoint(NSMidX(bounds),NSMidY(bounds))];
+    const auto stopped=[self currentCityCamera];
     requireUI(![self stepCityEdgeScroll],"center hover must not edge-scroll");
-    const double stopped=[self currentCityCamera].centerX;
     requireUI(![self stepCityEdgeScroll]&&
-        std::fabs([self currentCityCamera].centerX-stopped)<1e-9,
+        std::fabs([self currentCityCamera].centerX-stopped.centerX)<1e-9&&
+        std::fabs([self currentCityCamera].centerY-stopped.centerY)<1e-9,
         "camera kept moving after leaving the edge strip");
-    std::cout<<"edge scroll: left/right pan verified; center stops immediately\n";
+    std::cout<<"edge scroll: left/right/top/bottom pan the intuitive way; center stops immediately\n";
+}
+// Right-click on the radar swaps to the live city message log and back without
+// moving the camera; left-clicks in message mode never relocate the camera.
+- (void)exerciseMinimapMessagesToggle {
+    requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"minimap messages need a live city");
+    [self showTab:7];[_window makeKeyAndOrderFront:nil];[self pumpRunLoopFor:0.05];
+    _cityPlaybackMessage="右键小地图查看城市消息";
+    [self updateCityPlaybackStatusText];
+    NSArray<NSString*>* messages=[self cityRecentMessages];
+    requireUI(messages.count>0,"no live city messages were collected for the minimap");
+    BOOL sawStatus=NO;
+    for(NSString* line in messages)if([line containsString:@"右键小地图查看城市消息"])sawStatus=YES;
+    requireUI(sawStatus,"latest status message is missing from the minimap message feed");
+    if(_cityMinimap.showingMessages)[_cityMinimap toggleMessagesMode];
+    [self setExactContentSize:NSMakeSize(1024,768)];
+    // The clamped-drag test leaves the camera at the map corner; recentre so
+    // the capture shows the city beside the message log.
+    {
+        const auto analysis=game_lab::analyzeOriginalMap(_originalMapResult.terrain);
+        const double side=double(analysis.cropSupported?analysis.cropSide:_originalMapResult.terrain.activeSide);
+        if(side>20)[self centerCityCameraOnX:side/2 y:side/2];
+    }
+    const auto before=[self currentCityCamera];
+    const NSPoint mid=NSMakePoint(NSMidX(_cityMinimap.bounds),NSMidY(_cityMinimap.bounds));
+    const NSPoint windowPoint=[_cityMinimap convertPoint:mid toView:nil];
+    requireUI([_window.contentView hitTest:windowPoint]==_cityMinimap,"minimap is not hittable at its centre");
+    auto rightClick=[&]{
+        [_window sendEvent:[self mouseEventForView:_cityMinimap type:NSEventTypeRightMouseDown point:mid]];
+        [_window sendEvent:[self mouseEventForView:_cityMinimap type:NSEventTypeRightMouseUp point:mid]];
+    };
+    rightClick();
+    requireUI(_cityMinimap.showingMessages,"right-click did not swap the radar to the messages view");
+    requireUI([_cityMinimap.accessibilityLabel containsString:@"城市消息"]&&
+        [_cityMinimap.accessibilityLabel containsString:[NSString stringWithFormat:@"%lu",(unsigned long)messages.count]],
+        "messages view does not report the live message count: "+
+        std::string(_cityMinimap.accessibilityLabel.UTF8String?:""));
+    auto unchanged=[&](const char* what){
+        const auto now=[self currentCityCamera];
+        requireUI(std::fabs(now.centerX-before.centerX)<1e-9&&std::fabs(now.centerY-before.centerY)<1e-9,
+            std::string(what)+" moved the camera");
+    };
+    unchanged("right-click to messages");
+    [_cityMinimap mouseDown:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDown point:mid]];
+    [_cityMinimap mouseUp:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseUp point:mid]];
+    unchanged("left-click in messages view");
+    [self captureWindowPNG:@"after_xia_1024x768_minimap_messages.png"];
+    rightClick();
+    requireUI(!_cityMinimap.showingMessages,"second right-click did not restore the radar");
+    unchanged("right-click back to radar");
+    _cityPlaybackMessage.clear();[self updateCityPlaybackStatusText];
+    std::cout<<"minimap: right-click shows "<<messages.count<<" live city messages, second right-click restores radar; camera unchanged\n";
 }
 - (void)exerciseMinimapClickAndDrag {
     requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"minimap test needs a live city");
@@ -1082,7 +1303,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseHoverPreviewAndCancel {
     const NSSize sizes[]={NSMakeSize(1024,768),NSMakeSize(1280,800),NSMakeSize(1440,900)};
     for(const NSSize& size:sizes){
-        [_window setContentSize:size];[self pumpRunLoopFor:0.08];
+        [self setExactContentSize:size];
         [self showTab:7];[self layoutOriginalCityUI];
         requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),
             "hover/cancel test lost the live city at "+std::to_string(int(size.width))+"x"+
@@ -1145,7 +1366,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             <<": ("<<hoverPlace.first<<","<<hoverPlace.second
             <<"), Esc+right-click left treasury at "<<treasuryBefore<<" (0 deducted)\n";
     }
-    [_window setContentSize:NSMakeSize(1024,768)];[self pumpRunLoopFor:0.08];
+    [self setExactContentSize:NSMakeSize(1024,768)];
     [_cityPalette selectCategoryIndex:0];
     std::cout<<"resize/retina hover preview, cancel-never-deducts and exact placement verified at 3 sizes\n";
 }
@@ -1256,6 +1477,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback->status().updates==0,"campaign opening must not advance before play");
     auto view=_originalMapSurface->campaignCityView();
     requireUI(view&&view->package==package&&view->mission==0,"running city matches the selected campaign");
+    // Unobstructed opening at the original 1024x768: 798x40 top bar, 798x720
+    // map, 798x8 trim and the 226x768 right panel.
+    [self setExactContentSize:NSMakeSize(1024,768)];
+    [self showTab:7];[self pumpRunLoopFor:0.1];[self layoutOriginalCityUI];
+    [self requireOriginalGeometryForSize:NSMakeSize(1024,768)];
+    requireUI(_cityImageCamera&&_cityImageCamera->width==798&&_cityImageCamera->height==720,
+        "opening camera does not render the native 798x720 viewport");
+    [self captureWindowPNG:@"after_xia_1024x768_opening.png"];
     _testNow=1000;
     [self advanceUpdates:100];
     requireUI(_cityPlayback->status().updates==100,"campaign did not reach N=100");
@@ -1298,12 +1527,29 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "administrative city upright hover footprint is not 4x8");
     [self cancelCityConstruction];
 
-    requireUI([self selectPaletteType:22],"palette did not select the road tool");
+    // Real player flow at 1024x768: Road button -> hover preview -> click.
+    requireUI(NSEqualSizes(_originalMapView.bounds.size,NSMakeSize(1024,768)),"road step is not at 1024x768");
+    [self clickButton:_cityRoadButton];
+    requireUI(_cityConstructionTool.selectedItem.tag==22,"Road button did not select the road tool");
     [self centerCityCameraOnX:roadX y:roadY];
+    const NSPoint roadPoint=[self viewPointForCellX:roadX y:roadY];
+    [self moveMouseToMapPoint:roadPoint];
+    requireUI(_cityHoverTile.has_value()&&_cityHoverTile->first==roadX&&_cityHoverTile->second==roadY,
+        "road hover preview did not resolve the target tile");
+    requireUI(mapView.hoverFootprint.width==1&&mapView.hoverFootprint.height==1,"road hover preview is not 1x1");
+    size_t roadTilesBefore=0;
+    {
+        const auto& c=*_originalMapSurface->cityPlaybackState()->buildingContext;
+        for(uint32_t y=0;y<228u;++y)for(uint32_t x=0;x<228u;++x){
+            const size_t cell=size_t(*c.cropBase)+x+228u*y;
+            if(cell<c.movement->cells.size()&&c.movement->cells[cell]==4)++roadTilesBefore;
+        }
+    }
+    const int roadTreasuryBefore=*_originalMapSurface->cityPlaybackState()->buildingContext->treasury;
     const auto revisionBeforeRoadClick=_originalMapSurface->worldRevision();
     [self clickMapAtX:roadX y:roadY];
     requireUI(_originalMapSurface->worldRevision()==revisionBeforeRoadClick+1,
-        "road palette click did not publish exactly one transaction");
+        "road click did not publish exactly one transaction");
     _cityPlayback->pause();
     const auto* roadState=_originalMapSurface->cityPlaybackState();
     requireUI(roadState&&roadState->buildingContext,"road placement left no state");
@@ -1311,7 +1557,25 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(roadState->buildingContext->terrain->at(roadCell)==0xC0&&
         roadState->buildingContext->movement->cells[roadCell]==4,
         "road placement did not stamp the road cell");
-    std::cout<<"placed road through palette\n";
+    size_t roadTilesAfter=0;
+    {
+        const auto& c=*roadState->buildingContext;
+        for(uint32_t y=0;y<228u;++y)for(uint32_t x=0;x<228u;++x){
+            const size_t cell=size_t(*c.cropBase)+x+228u*y;
+            if(cell<c.movement->cells.size()&&c.movement->cells[cell]==4)++roadTilesAfter;
+        }
+    }
+    requireUI(roadTilesAfter==roadTilesBefore+1,"road click did not add exactly one road tile: "+
+        std::to_string(roadTilesBefore)+" -> "+std::to_string(roadTilesAfter));
+    const int roadDebit=roadTreasuryBefore-*roadState->buildingContext->treasury;
+    const NSInteger roadCost=_cityPalette.costProvider?_cityPalette.costProvider(22):-1;
+    requireUI(roadDebit>0&&(roadCost<0||roadDebit==roadCost),
+        "road placement was not exactly one debit: debit "+std::to_string(roadDebit)+
+        ", catalog cost "+std::to_string(long(roadCost)));
+    [self moveMouseToMapPoint:roadPoint];
+    [self captureWindowPNG:@"after_xia_1024x768_road_placed.png"];
+    std::cout<<"placed road via Road button + hover at ("<<roadX<<","<<roadY<<"): road tiles "
+        <<roadTilesBefore<<" -> "<<roadTilesAfter<<", one debit of "<<roadDebit<<"\n";
 
     NSString* treasuryAfterRoad=_cityHUDTreasury.stringValue;
     requireUI([self selectPaletteType:33],"palette did not select Hunter's Tent");
@@ -1678,6 +1942,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"saved and reloaded N="<<savedUpdates<<" checkpoint\n";
     [self exerciseEdgeScroll];
     [self exerciseMinimapClickAndDrag];
+    [self exerciseMinimapMessagesToggle];
     [self exerciseMinistryIcons];
     [self exerciseIMEHotkeys];
     [self exerciseChineseCheckpointAndFocus];
@@ -1702,7 +1967,7 @@ int main(int argc,char** argv) {
             [NSApp finishLaunching];
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, edge scroll, minimap click/drag, 13/13 SG3 ministry icons with four states, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
+            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 13/13 SG3 ministry icons with four states, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }

@@ -656,12 +656,14 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     [super layout];
     const CGFloat width=self.bounds.size.width;
     const CGFloat height=self.bounds.size.height;
-    const CGFloat tabWidth=MIN(48.0,MAX(38.0,width*0.22));
+    // DATA1024 right panel: 46pt ministry strip + 174pt building grid inside the
+    // 226pt panel (3pt padding each side).
+    const CGFloat tabWidth=MIN(46.0,MAX(38.0,width*0.21));
     const CGFloat headerH=30.0;
     const CGFloat body=MAX(1.0,height-headerH);
     _headingButton.frame=NSMakeRect(1.0,height-28.0,MAX(40.0,width-126.0),24.0);
     _tabs.frame=NSMakeRect(0,0,tabWidth,body);
-    const CGFloat gridX=tabWidth+4;
+    const CGFloat gridX=tabWidth;
     _scroll.frame=NSMakeRect(gridX,0,MAX(1.0,width-gridX),body);
     const auto& categories=game_lab::originalBuildPaletteCategories();
     if(!categories.empty()){
