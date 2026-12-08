@@ -3104,7 +3104,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityLoadButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityLoadButton.title=@"读档";_cityLoadButton.target=self;_cityLoadButton.action=@selector(onWorldOpen:);
     _cityMenuButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
-    _cityMenuButton.title=@"主菜单";_cityMenuButton.target=self;_cityMenuButton.action=@selector(onCityReturnHome:);
+    _cityMenuButton.title=@"主页";_cityMenuButton.target=self;_cityMenuButton.action=@selector(onCityReturnHome:);
     _cityDevButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityDevButton.title=@"开发";_cityDevButton.target=self;_cityDevButton.action=@selector(onCityDevTools:);
     _cityNativeButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
@@ -3238,6 +3238,11 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         EmperorAppDelegate* owner=weakSelf;if(!owner)return;
         [owner centerCityCameraOnX:x y:y];
         [owner restoreCityMapFocusIfActive];
+    };
+    _cityMinimap.onToggleMessages=^(BOOL showingMessages){
+        EmperorAppDelegate* owner=weakSelf;if(!owner)return;
+        owner->_cityZoomInButton.hidden=showingMessages;
+        owner->_cityZoomOutButton.hidden=showingMessages;
     };
     [_originalMapView addSubview:_cityMinimap];
 
@@ -3508,8 +3513,11 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         sx+=sw+railGap;
     }
     _cityMinimap.frame=NSMakeRect(innerX,minimapY,innerW,minimapH);
-    _cityZoomInButton.frame=NSMakeRect(innerX+innerW-58,minimapY+minimapH-26,26,22);
-    _cityZoomOutButton.frame=NSMakeRect(innerX+innerW-30,minimapY+minimapH-26,26,22);
+    _cityZoomInButton.frame=NSMakeRect(innerX+innerW-58,minimapY+4,26,22);
+    _cityZoomOutButton.frame=NSMakeRect(innerX+innerW-30,minimapY+4,26,22);
+    const BOOL hideZoom=[_cityMinimap showingMessages];
+    _cityZoomInButton.hidden=hideZoom;
+    _cityZoomOutButton.hidden=hideZoom;
     // Utility strip: 道路 / 路障 / 拆除 / 旋转 / 取消 (DATA1024's y=429 row).
     CGFloat ux=innerX;
     const CGFloat utilityWidths[]={36,36,36,60,36}; // 204 + 4x4 gaps = 220

@@ -37,6 +37,7 @@ struct OriginalMinimapObject {
     BOOL _cornerHovered;
 }
 @property(nonatomic,copy) void (^onLocate)(double,double);
+@property(nonatomic,copy) void (^onToggleMessages)(BOOL showingMessages);
 - (void)installTerrain:(const game_lab::OriginalMapTerrain&)terrain;
 - (void)clearTerrain;
 - (void)updateCamera:(const game_lab::OriginalMapCamera&)camera
@@ -68,6 +69,7 @@ static uint32_t minimapColour(uint32_t value) {
 - (void)clearTerrain {
     _terrainImage=nil;_side=0;_origin=0;_objects.clear();_roadMarks=nil;_buildingMarks=nil;
     _hasCamera=NO;_pressed=NO;_showingMessages=NO;_cornerHovered=NO;
+    if(_onToggleMessages)_onToggleMessages(NO);
     self.accessibilityLabel=@"小地图：没有已载入的地形；右键查看城市消息";self.needsDisplay=YES;
 }
 
@@ -88,6 +90,7 @@ static uint32_t minimapColour(uint32_t value) {
     CGImageRelease(cg);
     _objects.clear();_roadMarks=nil;_buildingMarks=nil;_hasCamera=NO;_pressed=NO;
     _showingMessages=NO;_cornerHovered=NO;
+    if(_onToggleMessages)_onToggleMessages(NO);
     self.accessibilityLabel=[NSString stringWithFormat:@"城市小地图 %u×%u；点击或拖动移动相机，右键查看城市消息",_side,_side];
     self.needsDisplay=YES;
 }
@@ -154,6 +157,7 @@ static uint32_t minimapColour(uint32_t value) {
         :_side?[NSString stringWithFormat:@"城市小地图 %u×%u；点击或拖动移动相机，右键查看城市消息",_side,_side]
         :@"小地图：没有已载入的地形；右键查看城市消息";
     self.toolTip=@"右键或点击左上角切换小地图 / 城市消息";
+    if(_onToggleMessages)_onToggleMessages(_showingMessages);
     self.needsDisplay=YES;
 }
 

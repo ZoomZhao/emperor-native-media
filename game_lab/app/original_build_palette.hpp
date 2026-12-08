@@ -516,7 +516,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(tabWidth+4,0,std::max(1.0,frame.size.width-tabWidth-4),std::max(1.0,frame.size.height-30))];
     _scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
     _scroll.hasVerticalScroller=YES;_scroll.hasHorizontalScroller=NO;
-    _scroll.drawsBackground=NO;_scroll.borderType=NSNoBorder;
+    _scroll.drawsBackground=NO;_scroll.contentView.drawsBackground=NO;_scroll.borderType=NSNoBorder;
     _rows=[[NSView alloc] initWithFrame:NSMakeRect(0,0,std::max(1.0,frame.size.width-tabWidth-4),1)];
     _scroll.documentView=_rows;
     [self addSubview:_scroll];
@@ -677,9 +677,21 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
     // A faint lacquer wash keeps the underlying China_Interface carved panel
-    // visible while the grid stays legible.
+    // visible behind the ministry strip while the recessed building grid sits
+    // on a warm dark-lacquer plate (covering the blank light-gray slot in
+    // China_Interface record 1223).
     [[NSColor colorWithCalibratedRed:0 green:0 blue:0 alpha:.16] setFill];
     NSRectFill(self.bounds);
+    if(_scroll&&NSWidth(_scroll.frame)>2.0&&NSHeight(_scroll.frame)>2.0){
+        const NSRect gridRect=_scroll.frame;
+        NSGradient* plate=[[NSGradient alloc] initWithStartingColor:
+            [NSColor colorWithCalibratedRed:.145 green:.100 blue:.055 alpha:.96]
+            endingColor:[NSColor colorWithCalibratedRed:.095 green:.064 blue:.036 alpha:.98]];
+        [plate drawInRect:gridRect angle:90];
+        NSBezierPath* border=[NSBezierPath bezierPathWithRect:NSInsetRect(gridRect,0.5,0.5)];
+        [[NSColor colorWithCalibratedRed:.74 green:.57 blue:.30 alpha:.48] setStroke];
+        border.lineWidth=1.0;[border stroke];
+    }
     // Clean carved rule under the active-ministry heading.
     const CGFloat headerY=MAX(0.0,NSHeight(self.bounds)-30.0);
     [[NSColor colorWithCalibratedRed:.82 green:.64 blue:.31 alpha:.34] setFill];
