@@ -139,6 +139,7 @@ struct OriginalInspectionVisit {
 struct OriginalFigureFirstUpdate {
     OriginalFigureUpdateStatus status=OriginalFigureUpdateStatus::UnsupportedType;
     uint32_t updaterVA=0;
+    bool ownFigureOnly=false;
     std::optional<OriginalFigure> state;
     std::optional<OriginalFigure> diplomacyDeparture; // transient 4891C6 callback, before pool removal
     std::optional<OriginalFigureSavedServices> services;
@@ -1367,10 +1368,11 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                 if(owner==context->buildings->end()||(owner->second.type!=0x21&&owner->second.type!=0x23&&owner->second.type!=0x2b&&owner->second.type!=0x2f&&owner->second.type!=0x35&&
                     owner->second.type!=0x36&&owner->second.type!=0x3a&&!originalFigureUsesStallParent(owner->second.type)&&owner->second.type!=0xc0&&owner->second.type!=0xc1&&owner->second.type!=0xef&&!(f.type==10&&owner->second.type==233)&&
                     !(f.type==82&&owner->second.type==0xeb)&&!(f.type==80&&owner->second.type==52)&&!(f.type==81&&owner->second.type==236)&&!(f.type==44&&((owner->second.type>=2&&owner->second.type<=17)||owner->second.type==209))&&!((f.type==41||(f.type==19&&f.subtype==10))&&owner->second.type==38)&&!((f.type==19||f.type==42)&&(owner->second.type==36||owner->second.type==40))&&
-                    // 7B65E4+28/+2C=429DF0/42A210: a cart whose
-                    // owner slot became an alive-3 ruin still invokes the
-                    // zero-return callback and applies the same signed cap.
-                    !(f.type==19&&owner->second.type==161&&owner->second.alive==3)&&
+                    // HYPOTHESIS(live-ruin-cart-owner): 7B65E4's ordinary
+                    // service pair is unchanged when a reused owner slot's
+                    // ruin advances from pending (3) to live (1). Compare
+                    // the next segment of an original kiln cart after reuse.
+                    !(f.type==19&&owner->second.type==161&&(owner->second.alive==1||owner->second.alive==3))&&
                     // HYPOTHESIS(player-fishing-quay-owner-service): the
                     // Fishing Quay (0x7C0C68) shares the 51C9A0 industry
                     // base whose +28/+2C pair is the ordinary 429DF0/42A210,
@@ -1553,8 +1555,9 @@ inline bool originalFigureEntertainmentSegmentWrites(OriginalFigure& f,OriginalF
                     targetSlot=parent->first;target=&parent->second;}
                 if(target->type==0x47){if(!target->inspectorParent)return false;auto parent=context.buildings->find(*target->inspectorParent);
                     if(parent==context.buildings->end())return false;targetSlot=parent->first;target=&parent->second;}
-                //4B3930's ordinary identity branch; unported monument parent chains refuse.
-                if(target->type==0x82||target->type==0x83||target->type==0x84)return false;
+                // HYPOTHESIS(inspector-authored-defense): a city gate (130)
+                // or tower (131) keeps the ordinary identity selected above.
+                // Compare the first risk writes while patrolling an authored gate.
                 const int16_t beforeCollapse=target->fireRisk,beforeIgnition=target->damageRisk;
                 auto& maximum=*context.inspectorMaximum;maximum[0]=std::max(maximum[0],int32_t(target->fireRisk));
                 maximum[1]=std::max(maximum[1],int32_t(target->damageRisk));
@@ -2696,7 +2699,11 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(destination==local.buildings->end())return out;
         auto& target=destination->second;
         const bool maker=outboundStation&&target.type==44&&f.subtype==14;
-        if(target.type!=0x36&&!maker)return out;
+        // HYPOTHESIS(alternate-depot-cart-delivery): the alternate supplier
+        // search also selects trade depots. Use their existing +154 storage
+        // callback, including its separate trade pool, at the same wait
+        // boundary. Compare the first original export cart rerouted between depots.
+        if(target.type!=0x36&&!originalBuildingTradingDepot(target.type)&&!maker)return out;
         f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>4){
             if(maker){
@@ -3760,7 +3767,8 @@ inline OriginalFigureFirstUpdate originalStoneMasonFirstUpdate(const OriginalFig
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
 inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure& saved,
-    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
+    const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags,
+    bool captureSharedState=true){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4c9fd0;out.status=OriginalFigureUpdateStatus::WorkerOwnerMovement;
     if(!context||!context->buildings||!context->figures.count(saved.slot))return out;
     const auto home=context->buildings->find(size_t(saved.home));
@@ -3782,6 +3790,12 @@ inline OriginalFigureFirstUpdate originalWorkerFirstUpdate(const OriginalFigure&
     if(saved.action!=6&&saved.action!=7&&saved.action!=8)return out;
     const auto speed=context->modelSpeeds.find(11);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
     const auto publishWorker=[&](const OriginalFigure& f){
+        // Waiting migrants and interior steps only update their own figure.
+        // The live pass already owns the world these branches leave intact.
+        if(!captureSharedState&&f.alive==1){
+            out.state=f;out.status=OriginalFigureUpdateStatus::Computed;out.ownFigureOnly=true;
+            return;
+        }
         originalFigurePublishUnchanged(out,f,*context);
         out.canalWaitingParts=context->canalWaitingParts;out.canalAssignedJobs=context->canalAssignedJobs;
         out.canalTravelJobs=context->canalTravelJobs;out.canalActiveJobs=context->canalActiveJobs;
@@ -5339,11 +5353,13 @@ inline std::optional<size_t> originalInspectorFireTarget(const OriginalFigure& i
 // (ironworks), 5577F0 (stoneworks), and 5D4770 (mill and warehouse). 4CD6F4
 // then clears the single record because +3E has no next building.
 // HYPOTHESIS(inspector-single-building-extinguish): retain the prior bounded
-// house result for types2..17 until their full virtual family is verified.
-inline bool originalInspectorUnlinkedFireTarget(const OriginalFigureBuildingLink& target){
+// house result and apply the same unlinked case to a kiln and a native Well.
+// Compare 4B38C0's target and residual burning after each original fire.
+inline bool originalInspectorUnlinkedFireTarget(const OriginalFigureBuildingLink& target,bool wellServiceBound){
     const auto type=target.type;
     return !target.parent&&target.nextBuilding&&*target.nextBuilding==0&&
-        ((type>=2&&type<=17)||type==36||type==40||type==53||type==54||type==124||type==161||type==209||type==233||type==235||type==236);
+        ((type>=2&&type<=17)||type==36||type==40||type==43||type==53||type==54||(type==72&&wellServiceBound)||
+         type==124||type==161||type==209||type==233||type==235||type==236);
 }
 // HYPOTHESIS(inspector-fire-dispatch): 4E2DA0's represented civilian
 // inspector pool is complete; formations/type79 remain explicitly unbound.
@@ -5437,7 +5453,17 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
     out.updaterVA=saved.type==23?0x4d0270:saved.type==28?0x4d3a70:saved.type==29?0x4d3b50:0x4cd230;
     if(!context||!context->buildings||!context->figures.count(saved.slot))return out;
     const auto owner=context->buildings->find(size_t(saved.owner));const auto model=context->models.find(saved.type);
-    if(owner==context->buildings->end()||model==context->models.end()||owner->second.alive!=1||model->second[15]==INT32_MIN)return out;
+    if(owner==context->buildings->end()||model==context->models.end()||model->second[15]==INT32_MIN)return out;
+    // HYPOTHESIS(well-return-after-collapse): the risk phase can retire a
+    // Well before its returning walker runs. The reciprocal primary still
+    // identifies its owner, so use the ordinary unlink and route cleanup.
+    if(saved.type==28&&saved.action==2&&owner->second.type==72&&owner->second.alive==4&&
+       owner->second.primaryFigure==int(saved.slot)&&context->wellRankedReturn==true){
+        OriginalFigureCandidate candidate(*context);
+        auto retired=saved;retired.alive=2;
+        originalFigurePublishWrites(out,retired,*context,candidate.get());return out;
+    }
+    if(owner->second.alive!=1)return out;
     const auto& secondary=owner->second.secondaryFigures;
     const bool marketAuxiliary=saved.type==23&&std::find(secondary.begin(),secondary.end(),int(saved.slot))!=secondary.end();
     // HYPOTHESIS(inspector-return-after-upgrade): the dispatch gate may close
@@ -5507,7 +5533,7 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
                 if(f.amount>=int(group->second->animationSpriteCount)){
                     const bool highFire=burning->second>16;
                     if(!local.services)return out;
-                    if(!highFire&&!originalInspectorUnlinkedFireTarget(target->second))return out;
+                    if(!highFire&&!originalInspectorUnlinkedFireTarget(target->second,local.wellRankedReturn==true))return out;
                     const auto road=originalFigureMusicRoad(owner->second,local);if(!road || !*road)return out;
                     if(f.route>0){if(f.route>=1000)return out;
                         if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}
@@ -6685,7 +6711,7 @@ inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
 }
 inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context=nullptr,uint32_t terrainFlags=0,
-    uint8_t* treeAvailability=nullptr){
+    uint8_t* treeAvailability=nullptr,bool captureSharedState=true){
     OriginalFigureFirstUpdate out;
     if(!saved.slot||saved.slot>=2000||!originalFigureCanRunVirtual(saved)||saved.updateOwner){out.status=OriginalFigureUpdateStatus::DispatchGate;return out;}
     if(saved.type!=76&&originalFigureWildlifeType(saved.type))return originalRegionalWildlifeUpdate(saved,archives,context,terrainFlags);
@@ -6761,7 +6787,7 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
         originalCanalLaborerFirstUpdate(saved,archives,context,terrainFlags);
     case 80:case 81:return originalPalaceCarpenterFirstUpdate(saved,archives,context,terrainFlags);
     case 82:return originalStoneMasonFirstUpdate(saved,archives,context,terrainFlags);
-    case 11:return originalWorkerFirstUpdate(saved,archives,context,terrainFlags);
+    case 11:return originalWorkerFirstUpdate(saved,archives,context,terrainFlags,captureSharedState);
     case 12:return originalEmigrantFirstUpdate(saved,archives,context,terrainFlags);
     case 40:return originalHunterFirstUpdate(saved,archives,context,terrainFlags);
     case 41:return originalWoodcutterFirstUpdate(saved,archives,context,terrainFlags,treeAvailability);
@@ -6927,8 +6953,14 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             // struck timber cart; warehouse +DC/+D8 have no reservation.
             const bool deadTimber=f.type==19&&f.action==4&&type==38&&f.subtype==10&&
                 destination!=context.buildings->end()&&(destination->second.type==54||destination->second.type==125||destination->second.type==219);
-            if(f.type==22?type!=54:(!farm&&!returnedExport&&!fishCart&&!monumentReturn&&!deadTimber&&type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f&&!originalDynastyExtra(type)))return false;
-            if(f.type==19&&!farm&&!monumentReturn&&!fishCart&&owner->second.primaryFigure!=int(f.slot))return false;
+            // HYPOTHESIS(live-ruin-cart-owner): an empty cart can finish
+            // its warehouse return after a ruin replaces its old owner.
+            // The ruin has no reciprocal link or remaining reservation.
+            const bool ruinReturn=delivered&&type==161&&(owner->second.alive==1||owner->second.alive==3)&&
+                owner->second.primaryFigure==0;
+            if(f.type==22?type!=54:(!farm&&!returnedExport&&!fishCart&&!monumentReturn&&!deadTimber&&!ruinReturn&&
+                type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f&&!originalDynastyExtra(type)))return false;
+            if(f.type==19&&!farm&&!monumentReturn&&!fishCart&&!ruinReturn&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
             else if((f.type==22||farm||monumentReturn||fishCart)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
             // 4C8E4F..4C8F39: a loaded death releases the delivery
@@ -7071,7 +7103,7 @@ inline bool originalFigureRemoveArrivedWorker(OriginalFigure& f,OriginalFigureUp
 // changing Figure fields read by the currently supported virtual updates.
 // No completed city/world pass is asserted when any virtual call is refused.
 inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFigureUpdateContext& prior,
-    const std::map<uint32_t,const SG3Archive*>& archives,uint8_t* treeAvailability=nullptr){
+    const std::map<uint32_t,const SG3Archive*>& archives,uint8_t* treeAvailability=nullptr,bool captureSharedState=true){
     OriginalFigureOrderedPass out;
     if(prior.figures.size()!=2000||prior.terrain.size()!=51984)return out;
     for(size_t slot=0;slot<2000;++slot){const auto found=prior.figures.find(slot);
@@ -7126,8 +7158,11 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
                     if(f.leaderLink){context->figures.at(size_t(f.leaderLink)).follower=int16_t(slot);
                         if(f.leaderLink==int(slot))f.follower=int16_t(slot);}
                     result=originalFigureFirstUpdate(f,archives,&*context,terrainFlags[f.cell],
-                        treeAvailability?&pendingTreeAvailability:nullptr);
-                    if(result.state){
+                        treeAvailability?&pendingTreeAvailability:nullptr,captureSharedState);
+                    if(result.state&&result.ownFigureOnly){
+                        result.state->priorProgress=result.state->progress;
+                        if(result.roadblockGate)context->roadblockGate=result.roadblockGate;
+                    }else if(result.state){
                         // Removal may write several pools before refusing; keep
                         // its full rollback candidate only on that rare path.
                         std::optional<OriginalFigureUpdateContext> beforeRemoval;

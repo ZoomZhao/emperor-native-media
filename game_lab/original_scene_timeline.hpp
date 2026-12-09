@@ -323,6 +323,21 @@ inline void originalCombinedPrepareTrader(OriginalCombinedState& city){
     if(city.process.landTraderDispatch!=true||!city.buildingContext||!city.buildingContext->trade||
        !city.buildingContext->statistics||!city.buildingContext->treasury||!city.buildingContext->accounting)return;
     const auto faction=city.buildingContext->statistics->currentFaction;if(faction<0||faction>=22)return;
+    if(city.figures.factionModels){
+        auto& models=*city.figures.factionModels;
+        const auto localModel=models[size_t(faction)];
+        if(localModel>=0&&localModel<=2){
+            // HYPOTHESIS(campaign-lazy-caravan-model): Grid model 3 requests
+            // 4403E0's lazy choice. Use the city's authored regional style at
+            // the first caravan update so leader and crew share a concrete
+            // model. Compare the first Han pottery caravan's resolved model
+            // against an original run. Strict playback keeps the unresolved
+            // selector and its refusal.
+            for(const auto& [_,f]:city.figures.figures)
+                if(f.alive==1&&f.type==45&&f.faction<models.size()&&models[f.faction]==3)
+                    models[f.faction]=localModel;
+        }
+    }
     OriginalFigureTradeBridge bridge;bridge.currentFaction=unsigned(faction);bridge.noGodPriceEffects=true;
     bridge.treasuryAtPassStart=*city.buildingContext->treasury;
     for(size_t n=0;n<22;++n){const auto& from=city.buildingContext->trade->partners[n];auto& to=bridge.partners[n];
@@ -3929,6 +3944,7 @@ struct OriginalSceneTimelineFrame {
     uint32_t animationClock=0;
     bool flameSpeed3EligibleHypothesis=false; // transient; strict callers retain observed flags.
     bool legacyArsonCountersHypothesis=false; // strict playback retains absent old-checkpoint counters.
+    bool captureFigureSharedState=true;
     OriginalFigureAdmissionInputs admission;
     std::vector<bool> continueAfterPass;
     std::vector<size_t> buildingDraws;
@@ -4224,7 +4240,8 @@ inline OriginalSceneTimeline originalSceneTimelineImpl(const OriginalFigureUpdat
                 return originalCombinedBanditIgnite(*city,f,target,pendingArsons,frame.legacyArsonCountersHypothesis);};
             if(city)context.criminalFallback=[&](OriginalFigureUpdateContext& f,OriginalFigure& actor){
                 return originalCombinedCriminalFallback(*city,f,actor,pendingCriminalSpeech);};
-            out.lastPass=originalFigureOrderedNextPass(context,archives,growth?&growth->flags[0]:nullptr);
+            out.lastPass=originalFigureOrderedNextPass(context,archives,growth?&growth->flags[0]:nullptr,
+                frame.captureFigureSharedState);
             if(city){out.figureAllocations=out.lastPass.allocationCount;out.buildingFigureAllocations=out.lastPass.buildingAllocationCount;}
             if(!out.lastPass.complete||!out.lastPass.context){out.refusedUpdate=out.updates+1;
                 out.refusal=out.lastPass.firstBlockedSlot?originalFigureUpdateStatusName(out.lastPass.figures.at(out.lastPass.firstBlockedSlot).status):"ordered_pool_inputs";

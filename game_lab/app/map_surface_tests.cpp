@@ -1462,6 +1462,350 @@ int zhouNaturalPlaythrough(const char* executable,const char* filename,bool relo
     return 0;
 }
 
+constexpr char hanDynasty[]="Campaigns/5 Han Dynasty.pak";
+constexpr unsigned hanCheckpointUpdate=2448;
+constexpr unsigned hanUpdatesPerMonth=816;
+constexpr unsigned hanUpdatesPerYear=12*hanUpdatesPerMonth;
+constexpr unsigned hanVictoryDeadline=10*hanUpdatesPerYear;
+constexpr unsigned hanSilkPartner=11,hanPotteryPartner=12,hanSecondSilkPartner=6;
+
+void buildHanCity(game_lab::AppCityPlayback& player,const game_lab::AppMapSurface& surface){
+    const auto place=[](bool placed,const char* name,unsigned x,unsigned y){
+        if(!placed)throw std::runtime_error(std::string("Han placement ")+name+" at "+
+            std::to_string(x)+","+std::to_string(y));
+    };
+    const auto road=[&](unsigned x,unsigned y){place(player.placeRoad(x,y),"road",x,y);};
+    const auto build=[&](uint16_t type,unsigned x,unsigned y){
+        const auto name=std::to_string(type);
+        place(player.placeBuildingByType(type,x,y),name.c_str(),x,y);
+    };
+    const auto dry=[&](unsigned x,unsigned y){
+        const auto& city=*surface.cityPlaybackState()->buildingContext;
+        for(unsigned dy:{0u,1u})for(unsigned dx:{0u,1u}){
+            const auto cell=*city.cropBase+x+dx+228*(y+dy);
+            if(city.terrain->at(cell)!=0x80||city.terrainOwners->at(cell))return false;
+        }
+        return true;
+    };
+    // Keep the authored defenses and the north-south highway. Build
+    // residential lanes on its level plateaus, with wells and patrols at
+    // both ends of the longer lanes.
+    const struct {unsigned y,west,east;} lanes[]{
+        {68,121,178},{94,117,179},{100,117,181},{106,158,184},
+        {113,131,184},{119,134,158},{125,132,158},{131,131,158},
+    };
+    for(const auto& lane:lanes){
+        for(unsigned x=157;x>=lane.west;--x)road(x,lane.y);
+        for(unsigned x=159;x<=lane.east;++x)road(x,lane.y);
+    }
+    for(unsigned y=114;y<=122;++y)road(166,y);
+    for(unsigned x=167;x<=179;++x)road(x,119);
+    for(unsigned x=167;x<=177;++x)road(x,122);
+    // The first southern lane supplies mulberry leaves and silk for export.
+    for(unsigned x:{120,125,130,135,140,145})build(239,x,95);
+    for(unsigned y:{97,98,99})for(unsigned x=118;x<=148;++x)build(28,x,y);
+    build(54,117,101);
+    for(unsigned x:{125,127,129,131,133,135,137})build(47,x,92);
+    for(unsigned x:{117,119,121,123})build(43,x,92);
+    build(35,120,101);
+    build(35,122,101);
+    build(124,124,101);
+
+    unsigned houses=0;
+    const struct {unsigned y,first,last;bool north,south;} neighborhoods[]{
+        {68,121,157,true,true},{68,159,178,true,true},{75,117,150,true,true},
+        {94,145,157,true,true},{94,159,179,true,true},
+        {100,150,157,true,true},{100,159,181,true,true},{106,159,184,true,true},
+        {113,131,157,true,true},{113,159,184,true,true},
+        {119,134,157,true,true},{119,167,179,true,true},{122,167,177,false,true},
+        {125,132,157,true,true},{131,131,157,true,true},
+    };
+    for(const auto& [roadY,first,last,north,south]:neighborhoods){
+        for(unsigned y:{roadY-2,roadY+1}){
+            if((y<roadY&&!north)||(y>roadY&&!south))continue;
+            unsigned plot=0;
+            for(unsigned x=first;x<last;x+=2){
+                if(!dry(x,y))continue;
+                if(plot%14==0)build(72,x,y);
+                else if(plot%14==1)build(y<roadY?124:207,x,y);
+                else if(plot%14==2&&y>roadY)build(214,x,y);
+                else{build(2,x,y);++houses;}
+                ++plot;
+            }
+        }
+    }
+    std::cout<<"Han housing lots "<<houses<<std::endl;
+}
+
+void buildHanFoodSupply(game_lab::AppCityPlayback& player,const game_lab::AppMapSurface& surface){
+    for(unsigned y=101;y<=105;++y)need(player.placeRoad(127,y),"connect Han's farms to the city");
+    for(unsigned x=128;x<=149;++x)need(player.placeRoad(x,105),"build Han's farm lane");
+    for(unsigned x:{128u,133u,138u,143u})need(player.placeFoodFarm(x,106),"build a Han millet farm");
+    need(player.placeMill(146,106)&&player.placeInspectorTower(148,103),"build and protect Han's millet mill");
+    for(unsigned y:{108u,109u,110u})for(unsigned x=128;x<=147;++x){
+        const auto& city=*surface.cityPlaybackState()->buildingContext;
+        const auto cell=*city.cropBase+x+228*y;
+        if(city.terrain->at(cell)==0x80&&!city.terrainOwners->at(cell))
+            need(player.placeMilletField(x,y),"sow millet for Han households");
+    }
+    // The rotated market's service road is its center aisle at x=157.
+    for(unsigned y=88;y<=91;++y)need(player.placeRoad(157,y),"connect Han's market aisle to the highway");
+    need(player.placeMarket(154,88,1)&&player.placeFoodStall(154,88),"open Han's millet market");
+}
+
+void expandHanHousing(game_lab::AppCityPlayback& player,const game_lab::AppMapSurface& surface){
+    const auto road=[&](unsigned x,unsigned y){
+        if(!player.placeRoad(x,y))throw std::runtime_error("Han expansion road at "+std::to_string(x)+","+std::to_string(y));
+    };
+    for(unsigned x=159;x<=175;++x)road(x,64);
+    for(unsigned y=63;y>=61;--y)road(170,y);
+    for(unsigned x=169;x>=165;--x)road(x,61);
+    for(unsigned x=171;x<=172;++x)road(x,61);
+    for(unsigned x=159;x<=178;++x)road(x,72);
+    for(unsigned x=157;x>=139;--x)road(x,135);
+    for(unsigned x=160;x>=146;--x)road(x,166);
+    for(unsigned x=162;x<=170;++x)road(x,166);
+    const struct {unsigned y,first,last;bool patrol;} blocks[]{
+        {62,159,169,false},{62,171,176,false},{59,165,173,false},{73,159,179,true},
+        {136,139,158,true},{167,146,161,true},{164,162,172,false},{167,162,172,false},
+    };
+    unsigned houses=0;
+    for(const auto& [y,first,last,patrol]:blocks){
+        unsigned plots=0;
+        for(unsigned x=first;x<last;x+=2){
+            const auto& c=*surface.cityPlaybackState()->buildingContext;
+            const auto cell=*c.cropBase+x+228*y;
+            const std::array<size_t,4> cells{cell,cell+1,cell+228,cell+229};
+            if(!std::all_of(cells.begin(),cells.end(),[&](size_t at){
+                return c.terrain->at(at)==0x80&&!c.terrainOwners->at(at);
+            }))continue;
+            if(plots==0)need(player.placeBuildingByType(72,x,y),"supply wells to Han's new homes");
+            else if(plots==1&&patrol)need(player.placeBuildingByType(124,x,y),"patrol Han's new homes");
+            else {need(player.placeHouse(x,y),"expand Han's housing");++houses;}
+            ++plots;
+        }
+    }
+    need(houses>=22,"Han builds room to grow past its initial housing capacity");
+    std::cout<<"Han added "<<houses<<" housing lots"<<std::endl;
+}
+
+void expandHanSilkProduction(game_lab::AppCityPlayback& player,const game_lab::AppMapSurface& surface){
+    for(unsigned x=159;x>=143;--x)need(player.placeRoad(x,159),"connect Han's second silk district");
+    for(unsigned x:{145u,149u,153u,157u})need(player.placeSilkwormShed(x,160),"expand Han's silkworm production");
+    for(unsigned x:{145u,147u,149u,151u})need(player.placeBuildingByType(47,x,157),"expand Han's weaving production");
+    need(player.placeWarehouse(153,156)&&player.placeBuildingByType(124,143,160),"store and protect Han's second silk district");
+    for(unsigned y:{162u,163u,164u,165u})for(unsigned x=145;x<=158;++x){
+        const auto& c=*surface.cityPlaybackState()->buildingContext;
+        const auto cell=*c.cropBase+x+228*y;
+        if(c.terrain->at(cell)==0x80&&!c.terrainOwners->at(cell))
+            need(player.placeMulberry(x,y),"plant Han's second mulberry orchard");
+    }
+    std::cout<<"Han opened a second silk district"<<std::endl;
+}
+
+int hanNaturalPlaythrough(const char* executable,const char* filename,bool reload){
+    using namespace game_lab;
+    using Kind=OriginalScenarioGoal::Kind;
+    const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
+    if(!directory||!*directory){std::cout<<"{\"skipped\":true}\n";return 0;}
+    const auto root=ResourceRoot::fromAbsolute(directory);
+    AppMapSurface surface(root,std::make_shared<SG3SpriteCache>());
+    AppCitySessionState session;
+    session.crtRandom=1;
+    std::string error;
+    const auto cityIs=[&](unsigned mission){
+        const auto view=surface.campaignCityView();
+        need(view&&view->package==hanDynasty&&view->mission==mission,"active Han campaign and mission");
+    };
+    const auto goals=[&](unsigned mission){
+        const auto& city=*surface.cityPlaybackState();
+        need(city.activeGoals&&city.activeGoals->size()==3,"Han authored goal count");
+        const auto& g=*city.activeGoals;
+        if(mission==0){
+            need(g[0].kind==Kind::Population&&g[0].target==3000&&
+                 g[1].kind==OriginalScenarioGoal::Homage&&g[1].target==32&&
+                 g[2].kind==Kind::YearlyProfit&&g[2].target==4500,"Han mission 0 authored goals");
+        }else{
+            need(g[0].kind==OriginalScenarioGoal::Homage&&g[0].target==30&&
+                 g[1].kind==Kind::Housing&&g[1].selector==9&&g[1].target==2500&&
+                 g[2].kind==Kind::Housing&&g[2].selector==16&&g[2].target==80,"Han mission 1 authored goals");
+        }
+        return g;
+    };
+    if(reload){
+        const auto bytes=readOriginalWorldCheckpointFile(filename,directory,error);need(bool(bytes),error.c_str());
+        const auto world=decodeOriginalAppWorld(*bytes,error);need(bool(world),error.c_str());
+        auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
+        cityIs(0);
+        const auto restored=goals(0);
+        need(player->status().updates==hanCheckpointUpdate&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
+            "fresh process resumes Han before victory");
+        for(unsigned partner:{hanSilkPartner,hanPotteryPartner})
+            need(surface.payHomage(partner,500)&&player->requestTrade(partner),
+                 "improve relations and send Han's export trade request");
+        need(player->adjustLaborPriority(0,1)==4,"staff Han's silkworm sheds before the first harvest");
+        bool silkStation=false,potteryStation=false,secondSilkStation=false;
+        bool ordinaryWages=false;
+        const auto stock=[](const OriginalBuildingUpdateContext& c,unsigned resource){
+            return c.goods->warehouse[resource]+c.goods->trade7[resource]+c.goods->trade5[resource];
+        };
+        int heroMonths=restored[1].current;
+        int annualProfit=restored[2].current;
+        while(surface.pendingCampaignChoice()==AppCampaignChoice::None&&player->status().updates<hanVictoryDeadline){
+            const bool monthEnd=(player->status().updates+1)%hanUpdatesPerMonth==0;
+            const bool heroInResidence=monthEnd&&
+                surface.cityPlaybackState()->buildingContext->statistics->religionBonusEnabled.value_or(false);
+            stepCampaign(*player,"Han mission 0");
+            if(monthEnd){
+                heroMonths+=heroInResidence;
+                annualProfit=std::max(annualProfit,surface.cityPlaybackState()->buildingContext->accounting->actualProfit);
+            }
+            if(surface.pendingCampaignChoice()!=AppCampaignChoice::None)break;
+            const unsigned updates=player->status().updates;
+            if(updates%51)continue;
+            const auto& c=*surface.cityPlaybackState()->buildingContext;
+            const bool openSilk=!silkStation&&!c.trade->partners[hanSilkPartner].relationship;
+            const bool openPottery=!potteryStation&&!c.trade->partners[hanPotteryPartner].relationship;
+            const bool openSecondSilk=updates>hanUpdatesPerYear&&!secondSilkStation&&
+                !c.trade->partners[hanSecondSilkPartner].relationship;
+            const bool expandHousing=updates==2*hanUpdatesPerYear&&c.cityHouseCapacity.value_or(0)<3200;
+            const bool expandSilk=updates==2*hanUpdatesPerYear&&annualProfit<restored[2].target;
+            const auto& deity=c.religion->worship[0].entries[1];
+            unsigned offering=0,commodity=0;
+            if(heroMonths<restored[1].target&&*c.populationTotal>=100&&c.religion->lastOfferingMonth!=c.scenarioMonths&&
+               deity.value<(deity.status==2?60:105)&&originalBuildingStaffedHeroSanctuary(c,0)){
+                if(stock(c,24)>=100){offering=stock(c,24)>=200&&deity.value<45?200:100;commodity=24;}
+                else if(stock(c,12)>=400){offering=400;commodity=12;}
+                else if(stock(c,25)>=400){offering=400;commodity=25;}
+            }
+            if(updates%hanUpdatesPerMonth==0){
+                std::cout<<"Han N="<<updates<<" population "<<*c.populationTotal<<" treasury "<<*c.treasury
+                    <<" sentiment "<<c.labor->sentiment<<" health "<<c.labor->health
+                    <<" capacity "<<c.cityHouseCapacity.value_or(0)<<" employed "<<c.cityEmployment->employed
+                    <<" raw/silk/pottery "<<stock(c,12)
+                    <<'/'<<stock(c,24)<<'/'<<stock(c,25)<<" favor "<<deity.value<<" hero "<<deity.status
+                    <<" exports "<<c.accounting->buckets->exports<<" goals";
+                for(const auto& goal:goals(0))std::cout<<' '<<goal.current<<'/'<<goal.target;
+                std::cout<<std::endl;
+                if(!ordinaryWages&&*c.populationTotal>=restored[0].target&&heroMonths>=restored[1].target){
+                    need(player->adjustWages(-1)==34&&player->adjustWages(-1)==30,
+                         "restore ordinary wages after Han meets its resident and hero goals");
+                    ordinaryWages=true;
+                    std::cout<<"Han N="<<updates<<" restored ordinary wages"<<std::endl;
+                }
+            }
+            if(updates==2*hanCheckpointUpdate)
+                need(player->adjustLaborPriority(1,1)==4&&player->adjustLaborPriority(2,1)==4,
+                     "staff Han's workshops and export depots after the first harvest");
+            if(updates==hanUpdatesPerYear){
+                for(unsigned category:{0u,1u,2u})
+                    need(player->adjustLaborPriority(category,-1)==3,"restore Han's ordinary labor priorities");
+                buildHanFoodSupply(*player,surface);
+                need(surface.payHomage(hanSecondSilkPartner,2500)&&player->requestTrade(hanSecondSilkPartner),
+                     "fund Han's second silk trade route from the city treasury");
+                std::cout<<"Han N="<<updates<<" opened a millet market and four farms"<<std::endl;
+            }
+            if(expandHousing)expandHanHousing(*player,surface);
+            if(expandSilk)expandHanSilkProduction(*player,surface);
+            if(expandHousing||expandSilk){
+                const auto& south=*surface.cityPlaybackState()->buildingContext;
+                const auto highwayBreak=*south.cropBase+160+228*154;
+                if(south.terrain->at(highwayBreak)&1u)
+                    need(player->clearTrees(160,154),"clear the tree interrupting Han's southern highway");
+                need(player->placeRoad(160,154),"join Han's southern districts to its trade road");
+            }
+            if(expandSilk){
+                const auto& roads=*surface.cityPlaybackState()->buildingContext;
+                const auto tradeRoad=roads.roadNetworks.at(*roads.cropBase+130+228*100);
+                const auto warehouse=roads.terrainOwners->at(*roads.cropBase+153+228*156);
+                need(tradeRoad&&roads.poolRoadAccess->at(warehouse).network==tradeRoad,
+                     "Han's silk district and export stations share a road network");
+            }
+            if(openSilk){
+                need(player->placeTradingStation(130,101,hanSilkPartner)&&
+                     player->configureStationTrade(130,101,24,AppTradeDirection::Export,1600),"open Han's silk export station");
+                silkStation=true;
+                std::cout<<"Han N="<<updates<<" opened the silk export station"<<std::endl;
+            }
+            if(openPottery){
+                need(player->placeTradingStation(134,101,hanPotteryPartner)&&
+                     player->configureStationTrade(134,101,25,AppTradeDirection::Export,800),"open Han's pottery export station");
+                potteryStation=true;
+                std::cout<<"Han N="<<updates<<" opened the pottery export station"<<std::endl;
+            }
+            if(openSecondSilk){
+                need(player->placeTradingStation(138,101,hanSecondSilkPartner)&&
+                     player->configureStationTrade(138,101,24,AppTradeDirection::Export,1200),
+                     "open Han's second silk export station");
+                secondSilkStation=true;
+                std::cout<<"Han N="<<updates<<" opened the second silk export station"<<std::endl;
+            }
+            if(offering){
+                const auto stockBefore=stock(*surface.cityPlaybackState()->buildingContext,commodity);
+                need(surface.offerHeroGoods(1,commodity,offering),"offer Han's locally produced goods to Shen Nong");
+                need(stock(*surface.cityPlaybackState()->buildingContext,commodity)+offering==stockBefore,
+                    "Shen Nong's offering debits the full quantity from live stock");
+                std::cout<<"Han N="<<updates<<" offering to Shen Nong "<<offering<<" units of "<<commodity<<std::endl;
+            }
+        }
+        need(surface.pendingCampaignChoice()==AppCampaignChoice::Proceed,"Han mission 0 reaches natural victory");
+        const auto won=goals(0);
+        for(const auto& goal:won)need(goal.current>=goal.target,"Han victory meets every authored goal");
+        // Score the census at the monthly poll. A migrant can arrive in
+        // the ordered figure pass after the goal has already been scored.
+        const auto& census=surface.cityPlaybackState()->buildingContext->cycleTail->populationHistory;
+        need(census&&census->count>0&&census->cursor>=0&&size_t(census->cursor)<census->values.size(),
+             "Han has a census at the victory poll");
+        const auto latest=(size_t(census->cursor)+census->values.size()-1)%census->values.size();
+        need(won[0].current==census->values[latest]&&won[1].current==heroMonths&&won[2].current==annualProfit,
+             "Han victory agrees with the monthly census, observed hero months and annual accounts");
+        const unsigned victoryUpdate=player->status().updates;
+        need(player->proceedCampaignVictory()&&surface.pendingCampaignChoice()==AppCampaignChoice::EnterCity,
+             "Proceed offers entry into Han mission 1");
+        const bool entered=player->startNextCampaignCity(uint32_t(victoryUpdate*player->status().intervalMs));
+        need(entered,surface.cityPlaybackError().c_str());
+        cityIs(1);
+        goals(1);
+        const auto transitionUpdate=player->status().updates;
+        for(unsigned n=0;n<100;++n)stepCampaign(*player,"Han mission 1");
+        std::cout<<"HAN NATURAL PLAYTHROUGH 1/1 checkpoint N="<<hanCheckpointUpdate<<" victory N="<<victoryUpdate
+            <<" population "<<won[0].current<<'/'<<won[0].target
+            <<" months with a hero "<<won[1].current<<'/'<<won[1].target
+            <<" yearly profit "<<won[2].current<<'/'<<won[2].target
+            <<" mission 1 updates "<<player->status().updates-transitionUpdate<<"/100\n";
+        return 0;
+    }
+
+    Bytes pak;need(detail::readFile(root.resolve(hanDynasty),128u<<20,pak),"read Han campaign package");
+    const auto mission=originalCampaignMission(pak,0,&error,&root);need(bool(mission),error.c_str());
+    AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
+    const OriginalMapSource source{OriginalMapSourceKind::PakCity,hanDynasty,hanDynasty,mission->mapPart,0};
+    auto player=AppCityPlayback::fromCampaignOpening(surface,source,2,prefs,2,session,error);need(bool(player),error.c_str());
+    cityIs(0);
+    const auto authored=goals(0);
+    need(player->status().updates==0&&surface.cityPlaybackState()->buildingContext->labor->difficulty==2&&
+         std::all_of(authored.begin(),authored.end(),[](const auto& g){return g.current==0;}),
+        "cold-start Han at normal difficulty with zero scored goals");
+    buildHanCity(*player,surface);
+    need(player->adjustWages(1)==34&&player->adjustWages(1)==40,"raise wages to attract Han workers");
+    need(player->adjustTaxRate(-1)==7&&player->adjustTaxRate(-1)==3&&player->adjustTaxRate(-1)==0,
+        "suspend taxes while Han grows");
+    while(player->status().updates<hanCheckpointUpdate)stepCampaign(*player,"Han mission 0");
+    const auto& city=*surface.cityPlaybackState();
+    need(city.buildingContext&&city.buildingContext->populationTotal.value_or(0)>0&&
+         surface.pendingCampaignChoice()==AppCampaignChoice::None,"Han checkpoint has a growing city before victory");
+    const auto world=player->appWorld(error);need(bool(world),error.c_str());
+    const auto receipt=writeOriginalAppWorldNew(filename,directory,*world);
+    need(receipt.state==OriginalWorldPublication::PublishedDurable,receipt.error.c_str());
+    std::cout<<"Han mission 0 checkpoint N="<<hanCheckpointUpdate<<std::endl;
+    const auto pid=fork();need(pid>=0,"fork the Han checkpoint reload");
+    if(!pid){execl(executable,executable,"--han-natural-playthrough-child",filename,static_cast<char*>(nullptr));_exit(42);}
+    int status=0;
+    need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,
+         "fresh Han process reaches victory and advances mission 1");
+    return 0;
+}
+
 struct ReturnCitySlot {
     const char* campaign;
     unsigned target,source,goals,events;
@@ -2301,6 +2645,8 @@ int main(int argc,char** argv){try{
         return shangNaturalPlaythrough(argv[0],argv[2],std::string(argv[1])=="--shang-natural-playthrough-child");
     if(argc==3&&(std::string(argv[1])=="--zhou-natural-playthrough-test"||std::string(argv[1])=="--zhou-natural-playthrough-child"))
         return zhouNaturalPlaythrough(argv[0],argv[2],std::string(argv[1])=="--zhou-natural-playthrough-child");
+    if(argc==3&&(std::string(argv[1])=="--han-natural-playthrough-test"||std::string(argv[1])=="--han-natural-playthrough-child"))
+        return hanNaturalPlaythrough(argv[0],argv[2],std::string(argv[1])=="--han-natural-playthrough-child");
     if(argc==3&&(std::string(argv[1])=="--stall-test"||std::string(argv[1])=="--stall-child"||std::string(argv[1])=="--silk-child")){
     using namespace game_lab;const char* configured=std::getenv("EMPEROR_GAMEDATA_ROOT");
     if(!configured||!*configured){std::cout<<"{\"skipped\":true}\n";return 0;}

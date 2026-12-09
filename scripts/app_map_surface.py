@@ -3,7 +3,7 @@ import os
 import sys
 CAMPAIGN_TESTS=('campaign-opening-test','campaign-all-missions-test')
 PLAYTHROUGH_TESTS={'non-qin-playthrough-test':'xia','shang-natural-playthrough-test':'shang',
-                   'zhou-natural-playthrough-test':'zhou'}
+                   'zhou-natural-playthrough-test':'zhou','han-natural-playthrough-test':'han'}
 if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','primary-metric','refusal-census',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','dynasty-buildings-test','special-buildings-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
     print('{"skipped":true,"reason":"EMPEROR_GAMEDATA_ROOT unset or empty"}')
     raise SystemExit(0)
