@@ -3407,12 +3407,15 @@ void combinedAuthored(){
         need(bool(movement.state),"worker candidate interior movement");expected=*movement.state;
         need(originalFigureWriteWalkingImage(expected,0x4c15,walkingRefs,source.view,false,false),"worker interior image");
         OriginalFigureFirstUpdate reference;originalFigurePublishWrites(reference,expected,source,local);
-        const auto actual=originalWorkerFirstUpdate(walkingWorker,walkingRefs,&source,0);
-        need(actual.state&&actual.state->progress==expected.progress&&actual.state->routePhase==expected.routePhase&&
-            actual.state->subX==expected.subX&&actual.state->subY==expected.subY&&actual.state->image==expected.image&&
-            actual.state->frame==expected.frame&&actual.roadblockGate==reference.roadblockGate&&
-            actual.linkedWrites.empty()&&actual.cellHeads==reference.cellHeads,
-            "worker interior path matches full candidate publication");
+        for(bool captureSharedState:{true,false}){
+            const auto actual=originalWorkerFirstUpdate(walkingWorker,walkingRefs,&source,0,captureSharedState);
+            need(actual.state&&actual.state->progress==expected.progress&&actual.state->routePhase==expected.routePhase&&
+                actual.state->subX==expected.subX&&actual.state->subY==expected.subY&&actual.state->image==expected.image&&
+                actual.state->frame==expected.frame&&actual.roadblockGate==reference.roadblockGate&&
+                actual.linkedWrites.empty()&&actual.cellHeads==reference.cellHeads&&
+                actual.ownFigureOnly==!captureSharedState&&bool(actual.buildings)==captureSharedState,
+                "worker interior path matches the full candidate with or without a shared-state snapshot");
+        }
     }
     auto removed=*stranded.state;waiting.services.emplace();waiting.cellHeads.assign(51984,0);waiting.cellHeads[10000]=2;
     waiting.buildings->operator[](0).worker=77;waiting.figures.at(2)=removed;
@@ -3435,6 +3438,17 @@ void combinedAuthored(){
         returning.wellRankedReturn=true;const auto result=originalFigureFirstUpdate(walker,walkingRefs,&returning);
         need(result.state&&result.state->action==2&&result.state->destinationX==4&&result.state->destinationY==5&&result.state->roamSteps==0,
              "Well return uses ranked road selected from saved owner road coordinates");}
+    {auto destroyed=wellContext;auto walker=well;walker.action=2;walker.route=4;
+        destroyed.buildings->at(8).alive=4;destroyed.figures[2]=walker;
+        destroyed.cellHeads[walker.cell]=2;destroyed.services->routeOwners[4]=2;destroyed.freeSlots.clear();
+        need(!originalFigureFirstUpdate(walker,walkingRefs,&destroyed).state,"strict Well collapse remains withheld");
+        destroyed.wellRankedReturn=true;
+        const auto result=originalFigureFirstUpdate(walker,walkingRefs,&destroyed);
+        need(result.state&&result.state->alive==2,"returning Well walker retires after its owner collapses");
+        auto removed=*result.state;destroyed.figures[2]=removed;
+        need(originalFigureRemoveArrivedWorker(removed,destroyed)&&!destroyed.buildings->at(8).primaryFigure&&
+             !destroyed.services->routeOwners[4]&&!destroyed.cellHeads[walker.cell],
+             "retired Well walker releases its owner, route and cell links");}
     {auto departure=wellContext;auto person=well;person.type=12;person.action=6;person.counter=3;person.direction=2;
         departure.figures[2]=person;auto heldDeparture=originalFigureFirstUpdate(person,walkingRefs,&departure);
         need(heldDeparture.state&&heldDeparture.state->counter==4&&heldDeparture.state->frame==0&&heldDeparture.state->hidden==1,
@@ -3899,6 +3913,12 @@ void combinedAuthored(){
             auto lacquerCart=empty;lacquerCart.subtype=22;lacquerReturned.figures[7]=lacquerCart;
             need(originalFigureRemoveArrivedWorker(lacquerCart,lacquerReturned)&&!lacquerCart.alive&&lacquerReturned.buildings->at(8).primaryFigure==0,
                  "an empty lacquerware cart clears its maker link after warehouse delivery");
+            auto ruinReturned=returned;auto& ruin=ruinReturned.buildings->at(8);
+            ruin.type=161;ruin.alive=1;ruin.primaryFigure=0;ruin.quarryCartCount.reset();
+            auto potteryCart=empty;potteryCart.subtype=25;ruinReturned.figures[7]=potteryCart;
+            need(originalFigureRemoveArrivedWorker(potteryCart,ruinReturned)&&!potteryCart.alive&&
+                 ruinReturned.buildings->at(8).primaryFigure==0&&ruinReturned.buildings->at(10).incomingFigures==0,
+                 "empty pottery cart retires after its kiln slot becomes a live ruin");
             auto timberReturned=returned;auto& shed=timberReturned.buildings->at(8);
             shed.type=38;shed.primaryFigure=7;shed.delegatedCount=1;
             auto timberCart=empty;timberCart.subtype=10;timberReturned.figures[7]=timberCart;
@@ -5916,11 +5936,14 @@ void authored(){
             quarry.buildings->at(7).type=51; // Sculpture Studio has no freight service binding.
             need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).status==OriginalFigureUpdateStatus::SegmentService,
                  "an unknown industrial owner cannot use the quarry cart service chain");
-            quarry.buildings->at(7).type=161;quarry.buildings->at(7).alive=3;
-            quarry.buildings->at(7).serviceCount=301;
-            need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).state.has_value()&&
-                 quarry.buildings->at(7).serviceCount==300,
-                 "goods cart calls the ordinary service virtual after its quarry slot becomes a ruin");
+            quarry.buildings->at(7).type=161;
+            for(const uint8_t state:{3,1}){
+                quarry.buildings->at(7).alive=state;
+                quarry.buildings->at(7).serviceCount=301;
+                need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).state.has_value()&&
+                     quarry.buildings->at(7).serviceCount==300,
+                     "goods cart applies the ordinary service cap for pending and live ruins");
+            }
             quarry.buildings->at(7).alive=0;quarry.buildings->at(7).serviceCount=301;
             need(originalFigureFollowRoute(outbound,6,0xc0,&quarry).status==OriginalFigureUpdateStatus::SegmentService&&
                  quarry.buildings->at(7).serviceCount==301,
@@ -6690,6 +6713,19 @@ void authored(){
                  destroyedWarehouse.state->amount==18&&destroyedWarehouse.buildingBurning&&
                  destroyedWarehouse.buildingBurning->at(9)==0&&fighting.buildingBurning.at(9)==11,
                  "a destroyed warehouse with remaining fire completes its timer and clears the fire transactionally");
+            {auto well=fighting;auto responder=fighter;auto& building=well.buildings->at(9);
+                building.type=72;building.x=4;building.y=4;building.alive=1;
+                well.buildingBurning[9]=5;responder.counter=1;responder.amount=35;
+                need(!originalFigureFirstUpdate(responder,refs,&well,0xc0).state,
+                     "strict inspector update refuses an unverified Well fire target");
+                well.wellRankedReturn=true;
+                const auto cleared=originalFigureFirstUpdate(responder,refs,&well,0xc0);
+                need(cleared.state&&cleared.state->action==9&&cleared.buildingBurning&&
+                     cleared.buildingBurning->at(9)==0&&well.buildingBurning.at(9)==5,
+                     "a native unlinked Well fire clears transactionally before the inspector returns");
+                building.nextBuilding=10;
+                need(!originalFigureFirstUpdate(responder,refs,&well,0xc0).state,
+                     "a linked Well still requires fire chain handling");}
             fighting.buildings->at(9).alive=1;fighting.buildingBurning[9]=0;
             for(const auto type:{2,3,17,36,40,53,54,124,161,233,235}){
                 fighting.buildings->at(9).type=uint16_t(type);
@@ -7924,7 +7960,16 @@ void authored(){
                     "type21 alternate warehouse delivery waits five calls and starts home after full acceptance");
                 auto home=*complete.state;home.destinationX=home.x;home.destinationY=home.y;alternate.figures[home.slot]=home;
                 const auto removed=originalFigureFirstUpdate(home,refs,&alternate,0xc0);
-                need(removed.state&&removed.state->alive==2,"type21 alternate-delivery return removes on home arrival");}
+                need(removed.state&&removed.state->alive==2,"type21 alternate-delivery return removes on home arrival");
+                warehouse.type=58;warehouse.storage=std::vector<OriginalStorageCompartment>(15,{0,0,400});
+                alternate.goods->policies[0].trade[18]=7;
+                alternate.figures[delivery.slot]=delivery;
+                const auto depot=originalFigureFirstUpdate(delivery,refs,&alternate,0xc0);
+                need(depot.state&&depot.state->action==9&&!depot.state->amount&&depot.buildings&&depot.goods&&
+                    depot.buildings->at(8).storage->front().amount==3&&
+                    depot.goods->trade7[18]==alternate.goods->trade7[18]+3&&
+                    depot.goods->warehouse[18]==alternate.goods->warehouse[18],
+                    "type21 alternate depot delivery credits export storage and sends the empty cart home");}
             for(const unsigned resource:{14u,20u}){
                 auto outbound=context;
                 outbound.stationPartialReturnHypothesis=true;

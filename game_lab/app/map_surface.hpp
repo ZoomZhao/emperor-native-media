@@ -191,6 +191,7 @@ public:
     std::vector<unsigned> cashGiftQuantities() const;
     bool sendCashGift(unsigned partner,unsigned quantity);
     bool sendGoodsGift(unsigned partner,unsigned resource,unsigned quantity);
+    bool offerHeroGoods(unsigned deity,unsigned resource,unsigned quantity);
     bool configureLacquerImport(uint16_t x,uint16_t y);
     bool configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction,unsigned limit=400,bool enabled=true);
     bool configureWarehousePolicy(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit);
@@ -270,6 +271,7 @@ private:
     bool adoptState(const OriginalMapTerrain&,std::optional<OriginalTerrainState>);
     struct Archive { SG3Archive index; std::string companion; };
     struct Playback;
+    bool withdrawPlayerGiftGoods(Playback&,OriginalBuildingScene&,unsigned resource,unsigned quantity);
     bool stagePlayerBuilding(Playback*,OriginalBuildingScene&,uint16_t,uint16_t,uint16_t,int,unsigned,bool,size_t*);
     bool stageSpecialTerrain(Playback&,OriginalBuildingScene&,uint16_t,uint16_t,uint16_t,unsigned);
     bool stageSpecialFootprint(Playback&,OriginalBuildingScene&,const OriginalBuildingFootprint&,

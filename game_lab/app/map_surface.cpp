@@ -1240,6 +1240,7 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
     auto& p=*playback_;
     if(p.worldRevision==UINT64_MAX){out.refusal="world_commit_revision_exhausted";out.updates=p.updates;return out;}
     auto frame=supplied;frame.buildingDraws=p.buildingDraws;frame.figureDrawCells=p.figureDrawCells;
+    frame.captureFigureSharedState=false;
     frame.combinedProcess.reset(); //the snapshot seed already carries the initial process state
     const bool chain=p.chained;
     // The batch path always replays from the saved snapshot scene, so a chained
@@ -1744,6 +1745,92 @@ bool AppMapSurface::sendCashGift(unsigned partner,unsigned quantity){
     return dispatchEmissary(partner,29,quantity);
 }
 bool AppMapSurface::requestTrade(unsigned partner){return dispatchEmissary(partner,4,0);}
+bool AppMapSurface::withdrawPlayerGiftGoods(Playback& candidate,OriginalBuildingScene& scene,unsigned resource,unsigned quantity){
+    auto& city=candidate.chainCombined;
+    auto& c=*city.buildingContext;
+    auto& figures=city.figures;
+    if(!figures.buildings||!figures.goods||!c.accounting||!c.buildings||!c.cropBase||!c.resourceGrowth||!c.irrigation)return false;
+    auto& cursor=c.accounting->goodsWithdrawalSlot;
+    // HYPOTHESIS(legacy-pak-gift-cursor): older PAK playback had no
+    // 4AECB0 writer. Its first player gift starts at the 590A80 reset.
+    if(!cursor){if(!candidate.openingBinding||!candidate.loadHypotheses)return false;cursor=0;}
+    if(*cursor<0)return false;
+    auto& links=*figures.buildings;auto it=links.upper_bound(size_t(*cursor));
+    unsigned remaining=quantity;
+    for(size_t visited=0;remaining&&visited<links.size();++visited){
+        if(it==links.end())it=links.begin();
+        const auto source=it++;const auto slot=source->first;auto& b=source->second;
+        if(!slot||(b.alive!=1&&b.alive!=3)||(b.type!=54&&b.type!=58))continue;
+        *cursor=int16_t(slot); // 4AED92 writes even when the selected store is empty.
+        const auto rest=originalFigureStorageWithdraw(b,resource,remaining,true,*figures.goods);
+        if(!rest)return false;
+        if(*rest==remaining)continue;
+        remaining=*rest;
+        originalCombinedCanalPublishWarehouseDebit(city,slot);
+        auto& footprint=city.buildings.at(slot).state.building;
+        c.buildings->at(slot)=footprint;
+        if(!footprint.imageInputs||!footprint.imageInputs->compartments)return false;
+        const auto components=bindOriginalBuildingComponents(footprint,"DATA/China_General.sg3",candidate.general);
+        if(!components||components->empty())return false;
+        const OriginalBuildingPlacement placed{footprint,components->front().binding,footprint.x,footprint.y,*components};
+        for(auto* layer:{&candidate.seed,&scene}){
+            auto old=std::find_if(layer->placed.begin(),layer->placed.end(),[&](const auto& row){return row.footprint.slot==slot;});
+            if(old==layer->placed.end())return false;
+            *old=placed;
+            for(const auto& part:*components){
+                if(part.binding.physicalId<201)return false;
+                const size_t at=*c.cropBase+228u*(footprint.y+part.y)+footprint.x+part.x;
+                const uint32_t image=(part.binding.tileset<<14)|(part.binding.physicalId-201);
+                layer->surface.image.at(at)=c.resourceGrowth->surface.image.at(at)=c.irrigation->image.at(at)=image;
+            }
+        }
+        for(auto& item:candidate.buildings.footprints)if(item.slot==slot){item=footprint;break;}
+        candidate.chainSelections[slot]=placed;
+    }
+    if(remaining)return false;
+    c.goods=figures.goods;c.buildingLinks=figures.buildings;
+    return true;
+}
+bool AppMapSurface::offerHeroGoods(unsigned deity,unsigned resource,unsigned quantity){
+    try {
+        if(deity>=12||resource<1||resource>26||(quantity!=100&&quantity!=200&&quantity!=400)||
+           !playback_||!savedBuildings_||playback_->recordReplay||!playback_->loadHypotheses||
+           !playback_->resourcesCurrent()||playback_->worldRevision==UINT64_MAX||
+           pendingCampaignChoice()!=AppCampaignChoice::None)return false;
+        auto candidate=Playback::clone(*playback_);
+        auto scene=*savedBuildings_;
+        if(!candidate->chained){
+            candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
+            candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;
+            candidate->chained=true;
+        }
+        auto& city=candidate->chainCombined;
+        if(!city.buildingContext)return false;
+        auto& c=*city.buildingContext;
+        if(!c.religion||!c.scenarioMonths||!c.populationTotal||*c.populationTotal<100||
+           !c.statistics||!c.trade||c.statistics->currentFaction<0||c.statistics->currentFaction>=22||!c.labor)return false;
+        auto& religion=*c.religion;
+        const unsigned group=deity/3;
+        auto& worship=religion.worship[group];
+        if(!worship.enabled||!religion.scenarioEnabled[deity]||religion.lastOfferingMonth==c.scenarioMonths||
+           !originalBuildingStaffedHeroSanctuary(c,group))return false;
+        const auto entry=std::find_if(worship.entries.begin(),worship.entries.end(),[deity](const auto& e){return e.type==int(deity);});
+        if(entry==worship.entries.end()||entry->minimum>entry->maximum)return false;
+        const int price=c.trade->partners[size_t(c.statistics->currentFaction)].basePrice[resource];
+        if(price<=0||!withdrawPlayerGiftGoods(*candidate,scene,resource,quantity))return false;
+        // HYPOTHESIS(player-hero-offering): manual pp. 84-86 specifies one
+        // commodity gift per month, scaled by size, standard price, worship
+        // coverage and harmony. Verify these quantities and coefficients
+        // against an original offering at low and high coverage.
+        const int coverage=std::clamp(int64_t(worship.served)*100/ *c.populationTotal,int64_t(0),int64_t(100));
+        const int harmony=std::clamp(c.labor->sentimentBuildingPercent.value_or(0),0,100);
+        const int32_t favor=int32_t(int64_t(quantity)*price*(100+coverage)*(75+harmony/2)/4000000);
+        entry->value=int32_t(std::clamp(int64_t(entry->value)+favor,int64_t(entry->minimum),int64_t(entry->maximum)));
+        religion.lastOfferingMonth=*c.scenarioMonths;
+        candidate->chainInitial=city.figures;
+        return publishBuiltScene(std::move(candidate),std::move(scene));
+    }catch(const std::exception&){return false;}
+}
 bool AppMapSurface::dispatchEmissary(unsigned partner,unsigned resource,unsigned giftQuantity){
     try{
         const auto price=giftQuantity?emissaryFee(partner):tradeRequestPrice(partner);
@@ -1753,48 +1840,7 @@ bool AppMapSurface::dispatchEmissary(unsigned partner,unsigned resource,unsigned
             candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
         auto& city=candidate->chainCombined;if(!city.buildingContext)return false;auto& c=*city.buildingContext;auto& figures=city.figures;
         if(!c.treasury||!originalPlayerEmissaryFunds(*c.treasury,*price)||!c.accounting||!c.accounting->buckets||!c.statistics||!figures.services||!figures.services->randomHistory||figures.services->randomHistory->cursor>=100)return false;
-        if(giftQuantity&&resource!=29){
-            if(!figures.buildings||!figures.goods||!c.buildings||!c.cropBase||!c.resourceGrowth||!c.irrigation)return false;
-            auto& cursor=c.accounting->goodsWithdrawalSlot;
-            // HYPOTHESIS(legacy-pak-gift-cursor): older PAK playback had no
-            // 4AECB0 writer. Its first player gift starts at the 590A80 reset.
-            if(!cursor){if(!candidate->openingBinding||!candidate->loadHypotheses)return false;cursor=0;}
-            if(*cursor<0)return false;
-            auto& links=*figures.buildings;auto it=links.upper_bound(size_t(*cursor));
-            unsigned remaining=giftQuantity;
-            for(size_t visited=0;remaining&&visited<links.size();++visited){
-                if(it==links.end())it=links.begin();
-                const auto source=it++;const auto slot=source->first;auto& b=source->second;
-                if(!slot||(b.alive!=1&&b.alive!=3)||(b.type!=54&&b.type!=58))continue;
-                *cursor=int16_t(slot); // 4AED92 writes even when the selected store is empty.
-                const auto rest=originalFigureStorageWithdraw(b,resource,remaining,true,*figures.goods);
-                if(!rest)return false;
-                if(*rest==remaining)continue;
-                remaining=*rest;
-                originalCombinedCanalPublishWarehouseDebit(city,slot);
-                auto& footprint=city.buildings.at(slot).state.building;
-                c.buildings->at(slot)=footprint;
-                if(!footprint.imageInputs||!footprint.imageInputs->compartments)return false;
-                const auto components=bindOriginalBuildingComponents(footprint,"DATA/China_General.sg3",candidate->general);
-                if(!components||components->empty())return false;
-                const OriginalBuildingPlacement placed{footprint,components->front().binding,footprint.x,footprint.y,*components};
-                for(auto* layer:{&candidate->seed,&scene}){
-                    auto old=std::find_if(layer->placed.begin(),layer->placed.end(),[&](const auto& row){return row.footprint.slot==slot;});
-                    if(old==layer->placed.end())return false;
-                    *old=placed;
-                    for(const auto& part:*components){
-                        if(part.binding.physicalId<201)return false;
-                        const size_t at=*c.cropBase+228u*(footprint.y+part.y)+footprint.x+part.x;
-                        const uint32_t image=(part.binding.tileset<<14)|(part.binding.physicalId-201);
-                        layer->surface.image.at(at)=c.resourceGrowth->surface.image.at(at)=c.irrigation->image.at(at)=image;
-                    }
-                }
-                for(auto& item:candidate->buildings.footprints)if(item.slot==slot){item=footprint;break;}
-                candidate->chainSelections[slot]=placed;
-            }
-            if(remaining)return false;
-            c.goods=figures.goods;c.buildingLinks=figures.buildings;
-        }
+        if(giftQuantity&&resource!=29&&!withdrawPlayerGiftGoods(*candidate,scene,resource,giftQuantity))return false;
         // HYPOTHESIS(trade-emissary-house-order): for a city without type209
         // or 110, the house registry follows slot order within equal levels.
         // The original 592F20 prefers elite houses then the highest level.
@@ -2946,6 +2992,31 @@ bool AppMapSurface::placeRoad(uint16_t x,uint16_t y){
         const auto ranks=networks?originalBuildingRankedRoadNetworks(*networks):std::nullopt;
         if(!networks||!ranks||networks->at(cell)==0)return false;
         c.roadNetworks=*networks;c.rankedNetworks=*ranks;city.figures.roadNetworks=*networks;
+        if(c.roadEndpoints&&c.poolRoadAccess){
+            const auto& endpoints=*c.roadEndpoints;
+            const int64_t entry=int64_t(*c.cropBase)+endpoints[0]+228LL*endpoints[1];
+            if(entry<0||entry>=51984)return false;
+            const auto distances=originalBuildingRoadDistances(c.movement->cells,uint32_t(entry));
+            if(!distances)return false;
+            // Phase 21 reads these cached exits. Joining roads can change
+            // the network of an existing entrance at the same coordinates.
+            const auto refresh=[&](OriginalBuildingRoadAccess& road){
+                const int64_t at=int64_t(*c.cropBase)+road.x+228LL*road.y;
+                if(at<0||at>=51984)return false;
+                road.distance=uint16_t(distances->at(size_t(at)));
+                if(road.network)road.network=networks->at(size_t(at));
+                return true;
+            };
+            for(auto& [slot,road]:*c.poolRoadAccess){
+                if(road.selected&&!refresh(road))return false;
+                if(c.poolRoadReachable)(*c.poolRoadReachable)[slot]=road.distance!=0;
+            }
+            for(auto* exits:{&c.poolHookRoadAccess,&c.stallHookRoadAccess})if(*exits)
+                for(auto& item:**exits){
+                    auto& road=item.second;
+                    if(road.selected&&!refresh(road))return false;
+                }
+        }
         candidate->chainInitial=city.figures;
         std::vector<size_t> changedCells{cell};
         for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){

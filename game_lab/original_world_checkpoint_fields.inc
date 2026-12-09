@@ -757,12 +757,15 @@ template<class V> void worldFields(V& v,OriginalBuildingUpdateContext::Religion:
     v.field(6,x.served);
     v.field(7,x.temple);
 }
-template<class V> void worldFields(V& v,OriginalBuildingUpdateContext::Religion& x){v.record(5);
+template<class V> void worldFields(V& v,OriginalBuildingUpdateContext::Religion& x){
+    if(!v.v2&&x.lastOfferingMonth)throw Failure("world_checkpoint_v1_hero_offering");
+    const auto fields=v.v2?v.evolvingRecord(5,6,x.lastOfferingMonth?6:5):(v.record(5),5);
     v.field(1,x.worship);
     v.field(2,x.scenarioEnabled);
     v.field(3,x.previousRating);
     v.field(4,x.selected);
     v.field(5,x.calls);
+    if(fields==6)v.field(6,x.lastOfferingMonth);
 }
 template<class V> void worldFields(V& v,OriginalTerrainState& x){v.record(17);
     v.field(1,x.image);

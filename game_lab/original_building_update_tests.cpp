@@ -127,6 +127,13 @@ void cycleTailTransactions(){
             c.buildingInputs->at(1).residents==50&&c.buildingInputs->at(1).house->at(55)==2&&
             c.buildingInputs->at(2).residents==100&&*c.populationTotal==450&&c.notificationEffects.back()==0xdc,
             "positive seasonal outbreak applies bounded household losses and a notice");
+        auto& infected=c.buildingInputs->at(1);
+        for(unsigned n=0;n<15;++n)
+            need(originalBuildingLaborCountdown(c)==OriginalBuildingUpdateBlocker::None,"infected household countdown advances");
+        need(infected.house->at(55)==2&&infected.laborCountdown==1&&
+            originalBuildingLaborCountdown(c)==OriginalBuildingUpdateBlocker::None&&
+            !infected.house->at(55)&&!infected.laborCountdown&&infected.residents==50,
+            "household recovers when its infection countdown ends");
     }
     need(originalBuildingUnemploymentSentiment(4,0,false)==1&&originalBuildingUnemploymentSentiment(5,0,false)==0&&
          originalBuildingUnemploymentSentiment(11,349,false)==0&&originalBuildingUnemploymentSentiment(11,350,false)==-1&&
@@ -1783,6 +1790,13 @@ void authored(){
     need(originalBuildingHouseEvolutionStep(evolving,evolution)==OriginalBuildingUpdateBlocker::None&&evolving.building.type==4&&evolving.inputs.model==1&&
         originalBuildingBaseSelection(evolving.building)->variant==0&&originalBuildingEmploymentCategory(4)==-1&&originalFigureBuildingPassThroughFalse(4),
         "type5 downgrades to the occupied even type4 variant with ordinary house predicates");evolution.houseConversions=0;
+    {auto emptyHut=evolving.building;emptyHut.imageInputs->word20=0;
+        emptyHut.imageInputs->houseByte3c=2;
+        const auto retained=originalBuildingBaseSelection(emptyHut);
+        emptyHut.imageInputs->houseByte3c=0;
+        const auto vacant=originalBuildingBaseSelection(emptyHut);
+        need(retained&&retained->code==0x472&&vacant&&vacant->code==0x471,
+             "an empty type4 house selects the retained or vacant image from its house flag");}
     {auto downgraded=evolving;downgraded.building.type=7;downgraded.inputs.model=4;downgraded.inputs.modelDesirability=0;
         downgraded.inputs.house->at(56-4)=9;evolution.houseModels->at(4)[0]=0;
         const auto priorConversions=evolution.houseConversions;

@@ -769,6 +769,7 @@ struct OriginalBuildingUpdateContext {
         std::array<uint8_t,12> scenarioEnabled{};
         std::optional<int32_t> previousRating,selected;
         unsigned calls=0;
+        std::optional<int32_t> lastOfferingMonth;
     };
     std::optional<Religion> religion;
     //4AC3C4->4BC440 is an opt-in additive city service. Older isolated
@@ -3600,6 +3601,10 @@ inline OriginalBuildingUpdateBlocker originalBuildingSeasonalHealthCheck(Origina
         const auto loss=int16_t(std::nearbyint(h.residents*rate));
         h.residents-=loss;h.free=originalBuildingSignedWord(uint16_t(int(h.free)+loss));
         h.house->at(55)=2;
+        // HYPOTHESIS(seasonal-health-recovery): manual p. 96 says infected
+        // homes recover over time. Use one month of phase-6 countdowns
+        // until an original outbreak establishes the initial timer.
+        h.laborCountdown=std::max(h.laborCountdown,16);
         *c.populationTotal=std::max(0,originalBuildingSub32(*c.populationTotal,loss));
         if(!--affected)break;
     }
@@ -4526,6 +4531,18 @@ inline OriginalBuildingUpdateBlocker originalBuildingStatisticsStep(OriginalBuil
     for(unsigned n=0;n<22;++n)if(int(n)!=s.currentFaction&&s.empireState[n]&&own>0)return OriginalBuildingUpdateBlocker::CityPhase;
     ++c.statisticsCalls;return OriginalBuildingUpdateBlocker::None;
 }
+inline uint16_t originalBuildingHeroSanctuary(unsigned group){
+    return std::array<uint16_t,4>{214,216,218,219}.at(group);
+}
+inline bool originalBuildingStaffedHeroSanctuary(const OriginalBuildingUpdateContext& c,unsigned group){
+    const auto type=originalBuildingHeroSanctuary(group);
+    return c.buildings&&c.buildingInputs&&std::any_of(c.buildings->begin(),c.buildings->end(),[&](const auto& e){
+        if(e.second.type!=type)return false;
+        const auto i=c.buildingInputs->find(e.first);
+        return i!=c.buildingInputs->end()&&i->second.alive==1&&i->second.distance>0&&i->second.workers>0;
+    });
+}
+
 //5A8170(0)->5A7580(1)->50FFE0 updates values BEFORE min/max/status.
 //Status2 uses853C18's difficulty row;515720 wraps then50FFC0 clamps.
 inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildingUpdateContext& c){
@@ -4574,12 +4591,34 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
             for(auto& e:r.worship[0].entries)if(e.status==1)
                 e.value=std::clamp(0,e.minimum,e.maximum);
         }}
-    // 5A8370 requires a worship group with a temple and a viable candidate;
-    // 5A7440 activates status 2 only after its dispatch succeeds.
-    // HYPOTHESIS(religion-homage-dispatch): leave the entries available for
-    // a later attempt while the deity manifestation service is unbound.
-    if(best>=0&&highest>40&&!*c.statistics->religionBonusEnabled&&
-       (*c.month==2||*c.month==5||*c.month==8||*c.month==11)&&
+    const bool summonMonth=*c.month==2||*c.month==5||*c.month==8||*c.month==11;
+    // HYPOTHESIS(player-hero-residence): manual pp. 81, 85 and 87
+    // describe one exalted hero visiting a served city until favor reaches
+    // contented. Use the represented active bonus and status-2 decay on the
+    // known quarterly check. Verify the favor cutoffs and figure dispatch
+    // separately. Only cities that received a real offering use this path.
+    if(r.lastOfferingMonth&&c.monthlyRolloverHypotheses==true){
+        auto& stats=*c.statistics;
+        for(auto& w:r.worship)for(auto& e:w.entries)
+            if(e.status==2&&e.value<=0){
+                e.status=1;stats.religionBonusEnabled=false;stats.religionBonus.reset();
+            }
+        if(!*stats.religionBonusEnabled&&summonMonth){
+            OriginalBuildingUpdateContext::Religion::Entry* choice=nullptr;
+            for(unsigned n=0;n<r.worship.size();++n){
+                auto& w=r.worship[n];
+                if(!w.enabled||!w.served||!originalBuildingStaffedHeroSanctuary(c,n))continue;
+                for(auto& e:w.entries)
+                    if(e.status==1&&e.value>=100&&(!choice||choice->value<e.value))choice=&e;
+            }
+            if(choice){
+                choice->status=2;stats.religionBonusEnabled=true;stats.religionBonus=choice->type;
+            }
+        }
+    }
+    // 5A8370 requires a worship group with a temple and viable candidate.
+    // Retain the refusal for the unbound dispatch in strict playback.
+    if(best>=0&&highest>40&&!*c.statistics->religionBonusEnabled&&summonMonth&&
        r.worship[size_t(best)].temple&&c.monthlyRolloverHypotheses!=true)
         return OriginalBuildingUpdateBlocker::CityPhase;
     //5A8330 writes EBX=-1 to the SEH stack slot,NOT1312F78.

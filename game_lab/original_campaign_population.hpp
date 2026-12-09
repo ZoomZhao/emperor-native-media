@@ -40,6 +40,12 @@ inline bool originalCampaignBindFreshPopulation(const OriginalCampaignMission& m
     OriginalBuildingUpdateContext::Labor labor;labor.sentiment=60;labor.health=80;labor.difficulty=int32_t(difficulty);labor.wageBand=3;
     labor.sentimentReached350=0;labor.previousSentiment=0;labor.sentimentHouseRating=23;labor.populationNotices=std::array<bool,10>{};c.labor=labor;
     auto stats=context.statistics.value_or(OriginalBuildingUpdateContext::Statistics{});
+    if(c.religion&&c.religion->lastOfferingMonth){
+        for(auto& worship:c.religion->worship)for(auto& entry:worship.entries)
+            if(entry.status==2)entry.status=1;
+        c.religion->lastOfferingMonth.reset();
+        stats.religionBonusEnabled=false;stats.religionBonus.reset();
+    }
     stats.primaryBuilding=stats.alternateBuilding=stats.emptyCycles=stats.capacity=0;stats.primaryPresent=0;
     stats.currentFaction=mission.faction;stats.demand.fill(0);stats.groups.fill(0);c.statistics=stats;
     OriginalBuildingUpdateContext::CycleTail tail;tail.populationHistory.emplace();tail.healthTarget=tail.smoothedHealth=80;tail.currentHealthRating=152;
