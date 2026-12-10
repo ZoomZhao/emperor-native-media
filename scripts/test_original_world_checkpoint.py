@@ -63,6 +63,7 @@ UNCOVERED = {
         'savedFlameAnimationFromCell savedRuinRoadIdentity animalRegistryOrderHypothesis '
         'house6RoadVirtualHypothesis traderExportLimitHypothesis stationPartialReturnHypothesis '
         'destroyedSlotUnreservedHypothesis inactiveHouseRegistryHypothesis diplomacyShortRoutes'),
+    'OriginalMapCamera': 'zoom',
 }
 
 # App world v2 appends every UNCOVERED field except these. Callbacks are host
@@ -74,6 +75,7 @@ V2_TRANSIENT = {
                                     'palaceTimberRequests', 'palaceTimberBalances', 'palaceTimberReady',
                                     'palaceStageTwoDuration', 'palaceLaborerLimit', 'palaceJobsPerWorkerLimit', 'palaceLaborFirstPhase',
                                     'banditIgnite', 'criminalFallback'],
+    'OriginalMapCamera': ['zoom'],
 }
 # The bridge is rebuilt from the authoritative city treasury before every pass.
 V2_RECORD_DERIVED = {'OriginalFigureTradeBridge': ['treasuryAtPassStart']}
