@@ -718,14 +718,6 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
         NSRectFill(NSMakeRect(NSMinX(gridRect)+2.0,NSMaxY(gridRect)-2.0,
             MAX(0.0,NSWidth(gridRect)-4.0),1.0));
     }
-    // Subtle low-alpha grain striations keep the wood alive without noise.
-    NSInteger grainIndex=0;
-    for(CGFloat y=3.0;y<NSHeight(bounds);y+=9.0,++grainIndex){
-        const BOOL bright=(grainIndex%2)==0;
-        [[NSColor colorWithCalibratedRed:bright?.34:.15 green:bright?.23:.10
-            blue:bright?.135:.06 alpha:.10] setFill];
-        NSRectFill(NSMakeRect(1.0,y,MAX(0.0,NSWidth(bounds)-2.0),1.0));
-    }
     // Optional original-style ministry summary above the building grid.
     if(_ministrySummaryText.length)[self drawMinistrySummary];
     // Clean carved rule under the active-ministry heading.
