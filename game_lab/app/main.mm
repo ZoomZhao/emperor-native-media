@@ -40,6 +40,7 @@
 #include "original_minimap_view.hpp"
 #include "building_preview_helper.hpp"
 #include "demolition_preview.hpp"
+#include "demolition_cursor.hpp"
 #include "original_build_palette.hpp"
 #include "original_advisors_panel.hpp"
 #include "original_empire_panel.hpp"
@@ -364,6 +365,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     BOOL _dragCancelled,_swallowRightUp;
 }
 @property(nonatomic,readonly) NSPoint clickedPoint;
+@property(nonatomic) BOOL demolitionCursorActive;
 @property(nonatomic,copy) void (^onLeftDragCancel)(void);
 @property(nonatomic,readonly) NSPoint edgeScrollPoint;
 @property(nonatomic,readonly) BOOL edgeScrollActive;
@@ -401,6 +403,16 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 @end
 
 @implementation OriginalCityMapView
+- (void)setDemolitionCursorActive:(BOOL)active {
+    if(_demolitionCursorActive==active)return;
+    _demolitionCursorActive=active;
+    [self.window invalidateCursorRectsForView:self];
+}
+- (void)resetCursorRects {
+    [super resetCursorRects];
+    if(self.demolitionCursorActive&&!NSIsEmptyRect(self.visibleRect))
+        [self addCursorRect:self.visibleRect cursor:game_lab::cityShovelCursor()];
+}
 - (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event;return YES; }
 - (BOOL)acceptsFirstResponder {return YES;}
 - (BOOL)becomeFirstResponder {return YES;}
@@ -3399,7 +3411,9 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityRoadblockButton.accessibilityIdentifier=@"original-city-roadblock";
     _cityRoadblockButton.toolTip=@"设置路障";
     _cityClearButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
-    _cityClearButton.title=@"拆除";_cityClearButton.tag=23;_cityClearButton.chromeFontSize=10.0;
+    _cityClearButton.title=@"";_cityClearButton.tag=23;_cityClearButton.chromeFontSize=10.0;
+    _cityClearButton.faceArt=game_lab::cityShovelGlyph();
+    _cityClearButton.accessibilityLabel=@"拆除";
     _cityClearButton.target=self;_cityClearButton.action=@selector(onCitySelectToolType:);
     _cityClearButton.accessibilityIdentifier=@"original-city-clear";
     _cityClearButton.toolTip=@"拆除建筑、道路与树木 · 右键查看说明";
@@ -3500,6 +3514,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         // Three original interface bindings corroborated by Stage 52
         // screenshots (docs/SG3.md). Otherwise use the building's own art
         // as a miniature, not a claimed match to its original menu record.
+        if(type==23)return game_lab::cityShovelGlyph();
         const unsigned physicalID=type==2?1491:type==72?1551:type==33?1512:0;
         NSImage* art=nil;
         if(physicalID&&owner->_media){
@@ -6404,6 +6419,10 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     _cityConstructionTool.enabled=!waiting&&[self cityPlaybackSourceSelected];
     if(!_cityConstructionTool.enabled){[_cityConstructionTool selectItemAtIndex:0];_cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];}
     if(_cityPalette)_cityPalette.activeType=_cityConstructionTool.enabled?_cityConstructionTool.selectedItem.tag:0;
+    const BOOL clearing=_cityConstructionTool.enabled&&_cityConstructionTool.selectedItem.tag==23;
+    ((OriginalCityMapView*)_originalMapImage).demolitionCursorActive=clearing;
+    _cityClearButton.state=clearing?NSControlStateValueOn:NSControlStateValueOff;
+    _cityClearButton.needsDisplay=YES;
     _cityPlayButton.hidden=YES;_cityPauseButton.hidden=YES;_cityStepButton.hidden=YES;
     _cityProceedButton.hidden=choice!=game_lab::AppCampaignChoice::Proceed;
     _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity&&choice!=game_lab::AppCampaignChoice::Bankruptcy;

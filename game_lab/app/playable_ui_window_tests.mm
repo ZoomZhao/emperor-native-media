@@ -99,6 +99,30 @@ static std::string uiIdentifier(NSView* view) {
 - (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen*)screen {(void)screen;return frameRect;}
 @end
 
+// Capture registration without moving the user's hardware cursor.
+static char registeredShovelRectKey;
+@interface ShovelCursorAuditMap : OriginalCityMapView
+@end
+@implementation ShovelCursorAuditMap
+- (void)addCursorRect:(NSRect)rect cursor:(NSCursor*)cursor {
+    if(cursor==game_lab::cityShovelCursor())
+        objc_setAssociatedObject(self,&registeredShovelRectKey,[NSValue valueWithRect:rect],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [super addCursorRect:rect cursor:cursor];
+}
+@end
+static void requireShovelCursorRegistration(OriginalCityMapView* map,bool enabled) {
+    auto cls=object_getClass(map);
+    object_setClass(map,[ShovelCursorAuditMap class]);
+    objc_setAssociatedObject(map,&registeredShovelRectKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [map discardCursorRects];
+    [map resetCursorRects];
+    NSValue* registered=objc_getAssociatedObject(map,&registeredShovelRectKey);
+    object_setClass(map,cls);
+    [map.window invalidateCursorRectsForView:map];
+    requireUI(enabled?registered&&NSEqualRects(registered.rectValue,map.visibleRect):registered==nil,
+        enabled?"selected Clear did not register a shovel for the visible city map":"shovel cursor leaked after leaving Clear");
+}
+
 struct UICandidate {uint32_t roadX,roadY,siteX,siteY;};
 struct UISite {uint32_t x,y;};
 struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
@@ -2291,7 +2315,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"Palace 5x10/10x5, City Gate 5x3 and Trading Quay 4x4 previews verified\n";
 
     const auto updatesBeforeDemolition=_cityPlayback->status().updates;
+    requireUI(_cityClearButton.faceArt!=nil&&[_cityClearButton.accessibilityLabel isEqualToString:@"拆除"],
+        "Clear must show a shovel icon without losing its accessible name");
+    [self clickButton:_cityClearButton];
+    requireUI(_cityConstructionTool.selectedItem.tag==23&&_cityClearButton.state==NSControlStateValueOn,
+        "shovel button did not select demolition");
+    requireShovelCursorRegistration(mapView,true);
+    [self sendKeyCode:53 characters:@"\x1b"];
+    requireShovelCursorRegistration(mapView,false);
     requireUI([self selectPaletteType:23],"palette did not select Demolish");
+    requireShovelCursorRegistration(mapView,true);
     [self centerCityCameraOnX:siteX y:siteY];
     const auto revisionBeforeDemolition=_originalMapSurface->worldRevision();
     const auto moneyBeforeDemolition=[self cityTreasuryNow];
@@ -2322,6 +2355,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             [self cityTreasuryNow]==moneyBeforeDemolition&&_cityConstructionTool.selectedItem.tag==23,
             "cancelled demolition removed a building, charged funds, or exited its tool: "+std::to_string(how));
         if(how==2)requireUI(!mapView.hasPreviewImage,"release outside the city left a stale demolition preview");
+        requireShovelCursorRegistration(mapView,true);
     }
     [self centerCityCameraOnX:roadX y:roadY];
     [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
@@ -2343,6 +2377,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([self cityTreasuryNow]==moneyBeforeDemolition-fee&&
         _originalMapSurface->worldRevision()==revisionBeforeRoadClear+1,
         "empty terrain click changed the city or charged funds");
+    [self sendMapMouse:NSEventTypeRightMouseDown atCellX:roadX y:roadY];
+    [self sendMapMouse:NSEventTypeRightMouseUp atCellX:roadX y:roadY];
+    requireShovelCursorRegistration(mapView,false);
+    requireUI(_cityClearButton.state==NSControlStateValueOff,"shovel stayed selected after right-click exit");
+    std::cout<<"demolition: map-only shovel registered via both controls; preserves on stroke cancellation, resets on exit\n";
     std::cout<<"demolition: full 2x2 hover and deduplicated drag, 3 free cancellations, exact road debit, empty click no-op\n";
 
     [self advanceUpdates:5];
