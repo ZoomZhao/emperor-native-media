@@ -419,7 +419,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     NSView* _rows;
     std::vector<NSButton*> _buttons;
     NSInteger _selectedCategory;
-    CGFloat _lastWidth;
+    CGFloat _lastWidth,_lastViewportHeight;
     NSImage* (^_categoryIconProvider)(NSInteger categoryIndex, NSInteger state);
     ImperialChromeButton* _headingButton;
     NSString* _ministrySummaryText;
@@ -639,13 +639,15 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     if(categories.empty()){_rows.frame=NSMakeRect(0,0,std::max(1.0,_scroll.frame.size.width),1);return;}
     const NSInteger selected=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,_selectedCategory));
     const auto& category=categories[size_t(selected)];
-    const CGFloat width=std::max(80.0,_scroll.frame.size.width);
+    NSClipView* clip=_scroll.contentView;
+    const CGFloat width=std::max(1.0,NSWidth(clip.bounds));
+    const CGFloat viewportHeight=std::max(1.0,NSHeight(clip.bounds));
     constexpr size_t columns=3;
     constexpr CGFloat rowHeight=54.0,gap=2.0;
     const CGFloat cellWidth=std::min(54.0,std::floor((width-2.0*gap)/columns));
     const CGFloat firstX=std::floor((width-(columns*cellWidth+2.0*gap))*.5);
     const size_t rowCount=(category.entries.size()+columns-1)/columns;
-    const CGFloat height=std::max(std::max(1.0,_scroll.frame.size.height),double(rowCount)*rowHeight);
+    const CGFloat height=std::max(viewportHeight,double(rowCount)*rowHeight);
     _rows.frame=NSMakeRect(0,0,width,height);
     for(size_t i=0;i<category.entries.size();++i){
         const auto& entry=category.entries[i];
@@ -675,7 +677,11 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
         [_rows addSubview:button];_buttons.push_back(button);
     }
     [self setActiveType:_activeType];
-    _lastWidth=width;
+    _lastWidth=width;_lastViewportHeight=viewportHeight;
+    // The non-flipped document grows upward. Reset to the top of the
+    // new category so the first row is never clipped by an old scroll offset.
+    [clip scrollToPoint:NSMakePoint(0.0,height-viewportHeight)];
+    [_scroll reflectScrolledClipView:clip];
 }
 - (void)layout {
     [super layout];
@@ -698,7 +704,9 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
         for(size_t i=0;i<_tabButtons.size();++i)
             _tabButtons[i].frame=NSMakeRect(0,top-step*double(i+1),tabWidth,step-2.0);
     }
-    if(std::fabs(_scroll.frame.size.width-_lastWidth)>0.5)[self refresh];
+    const NSRect viewport=_scroll.contentView.bounds;
+    if(std::fabs(NSWidth(viewport)-_lastWidth)>0.5||
+       std::fabs(NSHeight(viewport)-_lastViewportHeight)>0.5)[self refresh];
 }
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;

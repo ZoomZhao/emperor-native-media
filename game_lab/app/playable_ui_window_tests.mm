@@ -1794,6 +1794,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "opening camera does not render the native 798x720 viewport");
     requireUI(std::fabs(game_lab::originalMapEffectiveScale(*_cityImageCamera)-0.75)<1e-9&&_cityImageCamera->scale==1,
         "city does not open at the default x0.75 zoom");
+    // Validate the whole first slot is visible, not just its hit-test center.
+    NSButton* firstInfrastructure=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-23");
+    requireUI(firstInfrastructure&&NSEqualRects(firstInfrastructure.visibleRect,firstInfrastructure.bounds),
+        "the initial ministry first row is clipped");
     [self captureWindowPNG:@"after_xia_1024x768_opening.png"];
     for(const NSInteger type:{2,33,72}){
         auto* button=(OriginalPaletteButton*)[self paletteButtonForType:type];

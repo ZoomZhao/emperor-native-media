@@ -5061,8 +5061,9 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
             const auto bay=shop.inputs.stallResourceIndex;
             const bool known=stock&&bay&&*bay>=0&&size_t(*bay)<stock->size()&&
                 stock->at(size_t(*bay)).resource==descriptor->resource;
-            [shops addObject:known?[NSString stringWithFormat:@"%s：库存 %u",name,
-                unsigned(stock->at(size_t(*bay)).amount)]:[NSString stringWithUTF8String:name]];
+            NSString* shopName=[NSString stringWithUTF8String:name];
+            [shops addObject:known?[NSString stringWithFormat:@"%@：库存 %u",shopName,
+                unsigned(stock->at(size_t(*bay)).amount)]:shopName];
         }
         const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
         [self stopCityPlaybackTimer];
