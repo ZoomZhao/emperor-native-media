@@ -1982,6 +1982,23 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         " tool="+std::to_string(long(_cityConstructionTool.selectedItem.tag)));
     std::cout<<"blocked hover readout: "<<_cityHoverLabel.stringValue.UTF8String<<"\n";
 
+    // Legal but inauspicious sites use the same construction path and a
+    // separate readable warning. The predictor is not an original oracle.
+    options.models=&*city->buildingContext->buildingModels;
+    std::optional<std::pair<int,int>> yellowHousingSite;
+    for(unsigned y=2;y+2<side&&!yellowHousingSite;++y)for(unsigned x=2;x+2<side;++x){
+        const auto plot=game_lab::evaluateBuildingPlacement(terrain,*surfaceState,2,int(x),int(y),2,2,0,options);
+        if(plot.allValid&&plot.fengShuiWarning){yellowHousingSite={int(x),int(y)};break;}
+    }
+    requireUI(yellowHousingSite&&[self selectPaletteType:2],"no legal Feng Shui warning candidate or housing tool");
+    const auto [warnX,warnY]=*yellowHousingSite;
+    [self centerCityCameraOnX:warnX+1 y:warnY+1];
+    [self onCityMapHover:[self viewPointForCellX:uint32_t(warnX) y:uint32_t(warnY)]];
+    requireUI(map.hasPreviewImage&&[_cityHoverLabel.stringValue containsString:@"风水不佳，仍可建造"],
+        "legal yellow hover did not say that the footprint remains buildable");
+    [self captureWindowPNG:@"after_xia_1024x768_feng_shui_preview.png"];
+    std::cout<<"Feng Shui preview reports a legal yellow housing site at ("<<warnX<<","<<warnY<<")\n";
+
     // Common Market ghost straddling free ground and blocked cells for the capture.
     requireUI([self selectPaletteType:59],"palette did not select the Common Market for the preview capture");
     std::optional<std::pair<int,int>> mixed;

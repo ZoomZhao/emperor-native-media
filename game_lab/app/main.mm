@@ -5038,6 +5038,8 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const auto* city=_cityPlayback?_originalMapSurface->cityPlaybackState():nullptr;
     if(city&&city->buildingContext&&city->buildingContext->terrainOwners&&
        city->buildingContext->terrainOwners->size()==size_t(228)*228)options.owners=&*city->buildingContext->terrainOwners;
+    if(city&&city->buildingContext&&city->buildingContext->buildingModels)
+        options.models=&*city->buildingContext->buildingModels;
     const uint16_t type=uint16_t(item->type);
     const unsigned rotation=unsigned(_cityConstructionRotation)&3u;
     auto* resolver=[self cityPreviewResolver];
@@ -5047,10 +5049,11 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     constexpr uint32_t blocked=0x9E8E100Du;
     const auto paint=[&](const game_lab::BuildingPreviewPlacement& plot,const game_lab::BuildingPreviewSprite* sprite){
         for(const auto& t:plot.tiles)if(t.state==game_lab::TilePreviewState::Valid)
-            game_lab::paintBuildingPreviewDiamond(layer,camera,t.x,t.y,game_lab::buildingPreviewValidColor);
+            game_lab::paintBuildingPreviewDiamond(layer,camera,t.x,t.y,game_lab::buildingPreviewLegalColor(plot));
         // Valid ghosts keep their artwork readable; refused ones lean red.
         if(sprite)game_lab::blendBuildingPreviewSprite(layer,camera,*sprite,plot.originX,plot.originY,
-            plot.allValid?215:170,plot.allValid?0xFF20C020u:0xFFC02020u,plot.allValid?0.10f:0.25f);
+            plot.allValid?215:170,game_lab::buildingPreviewGhostTint(plot),
+            plot.allValid&&!plot.fengShuiWarning?0.10f:0.25f);
         for(const auto& t:plot.tiles)if(t.state==game_lab::TilePreviewState::Blocked)
             game_lab::paintBuildingPreviewDiamond(layer,camera,t.x,t.y,blocked);
     };
@@ -5086,6 +5089,8 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         _cityPreviewDragCount=drag.chargedPlots;
         _cityPreviewDragCost=drag.totalCost;
         if(!drag.allValid)_cityPreviewReason=drag.reason;
+        else if(std::any_of(drag.plots.begin(),drag.plots.end(),[](const auto& p){return p.fengShuiWarning;}))
+            _cityPreviewReason="部分地块风水不佳，仍可建造";
     }else{
         const auto fp=game_lab::buildingPreviewFootprint(type,rotation);
         const auto [appW,appH]=cityConstructionFootprint(*item,rotation);
@@ -5111,6 +5116,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
             sprite=path?resolver->resolvePathTile(type,x,y,terrain,*state,{}):resolver->resolve(type,shop?0:rotation);
         paint(plot,sprite?&*sprite:nullptr);
         if(!plot.allValid)_cityPreviewReason=plot.reason;
+        else if(plot.fengShuiWarning)_cityPreviewReason="风水不佳，仍可建造";
     }
     // Publish only the painted bounds so AppKit composites a small image.
     uint32_t x0=layer.width,y0=layer.height,x1=0,y1=0;

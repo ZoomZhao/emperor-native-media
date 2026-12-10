@@ -148,6 +148,46 @@ void syntheticValidity(){
     need(zone.plots.size()==2&&zone.plots[0].originX==30&&zone.plots[1].originX==32&&zone.allValid,"housing drag zones two plots");
 }
 
+void syntheticFengShui(){
+    auto terrain=syntheticTerrain();
+    setFlag(terrain,16,16,2); // rock: reaches precisely one cell of house (20,20)-(21,21)
+    setFlag(terrain,36,36,0x100002); // ore is metal, not generic rock earth
+    setFlag(terrain,46,46,1); // tree
+    setFlag(terrain,50,46,2); // equal distance: rock over tree
+    const auto state=stateFor(terrain);
+    BuildingPreviewModels models{{2,{}},{22,{}},{72,{}},{124,{}}};
+    models.at(2)[12]=4;models.at(72)[12]=3;models.at(124)[12]=1;
+    BuildingPreviewOptions options;options.models=&models;
+    const auto house=[&](int x,int y){return evaluateBuildingPlacement(terrain,state,2,x,y,2,2,0,options);};
+    const auto warn=house(20,20),green=house(21,21),red=house(16,16);
+    need(warn.allValid&&warn.fengShuiWarning&&warn.reason.empty(),"single inauspicious cell warns for an otherwise legal footprint");
+    need(green.allValid&&!green.fengShuiWarning,"footprint just outside the measured range is not warned");
+    need(!red.allValid&&!red.fengShuiWarning&&red.reason=="有岩石阻挡","building on a rock is red, not legal yellow");
+    need(house(13,13).fengShuiWarning&&!house(11,11).fengShuiWarning,"asymmetric influence reaches three cells up-axis, not four");
+    need(house(40,40).fengShuiWarning,"wood is warned near copper");
+    const auto check=[&](uint16_t type,int x,int y){
+        return evaluateBuildingPlacement(terrain,state,type,x,y,1,1,0,options);
+    };
+    need(check(72,40,40).allValid&&!check(72,40,40).fengShuiWarning,"water is compatible with copper; distinguish metal from earth");
+    need(check(72,48,46).fengShuiWarning,"earth takes precedence over wood in a true tie");
+    need(check(124,60,60).allValid&&check(124,60,60).fengShuiWarning,"earth association can warn on simple grass without any strong source");
+    need(check(22,20,20).allValid&&!check(22,20,20).fengShuiWarning,"unassociated road tool does not warn");
+    need(!evaluateBuildingPlacement(terrain,state,2,20,20,2,2,0).fengShuiWarning,"missing source models do not invent association");
+    const auto drag=evaluateBuildingDrag(terrain,state,2,20,20,22,20,0,15,true,options);
+    need(drag.allValid&&drag.chargedPlots==2&&drag.totalCost==30&&drag.plots[0].fengShuiWarning&&!drag.plots[1].fengShuiWarning,
+         "mixed green and yellow drag remains fully legal at the same price");
+    // Test the actual compositing at the clean footprint cell (not near rock).
+    OriginalMapCamera c;c.centerX=20.5;c.centerY=20.5;c.width=440;c.height=240;c.zoom=.75;
+    DecodedImage frame;frame.width=c.width;frame.height=c.height;frame.pixelsBGRA.assign(size_t(c.width)*c.height,0u);
+    paintBuildingPreview(frame,c,warn,nullptr);
+    const auto tile=originalMapProjectTile(c,21,21);
+    const uint32_t fill=frame.pixelsBGRA[size_t(tile.y)*frame.width+size_t(tile.x)];
+    need(fill==buildingPreviewWarningColor&&((fill>>16)&255u)>((fill>>8)&255u)&&((fill>>8)&255u)>(fill&255u)*3,
+         "the whole legal footprint composites a yellow diamond");
+    need(buildingPreviewGhostTint(warn)==0xFFF2C620u&&buildingPreviewGhostTint(red)==0xFFC02020u&&
+         buildingPreviewGhostTint(green)==0xFF20C020u,"sprite tint distinguishes red, yellow and green");
+}
+
 int realData(const char* env){
     const auto root=ResourceRoot::fromAbsolute(std::filesystem::absolute(env).string());
     const std::string pakPath=root.resolve("Campaigns/1 Xia Dynasty - Tutorials.pak");
@@ -158,6 +198,27 @@ int realData(const char* env){
         std::find(part.missions.begin(),part.missions.end(),0u)!=part.missions.end()){mission=&part;break;}
     need(mission,"Xia mission 0 city map");
     const auto& terrain=mission->map.terrain;const auto& state=*mission->surfaceState;
+    std::vector<uint8_t> modelData;
+    need(detail::readFile(root.resolve("Model/EmperorBuildingModels.txt"),1048576,modelData),"read installed Feng Shui building column");
+    const auto models=originalBuildingModels(std::string(modelData.begin(),modelData.end()),2);
+    need(models&&previewBuildingFengElement(&*models,124)==PreviewFengElement::Earth&&
+         previewBuildingFengElement(&*models,58)==PreviewFengElement::Metal&&
+         previewBuildingFengElement(&*models,72)==PreviewFengElement::Water&&
+         previewBuildingFengElement(&*models,33)==PreviewFengElement::Wood&&
+         previewBuildingFengElement(&*models,43)==PreviewFengElement::Fire&&
+         previewBuildingFengElement(&*models,22)==PreviewFengElement::None,
+         "installed model representatives resolve all five elements and neutral");
+    BuildingPreviewOptions feng;feng.models=&*models;
+    size_t greenHouseSites=0,yellowHouseSites=0,blockedHouseSites=0;
+    for(int y=0;y<int(terrain.activeSide);++y)for(int x=0;x<int(terrain.activeSide);++x){
+        const auto p=evaluateBuildingPlacement(terrain,state,2,x,y,2,2,0,feng);
+        if(!p.allValid)++blockedHouseSites;
+        else if(p.fengShuiWarning)++yellowHouseSites;
+        else ++greenHouseSites;
+    }
+    need(greenHouseSites&&yellowHouseSites&&blockedHouseSites,"native prediction distinguishes legal yellow from green and blocked on stock Xia");
+    std::cout<<"Xia housing predictions (not original-runtime parity): "<<greenHouseSites<<" green, "
+             <<yellowHouseSites<<" yellow, "<<blockedHouseSites<<" blocked\n";
     const auto general=loadSG3(root.resolve("DATA/China_General.sg3")),ground=loadSG3(root.resolve("DATA/China_Terrain.sg3")),
         elevation=loadSG3(root.resolve("DATA/China_Elevation.sg3"));
     need(general.numImages&&ground.numImages&&elevation.numImages,"SG3 archives load");
@@ -273,6 +334,7 @@ int main(){
     syntheticZoom();
     syntheticPaths();
     syntheticValidity();
+    syntheticFengShui();
     std::cout<<"synthetic building preview checks passed ("<<checks<<")\n";
     const char* env=std::getenv("EMPEROR_GAMEDATA_ROOT");
     if(!env||!*env){std::cout<<"SKIP: EMPEROR_GAMEDATA_ROOT unset; GameData checks not run\n";return 0;}

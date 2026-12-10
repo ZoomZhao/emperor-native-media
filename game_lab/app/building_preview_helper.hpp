@@ -7,6 +7,7 @@
 #include "../original_building.hpp"
 #include "../original_ground.hpp"
 #include "../map_reference.hpp"
+#include "feng_shui_preview.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -288,10 +289,12 @@ struct BuildingPreviewPlacement {
     uint16_t type=0;int originX=0,originY=0;uint8_t width=1,height=1;unsigned rotation=0;
     std::vector<BuildingPreviewTile> tiles; // row-major over the footprint
     bool allValid=false;
+    bool fengShuiWarning=false;              // legal footprint; never blocks placement
     std::string reason;                     // first refusal, empty when allValid
 };
 struct BuildingPreviewOptions {
     const std::vector<uint16_t>* owners=nullptr; // live 0xFC3750 owner grid, 228x228
+    const BuildingPreviewModels* models=nullptr; // supplied installed building model, not a baked catalog
 };
 
 namespace building_preview_detail {
@@ -422,6 +425,18 @@ inline BuildingPreviewPlacement evaluateBuildingPlacement(const OriginalMapTerra
         const auto bank=[&](int xx,int yy){return g.inside(xx,yy)&&!g.owner(xx,yy)&&(g.at(xx,yy)==0x80u||g.at(xx,yy)==0xc0u);};
         if(!bank(originX-ox,originY-oy))fail("需要河岸");
     }
+    // Manual p.21: one inauspicious underlying tile makes the entire legal
+    // footprint yellow. Run this only after all real placement exclusions.
+    const auto buildingElement=previewBuildingFengElement(options.models,type);
+    if(out.allValid&&buildingElement!=PreviewFengElement::None){
+        const auto flags=[&](int x,int y)->std::optional<uint32_t>{
+            if(!g.inside(x,y))return std::nullopt;
+            return g.at(x,y);
+        };
+        out.fengShuiWarning=std::any_of(out.tiles.begin(),out.tiles.end(),[&](const auto& t){
+            return previewFengInauspicious(buildingElement,previewFengTerrain(t.x,t.y,flags));
+        });
+    }
     return out;
 }
 
@@ -514,6 +529,13 @@ inline std::pair<double,double> anchor(const OriginalMapCamera& camera,int x,int
 // Premultiplied BGRA colours.
 inline constexpr uint32_t buildingPreviewBlockedColor=0xE0B01010u; // solid red diamond
 inline constexpr uint32_t buildingPreviewValidColor=0x40103C10u;   // faint green diamond
+inline constexpr uint32_t buildingPreviewWarningColor=0x807B5B09u; // gold/yellow; still legal to build
+inline uint32_t buildingPreviewLegalColor(const BuildingPreviewPlacement& p){
+    return p.allValid&&p.fengShuiWarning?buildingPreviewWarningColor:buildingPreviewValidColor;
+}
+inline uint32_t buildingPreviewGhostTint(const BuildingPreviewPlacement& p){
+    return !p.allValid?0xFFC02020u:p.fengShuiWarning?0xFFF2C620u:0xFF20C020u;
+}
 // Fills the flat cell diamond of (x,y) with `color`.
 inline void paintBuildingPreviewDiamond(DecodedImage& target,const OriginalMapCamera& camera,int x,int y,uint32_t color){
     if(!target.valid()||target.width!=camera.width||target.height!=camera.height)return;
@@ -573,9 +595,9 @@ inline void blendBuildingPreviewSprite(DecodedImage& target,const OriginalMapCam
 inline void paintBuildingPreview(DecodedImage& target,const OriginalMapCamera& camera,const BuildingPreviewPlacement& placement,
         const BuildingPreviewSprite* sprite){
     for(const auto& t:placement.tiles)if(t.state==TilePreviewState::Valid)
-        paintBuildingPreviewDiamond(target,camera,t.x,t.y,buildingPreviewValidColor);
+        paintBuildingPreviewDiamond(target,camera,t.x,t.y,buildingPreviewLegalColor(placement));
     if(sprite)blendBuildingPreviewSprite(target,camera,*sprite,placement.originX,placement.originY,170,
-        placement.allValid?0xFF20C020u:0xFFC02020u,0.25f);
+        buildingPreviewGhostTint(placement),0.25f);
     for(const auto& t:placement.tiles)if(t.state==TilePreviewState::Blocked)
         paintBuildingPreviewDiamond(target,camera,t.x,t.y,buildingPreviewBlockedColor);
 }
