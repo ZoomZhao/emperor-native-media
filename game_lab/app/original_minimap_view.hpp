@@ -235,7 +235,8 @@ static uint32_t minimapColour(uint32_t value) {
 
 - (NSRect)viewportRect {
     if(!_hasCamera||!_side)return NSZeroRect;
-    const double cs=_camera.scale?double(_camera.scale):1.0;
+    const double effective=game_lab::originalMapEffectiveScale(_camera);
+    const double cs=effective>0?effective:1.0;
     const double w=_camera.width?double(_camera.width):798.0;
     const double h=_camera.height?double(_camera.height):720.0;
     const double xs[4]={0,w,0,w},ys[4]={0,0,h,h};

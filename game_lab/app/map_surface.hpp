@@ -246,6 +246,19 @@ public:
     // components), overlay and terrain flag word: the whole scene, not a viewport.
     uint64_t installedSceneDigest() const;
     OriginalBuildingSceneView renderSavedBuildings(const OriginalMapCamera&,int bit=-1,SceneDrawCapture* capture=nullptr,bool deferRaster=false) const;
+    // Read-only construction-preview inputs: the presented terrain state (city
+    // scene surface when one is installed) and the General/Terrain/Elevation
+    // archives. Pointers are valid until the next surface swap or clear.
+    const OriginalTerrainState* previewTerrainState() const {
+        if(savedBuildings_&&savedBuildings_->surface.valid())return &savedBuildings_->surface;
+        return state_?&*state_:nullptr;
+    }
+    std::vector<MapImageGridTileset> previewTilesets() const {
+        std::vector<MapImageGridTileset> tiles;
+        for(uint32_t slot:{2u,3u,16u}){const auto found=archives_.find(slot);
+            if(found!=archives_.end())tiles.push_back({slot,&found->second.index,found->second.companion,201});}
+        return tiles;
+    }
     bool available() const { return state_.has_value(); }
     const std::string& error() const { return error_; }
     MapImageGridResult render(const OriginalMapCamera&) const;

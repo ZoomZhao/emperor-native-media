@@ -38,6 +38,7 @@
 #include "native_game_chrome.hpp"
 #include "native_minimap_view.hpp"
 #include "original_minimap_view.hpp"
+#include "building_preview_helper.hpp"
 #include "original_build_palette.hpp"
 #include "original_advisors_panel.hpp"
 #include "original_empire_panel.hpp"
@@ -328,6 +329,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     switch(type){
     case 22:  // road
     case 23:  // clear / demolish
+    case 2:   // housing: snapped 2x2 plots
     case 115: // garden
     case 129: // city wall
     case 231: // residential wall
@@ -354,8 +356,14 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     NSTrackingArea* _tracking;
     NSPoint _edgeScrollPoint;
     BOOL _edgeScrollActive;
+    // Construction ghost composited by the delegate at camera pixel resolution;
+    // the rect is in image pixels with a top-left origin.
+    NSImage* _previewImage;
+    NSRect _previewImageRect;
+    BOOL _dragCancelled,_swallowRightUp;
 }
 @property(nonatomic,readonly) NSPoint clickedPoint;
+@property(nonatomic,copy) void (^onLeftDragCancel)(void);
 @property(nonatomic,readonly) NSPoint edgeScrollPoint;
 @property(nonatomic,readonly) BOOL edgeScrollActive;
 @property(nonatomic) SEL inspectionAction;
@@ -384,6 +392,11 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (NSSize)hoverFootprint;
 - (void)clearHoverTile;
 - (void)clearEdgeScroll;
+- (void)setPreviewImage:(NSImage*)image imageRect:(NSRect)rect;
+- (void)clearPreviewImage;
+- (BOOL)hasPreviewImage;
+- (BOOL)leftPressActive;
+- (void)cancelLeftDrag;
 @end
 
 @implementation OriginalCityMapView
@@ -391,7 +404,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (BOOL)acceptsFirstResponder {return YES;}
 - (BOOL)becomeFirstResponder {return YES;}
 - (void)setOverlayCamera:(const game_lab::OriginalMapCamera&)camera {
+    const double scale=game_lab::originalMapEffectiveScale(camera);
     _overlayCamera=camera;_overlayCameraValid=camera.width>0&&camera.height>0&&camera.scale>=1&&camera.scale<=4&&
+        game_lab::originalMapZoomValid(camera)&&scale>=game_lab::originalMapMinZoom&&scale<=game_lab::originalMapMaxZoom&&
         std::isfinite(camera.centerX)&&std::isfinite(camera.centerY);
     self.needsDisplay=YES;
 }
@@ -411,7 +426,17 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _hoverTile=std::make_pair(uint32_t(std::max(0L,(long)x)),uint32_t(std::max(0L,(long)y)));
     _hoverWidth=std::max<NSInteger>(1,w);_hoverHeight=std::max<NSInteger>(1,h);self.needsDisplay=YES;
 }
-- (void)clearHoverTile {_hoverTile.reset();self.needsDisplay=YES;}
+- (void)clearHoverTile {_hoverTile.reset();_previewImage=nil;self.needsDisplay=YES;}
+- (void)setPreviewImage:(NSImage*)image imageRect:(NSRect)rect {_previewImage=image;_previewImageRect=rect;self.needsDisplay=YES;}
+- (void)clearPreviewImage {if(!_previewImage)return;_previewImage=nil;self.needsDisplay=YES;}
+- (BOOL)hasPreviewImage {return _previewImage!=nil;}
+- (BOOL)leftPressActive {return _pressed&&!_dragCancelled;}
+// Abandons the current left press: no click and no drag commit follow.
+- (void)cancelLeftDrag {
+    if(!_pressed)return;
+    _dragCancelled=YES;_pressed=NO;_suppressClick=NO;
+    if(_onLeftDragCancel)_onLeftDragCancel();
+}
 - (NSSize)hoverFootprint {return NSMakeSize(_hoverWidth,_hoverHeight);}
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
@@ -438,22 +463,14 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     [self.image drawInRect:image fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
         fraction:1 respectFlipped:YES hints:@{NSImageHintInterpolation:@(NSImageInterpolationNone)}];
     [self drawCityOverlay];
-    if(!_hoverTile)return;
-    const double scale=double(_overlayCamera.scale);
-    const double halfW=40.0*scale,halfH=20.0*scale;
-    NSBezierPath* path=[NSBezierPath bezierPath];
-    for(NSInteger dy=0;dy<_hoverHeight;++dy)for(NSInteger dx=0;dx<_hoverWidth;++dx){
-        const double cx=double(_hoverTile->first)+double(dx),cy=double(_hoverTile->second)+double(dy);
-        const double ix=(cx-_overlayCamera.centerX-(cy-_overlayCamera.centerY))*40.0*scale+double(_overlayCamera.width)/2.0;
-        const double iy=(cx-_overlayCamera.centerX+(cy-_overlayCamera.centerY))*20.0*scale+double(_overlayCamera.height)/2.0;
-        const NSPoint top=[self viewPointForImagePoint:NSMakePoint(ix,iy-halfH)];
-        const NSPoint right=[self viewPointForImagePoint:NSMakePoint(ix+halfW,iy)];
-        const NSPoint bottom=[self viewPointForImagePoint:NSMakePoint(ix,iy+halfH)];
-        const NSPoint left=[self viewPointForImagePoint:NSMakePoint(ix-halfW,iy)];
-        [path moveToPoint:top];[path lineToPoint:right];[path lineToPoint:bottom];[path lineToPoint:left];[path closePath];
-    }
-    [[NSColor colorWithCalibratedRed:.35 green:.95 blue:.45 alpha:.20] setFill];[path fill];
-    [[NSColor colorWithCalibratedRed:.95 green:.90 blue:.35 alpha:.95] setStroke];path.lineWidth=1.5;[path stroke];
+    if(!_previewImage)return;
+    // The ghost (SG3 art plus red/green cell diamonds) is already composited at
+    // the camera's effective scale; it is placed 1:1 over the map image.
+    const NSRect r=_previewImageRect;
+    const NSRect target=NSMakeRect(NSMinX(image)+NSMinX(r),
+        self.isFlipped?NSMinY(image)+NSMinY(r):NSMaxY(image)-NSMinY(r)-NSHeight(r),NSWidth(r),NSHeight(r));
+    [_previewImage drawInRect:target fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+        fraction:1 respectFlipped:YES hints:@{NSImageHintInterpolation:@(NSImageInterpolationNone)}];
 }
 // HYPOTHESIS(ui-overlay-heuristic): overlay colours are a player-facing
 // reading of the active terrain and building data (water flag, catalog
@@ -461,7 +478,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 // advisor-window palette or per-cell risk formula.
 - (void)drawCityOverlay {
     if(_overlayMode==0||_overlayTiles.empty()||!_overlaySide)return;
-    const double scale=double(_overlayCamera.scale);
+    const double scale=game_lab::originalMapEffectiveScale(_overlayCamera);
     if(!(scale>0))return;
     const double halfW=40.0*scale,halfH=20.0*scale;
     const double side=double(_overlaySide);
@@ -505,7 +522,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     [self.window makeFirstResponder:self];
     const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
     _clickedPoint=p;
-    _suppressClick=NO;
+    _suppressClick=NO;_dragCancelled=NO;
     const BOOL pan=(event.modifierFlags&NSEventModifierFlagOption)||(_leftDragPanTest&&_leftDragPanTest());
     if(pan&&NSPointInRect(p,self.bounds)){_panning=YES;_panPoint=p;_didPan=NO;_pressed=NO;return;}
     _pressed=NSPointInRect(p,self.bounds);_panning=NO;
@@ -518,9 +535,10 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         _panPoint=p;
         return;
     }
+    if(_dragCancelled)return;
     if(_pressed&&_onLeftDrag){
-        // A build tool consumes the drag; the click action must not repeat the
-        // final cell when the button is released.
+        // A build tool consumes the drag once it leaves the press cell; the
+        // click action must not repeat the stroke when the button is released.
         if(_onLeftDrag(p))_suppressClick=YES;
     }
 }
@@ -528,6 +546,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
     _clickedPoint=p;
     if(_panning){_panning=NO;(void)_didPan;return;}
+    if(_dragCancelled){_dragCancelled=NO;_pressed=NO;_suppressClick=NO;return;}
     const BOOL suppress=_suppressClick;_suppressClick=NO;
     if(_onLeftDragEnd)_onLeftDragEnd();
     BOOL inside=_pressed && NSPointInRect(p,self.bounds);
@@ -537,6 +556,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)rightMouseDown:(NSEvent*)event {
     [self.window makeFirstResponder:self];
     const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    // Right button during a held left press cancels only that stroke; the tool
+    // stays selected and the matching right-up is swallowed.
+    if(_pressed&&!_dragCancelled){[self cancelLeftDrag];_swallowRightUp=YES;_rightPressed=NO;return;}
     _rightPressed=NSPointInRect(p,self.bounds);_rightMoved=NO;_panPoint=p;
 }
 - (void)rightMouseDragged:(NSEvent*)event {
@@ -548,6 +570,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 }
 - (void)rightMouseUp:(NSEvent*)event {
     const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    if(_swallowRightUp){_swallowRightUp=NO;_rightPressed=NO;_rightMoved=NO;return;}
     _clickedPoint=p;
     const BOOL inside=_rightPressed && !_rightMoved && NSPointInRect(p,self.bounds);
     _rightPressed=NO;_rightMoved=NO;
@@ -603,7 +626,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     const BOOL syntheticText=code==0&&characters.length>0&&logicalFallback;
     if(!commandHeld&&!syntheticText){
         switch(code){
-        case 53:if(_onCancel)_onCancel();return;            // Esc
+        case 53:                                             // Esc: stroke first, then tool
+            if(_pressed&&!_dragCancelled){[self cancelLeftDrag];return;}
+            if(_onCancel)_onCancel();return;
         case 49:if(_onSpace)_onSpace();return;              // Space
         case 35:if(_onSpace)_onSpace();return;              // P pause
         case 15:if(_onRotate)_onRotate();return;            // R rotate
@@ -1219,9 +1244,16 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     BOOL _citySpeedAnchorValid;
     uint64_t _citySpeedAnchorReal,_citySpeedAnchorVirtual,_citySpeedVirtualLast;
     std::optional<std::pair<uint32_t,uint32_t>> _cityHoverTile;
-    std::optional<std::pair<uint32_t,uint32_t>> _cityDragLastTile;
-    std::set<std::pair<uint32_t,uint32_t>> _cityDragVisited;
-    BOOL _cityDragActive;
+    // Click-drag construction stroke: press cell, current cell, and whether the
+    // pointer has left the press cell (a stationary press stays a plain click).
+    std::optional<std::pair<uint32_t,uint32_t>> _cityDragStart,_cityDragEnd;
+    BOOL _cityDragActive,_cityDragMoved;
+    // Construction ghost resolver bound to the presented surface's archives.
+    std::unique_ptr<game_lab::BuildingPreviewSpriteResolver> _cityPreviewResolver;
+    std::vector<const game_lab::SG3Archive*> _cityPreviewArchives;
+    std::string _cityPreviewReason;
+    size_t _cityPreviewDragCount;
+    int64_t _cityPreviewDragCost;
     game_lab::ResourceRoot _resourceRoot;
     uint32_t _cityPlaybackCrtSeed;
     game_lab::AppCitySessionState _citySession;
@@ -1397,6 +1429,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)onCityMapHover:(NSPoint)point;
 - (BOOL)onCityMapDrag:(NSPoint)point;
 - (void)onCityMapDragEnd;
+- (void)onCityMapDragCancel;
+- (void)refreshCityConstructionPreview;
+- (game_lab::BuildingPreviewSpriteResolver*)cityPreviewResolver;
 - (std::optional<std::pair<uint32_t,uint32_t>>)cityTileForViewPoint:(NSPoint)point;
 - (void)updateCityHoverLabel;
 - (NSInteger)cityConstructionCostForType:(NSInteger)type;
@@ -3023,6 +3058,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     mapView.onHover=^(NSPoint point){[weakSelf onCityMapHover:point];};
     mapView.onLeftDrag=^BOOL(NSPoint point){EmperorAppDelegate* owner=weakSelf;return owner&&[owner onCityMapDrag:point];};
     mapView.onLeftDragEnd=^{EmperorAppDelegate* owner=weakSelf;if(owner)[owner onCityMapDragEnd];};
+    mapView.onLeftDragCancel=^{EmperorAppDelegate* owner=weakSelf;if(owner)[owner onCityMapDragCancel];};
     mapView.onRightClick=^{[weakSelf onCityMapRightClick];};
     mapView.onSpace=^{[weakSelf toggleCityPlayback];};
     mapView.onRotate=^{[weakSelf rotateCityConstruction];};
@@ -3865,7 +3901,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         }
         return;
     }
-    _cityImageCamera.reset();
+    _cityImageCamera.reset();[self resetCityPreviewResolver];[self resetCityDrag];
     _originalMapImage.imageScaling=NSImageScaleProportionallyUpOrDown;
     _originalMapImage.image = nil;
     _originalMapUnknowns.string=@"当前为数值视图；不提供已验证的原版地表覆盖。";
@@ -4023,7 +4059,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityHoverTile.reset();if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];
     _cityOverlayColors.clear();_cityOverlaySide=0;
     if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearOverlay];
-    _cityImageCamera.reset();
+    _cityImageCamera.reset();[self resetCityPreviewResolver];[self resetCityDrag];
     _cityPlayback.reset();_cityCampaignLabel.clear();_worldReceipt={};
     _cityPlaybackMessage.clear();
     [self updateCityPlaybackStatusText];
@@ -4106,6 +4142,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     // No event-loop yield between publishing pixels and their matching labels.
     const bool cameraChanged=!_cityImageCamera||p.camera.centerX!=_cityImageCamera->centerX||
         p.camera.centerY!=_cityImageCamera->centerY||p.camera.scale!=_cityImageCamera->scale||
+        p.camera.zoom!=_cityImageCamera->zoom||
         p.camera.width!=_cityImageCamera->width||p.camera.height!=_cityImageCamera->height;
     _cityImageCamera=p.camera;
     _originalMapImage.imageScaling=NSImageScaleNone;
@@ -4114,6 +4151,10 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         [(OriginalCityMapView*)_originalMapImage setOverlayCamera:p.camera];
     if(cameraChanged&&_cityHoverTile)
         [self onCityMapHover:[_originalMapImage convertPoint:_cityHoverWindowPoint fromView:nil]];
+    else if(_cityHoverTile&&_cityConstructionTool.selectedItem.tag!=0){
+        // The city changed under a still cursor: blocked cells follow it.
+        [self refreshCityConstructionPreview];[self updateCityHoverLabel];
+    }
     _originalMapInfo.stringValue=p.info;_originalMapUnknowns.string=p.detail;
     [self refreshCityMinimap];
     [self updateOriginalCityHUD];
@@ -4480,7 +4521,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     return _cityPlayback && _cityPlayback->prepared() ? _originalMapSurface->pendingCampaignChoice() : game_lab::AppCampaignChoice::None;
 }
 - (void)installCampaignCityView {
-    _cityImageCamera.reset();
+    _cityImageCamera.reset();[self resetCityPreviewResolver];[self resetCityDrag];
     const auto city=_originalMapSurface->campaignCityView().value();
     _cityCampaignLabel=city.package+" · 第 "+std::to_string(city.mission+1)+" 关";
     _originalMapResult.terrain=city.terrain;_originalSaveBuildings=city.buildings;_originalSaveLayers.reset();
@@ -4633,8 +4674,12 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
             [self renderCityPlaybackFrame];
         }
     }
+    [self resetCityDrag];
     if(tool.selectedItem.tag==0){
         _cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];
+    }else if(_cityHoverTile){
+        const NSPoint point=[_originalMapImage convertPoint:_cityHoverWindowPoint fromView:nil];
+        [self onCityMapHover:point];
     }
     [self updateCityHoverLabel];
     [self updateCityPlaybackStatusText];
@@ -4666,7 +4711,17 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     if(!item){_cityHoverLabel.hidden=YES;return;}
     NSString* tool=[NSString stringWithUTF8String:item->name];
     const NSInteger cost=[self cityConstructionCostForType:item->type];
-    NSString* text=item->clearing||cost<0?tool:[NSString stringWithFormat:@"%@ · %ld 金",tool,(long)cost];
+    NSString* text=nil;
+    if([self cityDragStrokeActive]&&cityConstructionSupportsDrag(item->type)){
+        // Live stroke: cells that will be built (or cleared) and their total price.
+        text=item->clearing||cost<0?[NSString stringWithFormat:@"%@ · %zu 格",tool,_cityPreviewDragCount]:
+            [NSString stringWithFormat:@"%@ · %zu 格 · %lld 金",tool,_cityPreviewDragCount,(long long)_cityPreviewDragCost];
+    }else{
+        text=item->clearing||cost<0?tool:[NSString stringWithFormat:@"%@ · %ld 金",tool,(long)cost];
+    }
+    if(!_cityPreviewReason.empty())
+        if(NSString* reason=[NSString stringWithUTF8String:_cityPreviewReason.c_str()])
+            text=[text stringByAppendingFormat:@" · %@",reason];
     if(_cityDevPanel&&_cityDevPanel.visible)
         text=[text stringByAppendingFormat:@" · 格 (%u, %u)",_cityHoverTile->first,_cityHoverTile->second];
     _cityHoverLabel.stringValue=text;
@@ -4679,7 +4734,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     NSString* text=_cityHoverLabel.stringValue?:@"";
     const CGFloat needed=std::ceil([text sizeWithAttributes:
         @{NSFontAttributeName:_cityHoverLabel.font?:[NSFont systemFontOfSize:11]}].width)+16;
-    const CGFloat w=std::max(40.0,std::min<CGFloat>(needed,NSWidth(map)*0.2-12));
+    const CGFloat w=std::max(40.0,std::min<CGFloat>(needed,NSWidth(map)*0.45-12));
     _cityHoverLabel.frame=NSMakeRect(NSMinX(map)+6,NSMaxY(map)-26,w,20);
 }
 // The toast sits centred under the top bar, sized to its text and clear of the
@@ -4724,59 +4779,168 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     }];
     [[NSRunLoop currentRunLoop] addTimer:_cityToastHideTimer forMode:NSRunLoopCommonModes];
 }
-- (BOOL)dragPlaceConstruction:(const CityConstructionItem*)item x:(uint32_t)x y:(uint32_t)y {
-    const auto tile=std::make_pair(x,y);
-    if(!_cityDragVisited.insert(tile).second)return NO;
-    const std::string where="("+std::to_string(x)+", "+std::to_string(y)+")";
-    const bool placed=item->clearing?_cityPlayback->clearTrees(uint16_t(x),uint16_t(y)):
-        placeCityConstruction(*_cityPlayback,*item,uint16_t(x),uint16_t(y),unsigned(_cityConstructionRotation));
-    if(!placed){
-        _cityPlaybackMessage=item->clearing?"无法清除 "+where+" 的树木。":"无法在 "+where+" 建造"+item->name+"。";
-        return NO;
+// Construction preview: the resolver follows the presented surface's archives
+// and is rebuilt whenever their identity changes (city reload, campaign switch).
+- (game_lab::BuildingPreviewSpriteResolver*)cityPreviewResolver {
+    if(!_originalMapSurface){_cityPreviewResolver.reset();_cityPreviewArchives.clear();return nullptr;}
+    auto tilesets=_originalMapSurface->previewTilesets();
+    std::vector<const game_lab::SG3Archive*> identity;
+    for(const auto& t:tilesets)identity.push_back(t.archive);
+    if(!_cityPreviewResolver||identity!=_cityPreviewArchives){
+        _cityPreviewResolver=std::make_unique<game_lab::BuildingPreviewSpriteResolver>(std::move(tilesets));
+        _cityPreviewArchives=std::move(identity);
     }
-    if(_media)[self playSFX:item->clearing?@"collapse.wav":@"place_building.wav"];
-    _cityPlaybackMessage=item->clearing?"已清除 "+where+"。":std::string(item->name)+"已建在 "+where+"。";
-    return YES;
+    return _cityPreviewResolver.get();
 }
-- (BOOL)onCityMapDrag:(NSPoint)point {
-    if(!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return NO;
-    [self onCityMapHover:point];
-    const auto* item=selectedConstruction(_cityConstructionTool);
-    if(!item||!cityConstructionSupportsDrag(item->type))return NO;
+- (void)resetCityPreviewResolver {_cityPreviewResolver.reset();_cityPreviewArchives.clear();}
+- (void)resetCityDrag {
+    _cityDragActive=NO;_cityDragMoved=NO;_cityDragStart.reset();_cityDragEnd.reset();
+}
+- (BOOL)cityDragStrokeActive {return _cityDragActive&&_cityDragMoved&&_cityDragStart&&_cityDragEnd;}
+// Policy tools act on an existing building and have no construction ghost.
+static bool cityConstructionHasGhost(NSInteger type){return type!=270&&type!=271&&type!=272;}
+// Evaluates the hovered placement (or the live drag stroke) and composites the
+// SG3 ghost plus per-cell diamonds into a camera-sized layer for the map view.
+- (void)refreshCityConstructionPreview {
     auto* view=(OriginalCityMapView*)_originalMapImage;
-    const auto target=[self cityTileForViewPoint:point];
-    if(!target)return YES;
-    BOOL anyPlaced=NO;
-    if(!_cityDragActive){
-        _cityDragActive=YES;_cityDragLastTile.reset();_cityDragVisited.clear();
-        // The press point starts the stroke even when the first drag event has
-        // already moved to a neighbouring cell.
-        if(const auto begin=[self cityTileForViewPoint:view.clickedPoint]){
-            if([self dragPlaceConstruction:item x:begin->first y:begin->second])anyPlaced=YES;
-            _cityDragLastTile=begin;
+    _cityPreviewReason.clear();_cityPreviewDragCount=0;_cityPreviewDragCost=0;
+    const auto* item=selectedConstruction(_cityConstructionTool);
+    const auto* state=_originalMapSurface?_originalMapSurface->previewTerrainState():nullptr;
+    const auto& terrain=_originalMapResult.terrain;
+    if(!view||!item||!_cityHoverTile||!_cityImageCamera||!state||!state->valid()||!terrain.valid()||
+       !cityConstructionHasGhost(item->type)){[view clearPreviewImage];return;}
+    const auto& camera=*_cityImageCamera;
+    game_lab::DecodedImage layer;size_t count=0;
+    if(!game_lab::imagePixelCount(camera.width,camera.height,count)){[view clearPreviewImage];return;}
+    layer.width=camera.width;layer.height=camera.height;layer.pixelsBGRA.assign(count,0);
+    game_lab::BuildingPreviewOptions options;
+    const auto* city=_cityPlayback?_originalMapSurface->cityPlaybackState():nullptr;
+    if(city&&city->buildingContext&&city->buildingContext->terrainOwners&&
+       city->buildingContext->terrainOwners->size()==size_t(228)*228)options.owners=&*city->buildingContext->terrainOwners;
+    const uint16_t type=uint16_t(item->type);
+    const unsigned rotation=unsigned(_cityConstructionRotation)&3u;
+    auto* resolver=[self cityPreviewResolver];
+    const bool path=type==game_lab::buildingPreviewRoadType||type==game_lab::buildingPreviewDitchType||
+        game_lab::buildingPreviewWallType(type);
+    // Translucent red blocked cell (0.90,0.10,0.08 at 0.62), premultiplied ARGB.
+    constexpr uint32_t blocked=0x9E8E100Du;
+    const auto paint=[&](const game_lab::BuildingPreviewPlacement& plot,const game_lab::BuildingPreviewSprite* sprite){
+        for(const auto& t:plot.tiles)if(t.state==game_lab::TilePreviewState::Valid)
+            game_lab::paintBuildingPreviewDiamond(layer,camera,t.x,t.y,game_lab::buildingPreviewValidColor);
+        // Valid ghosts keep their artwork readable; refused ones lean red.
+        if(sprite)game_lab::blendBuildingPreviewSprite(layer,camera,*sprite,plot.originX,plot.originY,
+            plot.allValid?215:170,plot.allValid?0xFF20C020u:0xFFC02020u,plot.allValid?0.10f:0.25f);
+        for(const auto& t:plot.tiles)if(t.state==game_lab::TilePreviewState::Blocked)
+            game_lab::paintBuildingPreviewDiamond(layer,camera,t.x,t.y,blocked);
+    };
+    if([self cityDragStrokeActive]&&cityConstructionSupportsDrag(item->type)){
+        const NSInteger price=[self cityConstructionCostForType:item->type];
+        const auto drag=game_lab::evaluateBuildingDrag(terrain,*state,type,int(_cityDragStart->first),int(_cityDragStart->second),
+            int(_cityDragEnd->first),int(_cityDragEnd->second),rotation,int32_t(std::max<NSInteger>(0,price)),true,options);
+        std::set<std::pair<int,int>> planned;
+        for(const auto& plot:drag.plots)if(plot.allValid)planned.insert({plot.originX,plot.originY});
+        for(const auto& plot:drag.plots){
+            std::optional<game_lab::BuildingPreviewSprite> sprite;
+            if(resolver&&type!=game_lab::buildingPreviewDemolishType)
+                sprite=path?resolver->resolvePathTile(type,plot.originX,plot.originY,terrain,*state,planned):resolver->resolve(type,rotation);
+            paint(plot,sprite?&*sprite:nullptr);
         }
+        _cityPreviewDragCount=item->clearing?drag.validPlots:drag.chargedPlots;
+        _cityPreviewDragCost=drag.totalCost;
+        if(!drag.allValid)_cityPreviewReason=drag.reason;
+    }else{
+        const auto fp=game_lab::buildingPreviewFootprint(type,rotation);
+        const auto [appW,appH]=cityConstructionFootprint(*item,rotation);
+        const uint8_t w=uint8_t(fp?fp->width:appW),h=uint8_t(fp?fp->height:appH);
+        const int x=int(_cityHoverTile->first),y=int(_cityHoverTile->second);
+        const auto plot=game_lab::evaluateBuildingPlacement(terrain,*state,type,x,y,w,h,fp?fp->rotation:rotation,options);
+        std::optional<game_lab::BuildingPreviewSprite> sprite;
+        if(resolver&&fp&&type!=game_lab::buildingPreviewDemolishType)
+            sprite=path?resolver->resolvePathTile(type,x,y,terrain,*state,{}):resolver->resolve(type,rotation);
+        paint(plot,sprite?&*sprite:nullptr);
+        if(!plot.allValid)_cityPreviewReason=plot.reason;
     }
-    int x0=_cityDragLastTile?int(_cityDragLastTile->first):int(target->first);
-    int y0=_cityDragLastTile?int(_cityDragLastTile->second):int(target->second);
-    const int x1=int(target->first),y1=int(target->second);
-    const int dx=std::abs(x1-x0),sx=x0<x1?1:-1;
-    const int dy=-std::abs(y1-y0),sy=y0<y1?1:-1;
-    int error=dx+dy;
-    for(;;){
-        if([self dragPlaceConstruction:item x:uint32_t(x0) y:uint32_t(y0)])anyPlaced=YES;
-        if(x0==x1&&y0==y1)break;
-        const int twice=2*error;
-        if(twice>=dy){error+=dy;x0+=sx;}
-        if(twice<=dx){error+=dx;y0+=sy;}
+    // Publish only the painted bounds so AppKit composites a small image.
+    uint32_t x0=layer.width,y0=layer.height,x1=0,y1=0;
+    for(uint32_t y=0;y<layer.height;++y){const uint32_t* row=layer.pixelsBGRA.data()+size_t(y)*layer.width;
+        for(uint32_t x=0;x<layer.width;++x)if(row[x]){x0=std::min(x0,x);x1=std::max(x1,x+1);y0=std::min(y0,y);y1=std::max(y1,y+1);}}
+    if(x1<=x0||y1<=y0){[view clearPreviewImage];return;}
+    std::vector<uint32_t> crop(size_t(x1-x0)*(y1-y0));
+    for(uint32_t y=y0;y<y1;++y)std::copy_n(layer.pixelsBGRA.begin()+size_t(y)*layer.width+x0,x1-x0,crop.begin()+size_t(y-y0)*(x1-x0));
+    NSImage* image=imageFromPixels(x1-x0,y1-y0,crop);
+    if(!image){[view clearPreviewImage];return;}
+    [view setPreviewImage:image imageRect:NSMakeRect(x0,y0,x1-x0,y1-y0)];
+}
+// Left-drag with a stroke-capable tool previews the whole stroke; nothing is
+// built until the button is released. Returns YES once the stroke has left the
+// press cell, so a stationary press stays an ordinary click.
+- (BOOL)onCityMapDrag:(NSPoint)point {
+    if(!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None){[self onCityMapHover:point];return NO;}
+    const auto* item=selectedConstruction(_cityConstructionTool);
+    if(!item||!cityConstructionSupportsDrag(item->type)){[self onCityMapHover:point];return NO;}
+    auto* view=(OriginalCityMapView*)_originalMapImage;
+    if(!_cityDragActive){
+        const auto begin=[self cityTileForViewPoint:view.clickedPoint];
+        if(!begin){[self onCityMapHover:point];return NO;}
+        _cityDragActive=YES;_cityDragMoved=NO;_cityDragStart=begin;_cityDragEnd=begin;
     }
-    _cityDragLastTile=target;
-    [self updateCityHoverLabel];
-    if(anyPlaced)[self renderCityPlaybackFrame];
-    else [self updateCityPlaybackStatusText];
-    return YES;
+    if(const auto target=[self cityTileForViewPoint:point])_cityDragEnd=target;
+    if(_cityDragEnd!=_cityDragStart)_cityDragMoved=YES;
+    [self onCityMapHover:point];
+    return _cityDragMoved;
 }
 - (void)onCityMapDragEnd {
-    _cityDragActive=NO;_cityDragLastTile.reset();_cityDragVisited.clear();
+    const BOOL commit=[self cityDragStrokeActive];
+    const auto start=_cityDragStart,end=_cityDragEnd;
+    [self resetCityDrag];
+    if(!commit){[self refreshCityConstructionPreview];[self updateCityHoverLabel];return;}
+    [self commitCityDragFrom:*start to:*end];
+}
+- (void)onCityMapDragCancel {
+    const BOOL stroke=_cityDragActive;
+    [self resetCityDrag];
+    if(stroke)_cityPlaybackMessage="已取消拖动建造，未扣除任何费用。";
+    [self refreshCityConstructionPreview];
+    [self updateCityHoverLabel];
+    [self updateCityPlaybackStatusText];
+}
+// Commits every valid plot of the stroke in drag order through the same
+// per-cell placement transaction as a click. Existing road/wall/ditch cells
+// are skipped, so they are never charged.
+- (void)commitCityDragFrom:(std::pair<uint32_t,uint32_t>)start to:(std::pair<uint32_t,uint32_t>)end {
+    const auto* item=selectedConstruction(_cityConstructionTool);
+    const auto* state=_originalMapSurface?_originalMapSurface->previewTerrainState():nullptr;
+    if(!item||!_cityPlayback||!state||!state->valid()||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    game_lab::BuildingPreviewOptions options;
+    const auto* city=_originalMapSurface->cityPlaybackState();
+    if(city&&city->buildingContext&&city->buildingContext->terrainOwners&&
+       city->buildingContext->terrainOwners->size()==size_t(228)*228)options.owners=&*city->buildingContext->terrainOwners;
+    const unsigned rotation=unsigned(_cityConstructionRotation)&3u;
+    // The plan is copied first: each placement republishes the surface state.
+    const auto drag=game_lab::evaluateBuildingDrag(_originalMapResult.terrain,*state,uint16_t(item->type),
+        int(start.first),int(start.second),int(end.first),int(end.second),rotation,0,true,options);
+    size_t placed=0,refused=0;
+    for(const auto& plot:drag.plots){
+        if(!plot.allValid)continue;
+        if(std::all_of(plot.tiles.begin(),plot.tiles.end(),[](const auto& t){return t.existing;}))continue;
+        if(plot.originX<0||plot.originY<0){++refused;continue;}
+        const auto x=uint16_t(plot.originX),y=uint16_t(plot.originY);
+        const bool ok=item->clearing?_cityPlayback->clearTrees(x,y):placeCityConstruction(*_cityPlayback,*item,x,y,rotation);
+        if(ok)++placed;else ++refused;
+    }
+    const std::string name=item->name;
+    if(placed){
+        if(_media)[self playSFX:item->clearing?@"collapse.wav":@"place_building.wav"];
+        _cityPlaybackMessage=item->clearing?"已拆除 "+std::to_string(placed)+" 格。":
+            name+"已沿拖动放置 "+std::to_string(placed)+" 处。";
+        if(refused)_cityPlaybackMessage+=std::to_string(refused)+" 处无法建造。";
+        [self renderCityPlaybackFrame];
+    }else{
+        _cityPlaybackMessage=item->clearing?"拖动范围内没有可拆除的对象。":"无法沿拖动路径建造"+name+"。";
+        [self updateCityPlaybackStatusText];
+    }
+    [self refreshCityConstructionPreview];
+    [self updateCityHoverLabel];
 }
 - (void)onCityMapInspection:(OriginalCityMapView*)view {
     if(!_cityPlayback || [self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
@@ -5070,6 +5234,8 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 - (game_lab::OriginalMapCamera)currentCityCamera {
     if(_cityImageCamera&&_cityImageCamera->width&&_cityImageCamera->height)return *_cityImageCamera;
     game_lab::OriginalMapCamera camera;
+    // Opening zoom 0.75: about 14-18 tiles across a 1024x768 or 1280x800 window.
+    camera.scale=1;camera.zoom=0.75;
     const uint32_t side=_originalMapResult.terrain.activeSide;
     camera.centerX=side?double(side)/2.0:0;
     camera.centerY=camera.centerX;
@@ -5116,7 +5282,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     if(_cityImageCamera){
         const auto& current=*_cityImageCamera;
         if(camera.centerX==current.centerX&&camera.centerY==current.centerY&&camera.scale==current.scale&&
-           camera.width==current.width&&camera.height==current.height)return;
+           camera.zoom==current.zoom&&camera.width==current.width&&camera.height==current.height)return;
         if(![self renderCityPlaybackFrameWithCamera:camera])return;
     }
     _originalMapCameraX.stringValue=[NSString stringWithFormat:@"%.17g",camera.centerX];
@@ -5126,8 +5292,10 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 - (void)panCityCameraByViewDx:(double)dx dy:(double)dy {
     if(!_originalMapResult.terrain.valid())return;
     auto camera=[self currentCityCamera];
-    const double horizontal=dx/(80.0*camera.scale);
-    const double vertical=(_originalMapImage.isFlipped?-dy:dy)/(40.0*camera.scale);
+    const double scale=game_lab::originalMapEffectiveScale(camera);
+    if(!(scale>0))return;
+    const double horizontal=dx/(80.0*scale);
+    const double vertical=(_originalMapImage.isFlipped?-dy:dy)/(40.0*scale);
     camera.centerX+=vertical-horizontal;
     camera.centerY+=vertical+horizontal;
     [self updateOriginalCityCamera:camera];
@@ -5272,7 +5440,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 - (void)panCityCameraScreenEast:(double)east south:(double)south {
     if(!_originalMapResult.terrain.valid())return;
     auto camera=[self currentCityCamera];
-    const double scale=std::max(1.0,double(camera.scale));
+    const double scale=std::max(game_lab::originalMapMinZoom,game_lab::originalMapEffectiveScale(camera));
     const double alongEast=east/(80.0*scale),alongSouth=south/(40.0*scale);
     camera.centerX+=alongSouth+alongEast;
     camera.centerY+=alongSouth-alongEast;
@@ -5301,21 +5469,30 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 - (void)zoomCityCameraBy:(int)steps anchorX:(double)x anchorY:(double)y {
     if(!steps||!_cityImageCamera||!_originalMapResult.terrain.valid())return;
     auto camera=[self currentCityCamera];
-    const int oldScale=int(camera.scale);
-    const int newScale=std::clamp(oldScale+steps,1,4);
-    if(newScale==oldScale)return;
+    // Steps walk 0.5, 0.75, 1, 1.5, 2, 3, 4. Integer steps stay on the integer
+    // scale path; fractional steps use the area-resampled zoom.
+    const double oldScale=game_lab::originalMapEffectiveScale(camera);
+    double newScale=oldScale;
+    for(int n=0;n<std::abs(steps);++n){
+        auto probe=camera;probe.scale=1;probe.zoom=newScale;
+        newScale=game_lab::originalMapZoomStep(probe,steps>0?1:-1);
+    }
+    if(!(oldScale>0)||std::fabs(newScale-oldScale)<1e-9)return;
     auto* view=(OriginalCityMapView*)_originalMapImage;
     const NSRect previous=[view imageRectForCamera:camera];
     const NSPoint anchor=(x<0||y<0)?NSMakePoint(NSMidX(previous),NSMidY(previous)):NSMakePoint(x,y);
     const double direction=_originalMapImage.isFlipped?1.0:-1.0;
     camera=[self cityCameraForViewport:camera];
     const NSRect next=[view imageRectForCamera:camera];
+    // Keep the world point under the anchor fixed across the scale change.
     const double dx=((anchor.x-NSMidX(previous))/oldScale-(anchor.x-NSMidX(next))/newScale)/40.0;
     const double dy=direction*((anchor.y-NSMidY(previous))/oldScale-(anchor.y-NSMidY(next))/newScale)/20.0;
-    camera.scale=uint32_t(newScale);
+    if(newScale==std::floor(newScale)){camera.scale=uint32_t(newScale);camera.zoom=0.0;}
+    else{camera.scale=1;camera.zoom=newScale;}
     camera.centerX+=(dx+dy)/2.0;
     camera.centerY+=(dy-dx)/2.0;
-    _cityPlaybackMessage="缩放 ×"+std::to_string(newScale)+"。";
+    char label[32];std::snprintf(label,sizeof label,"%g",newScale);
+    _cityPlaybackMessage=std::string("缩放 ×")+label+"。";
     [self updateOriginalCityCamera:camera];
 }
 - (void)onCityZoomIn:(id)sender {(void)sender;[self zoomCityCameraBy:1 anchorX:-1 anchorY:-1];}
@@ -5341,12 +5518,15 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     if(_cityHoverTile){
         const auto [w,h]=cityConstructionFootprint(item?*item:CityConstructionItem(0,"",1,nullptr,false),unsigned(_cityConstructionRotation));
         [((OriginalCityMapView*)_originalMapImage) setHoverTileX:_cityHoverTile->first y:_cityHoverTile->second width:w height:h];
+        [self refreshCityConstructionPreview];
+        [self updateCityHoverLabel];
     }
     [self updateCityPlaybackStatusText];
 }
 - (void)cancelCityConstruction {
     [_cityConstructionTool selectItemAtIndex:0];
     _cityPalette.activeType=0;
+    [self resetCityDrag];_cityPreviewReason.clear();
     _cityHoverTile.reset();
     [((OriginalCityMapView*)_originalMapImage) clearHoverTile];
     [self updateCityHoverLabel];
@@ -5390,11 +5570,12 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     _cityHoverWindowPoint=[view convertPoint:point toView:nil];
     const auto tile=[self cityTileForViewPoint:point];
     const auto* item=selectedConstruction(_cityConstructionTool);
-    if(!tile){_cityHoverTile.reset();[view clearHoverTile];[self updateCityHoverLabel];return;}
+    if(!tile){_cityHoverTile.reset();[view clearHoverTile];_cityPreviewReason.clear();[self updateCityHoverLabel];return;}
     _cityHoverTile=tile;
-    if(!item){[view clearHoverTile];[self updateCityHoverLabel];return;}
+    if(!item){[view clearHoverTile];_cityPreviewReason.clear();[self updateCityHoverLabel];return;}
     const auto [w,h]=cityConstructionFootprint(*item,unsigned(_cityConstructionRotation));
     [view setHoverTileX:tile->first y:tile->second width:w height:h];
+    [self refreshCityConstructionPreview];
     [self updateCityHoverLabel];
 }
 - (void)onCityMapRightClick {
