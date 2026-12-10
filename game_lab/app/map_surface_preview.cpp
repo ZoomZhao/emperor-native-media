@@ -28,6 +28,26 @@ uint32_t baseSide(const SG3Sprite& r){
 AppSurfacePreviewResult renderMapSurfaceCandidateViewport(const OriginalMapTerrain& terrain,
         const OriginalTerrainState& state,const std::vector<MapImageGridTileset>& tilesets,const OriginalMapCamera& camera){
     AppSurfacePreviewResult out;
+    if(camera.zoom!=0.0){
+        // Fractional zoom: integer-scale frames, area-resampled. Map-wide decode
+        // statistics come from the first chunk; viewport counts are summed.
+        try {
+            bool first=true;
+            auto frame=renderOriginalMapZoomed(camera,[&](const OriginalMapCamera& c){
+                auto part=renderMapSurfaceCandidateViewport(terrain,state,tilesets,c);
+                if(first&&part.image.valid()){out.verified=part.verified;out.candidate=part.candidate;first=false;}
+                else if(part.image.valid()){
+                    out.verified.drawnCells+=part.verified.drawnCells;
+                    out.candidate.drawnCells+=part.candidate.drawnCells;out.candidate.drawnGroups+=part.candidate.drawnGroups;
+                    out.candidate.paintedPixels+=part.candidate.paintedPixels;
+                }
+                return std::move(part.image);
+            });
+            if(frame.refusedChunks==frame.chunks)return {};
+            out.image=std::move(frame.image);
+            return out;
+        }catch(const std::bad_alloc&){return {};}
+    }
     try {
     auto strict=renderMapImageGridViewport(terrain,state,tilesets,camera);
     out.image=std::move(strict.image);out.verified=std::move(strict.stats);

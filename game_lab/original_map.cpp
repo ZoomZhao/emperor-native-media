@@ -37,15 +37,153 @@ uint32_t diagnosticColor(uint32_t value,int bit) {
 bool validCamera(const OriginalMapCamera& camera,const OriginalMapAnalysis& analysis,size_t& pixels) {
     return analysis.cropValid() && std::isfinite(camera.centerX)&&std::isfinite(camera.centerY)&&
         camera.centerX>=0&&camera.centerY>=0&&camera.centerX<analysis.cropSide&&camera.centerY<analysis.cropSide&&
-        camera.scale>=1&&camera.scale<=4&&camera.width<=2048&&camera.height<=2048&&
+        camera.scale>=1&&camera.scale<=4&&originalMapZoomValid(camera)&&camera.width<=2048&&camera.height<=2048&&
         imagePixelCount(camera.width,camera.height,pixels)&&pixels<=2048u*2048u;
 }
-OriginalMapPoint projected(const OriginalMapCamera& camera,uint32_t x,uint32_t y) {
-    const double dx=double(x)-camera.centerX,dy=double(y)-camera.centerY;
+OriginalMapPoint projected(const OriginalMapCamera& camera,double x,double y) {
+    const double dx=x-camera.centerX,dy=y-camera.centerY,scale=originalMapEffectiveScale(camera);
     // Canonical flat cell-centre basis, matching the public78x40 diamond.
-    return {(dx-dy)*40*camera.scale+double(camera.width)/2,
-            (dx+dy)*20*camera.scale+double(camera.height)/2};
+    return {(dx-dy)*40*scale+double(camera.width)/2,
+            (dx+dy)*20*scale+double(camera.height)/2};
 }
+// Chunks are multiples of 160x80 logical pixels so every chunk centre is an
+// integer cell translation of the frame centre and keeps the rounding phase.
+constexpr uint32_t chunkLimit=1920,maxLogicalSide=4480;
+uint32_t chunkedSide(double need,uint32_t quantum,uint32_t& count,uint32_t& chunk){
+    const auto required=uint32_t(std::ceil(need));
+    count=(required+chunkLimit-1)/chunkLimit;if(!count)count=1;
+    chunk=quantum*((required+quantum*count-1)/(quantum*count));
+    return count*chunk;
+}
+DecodedImage spatialFlags(const OriginalMapTerrain& grid,const OriginalMapAnalysis& analysis,const OriginalMapCamera& camera,int bit) {
+    size_t count=0;
+    if(!std::isfinite(camera.centerX)||!std::isfinite(camera.centerY)||camera.scale<1||camera.scale>4||
+       camera.width>2048||camera.height>2048||!imagePixelCount(camera.width,camera.height,count))return {};
+    DecodedImage image;image.width=camera.width;image.height=camera.height;image.pixelsBGRA.assign(count,0);
+    const int scale=int(camera.scale);
+    for(uint32_t y=0;y<analysis.cropSide;++y)for(uint32_t x=0;x<analysis.cropSide;++x) {
+        const uint32_t value=grid.flags[size_t(y+analysis.cropOrigin)*OriginalMapTerrain::storageSide+x+analysis.cropOrigin];
+        if(value&outsideFlag)continue;
+        const auto center=projected(camera,x,y);
+        // Half-pixel ties go toward +infinity on both sides of zero;
+        // unlike lround, this preserves the phase under integer translations.
+        const int left=int(std::floor(center.x+.5))-39*scale,top=int(std::floor(center.y+.5))-20*scale;
+        if(left>=int(camera.width)||top>=int(camera.height)||left+78*scale<=0||top+40*scale<=0)continue;
+        const uint32_t color=diagnosticColor(value,bit);
+        for(int row=0;row<40;++row) {
+            const int inset=row<20?38-2*row:2*row-40;
+            for(int column=inset;column<78-inset;++column) {
+                const bool edge=column==inset||column+1==78-inset||row==0||row==39;
+                const uint32_t pixel=camera.outlines&&edge?0xff959ea3u:color;
+                for(int sy=0;sy<scale;++sy)for(int sx=0;sx<scale;++sx) {
+                    const int px=left+column*scale+sx,py=top+row*scale+sy;
+                    if(px>=0&&py>=0&&px<int(camera.width)&&py<int(camera.height))
+                        image.pixelsBGRA[size_t(py)*camera.width+size_t(px)]=pixel;
+                }
+            }
+        }
+    }
+    return image;
+}
+}
+bool originalMapZoomValid(const OriginalMapCamera& camera) {
+    return camera.zoom==0.0||(std::isfinite(camera.zoom)&&camera.zoom>=originalMapMinZoom&&camera.zoom<=originalMapMaxZoom);
+}
+double originalMapZoomStep(const OriginalMapCamera& camera,int direction) {
+    static constexpr double steps[]={0.5,0.75,1.0,1.5,2.0,3.0,4.0};
+    const double current=std::clamp(originalMapEffectiveScale(camera),originalMapMinZoom,originalMapMaxZoom);
+    if(direction>0){for(double s:steps)if(s>current+1e-9)return s;return steps[6];}
+    if(direction<0){for(size_t n=7;n-->0;)if(steps[n]<current-1e-9)return steps[n];return steps[0];}
+    return current;
+}
+OriginalMapPoint originalMapProjectTile(const OriginalMapCamera& camera,double x,double y){return projected(camera,x,y);}
+OriginalMapPoint originalMapUnprojectPoint(const OriginalMapCamera& camera,double imageX,double imageY){
+    const double scale=originalMapEffectiveScale(camera);
+    const double dx=(imageX-double(camera.width)/2)/(40*scale),dy=(imageY-double(camera.height)/2)/(20*scale);
+    return {camera.centerX+(dx+dy)/2,camera.centerY+(dy-dx)/2};
+}
+std::optional<OriginalMapZoomPlan> planOriginalMapZoom(const OriginalMapCamera& camera) {
+    if(!originalMapZoomValid(camera)||camera.scale<1||camera.scale>4||!camera.width||!camera.height)return std::nullopt;
+    OriginalMapZoomPlan plan;plan.logical=camera;
+    if(camera.zoom==0.0)return plan;
+    if(camera.zoom==std::floor(camera.zoom)){plan.logical.scale=uint32_t(camera.zoom);plan.logical.zoom=0.0;return plan;}
+    plan.passthrough=false;plan.factor=camera.zoom;plan.logical.scale=1;plan.logical.zoom=0.0;
+    uint32_t count=0,chunk=0;
+    plan.logical.width=chunkedSide(double(camera.width)/camera.zoom+2,160,count,chunk);
+    plan.logical.height=chunkedSide(double(camera.height)/camera.zoom+2,80,count,chunk);
+    if(plan.logical.width>maxLogicalSide||plan.logical.height>maxLogicalSide)return std::nullopt;
+    return plan;
+}
+namespace {
+// Raw buffer: a zoom-out frame may exceed DecodedImage's 4096 side limit.
+DecodedImage resampleRaw(const std::vector<uint32_t>& pixels,uint32_t inWidth,uint32_t inHeight,double factor,uint32_t width,uint32_t height) {
+    size_t count=0;
+    if(!imagePixelCount(width,height,count)||!(factor>0)||pixels.size()!=size_t(inWidth)*inHeight)return {};
+    // Area weights per axis: destination pixel d covers logical [(d-W/2)/z+WL/2, +1/z).
+    struct Tap{uint32_t index;float weight;};
+    const auto axis=[&](uint32_t out,uint32_t in){
+        std::vector<std::vector<Tap>> taps(out);
+        for(uint32_t d=0;d<out;++d){
+            const double s0=(double(d)-double(out)/2)/factor+double(in)/2,s1=s0+1/factor;
+            for(int64_t k=int64_t(std::floor(s0));double(k)<s1;++k){
+                const double overlap=std::min(s1,double(k+1))-std::max(s0,double(k));
+                if(overlap<=0||k<0||k>=int64_t(in))continue;
+                taps[d].push_back({uint32_t(k),float(overlap*factor)});
+            }
+        }
+        return taps;
+    };
+    const auto xs=axis(width,inWidth),ys=axis(height,inHeight);
+    DecodedImage out;out.width=width;out.height=height;out.pixelsBGRA.assign(count,0);
+    for(uint32_t y=0;y<height;++y)for(uint32_t x=0;x<width;++x){
+        float acc[4]={0,0,0,0};
+        for(const auto& ty:ys[y])for(const auto& tx:xs[x]){
+            const uint32_t p=pixels[size_t(ty.index)*inWidth+tx.index];if(!p)continue;
+            const float w=ty.weight*tx.weight;
+            for(unsigned c=0;c<4;++c)acc[c]+=w*float((p>>(8*c))&255u);
+        }
+        uint32_t pixel=0;
+        for(unsigned c=0;c<4;++c)pixel|=uint32_t(std::min(255.f,std::floor(acc[c]+.5f)))<<(8*c);
+        out.pixelsBGRA[size_t(y)*width+x]=pixel;
+    }
+    return out;
+}
+}
+DecodedImage resampleOriginalMapFrame(const DecodedImage& logical,const OriginalMapZoomPlan& plan,uint32_t width,uint32_t height) {
+    if(!logical.valid())return {};
+    if(plan.passthrough)return logical.width==width&&logical.height==height?logical:DecodedImage{};
+    try{return resampleRaw(logical.pixelsBGRA,logical.width,logical.height,plan.factor,width,height);}
+    catch(const std::bad_alloc&){return {};}
+}
+OriginalMapZoomedFrame renderOriginalMapZoomed(const OriginalMapCamera& camera,
+        const std::function<DecodedImage(const OriginalMapCamera&)>& renderInteger) {
+    OriginalMapZoomedFrame frame;const auto plan=planOriginalMapZoom(camera);
+    if(!plan||!renderInteger)return frame;
+    try {
+        if(plan->passthrough){
+            frame.chunks=1;frame.image=renderInteger(plan->logical);
+            if(!frame.image.valid()||frame.image.width!=camera.width||frame.image.height!=camera.height){frame.image={};frame.refusedChunks=1;}
+            return frame;
+        }
+        uint32_t nx=0,cw=0,ny=0,ch=0;
+        chunkedSide(double(camera.width)/camera.zoom+2,160,nx,cw);
+        chunkedSide(double(camera.height)/camera.zoom+2,80,ny,ch);
+        const auto& L=plan->logical;
+        std::vector<uint32_t> logical(size_t(L.width)*L.height,0);
+        for(uint32_t j=0;j<ny;++j)for(uint32_t i=0;i<nx;++i){
+            ++frame.chunks;
+            auto chunk=L;chunk.width=cw;chunk.height=ch;
+            const int64_t a=int64_t(i*cw)+cw/2-int64_t(L.width/2),b=int64_t(j*ch)+ch/2-int64_t(L.height/2);
+            const int64_t u=a/40,v=b/20; // both even by construction
+            chunk.centerX=L.centerX+double((u+v)/2);chunk.centerY=L.centerY+double((v-u)/2);
+            const auto part=renderInteger(chunk);
+            if(!part.valid()||part.width!=cw||part.height!=ch){++frame.refusedChunks;continue;}
+            for(uint32_t y=0;y<ch;++y)std::copy_n(part.pixelsBGRA.begin()+size_t(y)*cw,cw,
+                logical.begin()+size_t(j*ch+y)*L.width+i*cw);
+        }
+        frame.image=resampleRaw(logical,L.width,L.height,plan->factor,camera.width,camera.height);
+    }catch(const std::bad_alloc&){frame.image={};}
+    return frame;
 }
 std::optional<OriginalMapCellLayers> parseOriginalMapCellLayers(const std::vector<uint8_t>& payload) {
     const size_t end=OriginalMapCellLayers::mapperFertileOffset+OriginalMapCellLayers::cells;
@@ -188,10 +326,9 @@ std::optional<std::pair<uint32_t,uint32_t>> originalMapCellAtPoint(const Origina
     const auto analysis=analyzeOriginalMap(grid);size_t count=0;
     if(!validCamera(camera,analysis,count)||!std::isfinite(imageX)||!std::isfinite(imageY)||
        imageX<0||imageY<0||imageX>=camera.width||imageY>=camera.height)return std::nullopt;
-    const double dx=(imageX-double(camera.width)/2)/(40*camera.scale);
-    const double dy=(imageY-double(camera.height)/2)/(20*camera.scale);
-    const double x=std::floor(camera.centerX+(dx+dy)/2+0.5);
-    const double y=std::floor(camera.centerY+(dy-dx)/2+0.5);
+    const auto point=originalMapUnprojectPoint(camera,imageX,imageY);
+    const double x=std::floor(point.x+0.5);
+    const double y=std::floor(point.y+0.5);
     if(x<0||y<0||x>=analysis.cropSide||y>=analysis.cropSide)return std::nullopt;
     return std::make_pair(uint32_t(x),uint32_t(y));
 }
@@ -199,31 +336,9 @@ DecodedImage renderOriginalMapSpatialFlags(const OriginalMapTerrain& grid,const 
     if(bit<-1||bit>31)return {};
     const auto analysis=analyzeOriginalMap(grid);size_t count=0;if(!validCamera(camera,analysis,count))return {};
     try {
-        DecodedImage image;image.width=camera.width;image.height=camera.height;image.pixelsBGRA.assign(count,0);
-        const int scale=int(camera.scale);
-        for(uint32_t y=0;y<analysis.cropSide;++y)for(uint32_t x=0;x<analysis.cropSide;++x) {
-            const uint32_t value=grid.flags[size_t(y+analysis.cropOrigin)*OriginalMapTerrain::storageSide+x+analysis.cropOrigin];
-            if(value&outsideFlag)continue;
-            const auto center=projected(camera,x,y);
-            // Half-pixel ties go toward +infinity on both sides of zero;
-            // unlike lround, this preserves the phase under integer translations.
-            const int left=int(std::floor(center.x+.5))-39*scale,top=int(std::floor(center.y+.5))-20*scale;
-            if(left>=int(camera.width)||top>=int(camera.height)||left+78*scale<=0||top+40*scale<=0)continue;
-            const uint32_t color=diagnosticColor(value,bit);
-            for(int row=0;row<40;++row) {
-                const int inset=row<20?38-2*row:2*row-40;
-                for(int column=inset;column<78-inset;++column) {
-                    const bool edge=column==inset||column+1==78-inset||row==0||row==39;
-                    const uint32_t pixel=camera.outlines&&edge?0xff959ea3u:color;
-                    for(int sy=0;sy<scale;++sy)for(int sx=0;sx<scale;++sx) {
-                        const int px=left+column*scale+sx,py=top+row*scale+sy;
-                        if(px>=0&&py>=0&&px<int(camera.width)&&py<int(camera.height))
-                            image.pixelsBGRA[size_t(py)*camera.width+size_t(px)]=pixel;
-                    }
-                }
-            }
-        }
-        return image;
+        if(camera.zoom==0.0)return spatialFlags(grid,analysis,camera,bit);
+        // Chunk centres may leave the crop; the diagram itself has no such limit.
+        return renderOriginalMapZoomed(camera,[&](const OriginalMapCamera& c){return spatialFlags(grid,analysis,c,bit);}).image;
     }catch(const std::bad_alloc&){return {};}
 }
 std::string describeOriginalMap(const OriginalMapResult& result) {
