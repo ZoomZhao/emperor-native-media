@@ -20,6 +20,45 @@ static void requireUI(bool ok,const std::string& message) {
     if(!ok)throw std::runtime_error(message);
 }
 
+// Authored stripe image: no proprietary sprite pixels in this interpolation test.
+static void requireImperialArtUsesNearestSampling() {
+    auto bitmap=[](NSInteger width,NSInteger height){
+        return [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:width
+            pixelsHigh:height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+            colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    };
+    NSBitmapImageRep* source=bitmap(4,2);
+    for(NSInteger y=0;y<2;++y)for(NSInteger x=0;x<4;++x){
+        NSUInteger pixel[]={x%2?0u:255u,0u,x%2?255u:0u,255u};
+        [source setPixel:pixel atX:x y:y];
+    }
+    NSImage* art=[[NSImage alloc] initWithSize:NSMakeSize(4,2)];
+    [art addRepresentation:source];
+    for(const bool fixedCap:{false,true}){
+        const CGFloat height=fixedCap?3.0:2.0;
+        ImperialArtView* view=[[ImperialArtView alloc] initWithFrame:NSMakeRect(0,0,4,height)];
+        view.art=art;
+        view.fixedTopHeight=fixedCap?1:0;
+        NSBitmapImageRep* target=bitmap(8,NSInteger(2*height));
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:target]];
+        NSAffineTransform* scale=[NSAffineTransform transform];
+        [scale scaleBy:2];
+        [scale concat];
+        [view drawRect:view.bounds];
+        [NSGraphicsContext restoreGraphicsState];
+        for(NSInteger y=0;y<target.pixelsHigh;++y)for(NSInteger x=0;x<target.pixelsWide;++x){
+            NSUInteger pixel[4]={};
+            [target getPixel:pixel atX:x y:y];
+            const bool blue=(x/2)%2!=0;
+            requireUI(pixel[0]==(blue?0u:255u)&&pixel[1]==0&&
+                pixel[2]==(blue?255u:0u)&&pixel[3]==255,
+                "SG3 chrome interpolation blended authored neighboring pixels");
+        }
+    }
+    std::cout<<"SG3 chrome preserves exact 2x pixels with and without the fixed roof cap\n";
+}
+
 static NSView* findViewWithIdentifier(NSView* root,NSString* identifier) {
     if(!root)return nil;
     if([root.accessibilityIdentifier isEqualToString:identifier])return root;
@@ -95,6 +134,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)captureWindowPNG:(NSString*)name;
 - (void)setExactContentSize:(NSSize)size;
 - (void)exerciseMinimapMessagesToggle;
+- (void)exerciseContextualToolHelp;
+- (void)exercisePaletteScrollOnResize;
+- (void)exerciseMinistrySwitchDisarmsTool;
 - (void)clickFileMenuItem:(NSString*)title;
 @end
 
@@ -982,6 +1024,77 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         [_window.contentView hitTest:centre]==button,
         std::string(context)+": tool "+std::to_string(type)+" is not hittable after scrolling");
     return button;
+}
+- (void)exercisePaletteScrollOnResize {
+    requireUI(NSEqualSizes(_window.contentView.bounds.size,NSMakeSize(1024,768)),
+        "palette resize test must start at 1024x768");
+    // Overflow in the measured Agriculture category, with the real 3x54 grid.
+    NSButton* anchor=[self paletteButtonForType:33];
+    requireUI(anchor!=nil,"palette scroll fixture is missing the hunting tool");
+    NSScrollView* scroll=anchor.enclosingScrollView;
+    requireUI(scroll.hasVerticalScroller&&!scroll.hasHorizontalScroller,
+        "building selector is not a vertical scroll region");
+    NSClipView* clip=scroll.contentView;
+    auto distanceFromTop=[&]{return NSHeight(scroll.documentView.frame)-NSMaxY(clip.bounds);};
+    const CGFloat maxDistance=NSHeight(scroll.documentView.frame)-NSHeight(clip.bounds);
+    requireUI(maxDistance>30,"agriculture grid does not overflow at the measured baseline");
+    [clip scrollToPoint:NSMakePoint(0,maxDistance-24)];
+    [scroll reflectScrolledClipView:clip];
+    requireUI(std::fabs(distanceFromTop()-24.0)<1.0,"could not scroll within the building grid");
+    [self setExactContentSize:NSMakeSize(1280,800)];
+    [_cityPalette layoutSubtreeIfNeeded];
+    requireUI(NSHeight(scroll.documentView.frame)-NSHeight(clip.bounds)>24.0&&
+        std::fabs(distanceFromTop()-24.0)<1.0,"resizing jumped away from the user's building row");
+    [self captureWindowPNG:@"xia_agriculture_scroll_1280x800.png"];
+    [self setExactContentSize:NSMakeSize(1024,768)];
+    [_cityPalette layoutSubtreeIfNeeded];
+    requireUI(std::fabs(distanceFromTop()-24.0)<1.0,"shrinking jumped away from the user's building row");
+    [_cityPalette selectCategoryIndex:0];
+    requireUI(std::fabs(distanceFromTop())<1.0,"category switch did not reset the building grid to the top");
+    std::cout<<"building grid retains scroll offset when resizing and resets on category change\n";
+}
+- (void)exerciseMinistrySwitchDisarmsTool {
+    requireUI([self selectPaletteType:22],"road tool selection did not start");
+    const auto revision=_originalMapSurface->worldRevision();
+    const auto funds=[self cityTreasuryNow];
+    NSButton* housing=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-1");
+    requireUI(housing!=nil,"housing category not found");
+    [self clickButton:housing];
+    requireUI(_cityPalette.selectedCategoryIndex==1&&_cityConstructionTool.selectedItem.tag==0&&
+        _cityPalette.activeType==0,"ministry click left the old road tool armed");
+    requireUI([self selectPaletteType:2],"housing tool selection did not start");
+    [self sendKey:@"3"];
+    requireUI(_cityPalette.selectedCategoryIndex==2&&_cityConstructionTool.selectedItem.tag==0&&
+        _cityPalette.activeType==0,"ministry shortcut left the old housing tool armed");
+    requireUI(_originalMapSurface->worldRevision()==revision&&[self cityTreasuryNow]==funds,
+        "switching construction category changed the world or charged money");
+    [_cityPalette selectCategoryIndex:0];
+    std::cout<<"ministry click and shortcut clear the old tool without charging\n";
+}
+- (void)exerciseContextualToolHelp {
+    requireUI([self selectPaletteType:22],"test could not select Road before right-click help");
+    const auto revision=_originalMapSurface->worldRevision();
+    const auto treasury=[self cityTreasuryNow];
+    for(ImperialChromeButton* button in @[_cityRoadButton,_cityClearButton]){
+        const auto point=NSMakePoint(NSMidX(button.bounds),NSMidY(button.bounds));
+        const auto windowPoint=[button convertPoint:point toView:nil];
+        requireUI([_window.contentView hitTest:windowPoint]==button,"tool help target is not hittable");
+        [_window sendEvent:[self mouseEventForView:button type:NSEventTypeRightMouseDown point:point]];
+        [_window sendEvent:[self mouseEventForView:button type:NSEventTypeRightMouseUp point:point]];
+        [self pumpRunLoopFor:0.05];
+        requireUI(_cityToolHelpPopover.isShown,"tool context help did not open");
+        NSTextField* title=(NSTextField*)findViewWithIdentifier(_cityToolHelpPopover.contentViewController.view,
+            @"city-tool-help-title");
+        requireUI([title.stringValue isEqualToString:button==_cityRoadButton?@"铺设道路":@"拆除"],
+            "tool context help displayed the wrong heading");
+        [_cityToolHelpPopover performClose:nil];
+        requireUI(_cityConstructionTool.selectedItem.tag==22&&
+            _originalMapSurface->worldRevision()==revision&&[self cityTreasuryNow]==treasury,
+            "tool help changed the active tool, terrain or treasury");
+        [self pumpRunLoopFor:0.05];
+    }
+    [self cancelCityConstruction];
+    std::cout<<"Road and Clear right-click help preserves road tool, world revision and treasury\n";
 }
 - (void)requirePaletteSlotForType:(NSInteger)type x:(CGFloat)x top:(CGFloat)top
                             width:(CGFloat)width height:(CGFloat)height
@@ -1983,6 +2096,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_window.contentView layoutSubtreeIfNeeded];
     [self captureWindowPNG:@"xia_housing_palette.png"];
     [self exerciseOriginalPaletteAlignmentAudit];
+    [self exercisePaletteScrollOnResize];
+    [self exerciseMinistrySwitchDisarmsTool];
     [_cityPalette selectCategoryIndex:0];
     for(const NSInteger type:{2,33,72}){
         auto* button=(OriginalPaletteButton*)[self paletteButtonForType:type];
@@ -2520,6 +2635,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self exerciseEdgeScroll];
     [self exerciseMinimapClickAndDrag];
     [self exerciseMinimapMessagesToggle];
+    [self exerciseContextualToolHelp];
     [self exerciseMinistryIcons];
     [self exerciseIMEHotkeys];
     [self exerciseChineseCheckpointAndFocus];
@@ -2542,6 +2658,7 @@ int main(int argc,char** argv) {
             auto root=game_lab::ResourceRoot::fromAbsolute(configured);
             [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
             [NSApp finishLaunching];
+            requireImperialArtUsesNearestSampling();
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
             std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 13/13 SG3 ministry icons with four states, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";

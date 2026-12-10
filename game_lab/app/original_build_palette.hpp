@@ -33,6 +33,7 @@
 // Optional secondary hint revealed on hover (for example "点击查看报告" on the
 // active ministry heading). Nil keeps the plain centred/single-line label.
 @property(nonatomic,copy) NSString* hoverHint;
+@property(nonatomic,copy) void (^onContextHelp)(void);
 @end
 
 @implementation ImperialChromeButton
@@ -57,6 +58,10 @@
 }
 - (void)mouseEntered:(NSEvent*)event {(void)event;_hovered=YES;self.needsDisplay=YES;}
 - (void)mouseExited:(NSEvent*)event {(void)event;_hovered=NO;_pressed=NO;self.needsDisplay=YES;}
+- (void)rightMouseDown:(NSEvent*)event {
+    if(self.onContextHelp){self.onContextHelp();return;}
+    [super rightMouseDown:event];
+}
 - (void)mouseDown:(NSEvent*)event {
     if(!self.enabled)return;
     const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
@@ -490,6 +495,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     CGFloat _tabWidth;
 }
 @property(nonatomic,copy) void (^onSelect)(NSInteger type);
+@property(nonatomic,copy) void (^onUserCategoryChange)(void);
 @property(nonatomic,copy) NSInteger (^costProvider)(NSInteger type);
 @property(nonatomic,copy) NSImage* (^buildingArtProvider)(NSInteger type);
 // Entries without a wired placement handler stay visible but disabled, so a
@@ -530,6 +536,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 // Building-grid scroll frame for the selected category.
 - (NSRect)selectorGridFrame;
 - (void)selectCategoryIndex:(NSInteger)index;
+- (void)activateCategoryIndex:(NSInteger)index;
 - (NSInteger)selectedCategoryIndex;
 - (void)refreshCategoryIcons;
 - (void)refreshHeading;
@@ -711,14 +718,24 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         button.state=(activeType&&button.tag==activeType)?NSControlStateValueOn:NSControlStateValueOff;
     }
 }
+- (void)activateCategoryIndex:(NSInteger)index {
+    const NSInteger previous=_selectedCategory;
+    [self selectCategoryIndex:index];
+    // A real ministry switch exits the previous tool, as observed in Stage
+    // 52; programmatic refreshes and repeated clicks need not cancel it.
+    if(_selectedCategory!=previous&&_onUserCategoryChange)_onUserCategoryChange();
+}
 - (void)tabSelected:(NSButton*)button {
-    [self selectCategoryIndex:button.tag];
+    [self activateCategoryIndex:button.tag];
 }
 - (void)buttonSelected:(NSButton*)button {
     self.activeType=button.tag;
     if(_onSelect)_onSelect(button.tag);
 }
 - (void)refresh {
+    [self rebuildGridWithOffsetFromTop:0];
+}
+- (void)rebuildGridWithOffsetFromTop:(CGFloat)offsetFromTop {
     if(!_rows||!_scroll)return;
     for(NSView* view in [_rows.subviews copy])[view removeFromSuperview];
     _buttons.clear();
@@ -783,9 +800,10 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     }
     [self setActiveType:_activeType];
     _lastWidth=width;_lastViewportHeight=viewportHeight;
-    // The non-flipped document grows upward. Reset to the top of the
-    // new category so the first row is never clipped by an old scroll offset.
-    [clip scrollToPoint:NSMakePoint(0.0,height-viewportHeight)];
+    // The non-flipped document grows upward. New categories start at the
+    // top, while a resize keeps the same reading position where it still fits.
+    const CGFloat maxY=std::max<CGFloat>(0.0,height-viewportHeight);
+    [clip scrollToPoint:NSMakePoint(0.0,std::clamp(maxY-offsetFromTop,0.0,maxY))];
     [_scroll reflectScrolledClipView:clip];
 }
 - (CGFloat)constructionBandHeight {
@@ -848,6 +866,8 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     const CGFloat body=MAX(1.0,height-kPaletteHeaderBand);
     _headingButton.frame=[self headingFrame];
     _tabs.frame=NSMakeRect(0,0,tabWidth,body);
+    const CGFloat offsetFromTop=std::max<CGFloat>(0.0,
+        NSHeight(_rows.frame)-NSMaxY(_scroll.contentView.bounds));
     _scroll.frame=[self selectorGridFrame];
     [self layoutConstructionReadout];
     const auto& categories=game_lab::originalBuildPaletteCategories();
@@ -859,7 +879,8 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     }
     const NSRect viewport=_scroll.contentView.bounds;
     if(std::fabs(NSWidth(viewport)-_lastWidth)>0.5||
-       std::fabs(NSHeight(viewport)-_lastViewportHeight)>0.5)[self refresh];
+       std::fabs(NSHeight(viewport)-_lastViewportHeight)>0.5)
+        [self rebuildGridWithOffsetFromTop:offsetFromTop];
 }
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;

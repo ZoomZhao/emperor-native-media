@@ -888,7 +888,8 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         const CGFloat cap=self.fixedTopHeight;
         const CGFloat inset=std::clamp(self.sourceSideInset,0.0,std::max(0.0,src.width*.5-.5));
         const CGFloat sourceWidth=src.width-2.0*inset;
-        NSDictionary* hints=@{NSImageHintInterpolation:@(NSImageInterpolationHigh)};
+        // SG3 chrome is pixel art. Keep the tile and carving edges crisp at Retina scale.
+        NSDictionary* hints=@{NSImageHintInterpolation:@(NSImageInterpolationNone)};
         if(cap>0&&cap<src.height&&cap<NSHeight(dst)&&NSHeight(dst)!=src.height){
             // Scale only the wood below the 18pt cornice. In particular a
             // 900pt client cannot grow blue tiles into the control safe zone.
@@ -1274,6 +1275,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     ImperialChromeButton* _cityRoadButton;
     ImperialChromeButton* _cityRoadblockButton;
     ImperialChromeButton* _cityClearButton;
+    NSPopover* _cityToolHelpPopover;
     // Warm imperial city chrome: sidebar/status backdrops and gold hairlines.
     NSView* _citySidebarBackdrop;
     NSView* _cityStatusBar;
@@ -1457,6 +1459,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (void)onCityHelpMenu:(id)sender;
 - (void)onCityMenuSpeed:(id)sender;
 - (void)onCityControlsHelp:(id)sender;
+- (void)showCityToolHelpFor:(ImperialChromeButton*)button;
 - (void)onCitySelectToolType:(id)sender;
 - (void)updateCityEdgeScrollTimer;
 - (BOOL)stepCityEdgeScroll;
@@ -3117,7 +3120,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         [owner onCitySpeedChanged:owner->_citySpeedControl];
     };
     mapView.onSelectCategory=^(NSInteger index){
-        EmperorAppDelegate* owner=weakSelf;if(owner&&owner->_cityPalette)[owner->_cityPalette selectCategoryIndex:index];
+        EmperorAppDelegate* owner=weakSelf;if(owner&&owner->_cityPalette)[owner->_cityPalette activateCategoryIndex:index];
     };
     mapView.onEdgeScrollChange=^{[weakSelf updateCityEdgeScrollTimer];};
     [_originalMapView addSubview:_originalMapImage];
@@ -3384,7 +3387,10 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityRoadButton.title=@"道路";_cityRoadButton.tag=22;_cityRoadButton.chromeFontSize=10.0;
     _cityRoadButton.target=self;_cityRoadButton.action=@selector(onCitySelectToolType:);
     _cityRoadButton.accessibilityIdentifier=@"original-city-road";
-    _cityRoadButton.toolTip=@"铺设道路";
+    _cityRoadButton.toolTip=@"铺设道路 · 右键查看说明";
+    _cityRoadButton.onContextHelp=^{
+        EmperorAppDelegate* owner=weakSelf;if(owner)[owner showCityToolHelpFor:owner->_cityRoadButton];
+    };
     _cityRoadblockButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityRoadblockButton.title=@"路障";_cityRoadblockButton.tag=126;_cityRoadblockButton.chromeFontSize=10.0;
     _cityRoadblockButton.target=self;_cityRoadblockButton.action=@selector(onCitySelectToolType:);
@@ -3394,7 +3400,10 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityClearButton.title=@"拆除";_cityClearButton.tag=23;_cityClearButton.chromeFontSize=10.0;
     _cityClearButton.target=self;_cityClearButton.action=@selector(onCitySelectToolType:);
     _cityClearButton.accessibilityIdentifier=@"original-city-clear";
-    _cityClearButton.toolTip=@"拆除建筑、道路与树木";
+    _cityClearButton.toolTip=@"拆除建筑、道路与树木 · 右键查看说明";
+    _cityClearButton.onContextHelp=^{
+        EmperorAppDelegate* owner=weakSelf;if(owner)[owner showCityToolHelpFor:owner->_cityClearButton];
+    };
     _cityRotateButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityRotateButton.title=@"旋转 0°";_cityRotateButton.chromeFontSize=10.0;
     _cityRotateButton.target=self;_cityRotateButton.action=@selector(onCityRotate:);
@@ -3464,6 +3473,9 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
             return;
         }
         [owner onCityConstructionTool:owner->_cityConstructionTool];
+    };
+    _cityPalette.onUserCategoryChange=^{
+        EmperorAppDelegate* owner=weakSelf;if(owner)[owner cancelCityConstruction];
     };
     _cityPalette.onHeading=^{
         EmperorAppDelegate* owner=weakSelf;if(!owner)return;[owner onCityAdvisors:nil];
@@ -3880,6 +3892,38 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     alert.informativeText=@"左键建造 / 右键取消或查看 · R 旋转 · P 暂停 · [/] 调速 · 方向键或边缘移图 · 1-9/0/- 切换营造类别";
     [alert addButtonWithTitle:@"确定"];
     [alert runModal];
+}
+// The original manual (p. 16) distinguishes right-click help on the control
+// panel from right-click actions on the city map. Opening help is read-only.
+- (void)showCityToolHelpFor:(ImperialChromeButton*)button {
+    if(!button.window)return;
+    const BOOL road=button==_cityRoadButton;
+    if(!road&&button!=_cityClearButton)return;
+    [_cityToolHelpPopover close];
+    NSPopover* help=[[NSPopover alloc] init];
+    help.behavior=NSPopoverBehaviorTransient;
+    help.animates=NO;
+    NSViewController* controller=[[NSViewController alloc] init];
+    NSView* panel=[[NSView alloc] initWithFrame:NSMakeRect(0,0,286,136)];
+    NSTextField* title=[NSTextField labelWithString:road?@"铺设道路":@"拆除"];
+    title.accessibilityIdentifier=@"city-tool-help-title";
+    title.font=[NSFont boldSystemFontOfSize:14];
+    title.frame=NSMakeRect(16,104,254,22);
+    [panel addSubview:title];
+    NSTextField* body=[NSTextField wrappingLabelWithString:road
+        ?@"左键点击铺一格，拖动可连续铺路。\n在地图上点右键会退出铺路，已铺道路保留。"
+        :@"左键点击可拆除建筑、道路或清除树木。\n拆除不是撤销，不会退还原建造费用。"];
+    body.frame=NSMakeRect(16,45,254,53);
+    [panel addSubview:body];
+    NSButton* close=[NSButton buttonWithTitle:@"关闭" target:help action:@selector(performClose:)];
+    close.frame=NSMakeRect(196,10,74,27);
+    close.keyEquivalent=@"\e";
+    [panel addSubview:close];
+    controller.view=panel;
+    help.contentViewController=controller;
+    help.contentSize=panel.frame.size;
+    _cityToolHelpPopover=help;
+    [help showRelativeToRect:button.bounds ofView:button preferredEdge:NSRectEdgeMinX];
 }
 - (void)onCityCancelConstruction:(id)sender {
     (void)sender;[self cancelCityConstruction];
