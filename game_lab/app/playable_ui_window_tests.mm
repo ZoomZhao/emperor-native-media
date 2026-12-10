@@ -1892,6 +1892,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self captureWindowPNG:@"after_xia_1024x768_road_placed.png"];
     std::cout<<"placed road via Road button + hover at ("<<roadX<<","<<roadY<<"): road tiles "
         <<roadTilesBefore<<" -> "<<roadTilesAfter<<", one debit of "<<roadDebit<<"\n";
+    requireUI(_cityConstructionTool.selectedItem.tag==22,"single-cell road prematurely exited the road tool");
     const auto roadRevision=_originalMapSurface->worldRevision();
     const int spentTreasury=[self cityTreasuryNow];
     [self sendMapMouse:NSEventTypeRightMouseDown atCellX:roadX y:roadY];
@@ -2092,6 +2093,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(placedMarket!=nullptr&&placedMarket->imageInputs,
         "placed rotated Common Market is missing its stall image inputs");
     const auto marketStallSlots=placedMarket->imageInputs->marketStalls;
+    const auto placedMarketSlot=placedMarket->slot;
     const NSInteger stallTypes[2]={64,70};
     for(size_t n=0;n<2;++n){
         const auto* child=[self footprintForSlot:size_t(marketStallSlots[n])];
@@ -2131,8 +2133,19 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_originalMapSurface->worldRevision()==beforeFood+1&&foodCost>=0&&
         beforeFoodCash-[self cityTreasuryNow]==foodCost&&[self footprintForType:66 atX:foodX y:foodY],
         "click on green market slot did not convert and debit exactly once");
+    const auto* foodState=_originalMapSurface->cityPlaybackState();
+    const auto foodSlot=marketStallSlots[2];
+    const auto& food=foodState->buildings.at(foodSlot).state;
+    requireUI(food.inputs.parentSlot&&*food.inputs.parentSlot==placedMarketSlot&&
+        food.inputs.stallResourceIndex&&*food.inputs.stallResourceIndex>=0&&foodState->figures.buildings,
+        "food shop was not linked to a market storage bay");
+    const auto& marketLink=foodState->figures.buildings->at(placedMarketSlot);
+    requireUI(marketLink.marketStorage&&size_t(*food.inputs.stallResourceIndex)<marketLink.marketStorage->size()&&
+        marketLink.marketStorage->at(size_t(*food.inputs.stallResourceIndex)).resource==28,
+        "food shop has no food resource bay in parent market");
+    requireUI([self selectPaletteType:66],"could not reselect the food shop for occupied-slot check");
     [self moveMouseToMapPoint:[self viewPointForCellX:foodX+1 y:foodY+1]];
-    requireUI(_cityPreviewReason=="铺位已占用","used market slot must show the blocked preview");
+    requireUI(_cityPreviewReason=="铺位已占用","used market slot must show the blocked preview: "+_cityPreviewReason);
     const auto afterFood=_originalMapSurface->worldRevision();
     const int afterFoodCash=[self cityTreasuryNow];
     [self clickMapAtX:foodX+1 y:foodY+1];

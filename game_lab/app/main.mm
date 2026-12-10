@@ -4929,8 +4929,20 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         const uint8_t w=uint8_t(fp?fp->width:appW),h=uint8_t(fp?fp->height:appH);
         const int x=int(_cityHoverTile->first),y=int(_cityHoverTile->second);
         const bool shop=game_lab::originalMarketStallDescriptor(type).has_value();
-        const auto plot=shop?cityShopPreview(city,type,x,y):
-            game_lab::evaluateBuildingPlacement(terrain,*state,type,x,y,w,h,fp?fp->rotation:rotation,options);
+        // The Great Palace takes a center click; its foundation predicate
+        // checks [x-7,x+8] by [y-3,y+4], not a 16×16 top-left footprint.
+        const bool greatPalace=type==82;
+        auto plot=shop?cityShopPreview(city,type,x,y):
+            game_lab::evaluateBuildingPlacement(terrain,*state,type,greatPalace?x-7:x,greatPalace?y-3:y,
+                greatPalace?16:w,greatPalace?8:h,fp?fp->rotation:rotation,options);
+        if(greatPalace&&plot.allValid&&(x<8||y<4||x+9>=int(terrain.activeSide)||y+5>=int(terrain.activeSide))){
+            plot.allValid=false;plot.reason="超出地图边界";
+        }
+        // Some placement rules reject the site as a whole (e.g. missing
+        // groundwater). Show red even if no individual cell is occupied.
+        if(!plot.allValid&&std::none_of(plot.tiles.begin(),plot.tiles.end(),
+                [](const auto& t){return t.state==game_lab::TilePreviewState::Blocked;}))
+            for(auto& t:plot.tiles)t.state=game_lab::TilePreviewState::Blocked;
         std::optional<game_lab::BuildingPreviewSprite> sprite;
         if(resolver&&fp&&type!=game_lab::buildingPreviewDemolishType)
             sprite=path?resolver->resolvePathTile(type,x,y,terrain,*state,{}):resolver->resolve(type,shop?0:rotation);
@@ -5193,12 +5205,17 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         [self updateCityPlaybackStatusText];
         return;
     }
-    [_cityConstructionTool selectItemAtIndex:0];
-    if(_cityPalette)_cityPalette.activeType=0;
-    _cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];
+    // Original manual p.25: left clicks (or drags) place roads; right-click
+    // exits the tool and does not reverse anything already built.
+    if(item->type!=game_lab::buildingPreviewRoadType){
+        [_cityConstructionTool selectItemAtIndex:0];
+        if(_cityPalette)_cityPalette.activeType=0;
+        _cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];
+    }
     if(_media&&!warehousePolicy&&!stationPolicy)[self playSFX:@"place_building.wav"];
     _cityPlaybackMessage=warehousePolicy?"已设置仓库商品，上限 "+std::to_string(tradeLimit)+"。":stationPolicy?(tradeEnabled?"已启用交易，上限 ":"已暂停交易，上限 ")+std::to_string(tradeLimit)+"。":buildingName+"已建在 "+where+"。";
     [self renderCityPlaybackFrame];
+    if(item->type==game_lab::buildingPreviewRoadType){[self refreshCityConstructionPreview];[self updateCityHoverLabel];}
 }
 - (void)onCityPlay:(id)sender {
     (void)sender;
