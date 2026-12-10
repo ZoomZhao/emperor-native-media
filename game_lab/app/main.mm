@@ -991,7 +991,10 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 @implementation ImperialHudValue
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
-    drawCityHudRowText(self.stringValue,self.bounds,self.alignment,self.textColor?:NSColor.controlTextColor);
+    // NSTextField is flipped while the menu button is not. Match the
+    // raster baseline rather than rounding the opposite way in each view.
+    const NSRect textBounds=self.isFlipped?NSOffsetRect(self.bounds,0,-1):self.bounds;
+    drawCityHudRowText(self.stringValue,textBounds,self.alignment,self.textColor?:NSColor.controlTextColor);
 }
 @end
 
