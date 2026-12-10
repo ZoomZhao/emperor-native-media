@@ -11,6 +11,7 @@
 #include "../original_world_checkpoint_io.hpp"
 #include "../../file_io/include/city19_goal_archive.hpp"
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <limits>
 #include <set>
@@ -19,6 +20,12 @@
 
 namespace game_lab {
 namespace {
+// Commit-time validation renders use the integer scene renderer; a fractional
+// display zoom only changes presentation, so it validates at scale 1.
+OriginalMapCamera integerSceneCamera(OriginalMapCamera camera){
+    if(camera.zoom>0.0){camera.scale=camera.zoom==std::floor(camera.zoom)?uint32_t(camera.zoom):1u;camera.zoom=0.0;}
+    return camera;
+}
 // 540F80 writes the descriptor resource and capacity to the bay, then adds
 // that capacity to the parent policy. The food descriptor has +18 == 0.
 int stallCapacity(unsigned resource){return resource==28?800:400;}
@@ -1308,7 +1315,7 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
     auto identities=*nextIdentities;
     if(!p.resourcesCurrent()){out.updates=p.updates;out.refusedUpdate=p.updates+1;out.refusal="kernel_resource_binding_changed";return out;}
     if(publicationProbe_)publicationProbe_("before_pixels");
-    OriginalMapCamera camera=lastPlaybackCamera_.value_or(OriginalMapCamera{});if(!lastPlaybackCamera_||camera.width<1||camera.height<1){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(p.save.terrain.activeSide)/2;}
+    OriginalMapCamera camera=integerSceneCamera(lastPlaybackCamera_.value_or(OriginalMapCamera{}));if(!lastPlaybackCamera_||camera.width<1||camera.height<1){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(p.save.terrain.activeSide)/2;}
     auto nextMap=terrain_;nextMap.flags=nextTerrain;
     const auto tiles=buildingSceneTilesets(true);
     const auto& a=archives_.at(2);if(spriteCache_)spriteCache_->beginFrame();
@@ -2910,7 +2917,7 @@ bool AppMapSurface::placePalace(uint16_t x,uint16_t y){
 bool AppMapSurface::publishBuiltScene(std::unique_ptr<Playback> candidate,OriginalBuildingScene scene){
     auto terrain=terrain_;terrain.flags=candidate->chainCombined.figures.terrain;
     if(!candidate->resourcesCurrent())return false;
-    OriginalMapCamera camera=lastPlaybackCamera_.value_or(OriginalMapCamera{});
+    OriginalMapCamera camera=integerSceneCamera(lastPlaybackCamera_.value_or(OriginalMapCamera{}));
     if(!lastPlaybackCamera_||camera.width<1||camera.height<1){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(candidate->save.terrain.activeSide)/2;}
     const auto tiles=buildingSceneTilesets(true);
     if(!archives_.count(2))return false;
@@ -3031,7 +3038,7 @@ bool AppMapSurface::placeRoad(uint16_t x,uint16_t y){
         }
         auto terrain=terrain_;terrain.flags=city.figures.terrain;
         if(!candidate->resourcesCurrent())return false;
-        OriginalMapCamera camera=lastPlaybackCamera_.value_or(OriginalMapCamera{});
+        OriginalMapCamera camera=integerSceneCamera(lastPlaybackCamera_.value_or(OriginalMapCamera{}));
         if(!lastPlaybackCamera_||camera.width<1||camera.height<1){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(candidate->save.terrain.activeSide)/2;}
         const auto tiles=buildingSceneTilesets(true);
         if(!archives_.count(2))return false;
@@ -3107,7 +3114,7 @@ bool AppMapSurface::clearTrees(uint16_t x,uint16_t y){
         candidate->chainInitial=city.figures;
         auto terrain=terrain_;terrain.flags=city.figures.terrain;
         if(!candidate->resourcesCurrent())return false;
-        OriginalMapCamera camera=lastPlaybackCamera_.value_or(OriginalMapCamera{});
+        OriginalMapCamera camera=integerSceneCamera(lastPlaybackCamera_.value_or(OriginalMapCamera{}));
         if(!lastPlaybackCamera_||camera.width<1||camera.height<1){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(candidate->save.terrain.activeSide)/2;}
         const auto tiles=buildingSceneTilesets(true);
         if(!archives_.count(2))return false;
@@ -3400,13 +3407,13 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
     bool movedCamera=false;
     if(playback_){
         const auto& old=lastPlaybackCamera_;
-        const bool changed=!old||old->centerX!=camera.centerX||old->centerY!=camera.centerY||old->width!=camera.width||old->height!=camera.height||old->scale!=camera.scale||old->outlines!=camera.outlines;
+        const bool changed=!old||old->centerX!=camera.centerX||old->centerY!=camera.centerY||old->width!=camera.width||old->height!=camera.height||old->scale!=camera.scale||old->zoom!=camera.zoom||old->outlines!=camera.outlines;
         if(changed){if(playback_->worldRevision==UINT64_MAX)return {};
             movedCamera=old&&(old->centerX!=camera.centerX||old->centerY!=camera.centerY||old->width!=camera.width||
-                              old->height!=camera.height||old->scale!=camera.scale);
+                              old->height!=camera.height||old->scale!=camera.scale||old->zoom!=camera.zoom);
             if(!old){const auto& figures=playback_->chained?playback_->chainCombined.figures:playback_->combined.figures;
                 if(figures.effectViewportCenter){const auto& center=*figures.effectViewportCenter;
-                    movedCamera=camera.centerX!=center[0]||camera.centerY!=center[1]||camera.scale!=1||
+                    movedCamera=camera.centerX!=center[0]||camera.centerY!=center[1]||originalMapEffectiveScale(camera)!=1.0||
                                 camera.width!=798||camera.height!=720;}}
             lastPlaybackCamera_=camera;++playback_->worldRevision;}
     }
@@ -3415,7 +3422,26 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
     const auto& archive=archives_.at(2);
     const auto groundTilesets=buildingSceneTilesets(savedBuildings_->groundRebuilt);
     if(spriteCache_)spriteCache_->beginFrame();
-    auto view=renderOriginalBuildingScene(terrain_,*savedBuildings_,archive.index,archive.companion,camera,bit,groundTilesets,spriteCache_.get(),capture,deferRaster);
+    OriginalBuildingSceneView view;
+    const auto plan=camera.zoom>0.0?planOriginalMapZoom(camera):std::nullopt;
+    if(camera.zoom>0.0&&!plan)return {};
+    if(plan&&!plan->passthrough){
+        // Fractional zoom: integer scale-1 chunks, area-resampled. The deferred
+        // Metal path draws at integer scales only, so this frame stays on CPU.
+        try{
+            bool first=true;
+            auto frame=renderOriginalMapZoomed(camera,[&](const OriginalMapCamera& chunk){
+                auto part=renderOriginalBuildingScene(terrain_,*savedBuildings_,archive.index,archive.companion,chunk,bit,groundTilesets,spriteCache_.get());
+                auto image=std::move(part.image);
+                if(first&&image.valid()){view=std::move(part);first=false;}
+                return image;
+            });
+            if(!frame.image.valid()||frame.refusedChunks)return {};
+            view.image=std::move(frame.image);view.pixelsDeferred=false;
+        }catch(const std::bad_alloc&){return {};}
+    }else{
+        view=renderOriginalBuildingScene(terrain_,*savedBuildings_,archive.index,archive.companion,plan?plan->logical:camera,bit,groundTilesets,spriteCache_.get(),capture,deferRaster);
+    }
     if(movedCamera&&view.image.valid()){
         // The saved-camera hypothesis cannot follow a changed native camera.
         playback_->initial.effectViewportCenter.reset();
@@ -3470,7 +3496,20 @@ MapImageGridResult AppMapSurface::render(const OriginalMapCamera& camera) const 
     std::vector<MapImageGridTileset> tilesets;
     for (const auto& entry : archives_) tilesets.push_back({entry.first, &entry.second.index, entry.second.companion, 201});
     auto pixels = camera; pixels.outlines = false;
-    return renderMapImageGridViewport(terrain_, *state_, tilesets, pixels);
+    if (camera.zoom <= 0.0) return renderMapImageGridViewport(terrain_, *state_, tilesets, pixels);
+    // Fractional zoom: map-wide decode statistics come from the first chunk.
+    MapImageGridResult out; bool first = true;
+    try {
+        auto frame = renderOriginalMapZoomed(pixels, [&](const OriginalMapCamera& chunk) {
+            auto part = renderMapImageGridViewport(terrain_, *state_, tilesets, chunk);
+            auto image = std::move(part.image);
+            if (first && image.valid()) { out.stats = std::move(part.stats); first = false; }
+            return image;
+        });
+        if (!frame.image.valid() || frame.refusedChunks) return {};
+        out.image = std::move(frame.image);
+    } catch (const std::bad_alloc&) { return {}; }
+    return out;
 }
 AppSurfaceDiagnostics AppMapSurface::diagnostics(const MapImageGridStats& stats) const {
     AppSurfaceDiagnostics out;

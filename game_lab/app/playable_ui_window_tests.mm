@@ -77,6 +77,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseIMEHotkeys;
 - (void)exerciseChineseCheckpointAndFocus;
 - (void)exerciseHoverPreviewAndCancel;
+- (void)exercisePreviewZoomAndDrag;
 - (void)exerciseMovieSkipReturn;
 - (void)exerciseStartupIntroFromMainMenu;
 - (void)pumpRunLoopFor:(NSTimeInterval)seconds;
@@ -1499,6 +1500,249 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self pumpRunLoopFor:0.08];
     std::cout<<"startup intro: Tab 0 -> Tab 5 (return 0); Esc/Space/left-click/skip return to Tab 0\n";
 }
+// Live city after N=100: fractional zoom picking parity, real SG3 construction
+// ghosts with per-cell validity, and click-drag L-road commit / cancel.
+- (int)cityTreasuryNow {
+    const auto* state=_originalMapSurface->cityPlaybackState();
+    requireUI(state&&state->buildingContext&&state->buildingContext->treasury,"city treasury is unavailable");
+    return *state->buildingContext->treasury;
+}
+- (size_t)cityRoadTileCount {
+    const auto& c=*_originalMapSurface->cityPlaybackState()->buildingContext;
+    size_t n=0;
+    for(size_t cell=0;cell<c.movement->cells.size();++cell)if(c.movement->cells[cell]==4)++n;
+    return n;
+}
+- (void)sendMapMouse:(NSEventType)type atCellX:(uint32_t)x y:(uint32_t)y {
+    OriginalCityMapView* map=(OriginalCityMapView*)_originalMapImage;
+    const NSPoint point=[self viewPointForCellX:x y:y];
+    NSEvent* event=[self mouseEventForView:map type:type point:point];
+    switch(type){
+    case NSEventTypeLeftMouseDown:[map mouseDown:event];break;
+    case NSEventTypeLeftMouseDragged:[map mouseDragged:event];break;
+    case NSEventTypeLeftMouseUp:[map mouseUp:event];break;
+    case NSEventTypeRightMouseDown:[map rightMouseDown:event];break;
+    case NSEventTypeRightMouseUp:[map rightMouseUp:event];break;
+    default:break;
+    }
+}
+- (void)exercisePreviewZoomAndDrag {
+    requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"preview/zoom test needs a live city");
+    _cityPlayback->pause();
+    [self setExactContentSize:NSMakeSize(1024,768)];
+    [self showTab:7];[self layoutOriginalCityUI];
+    OriginalCityMapView* map=(OriginalCityMapView*)_originalMapImage;
+    const auto& terrain=_originalMapResult.terrain;
+    const game_lab::OriginalTerrainState* surfaceState=_originalMapSurface->previewTerrainState();
+    requireUI(surfaceState&&surfaceState->valid(),"no presented terrain state for the construction preview");
+
+    // 1. Fractional zoom steps with hover == placement parity at every step.
+    auto setZoom=[&](double wanted){
+        for(int guard=0;guard<8;++guard){
+            const double now=game_lab::originalMapEffectiveScale([self currentCityCamera]);
+            if(std::fabs(now-wanted)<1e-9)return;
+            [self zoomCityCameraBy:now<wanted?1:-1 anchorX:-1 anchorY:-1];
+        }
+        requireUI(false,"zoom did not reach x"+std::to_string(wanted));
+    };
+    const auto site=[self connectedFlatSiteWidth:2 height:2];
+    requireUI(site.has_value(),"no Hunter's Tent site for the zoom parity test");
+    requireUI([self selectPaletteType:33],"palette did not select Hunter's Tent for zoom parity");
+    for(double zoom:{0.5,0.75,1.0,1.5}){
+        setZoom(zoom);
+        [self centerCityCameraOnX:site->x y:site->y];
+        const auto camera=*_cityImageCamera;
+        requireUI(std::fabs(game_lab::originalMapEffectiveScale(camera)-zoom)<1e-9,
+            "published camera is not at zoom x"+std::to_string(zoom));
+        requireUI(map.image!=nil&&camera.width==798&&camera.height==720,
+            "zoomed frame is not the 798x720 viewport at x"+std::to_string(zoom));
+        for(const auto& [ox,oy]:std::vector<std::pair<int,int>>{{0,0},{3,-2},{-2,4}}){
+            const uint32_t cx=uint32_t(int(site->x)+ox),cy=uint32_t(int(site->y)+oy);
+            [self onCityMapHover:[self viewPointForCellX:cx y:cy]];
+            requireUI(_cityHoverTile&&_cityHoverTile->first==cx&&_cityHoverTile->second==cy,
+                "hover tile differs from the projected cell at x"+std::to_string(zoom));
+        }
+        std::cout<<"zoom x"<<zoom<<": hover parity at centre and two offset cells\n";
+    }
+    setZoom(1.5);
+    [self centerCityCameraOnX:site->x y:site->y];
+    {
+        const NSPoint point=[self viewPointForCellX:site->x y:site->y];
+        [self onCityMapHover:point];
+        requireUI(map.hasPreviewImage,"Hunter's Tent hover did not composite a ghost at x1.5");
+        const auto hover=*_cityHoverTile;
+        const auto revision=_originalMapSurface->worldRevision();
+        [map mouseDown:[self mouseEventForView:map type:NSEventTypeLeftMouseDown point:point]];
+        [map mouseUp:[self mouseEventForView:map type:NSEventTypeLeftMouseUp point:point]];
+        requireUI(_originalMapSurface->worldRevision()==revision+1,"x1.5 click did not place: "+_cityPlaybackMessage);
+        requireUI([self footprintForType:33 atX:hover.first y:hover.second]!=nullptr,
+            "x1.5 Hunter's Tent did not land on the hovered tile");
+        std::cout<<"x1.5 placement landed on hovered tile ("<<hover.first<<","<<hover.second<<")\n";
+    }
+    setZoom(0.75);
+
+    // 2. Real SG3 ghosts and blocked-cell evaluation.
+    surfaceState=_originalMapSurface->previewTerrainState();
+    requireUI(surfaceState&&surfaceState->valid(),"construction preview state vanished after placement");
+    auto* resolver=[self cityPreviewResolver];
+    requireUI(resolver!=nullptr,"no construction preview resolver");
+    for(const auto& [type,rotation,w,h]:std::vector<std::tuple<uint16_t,unsigned,unsigned,unsigned>>{
+            {59,0,4,7},{59,1,7,4},{33,0,2,2},{22,0,1,1}}){
+        const auto ghost=resolver->resolve(type,rotation);
+        requireUI(ghost&&!ghost->layers.empty()&&ghost->boundsWidth&&ghost->boundsHeight,
+            "no SG3 ghost for type "+std::to_string(type)+" rotation "+std::to_string(rotation));
+        requireUI(ghost->width==w&&ghost->height==h,"ghost footprint mismatch for type "+std::to_string(type));
+        std::cout<<"ghost type "<<type<<" r"<<rotation<<": "<<ghost->layers.size()<<" SG3 layer(s), "
+            <<ghost->boundsWidth<<"x"<<ghost->boundsHeight<<" via "<<ghost->source<<"\n";
+    }
+    for(uint16_t type:{uint16_t(2),uint16_t(72),uint16_t(82),uint16_t(110)}){
+        const auto ghost=resolver->resolve(type,0);
+        std::cout<<"ghost type "<<type<<": "<<(ghost?std::to_string(ghost->layers.size())+" layer(s) via "+ghost->source:std::string("none"))<<"\n";
+    }
+    const auto* city=_originalMapSurface->cityPlaybackState();
+    game_lab::BuildingPreviewOptions options;options.owners=&*city->buildingContext->terrainOwners;
+    const uint32_t side=terrain.activeSide,origin=(228-side)/2;
+    std::optional<std::pair<int,int>> roadCell,treeCell,rockCell,ownedCell;
+    for(uint32_t y=2;y+2<side;++y)for(uint32_t x=2;x+2<side;++x){
+        const size_t cell=size_t(y+origin)*228+x+origin;
+        const uint32_t f=surfaceState->terrain[cell];
+        if(f&0x80000u)continue;
+        const bool owned=(*options.owners)[cell]!=0;
+        if(!roadCell&&f==0xC0u&&!owned)roadCell={int(x),int(y)};
+        if(!treeCell&&(f&1u)&&!(f&8u)&&!owned)treeCell={int(x),int(y)};
+        if(!rockCell&&(f&2u)&&!(f&9u)&&!owned)rockCell={int(x),int(y)};
+        if(!ownedCell&&owned)ownedCell={int(x),int(y)};
+    }
+    requireUI(roadCell&&ownedCell,"no road or occupied cell to test blocked previews");
+    const auto expectBlocked=[&](const std::optional<std::pair<int,int>>& cell,const char* expected,const char* label){
+        if(!cell){std::cout<<"no "<<label<<" cell on this map; skipped\n";return;}
+        const auto plot=game_lab::evaluateBuildingPlacement(terrain,*surfaceState,33,cell->first,cell->second,1,1,0,options);
+        requireUI(!plot.allValid&&plot.tiles.size()==1&&plot.tiles[0].state==game_lab::TilePreviewState::Blocked&&
+            plot.reason==expected,std::string(label)+" cell was not reported as "+expected+": "+plot.reason);
+        std::cout<<label<<" cell ("<<cell->first<<","<<cell->second<<") blocked: "<<plot.reason<<"\n";
+    };
+    expectBlocked(roadCell,"已有道路","road");
+    expectBlocked(treeCell,"有树木阻挡","tree");
+    expectBlocked(rockCell,"有岩石阻挡","rock");
+    expectBlocked(ownedCell,"已被占用","occupied");
+    // The readout carries the reason while the hovered placement is blocked.
+    requireUI([self selectPaletteType:33],"palette did not reselect Hunter's Tent for the blocked readout");
+    [self centerCityCameraOnX:roadCell->first y:roadCell->second];
+    [self onCityMapHover:[self viewPointForCellX:uint32_t(roadCell->first) y:uint32_t(roadCell->second)]];
+    requireUI(map.hasPreviewImage&&uiVisible(_cityHoverLabel)&&[_cityHoverLabel.stringValue containsString:@"金 · "],
+        "blocked hover readout has no reason: "+std::string(_cityHoverLabel.stringValue.UTF8String?:"")+
+        " hover="+(_cityHoverTile?std::to_string(_cityHoverTile->first)+","+std::to_string(_cityHoverTile->second):"none")+
+        " ghost="+std::to_string(map.hasPreviewImage)+" reason="+_cityPreviewReason+
+        " tool="+std::to_string(long(_cityConstructionTool.selectedItem.tag)));
+    std::cout<<"blocked hover readout: "<<_cityHoverLabel.stringValue.UTF8String<<"\n";
+
+    // Common Market ghost straddling free ground and blocked cells for the capture.
+    requireUI([self selectPaletteType:59],"palette did not select the Common Market for the preview capture");
+    std::optional<std::pair<int,int>> mixed;
+    for(int radius=0;radius<40&&!mixed;++radius)
+        for(int dy=-radius;dy<=radius&&!mixed;++dy)for(int dx=-radius;dx<=radius&&!mixed;++dx){
+            if(std::max(std::abs(dx),std::abs(dy))!=radius)continue;
+            const int x=roadCell->first+dx,y=roadCell->second+dy;
+            const auto plot=game_lab::evaluateBuildingPlacement(terrain,*surfaceState,59,x,y,4,7,0,options);
+            size_t blockedCells=0;bool roadOrTree=false;
+            for(const auto& t:plot.tiles)if(t.state==game_lab::TilePreviewState::Blocked){
+                ++blockedCells;roadOrTree|=std::string(t.reason)=="已有道路"||std::string(t.reason)=="有树木阻挡";}
+            if(roadOrTree&&blockedCells>=2&&blockedCells<=10)mixed={x,y};
+        }
+    requireUI(mixed.has_value(),"no partially blocked Common Market hover site near the road");
+    [self centerCityCameraOnX:mixed->first+2 y:mixed->second+3];
+    [self moveMouseToMapPoint:[self viewPointForCellX:uint32_t(mixed->first) y:uint32_t(mixed->second)]];
+    requireUI(_cityHoverTile&&int(_cityHoverTile->first)==mixed->first&&int(_cityHoverTile->second)==mixed->second,
+        "Common Market capture hover did not resolve its origin");
+    requireUI(map.hasPreviewImage&&!_cityPreviewReason.empty(),"Common Market capture hover has no blocked ghost");
+    [self captureWindowPNG:@"after_xia_1024x768_building_preview.png"];
+    std::cout<<"Common Market ghost at ("<<mixed->first<<","<<mixed->second<<"): "
+        <<_cityHoverLabel.stringValue.UTF8String<<"\n";
+    [self cancelCityConstruction];
+    requireUI(!uiVisible(_cityHoverLabel)&&!map.hasPreviewImage,"view mode still shows the build readout or ghost");
+
+    // 3. L-shaped road drag: preview, exact charge, then right-click / Esc cancel.
+    const auto& c=*city->buildingContext;
+    const auto heights=c.resourceGrowth->surface.gBEBF3A;
+    const auto plain=[&](int x,int y){
+        if(x<2||y<2||x+2>=int(side)||y+2>=int(side))return false;
+        const size_t cell=size_t(*c.cropBase)+size_t(x)+228u*size_t(y);
+        if((*c.terrain)[cell]!=0x80||(*c.terrainOwners)[cell]||c.resourceGrowth->owners[cell]||
+           c.irrigation->owners[cell]||c.movement->cells[cell]!=0x10)return false;
+        for(int ny=-1;ny<=1;++ny)for(int nx=-1;nx<=1;++nx){const size_t n=size_t(int64_t(cell)+228*ny+nx);
+            if(heights[n]!=heights[cell]||((*c.terrain)[n]&0x94800u))return false;}
+        return true;
+    };
+    std::optional<std::pair<std::pair<int,int>,std::pair<int,int>>> stroke;
+    for(const auto& s:[self roadExtensionSites]){
+        for(const auto& [dx,dy]:std::vector<std::pair<int,int>>{{3,2},{-3,2},{3,-2},{-3,-2},{2,3},{-2,3},{2,-3},{-2,-3}}){
+            const auto path=game_lab::buildingPreviewLPath(int(s.x),int(s.y),int(s.x)+dx,int(s.y)+dy,true);
+            const size_t base=size_t(*c.cropBase)+s.x+228u*s.y;
+            if(std::all_of(path.begin(),path.end(),[&](const auto& p){return plain(p.first,p.second)&&
+                heights[size_t(*c.cropBase)+size_t(p.first)+228u*size_t(p.second)]==heights[base];})){
+                stroke={{int(s.x),int(s.y)},{int(s.x)+dx,int(s.y)+dy}};break;}
+        }
+        if(stroke)break;
+    }
+    requireUI(stroke.has_value(),"no flat 6-cell L-shaped road stroke from the road network");
+    const auto [start,end]=*stroke;
+    const uint32_t sx=uint32_t(start.first),sy=uint32_t(start.second),ex=uint32_t(end.first),ey=uint32_t(end.second);
+    requireUI([self selectPaletteType:22],"palette did not select the road tool for the drag");
+    [self centerCityCameraOnX:(sx+ex)/2.0 y:(sy+ey)/2.0];
+    const NSInteger roadCost=_cityPalette.costProvider?_cityPalette.costProvider(22):-1;
+    requireUI(roadCost>0,"road cost is unavailable");
+    const int treasuryBefore=[self cityTreasuryNow];
+    const size_t roadsBefore=[self cityRoadTileCount];
+    const auto revisionBefore=_originalMapSurface->worldRevision();
+    [self sendMapMouse:NSEventTypeLeftMouseDown atCellX:sx y:sy];
+    [self sendMapMouse:NSEventTypeLeftMouseDragged atCellX:ex y:sy];
+    [self sendMapMouse:NSEventTypeLeftMouseDragged atCellX:ex y:ey];
+    requireUI(_originalMapSurface->worldRevision()==revisionBefore&&[self cityTreasuryNow]==treasuryBefore,
+        "road drag built or charged before release");
+    requireUI(map.hasPreviewImage&&_cityPreviewDragCount==6&&_cityPreviewDragCost==6*roadCost,
+        "L-road drag preview is not 6 cells at the road price: "+std::to_string(_cityPreviewDragCount));
+    NSString* expectedReadout=[NSString stringWithFormat:@"6 格 · %ld 金",(long)(6*roadCost)];
+    requireUI([_cityHoverLabel.stringValue containsString:expectedReadout],
+        "drag readout is not the live count and total: "+std::string(_cityHoverLabel.stringValue.UTF8String?:""));
+    [self captureWindowPNG:@"after_xia_1024x768_road_drag.png"];
+    [self sendMapMouse:NSEventTypeLeftMouseUp atCellX:ex y:ey];
+    const size_t roadsAfter=[self cityRoadTileCount];
+    const int debit=treasuryBefore-[self cityTreasuryNow];
+    requireUI(roadsAfter==roadsBefore+6,"L-road drag did not add 6 road tiles: "+
+        std::to_string(roadsBefore)+" -> "+std::to_string(roadsAfter)+" ("+_cityPlaybackMessage+")");
+    requireUI(debit==6*roadCost,"L-road drag debit "+std::to_string(debit)+" is not 6 x "+std::to_string(long(roadCost)));
+    const auto& placedContext=*_originalMapSurface->cityPlaybackState()->buildingContext;
+    for(const auto& [x,y]:game_lab::buildingPreviewLPath(int(sx),int(sy),int(ex),int(ey),true))
+        requireUI((*placedContext.terrain)[size_t(*placedContext.cropBase)+size_t(x)+228u*size_t(y)]==0xC0,
+            "L-road cell ("+std::to_string(x)+","+std::to_string(y)+") is not a road");
+    requireUI(_cityConstructionTool.selectedItem.tag==22,"road tool did not stay selected after the drag");
+    std::cout<<"L-road drag ("<<sx<<","<<sy<<")->("<<ex<<","<<ey<<"): 6 connected road tiles, debit "<<debit<<"\n";
+
+    const auto cancelled=[&](const char* how,bool rightClick){
+        const int before=[self cityTreasuryNow];
+        const auto revision=_originalMapSurface->worldRevision();
+        const size_t roads=[self cityRoadTileCount];
+        const uint32_t ax=uint32_t(int(sx)-(int(ex)-int(sx))),ay=sy;
+        [self sendMapMouse:NSEventTypeLeftMouseDown atCellX:ax y:ay];
+        [self sendMapMouse:NSEventTypeLeftMouseDragged atCellX:ax y:uint32_t(int(ay)-(int(ey)-int(sy)))];
+        requireUI(_cityDragActive&&_cityDragMoved,std::string(how)+" test drag did not start a stroke");
+        if(rightClick){
+            [self sendMapMouse:NSEventTypeRightMouseDown atCellX:ax y:ay];
+            [self sendMapMouse:NSEventTypeRightMouseUp atCellX:ax y:ay];
+        }else [self sendKeyCode:53 characters:@"\x1b"];
+        requireUI(!_cityDragActive,std::string(how)+" did not end the stroke");
+        [self sendMapMouse:NSEventTypeLeftMouseUp atCellX:ax y:uint32_t(int(ay)-(int(ey)-int(sy)))];
+        requireUI(_originalMapSurface->worldRevision()==revision&&[self cityTreasuryNow]==before&&
+            [self cityRoadTileCount]==roads,std::string(how)+" cancel built or charged");
+        requireUI(_cityConstructionTool.selectedItem.tag==22,std::string(how)+" cancel dropped the road tool");
+        std::cout<<how<<" during drag: stroke cancelled, 0 deducted, road tool kept\n";
+    };
+    cancelled("right-click",true);
+    cancelled("Esc",false);
+    [self sendKeyCode:53 characters:@"\x1b"];
+    requireUI(_cityConstructionTool.selectedItem.tag==0,"second Esc did not cancel the road tool");
+    std::cout<<"preview, fractional zoom and drag placement verified at 1024x768\n";
+}
 - (void)exercisePlayableWindow {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
     [_window makeKeyAndOrderFront:nil];
@@ -1542,6 +1786,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self requireOriginalGeometryForSize:NSMakeSize(1024,768)];
     requireUI(_cityImageCamera&&_cityImageCamera->width==798&&_cityImageCamera->height==720,
         "opening camera does not render the native 798x720 viewport");
+    requireUI(std::fabs(game_lab::originalMapEffectiveScale(*_cityImageCamera)-0.75)<1e-9&&_cityImageCamera->scale==1,
+        "city does not open at the default x0.75 zoom");
     [self captureWindowPNG:@"after_xia_1024x768_opening.png"];
     _testNow=1000;
     [self advanceUpdates:100];
@@ -1549,6 +1795,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"campaign "<<package<<" reached N=100\n";
 
     [self exerciseWindowLayoutAudit];
+    [self exercisePreviewZoomAndDrag];
 
     const auto candidate=[self connectedRoadCandidate];
     requireUI(candidate.has_value(),"no connected road extension with an adjacent building site");
@@ -2030,7 +2277,7 @@ int main(int argc,char** argv) {
             [NSApp finishLaunching];
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 13/13 SG3 ministry icons with four states, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
+            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 13/13 SG3 ministry icons with four states, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }
