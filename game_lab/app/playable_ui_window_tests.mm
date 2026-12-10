@@ -96,10 +96,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 @implementation PlayableUIWindowHarness {
     uint64_t _testNow;
     NSURL* _checkpointURL;
+    NSString* _marketSummary;
 }
 - (uint64_t)cityPlaybackNowMs { return _testNow; }
 - (NSURL*)chooseWorldCheckpointURL { return _checkpointURL; }
 - (NSURL*)chooseNewWorldCheckpointURL { return _checkpointURL; }
+// Capture the native dialog's presentation arguments without blocking the
+// test runner in AppKit's modal loop. The normal build presents this NSAlert.
+- (void)presentCityMarketSummary:(NSAlert*)panel {
+    _marketSummary=[panel.informativeText copy];
+}
 - (void)clickButton:(NSButton*)button {
     NSPoint point=[button convertPoint:NSMakePoint(NSMidX(button.bounds),NSMidY(button.bounds)) toView:nil];
     requireUI(button.window==_window && _window.visible && !button.hidden && button.enabled &&
@@ -2153,26 +2159,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "blocked second food-shop click altered world or treasury");
     [self cancelCityConstruction];
     [self captureWindowPNG:@"xia_market_food_shop_placed.png"];
-    __block BOOL marketInfoSeen=NO;
-    const auto guard=[NSTimer timerWithTimeInterval:.05 repeats:YES block:^(NSTimer* timer){
-        NSWindow* modal=NSApp.modalWindow;
-        if(!modal)return;
-        auto check=[&](auto&& walk,NSView* view)->BOOL{
-            if([view isKindOfClass:[NSTextField class]]&&
-               [((NSTextField*)view).stringValue containsString:@"食品铺：库存 0"])return YES;
-            for(NSView* child in view.subviews)if(walk(walk,child))return YES;
-            return NO;
-        };
-        marketInfoSeen=check(check,modal.contentView);
-        [NSApp stopModalWithCode:NSAlertFirstButtonReturn];
-        [timer invalidate];
-    }];
-    [NSRunLoop.currentRunLoop addTimer:guard forMode:NSModalPanelRunLoopMode];
+    _marketSummary=nil;
     [self sendMapMouse:NSEventTypeRightMouseDown atCellX:foodX y:foodY];
     [self sendMapMouse:NSEventTypeRightMouseUp atCellX:foodX y:foodY];
-    [guard invalidate];
-    requireUI(marketInfoSeen&&_originalMapSurface->worldRevision()==afterFood&&
-        [self cityTreasuryNow]==afterFoodCash,"market right-click did not show the actual inventory without mutation");
+    requireUI([_marketSummary containsString:@"食品铺：库存 0"]&&_originalMapSurface->worldRevision()==afterFood&&
+        [self cityTreasuryNow]==afterFoodCash,"market right-click inventory mismatch: "+
+        std::string(_marketSummary.UTF8String?:"(no market dialog)"));
     placedDynasty.push_back({66,foodX,foodY});
     std::cout<<"market food shop: exact debit "<<foodCost<<", occupied slot blocks, right-click inventory 0\n";
 

@@ -1437,6 +1437,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)updateCityHoverLabel;
 - (NSInteger)cityConstructionCostForType:(NSInteger)type;
 - (void)onCityMapRightClick;
+- (void)presentCityMarketSummary:(NSAlert*)panel;
 - (void)onCityZoomIn:(id)sender;
 - (void)onCityZoomOut:(id)sender;
 - (void)onCityRotate:(id)sender;
@@ -5031,6 +5032,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     [self refreshCityConstructionPreview];
     [self updateCityHoverLabel];
 }
+- (void)presentCityMarketSummary:(NSAlert*)panel {[panel runModal];}
 - (void)onCityMapInspection:(OriginalCityMapView*)view {
     if(!_cityPlayback || [self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     const auto tile=[self cityTileForClick:view];
@@ -5068,7 +5070,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         panel.messageText=market->building.type==60?@"大集市":@"集市";
         panel.informativeText=shops.count?[shops componentsJoinedByString:@"\n"]:@"还没有商铺。";
         [panel addButtonWithTitle:@"确定"];
-        [panel runModal];
+        [self presentCityMarketSummary:panel];
         if(playing)[self startCityPlaybackTimer];
         return;
     }
