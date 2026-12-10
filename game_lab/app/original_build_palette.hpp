@@ -211,19 +211,19 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
 }
 }
 
-// One building card in the active ministry grid. The original game pairs the
-// building name with its gold cost on the same carved plate, so the name is
-// drawn left-aligned and the price sits in a small gold badge on the right.
-// Hover lifts the warm bronze surface and brightens the gold frame; disabled
-// entries (catalog rows whose placement handler is not wired yet, including the
-// ten player-placeable monuments) keep a muted plate plus a "待接入" tag so a
-// click can never look like a silent failure.
+// One building card in the active ministry grid. Original Emperor keeps the
+// plates clean: a dark carved-wood face, one thin tan/gold frame and the ivory
+// Chinese name alone with generous left padding. The gold cost is not stamped
+// on the button face; it stays in the tooltip. Disabled entries (catalog rows
+// whose placement handler is not wired yet, including the ten player-placeable
+// monuments) are simply dimmed, without any inline "待接入" tag.
 @interface OriginalPaletteButton : NSButton {
     BOOL _hovered;
     BOOL _pressed;
     NSTrackingArea* _hoverTracking;
 }
-// Gold price shown in the right-hand badge. Negative hides the badge.
+// Gold price kept for callers/tests; shown in the tooltip, never as an inline
+// badge on the carved plate. Negative means no price is known.
 @property(nonatomic) NSInteger buildingCost;
 @property(nonatomic,readonly) BOOL hovered;
 @end
@@ -271,88 +271,48 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
     const BOOL selected=self.state==NSControlStateValueOn;
     const BOOL pressed=_pressed&&active;
     const BOOL lit=active&&(_hovered||pressed||selected);
-    CGFloat red=.215,green=.150,blue=.085;
-    if(pressed){red=.340;green=.225;blue=.105;}
-    else if(selected){red=.400;green=.255;blue=.105;}
-    else if(_hovered&&active){red=.290;green=.195;blue=.100;}
-    if(!active){red=.145;green=.115;blue=.078;}
-    const CGFloat opacity=active?1:.78;
+    // Original Emperor building plates are clean carved wood: one warm
+    // dark-brown face, one thin tan/gold frame and the ivory Chinese name
+    // alone. No cost badge or "待接入" tag may clutter the face.
+    CGFloat red=.25,green=.17,blue=.095;
+    if(pressed){red=.330;green=.225;blue=.125;}
+    else if(selected){red=.310;green=.205;blue=.115;}
+    else if(_hovered&&active){red=.295;green=.205;blue=.120;}
+    if(!active){red=.170;green=.125;blue=.078;}
+    const CGFloat opacity=active?1:.82;
     NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds,0.5,0.5)
-        xRadius:3 yRadius:3];
+        xRadius:2.5 yRadius:2.5];
     NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:
-        [NSColor colorWithCalibratedRed:red*1.24 green:green*1.24 blue:blue*1.18 alpha:opacity]
-        endingColor:[NSColor colorWithCalibratedRed:red*.74 green:green*.74 blue:blue*.74 alpha:opacity]];
+        [NSColor colorWithCalibratedRed:red*1.16 green:green*1.14 blue:blue*1.12 alpha:opacity]
+        endingColor:[NSColor colorWithCalibratedRed:red*.82 green:green*.82 blue:blue*.80 alpha:opacity]];
     [gradient drawInBezierPath:plate angle:90];
+    // Single carved highlight just under the top edge.
+    [[NSColor colorWithCalibratedRed:.97 green:.83 blue:.52 alpha:active?.20:.08] setFill];
+    NSRectFill(NSMakeRect(2.0,NSHeight(bounds)-3.0,MAX(0.0,NSWidth(bounds)-4.0),1.0));
     if(selected){
-        [[NSColor colorWithCalibratedRed:1 green:.84 blue:.42 alpha:.92] setFill];
-        NSRectFill(NSMakeRect(1.5,2.5,2.0,MAX(0.0,NSHeight(bounds)-5.0)));
+        [[NSColor colorWithCalibratedRed:1 green:.84 blue:.42 alpha:.90] setFill];
+        NSRectFill(NSMakeRect(1.5,3.0,2.0,MAX(0.0,NSHeight(bounds)-6.0)));
     }
-    [[NSColor colorWithCalibratedRed:.97 green:.82 blue:.45 alpha:active?(lit?.42:.22):.10] setFill];
-    NSRectFill(NSMakeRect(3,NSHeight(bounds)-3,MAX(0.0,NSWidth(bounds)-6),1));
-    NSColor* gold=nil;
-    CGFloat lineWidth=1.0;
-    if(lit){gold=[NSColor colorWithCalibratedRed:1 green:.87 blue:.50 alpha:1];lineWidth=1.5;}
-    else if(_hovered&&!active){gold=[NSColor colorWithCalibratedRed:.78 green:.62 blue:.36 alpha:.58];}
-    else{gold=[NSColor colorWithCalibratedRed:.74 green:.57 blue:.30 alpha:active?.80:.30];}
-    [gold setStroke];plate.lineWidth=lineWidth;[plate stroke];
-    if(_hovered&&!active){
-        [[NSColor colorWithCalibratedRed:1 green:.88 blue:.55 alpha:.05] setFill];
-        [plate fill];
-    }
-    const CGFloat nameX=7.0;
-    NSString* costText=active&&self.buildingCost>=0
-        ?[NSString stringWithFormat:@"%ld",(long)self.buildingCost]:nil;
-    NSString* tagText=active?nil:@"待接入";
-    NSMutableParagraphStyle* paragraph=[[NSMutableParagraphStyle alloc] init];
-    paragraph.alignment=NSTextAlignmentCenter;paragraph.lineBreakMode=NSLineBreakByClipping;
-    CGFloat reserved=0.0;
-    if(costText){
-        NSFont* costFont=[NSFont monospacedDigitSystemFontOfSize:10.5 weight:NSFontWeightSemibold];
-        NSDictionary* costAttrs=@{
-            NSFontAttributeName:costFont,
-            NSForegroundColorAttributeName:selected
-                ?[NSColor colorWithCalibratedRed:1 green:.96 blue:.76 alpha:1]
-                :[NSColor colorWithCalibratedRed:1 green:.86 blue:.48 alpha:1],
-            NSParagraphStyleAttributeName:paragraph};
-        const NSSize costSize=[costText sizeWithAttributes:costAttrs];
-        const CGFloat badgeWidth=costSize.width+8.0;
-        reserved=badgeWidth+3.0;
-        NSRect badge=NSMakeRect(NSWidth(bounds)-4.0-badgeWidth,
-            std::floor((NSHeight(bounds)-14.0)/2.0),badgeWidth,14.0);
-        NSBezierPath* badgePlate=[NSBezierPath bezierPathWithRoundedRect:badge xRadius:2.5 yRadius:2.5];
-        [[NSColor colorWithCalibratedRed:.085 green:.060 blue:.036 alpha:.72] setFill];
-        [badgePlate fill];
-        [[NSColor colorWithCalibratedRed:.92 green:.74 blue:.38 alpha:selected?.70:.42] setStroke];
-        badgePlate.lineWidth=1.0;[badgePlate stroke];
-        [costText drawInRect:NSMakeRect(NSMinX(badge),NSMinY(badge)+2.0,badgeWidth,12.0)
-              withAttributes:costAttrs];
-    }else if(tagText){
-        NSFont* tagFont=[NSFont systemFontOfSize:8.5 weight:NSFontWeightMedium];
-        NSDictionary* tagAttrs=@{
-            NSFontAttributeName:tagFont,
-            NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:.86 green:.76 blue:.58 alpha:.52]};
-        const NSSize tagSize=[tagText sizeWithAttributes:tagAttrs];
-        const CGFloat tagWidth=tagSize.width+3.0;
-        reserved=tagWidth+6.0;
-        [tagText drawInRect:NSMakeRect(NSWidth(bounds)-4.0-tagWidth,
-                std::floor((NSHeight(bounds)-tagSize.height)/2.0),tagWidth,tagSize.height+1.0)
-                withAttributes:tagAttrs];
-    }
+    NSColor* border=active
+        ?(lit?[NSColor colorWithCalibratedRed:.96 green:.80 blue:.46 alpha:1]
+              :[NSColor colorWithCalibratedRed:.72 green:.56 blue:.32 alpha:.90])
+        :[NSColor colorWithCalibratedRed:.50 green:.40 blue:.26 alpha:.55];
+    [border setStroke];plate.lineWidth=1.0;[plate stroke];
     NSMutableParagraphStyle* nameParagraph=[[NSMutableParagraphStyle alloc] init];
     nameParagraph.alignment=NSTextAlignmentLeft;nameParagraph.lineBreakMode=NSLineBreakByTruncatingTail;
     NSDictionary* nameAttrs=@{
         NSFontAttributeName:[NSFont systemFontOfSize:11.5 weight:lit?NSFontWeightSemibold:NSFontWeightMedium],
         NSForegroundColorAttributeName:active
-            ?(lit?[NSColor colorWithCalibratedRed:1 green:.95 blue:.76 alpha:1]
-                 :[NSColor colorWithCalibratedRed:.97 green:.89 blue:.70 alpha:1])
-            :[NSColor colorWithCalibratedRed:.80 green:.72 blue:.58 alpha:.55],
+            ?(lit?[NSColor colorWithCalibratedRed:1 green:.96 blue:.82 alpha:1]
+                 :[NSColor colorWithCalibratedRed:.96 green:.90 blue:.78 alpha:1])
+            :[NSColor colorWithCalibratedRed:.66 green:.58 blue:.46 alpha:.62],
         NSParagraphStyleAttributeName:nameParagraph};
     const NSSize nameSize=[self.title sizeWithAttributes:nameAttrs];
-    [self.title drawInRect:NSMakeRect(nameX,std::floor((NSHeight(bounds)-nameSize.height)/2.0),
-            MAX(1.0,NSWidth(bounds)-nameX-5.0-reserved),nameSize.height+1.0)
+    [self.title drawInRect:NSMakeRect(8.0,std::floor((NSHeight(bounds)-nameSize.height)/2.0),
+            MAX(1.0,NSWidth(bounds)-16.0),nameSize.height+1.0)
             withAttributes:nameAttrs];
     if(pressed){
-        [[NSColor colorWithWhite:1 alpha:.10] setFill];
+        [[NSColor colorWithWhite:1 alpha:.08] setFill];
         NSRectFillUsingOperation(bounds,NSCompositingOperationSourceOver);
     }
 }
@@ -454,6 +414,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     CGFloat _lastWidth;
     NSImage* (^_categoryIconProvider)(NSInteger categoryIndex, NSInteger state);
     ImperialChromeButton* _headingButton;
+    NSString* _ministrySummaryText;
 }
 @property(nonatomic,copy) void (^onSelect)(NSInteger type);
 @property(nonatomic,copy) NSInteger (^costProvider)(NSInteger type);
@@ -476,6 +437,12 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 // Backward-compatible alias for the heading action. onHeading wins when both
 // are installed so the advisors report never opens twice.
 @property(nonatomic,copy) void (^onHeaderClick)(void);
+// Optional original upper-right ministry summary (for example the housing /
+// population status lines shown above the building icons in DATA1024). Nil
+// keeps the existing grid geometry byte-for-byte; when set, the summary is
+// drawn in a reserved band above the grid without moving any accessibility
+// identifier or changing the category strip.
+@property(nonatomic,copy) NSString* ministrySummaryText;
 - (void)selectCategoryIndex:(NSInteger)index;
 - (NSInteger)selectedCategoryIndex;
 - (void)refreshCategoryIcons;
@@ -548,6 +515,52 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     (void)sender;
     if(self.onHeading){self.onHeading();return;}
     if(self.onHeaderClick)self.onHeaderClick();
+}
+- (NSString*)ministrySummaryText {return _ministrySummaryText;}
+- (void)setMinistrySummaryText:(NSString*)text {
+    NSString* copy=[text copy];
+    if(copy==_ministrySummaryText||[copy isEqualToString:_ministrySummaryText])return;
+    _ministrySummaryText=copy;
+    [self setNeedsLayout:YES];
+    self.needsDisplay=YES;
+}
+// Reserved summary band between the heading rule and the building grid. Its
+// height is derived from the wrapped text so the optional block never clips.
+- (NSRect)ministrySummaryRect {
+    if(!_ministrySummaryText.length)return NSZeroRect;
+    const CGFloat width=MAX(1.0,NSWidth(self.bounds));
+    const CGFloat headerY=MAX(0.0,NSHeight(self.bounds)-30.0);
+    const NSSize limit=NSMakeSize(MAX(40.0,width-16.0),MAX(20.0,headerY-8.0));
+    NSMutableParagraphStyle* paragraph=[[NSMutableParagraphStyle alloc] init];
+    paragraph.alignment=NSTextAlignmentCenter;paragraph.lineBreakMode=NSLineBreakByWordWrapping;
+    NSDictionary* attrs=@{
+        NSFontAttributeName:[NSFont systemFontOfSize:10.5 weight:NSFontWeightMedium],
+        NSParagraphStyleAttributeName:paragraph};
+    const NSRect textRect=[_ministrySummaryText boundingRectWithSize:limit
+        options:NSStringDrawingUsesLineFragmentOrigin attributes:attrs];
+    const CGFloat height=MIN(limit.height,MAX(26.0,std::ceil(textRect.size.height)+12.0));
+    return NSMakeRect(4.0,headerY-height,MAX(1.0,width-8.0),height);
+}
+- (void)drawMinistrySummary {
+    const NSRect section=[self ministrySummaryRect];
+    if(NSIsEmptyRect(section))return;
+    NSGradient* plate=[[NSGradient alloc] initWithStartingColor:
+        [NSColor colorWithCalibratedRed:.235 green:.150 blue:.075 alpha:.94]
+        endingColor:[NSColor colorWithCalibratedRed:.180 green:.110 blue:.055 alpha:.96]];
+    [plate drawInRect:section angle:90];
+    NSBezierPath* border=[NSBezierPath bezierPathWithRect:NSInsetRect(section,0.5,0.5)];
+    [[NSColor colorWithCalibratedRed:.72 green:.56 blue:.32 alpha:.50] setStroke];
+    border.lineWidth=1.0;[border stroke];
+    NSMutableParagraphStyle* paragraph=[[NSMutableParagraphStyle alloc] init];
+    paragraph.alignment=NSTextAlignmentCenter;paragraph.lineBreakMode=NSLineBreakByWordWrapping;
+    NSDictionary* attrs=@{
+        NSFontAttributeName:[NSFont systemFontOfSize:10.5 weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:.97 green:.90 blue:.73 alpha:.94],
+        NSParagraphStyleAttributeName:paragraph};
+    [_ministrySummaryText drawInRect:NSInsetRect(section,8.0,6.0) withAttributes:attrs];
+    [[NSColor colorWithCalibratedRed:.86 green:.68 blue:.34 alpha:.38] setFill];
+    NSRectFill(NSMakeRect(NSMinX(section)+6.0,NSMinY(section),
+        MAX(0.0,NSWidth(section)-12.0),1.0));
 }
 - (NSInteger)selectedCategoryIndex {return _selectedCategory;}
 - (void)setSelectedCategoryIndex:(NSInteger)index {[self selectCategoryIndex:index];}
@@ -664,7 +677,8 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     _headingButton.frame=NSMakeRect(1.0,height-28.0,MAX(40.0,width-126.0),24.0);
     _tabs.frame=NSMakeRect(0,0,tabWidth,body);
     const CGFloat gridX=tabWidth;
-    _scroll.frame=NSMakeRect(gridX,0,MAX(1.0,width-gridX),body);
+    const CGFloat summaryH=NSHeight([self ministrySummaryRect]);
+    _scroll.frame=NSMakeRect(gridX,0,MAX(1.0,width-gridX),MAX(1.0,body-summaryH));
     const auto& categories=game_lab::originalBuildPaletteCategories();
     if(!categories.empty()){
         const CGFloat step=MIN(34.0,MAX(19.0,(body-4.0)/double(categories.size())));
@@ -676,22 +690,44 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 }
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
-    // A faint lacquer wash keeps the underlying China_Interface carved panel
-    // visible behind the ministry strip while the recessed building grid sits
-    // on a warm dark-lacquer plate (covering the blank light-gray slot in
-    // China_Interface record 1223).
-    [[NSColor colorWithCalibratedRed:0 green:0 blue:0 alpha:.16] setFill];
-    NSRectFill(self.bounds);
+    const NSRect bounds=self.bounds;
+    // China_Interface.sg3 1223 is a carved warm-wood ministry panel. Lay a
+    // matching wood-grain wash behind the tabs and grid so the right strip
+    // reads as one continuous carved plate instead of a near-black slot.
+    NSGradient* wood=[[NSGradient alloc] initWithStartingColor:
+        [NSColor colorWithCalibratedRed:.20 green:.125 blue:.060 alpha:1]
+        endingColor:[NSColor colorWithCalibratedRed:.26 green:.165 blue:.080 alpha:1]];
+    [wood drawInRect:bounds angle:90];
     if(_scroll&&NSWidth(_scroll.frame)>2.0&&NSHeight(_scroll.frame)>2.0){
         const NSRect gridRect=_scroll.frame;
+        // The building recess is the same warm carved wood as the rest of the
+        // panel; only its bronze frame and inner shadow mark the recess.
         NSGradient* plate=[[NSGradient alloc] initWithStartingColor:
-            [NSColor colorWithCalibratedRed:.145 green:.100 blue:.055 alpha:.96]
-            endingColor:[NSColor colorWithCalibratedRed:.095 green:.064 blue:.036 alpha:.98]];
+            [NSColor colorWithCalibratedRed:.20 green:.125 blue:.060 alpha:1]
+            endingColor:[NSColor colorWithCalibratedRed:.26 green:.165 blue:.080 alpha:1]];
         [plate drawInRect:gridRect angle:90];
+        // Carved bronze frame with a soft inner shadow inside the recess.
         NSBezierPath* border=[NSBezierPath bezierPathWithRect:NSInsetRect(gridRect,0.5,0.5)];
-        [[NSColor colorWithCalibratedRed:.74 green:.57 blue:.30 alpha:.48] setStroke];
+        [[NSColor colorWithCalibratedRed:.72 green:.56 blue:.32 alpha:.55] setStroke];
         border.lineWidth=1.0;[border stroke];
+        NSBezierPath* inner=[NSBezierPath bezierPathWithRect:NSInsetRect(gridRect,1.8,1.8)];
+        [[NSColor colorWithCalibratedRed:.06 green:.035 blue:.018 alpha:.40] setStroke];
+        inner.lineWidth=1.0;[inner stroke];
+        // Warm top lip so the recess catches the panel light.
+        [[NSColor colorWithCalibratedRed:.88 green:.70 blue:.40 alpha:.22] setFill];
+        NSRectFill(NSMakeRect(NSMinX(gridRect)+2.0,NSMaxY(gridRect)-2.0,
+            MAX(0.0,NSWidth(gridRect)-4.0),1.0));
     }
+    // Subtle low-alpha grain striations keep the wood alive without noise.
+    NSInteger grainIndex=0;
+    for(CGFloat y=3.0;y<NSHeight(bounds);y+=9.0,++grainIndex){
+        const BOOL bright=(grainIndex%2)==0;
+        [[NSColor colorWithCalibratedRed:bright?.34:.15 green:bright?.23:.10
+            blue:bright?.135:.06 alpha:.10] setFill];
+        NSRectFill(NSMakeRect(1.0,y,MAX(0.0,NSWidth(bounds)-2.0),1.0));
+    }
+    // Optional original-style ministry summary above the building grid.
+    if(_ministrySummaryText.length)[self drawMinistrySummary];
     // Clean carved rule under the active-ministry heading.
     const CGFloat headerY=MAX(0.0,NSHeight(self.bounds)-30.0);
     [[NSColor colorWithCalibratedRed:.82 green:.64 blue:.31 alpha:.34] setFill];

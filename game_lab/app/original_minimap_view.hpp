@@ -27,14 +27,13 @@ struct OriginalMinimapObject {
     BOOL _hasCamera;
     BOOL _pressed;
     // Original Emperor swaps the lower-right radar box between the live
-    // minimap and the recent city message log: right-click anywhere in the box
-    // (or the carved corner toggle) flips the mode. HYPOTHESIS(minimap-message-
-    // toggle): DATA1024 uses right-click on the radar for this swap; left-click
-    // and left-drag keep panning/locating the camera unchanged.
+    // minimap and the recent city message log on a right-click anywhere in the
+    // box. The radar itself stays completely clean: no corner seal is stamped
+    // over the terrain. HYPOTHESIS(minimap-message-toggle): DATA1024 uses
+    // right-click on the radar for this swap; left-click and left-drag keep
+    // panning/locating the camera unchanged.
     BOOL _showingMessages;
     NSArray<NSString*>* _recentMessages;
-    NSTrackingArea* _hoverTracking;
-    BOOL _cornerHovered;
 }
 @property(nonatomic,copy) void (^onLocate)(double,double);
 @property(nonatomic,copy) void (^onToggleMessages)(BOOL showingMessages);
@@ -68,7 +67,7 @@ static uint32_t minimapColour(uint32_t value) {
 
 - (void)clearTerrain {
     _terrainImage=nil;_side=0;_origin=0;_objects.clear();_roadMarks=nil;_buildingMarks=nil;
-    _hasCamera=NO;_pressed=NO;_showingMessages=NO;_cornerHovered=NO;
+    _hasCamera=NO;_pressed=NO;_showingMessages=NO;
     if(_onToggleMessages)_onToggleMessages(NO);
     self.accessibilityLabel=@"小地图：没有已载入的地形；右键查看城市消息";self.needsDisplay=YES;
 }
@@ -89,7 +88,7 @@ static uint32_t minimapColour(uint32_t value) {
     _terrainImage=[[NSImage alloc] initWithCGImage:cg size:NSMakeSize(_side,_side)];
     CGImageRelease(cg);
     _objects.clear();_roadMarks=nil;_buildingMarks=nil;_hasCamera=NO;_pressed=NO;
-    _showingMessages=NO;_cornerHovered=NO;
+    _showingMessages=NO;
     if(_onToggleMessages)_onToggleMessages(NO);
     self.accessibilityLabel=[NSString stringWithFormat:@"城市小地图 %u×%u；点击或拖动移动相机，右键查看城市消息",_side,_side];
     self.needsDisplay=YES;
@@ -118,13 +117,8 @@ static uint32_t minimapColour(uint32_t value) {
 
 // ---- Live minimap / recent city messages toggle ---------------------------
 // Original Emperor keeps the radar and the message log in the same lower-right
-// box. The corner seal flips modes without moving focus away from the map.
-- (NSRect)modeToggleRect {
-    // Top-left seal: the China_Interface zoom-in/zoom-out pair is parked over
-    // the top-right corner, so the mode toggle lives where it stays visible and
-    // clickable in the real sidebar layout.
-    return NSMakeRect(4.0,3.0,17.0,17.0);
-}
+// box, and the radar face itself has no toggle glyph: a right-click anywhere on
+// it flips the mode without occluding any terrain.
 
 - (NSString*)messagesAccessibilityLabel {
     if(!_recentMessages.count)return @"城市消息：暂无城市消息；右键返回小地图";
@@ -144,7 +138,7 @@ static uint32_t minimapColour(uint32_t value) {
     const NSUInteger limit=40;
     if(cleaned.count>limit)[cleaned removeObjectsInRange:NSMakeRange(0,cleaned.count-limit)];
     _recentMessages=[cleaned copy];
-    self.toolTip=@"右键或点击左上角切换小地图 / 城市消息";
+    self.toolTip=@"右键切换小地图 / 城市消息";
     if(_showingMessages){self.accessibilityLabel=[self messagesAccessibilityLabel];self.needsDisplay=YES;}
 }
 
@@ -156,7 +150,7 @@ static uint32_t minimapColour(uint32_t value) {
     self.accessibilityLabel=_showingMessages?[self messagesAccessibilityLabel]
         :_side?[NSString stringWithFormat:@"城市小地图 %u×%u；点击或拖动移动相机，右键查看城市消息",_side,_side]
         :@"小地图：没有已载入的地形；右键查看城市消息";
-    self.toolTip=@"右键或点击左上角切换小地图 / 城市消息";
+    self.toolTip=@"右键切换小地图 / 城市消息";
     if(_onToggleMessages)_onToggleMessages(_showingMessages);
     self.needsDisplay=YES;
 }
@@ -173,31 +167,6 @@ static uint32_t minimapColour(uint32_t value) {
     gold.lineWidth=1.0;[gold stroke];
 }
 
-- (void)drawModeToggle {
-    const NSRect r=[self modeToggleRect];
-    const CGFloat glyphRed=_cornerHovered?1.0:.86;
-    const CGFloat glyphGreen=_cornerHovered?.87:.70;
-    const CGFloat glyphBlue=_cornerHovered?.50:.38;
-    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:r xRadius:2.5 yRadius:2.5];
-    [[NSColor colorWithCalibratedRed:.10 green:.075 blue:.045 alpha:_cornerHovered?.95:.78] setFill];
-    [plate fill];
-    [[NSColor colorWithCalibratedRed:glyphRed green:glyphGreen blue:glyphBlue
-        alpha:_cornerHovered?.98:.72] setStroke];
-    plate.lineWidth=1.0;[plate stroke];
-    // "讯" invites the message log while the radar is live; "图" returns to it.
-    NSString* glyph=_showingMessages?@"图":@"讯";
-    NSMutableParagraphStyle* p=[[NSMutableParagraphStyle alloc] init];
-    p.alignment=NSTextAlignmentCenter;p.lineBreakMode=NSLineBreakByClipping;
-    NSDictionary* attrs=@{
-        NSFontAttributeName:[NSFont systemFontOfSize:9.0 weight:NSFontWeightSemibold],
-        NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:glyphRed
-            green:glyphGreen blue:glyphBlue alpha:1],
-        NSParagraphStyleAttributeName:p};
-    const NSSize size=[glyph sizeWithAttributes:attrs];
-    [glyph drawInRect:NSMakeRect(NSMidX(r)-size.width/2.0,NSMidY(r)-size.height/2.0,
-            size.width+2.0,size.height+1.0) withAttributes:attrs];
-}
-
 - (void)drawMessagesMode {
     const NSRect bounds=self.bounds;
     // Dark lacquer, warmer at the top like the original carved plates.
@@ -210,8 +179,6 @@ static uint32_t minimapColour(uint32_t value) {
     NSRectFill(NSMakeRect(1,1,MAX(0.0,NSWidth(bounds)-2),headerH));
     [[NSColor colorWithCalibratedRed:.86 green:.68 blue:.34 alpha:.90] setFill];
     NSRectFill(NSMakeRect(1,headerH,MAX(0.0,NSWidth(bounds)-2),1));
-    [[NSColor colorWithCalibratedRed:1 green:.84 blue:.44 alpha:.55] setFill];
-    NSRectFill(NSMakeRect(2,3,1.5,headerH-3));
     NSMutableParagraphStyle* headerParagraph=[[NSMutableParagraphStyle alloc] init];
     headerParagraph.alignment=NSTextAlignmentCenter;
     headerParagraph.lineBreakMode=NSLineBreakByTruncatingTail;
@@ -221,8 +188,8 @@ static uint32_t minimapColour(uint32_t value) {
         NSParagraphStyleAttributeName:headerParagraph};
     NSString* headerText=@"城市消息（右键返回小地图）";
     const NSSize headerSize=[headerText sizeWithAttributes:headerAttrs];
-    [headerText drawInRect:NSMakeRect(24,(headerH-headerSize.height)/2.0+1.0,
-            MAX(1.0,NSWidth(bounds)-34.0),headerSize.height+1.0) withAttributes:headerAttrs];
+    [headerText drawInRect:NSMakeRect(7,(headerH-headerSize.height)/2.0+1.0,
+            MAX(1.0,NSWidth(bounds)-14.0),headerSize.height+1.0) withAttributes:headerAttrs];
     const CGFloat left=7.0,right=MAX(left+1.0,NSWidth(bounds)-8.0);
     const CGFloat top=headerH+7.0;
     const CGFloat lineH=15.0;
@@ -294,7 +261,6 @@ static uint32_t minimapColour(uint32_t value) {
     if(_showingMessages){
         [self drawMessagesMode];
         [self drawCarvedBorder];
-        [self drawModeToggle];
         return;
     }
     [[NSColor colorWithCalibratedRed:.12 green:.11 blue:.09 alpha:1] setFill];NSRectFill(self.bounds);
@@ -309,15 +275,16 @@ static uint32_t minimapColour(uint32_t value) {
         [[NSColor colorWithCalibratedRed:.78 green:.34 blue:.22 alpha:.9] setFill];
         if(_buildingMarks)[[t transformBezierPath:_buildingMarks] fill];
         if(_hasCamera){
+            // Original Emperor marks the visible camera window with one crisp
+            // red outline, not a thick black/white double box.
             NSRect r=[self viewportRect];
             NSBezierPath* p=[NSBezierPath bezierPathWithRect:r];
-            [[NSColor blackColor] setStroke];p.lineWidth=3;[p stroke];
-            [[NSColor whiteColor] setStroke];p.lineWidth=1;[p stroke];
+            [[NSColor colorWithCalibratedRed:.92 green:.18 blue:.12 alpha:.96] setStroke];
+            p.lineWidth=1.5;[p stroke];
         }
         [NSGraphicsContext restoreGraphicsState];
     }
     [self drawCarvedBorder];
-    [self drawModeToggle];
 }
 
 // Convert an in-bounds point to an original-map coordinate. Clicks must land
@@ -336,34 +303,10 @@ static uint32_t minimapColour(uint32_t value) {
     const double y=std::clamp(py/double(size.height)*double(_side),0.0,double(_side)-.001);
     if(_onLocate)_onLocate(x,y);
 }
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if(_hoverTracking)[self removeTrackingArea:_hoverTracking];
-    _hoverTracking=[[NSTrackingArea alloc] initWithRect:NSZeroRect
-        options:NSTrackingMouseEnteredAndExited|NSTrackingMouseMoved|NSTrackingActiveInKeyWindow|
-            NSTrackingInVisibleRect
-        owner:self userInfo:nil];
-    [self addTrackingArea:_hoverTracking];
-}
-- (void)mouseMoved:(NSEvent*)event {
-    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
-    const BOOL hover=NSPointInRect(p,[self modeToggleRect]);
-    if(hover!=_cornerHovered){_cornerHovered=hover;self.needsDisplay=YES;}
-}
-- (void)mouseEntered:(NSEvent*)event {[self mouseMoved:event];}
-- (void)mouseExited:(NSEvent*)event {
-    (void)event;
-    if(_cornerHovered){_cornerHovered=NO;self.needsDisplay=YES;}
-}
 - (void)mouseDown:(NSEvent*)event {
     const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
-    // The corner seal is a mode toggle, not a camera locate: it works in both
-    // the live-map and message-log modes.
-    if(NSPointInRect(p,[self modeToggleRect])){
-        _pressed=NO;
-        [self toggleMessagesMode];
-        return;
-    }
+    // A left-click in message mode never relocates the camera; right-click is
+    // the only way back to the radar.
     if(_showingMessages){_pressed=NO;return;}
     _pressed=NSPointInRect(p,self.bounds);
     if(_pressed)[self locateAtPoint:p];
@@ -381,6 +324,6 @@ static uint32_t minimapColour(uint32_t value) {
 - (void)rightMouseUp:(NSEvent*)event {(void)event;}
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
-    _pressed=NO;_cornerHovered=NO;
+    _pressed=NO;
 }
 @end
