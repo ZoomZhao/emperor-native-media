@@ -919,7 +919,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     for(NSView* control in @[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
             _cityMusicButton,_cityTaxesButton,_cityTradeButton,_cityLaborButton,_citySaveButton,
             _cityLoadButton,_cityMenuButton,_cityMinimap,_cityZoomInButton,_cityZoomOutButton,
-            _cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityRotateButton,_cityCancelButton,
+            _cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton,_cityRotateButton,_cityCancelButton,
             _cityPalette,_cityOverlayPicker]){
         if(!uiVisible(control))continue;
         requireUI(NSContainsRect(panel,control.frame),
@@ -929,7 +929,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSArray<NSView*>* panelRows=@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
         _cityMusicButton,_cityTaxesButton,_cityTradeButton,_cityLaborButton,_citySaveButton,
         _cityLoadButton,_cityMenuButton,_cityMinimap,_cityRoadButton,_cityRoadblockButton,
-        _cityClearButton,_cityRotateButton,_cityCancelButton,_cityPalette];
+        _cityClearButton,_cityUndoButton,_cityRotateButton,_cityCancelButton,_cityPalette];
     for(NSUInteger i=0;i<panelRows.count;++i)for(NSUInteger j=i+1;j<panelRows.count;++j){
         NSView* a=panelRows[i];NSView* b=panelRows[j];
         if(!uiVisible(a)||!uiVisible(b))continue;
@@ -981,7 +981,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     };
     auditRailRow(@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
         _cityMusicButton],"global action row");
-    auditRailRow(@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityRotateButton,
+    auditRailRow(@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton,_cityRotateButton,
         _cityCancelButton],"utility row");
     same(_cityMinimap.frame,NSMakeRect(railLeft,NSMinY(_cityMinimap.frame),220,NSHeight(_cityMinimap.frame)),"minimap");
     same(_citySidebarLowerArtView.frame,NSMakeRect(railLeft,0,220,NSMaxY(_cityMinimap.frame)),"lower wood plate");
@@ -2087,6 +2087,51 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     cancelled("Esc",false);
     [self sendKeyCode:53 characters:@"\x1b"];
     requireUI(_cityConstructionTool.selectedItem.tag==0,"second Esc did not cancel the road tool");
+    [self clickButton:_cityUndoButton];
+    requireUI([self cityRoadTileCount]==roadsBefore&&[self cityTreasuryNow]==treasuryBefore,
+        "one Undo must reverse a complete L road and its real debit");
+    // Put an existing road in the outbound leg; this cell is not part of the
+    // new stroke despite being under the cursor, so Undo must leave it alone.
+    const uint32_t crossX=uint32_t(int(sx)+(ex>sx?1:-1)),crossY=sy;
+    [self clickButton:_cityRoadButton];
+    [self clickMapAtX:crossX y:crossY];
+    const auto* existing=_originalMapSurface->cityPlaybackState();
+    const size_t crossCell=size_t(*existing->buildingContext->cropBase)+crossX+228u*crossY;
+    const auto oldNetworks=existing->buildingContext->roadNetworks;
+    const auto oldRanked=existing->buildingContext->rankedNetworks;
+    const auto oldPass=*existing->buildingContext->movement;
+    const auto oldTerrain=*existing->buildingContext->terrain;
+    requireUI(oldTerrain.at(crossCell)==0xC0,"could not create the pre-existing crossing");
+    const int crossMoney=[self cityTreasuryNow];
+    const auto crossUpdates=_cityPlayback->status().updates;
+    const auto crossDigest=_originalMapSurface->installedSceneDigest();
+    const auto crossCount=[self cityRoadTileCount];
+    [self sendMapMouse:NSEventTypeLeftMouseDown atCellX:sx y:sy];
+    [self sendMapMouse:NSEventTypeLeftMouseDragged atCellX:ex y:ey];
+    [self sendMapMouse:NSEventTypeLeftMouseUp atCellX:ex y:ey];
+    requireUI([self cityRoadTileCount]==crossCount+5&&[self cityTreasuryNow]==crossMoney-5*roadCost&&
+        _cityUndoButton.enabled,"drag must add/charge the five new road tiles only");
+    [self sendMapMouse:NSEventTypeRightMouseDown atCellX:ex y:ey];
+    [self sendMapMouse:NSEventTypeRightMouseUp atCellX:ex y:ey];
+    requireUI(_cityConstructionTool.selectedItem.tag==0&&[self cityRoadTileCount]==crossCount+5&&
+        [self cityTreasuryNow]==crossMoney-5*roadCost&&_cityUndoButton.enabled,"right-click must only leave the road tool");
+    [self centerCityCameraOnX:(sx+ex)/2.0+1 y:(sy+ey)/2.0+1];
+    requireUI(_cityUndoButton.enabled,"native camera pan must not consume Undo");
+    const auto undoCamera=*_cityImageCamera;
+    [self captureWindowPNG:@"after_xia_1024x768_undo_ready.png"];
+    const auto beforeUndoRevision=_originalMapSurface->worldRevision();
+    [self clickButton:_cityUndoButton];
+    const auto& restored=*_originalMapSurface->cityPlaybackState()->buildingContext;
+    requireUI(_originalMapSurface->worldRevision()==beforeUndoRevision+1&&[self cityTreasuryNow]==crossMoney&&
+        [self cityRoadTileCount]==crossCount&&_cityPlayback->status().updates==crossUpdates&&
+        _originalMapSurface->installedSceneDigest()==crossDigest&&*restored.terrain==oldTerrain&&
+        restored.roadNetworks==oldNetworks&&restored.rankedNetworks==oldRanked&&restored.movement->cells==oldPass.cells,
+        "Undo did not preserve the crossing, network, scene, and simulation update with an exact refund");
+    requireUI(_cityImageCamera->centerX==undoCamera.centerX&&_cityImageCamera->centerY==undoCamera.centerY,
+        "Undo unexpectedly reset the player's camera");
+    requireUI(!_cityUndoButton.enabled&&!_originalMapSurface->undoConstruction()&&[self cityTreasuryNow]==crossMoney,
+        "repeated Undo refunded twice");
+    std::cout<<"crossing Undo: 5 new tiles reversed, old road, access networks, update, and actual gold preserved\n";
     std::cout<<"preview, fractional zoom and drag placement verified at 1024x768\n";
 }
 - (void)exercisePlayableWindow {

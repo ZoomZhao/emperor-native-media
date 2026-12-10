@@ -272,7 +272,7 @@ void normalizeVacantHouseServices(OriginalCombinedState& combined,const std::vec
 
 }
 void AppMapSurface::clear() {
-    playback_.reset();
+    discardConstructionUndo();playback_.reset();
     state_.reset(); savedBuildings_.reset(); terrain_ = {}; error_.clear();
 }
 bool AppMapSurface::loadGeneralArchive(){
@@ -557,6 +557,68 @@ struct AppMapSurface::Playback {
     unsigned updates=0;
     size_t frames_=0,draws_=0,advances_=0,reselections_=0,preyDeaths_=0,preyCollections_=0;
 };
+// HYPOTHESIS(construction-undo-lifetime): the manual confirms the last
+// construction and exact road refund, not the lifetime after city changes.
+// Do not rewind any simulation tick or intervening city operation.
+struct AppMapSurface::ConstructionUndo {
+    std::unique_ptr<Playback> before;
+    OriginalMapTerrain terrain;
+    OriginalBuildingScene scene;
+    uint64_t endRevision=0;
+    int64_t treasury=0;
+};
+void AppMapSurface::discardConstructionUndo(){
+    pendingConstructionUndo_.reset();lastConstructionUndo_.reset();
+}
+void AppMapSurface::keepConstructionUndoAfterCamera(uint64_t previousRevision)const{
+    // Camera-only revisions are not gameplay mutations. Other revisions must
+    // never be skipped, even if the view moved immediately afterward.
+    if(lastConstructionUndo_&&lastConstructionUndo_->endRevision==previousRevision)
+        lastConstructionUndo_->endRevision=worldRevision();
+}
+void AppMapSurface::beginConstructionUndo(){
+    pendingConstructionUndo_.reset();
+    if(!playback_||!savedBuildings_||playback_->recordReplay||
+       pendingCampaignChoice()!=AppCampaignChoice::None)return;
+    const auto* city=cityPlaybackState();
+    if(!city||!city->buildingContext||!city->buildingContext->treasury)return;
+    try{
+        auto u=std::make_unique<ConstructionUndo>();
+        u->before=Playback::clone(*playback_);u->terrain=terrain_;u->scene=*savedBuildings_;
+        u->treasury=*city->buildingContext->treasury;
+        pendingConstructionUndo_=std::move(u);
+    }catch(const std::exception&){}
+}
+void AppMapSurface::endConstructionUndo(bool placed){
+    auto u=std::move(pendingConstructionUndo_);
+    if(!placed)return; // no-op or refusal does not consume the last build
+    lastConstructionUndo_.reset();
+    if(!playback_||!u||u->before->worldRevision>=worldRevision())return;
+    u->endRevision=worldRevision();lastConstructionUndo_=std::move(u);
+}
+bool AppMapSurface::canUndoConstruction()const{
+    return playback_&&lastConstructionUndo_&&worldRevision()!=UINT64_MAX&&
+        lastConstructionUndo_->endRevision==worldRevision()&&pendingCampaignChoice()==AppCampaignChoice::None;
+}
+std::optional<int64_t> AppMapSurface::undoConstruction(){
+    if(!canUndoConstruction())return std::nullopt;
+    const auto* city=cityPlaybackState();
+    if(!city||!city->buildingContext||!city->buildingContext->treasury||
+       !playback_->resourcesCurrent())return std::nullopt;
+    auto u=std::move(lastConstructionUndo_);
+    const int64_t refund=u->treasury-*city->buildingContext->treasury;
+    u->before->worldRevision=worldRevision()+1;
+    // Keep any post-build native pan/zoom, including the simulation's viewport
+    // and figure draw window. Admitted simulation itself cannot be undone.
+    u->before->figureDrawCells.swap(playback_->figureDrawCells);
+    u->before->initial.effectViewportCenter=playback_->initial.effectViewportCenter;
+    u->before->combined.figures.effectViewportCenter=playback_->combined.figures.effectViewportCenter;
+    u->before->chainInitial.effectViewportCenter=playback_->chainInitial.effectViewportCenter;
+    u->before->chainCombined.figures.effectViewportCenter=playback_->chainCombined.figures.effectViewportCenter;
+    playback_.swap(u->before);
+    std::swap(terrain_,u->terrain);std::swap(*savedBuildings_,u->scene);
+    return refund;
+}
 // Opaque owner of every mutable continuation plus its archive lifetimes.
 struct AppMapSurface::CityCheckpoint {
     std::shared_ptr<const Playback> playback;
@@ -1094,6 +1156,7 @@ AppMapSurface::~AppMapSurface()=default;
 void AppMapSurface::swapPrepared(AppMapSurface& other) noexcept {
     static_assert(std::is_nothrow_swappable<OriginalMapTerrain>::value,"terrain commit must not throw");
     static_assert(std::is_nothrow_swappable<decltype(savedBuildings_)>::value,"scene commit must not throw");
+    discardConstructionUndo();other.discardConstructionUndo();
     using std::swap;swap(terrain_,other.terrain_);state_.swap(other.state_);savedBuildings_.swap(other.savedBuildings_);archives_.swap(other.archives_);playback_.swap(other.playback_);lastPlaybackCamera_.swap(other.lastPlaybackCamera_);
 }
 bool AppMapSurface::prepareCityPlayback(const OriginalSaveResult& save,const std::vector<uint8_t>& payload,
@@ -1335,7 +1398,7 @@ AppCityTimelineStep AppMapSurface::advanceCityPlaybackCandidate(const OriginalSc
     p.reselections_=merged.buildingImageReselections;p.preyDeaths_=merged.preyDeaths;p.preyCollections_=merged.preyCollections;
     p.session=session;p.notifications=std::move(notifications);p.identities=std::move(identities);
     terrain_.flags.swap(nextTerrain);*savedBuildings_=std::move(shown);
-    ++p.worldRevision;out.complete=true;out.updates=p.updates;return out;
+    ++p.worldRevision;discardConstructionUndo();out.complete=true;out.updates=p.updates;return out;
 }
 std::optional<std::array<int32_t,9>> AppMapSurface::cityLaborPriorities() const {
     if(!playback_)return std::nullopt;const auto& p=*playback_;const auto& city=p.chained?p.chainCombined:p.combined;
@@ -3338,7 +3401,8 @@ bool AppMapSurface::setCityView0DrawRegion(int64_t column,int64_t row){
     }
     if(cells!=playback_->figureDrawCells){
         playback_->figureDrawCells.swap(cells);
-        ++playback_->worldRevision;
+        const auto previous=playback_->worldRevision++;
+        keepConstructionUndoAfterCamera(previous);
     }
     return true;
 }
@@ -3368,7 +3432,10 @@ bool AppMapSurface::focusCityDrawOnCell(int x,int y){
     const auto anchor=cityView0EffectOrigin(column,row,side);
     auto& p=*playback_;
     const auto& previous=p.chained?p.chainCombined.figures:p.combined.figures;
-    if(revision==p.worldRevision&&previous.effectViewportCenter!=anchor)++p.worldRevision;
+    if(revision==p.worldRevision&&previous.effectViewportCenter!=anchor){
+        ++p.worldRevision;
+        keepConstructionUndoAfterCamera(revision);
+    }
     p.initial.effectViewportCenter=p.combined.figures.effectViewportCenter=anchor;
     p.chainInitial.effectViewportCenter=p.chainCombined.figures.effectViewportCenter=anchor;
     return true;
@@ -3394,7 +3461,7 @@ std::optional<AppCitySessionState> AppMapSurface::cityPlaybackSession()const{
 // Preparation failures leave playback_ empty, so the reason must still be
 // reported from error_ rather than hidden behind the prepared check.
 const std::string& AppMapSurface::cityPlaybackError()const{return error_;}
-void AppMapSurface::clearCityPlayback(){playback_.reset();}
+void AppMapSurface::clearCityPlayback(){discardConstructionUndo();playback_.reset();}
 // The admitted frames so far, with the initial process inputs on the first
 // frame, so a caller can replay the same prefix through selectPostLoadTimeline.
 std::vector<OriginalSceneTimelineFrame> AppMapSurface::cityPlaybackReplayFrames()const{
@@ -3415,7 +3482,10 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
                 if(figures.effectViewportCenter){const auto& center=*figures.effectViewportCenter;
                     movedCamera=camera.centerX!=center[0]||camera.centerY!=center[1]||originalMapEffectiveScale(camera)!=1.0||
                                 camera.width!=798||camera.height!=720;}}
-            lastPlaybackCamera_=camera;++playback_->worldRevision;}
+            lastPlaybackCamera_=camera;
+            const auto previous=playback_->worldRevision++;
+            keepConstructionUndoAfterCamera(previous);
+        }
     }
     if(capture)*capture={};
     if(!savedBuildings_||!archives_.count(2))return {};

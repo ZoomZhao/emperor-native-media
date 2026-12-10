@@ -1255,6 +1255,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     ImperialChromeButton* _cityLoadButton;
     ImperialChromeButton* _cityMenuButton;
     ImperialChromeButton* _cityCancelButton;
+    ImperialChromeButton* _cityUndoButton;
     NSPopUpButton* _cityOverlayPicker;
     OriginalAdvisorsPanel* _cityAdvisorsPanel;
     OriginalEmpirePanel* _cityEmpirePanel;
@@ -3428,11 +3429,16 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityRotateButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityRotateButton.title=@"旋转 0°";_cityRotateButton.chromeFontSize=10.0;
     _cityRotateButton.target=self;_cityRotateButton.action=@selector(onCityRotate:);
+    _cityUndoButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityUndoButton.title=@"撤销";_cityUndoButton.chromeFontSize=10.0;
+    _cityUndoButton.accessibilityIdentifier=@"original-city-undo";
+    _cityUndoButton.toolTip=@"撤销最近一次施工并退回实际费用";
+    _cityUndoButton.target=self;_cityUndoButton.action=@selector(onCityUndoConstruction:);
     _cityCancelButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityCancelButton.title=@"取消";_cityCancelButton.chromeFontSize=10.0;
     _cityCancelButton.target=self;_cityCancelButton.action=@selector(onCityCancelConstruction:);
     for(NSButton* b in @[_cityZoomOutButton,_cityZoomInButton,_cityRoadButton,_cityRoadblockButton,
-            _cityClearButton,_cityRotateButton,_cityCancelButton]){
+            _cityClearButton,_cityUndoButton,_cityRotateButton,_cityCancelButton]){
         b.autoresizingMask=NSViewNotSizable;[_originalMapView addSubview:b];
     }
     _cityZoomOutButton.accessibilityIdentifier=@"original-city-zoom-out";_cityZoomInButton.accessibilityIdentifier=@"original-city-zoom-in";
@@ -3776,15 +3782,15 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityZoomOutButton.frame=NSMakeRect(width+22,minimapY,1,1);
     _cityZoomInButton.hidden=YES;
     _cityZoomOutButton.hidden=YES;
-    // Utility strip: 道路 / 路障 / 拆除 / 旋转 / 取消 (DATA1024's y=429 row).
+    // Utility strip: 道路 / 路障 / 拆除 / 撤销 / 旋转 / 取消.
     CGFloat ux=innerX;
     // Rotation needs room for the angle; the two rows still share exact
     // outer edges and the same internal gap as the inset wood plate.
-    const CGFloat rotationExtra=24.0;
-    const CGFloat utilityW=(innerW-railGap*4-rotationExtra)/5.0;
-    const CGFloat utilityWidths[]={utilityW,utilityW,utilityW,utilityW+rotationExtra,utilityW};
+    const CGFloat rotationExtra=16.0;
+    const CGFloat utilityW=(innerW-railGap*5-rotationExtra)/6.0;
+    const CGFloat utilityWidths[]={utilityW,utilityW,utilityW,utilityW,utilityW+rotationExtra,utilityW};
     NSArray<NSButton*>* utilities=@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,
-        _cityRotateButton,_cityCancelButton];
+        _cityUndoButton,_cityRotateButton,_cityCancelButton];
     for(NSUInteger i=0;i<utilities.count;++i){
         utilities[i].frame=NSMakeRect(ux,utilityY,utilityWidths[i],utilityH);
         ux+=utilityWidths[i]+railGap;
@@ -5199,6 +5205,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const auto drag=game_lab::evaluateBuildingDrag(_originalMapResult.terrain,*state,uint16_t(item->type),
         int(start.first),int(start.second),int(end.first),int(end.second),rotation,0,true,options);
     size_t placed=0,refused=0;
+    _originalMapSurface->beginConstructionUndo();
     for(const auto& plot:drag.plots){
         if(!plot.allValid){++refused;continue;}
         if(std::all_of(plot.tiles.begin(),plot.tiles.end(),[](const auto& t){return t.existing;}))continue;
@@ -5207,6 +5214,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         const bool ok=placeCityConstruction(*_cityPlayback,*item,x,y,rotation);
         if(ok)++placed;else ++refused;
     }
+    _originalMapSurface->endConstructionUndo(placed!=0);
     const std::string name=item->name;
     if(placed){
         if(_media)[self playSFX:@"place_building.wav"];
@@ -5380,10 +5388,12 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
             _cityPlaybackMessage="库存上限不在允许的档位。";[self updateCityPlaybackStatusText];return;}
         tradeLimit=unsigned(requested);tradeEnabled=active.state==NSControlStateValueOn;
     }
+    if(!warehousePolicy&&!stationPolicy)_originalMapSurface->beginConstructionUndo();
     const bool placed=warehousePolicy?(tradeResource>0&&_cityPlayback->configureWarehousePolicy(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),warehouseMode,tradeLimit)):
         stationPolicy?(tradeResource>0&&_cityPlayback->configureStationTrade(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),direction,tradeLimit,tradeEnabled)):
         item->type==58?(_cityTradePartner>=0&&_cityPlayback->placeTradingStation(uint16_t(tx),uint16_t(ty),unsigned(_cityTradePartner))):
         placeCityConstruction(*_cityPlayback,*item,uint16_t(tx),uint16_t(ty),unsigned(_cityConstructionRotation));
+    if(!warehousePolicy&&!stationPolicy)_originalMapSurface->endConstructionUndo(placed);
     if(!placed){
         _cityPlaybackMessage=warehousePolicy?"该仓库当前无法调整此商品。":stationPolicy?"该贸易站当前无法调整此商品。":"此处无法建造"+buildingName+"。";
         [self updateCityPlaybackStatusText];
@@ -5812,6 +5822,15 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
 }
 - (void)onCityZoomIn:(id)sender {(void)sender;[self zoomCityCameraBy:1 anchorX:-1 anchorY:-1];}
 - (void)onCityZoomOut:(id)sender {(void)sender;[self zoomCityCameraBy:-1 anchorX:-1 anchorY:-1];}
+- (void)onCityUndoConstruction:(id)sender {
+    (void)sender;
+    if(!_cityPlayback||!_originalMapSurface)return;
+    auto refund=_originalMapSurface->undoConstruction();
+    if(!refund){[self updateCityPlaybackStatusText];return;}
+    [self cancelCityConstruction];
+    [self renderCityPlaybackFrame];
+    [self postCityToast:[NSString stringWithFormat:@"已撤销施工 · 退回 %lld 金",(long long)*refund]];
+}
 - (void)onCityRotate:(id)sender {(void)sender;[self rotateCityConstruction];}
 - (void)rotateCityConstruction {
     _cityConstructionRotation=(_cityConstructionRotation+1)&3;
@@ -6472,6 +6491,7 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     const NSInteger activeCursor=_cityConstructionTool.enabled?_cityConstructionTool.selectedItem.tag:0;
     ((OriginalCityMapView*)_originalMapImage).cityToolCursorType=activeCursor==22||activeCursor==23?activeCursor:0;
     _cityClearButton.state=clearing?NSControlStateValueOn:NSControlStateValueOff;
+    _cityUndoButton.enabled=_cityPlayback&&!waiting&&_originalMapSurface&&_originalMapSurface->canUndoConstruction();
     _cityClearButton.needsDisplay=YES;
     _cityPlayButton.hidden=YES;_cityPauseButton.hidden=YES;_cityStepButton.hidden=YES;
     _cityProceedButton.hidden=choice!=game_lab::AppCampaignChoice::Proceed;

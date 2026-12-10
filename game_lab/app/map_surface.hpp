@@ -126,6 +126,11 @@ public:
     // value. `played` is the process the next update runs.
     bool restoreAppWorld(const OriginalAppWorld&,const OriginalCombinedProcessInputs& played,std::string& error);
     uint64_t worldRevision()const;
+    // Group all successful placements from a single stroke into one Undo.
+    void beginConstructionUndo();
+    void endConstructionUndo(bool placed);
+    bool canUndoConstruction()const;
+    std::optional<int64_t> undoConstruction();
 
     // Opaque complete in-memory checkpoint. It owns mutable state and resource owners;
     // never interpreted as an original SAV or an ENCity version.
@@ -312,6 +317,10 @@ private:
     std::optional<OriginalBuildingScene> savedBuildings_;
     std::map<uint32_t, Archive> archives_;
     std::unique_ptr<Playback> playback_;
+    struct ConstructionUndo;
+    std::unique_ptr<ConstructionUndo> pendingConstructionUndo_,lastConstructionUndo_;
+    void discardConstructionUndo();
+    void keepConstructionUndoAfterCamera(uint64_t previousRevision)const;
     mutable std::optional<OriginalMapCamera> lastPlaybackCamera_;
     std::function<void(const char*)> publicationProbe_;
     std::string error_;
