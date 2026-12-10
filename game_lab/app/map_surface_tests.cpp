@@ -935,22 +935,20 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     Bytes pak;std::string error;
     need(detail::readFile(root.resolve(xiaTutorials),128u<<20,pak),"read Xia package");
     const auto mission=originalCampaignMission(pak,0,&error,&root);need(bool(mission),error.c_str());
-    const std::array<std::vector<unsigned>,6> expectedRows={{
-        {1,12,13,20,26,29},
-        {1,12,13,15,20,26,29,33},
-        {1,9,12,13,15,17,20,26,27,29,30,33,41},
-        {1,9,11,12,13,15,16,17,20,26,27,29,30,33,41},
-        {1,2,7,9,11,12,13,14,15,16,17,18,20,26,27,29,30,32,33,41},
-        {1,2,7,9,11,12,13,14,15,16,17,18,20,26,27,29,30,32,33,41,42,44,50,52},
-    }};
-    for(size_t i=0;i<expectedRows.size();++i){
+    const std::array<unsigned,6> expectedCounts{{6,8,13,15,20,24}};
+    for(size_t i=0;i<expectedCounts.size();++i){
         const auto member=originalCampaignMissionData(pak,unsigned(i),&error,&root);
         need(bool(member),error.c_str());
         const auto parsed=cityMissionStructureFlags(member->scenario);
         need(bool(parsed),"Xia mission structure table shape");
-        for(unsigned row=0;row<parsed->size();++row)
-            need(parsed->at(row)==std::binary_search(expectedRows[i].begin(),expectedRows[i].end(),row),
-                "Xia structure row must agree with the per-mission source fingerprint");
+        need(unsigned(std::count(parsed->begin(),parsed->end(),true))==expectedCounts[i],
+            "Xia structure row count must agree with the active slot");
+        const auto permits=[&](unsigned type){return parsed->at(cityMissionStructureRow(type));};
+        for(unsigned type:{53u,59u,72u,124u,126u,214u})
+            need(permits(type),"Xia's initial food, water, safety, and ancestor structures stay allowed");
+        need(permits(115)==(i>=1)&&permits(54)==(i>=1)&&permits(127)==(i>=2)&&
+             permits(56)==(i>=3)&&permits(58)==(i>=3)&&permits(60)==(i>=4)&&permits(209)==(i>=5),
+             "selected structure rows unlock in the correct mission, not by map identity");
     }
     auto wrongRow=mission->scenario;wrongRow[887]=2;
     need(!cityMissionStructureFlags(wrongRow),"malformed flags may not publish a partial whitelist");

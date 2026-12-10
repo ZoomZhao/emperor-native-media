@@ -6519,6 +6519,9 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
         const auto type=unsigned(tool.type);
         if(type<denied.size()&&_originalMapSurface->missionConstructionRefusal(type)!=game_lab::AppMissionConstructionRefusal::None)denied.set(type);
     }
+    const BOOL roadblockLocked=denied.test(126);
+    _cityRoadblockButton.enabled=!roadblockLocked&&_cityConstructionTool.enabled;
+    _cityRoadblockButton.toolTip=roadblockLocked?@"路障 · 本关不可建造":@"设置路障";
     const auto selected=unsigned(_cityConstructionTool.selectedItem.tag);
     if(!_cityConstructionTool.enabled||(selected<denied.size()&&denied.test(selected))){
         [_cityConstructionTool selectItemAtIndex:0];_cityHoverTile.reset();[self resetCityDrag];
