@@ -282,7 +282,12 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
     NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:
         [NSColor colorWithCalibratedRed:red*1.16 green:green*1.14 blue:blue*1.12 alpha:opacity]
         endingColor:[NSColor colorWithCalibratedRed:red*.82 green:green*.82 blue:blue*.80 alpha:opacity]];
-    [gradient drawInBezierPath:plate angle:90];
+    if(!self.buildingArt)[gradient drawInBezierPath:plate angle:90];
+    else {
+        [[NSColor colorWithCalibratedRed:red green:green blue:blue
+            alpha:lit?.72:active?.26:.48] setFill];
+        [plate fill];
+    }
     // Single carved highlight just under the top edge.
     [[NSColor colorWithCalibratedRed:.97 green:.83 blue:.52 alpha:active?.20:.08] setFill];
     NSRectFill(NSMakeRect(2.0,NSHeight(bounds)-3.0,MAX(0.0,NSWidth(bounds)-4.0),1.0));
@@ -452,6 +457,11 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 // drawn in a reserved band above the grid without moving any accessibility
 // identifier or changing the category strip.
 @property(nonatomic,copy) NSString* ministrySummaryText;
+// Use the original 1223 wood inset instead of covering the cabinet with a
+// full-height flat gradient. Its grey tab placeholders are painted over.
+@property(nonatomic,strong) NSImage* cabinetArt;
+@property(nonatomic,strong) NSTextField* constructionReadout;
+- (void)layoutConstructionReadout;
 - (void)selectCategoryIndex:(NSInteger)index;
 - (NSInteger)selectedCategoryIndex;
 - (void)refreshCategoryIcons;
@@ -683,6 +693,16 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     [clip scrollToPoint:NSMakePoint(0.0,height-viewportHeight)];
     [_scroll reflectScrolledClipView:clip];
 }
+- (CGFloat)constructionBandHeight {
+    return std::clamp(NSHeight(self.bounds)*0.19,52.0,84.0);
+}
+- (void)layoutConstructionReadout {
+    if(!_constructionReadout)return;
+    const CGFloat gridX=NSMinX(_scroll.frame);
+    const CGFloat top=MAX(0.0,NSHeight(self.bounds)-30.0);
+    _constructionReadout.frame=NSMakeRect(gridX+9.0,MAX(NSMaxY(_scroll.frame)+3.0,top-56.0),
+        MAX(1.0,NSWidth(self.bounds)-gridX-18.0),48.0);
+}
 - (void)layout {
     [super layout];
     const CGFloat width=self.bounds.size.width;
@@ -695,8 +715,9 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     _headingButton.frame=NSMakeRect(1.0,height-28.0,MAX(40.0,width-126.0),24.0);
     _tabs.frame=NSMakeRect(0,0,tabWidth,body);
     const CGFloat gridX=tabWidth;
-    const CGFloat summaryH=NSHeight([self ministrySummaryRect]);
+    const CGFloat summaryH=std::max([self constructionBandHeight],NSHeight([self ministrySummaryRect]));
     _scroll.frame=NSMakeRect(gridX,0,MAX(1.0,width-gridX),MAX(1.0,body-summaryH));
+    [self layoutConstructionReadout];
     const auto& categories=game_lab::originalBuildPaletteCategories();
     if(!categories.empty()){
         const CGFloat step=MIN(34.0,MAX(19.0,(body-4.0)/double(categories.size())));
@@ -711,33 +732,37 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
     const NSRect bounds=self.bounds;
-    // China_Interface.sg3 1223 is a carved warm-wood ministry panel. Lay a
-    // matching wood-grain wash behind the tabs and grid so the right strip
-    // reads as one continuous carved plate instead of a near-black slot.
-    NSGradient* wood=[[NSGradient alloc] initWithStartingColor:
-        [NSColor colorWithCalibratedRed:.20 green:.125 blue:.060 alpha:1]
-        endingColor:[NSColor colorWithCalibratedRed:.26 green:.165 blue:.080 alpha:1]];
-    [wood drawInRect:bounds angle:90];
-    if(_scroll&&NSWidth(_scroll.frame)>2.0&&NSHeight(_scroll.frame)>2.0){
-        const NSRect gridRect=_scroll.frame;
-        // The building recess is the same warm carved wood as the rest of the
-        // panel; only its bronze frame and inner shadow mark the recess.
-        NSGradient* plate=[[NSGradient alloc] initWithStartingColor:
+    const CGFloat bodyH=MAX(0.0,NSHeight(bounds)-30.0);
+    const CGFloat railW=NSMinX(_scroll.frame);
+    const NSRect rail=NSMakeRect(0,0,railW,bodyH);
+    const NSRect cupboard=NSMakeRect(railW,0,MAX(0.0,NSWidth(bounds)-railW),bodyH);
+    // 1223 already supplies the true upper rim behind this view. Its inset
+    // can be reused independently of the port's current control positions.
+    if(self.cabinetArt&&self.cabinetArt.size.width==226&&self.cabinetArt.size.height==458){
+        // NSImage source rectangles are bottom-origin. This crop avoids the
+        // engraved construction slots, side frame and grey ministry wells.
+        const NSRect cleanWood=NSMakeRect(57,146,163,272);
+        [self.cabinetArt drawInRect:cupboard fromRect:cleanWood
+            operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES
+            hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
+        [self.cabinetArt drawInRect:rail fromRect:NSMakeRect(57,146,46,272)
+            operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES hints:nil];
+        [[NSColor colorWithCalibratedRed:.14 green:.075 blue:.030 alpha:.23] setFill];
+        NSRectFillUsingOperation(rail,NSCompositingOperationSourceOver);
+    }else{
+        NSGradient* wood=[[NSGradient alloc] initWithStartingColor:
             [NSColor colorWithCalibratedRed:.20 green:.125 blue:.060 alpha:1]
             endingColor:[NSColor colorWithCalibratedRed:.26 green:.165 blue:.080 alpha:1]];
-        [plate drawInRect:gridRect angle:90];
-        // Carved bronze frame with a soft inner shadow inside the recess.
-        NSBezierPath* border=[NSBezierPath bezierPathWithRect:NSInsetRect(gridRect,0.5,0.5)];
-        [[NSColor colorWithCalibratedRed:.72 green:.56 blue:.32 alpha:.55] setStroke];
-        border.lineWidth=1.0;[border stroke];
-        NSBezierPath* inner=[NSBezierPath bezierPathWithRect:NSInsetRect(gridRect,1.8,1.8)];
-        [[NSColor colorWithCalibratedRed:.06 green:.035 blue:.018 alpha:.40] setStroke];
-        inner.lineWidth=1.0;[inner stroke];
-        // Warm top lip so the recess catches the panel light.
-        [[NSColor colorWithCalibratedRed:.88 green:.70 blue:.40 alpha:.22] setFill];
-        NSRectFill(NSMakeRect(NSMinX(gridRect)+2.0,NSMaxY(gridRect)-2.0,
-            MAX(0.0,NSWidth(gridRect)-4.0),1.0));
+        [wood drawInRect:bounds angle:90];
     }
+    [[NSColor colorWithCalibratedRed:.82 green:.62 blue:.36 alpha:.62] setStroke];
+    NSBezierPath* frame=[NSBezierPath bezierPathWithRect:NSInsetRect(cupboard,0.5,0.5)];
+    frame.lineWidth=1.0;[frame stroke];
+    const CGFloat shelf=NSMaxY(_scroll.frame)+.5;
+    NSBezierPath* rule=[NSBezierPath bezierPath];
+    [rule moveToPoint:NSMakePoint(NSMinX(cupboard)+1.0,shelf)];
+    [rule lineToPoint:NSMakePoint(NSMaxX(cupboard)-1.0,shelf)];
+    rule.lineWidth=1.0;[rule stroke];
     // Optional original-style ministry summary above the building grid.
     if(_ministrySummaryText.length)[self drawMinistrySummary];
     // Clean carved rule under the active-ministry heading.

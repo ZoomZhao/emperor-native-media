@@ -46,6 +46,7 @@ struct OriginalMinimapObject {
 // array restores the "暂无城市消息" placeholder.
 - (void)updateRecentMessages:(NSArray<NSString*>*)messages;
 - (BOOL)showingMessages;
+- (NSRect)radarRect;
 - (void)toggleMessagesMode;
 @end
 
@@ -55,7 +56,7 @@ struct OriginalMinimapObject {
 - (BOOL)acceptsFirstResponder {return NO;}
 
 static uint32_t minimapColour(uint32_t value) {
-    if(value&0x00080000u)return 0xff21201du;          // outside the active crop
+    if(value&0x00080000u)return 0x00000000u;          // outside the active crop
     if(value&(1u<<2))return 0xff4b79a8u;              // water
     if(value&(1u<<6))return 0xffbba678u;              // road
     if(value&(1u<<0))return 0xff3d6138u;              // trees
@@ -233,6 +234,20 @@ static uint32_t minimapColour(uint32_t value) {
     }
 }
 
+// DATA1024 at 1024×768: 111×111 content beginning at (853,542)
+// (docs/SG3.md Stage 53). The surrounding lower wood panel stays visible
+// and keeps the full right-click target for the city message log.
+- (NSRect)radarRect {
+    const NSRect b=self.bounds;
+    const CGFloat size=std::max(1.0,std::min({111.0,NSWidth(b)-8.0,NSHeight(b)-8.0}));
+    const CGFloat x=std::round(NSMidX(b)-size/2.0-2.5);
+    const CGFloat y=NSMinY(b)+std::clamp(std::round(84.0*NSHeight(b)/262.0),0.0,std::max(0.0,NSHeight(b)-size));
+    return NSMakeRect(x,y,size,size);
+}
+- (NSRect)accessibilityFrame {
+    if(_showingMessages||!self.window)return [super accessibilityFrame];
+    return [self.window convertRectToScreen:[self convertRect:[self radarRect] toView:nil]];
+}
 - (NSRect)viewportRect {
     if(!_hasCamera||!_side)return NSZeroRect;
     const double effective=game_lab::originalMapEffectiveScale(_camera);
@@ -253,8 +268,9 @@ static uint32_t minimapColour(uint32_t value) {
     minY=std::clamp(minY,0.0,double(_side));maxY=std::clamp(maxY,0.0,double(_side));
     if(maxX<=minX)maxX=std::min(double(_side),minX+1);
     if(maxY<=minY)maxY=std::min(double(_side),minY+1);
-    const double sx=self.bounds.size.width/double(_side),sy=self.bounds.size.height/double(_side);
-    return NSMakeRect(minX*sx,minY*sy,(maxX-minX)*sx,(maxY-minY)*sy);
+    const NSRect radar=[self radarRect];
+    const double sx=NSWidth(radar)/double(_side),sy=NSHeight(radar)/double(_side);
+    return NSMakeRect(NSMinX(radar)+minX*sx,NSMinY(radar)+minY*sy,(maxX-minX)*sx,(maxY-minY)*sy);
 }
 
 - (void)drawRect:(NSRect)dirty {
@@ -264,13 +280,14 @@ static uint32_t minimapColour(uint32_t value) {
         [self drawCarvedBorder];
         return;
     }
-    [[NSColor colorWithCalibratedRed:.12 green:.11 blue:.09 alpha:1] setFill];NSRectFill(self.bounds);
     if(_terrainImage){
-        [_terrainImage drawInRect:self.bounds fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+        const NSRect radar=[self radarRect];
+        [_terrainImage drawInRect:radar fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
                             fraction:1 respectFlipped:YES hints:@{NSImageHintInterpolation:@(NSImageInterpolationNone)}];
-        [NSGraphicsContext saveGraphicsState];NSRectClip(self.bounds);
+        [NSGraphicsContext saveGraphicsState];NSRectClip(radar);
         NSAffineTransform* t=[NSAffineTransform transform];
-        [t scaleXBy:self.bounds.size.width yBy:self.bounds.size.height];
+        [t translateXBy:NSMinX(radar) yBy:NSMinY(radar)];
+        [t scaleXBy:NSWidth(radar) yBy:NSHeight(radar)];
         [[NSColor colorWithCalibratedRed:.90 green:.82 blue:.55 alpha:.85] setFill];
         if(_roadMarks)[[t transformBezierPath:_roadMarks] fill];
         [[NSColor colorWithCalibratedRed:.78 green:.34 blue:.22 alpha:.9] setFill];
@@ -285,21 +302,21 @@ static uint32_t minimapColour(uint32_t value) {
         }
         [NSGraphicsContext restoreGraphicsState];
     }
-    [self drawCarvedBorder];
 }
 
 // Convert an in-bounds point to an original-map coordinate. Clicks must land
 // inside the minimap; drags are clamped by locateClampedAtPoint: below so the
 // camera keeps tracking the map edge instead of stalling at the border.
 - (void)locateAtPoint:(NSPoint)p {
-    if(!_side||!NSPointInRect(p,self.bounds))return;
+    if(!_side||!NSPointInRect(p,[self radarRect]))return;
     [self locateClampedAtPoint:p];
 }
 - (void)locateClampedAtPoint:(NSPoint)p {
-    const NSSize size=self.bounds.size;
+    const NSRect radar=[self radarRect];
+    const NSSize size=radar.size;
     if(!_side||size.width<=0||size.height<=0)return;
-    const double px=std::clamp(p.x,0.0,double(size.width));
-    const double py=std::clamp(p.y,0.0,double(size.height));
+    const double px=std::clamp(p.x-NSMinX(radar),0.0,double(size.width));
+    const double py=std::clamp(p.y-NSMinY(radar),0.0,double(size.height));
     const double x=std::clamp(px/double(size.width)*double(_side),0.0,double(_side)-.001);
     const double y=std::clamp(py/double(size.height)*double(_side),0.0,double(_side)-.001);
     if(_onLocate)_onLocate(x,y);
@@ -309,7 +326,7 @@ static uint32_t minimapColour(uint32_t value) {
     // A left-click in message mode never relocates the camera; right-click is
     // the only way back to the radar.
     if(_showingMessages){_pressed=NO;return;}
-    _pressed=NSPointInRect(p,self.bounds);
+    _pressed=NSPointInRect(p,[self radarRect]);
     if(_pressed)[self locateAtPoint:p];
 }
 - (void)mouseDragged:(NSEvent*)event {

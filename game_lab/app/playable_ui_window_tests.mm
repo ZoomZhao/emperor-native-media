@@ -181,7 +181,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             "palette category tab is missing for index "+std::to_string(i));
         [_cityPalette selectCategoryIndex:NSInteger(i)];
         NSString* identifier=[NSString stringWithFormat:@"original-palette-%ld",(long)type];
-        return (NSButton*)findViewWithIdentifier(_cityPalette,identifier);
+        auto* button=(NSButton*)findViewWithIdentifier(_cityPalette,identifier);
+        if(button)[button scrollRectToVisible:button.bounds];
+        return button;
     }
     return nil;
 }
@@ -810,10 +812,18 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(!uiVisible(parked),"non-original control is visible at "+at+": "+uiIdentifier(parked));
     if(!selectedConstruction(_cityConstructionTool))
         requireUI(!uiVisible(_cityHoverLabel),"hover readout is visible in plain view mode at "+at);
-    if(uiVisible(_cityHoverLabel))
+    if(uiVisible(_cityHoverLabel)){
+        requireUI(_cityHoverLabel.superview==_cityPalette&&
+            NSContainsRect(_cityPalette.bounds,_cityHoverLabel.frame),
+            "build readout must be inside the cabinet, not over the map at "+at);
         requireUI([_cityHoverLabel.stringValue rangeOfString:@"格 ("].location==NSNotFound||
             (_cityDevPanel&&_cityDevPanel.visible),
             "hover readout shows raw tile coordinates at "+at);
+    }
+    for(NSView* item in @[_cityFileButton,_cityOptionsButton,_cityHelpButton])
+        requireUI(std::abs(NSMidY(item.frame)-17.0)<.5,"menu labels are not below the cornice at "+at);
+    for(NSView* item in @[_cityHUDTreasury,_cityHUDPopulation,_cityHUDDate])
+        requireUI(std::abs(NSMidY(item.frame)-17.0)<.5,"status labels do not share the lower row at "+at);
     const NSPoint statusCenter=[_originalMapView convertPoint:NSMakePoint(NSMidX(_cityPlaybackStatus.frame),
         NSMidY(_cityPlaybackStatus.frame)) toView:nil];
     requireUI([_window.contentView hitTest:statusCenter]==_originalMapImage,
@@ -1021,8 +1031,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(!NSIntersectsRect(palette,minimap),
             "palette and minimap overlap: "+std::string(uiRectText(palette).UTF8String)+
             " / "+std::string(uiRectText(minimap).UTF8String));
-        requireUI(minimap.size.width>=220.0&&minimap.size.height>=150.0,
-            "lower-right minimap is not ~230x156: "+std::string(uiRectText(minimap).UTF8String));
+        const NSRect radar=[_cityMinimap radarRect];
+        requireUI(NSWidth(radar)==111.0&&NSHeight(radar)==111.0&&
+            NSContainsRect(_cityMinimap.bounds,radar),"radar is not a square 111×111 inset");
+        if(size.width==1024&&size.height==768){
+            const CGFloat top=size.height-NSMaxY(minimap)+NSMinY(radar);
+            requireUI(std::abs(NSMinX(minimap)+NSMinX(radar)-853.)<=1.0&&std::abs(top-542.)<=1.0,
+                "1024×768 radar inset is not at the measured DATA1024 location");
+        }
         std::cout<<"layout "<<int(size.width)<<"x"<<int(size.height)
             <<": map "<<uiRectText(map).UTF8String
             <<", hud "<<uiRectText(_cityHudView.frame).UTF8String
@@ -1210,7 +1226,17 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const NSSize size=_cityMinimap.bounds.size;
     requireUI(size.width>1&&size.height>1,"minimap has no drawable bounds");
     const auto before=[self currentCityCamera];
-    const NSPoint click=NSMakePoint(size.width*0.25,size.height*0.25);
+    const NSRect radar=[_cityMinimap radarRect];
+    requireUI(NSEqualRects(_cityMinimap.accessibilityFrame,
+        [_window convertRectToScreen:[_cityMinimap convertRect:radar toView:nil]]),
+        "radar accessibility coordinates do not match its clickable inset");
+    const NSPoint margin=NSMakePoint(NSMinX(radar)-8,NSMidY(radar));
+    [_cityMinimap mouseDown:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDown point:margin]];
+    [_cityMinimap mouseUp:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseUp point:margin]];
+    requireUI(std::abs([self currentCityCamera].centerX-before.centerX)<1e-9&&
+              std::abs([self currentCityCamera].centerY-before.centerY)<1e-9,
+        "click in decorative wood moved the camera");
+    const NSPoint click=NSMakePoint(NSMinX(radar)+NSWidth(radar)*0.25,NSMinY(radar)+NSHeight(radar)*0.25);
     [_cityMinimap mouseDown:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDown point:click]];
     [_cityMinimap mouseUp:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseUp point:click]];
     requireUI(_window.firstResponder==_originalMapImage,
@@ -1219,7 +1245,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(std::fabs(clicked.centerX-before.centerX)>1e-6||
         std::fabs(clicked.centerY-before.centerY)>1e-6,
         "minimap click did not move the camera");
-    const NSPoint from=NSMakePoint(size.width*0.2,size.height*0.2);
+    const NSPoint from=NSMakePoint(NSMinX(radar)+NSWidth(radar)*0.2,NSMinY(radar)+NSHeight(radar)*0.2);
     [_cityMinimap mouseDown:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDown point:from]];
     const auto pressed=[self currentCityCamera];
     // Drag well past the bottom-right corner: locateClampedAtPoint: must keep
@@ -1635,7 +1661,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([self selectPaletteType:33],"palette did not reselect Hunter's Tent for the blocked readout");
     [self centerCityCameraOnX:roadCell->first y:roadCell->second];
     [self onCityMapHover:[self viewPointForCellX:uint32_t(roadCell->first) y:uint32_t(roadCell->second)]];
-    requireUI(map.hasPreviewImage&&uiVisible(_cityHoverLabel)&&[_cityHoverLabel.stringValue containsString:@"金 · "],
+    requireUI(map.hasPreviewImage&&uiVisible(_cityHoverLabel)&&[_cityHoverLabel.stringValue containsString:@"金\n"],
         "blocked hover readout has no reason: "+std::string(_cityHoverLabel.stringValue.UTF8String?:"")+
         " hover="+(_cityHoverTile?std::to_string(_cityHoverTile->first)+","+std::to_string(_cityHoverTile->second):"none")+
         " ghost="+std::to_string(map.hasPreviewImage)+" reason="+_cityPreviewReason+
@@ -1829,12 +1855,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     auto* mapView=(OriginalCityMapView*)_originalMapImage;
     requireUI(mapView.hoverFootprint.width==4&&mapView.hoverFootprint.height==7,
         "market upright hover footprint is not 4x7");
+    [self hideCityToast];
     [self clickButton:_cityRotateButton];
     requireUI(_cityConstructionRotation==1&&[_cityRotateButton.title containsString:@"90"],
         "rotate button did not select 90 degrees");
-    requireUI([_cityPlaybackStatus.stringValue containsString:@"7×4"],
-        "rotation status does not report the rotated market footprint");
-    requireUI(uiVisible(_cityPlaybackStatus),"rotation event did not show the toast banner");
+    requireUI([_cityHoverLabel.stringValue containsString:@"7×4"]&&_cityHoverLabel.superview==_cityPalette,
+        "rotation did not report its footprint in the cabinet");
+    requireUI(!uiVisible(_cityPlaybackStatus),"routine rotation unexpectedly drew a map toast");
+    [self postCityToast:@"游戏已存储"];
+    requireUI(uiVisible(_cityPlaybackStatus),"actual event banner did not appear");
     [self requireOriginalGeometryForSize:NSMakeSize(1024,768)];
     [self captureWindowPNG:@"after_xia_1024x768_toast.png"];
     [self pumpRunLoopFor:4.3];
@@ -2021,6 +2050,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(marketSite.has_value(),
         "no road-connected flat 7x4 dry site for the rotated Common Market");
     requireUI([self selectPaletteType:59],"palette did not select the Common Market for placement");
+    [self hideCityToast];
     [self clickButton:_cityRotateButton];
     requireUI(_cityConstructionRotation==1&&[_cityRotateButton.title containsString:@"90"],
         "market placement rotation did not reach 90 degrees");
@@ -2133,11 +2163,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto* foodChild=[self footprintForSlot:size_t(marketStallSlots[2])];
     requireUI(foodChild&&foodChild->type==62,"third market child must still be empty");
     const uint32_t foodX=foodChild->x,foodY=foodChild->y;
+    [self hideCityToast];
     requireUI([self selectPaletteType:66],"food shop tool is absent");
     [self centerCityCameraOnX:foodX y:foodY];
     [self moveMouseToMapPoint:[self viewPointForCellX:foodX+1 y:foodY+1]];
     requireUI(((OriginalCityMapView*)_originalMapImage).hasPreviewImage&&_cityPreviewReason.empty(),
         "empty market child was not a valid food-shop preview: "+_cityPreviewReason);
+    requireUI(uiVisible(_cityHoverLabel)&&[_cityHoverLabel.stringValue containsString:@"食品铺 · 8 金"]&&
+        _cityHoverLabel.superview==_cityPalette&&!uiVisible(_cityPlaybackStatus),
+        "selecting a food shop should show price in the side panel without a duplicate map banner");
     [self captureWindowPNG:@"xia_market_food_shop_preview.png"];
     const auto beforeFood=_originalMapSurface->worldRevision();
     const int beforeFoodCash=[self cityTreasuryNow];

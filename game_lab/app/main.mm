@@ -3114,19 +3114,15 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
 
     // Minimal build readout (tool name + cost) shown only while a construction
     // tool is active; hidden in plain view mode like the original.
-    _cityHoverLabel=[PassthroughOverlayLabel labelWithString:@""];
-    _cityHoverLabel.frame=NSMakeRect(margin+12,contentTop-30,160,20);
-    _cityHoverLabel.autoresizingMask=NSViewMinYMargin;
-    _cityHoverLabel.alignment=NSTextAlignmentCenter;
-    _cityHoverLabel.font=[NSFont monospacedDigitSystemFontOfSize:11.5 weight:NSFontWeightMedium];
-    _cityHoverLabel.textColor=[NSColor colorWithCalibratedRed:.96 green:.91 blue:.72 alpha:1];
-    _cityHoverLabel.wantsLayer=YES;
-    _cityHoverLabel.layer.backgroundColor=[NSColor colorWithCalibratedRed:.10 green:.075 blue:.04 alpha:.72].CGColor;
-    _cityHoverLabel.layer.cornerRadius=4;
-    _cityHoverLabel.maximumNumberOfLines=1;
+    _cityHoverLabel=[PassthroughOverlayLabel wrappingLabelWithString:@""];
+    _cityHoverLabel.autoresizingMask=NSViewNotSizable;
+    _cityHoverLabel.alignment=NSTextAlignmentLeft;
+    _cityHoverLabel.font=[NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
+    _cityHoverLabel.textColor=[NSColor colorWithCalibratedRed:.98 green:.91 blue:.73 alpha:1];
+    _cityHoverLabel.maximumNumberOfLines=3;
+    _cityHoverLabel.lineBreakMode=NSLineBreakByWordWrapping;
     _cityHoverLabel.hidden=YES;
     _cityHoverLabel.accessibilityIdentifier=@"original-city-hover";
-    [_originalMapView addSubview:_cityHoverLabel];
 
     // Single-row 40pt top bar textured with the original China_Interface stone/
     // bronze bar (798x40, physical sprite 1221). Imperial text menus sit on the
@@ -3396,6 +3392,9 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
 
     _cityPalette=[[OriginalBuildPaletteView alloc] initWithFrame:NSMakeRect(sideX+8,contentY+162,sideWidth-16,std::max(120.0,contentHeight-260))];
     _cityPalette.autoresizingMask=NSViewNotSizable;
+    _cityPalette.cabinetArt=_citySidebarUpperArt;
+    _cityPalette.constructionReadout=_cityHoverLabel;
+    [_cityPalette addSubview:_cityHoverLabel];
     _cityPalette.accessibilityIdentifier=@"original-city-palette";
     _cityPalette.supportProvider=^BOOL(NSInteger type){
         return cityConstructionSupportsType(type)?YES:NO;
@@ -3610,7 +3609,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     // Original single-row top bar (v1_01m / v3_02m): frameless 文件/选项/帮助 on
     // the left, then treasury, population and element/zodiac/date. There is no
     // transport cluster: pause and speed live in 选项 and on P / [ / ].
-    const CGFloat hudY0=8,hudH0=24,outer=6;
+    const CGFloat hudY0=5,hudH0=24,outer=6;
     CGFloat menuX=outer;
     for(NSButton* menu in @[_cityFileButton,_cityOptionsButton,_cityHelpButton]){
         menu.frame=NSMakeRect(menuX,hudY0,40,hudH0);
@@ -3650,19 +3649,21 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         treasuryW=96;populationW=76;
         dateW=std::max(100.0,statusRoom-treasuryW-populationW-2*innerGap);
     }
-    _cityHUDTreasury.frame=NSMakeRect(statusLeft,10,treasuryW,20);
-    _cityHUDPopulation.frame=NSMakeRect(statusLeft+treasuryW+innerGap,10,populationW,20);
+    _cityHUDTreasury.frame=NSMakeRect(statusLeft,7,treasuryW,20);
+    _cityHUDPopulation.frame=NSMakeRect(statusLeft+treasuryW+innerGap,7,populationW,20);
     // Like the original, the date sits flush against the right end of the bar.
-    _cityHUDDate.frame=NSMakeRect(std::max(statusLeft+treasuryW+innerGap+populationW+innerGap,statusRight-dateW),10,dateW,20);
+    _cityHUDDate.frame=NSMakeRect(std::max(statusLeft+treasuryW+innerGap+populationW+innerGap,statusRight-dateW),7,dateW,20);
     _cityHUDDate.alignment=NSTextAlignmentRight;
 
     // Right-hand action rail. Only the five original bottom-row actions sit
     // under the minimap (Emperor's y=735 bar). Save/load/main menu live in 文件,
     // taxes/trade/labor in 大臣 and 选项; their buttons stay parked for code paths.
-    const CGFloat railGap=4,globalH=40,minimapH=164,utilityH=26;
+    const CGFloat lowerArtH=std::round(height*310.0/768.0);
+    const CGFloat railGap=4,globalH=40,utilityH=26;
     const CGFloat globalY=railGap;
     const CGFloat secondaryY=globalY;
     const CGFloat minimapY=globalY+globalH+railGap;
+    const CGFloat minimapH=std::max(120.0,lowerArtH-minimapY);
     const CGFloat utilityY=minimapY+minimapH+railGap;
     const CGFloat paletteY=utilityY+utilityH+railGap;
     const CGFloat paletteH=std::max(120.0,height-railGap-paletteY);
@@ -3711,7 +3712,6 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     // upper plate. At 768pt tall the records draw 1:1; taller windows scale
     // both plates by the same height ratio.
     _citySidebarBackdrop.frame=NSMakeRect(sideX,0,sideWidth,height);
-    const CGFloat lowerArtH=std::round(height*310.0/768.0);
     _citySidebarLowerArtView.frame=NSMakeRect(sideX,0,sideWidth,std::max(1.0,lowerArtH));
     _citySidebarUpperArtView.frame=NSMakeRect(sideX,lowerArtH,sideWidth,std::max(1.0,height-lowerArtH));
     // There is no gutter between the 798pt map and the 226pt panel in the
@@ -4670,14 +4670,22 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 }
 - (void)onCityConstructionTool:(NSPopUpButton*)tool {
     _cityPlaybackMessage.clear();
+    const auto abandon=[&]{
+        const auto message=_cityPlaybackMessage;
+        [self cancelCityConstruction];
+        if(!message.empty()){
+            _cityPlaybackMessage=message;
+            [self updateCityPlaybackStatusText];
+        }
+    };
     if(_cityPalette)_cityPalette.activeType=tool.selectedItem.tag;
-    if([self pendingCityChoice]!=game_lab::AppCampaignChoice::None){[tool selectItemAtIndex:0];if(_cityPalette)_cityPalette.activeType=0;return;}
+    if([self pendingCityChoice]!=game_lab::AppCampaignChoice::None){abandon();return;}
     if(const auto* item=selectedConstruction(tool)){
-        if(![self prepareCityPlayback])[tool selectItemAtIndex:0];
+        if(![self prepareCityPlayback]){abandon();return;}
         else {
             if(item->type==58){
                 const auto* city=_originalMapSurface->cityPlaybackState();
-                if(!city||!city->buildingContext||!city->buildingContext->trade){[tool selectItemAtIndex:0];return;}
+                if(!city||!city->buildingContext||!city->buildingContext->trade){abandon();return;}
                 NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"选择贸易伙伴";
                 alert.informativeText=@"选择陆路贸易站所属伙伴。外交关系可能暂时阻止贸易。";
                 NSPopUpButton* choices=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,280,26) pullsDown:NO];
@@ -4691,17 +4699,11 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
                         (b.state.inputs.alive==1||b.state.inputs.alive==3)&&b.state.inputs.model==int(n)){already=true;break;}
                     choices.lastItem.enabled=!already&&game_lab::originalPlayerLandTradePartnerHasQuota(context,n);
                 }
-                if(!choices.numberOfItems){_cityPlaybackMessage="请先与陆路城市建立贸易关系。";[tool selectItemAtIndex:0];[self updateCityPlaybackStatusText];return;}
+                if(!choices.numberOfItems){_cityPlaybackMessage="请先与陆路城市建立贸易关系。";abandon();return;}
                 alert.accessoryView=choices;[alert addButtonWithTitle:@"选择"];[alert addButtonWithTitle:@"取消"];
-                if([alert runModal]!=NSAlertFirstButtonReturn){[tool selectItemAtIndex:0];return;}
+                if([alert runModal]!=NSAlertFirstButtonReturn){abandon();return;}
                 _cityTradePartner=int(choices.selectedItem.tag);
             }
-            const auto [footW,footH]=cityConstructionFootprint(*item,unsigned(_cityConstructionRotation));
-            _cityPlaybackMessage=game_lab::originalMarketStallDescriptor(item->type)?"点击集市的空铺位。":
-                item->type==270?"点击贸易站，选择进口商品。":item->type==271?"点击贸易站，选择出口商品。":item->type==272?"点击仓库，设置商品和上限。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209||item->type==59||
-                (item->byType&&(item->width||item->height))?
-                "点击 "+std::to_string(footW)+"×"+std::to_string(footH)+" 空地放置"+item->name+((_cityConstructionRotation&1)?"（已旋转）":"")+"。":
-                item->clearing?std::string("点击一格树木、道路或建筑将其拆除。"):"点击 "+std::to_string(item->side)+"×"+std::to_string(item->side)+" 空地放置"+item->name+"。";
             [self renderCityPlaybackFrame];
         }
     }
@@ -4735,11 +4737,10 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 }
 - (void)updateCityHoverLabel {
     if(!_cityHoverLabel)return;
-    // View mode shows nothing. With a build tool active the readout is just the
-    // tool and its cost; raw tile coordinates appear only with the developer
-    // panel open.
-    const auto* item=_cityHoverTile?selectedConstruction(_cityConstructionTool):nullptr;
-    if(!item){_cityHoverLabel.hidden=YES;return;}
+    // Construction feedback stays in the right cabinet. The map is kept
+    // clear for the ghost and actual city notifications.
+    const auto* item=selectedConstruction(_cityConstructionTool);
+    if(!item){_cityHoverLabel.hidden=YES;_cityHoverLabel.stringValue=@"";return;}
     NSString* tool=[NSString stringWithUTF8String:item->name];
     const NSInteger cost=[self cityConstructionCostForType:item->type];
     NSString* text=nil;
@@ -4750,26 +4751,30 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     }else{
         text=item->clearing||cost<0?tool:[NSString stringWithFormat:@"%@ · %ld 金",tool,(long)cost];
     }
-    if(!_cityPreviewReason.empty())
+    if(![self cityDragStrokeActive]&&(item->type==59||item->type==209||item->type==82||
+        (item->byType&&item->width&&item->height&&item->width!=item->height))){
+        auto [w,h]=cityConstructionFootprint(*item,unsigned(_cityConstructionRotation));
+        if(item->type==82){w=16;h=8;}
+        text=[text stringByAppendingFormat:@"\n占地 %u×%u",unsigned(w),unsigned(h)];
+    }
+    if(_cityHoverTile&&!_cityPreviewReason.empty()){
         if(NSString* reason=[NSString stringWithUTF8String:_cityPreviewReason.c_str()])
-            text=[text stringByAppendingFormat:@" · %@",reason];
-    if(_cityDevPanel&&_cityDevPanel.visible)
-        text=[text stringByAppendingFormat:@" · 格 (%u, %u)",_cityHoverTile->first,_cityHoverTile->second];
+            text=[text stringByAppendingFormat:@"\n%@",reason];
+    }else if(game_lab::originalMarketStallDescriptor(item->type)){
+        text=[text stringByAppendingString:@"\n选择集市的空铺位"];
+    }else if(item->type==270||item->type==271||item->type==272){
+        text=[text stringByAppendingString:item->type==272?@"\n选择仓库":@"\n选择贸易站"];
+    }
+    if(_cityHoverTile&&_cityDevPanel&&_cityDevPanel.visible)
+        text=[text stringByAppendingFormat:@"\n格 (%u, %u)",_cityHoverTile->first,_cityHoverTile->second];
     _cityHoverLabel.stringValue=text;
     _cityHoverLabel.hidden=NO;
     [self layoutCityHoverLabel];
 }
 - (void)layoutCityHoverLabel {
-    if(!_cityHoverLabel||!_originalMapImage)return;
-    const NSRect map=_originalMapImage.frame;
-    NSString* text=_cityHoverLabel.stringValue?:@"";
-    const CGFloat needed=std::ceil([text sizeWithAttributes:
-        @{NSFontAttributeName:_cityHoverLabel.font?:[NSFont systemFontOfSize:11]}].width)+16;
-    const CGFloat w=std::max(40.0,std::min<CGFloat>(needed,NSWidth(map)*0.45-12));
-    _cityHoverLabel.frame=NSMakeRect(NSMinX(map)+6,NSMaxY(map)-26,w,20);
+    if(_cityPalette)[_cityPalette layoutConstructionReadout];
 }
-// The toast sits centred under the top bar, sized to its text and clear of the
-// top-left build readout.
+// Only actual event messages use the centred map banner.
 - (void)layoutCityToast {
     if(!_cityPlaybackStatus||!_originalMapImage)return;
     const NSRect map=_originalMapImage.frame;
@@ -4989,7 +4994,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
 - (void)onCityMapDragCancel {
     const BOOL stroke=_cityDragActive;
     [self resetCityDrag];
-    if(stroke)_cityPlaybackMessage="已取消拖动建造，未扣除任何费用。";
+    if(stroke)_cityPlaybackMessage.clear();
     [self refreshCityConstructionPreview];
     [self updateCityHoverLabel];
     [self updateCityPlaybackStatusText];
@@ -5011,7 +5016,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         int(start.first),int(start.second),int(end.first),int(end.second),rotation,0,true,options);
     size_t placed=0,refused=0;
     for(const auto& plot:drag.plots){
-        if(!plot.allValid)continue;
+        if(!plot.allValid){++refused;continue;}
         if(std::all_of(plot.tiles.begin(),plot.tiles.end(),[](const auto& t){return t.existing;}))continue;
         if(plot.originX<0||plot.originY<0){++refused;continue;}
         const auto x=uint16_t(plot.originX),y=uint16_t(plot.originY);
@@ -5021,9 +5026,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const std::string name=item->name;
     if(placed){
         if(_media)[self playSFX:item->clearing?@"collapse.wav":@"place_building.wav"];
-        _cityPlaybackMessage=item->clearing?"已拆除 "+std::to_string(placed)+" 格。":
-            name+"已沿拖动放置 "+std::to_string(placed)+" 处。";
-        if(refused)_cityPlaybackMessage+=std::to_string(refused)+" 处无法建造。";
+        _cityPlaybackMessage=refused?std::to_string(refused)+" 处无法建造。":"";
         [self renderCityPlaybackFrame];
     }else{
         _cityPlaybackMessage=item->clearing?"拖动范围内没有可拆除的对象。":"无法沿拖动路径建造"+name+"。";
@@ -5196,15 +5199,14 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         stationPolicy?(tradeResource>0&&_cityPlayback->configureStationTrade(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),direction,tradeLimit,tradeEnabled)):
         item->type==58?(_cityTradePartner>=0&&_cityPlayback->placeTradingStation(uint16_t(tx),uint16_t(ty),unsigned(_cityTradePartner))):
         placeCityConstruction(*_cityPlayback,*item,uint16_t(tx),uint16_t(ty),unsigned(_cityConstructionRotation));
-    const std::string where="("+std::to_string(tx)+", "+std::to_string(ty)+")";
     if(item->clearing){
-        _cityPlaybackMessage=placed?"已清除 "+where+" 的树木。":"无法清除 "+where+" 的树木。";
+        _cityPlaybackMessage=placed?"":"此处没有可拆除对象。";
         if(placed){if(_media)[self playSFX:@"collapse.wav"];[self renderCityPlaybackFrame];}
         else [self updateCityPlaybackStatusText];
         return;
     }
     if(!placed){
-        _cityPlaybackMessage=warehousePolicy?"该仓库当前无法调整此商品。":stationPolicy?"该贸易站当前无法调整此商品。":"无法在 "+where+" 建造"+buildingName+"。";
+        _cityPlaybackMessage=warehousePolicy?"该仓库当前无法调整此商品。":stationPolicy?"该贸易站当前无法调整此商品。":"此处无法建造"+buildingName+"。";
         [self updateCityPlaybackStatusText];
         return;
     }
@@ -5216,7 +5218,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         _cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];
     }
     if(_media&&!warehousePolicy&&!stationPolicy)[self playSFX:@"place_building.wav"];
-    _cityPlaybackMessage=warehousePolicy?"已设置仓库商品，上限 "+std::to_string(tradeLimit)+"。":stationPolicy?(tradeEnabled?"已启用交易，上限 ":"已暂停交易，上限 ")+std::to_string(tradeLimit)+"。":buildingName+"已建在 "+where+"。";
+    _cityPlaybackMessage=warehousePolicy?"已设置仓库商品，上限 "+std::to_string(tradeLimit)+"。":stationPolicy?(tradeEnabled?"已启用交易，上限 ":"已暂停交易，上限 ")+std::to_string(tradeLimit)+"。":"";
     [self renderCityPlaybackFrame];
     if(item->type==game_lab::buildingPreviewRoadType){[self refreshCityConstructionPreview];[self updateCityHoverLabel];}
 }
@@ -5637,24 +5639,14 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const int degrees=_cityConstructionRotation*90;
     _cityRotateButton.title=[NSString stringWithFormat:@"旋转 %d°",degrees];
     const auto* item=selectedConstruction(_cityConstructionTool);
-    if(item){
-        const bool rectangular=item->type==59||item->type==209||
-            (item->byType&&item->width&&item->height&&item->width!=item->height);
-        if(rectangular){
-            const auto [w,h]=cityConstructionFootprint(*item,unsigned(_cityConstructionRotation));
-            _cityPlaybackMessage="建造朝向 "+std::to_string(degrees)+"°：占地 "+std::to_string(w)+"×"+std::to_string(h)+"，旋转放置已生效。";
-        }else if(item->byType){
-            _cityPlaybackMessage="建造朝向 "+std::to_string(degrees)+"°（该类建筑为方形，占地不变）。";
-        }else{
-            _cityPlaybackMessage="建造朝向 "+std::to_string(degrees)+"°（该工具不使用朝向）。";
-        }
-    }
+    if(item)_cityPlaybackMessage.clear();
     if(_cityHoverTile){
         const auto [w,h]=cityConstructionFootprint(item?*item:CityConstructionItem(0,"",1,nullptr,false),unsigned(_cityConstructionRotation));
         [((OriginalCityMapView*)_originalMapImage) setHoverTileX:_cityHoverTile->first y:_cityHoverTile->second width:w height:h];
         [self refreshCityConstructionPreview];
         [self updateCityHoverLabel];
     }
+    [self updateCityHoverLabel];
     [self updateCityPlaybackStatusText];
 }
 - (void)cancelCityConstruction {
@@ -5664,7 +5656,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     _cityHoverTile.reset();
     [((OriginalCityMapView*)_originalMapImage) clearHoverTile];
     [self updateCityHoverLabel];
-    _cityPlaybackMessage="已取消建造工具。";
+    _cityPlaybackMessage.clear();
     [self updateCityPlaybackStatusText];
 }
 - (void)toggleCityPlayback {
