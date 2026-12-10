@@ -1250,6 +1250,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     BOOL _cityDragActive,_cityDragMoved;
     // Construction ghost resolver bound to the presented surface's archives.
     std::unique_ptr<game_lab::BuildingPreviewSpriteResolver> _cityPreviewResolver;
+    NSMutableDictionary<NSNumber*,id>* _cityBuildingArt;
     std::vector<const game_lab::SG3Archive*> _cityPreviewArchives;
     std::string _cityPreviewReason;
     size_t _cityPreviewDragCount;
@@ -3427,6 +3428,34 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         id icon=states[size_t(state)];
         return icon==[NSNull null]?nil:(NSImage*)icon;
     };
+    _cityPalette.buildingArtProvider=^NSImage*(NSInteger type){
+        EmperorAppDelegate* owner=weakSelf;if(!owner)return nil;
+        if(!owner->_cityBuildingArt)owner->_cityBuildingArt=[NSMutableDictionary dictionary];
+        NSNumber* key=@(type);
+        id cached=owner->_cityBuildingArt[key];
+        if(cached)return cached==[NSNull null]?nil:(NSImage*)cached;
+        // Three original interface bindings corroborated by Stage 52
+        // screenshots (docs/SG3.md). Otherwise use the building's own art
+        // as a miniature, not a claimed match to its original menu record.
+        const unsigned physicalID=type==2?1491:type==72?1551:type==33?1512:0;
+        NSImage* art=nil;
+        if(physicalID&&owner->_media){
+            const auto archive=owner->_media->sg3("DATA/China_Interface.sg3");
+            if(physicalID<=archive.sprites.size()){
+                const auto result=owner->_media->sprite(archive,physicalID-1,"DATA/China_Interface.555");
+                if(result.image.valid())art=imageFromPixels(result.image.width,result.image.height,result.image.pixelsBGRA);
+            }
+        }
+        auto* resolver=[owner cityPreviewResolver];
+        if(!art&&resolver){
+            if(const auto sprite=resolver->resolve(uint16_t(type),0)){
+                const auto pixels=sprite->composite();
+                if(pixels.valid())art=imageFromPixels(pixels.width,pixels.height,pixels.pixelsBGRA);
+            }
+        }
+        if(art||resolver)owner->_cityBuildingArt[key]=art?:[NSNull null];
+        return art;
+    };
     [_originalMapView addSubview:_cityPalette];
 
     // Compact translucent one-line readout tucked inside the bottom-left of the
@@ -4793,7 +4822,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     }
     return _cityPreviewResolver.get();
 }
-- (void)resetCityPreviewResolver {_cityPreviewResolver.reset();_cityPreviewArchives.clear();}
+- (void)resetCityPreviewResolver {_cityPreviewResolver.reset();_cityPreviewArchives.clear();_cityBuildingArt=nil;}
 - (void)resetCityDrag {
     _cityDragActive=NO;_cityDragMoved=NO;_cityDragStart.reset();_cityDragEnd.reset();
 }

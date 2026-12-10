@@ -211,12 +211,8 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
 }
 }
 
-// One building card in the active ministry grid. Original Emperor keeps the
-// plates clean: a dark carved-wood face, one thin tan/gold frame and the ivory
-// Chinese name alone with generous left padding. The gold cost is not stamped
-// on the button face; it stays in the tooltip. Disabled entries (catalog rows
-// whose placement handler is not wired yet, including the ten player-placeable
-// monuments) are simply dimmed, without any inline "待接入" tag.
+// Building tools appear as a three-column icon grid. Keep the Chinese name
+// in the tooltip and accessibility tree, with text only when art is unavailable.
 @interface OriginalPaletteButton : NSButton {
     BOOL _hovered;
     BOOL _pressed;
@@ -225,6 +221,7 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
 // Gold price kept for callers/tests; shown in the tooltip, never as an inline
 // badge on the carved plate. Negative means no price is known.
 @property(nonatomic) NSInteger buildingCost;
+@property(nonatomic,strong) NSImage* buildingArt;
 @property(nonatomic,readonly) BOOL hovered;
 @end
 @implementation OriginalPaletteButton
@@ -298,8 +295,19 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
               :[NSColor colorWithCalibratedRed:.72 green:.56 blue:.32 alpha:.90])
         :[NSColor colorWithCalibratedRed:.50 green:.40 blue:.26 alpha:.55];
     [border setStroke];plate.lineWidth=1.0;[plate stroke];
+    if(self.buildingArt&&self.buildingArt.size.width>0&&self.buildingArt.size.height>0){
+        const NSRect inner=NSInsetRect(bounds,4.0,4.0);
+        const NSSize source=self.buildingArt.size;
+        const CGFloat scale=MIN(1.0,MIN(NSWidth(inner)/source.width,NSHeight(inner)/source.height));
+        const NSSize size=NSMakeSize(std::floor(source.width*scale),std::floor(source.height*scale));
+        [self.buildingArt drawInRect:NSMakeRect(std::floor(NSMidX(inner)-size.width*.5),
+                std::floor(NSMidY(inner)-size.height*.5),size.width,size.height)
+            fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:active?1.0:.40
+            respectFlipped:YES hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
+        return;
+    }
     NSMutableParagraphStyle* nameParagraph=[[NSMutableParagraphStyle alloc] init];
-    nameParagraph.alignment=NSTextAlignmentLeft;nameParagraph.lineBreakMode=NSLineBreakByTruncatingTail;
+    nameParagraph.alignment=NSTextAlignmentCenter;nameParagraph.lineBreakMode=NSLineBreakByWordWrapping;
     NSDictionary* nameAttrs=@{
         NSFontAttributeName:[NSFont systemFontOfSize:11.5 weight:lit?NSFontWeightSemibold:NSFontWeightMedium],
         NSForegroundColorAttributeName:active
@@ -308,8 +316,8 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
             :[NSColor colorWithCalibratedRed:.66 green:.58 blue:.46 alpha:.62],
         NSParagraphStyleAttributeName:nameParagraph};
     const NSSize nameSize=[self.title sizeWithAttributes:nameAttrs];
-    [self.title drawInRect:NSMakeRect(8.0,std::floor((NSHeight(bounds)-nameSize.height)/2.0),
-            MAX(1.0,NSWidth(bounds)-16.0),nameSize.height+1.0)
+    [self.title drawInRect:NSMakeRect(3.0,std::max(3.0,std::floor((NSHeight(bounds)-nameSize.height*2)/2.0)),
+            MAX(1.0,NSWidth(bounds)-6.0),nameSize.height*2+1.0)
             withAttributes:nameAttrs];
     if(pressed){
         [[NSColor colorWithWhite:1 alpha:.08] setFill];
@@ -418,6 +426,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 }
 @property(nonatomic,copy) void (^onSelect)(NSInteger type);
 @property(nonatomic,copy) NSInteger (^costProvider)(NSInteger type);
+@property(nonatomic,copy) NSImage* (^buildingArtProvider)(NSInteger type);
 // Entries without a wired placement handler stay visible but disabled, so a
 // click can never look like a silent failure.
 @property(nonatomic,copy) BOOL (^supportProvider)(NSInteger type);
@@ -631,16 +640,18 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     const NSInteger selected=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,_selectedCategory));
     const auto& category=categories[size_t(selected)];
     const CGFloat width=std::max(80.0,_scroll.frame.size.width);
-    const CGFloat half=(width-6)/2;
-    const size_t rowCount=(category.entries.size()+1)/2;
-    const CGFloat rowHeight=28.0;
+    constexpr size_t columns=3;
+    constexpr CGFloat rowHeight=54.0,gap=2.0;
+    const CGFloat cellWidth=std::min(54.0,std::floor((width-2.0*gap)/columns));
+    const CGFloat firstX=std::floor((width-(columns*cellWidth+2.0*gap))*.5);
+    const size_t rowCount=(category.entries.size()+columns-1)/columns;
     const CGFloat height=std::max(std::max(1.0,_scroll.frame.size.height),double(rowCount)*rowHeight);
     _rows.frame=NSMakeRect(0,0,width,height);
     for(size_t i=0;i<category.entries.size();++i){
         const auto& entry=category.entries[i];
-        const size_t row=i/2,column=i%2;
+        const size_t row=i/columns,column=i%columns;
         OriginalPaletteButton* button=[[OriginalPaletteButton alloc] initWithFrame:
-            NSMakeRect(column*(half+6),height-double(row+1)*28.0+2,half,24)];
+            NSMakeRect(firstX+column*(cellWidth+gap),height-double(row+1)*rowHeight,cellWidth,rowHeight-gap)];
         button.title=[NSString stringWithUTF8String:entry.name];
         button.target=self;button.action=@selector(buttonSelected:);
         button.bezelStyle=NSBezelStyleSmallSquare;
@@ -651,6 +662,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
         const BOOL supported=!_supportProvider||_supportProvider(entry.type);
         button.enabled=supported;
         button.buildingCost=cost;
+        button.buildingArt=_buildingArtProvider?_buildingArtProvider(entry.type):nil;
         NSString* entryName=[NSString stringWithUTF8String:entry.name];
         const bool monumentCategory=category.name&&std::string(category.name)=="纪念物";
         button.toolTip=!supported
