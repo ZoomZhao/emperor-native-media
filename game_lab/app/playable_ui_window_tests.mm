@@ -2257,6 +2257,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(mapView.hoverFootprint.width==7&&mapView.hoverFootprint.height==4,
         "market rotated hover footprint is not 7x4");
     [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
+    // This earlier geometry probe intentionally exercises a type that the
+    // stock Xia 1 player cannot select. Test its player restriction below.
+    _originalMapSurface->enforcePlayerMissionConstruction(false);
+    [self updateCityPlaybackStatusText];
     [self selectPaletteType:209];
     [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
     requireUI(mapView.hoverFootprint.width==8&&mapView.hoverFootprint.height==4,
@@ -2270,6 +2274,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(mapView.hoverFootprint.width==4&&mapView.hoverFootprint.height==8,
         "administrative city upright hover footprint is not 4x8");
     [self cancelCityConstruction];
+    _originalMapSurface->enforcePlayerMissionConstruction();
+    [self updateCityPlaybackStatusText];
 
     // Real player flow at 1024x768: Road button -> hover preview -> click.
     requireUI(NSEqualSizes(_originalMapView.bounds.size,NSMakeSize(1024,768)),"road step is not at 1024x768");
@@ -2377,7 +2383,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         NSButton* entry=[self paletteButtonForType:type];
         requireUI(entry!=nil&&entry.enabled,"Xia 1 lost an available food-chain tool");
     }
-    for(NSInteger type:{60,67,192,193,194,196}){
+    for(NSInteger type:{54,56,60,67,115,127,192,193,194,196,209}){
         NSButton* entry=[self paletteButtonForType:type];
         requireUI(entry!=nil&&!entry.enabled&&[entry.toolTip containsString:@"本关"],
             "Xia 1 locked tool did not explain its mission restriction");
@@ -2406,6 +2412,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         std::to_string(catalogRows));
     std::cout<<"Xia 1 palette distinguishes resource restrictions from missing handlers; stale crop leaves no debit; catalog "
         <<coveredRows<<"/"<<catalogRows<<" wired\n";
+
+    [self paletteButtonForType:193];
+    [self captureWindowPNG:@"xia1_mission_construction_permissions.png"];
+
+    // The rest of this fixture exercises geometry and save round trips for
+    // catalog tools from many dynasties on one convenient terrain. The stock
+    // player never has this unfiltered fixture policy.
+    _originalMapSurface->enforcePlayerMissionConstruction(false);
+    [self updateCityPlaybackStatusText];
 
     // Hover previews must follow the real special-site footprints: Palace is
     // 5x10 upright and 10x5 rotated, City Gate is 5x3, Trading Quay is 4x4.

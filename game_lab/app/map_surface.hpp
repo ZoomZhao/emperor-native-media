@@ -243,7 +243,7 @@ public:
     std::optional<AppCampaignCityView> campaignCityView() const;
     // Player presentation opts into mission rules. Engine/campaign replay
     // fixtures can continue to probe unfiltered low-level construction.
-    void enforcePlayerMissionConstruction() { enforceMissionConstruction_=true; }
+    void enforcePlayerMissionConstruction(bool enforce=true) { enforceMissionConstruction_=enforce; }
     AppMissionConstructionRefusal missionConstructionRefusal(unsigned type) const;
     OriginalMapPoint campaignOpeningCameraCenter() const;
     bool proceedCampaignVictory(bool allowHypothesis);

@@ -507,6 +507,7 @@ struct AppMapSurface::Playback {
     OriginalFigureUpdateContext initial;
     OriginalCombinedState combined;
     std::optional<OriginalCampaignIdentity> campaign;
+    std::optional<AppMissionStructureFlags> missionStructures;
     std::optional<OriginalCampaignOpeningBinding> openingBinding;
     bool victoryProceeded=false;
     AppCityNotifications notifications;
@@ -1042,6 +1043,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
                 entry->figureModelText.assign(bytes.begin(),bytes.end());
                 if(!candidate.bindCampaignFigureArchives(*entry)||!candidate.finishPlaybackPreparation(std::move(entry))){error=candidate.error_;return false;}
             }
+            candidate.playback_->missionStructures=cityMissionStructureFlags(selected->scenario);
         }else{
             if(!verifyOriginalWorldBinding(root_,s.source,error))return false;
             const auto source=bindOriginalWorldSource(root_,s.source.source.relative,error,true);if(!source)return false;
@@ -1065,6 +1067,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
                     savedCitySource=selected->savedCitySource;
                     bindDiplomacyRoutes(*selected);
                     candidate.playback_->campaign=a.campaign;
+                    candidate.playback_->missionStructures=cityMissionStructureFlags(selected->scenario);
                     v1Eligible=false;
                 }
             }
@@ -1218,6 +1221,10 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
     }
     playback->process=process;playback->save=save;playback->figures=figures;playback->buildings=save.buildings;
     playback->campaign=originalSavedCampaignIdentity(payload,save.sizeOffset);
+    constexpr size_t scenarioBack=28,scenarioBytes=1479;
+    if(playback->campaign&&save.sizeOffset>=scenarioBack&&save.sizeOffset<=payload.size()&&
+       payload.size()-(save.sizeOffset-scenarioBack)>=scenarioBytes)
+        playback->missionStructures=cityMissionStructureFlags(payload.data()+save.sizeOffset-scenarioBack,scenarioBytes);
     playback->seed=*savedBuildings_;playback->combined=std::move(*combined);
     return finishPlaybackPreparation(std::move(playback));
 }
@@ -1263,6 +1270,7 @@ bool AppMapSurface::prepareCampaignOpening(const OriginalMapSource& source,unsig
         if(!candidate.bindCampaignFigureArchives(*p)){error_=candidate.error_;return false;}
         p->loadHypotheses=true;
         p->campaign=OriginalCampaignIdentity{source.relativePath,0};
+        p->missionStructures=cityMissionStructureFlags(mission->scenario);
         p->save.snapshotRevision=binding->assets.legacyRevision;
         p->openingBinding=std::move(binding);p->worldPolicy=policy;
         p->process=city->process;p->session=session;
@@ -2654,6 +2662,7 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
         return true;
     }catch(const std::exception&){return false;}
 bool AppMapSurface::placeMarket(uint16_t x,uint16_t y,unsigned orientation){
+    if(missionConstructionRefusal(59)!=AppMissionConstructionRefusal::None)return false;
     try{
         const unsigned orient=orientation&1u;
         if(!playback_||!savedBuildings_||playback_->recordReplay||!playback_->resourcesCurrent()||playback_->worldRevision==UINT64_MAX)return false;
@@ -2998,6 +3007,7 @@ bool AppMapSurface::publishBuiltScene(std::unique_ptr<Playback> candidate,Origin
     return true;
 }
 bool AppMapSurface::placeGarden(uint16_t x,uint16_t y){
+    if(missionConstructionRefusal(115)!=AppMissionConstructionRefusal::None)return false;
     try {
         if(!playback_||!savedBuildings_||playback_->recordReplay||playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -3262,8 +3272,8 @@ AppMissionConstructionRefusal AppMapSurface::missionConstructionRefusal(unsigned
     if(!enforceMissionConstruction_||!playback_||!playback_->campaign)return AppMissionConstructionRefusal::None;
     const auto* city=cityPlaybackState();
     if(!city||!city->buildingContext)return AppMissionConstructionRefusal::None;
-    const auto& campaign=*playback_->campaign;
-    return cityMissionConstructionRefusal(campaign.relativePath,campaign.currentMission,*city->buildingContext,type);
+    const auto& flags=playback_->missionStructures;
+    return cityMissionConstructionRefusal(*city->buildingContext,type,flags?&*flags:nullptr);
 }
 std::optional<AppCampaignCityView> AppMapSurface::campaignCityView() const {
     if (!playback_ || !playback_->campaign) return std::nullopt;
@@ -3384,6 +3394,7 @@ bool AppMapSurface::startNextCampaignCity(uint32_t missionClock,bool allowHypoth
         p->notifications=*notices;p->identities=*identities;p->marketBases.clear();p->worldSource.reset();
         p->openingBinding=std::move(binding);
         if(p->openingBinding)p->save.snapshotRevision=p->openingBinding->assets.legacyRevision;
+        p->missionStructures=cityMissionStructureFlags(mission->scenario);
         p->campaign->currentMission=next;p->victoryProceeded=false;p->playerConstruction=false;p->v1Eligible=false;p->chained=true;++p->worldRevision;
         if(p->openingBinding&&!verifyOriginalCampaignOpening(root_,*p->openingBinding,error_))return false;
         candidate.playback_=std::move(p);if(publicationProbe_)publicationProbe_("campaign_before_publish");swapPrepared(candidate);error_.clear();return true;

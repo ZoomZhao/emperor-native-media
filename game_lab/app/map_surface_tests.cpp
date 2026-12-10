@@ -915,7 +915,7 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     using namespace game_lab;
     using R=AppMissionConstructionRefusal;
     OriginalBuildingUpdateContext fixture(OriginalBuildingUpdateScope::AdmittedTicks,false);
-    auto classify=[&](unsigned type){return cityMissionConstructionRefusal("Campaigns/fixture.pak",0,fixture,type);};
+    auto classify=[&](unsigned type){return cityMissionConstructionRefusal(fixture,type);};
     need(classify(43)==R::None,"no installed mission resources is not proof of refusal");
     fixture.empireProduction.emplace();fixture.trade.emplace();fixture.statistics.emplace();
     fixture.statistics->currentFaction=0;
@@ -935,6 +935,25 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     Bytes pak;std::string error;
     need(detail::readFile(root.resolve(xiaTutorials),128u<<20,pak),"read Xia package");
     const auto mission=originalCampaignMission(pak,0,&error,&root);need(bool(mission),error.c_str());
+    const std::array<std::vector<unsigned>,6> expectedRows={{
+        {1,12,13,20,26,29},
+        {1,12,13,15,20,26,29,33},
+        {1,9,12,13,15,17,20,26,27,29,30,33,41},
+        {1,9,11,12,13,15,16,17,20,26,27,29,30,33,41},
+        {1,2,7,9,11,12,13,14,15,16,17,18,20,26,27,29,30,32,33,41},
+        {1,2,7,9,11,12,13,14,15,16,17,18,20,26,27,29,30,32,33,41,42,44,50,52},
+    }};
+    for(size_t i=0;i<expectedRows.size();++i){
+        const auto member=originalCampaignMissionData(pak,unsigned(i),&error,&root);
+        need(bool(member),error.c_str());
+        const auto parsed=cityMissionStructureFlags(member->scenario);
+        need(bool(parsed),"Xia mission structure table shape");
+        for(unsigned row=0;row<parsed->size();++row)
+            need(parsed->at(row)==std::binary_search(expectedRows[i].begin(),expectedRows[i].end(),row),
+                "Xia structure row must agree with the per-mission source fingerprint");
+    }
+    auto wrongRow=mission->scenario;wrongRow[887]=2;
+    need(!cityMissionStructureFlags(wrongRow),"malformed flags may not publish a partial whitelist");
     AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
     AppMapSurface surface(root);surface.enforcePlayerMissionConstruction();
     AppCitySessionState session;session.crtRandom=1;
@@ -944,7 +963,9 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     const auto denied=[&](unsigned t){return surface.missionConstructionRefusal(t);};
     for(unsigned t:{33u,53u,59u,66u})need(denied(t)==R::None,"Xia 1 hunting and food chain must stay selectable");
     for(unsigned t:{192u,193u,194u,196u})need(denied(t)==R::LocalResource,"Xia 1 farm tools require later local resources");
-    need(denied(67)==R::Supply&&denied(60)==R::Mission,"Xia 1 hemp shop and grand market unavailable");
+    need(denied(67)==R::Supply&&denied(60)==R::Mission&&denied(115)==R::Mission&&denied(54)==R::Mission&&
+        denied(127)==R::Mission&&denied(56)==R::Mission&&denied(58)==R::Mission,
+        "Xia 1 marks later gardens, warehouses, watchtowers, trade and grand market unavailable");
     need(player->placeMarket(59,63)&&player->placeFoodStall(59,63),"Xia 1 common market and food shop still build");
     uint16_t bayX=0,bayY=0;
     for(const auto& [unused,b]:surface.cityPlaybackState()->buildings){
@@ -955,7 +976,7 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     const auto funds=surface.cityPlaybackState()->buildingContext->treasury;
     need(bayX&&bayY&&!surface.placeLinenStall(bayX,bayY)&&
         !surface.placeBuildingByType(67,bayX,bayY)&&!surface.placeFoodFarm(47,54)&&
-        !surface.placeBuildingByType(196,48,58)&&!surface.placeGrandMarket(51,64),
+        !surface.placeBuildingByType(196,48,58)&&!surface.placeGrandMarket(51,64)&&!surface.placeGarden(55,57),
         "direct named, generic and composite placement APIs reject disallowed tools");
     need(revision==surface.worldRevision()&&digest==surface.installedSceneDigest()&&
         funds==surface.cityPlaybackState()->buildingContext->treasury,
@@ -968,9 +989,14 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     need(player->startNextCampaignCity(2),surface.cityPlaybackError().c_str());
     const auto next=surface.campaignCityView();
     need(next&&next->mission==1&&next->package==xiaTutorials,"test-seeded Xia 1 victory reaches Xia 2");
-    for(unsigned t:{33u,53u,59u,66u,67u,192u,193u,194u,196u})
+    for(unsigned t:{33u,53u,54u,59u,66u,67u,115u,192u,193u,194u,196u})
         need(denied(t)==R::None,"Xia 2 local millet/hemp unlock farm tools alongside hunting");
-    need(denied(195)==R::LocalResource,"millet does not unlock wheat in Xia 2");
+    need(denied(195)==R::LocalResource&&denied(127)==R::Mission&&denied(60)==R::Mission,
+        "millet does not unlock wheat, watchtowers or the Grand Market in Xia 2");
+    auto reopened=player->appWorld(error);need(bool(reopened),error.c_str());
+    player=AppCityPlayback::fromAppWorld(surface,*reopened,0,&session,error);need(bool(player),error.c_str());
+    need(denied(115)==R::None&&denied(60)==R::Mission&&denied(196)==R::None,
+        "checkpoint reopen rebinds current mission structures and resources");
     std::cout<<"MISSION CONSTRUCTION: Xia 1 and Xia 2 permission rebinding; direct denials do not alter world or funds; authored local/seller controls\n";
     return 0;
 }
