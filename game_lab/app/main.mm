@@ -877,6 +877,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 @property(nonatomic,strong) NSColor* fallbackColor;
 // Keep the decorated roof cap at its DATA1024 logical height on resize.
 @property(nonatomic) CGFloat fixedTopHeight;
+@property(nonatomic) CGFloat sourceSideInset;
 @end
 @implementation ImperialArtView
 - (void)drawRect:(NSRect)dirty {
@@ -885,18 +886,21 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         const NSRect dst=self.bounds;
         const NSSize src=self.art.size;
         const CGFloat cap=self.fixedTopHeight;
+        const CGFloat inset=std::clamp(self.sourceSideInset,0.0,std::max(0.0,src.width*.5-.5));
+        const CGFloat sourceWidth=src.width-2.0*inset;
         NSDictionary* hints=@{NSImageHintInterpolation:@(NSImageInterpolationHigh)};
         if(cap>0&&cap<src.height&&cap<NSHeight(dst)&&NSHeight(dst)!=src.height){
             // Scale only the wood below the 18pt cornice. In particular a
             // 900pt client cannot grow blue tiles into the control safe zone.
             [self.art drawInRect:NSMakeRect(NSMinX(dst),NSMaxY(dst)-cap,NSWidth(dst),cap)
-                fromRect:NSMakeRect(0,src.height-cap,src.width,cap)
+                fromRect:NSMakeRect(inset,src.height-cap,sourceWidth,cap)
                 operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
             [self.art drawInRect:NSMakeRect(NSMinX(dst),NSMinY(dst),NSWidth(dst),NSHeight(dst)-cap)
-                fromRect:NSMakeRect(0,0,src.width,src.height-cap)
+                fromRect:NSMakeRect(inset,0,sourceWidth,src.height-cap)
                 operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
         }else{
-            [self.art drawInRect:dst fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+            [self.art drawInRect:dst fromRect:NSMakeRect(inset,0,sourceWidth,src.height)
+                operation:NSCompositingOperationSourceOver
                 fraction:1 respectFlipped:YES hints:hints];
         }
         return;
@@ -3137,6 +3141,9 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     [_originalMapView addSubview:_citySidebarUpperArtView];
     _citySidebarLowerArtView=[[ImperialArtView alloc] initWithFrame:NSZeroRect];
     _citySidebarLowerArtView.art=_citySidebarLowerArt;
+    // Crop the three-point inset; do not squeeze the radar's carved surround
+    // away from its live 111pt inset.
+    _citySidebarLowerArtView.sourceSideInset=3.0;
     _citySidebarLowerArtView.fallbackColor=[NSColor colorWithCalibratedRed:.17 green:.115 blue:.062 alpha:1];
     [_originalMapView addSubview:_citySidebarLowerArtView];
     _citySidebarPillarArtView=[[ImperialArtView alloc] initWithFrame:NSZeroRect];
