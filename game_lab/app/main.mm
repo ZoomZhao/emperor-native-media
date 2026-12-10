@@ -875,14 +875,30 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 @interface ImperialArtView : NSView
 @property(nonatomic,strong) NSImage* art;
 @property(nonatomic,strong) NSColor* fallbackColor;
+// Keep the decorated roof cap at its DATA1024 logical height on resize.
+@property(nonatomic) CGFloat fixedTopHeight;
 @end
 @implementation ImperialArtView
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
     if(self.art){
-        [self.art drawInRect:self.bounds fromRect:NSZeroRect
-            operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES
-            hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
+        const NSRect dst=self.bounds;
+        const NSSize src=self.art.size;
+        const CGFloat cap=self.fixedTopHeight;
+        NSDictionary* hints=@{NSImageHintInterpolation:@(NSImageInterpolationHigh)};
+        if(cap>0&&cap<src.height&&cap<NSHeight(dst)&&NSHeight(dst)!=src.height){
+            // Scale only the wood below the 18pt cornice. In particular a
+            // 900pt client cannot grow blue tiles into the control safe zone.
+            [self.art drawInRect:NSMakeRect(NSMinX(dst),NSMaxY(dst)-cap,NSWidth(dst),cap)
+                fromRect:NSMakeRect(0,src.height-cap,src.width,cap)
+                operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
+            [self.art drawInRect:NSMakeRect(NSMinX(dst),NSMinY(dst),NSWidth(dst),NSHeight(dst)-cap)
+                fromRect:NSMakeRect(0,0,src.width,src.height-cap)
+                operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
+        }else{
+            [self.art drawInRect:dst fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+                fraction:1 respectFlipped:YES hints:hints];
+        }
         return;
     }
     NSColor* base=self.fallbackColor?:[NSColor colorWithCalibratedRed:.15 green:.105 blue:.058 alpha:1];
@@ -947,6 +963,38 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 }
 @end
 
+// Menu titles and HUD values use the same font and drawing rule, so their
+// baselines align even though menus remain buttons and values remain labels.
+static NSFont* cityHudRowFont(){
+    return [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+}
+static void drawCityHudRowText(NSString* text,NSRect bounds,
+        NSTextAlignment alignment,NSColor* colour){
+    if(!text.length)return;
+    NSMutableParagraphStyle* style=[[NSMutableParagraphStyle alloc] init];
+    style.alignment=alignment;style.lineBreakMode=NSLineBreakByTruncatingTail;
+    NSShadow* shadow=[[NSShadow alloc] init];
+    shadow.shadowColor=[NSColor colorWithCalibratedWhite:0 alpha:.68];
+    shadow.shadowOffset=NSMakeSize(0,-1);shadow.shadowBlurRadius=.75;
+    NSDictionary* attrs=@{NSFontAttributeName:cityHudRowFont(),
+        NSForegroundColorAttributeName:colour,NSParagraphStyleAttributeName:style,
+        NSShadowAttributeName:shadow};
+    // The reference line height deliberately does not depend on which
+    // mix of CJK, digits and punctuation happens to be displayed.
+    const CGFloat textH=std::ceil([@"国库 0123" sizeWithAttributes:attrs].height);
+    const CGFloat y=std::floor(NSMidY(bounds)-textH*.5);
+    [text drawInRect:NSMakeRect(NSMinX(bounds)+1.0,y,MAX(0.0,NSWidth(bounds)-2.0),textH+1.0)
+        withAttributes:attrs];
+}
+@interface ImperialHudValue : NSTextField
+@end
+@implementation ImperialHudValue
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    drawCityHudRowText(self.stringValue,self.bounds,self.alignment,self.textColor?:NSColor.controlTextColor);
+}
+@end
+
 // Frameless top-bar menu title (文件 / 选项 / 帮助): ivory-gold type straight on
 // the 1221 wood bar with a soft warm glow on hover, no boxed plate.
 @interface ImperialMenuTextButton : ImperialChromeButton
@@ -962,19 +1010,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
             endingColor:[NSColor colorWithCalibratedRed:1 green:.82 blue:.45 alpha:0]];
         [glow drawInRect:self.bounds relativeCenterPosition:NSZeroPoint];
     }
-    NSMutableParagraphStyle* style=[[NSMutableParagraphStyle alloc] init];
-    style.alignment=NSTextAlignmentCenter;
-    NSShadow* shadow=[[NSShadow alloc] init];
-    shadow.shadowColor=[NSColor colorWithCalibratedWhite:0 alpha:.75];
-    shadow.shadowOffset=NSMakeSize(0,-1);shadow.shadowBlurRadius=1.0;
-    NSDictionary* attrs=@{
-        NSFontAttributeName:[NSFont systemFontOfSize:self.chromeFontSize weight:NSFontWeightMedium],
-        NSForegroundColorAttributeName:lit?[NSColor colorWithCalibratedRed:1 green:.95 blue:.74 alpha:1]
-            :[NSColor colorWithCalibratedRed:.95 green:.86 blue:.62 alpha:active?1:.45],
-        NSParagraphStyleAttributeName:style,NSShadowAttributeName:shadow};
-    const NSSize size=[self.title sizeWithAttributes:attrs];
-    [self.title drawInRect:NSMakeRect(0,std::floor((NSHeight(self.bounds)-size.height)/2.0),
-        NSWidth(self.bounds),size.height+1) withAttributes:attrs];
+    drawCityHudRowText(self.title,self.bounds,NSTextAlignmentCenter,
+        lit?[NSColor colorWithCalibratedRed:1 green:.95 blue:.74 alpha:1]
+           :[NSColor colorWithCalibratedRed:.95 green:.86 blue:.62 alpha:active?1:.45]);
 }
 @end
 
@@ -3091,6 +3129,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     // palette gaps and around the minimap.
     _citySidebarUpperArtView=[[ImperialArtView alloc] initWithFrame:NSZeroRect];
     _citySidebarUpperArtView.art=_citySidebarUpperArt;
+    _citySidebarUpperArtView.fixedTopHeight=18.0;
     _citySidebarUpperArtView.fallbackColor=[NSColor colorWithCalibratedRed:.19 green:.125 blue:.065 alpha:1];
     [_originalMapView addSubview:_citySidebarUpperArtView];
     _citySidebarLowerArtView=[[ImperialArtView alloc] initWithFrame:NSZeroRect];
@@ -3156,16 +3195,16 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityHelpButton.accessibilityIdentifier=@"original-city-help-menu";
     _cityHelpButton.toolTip=@"控制说明 / 片头动画";_cityHelpButton.chromeFontSize=13.0;
     for(NSButton* b in @[_cityFileButton,_cityOptionsButton,_cityHelpButton])[_cityHudView addSubview:b];
-    NSTextField* treasury=[NSTextField labelWithString:@"国库 —"];
-    treasury.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightSemibold];
+    NSTextField* treasury=[ImperialHudValue labelWithString:@"国库 —"];
+    treasury.font=cityHudRowFont();
     treasury.textColor=[NSColor colorWithCalibratedRed:1 green:.88 blue:.55 alpha:1];treasury.accessibilityIdentifier=@"original-city-hud-treasury";
     [_cityHudView addSubview:treasury];_cityHUDTreasury=treasury;
-    NSTextField* population=[NSTextField labelWithString:@"人口 —"];
-    population.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightSemibold];
+    NSTextField* population=[ImperialHudValue labelWithString:@"人口 —"];
+    population.font=cityHudRowFont();
     population.textColor=[NSColor colorWithCalibratedRed:.85 green:.95 blue:.72 alpha:1];population.accessibilityIdentifier=@"original-city-hud-population";
     [_cityHudView addSubview:population];_cityHUDPopulation=population;
-    NSTextField* date=[NSTextField labelWithString:@"日期 —"];
-    date.font=[NSFont systemFontOfSize:12.5 weight:NSFontWeightSemibold];
+    NSTextField* date=[ImperialHudValue labelWithString:@"日期 —"];
+    date.font=cityHudRowFont();
     date.textColor=[NSColor colorWithCalibratedRed:.95 green:.93 blue:.82 alpha:1];date.accessibilityIdentifier=@"original-city-hud-date";
     date.maximumNumberOfLines=1;date.usesSingleLineMode=YES;date.lineBreakMode=NSLineBreakByTruncatingTail;
     [_cityHudView addSubview:date];_cityHUDDate=date;
@@ -3609,7 +3648,9 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     // Original single-row top bar (v1_01m / v3_02m): frameless 文件/选项/帮助 on
     // the left, then treasury, population and element/zodiac/date. There is no
     // transport cluster: pause and speed live in 选项 and on P / [ / ].
-    const CGFloat hudY0=5,hudH0=24,outer=6;
+    // Full HUD controls occupy the wood band (y=18..38 from the top);
+    // neither hover glows nor value glyphs cross the cornice.
+    const CGFloat hudY0=2,hudH0=20,outer=6;
     CGFloat menuX=outer;
     for(NSButton* menu in @[_cityFileButton,_cityOptionsButton,_cityHelpButton]){
         menu.frame=NSMakeRect(menuX,hudY0,40,hudH0);
@@ -3649,10 +3690,10 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         treasuryW=96;populationW=76;
         dateW=std::max(100.0,statusRoom-treasuryW-populationW-2*innerGap);
     }
-    _cityHUDTreasury.frame=NSMakeRect(statusLeft,7,treasuryW,20);
-    _cityHUDPopulation.frame=NSMakeRect(statusLeft+treasuryW+innerGap,7,populationW,20);
+    _cityHUDTreasury.frame=NSMakeRect(statusLeft,hudY0,treasuryW,hudH0);
+    _cityHUDPopulation.frame=NSMakeRect(statusLeft+treasuryW+innerGap,hudY0,populationW,hudH0);
     // Like the original, the date sits flush against the right end of the bar.
-    _cityHUDDate.frame=NSMakeRect(std::max(statusLeft+treasuryW+innerGap+populationW+innerGap,statusRight-dateW),7,dateW,20);
+    _cityHUDDate.frame=NSMakeRect(std::max(statusLeft+treasuryW+innerGap+populationW+innerGap,statusRight-dateW),hudY0,dateW,hudH0);
     _cityHUDDate.alignment=NSTextAlignmentRight;
 
     // Right-hand action rail. Only the five original bottom-row actions sit
@@ -3665,7 +3706,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     const CGFloat minimapY=globalY+globalH+railGap;
     const CGFloat minimapH=std::max(120.0,lowerArtH-minimapY);
     const CGFloat utilityY=minimapY+minimapH+railGap;
-    const CGFloat paletteY=utilityY+utilityH+railGap;
+    const CGFloat paletteY=utilityY+utilityH+2.0; // room for the original second row above y=428 tools
     const CGFloat paletteH=std::max(120.0,height-railGap-paletteY);
 
     CGFloat gx=innerX;
@@ -3688,7 +3729,11 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityZoomOutButton.hidden=YES;
     // Utility strip: 道路 / 路障 / 拆除 / 旋转 / 取消 (DATA1024's y=429 row).
     CGFloat ux=innerX;
-    const CGFloat utilityWidths[]={36,36,36,60,36}; // 204 + 4x4 gaps = 220
+    // Rotation needs room for the angle; the two rows still share exact
+    // outer edges and the same internal gap as the inset wood plate.
+    const CGFloat rotationExtra=24.0;
+    const CGFloat utilityW=(innerW-railGap*4-rotationExtra)/5.0;
+    const CGFloat utilityWidths[]={utilityW,utilityW,utilityW,utilityW+rotationExtra,utilityW};
     NSArray<NSButton*>* utilities=@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,
         _cityRotateButton,_cityCancelButton];
     for(NSUInteger i=0;i<utilities.count;++i){
@@ -3696,7 +3741,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         ux+=utilityWidths[i]+railGap;
     }
     _cityPalette.frame=NSMakeRect(innerX,paletteY,innerW,paletteH);
-    _cityOverlayPicker.frame=NSMakeRect(innerX+innerW-118,paletteY+paletteH-24,118,22);
+    _cityOverlayPicker.frame=NSMakeRect(innerX+innerW-118,paletteY+paletteH-38,118,22);
     // Parked developer buttons keep working from menus/code but never draw.
     _cityDevButton.frame=NSMakeRect(width+4,secondaryY,1,1);
     _cityNativeButton.frame=NSMakeRect(width+6,secondaryY,1,1);
@@ -3708,11 +3753,11 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     // Moving these to the front keeps the palette header and minimap art from
     // covering the overlay selector and the zoom pair.
     [_originalMapView addSubview:_cityOverlayPicker positioned:NSWindowAbove relativeTo:_cityPalette];
-    // Full-height 226pt panel: 1224 (226x310) lower plate under 1223 (226x458)
-    // upper plate. At 768pt tall the records draw 1:1; taller windows scale
-    // both plates by the same height ratio.
+    // Keep the full-height 226pt silhouette. The inset lower wood plate,
+    // radar compartment and both control rows share the same 220pt edges.
+    // The upper asset keeps the 18pt roof strip at its original height.
     _citySidebarBackdrop.frame=NSMakeRect(sideX,0,sideWidth,height);
-    _citySidebarLowerArtView.frame=NSMakeRect(sideX,0,sideWidth,std::max(1.0,lowerArtH));
+    _citySidebarLowerArtView.frame=NSMakeRect(innerX,0,innerW,std::max(1.0,lowerArtH));
     _citySidebarUpperArtView.frame=NSMakeRect(sideX,lowerArtH,sideWidth,std::max(1.0,height-lowerArtH));
     // There is no gutter between the 798pt map and the 226pt panel in the
     // original layout, so the 16x600 pillar and gold hairlines are not drawn.
