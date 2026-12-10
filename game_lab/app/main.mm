@@ -3744,7 +3744,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         ux+=utilityWidths[i]+railGap;
     }
     _cityPalette.frame=NSMakeRect(innerX,paletteY,innerW,paletteH);
-    _cityOverlayPicker.frame=NSMakeRect(innerX+innerW-118,paletteY+paletteH-38,118,22);
+    _cityOverlayPicker.frame=[_cityPalette convertRect:[_cityPalette overlayPickerFrame] toView:_originalMapView];
     // Parked developer buttons keep working from menus/code but never draw.
     _cityDevButton.frame=NSMakeRect(width+4,secondaryY,1,1);
     _cityNativeButton.frame=NSMakeRect(width+6,secondaryY,1,1);

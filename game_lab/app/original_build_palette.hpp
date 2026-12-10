@@ -526,6 +526,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 // overlay selector (paletteBottom+paletteH-38, height 22), so the top edge sits
 // 16pt below the palette top (screen y=20 at 1024x768) and clear of the roof.
 - (NSRect)headingFrame;
+- (NSRect)overlayPickerFrame;
 // Building-grid scroll frame for the selected category.
 - (NSRect)selectorGridFrame;
 - (void)selectCategoryIndex:(NSInteger)index;
@@ -790,9 +791,15 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
 - (CGFloat)constructionBandHeight {
     return std::clamp(NSHeight(self.bounds)*0.19,52.0,84.0);
 }
+- (NSRect)overlayPickerFrame {
+    constexpr CGFloat overlayWidth=92.0;
+    return NSMakeRect(NSWidth(self.bounds)-overlayWidth,NSHeight(self.bounds)-kPaletteHeadingInset,
+        overlayWidth,kPaletteHeadingHeight);
+}
 - (NSRect)headingFrame {
-    const CGFloat width=NSWidth(self.bounds),height=NSHeight(self.bounds);
-    return NSMakeRect(1.0,height-kPaletteHeadingInset,MAX(40.0,width-126.0),kPaletteHeadingHeight);
+    const auto overlay=[self overlayPickerFrame];
+    const CGFloat detailX=_tabWidth+9.0;
+    return NSMakeRect(detailX,NSMinY(overlay),MAX(1.0,NSMinX(overlay)-detailX-4.0),NSHeight(overlay));
 }
 - (NSRect)selectorGridFrame {
     const CGFloat width=MAX(1.0,NSWidth(self.bounds));
