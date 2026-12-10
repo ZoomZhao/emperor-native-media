@@ -1789,6 +1789,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(std::fabs(game_lab::originalMapEffectiveScale(*_cityImageCamera)-0.75)<1e-9&&_cityImageCamera->scale==1,
         "city does not open at the default x0.75 zoom");
     [self captureWindowPNG:@"after_xia_1024x768_opening.png"];
+    for(const NSInteger type:{2,33,72}){
+        auto* button=(OriginalPaletteButton*)[self paletteButtonForType:type];
+        requireUI(button&&button.buildingArt&&button.accessibilityLabel.length>0,
+            "original interface icon or accessible name missing for "+std::to_string(type));
+    }
+    [_cityPalette selectCategoryIndex:0];
     _testNow=1000;
     [self advanceUpdates:100];
     requireUI(_cityPlayback->status().updates==100,"campaign did not reach N=100");
@@ -1886,6 +1892,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self captureWindowPNG:@"after_xia_1024x768_road_placed.png"];
     std::cout<<"placed road via Road button + hover at ("<<roadX<<","<<roadY<<"): road tiles "
         <<roadTilesBefore<<" -> "<<roadTilesAfter<<", one debit of "<<roadDebit<<"\n";
+    const auto roadRevision=_originalMapSurface->worldRevision();
+    const int spentTreasury=[self cityTreasuryNow];
+    [self sendMapMouse:NSEventTypeRightMouseDown atCellX:roadX y:roadY];
+    [self sendMapMouse:NSEventTypeRightMouseUp atCellX:roadX y:roadY];
+    requireUI(_cityConstructionTool.selectedItem.tag==0&&
+        _originalMapSurface->worldRevision()==roadRevision&&[self cityTreasuryNow]==spentTreasury&&
+        [self cityRoadTileCount]==roadTilesAfter,"right-click after placement must exit, not undo or refund");
+    std::cout<<"right-click after placement exits the road tool and retains the road and debit\n";
 
     NSString* treasuryAfterRoad=_cityHUDTreasury.stringValue;
     requireUI([self selectPaletteType:33],"palette did not select Hunter's Tent");
@@ -2097,6 +2111,57 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         std::cout<<"converted Common Market stall to type "<<site.type<<" at ("
             <<site.x<<","<<site.y<<")\n";
     }
+
+    // Food shops are separate tools occupying a market child. Hover and click
+    // its far corner to prove it snaps to the slot instead of flagging its
+    // existing market ground as blocked.
+    const auto* foodChild=[self footprintForSlot:size_t(marketStallSlots[2])];
+    requireUI(foodChild&&foodChild->type==62,"third market child must still be empty");
+    const uint32_t foodX=foodChild->x,foodY=foodChild->y;
+    requireUI([self selectPaletteType:66],"food shop tool is absent");
+    [self centerCityCameraOnX:foodX y:foodY];
+    [self moveMouseToMapPoint:[self viewPointForCellX:foodX+1 y:foodY+1]];
+    requireUI(((OriginalCityMapView*)_originalMapImage).hasPreviewImage&&_cityPreviewReason.empty(),
+        "empty market child was not a valid food-shop preview: "+_cityPreviewReason);
+    [self captureWindowPNG:@"xia_market_food_shop_preview.png"];
+    const auto beforeFood=_originalMapSurface->worldRevision();
+    const int beforeFoodCash=[self cityTreasuryNow];
+    const NSInteger foodCost=_cityPalette.costProvider(66);
+    [self clickMapAtX:foodX+1 y:foodY+1];
+    requireUI(_originalMapSurface->worldRevision()==beforeFood+1&&foodCost>=0&&
+        beforeFoodCash-[self cityTreasuryNow]==foodCost&&[self footprintForType:66 atX:foodX y:foodY],
+        "click on green market slot did not convert and debit exactly once");
+    [self moveMouseToMapPoint:[self viewPointForCellX:foodX+1 y:foodY+1]];
+    requireUI(_cityPreviewReason=="铺位已占用","used market slot must show the blocked preview");
+    const auto afterFood=_originalMapSurface->worldRevision();
+    const int afterFoodCash=[self cityTreasuryNow];
+    [self clickMapAtX:foodX+1 y:foodY+1];
+    requireUI(_originalMapSurface->worldRevision()==afterFood&&[self cityTreasuryNow]==afterFoodCash,
+        "blocked second food-shop click altered world or treasury");
+    [self cancelCityConstruction];
+    [self captureWindowPNG:@"xia_market_food_shop_placed.png"];
+    __block BOOL marketInfoSeen=NO;
+    const auto guard=[NSTimer timerWithTimeInterval:.05 repeats:YES block:^(NSTimer* timer){
+        NSWindow* modal=NSApp.modalWindow;
+        if(!modal)return;
+        auto check=[&](auto&& walk,NSView* view)->BOOL{
+            if([view isKindOfClass:[NSTextField class]]&&
+               [((NSTextField*)view).stringValue containsString:@"食品铺：库存 0"])return YES;
+            for(NSView* child in view.subviews)if(walk(walk,child))return YES;
+            return NO;
+        };
+        marketInfoSeen=check(check,modal.contentView);
+        [NSApp stopModalWithCode:NSAlertFirstButtonReturn];
+        [timer invalidate];
+    }];
+    [NSRunLoop.currentRunLoop addTimer:guard forMode:NSModalPanelRunLoopMode];
+    [self sendMapMouse:NSEventTypeRightMouseDown atCellX:foodX y:foodY];
+    [self sendMapMouse:NSEventTypeRightMouseUp atCellX:foodX y:foodY];
+    [guard invalidate];
+    requireUI(marketInfoSeen&&_originalMapSurface->worldRevision()==afterFood&&
+        [self cityTreasuryNow]==afterFoodCash,"market right-click did not show the actual inventory without mutation");
+    placedDynasty.push_back({66,foodX,foodY});
+    std::cout<<"market food shop: exact debit "<<foodCost<<", occupied slot blocks, right-click inventory 0\n";
 
     const auto updatesBeforeDynastyAdvance=_cityPlayback->status().updates;
     [self advanceUpdates:5];
