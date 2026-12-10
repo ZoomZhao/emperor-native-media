@@ -25,6 +25,7 @@ inline bool nativeSceneResourcesReady(const OriginalBuildingSceneView& view,size
 inline bool nativeSceneReady(const OriginalBuildingSceneView& view,size_t expectedObjects){return !view.pixelsDeferred&&nativeSceneResourcesReady(view,expectedObjects);}
 
 enum class AppTradeDirection { Import, Export };
+enum class AppMissionConstructionRefusal : uint8_t;
 enum class AppSurfaceIssueKind { GroupSideConflict, BlockGeometryUnsupported, ArchiveUnavailable, IndexUnresolved };
 struct AppSurfaceIssue {
     uint32_t x=0,y=0,storedWord=0,recordSide=0,groupSide=0;
@@ -240,6 +241,10 @@ public:
     const OriginalSaveResult* playbackSource()const;
     const OriginalBuildingProfile* playbackBuildings()const;
     std::optional<AppCampaignCityView> campaignCityView() const;
+    // Player presentation opts into mission rules. Engine/campaign replay
+    // fixtures can continue to probe unfiltered low-level construction.
+    void enforcePlayerMissionConstruction() { enforceMissionConstruction_=true; }
+    AppMissionConstructionRefusal missionConstructionRefusal(unsigned type) const;
     OriginalMapPoint campaignOpeningCameraCenter() const;
     bool proceedCampaignVictory(bool allowHypothesis);
     bool startNextCampaignCity(uint32_t missionClock,bool allowHypothesis);
@@ -311,6 +316,7 @@ private:
         std::map<uint32_t,SG3Archive>&,std::map<uint32_t,const SG3Archive*>&,
         OriginalFigureUpdateContext&,OriginalBuildingEmployment&,std::string&,const OriginalMonumentPartDefinitions*,bool loadGroundHypothesis=false);
     ResourceRoot root_;
+    bool enforceMissionConstruction_=false;
     std::shared_ptr<SG3SpriteCache> spriteCache_;
     OriginalMapTerrain terrain_;
     std::optional<OriginalTerrainState> state_;

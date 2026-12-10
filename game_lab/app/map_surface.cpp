@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "map_surface.hpp"
+#include "city_mission_construction.hpp"
 #include "../original_pak.hpp"
 #include "../original_campaign_cold_start.hpp"
 #include "../original_campaign_source_binding.hpp"
@@ -1623,7 +1624,8 @@ bool AppMapSurface::placeTeaStall(uint16_t x,uint16_t y){return convertPlayerSta
 bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
     try {
         const auto descriptor=originalMarketStallDescriptor(type);
-        if(!descriptor||!playback_||!savedBuildings_||playback_->recordReplay||
+        if(!descriptor||missionConstructionRefusal(type)!=AppMissionConstructionRefusal::None||
+           !playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
         if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
@@ -1990,6 +1992,7 @@ bool AppMapSurface::releaseReusedBuildingSlot(Playback& candidate,OriginalBuildi
     return true;
 }
 bool AppMapSurface::placePlayerBuilding(uint16_t type,uint16_t x,uint16_t y,int partner,unsigned orientation){
+    if(missionConstructionRefusal(type)!=AppMissionConstructionRefusal::None)return false;
     try {
         if(!playback_||!savedBuildings_||playback_->recordReplay||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent())return false;
@@ -2754,6 +2757,7 @@ bool AppMapSurface::placeMarket(uint16_t x,uint16_t y,unsigned orientation){
     }catch(const std::exception&){return false;}
 }
 bool AppMapSurface::placeGrandMarket(uint16_t x,uint16_t y){
+    if(missionConstructionRefusal(60)!=AppMissionConstructionRefusal::None)return false;
     try{
         if(!playback_||!savedBuildings_||playback_->recordReplay||!playback_->resourcesCurrent()||playback_->worldRevision==UINT64_MAX)return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
@@ -3254,6 +3258,13 @@ AppCampaignChoice AppMapSurface::pendingCampaignChoice() const {
 }
 const OriginalSaveResult* AppMapSurface::playbackSource()const{return playback_?&playback_->save:nullptr;}
 const OriginalBuildingProfile* AppMapSurface::playbackBuildings()const{return playback_?&playback_->buildings:nullptr;}
+AppMissionConstructionRefusal AppMapSurface::missionConstructionRefusal(unsigned type) const {
+    if(!enforceMissionConstruction_||!playback_||!playback_->campaign)return AppMissionConstructionRefusal::None;
+    const auto* city=cityPlaybackState();
+    if(!city||!city->buildingContext)return AppMissionConstructionRefusal::None;
+    const auto& campaign=*playback_->campaign;
+    return cityMissionConstructionRefusal(campaign.relativePath,campaign.currentMission,*city->buildingContext,type);
+}
 std::optional<AppCampaignCityView> AppMapSurface::campaignCityView() const {
     if (!playback_ || !playback_->campaign) return std::nullopt;
     const auto& campaign = *playback_->campaign;

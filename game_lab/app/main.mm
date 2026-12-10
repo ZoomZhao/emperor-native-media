@@ -42,6 +42,8 @@
 #include "demolition_preview.hpp"
 #include "demolition_cursor.hpp"
 #include "original_build_palette.hpp"
+#include "city_mission_construction.hpp"
+#include <bitset>
 #include "original_advisors_panel.hpp"
 #include "original_empire_panel.hpp"
 #include "original_mission_browser_panel.hpp"
@@ -1274,6 +1276,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     NSView* _cityDevDocument;
     OriginalCityMinimapView* _cityMinimap;
     OriginalBuildPaletteView* _cityPalette;
+    std::bitset<273> _cityMissionDisabledTools;
     // Authentic China_Interface.sg3 chrome (top bar, carved panels, buttons).
     NSImage* _cityTopBarArt;
     NSImage* _cityTopBarEdgeArt;
@@ -1568,6 +1571,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
         _cityPlaybackEpochMs = appMonotonicMs();
         _media = std::make_unique<game_lab::AppMedia>(root, _audioFactory);
         _originalMapSurface = std::make_unique<game_lab::AppMapSurface>(root,std::make_shared<game_lab::SG3SpriteCache>());
+        _originalMapSurface->enforcePlayerMissionConstruction();
         __weak EmperorAppDelegate* weakSelf = self;
         _media->setStatusChangedCallback([weakSelf](const game_lab::PlaybackStatus&) {
             [weakSelf refreshAudioStatus];
@@ -3484,6 +3488,12 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityPalette.supportProvider=^BOOL(NSInteger type){
         return cityConstructionSupportsType(type)?YES:NO;
     };
+    _cityPalette.missionRefusalProvider=^NSString*(NSInteger type){
+        EmperorAppDelegate* owner=weakSelf;
+        const char* reason=(owner&&owner->_originalMapSurface)?game_lab::cityMissionConstructionRefusalText(
+            owner->_originalMapSurface->missionConstructionRefusal(unsigned(type))):nullptr;
+        return reason?[NSString stringWithUTF8String:reason]:nil;
+    };
     _cityPalette.costProvider=^NSInteger(NSInteger type){
         EmperorAppDelegate* owner=weakSelf;if(!owner)return -1;
         const auto* city=owner->_originalMapSurface?owner->_originalMapSurface->cityPlaybackState():nullptr;
@@ -4348,6 +4358,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         }
         if(!app)return NO;const auto* snapshot=&app->world;
         auto surface=std::make_unique<game_lab::AppMapSurface>(_resourceRoot,std::make_shared<game_lab::SG3SpriteCache>());game_lab::AppCitySessionState session;
+        surface->enforcePlayerMissionConstruction();
         auto player=v2?game_lab::AppCityPlayback::fromAppWorld(*surface,*app,[self cityPlaybackNowMs],&session,error):
             game_lab::AppCityPlayback::fromWorldSnapshot(*surface,*snapshot,[self cityPlaybackNowMs],&session,error);if(!player)return NO;
         const auto* source=surface->playbackSource();const auto* profile=surface->playbackBuildings();
@@ -4819,6 +4830,9 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     if([self pendingCityChoice]!=game_lab::AppCampaignChoice::None){abandon();return;}
     if(const auto* item=selectedConstruction(tool)){
         if(![self prepareCityPlayback]){abandon();return;}
+        if(const char* reason=game_lab::cityMissionConstructionRefusalText(_originalMapSurface->missionConstructionRefusal(unsigned(item->type)))){
+            _cityPlaybackMessage=reason;abandon();return;
+        }
         else {
             if(item->type==58){
                 const auto* city=_originalMapSurface->cityPlaybackState();
@@ -5029,7 +5043,10 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const auto* state=_originalMapSurface?_originalMapSurface->previewTerrainState():nullptr;
     const auto& terrain=_originalMapResult.terrain;
     if(!view||!item||!_cityHoverTile||!_cityImageCamera||!state||!state->valid()||!terrain.valid()||
-       !cityConstructionHasGhost(item->type)){[view clearPreviewImage];return;}
+       !cityConstructionHasGhost(item->type)||
+       _originalMapSurface->missionConstructionRefusal(unsigned(item->type))!=game_lab::AppMissionConstructionRefusal::None){
+        [view clearPreviewImage];return;
+    }
     const auto& camera=*_cityImageCamera;
     game_lab::DecodedImage layer;size_t count=0;
     if(!game_lab::imagePixelCount(camera.width,camera.height,count)){[view clearPreviewImage];return;}
@@ -5201,6 +5218,9 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const auto* item=selectedConstruction(_cityConstructionTool);
     const auto* state=_originalMapSurface?_originalMapSurface->previewTerrainState():nullptr;
     if(!item||!_cityPlayback||!state||!state->valid()||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    if(const char* reason=game_lab::cityMissionConstructionRefusalText(_originalMapSurface->missionConstructionRefusal(unsigned(item->type)))){
+        [self cancelCityConstruction];_cityPlaybackMessage=reason;[self updateCityPlaybackStatusText];return;
+    }
     if(item->clearing){[self commitCityDemolitionFrom:start to:end];return;}
     game_lab::BuildingPreviewOptions options;
     const auto* city=_originalMapSurface->cityPlaybackState();
@@ -5320,6 +5340,9 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
 - (void)onCityMapPlacement:(OriginalCityMapView*)view {
     const auto* item=selectedConstruction(_cityConstructionTool);
     if(!item||!_cityImageCamera||!_cityPlayback||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    if(const char* reason=game_lab::cityMissionConstructionRefusalText(_originalMapSurface->missionConstructionRefusal(unsigned(item->type)))){
+        [self cancelCityConstruction];_cityPlaybackMessage=reason;[self updateCityPlaybackStatusText];return;
+    }
     const auto tile=[self cityTileForClick:view];
     if(!tile)return;
     const auto [tx,ty]=*tile;
@@ -6491,7 +6514,20 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     const bool waiting=choice!=game_lab::AppCampaignChoice::None;
     _cityConstructionTool.hidden=waiting;
     _cityConstructionTool.enabled=!waiting&&[self cityPlaybackSourceSelected];
-    if(!_cityConstructionTool.enabled){[_cityConstructionTool selectItemAtIndex:0];_cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];}
+    std::bitset<273> denied;
+    if(_originalMapSurface)for(const auto& tool:cityConstructionItems){
+        const auto type=unsigned(tool.type);
+        if(type<denied.size()&&_originalMapSurface->missionConstructionRefusal(type)!=game_lab::AppMissionConstructionRefusal::None)denied.set(type);
+    }
+    const auto selected=unsigned(_cityConstructionTool.selectedItem.tag);
+    if(!_cityConstructionTool.enabled||(selected<denied.size()&&denied.test(selected))){
+        [_cityConstructionTool selectItemAtIndex:0];_cityHoverTile.reset();[self resetCityDrag];
+        [((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];
+    }
+    if(denied!=_cityMissionDisabledTools){
+        _cityMissionDisabledTools=denied;
+        [_cityPalette refreshKeepingScroll];
+    }
     if(_cityPalette)_cityPalette.activeType=_cityConstructionTool.enabled?_cityConstructionTool.selectedItem.tag:0;
     const BOOL clearing=_cityConstructionTool.enabled&&_cityConstructionTool.selectedItem.tag==23;
     const NSInteger activeCursor=_cityConstructionTool.enabled?_cityConstructionTool.selectedItem.tag:0;

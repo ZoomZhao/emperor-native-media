@@ -4,7 +4,7 @@ import sys
 CAMPAIGN_TESTS=('campaign-opening-test','campaign-all-missions-test')
 PLAYTHROUGH_TESTS={'non-qin-playthrough-test':'xia','shang-natural-playthrough-test':'shang',
                    'zhou-natural-playthrough-test':'zhou','han-natural-playthrough-test':'han'}
-if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','primary-metric','refusal-census',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','dynasty-buildings-test','special-buildings-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
+if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','primary-metric','refusal-census',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','mission-construction-test','dynasty-buildings-test','special-buildings-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
     print('{"skipped":true,"reason":"EMPEROR_GAMEDATA_ROOT unset or empty"}')
     raise SystemExit(0)
 from pathlib import Path
@@ -83,7 +83,7 @@ def constraint_summary(metrics):
             'note':'Metadata subclasses first encountered in holdout do not have separate discovery support;marker rule was exploratory after aggregate holdout counts.'}
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('task',choices=['test','metrics','constraints','playback','primary-metric','refusal-census','stall-test',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','dynasty-buildings-test','special-buildings-test']);p.add_argument('--mode',choices=['release','undefined'],default='release');p.add_argument('--build-dir',type=Path);p.add_argument('--updates',type=int,default=100);p.add_argument('--state-hash',action='store_true')
+    p.add_argument('task',choices=['test','metrics','constraints','playback','primary-metric','refusal-census','stall-test',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','mission-construction-test','dynasty-buildings-test','special-buildings-test']);p.add_argument('--mode',choices=['release','undefined'],default='release');p.add_argument('--build-dir',type=Path);p.add_argument('--updates',type=int,default=100);p.add_argument('--state-hash',action='store_true')
     a=p.parse_args();cache='emperor-app-surface-'+hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
     build=(a.build_dir or Path(tempfile.gettempdir())/cache).resolve()
     configured=os.environ.get('EMPEROR_GAMEDATA_ROOT')
@@ -102,6 +102,8 @@ def main():
     if a.task in ('dynasty-buildings-test','special-buildings-test'):
         with tempfile.TemporaryDirectory(prefix='emperor-'+a.task+'-',dir=build) as directory:
             return subprocess.run([str(binary),'--'+a.task,directory],check=False).returncode
+    if a.task=='mission-construction-test':
+        return subprocess.run([str(binary),'--mission-construction-test'],check=False).returncode
     if a.task=='return-city-test':
         with tempfile.TemporaryDirectory(prefix='emperor-return-city-',dir=build) as directory:
             return subprocess.run([str(binary),'--return-city-test',directory],check=False).returncode

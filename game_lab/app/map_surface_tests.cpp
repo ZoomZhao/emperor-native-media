@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "map_surface.hpp"
+#include "city_mission_construction.hpp"
 #include "city_playback.hpp"
 #include "../original_pak.hpp"
 #include "../original_campaign.hpp"
@@ -909,6 +910,70 @@ int campaignMissions(const std::string& directory,unsigned updates,bool allMissi
 
 constexpr unsigned xiaCheckpointUpdate=1224;
 constexpr const char* xiaTutorials="Campaigns/1 Xia Dynasty - Tutorials.pak";
+
+int missionConstructionTest(const game_lab::ResourceRoot& root){
+    using namespace game_lab;
+    using R=AppMissionConstructionRefusal;
+    OriginalBuildingUpdateContext fixture(OriginalBuildingUpdateScope::AdmittedTicks,false);
+    auto classify=[&](unsigned type){return cityMissionConstructionRefusal("Campaigns/fixture.pak",0,fixture,type);};
+    need(classify(43)==R::None,"no installed mission resources is not proof of refusal");
+    fixture.empireProduction.emplace();fixture.trade.emplace();fixture.statistics.emplace();
+    fixture.statistics->currentFaction=0;
+    fixture.empireProduction->at(4)=true;
+    need(classify(33)==R::None&&classify(193)==R::LocalResource,"hunting does not enable the crop farmhouse");
+    need(classify(43)==R::Supply,"kiln needs clay");
+    auto& partner=fixture.trade->partners[1];
+    partner.alive=1;partner.enabled=1;partner.access.placeVisible=1;partner.buys[0]=18;
+    need(classify(43)==R::Supply,"an import buyer is not a clay supplier");
+    partner.sells[0]=18;
+    need(classify(43)==R::None&&classify(35)==R::LocalResource,"visible clay seller enables kiln but cannot unlock local extraction");
+    partner.blocked=4;
+    need(classify(43)==R::Supply,"blocked seller does not supply the kiln");
+    fixture.empireProduction->at(18)=true;
+    need(classify(43)==R::None&&classify(35)==R::None,"local clay independently enables clay pit and kiln");
+
+    Bytes pak;std::string error;
+    need(detail::readFile(root.resolve(xiaTutorials),128u<<20,pak),"read Xia package");
+    const auto mission=originalCampaignMission(pak,0,&error,&root);need(bool(mission),error.c_str());
+    AppCityPlaybackPreferences prefs;need(readAppCityPlaybackPreferences(root,prefs,error),error.c_str());
+    AppMapSurface surface(root);surface.enforcePlayerMissionConstruction();
+    AppCitySessionState session;session.crtRandom=1;
+    const OriginalMapSource src{OriginalMapSourceKind::PakCity,xiaTutorials,xiaTutorials,mission->mapPart,0};
+    auto player=AppCityPlayback::fromCampaignOpening(surface,src,2,prefs,2,session,error);
+    need(bool(player),error.c_str());
+    const auto denied=[&](unsigned t){return surface.missionConstructionRefusal(t);};
+    for(unsigned t:{33u,53u,59u,66u})need(denied(t)==R::None,"Xia 1 hunting and food chain must stay selectable");
+    for(unsigned t:{192u,193u,194u,196u})need(denied(t)==R::LocalResource,"Xia 1 farm tools require later local resources");
+    need(denied(67)==R::Supply&&denied(60)==R::Mission,"Xia 1 hemp shop and grand market unavailable");
+    need(player->placeMarket(59,63)&&player->placeFoodStall(59,63),"Xia 1 common market and food shop still build");
+    uint16_t bayX=0,bayY=0;
+    for(const auto& [unused,b]:surface.cityPlaybackState()->buildings){
+        (void)unused;
+        if(b.state.building.type==62){bayX=b.state.building.x;bayY=b.state.building.y;break;}
+    }
+    const auto revision=surface.worldRevision(),digest=surface.installedSceneDigest();
+    const auto funds=surface.cityPlaybackState()->buildingContext->treasury;
+    need(bayX&&bayY&&!surface.placeLinenStall(bayX,bayY)&&
+        !surface.placeBuildingByType(67,bayX,bayY)&&!surface.placeFoodFarm(47,54)&&
+        !surface.placeBuildingByType(196,48,58)&&!surface.placeGrandMarket(51,64),
+        "direct named, generic and composite placement APIs reject disallowed tools");
+    need(revision==surface.worldRevision()&&digest==surface.installedSceneDigest()&&
+        funds==surface.cityPlaybackState()->buildingContext->treasury,
+        "permission refusal leaves world, placement, and actual treasury unchanged");
+    // Reach the real target mission through a test-seeded victory, not a claimed
+    // natural playthrough. This tests rebinding the policy, not city carryover.
+    auto world=player->appWorld(error);need(bool(world),error.c_str());
+    world->world.city.goalCompletionObserved=true;world->victoryProceeded=true;
+    player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
+    need(player->startNextCampaignCity(2),surface.cityPlaybackError().c_str());
+    const auto next=surface.campaignCityView();
+    need(next&&next->mission==1&&next->package==xiaTutorials,"test-seeded Xia 1 victory reaches Xia 2");
+    for(unsigned t:{33u,53u,59u,66u,67u,192u,193u,194u,196u})
+        need(denied(t)==R::None,"Xia 2 local millet/hemp unlock farm tools alongside hunting");
+    need(denied(195)==R::LocalResource,"millet does not unlock wheat in Xia 2");
+    std::cout<<"MISSION CONSTRUCTION: Xia 1 and Xia 2 permission rebinding; direct denials do not alter world or funds; authored local/seller controls\n";
+    return 0;
+}
 
 void stepCampaign(game_lab::AppCityPlayback& player,const char* campaign="Xia"){
     const unsigned next=player.status().updates+1;
@@ -2625,6 +2690,11 @@ int main(int argc,char** argv){try{
         if(!directory||!*directory){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
         const auto root=game_lab::ResourceRoot::fromAbsolute(directory);
         return dynastyBuildingsTest(argv[0],root,argv[2],std::string(argv[1])=="--dynasty-buildings-reload");
+    }
+    if(argc==2&&std::string(argv[1])=="--mission-construction-test"){
+        const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
+        if(!directory||!*directory){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
+        return missionConstructionTest(game_lab::ResourceRoot::fromAbsolute(directory));
     }
     if(argc>=2&&(std::string(argv[1])=="--return-city-test"||std::string(argv[1])=="--return-city-child"||
         std::string(argv[1])=="--return-city-reload")){

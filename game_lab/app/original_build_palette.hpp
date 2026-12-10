@@ -501,6 +501,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 // Entries without a wired placement handler stay visible but disabled, so a
 // click can never look like a silent failure.
 @property(nonatomic,copy) BOOL (^supportProvider)(NSInteger type);
+@property(nonatomic,copy) NSString* (^missionRefusalProvider)(NSInteger type);
 // Original China_Interface ministry icon for a category tab, selected by
 // OriginalPaletteIconState. Nil keeps the text-only fallback when the user has
 // no original GameData or the archive has no alternate state record.
@@ -541,6 +542,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 - (void)refreshCategoryIcons;
 - (void)refreshHeading;
 - (void)refresh;
+- (void)refreshKeepingScroll;
 @end
 
 static constexpr CGFloat kPaletteHeadingInset=38.0;   // heading bottom below palette top
@@ -729,11 +731,17 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     [self activateCategoryIndex:button.tag];
 }
 - (void)buttonSelected:(NSButton*)button {
+    if(!button.enabled)return;
     self.activeType=button.tag;
     if(_onSelect)_onSelect(button.tag);
 }
 - (void)refresh {
     [self rebuildGridWithOffsetFromTop:0];
+}
+- (void)refreshKeepingScroll {
+    if(!_rows||!_scroll)return;
+    const CGFloat offset=std::max<CGFloat>(0.0,NSHeight(_rows.frame)-NSMaxY(_scroll.contentView.bounds));
+    [self rebuildGridWithOffsetFromTop:offset];
 }
 - (void)rebuildGridWithOffsetFromTop:(CGFloat)offsetFromTop {
     if(!_rows||!_scroll)return;
@@ -784,7 +792,8 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         button.accessibilityLabel=[NSString stringWithUTF8String:entry.name];
         NSInteger cost=_costProvider?_costProvider(entry.type):-1;
         const BOOL supported=!_supportProvider||_supportProvider(entry.type);
-        button.enabled=supported;
+        NSString* missionRefusal=supported&&_missionRefusalProvider?_missionRefusalProvider(entry.type):nil;
+        button.enabled=supported&&!missionRefusal;
         button.buildingCost=cost;
         button.buildingArt=_buildingArtProvider?_buildingArtProvider(entry.type):nil;
         NSString* entryName=[NSString stringWithUTF8String:entry.name];
@@ -793,6 +802,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
             ?(monumentCategory
                 ?[NSString stringWithFormat:@"%@ · 玩家可建纪念物暂未接入放置（10 座奇观已禁用）；战役预置纪念物正常显示",entryName]
                 :[NSString stringWithFormat:@"%@ · 暂未接入放置；战役预置建筑正常显示",entryName])
+            :missionRefusal?[NSString stringWithFormat:@"%@ · %@",entryName,missionRefusal]
             :cost>=0
             ?[NSString stringWithFormat:@"%@ · 费用 %ld 金 · R 旋转 / 右键取消",entryName,(long)cost]
             :[NSString stringWithFormat:@"%@ · R 旋转 / 右键取消",entryName];

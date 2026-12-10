@@ -2361,25 +2361,41 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "HUD population/date are empty after construction");
     std::cout<<"placed Hunter's Tent through palette\n";
 
-    // The 23 newly admitted Dynasty rows and the 8 DATA1024 special sites join
-    // the 15 previously admitted catalog tools; every one must be visible and
-    // enabled. Only the ten player-placeable monuments stay visibly disabled.
+    // Catalog coverage is a separate assertion from this mission's
+    // availability. Keep the authored grid slots and explanatory tooltips.
     const NSInteger admitted[]={33,197,198,216,217,218,220,221,223,224,225,226,131,129,231,
-        64,70,26,27,237,238,37,39,41,42,45,46,48,49,213,75,116,117,118,120,121,111,113};
+        64,70,26,27,237,238,37,39,41,42,45,46,48,49,213,75,116,117,118,120,121,111,113,
+        56,110,123,130,202,203,210,232};
     for(NSInteger type:admitted){
         NSButton* entry=[self paletteButtonForType:type];
-        requireUI(entry!=nil&&entry.enabled,
-            "newly admitted palette entry is disabled: "+std::to_string(type));
+        const bool allowed=_originalMapSurface->missionConstructionRefusal(unsigned(type))==
+            game_lab::AppMissionConstructionRefusal::None;
+        requireUI(entry!=nil&&entry.enabled==allowed,
+            "palette availability disagrees with the player construction contract: "+std::to_string(type));
     }
-    const NSInteger specialAdmitted[]={56,110,123,130,202,203,210,232};
-    for(NSInteger type:specialAdmitted){
+    for(NSInteger type:{33,53,59,66}){
         NSButton* entry=[self paletteButtonForType:type];
-        requireUI(entry!=nil&&entry.enabled,
-            "newly wired special-site palette entry is disabled: "+std::to_string(type));
+        requireUI(entry!=nil&&entry.enabled,"Xia 1 lost an available food-chain tool");
+    }
+    for(NSInteger type:{60,67,192,193,194,196}){
+        NSButton* entry=[self paletteButtonForType:type];
+        requireUI(entry!=nil&&!entry.enabled&&[entry.toolTip containsString:@"本关"],
+            "Xia 1 locked tool did not explain its mission restriction");
     }
     NSButton* unwired=[self paletteButtonForType:76];
     requireUI(unwired!=nil&&!unwired.enabled&&[unwired.toolTip containsString:@"未接入"],
-        "unwired monument entry is not visibly disabled");
+        "unwired monument entry must remain distinct from a mission-restricted tool");
+    // Force a stale popup selection past the button-state check: both the
+    // actual map-click entry and the common backend must reject it.
+    [self centerCityCameraOnX:siteX y:siteY];
+    const auto oldRevision=_originalMapSurface->worldRevision();
+    const auto oldScene=_originalMapSurface->installedSceneDigest();
+    const int oldFunds=[self cityTreasuryNow];
+    requireUI([_cityConstructionTool selectItemWithTag:196],"stale crop fixture could not inject a selection");
+    [self clickMapAtX:siteX y:siteY];
+    requireUI(_cityConstructionTool.selectedItem.tag==0&&_originalMapSurface->worldRevision()==oldRevision&&
+        _originalMapSurface->installedSceneDigest()==oldScene&&[self cityTreasuryNow]==oldFunds,
+        "a stale Xia 1 millet tool changed terrain or funds");
     size_t catalogRows=0,coveredRows=0;
     for(const auto& row:game_lab::originalBuildingCatalogRows()){
         ++catalogRows;
@@ -2388,9 +2404,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(catalogRows==106&&coveredRows==96,
         "construction catalog coverage is not 96/106: "+std::to_string(coveredRows)+"/"+
         std::to_string(catalogRows));
-    std::cout<<sizeof(admitted)/sizeof(admitted[0])+sizeof(specialAdmitted)/sizeof(specialAdmitted[0])
-        <<" admitted palette entries enabled; unwired Tumulus stays disabled; catalog "
-        <<coveredRows<<"/"<<catalogRows<<" enabled\n";
+    std::cout<<"Xia 1 palette distinguishes resource restrictions from missing handlers; stale crop leaves no debit; catalog "
+        <<coveredRows<<"/"<<catalogRows<<" wired\n";
 
     // Hover previews must follow the real special-site footprints: Palace is
     // 5x10 upright and 10x5 rotated, City Gate is 5x3, Trading Quay is 4x4.
