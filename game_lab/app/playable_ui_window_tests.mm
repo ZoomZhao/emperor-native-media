@@ -1795,9 +1795,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(std::fabs(game_lab::originalMapEffectiveScale(*_cityImageCamera)-0.75)<1e-9&&_cityImageCamera->scale==1,
         "city does not open at the default x0.75 zoom");
     // Validate the whole first slot is visible, not just its hit-test center.
+    [_window.contentView layoutSubtreeIfNeeded];
     NSButton* firstInfrastructure=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-23");
-    requireUI(firstInfrastructure&&NSEqualRects(firstInfrastructure.visibleRect,firstInfrastructure.bounds),
-        "the initial ministry first row is clipped");
+    // When clipsToBounds is off AppKit can return a visibleRect larger than
+    // the view's bounds, so containment is the actual no-clipping condition.
+    requireUI(firstInfrastructure&&NSContainsRect(firstInfrastructure.visibleRect,firstInfrastructure.bounds),
+        "the initial ministry first row is clipped: "+std::string(uiRectText(firstInfrastructure.visibleRect).UTF8String));
     [self captureWindowPNG:@"after_xia_1024x768_opening.png"];
     for(const NSInteger type:{2,33,72}){
         auto* button=(OriginalPaletteButton*)[self paletteButtonForType:type];
