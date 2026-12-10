@@ -87,6 +87,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)moveMouseToMapPoint:(NSPoint)point;
 - (NSEvent*)mouseEventForView:(NSView*)view type:(NSEventType)type point:(NSPoint)point;
 - (void)requireOriginalGeometryForSize:(NSSize)size;
+- (void)exerciseOriginalPaletteAlignmentAudit;
+- (void)requirePaletteSlotForType:(NSInteger)type x:(CGFloat)x top:(CGFloat)top
+                            width:(CGFloat)width height:(CGFloat)height
+                          context:(const char*)context;
+- (NSButton*)requirePaletteToolVisibleAndHittable:(NSInteger)type context:(const char*)context;
 - (void)captureWindowPNG:(NSString*)name;
 - (void)setExactContentSize:(NSSize)size;
 - (void)exerciseMinimapMessagesToggle;
@@ -820,10 +825,18 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             (_cityDevPanel&&_cityDevPanel.visible),
             "hover readout shows raw tile coordinates at "+at);
     }
-    for(NSView* item in @[_cityFileButton,_cityOptionsButton,_cityHelpButton])
-        requireUI(std::abs(NSMidY(item.frame)-17.0)<.5,"menu labels are not below the cornice at "+at);
-    for(NSView* item in @[_cityHUDTreasury,_cityHUDPopulation,_cityHUDDate])
-        requireUI(std::abs(NSMidY(item.frame)-17.0)<.5,"status labels do not share the lower row at "+at);
+    // Below 14pt of decorative tile, keep a four-point safety strip clear
+    // even when the menu has a hover highlight. The six row frames align.
+    NSArray<NSView*>* hudLabels=@[_cityFileButton,_cityOptionsButton,_cityHelpButton,
+        _cityHUDTreasury,_cityHUDPopulation,_cityHUDDate];
+    const CGFloat sharedHudMidY=NSMidY(hudLabels.firstObject.frame);
+    for(NSView* item in hudLabels){
+        requireUI(NSHeight(_cityHudView.bounds)-NSMaxY(item.frame)>=17.99&&NSMinY(item.frame)>=1.0,
+            "HUD label enters the roof or lower edge at "+at+": "+uiIdentifier(item)+" "+
+            std::string(uiRectText(item.frame).UTF8String));
+        requireUI(std::abs(NSMidY(item.frame)-sharedHudMidY)<=0.5,
+            "HUD labels do not share one row at "+at+": "+uiIdentifier(item));
+    }
     const NSPoint statusCenter=[_originalMapView convertPoint:NSMakePoint(NSMidX(_cityPlaybackStatus.frame),
         NSMidY(_cityPlaybackStatus.frame)) toView:nil];
     requireUI([_window.contentView hitTest:statusCenter]==_originalMapImage,
@@ -859,11 +872,78 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         if([child isKindOfClass:[NSScrollView class]])grid=child;
         else if(!tabs&&NSMinX(child.frame)<0.5&&NSHeight(child.frame)>100&&![child isKindOfClass:[NSButton class]])tabs=child;
     }
-    requireUI(grid!=nil&&std::fabs(NSWidth(grid.frame)-174)<0.5&&std::fabs(NSMinX(grid.frame)-46)<0.5,
-        "palette building grid is not 174pt at x=46 at "+at+": "+
+    const auto& paletteCategories=game_lab::originalBuildPaletteCategories();
+    const bool measured=game_lab::originalPaletteUsesMeasuredSelector(
+        paletteCategories.at(size_t(_cityPalette.selectedCategoryIndex)).uiCategory);
+    const CGFloat gridWidth=measured?162.0:174.0,gridX=measured?55.0:46.0;
+    requireUI(grid!=nil&&std::fabs(NSWidth(grid.frame)-gridWidth)<0.5&&std::fabs(NSMinX(grid.frame)-gridX)<0.5,
+        "palette building grid does not follow the selected category guide at "+at+": "+
         (grid?std::string(uiRectText(grid.frame).UTF8String):std::string("missing")));
     if(tabs)requireUI(std::fabs(NSWidth(tabs.frame)-46)<0.5,
         "palette ministry strip is not 46pt at "+at+": "+std::string(uiRectText(tabs.frame).UTF8String));
+    // The right rail's outer rows, minimap and palette share the same 3pt
+    // inset: x=801..1021 at 1024x768 (W-223..W-3), with uniform internal gaps.
+    const CGFloat railLeft=W-223,railRight=W-3;
+    auto auditRailRow=[&](NSArray<NSView*>* controls,const char* name){
+        NSMutableArray<NSView*>* shown=[NSMutableArray array];
+        for(NSView* control in controls)if(uiVisible(control))[shown addObject:control];
+        requireUI(shown.count>=2,std::string(name)+" has too few visible controls at "+at);
+        CGFloat uniformGap=-1.0;
+        for(NSUInteger i=0;i<shown.count;++i){
+            NSView* control=shown[i];
+            if(i==0)requireUI(std::fabs(NSMinX(control.frame)-railLeft)<=0.5,
+                std::string(name)+" does not start at the right-rail inset at "+at+": "+
+                uiIdentifier(control)+" "+std::string(uiRectText(control.frame).UTF8String));
+            if(i+1==shown.count)requireUI(std::fabs(NSMaxX(control.frame)-railRight)<=0.5,
+                std::string(name)+" does not end at the right-rail inset at "+at+": "+
+                uiIdentifier(control)+" "+std::string(uiRectText(control.frame).UTF8String));
+            if(i>0){
+                NSView* previous=shown[i-1];
+                const CGFloat gap=NSMinX(control.frame)-NSMaxX(previous.frame);
+                if(uniformGap<0)uniformGap=gap;
+                else requireUI(std::fabs(gap-uniformGap)<=0.5,
+                    std::string(name)+" has uneven internal gaps at "+at+": "+
+                    std::to_string(gap)+"pt vs "+std::to_string(uniformGap)+"pt");
+            }
+        }
+    };
+    auditRailRow(@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
+        _cityMusicButton],"global action row");
+    auditRailRow(@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityRotateButton,
+        _cityCancelButton],"utility row");
+    same(_cityMinimap.frame,NSMakeRect(railLeft,NSMinY(_cityMinimap.frame),220,NSHeight(_cityMinimap.frame)),"minimap");
+    same(_citySidebarLowerArtView.frame,NSMakeRect(railLeft,0,220,NSMaxY(_cityMinimap.frame)),"lower wood plate");
+    requireUI(_citySidebarLowerArtView.sourceSideInset==3.0&&_citySidebarUpperArtView.fixedTopHeight==18.0,
+        "wood registration or fixed roof cap changed at "+at);
+    // The ministry header and map-overlay selector share one frame row. The
+    // roof decoration occupies y=0..14 from the top, so a top edge at y>=18
+    // keeps at least 4pt of visible ink clearance; the aligned target is y=20.
+    NSView* heading=findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
+    requireUI(heading!=nil&&uiVisible(heading),"right-panel ministry header is missing at "+at);
+    const NSRect headingRect=[heading convertRect:heading.bounds toView:_window.contentView];
+    const NSRect overlayRect=[_cityOverlayPicker convertRect:_cityOverlayPicker.bounds toView:_window.contentView];
+    const CGFloat contentH=NSHeight(_window.contentView.bounds);
+    const CGFloat headingTop=contentH-NSMaxY(headingRect);
+    const CGFloat overlayTop=contentH-NSMaxY(overlayRect);
+    requireUI(std::fabs(NSHeight(headingRect)-NSHeight(overlayRect))<=0.5,
+        "right header and overlay selector heights differ at "+at+": "+
+        std::to_string(NSHeight(headingRect))+"pt vs "+std::to_string(NSHeight(overlayRect))+"pt");
+    requireUI(std::fabs(NSMinY(headingRect)-NSMinY(overlayRect))<=0.5,
+        "right header and overlay selector rows differ at "+at);
+    requireUI(std::abs(NSMinX(headingRect)-(railLeft+55.0))<=0.5&&
+        std::abs(NSMaxX(overlayRect)-railRight)<=0.5&&NSMinX(overlayRect)-NSMaxX(headingRect)>=3.99,
+        "right header and overlay are not on the cabinet guide at "+at);
+    requireUI(headingTop>=17.5&&overlayTop>=17.5,
+        "right header/selector encroaches on the roof decoration at "+at+": top y "+
+        std::to_string(headingTop)+"/"+std::to_string(overlayTop));
+    if(W==1024&&H==768){
+        requireUI(std::fabs(headingTop-20.0)<=0.5&&std::fabs(overlayTop-20.0)<=0.5,
+            "1024x768 right header/selector top is not the aligned y=20: "+
+            std::to_string(headingTop)+"/"+std::to_string(overlayTop));
+        requireUI(NSEqualSizes(_originalMapImage.frame.size,NSMakeSize(798,720)),
+            "right-rail alignment changed the 1024x768 map viewport: "+
+            std::string(uiRectText(_originalMapImage.frame).UTF8String));
+    }
     // Every top-bar control sits inside the W-226 x 40 bar without overlap.
     NSArray<NSView*>* bar=@[_cityFileButton,_cityOptionsButton,_cityHelpButton,_cityHUDTreasury,
         _cityHUDPopulation,_cityHUDDate,_cityPlayButton,_cityPauseButton,_cityStepButton,
@@ -878,6 +958,70 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 uiIdentifier(a)+" / "+uiIdentifier(b));
         }
     }
+}
+// Stage 52's measured three-column, two-row selector: 54x53 physical slots at
+// (856+54*column, 318+54*row) in the 1024x768 client. Only the three evidenced
+// groups are asserted by slot; the remaining categories keep their own order.
+- (NSButton*)requirePaletteToolVisibleAndHittable:(NSInteger)type context:(const char*)context {
+    NSButton* button=[self paletteButtonForType:type];
+    requireUI(button!=nil,std::string(context)+": palette entry is missing for tool "+
+        std::to_string(type));
+    [_cityPalette layoutSubtreeIfNeeded];
+    [_window.contentView layoutSubtreeIfNeeded];
+    // Programmatic scrolling (used by paletteButtonForType:) must land the tool
+    // fully inside the clipped selector, not merely expose part of its frame.
+    [button scrollRectToVisible:button.bounds];
+    [_cityPalette layoutSubtreeIfNeeded];
+    [_window.contentView layoutSubtreeIfNeeded];
+    requireUI(NSContainsRect(button.visibleRect,button.bounds),
+        std::string(context)+": tool "+std::to_string(type)+" is clipped after scrolling: "+
+        std::string(uiRectText(button.visibleRect).UTF8String));
+    const NSPoint centre=[button convertPoint:NSMakePoint(NSMidX(button.bounds),
+        NSMidY(button.bounds)) toView:nil];
+    requireUI(button.window==_window&&_window.visible&&button.enabled&&
+        [_window.contentView hitTest:centre]==button,
+        std::string(context)+": tool "+std::to_string(type)+" is not hittable after scrolling");
+    return button;
+}
+- (void)requirePaletteSlotForType:(NSInteger)type x:(CGFloat)x top:(CGFloat)top
+                            width:(CGFloat)width height:(CGFloat)height
+                          context:(const char*)context {
+    NSButton* button=[self requirePaletteToolVisibleAndHittable:type context:context];
+    const NSRect rect=[button convertRect:button.bounds toView:_window.contentView];
+    const CGFloat contentH=NSHeight(_window.contentView.bounds);
+    const CGFloat actualTop=contentH-NSMaxY(rect);
+    requireUI(std::fabs(NSMinX(rect)-x)<=1.0&&std::fabs(actualTop-top)<=1.0&&
+        std::fabs(NSWidth(rect)-width)<=0.75&&std::fabs(NSHeight(rect)-height)<=0.75,
+        std::string(context)+": tool "+std::to_string(type)+" is at ("+
+        std::to_string(NSMinX(rect))+","+std::to_string(actualTop)+" "+
+        std::to_string(NSWidth(rect))+"x"+std::to_string(NSHeight(rect))+
+        "), expected ("+std::to_string(x)+","+std::to_string(top)+" "+
+        std::to_string(width)+"x"+std::to_string(height)+")");
+}
+- (void)exerciseOriginalPaletteAlignmentAudit {
+    requireUI(NSEqualSizes(_originalMapView.bounds.size,NSMakeSize(1024,768)),
+        "Stage 52 selector audit must run at 1024x768");
+    [_cityPalette layoutSubtreeIfNeeded];
+    // Housing: type 2 is the first physical slot; type 11 follows at pitch 54.
+    [self requirePaletteSlotForType:2 x:856 top:318 width:54 height:53
+        context:"housing first slot"];
+    [self requirePaletteSlotForType:11 x:910 top:318 width:54 height:53
+        context:"housing second slot"];
+    // Safety/water: the well is the first slot and the three evidenced tools
+    // fill the first row at the same pitch.
+    [self requirePaletteSlotForType:72 x:856 top:318 width:54 height:53
+        context:"safety first slot"];
+    [self requirePaletteSlotForType:124 x:910 top:318 width:54 height:53
+        context:"safety second slot"];
+    [self requirePaletteSlotForType:127 x:964 top:318 width:54 height:53
+        context:"safety third slot"];
+    // Food/hunting: scrolling to its last tool keeps the real slot row; the
+    // hunter is not reshuffled into an earlier column.
+    [self requirePaletteSlotForType:33 x:964 top:372 width:54 height:53
+        context:"food/hunting last slot"];
+    [_cityPalette selectCategoryIndex:0];
+    std::cout<<"Stage 52 selector: housing/well first slots and hunter last slot "
+        <<"use 54x53 slots at pitch 54 (1024x768)\n";
 }
 // setContentSize: is constrained to the visible screen (a 1440x900 display
 // yields 1440x872 under the menu bar); setFrame:display: applies the exact
@@ -995,6 +1139,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         auditRow(row1,"HUD row 1",hudBounds);
         auditRow(row2,"Sidebar action rail",sidebarBounds);
         [self requireOriginalGeometryForSize:size];
+        // The three evidenced Stage 52 tools must stay reachable after resize,
+        // including after the programmatic scroll that exposes the last slot.
+        for(const NSInteger type:{2,72,33})
+            [self requirePaletteToolVisibleAndHittable:type context:"layout size"];
         // The date now carries the Chinese zodiac and five-element cycle and
         // must still fit without text clipping at every audited size.
         NSString* dateText=_cityHUDDate.stringValue;
@@ -1828,6 +1976,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(firstInfrastructure&&NSContainsRect(firstInfrastructure.visibleRect,firstInfrastructure.bounds),
         "the initial ministry first row is clipped: "+std::string(uiRectText(firstInfrastructure.visibleRect).UTF8String));
     [self captureWindowPNG:@"after_xia_1024x768_opening.png"];
+    // Separate opening-state evidence for the expanded housing selector, before
+    // any hover, construction, update or resize changes the client.
+    [_cityPalette selectCategoryIndex:1];
+    [_cityPalette layoutSubtreeIfNeeded];
+    [_window.contentView layoutSubtreeIfNeeded];
+    [self captureWindowPNG:@"xia_housing_palette.png"];
+    [self exerciseOriginalPaletteAlignmentAudit];
+    [_cityPalette selectCategoryIndex:0];
     for(const NSInteger type:{2,33,72}){
         auto* button=(OriginalPaletteButton*)[self paletteButtonForType:type];
         requireUI(button&&button.buildingArt&&button.accessibilityLabel.length>0,

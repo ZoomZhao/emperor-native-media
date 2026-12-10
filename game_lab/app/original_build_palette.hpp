@@ -866,7 +866,11 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     const NSRect bounds=self.bounds;
     const CGFloat bodyH=MAX(0.0,NSHeight(bounds)-kPaletteHeaderBand);
     const CGFloat railW=_tabWidth;
-    const NSRect rail=NSMakeRect(0,0,railW,bodyH);
+    // Cover the unused first rail recess above the actual category buttons,
+    // but stop 4pt below the tiles. Do not leave the source grey placeholder
+    // visible as a slit between the wood header and the first button.
+    const CGFloat railH=MAX(bodyH,NSHeight(bounds)-14.0);
+    const NSRect rail=NSMakeRect(0,0,railW,railH);
     const NSRect cupboard=NSMakeRect(railW,0,MAX(0.0,NSWidth(bounds)-railW),bodyH);
     // 1223 already supplies the true upper rim behind this view. Its inset
     // can be reused independently of the port's current control positions.
