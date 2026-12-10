@@ -2210,7 +2210,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_cityPalette layoutSubtreeIfNeeded];
     [_window.contentView layoutSubtreeIfNeeded];
     [self captureWindowPNG:@"xia_housing_palette.png"];
+    // The historical geometry fixture audits inactive slots too; leave
+    // their normal disabled policy in place for all player-facing captures.
+    _originalMapSurface->enforcePlayerMissionConstruction(false);
+    [self updateCityPlaybackStatusText];
     [self exerciseOriginalPaletteAlignmentAudit];
+    _originalMapSurface->enforcePlayerMissionConstruction();
+    [self updateCityPlaybackStatusText];
     [self exercisePaletteScrollOnResize];
     [self exerciseMinistrySwitchDisarmsTool];
     [_cityPalette selectCategoryIndex:0];
