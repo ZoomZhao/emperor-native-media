@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 #include <array>
+#include <functional>
+#include <optional>
 
 namespace game_lab {
 enum class OriginalMapStatus { LoadedTerrain, ReadFailure, InvalidContainer, UnsupportedContainer, UnsupportedRole, InvalidGrid, BudgetExceeded };
@@ -72,8 +74,37 @@ struct OriginalMapCamera {
     double centerX=0,centerY=0;
     uint32_t width=798,height=720,scale=1;
     bool outlines=true;
+    // Optional fractional zoom. 0 keeps the integer `scale` path unchanged;
+    // a positive value in [originalMapMinZoom,originalMapMaxZoom] replaces it.
+    double zoom=0.0;
 };
+inline constexpr double originalMapMinZoom=0.5,originalMapMaxZoom=4.0;
+// The single scale used for projection, picking and pixel placement.
+inline double originalMapEffectiveScale(const OriginalMapCamera& camera){
+    return camera.zoom>0.0?camera.zoom:double(camera.scale);
+}
+bool originalMapZoomValid(const OriginalMapCamera&);
+// Next/previous step of {0.5,0.75,1,1.5,2,3,4} from the camera's effective scale.
+double originalMapZoomStep(const OriginalMapCamera&,int direction);
 struct OriginalMapPoint { double x=0,y=0; };
+// Continuous, unvalidated flat-diamond projection of a cell centre and its inverse.
+OriginalMapPoint originalMapProjectTile(const OriginalMapCamera&,double activeX,double activeY);
+OriginalMapPoint originalMapUnprojectPoint(const OriginalMapCamera&,double imageX,double imageY);
+// Fractional zoom renders an integer scale-1 frame and area-resamples it. A
+// zoom equal to 1..4 (or unset) is a passthrough to the integer path.
+struct OriginalMapZoomPlan {
+    bool passthrough=true;
+    OriginalMapCamera logical; // scale-1 frame (or the integer camera when passing through)
+    double factor=1.0;          // destination pixels per logical pixel
+};
+std::optional<OriginalMapZoomPlan> planOriginalMapZoom(const OriginalMapCamera&);
+DecodedImage resampleOriginalMapFrame(const DecodedImage& logical,const OriginalMapZoomPlan&,uint32_t width,uint32_t height);
+// Renders `camera` through `renderInteger`, which receives integer-scale cameras
+// no larger than 2048x2048 (zoom-outs are split into phase-exact chunks). Chunks
+// the callback refuses stay transparent and are counted in `refusedChunks`.
+struct OriginalMapZoomedFrame { DecodedImage image; size_t chunks=0,refusedChunks=0; };
+OriginalMapZoomedFrame renderOriginalMapZoomed(const OriginalMapCamera&,
+    const std::function<DecodedImage(const OriginalMapCamera&)>& renderInteger);
 std::optional<OriginalMapPoint> projectOriginalMapCell(const OriginalMapAnalysis&,const OriginalMapCamera&,uint32_t activeX,uint32_t activeY);
 std::optional<OriginalMapPoint> projectOriginalMapCell(const OriginalMapTerrain&,const OriginalMapCamera&,uint32_t activeX,uint32_t activeY);
 // Inverse of the native flat-diamond projection, in image pixels. This does

@@ -295,3 +295,9 @@ fidelity-metric:
 	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/fidelity.py --mode release $(FIDELITY_ARGS)
 fidelity-metric-undefined:
 	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/fidelity.py --mode undefined $(FIDELITY_ARGS)
+
+.PHONY: building-preview-test building-preview-test-undefined
+building-preview-test:
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/building_preview.py
+building-preview-test-undefined:
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/building_preview.py --mode undefined
