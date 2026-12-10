@@ -2316,6 +2316,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* treasuryAfterRoad=_cityHUDTreasury.stringValue;
     requireUI([self selectPaletteType:33],"palette did not select Hunter's Tent");
     [self centerCityCameraOnX:siteX y:siteY];
+    const int beforeTentMoney=[self cityTreasuryNow];
+    const auto beforeTentDigest=_originalMapSurface->installedSceneDigest();
+    [self clickMapAtX:siteX y:siteY];
+    requireUI(_cityUndoButton.enabled&&[self cityTreasuryNow]<beforeTentMoney,
+        "successful building click did not expose Undo and debit the price");
+    [self clickButton:_cityUndoButton];
+    requireUI(!_cityUndoButton.enabled&&[self cityTreasuryNow]==beforeTentMoney&&
+        _originalMapSurface->installedSceneDigest()==beforeTentDigest,
+        "Undo did not remove the just-built tent and refund its actual price");
+    requireUI([self selectPaletteType:33],"Hunter's Tent was not reselectable after Undo");
     const auto revisionBeforeTent=_originalMapSurface->worldRevision();
     [self clickMapAtX:siteX y:siteY];
     requireUI(_originalMapSurface->worldRevision()==revisionBeforeTent+1,
