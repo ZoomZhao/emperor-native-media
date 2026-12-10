@@ -4667,7 +4667,8 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
                 _cityTradePartner=int(choices.selectedItem.tag);
             }
             const auto [footW,footH]=cityConstructionFootprint(*item,unsigned(_cityConstructionRotation));
-            _cityPlaybackMessage=item->type==270?"点击贸易站，选择进口商品。":item->type==271?"点击贸易站，选择出口商品。":item->type==272?"点击仓库，设置商品和上限。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209||item->type==59||
+            _cityPlaybackMessage=game_lab::originalMarketStallDescriptor(item->type)?"点击集市的空铺位。":
+                item->type==270?"点击贸易站，选择进口商品。":item->type==271?"点击贸易站，选择出口商品。":item->type==272?"点击仓库，设置商品和上限。":item->type==82?"点击 16×8 空地的中心放置大宫殿工地。":item->type==209||item->type==59||
                 (item->byType&&(item->width||item->height))?
                 "点击 "+std::to_string(footW)+"×"+std::to_string(footH)+" 空地放置"+item->name+((_cityConstructionRotation&1)?"（已旋转）":"")+"。":
                 item->clearing?std::string("点击一格树木、道路或建筑将其拆除。"):"点击 "+std::to_string(item->side)+"×"+std::to_string(item->side)+" 空地放置"+item->name+"。";
@@ -4799,6 +4800,51 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 - (BOOL)cityDragStrokeActive {return _cityDragActive&&_cityDragMoved&&_cityDragStart&&_cityDragEnd;}
 // Policy tools act on an existing building and have no construction ghost.
 static bool cityConstructionHasGhost(NSInteger type){return type!=270&&type!=271&&type!=272;}
+// Shop tools convert a real empty market child; their target is not a patch
+// of bare ground. Keep the hover anchored to the same owner as the click.
+static const game_lab::OriginalBuildingUpdateState* cityMarketOwner(
+    const game_lab::OriginalCombinedState* city,int x,int y) {
+    if(!city||!city->buildingContext||x<0||y<0)return nullptr;
+    const auto& context=*city->buildingContext;
+    if(!context.cropBase||!context.activeSide||unsigned(x)>=*context.activeSide||unsigned(y)>=*context.activeSide||
+       !context.terrainOwners)return nullptr;
+    const size_t index=size_t(*context.cropBase)+size_t(y)*228+size_t(x);
+    if(index>=context.terrainOwners->size())return nullptr;
+    const auto found=city->buildings.find(context.terrainOwners->at(index));
+    return found==city->buildings.end()?nullptr:&found->second.state;
+}
+static const game_lab::OriginalBuildingUpdateState* cityMarketParent(
+    const game_lab::OriginalCombinedState* city,const game_lab::OriginalBuildingUpdateState* owner) {
+    if(!city||!owner)return nullptr;
+    if(owner->building.type==59||owner->building.type==60)return owner;
+    if(!game_lab::originalMarketStallType(owner->building.type)||!owner->inputs.parentSlot)return nullptr;
+    const auto found=city->buildings.find(*owner->inputs.parentSlot);
+    if(found==city->buildings.end())return nullptr;
+    const auto& parent=found->second.state;
+    if((parent.building.type!=59&&parent.building.type!=60)||!parent.building.imageInputs)return nullptr;
+    const auto& children=parent.building.imageInputs->marketStalls;
+    return std::count(children.begin(),children.end(),owner->building.slot)==1?&parent:nullptr;
+}
+static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::OriginalCombinedState* city,
+    uint16_t type,int x,int y) {
+    const auto* owner=cityMarketOwner(city,x,y);
+    const auto* parent=cityMarketParent(city,owner);
+    game_lab::BuildingPreviewPlacement out;
+    out.type=type;out.width=out.height=2;
+    out.originX=parent&&owner!=parent?owner->building.x:x;
+    out.originY=parent&&owner!=parent?owner->building.y:y;
+    out.allValid=parent&&owner!=parent&&owner->building.type==62;
+    if(!out.allValid)out.reason=parent&&owner!=parent?"铺位已占用":"需放在集市的空铺位";
+    for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){
+        game_lab::BuildingPreviewTile tile;
+        tile.x=out.originX+dx;tile.y=out.originY+dy;
+        tile.state=out.allValid?game_lab::TilePreviewState::Valid:game_lab::TilePreviewState::Blocked;
+        tile.reason=out.allValid?"":(parent&&owner!=parent?"铺位已占用":"需放在集市的空铺位");
+        out.tiles.push_back(tile);
+    }
+    return out;
+}
+
 // Evaluates the hovered placement (or the live drag stroke) and composites the
 // SG3 ghost plus per-cell diamonds into a camera-sized layer for the map view.
 - (void)refreshCityConstructionPreview {
@@ -4853,10 +4899,12 @@ static bool cityConstructionHasGhost(NSInteger type){return type!=270&&type!=271
         const auto [appW,appH]=cityConstructionFootprint(*item,rotation);
         const uint8_t w=uint8_t(fp?fp->width:appW),h=uint8_t(fp?fp->height:appH);
         const int x=int(_cityHoverTile->first),y=int(_cityHoverTile->second);
-        const auto plot=game_lab::evaluateBuildingPlacement(terrain,*state,type,x,y,w,h,fp?fp->rotation:rotation,options);
+        const bool shop=game_lab::originalMarketStallDescriptor(type).has_value();
+        const auto plot=shop?cityShopPreview(city,type,x,y):
+            game_lab::evaluateBuildingPlacement(terrain,*state,type,x,y,w,h,fp?fp->rotation:rotation,options);
         std::optional<game_lab::BuildingPreviewSprite> sprite;
         if(resolver&&fp&&type!=game_lab::buildingPreviewDemolishType)
-            sprite=path?resolver->resolvePathTile(type,x,y,terrain,*state,{}):resolver->resolve(type,rotation);
+            sprite=path?resolver->resolvePathTile(type,x,y,terrain,*state,{}):resolver->resolve(type,shop?0:rotation);
         paint(plot,sprite?&*sprite:nullptr);
         if(!plot.allValid)_cityPreviewReason=plot.reason;
     }
@@ -4946,6 +4994,43 @@ static bool cityConstructionHasGhost(NSInteger type){return type!=270&&type!=271
     if(!_cityPlayback || [self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     const auto tile=[self cityTileForClick:view];
     if(!tile)return;
+    const auto* city=_originalMapSurface->cityPlaybackState();
+    const auto* market=cityMarketParent(city,cityMarketOwner(city,int(tile->first),int(tile->second)));
+    if(market&&market->building.imageInputs){
+        // Manual pp.61–62: the market's right-click view lists shops and
+        // inventory. This read-only list does not invent policy/status controls.
+        const std::vector<game_lab::OriginalStorageCompartment>* stock=nullptr;
+        if(city->figures.buildings){
+            const auto parent=city->figures.buildings->find(market->building.slot);
+            if(parent!=city->figures.buildings->end()&&parent->second.marketStorage)
+                stock=&*parent->second.marketStorage;
+        }
+        NSMutableArray<NSString*>* shops=[NSMutableArray array];
+        for(const auto id:market->building.imageInputs->marketStalls){
+            const auto found=city->buildings.find(id);
+            if(!id||found==city->buildings.end())continue;
+            const auto& shop=found->second.state;
+            const auto descriptor=game_lab::originalMarketStallDescriptor(shop.building.type);
+            if(!descriptor)continue;
+            const char* name=nullptr;
+            for(const auto& item:cityConstructionItems)if(item.type==shop.building.type){name=item.name;break;}
+            if(!name)continue;
+            const auto bay=shop.inputs.stallResourceIndex;
+            const bool known=stock&&bay&&*bay>=0&&size_t(*bay)<stock->size()&&
+                stock->at(size_t(*bay)).resource==descriptor->resource;
+            [shops addObject:known?[NSString stringWithFormat:@"%s：库存 %u",name,
+                unsigned(stock->at(size_t(*bay)).amount)]:[NSString stringWithUTF8String:name]];
+        }
+        const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
+        [self stopCityPlaybackTimer];
+        NSAlert* panel=[[NSAlert alloc] init];
+        panel.messageText=market->building.type==60?@"大集市":@"集市";
+        panel.informativeText=shops.count?[shops componentsJoinedByString:@"\n"]:@"还没有商铺。";
+        [panel addButtonWithTitle:@"确定"];
+        [panel runModal];
+        if(playing)[self startCityPlaybackTimer];
+        return;
+    }
     auto info=_cityPlayback->inspectIronworks(tile->first,tile->second);
     const bool academy=!info;
     if(academy)info=_cityPlayback->inspectAcademy(tile->first,tile->second);
