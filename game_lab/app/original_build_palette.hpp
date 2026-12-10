@@ -171,7 +171,63 @@
 
 namespace game_lab {
 struct OriginalPaletteEntry {NSInteger type;const char* name;};
-struct OriginalPaletteCategory {const char* name;const char* shortName;std::vector<OriginalPaletteEntry> entries;};
+struct OriginalPaletteCategory {
+    const char* name;const char* shortName;std::vector<OriginalPaletteEntry> entries;
+    OriginalBuildingUICategory uiCategory=OriginalBuildingUICategory::Infrastructure;
+};
+
+// Stage 52 measured selector (docs/SG3.md, "Measured building selector"): at a
+// 1024x768 client the building slots sit at (856+54*col, 318+54*row) with
+// 54x53 visual slots in three columns. Expressed relative to the palette frame
+// (3pt right-panel inset => x=801, top screen y=4) the grid origin is 55,314.
+constexpr double kOriginalSelectorLeft=856.0-801.0;
+constexpr double kOriginalSelectorTop=318.0-4.0;
+constexpr double kOriginalSelectorPitch=54.0;
+constexpr double kOriginalSelectorSlotW=54.0;
+constexpr double kOriginalSelectorSlotH=53.0;
+constexpr size_t kOriginalSelectorColumns=3;
+
+// Only the three categories with proved icon/slot associations use the
+// measured anchor; every other category keeps the existing grid flow.
+inline bool originalPaletteUsesMeasuredSelector(OriginalBuildingUICategory category) {
+    return category==OriginalBuildingUICategory::Housing||
+           category==OriginalBuildingUICategory::Agriculture||
+           category==OriginalBuildingUICategory::SafetyWater;
+}
+
+// Proved associations only: record1491/type2 and record1551/type72 occupy the
+// first slot, record1512/type33 the last slot of the 3x2 selector (row1,col2).
+// No other binding is inferred.
+struct OriginalPaletteSlotPin {NSInteger type;size_t slot;};
+inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
+    static const std::vector<OriginalPaletteSlotPin> pins={{2,0},{72,0},{33,5}};
+    return pins;
+}
+
+// Places each pinned entry at its slot and fills the remaining slots with the
+// unpinned entries in their catalog order. A pin beyond the entry count falls
+// back to the first free slot so no tool is ever hidden or duplicated.
+inline std::vector<OriginalPaletteEntry> originalPaletteApplySlotPins(
+        const std::vector<OriginalPaletteEntry>& entries) {
+    std::vector<OriginalPaletteEntry> out(entries.size(),OriginalPaletteEntry{0,nullptr});
+    std::vector<bool> filled(entries.size(),false),consumed(entries.size(),false);
+    for(const auto& pin:originalPaletteSlotPins()){
+        for(size_t i=0;i<entries.size();++i){
+            if(consumed[i]||entries[i].type!=pin.type)continue;
+            if(pin.slot<out.size()&&!filled[pin.slot]){
+                out[pin.slot]=entries[i];filled[pin.slot]=true;consumed[i]=true;
+            }
+            break;
+        }
+    }
+    size_t next=0;
+    for(size_t i=0;i<entries.size();++i){
+        if(consumed[i])continue;
+        while(next<out.size()&&filled[next])++next;
+        out[next]=entries[i];filled[next]=true;
+    }
+    return out;
+}
 // The palette mirrors the complete DATA1024 building catalog so every menu
 // category the original game exposes is discoverable. Entries without a port
 // placement handler stay visible but are disabled and labelled as not wired;
@@ -198,11 +254,14 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
         std::vector<OriginalPaletteCategory> out;
         for(const auto& group:groups){
             OriginalPaletteCategory palette;palette.name=group.name;palette.shortName=group.shortName;
+            palette.uiCategory=group.category;
             if(group.category==OriginalBuildingUICategory::Infrastructure)
                 palette.entries.push_back({23,"拆除"});
             for(const auto& row:originalBuildingCatalogRows())
                 if(row.uiCategory==group.category)
                     palette.entries.push_back({NSInteger(row.type),row.nameZh});
+            if(originalPaletteUsesMeasuredSelector(group.category))
+                palette.entries=originalPaletteApplySlotPins(palette.entries);
             if(!palette.entries.empty())out.push_back(std::move(palette));
         }
         return out;
@@ -428,6 +487,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     NSImage* (^_categoryIconProvider)(NSInteger categoryIndex, NSInteger state);
     ImperialChromeButton* _headingButton;
     NSString* _ministrySummaryText;
+    CGFloat _tabWidth;
 }
 @property(nonatomic,copy) void (^onSelect)(NSInteger type);
 @property(nonatomic,copy) NSInteger (^costProvider)(NSInteger type);
@@ -462,6 +522,12 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 @property(nonatomic,strong) NSImage* cabinetArt;
 @property(nonatomic,strong) NSTextField* constructionReadout;
 - (void)layoutConstructionReadout;
+// Heading plate in palette coordinates. Its y/height match the root view's
+// overlay selector (paletteBottom+paletteH-38, height 22), so the top edge sits
+// 16pt below the palette top (screen y=20 at 1024x768) and clear of the roof.
+- (NSRect)headingFrame;
+// Building-grid scroll frame for the selected category.
+- (NSRect)selectorGridFrame;
 - (void)selectCategoryIndex:(NSInteger)index;
 - (NSInteger)selectedCategoryIndex;
 - (void)refreshCategoryIcons;
@@ -469,19 +535,25 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 - (void)refresh;
 @end
 
+static constexpr CGFloat kPaletteHeadingInset=38.0;   // heading bottom below palette top
+static constexpr CGFloat kPaletteHeadingHeight=22.0;
+static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the heading
+
 @implementation OriginalBuildPaletteView
 - (instancetype)initWithFrame:(NSRect)frame {
     if(!(self=[super initWithFrame:frame]))return nil;
     _selectedCategory=0;
     _lastWidth=frame.size.width;
-    _headingButton=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(1,frame.size.height-28,MAX(40.0,frame.size.width-126),24)];
+    _headingButton=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(1,frame.size.height-kPaletteHeadingInset,
+        MAX(40.0,frame.size.width-126),kPaletteHeadingHeight)];
     _headingButton.chromeFontSize=11.5;
     _headingButton.hoverHint=@"点击查看报告";
     _headingButton.target=self;_headingButton.action=@selector(headingClicked:);
     _headingButton.accessibilityIdentifier=@"original-city-ministry-heading";
     [self addSubview:_headingButton];
-    const CGFloat tabWidth=MIN(48.0,MAX(38.0,frame.size.width*0.22));
-    _tabs=[[NSView alloc] initWithFrame:NSMakeRect(0,0,tabWidth,std::max(1.0,frame.size.height-30))];
+    const CGFloat tabWidth=MIN(46.0,MAX(38.0,frame.size.width*0.21));
+    _tabWidth=tabWidth;
+    _tabs=[[NSView alloc] initWithFrame:NSMakeRect(0,0,tabWidth,std::max(1.0,frame.size.height-kPaletteHeaderBand))];
     [self addSubview:_tabs];
     const auto& categories=game_lab::originalBuildPaletteCategories();
     for(size_t i=0;i<categories.size();++i){
@@ -499,9 +571,13 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
                           :categoryName;
         [_tabs addSubview:tab];_tabButtons.push_back(tab);
     }
-    _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(tabWidth+4,0,std::max(1.0,frame.size.width-tabWidth-4),std::max(1.0,frame.size.height-30))];
-    _scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+    _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(tabWidth,0,std::max(1.0,frame.size.width-tabWidth),std::max(1.0,frame.size.height-kPaletteHeaderBand))];
+    // Frames are assigned explicitly per category in -selectorGridFrame.
+    _scroll.autoresizingMask=NSViewNotSizable;
     _scroll.hasVerticalScroller=YES;_scroll.hasHorizontalScroller=NO;
+    // Overlay scrollers keep the measured 3x54pt slot columns at full width;
+    // overflow rows scroll vertically instead of being clipped or hidden.
+    _scroll.scrollerStyle=NSScrollerStyleOverlay;_scroll.autohidesScrollers=YES;
     _scroll.drawsBackground=NO;_scroll.contentView.drawsBackground=NO;_scroll.borderType=NSNoBorder;
     _rows=[[NSView alloc] initWithFrame:NSMakeRect(0,0,std::max(1.0,frame.size.width-tabWidth-4),1)];
     _scroll.documentView=_rows;
@@ -548,7 +624,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 - (NSRect)ministrySummaryRect {
     if(!_ministrySummaryText.length)return NSZeroRect;
     const CGFloat width=MAX(1.0,NSWidth(self.bounds));
-    const CGFloat headerY=MAX(0.0,NSHeight(self.bounds)-30.0);
+    const CGFloat headerY=MAX(0.0,NSHeight(self.bounds)-kPaletteHeaderBand);
     const NSSize limit=NSMakeSize(MAX(40.0,width-16.0),MAX(20.0,headerY-8.0));
     NSMutableParagraphStyle* paragraph=[[NSMutableParagraphStyle alloc] init];
     paragraph.alignment=NSTextAlignmentCenter;paragraph.lineBreakMode=NSLineBreakByWordWrapping;
@@ -649,21 +725,39 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     if(categories.empty()){_rows.frame=NSMakeRect(0,0,std::max(1.0,_scroll.frame.size.width),1);return;}
     const NSInteger selected=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,_selectedCategory));
     const auto& category=categories[size_t(selected)];
+    const NSRect gridFrame=[self selectorGridFrame];
+    if(!NSEqualRects(_scroll.frame,gridFrame)){
+        _scroll.frame=gridFrame;
+        [_scroll tile];
+        [self layoutConstructionReadout];
+        self.needsDisplay=YES;
+    }
     NSClipView* clip=_scroll.contentView;
     const CGFloat width=std::max(1.0,NSWidth(clip.bounds));
     const CGFloat viewportHeight=std::max(1.0,NSHeight(clip.bounds));
-    constexpr size_t columns=3;
-    constexpr CGFloat rowHeight=54.0,gap=2.0;
-    const CGFloat cellWidth=std::min(54.0,std::floor((width-2.0*gap)/columns));
-    const CGFloat firstX=std::floor((width-(columns*cellWidth+2.0*gap))*.5);
+    const bool measured=game_lab::originalPaletteUsesMeasuredSelector(category.uiCategory);
+    constexpr size_t columns=game_lab::kOriginalSelectorColumns;
+    // Measured categories: 54pt pitch, 54x53 slots flush from the grid origin.
+    // Others keep the existing centred 54pt rows with 2pt gaps.
+    const CGFloat rowHeight=measured?game_lab::kOriginalSelectorPitch:54.0;
+    const CGFloat gap=measured?0.0:2.0;
+    const CGFloat slotH=measured?game_lab::kOriginalSelectorSlotH:rowHeight-2.0;
+    const CGFloat cellWidth=measured?game_lab::kOriginalSelectorSlotW
+        :std::min(54.0,std::floor((width-2.0*gap)/columns));
+    const CGFloat firstX=measured?0.0:std::floor((width-(columns*cellWidth+2.0*gap))*.5);
     const size_t rowCount=(category.entries.size()+columns-1)/columns;
-    const CGFloat height=std::max(viewportHeight,double(rowCount)*rowHeight);
+    // The last measured row needs only its 53pt slot, not a full pitch.
+    const CGFloat contentHeight=rowCount==0?0.0
+        :double(rowCount-1)*rowHeight+(measured?slotH:rowHeight);
+    const CGFloat height=std::max(viewportHeight,contentHeight);
     _rows.frame=NSMakeRect(0,0,width,height);
     for(size_t i=0;i<category.entries.size();++i){
         const auto& entry=category.entries[i];
+        if(!entry.name)continue;
         const size_t row=i/columns,column=i%columns;
         OriginalPaletteButton* button=[[OriginalPaletteButton alloc] initWithFrame:
-            NSMakeRect(firstX+column*(cellWidth+gap),height-double(row+1)*rowHeight,cellWidth,rowHeight-gap)];
+            NSMakeRect(firstX+column*(cellWidth+gap),
+                measured?height-double(row)*rowHeight-slotH:height-double(row+1)*rowHeight,cellWidth,slotH)];
         button.title=[NSString stringWithUTF8String:entry.name];
         button.target=self;button.action=@selector(buttonSelected:);
         button.bezelStyle=NSBezelStyleSmallSquare;
@@ -696,11 +790,44 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 - (CGFloat)constructionBandHeight {
     return std::clamp(NSHeight(self.bounds)*0.19,52.0,84.0);
 }
+- (NSRect)headingFrame {
+    const CGFloat width=NSWidth(self.bounds),height=NSHeight(self.bounds);
+    return NSMakeRect(1.0,height-kPaletteHeadingInset,MAX(40.0,width-126.0),kPaletteHeadingHeight);
+}
+- (NSRect)selectorGridFrame {
+    const CGFloat width=MAX(1.0,NSWidth(self.bounds));
+    const CGFloat height=MAX(1.0,NSHeight(self.bounds));
+    const CGFloat body=MAX(1.0,height-kPaletteHeaderBand);
+    const auto& categories=game_lab::originalBuildPaletteCategories();
+    const NSInteger selected=categories.empty()?0
+        :std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,_selectedCategory));
+    if(categories.empty()||!game_lab::originalPaletteUsesMeasuredSelector(categories[size_t(selected)].uiCategory)){
+        const CGFloat summaryH=std::max([self constructionBandHeight],NSHeight([self ministrySummaryRect]));
+        return NSMakeRect(_tabWidth,0,MAX(1.0,width-_tabWidth),MAX(1.0,body-summaryH));
+    }
+    // HYPOTHESIS(selector-top-fixed-scaling): the panel width stays 226pt, so
+    // the measured offset from the palette top is kept in points at
+    // 1280x800/1440x900 (top-fixed), and extra height becomes visible rows.
+    // When the two measured rows (54+53pt) would cross the palette bottom the
+    // anchor rises just enough to avoid clipping (1pt at 1024x768, inside the
+    // documented ~1pt edge uncertainty), but never into the heading band.
+    // Verify against original captures at the larger client sizes.
+    const CGFloat twoRows=game_lab::kOriginalSelectorPitch+game_lab::kOriginalSelectorSlotH;
+    const CGFloat topOffset=std::max(kPaletteHeaderBand+2.0,
+        std::min(CGFloat(game_lab::kOriginalSelectorTop),height-twoRows));
+    const CGFloat left=std::max(_tabWidth,std::min(CGFloat(game_lab::kOriginalSelectorLeft),
+        width-double(game_lab::kOriginalSelectorColumns)*game_lab::kOriginalSelectorSlotW));
+    const CGFloat gridW=MAX(1.0,MIN(width-left,
+        double(game_lab::kOriginalSelectorColumns)*game_lab::kOriginalSelectorSlotW));
+    return NSMakeRect(left,0,gridW,MAX(1.0,height-topOffset));
+}
 - (void)layoutConstructionReadout {
     if(!_constructionReadout)return;
-    const CGFloat gridX=NSMinX(_scroll.frame);
-    const CGFloat top=MAX(0.0,NSHeight(self.bounds)-30.0);
-    _constructionReadout.frame=NSMakeRect(gridX+9.0,MAX(NSMaxY(_scroll.frame)+3.0,top-56.0),
+    // The readout stays in the detail area under the heading rule; measured
+    // categories leave ~270pt there, other categories keep their band.
+    const CGFloat gridX=_tabWidth;
+    const CGFloat top=MAX(0.0,NSHeight(self.bounds)-kPaletteHeaderBand);
+    _constructionReadout.frame=NSMakeRect(gridX+9.0,MAX(NSMaxY(_scroll.frame)+3.0,top-52.0),
         MAX(1.0,NSWidth(self.bounds)-gridX-18.0),48.0);
 }
 - (void)layout {
@@ -710,13 +837,11 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     // DATA1024 right panel: 46pt ministry strip + 174pt building grid inside the
     // 226pt panel (3pt padding each side).
     const CGFloat tabWidth=MIN(46.0,MAX(38.0,width*0.21));
-    const CGFloat headerH=30.0;
-    const CGFloat body=MAX(1.0,height-headerH);
-    _headingButton.frame=NSMakeRect(1.0,height-28.0,MAX(40.0,width-126.0),24.0);
+    _tabWidth=tabWidth;
+    const CGFloat body=MAX(1.0,height-kPaletteHeaderBand);
+    _headingButton.frame=[self headingFrame];
     _tabs.frame=NSMakeRect(0,0,tabWidth,body);
-    const CGFloat gridX=tabWidth;
-    const CGFloat summaryH=std::max([self constructionBandHeight],NSHeight([self ministrySummaryRect]));
-    _scroll.frame=NSMakeRect(gridX,0,MAX(1.0,width-gridX),MAX(1.0,body-summaryH));
+    _scroll.frame=[self selectorGridFrame];
     [self layoutConstructionReadout];
     const auto& categories=game_lab::originalBuildPaletteCategories();
     if(!categories.empty()){
@@ -732,8 +857,8 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
     const NSRect bounds=self.bounds;
-    const CGFloat bodyH=MAX(0.0,NSHeight(bounds)-30.0);
-    const CGFloat railW=NSMinX(_scroll.frame);
+    const CGFloat bodyH=MAX(0.0,NSHeight(bounds)-kPaletteHeaderBand);
+    const CGFloat railW=_tabWidth;
     const NSRect rail=NSMakeRect(0,0,railW,bodyH);
     const NSRect cupboard=NSMakeRect(railW,0,MAX(0.0,NSWidth(bounds)-railW),bodyH);
     // 1223 already supplies the true upper rim behind this view. Its inset
@@ -766,7 +891,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     // Optional original-style ministry summary above the building grid.
     if(_ministrySummaryText.length)[self drawMinistrySummary];
     // Clean carved rule under the active-ministry heading.
-    const CGFloat headerY=MAX(0.0,NSHeight(self.bounds)-30.0);
+    const CGFloat headerY=MAX(0.0,NSHeight(self.bounds)-kPaletteHeaderBand);
     [[NSColor colorWithCalibratedRed:.82 green:.64 blue:.31 alpha:.34] setFill];
     NSRectFill(NSMakeRect(0,headerY,NSWidth(self.bounds),1));
 }
