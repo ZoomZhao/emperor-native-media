@@ -89,6 +89,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)captureWindowPNG:(NSString*)name;
 - (void)setExactContentSize:(NSSize)size;
 - (void)exerciseMinimapMessagesToggle;
+- (void)clickFileMenuItem:(NSString*)title;
 @end
 
 @implementation PlayableUIWindowHarness {
@@ -117,6 +118,23 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     };
     [_window sendEvent:event(NSEventTypeLeftMouseDown)];
     [_window sendEvent:event(NSEventTypeLeftMouseUp)];
+}
+// Save / Load / main menu now live only in the top-bar 文件 menu (as in the
+// original). The 文件 title must be visible and hittable, the item must exist
+// and be enabled, and its real action is dispatched like a menu selection.
+- (void)clickFileMenuItem:(NSString*)title {
+    NSPoint point=[_cityFileButton convertPoint:NSMakePoint(NSMidX(_cityFileButton.bounds),
+        NSMidY(_cityFileButton.bounds)) toView:nil];
+    requireUI(_cityFileButton.window==_window&&_window.visible&&!_cityFileButton.hidden&&
+        _cityFileButton.enabled&&[_window.contentView hitTest:point]==_cityFileButton,
+        "文件 menu title must be visible and hittable");
+    NSMenu* menu=[self cityFileMenu];
+    NSMenuItem* item=[menu itemWithTitle:title];
+    requireUI(item!=nil,"文件 menu has no item "+std::string(title.UTF8String));
+    requireUI(item.enabled,"文件 menu item is disabled: "+std::string(title.UTF8String));
+    requireUI([NSApp sendAction:item.action to:item.target from:item],
+        "文件 menu item did not dispatch: "+std::string(title.UTF8String));
+    [self pumpRunLoopFor:0.02];
 }
 - (NSPoint)viewPointForCellX:(uint32_t)x y:(uint32_t)y {
     requireUI(_cityImageCamera.has_value(),"no published city camera");
@@ -514,15 +532,17 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([[self currentMusicRelativePath] isEqualToString:cityTrack],
         "音乐 click did not select the recommended peaceful BG track");
     requireUI(!_media->muted(),"音乐 click did not unmute audio");
-    requireUI([_cityMusicButton.title isEqualToString:
+    requireUI([_cityMusicButton.accessibilityLabel isEqualToString:
         (_media->musicPlaying()?@"音乐 ⏸":@"音乐 ♫")],
-        "音乐 title does not follow the playback state");
+        "音乐 label does not follow the playback state");
+    requireUI(!_cityMusicButton.faceArt||_cityMusicButton.title.length==0,
+        "音乐 icon face still has Chinese text stamped on the artwork");
     requireUI(!_media->status().message.empty(),"音乐 click left no audio status");
     const bool started=_media->musicPlaying();
     [_cityMusicButton performClick:nil];
     requireUI(!_media->musicPlaying(),"second 音乐 click did not pause music");
-    requireUI([_cityMusicButton.title isEqualToString:@"音乐 ♫"],
-        "音乐 title did not return to the idle label after pausing");
+    requireUI([_cityMusicButton.accessibilityLabel isEqualToString:@"音乐 ♫"],
+        "音乐 label did not return to the idle label after pausing");
     requireUI(_cityPlayback->status().state==cityState&&
         _cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused,
         "音乐 toggle changed or refused city playback");
@@ -608,7 +628,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback->status().updates==5,"X Emperor mission 0 did not reach N=5");
 
     _checkpointURL=[NSURL fileURLWithPath:savedJinWudiM0Path];
-    [self clickButton:_citySaveButton];
+    [self clickFileMenuItem:@"保存城市…"];
     requireUI(_worldReceipt.savedRevision.has_value(),_cityPlaybackMessage);
     requireUI([NSFileManager.defaultManager fileExistsAtPath:savedJinWudiM0Path],
         "X Emperor mission 0 checkpoint was not written");
@@ -767,6 +787,26 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             NSHeight(_cityPlaybackStatus.frame)<=18.5,
             "status readout is not a compact overlay inside the map at "+at+": "+
             std::string(uiRectText(_cityPlaybackStatus.frame).UTF8String));
+    // Original-style toast: top-centre of the map, hidden while idle.
+    if(uiVisible(_cityPlaybackStatus)){
+        requireUI(std::fabs(NSMidX(_cityPlaybackStatus.frame)-NSMidX(_originalMapImage.frame))<=1.0&&
+            NSMaxY(_cityPlaybackStatus.frame)>=NSMaxY(_originalMapImage.frame)-40,
+            "toast banner is not top-centred in the map at "+at+": "+
+            std::string(uiRectText(_cityPlaybackStatus.frame).UTF8String));
+        requireUI(_cityPlaybackStatus.stringValue.length>0,"toast banner is visible with no message at "+at);
+    }
+    // No permanent clutter: no transport cluster, no 6-button sub-bar, no
+    // minimap zoom buttons, and no hover readout without an active tool.
+    for(NSView* parked in @[_cityPlayButton,_cityPauseButton,_cityStepButton,_citySpeedControl,_cityHUDSpeed,
+            _cityTaxesButton,_cityTradeButton,_cityLaborButton,_citySaveButton,_cityLoadButton,_cityMenuButton,
+            _cityZoomInButton,_cityZoomOutButton])
+        requireUI(!uiVisible(parked),"non-original control is visible at "+at+": "+uiIdentifier(parked));
+    if(!selectedConstruction(_cityConstructionTool))
+        requireUI(!uiVisible(_cityHoverLabel),"hover readout is visible in plain view mode at "+at);
+    if(uiVisible(_cityHoverLabel))
+        requireUI([_cityHoverLabel.stringValue rangeOfString:@"格 ("].location==NSNotFound||
+            (_cityDevPanel&&_cityDevPanel.visible),
+            "hover readout shows raw tile coordinates at "+at);
     const NSPoint statusCenter=[_originalMapView convertPoint:NSMakePoint(NSMidX(_cityPlaybackStatus.frame),
         NSMidY(_cityPlaybackStatus.frame)) toView:nil];
     requireUI([_window.contentView hitTest:statusCenter]==_originalMapImage,
@@ -1015,6 +1055,24 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_citySpeedControl.selectedSegment==2,"] exceeded the 4x speed limit");
     [self sendKey:@"["];
     requireUI(_citySpeedControl.selectedSegment==1,"[ did not decrease speed to 2x");
+    // The same pause/speed controls are reachable from the 选项 menu.
+    {
+        NSMenu* options=[self cityOptionsMenu];
+        NSMenuItem* speedItem=nil;
+        for(NSMenuItem* item in options.itemArray)if(item.submenu&&[item.title hasPrefix:@"速度"])speedItem=item;
+        requireUI(speedItem&&speedItem.submenu.numberOfItems==3,"选项 menu has no 1×/2×/4× speed submenu");
+        requireUI([speedItem.submenu itemAtIndex:1].state==NSControlStateValueOn,"选项 speed submenu does not check the current 2× speed");
+        NSMenuItem* four=[speedItem.submenu itemAtIndex:2];
+        requireUI([NSApp sendAction:four.action to:four.target from:four]&&_citySpeedControl.selectedSegment==2,
+            "选项 4× speed item did not set 4×");
+        NSMenuItem* resume=[options itemAtIndex:0];
+        requireUI([resume.title containsString:@"(P)"]&&resume.enabled,"选项 menu has no pause/resume item");
+        requireUI([NSApp sendAction:resume.action to:resume.target from:resume]&&
+            _cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,"选项 resume did not start playback");
+        NSMenuItem* pause=[[self cityOptionsMenu] itemAtIndex:0];
+        requireUI([NSApp sendAction:pause.action to:pause.target from:pause]&&
+            _cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,"选项 pause did not pause playback");
+    }
     _citySpeedControl.selectedSegment=0;
     [self onCitySpeedChanged:_citySpeedControl];
     // 1-9 / 0 switch the ministry tab strip (DATA1024 0x477738).
@@ -1253,11 +1311,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
     NSError* removeError=nil;
     [NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&removeError];
-    [self clickButton:_citySaveButton];
+    [self clickFileMenuItem:@"保存城市…"];
     requireUI(_worldReceipt.savedRevision.has_value(),"Chinese-filename save failed: "+_cityPlaybackMessage);
     requireUI([NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],
         "Chinese-filename checkpoint file does not exist");
-    [self clickButton:_cityLoadButton];
+    [self clickFileMenuItem:@"读取存档…"];
     requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),
         "Chinese-filename load failed: "+_cityPlaybackMessage);
     requireUI(_cityPlayback->status().updates==savedUpdates&&
@@ -1510,6 +1568,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "rotate button did not select 90 degrees");
     requireUI([_cityPlaybackStatus.stringValue containsString:@"7×4"],
         "rotation status does not report the rotated market footprint");
+    requireUI(uiVisible(_cityPlaybackStatus),"rotation event did not show the toast banner");
+    [self requireOriginalGeometryForSize:NSMakeSize(1024,768)];
+    [self captureWindowPNG:@"after_xia_1024x768_toast.png"];
+    [self pumpRunLoopFor:4.3];
+    requireUI(!uiVisible(_cityPlaybackStatus),"toast banner did not auto-hide after 4 seconds");
     requireUI(mapView.hoverFootprint.width==7&&mapView.hoverFootprint.height==4,
         "market rotated hover footprint is not 7x4");
     [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
@@ -1887,11 +1950,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* savedDate=[_cityHUDDate.stringValue copy];
     NSString* name=[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"];
     _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
-    [self clickButton:_citySaveButton];
+    [self clickFileMenuItem:@"保存城市…"];
     requireUI(_worldReceipt.savedRevision.has_value(),_cityPlaybackMessage);
     requireUI([NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],
         "saved checkpoint file does not exist");
-    [self clickButton:_cityLoadButton];
+    [self clickFileMenuItem:@"读取存档…"];
     requireUI(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
     requireUI(_cityPlayback->status().updates==savedUpdates&&
         _cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
