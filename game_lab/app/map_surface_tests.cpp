@@ -923,7 +923,7 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     need(classify(33)==R::None&&classify(193)==R::LocalResource,"hunting does not enable the crop farmhouse");
     need(classify(43)==R::Supply,"kiln needs clay");
     auto& partner=fixture.trade->partners[1];
-    partner.alive=1;partner.enabled=1;partner.access.placeVisible=1;partner.buys[0]=18;
+    partner.alive=1;partner.enabled=1;partner.faction=1;partner.access.placeVisible=1;partner.buys[0]=18;
     need(classify(43)==R::Supply,"an import buyer is not a clay supplier");
     partner.sells[0]=18;
     need(classify(43)==R::None&&classify(35)==R::LocalResource,"visible clay seller enables kiln but cannot unlock local extraction");
