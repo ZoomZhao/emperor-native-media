@@ -2292,16 +2292,58 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 
     const auto updatesBeforeDemolition=_cityPlayback->status().updates;
     requireUI([self selectPaletteType:23],"palette did not select Demolish");
-    [self centerCityCameraOnX:roadX y:roadY];
+    [self centerCityCameraOnX:siteX y:siteY];
     const auto revisionBeforeDemolition=_originalMapSurface->worldRevision();
+    const auto moneyBeforeDemolition=[self cityTreasuryNow];
+    const auto* demolitionState=_originalMapSurface->cityPlaybackState();
+    requireUI(demolitionState&&demolitionState->buildingContext,"demolition missing city state");
+    const auto& dc=*demolitionState->buildingContext;
+    const auto fee=dc.buildingModels->at(23)[0];
+    [self onCityMapHover:[self viewPointForCellX:siteX+1 y:siteY]];
+    requireUI(mapView.hasPreviewImage&&_cityPreviewDragCount==4&&_cityPreviewDragCost==4*fee,
+        "demolition from the far corner did not preview the entire tent and its fee");
+    requireUI([_cityHoverLabel.stringValue containsString:[NSString stringWithFormat:@"预计 %d 金",4*fee]],
+        "demolition fee is not visible in the right cabinet");
+    [self captureWindowPNG:@"xia_demolition_tent_preview.png"];
+    for(const int how:{0,1,2}){
+        [self sendMapMouse:NSEventTypeLeftMouseDown atCellX:siteX y:siteY];
+        [self sendMapMouse:NSEventTypeLeftMouseDragged atCellX:siteX+1 y:siteY];
+        requireUI([self cityDragStrokeActive]&&_cityPreviewDragCount==4&&_cityPreviewDragCost==4*fee,
+            "two selected cells of one tent duplicated the preview or the charge");
+        if(how==0)[self sendKeyCode:53 characters:@"\x1b"];
+        if(how==1){
+            [self sendMapMouse:NSEventTypeRightMouseDown atCellX:siteX+1 y:siteY];
+            [self sendMapMouse:NSEventTypeRightMouseUp atCellX:siteX+1 y:siteY];
+        }
+        if(how==2)
+            [mapView mouseUp:[self mouseEventForView:mapView type:NSEventTypeLeftMouseUp point:NSMakePoint(-10,10)]];
+        else [self sendMapMouse:NSEventTypeLeftMouseUp atCellX:siteX+1 y:siteY];
+        requireUI(![self cityDragStrokeActive]&&_originalMapSurface->worldRevision()==revisionBeforeDemolition&&
+            [self cityTreasuryNow]==moneyBeforeDemolition&&_cityConstructionTool.selectedItem.tag==23,
+            "cancelled demolition removed a building, charged funds, or exited its tool: "+std::to_string(how));
+        if(how==2)requireUI(!mapView.hasPreviewImage,"release outside the city left a stale demolition preview");
+    }
+    [self centerCityCameraOnX:roadX y:roadY];
+    [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
+    requireUI(_cityPreviewDragCount==1&&_cityPreviewDragCost==fee,"road removal did not preview one tile and its fee");
+    const auto revisionBeforeRoadClear=_originalMapSurface->worldRevision();
     [self clickMapAtX:roadX y:roadY];
-    requireUI(_originalMapSurface->worldRevision()==revisionBeforeDemolition+1,
-        "Demolish palette click did not publish exactly one transaction");
+    requireUI(_originalMapSurface->worldRevision()==revisionBeforeRoadClear+1,
+        "Demolish palette click did not publish exactly one transaction: actual "+
+        std::to_string(_originalMapSurface->worldRevision())+", previous "+std::to_string(revisionBeforeRoadClear)+
+        ", readout "+std::string(_cityHoverLabel.stringValue.UTF8String?:""));
     const auto* clearedState=_originalMapSurface->cityPlaybackState();
     requireUI(clearedState&&clearedState->buildingContext,"demolition left no state");
     requireUI(clearedState->buildingContext->terrain->at(roadCell)!=0xC0,
         "demolition did not clear the road cell");
-    std::cout<<"demolished the placed road\n";
+    requireUI([self cityTreasuryNow]==moneyBeforeDemolition-fee&&
+        [_cityHoverLabel.stringValue containsString:[NSString stringWithFormat:@"扣费 %d 金",fee]],
+        "road removal did not charge the displayed fee");
+    [self clickMapAtX:roadX y:roadY];
+    requireUI([self cityTreasuryNow]==moneyBeforeDemolition-fee&&
+        _originalMapSurface->worldRevision()==revisionBeforeRoadClear+1,
+        "empty terrain click changed the city or charged funds");
+    std::cout<<"demolition: full 2x2 hover and deduplicated drag, 3 free cancellations, exact road debit, empty click no-op\n";
 
     [self advanceUpdates:5];
     requireUI(_cityPlayback->status().updates==updatesBeforeDemolition+5,

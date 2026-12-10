@@ -664,6 +664,23 @@ struct OriginalPlayerDemolishResult {
 inline bool originalPlayerIsMonumentType(uint16_t type){
     return (type>=76&&type<=84)||type==92||type==93||(type>=253&&type<=268);
 }
+// Shared with the UI: clicking a stall (including an empty one) selects
+// its entire market. Callers only pass a validated owner with live records.
+inline size_t originalPlayerDemolishRoot(const OriginalBuildingUpdateContext& city,size_t owner){
+    const auto& b=city.buildings->at(owner);
+    const auto& in=city.buildingInputs->at(owner);
+    if((b.type==62||(b.type>=64&&b.type<=71))&&in.parentSlot&&*in.parentSlot&&
+       city.buildings->count(*in.parentSlot)&&city.buildingInputs->count(*in.parentSlot))return *in.parentSlot;
+    return owner;
+}
+inline std::set<size_t> originalPlayerDemolishSlots(const OriginalBuildingUpdateContext& city,size_t root){
+    std::set<size_t> slots{root};
+    const uint16_t type=city.buildings->at(root).type;
+    if(type==59||type==60)
+        for(const auto& [s,in]:*city.buildingInputs)
+            if(s!=root&&in.alive&&in.parentSlot&&*in.parentSlot==uint32_t(root))slots.insert(s);
+    return slots;
+}
 template<class SelectGroundImage,class SelectRoadArt>
 inline OriginalPlayerDemolishResult originalPlayerDemolishCell(OriginalBuildingUpdateContext& city,
         uint16_t x,uint16_t y,SelectGroundImage&& selectGroundImage,SelectRoadArt&& selectRoadArt){
@@ -770,20 +787,10 @@ inline OriginalPlayerDemolishResult originalPlayerDemolishCell(OriginalBuildingU
     }
     // Subcase 2b: Ordinary building (including houses, farms, fields, industries, services, ruins, admin city, markets).
     // Collect all slots belonging to this building (if a market or stall, collect parent + children).
-    std::vector<size_t> slotsToRetire;
-    size_t rootSlot=owner;
-    if((b.type==62||(b.type>=64&&b.type<=71))&&city.buildingInputs->at(owner).parentSlot&&*city.buildingInputs->at(owner).parentSlot){
-        const size_t p=*city.buildingInputs->at(owner).parentSlot;
-        if(city.buildings->count(p)&&city.buildingInputs->count(p))rootSlot=p;
-    }
-    slotsToRetire.push_back(rootSlot);
-    const uint16_t rootType=city.buildings->at(rootSlot).type;
-    if(rootType==59||rootType==60){
-        for(const auto& [s,inp]:*city.buildingInputs){
-            if(s!=rootSlot&&inp.alive&&inp.parentSlot&&*inp.parentSlot==uint32_t(rootSlot))slotsToRetire.push_back(s);
-        }
-    }
-    std::set<size_t> slotSet(slotsToRetire.begin(),slotsToRetire.end());
+    const size_t root=originalPlayerDemolishRoot(city,owner);
+    const auto slotSet=originalPlayerDemolishSlots(city,root);
+    std::vector<size_t> slotsToRetire{root};
+    for(const auto slot:slotSet)if(slot!=root)slotsToRetire.push_back(slot);
     std::vector<size_t> cells;
     for(size_t idx=0;idx<51984;++idx){
         if(slotSet.count(city.terrainOwners->at(idx)))cells.push_back(idx);

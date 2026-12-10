@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "original_player_building.hpp"
+#include "app/demolition_preview.hpp"
 #include <climits>
 #include <iostream>
 #include <stdexcept>
@@ -400,6 +401,10 @@ int main(){
              *c.treasury==treasuryBeforeRoadDemolish-2,"demolish clears ordinary road and restores movement");++demolishChecks;
         const size_t epCell=size_t(roadCrop)+uint16_t(c.roadEndpoints->at(0))+228u*uint16_t(c.roadEndpoints->at(1));
         c.terrain->at(epCell)=c.resourceGrowth->surface.terrain[epCell]=0xC0;
+        const int endpointX=c.roadEndpoints->at(0),endpointY=c.roadEndpoints->at(1);
+        const auto endpointPreview=planCityDemolition(c,endpointX,endpointY,endpointX,endpointY);
+        need(endpointPreview.targets.empty()&&endpointPreview.protectedCells.size()==1&&endpointPreview.estimate==0,
+             "preview refuses scenario endpoint road without a fee");++demolishChecks;
         dr=originalPlayerDemolishCell(c,uint16_t(c.roadEndpoints->at(0)),uint16_t(c.roadEndpoints->at(1)),groundArt,roadArt);
         need(dr.refusal==OriginalPlayerDemolishRefusal::EndpointRoad,"demolish refuses scenario endpoint road");++demolishChecks;
         // 3. Demolish roadblock restores road 0xC0
@@ -428,9 +433,32 @@ int main(){
         OriginalBuildingFootprint mf;mf.slot=60;mf.type=82;mf.x=13;mf.y=13;mf.size=1;
         OriginalBuildingUpdateInputs mi;mi.identity=60;mi.alive=3;
         c.buildings->emplace(60,mf);c.buildingInputs->emplace(60,mi);
+        const auto monumentPreview=planCityDemolition(c,13,13,13,13);
+        need(monumentPreview.targets.empty()&&monumentPreview.protectedCells.size()==1&&monumentPreview.estimate==0,
+             "preview refuses monument without a fee");++demolishChecks;
         dr=originalPlayerDemolishCell(c,13,13,groundArt,roadArt);
         need(dr.refusal==OriginalPlayerDemolishRefusal::Indestructible&&c.buildingInputs->at(60).alive==3,
              "demolish refuses monument");++demolishChecks;
+        // Synthetic market with a root plot and a separate child shop plot.
+        for(const auto& [slot,type,x]:std::array<std::array<int,3>,2>{{{71,59,15},{72,66,16}}}){
+            need(originalPlayerBuildingDryFootprint(c,x,15,slot,777,1),"place market test cell");
+            OriginalBuildingFootprint f;f.slot=slot;f.type=type;f.x=x;f.y=15;f.size=1;
+            OriginalBuildingUpdateInputs in;in.alive=3;
+            if(slot==72)in.parentSlot=71;
+            c.buildings->emplace(slot,f);c.buildingInputs->emplace(slot,in);
+        }
+        const int beforeMarket=*c.treasury;
+        const auto fromShop=planCityDemolition(c,16,15,16,15);
+        const auto acrossMarket=planCityDemolition(c,15,15,17,15);
+        need(fromShop.targets.size()==1&&acrossMarket.targets.size()==1&&
+            fromShop.affected==acrossMarket.affected&&fromShop.affected.size()==2&&
+            fromShop.estimate==4&&acrossMarket.estimate==4&&fromShop.includesMarket&&acrossMarket.includesMarket&&
+            acrossMarket.protectedCells.empty()&&*c.treasury==beforeMarket,
+            "a child previews the whole market and empty land does not count");++demolishChecks;
+        const auto market=originalPlayerDemolishCell(c,16,15,groundArt,roadArt);
+        need(market.refusal==OriginalPlayerDemolishRefusal::None&&market.clearedCells==2&&
+            market.retiredSlots==std::vector<size_t>({71,72})&&beforeMarket-*c.treasury==fromShop.estimate,
+            "market demolition matches the preview impact and debit");++demolishChecks;
     }
     std::cout<<"{\"passed\":true,\"construction_ledger_checks\":4,\"footprint_checks\":10,\"identity_checks\":1,"
                "\"placement_weight_checks\":4,\"tree_clear_checks\":"<<clearChecks<<",\"road_checks\":"<<roadChecks<<

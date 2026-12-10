@@ -39,6 +39,7 @@
 #include "native_minimap_view.hpp"
 #include "original_minimap_view.hpp"
 #include "building_preview_helper.hpp"
+#include "demolition_preview.hpp"
 #include "original_build_palette.hpp"
 #include "original_advisors_panel.hpp"
 #include "original_empire_panel.hpp"
@@ -1484,6 +1485,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (std::optional<std::pair<uint32_t,uint32_t>>)cityTileForViewPoint:(NSPoint)point;
 - (void)updateCityHoverLabel;
 - (NSInteger)cityConstructionCostForType:(NSInteger)type;
+- (void)commitCityDemolitionFrom:(std::pair<uint32_t,uint32_t>)start to:(std::pair<uint32_t,uint32_t>)end;
 - (void)onCityMapRightClick;
 - (void)presentCityMarketSummary:(NSAlert*)panel;
 - (void)onCityZoomIn:(id)sender;
@@ -3912,7 +3914,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     [panel addSubview:title];
     NSTextField* body=[NSTextField wrappingLabelWithString:road
         ?@"左键点击铺一格，拖动可连续铺路。\n在地图上点右键会退出铺路，已铺道路保留。"
-        :@"左键点击可拆除建筑、道路或清除树木。\n拆除不是撤销，不会退还原建造费用。"];
+        :@"左键点击或拖框拆除，橙色范围内的格子将受影响。\n松开左键才执行；拖动时可按 Esc 或右键取消。"];
     body.frame=NSMakeRect(16,45,254,53);
     [panel addSubview:body];
     NSButton* close=[NSButton buttonWithTitle:@"关闭" target:help action:@selector(performClose:)];
@@ -4843,12 +4845,15 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     NSString* tool=[NSString stringWithUTF8String:item->name];
     const NSInteger cost=[self cityConstructionCostForType:item->type];
     NSString* text=nil;
-    if([self cityDragStrokeActive]&&cityConstructionSupportsDrag(item->type)){
-        // Live stroke: cells that will be built (or cleared) and their total price.
-        text=item->clearing||cost<0?[NSString stringWithFormat:@"%@ · %zu 格",tool,_cityPreviewDragCount]:
+    if(item->clearing){
+        text=_cityHoverTile&&_cityPreviewDragCount?[NSString stringWithFormat:@"拆除 · %zu 格 · 预计 %lld 金",
+            _cityPreviewDragCount,(long long)_cityPreviewDragCost]:@"拆除";
+        if(!_cityHoverTile)text=[text stringByAppendingString:@"\n点击或拖框，右键退出"];
+    }else if([self cityDragStrokeActive]&&cityConstructionSupportsDrag(item->type)){
+        text=cost<0?[NSString stringWithFormat:@"%@ · %zu 格",tool,_cityPreviewDragCount]:
             [NSString stringWithFormat:@"%@ · %zu 格 · %lld 金",tool,_cityPreviewDragCount,(long long)_cityPreviewDragCost];
     }else{
-        text=item->clearing||cost<0?tool:[NSString stringWithFormat:@"%@ · %ld 金",tool,(long)cost];
+        text=cost<0?tool:[NSString stringWithFormat:@"%@ · %ld 金",tool,(long)cost];
     }
     if(![self cityDragStrokeActive]&&(item->type==59||item->type==209||item->type==82||
         (item->byType&&item->width&&item->height&&item->width!=item->height))){
@@ -5013,7 +5018,22 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         for(const auto& t:plot.tiles)if(t.state==game_lab::TilePreviewState::Blocked)
             game_lab::paintBuildingPreviewDiamond(layer,camera,t.x,t.y,blocked);
     };
-    if([self cityDragStrokeActive]&&cityConstructionSupportsDrag(item->type)){
+    if(item->clearing){
+        if(!city||!city->buildingContext){[view clearPreviewImage];return;}
+        const bool stroke=[self cityDragStrokeActive];
+        const auto start=stroke?*_cityDragStart:*_cityHoverTile;
+        const auto end=stroke?*_cityDragEnd:*_cityHoverTile;
+        const auto plan=game_lab::planCityDemolition(*city->buildingContext,start.first,start.second,end.first,end.second);
+        // Amber marks destructive impact, including parts beyond the drag box.
+        constexpr uint32_t demolishAmber=0x90763e08u;
+        for(const auto& p:plan.affected)
+            game_lab::paintBuildingPreviewDiamond(layer,camera,p.first,p.second,demolishAmber);
+        for(const auto& p:plan.protectedCells)
+            game_lab::paintBuildingPreviewDiamond(layer,camera,p.first,p.second,blocked);
+        _cityPreviewDragCount=plan.affected.size();
+        _cityPreviewDragCost=plan.estimate;
+        _cityPreviewReason=plan.includesMarket?"包含整座集市，不只拆单个铺位":plan.reason;
+    }else if([self cityDragStrokeActive]&&cityConstructionSupportsDrag(item->type)){
         const NSInteger price=[self cityConstructionCostForType:item->type];
         const auto drag=game_lab::evaluateBuildingDrag(terrain,*state,type,int(_cityDragStart->first),int(_cityDragStart->second),
             int(_cityDragEnd->first),int(_cityDragEnd->second),rotation,int32_t(std::max<NSInteger>(0,price)),true,options);
@@ -5025,7 +5045,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
                 sprite=path?resolver->resolvePathTile(type,plot.originX,plot.originY,terrain,*state,planned):resolver->resolve(type,rotation);
             paint(plot,sprite?&*sprite:nullptr);
         }
-        _cityPreviewDragCount=item->clearing?drag.validPlots:drag.chargedPlots;
+        _cityPreviewDragCount=drag.chargedPlots;
         _cityPreviewDragCost=drag.totalCost;
         if(!drag.allValid)_cityPreviewReason=drag.reason;
     }else{
@@ -5085,8 +5105,13 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
 }
 - (void)onCityMapDragEnd {
     const BOOL commit=[self cityDragStrokeActive];
-    const auto start=_cityDragStart,end=_cityDragEnd;
+    const auto start=_cityDragStart;
+    auto end=_cityDragEnd;
+    const auto* item=selectedConstruction(_cityConstructionTool);
+    auto* view=(OriginalCityMapView*)_originalMapImage;
+    if(commit&&item&&item->clearing)end=[self cityTileForClick:view];
     [self resetCityDrag];
+    if(commit&&!end){[self onCityMapHover:view.clickedPoint];return;}
     if(!commit){[self refreshCityConstructionPreview];[self updateCityHoverLabel];return;}
     [self commitCityDragFrom:*start to:*end];
 }
@@ -5098,6 +5123,33 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     [self updateCityHoverLabel];
     [self updateCityPlaybackStatusText];
 }
+- (void)commitCityDemolitionFrom:(std::pair<uint32_t,uint32_t>)start to:(std::pair<uint32_t,uint32_t>)end {
+    const auto* city=_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
+    if(!_cityPlayback||!city||!city->buildingContext||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const auto plan=game_lab::planCityDemolition(*city->buildingContext,start.first,start.second,end.first,end.second);
+    const auto before=city->buildingContext->treasury;
+    size_t cleared=0,skipped=plan.protectedCells.size();
+    for(const auto& p:plan.targets){
+        if(_cityPlayback->clearTrees(uint16_t(p.first),uint16_t(p.second)))++cleared;
+        else ++skipped;
+    }
+    _cityPlaybackMessage.clear(); // routine clear feedback belongs in the cabinet, not across the map
+    if(cleared){
+        if(_media)[self playSFX:@"collapse.wav"];
+        [self renderCityPlaybackFrame];
+    }else [self updateCityPlaybackStatusText];
+    [self refreshCityConstructionPreview];
+    [self updateCityHoverLabel];
+    if(cleared){
+        const auto* live=_originalMapSurface->cityPlaybackState();
+        const int64_t charged=before&&live&&live->buildingContext&&live->buildingContext->treasury
+            ?int64_t(*before)-int64_t(*live->buildingContext->treasury):0;
+        _cityHoverLabel.stringValue=[NSString stringWithFormat:@"已拆除 %zu 处 · 扣费 %lld 金",cleared,(long long)charged];
+        if(skipped)_cityHoverLabel.stringValue=[_cityHoverLabel.stringValue stringByAppendingFormat:@"\n跳过 %zu 处",skipped];
+    }else if(!plan.reason.empty()){
+        _cityHoverLabel.stringValue=[NSString stringWithFormat:@"未拆除 · 未扣费\n%s",plan.reason.c_str()];
+    }else _cityHoverLabel.stringValue=@"此处暂不能拆除 · 未扣费";
+}
 // Commits every valid plot of the stroke in drag order through the same
 // per-cell placement transaction as a click. Existing road/wall/ditch cells
 // are skipped, so they are never charged.
@@ -5105,6 +5157,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const auto* item=selectedConstruction(_cityConstructionTool);
     const auto* state=_originalMapSurface?_originalMapSurface->previewTerrainState():nullptr;
     if(!item||!_cityPlayback||!state||!state->valid()||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    if(item->clearing){[self commitCityDemolitionFrom:start to:end];return;}
     game_lab::BuildingPreviewOptions options;
     const auto* city=_originalMapSurface->cityPlaybackState();
     if(city&&city->buildingContext&&city->buildingContext->terrainOwners&&
@@ -5119,16 +5172,16 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         if(std::all_of(plot.tiles.begin(),plot.tiles.end(),[](const auto& t){return t.existing;}))continue;
         if(plot.originX<0||plot.originY<0){++refused;continue;}
         const auto x=uint16_t(plot.originX),y=uint16_t(plot.originY);
-        const bool ok=item->clearing?_cityPlayback->clearTrees(x,y):placeCityConstruction(*_cityPlayback,*item,x,y,rotation);
+        const bool ok=placeCityConstruction(*_cityPlayback,*item,x,y,rotation);
         if(ok)++placed;else ++refused;
     }
     const std::string name=item->name;
     if(placed){
-        if(_media)[self playSFX:item->clearing?@"collapse.wav":@"place_building.wav"];
+        if(_media)[self playSFX:@"place_building.wav"];
         _cityPlaybackMessage=refused?std::to_string(refused)+" 处无法建造。":"";
         [self renderCityPlaybackFrame];
     }else{
-        _cityPlaybackMessage=item->clearing?"拖动范围内没有可拆除的对象。":"无法沿拖动路径建造"+name+"。";
+        _cityPlaybackMessage="无法沿拖动路径建造"+name+"。";
         [self updateCityPlaybackStatusText];
     }
     [self refreshCityConstructionPreview];
@@ -5224,6 +5277,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const auto tile=[self cityTileForClick:view];
     if(!tile)return;
     const auto [tx,ty]=*tile;
+    if(item->clearing){[self commitCityDemolitionFrom:*tile to:*tile];return;}
     const std::string buildingName=item->name;
     const bool exportGoods=item->type==271;
     const bool stationPolicy=exportGoods||item->type==270;
@@ -5298,12 +5352,6 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         stationPolicy?(tradeResource>0&&_cityPlayback->configureStationTrade(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),direction,tradeLimit,tradeEnabled)):
         item->type==58?(_cityTradePartner>=0&&_cityPlayback->placeTradingStation(uint16_t(tx),uint16_t(ty),unsigned(_cityTradePartner))):
         placeCityConstruction(*_cityPlayback,*item,uint16_t(tx),uint16_t(ty),unsigned(_cityConstructionRotation));
-    if(item->clearing){
-        _cityPlaybackMessage=placed?"":"此处没有可拆除对象。";
-        if(placed){if(_media)[self playSFX:@"collapse.wav"];[self renderCityPlaybackFrame];}
-        else [self updateCityPlaybackStatusText];
-        return;
-    }
     if(!placed){
         _cityPlaybackMessage=warehousePolicy?"该仓库当前无法调整此商品。":stationPolicy?"该贸易站当前无法调整此商品。":"此处无法建造"+buildingName+"。";
         [self updateCityPlaybackStatusText];
