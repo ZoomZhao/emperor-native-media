@@ -40,4 +40,30 @@ inline NSCursor* cityShovelCursor() {
     if(!cursor)cursor=[[NSCursor alloc] initWithImage:cityShovelGlyph() hotSpot:NSMakePoint(4.5,28)];
     return cursor;
 }
+// Original manual p.25 specifies a road-tile cursor. This small clay
+// diamond is authored for native AppKit and is not a Windows cursor resource.
+inline NSCursor* cityRoadTileCursor() {
+    static NSCursor* cursor=nil;
+    if(!cursor){
+        NSImage* tile=[NSImage imageWithSize:NSMakeSize(32,22) flipped:YES drawingHandler:^BOOL(NSRect){
+            auto diamond=[NSBezierPath bezierPath];
+            [diamond moveToPoint:NSMakePoint(2,10)];
+            [diamond lineToPoint:NSMakePoint(16,3)];
+            [diamond lineToPoint:NSMakePoint(30,10)];
+            [diamond lineToPoint:NSMakePoint(16,17)];
+            [diamond closePath];
+            [[NSColor colorWithCalibratedRed:.78 green:.63 blue:.40 alpha:1] setFill];
+            [diamond fill];
+            [[NSColor colorWithCalibratedRed:.23 green:.16 blue:.08 alpha:1] setStroke];
+            diamond.lineWidth=1.5;[diamond stroke];
+            auto ruts=[NSBezierPath bezierPath];
+            [ruts moveToPoint:NSMakePoint(8,8)];[ruts lineToPoint:NSMakePoint(22,15)];
+            [ruts moveToPoint:NSMakePoint(12,6)];[ruts lineToPoint:NSMakePoint(26,13)];
+            ruts.lineWidth=1.2;[ruts stroke];
+            return YES;
+        }];
+        cursor=[[NSCursor alloc] initWithImage:tile hotSpot:NSMakePoint(16,10)];
+    }
+    return cursor;
+}
 } // namespace game_lab

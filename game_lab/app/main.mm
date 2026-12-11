@@ -365,7 +365,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     BOOL _dragCancelled,_swallowRightUp;
 }
 @property(nonatomic,readonly) NSPoint clickedPoint;
-@property(nonatomic) BOOL demolitionCursorActive;
+@property(nonatomic) NSInteger cityToolCursorType;
 @property(nonatomic,copy) void (^onLeftDragCancel)(void);
 @property(nonatomic,readonly) NSPoint edgeScrollPoint;
 @property(nonatomic,readonly) BOOL edgeScrollActive;
@@ -380,7 +380,8 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 @property(nonatomic,copy) void (^onHover)(NSPoint);
 @property(nonatomic,copy) void (^onEdgeScrollChange)(void);
 @property(nonatomic,copy) void (^onRightClick)(void);
-@property(nonatomic,copy) void (^onSpace)(void);
+@property(nonatomic,copy) void (^onToggleOverlay)(void);
+@property(nonatomic,copy) void (^onTogglePause)(void);
 @property(nonatomic,copy) void (^onRotate)(void);
 @property(nonatomic,copy) void (^onCancel)(void);
 // DATA1024 transport and ministry hotkeys: P pause, [ / ] speed, 1-9/0/- categories.
@@ -403,15 +404,16 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 @end
 
 @implementation OriginalCityMapView
-- (void)setDemolitionCursorActive:(BOOL)active {
-    if(_demolitionCursorActive==active)return;
-    _demolitionCursorActive=active;
+- (void)setCityToolCursorType:(NSInteger)type {
+    if(_cityToolCursorType==type)return;
+    _cityToolCursorType=type;
     [self.window invalidateCursorRectsForView:self];
 }
 - (void)resetCursorRects {
     [super resetCursorRects];
-    if(self.demolitionCursorActive&&!NSIsEmptyRect(self.visibleRect))
-        [self addCursorRect:self.visibleRect cursor:game_lab::cityShovelCursor()];
+    if(NSIsEmptyRect(self.visibleRect))return;
+    if(_cityToolCursorType==23)[self addCursorRect:self.visibleRect cursor:game_lab::cityShovelCursor()];
+    else if(_cityToolCursorType==22)[self addCursorRect:self.visibleRect cursor:game_lab::cityRoadTileCursor()];
 }
 - (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event;return YES; }
 - (BOOL)acceptsFirstResponder {return YES;}
@@ -642,8 +644,8 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         case 53:                                             // Esc: stroke first, then tool
             if(_pressed&&!_dragCancelled){[self cancelLeftDrag];return;}
             if(_onCancel)_onCancel();return;
-        case 49:if(_onSpace)_onSpace();return;              // Space
-        case 35:if(_onSpace)_onSpace();return;              // P pause
+        case 49:if(_onToggleOverlay)_onToggleOverlay();return; // Space overlay
+        case 35:if(_onTogglePause)_onTogglePause();return;  // P pause
         case 15:if(_onRotate)_onRotate();return;            // R rotate
         case 33:if(_onSpeedStep)_onSpeedStep(-1);return;    // [ speed down
         case 30:if(_onSpeedStep)_onSpeedStep(1);return;     // ] speed up
@@ -674,9 +676,9 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     // DATA1024 maps '-' to ministry category 10; keep zoom-out on shift-minus
     // and the wheel so both original bindings remain available.
     if([characters isEqualToString:@"_"]){if(_onZoomKey)_onZoomKey(-1);return;}
-    if([characters isEqualToString:@" "]){if(_onSpace)_onSpace();return;}
+    if([characters isEqualToString:@" "]){if(_onToggleOverlay)_onToggleOverlay();return;}
     if([characters isEqualToString:@"r"]){if(_onRotate)_onRotate();return;}
-    if([characters isEqualToString:@"p"]){if(_onSpace)_onSpace();return;}
+    if([characters isEqualToString:@"p"]){if(_onTogglePause)_onTogglePause();return;}
     if([characters isEqualToString:@"["]){if(_onSpeedStep)_onSpeedStep(-1);return;}
     if([characters isEqualToString:@"]"]){if(_onSpeedStep)_onSpeedStep(1);return;}
     if([characters isEqualToString:@"-"]){if(_onSelectCategory)_onSelectCategory(10);return;}
@@ -1259,6 +1261,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     OriginalCampaignBrowserPanel* _campaignBrowserPanel;
     unsigned _cityDifficulty;
     NSInteger _cityOverlayMode;
+    std::map<game_lab::OriginalBuildingUICategory,NSInteger> _cityPreferredOverlays;
     std::vector<uint32_t> _cityOverlayColors;
     uint32_t _cityOverlaySide;
     uint64_t _cityOverlayLastRefreshMs;
@@ -1514,6 +1517,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (void)onCityAdvisors:(id)sender;
 - (void)onCityEmpire:(id)sender;
 - (void)onCityOverlayChanged:(id)sender;
+- (void)toggleCityMinistryOverlay;
 - (void)onCityMusic:(id)sender;
 - (NSString*)recommendedMusicTrackForCurrentContext;
 - (NSString*)currentMusicRelativePath;
@@ -3124,7 +3128,8 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     mapView.onLeftDragEnd=^{EmperorAppDelegate* owner=weakSelf;if(owner)[owner onCityMapDragEnd];};
     mapView.onLeftDragCancel=^{EmperorAppDelegate* owner=weakSelf;if(owner)[owner onCityMapDragCancel];};
     mapView.onRightClick=^{[weakSelf onCityMapRightClick];};
-    mapView.onSpace=^{[weakSelf toggleCityPlayback];};
+    mapView.onTogglePause=^{[weakSelf toggleCityPlayback];};
+    mapView.onToggleOverlay=^{[weakSelf toggleCityMinistryOverlay];};
     mapView.onRotate=^{[weakSelf rotateCityConstruction];};
     mapView.onCancel=^{[weakSelf cancelCityConstruction];};
     mapView.onSpeedStep=^(int delta){
@@ -3491,7 +3496,12 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         [owner onCityConstructionTool:owner->_cityConstructionTool];
     };
     _cityPalette.onUserCategoryChange=^{
-        EmperorAppDelegate* owner=weakSelf;if(owner)[owner cancelCityConstruction];
+        EmperorAppDelegate* owner=weakSelf;if(!owner)return;
+        [owner cancelCityConstruction];
+        if(owner->_cityOverlayMode>0){
+            [owner->_cityOverlayPicker selectItemAtIndex:0];
+            [owner onCityOverlayChanged:nil];
+        }
     };
     _cityPalette.onHeading=^{
         EmperorAppDelegate* owner=weakSelf;if(!owner)return;[owner onCityAdvisors:nil];
@@ -3906,7 +3916,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     (void)sender;
     NSAlert* alert=[[NSAlert alloc] init];
     alert.messageText=@"城市控制";
-    alert.informativeText=@"左键建造 / 右键取消或查看 · R 旋转 · P 暂停 · [/] 调速 · 方向键或边缘移图 · 1-9/0/- 切换营造类别";
+    alert.informativeText=@"左键建造 / 右键取消或查看 · R 旋转 · P 暂停 · 空格切换叠加层 · [/] 调速 · 方向键或边缘移图 · 1-9/0/- 切换营造类别";
     [alert addButtonWithTitle:@"确定"];
     [alert runModal];
 }
@@ -4203,8 +4213,13 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     [_cityMessageLog removeAllObjects];
     [_cityConstructionTool selectItemAtIndex:0];if(_cityPalette)_cityPalette.activeType=0;
     _cityHoverTile.reset();if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];
-    _cityOverlayColors.clear();_cityOverlaySide=0;
-    if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearOverlay];
+    _cityOverlayColors.clear();_cityOverlaySide=0;_cityOverlayMode=0;
+    _cityPreferredOverlays.clear();
+    [_cityOverlayPicker selectItemAtIndex:0];
+    if(_originalMapImage){
+        auto* view=(OriginalCityMapView*)_originalMapImage;
+        [view setOverlayMode:0];[view clearOverlay];
+    }
     _cityImageCamera.reset();[self resetCityPreviewResolver];[self resetCityDrag];
     _cityPlayback.reset();_cityCampaignLabel.clear();_worldReceipt={};
     _cityPlaybackMessage.clear();
@@ -5039,12 +5054,14 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         const auto start=stroke?*_cityDragStart:*_cityHoverTile;
         const auto end=stroke?*_cityDragEnd:*_cityHoverTile;
         const auto plan=game_lab::planCityDemolition(*city->buildingContext,start.first,start.second,end.first,end.second);
-        // Amber marks destructive impact, including parts beyond the drag box.
-        constexpr uint32_t demolishAmber=0x90763e08u;
+        // Manual pp.25–26: the user marks road sections red with Clear.
+        // Use a muted contrasting colour for protected tiles, which are not
+        // in the set that will actually be removed.
+        constexpr uint32_t protectedSlate=0x901E2E45u;
         for(const auto& p:plan.affected)
-            game_lab::paintBuildingPreviewDiamond(layer,camera,p.first,p.second,demolishAmber);
-        for(const auto& p:plan.protectedCells)
             game_lab::paintBuildingPreviewDiamond(layer,camera,p.first,p.second,blocked);
+        for(const auto& p:plan.protectedCells)
+            game_lab::paintBuildingPreviewDiamond(layer,camera,p.first,p.second,protectedSlate);
         _cityPreviewDragCount=plan.affected.size();
         _cityPreviewDragCost=plan.estimate;
         _cityPreviewReason=plan.includesMarket?"包含整座集市，不只拆单个铺位":plan.reason;
@@ -6134,11 +6151,43 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         title,partner,ok?@"成功":@"未通过",[NSString stringWithUTF8String:detail.c_str()]].UTF8String;
     [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];[self refreshCityAdvisors];[self refreshCityEmpire];
 }
+static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMinistry(OriginalBuildPaletteView* palette) {
+    const auto& categories=game_lab::originalBuildPaletteCategories();
+    const NSInteger i=palette.selectedCategoryIndex;
+    if(!palette||i<0||size_t(i)>=categories.size())return std::nullopt;
+    return categories[size_t(i)].uiCategory;
+}
 - (void)onCityOverlayChanged:(id)sender {
-    (void)sender;
     _cityOverlayMode=_cityOverlayPicker.indexOfSelectedItem;
+    const auto category=selectedCityOverlayMinistry(_cityPalette);
+    if(sender&&_cityOverlayMode>0&&category)_cityPreferredOverlays[*category]=_cityOverlayMode;
     _cityOverlayLastRefreshMs=0;
     [self refreshCityOverlay];
+    if(sender)[self restoreCityMapFocusIfActive];
+}
+- (void)toggleCityMinistryOverlay {
+    if(!_cityOverlayPicker.enabled)return;
+    NSInteger next=0;
+    if(_cityOverlayMode==0){
+        const auto category=selectedCityOverlayMinistry(_cityPalette);
+        if(!category)return;
+        if(const auto it=_cityPreferredOverlays.find(*category);it!=_cityPreferredOverlays.end())next=it->second;
+        // Manual p.142 toggles the current ministry's overlay, not pause.
+        // HYPOTHESIS(city-overlay-default): choose among the available native
+        // overlays; ministries without a matching overlay do not borrow one.
+        else switch(*category){
+            using Category=game_lab::OriginalBuildingUICategory;
+            case Category::Agriculture:case Category::SafetyWater:next=1;break;
+            case Category::Health:next=6;break;
+            case Category::Entertainment:next=8;break;
+            case Category::Religion:next=7;break;
+            case Category::Military:next=5;break;
+            case Category::Aesthetics:next=4;break;
+            default:return;
+        }
+    }
+    [_cityOverlayPicker selectItemAtIndex:next];
+    [self onCityOverlayChanged:nil];
 }
 - (void)refreshCityOverlay {
     if(!_originalMapImage)return;
@@ -6420,7 +6469,8 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     if(!_cityConstructionTool.enabled){[_cityConstructionTool selectItemAtIndex:0];_cityHoverTile.reset();[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];}
     if(_cityPalette)_cityPalette.activeType=_cityConstructionTool.enabled?_cityConstructionTool.selectedItem.tag:0;
     const BOOL clearing=_cityConstructionTool.enabled&&_cityConstructionTool.selectedItem.tag==23;
-    ((OriginalCityMapView*)_originalMapImage).demolitionCursorActive=clearing;
+    const NSInteger activeCursor=_cityConstructionTool.enabled?_cityConstructionTool.selectedItem.tag:0;
+    ((OriginalCityMapView*)_originalMapImage).cityToolCursorType=activeCursor==22||activeCursor==23?activeCursor:0;
     _cityClearButton.state=clearing?NSControlStateValueOn:NSControlStateValueOff;
     _cityClearButton.needsDisplay=YES;
     _cityPlayButton.hidden=YES;_cityPauseButton.hidden=YES;_cityStepButton.hidden=YES;

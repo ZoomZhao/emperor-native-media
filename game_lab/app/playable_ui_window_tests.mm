@@ -100,27 +100,33 @@ static std::string uiIdentifier(NSView* view) {
 @end
 
 // Capture registration without moving the user's hardware cursor.
-static char registeredShovelRectKey;
+static char registeredShovelRectKey,registeredRoadTileRectKey;
 @interface ShovelCursorAuditMap : OriginalCityMapView
 @end
 @implementation ShovelCursorAuditMap
 - (void)addCursorRect:(NSRect)rect cursor:(NSCursor*)cursor {
     if(cursor==game_lab::cityShovelCursor())
         objc_setAssociatedObject(self,&registeredShovelRectKey,[NSValue valueWithRect:rect],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if(cursor==game_lab::cityRoadTileCursor())
+        objc_setAssociatedObject(self,&registeredRoadTileRectKey,[NSValue valueWithRect:rect],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [super addCursorRect:rect cursor:cursor];
 }
 @end
-static void requireShovelCursorRegistration(OriginalCityMapView* map,bool enabled) {
+static void requireCityCursorRegistration(OriginalCityMapView* map,bool shovel,bool road=false) {
     auto cls=object_getClass(map);
     object_setClass(map,[ShovelCursorAuditMap class]);
     objc_setAssociatedObject(map,&registeredShovelRectKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(map,&registeredRoadTileRectKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [map discardCursorRects];
     [map resetCursorRects];
     NSValue* registered=objc_getAssociatedObject(map,&registeredShovelRectKey);
+    NSValue* registeredRoad=objc_getAssociatedObject(map,&registeredRoadTileRectKey);
     object_setClass(map,cls);
     [map.window invalidateCursorRectsForView:map];
-    requireUI(enabled?registered&&NSEqualRects(registered.rectValue,map.visibleRect):registered==nil,
-        enabled?"selected Clear did not register a shovel for the visible city map":"shovel cursor leaked after leaving Clear");
+    requireUI(shovel?registered&&NSEqualRects(registered.rectValue,map.visibleRect):registered==nil,
+        shovel?"selected Clear did not register a shovel for the visible city map":"shovel cursor leaked after leaving Clear");
+    requireUI(road?registeredRoad&&NSEqualRects(registeredRoad.rectValue,map.visibleRect):registeredRoad==nil,
+        road?"selected Roads did not register a tile for the visible city map":"road cursor leaked after leaving Roads");
 }
 
 struct UICandidate {uint32_t roadX,roadY,siteX,siteY;};
@@ -1339,7 +1345,30 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 }
 - (void)exerciseCityKeyboardControls {
     requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"keyboard control test needs a live city");
-    // P toggles pause exactly like Space (DATA1024 0x477233).
+    // Manual p.142: Space toggles an overlay; P independently toggles pause.
+    const NSInteger categoryBeforeOverlay=_cityPalette.selectedCategoryIndex;
+    const auto& categories=game_lab::originalBuildPaletteCategories();
+    const auto agriculture=std::find_if(categories.begin(),categories.end(),[](const auto& entry){
+        return entry.uiCategory==game_lab::OriginalBuildingUICategory::Agriculture;
+    });
+    requireUI(agriculture!=categories.end(),"Agriculture overlay fixture is missing");
+    [_cityPalette activateCategoryIndex:std::distance(categories.begin(),agriculture)];
+    [_cityOverlayPicker selectItemAtIndex:0];
+    [self onCityOverlayChanged:nil];
+    [self onCityPause:nil];
+    [self sendKeyCode:49 characters:@" "];
+    requireUI(_cityOverlayMode==1&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+        "Space did not display Agriculture water table without resuming playback");
+    [self sendKeyCode:49 characters:@" "];
+    requireUI(_cityOverlayMode==0&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+        "second Space did not hide overlay without resuming playback");
+    [_cityPalette activateCategoryIndex:categoryBeforeOverlay];
+    [self clickButton:_cityRoadButton];
+    auto* cursorMap=(OriginalCityMapView*)_originalMapImage;
+    requireCityCursorRegistration(cursorMap,false,true);
+    [self sendKeyCode:53 characters:@"\x1b"];
+    requireCityCursorRegistration(cursorMap,false);
+
     [self onCityPlay:nil];
     requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,
         "P test could not start city playback");
@@ -2320,11 +2349,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self clickButton:_cityClearButton];
     requireUI(_cityConstructionTool.selectedItem.tag==23&&_cityClearButton.state==NSControlStateValueOn,
         "shovel button did not select demolition");
-    requireShovelCursorRegistration(mapView,true);
+    requireCityCursorRegistration(mapView,true);
     [self sendKeyCode:53 characters:@"\x1b"];
-    requireShovelCursorRegistration(mapView,false);
+    requireCityCursorRegistration(mapView,false);
     requireUI([self selectPaletteType:23],"palette did not select Demolish");
-    requireShovelCursorRegistration(mapView,true);
+    requireCityCursorRegistration(mapView,true);
     [self centerCityCameraOnX:siteX y:siteY];
     const auto revisionBeforeDemolition=_originalMapSurface->worldRevision();
     const auto moneyBeforeDemolition=[self cityTreasuryNow];
@@ -2355,7 +2384,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             [self cityTreasuryNow]==moneyBeforeDemolition&&_cityConstructionTool.selectedItem.tag==23,
             "cancelled demolition removed a building, charged funds, or exited its tool: "+std::to_string(how));
         if(how==2)requireUI(!mapView.hasPreviewImage,"release outside the city left a stale demolition preview");
-        requireShovelCursorRegistration(mapView,true);
+        requireCityCursorRegistration(mapView,true);
     }
     [self centerCityCameraOnX:roadX y:roadY];
     [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
@@ -2379,7 +2408,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "empty terrain click changed the city or charged funds");
     [self sendMapMouse:NSEventTypeRightMouseDown atCellX:roadX y:roadY];
     [self sendMapMouse:NSEventTypeRightMouseUp atCellX:roadX y:roadY];
-    requireShovelCursorRegistration(mapView,false);
+    requireCityCursorRegistration(mapView,false);
     requireUI(_cityClearButton.state==NSControlStateValueOff,"shovel stayed selected after right-click exit");
     std::cout<<"demolition: map-only shovel registered via both controls; preserves on stroke cancellation, resets on exit\n";
     std::cout<<"demolition: full 2x2 hover and deduplicated drag, 3 free cancellations, exact road debit, empty click no-op\n";
