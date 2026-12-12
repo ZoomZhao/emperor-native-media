@@ -1735,20 +1735,32 @@ bool AppMapSurface::convertPlayerStall(uint16_t type,uint16_t x,uint16_t y){
 bool AppMapSurface::placeWaysidePavilion(uint16_t x,uint16_t y){return placePlayerBuilding(119,x,y);}
 bool AppMapSurface::configureLacquerImport(uint16_t x,uint16_t y){return configureTradeImport(x,y,14);}
 bool AppMapSurface::configureWarehousePolicy(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit){
+    return configureStoragePolicy(x,y,resource,mode,limit,false);
+}
+bool AppMapSurface::configureCityStorageIntake(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit){
+    return configureStoragePolicy(x,y,resource,mode,limit,true);
+}
+bool AppMapSurface::configureStoragePolicy(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit,bool intake){
     try {
         if(!playback_||!savedBuildings_||playback_->recordReplay||!playback_->resourcesCurrent()||playback_->worldRevision==UINT64_MAX)return false;
         auto candidate=Playback::clone(*playback_);auto scene=*savedBuildings_;
         if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
             candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
         auto& city=candidate->chainCombined;if(!city.buildingContext||!city.figures.buildings||!city.figures.goods)return false;
-        auto& c=*city.buildingContext;if(!c.cropBase||!c.activeSide||!c.terrainOwners||!c.goodsRecords||!c.warehouseResourceFlags||
-           resource>=c.warehouseResourceFlags->size()||!c.warehouseResourceFlags->at(resource)||x>=*c.activeSide||y>=*c.activeSide)return false;
+        auto& c=*city.buildingContext;
+        if(!c.cropBase||!c.activeSide||!c.terrainOwners||!c.goodsRecords||x>=*c.activeSide||y>=*c.activeSide)return false;
+        if(!intake&&(!c.warehouseResourceFlags||resource>=c.warehouseResourceFlags->size()||
+            !c.warehouseResourceFlags->at(resource)))return false;
         const size_t cell=size_t(*c.cropBase)+x+228u*y;if(cell>=c.terrainOwners->size())return false;
         const auto slot=c.terrainOwners->at(cell);auto found=city.figures.buildings->find(slot);
-        if(found==city.figures.buildings->end()||found->second.type!=54||(found->second.alive!=1&&found->second.alive!=3)||!found->second.storagePolicy)return false;
+        if(found==city.figures.buildings->end()||(found->second.type!=54&&(!intake||found->second.type!=53))||
+            (found->second.alive!=1&&found->second.alive!=3)||!found->second.storagePolicy)return false;
         const size_t policy=*found->second.storagePolicy;
-        if(policy>=c.goodsRecords->size()||c.goodsRecords->at(policy).owner!=int(slot)||
-           !originalPlayerWarehouseSetPolicy(*city.figures.goods,*c.goodsRecords,policy,resource,mode,limit))return false;
+        if(policy>=c.goodsRecords->size()||c.goodsRecords->at(policy).owner!=int(slot))return false;
+        auto& goods=*city.figures.goods;
+        if(intake){
+            if(!originalPlayerStorageIntakeSet(goods,*c.goodsRecords,policy,slot,c,found->second,resource,mode,limit))return false;
+        }else if(!originalPlayerWarehouseSetPolicy(goods,*c.goodsRecords,policy,resource,mode,limit))return false;
         c.goods=city.figures.goods;c.buildingLinks=city.figures.buildings;
         candidate->chainInitial=city.figures;return publishBuiltScene(std::move(candidate),std::move(scene));
     }catch(const std::exception&){return false;}

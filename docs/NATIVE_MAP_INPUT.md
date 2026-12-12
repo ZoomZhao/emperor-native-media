@@ -59,8 +59,7 @@ recreation of that panel.
   alpha. At fractional zoom it samples the center of the corresponding logical
   pixel. Foremost drawn art is a native choice, not a verified original rule
   for overlapping walkers/roofs. Hero/banner commands, the full styled original
-  dialogs, mill storage controls and original bare-ground/road behavior are not
-  certified by this change.
+  dialogs and original bare-ground/road behavior are not certified.
 
 ### Validation
 
@@ -72,3 +71,23 @@ AppKit window and capture the alert's contents without waiting in the modal
 loop. The test asserts that inspection does not change treasury or world
 revision. Do not commit the checkpoint, screenshots of original resources or
 any game data.
+
+
+### Warehouse and mill
+
+The supplied manual pp. 58–60 and 63 describes per-resource stock, limit
+and orders in these buildings' own right-click dialogs. The native panel is a
+functional subset: it reads the building's eight bays, live staffing, stored
+quantities and storage policies; food rows are shown in the mill, and the
+warehouse can also list non-food commodities. A player can set Accept or
+Do Not Accept and the 100/400-unit stock limit. Dismissing the panel makes no
+change. Do Not Accept does not delete existing stock. Confirming applies one
+policy transaction to the selected building, not the city's aggregate stock.
+
+Existing Get and Empty orders are displayed but cannot be newly issued here
+until positive supplier/withdrawal routing is supported; the original
+all-commodities button, exact appearance and cart-status detail are not yet
+reproduced. The Developer warehouse policy command is unchanged. Use the AppKit
+suite's `--storage-world PATH` with a disposable populated checkpoint containing
+100 units of game meat in a mill; it also constructs an empty warehouse and
+tests both real right-click dispatches and guards.

@@ -12,6 +12,7 @@
 #undef main
 #include <objc/runtime.h>
 #include <iostream>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -160,7 +161,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 
 @interface PlayableUIWindowHarness : EmperorAppDelegate
 - (void)exercisePlayableWindow;
-- (void)exercisePopulatedWorld:(NSString*)path;
+- (void)exercisePopulatedWorld:(NSString*)path storage:(BOOL)storage;
 - (void)exerciseReturnSavedCity;
 - (void)exerciseEmpireDiplomacy;
 - (void)exerciseCityMusic;
@@ -202,6 +203,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* _marketSummary;
     NSString* _objectTitle;
     NSString* _objectSummary;
+    NSString* _storageTitle;
+    NSString* _storageSummary;
+    NSString* _storageRows;
+    NSInteger _storageRequest;
+    unsigned _storageResource;
+    uint8_t _appliedStorageMode;
 }
 - (uint64_t)cityPlaybackNowMs { return _testNow; }
 - (NSURL*)chooseWorldCheckpointURL { return _checkpointURL; }
@@ -213,6 +220,18 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 }
 - (void)presentCityObjectInspection:(NSAlert*)panel {
     _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
+}
+- (NSModalResponse)presentCityStoragePanel:(NSAlert*)panel {
+    _storageTitle=panel.messageText;_storageSummary=panel.informativeText;
+    auto* controls=(OriginalStorageControls*)panel.accessoryView;
+    _storageRows=controls.stock.string;
+    if(_storageRequest<0)return NSAlertSecondButtonReturn;
+    requireUI(controls.resources.numberOfItems>0,"storage has no editable commodity");
+    [controls.resources selectItemAtIndex:0];[controls storageResourceChanged:nil];
+    _storageResource=unsigned(controls.resources.selectedItem.tag);
+    _appliedStorageMode=uint8_t(_storageRequest);
+    [controls.mode selectItemWithTag:_storageRequest];controls.limit.stringValue=@"400";
+    return NSAlertFirstButtonReturn;
 }
 - (void)clickButton:(NSButton*)button {
     NSPoint point=[button convertPoint:NSMakePoint(NSMidX(button.bounds),NSMidY(button.bounds)) toView:nil];
@@ -2587,9 +2606,73 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"PASS: AppKit map clicks: road cancel, house ground and roof, bare ground, ordinary walker, overlay on/off; "
         <<walkerTitle.UTF8String<<" / "<<houseSummary.UTF8String<<"\n";
 }
+- (void)exerciseStorageInPopulatedWorld {
+    _storageRequest=-1;
+
+    const auto site=[self connectedFlatSiteWidth:3 height:3];
+    requireUI(site.has_value(),"fixture needs a dry 3x3 warehouse location");
+    _originalMapSurface->enforcePlayerMissionConstruction(false);
+    requireUI(_cityPlayback->placeWarehouse(site->x,site->y),"fixture warehouse failed to build");
+    [self renderCityPlaybackFrame];
+    const auto* live=_originalMapSurface->cityPlaybackState();
+    std::optional<std::pair<unsigned,unsigned>> mill;
+    for(const auto& [slot,b]:*live->figures.buildings){
+        (void)slot;
+        if(b.type==53&&b.storage&&b.alive!=0){
+            if(std::any_of(b.storage->begin(),b.storage->end(),[](const auto& bay){return bay.resource==4&&bay.amount==100;})){
+                mill=std::make_pair(b.x,b.y);break;
+            }
+        }
+    }
+    requireUI(mill.has_value(),"fixture needs a mill with 100 game meat");
+    [self cancelCityConstruction];
+    const auto check=[&](unsigned x,unsigned y,uint16_t type,NSString* title){
+        [self centerCityCameraOnX:x y:y];
+        const auto read=[&] {
+            const auto* city=_originalMapSurface->cityPlaybackState();
+            const auto* owner=cityBuildingOwner(city,x,y);
+            requireUI(owner&&owner->building.type==type,"storage test clicked the wrong footprint");
+            const auto& link=city->figures.buildings->at(owner->building.slot);
+            const auto total=std::accumulate(link.storage->begin(),link.storage->end(),uint64_t(0),
+                [](uint64_t n,const auto& bay){return n+bay.amount;});
+            return std::make_pair(city->figures.goods->policies.at(*link.storagePolicy),total);
+        };
+        const auto click=[&] {
+            _storageTitle=nil;
+            auto* map=(OriginalCityMapView*)_originalMapImage;
+            const NSPoint p=[self viewPointForCellX:x y:y];
+            [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:p]];
+            [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:p]];
+        };
+        const auto v0=_originalMapSurface->worldRevision();const auto gold=[self cityTreasuryNow];
+        const auto before=read();
+        _storageRequest=-1;click();
+        requireUI([_storageTitle isEqualToString:title]&&[_storageSummary containsString:@"3200 件"]&&
+            [_storageSummary containsString:@"工人"]&&[_storageRows containsString:@"上限"]&&
+            _originalMapSurface->worldRevision()==v0,"storage summary or read-only exit failed");
+        if(type==53)requireUI(before.second==100&&[_storageRows containsString:@"100 件"],"mill didn't show live stock");
+        _storageRequest=type==53?1:0;click();_storageRequest=-1;
+        const auto after=read();
+        requireUI(_storageResource>0&&after.first.accept[_storageResource]==_appliedStorageMode&&
+            after.first.limit[_storageResource]==400&&
+            _originalMapSurface->worldRevision()==v0+1&&before.second==after.second&&[self cityTreasuryNow]==gold,
+            "storage confirm did not apply exactly one policy without mutating goods or gold");
+        requireUI(!_cityPlayback->configureCityStorageIntake(x,y,type==53?25:28,0,400)&&
+            !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,3,400)&&
+            !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,0,1300)&&
+            _originalMapSurface->worldRevision()==v0+1,
+            "unsupported storage or invalid limit mutated the city");
+        click();requireUI([_storageRows containsString:@"上限 400 件"]&&
+            _originalMapSurface->worldRevision()==v0+1,"reopened storage didn't show saved session policy");
+        std::cout<<"PASS: storage "<<title.UTF8String<<" right-click, stock "<<after.second
+            <<", mode "<<unsigned(_appliedStorageMode)<<", limit 400, cancel and invalid values\n";
+    };
+    check(mill->first,mill->second,53,@"磨坊");
+    check(site->x,site->y,54,@"仓库");
+}
 // Optional self-authored fixture: an occupied city with a visible walker.
 // This entry reads the file only. It does not save or change the checkpoint.
-- (void)exercisePopulatedWorld:(NSString*)path {
+- (void)exercisePopulatedWorld:(NSString*)path storage:(BOOL)storage {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
     std::string error;requireUI([self openWorldCheckpointPath:path error:error],error);
@@ -2637,6 +2720,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         <<_cityPopulation.lines[1].UTF8String<<", retained "<<walkers.figureDecoded<<"/"<<normal.figureDecoded
         <<" figure layers and exact return to original pixels\n";
     [self exerciseCityInspectionInPopulatedWorld];
+    if(storage)[self exerciseStorageInPopulatedWorld];
     [_window orderOut:nil];
 }
 - (void)exercisePopulationOverlay {
@@ -3517,8 +3601,9 @@ int main(int argc,char** argv) {
             requireImperialArtUsesNearestSampling();
             exerciseNativeShovelAsset();
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
-            if(argc==3&&std::string(argv[1])=="--population-world"){
-                [harness exercisePopulatedWorld:[NSString stringWithUTF8String:argv[2]]];return 0;
+            if(argc==3&&(std::string(argv[1])=="--population-world"||std::string(argv[1])=="--storage-world")){
+                [harness exercisePopulatedWorld:[NSString stringWithUTF8String:argv[2]]
+                    storage:std::string(argv[1])=="--storage-world"];return 0;
             }
             [harness exercisePlayableWindow];
             std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus Infrastructure in Options, 5 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";

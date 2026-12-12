@@ -18,6 +18,30 @@ inline bool originalPlayerWarehouseSetPolicy(OriginalFigureGoodsServices& goods,
 inline bool originalPlayerStationLimitValid(unsigned amount){
     return amount<=6000&&(amount<=1200?amount%100==0:amount%400==0);
 }
+// Mill exposes food and spices; the warehouse also exposes non-food
+// resources. Live mission flags or a stocked bay identify a listed row.
+inline bool originalPlayerStorageLists(const OriginalBuildingUpdateContext& c,
+    const OriginalFigureBuildingLink& link,unsigned resource){
+    if((link.type!=53&&link.type!=54)||resource==0||resource>(link.type==53?9u:27u))return false;
+    if(link.storage&&std::any_of(link.storage->begin(),link.storage->end(),[&](const auto& bay){
+        return bay.amount&&bay.resource==resource;
+    }))return true;
+    return (resource<=9&&c.warehouseFoodFlags&&c.warehouseFoodFlags->at(resource))||
+        (link.type==54&&c.warehouseResourceFlags&&c.warehouseResourceFlags->at(resource));
+}
+inline bool originalPlayerStorageIntakeSet(OriginalFigureGoodsServices& goods,
+    std::vector<OriginalBuildingGoodsRecord>& records,size_t index,size_t slot,
+    const OriginalBuildingUpdateContext& context,const OriginalFigureBuildingLink& link,
+    unsigned resource,uint8_t mode,unsigned limit){
+    if(mode>1||limit>3200||!originalPlayerStationLimitValid(limit)||
+       !originalPlayerStorageLists(context,link,resource)||
+       index>=goods.policies.size()||index>=records.size()||!records[index].alive||
+       records[index].owner!=int(slot))return false;
+    goods.policies[index].accept[resource]=mode;
+    goods.policies[index].limit[resource]=int16_t(limit);
+    records[index].mode[resource]=mode;
+    return true;
+}
 inline bool originalPlayerStationSetTrade(OriginalFigureGoodsServices& goods,size_t index,
     const std::vector<OriginalStorageCompartment>& bays,unsigned resource,uint8_t mode,unsigned limit){
     if(index>=goods.policies.size()||!resource||resource>=29||mode<5||mode>8||!originalPlayerStationLimitValid(limit))return false;

@@ -201,6 +201,7 @@ public:
     bool configureLacquerImport(uint16_t x,uint16_t y);
     bool configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction,unsigned limit=400,bool enabled=true);
     bool configureWarehousePolicy(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit);
+    bool configureCityStorageIntake(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit);
     bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource) { return configureStationTrade(x,y,resource,AppTradeDirection::Import); }
     bool placeMill(uint16_t x,uint16_t y);
     bool placeMarket(uint16_t x,uint16_t y,unsigned orientation=0);
@@ -283,6 +284,7 @@ public:
     bool requestMenagerieAnimal(unsigned partner,std::string* detail=nullptr);
     int32_t cityMilitaryStrength() const;
 private:
+    bool configureStoragePolicy(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit,bool intake);
     friend class AppCityPlayback;
     std::optional<OriginalAppWorld> savedCityContinuationWorld(const std::string& campaignRelativePath,
         unsigned targetMission,const std::string& sourceCheckpointPath,const AppCitySessionState&,std::string& error)const;
