@@ -1330,8 +1330,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             "China_Interface 798x40 top bar artwork is missing");
         requireUI(_citySidebarUpperArt!=nil&&_citySidebarLowerArt!=nil&&_citySidebarPillarArt!=nil,
             "China_Interface carved right-panel artwork is missing");
-        requireUI(_cityGlobalButtonIcons.count==5,
-            "five China_Interface bottom-row button faces are missing");
+        requireUI(_cityGlobalButtonIcons.count==4,
+            "four China_Interface bottom-row button faces are missing");
         for(NSArray* states in _cityGlobalButtonIcons)
             requireUI(states.count>=2&&states[0]!=[NSNull null],
                 "a bottom-row China_Interface button face failed to decode");
