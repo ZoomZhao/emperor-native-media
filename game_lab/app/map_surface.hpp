@@ -54,7 +54,7 @@ struct AppSurfacePreviewResult {
 // replaces saved city state but never reinitializes these values. CRT seed is
 // supplied once by the App; no unresolved event/scheduler field lives here.
 
-enum class AppCampaignChoice { None, Proceed, EnterCity, Bankruptcy };
+enum class AppCampaignChoice { None, Proceed, EnterCity, Bankruptcy, CampaignComplete };
 struct AppCampaignCityView {
     const std::string& package;
     unsigned mission;

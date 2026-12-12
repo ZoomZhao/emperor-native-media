@@ -3723,14 +3723,15 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     }
     const auto choice=[self pendingCityChoice];
     const BOOL choiceVisible=choice==game_lab::AppCampaignChoice::Proceed||
-        choice==game_lab::AppCampaignChoice::EnterCity||choice==game_lab::AppCampaignChoice::Bankruptcy;
+        choice==game_lab::AppCampaignChoice::EnterCity||choice==game_lab::AppCampaignChoice::Bankruptcy||
+        choice==game_lab::AppCampaignChoice::CampaignComplete;
     // Parked transport: kept alive for menus, hotkeys and code paths only.
     for(NSView* parked in @[_cityPlayButton,_cityPauseButton,_cityStepButton,_citySpeedControl,_cityHUDSpeed]){
         parked.hidden=YES;parked.frame=NSMakeRect(hudW+4,hudY0,1,1);
     }
     _cityProceedButton.hidden=choice!=game_lab::AppCampaignChoice::Proceed;
     _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity&&
-        choice!=game_lab::AppCampaignChoice::Bankruptcy;
+        choice!=game_lab::AppCampaignChoice::Bankruptcy&&choice!=game_lab::AppCampaignChoice::CampaignComplete;
     CGFloat statusRight=hudW-outer;
     if(choiceVisible){
         CGFloat x=hudW-outer;
@@ -4719,7 +4720,10 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     [self updateCityPlaybackStatusText];
 }
 - (void)onCityEnter:(id)sender {
-    (void)sender;
+    if([self pendingCityChoice]==game_lab::AppCampaignChoice::CampaignComplete){
+        [self onCityReturnHome:sender];
+        return;
+    }
     if([self pendingCityChoice]==game_lab::AppCampaignChoice::Bankruptcy){
         NSURL* url=[self chooseWorldCheckpointURL];if(!url)return;
         std::string error;if(![self openWorldCheckpointPath:url.path error:error]){
@@ -6540,10 +6544,11 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     _cityClearButton.needsDisplay=YES;
     _cityPlayButton.hidden=YES;_cityPauseButton.hidden=YES;_cityStepButton.hidden=YES;
     _cityProceedButton.hidden=choice!=game_lab::AppCampaignChoice::Proceed;
-    _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity&&choice!=game_lab::AppCampaignChoice::Bankruptcy;
-    _cityEnterButton.title=choice==game_lab::AppCampaignChoice::Bankruptcy?@"打开先前存档":@"进入下一座城市";
+    const bool complete=choice==game_lab::AppCampaignChoice::CampaignComplete;
+    _cityEnterButton.hidden=choice!=game_lab::AppCampaignChoice::EnterCity&&choice!=game_lab::AppCampaignChoice::Bankruptcy&&!complete;
+    _cityEnterButton.title=complete?@"返回主菜单":choice==game_lab::AppCampaignChoice::Bankruptcy?@"打开先前存档":@"进入下一座城市";
     if(waiting)text=[NSString stringWithFormat:@"%@%@",
-        choice==game_lab::AppCampaignChoice::Proceed?@"已达成胜利目标":choice==game_lab::AppCampaignChoice::Bankruptcy?@"任务失败：城市连续负债 36 个月；可打开先前存档重试":@"战役已结算，请进入下一城",
+        complete?@"战役完成":choice==game_lab::AppCampaignChoice::Proceed?@"已达成胜利目标":choice==game_lab::AppCampaignChoice::Bankruptcy?@"任务失败：城市连续负债 36 个月；可打开先前存档重试":@"关卡已结算，请进入下一城",
         message.length?[NSString stringWithFormat:@" · %@",message]:@""];
     [self postCityToast:text];
     const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr;

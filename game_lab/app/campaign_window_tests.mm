@@ -15,6 +15,7 @@ static void requireCampaign(bool ok,const std::string& message) {
 - (void)exerciseSource:(const std::string&)source;
 - (void)exerciseOpening:(const std::string&)package;
 - (void)exerciseBankruptcy:(NSString*)entry;
+- (void)exerciseFinale:(const std::string&)package;
 @end
 
 @implementation CampaignWindowHarness {
@@ -77,6 +78,57 @@ static void requireCampaign(bool ok,const std::string& message) {
     _checkpointURL=[NSURL fileURLWithPath:entry];[self clickButton:_cityEnterButton];
     requireCampaign([self pendingCityChoice]==game_lab::AppCampaignChoice::None&&_cityPlayback->status().updates==before,"failure button restores selected entry checkpoint");
     NSError* e=nil;requireCampaign([NSFileManager.defaultManager removeItemAtURL:failed error:&e],"remove authored failure checkpoint");
+    [_window orderOut:nil];
+}
+- (void)exerciseFinale:(const std::string&)package {
+    [self setupWindow];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
+    std::vector<std::string> campaignRows;
+    for(const auto& entry:_originalMapSources)
+        if(entry.kind==game_lab::OriginalMapSourceKind::PakCity&&entry.mission&&*entry.mission==0&&
+           std::find(campaignRows.begin(),campaignRows.end(),entry.relativePath)==campaignRows.end())
+            campaignRows.push_back(entry.relativePath);
+    const auto row=std::find(campaignRows.begin(),campaignRows.end(),package);
+    requireCampaign(row!=campaignRows.end(),"last-city test package is present");
+    [self onChooseOriginalCampaign:nil];
+    [self startCampaignRow:NSInteger(row-campaignRows.begin()) difficulty:2];
+    [_campaignBrowserPanel orderOut:nil];
+    [_window makeKeyAndOrderFront:nil];
+    requireCampaign(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
+    const auto city=_originalMapSurface->campaignCityView();
+    requireCampaign(city&&city->package==package&&city->mission==0,"one-city finale fixture loaded");
+    _testNow=_cityPlayback->status().intervalMs;
+    requireCampaign(_cityPlayback->step(_testNow),_cityPlayback->status().refusal);
+    std::string error;
+    auto result=_cityPlayback->appWorld(error);requireCampaign(bool(result),error);
+    // Seed only victory in the last authored city to exercise the UI and
+    // checkpoint contract, not to claim a natural win of this campaign.
+    result->world.city.goalCompletionObserved=true;
+    const auto save=[&](const game_lab::OriginalAppWorld& world){
+        NSString* name=[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"];
+        NSURL* url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+        const auto publication=game_lab::writeOriginalAppWorldNew(url.path.UTF8String,_resourceRoot.configuredDirectory(),world);
+        requireCampaign(publication.state==game_lab::OriginalWorldPublication::PublishedDurable,publication.error);
+        return url;
+    };
+    NSURL* victory=save(*result);
+    _checkpointURL=victory;[self onWorldOpen:nil];
+    requireCampaign([self pendingCityChoice]==game_lab::AppCampaignChoice::Proceed,"terminal city shows the ordinary victory action first");
+    [self clickButton:_cityProceedButton];
+    requireCampaign([self pendingCityChoice]==game_lab::AppCampaignChoice::CampaignComplete&&
+        [_cityEnterButton.title isEqualToString:@"返回主菜单"],"terminal victory offers home rather than a nonexistent next city");
+    const auto revision=_originalMapSurface->worldRevision();
+    requireCampaign(!_cityPlayback->startNextCampaignCity(2)&&_originalMapSurface->cityPlaybackError()=="campaign_complete"&&
+        _originalMapSurface->worldRevision()==revision,"a stale next-city action does not mutate the final city");
+    auto settled=_cityPlayback->appWorld(error);requireCampaign(bool(settled),error);
+    NSURL* completed=save(*settled);
+    _checkpointURL=completed;[self onWorldOpen:nil];
+    requireCampaign([self pendingCityChoice]==game_lab::AppCampaignChoice::CampaignComplete,
+        "fresh playback from the settled checkpoint still recognizes the authored end");
+    [self clickButton:_cityEnterButton];
+    requireCampaign(_navBar.selectedSegment==0&&!_mainMenuView.hidden,"completion returns to the title screen");
+    NSError* failure=nil;
+    requireCampaign([NSFileManager.defaultManager removeItemAtURL:victory error:&failure]&&
+        [NSFileManager.defaultManager removeItemAtURL:completed error:&failure],"clean up generated finale checkpoints");
     [_window orderOut:nil];
 }
 - (void)exerciseBuiltCityCheckpoint {
@@ -209,12 +261,14 @@ int main(int argc,char** argv) {
         if(!configured||!*configured){std::cout<<"SKIP: EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
         const bool resume=argc==4&&std::string(argv[1])=="--resume-built-city";
         const bool bankruptcy=argc==3&&std::string(argv[1])=="--bankruptcy-entry";
-        if(argc!=2&&!resume&&!bankruptcy){std::cerr<<"Expected campaign PAK or zoom2 SAV path relative to data root\n";return 2;}
+        const bool finale=argc==3&&std::string(argv[1])=="--campaign-finale";
+        if(argc!=2&&!resume&&!bankruptcy&&!finale){std::cerr<<"Expected campaign PAK or zoom2 SAV path relative to data root\n";return 2;}
         try {
             auto root=game_lab::ResourceRoot::fromAbsolute(configured);
             [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
             [NSApp finishLaunching];
             auto harness=[[CampaignWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
+            if(finale){[harness exerciseFinale:argv[2]];std::cout<<"PASS: seeded final victory, settled checkpoint and return home\n";return 0;}
             if(bankruptcy){[harness exerciseBankruptcy:[NSString stringWithUTF8String:argv[2]]];std::cout<<"PASS: cold bankruptcy and checkpoint recovery button\n";return 0;}
             if(resume){[harness resumeBuiltCity:[NSString stringWithUTF8String:argv[2]] expected:[NSString stringWithUTF8String:argv[3]]];return 0;}
             const std::string source=argv[1];

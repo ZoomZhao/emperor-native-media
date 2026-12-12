@@ -510,6 +510,7 @@ struct AppMapSurface::Playback {
     std::optional<AppMissionStructureFlags> missionStructures;
     std::optional<OriginalCampaignOpeningBinding> openingBinding;
     bool victoryProceeded=false;
+    mutable std::optional<bool> campaignTerminal;
     AppCityNotifications notifications;
     std::map<uint32_t,SG3Archive> archives;
     std::map<uint32_t,const SG3Archive*> refs;
@@ -3264,7 +3265,21 @@ AppCampaignChoice AppMapSurface::pendingCampaignChoice() const {
     if (!playback_ || !playback_->campaign || !playback_->chained) return AppCampaignChoice::None;
     if (playback_->chainCombined.bankruptcyObserved) return AppCampaignChoice::Bankruptcy;
     if (!playback_->chainCombined.goalCompletionObserved) return AppCampaignChoice::None;
-    return playback_->victoryProceeded ? AppCampaignChoice::EnterCity : AppCampaignChoice::Proceed;
+    if (!playback_->victoryProceeded) return AppCampaignChoice::Proceed;
+    // HYPOTHESIS(campaign-terminal-presentation): an authored end has
+    // no next city. Keep the completed city open until the player leaves.
+    // Do not treat a missing/corrupt package or a saved-city slot as an end.
+    if (!playback_->campaignTerminal) {
+        const auto& campaign=*playback_->campaign;
+        std::vector<uint8_t> package;
+        std::string error;
+        if(detail::readFile(root_.resolve(campaign.relativePath),128u<<20,package)&&
+           originalCampaignMissionData(package,campaign.currentMission,&error,&root_)) {
+            const auto next=originalCampaignMissionData(package,campaign.currentMission+1,&error,&root_);
+            playback_->campaignTerminal=!next&&error=="campaign_mission_out_of_range";
+        }
+    }
+    return playback_->campaignTerminal.value_or(false) ? AppCampaignChoice::CampaignComplete : AppCampaignChoice::EnterCity;
 }
 const OriginalSaveResult* AppMapSurface::playbackSource()const{return playback_?&playback_->save:nullptr;}
 const OriginalBuildingProfile* AppMapSurface::playbackBuildings()const{return playback_?&playback_->buildings:nullptr;}
@@ -3339,6 +3354,7 @@ bool AppMapSurface::startNextCampaignCity(uint32_t missionClock,bool allowHypoth
     const auto fail=[&](const char* reason){error_=reason;return false;};
     if(!allowHypothesis||!playback_||!playback_->chained||!playback_->victoryProceeded||!playback_->campaign||
        playback_->recordReplay||playback_->worldRevision==UINT64_MAX)return fail("campaign_transition_precondition");
+    if(pendingCampaignChoice()==AppCampaignChoice::CampaignComplete)return fail("campaign_complete");
     try{
         // HYPOTHESIS(campaign-linear-advance): the traced Proceed/To-city
         // path advances to the next campaign mission; other routing is unverified.
@@ -3395,7 +3411,7 @@ bool AppMapSurface::startNextCampaignCity(uint32_t missionClock,bool allowHypoth
         p->openingBinding=std::move(binding);
         if(p->openingBinding)p->save.snapshotRevision=p->openingBinding->assets.legacyRevision;
         p->missionStructures=cityMissionStructureFlags(mission->scenario);
-        p->campaign->currentMission=next;p->victoryProceeded=false;p->playerConstruction=false;p->v1Eligible=false;p->chained=true;++p->worldRevision;
+        p->campaign->currentMission=next;p->campaignTerminal.reset();p->victoryProceeded=false;p->playerConstruction=false;p->v1Eligible=false;p->chained=true;++p->worldRevision;
         if(p->openingBinding&&!verifyOriginalCampaignOpening(root_,*p->openingBinding,error_))return false;
         candidate.playback_=std::move(p);if(publicationProbe_)publicationProbe_("campaign_before_publish");swapPrepared(candidate);error_.clear();return true;
     }catch(const std::exception&){return fail("campaign_transition_exception");}
