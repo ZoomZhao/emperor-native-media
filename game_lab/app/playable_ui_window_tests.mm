@@ -1427,7 +1427,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         NSImage* variants[]={button.faceArt,button.faceArtHover,button.faceArtSelected,button.faceArtDisabled};
         requireUI(button.title.length==0&&[button.accessibilityLabel isEqualToString:utilityNames[i]]&&
             button.action==(i<3?@selector(onCitySelectToolType:):i==3?@selector(onCityUndoConstruction:):NULL),
-            "original utility faces must retain their accessible labels and original native actions");
+            "original utility face lost its accessible label or original native action at slot "+std::to_string(i));
         if(i<3)requireUI(button.tag==toolTypes[i],"utility face was placed on the wrong construction tool");
         for(unsigned state=0;state<4;++state){
             const unsigned id=utilityFaces[i]+state;

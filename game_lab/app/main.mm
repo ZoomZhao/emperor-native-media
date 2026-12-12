@@ -3499,7 +3499,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         for(ImperialChromeButton* button in @[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton,_cityLastEventButton]){
             const unsigned base=button==_cityUndoButton?game_lab::kOriginalCityUndoFace:
                 button==_cityLastEventButton?1291:game_lab::originalCityConstructionToolFace(button.tag);
-            if(!button.accessibilityLabel.length)button.accessibilityLabel=button.title;
+            if(button!=_cityLastEventButton)button.accessibilityLabel=button.title;
             NSImage* normal=loadFace(base);
             if(!normal)continue; // Missing GameData: retain the useful label.
             button.faceArt=normal;button.faceArtHover=loadFace(base+1);
