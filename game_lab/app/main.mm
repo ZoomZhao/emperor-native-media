@@ -3463,6 +3463,18 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityMinimap=[[OriginalCityMinimapView alloc] initWithFrame:NSMakeRect(sideX+8,contentY,sideWidth-16,156)];
     _cityMinimap.autoresizingMask=NSViewNotSizable;
     _cityMinimap.accessibilityIdentifier=@"original-city-minimap";
+    if(_media){
+        // HYPOTHESIS(minimap-message-layout): 1384 depicts a river map and
+        // 1385 a blank page. Use the destination image, not the current mode.
+        const auto archive=_media->sg3("DATA/China_Interface.sg3");
+        auto face=[&](size_t id)->NSImage*{
+            if(id>archive.sprites.size())return nil;
+            const auto slot=_media->sprite(archive,id-1,"DATA/China_Interface.555");
+            const auto& image=slot.image;
+            return image.valid()&&image.width==18&&image.height==25?imageFromPixels(18,25,image.pixelsBGRA):nil;
+        };
+        [_cityMinimap installMapArt:face(1384) messageArt:face(1385)];
+    }
     _cityMinimap.onLocate=^(double x,double y){
         EmperorAppDelegate* owner=weakSelf;if(!owner)return;
         [owner centerCityCameraOnX:x y:y];

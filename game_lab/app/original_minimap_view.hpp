@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "original_build_palette.hpp"
 #include "../original_map.hpp"
 #include "../cg_image_conversion.hpp"
 
@@ -15,6 +16,23 @@ struct OriginalMinimapObject {
     bool road=false;
 };
 }
+
+// The 18x25 switch sits in a slightly larger hit target. Draw its own SG3
+// surround, not an extra bezel on top of the carved slot.
+@interface MinimapSwitchButton : ImperialChromeButton
+@end
+@implementation MinimapSwitchButton
+- (void)drawRect:(NSRect)dirty {
+    if(!self.faceArt){[super drawRect:dirty];return;}
+    [self.faceArt drawInRect:NSInsetRect(self.bounds,3,2) fromRect:NSZeroRect
+        operation:NSCompositingOperationSourceOver fraction:_pressed?.65:1
+        respectFlipped:YES hints:@{NSImageHintInterpolation:@(NSImageInterpolationNone)}];
+    if(_hovered){
+        [[NSColor colorWithCalibratedRed:1 green:.86 blue:.49 alpha:.92] setStroke];
+        [NSBezierPath strokeRect:NSInsetRect(self.bounds,3.5,2.5)];
+    }
+}
+@end
 
 @interface OriginalCityMinimapView : NSView {
     NSImage* _terrainImage;
@@ -26,23 +44,24 @@ struct OriginalMinimapObject {
     game_lab::OriginalMapCamera _camera;
     BOOL _hasCamera;
     BOOL _pressed;
-    // Original Emperor swaps the lower-right radar box between the live
-    // minimap and the recent city message log on a right-click anywhere in the
-    // box. The radar itself stays completely clean: no corner seal is stamped
-    // over the terrain. HYPOTHESIS(minimap-message-toggle): DATA1024 uses
-    // right-click on the radar for this swap; left-click and left-drag keep
-    // panning/locating the camera unchanged.
+    NSImage* _mapArt;
+    NSImage* _messageArt;
+    NSUInteger _messageIndex;
     BOOL _showingMessages;
     NSArray<NSString*>* _recentMessages;
 }
 @property(nonatomic,copy) void (^onLocate)(double,double);
 @property(nonatomic,copy) void (^onToggleMessages)(BOOL showingMessages);
+@property(nonatomic,readonly) ImperialChromeButton* modeButton;
+@property(nonatomic,readonly) ImperialChromeButton* previousButton;
+@property(nonatomic,readonly) ImperialChromeButton* nextButton;
+- (void)installMapArt:(NSImage*)mapArt messageArt:(NSImage*)messageArt;
 - (void)installTerrain:(const game_lab::OriginalMapTerrain&)terrain;
 - (void)clearTerrain;
 - (void)updateCamera:(const game_lab::OriginalMapCamera&)camera
              objects:(const std::vector<game_lab::OriginalMinimapObject>&)objects;
 // Recent city notices for the toggled message log. Messages arrive in
-// chronological order; the log renders the newest first. Passing an empty
+// chronological order; the log initially shows the newest. Passing an empty
 // array restores the "暂无城市消息" placeholder.
 - (void)updateRecentMessages:(NSArray<NSString*>*)messages;
 - (BOOL)showingMessages;
@@ -54,6 +73,73 @@ struct OriginalMinimapObject {
 - (BOOL)isFlipped {return YES;}
 - (BOOL)acceptsFirstMouse:(NSEvent*)event {(void)event;return YES;}
 - (BOOL)acceptsFirstResponder {return NO;}
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self=[super initWithFrame:frame];
+    if(!self)return nil;
+    _modeButton=[[MinimapSwitchButton alloc] initWithFrame:NSZeroRect];
+    _previousButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _nextButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _modeButton.accessibilityIdentifier=@"original-minimap-toggle";
+    _previousButton.accessibilityIdentifier=@"original-minimap-earlier";
+    _nextButton.accessibilityIdentifier=@"original-minimap-later";
+    _previousButton.title=@"▲";_nextButton.title=@"▼";
+    _previousButton.accessibilityLabel=_previousButton.toolTip=@"上一条消息";
+    _nextButton.accessibilityLabel=_nextButton.toolTip=@"下一条消息";
+    __weak OriginalCityMinimapView* weakSelf=self;
+    for(ImperialChromeButton* button in @[_modeButton,_previousButton,_nextButton]){
+        button.target=self;button.action=@selector(selectMinimapControl:);
+        button.onContextHelp=^{[weakSelf toggleMessagesMode];};
+        [self addSubview:button];
+    }
+    [self layoutMinimapControls];
+    [self refreshMinimapControls];
+    return self;
+}
+- (void)installMapArt:(NSImage*)mapArt messageArt:(NSImage*)messageArt {
+    _mapArt=mapArt;_messageArt=messageArt;
+    [self refreshMinimapControls];
+}
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+    [self layoutMinimapControls];
+}
+- (void)layoutMinimapControls {
+    // China_Interface 1383 matches 450/450 pixels at (202,2) of both 1224
+    // and 1225. The live panel crops three points on each side.
+    const CGFloat scale=(NSHeight(self.bounds)+48.0)/310.0;
+    const CGFloat x=NSWidth(self.bounds)-24.0;
+    _modeButton.frame=NSMakeRect(x,0,24,std::round(25*scale)+4);
+    _previousButton.frame=NSMakeRect(x+2,NSMaxY(_modeButton.frame)+1,20,20);
+    _nextButton.frame=NSMakeRect(x+2,NSHeight(self.bounds)-24,20,20);
+}
+- (void)selectMinimapControl:(NSButton*)sender {
+    if(sender==_modeButton){[self toggleMessagesMode];return;}
+    if(!_showingMessages||!sender.enabled)return;
+    if(sender==_previousButton&&_messageIndex>0)--_messageIndex;
+    if(sender==_nextButton&&_messageIndex+1<_recentMessages.count)++_messageIndex;
+    [self refreshMinimapControls];
+}
+- (void)refreshMinimapControls {
+    _modeButton.title=_showingMessages?@"图":@"讯";
+    _modeButton.faceArt=_showingMessages?_mapArt:_messageArt;
+    _modeButton.accessibilityLabel=_modeButton.toolTip=_showingMessages?@"返回小地图（也可右键）":@"查看城市消息（也可右键）";
+    _modeButton.needsDisplay=YES;
+    _previousButton.hidden=_nextButton.hidden=!_showingMessages;
+    _previousButton.enabled=_messageIndex>0;
+    _nextButton.enabled=_messageIndex+1<_recentMessages.count;
+    self.toolTip=@"点击右上角按钮或右键切换小地图与城市消息";
+    if(_showingMessages){
+        self.accessibilityLabel=_recentMessages.count
+            ?[NSString stringWithFormat:@"城市消息 %lu/%lu：%@",(unsigned long)_messageIndex+1,
+              (unsigned long)_recentMessages.count,_recentMessages[_messageIndex]]
+            :@"城市消息：暂无城市消息";
+    }else{
+        self.accessibilityLabel=_side?[NSString stringWithFormat:@"城市小地图 %u×%u；点击或拖动移动相机",_side,_side]
+                                      :@"小地图：没有已载入的地形";
+    }
+    self.needsDisplay=YES;
+}
 
 static uint32_t minimapColour(uint32_t value) {
     if(value&0x00080000u)return 0x00000000u;          // outside the active crop
@@ -70,7 +156,7 @@ static uint32_t minimapColour(uint32_t value) {
     _terrainImage=nil;_side=0;_origin=0;_objects.clear();_roadMarks=nil;_buildingMarks=nil;
     _hasCamera=NO;_pressed=NO;_showingMessages=NO;
     if(_onToggleMessages)_onToggleMessages(NO);
-    self.accessibilityLabel=@"小地图：没有已载入的地形；右键查看城市消息";self.needsDisplay=YES;
+    [self refreshMinimapControls];
 }
 
 - (void)installTerrain:(const game_lab::OriginalMapTerrain&)terrain {
@@ -91,8 +177,7 @@ static uint32_t minimapColour(uint32_t value) {
     _objects.clear();_roadMarks=nil;_buildingMarks=nil;_hasCamera=NO;_pressed=NO;
     _showingMessages=NO;
     if(_onToggleMessages)_onToggleMessages(NO);
-    self.accessibilityLabel=[NSString stringWithFormat:@"城市小地图 %u×%u；点击或拖动移动相机，右键查看城市消息",_side,_side];
-    self.needsDisplay=YES;
+    [self refreshMinimapControls];
 }
 
 - (void)updateCamera:(const game_lab::OriginalMapCamera&)camera
@@ -117,16 +202,8 @@ static uint32_t minimapColour(uint32_t value) {
 }
 
 // ---- Live minimap / recent city messages toggle ---------------------------
-// Original Emperor keeps the radar and the message log in the same lower-right
-// box, and the radar face itself has no toggle glyph: a right-click anywhere on
-// it flips the mode without occluding any terrain.
-
-- (NSString*)messagesAccessibilityLabel {
-    if(!_recentMessages.count)return @"城市消息：暂无城市消息；右键返回小地图";
-    return [NSString stringWithFormat:@"城市消息：最近 %lu 条；右键返回小地图",
-        (unsigned long)_recentMessages.count];
-}
-
+// EmperorManual.pdf pp.10,16,19: right-click or the upper-right switch,
+// one condensed message at a time, with arrows down the right edge.
 - (void)updateRecentMessages:(NSArray<NSString*>*)messages {
     NSMutableArray<NSString*>* cleaned=[NSMutableArray array];
     for(id entry in messages){
@@ -138,100 +215,55 @@ static uint32_t minimapColour(uint32_t value) {
     // Keep a compact rolling window: the log shows the newest notices only.
     const NSUInteger limit=40;
     if(cleaned.count>limit)[cleaned removeObjectsInRange:NSMakeRange(0,cleaned.count-limit)];
+    if([_recentMessages isEqualToArray:cleaned])return;
+    // Stay on an older notice during status refreshes. If the selection has
+    // aged out of the rolling window, fall forward to the oldest remaining.
+    const BOOL browsing=_showingMessages&&_messageIndex+1<_recentMessages.count;
+    if(browsing){
+        const NSUInteger found=[cleaned indexOfObject:_recentMessages[_messageIndex]];
+        _messageIndex=found==NSNotFound?0:found;
+    }else _messageIndex=cleaned.count?cleaned.count-1:0;
     _recentMessages=[cleaned copy];
-    self.toolTip=@"右键切换小地图 / 城市消息";
-    if(_showingMessages){self.accessibilityLabel=[self messagesAccessibilityLabel];self.needsDisplay=YES;}
+    [self refreshMinimapControls];
 }
 
 - (BOOL)showingMessages {return _showingMessages;}
 
 - (void)toggleMessagesMode {
     _showingMessages=!_showingMessages;
+    _messageIndex=_recentMessages.count?_recentMessages.count-1:0;
     _pressed=NO;
-    self.accessibilityLabel=_showingMessages?[self messagesAccessibilityLabel]
-        :_side?[NSString stringWithFormat:@"城市小地图 %u×%u；点击或拖动移动相机，右键查看城市消息",_side,_side]
-        :@"小地图：没有已载入的地形；右键查看城市消息";
-    self.toolTip=@"右键切换小地图 / 城市消息";
+    [self refreshMinimapControls];
     if(_onToggleMessages)_onToggleMessages(_showingMessages);
-    self.needsDisplay=YES;
 }
 
-// A carved dark/gold frame keeps the radar crisp inside the
-// China_Interface.sg3 lower-right plate instead of blending into it.
-- (void)drawCarvedBorder {
-    const NSRect bounds=self.bounds;
-    NSBezierPath* shadow=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,0.5,0.5)];
-    [[NSColor colorWithCalibratedRed:.16 green:.10 blue:.05 alpha:.96] setStroke];
-    shadow.lineWidth=2.0;[shadow stroke];
-    NSBezierPath* gold=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,1.5,1.5)];
-    [[NSColor colorWithCalibratedRed:.94 green:.78 blue:.42 alpha:.90] setStroke];
-    gold.lineWidth=1.0;[gold stroke];
-}
-
+// HYPOTHESIS(minimap-message-layout): retain the SG3 wood and its right-hand
+// rail. Message typography, edge behaviour and arrow faces are native choices.
 - (void)drawMessagesMode {
-    const NSRect bounds=self.bounds;
-    // Dark lacquer, warmer at the top like the original carved plates.
-    NSGradient* lacquer=[[NSGradient alloc] initWithStartingColor:
-        [NSColor colorWithCalibratedRed:.155 green:.110 blue:.062 alpha:1]
-        endingColor:[NSColor colorWithCalibratedRed:.072 green:.050 blue:.032 alpha:1]];
-    [lacquer drawInRect:bounds angle:90];
-    const CGFloat headerH=22.0;
-    [[NSColor colorWithCalibratedRed:.225 green:.155 blue:.080 alpha:.96] setFill];
-    NSRectFill(NSMakeRect(1,1,MAX(0.0,NSWidth(bounds)-2),headerH));
-    [[NSColor colorWithCalibratedRed:.86 green:.68 blue:.34 alpha:.90] setFill];
-    NSRectFill(NSMakeRect(1,headerH,MAX(0.0,NSWidth(bounds)-2),1));
-    NSMutableParagraphStyle* headerParagraph=[[NSMutableParagraphStyle alloc] init];
-    headerParagraph.alignment=NSTextAlignmentCenter;
-    headerParagraph.lineBreakMode=NSLineBreakByTruncatingTail;
-    NSDictionary* headerAttrs=@{
-        NSFontAttributeName:[NSFont systemFontOfSize:10.5 weight:NSFontWeightSemibold],
-        NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:1 green:.92 blue:.70 alpha:1],
-        NSParagraphStyleAttributeName:headerParagraph};
-    NSString* headerText=@"城市消息（右键返回小地图）";
-    const NSSize headerSize=[headerText sizeWithAttributes:headerAttrs];
-    [headerText drawInRect:NSMakeRect(7,(headerH-headerSize.height)/2.0+1.0,
-            MAX(1.0,NSWidth(bounds)-14.0),headerSize.height+1.0) withAttributes:headerAttrs];
-    const CGFloat left=7.0,right=MAX(left+1.0,NSWidth(bounds)-8.0);
-    const CGFloat top=headerH+7.0;
-    const CGFloat lineH=15.0;
-    const NSInteger maxLines=MAX(1,NSInteger((NSHeight(bounds)-top-5.0)/lineH));
-    NSMutableParagraphStyle* lineParagraph=[[NSMutableParagraphStyle alloc] init];
-    lineParagraph.alignment=NSTextAlignmentLeft;
-    lineParagraph.lineBreakMode=NSLineBreakByTruncatingTail;
-    if(!_recentMessages.count){
-        NSDictionary* emptyAttrs=@{
-            NSFontAttributeName:[NSFont systemFontOfSize:10.5 weight:NSFontWeightMedium],
-            NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:.88 green:.80 blue:.62 alpha:.72],
-            NSParagraphStyleAttributeName:lineParagraph};
-        NSString* empty=@"暂无城市消息 · 右键切换回小地图";
-        const NSSize emptySize=[empty sizeWithAttributes:emptyAttrs];
-        [empty drawInRect:NSMakeRect(left,NSMidY(bounds)-emptySize.height/2.0,
-                right-left,emptySize.height+1.0) withAttributes:emptyAttrs];
-    }else{
-        const NSInteger count=MIN((NSInteger)_recentMessages.count,maxLines);
-        CGFloat y=top;
-        for(NSInteger n=0;n<count;++n){
-            NSString* message=_recentMessages[_recentMessages.count-1-(NSUInteger)n];
-            NSDictionary* attrs=@{
-                NSFontAttributeName:[NSFont systemFontOfSize:10.5
-                    weight:n==0?NSFontWeightSemibold:NSFontWeightRegular],
-                NSForegroundColorAttributeName:n==0
-                    ?[NSColor colorWithCalibratedRed:1 green:.91 blue:.66 alpha:1]
-                    :[NSColor colorWithCalibratedRed:.92 green:.85 blue:.70 alpha:.88],
-                NSParagraphStyleAttributeName:lineParagraph};
-            NSString* line=[NSString stringWithFormat:@"%@%@",n==0?@"◆ ":@"· ",message];
-            [line drawInRect:NSMakeRect(left,y,right-left,lineH) withAttributes:attrs];
-            y+=lineH;
-        }
-        if((NSInteger)_recentMessages.count>count){
-            NSDictionary* moreAttrs=@{
-                NSFontAttributeName:[NSFont systemFontOfSize:10.5 weight:NSFontWeightRegular],
-                NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:.86 green:.74 blue:.50 alpha:.62],
-                NSParagraphStyleAttributeName:lineParagraph};
-            [@"…" drawInRect:NSMakeRect(left,MIN(y,NSHeight(bounds)-lineH),right-left,lineH)
-                withAttributes:moreAttrs];
-        }
+    const NSRect panel=NSMakeRect(14,2,MAX(1.,NSMinX(_modeButton.frame)-15),MAX(1.,NSHeight(self.bounds)-4));
+    [[NSColor colorWithCalibratedRed:.10 green:.055 blue:.025 alpha:.65] setFill];
+    NSRectFill(panel);
+    const NSRect text=NSInsetRect(panel,10,10);
+    NSColor* gold=[NSColor colorWithCalibratedRed:.97 green:.80 blue:.48 alpha:1];
+    NSDictionary* title=@{NSFontAttributeName:[NSFont systemFontOfSize:12 weight:NSFontWeightSemibold],
+                          NSForegroundColorAttributeName:gold};
+    [@"城市消息" drawAtPoint:text.origin withAttributes:title];
+    if(_recentMessages.count){
+        NSString* position=[NSString stringWithFormat:@"%lu / %lu",(unsigned long)_messageIndex+1,
+                            (unsigned long)_recentMessages.count];
+        [position drawAtPoint:NSMakePoint(NSMaxX(text)-[position sizeWithAttributes:title].width,NSMinY(text))
+               withAttributes:title];
     }
+    [[gold colorWithAlphaComponent:.52] setFill];
+    NSRectFill(NSMakeRect(NSMinX(text),NSMinY(text)+22,NSWidth(text),1));
+    NSString* line=_recentMessages.count?_recentMessages[_messageIndex]:@"暂无城市消息";
+    NSMutableParagraphStyle* paragraph=[[NSMutableParagraphStyle alloc] init];
+    paragraph.lineSpacing=4;
+    [line drawWithRect:NSMakeRect(NSMinX(text),NSMinY(text)+32,NSWidth(text),MAX(1.,NSHeight(text)-32))
+               options:NSStringDrawingUsesLineFragmentOrigin|NSStringDrawingTruncatesLastVisibleLine
+            attributes:@{NSFontAttributeName:[NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium],
+                         NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:1 green:.92 blue:.75 alpha:1],
+                         NSParagraphStyleAttributeName:paragraph}];
 }
 
 // DATA1024 at 1024×768: 111×111 content beginning at (853,542)
@@ -277,7 +309,6 @@ static uint32_t minimapColour(uint32_t value) {
     (void)dirty;
     if(_showingMessages){
         [self drawMessagesMode];
-        [self drawCarvedBorder];
         return;
     }
     if(_terrainImage){
@@ -323,8 +354,7 @@ static uint32_t minimapColour(uint32_t value) {
 }
 - (void)mouseDown:(NSEvent*)event {
     const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
-    // A left-click in message mode never relocates the camera; right-click is
-    // the only way back to the radar.
+    // Message text and control clicks must never relocate the camera.
     if(_showingMessages){_pressed=NO;return;}
     _pressed=NSPointInRect(p,[self radarRect]);
     if(_pressed)[self locateAtPoint:p];

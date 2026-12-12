@@ -1563,12 +1563,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseMinimapMessagesToggle {
     requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"minimap messages need a live city");
     [self showTab:7];[_window makeKeyAndOrderFront:nil];[self pumpRunLoopFor:0.05];
-    _cityPlaybackMessage="右键小地图查看城市消息";
+    _cityPlaybackMessage="点击小地图右上角按钮或右键切换城市消息";
     [self updateCityPlaybackStatusText];
     NSArray<NSString*>* messages=[self cityRecentMessages];
     requireUI(messages.count>0,"no live city messages were collected for the minimap");
     BOOL sawStatus=NO;
-    for(NSString* line in messages)if([line containsString:@"右键小地图查看城市消息"])sawStatus=YES;
+    for(NSString* line in messages)if([line containsString:@"点击小地图右上角按钮或右键切换城市消息"])sawStatus=YES;
     requireUI(sawStatus,"latest status message is missing from the minimap message feed");
     if(_cityMinimap.showingMessages)[_cityMinimap toggleMessagesMode];
     [self setExactContentSize:NSMakeSize(1024,768)];
@@ -1606,8 +1606,38 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     rightClick();
     requireUI(!_cityMinimap.showingMessages,"second right-click did not restore the radar");
     unchanged("right-click back to radar");
+    auto button=_cityMinimap.modeButton;
+    auto up=_cityMinimap.previousButton,down=_cityMinimap.nextButton;
+    requireUI(button.faceArt&&NSEqualSizes(button.faceArt.size,NSMakeSize(18,25))&&
+        NSEqualRects(button.frame,NSMakeRect(196,0,24,29))&&
+        !NSIntersectsRect(button.frame,_cityMinimap.radarRect)&&up.hidden&&down.hidden,
+        "minimap switch must be placed around the SG3 slot, outside the radar");
+    NSImage* page=button.faceArt;
+    [self clickButton:button];
+    requireUI(_cityMinimap.showingMessages&&button.faceArt&&button.faceArt!=page&&
+        !up.hidden&&!down.hidden&&!down.enabled&&
+        [_cityMinimap.accessibilityLabel containsString:messages.lastObject],
+        "visible switch must show the latest live notice and offer the map");
+    [_cityMinimap updateRecentMessages:@[@"第一条",@"第二条",@"第三条"]];
+    [self clickButton:up];
+    requireUI([_cityMinimap.accessibilityLabel containsString:@"第二条"]&&up.enabled&&down.enabled,
+        "up must select precisely one earlier message");
+    [_cityMinimap updateRecentMessages:@[@"第一条",@"第二条",@"第三条",@"第四条"]];
+    requireUI([_cityMinimap.accessibilityLabel containsString:@"第二条"],"live refresh interrupted reading");
+    [self clickButton:up];
+    requireUI([_cityMinimap.accessibilityLabel containsString:@"第一条"]&&!up.enabled,"up did not stop at first");
+    [self clickButton:down];
+    requireUI([_cityMinimap.accessibilityLabel containsString:@"第二条"],"down skipped a notice");
+    [_cityMinimap updateRecentMessages:@[]];
+    requireUI(!up.enabled&&!down.enabled&&[_cityMinimap.accessibilityLabel containsString:@"暂无城市消息"],
+        "empty messages should disable both arrows");
+    [_cityMinimap updateRecentMessages:messages];
+    [self clickButton:button];
+    requireUI(!_cityMinimap.showingMessages&&button.faceArt==page&&up.hidden&&down.hidden,
+        "visible switch did not restore map");
+    unchanged("visible switch and message paging");
     _cityPlaybackMessage.clear();[self updateCityPlaybackStatusText];
-    std::cout<<"minimap: right-click shows "<<messages.count<<" live city messages, second right-click restores radar; camera unchanged\n";
+    std::cout<<"minimap: visible switch, single-message paging, empty and refresh verified; right-click shows "<<messages.count<<" live city messages, second right-click restores radar; camera unchanged\n";
 }
 - (void)exerciseMinimapClickAndDrag {
     requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"minimap test needs a live city");
