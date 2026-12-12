@@ -11,6 +11,7 @@
 #include "../cg_image_conversion.hpp"
 
 namespace game_lab {
+inline constexpr CGFloat cityMinimapUtilityClearance=3.0;
 struct OriginalMinimapObject {
     uint32_t x=0,y=0,width=1,height=1;
     bool road=false;
@@ -273,7 +274,11 @@ static uint32_t minimapColour(uint32_t value) {
     const NSRect b=self.bounds;
     const CGFloat size=std::max(1.0,std::min({111.0,NSWidth(b)-8.0,NSHeight(b)-8.0}));
     const CGFloat x=std::round(NSMidX(b)-size/2.0-2.5);
-    const CGFloat y=NSMinY(b)+std::clamp(std::round(84.0*NSHeight(b)/262.0),0.0,std::max(0.0,NSHeight(b)-size));
+    // Register the radar to the wood plate, not the top 3pt trim of its
+    // click surface that makes room for the original utility icons.
+    constexpr CGFloat clearance=game_lab::cityMinimapUtilityClearance;
+    const CGFloat y=NSMinY(b)+std::clamp(std::round(84.0*(NSHeight(b)+clearance)/262.0)-clearance,
+        0.0,std::max(0.0,NSHeight(b)-size));
     return NSMakeRect(x,y,size,size);
 }
 - (NSRect)accessibilityFrame {

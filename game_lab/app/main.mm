@@ -3851,7 +3851,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     const CGFloat globalY=railGap;
     const CGFloat secondaryY=globalY;
     const CGFloat minimapY=globalY+globalH+railGap;
-    const CGFloat minimapH=std::max(120.0,lowerArtH-minimapY-3.0);
+    const CGFloat minimapH=std::max(120.0,lowerArtH-minimapY-game_lab::cityMinimapUtilityClearance);
     const CGFloat utilityY=minimapY+minimapH;
     const CGFloat paletteY=utilityY+utilityH+3.0; // at 768pt: shelf ends y=425, controls start y=428
     const CGFloat paletteH=std::max(120.0,height-railGap-paletteY);
