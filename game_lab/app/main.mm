@@ -404,7 +404,10 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)resetCursorRects {
     [super resetCursorRects];
     if(NSIsEmptyRect(self.visibleRect))return;
-    if(_cityToolCursorType==23)[self addCursorRect:self.visibleRect cursor:game_lab::cityShovelCursor()];
+    if(_cityToolCursorType==23){
+        if(NSCursor* shovel=game_lab::cityShovelCursor())
+            [self addCursorRect:self.visibleRect cursor:shovel];
+    }
     else if(_cityToolCursorType==22)[self addCursorRect:self.visibleRect cursor:game_lab::cityRoadTileCursor()];
 }
 - (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event;return YES; }
@@ -7317,7 +7320,8 @@ int main(int argc, const char* argv[]) {
         });
         if (plan.action == game_lab::LaunchAction::Help) {
             std::fprintf(stdout, "Usage: EmperorApp [--data-root /absolute/path/to/GameData]\n"
-                                 "Supply original files via --data-root or EMPEROR_GAMEDATA_ROOT; otherwise choose a directory.\n");
+                                 "Supply original files via --data-root or EMPEROR_GAMEDATA_ROOT; otherwise choose a directory.\n"
+                                 "Optional EMPEROR_ORIGINAL_EXE=/absolute/path/to/Emperor.exe enables the original Clear cursor.\n");
             return 0;
         }
         if (plan.action == game_lab::LaunchAction::ArgumentError) {

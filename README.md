@@ -15,7 +15,7 @@ The checkpoint preserves current process/input knownness, complete slots and raw
 Versioned native deliveries contain `EmperorApp.app`, `Start.command`,
 `Start-Metal.command`, `PLAY.txt` and a hash manifest. Keep that version folder
 together; both launchers use its relative App path and can be moved with it.
-Local builds automatically bundle `$REPO_ROOT/GameData` into `EmperorApp.app/Contents/Resources/GameData` when present (or use `EMPEROR_BUNDLE_GAMEDATA=/path/to/GameData`, or `EMPEROR_BUNDLE_GAMEDATA=none` to omit). At runtime you can still override with `--data-root /absolute/path/to/GameData`, set `EMPEROR_GAMEDATA_ROOT` for that process, or use the directory chooser when unbundled.
+Local builds automatically bundle `$REPO_ROOT/GameData` into `EmperorApp.app/Contents/Resources/GameData` when present (or use `EMPEROR_BUNDLE_GAMEDATA=/path/to/GameData`, or `EMPEROR_BUNDLE_GAMEDATA=none` to omit). At runtime you can still override with `--data-root /absolute/path/to/GameData`, set `EMPEROR_GAMEDATA_ROOT` for that process, or use the directory chooser when unbundled. For the original map-only Clear cursor, optionally launch with `EMPEROR_ORIGINAL_EXE=/absolute/path/to/Emperor.exe` pointing at your local, legitimately obtained Windows executable. Only the known cursor resource is decoded; the executable is never run, copied or discovered automatically. Without a verified match Clear uses the normal system pointer; the original toolbar icon and Clear behavior do not depend on this option.
 An explicit missing directory is refused; restart with the correct directory
 instead of silently switching resources. Existing-source/model mismatches also
 refuse to replace a running city. `scripts/package_native_release.py` publishes
@@ -117,6 +117,10 @@ Next core target: one original city slice with a **source-bound building base dr
 - [Bink](docs/BINK.md):native video/audio preview and synchronization;physical display/speaker latency remains unmeasured.
 
 ## Build and check
+
+For the Clear cursor parser's UBSan tests (no game files required), run
+`game_lab/app/build.sh --shovel-resource-test`. Optionally append one or more
+local original executable paths to check resource authentication as well.
 
 Use Apple command-line tools and a fresh absolute build directory:
 

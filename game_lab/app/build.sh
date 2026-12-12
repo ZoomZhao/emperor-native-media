@@ -9,7 +9,14 @@ case "$BUILD_DIR" in /*) ;; *) echo "EMPEROR_BUILD_DIR must be absolute" >&2; ex
 APP_BUNDLE="$BUILD_DIR/EmperorApp.app"
 MAIN_SOURCE="$APP_ROOT/main.mm"
 BINARY="$BUILD_DIR/EmperorApp.bin"
-if [ "${1:-}" = "--campaign-window-test" ]; then
+if [ "${1:-}" = "--shovel-resource-test" ]; then
+    shift
+    mkdir -p "$BUILD_DIR"
+    /usr/bin/clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g \
+        -fsanitize=undefined -fno-sanitize-recover=all \
+        "$APP_ROOT/original_shovel_resource_tests.cpp" -o "$BUILD_DIR/original-shovel-resource-tests"
+    exec "$BUILD_DIR/original-shovel-resource-tests" "$@"
+elif [ "${1:-}" = "--campaign-window-test" ]; then
     shift
     if [ -z "${EMPEROR_GAMEDATA_ROOT:-}" ]; then echo "SKIP: EMPEROR_GAMEDATA_ROOT unset"; exit 0; fi
     MAIN_SOURCE="$APP_ROOT/campaign_window_tests.mm"

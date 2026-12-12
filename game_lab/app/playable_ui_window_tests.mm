@@ -123,10 +123,35 @@ static void requireCityCursorRegistration(OriginalCityMapView* map,bool shovel,b
     NSValue* registeredRoad=objc_getAssociatedObject(map,&registeredRoadTileRectKey);
     object_setClass(map,cls);
     [map.window invalidateCursorRectsForView:map];
-    requireUI(shovel?registered&&NSEqualRects(registered.rectValue,map.visibleRect):registered==nil,
-        shovel?"selected Clear did not register a shovel for the visible city map":"shovel cursor leaked after leaving Clear");
+    const bool present=shovel&&game_lab::cityShovelCursor()!=nil;
+    requireUI(present?registered&&NSEqualRects(registered.rectValue,map.visibleRect):registered==nil,
+        present?"selected Clear did not register a shovel for the visible city map":
+            "unexpected custom cursor with Clear unselected or without an authenticated resource");
     requireUI(road?registeredRoad&&NSEqualRects(registeredRoad.rectValue,map.visibleRect):registeredRoad==nil,
         road?"selected Roads did not register a tile for the visible city map":"road cursor leaked after leaving Roads");
+}
+
+static void exerciseNativeShovelAsset() {
+    NSCursor* cursor=game_lab::cityShovelCursor();
+    if(!cursor){
+        std::cout<<"shovel resource: none verified; system pointer retained\n";
+        return;
+    }
+    requireUI(NSEqualPoints(cursor.hotSpot,NSMakePoint(5,26))&&
+        NSEqualSizes(cursor.image.size,NSMakeSize(32,32)),"original shovel hotspot or size mismatch");
+    NSBitmapImageRep* bitmap=nil;
+    for(NSImageRep* rep in cursor.image.representations)
+        if([rep isKindOfClass:[NSBitmapImageRep class]]){bitmap=(NSBitmapImageRep*)rep;break;}
+    requireUI(bitmap&&bitmap.bitmapData&&bitmap.pixelsWide==32&&bitmap.pixelsHigh==32&&
+        bitmap.bytesPerRow==32*4,"expected the actual 32×32 native bitmap");
+    constexpr std::array<uint8_t,32> expected={
+        0xf3,0xd9,0x7f,0xb1,0x94,0x78,0x37,0x62,0xd4,0x2c,0xe3,0x8b,0xf7,0x8e,0xa9,0xf4,
+        0xfa,0xd7,0xda,0x69,0x08,0xb5,0xb1,0x84,0x74,0xb7,0x65,0x0b,0x0c,0x46,0x7f,0xd1
+    };
+    std::array<uint8_t,32> hash{};
+    CC_SHA256(bitmap.bitmapData,32*32*4,hash.data());
+    requireUI(hash==expected,"native cursor bitmap differs from independently decoded original");
+    std::cout<<"shovel resource: native cursor matches all 32×32 RGBA pixels and hotspot (5,26)\n";
 }
 
 struct UICandidate {uint32_t roadX,roadY,siteX,siteY;};
@@ -2649,7 +2674,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self sendMapMouse:NSEventTypeRightMouseUp atCellX:roadX y:roadY];
     requireCityCursorRegistration(mapView,false);
     requireUI(_cityClearButton.state==NSControlStateValueOff,"shovel stayed selected after right-click exit");
-    std::cout<<"demolition: map-only shovel registered via both controls; preserves on stroke cancellation, resets on exit\n";
+    std::cout<<"demolition: native shovel or system fallback checked via both controls; preserves on stroke cancellation, resets on exit\n";
     std::cout<<"demolition: full 2x2 hover and deduplicated drag, 3 free cancellations, exact road debit, empty click no-op\n";
 
     [self advanceUpdates:5];
@@ -3006,7 +3031,26 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 
 int main(int argc,char** argv) {
     @autoreleasepool {
-        (void)argc;(void)argv;
+        if(argc==3&&std::string(argv[1])=="--cursor-resource-only"){
+            try {
+                [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+                const bool expected=std::string(argv[2])=="original";
+                requireUI(expected||std::string(argv[2])=="system","cursor test expects original or system");
+                requireUI((game_lab::cityShovelCursor()!=nil)==expected,"unexpected cursor source");
+                exerciseNativeShovelAsset();
+                NSWindow* window=[[UnconstrainedTestWindow alloc] initWithContentRect:NSMakeRect(40,40,160,120)
+                    styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+                OriginalCityMapView* view=[[OriginalCityMapView alloc] initWithFrame:NSMakeRect(0,0,160,120)];
+                window.contentView=view;
+                requireUI(!NSIsEmptyRect(view.visibleRect),"cursor-only test has no visible map rect");
+                view.cityToolCursorType=23;
+                requireCityCursorRegistration(view,true);
+                view.cityToolCursorType=0;
+                requireCityCursorRegistration(view,false);
+                std::cout<<"PASS: isolated native Clear cursor activation and reset\n";
+                return 0;
+            } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+        }
         const auto configured=std::getenv("EMPEROR_GAMEDATA_ROOT");
         if(!configured||!*configured){std::cout<<"SKIP: EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
         try {
@@ -3014,6 +3058,7 @@ int main(int argc,char** argv) {
             [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
             [NSApp finishLaunching];
             requireImperialArtUsesNearestSampling();
+            exerciseNativeShovelAsset();
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
             std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus text-only Infrastructure, 4 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
