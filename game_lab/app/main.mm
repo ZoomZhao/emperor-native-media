@@ -3568,8 +3568,8 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         NSNumber* key=@(type);
         id cached=owner->_cityBuildingArt[key];
         if(cached)return cached==[NSNull null]?nil:(NSImage*)cached;
-        // Three original interface bindings corroborated by Stage 52
-        // screenshots (docs/SG3.md). Otherwise use the building's own art
+        // Verified original interface bindings: Stage 52, and the manual's
+        // elite housing selector. Otherwise use the building's own art
         // as a miniature, not a claimed match to its original menu record.
         const unsigned toolFace=game_lab::originalCityConstructionToolFace(type);
         const unsigned physicalID=toolFace?toolFace:game_lab::originalPaletteInterfaceID(type);

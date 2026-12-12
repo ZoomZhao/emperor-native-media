@@ -1174,7 +1174,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // A correctly placed button can still shrink or blur a complete SG3 face.
     // Compare this actual button's neutral draw, not just its NSImage or frame,
     // with the independently decoded source at both logical and Retina scale.
-    const unsigned record=type==2?1491:type==72?1551:type==33?1512:0;
+    const unsigned record=type==2?1491:type==11?1494:type==72?1551:type==33?1512:0;
     if(!record)return;
     const auto archive=_media->sg3("DATA/China_Interface.sg3");
     const auto sprite=_media->sprite(archive,record-1,"DATA/China_Interface.555");

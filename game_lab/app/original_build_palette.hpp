@@ -216,12 +216,12 @@ inline unsigned originalCityConstructionToolFace(NSInteger type) {
 }
 inline constexpr unsigned kOriginalCityUndoFace=1287;
 
-// Proved associations only: record1491/type2 and record1551/type72 occupy the
-// first slot, record1512/type33 the last slot of the 3x2 selector (row1,col2).
-// No other binding is inferred.
+// Proved associations only. The original manual (printed p. 27) shows
+// ordinary and elite housing side by side, matching records 1491/1494.
+// The well occupies its first slot and hunting is last in the 3x2 selector.
 struct OriginalPaletteSlotPin {NSInteger type;size_t slot;unsigned physicalID;};
 inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
-    static const std::vector<OriginalPaletteSlotPin> pins={{2,0,1491},{72,0,1551},{33,5,1512}};
+    static const std::vector<OriginalPaletteSlotPin> pins={{2,0,1491},{11,1,1494},{72,0,1551},{33,5,1512}};
     return pins;
 }
 inline unsigned originalPaletteInterfaceID(NSInteger type) {
@@ -352,7 +352,7 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
     const BOOL selected=self.state==NSControlStateValueOn;
     const BOOL pressed=_pressed&&active;
     const BOOL lit=active&&(_hovered||pressed||selected);
-    // Stage 52: these three opaque records contain the entire 54x53 face,
+    // Stage 52: these opaque records contain the entire 54x53 face,
     // including the frame. Insetting them like map miniatures shrinks them
     // to 45x45 and adds a second border. Keep the measured grid/hitbox.
     const NSSize faceSize=NSMakeSize(game_lab::kOriginalSelectorSlotW,game_lab::kOriginalSelectorSlotH);
