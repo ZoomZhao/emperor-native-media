@@ -522,6 +522,24 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 // Keep engraving and icons in the same document coordinate space. Painting
 // six fixed wells below a scrolling document would split a thumbnail across
 // two recesses whenever the player scrolls part of a row.
+// Keep the original three-column viewport when AppKit's preferred scroll
+// style changes after a mouse is connected. A legacy vertical scroller
+// otherwise subtracts 15pt and scrolls the last column sideways.
+@interface OriginalSelectorScrollView : NSScrollView
+@end
+@implementation OriginalSelectorScrollView
+- (void)setScrollerStyle:(NSScrollerStyle)style {
+    (void)style;[super setScrollerStyle:NSScrollerStyleOverlay];
+}
+- (void)tile {
+    [super tile];
+    const NSRect frame=self.contentView.frame;
+    const CGFloat width=NSWidth(self.bounds);
+    if(self.borderType==NSNoBorder&&width>0&&NSWidth(frame)<width)
+        self.contentView.frame=NSMakeRect(NSMinX(self.bounds),NSMinY(frame),width,NSHeight(frame));
+}
+@end
+
 @interface OriginalSelectorRows : NSView
 @property(nonatomic,strong) NSImage* cabinetArt;
 @end
@@ -641,7 +659,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         tab.hidden=category.uiCategory==game_lab::OriginalBuildingUICategory::Infrastructure;
         [_tabs addSubview:tab];_tabButtons.push_back(tab);
     }
-    _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(tabWidth,0,std::max(1.0,frame.size.width-tabWidth),std::max(1.0,frame.size.height-kPaletteHeaderBand))];
+    _scroll=[[OriginalSelectorScrollView alloc] initWithFrame:NSMakeRect(tabWidth,0,std::max(1.0,frame.size.width-tabWidth),std::max(1.0,frame.size.height-kPaletteHeaderBand))];
     // All ministries use the same two rows; overflow is vertically scrollable.
     _scroll.autoresizingMask=NSViewNotSizable;
     _scroll.hasVerticalScroller=YES;_scroll.hasHorizontalScroller=NO;
