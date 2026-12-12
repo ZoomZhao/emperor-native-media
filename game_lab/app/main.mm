@@ -5030,6 +5030,24 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     _cityPlaybackMessage=rate?"城市工资已调整为 "+std::to_string(*rate)+"。":"当前无法调整工资。";
     [self updateCityPlaybackStatusText];
 }
+// Both gift entry points must display the same good that their numeric
+// item tag will dispatch. Use the verified EmperorText range, not the
+// unrelated advisor classification or an independently maintained name list.
+static void addCityGoodsGiftChoice(NSPopUpButton* goods,const game_lab::MissionGoalNames& names,
+    unsigned resource,unsigned quantity){
+    NSString* name=[NSString stringWithUTF8String:names.commodity(resource).c_str()];
+    [goods addItemWithTitle:[NSString stringWithFormat:@"%@ · %u 单位",name,quantity]];
+    goods.lastItem.tag=NSInteger(resource*10000+quantity);
+}
+- (void)populateCityGiftChoices:(NSPopUpButton*)goods {
+    for(unsigned quantity:_cityPlayback->cashGiftQuantities()){
+        [goods addItemWithTitle:[NSString stringWithFormat:@"现金 · %u 金",quantity]];
+        goods.lastItem.tag=NSInteger(290000+quantity);
+    }
+    const auto& names=[self cityGoalNames];
+    for(unsigned r=1;r<=28;++r)for(unsigned quantity:_cityPlayback->giftQuantities(r))
+        addCityGoodsGiftChoice(goods,names,r,quantity);
+}
 - (void)onCityGoodsGift:(id)sender {
     (void)sender;
     if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
@@ -5039,15 +5057,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
         cities.lastItem.tag=n;
     }
     NSPopUpButton* goods=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,310,26) pullsDown:NO];
-    for(unsigned quantity:_cityPlayback->cashGiftQuantities()){
-        [goods addItemWithTitle:[NSString stringWithFormat:@"现金 · %u 金",quantity]];
-        goods.lastItem.tag=NSInteger(290000+quantity);
-    }
-    for(unsigned r=1;r<=28;++r)for(unsigned quantity:_cityPlayback->giftQuantities(r)){
-        NSString* name=r==10?@"木材":r==18?@"黏土":r==19?@"麻布":r==24?@"丝绸":r==25?@"陶器":[NSString stringWithFormat:@"物资 %u",r];
-        [goods addItemWithTitle:[NSString stringWithFormat:@"%@ · %u 单位",name,quantity]];
-        goods.lastItem.tag=NSInteger(r*10000+quantity);
-    }
+    [self populateCityGiftChoices:goods];
     if(!cities.numberOfItems||!goods.numberOfItems){
         _cityPlaybackMessage="赠礼需要可派使者的城市和可用的现金或物资。";[self updateCityPlaybackStatusText];return;
     }
@@ -6556,6 +6566,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     if(city&&city->buildingContext&&city->buildingContext->trade){
         const auto& trade=*city->buildingContext->trade;
         const int faction=(city->buildingContext->statistics)?city->buildingContext->statistics->currentFaction:-1;
+        const auto& goodsNames=[self cityGoalNames];
         for(size_t i=0;i<trade.partners.size();++i){
             const auto& partner=trade.partners[i];
             if(!partner.alive&&!partner.faction&&!partner.kind)continue;
@@ -6567,17 +6578,17 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
             if(partner.enabled)row.status+=" · 通商";
             row.relationName=row.relation>=50?"友好":row.relation>=0?"中立":"敌对";
             row.routeName=row.seaRoute?"海路":"陆路";
-            auto names=[&](const std::array<uint8_t,4>& goods,bool buying){
+            auto names=[&](const std::array<uint8_t,4>& goods){
                 std::string out;
                 for(uint8_t resource:goods){
                     if(!resource||resource>=37)continue;
                     if(!out.empty())out+="、";
-                    out+=game_lab::originalAdvisorResourceName(resource);
+                    out+=goodsNames.commodity(resource);
                 }
-                if(out.empty())out=buying?"—":"—";
+                if(out.empty())out="—";
                 return out;
             };
-            row.buys=names(partner.buys,true);row.sells=names(partner.sells,false);
+            row.buys=names(partner.buys);row.sells=names(partner.sells);
             rows.push_back(std::move(row));
         }
         status=rows.empty()?@"当前城市尚未接触任何帝国伙伴。":@"选择伙伴后执行贸易或外交行动。";
@@ -6613,15 +6624,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"赠送礼物";
     alert.informativeText=[NSString stringWithFormat:@"选择送给伙伴 %u 的现金或物资。",partner];
     NSPopUpButton* goods=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,320,26) pullsDown:NO];
-    for(unsigned quantity:_cityPlayback->cashGiftQuantities()){
-        [goods addItemWithTitle:[NSString stringWithFormat:@"现金 · %u 金",quantity]];
-        goods.lastItem.tag=NSInteger(290000+quantity);
-    }
-    for(unsigned r=1;r<=28;++r)for(unsigned quantity:_cityPlayback->giftQuantities(r)){
-        NSString* name=[NSString stringWithUTF8String:game_lab::originalAdvisorResourceName(r)];
-        [goods addItemWithTitle:[NSString stringWithFormat:@"%@ · %u 单位",name,quantity]];
-        goods.lastItem.tag=NSInteger(r*10000+quantity);
-    }
+    [self populateCityGiftChoices:goods];
     if(!goods.numberOfItems){_cityPlaybackMessage="赠礼需要可用的现金或物资。";[self updateCityPlaybackStatusText];return;}
     alert.accessoryView=goods;[alert addButtonWithTitle:@"派遣"];[alert addButtonWithTitle:@"取消"];
     if([alert runModal]!=NSAlertFirstButtonReturn)return;
@@ -6636,10 +6639,10 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     std::string detail;
     bool ok=false;
     NSString* title=@"外交行动";
-    if(action==1){title=@"索取贡金 (500)";ok=_originalMapSurface->demandTribute(partner,500,&detail);}
+    if(action==1){title=game_lab::empireTributeTitle(true);ok=_originalMapSurface->demandTribute(partner,game_lab::kEmpireTributeCash,&detail);}
     else if(action==2){title=@"提议结盟";ok=_originalMapSurface->proposeAlliance(partner,&detail);}
     else if(action==3){title=@"军事远征";ok=_originalMapSurface->dispatchMilitaryExpedition(partner,&detail);}
-    else if(action==4){title=@"进贡 (500)";ok=_originalMapSurface->payHomage(partner,500,&detail);}
+    else if(action==4){title=game_lab::empireTributeTitle(false);ok=_originalMapSurface->payHomage(partner,game_lab::kEmpireTributeCash,&detail);}
     else if(action==5){title=@"请求珍兽";ok=_originalMapSurface->requestMenagerieAnimal(partner,&detail);}
     _cityPlaybackMessage=[NSString stringWithFormat:@"%@ · 伙伴 %u：%@ (%@)",
         title,partner,ok?@"成功":@"未通过",[NSString stringWithUTF8String:detail.c_str()]].UTF8String;

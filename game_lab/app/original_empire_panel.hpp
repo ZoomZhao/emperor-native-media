@@ -15,6 +15,11 @@
 #include <vector>
 
 namespace game_lab {
+// Both the visible amount and the dispatched cash amount use this value.
+inline constexpr int32_t kEmpireTributeCash=500;
+inline NSString* empireTributeTitle(bool demand){
+    return [NSString stringWithFormat:@"%@ %d 金",demand?@"索取贡金":@"进贡",kEmpireTributeCash];
+}
 struct EmpirePartnerRow {
     unsigned index=0;
     bool alive=false;
@@ -347,10 +352,10 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     [backdrop addSubview:_status];
     _requestTrade=[self actionButton:@"派遣贸易使节" action:@selector(requestTrade:) x:494 identifier:@"original-empire-request-trade" y:42];
     _sendGift=[self actionButton:@"赠送礼物" action:@selector(sendGift:) x:612 identifier:@"original-empire-send-gift" y:42];
-    _demandGoods=[self actionButton:@"要求物资" action:@selector(demandGoods:) x:16 identifier:@"original-empire-demand-goods" y:10];
+    _demandGoods=[self actionButton:game_lab::empireTributeTitle(true) action:@selector(demandGoods:) x:16 identifier:@"original-empire-demand-goods" y:10];
     _alliance=[self actionButton:@"结盟" action:@selector(alliance:) x:134 identifier:@"original-empire-alliance" y:10];
     _military=[self actionButton:@"军事行动" action:@selector(military:) x:252 identifier:@"original-empire-military" y:10];
-    _payHomage=[self actionButton:@"进贡" action:@selector(payHomage:) x:370 identifier:@"original-empire-pay-homage" y:10];
+    _payHomage=[self actionButton:game_lab::empireTributeTitle(false) action:@selector(payHomage:) x:370 identifier:@"original-empire-pay-homage" y:10];
     _menagerie=[self actionButton:@"请求珍兽" action:@selector(menagerie:) x:488 identifier:@"original-empire-menagerie" y:10];
     [self updateActionState];
     [self center];

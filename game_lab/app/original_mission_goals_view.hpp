@@ -18,6 +18,10 @@ struct MissionGoalNames {
         if(lines.size()>906&&lines[875]=="豆腐"&&lines[889]=="铁"&&lines[906]=="动物")
             goods.assign(lines.begin()+874,lines.begin()+907);
     }
+    std::string commodity(unsigned resource) const {
+        if(resource&&resource<goods.size()&&!goods[resource].empty())return goods[resource];
+        return "物资 "+std::to_string(resource);
+    }
     std::string label(const OriginalScenarioGoal& goal) const {
         using G=OriginalScenarioGoal;
         if(goal.kind==G::Homage)return "英雄驻城累计月数";

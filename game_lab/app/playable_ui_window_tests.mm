@@ -606,6 +606,47 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(table!=nil,"Empire panel has no partner table");
     requireUI(table.numberOfRows>=1,
         "Empire panel has no visible partner row during the live campaign");
+    // Compare the UI to the actual edition's text slots, not to a second
+    // list of resource names. An unrecognized range must not guess names.
+    const auto original=_media->text("EmperorText.txt");
+    const auto& names=[self cityGoalNames];
+    const auto expectedName=[&](unsigned r){
+        return !names.goods.empty()&&r<=32&&!original.at(874+r).empty()
+            ?original.at(874+r):"物资 "+std::to_string(r);
+    };
+    const game_lab::MissionGoalNames unknown(std::vector<std::string>{});
+    requireUI(unknown.commodity(4)=="物资 4"&&names.commodity(35)=="物资 35",
+        "unrecognized commodity table incorrectly invented a trade name");
+    if(original.size()>906&&original[875]=="豆腐"&&original[889]=="铁"&&original[906]=="动物")
+        requireUI(names.goods.size()==33&&names.commodity(4)=="野味肉"&&names.commodity(25)=="瓷器",
+            "Chinese trade names do not use the stock-dialog text table");
+    auto* giftOptions=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,320,26) pullsDown:NO];
+    for(unsigned r=1;r<=28;++r){
+        addCityGoodsGiftChoice(giftOptions,names,r,400);
+        const std::string title=expectedName(r)+" · 400 单位";
+        requireUI(giftOptions.lastItem.tag==NSInteger(r*10000+400)&&
+            giftOptions.lastItem.title.UTF8String==title,"gift label does not match dispatched commodity");
+    }
+    const auto* live=_originalMapSurface->cityPlaybackState();
+    requireUI(live&&live->buildingContext&&live->buildingContext->trade,"missing live trade table");
+    size_t checked=0;
+    for(NSInteger row=0;row<table.numberOfRows;++row){
+        [table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(row)] byExtendingSelection:NO];
+        const auto& partner=live->buildingContext->trade->partners.at([_cityEmpirePanel selectedPartner]);
+        for(NSString* column in @[@"买入",@"卖出"]){
+            const auto& goods=[column isEqualToString:@"买入"]?partner.buys:partner.sells;
+            std::string expected;
+            for(unsigned r:goods)if(r>0&&r<37){
+                if(!expected.empty())expected+="、";
+                expected+=expectedName(r);
+            }
+            if(expected.empty())expected="—";
+            auto* cell=(NSTextField*)[table viewAtColumn:[table columnWithIdentifier:column] row:row makeIfNecessary:YES];
+            requireUI(cell&&cell.stringValue.UTF8String==expected,"Empire buy/sell cell mislabels a commodity");
+            ++checked;
+        }
+    }
+    std::cout<<"PASS: 28 gift labels and item tags; "<<checked<<" Empire buy/sell cells checked against original text\n";
     [table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
     [_cityEmpirePanel updateActionState];
     requireUI([_cityEmpirePanel hasSelection],"Empire partner row 0 is not selectable");
@@ -622,8 +663,20 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         NSButton* button=(NSButton*)findViewWithIdentifier(_cityEmpirePanel.contentView,step.identifier);
         requireUI(button!=nil&&button.enabled,
             std::string("Empire action button is missing or disabled: ")+step.identifier.UTF8String);
+        NSString* cashTitle=[step.identifier isEqualToString:@"original-empire-demand-goods"]?@"索取贡金 500 金":
+            [step.identifier isEqualToString:@"original-empire-pay-homage"]?@"进贡 500 金":nil;
+        if(cashTitle)requireUI([button.title isEqualToString:cashTitle]&&
+            [button.title sizeWithAttributes:@{NSFontAttributeName:button.font}].width<=NSWidth(button.bounds)-12,
+            "Empire tribute button hides the action or amount before click");
+        const auto previousCash=[self cityTreasuryNow];
         const std::string before=_cityPlaybackMessage;
         [button performClick:nil];
+        if(cashTitle){
+            requireUI(_cityPlaybackMessage.find(cashTitle.UTF8String)==0,"tribute amount changed between preview and result");
+            const auto delta=_cityPlaybackMessage.find("成功")==std::string::npos?0:
+                [step.identifier isEqualToString:@"original-empire-demand-goods"]?500:-500;
+            requireUI([self cityTreasuryNow]==previousCash+delta,"tribute ledger differs from visible cash direction");
+        }
         requireUI(!_cityPlaybackMessage.empty()&&_cityPlaybackMessage!=before,
             std::string("Empire action left no playback result: ")+step.title);
         requireUI(_cityPlaybackMessage.find("伙伴")!=std::string::npos,
@@ -661,6 +714,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     requireUI(liveRow>=0,"Empire panel has no live non-player partner row");
     requireUI([_cityEmpirePanel hasSelection],"live Empire partner row is not selectable");
+    [self captureWindowPNG:@"empire-trade.png" content:_cityEmpirePanel.contentView];
     std::cout<<"empire panel live partner "<<livePartner<<" selected on row "<<liveRow<<'\n';
     for(const auto& step:steps){
         const auto message=pressStep(step,"empire diplomacy live");

@@ -47,14 +47,7 @@ inline int originalAdvisorCategoryCount(const OriginalBuildingProfile* profile,b
     for(const auto& entry:profile->liveTypeCounts)if(predicate(entry.first))total+=int(entry.second);
     return total;
 }
-inline const char* originalAdvisorResourceName(unsigned resource){
-    static const char* names[37]={
-        "无","大豆","鱼","稻米","白菜","小米","稻谷","小麦","盐","茶",
-        "木材","青铜","麻布","铁","漆","茶叶","钢","陶器","黏土","大麻",
-        "石料","青铜器","漆器","纸张","丝绸","陶器","茶","玉石","兵器","--",
-        "--","--","--","--","--","--"};
-    return resource<37?names[resource]:"物资";
-}
+
 }
 
 // ---------------------------------------------------------------------------
