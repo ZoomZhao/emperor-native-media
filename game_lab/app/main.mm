@@ -3806,7 +3806,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     const CGFloat minimapY=globalY+globalH+railGap;
     const CGFloat minimapH=std::max(120.0,lowerArtH-minimapY);
     const CGFloat utilityY=minimapY+minimapH+railGap;
-    const CGFloat paletteY=utilityY+utilityH+2.0; // room for the original second row above y=428 tools
+    const CGFloat paletteY=utilityY+utilityH+3.0; // last selector pixel y=424, utility controls start at y=428
     const CGFloat paletteH=std::max(120.0,height-railGap-paletteY);
 
     const CGFloat gw=(innerW-railGap*4)/5.0;

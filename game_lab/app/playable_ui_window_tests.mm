@@ -971,13 +971,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         if([child isKindOfClass:[NSScrollView class]])grid=child;
         else if(!tabs&&NSMinX(child.frame)<0.5&&NSHeight(child.frame)>100&&![child isKindOfClass:[NSButton class]])tabs=child;
     }
-    const auto& paletteCategories=game_lab::originalBuildPaletteCategories();
-    const bool measured=game_lab::originalPaletteUsesMeasuredSelector(
-        paletteCategories.at(size_t(_cityPalette.selectedCategoryIndex)).uiCategory);
-    const CGFloat gridWidth=measured?162.0:174.0,gridX=measured?55.0:46.0;
-    requireUI(grid!=nil&&std::fabs(NSWidth(grid.frame)-gridWidth)<0.5&&std::fabs(NSMinX(grid.frame)-gridX)<0.5,
-        "palette building grid does not follow the selected category guide at "+at+": "+
-        (grid?std::string(uiRectText(grid.frame).UTF8String):std::string("missing")));
+    requireUI(grid&&NSEqualRects(grid.frame,NSMakeRect(56,0,162,107)),
+        "palette must reserve one two-row shelf, with the dark information well above at "+at);
     if(tabs)requireUI(std::fabs(NSWidth(tabs.frame)-46)<0.5,
         "palette ministry strip is not 46pt at "+at+": "+std::string(uiRectText(tabs.frame).UTF8String));
     // The right rail's outer rows, minimap and palette share the same 3pt
@@ -1063,7 +1058,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
 }
 // Stage 52's measured three-column, two-row selector: 54x53 physical slots at
-// (856+54*column, 318+54*row) in the 1024x768 client. Only the three evidenced
+// (857+54*column, 318+54*row) in the 1024x768 client. Only the three evidenced
 // groups are asserted by slot; the remaining categories keep their own order.
 - (NSButton*)requirePaletteToolVisibleAndHittable:(NSInteger)type context:(const char*)context {
     NSButton* button=[self paletteButtonForType:type];
@@ -1209,21 +1204,21 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "Stage 52 selector audit must run at 1024x768");
     [_cityPalette layoutSubtreeIfNeeded];
     // Housing: type 2 is the first physical slot; type 11 follows at pitch 54.
-    [self requirePaletteSlotForType:2 x:856 top:318 width:54 height:53
+    [self requirePaletteSlotForType:2 x:857 top:318 width:54 height:53
         context:"housing first slot"];
-    [self requirePaletteSlotForType:11 x:910 top:318 width:54 height:53
+    [self requirePaletteSlotForType:11 x:911 top:318 width:54 height:53
         context:"housing second slot"];
     // Safety/water: the well is the first slot and the three evidenced tools
     // fill the first row at the same pitch.
-    [self requirePaletteSlotForType:72 x:856 top:318 width:54 height:53
+    [self requirePaletteSlotForType:72 x:857 top:318 width:54 height:53
         context:"safety first slot"];
-    [self requirePaletteSlotForType:124 x:910 top:318 width:54 height:53
+    [self requirePaletteSlotForType:124 x:911 top:318 width:54 height:53
         context:"safety second slot"];
-    [self requirePaletteSlotForType:127 x:964 top:318 width:54 height:53
+    [self requirePaletteSlotForType:127 x:965 top:318 width:54 height:53
         context:"safety third slot"];
     // Food/hunting: scrolling to its last tool keeps the real slot row; the
     // hunter is not reshuffled into an earlier column.
-    [self requirePaletteSlotForType:33 x:964 top:372 width:54 height:53
+    [self requirePaletteSlotForType:33 x:965 top:372 width:54 height:53
         context:"food/hunting last slot"];
     // 2045 supplies the cabinet through 1223's transparent ministry wells.
     // Draw actual controls over clear pixels, independently of their parents:
@@ -1235,6 +1230,41 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         [_cityPalette.selectorBacking.TIFFRepresentation isEqualToData:
             imageFromPixels(backing.width,backing.height,backing.pixelsBGRA).TIFFRepresentation],
         "selector and ministry cabinet backing must use the same original material");
+    // The original Qin I capture resolves cabinet 1223 at (798,-1).
+    // Test both layers independently: the dark information area and static
+    // rim in the parent, plus the slots that move with a scrolling document.
+    const auto panel=_media->sprite(archive,1223-1,"DATA/China_Interface.555").image;
+    requireUI(panel.valid()&&panel.width==226&&panel.height==458,"missing original cabinet");
+    NSButton* pump=[self paletteButtonForType:203];
+    NSScrollView* shelf=pump.enclosingScrollView;
+    requireUI(pump&&NSContainsRect(pump.visibleRect,pump.bounds)&&
+        NSEqualSizes(shelf.contentView.bounds.size,NSMakeSize(162,107))&&
+        NSHeight(shelf.documentView.bounds)==161&&NSMinY(shelf.contentView.bounds)==0,
+        "seventh Infrastructure entry must scroll into the two-row shelf");
+    for(const int k:{1,2})for(NSView* layer in @[_cityPalette,shelf.documentView]){
+        const bool parent=layer==_cityPalette;
+        const int w=int(NSWidth(layer.bounds)),h=int(NSHeight(layer.bounds));
+        requireUI(parent?(w==220&&h==421):(w==162&&h==161),"unexpected cabinet test bounds");
+        NSBitmapImageRep* rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
+            pixelsWide:k*w pixelsHigh:k*h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+            isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        requireUI(rep!=nil,"could not allocate cabinet test surface");
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+        NSAffineTransform* scale=[NSAffineTransform transform];[scale scaleBy:k];[scale concat];
+        [layer drawRect:layer.bounds];
+        [NSGraphicsContext restoreGraphicsState];
+        size_t errors=0;
+        for(int y=parent?40*k:0;y<h*k;++y)for(int x=parent?49*k:0;x<w*k;++x){
+            NSUInteger p[4]={};[rep getPixel:p atX:x y:y];
+            const uint32_t pixel=uint32_t((p[3]<<24)|(p[0]<<16)|(p[1]<<8)|p[2]);
+            const int sx=parent?x/k+3:x/k+59,sy=parent?y/k+5:319+(y/k)%108;
+            if(pixel!=panel.pixelsBGRA[sy*226+sx])++errors;
+        }
+        requireUI(!errors,std::to_string(errors)+" cabinet pixels differ in "+
+            (parent?"information well and shelf":"scrollable slots")+" at "+std::to_string(k)+"x");
+    }
+    std::cout<<"cabinet 1223: dark well, engraved shelf and scrolling overflow exact at 1x/2x\n";
     const auto check=[&](NSButton* button,unsigned record){
         const auto source=_media->sprite(archive,record-1,"DATA/China_Interface.555").image;
         requireUI(button&&source.valid(),"missing face or test button "+std::to_string(record));
