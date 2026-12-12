@@ -84,10 +84,30 @@ Do Not Accept and the 100/400-unit stock limit. Dismissing the panel makes no
 change. Do Not Accept does not delete existing stock. Confirming applies one
 policy transaction to the selected building, not the city's aggregate stock.
 
-Existing Get and Empty orders are displayed but cannot be newly issued here
-until positive supplier/withdrawal routing is supported; the original
-all-commodities button, exact appearance and cart-status detail are not yet
-reproduced. The Developer warehouse policy command is unchanged. Use the AppKit
+Existing Get and Empty orders are displayed but cannot be newly issued here.
+The simulation has separate Get source-selection, dispatch and warehouse
+cart-arrival paths, but the right-click panel has not been verified through
+a complete player-issued transfer. Empty still has an unhandled positive
+withdrawal path. The original all-commodities button, exact appearance and
+cart-status detail are not yet reproduced. The Developer warehouse policy command is unchanged. Use the AppKit
 suite's `--storage-world PATH` with a disposable populated checkpoint containing
 100 units of game meat in a mill; it also constructs an empty warehouse and
 tests both real right-click dispatches and guards.
+
+The mill illustration on p. 59 shows stock in units and a separate limit in
+loads on each row. It does not establish the exact Chinese warehouse layout
+or threshold for Get. The storage dialog's bottom X refuses all resources at
+that building; it is not the Commerce screen's citywide stockpile setting.
+Archived original market-buyer pickup (100 units left the mill) is a control,
+not evidence for a mill-owned cart. To accept Get and Empty in native play,
+test a stocked mill and warehouse with two resources: verify which building
+owns the cart, source and destination stock, and stock plus cargo conservation.
+For Empty, also test that a loaded cart does not discard cargo when there is
+no accepting destination.
+
+The figure suite checks that an intake edit leaves the other resource,
+the other building and existing goods untouched. With all eight warehouse
+bays occupied it also checks that space in a bay reserved for another
+commodity cannot receive a ninth bay's cargo. For future cart tests, assert
+stock and cargo independently of the delivery function's return: physical
+exhaustion can return zero after writing part of a delivery.

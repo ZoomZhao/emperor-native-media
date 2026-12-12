@@ -1,5 +1,6 @@
 #include "original_building_scene.hpp"
 #include "original_figure_update.hpp"
+#include "original_player_building.hpp"
 #include "original_scene_timeline.hpp"
 #include "original_world_checkpoint_test_fixture.hpp"
 #include "original_pak.hpp"
@@ -6852,6 +6853,38 @@ void authored(){
             "Mill food delivery uses fullest-bay acceptance and the common warehouse accounting callback");
         need(originalFigureWarehouseDeliver(mill,18,100,goods)==0&&mill.storage->at(1).amount==0,
             "Mill virtual154 rejects nonfood before common storage acceptance");
+        { // Intake edits are scoped to one building and one commodity.
+            OriginalBuildingUpdateContext context{OriginalBuildingUpdateScope{},true};
+            context.warehouseFoodFlags.emplace();
+            context.warehouseFoodFlags->at(1)=context.warehouseFoodFlags->at(4)=1;
+            context.warehouseResourceFlags.emplace();context.warehouseResourceFlags->at(25)=1;
+            OriginalFigureGoodsServices g;g.policies.resize(2);
+            std::vector<OriginalBuildingGoodsRecord> records(2);
+            records[0].owner=7;records[1].owner=8;records[0].alive=records[1].alive=1;
+            auto warehouse=receiving;warehouse.storagePolicy=0;
+            warehouse.storage=std::vector<OriginalStorageCompartment>(8,{25,400,400});
+            warehouse.storage->at(6)={1,400,400};
+            warehouse.storage->at(7)={4,200,400}; // Free space belongs to game meat.
+            auto other=mill;other.storagePolicy=1;
+            other.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
+            other.storage->front()={1,100,400};
+            g.warehouse[1]=500;g.warehouse[4]=200;g.warehouse[25]=2400;
+            g.policies[0].limit[1]=g.policies[0].limit[4]=g.policies[1].limit[1]=3200;
+            const auto totals=g.warehouse;
+            need(originalPlayerStorageIntakeSet(g,records,0,7,context,warehouse,1,1,800)&&
+                 g.policies[0].accept[1]==1&&g.policies[0].limit[1]==800&&records[0].mode[1]==1&&
+                 g.policies[0].accept[4]==0&&g.policies[0].limit[4]==3200&&
+                 g.policies[1].accept[1]==0&&g.policies[1].limit[1]==3200&&records[1].mode[1]==0&&
+                 g.warehouse==totals&&warehouse.storage->at(6).amount==400&&other.storage->front().amount==100,
+                 "intake edit leaves another row, another store and existing goods unchanged");
+            need(originalPlayerStorageIntakeSet(g,records,0,7,context,warehouse,1,0,800)&&
+                 originalFigureWarehouseDeliver(warehouse,1,100,g)==0&&
+                 g.warehouse==totals&&warehouse.storage->at(7).resource==4&&warehouse.storage->at(7).amount==200,
+                 "warehouse cannot use another commodity's partly filled eighth bay for a ninth bay");
+            need(originalFigureWarehouseDeliver(warehouse,4,100,g)==100&&
+                 g.warehouse[4]==300&&g.warehouse[1]==500&&warehouse.storage->at(7).amount==300,
+                 "warehouse can still top up the matching partly filled bay");
+        }
         { // Physical exhaustion returns zero even after committing a prefix.
         // Policy-limited delivery reports the committed amount when it fits.
         size_t transferCases=0;
