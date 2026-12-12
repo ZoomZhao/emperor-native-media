@@ -197,6 +197,7 @@ public:
     // Explicit bounded requests remain available for mechanics checks.
     void play(unsigned additional);
     void pause();
+    bool resumePausedRun(); // Keep the pre-dialog continuous flag and target.
     // Exactly one admitted update, never earlier than the cadence allows;
     // `nowMs` is monotonic milliseconds since App start.
     bool step(uint64_t nowMs, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks = nullptr,

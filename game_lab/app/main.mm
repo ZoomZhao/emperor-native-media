@@ -4437,20 +4437,28 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
 // Checkpoint dialogs are synchronous on the App thread. No worker callback can
 // publish an obsolete load or acknowledge a newer revision. The pure backend
 // validates source bindings and pixels before swapping the current world.
+- (void)restoreAfterUncommittedWorldDialog:(BOOL)wasPlaying {
+    if(wasPlaying&&_cityPlayback&&[self pendingCityChoice]==game_lab::AppCampaignChoice::None&&
+       _cityPlayback->resumePausedRun())[self startCityPlaybackTimer];
+    [self updateCityPlaybackStatusText];[self updateOriginalCityHUD];
+    [self restoreCityMapFocusIfActive];
+}
 - (void)onWorldSave:(id)sender {
     (void)sender;if(![self prepareCityPlayback]){[self updateCityPlaybackStatusText];return;}
+    const BOOL wasPlaying=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
     _cityPlayback->pause();[self stopCityPlaybackTimer];
     if(!_originalMapSurface->canSaveAppWorld()){
-        _cityPlaybackMessage="此战役状态暂不支持保存世界检查点。";[self updateCityPlaybackStatusText];return;
+        _cityPlaybackMessage="此战役状态暂不支持保存世界检查点。";[self restoreAfterUncommittedWorldDialog:wasPlaying];return;
     }
-    NSURL* destination=[self chooseNewWorldCheckpointURL];if(!destination)return;
+    NSURL* destination=[self chooseNewWorldCheckpointURL];
+    if(!destination){[self restoreAfterUncommittedWorldDialog:wasPlaying];return;}
     std::string error;const auto world=_cityPlayback->appWorld(error);
-    if(!world){_cityPlaybackMessage="保存失败："+error;[self updateCityPlaybackStatusText];return;}
+    if(!world){_cityPlaybackMessage="保存失败："+error;[self restoreAfterUncommittedWorldDialog:wasPlaying];return;}
     const auto result=game_lab::writeOriginalAppWorldNew(destination.path.UTF8String,_resourceRoot.configuredDirectory(),*world);
     _worldReceipt.acknowledge(result,world->world.commitRevision,_originalMapSurface->worldRevision());
     if(result.state==game_lab::OriginalWorldPublication::PublishedDurable)_cityPlaybackMessage="世界已保存；恢复时保持暂停。";
     else if(result.state==game_lab::OriginalWorldPublication::PublishedDurabilityUnknown)_cityPlaybackMessage="文件已经发布，持久性尚未确认："+result.error+"；请核对该文件，勿盲目重试。";
-    else _cityPlaybackMessage="保存失败："+result.error;
+    else {_cityPlaybackMessage="保存失败："+result.error;[self restoreAfterUncommittedWorldDialog:wasPlaying];return;}
     [self updateCityPlaybackStatusText];
     [self restoreCityMapFocusIfActive];
 }
@@ -4597,12 +4605,18 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     }catch(const std::exception& e){error=e.what();return NO;}
 }
 - (void)onWorldOpen:(id)sender {
-    (void)sender;if(_cityPlayback)_cityPlayback->pause();[self stopCityPlaybackTimer];NSURL* url=[self chooseWorldCheckpointURL];if(!url)return;
-    std::string error;const BOOL opened=[self openWorldCheckpointPath:url.path error:error];
-    if(!opened)_cityPlaybackMessage="打开失败："+error;
+    (void)sender;
+    const BOOL wasPlaying=_cityPlayback&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
+    if(_cityPlayback)_cityPlayback->pause();
+    [self stopCityPlaybackTimer];NSURL* url=[self chooseWorldCheckpointURL];
+    if(!url){[self restoreAfterUncommittedWorldDialog:wasPlaying];return;}
+    std::string error;
+    if(![self openWorldCheckpointPath:url.path error:error]){
+        _cityPlaybackMessage="打开失败："+error;[self restoreAfterUncommittedWorldDialog:wasPlaying];return;
+    }
     // Loading from the title screen moves the player into the restored city;
     // the headless presentation harness has no window and stays on its view.
-    if(opened&&_originalMapView&&_window)[self showTab:7];
+    if(_originalMapView&&_window)[self showTab:7];
     [self updateCityPlaybackStatusText];
     [self restoreCityMapFocusIfActive];
 }

@@ -3556,6 +3556,36 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_window makeKeyAndOrderFront:nil];
     std::cout<<"overlay, advisors and empire panels verified\n";
 
+    // Invoke the actual File menu actions, overriding only the chooser's
+    // result. Cancellation and refusal must not replace the city, tick it,
+    // drop its timer, or switch a finite run to continuous play.
+    const auto dialogUpdates=_cityPlayback->status().updates;
+    const auto dialogRevision=_originalMapSurface->worldRevision();
+    [self onCityPause:nil];_checkpointURL=nil;
+    for(NSString* action in @[@"保存城市…",@"读取存档…"]){
+        [self clickFileMenuItem:action];
+        requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused&&!_cityPlaybackTimer,
+            "cancelled world dialog resumed an already paused city");
+    }
+    _cityPlayback->play(17);[self startCityPlaybackTimer];
+    const auto dialogTarget=_cityPlayback->status().target;
+    for(NSString* action in @[@"保存城市…",@"读取存档…"]){
+        [self clickFileMenuItem:action];
+        requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing&&_cityPlaybackTimer&&
+            !_cityPlayback->status().continuous&&_cityPlayback->status().target==dialogTarget&&
+            _cityPlayback->status().updates==dialogUpdates&&_originalMapSurface->worldRevision()==dialogRevision,
+            "cancelled dialog did not preserve the running city and finite target");
+    }
+    _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+    [self clickFileMenuItem:@"读取存档…"];
+    requireUI(_cityPlaybackMessage.find("打开失败：")==0&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing&&
+        _cityPlaybackTimer&&_cityPlayback->status().target==dialogTarget&&_cityPlayback->status().updates==dialogUpdates&&
+        _originalMapSurface->worldRevision()==dialogRevision&&![[NSFileManager defaultManager] fileExistsAtPath:_checkpointURL.path],
+        "failed load did not leave the old city running without a new file");
+    [self onCityPause:nil];
+    std::cout<<"PASS: File menu cancellation and missing checkpoint preserve paused or finite running city\n";
+
     const auto savedUpdates=_cityPlayback->status().updates;
     const auto savedRevision=_originalMapSurface->worldRevision();
     NSString* savedTreasury=[_cityHUDTreasury.stringValue copy];

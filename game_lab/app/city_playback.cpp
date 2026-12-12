@@ -429,6 +429,12 @@ void AppCityPlayback::pause() {
     if (status_.state == AppCityPlaybackState::Playing) status_.state = AppCityPlaybackState::Paused;
 }
 
+bool AppCityPlayback::resumePausedRun() {
+    if(!prepared_||status_.state!=AppCityPlaybackState::Paused||
+       (!status_.continuous&&status_.updates>=status_.target))return false;
+    status_.state=AppCityPlaybackState::Playing;return true;
+}
+
 bool AppCityPlayback::tick(uint64_t nowMs) {
     if (status_.state != AppCityPlaybackState::Playing) return false;
     const uint32_t now = logicalNow(nowMs);
