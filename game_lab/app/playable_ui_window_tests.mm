@@ -1174,7 +1174,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // A correctly placed button can still shrink or blur a complete SG3 face.
     // Compare this actual button's neutral draw, not just its NSImage or frame,
     // with the independently decoded source at both logical and Retina scale.
-    const unsigned record=type==2?1491:type==11?1494:type==72?1551:type==33?1512:0;
+    const unsigned record=type==2?1491:type==11?1494:type==72?1551:type==33?1512:
+        type==124?1560:type==127?1563:0;
     if(!record)return;
     const auto archive=_media->sg3("DATA/China_Interface.sg3");
     const auto sprite=_media->sprite(archive,record-1,"DATA/China_Interface.555");
@@ -1319,6 +1320,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
     }
     std::cout<<"manual p.18 utilities: 4/4 action bindings, 16/16 original face variants, 3/3 duplicate tool faces\n";
+    const std::pair<NSInteger,unsigned> catalogFaces[]={{11,1494},{123,1575},{210,1578},
+        {207,1554},{208,1557},{124,1560},{127,1563}};
+    for(const auto& [type,id]:catalogFaces){
+        const auto src=_media->sprite(archive,id-1,"DATA/China_Interface.555");
+        NSImage* art=_cityPalette.buildingArtProvider(type);
+        NSImage* expected=src.image.valid()?imageFromPixels(src.image.width,src.image.height,src.image.pixelsBGRA):nil;
+        requireUI(expected&&art&&[art.TIFFRepresentation isEqualToData:expected.TIFFRepresentation],
+            "building interface icon does not match the manual-bound SG3 face");
+    }
+    std::cout<<"manual catalog additions: 7/7 verified face bindings (housing, bridge/ferry, safety/health)\n";
     requireUI(_cityMusicButton.hidden&&!_cityMusicButton.faceArt,
         "native music must stay out of the original action rack");
     std::cout<<"manual rack: 4/4 original action faces and 8/8 face variants; music in 选项\n";

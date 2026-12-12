@@ -226,7 +226,18 @@ inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
 }
 inline unsigned originalPaletteInterfaceID(NSInteger type) {
     for(const auto& pin:originalPaletteSlotPins())if(pin.type==type)return pin.physicalID;
-    return 0;
+    // Verified art without a slot pin: the current port splits Safety and
+    // keeps bridge/ferry in Infrastructure. The original manual pp. 71/95
+    // corroborates the faces, not those local menu positions.
+    switch(type){
+        case 123:return 1575; // Bridge
+        case 210:return 1578; // Ferry
+        case 207:return 1554; // Herbalist
+        case 208:return 1557; // Acupuncturist
+        case 124:return 1560; // Inspector
+        case 127:return 1563; // Watchtower
+        default:return 0;
+    }
 }
 
 // Places each pinned entry at its slot and fills the remaining slots with the
