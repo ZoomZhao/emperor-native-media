@@ -1227,6 +1227,33 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "Tab 7 must hide the top navigation and browser audio bars");
     for(const NSSize& size:sizes){
         [self setExactContentSize:size];
+        const auto priorUpdates=_cityPlayback->status().updates;
+        const NSInteger category=_cityPalette.selectedCategoryIndex;
+        [self clickButton:_cityGoalsButton];
+        requireUI(_cityPlayerGoals.window==_window&&_window.firstResponder==_cityPlayerGoals&&
+            !_cityGoalsPanel&&!_cityGoalThreshold&&!_cityGoalEvaluate&&
+            ![_cityPlayerGoals.report containsString:@"N="]&&![_cityPlayerGoals.report containsString:@".pak"],
+            "HUD must open the player mission report, not diagnostics");
+        const auto* live=_originalMapSurface->cityPlaybackState();
+        requireUI(live&&live->activeGoals,"missing live campaign objectives");
+        for(const auto& g:*live->activeGoals){
+            NSString* values=[NSString stringWithFormat:@"  %d / %d",g.current,g.target];
+            requireUI([_cityPlayerGoals.report containsString:values],"missing live current/target");
+        }
+        if(_cityCampaignLabel.find("1 Xia Dynasty - Tutorials.pak")!=std::string::npos)
+            requireUI([_cityPlayerGoals.report containsString:@"住宅人口 · 板屋及以上  0 / 150"],"Xia 1 housing requirement or units lost");
+        std::cout<<"Mission report: "<<_cityPlayerGoals.report.UTF8String<<"\n";
+        [self captureWindowPNG:[NSString stringWithFormat:@"mission_goals_%dx%d.png",int(size.width),int(size.height)]];
+        auto key=[&](unsigned short code,NSString* text){
+            [_window sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+                modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:_window.windowNumber
+                context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:code]];
+        };
+        key(20,@"3");
+        requireUI(_cityPalette.selectedCategoryIndex==category&&_cityPlayerGoals.window==_window,"city shortcut leaked through goals");
+        if(size.width==1024)key(53,@"\x1b");else [self clickButton:_cityPlayerGoals.backButton];
+        requireUI(!_cityPlayerGoals.superview&&_window.firstResponder==_originalMapImage&&
+            _cityPlayback->status().updates==priorUpdates,"closing goals changed simulation or lost focus");
         requireUI(_navBar.hidden&&_browserAudioBar.hidden,
             "Tab 7 chrome reappeared after resize");
         requireUI(_originalMapView.superview==_contentContainer,
@@ -2801,11 +2828,17 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_worldReceipt.savedRevision.has_value(),_cityPlaybackMessage);
     requireUI([NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],
         "saved checkpoint file does not exist");
+    [self clickButton:_cityGoalsButton];
+    NSString* savedGoals=_cityPlayerGoals.report;
+    [self clickButton:_cityPlayerGoals.backButton];
     [self clickFileMenuItem:@"读取存档…"];
     requireUI(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
     requireUI(_cityPlayback->status().updates==savedUpdates&&
         _cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
         "restored checkpoint did not resume paused at the saved update");
+    [self clickButton:_cityGoalsButton];
+    requireUI([_cityPlayerGoals.report isEqualToString:savedGoals],"goals changed across checkpoint");
+    [self clickButton:_cityPlayerGoals.backButton];
     requireUI(_originalMapSurface->worldRevision()==savedRevision,
         "restored checkpoint did not preserve the world revision");
     requireUI([_cityHUDTreasury.stringValue isEqualToString:savedTreasury]&&
@@ -2879,7 +2912,7 @@ int main(int argc,char** argv) {
             requireImperialArtUsesNearestSampling();
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 13/13 SG3 ministry icons with four states, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
+            std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 13/13 SG3 ministry icons with four states, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }

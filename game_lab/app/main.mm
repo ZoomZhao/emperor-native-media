@@ -45,6 +45,7 @@
 #include "city_mission_construction.hpp"
 #include <bitset>
 #include "original_advisors_panel.hpp"
+#include "original_mission_goals_view.hpp"
 #include "original_empire_panel.hpp"
 #include "original_mission_browser_panel.hpp"
 #include "native_metal_display.hpp"
@@ -73,21 +74,10 @@
 @end
 
 
-static std::string cityMissionGoals(const std::vector<game_lab::OriginalScenarioGoal>& goals,bool showProgress) {
-    using Kind=game_lab::OriginalScenarioGoal::Kind;
+static std::string cityMissionGoals(const std::vector<game_lab::OriginalScenarioGoal>& goals,bool showProgress,const game_lab::MissionGoalNames& names) {
     std::string report;
     for(const auto& goal:goals){
-        std::string label;
-        switch(goal.kind){
-        case Kind::Monument:label=goal.selector==83?"大运河":"纪念建筑 "+std::to_string(goal.selector);break;
-        case Kind::YearlyProduction:label=goal.selector==15?"年产成品铁":"年度产量（资源 "+std::to_string(goal.selector)+"）";break;
-        case Kind::Housing:label="住宅 "+std::to_string(goal.selector);break;
-        case Kind::TradingPartners:label="贸易伙伴";break;
-        case Kind::YearlyProfit:label="年度利润";break;
-        case Kind::Population:label="人口";break;
-        case Kind::Treasury:label="国库";break;
-        }
-        report+=label+"  ";
+        report+=names.label(goal)+"  ";
         if(showProgress)report+=std::to_string(goal.current)+" / ";
         report+=std::to_string(goal.target)+"\n";
     }
@@ -1222,6 +1212,8 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     std::string _cityCampaignLabel;
     ImperialChromeButton* _cityNoticesButton;
     ImperialChromeButton* _cityGoalsButton;
+    OriginalMissionGoalsView* _cityPlayerGoals;
+    std::optional<game_lab::MissionGoalNames> _cityGoalNames;
     NSPanel* _cityGoalsPanel;
     NSTextView* _cityGoalsText;
     NSTextField* _cityGoalThreshold;
@@ -1518,6 +1510,8 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (void)onCityLaborPriorities:(id)sender;
 - (void)onCitySpeedChanged:(id)sender;
 - (void)onCityDevTools:(id)sender;
+- (void)onCityGoalDiagnostics:(id)sender;
+- (void)refreshCityPlayerGoals;
 - (void)onCityAdvisors:(id)sender;
 - (void)onCityEmpire:(id)sender;
 - (void)onCityOverlayChanged:(id)sender;
@@ -1730,6 +1724,8 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     // The city HUD no longer shows a developer button; keep the diagnostic
     // panel reachable from the 开发 menu for the same reference workflows.
     NSMenuItem* cityDev=[[NSMenuItem alloc]initWithTitle:@"城市开发与诊断面板…" action:@selector(onCityDevTools:) keyEquivalent:@""];cityDev.target=self;[development addItem:cityDev];
+    NSMenuItem* goalDev=[[NSMenuItem alloc]initWithTitle:@"城市目标诊断…" action:@selector(onCityGoalDiagnostics:) keyEquivalent:@""];
+    goalDev.target=self;[development addItem:goalDev];
     [development addItem:NSMenuItem.separatorItem];
     NSMenuItem* playbackItem=[[NSMenuItem alloc] init];
     [development addItem:playbackItem];
@@ -1752,6 +1748,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     [self showTab:item.tag];[_window makeKeyAndOrderFront:nil];
 }
 - (BOOL)validateMenuItem:(NSMenuItem*)item {
+    if(_cityPlayerGoals.superview&&item.target==self)return NO;
     if(item.action==@selector(onNativeDiagnostics:)||item.action==@selector(onNativeSaveAs:)||item.action==@selector(onNativeReturn:)||item.action==@selector(onNativeRules:)||item.action==@selector(onNativeClose:))return bool(_nativeState);
     if(item.action==@selector(onCityAdjustLaborPriority:)){
         if(_navBar.selectedSegment!=7||![self cityPlaybackSourceSelected]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return NO;
@@ -4224,6 +4221,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     [[NSRunLoop mainRunLoop] addTimer:_cityPlaybackTimer forMode:NSRunLoopCommonModes];
 }
 - (void)resetCityPlayback {
+    [_cityPlayerGoals removeFromSuperview];
     [self stopCityPlaybackTimer];
     [_cityNoticesPanel orderOut:nil];
     _cityNoticesText.string=@"";_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
@@ -4413,7 +4411,8 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         _worldLogicalClock=true;_worldHostAnchor=appMonotonicMs();_worldLogicalAnchor=snapshot->continuation.session.admissionClock;
         _worldReceipt={};_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
         if(_cityGoalThreshold)_cityGoalThreshold.stringValue=@"";if(_cityGoalsText)_cityGoalsText.string=@"检查点已恢复；请重新输入核实后的比较阈值。";
-        [self applyCityPresentationControls];[self publishCityPresentation:*picture];error.clear();return YES;
+        [self applyCityPresentationControls];[self publishCityPresentation:*picture];
+        [self refreshCityPlayerGoals];error.clear();return YES;
     }catch(const std::exception& e){error=e.what();return NO;}
 }
 - (void)onWorldOpen:(id)sender {
@@ -4557,6 +4556,64 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 #include "native_visual_app.inc"
 #include "native_session_app.inc"
 
+- (const game_lab::MissionGoalNames&)cityGoalNames {
+    if(!_cityGoalNames)_cityGoalNames.emplace(_media->text("EmperorText.txt"));
+    return *_cityGoalNames;
+}
+- (std::optional<std::vector<game_lab::OriginalScenarioGoal>>)selectedMissionGoals {
+    const auto* source=[self selectedCampaignMission];
+    std::vector<uint8_t> bytes;
+    if(!source||!game_lab::detail::readFile(_media->resourcePath(source->relativePath),128u*1024u*1024u,bytes))return std::nullopt;
+    const auto mission=game_lab::originalCampaignMission(bytes,*source->mission);
+    if(!mission||mission->mapPart!=source->partIndex)return std::nullopt;
+    return game_lab::originalCampaignActiveGoals(*mission,*source->mission);
+}
+- (void)refreshCityPlayerGoals {
+    if(!_cityPlayerGoals.superview)return;
+    const auto* city=_cityPlayback&&_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
+    NSString* title=@"当前城市";
+    std::optional<std::vector<game_lab::OriginalScenarioGoal>> snapshot;
+    BOOL preview=NO;
+    // The picker may still point at the previous city after a transition.
+    if(!_cityCampaignLabel.empty()){
+        const auto suffix=_cityCampaignLabel.rfind(" · 第 ");
+        if(suffix!=std::string::npos)
+            title=[CampaignDisplayTitleForPackage(_cityCampaignLabel.substr(0,suffix))
+                stringByAppendingString:[NSString stringWithUTF8String:_cityCampaignLabel.c_str()+suffix]];
+    }else if(!city){
+        if(const auto* source=[self selectedCampaignMission]){
+            title=[NSString stringWithFormat:@"%@ · 第 %u 关",CampaignDisplayTitleForPackage(source->relativePath),unsigned(*source->mission+1)];
+            preview=YES;snapshot=[self selectedMissionGoals];
+        }else if([self cityPlaybackSourceSelected]){
+            // A SAV preview is read-only: select its saved member, not slot 0.
+            std::vector<uint8_t> raw;
+            if(game_lab::detail::readFile(_media->resourcePath(_originalSourceRelative),4194304,raw)){
+                const auto save=game_lab::decodeOriginalSave(raw);
+                if(save.status==game_lab::OriginalSaveStatus::LoadedSnapshot&&save.snapshotRevision==_originalSaveRevision){
+                    const auto decoded=game_lab::decodeOriginalMapContainer(raw);
+                    if(decoded.complete)if(auto index=game_lab::originalSavedMissionIndex(decoded.payload,save.sizeOffset))
+                        snapshot=game_lab::originalSavedActiveGoals(decoded.payload,*index);
+                }
+            }
+        }
+    }
+    const auto& goals=city?city->activeGoals:snapshot;
+    [_cityPlayerGoals showTitle:title goals:goals?&*goals:nullptr names:[self cityGoalNames] preview:preview];
+}
+- (void)closeCityGoals:(id)sender {
+    (void)sender;[_cityPlayerGoals removeFromSuperview];[self restoreCityMapFocusIfActive];
+}
+- (void)onCityGoals:(id)sender {
+    (void)sender;if(![self cityPlaybackSourceSelected]&&![self selectedCampaignMission])return;
+    NSView* parent=_window.contentView;
+    if(!_cityPlayerGoals){
+        _cityPlayerGoals=[[OriginalMissionGoalsView alloc] initWithFrame:parent.bounds];
+        _cityPlayerGoals.backButton.target=self;_cityPlayerGoals.backButton.action=@selector(closeCityGoals:);
+    }
+    _cityPlayerGoals.frame=parent.bounds;
+    [parent addSubview:_cityPlayerGoals positioned:NSWindowAbove relativeTo:nil];
+    [self refreshCityPlayerGoals];[_window makeFirstResponder:_cityPlayerGoals];
+}
 - (void)refreshCityGoalDiagnostics {
     if(!_cityGoalsText)return;
     const bool saved=[self cityPlaybackSourceSelected]&&![self selectedCampaignMission]&&_cityCampaignLabel.empty();
@@ -4566,7 +4623,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     std::string progress;
     if(city&&city->activeGoals){
         progress="当前任务进度（N="+std::to_string(_cityPlayback->status().updates)+"）\n"+
-            cityMissionGoals(*city->activeGoals,true);
+            cityMissionGoals(*city->activeGoals,true,[self cityGoalNames]);
     }
     if(!_cityCampaignLabel.empty()){
         std::string report=_cityCampaignLabel+"\n"+(progress.empty()?"当前任务目标尚不可读取。":progress);
@@ -4577,15 +4634,9 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
         if(!source){_cityGoalsText.string=@"请选择战役任务或城市存档。";return;}
         std::vector<uint8_t> bytes;
         std::string report=source->label+"\n";
-        if(game_lab::detail::readFile(_media->resourcePath(source->relativePath),128u*1024u*1024u,bytes)){
-            const auto mission=game_lab::originalCampaignMission(bytes,*source->mission);
-            if(mission&&mission->mapPart==source->partIndex){
-                const auto goals=game_lab::originalCampaignActiveGoals(*mission,*source->mission);
-                if(goals){
-                    report+=goals->empty()?"此任务没有列出目标。":"任务目标\n"+cityMissionGoals(*goals,false);
-                    _cityGoalsText.string=[NSString stringWithUTF8String:report.c_str()];return;
-                }
-            }
+        if(const auto goals=[self selectedMissionGoals]){
+            report+=goals->empty()?"此任务没有列出目标。":"任务目标\n"+cityMissionGoals(*goals,false,[self cityGoalNames]);
+            _cityGoalsText.string=[NSString stringWithUTF8String:report.c_str()];return;
         }
         report+="无法读取这项任务的目标。";
         _cityGoalsText.string=[NSString stringWithUTF8String:report.c_str()];return;
@@ -4605,7 +4656,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     _cityGoalsText.string=[NSString stringWithUTF8String:report.c_str()];
 }
 - (void)onCityGoalEvaluate:(id)sender {(void)sender;[self refreshCityGoalDiagnostics];}
-- (void)onCityGoals:(id)sender {
+- (void)onCityGoalDiagnostics:(id)sender {
     (void)sender;if(![self cityPlaybackSourceSelected]&&![self selectedCampaignMission])return;
     if(!_cityGoalsPanel){
         _cityGoalsPanel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,780,520)
@@ -4703,6 +4754,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     _cityImageCamera.reset();[self resetCityPreviewResolver];[self resetCityDrag];
     const auto city=_originalMapSurface->campaignCityView().value();
     _cityCampaignLabel=city.package+" · 第 "+std::to_string(city.mission+1)+" 关";
+    [self refreshCityPlayerGoals];
     _originalMapResult.terrain=city.terrain;_originalSaveBuildings=city.buildings;_originalSaveLayers.reset();
     if(_cityMinimap)[_cityMinimap installTerrain:_originalMapResult.terrain];
     _originalSaveRevision=0;_originalSelectedSlot.reset();_originalManualCandidate.reset();
@@ -5564,6 +5616,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     if(picture){[self applyCityPresentationControls];[self publishCityPresentation:*picture];}
     else _cityPlaybackMessage="当前画面未能更新；保留此前已安装的画面。";
     if(_cityOverlayMode>0)[self refreshCityOverlay];
+    [self refreshCityPlayerGoals];
     if(_cityGoalsPanel.visible&&!_cityCampaignLabel.empty())[self refreshCityGoalDiagnostics];
     [self updateCityPlaybackStatusText];
     return picture.has_value();
@@ -5745,7 +5798,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
 }
 - (BOOL)cityEdgeScrollEligible {
     OriginalCityMapView* map=(OriginalCityMapView*)_originalMapImage;
-    return map!=nil&&_navBar!=nil&&_navBar.selectedSegment==7&&
+    return !_cityPlayerGoals.superview&&map!=nil&&_navBar!=nil&&_navBar.selectedSegment==7&&
         _originalMapResult.terrain.valid()&&map.edgeScrollActive&&
         _window!=nil&&!_window.attachedSheet&&NSApp.modalWindow==nil;
 }
@@ -5808,6 +5861,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     if(!_window||!_originalMapImage||!_navBar)return;
     if(_navBar.selectedSegment!=7)return;
     if(_window.attachedSheet)return;
+    if(_cityPlayerGoals.superview){[_window makeFirstResponder:_cityPlayerGoals];return;}
     if(_window.firstResponder==_originalMapImage)return;
     [_window makeFirstResponder:_originalMapImage];
 }
@@ -6079,10 +6133,10 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     }
     std::string goals;
     if(city&&city->activeGoals){
-        goals="任务目标进度（N="+std::to_string(_cityPlayback?_cityPlayback->status().updates:0)+"）\n"+
-            cityMissionGoals(*city->activeGoals,true);
+        goals=city->activeGoals->empty()?"本关没有指定目标。":"任务目标进度\n"+
+            cityMissionGoals(*city->activeGoals,true,[self cityGoalNames]);
     }else if(!_cityCampaignLabel.empty()){
-        goals=_cityCampaignLabel+"\n点“播放”后显示目标进度。";
+        goals="暂时无法读取本城的任务目标。";
     }else if([self selectedCampaignMission]){
         goals="战役任务预览；点“播放”开始后显示目标进度。";
     }else if(profile){
@@ -6095,8 +6149,6 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         if(row.uiCategory==game_lab::OriginalBuildingUICategory::Monuments)
             monuments+=game_lab::originalAdvisorBuildingCount(profile,row.type);
     goals+="\n\n纪念物登记 "+std::to_string(monuments)+" 座";
-    if(city&&city->buildingContext&&city->buildingContext->monumentRegistry)
-        goals+=" · 原版记录 "+std::to_string(city->buildingContext->monumentRegistry->size())+" 条";
     if(city&&city->goalCompletionObserved)goals+=" · 胜利目标已达成";
     snapshot.goalsSummary=goals;
     if(_originalMapSurface)snapshot.militaryStrength=_originalMapSurface->cityMilitaryStrength();
@@ -7107,6 +7159,7 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
 }
 
 - (void)showTab:(NSInteger)idx {
+    if(idx!=7)[_cityPlayerGoals removeFromSuperview];
     if(idx!=2){[self stopSpriteSequence];[self renderSpriteSequence];}
     [_navBar setSelectedSegment:idx];
     // Data-browser controls stay in the explicit Development surface. The home

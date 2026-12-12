@@ -26,7 +26,7 @@ static void requireCampaign(bool ok,const std::string& message) {
 - (void)clickButton:(NSButton*)button {
     NSPoint point=[button convertPoint:NSMakePoint(NSMidX(button.bounds),NSMidY(button.bounds)) toView:nil];
     requireCampaign(button.window==_window && _window.visible && !button.hidden && button.enabled &&
-                    [_window.contentView hitTest:point]==button,"campaign button must be visible and hittable");
+                    [_window.contentView hitTest:point]==button,std::string("campaign button must be visible and hittable: ")+(button.title.UTF8String?:""));
     auto event=[&](NSEventType type){
         return [NSEvent mouseEventWithType:type location:point modifierFlags:0
             timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:_window.windowNumber
@@ -150,6 +150,7 @@ static void requireCampaign(bool ok,const std::string& message) {
         if([item isKindOfClass:[NSButton class]]&&[item.accessibilityIdentifier isEqualToString:@"original-campaign-picker"])choose=(NSButton*)item;
     requireCampaign(choose!=nil,"campaign chooser on home screen");
     [self clickButton:choose];
+    [_campaignBrowserPanel orderOut:nil];[self showTab:7];[_window makeKeyAndOrderFront:nil];
     auto selected=std::find_if(_originalMapVisibleSources.begin(),_originalMapVisibleSources.end(),[&](size_t index){
         const auto& source=_originalMapSources.at(index);
         return source.relativePath==package&&source.mission==0;
@@ -157,21 +158,35 @@ static void requireCampaign(bool ok,const std::string& message) {
     requireCampaign(selected!=_originalMapVisibleSources.end(),"campaign opening missing from picker");
     [_originalMapPicker selectItemAtIndex:selected-_originalMapVisibleSources.begin()];[self onOriginalMapChanged:nil];
     requireCampaign(!_cityPlayback,"preview must precede campaign startup");
+    [self clickButton:_cityGoalsButton];
+    requireCampaign(!_cityPlayback&&!_cityGoalsPanel&&_cityPlayerGoals.window==_window,"preview cannot start playback");
+    if(package=="Campaigns/2 Shang Dynasty.pak")
+        requireCampaign([_cityPlayerGoals.report containsString:@"住宅"]&&[_cityPlayerGoals.report containsString:@"— / "],"Shang housing preview");
+    [self clickButton:_cityPlayerGoals.backButton];
     _testNow=1000;
-    [self clickButton:_cityStepButton];
+    // Single-step is now a menu action, not a visible HUD button.
+    [self onCityStep:nil];
     requireCampaign(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
     requireCampaign(_cityPlayback->status().updates==1,_cityPlayback->status().refusal);
     auto view=_originalMapSurface->campaignCityView();
     requireCampaign(view&&view->package==package&&view->mission==0,"running city matches selected mission");
     [self clickButton:_cityGoalsButton];
-    requireCampaign([_cityGoalsText.string containsString:@"N=1"]&&!_cityGoalThreshold.enabled,"live campaign goals");
+    const auto* active=_originalMapSurface->cityPlaybackState();
+    requireCampaign(active&&active->activeGoals&&_cityPlayerGoals.window==_window&&!_cityGoalsPanel&&
+        ![_cityPlayerGoals.report containsString:@"N="]&&![_cityPlayerGoals.report containsString:@".pak"],"live player goals");
+    std::cout<<"Opened "<<_cityPlayerGoals.report.UTF8String<<"\n";
+    for(const auto& g:*active->activeGoals)
+        requireCampaign([_cityPlayerGoals.report containsString:[NSString stringWithFormat:@"  %d / %d",g.current,g.target]],"live values");
+    [self clickButton:_cityPlayerGoals.backButton];
+    [self onCityGoalDiagnostics:nil];
+    requireCampaign([_cityGoalsText.string containsString:@"N=1"]&&!_cityGoalThreshold.enabled,"explicit developer goals");
     [_cityGoalsPanel orderOut:nil];
     const auto cadence=_cityPlayback->status().intervalMs;
     while(_cityPlayback->status().updates<99){
         _testNow+=cadence;
         requireCampaign(_cityPlayback->step(_testNow),_cityPlayback->status().refusal);
     }
-    _testNow+=cadence;[self clickButton:_cityStepButton];
+    _testNow+=cadence;[self onCityStep:nil];
     requireCampaign(_cityPlayback->status().updates==100&&
         [_originalMapImage.accessibilityLabel containsString:@"N=100"],"render campaign city after 100 updates");
     if(package=="Campaigns/4 Qin Dynasty.pak"){
@@ -196,9 +211,11 @@ static void requireCampaign(bool ok,const std::string& message) {
         requireCampaign(entry!=_originalMapVisibleSources.end(),"missing Shang mission in campaign picker");
         [_originalMapPicker selectItemAtIndex:entry-_originalMapVisibleSources.begin()];[self onOriginalMapChanged:nil];
         [self clickButton:_cityGoalsButton];
-        requireCampaign([_cityGoalsText.string containsString:mission?@"年度利润":@"住宅"]&&
-            !_cityGoalThreshold.enabled&&!_cityPlayback,"selected mission supplies its own goals before play");
-        [_cityGoalsPanel orderOut:nil];
+        requireCampaign([_cityPlayerGoals.report containsString:mission?@"年度利润":@"住宅"]&&
+            [_cityPlayerGoals.report containsString:@"— / "]&&!_cityGoalsPanel&&!_cityPlayback,
+            "selected mission supplies its own goals before play");
+        std::cout<<"Preview "<<_cityPlayerGoals.report.UTF8String<<"\n";
+        [self clickButton:_cityPlayerGoals.backButton];
     }
     const auto selected=std::find_if(_originalMapVisibleSources.begin(),_originalMapVisibleSources.end(),
         [&](size_t i){return _originalMapSources.at(i).relativePath==source;});
@@ -244,14 +261,14 @@ static void requireCampaign(bool ok,const std::string& message) {
     requireCampaign(!_cityCampaignLabel.empty() && _originalSaveBuildings && !_originalSaveLayers &&
         [_originalMapImage.accessibilityLabel containsString:[NSString stringWithUTF8String:_cityCampaignLabel.c_str()]],
         "install next mission terrain, source and rendered image");
-    [self onCityEnter:nil];_testNow+=cadence;[self clickButton:_cityStepButton];
+    [self onCityEnter:nil];_testNow+=cadence;[self onCityStep:nil];
     requireCampaign(_cityPlayback->status().updates==4897 && [_originalMapImage.accessibilityLabel containsString:@"N=4897"],
         "new city admits and displays its next update");
     [self clickButton:_cityGoalsButton];
-    requireCampaign([_cityGoalsText.string containsString:@"N=4897"]&&
-        [_cityGoalsText.string containsString:@"贸易伙伴"]&&[_cityGoalsText.string containsString:@"年度利润"]&&
-        !_cityGoalThreshold.enabled,"new city shows its live targets at the current update");
-    [_cityGoalsPanel orderOut:nil];[_window orderOut:nil];
+    requireCampaign([_cityPlayerGoals.report containsString:@"商朝 · 第 2 关"]&&
+        [_cityPlayerGoals.report containsString:@"贸易伙伴"]&&[_cityPlayerGoals.report containsString:@"年度利润"]&&
+        ![_cityPlayerGoals.report containsString:@"— / "]&&!_cityGoalsPanel,"next mission shows live targets without diagnostics");
+    [self clickButton:_cityPlayerGoals.backButton];[_window orderOut:nil];
 }
 @end
 
