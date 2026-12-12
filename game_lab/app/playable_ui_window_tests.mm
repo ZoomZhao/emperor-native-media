@@ -200,6 +200,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     uint64_t _testNow;
     NSURL* _checkpointURL;
     NSString* _marketSummary;
+    NSString* _objectTitle;
+    NSString* _objectSummary;
 }
 - (uint64_t)cityPlaybackNowMs { return _testNow; }
 - (NSURL*)chooseWorldCheckpointURL { return _checkpointURL; }
@@ -208,6 +210,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // test runner in AppKit's modal loop. The normal build presents this NSAlert.
 - (void)presentCityMarketSummary:(NSAlert*)panel {
     _marketSummary=[panel.informativeText copy];
+}
+- (void)presentCityObjectInspection:(NSAlert*)panel {
+    _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
 }
 - (void)clickButton:(NSButton*)button {
     NSPoint point=[button convertPoint:NSMakePoint(NSMidX(button.bounds),NSMidY(button.bounds)) toView:nil];
@@ -2500,6 +2505,88 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"crossing Undo: 5 new tiles reversed, old road, access networks, update, and actual gold preserved\n";
     std::cout<<"preview, fractional zoom and drag placement verified at 1024x768\n";
 }
+- (void)exerciseCityInspectionInPopulatedWorld {
+    auto* map=(OriginalCityMapView*)_originalMapImage;
+    const auto* live=_originalMapSurface->cityPlaybackState();
+    const auto& c=*live->buildingContext;
+    const auto camera=*_cityImageCamera;
+    const auto clickImage=[&](NSPoint p,bool right){
+        const NSPoint view=[map viewPointForImagePoint:p];
+        requireUI(NSPointInRect(view,map.bounds),"inspection target outside the viewport");
+        _objectTitle=nil;_objectSummary=nil;
+        [_window sendEvent:[self mouseEventForView:map type:right?NSEventTypeRightMouseDown:NSEventTypeLeftMouseDown point:view]];
+        [_window sendEvent:[self mouseEventForView:map type:right?NSEventTypeRightMouseUp:NSEventTypeLeftMouseUp point:view]];
+    };
+    const auto visible=[&](NSPoint p){return p.x>=0&&p.y>=0&&p.x<camera.width&&p.y<camera.height;};
+    const auto hit=[&](NSPoint p,bool walkers=false){return _originalMapSurface->pickSavedCityObject(camera,p.x,p.y,walkers);};
+    const auto size=_originalMapResult.terrain.activeSide;
+    const auto point=[&](int x,int y){const auto t=game_lab::originalMapProjectTile(camera,x,y);return NSMakePoint(t.x,t.y);};
+    std::optional<NSPoint> house,roof,walker,ground;
+    for(const auto& entry:*c.houses){
+        const auto& f=c.buildings->at(entry.first);
+        if(c.buildingInputs->at(entry.first).residents<=0)continue;
+        const NSPoint p=point(f.x,f.y);
+        const auto own=hit(p);
+        if(!visible(p)||own.figure||(own.slot&&own.slot!=entry.first))continue;
+        for(int dy=8;dy<90&&!roof;dy+=4)for(int dx=-28;dx<=28&&!roof;dx+=4){
+            const auto q=NSMakePoint(p.x+dx,p.y-dy);if(!visible(q))continue;
+            const auto tile=game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,q.x,q.y);
+            if(tile&&cityBuildingOwner(live,tile->first,tile->second)==cityBuildingOwner(live,f.x,f.y))continue;
+            const auto painted=hit(q);
+            if(painted.slot==entry.first&&!painted.figure){roof=q;house=p;}
+        }
+        if(roof)break;
+    }
+    for(const auto& [slot,f]:live->figures.figures){
+        if(f.type<10||f.type>45||f.hidden||!f.image||!game_lab::originalFigureHasLiveRecord(f))continue;
+        const auto sub=game_lab::originalFigureSubcell(f);if(!sub)continue;
+        const auto centre=point(f.x,f.y);
+        const double scale=game_lab::originalMapEffectiveScale(camera);
+        const auto p=NSMakePoint(centre.x+(sub->first+2)*scale,centre.y+(sub->second+10)*scale);
+        for(int dy=-30;dy<=12&&!walker;dy+=3)for(int dx=-15;dx<=15&&!walker;dx+=3){
+            const auto q=NSMakePoint(p.x+dx,p.y+dy);if(!visible(q))continue;
+            const auto a=hit(q),b=hit(q,true);
+            if(a.figure&&b.figure&&a.slot==slot&&b.slot==slot)walker=q;
+        }
+        if(walker)break;
+    }
+    for(unsigned y=0;y<size&&!ground;++y)for(unsigned x=0;x<size&&!ground;++x){
+        const auto p=point(x,y);
+        if(!visible(p)||cityBuildingOwner(live,x,y))continue;
+        const auto cell=size_t(*c.cropBase)+size_t(y)*228+x;
+        if(!(c.terrain->at(cell)&0x40)&&!hit(p).slot)ground=p;
+    }
+    requireUI(house&&roof&&walker&&ground,"occupied city needs a distinct house footprint, roof, walker and bare tile");
+    requireUI([self selectPaletteType:22],"population fixture did not permit Roads");
+    const auto revision=_originalMapSurface->worldRevision();
+    const auto treasury=[self cityTreasuryNow];
+    clickImage(*house,true);
+    requireUI(!_objectTitle&&_cityConstructionTool.selectedItem.tag==0,"first right click must only exit Roads");
+    clickImage(*house,false);requireUI(!_objectTitle,"idle left click unexpectedly inspected house");
+    clickImage(*house,true);
+    requireUI([_objectTitle isEqualToString:@"民宅"]&&[_objectSummary containsString:@"居民："]&&
+        ([_objectSummary containsString:@"升级"]||[_objectSummary containsString:@"维持"]||[_objectSummary containsString:@"最高等级"]),
+        "house right click lacks live occupancy or upgrade feedback");
+    NSString* const houseSummary=_objectSummary;
+    clickImage(*roof,true);
+    requireUI([_objectSummary isEqualToString:houseSummary],"roof over adjacent ground did not pick the same house");
+    clickImage(*ground,true);requireUI(!_objectTitle,"bare ground unexpectedly opened an inspection");
+    clickImage(*walker,false);requireUI(!_objectTitle,"idle left click unexpectedly inspected walker");
+    clickImage(*walker,true);
+    NSString* const walkerTitle=_objectTitle;
+    requireUI(walkerTitle.length&&!([walkerTitle isEqualToString:@"民宅"]||[walkerTitle isEqualToString:@"高级住宅"]),
+        "right click didn't inspect the standing walker");
+    [_cityPalette activateCategoryIndex:1];[self updateCityPlaybackStatusText];
+    [self clickButton:_cityPopulation.walkers];
+    clickImage(*walker,true);requireUI([_objectTitle isEqualToString:walkerTitle],"walker overlay changed visible walker target");
+    clickImage(*roof,true);requireUI(!_objectTitle||![_objectSummary isEqualToString:houseSummary],"hidden house was still inspected");
+    [self clickButton:_cityPopulation.walkers];
+    clickImage(*walker,true);requireUI([_objectTitle isEqualToString:walkerTitle],"walker hit did not survive restore");
+    requireUI(_originalMapSurface->worldRevision()==revision&&[self cityTreasuryNow]==treasury,
+        "inspection mutated the city");
+    std::cout<<"PASS: AppKit map clicks: road cancel, house ground and roof, bare ground, ordinary walker, overlay on/off; "
+        <<walkerTitle.UTF8String<<" / "<<houseSummary.UTF8String<<"\n";
+}
 // Optional self-authored fixture: an occupied city with a visible walker.
 // This entry reads the file only. It does not save or change the checkpoint.
 - (void)exercisePopulatedWorld:(NSString*)path {
@@ -2549,6 +2636,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"PASS: live population "<<*c.populationTotal<<", houses "<<c.houses->size()<<", places "
         <<_cityPopulation.lines[1].UTF8String<<", retained "<<walkers.figureDecoded<<"/"<<normal.figureDecoded
         <<" figure layers and exact return to original pixels\n";
+    [self exerciseCityInspectionInPopulatedWorld];
     [_window orderOut:nil];
 }
 - (void)exercisePopulationOverlay {

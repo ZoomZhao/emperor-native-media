@@ -5239,7 +5239,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
 static bool cityConstructionHasGhost(NSInteger type){return type!=270&&type!=271&&type!=272;}
 // Shop tools convert a real empty market child; their target is not a patch
 // of bare ground. Keep the hover anchored to the same owner as the click.
-static const game_lab::OriginalBuildingUpdateState* cityMarketOwner(
+static const game_lab::OriginalBuildingUpdateState* cityBuildingOwner(
     const game_lab::OriginalCombinedState* city,int x,int y) {
     if(!city||!city->buildingContext||x<0||y<0)return nullptr;
     const auto& context=*city->buildingContext;
@@ -5264,7 +5264,7 @@ static const game_lab::OriginalBuildingUpdateState* cityMarketParent(
 }
 static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::OriginalCombinedState* city,
     uint16_t type,int x,int y) {
-    const auto* owner=cityMarketOwner(city,x,y);
+    const auto* owner=cityBuildingOwner(city,x,y);
     const auto* parent=cityMarketParent(city,owner);
     game_lab::BuildingPreviewPlacement out;
     out.type=type;out.width=out.height=2;
@@ -5502,12 +5502,116 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     [self updateCityHoverLabel];
 }
 - (void)presentCityMarketSummary:(NSAlert*)panel {[panel runModal];}
+- (void)presentCityObjectInspection:(NSAlert*)panel {[panel runModal];}
+- (void)presentCityHouseInspection:(const game_lab::OriginalBuildingUpdateState&)house
+    context:(const game_lab::OriginalBuildingUpdateContext&)context {
+    const auto& i=house.inputs;
+    const auto type=house.building.type;
+    NSString* title=type>=11?@"高级住宅":@"民宅";
+    // Same thresholds and first unmet service as the simulated phase, without
+    // calling it or changing the house. UI wording isn't an original dialog capture.
+    NSString* const labels[]={@"",@"",@"草药医生",@"供水",@"针灸",@"音乐",@"杂技",@"戏剧",
+        @"食物品质",@"苎麻",@"瓷器",@"茶叶",@"丝绸",@"青铜器或漆器",
+        @"",@"",@"",@"",@"",@"",@"",@"祖先祭祀",@"儒学",@"道教或佛教"};
+    NSString* advice=@"暂无足够资料判断升级条件。";
+    const auto current=game_lab::originalBuildingHouseFirstShortfall(house,context,false);
+    const auto next=game_lab::originalBuildingHouseFirstShortfall(house,context,true);
+    if((type==2||type==3)&&i.residents<=0)
+        advice=i.distance>0?@"等待居民入住。":@"住宅需要接通道路，才能安排居民入住。";
+    else if(context.evolutionDisabled.value_or(false))advice=@"当前城市的住宅升级已停用。";
+    else if(type==10||type==17)advice=@"已达最高等级。";
+    else if(current&&*current&&type!=11)advice=[NSString stringWithFormat:@"维持当前等级还缺：%@。",labels[*current]];
+    else if(next&&*next)advice=[NSString stringWithFormat:@"升级还缺：%@。",labels[*next]];
+    else if(next&&context.houseModels&&i.modelDesirability){
+        const auto model=context.houseModels->find(i.model);
+        if(model!=context.houseModels->end()){
+            advice=type!=12&&!context.forceHouseEvolution.value_or(false)&&*i.modelDesirability<model->second[1]
+                ?@"升级还需要提高地段吸引力。":@"当前记录的供给与地段已满足要求。";
+        }
+    }
+    if(i.residents>0&&i.distance<=0)advice=[advice stringByAppendingString:@"\n当前没有道路连接。"];
+    NSString* occupancy=[NSString stringWithFormat:@"%d 人",i.residents];
+    if(context.houseModelCapacity){
+        const auto cap=context.houseModelCapacity->find(int(i.model)+(type==11));
+        if(cap!=context.houseModelCapacity->end()&&cap->second>=0)
+            occupancy=[NSString stringWithFormat:@"%d / %d 人",i.residents,cap->second];
+    }
+    NSAlert* panel=[[NSAlert alloc] init];panel.messageText=title;
+    panel.informativeText=[NSString stringWithFormat:@"居民：%@　%@\n%@",occupancy,
+        i.houseWater?@"已有供水":@"尚未供水",advice];
+    [panel addButtonWithTitle:@"确定"];
+    const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
+    [self stopCityPlaybackTimer];[self presentCityObjectInspection:panel];
+    if(playing)[self startCityPlaybackTimer];
+}
+- (BOOL)presentCityWalkerInspection:(const game_lab::OriginalFigure&)figure
+    city:(const game_lab::OriginalCombinedState&)city {
+    // Model names are from EmperorFigureModels. Only ordinary documented
+    // walkers are handled here; hero commands and effects use other paths.
+    static NSString* const names[]={@"劳工",@"迁入者",@"迁出者",@"无家可归者",@"乞丐",@"劫匪",
+        @"小偷",@"强盗",@"带病行人",@"推车工",@"货运车",@"仓库工人",@"送货员",@"商贩",
+        @"市集采购员",@"采购员随从",@"农夫",@"税吏",@"水夫",@"瞭望塔守卫",@"草药医生",
+        @"针灸师",@"杂技演员",@"戏剧演员",@"乐师",@"宗教或教育行人",@"传令员",
+        @"节庆表演者",@"贵族夫妇",@"巡视员",@"猎人",@"伐木工",@"采矿工",@"间谍",@"使者",@"贸易商"};
+    if(!game_lab::originalFigureHasLiveRecord(figure)||figure.type<10||
+        size_t(figure.type-10)>=sizeof(names)/sizeof(names[0]))return NO;
+    NSAlert* panel=[[NSAlert alloc] init];panel.messageText=names[figure.type-10];
+    NSMutableArray<NSString*>* lines=[NSMutableArray array];
+    if(figure.type==28)[lines addObject:@"给附近的民宅送水。"];
+    if(figure.owner>0&&city.figures.buildings){
+        const auto& links=*city.figures.buildings;
+        const auto owner=links.find(size_t(figure.owner));
+        if(owner!=links.end()&&(owner->second.alive==1||owner->second.alive==3)){
+            const auto& link=owner->second;
+            if(link.primaryFigure==int(figure.slot)||
+                std::find(link.secondaryFigures.begin(),link.secondaryFigures.end(),int(figure.slot))!=link.secondaryFigures.end()){
+                for(const auto& item:cityConstructionItems)if(item.type==link.type){
+                    [lines addObject:[NSString stringWithFormat:@"所属建筑：%s",item.name]];break;
+                }
+            }
+        }
+    }
+    panel.informativeText=[lines componentsJoinedByString:@"\n"];
+    [panel addButtonWithTitle:@"确定"];
+    const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
+    [self stopCityPlaybackTimer];[self presentCityObjectInspection:panel];
+    if(playing)[self startCityPlaybackTimer];
+    return YES;
+}
 - (void)onCityMapInspection:(OriginalCityMapView*)view {
-    if(!_cityPlayback || [self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
-    const auto tile=[self cityTileForClick:view];
-    if(!tile)return;
+    if(!_cityPlayback||!_cityImageCamera||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     const auto* city=_originalMapSurface->cityPlaybackState();
-    const auto* market=cityMarketParent(city,cityMarketOwner(city,int(tile->first),int(tile->second)));
+    if(!city)return;
+    const bool walkersOnly=_cityOverlayMode==game_lab::kCityWalkersOverlay;
+    const auto& camera=*_cityImageCamera;
+    const NSRect image=[view imageRectForCamera:camera];
+    const NSPoint point=view.clickedPoint;
+    const auto hit=_originalMapSurface->pickSavedCityObject(camera,point.x-NSMinX(image),
+        view.isFlipped?point.y-NSMinY(image):NSMaxY(image)-point.y,walkersOnly);
+    if(hit.slot&&hit.figure){
+        const auto figure=city->figures.figures.find(hit.slot);
+        if(figure!=city->figures.figures.end()&&[self presentCityWalkerInspection:figure->second city:*city])return;
+    }
+    if(walkersOnly)return; // An invisible building is not an inspection target.
+    auto tile=[self cityTileForClick:view];
+    const game_lab::OriginalBuildingUpdateState* owner=nullptr;
+    if(hit.slot&&!hit.figure){
+        const auto found=city->buildings.find(hit.slot);
+        if(found!=city->buildings.end()&&(found->second.state.inputs.alive==1||found->second.state.inputs.alive==3)){
+            owner=&found->second.state;
+            // Keep the real clicked footprint cell when possible; use the
+            // visible object's origin when its roof projects outside it.
+            if(!tile||cityBuildingOwner(city,int(tile->first),int(tile->second))!=owner)
+                tile=std::make_pair(uint32_t(owner->building.x),uint32_t(owner->building.y));
+        }
+    }
+    if(!tile)return;
+    if(!owner)owner=cityBuildingOwner(city,int(tile->first),int(tile->second));
+    if(owner&&city->buildingContext&&owner->inputs.house&&game_lab::originalBuildingIsHouse(owner->building.type)){
+        [self presentCityHouseInspection:*owner context:*city->buildingContext];
+        return;
+    }
+    const auto* market=cityMarketParent(city,owner);
     if(market&&market->building.imageInputs){
         // Manual pp.61–62: the market's right-click view lists shops and
         // inventory. This read-only list does not invent policy/status controls.

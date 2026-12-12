@@ -30,3 +30,45 @@ This verifies the coordinate component. It does not establish original terrain
 semantics, faithful city rules, App interaction, rendering or original save
 compatibility. The separate local city prototype has no demonstrated original
 rule source and is outside this component's publication.
+
+## City map inspection
+
+### Original evidence
+
+The supplied Emperor Manual p. 8 documents right-click inspection for regular
+walkers and buildings. Page 32 calls out the house's evolution feedback. Page
+25 distinguishes leaving Road placement by right click from Undo. The provided
+EmperorBuildingModels and EmperorFigureModels tables identify the requirements
+and ordinary walker roles. Original house text also describes a supply-detail
+toggle and tax/sentiment messages; the first native dialog here is not a full
+recreation of that panel.
+
+### Native behavior
+
+- In an active tool, right click cancels the tool; it does not look up the object
+  beneath it, refund a completed road or place anything. An idle left click
+  doesn't open these inspections. Normal left-click placement is unaffected.
+- Right click on ordinary walkers opens their role and available relevant live
+  details. The population Walkers view can still inspect visible walkers while
+  hidden buildings are no longer targets.
+- A house is inspectable on its footprint or its visible artwork. Its occupants,
+  water service and first known hold come from live simulation state and models.
+  This is read-only and does not run an evolution update. Market inspection
+  still resolves child stalls to the parent and lists its stock.
+- Picking uses the current native scene's ordered sprite commands and nonzero
+  alpha. At fractional zoom it samples the center of the corresponding logical
+  pixel. Foremost drawn art is a native choice, not a verified original rule
+  for overlapping walkers/roofs. Hero/banner commands, the full styled original
+  dialogs, mill storage controls and original bare-ground/road behavior are not
+  certified by this change.
+
+### Validation
+
+Build the AppKit suite with the legal local data root using
+`game_lab/app/build.sh --playable-ui-window-test`. The optional
+`--population-world PATH` argument uses a disposable, read-only populated native
+checkpoint. Its inspection assertions send left/right mouse events through the
+AppKit window and capture the alert's contents without waiting in the modal
+loop. The test asserts that inspection does not change treasury or world
+revision. Do not commit the checkpoint, screenshots of original resources or
+any game data.

@@ -2723,18 +2723,31 @@ inline std::optional<std::map<int,std::array<int32_t,24>>> originalBuildingHouse
 }
 //51A3F0: current/next model services. House1 runtime12..39 has wire
 //offset-1; religion runtimeD..10 has no displacement. No missing input is0.
-inline std::optional<bool> originalBuildingHouseRequirements(const OriginalBuildingUpdateState& s,const OriginalBuildingUpdateContext& c,bool next){
+// Requirement index comes from the supplied EmperorBuildingModels header.
+// A value of zero means all listed services and goods are sufficient;
+// nullopt means the input/model was unavailable.
+inline std::optional<unsigned> originalBuildingHouseFirstShortfall(const OriginalBuildingUpdateState& s,const OriginalBuildingUpdateContext& c,bool next){
     if(!s.inputs.house||!c.houseModels)return std::nullopt;int model=s.inputs.model;
     if(next)model=s.building.type==11?model+2:model==7||model==14||model==8?model:model+1; //51A370
     const auto found=c.houseModels->find(model);if(found==c.houseModels->end())return std::nullopt;const auto& m=found->second;const auto& h=*s.inputs.house;
     const auto byte=[&](unsigned runtime){return h.at(runtime-(runtime>=0x12?1:0)-4);};
     const auto word=[&](unsigned runtime){return detail::i16(h.data()+runtime-1-4);};
-    if(m[3]&&!s.inputs.houseWater)return false;
-    if(byte(0x36)<m[8])return false;
+    if(m[3]&&!s.inputs.houseWater)return 3;
+    if(byte(0x36)<m[8])return 8;
     for(const auto& requirement:std::array<std::pair<unsigned,unsigned>,8>{{{5,0x2c},{6,0x2b},{7,0x2e},{4,0x2a},{2,0x2d},{21,0xd},{22,0x10},{23,0xf}}}){
-        if(!m[requirement.first])continue;if(requirement.first==23){if(!byte(0xf)&&!byte(0xe))return false;}else if(!byte(requirement.second))return false;}
-    if(word(0x16)<m[10]||word(0x14)<m[9]||word(0x1e)<m[11]||word(0x18)<m[12])return false;
-    if(word(0x1a)<m[13]&&word(0x1c)<m[13])return false;return true;
+        if(!m[requirement.first])continue;
+        if(requirement.first==23){if(!byte(0xf)&&!byte(0xe))return 23;}
+        else if(!byte(requirement.second))return requirement.first;
+    }
+    for(const auto& requirement:std::array<std::pair<unsigned,unsigned>,4>{{{10,0x16},{9,0x14},{11,0x1e},{12,0x18}}}){
+        if(word(requirement.second)<m[requirement.first])return requirement.first;
+    }
+    if(word(0x1a)<m[13]&&word(0x1c)<m[13])return 13;
+    return 0;
+}
+inline std::optional<bool> originalBuildingHouseRequirements(const OriginalBuildingUpdateState& s,const OriginalBuildingUpdateContext& c,bool next){
+    const auto shortfall=originalBuildingHouseFirstShortfall(s,c,next);
+    return shortfall?std::make_optional(*shortfall==0):std::nullopt;
 }
 // 0x4BC220 invokes the house redraw at load; 0x519F30 sends a vacant
 // small house to 0x519060, which writes type 3 and model 0 at 0x519084.

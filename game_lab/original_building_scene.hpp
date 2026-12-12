@@ -493,20 +493,30 @@ struct OriginalBuildingSceneView {
     size_t figureRemoved=0;
     std::map<size_t,OriginalFigureImageSelection> figureFirstTickImages;
 };
+struct OriginalSceneHit {size_t slot=0;bool figure=false;};
+struct OriginalScenePointPick {
+    int x=0,y=0;
+    const std::vector<uint16_t>* owners=nullptr;
+    OriginalSceneHit hit{};
+};
 // The surface renderer remains the independent validation/accounting pass. Only
 // scenes containing objects replay its validated full SAV stamps as commands,
 // inserting objects at their cell phases. No MAP/candidate geometry is inferred.
 inline bool renderOriginalSceneOverlays(const OriginalMapTerrain& terrain,const OriginalBuildingScene& scene,
-    const std::vector<MapImageGridTileset>& tilesets,const OriginalMapCamera& camera,OriginalBuildingSceneView& out,DecodedImage& canvas,SG3SpriteCache* spriteCache=nullptr,SceneDrawListBuilder* drawList=nullptr,bool deferRaster=false){
-    if(scene.overlays.empty())return true;
+    const std::vector<MapImageGridTileset>& tilesets,const OriginalMapCamera& camera,OriginalBuildingSceneView& out,DecodedImage& canvas,SG3SpriteCache* spriteCache=nullptr,SceneDrawListBuilder* drawList=nullptr,bool deferRaster=false,OriginalScenePointPick* pick=nullptr){
+    if(scene.overlays.empty()&&!pick)return true;
     if(scene.overlays.size()>40000)return false;
     if(drawList)drawList->resetLayer(); // This pass replays bases in final object-interleaved order.
-    struct Command {OriginalSceneDepth depth;uint32_t tileset=0,id=0;int left=0,top=0;bool object=false,animation=false,figure=false;};
+    struct Command {OriginalSceneDepth depth;uint32_t tileset=0,id=0;int left=0,top=0;bool object=false,animation=false,figure=false;size_t slot=0;};
     std::vector<Command> commands;const int scale=int(camera.scale);const size_t origin=(228-terrain.activeSide)/2;
     const auto position=[&](unsigned x,unsigned y,int ox,int oy){
         const double dx=double(x)-camera.centerX,dy=double(y)-camera.centerY;
         return std::make_pair(int(std::floor((dx-dy)*40*scale+double(camera.width)/2+.5))+ox*scale,
             int(std::floor((dx+dy)*20*scale+double(camera.height)/2+.5))+oy*scale);
+    };
+    const auto covers=[&](const std::pair<int,int>& p,const auto& s){
+        return !pick||(pick->x>=p.first&&pick->y>=p.second&&
+            pick->x<p.first+s.width*scale&&pick->y<p.second+s.height*scale);
     };
     const auto findTileset=[&](uint32_t slot)->const MapImageGridTileset*{for(const auto& t:tilesets)if(t.tileset==slot)return &t;return nullptr;};
     for(unsigned y=0;y<terrain.activeSide;++y)for(unsigned x=0;x<terrain.activeSide;++x){
@@ -517,7 +527,9 @@ inline bool renderOriginalSceneOverlays(const OriginalMapTerrain& terrain,const 
         const auto& s=t->archive->sprites[id-1];const unsigned side=(scene.surface.subTile[cell]&15)+1;
         if(s.type!=30||s.mirrorOffset||side>6||y+1<side||s.width!=int(80*side-2)||s.height<int(40*side)||s.uncompressedLength!=3200*side*side)return false;
         const auto p=position(x,y-side+1,-int((side-1)*40+39),-(int(s.height)-int(side)*40+20));
-        commands.push_back({{x+y,x,0,0},t->tileset,uint32_t(id),p.first,p.second,false});
+        if(!covers(p,s))continue;
+        const size_t owner=pick&&pick->owners&&cell<pick->owners->size()?pick->owners->at(cell):0;
+        commands.push_back({{x+y,x,0,0},t->tileset,uint32_t(id),p.first,p.second,false,false,false,owner});
     }
     out.overlayObjects=scene.overlays.size();
     for(const auto& object:scene.overlays){
@@ -534,9 +546,24 @@ inline bool renderOriginalSceneOverlays(const OriginalMapTerrain& terrain,const 
         // Existing projection names its centre, so the scan origin is(-39,-20).
         // 0x44F86B uses that same origin + object's signed offsets directly.
         const auto p=position(object.anchorX,object.anchorY,object.offsetX-39,object.offsetY-20);
-        commands.push_back({object.depth,object.tileset,object.physicalId,p.first,p.second,true,object.mode==3,object.mode==4});
+        if(!covers(p,s))continue;
+        commands.push_back({object.depth,object.tileset,object.physicalId,p.first,p.second,true,object.mode==3,object.mode==4,object.sourceSlot});
     }
     std::stable_sort(commands.begin(),commands.end(),[](const auto& a,const auto& b){return a.depth<b.depth;});
+    if(pick){
+        // HYPOTHESIS(city-inspection-overlap): the foremost nontransparent pixel in the
+        // same painter order wins. Original overlap priority isn't documented.
+        for(auto it=commands.rbegin();it!=commands.rend();++it){
+            const auto* t=findTileset(it->tileset);
+            const auto decoded=decodeSG3Resource(*t->archive,it->id-1,t->internal555,spriteCache);
+            const auto& image=decoded.value->image;
+            const auto x=unsigned((pick->x-it->left)/scale),y=unsigned((pick->y-it->top)/scale);
+            if(!image.valid()||x>=image.width||y>=image.height||
+               !(image.pixelsBGRA[size_t(y)*image.width+x]>>24))continue;
+            pick->hit={it->slot,it->figure};break;
+        }
+        return true;
+    }
     canvas.pixelsBGRA.assign(canvas.pixelsBGRA.size(),0);
     std::map<std::pair<uint32_t,uint32_t>,SG3DecodedSprite> cache;std::set<std::pair<uint32_t,uint32_t>> failed;size_t bytes=0;
     for(const auto& command:commands){

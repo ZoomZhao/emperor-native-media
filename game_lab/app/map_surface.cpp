@@ -3556,9 +3556,26 @@ std::vector<OriginalSceneTimelineFrame> AppMapSurface::cityPlaybackReplayFrames(
     if(!frames.empty())frames.front().combinedProcess=playback_->process;
     return frames;
 }
-OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapCamera& camera,int bit,SceneDrawCapture* capture,bool deferRaster,bool walkersOnly)const{
+OriginalSceneHit AppMapSurface::pickSavedCityObject(const OriginalMapCamera& camera,double imageX,double imageY,bool walkersOnly)const{
+    if(!std::isfinite(imageX)||!std::isfinite(imageY)||imageX<0||imageY<0||imageX>=camera.width||imageY>=camera.height)return {};
+    const auto plan=planOriginalMapZoom(camera);
+    if(!plan)return {};
+    // Match the center sample of the displayed fractional-zoom pixel. The
+    // renderer's chunk offsets are integer multiples of the isometric grid.
+    const auto axis=[&](double pixel,uint32_t screen,uint32_t logical){
+        return int(std::floor((std::floor(pixel)+.5-double(screen)/2)/plan->factor+double(logical)/2));
+    };
+    OriginalScenePointPick pick{axis(imageX,camera.width,plan->logical.width),axis(imageY,camera.height,plan->logical.height)};
+    const auto* city=cityPlaybackState();
+    if(!walkersOnly&&city&&city->buildingContext&&city->buildingContext->terrainOwners)pick.owners=&*city->buildingContext->terrainOwners;
+    try{renderSavedBuildings(plan->logical,-1,nullptr,false,walkersOnly,&pick);}
+    catch(const std::bad_alloc&){return {};}
+    return pick.hit;
+}
+OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapCamera& camera,int bit,SceneDrawCapture* capture,bool deferRaster,bool walkersOnly,
+    OriginalScenePointPick* pick)const{
     bool movedCamera=false;
-    if(playback_){
+    if(playback_&&!pick){
         const auto& old=lastPlaybackCamera_;
         const bool changed=!old||old->centerX!=camera.centerX||old->centerY!=camera.centerY||old->width!=camera.width||old->height!=camera.height||old->scale!=camera.scale||old->zoom!=camera.zoom||old->outlines!=camera.outlines;
         if(changed){if(playback_->worldRevision==UINT64_MAX)return {};
@@ -3603,6 +3620,11 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
     }
     if(spriteCache_)spriteCache_->beginFrame();
     OriginalBuildingSceneView view;
+    if(pick){
+        auto tilesets=groundTilesets;tilesets.push_back({2,&archive.index,archive.companion,201});
+        renderOriginalSceneOverlays(terrain_,*visible,tilesets,camera,view,view.image,spriteCache_.get(),nullptr,false,pick);
+        return {};
+    }
     const auto plan=camera.zoom>0.0?planOriginalMapZoom(camera):std::nullopt;
     if(camera.zoom>0.0&&!plan)return {};
     if(plan&&!plan->passthrough){

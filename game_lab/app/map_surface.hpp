@@ -255,7 +255,9 @@ public:
     // FNV-1a over every installed placement (binding, draw position,
     // components), overlay and terrain flag word: the whole scene, not a viewport.
     uint64_t installedSceneDigest() const;
-    OriginalBuildingSceneView renderSavedBuildings(const OriginalMapCamera&,int bit=-1,SceneDrawCapture* capture=nullptr,bool deferRaster=false,bool walkersOnly=false) const;
+    OriginalBuildingSceneView renderSavedBuildings(const OriginalMapCamera&,int bit=-1,SceneDrawCapture* capture=nullptr,bool deferRaster=false,bool walkersOnly=false,
+        OriginalScenePointPick* pick=nullptr) const;
+    OriginalSceneHit pickSavedCityObject(const OriginalMapCamera&, double imageX,double imageY,bool walkersOnly) const;
     // Read-only construction-preview inputs: the presented terrain state (city
     // scene surface when one is installed) and the General/Terrain/Elevation
     // archives. Pointers are valid until the next surface swap or clear.
