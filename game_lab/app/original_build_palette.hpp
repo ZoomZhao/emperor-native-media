@@ -606,6 +606,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 @property(nonatomic,strong) NSImage* cabinetArt;
 @property(nonatomic,strong) NSImage* selectorBacking;
 @property(nonatomic,strong) NSTextField* constructionReadout;
+@property(nonatomic,strong) NSView* populationPanel;
 - (void)layoutConstructionReadout;
 // Plain department title in palette coordinates, aligned under the roof.
 - (NSRect)headingFrame;
@@ -752,6 +753,8 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     const NSInteger clamped=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,index));
     if(clamped==_selectedCategory&&!_buttons.empty()){[self updateTabStates];[self refreshHeading];return;}
     _selectedCategory=clamped;
+    _populationPanel.hidden=_selectedCategory!=1||_activeType!=0;
+    self.needsLayout=YES;
     [self updateTabStates];
     [self refreshHeading];
     [self refresh];
@@ -792,6 +795,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
 }
 - (void)setActiveType:(NSInteger)activeType {
     _activeType=activeType;
+    _populationPanel.hidden=_selectedCategory!=1||activeType!=0;
     for(size_t i=0;i<_buttons.size();++i){
         NSButton* button=_buttons[i];
         button.state=(activeType&&button.tag==activeType)?NSControlStateValueOn:NSControlStateValueOff;
@@ -918,7 +922,13 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     const CGFloat tabWidth=MIN(46.0,MAX(38.0,width*0.21));
     _tabWidth=tabWidth;
     const CGFloat body=MAX(1.0,height-kPaletteHeaderBand);
-    _headingButton.frame=[self headingFrame];
+    NSRect heading=[self headingFrame];
+    if(_selectedCategory==1&&_populationPanel){
+        // Keep the caption below the roof; give the first overlay its own row.
+        heading.origin.y+=2;heading.size.height-=2;
+    }
+    _headingButton.frame=heading;
+    _populationPanel.frame=NSMakeRect(57,height-301,160,264);
     _tabs.frame=NSMakeRect(0,0,tabWidth,body);
     const CGFloat offsetFromTop=std::max<CGFloat>(0.0,
         NSHeight(_rows.frame)-NSMaxY(_scroll.contentView.bounds));

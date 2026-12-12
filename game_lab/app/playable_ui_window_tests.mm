@@ -160,6 +160,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 
 @interface PlayableUIWindowHarness : EmperorAppDelegate
 - (void)exercisePlayableWindow;
+- (void)exercisePopulatedWorld:(NSString*)path;
 - (void)exerciseReturnSavedCity;
 - (void)exerciseEmpireDiplomacy;
 - (void)exerciseCityMusic;
@@ -374,6 +375,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // unowned and a perimeter road cell that belongs to a ranked network. The
 // search uses the same production grids the placement transactions check.
 - (std::optional<UISite>)connectedFlatSiteWidth:(unsigned)width height:(unsigned)height {
+    return [self connectedFlatSiteWidth:width height:height edgeOnly:NO];
+}
+- (std::optional<UISite>)connectedFlatSiteWidth:(unsigned)width height:(unsigned)height edgeOnly:(BOOL)edgeOnly {
     const auto* state=_originalMapSurface->cityPlaybackState();
     requireUI(state&&state->buildingContext,"no committed city state");
     const auto& c=*state->buildingContext;
@@ -414,7 +418,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
         if(!ok)continue;
         bool connected=false;
-        for(int dx=-1;dx<=int(width)&&!connected;++dx)
+        for(int dx=edgeOnly?0:-1;dx<=int(width)-(edgeOnly?1:0)&&!connected;++dx)
             connected=roadAt(x+uint32_t(dx),y-1)||roadAt(x+uint32_t(dx),y+height);
         for(int dy=0;dy<int(height)&&!connected;++dy)
             connected=roadAt(x-1,y+uint32_t(dy))||roadAt(x+width,y+uint32_t(dy));
@@ -1060,6 +1064,19 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "wood registration or fixed roof cap changed at "+at);
     auto* heading=(ImperialChromeButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
     requireUI(heading!=nil&&uiVisible(heading)&&heading.plainMinistryTitle,"right-panel bare ministry title missing at "+at);
+    if(_cityPalette.selectedCategoryIndex==1&&!_cityPalette.activeType){
+        requireUI(!_cityPopulation.hidden&&NSContainsRect(_cityPalette.bounds,_cityPopulation.frame)&&
+            !NSIntersectsRect(_cityPopulation.frame,grid.frame)&&
+            !NSIntersectsRect(_cityPopulation.frame,heading.frame),"population report overlaps another control");
+        for(NSButton* b in @[_cityPopulation.supplies,_cityPopulation.walkers]){
+            const NSPoint point=[b convertPoint:NSMakePoint(NSMidX(b.bounds),NSMidY(b.bounds)) toView:nil];
+            requireUI([_window.contentView hitTest:point]==b,"population overlay button blocked at "+at);
+            if(W==1024&&H==768){
+                NSRect r=[b convertRect:b.bounds toView:_window.contentView];
+                same(r,NSMakeRect(860,b==_cityPopulation.supplies?709:689,154,18),"population overlay button");
+            }
+        }
+    }
     requireUI(_cityOverlayPicker.hidden&&!_cityOverlayPicker.superview,"native overlay picker must not occupy the original title row");
     NSView* hiddenInfrastructure=findViewWithIdentifier(_cityPalette,@"original-palette-cat-0");
     requireUI(hiddenInfrastructure&&hiddenInfrastructure.hidden,"native category must not draw above the real ministry tabs");
@@ -1569,7 +1586,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         };
         auditRow(row1,"HUD row 1",hudBounds);
         auditRow(row2,"Sidebar action rail",sidebarBounds);
+        [_cityPalette selectCategoryIndex:1];
+        [_cityPalette layoutSubtreeIfNeeded];
         [self requireOriginalGeometryForSize:size];
+        for(NSButton* button in @[_cityPopulation.supplies,_cityPopulation.walkers]){
+            [self clickButton:button];
+            requireUI(_cityOverlayMode==button.tag,"resized population control missed its overlay");
+            [self clickButton:button];
+            requireUI(_cityOverlayMode==0,"resized population control did not toggle back");
+        }
         // The three evidenced Stage 52 tools must stay reachable after resize,
         // including after the programmatic scroll that exposes the last slot.
         for(const NSInteger type:{2,72,33})
@@ -2475,6 +2500,137 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"crossing Undo: 5 new tiles reversed, old road, access networks, update, and actual gold preserved\n";
     std::cout<<"preview, fractional zoom and drag placement verified at 1024x768\n";
 }
+// Optional self-authored fixture: an occupied city with a visible walker.
+// This entry reads the file only. It does not save or change the checkpoint.
+- (void)exercisePopulatedWorld:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    std::string error;requireUI([self openWorldCheckpointPath:path error:error],error);
+    [_cityPalette activateCategoryIndex:1];[self updateCityPlaybackStatusText];
+    const auto* live=_originalMapSurface->cityPlaybackState();
+    requireUI(live&&live->buildingContext&&live->buildingContext->houses&&
+        live->buildingContext->populationTotal.value_or(0)>0,"fixture requires an occupied city");
+    const auto& c=*live->buildingContext;
+    requireUI(!c.houses->empty(),"fixture has no houses");
+    double sumX=0,sumY=0;
+    for(const auto& entry:*c.houses){
+        const auto& f=c.buildings->at(entry.first);sumX+=f.x+0.5;sumY+=f.y+0.5;
+    }
+    auto camera=*_cityImageCamera;camera.zoom=.75;
+    camera.centerX=sumX/c.houses->size();camera.centerY=sumY/c.houses->size();
+    [self updateOriginalCityCamera:camera];[self hideCityToast];camera=*_cityImageCamera;
+    const auto digest=_originalMapSurface->installedSceneDigest();
+    const auto revision=_originalMapSurface->worldRevision();
+    const auto normal=_originalMapSurface->renderSavedBuildings(camera);
+    const auto walkers=_originalMapSurface->renderSavedBuildings(camera,-1,nullptr,false,true);
+    requireUI(normal.image.valid()&&walkers.image.valid()&&walkers.figureDecoded>0&&
+        normal.figureDecoded==walkers.figureDecoded&&walkers.overlayObjects==walkers.figureDecoded&&
+        normal.image.pixelsBGRA!=walkers.image.pixelsBGRA,"filtered scene lost figures or retained building overlays");
+    [self captureWindowPNG:@"populated_normal.png"];
+    const auto mapPixels=[&]{
+        const NSRect bounds=_originalMapImage.bounds;
+        NSBitmapImageRep* rep=[_originalMapImage bitmapImageRepForCachingDisplayInRect:bounds];
+        [_originalMapImage cacheDisplayInRect:bounds toBitmapImageRep:rep];
+        return [NSData dataWithBytes:rep.bitmapData length:rep.bytesPerRow*rep.pixelsHigh];
+    };
+    NSData* original=mapPixels();
+    [self clickButton:_cityPopulation.supplies];
+    requireUI(((OriginalCityMapView*)_originalMapImage).houseSupplyCount==c.houses->size(),
+        "occupied homes missing from supplies overlay");
+    [self captureWindowPNG:@"populated_supplies.png"];
+    [self clickButton:_cityPopulation.walkers];
+    [self captureWindowPNG:@"populated_walkers.png"];
+    [self clickButton:_cityPopulation.walkers];
+    [self captureWindowPNG:@"populated_restored.png"];
+    requireUI(_cityOverlayMode==0,"did not exit walker overlay");
+    requireUI(_originalMapSurface->worldRevision()==revision,"overlay changed world revision");
+    requireUI(_originalMapSurface->installedSceneDigest()==digest,"overlay changed installed scene digest");
+    requireUI([original isEqualToData:mapPixels()],"occupied-city overlay did not return exact map pixels");
+    std::cout<<"PASS: live population "<<*c.populationTotal<<", houses "<<c.houses->size()<<", places "
+        <<_cityPopulation.lines[1].UTF8String<<", retained "<<walkers.figureDecoded<<"/"<<normal.figureDecoded
+        <<" figure layers and exact return to original pixels\n";
+    [_window orderOut:nil];
+}
+- (void)exercisePopulationOverlay {
+    auto* map=(OriginalCityMapView*)_originalMapImage;
+    requireUI(_cityPopulation.tiles.count==49&&_cityPopulation.supplies.faceArt&&
+        _cityPopulation.walkers.faceArt&&!_cityPopulation.hidden&&
+        [_cityPopulation.lines[1] isEqualToString:@"0"]&&
+        [_cityPopulation.lines[3] containsString:@"希望迁居"]&&
+        [_cityPopulation.lines[5] isEqualToString:@"缺乏住房"],
+        "opening population report lacks live housing, sentiment or original faces");
+    const auto updates=_cityPlayback->status().updates;
+    const auto digest=_originalMapSurface->installedSceneDigest();
+    const int cash=[self cityTreasuryNow];
+    const auto camera=*_cityImageCamera;
+    // A diagonal corner is not a house entrance.
+    const auto site=[self connectedFlatSiteWidth:2 height:2 edgeOnly:YES];
+    requireUI(site&&[self selectPaletteType:2]&&_cityPopulation.hidden,"housing must give way to build readout");
+    [self centerCityCameraOnX:site->x y:site->y];
+    [self clickMapAtX:site->x y:site->y];
+    [self cancelCityConstruction];
+    const auto* live=_originalMapSurface->cityPlaybackState();
+    requireUI(live&&live->buildingContext&&live->buildingContext->houses&&
+        live->buildingContext->houses->size()==1&&_cityUndoButton.enabled&&!_cityPopulation.hidden,
+        "housing test needs one real, undoable building");
+    const auto slot=live->buildingContext->houses->begin()->first;
+    const auto& current=*live->buildingContext;
+    const auto road=current.poolRoadAccess->at(slot).distance;
+    const auto capacity=current.houseModelCapacity->at(current.buildingInputs->at(slot).model);
+    const int published=current.buildingInputs->at(slot).distance>0?capacity:0;
+    requireUI(road>0&&capacity>0&&_cityPopulation.lines[1].integerValue==published,
+        "vacancy display must use published access, not a provisional placement or stale total");
+    // Synthetic read-only model changes on a detached context: distinguish
+    // vacancies from capacity, ignore unreachable homes and honour goods
+    // slots / alternative wares. No injected residents enter the game.
+    auto probe=std::make_unique<game_lab::OriginalBuildingUpdateContext>(*live->buildingContext);
+    auto& home=probe->buildingInputs->at(slot);
+    home.distance=1;home.residents=4;home.model=0;home.alive=1;
+    probe->houseModelCapacity->at(0)=12;
+    requireUI(game_lab::cityHousingVacancies(*probe)==8,"vacancies count must exclude residents");
+    home.distance=0;
+    requireUI(game_lab::cityHousingVacancies(*probe)==0,"unreachable house counted as available");
+    home.distance=1;
+    probe->labor->sentiment=20;probe->labor->departures=3;
+    NSArray* departing=game_lab::cityPopulationLines(probe.get());
+    requireUI([departing[3] containsString:@"离开"]&&[departing[5] isEqualToString:@"3 人"],
+        "emigration evidence incorrectly presented as immigration");
+    auto& model=probe->houseModels->at(0);
+    for(size_t k=8;k<=13;++k)model[k]=1;
+    game_lab::OriginalHouseGoods stock{};stock[0]=1;stock[2]=1;stock[5]=1;
+    game_lab::originalHouseGoodsToPayload(*home.house,stock);
+    const auto rows=game_lab::cityHouseSupplies(*probe);
+    requireUI(rows.size()==1&&rows.front().status==std::array<int,6>{1,-1,1,-1,-1,1},
+        "supply overlay must read actual goods and allow either wares type");
+    const auto revision=_originalMapSurface->worldRevision();
+    const auto installed=_originalMapSurface->installedSceneDigest();
+    NSData* normal=[map.image.TIFFRepresentation copy];
+    [self clickButton:_cityPopulation.supplies];
+    requireUI(_cityOverlayMode==game_lab::kCitySuppliesOverlay&&map.houseSupplyCount==1&&
+        _cityPopulation.supplies.state==NSControlStateValueOn,"supplies click did not expose the live house");
+    [self captureWindowPNG:@"xia_population_supplies.png"];
+    [self clickButton:_cityPopulation.walkers];
+    requireUI(_cityOverlayMode==game_lab::kCityWalkersOverlay&&map.houseSupplyCount==0&&
+        _cityPopulation.walkers.state==NSControlStateValueOn&&
+        ![map.image.TIFFRepresentation isEqualToData:normal],"walkers click left the house visible");
+    [self captureWindowPNG:@"xia_population_walkers.png"];
+    [self clickButton:_cityPopulation.walkers];
+    requireUI(_cityOverlayMode==0&&[map.image.TIFFRepresentation isEqualToData:normal],
+        "second click did not restore the normal city image");
+    [self sendKeyCode:49 characters:@" "];
+    requireUI(_cityOverlayMode==game_lab::kCityWalkersOverlay,"Space did not remember the picked overlay");
+    [_cityPalette activateCategoryIndex:2];
+    requireUI(_cityPopulation.hidden&&_cityOverlayMode==0&&[map.image.TIFFRepresentation isEqualToData:normal]&&
+        _originalMapSurface->worldRevision()==revision&&_originalMapSurface->installedSceneDigest()==installed&&
+        _cityPlayback->status().updates==updates,"population overlay leaked to next ministry or changed the world");
+    [_cityPalette activateCategoryIndex:1];
+    [self clickButton:_cityUndoButton];
+    requireUI([self cityTreasuryNow]==cash&&_originalMapSurface->installedSceneDigest()==digest&&
+        [_cityPopulation.lines[1] isEqualToString:@"0"],"housing overlay broke Undo or left stale vacancies");
+    [self centerCityCameraOnX:camera.centerX y:camera.centerY];
+    [self hideCityToast];
+    std::cout<<"population: live housing, real supply/walker toggles, Space, ministry exit, image and Undo verified; detached vacancy/goods fixture passed\n";
+}
 - (void)exercisePlayableWindow {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
     [_window makeKeyAndOrderFront:nil];
@@ -2543,6 +2699,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_cityPalette layoutSubtreeIfNeeded];
     [_window.contentView layoutSubtreeIfNeeded];
     [self captureWindowPNG:@"xia_housing_palette.png"];
+    [self exercisePopulationOverlay];
     // The historical geometry fixture audits inactive slots too; leave
     // their normal disabled policy in place for all player-facing captures.
     _originalMapSurface->enforcePlayerMissionConstruction(false);
@@ -2564,6 +2721,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback->status().updates==100,"campaign did not reach N=100");
     std::cout<<"campaign "<<package<<" reached N=100\n";
 
+    [_cityPalette selectCategoryIndex:1];
     [self exerciseWindowLayoutAudit];
     [self exercisePreviewZoomAndDrag];
 
@@ -3245,6 +3403,9 @@ int main(int argc,char** argv) {
             requireImperialArtUsesNearestSampling();
             exerciseNativeShovelAsset();
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
+            if(argc==3&&std::string(argv[1])=="--population-world"){
+                [harness exercisePopulatedWorld:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
             [harness exercisePlayableWindow];
             std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus Infrastructure in Options, 5 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
             return 0;

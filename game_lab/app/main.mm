@@ -43,6 +43,7 @@
 #include "demolition_preview.hpp"
 #include "demolition_cursor.hpp"
 #include "original_build_palette.hpp"
+#include "original_population_ministry.hpp"
 #include "city_mission_construction.hpp"
 #include <bitset>
 #include "original_advisors_panel.hpp"
@@ -343,6 +344,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     std::optional<std::pair<uint32_t,uint32_t>> _hoverTile;
     NSInteger _hoverWidth,_hoverHeight;
     std::vector<uint32_t> _overlayTiles;
+    std::vector<game_lab::CityHouseSupplies> _houseSupplies;
     uint32_t _overlaySide;
     NSInteger _overlayMode;
     NSPoint _panPoint;
@@ -383,6 +385,8 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (void)setOverlayCamera:(const game_lab::OriginalMapCamera&)camera;
 - (NSRect)imageRectForCamera:(const game_lab::OriginalMapCamera&)camera;
 - (void)setOverlayMode:(NSInteger)mode;
+- (void)setHouseSupplies:(std::vector<game_lab::CityHouseSupplies>)houses;
+- (NSUInteger)houseSupplyCount;
 - (void)setOverlayTiles:(const std::vector<uint32_t>&)colors side:(uint32_t)side;
 - (void)clearOverlay;
 - (void)setHoverTileX:(NSInteger)x y:(NSInteger)y width:(NSInteger)w height:(NSInteger)h;
@@ -423,6 +427,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 }
 - (void)setOverlayMode:(NSInteger)mode {
     _overlayMode=mode;
+    if(mode!=game_lab::kCitySuppliesOverlay)_houseSupplies.clear();
     if(mode==0){_overlayTiles.clear();_overlaySide=0;}
     self.needsDisplay=YES;
 }
@@ -487,7 +492,35 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 // reading of the active terrain and building data (water flag, catalog
 // category, desirability grid). They do not claim the original executable's
 // advisor-window palette or per-cell risk formula.
+- (void)setHouseSupplies:(std::vector<game_lab::CityHouseSupplies>)houses {
+    _houseSupplies=std::move(houses);self.needsDisplay=YES;
+}
+- (NSUInteger)houseSupplyCount {return _houseSupplies.size();}
 - (void)drawCityOverlay {
+    if(_overlayMode==game_lab::kCitySuppliesOverlay){
+        NSArray<NSString*>* titles=@[@"粮",@"麻",@"陶",@"茶",@"丝",@"器"];
+        const CGFloat step=game_lab::originalMapEffectiveScale(_overlayCamera)<.75?10:13;
+        const auto attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:step-3 weight:NSFontWeightMedium],
+            NSForegroundColorAttributeName:NSColor.whiteColor};
+        for(const auto& house:_houseSupplies){
+            auto p=game_lab::originalMapProjectTile(_overlayCamera,house.x,house.y);
+            const auto center=[self viewPointForImagePoint:NSMakePoint(p.x,p.y)];
+            if(!NSPointInRect(center,self.bounds))continue;
+            for(int k=0;k<6;++k){
+                const int status=house.status[k];
+                NSColor* color=status>0?[NSColor colorWithSRGBRed:.10 green:.44 blue:.19 alpha:.96]:
+                    status<0?[NSColor colorWithSRGBRed:.70 green:.14 blue:.08 alpha:.96]:
+                    [NSColor colorWithWhite:.24 alpha:.92];
+                const CGFloat y=center.y+(self.isFlipped?1:-1)*(k/3-.5)*step;
+                NSRect r=NSMakeRect(round(center.x+(k%3-1.5)*step),round(y-step*.5),step,step);
+                [color setFill];NSRectFill(r);
+                NSSize size=[titles[k] sizeWithAttributes:attrs];
+                [titles[k] drawAtPoint:NSMakePoint(floor(NSMidX(r)-size.width/2),
+                    floor(NSMidY(r)-size.height/2)) withAttributes:attrs];
+            }
+        }
+        return;
+    }
     if(_overlayMode==0||_overlayTiles.empty()||!_overlaySide)return;
     const double scale=game_lab::originalMapEffectiveScale(_overlayCamera);
     if(!(scale>0))return;
@@ -1289,6 +1322,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     NSView* _cityDevDocument;
     OriginalCityMinimapView* _cityMinimap;
     OriginalBuildPaletteView* _cityPalette;
+    OriginalPopulationView* _cityPopulation;
     std::bitset<273> _cityMissionDisabledTools;
     // Authentic China_Interface.sg3 chrome (top bar, carved panels, buttons).
     NSImage* _cityTopBarArt;
@@ -3364,7 +3398,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityNativeButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityNativeButton.title=@"新建原生 v6";_cityNativeButton.target=self;_cityNativeButton.action=@selector(onNativeSession:);
     _cityOverlayPicker=[[ImperialPopUpButton alloc] initWithFrame:NSMakeRect(0,0,120,22) pullsDown:NO];
-    [_cityOverlayPicker addItemsWithTitles:@[@"正常视图",@"水源",@"火灾风险",@"坍塌风险",@"环境美观",@"治安",@"健康",@"宗教",@"娱乐"]];
+    [_cityOverlayPicker addItemsWithTitles:@[@"正常视图",@"水源",@"火灾风险",@"坍塌风险",@"环境美观",@"治安",@"健康",@"宗教",@"娱乐",@"住房供给",@"城市行人"]];
     _cityOverlayPicker.accessibilityIdentifier=@"original-city-overlay";
     _cityOverlayPicker.accessibilityLabel=@"地图覆盖层";
     _cityOverlayPicker.font=[NSFont systemFontOfSize:11];
@@ -3559,6 +3593,29 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityPalette.autoresizingMask=NSViewNotSizable;
     _cityPalette.cabinetArt=_citySidebarUpperArt;
     _cityPalette.selectorBacking=_citySidebarBackingArt;
+    _cityPopulation=[[OriginalPopulationView alloc] initWithFrame:NSMakeRect(0,0,160,264)];
+    _cityPalette.populationPanel=_cityPopulation;
+    [_cityPalette addSubview:_cityPopulation];
+    for(NSButton* button in @[_cityPopulation.supplies,_cityPopulation.walkers]){
+        button.target=self;button.action=@selector(onPopulationOverlay:);
+    }
+    if(_media){
+        const auto archive=_media->sg3("DATA/China_Interface.sg3");
+        const auto face=[&](unsigned id,unsigned w,unsigned h)->NSImage*{
+            if(id>archive.sprites.size())return nil;
+            const auto decoded=_media->sprite(archive,id-1,"DATA/China_Interface.555");
+            const auto& art=decoded.image;
+            return art.valid()&&art.width==w&&art.height==h?imageFromPixels(w,h,art.pixelsBGRA):nil;
+        };
+        NSMutableArray<NSImage*>* tiles=[NSMutableArray arrayWithCapacity:49];
+        for(unsigned id=492;id<=540;++id){
+            NSImage* tile=face(id,16,16);
+            if(!tile)break;
+            [tiles addObject:tile];
+        }
+        if(tiles.count==49)_cityPopulation.tiles=tiles;
+        _cityPopulation.walkers.faceArt=_cityPopulation.supplies.faceArt=face(1379,154,18);
+    }
     _cityPalette.constructionReadout=_cityHoverLabel;
     [_cityPalette addSubview:_cityHoverLabel];
     _cityPalette.accessibilityIdentifier=@"original-city-palette";
@@ -4514,6 +4571,12 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         static_assert(std::is_nothrow_move_assignable<game_lab::OriginalMapResult>::value,"map publication mustnot throw");
         [self stopCityPlaybackTimer];_citySession=session;player->bindSession(&_citySession);
         _cityPlayback.swap(player);_originalMapSurface.swap(surface);_cityCampaignLabel.swap(campaignLabel);
+        // A restored snapshot publishes the unfiltered scene. Never keep a
+        // supply badge or a checked walker button from the previous city.
+        if(_cityOverlayMode==game_lab::kCitySuppliesOverlay||_cityOverlayMode==game_lab::kCityWalkersOverlay){
+            _cityOverlayMode=0;[_cityOverlayPicker selectItemAtIndex:0];
+            [(OriginalCityMapView*)_originalMapImage setOverlayMode:0];
+        }
         _originalSourceRelative.swap(relative);_originalMapSourceInfo.swap(sourceInfo);_cityPlaybackMessage.swap(message);
         _originalSaveRevision=app->opening?0:source->snapshotRevision;_originalSaveBuildings.swap(buildings);_originalSaveLayers.swap(layers);_originalMapResult=std::move(map);_originalMapPackageSummary=NO;
         if(_cityMinimap)[_cityMinimap installTerrain:_originalMapResult.terrain];
@@ -5005,6 +5068,10 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
             [self updateCityPlaybackStatusText];
         }
     };
+    if(tool.selectedItem.tag&&(_cityOverlayMode==game_lab::kCityWalkersOverlay||
+        _cityOverlayMode==game_lab::kCitySuppliesOverlay)){
+        [_cityOverlayPicker selectItemAtIndex:0];[self onCityOverlayChanged:nil];
+    }
     if(_cityPalette)_cityPalette.activeType=tool.selectedItem.tag;
     if([self pendingCityChoice]!=game_lab::AppCampaignChoice::None){abandon();return;}
     if(const auto* item=selectedConstruction(tool)){
@@ -5734,7 +5801,9 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     camera=[self cityCameraForViewport:camera];
     const NSInteger index=_originalMapBitPicker.indexOfSelectedItem;
     const int bit=index>=0&&index<=32?int(index)-1:-1;
-    auto view=_cityPlayback->render(camera,bit);
+    auto view=_cityOverlayMode==game_lab::kCityWalkersOverlay
+        ?_originalMapSurface->renderSavedBuildings(camera,bit,nullptr,false,true)
+        :_cityPlayback->render(camera,bit);
     const auto picture=originalCityPresentation(view,_originalMapResult.terrain,_cityCampaignLabel.empty()?_originalSourceRelative:_cityCampaignLabel,_cityPlayback->status(),camera,[self originalWorldCPUImage:view.image]);
     if(picture){[self applyCityPresentationControls];[self publishCityPresentation:*picture];}
     else _cityPlaybackMessage="当前画面未能更新；保留此前已安装的画面。";
@@ -6401,12 +6470,24 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     if(!_cityOverlayPicker.enabled||item.tag<0||item.tag>=_cityOverlayPicker.numberOfItems)return;
     [_cityOverlayPicker selectItemAtIndex:item.tag];[self onCityOverlayChanged:item];
 }
+- (void)onPopulationOverlay:(NSButton*)button {
+    if(!_cityOverlayPicker.enabled||!button.enabled)return;
+    [_cityOverlayPicker selectItemAtIndex:_cityOverlayMode==button.tag?0:button.tag];
+    [self onCityOverlayChanged:button];
+}
 - (void)onCityOverlayChanged:(id)sender {
+    const bool leavingWalkers=_cityOverlayMode==game_lab::kCityWalkersOverlay;
+    const NSInteger requested=_cityOverlayPicker.indexOfSelectedItem;
+    if((requested==game_lab::kCitySuppliesOverlay||requested==game_lab::kCityWalkersOverlay)&&
+       _cityConstructionTool.selectedItem.tag)[self cancelCityConstruction];
     _cityOverlayMode=_cityOverlayPicker.indexOfSelectedItem;
     const auto category=selectedCityOverlayMinistry(_cityPalette);
     if(sender&&_cityOverlayMode>0&&category)_cityPreferredOverlays[*category]=_cityOverlayMode;
     _cityOverlayLastRefreshMs=0;
+    if((leavingWalkers||_cityOverlayMode==game_lab::kCityWalkersOverlay)&&_cityPlayback&&_cityImageCamera)
+        [self renderCityPlaybackFrameWithCamera:*_cityImageCamera];
     [self refreshCityOverlay];
+    [self updateOriginalCityHUD];
     if(sender)[self restoreCityMapFocusIfActive];
 }
 - (void)toggleCityMinistryOverlay {
@@ -6421,6 +6502,7 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
         // overlays; ministries without a matching overlay do not borrow one.
         else switch(*category){
             using Category=game_lab::OriginalBuildingUICategory;
+            case Category::Housing:next=game_lab::kCitySuppliesOverlay;break;
             case Category::Agriculture:case Category::SafetyWater:next=1;break;
             case Category::Health:next=6;break;
             case Category::Entertainment:next=8;break;
@@ -6437,6 +6519,15 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     if(!_originalMapImage)return;
     auto* view=(OriginalCityMapView*)_originalMapImage;
     if(_cityOverlayMode<=0){[view setOverlayMode:0];return;}
+    if(_cityOverlayMode==game_lab::kCitySuppliesOverlay||_cityOverlayMode==game_lab::kCityWalkersOverlay){
+        [view setOverlayMode:_cityOverlayMode];[view clearOverlay];
+        if(_cityOverlayMode==game_lab::kCitySuppliesOverlay){
+            const auto* city=_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
+            [view setHouseSupplies:city&&city->buildingContext?game_lab::cityHouseSupplies(*city->buildingContext):
+                std::vector<game_lab::CityHouseSupplies>{}];
+        }
+        return;
+    }
     const uint64_t now=appMonotonicMs();
     if(now-_cityOverlayLastRefreshMs<200&&_cityOverlaySide==_originalMapResult.terrain.activeSide)return;
     _cityOverlayLastRefreshMs=now;
@@ -6649,6 +6740,7 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     }else if(!_originalSourceRelative.empty()){
         date=[NSString stringWithFormat:@"来源 %@",[NSString stringWithUTF8String:_originalSourceRelative.c_str()]];
     }
+    [_cityPopulation updateFrom:city&&city->buildingContext?&*city->buildingContext:nullptr mode:_cityOverlayMode];
     _cityHUDTreasury.stringValue=treasury;_cityHUDPopulation.stringValue=population;_cityHUDDate.stringValue=date;
     _cityHUDYearElement.stringValue=year?game_lab::originalCityElementName(year->element):@"";
     _cityHUDYearAnimal.stringValue=year?game_lab::originalCityAnimalName(year->animal):@"";

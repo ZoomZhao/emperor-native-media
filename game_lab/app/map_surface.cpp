@@ -3556,7 +3556,7 @@ std::vector<OriginalSceneTimelineFrame> AppMapSurface::cityPlaybackReplayFrames(
     if(!frames.empty())frames.front().combinedProcess=playback_->process;
     return frames;
 }
-OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapCamera& camera,int bit,SceneDrawCapture* capture,bool deferRaster)const{
+OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapCamera& camera,int bit,SceneDrawCapture* capture,bool deferRaster,bool walkersOnly)const{
     bool movedCamera=false;
     if(playback_){
         const auto& old=lastPlaybackCamera_;
@@ -3577,6 +3577,30 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
     if(!savedBuildings_||!archives_.count(2))return {};
     const auto& archive=archives_.at(2);
     const auto groundTilesets=buildingSceneTilesets(savedBuildings_->groundRebuilt);
+    // Manual p.27: the Walkers overlay hides buildings but retains roads
+    // and moving figures. Never edit the installed scene or the save.
+    const OriginalBuildingScene* visible=&*savedBuildings_;
+    std::optional<OriginalBuildingScene> filtered;
+    if(walkersOnly){
+        if(!visible->groundRebuilt||!archives_.count(3)||
+           visible->buildingOccupancy.size()!=OriginalTerrainState::cells)return {};
+        const auto& ground=archives_.at(3).index;
+        const size_t bare=ground.imageIndex[3],road=ground.imageIndex[30];
+        if(bare<201||bare+8>ground.sprites.size()||road<201||road>ground.sprites.size()||
+            bare+8-201>0x3fff||road-201>0x3fff)return {};
+        auto& scene=filtered.emplace();
+        scene.accepted=visible->accepted;scene.groundRebuilt=true;scene.surface=visible->surface;
+        for(const auto& object:visible->overlays)if(object.mode==4)scene.overlays.push_back(object);
+        // HYPOTHESIS(population-walker-floor): use the installed ordinary
+        // ground and road families for covered tiles (as in canal staging).
+        // All nonoccupied cells, including ordinary roads, stay untouched.
+        for(size_t cell=0;cell<visible->buildingOccupancy.size();++cell)if(visible->buildingOccupancy[cell]){
+            const size_t id=(terrain_.flags[cell]&0x40)?road:bare+scene.surface.randomByte[cell]%9;
+            scene.surface.image[cell]=(3u<<14)|uint32_t(id-201);
+            scene.surface.draw[cell]=0x40;scene.surface.subTile[cell]=0;
+        }
+        visible=&scene;
+    }
     if(spriteCache_)spriteCache_->beginFrame();
     OriginalBuildingSceneView view;
     const auto plan=camera.zoom>0.0?planOriginalMapZoom(camera):std::nullopt;
@@ -3587,7 +3611,7 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
         try{
             bool first=true;
             auto frame=renderOriginalMapZoomed(camera,[&](const OriginalMapCamera& chunk){
-                auto part=renderOriginalBuildingScene(terrain_,*savedBuildings_,archive.index,archive.companion,chunk,bit,groundTilesets,spriteCache_.get());
+                auto part=renderOriginalBuildingScene(terrain_,*visible,archive.index,archive.companion,chunk,bit,groundTilesets,spriteCache_.get());
                 auto image=std::move(part.image);
                 if(first&&image.valid()){view=std::move(part);first=false;}
                 return image;
@@ -3596,7 +3620,7 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
             view.image=std::move(frame.image);view.pixelsDeferred=false;
         }catch(const std::bad_alloc&){return {};}
     }else{
-        view=renderOriginalBuildingScene(terrain_,*savedBuildings_,archive.index,archive.companion,plan?plan->logical:camera,bit,groundTilesets,spriteCache_.get(),capture,deferRaster);
+        view=renderOriginalBuildingScene(terrain_,*visible,archive.index,archive.companion,plan?plan->logical:camera,bit,groundTilesets,spriteCache_.get(),capture,deferRaster);
     }
     if(movedCamera&&view.image.valid()){
         // The saved-camera hypothesis cannot follow a changed native camera.

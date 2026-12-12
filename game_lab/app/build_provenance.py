@@ -77,6 +77,7 @@ sources = [
     'game_lab/city_game_state.hpp', 'game_lab/app/city_scenario.hpp', 'game_lab/app/city_scenario_checkpoint.hpp',
     'game_lab/app/city_warehouse_training.hpp', 'game_lab/app/city_warehouse_transfer.hpp', 'game_lab/app/city_warehouse_routes.hpp',
     'game_lab/app/original_build_palette.hpp', 'game_lab/app/original_minimap_view.hpp',
+    'game_lab/app/original_population_ministry.hpp',
     'game_lab/app/original_city_hud_values.hpp',
     'game_lab/app/original_mission_goals_view.hpp',
     'game_lab/app/demolition_cursor.hpp', 'game_lab/app/original_shovel_resource.hpp',
