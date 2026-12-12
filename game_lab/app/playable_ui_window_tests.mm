@@ -189,6 +189,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                           context:(const char*)context;
 - (NSButton*)requirePaletteToolVisibleAndHittable:(NSInteger)type context:(const char*)context;
 - (void)captureWindowPNG:(NSString*)name;
+- (void)captureWindowPNG:(NSString*)name content:(NSView*)content;
 - (void)setExactContentSize:(NSSize)size;
 - (void)exerciseMinimapMessagesToggle;
 - (void)exerciseContextualToolHelp;
@@ -205,10 +206,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* _objectSummary;
     NSString* _storageTitle;
     NSString* _storageSummary;
-    NSString* _storageRows;
+    OriginalStoragePanel* _storagePanel;
     NSInteger _storageRequest;
     unsigned _storageResource;
-    uint8_t _appliedStorageMode;
+
 }
 - (uint64_t)cityPlaybackNowMs { return _testNow; }
 - (NSURL*)chooseWorldCheckpointURL { return _checkpointURL; }
@@ -221,17 +222,55 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)presentCityObjectInspection:(NSAlert*)panel {
     _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
 }
-- (NSModalResponse)presentCityStoragePanel:(NSAlert*)panel {
-    _storageTitle=panel.messageText;_storageSummary=panel.informativeText;
-    auto* controls=(OriginalStorageControls*)panel.accessoryView;
-    _storageRows=controls.stock.string;
-    if(_storageRequest<0)return NSAlertSecondButtonReturn;
-    requireUI(controls.resources.numberOfItems>0,"storage has no editable commodity");
-    [controls.resources selectItemAtIndex:0];[controls storageResourceChanged:nil];
-    _storageResource=unsigned(controls.resources.selectedItem.tag);
-    _appliedStorageMode=uint8_t(_storageRequest);
-    [controls.mode selectItemWithTag:_storageRequest];controls.limit.stringValue=@"400";
-    return NSAlertFirstButtonReturn;
+// Exercise the real modal loop. Only the test application's own window
+// receives events; a failed hit test must still leave the loop.
+- (void)clickStorageButton:(NSButton*)button {
+    NSWindow* panel=button.window;
+    NSPoint pt=[button convertPoint:NSMakePoint(NSMidX(button.bounds),NSMidY(button.bounds)) toView:nil];
+    requireUI(panel&&panel==NSApp.modalWindow&&panel.visible&&button.enabled&&
+        [panel.contentView hitTest:pt]==button,"storage control not visible and hittable");
+    for(NSEventType type:{NSEventTypeLeftMouseDown,NSEventTypeLeftMouseUp})
+        [panel sendEvent:[NSEvent mouseEventWithType:type location:pt modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:panel.windowNumber
+            context:nil eventNumber:1 clickCount:1 pressure:type==NSEventTypeLeftMouseDown?1:0]];
+}
+- (void)exerciseStoragePanelButtons:(OriginalStoragePanel*)panel {
+    OriginalStorageRow* row=panel.rows.firstObject;
+    requireUI(row&&row.order.enabled,"storage has no editable commodity");
+    _storageResource=row.resource;
+    if(_storageRequest==-1){
+        [self captureWindowPNG:[panel.title stringByAppendingString:@".png"] content:panel.contentView];
+        [self clickStorageButton:panel.cancel];return;
+    }
+    if(_storageRequest==2||_storageRequest==-2){
+        [self clickStorageButton:panel.rejectAll];
+        for(OriginalStorageRow* item in panel.rows)
+            requireUI(item.mode==1&&[item.order.title isEqualToString:@"不接受"],"all refuse missed a storage row");
+        [self clickStorageButton:_storageRequest==2?panel.confirm:panel.cancel];return;
+    }
+    for(int n=0;n<2&&row.mode!=_storageRequest;++n)[self clickStorageButton:row.order];
+    requireUI(row.mode==_storageRequest,"order did not toggle to requested mode");
+    for(int n=0;n<20&&row.limit!=1200;++n)[self clickStorageButton:row.limit>1200?row.down:row.up];
+    requireUI(row.limit==1200&&[row.loads.stringValue isEqualToString:@"12"],"limit units not converted to loads");
+    [self clickStorageButton:row.up];requireUI(row.limit==1600,"12 to 16 step failed");
+    [self clickStorageButton:row.down];requireUI(row.limit==1200,"16 to 12 step failed");
+    for(int n=0;n<8;++n)[self clickStorageButton:row.down];
+    requireUI(row.limit==400&&[row.loads.stringValue isEqualToString:@"4"],"limit should finish at four loads");
+    [self clickStorageButton:panel.confirm];
+}
+- (NSModalResponse)presentCityStoragePanel:(OriginalStoragePanel*)panel {
+    _storageTitle=panel.title;_storageSummary=panel.summary.stringValue;_storagePanel=panel;
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.03 repeats:NO block:^(NSTimer* t){
+        (void)t;
+        try {[self exerciseStoragePanelButtons:panel];}
+        catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto result=[super presentCityStoragePanel:panel];
+    [timer invalidate];requireUI(failure.empty(),failure);
+    return result;
 }
 - (void)clickButton:(NSButton*)button {
     NSPoint point=[button convertPoint:NSMakePoint(NSMidX(button.bounds),NSMidY(button.bounds)) toView:nil];
@@ -1411,7 +1450,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // Optional visual evidence: only when EMPEROR_CAPTURE_DIR is set, and never
 // inside the current working tree. Captures exactly the content view at its
 // point size (1 pixel per point) as PNG.
-- (void)captureWindowPNG:(NSString*)name {
+- (void)captureWindowPNG:(NSString*)name {[self captureWindowPNG:name content:_window.contentView];}
+- (void)captureWindowPNG:(NSString*)name content:(NSView*)content {
     const char* configured=std::getenv("EMPEROR_CAPTURE_DIR");
     if(!configured||!*configured)return;
     NSString* dir=[[NSString stringWithUTF8String:configured] stringByStandardizingPath];
@@ -1424,7 +1464,6 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSError* error=nil;
     requireUI([NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES
         attributes:nil error:&error],"could not create EMPEROR_CAPTURE_DIR");
-    NSView* content=_window.contentView;
     [content layoutSubtreeIfNeeded];[content displayIfNeeded];
     const NSRect bounds=content.bounds;
     NSBitmapImageRep* rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
@@ -2648,24 +2687,54 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         const auto before=read();
         _storageRequest=-1;click();
         requireUI([_storageTitle isEqualToString:title]&&[_storageSummary containsString:@"3200 件"]&&
-            [_storageSummary containsString:@"工人"]&&[_storageRows containsString:@"上限"]&&
+            [_storageSummary containsString:@"工人"]&&_storagePanel.rows.count&&
             _originalMapSurface->worldRevision()==v0,"storage summary or read-only exit failed");
-        if(type==53)requireUI(before.second==100&&[_storageRows containsString:@"100 件"],"mill didn't show live stock");
-        _storageRequest=type==53?1:0;click();_storageRequest=-1;
+        if(type==53){
+            BOOL stocked=NO;
+            for(OriginalStorageRow* item in _storagePanel.rows)if(item.resource==4&&
+                [item.stock.stringValue isEqualToString:@"100"])stocked=YES;
+            requireUI(before.second==100&&stocked,"mill didn't show live stock");
+        }
+        _storageRequest=-2;click();
+        requireUI(read().first.accept==before.first.accept&&_originalMapSurface->worldRevision()==v0,
+            "cancelling all-refuse changed storage");
+        _storageRequest=0;click();
         const auto after=read();
-        requireUI(_storageResource>0&&after.first.accept[_storageResource]==_appliedStorageMode&&
-            after.first.limit[_storageResource]==400&&
-            _originalMapSurface->worldRevision()==v0+1&&before.second==after.second&&[self cityTreasuryNow]==gold,
-            "storage confirm did not apply exactly one policy without mutating goods or gold");
-        requireUI(!_cityPlayback->configureCityStorageIntake(x,y,type==53?25:28,0,400)&&
+        requireUI(_storageResource>0&&after.first.accept[_storageResource]==0&&
+            after.first.limit[_storageResource]==400&&_originalMapSurface->worldRevision()==v0+1&&
+            before.second==after.second&&[self cityTreasuryNow]==gold,"storage confirm changed goods, gold or revision");
+        for(unsigned r=0;r<after.first.accept.size();++r)if(r!=_storageResource)
+            requireUI(after.first.accept[r]==before.first.accept[r]&&after.first.limit[r]==before.first.limit[r],
+                "one edit changed another row");
+        requireUI(!_cityPlayback->configureCityStorageIntake(x,y,{{_storageResource,1,400},{type==53?25u:28u,0,400}})&&
+            !_cityPlayback->configureCityStorageIntake(x,y,{{_storageResource,1,400},{_storageResource,0,400}})&&
             !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,3,400)&&
+            !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,2,400)&&
             !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,0,1300)&&
-            _originalMapSurface->worldRevision()==v0+1,
-            "unsupported storage or invalid limit mutated the city");
-        click();requireUI([_storageRows containsString:@"上限 400 件"]&&
+            read().first.accept==after.first.accept&&_originalMapSurface->worldRevision()==v0+1,
+            "unsupported storage or invalid batch changed the city");
+        _storageRequest=-1;click();
+        requireUI([_storagePanel.rows.firstObject.loads.stringValue isEqualToString:@"4"]&&
+            [_storagePanel.rows.firstObject.order.title isEqualToString:@"接受"]&&
             _originalMapSurface->worldRevision()==v0+1,"reopened storage didn't show saved session policy");
-        std::cout<<"PASS: storage "<<title.UTF8String<<" right-click, stock "<<after.second
-            <<", mode "<<unsigned(_appliedStorageMode)<<", limit 400, cancel and invalid values\n";
+        const auto* city=_originalMapSurface->cityPlaybackState();
+        const auto policies=city->figures.goods->policies;
+        const auto policy=*city->figures.buildings->at(cityBuildingOwner(city,x,y)->building.slot).storagePolicy;
+        const auto unavailable=city->figures.goods->unavailable;
+        _storageRequest=2;click();_storageRequest=-1;click();
+        const auto refused=read();
+        city=_originalMapSurface->cityPlaybackState();
+        requireUI(refused.first.limit==after.first.limit&&refused.second==before.second&&[self cityTreasuryNow]==gold&&
+            city->figures.goods->unavailable==unavailable&&_originalMapSurface->worldRevision()==v0+2,
+            "all-refuse affected limits, stock, gold, city flags or committed more than once");
+        for(size_t i=0;i<policies.size();++i)if(i!=policy)
+            requireUI(city->figures.goods->policies.at(i).accept==policies[i].accept&&
+                city->figures.goods->policies.at(i).limit==policies[i].limit,"all-refuse changed another building");
+        for(OriginalStorageRow* row in _storagePanel.rows)
+            requireUI(row.mode==1&&refused.first.accept[row.resource]==1&&
+                city->buildingContext->goodsRecords->at(policy).mode[row.resource]==1,"reopened all-refuse missed a row");
+        std::cout<<"PASS: storage "<<title.UTF8String<<" right-click, "<<_storagePanel.rows.count
+            <<" rows, stock "<<after.second<<", limit 4 loads, cancel, atomic refuse-all and invalid batches\n";
     };
     check(mill->first,mill->second,53,@"磨坊");
     check(site->x,site->y,54,@"仓库");

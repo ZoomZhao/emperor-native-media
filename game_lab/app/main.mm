@@ -5579,12 +5579,20 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     if(playing)[self startCityPlaybackTimer];
     return YES;
 }
-- (NSModalResponse)presentCityStoragePanel:(NSAlert*)panel {return [panel runModal];}
+- (NSModalResponse)presentCityStoragePanel:(OriginalStoragePanel*)panel {
+    NSRect frame=_window.frame;
+    [panel setFrameOrigin:NSMakePoint(floor(NSMidX(frame)-NSWidth(panel.frame)/2),
+        floor(NSMidY(frame)-NSHeight(panel.frame)/2))];
+    [_window addChildWindow:panel ordered:NSWindowAbove];
+    const NSModalResponse result=[NSApp runModalForWindow:panel];
+    [_window removeChildWindow:panel];[panel orderOut:nil];[_window makeKeyWindow];
+    return result;
+}
 - (void)inspectCityStorage:(const game_lab::OriginalBuildingUpdateState&)target
     city:(const game_lab::OriginalCombinedState&)city {
     const unsigned type=target.building.type;
     const auto x=target.building.x,y=target.building.y;
-    NSAlert* panel=[[NSAlert alloc] init];panel.messageText=type==53?@"磨坊":@"仓库";
+    NSString* title=type==53?@"磨坊":@"仓库";
     const auto* context=city.buildingContext?&*city.buildingContext:nullptr;
     const auto* links=city.figures.buildings?&*city.figures.buildings:nullptr;
     const game_lab::OriginalFigureBuildingLink* link=nullptr;
@@ -5596,9 +5604,9 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const bool editable=context&&index&&context->goodsRecords&&
         *index<context->goodsRecords->size()&&context->goodsRecords->at(*index).alive&&
         context->goodsRecords->at(*index).owner==int(target.building.slot);
-    OriginalStorageControls* controls=nil;
+    std::vector<game_lab::StoragePanelItem> items;
+    NSString* summary=@"这个存档没有提供可读取的库存和指令。";
     if(context&&policy&&link&&link->storage){
-        controls=[[OriginalStorageControls alloc] initWithFrame:NSMakeRect(0,0,400,254)];
         unsigned filledBays=0;uint64_t total=0,capacity=0;
         std::array<uint64_t,36> quant{};
         for(const auto& bay:*link->storage){
@@ -5612,38 +5620,23 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         }
         NSString* workers=staffing>=0?[NSString stringWithFormat:@"%d / %d",target.inputs.workers,staffing]:
             [NSString stringWithFormat:@"%d",target.inputs.workers];
-        panel.informativeText=[NSString stringWithFormat:
-            @"库存 %llu / %llu 件　货格 %u / %zu　工人 %@\n可设接收、不接收和上限；取货与清空指令仅显示现状。",
+        summary=[NSString stringWithFormat:@"存量 %llu / %llu 件　货格 %u / %zu　工人 %@",
             (unsigned long long)total,(unsigned long long)capacity,filledBays,link->storage->size(),workers];
         const auto& names=[self cityGoalNames];
-        NSMutableArray<NSString*>* lines=[NSMutableArray array];
-        NSString* const orders[]={@"接收",@"不接收",@"获取",@"清空"};
         for(unsigned r=1;r<quant.size();++r){
             const bool listed=game_lab::originalPlayerStorageLists(*context,*link,r);
             if(!listed&&!quant[r])continue;
-            NSString* label=r<names.goods.size()&&!names.goods[r].empty()
-                ?[NSString stringWithUTF8String:names.goods[r].c_str()]:[NSString stringWithFormat:@"物资 %u",r];
-            NSString* order=policy->accept[r]<4?orders[policy->accept[r]]:@"未知";
-            NSString* cap=policy->limit[r]>=0?[NSString stringWithFormat:@"%d 件",policy->limit[r]]:@"未知";
-            [lines addObject:[NSString stringWithFormat:@"%@：%llu 件　%@　上限 %@",label,(unsigned long long)quant[r],order,cap]];
-            if(listed&&editable){[controls.resources addItemWithTitle:label];controls.resources.lastItem.tag=r;}
+            const auto label=r<names.goods.size()&&!names.goods[r].empty()?names.goods[r]:"物资 "+std::to_string(r);
+            items.push_back({r,label,quant[r],policy->accept[r],policy->limit[r],listed&&editable});
         }
-        controls.stock.string=lines.count?[lines componentsJoinedByString:@"\n"]:@"暂无可列出的物资。";
-        [controls loadLimits:*policy];panel.accessoryView=controls;
-    }else panel.informativeText=@"这个存档没有提供可读取的库存和指令。";
-    [panel addButtonWithTitle:controls.resources.numberOfItems?@"确定":@"关闭"];
-    if(controls.resources.numberOfItems)[panel addButtonWithTitle:@"取消"];
+    }
+    auto* panel=[[OriginalStoragePanel alloc] initWithTitle:title summary:summary items:items];
     const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
     [self stopCityPlaybackTimer];
-    if([self presentCityStoragePanel:panel]==NSAlertFirstButtonReturn&&controls.resources.numberOfItems&&
-       controls.mode.selectedItem.tag>=0){
-        const auto resource=unsigned(controls.resources.selectedItem.tag);
-        const auto mode=uint8_t(controls.mode.selectedItem.tag);
-        NSScanner* scanner=[NSScanner scannerWithString:controls.limit.stringValue];NSInteger limit=0;
-        if(![scanner scanInteger:&limit]||!scanner.isAtEnd||limit<0||limit>3200||!game_lab::originalPlayerStationLimitValid(unsigned(limit))){
-            _cityPlaybackMessage="库存上限不在允许的档位。";[self updateCityPlaybackStatusText];
-        }else if(policy->accept[resource]!=mode||policy->limit[resource]!=limit){
-            if(_cityPlayback->configureCityStorageIntake(x,y,resource,mode,unsigned(limit))){
+    if([self presentCityStoragePanel:panel]==NSModalResponseOK){
+        const auto changes=[panel changes];
+        if(!changes.empty()){
+            if(_cityPlayback->configureCityStorageIntake(x,y,changes)){
                 _cityPlaybackMessage="入库指令已更新。";[self renderCityPlaybackFrame];
             }else {_cityPlaybackMessage="未能更改这座建筑的入库指令。";[self updateCityPlaybackStatusText];}
         }

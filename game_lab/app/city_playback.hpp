@@ -116,6 +116,9 @@ public:
     bool configureCityStorageIntake(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit) {
         return prepared_&&surface_.configureCityStorageIntake(x,y,resource,mode,limit);
     }
+    bool configureCityStorageIntake(uint16_t x,uint16_t y,const std::vector<AppStorageIntakeChange>& changes) {
+        return prepared_&&surface_.configureCityStorageIntake(x,y,changes);
+    }
     bool configureWarehousePolicy(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit) { return prepared_ && surface_.configureWarehousePolicy(x,y,resource,mode,limit); }
     bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource) { return prepared_ && surface_.configureTradeImport(x,y,resource); }
     bool placeWarehouse(uint16_t x,uint16_t y) { return prepared_ && surface_.placeWarehouse(x,y); }

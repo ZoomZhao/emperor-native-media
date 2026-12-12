@@ -76,23 +76,29 @@ any game data.
 ### Warehouse and mill
 
 The supplied manual pp. 58–60 and 63 describes per-resource stock, limit
-and orders in these buildings' own right-click dialogs. The native panel is a
-functional subset: it reads the building's eight bays, live staffing, stored
-quantities and storage policies; food rows are shown in the mill, and the
-warehouse can also list non-food commodities. A player can set Accept or
-Do Not Accept and the 100/400-unit stock limit. Dismissing the panel makes no
-change. Do Not Accept does not delete existing stock. Confirming applies one
-policy transaction to the selected building, not the city's aggregate stock.
+and orders in these buildings' own right-click dialogs. The native modal
+shows the building's eight bays, live staffing and a row per listed resource.
+Labels follow EmperorText 4386–4397. Stock is in units (件); the limit is in
+loads (担, 100 units). Each row has an order button and two limit arrows.
+Clicking the order switches between 接受 and 不接受. An existing 获取 or
+清空 can be replaced with 接受; cancel to discard that change. This panel
+cannot newly issue either logistics order. The simulation has separate Get
+source-selection, dispatch and arrival paths, but player-issued transfers
+are not verified. Empty still has an unhandled positive withdrawal path.
 
-Existing Get and Empty orders are displayed but cannot be newly issued here.
-The simulation has separate Get source-selection, dispatch and warehouse
-cart-arrival paths, but the right-click panel has not been verified through
-a complete player-issued transfer. Empty still has an unhandled positive
-withdrawal path. The original all-commodities button, exact appearance and
-cart-status detail are not yet reproduced. The Developer warehouse policy command is unchanged. Use the AppKit
-suite's `--storage-world PATH` with a disposable populated checkpoint containing
-100 units of game meat in a mill; it also constructs an empty warehouse and
-tests both real right-click dispatches and guards.
+The × control sets all listed orders to 不接受 for this building only, keeping
+stock and limits intact; it is disabled if a row cannot safely be edited.
+An unsupported legacy limit is shown without normalizing it. Confirm applies
+all changes on one private world clone, publishing once and only if every
+row validates. Cancel and unmodified confirmation make no changes.
+The Developer warehouse policy command is unchanged.
+
+Use the AppKit suite's `--storage-world PATH` with a disposable populated
+checkpoint containing 100 units of game meat in a mill. The harness also
+constructs an empty warehouse in memory. Right clicks open the real modal
+loop: the harness sends test-window mouse events to change orders, step
+limits, cancel, confirm and reopen. The fixture is not a natural playthrough
+or a measurement of the original executable.
 
 The mill illustration on p. 59 shows stock in units and a separate limit in
 loads on each row. It does not establish the exact Chinese warehouse layout

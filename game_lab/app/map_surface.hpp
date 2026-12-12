@@ -25,6 +25,11 @@ inline bool nativeSceneResourcesReady(const OriginalBuildingSceneView& view,size
 inline bool nativeSceneReady(const OriginalBuildingSceneView& view,size_t expectedObjects){return !view.pixelsDeferred&&nativeSceneResourcesReady(view,expectedObjects);}
 
 enum class AppTradeDirection { Import, Export };
+struct AppStorageIntakeChange {
+    unsigned resource;
+    uint8_t mode;
+    unsigned limit;
+};
 enum class AppMissionConstructionRefusal : uint8_t;
 enum class AppSurfaceIssueKind { GroupSideConflict, BlockGeometryUnsupported, ArchiveUnavailable, IndexUnresolved };
 struct AppSurfaceIssue {
@@ -201,7 +206,10 @@ public:
     bool configureLacquerImport(uint16_t x,uint16_t y);
     bool configureStationTrade(uint16_t x,uint16_t y,unsigned resource,AppTradeDirection direction,unsigned limit=400,bool enabled=true);
     bool configureWarehousePolicy(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit);
-    bool configureCityStorageIntake(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit);
+    bool configureCityStorageIntake(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit) {
+        return configureCityStorageIntake(x,y,{{resource,mode,limit}});
+    }
+    bool configureCityStorageIntake(uint16_t x,uint16_t y,const std::vector<AppStorageIntakeChange>& changes);
     bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource) { return configureStationTrade(x,y,resource,AppTradeDirection::Import); }
     bool placeMill(uint16_t x,uint16_t y);
     bool placeMarket(uint16_t x,uint16_t y,unsigned orientation=0);
@@ -284,7 +292,7 @@ public:
     bool requestMenagerieAnimal(unsigned partner,std::string* detail=nullptr);
     int32_t cityMilitaryStrength() const;
 private:
-    bool configureStoragePolicy(uint16_t x,uint16_t y,unsigned resource,uint8_t mode,unsigned limit,bool intake);
+    bool configureStoragePolicy(uint16_t x,uint16_t y,const std::vector<AppStorageIntakeChange>& changes,bool intake);
     friend class AppCityPlayback;
     std::optional<OriginalAppWorld> savedCityContinuationWorld(const std::string& campaignRelativePath,
         unsigned targetMission,const std::string& sourceCheckpointPath,const AppCitySessionState&,std::string& error)const;

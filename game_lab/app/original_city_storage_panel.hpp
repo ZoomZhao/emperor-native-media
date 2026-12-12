@@ -2,54 +2,160 @@
 #pragma once
 #import <AppKit/AppKit.h>
 #include "../original_player_building.hpp"
+#include "map_surface.hpp"
+#include "original_advisors_panel.hpp"
+#include "original_build_palette.hpp"
 
-@interface OriginalStorageControls : NSView {
-    std::array<int16_t,28> _limits;
+// Emperor Manual p. 59: stock is measured in units, limits in loads. Chinese
+// labels follow EmperorText 4386–4397. No artwork is inferred from the manual.
+namespace game_lab {
+struct StoragePanelItem {
+    unsigned resource;
+    std::string name;
+    uint64_t units;
+    uint8_t order;
+    int limit;
+    bool editable;
+};
 }
-@property(nonatomic,strong) NSPopUpButton* resources;
-@property(nonatomic,strong) NSPopUpButton* mode;
-@property(nonatomic,strong) NSTextField* limit;
-@property(nonatomic,strong) NSTextView* stock;
-- (void)loadLimits:(const game_lab::OriginalFigureStoragePolicy&)policy;
-- (void)storageResourceChanged:(id)sender;
+static inline NSTextField* storageLabel(NSView* parent,NSString* text,NSRect frame,
+        NSTextAlignment alignment,CGFloat size,BOOL heading=NO){
+    NSTextField* label=[NSTextField labelWithString:text];
+    label.frame=frame;label.alignment=alignment;label.font=OriginalAdvisorFont(size,heading);
+    label.textColor=heading?OriginalAdvisorBrightGoldColor():OriginalAdvisorIvoryColor();
+    label.lineBreakMode=NSLineBreakByTruncatingTail;[parent addSubview:label];return label;
+}
+static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title,NSRect frame,
+        id target,SEL action,NSString* label){
+    auto* button=[[ImperialChromeButton alloc] initWithFrame:frame];
+    button.title=title;button.chromeFontSize=14;button.target=target;button.action=action;
+    button.accessibilityLabel=label;button.toolTip=label;[parent addSubview:button];return button;
+}
+
+@interface OriginalStorageRow : NSView
+@property(nonatomic,readonly) unsigned resource;
+@property(nonatomic,readonly) uint8_t mode;
+@property(nonatomic,readonly) int limit;
+@property(nonatomic,readonly) NSTextField* stock;
+@property(nonatomic,readonly) NSTextField* loads;
+@property(nonatomic,readonly) ImperialChromeButton* order;
+@property(nonatomic,readonly) ImperialChromeButton* down;
+@property(nonatomic,readonly) ImperialChromeButton* up;
+- (instancetype)initWithItem:(const game_lab::StoragePanelItem&)item;
+- (void)refuse;
+- (BOOL)changed;
 @end
-@implementation OriginalStorageControls
-- (instancetype)initWithFrame:(NSRect)frame {
-    if(!(self=[super initWithFrame:frame]))return nil;
+
+@implementation OriginalStorageRow {
+    uint8_t _initialMode;
+    int _initialLimit;
+    NSString* _name;
+}
+- (instancetype)initWithItem:(const game_lab::StoragePanelItem&)item {
+    if(!(self=[super initWithFrame:NSMakeRect(0,0,440,32)]))return nil;
+    _resource=item.resource;_initialMode=_mode=item.order;_initialLimit=_limit=item.limit;
+    _name=[NSString stringWithUTF8String:item.name.c_str()];
+    self.accessibilityIdentifier=[NSString stringWithFormat:@"storage-row-%u",_resource];
+    _stock=storageLabel(self,@(item.units).stringValue,NSMakeRect(0,5,69,21),NSTextAlignmentRight,14);
+    _stock.font=OriginalAdvisorDigitFont(14);
+    storageLabel(self,_name,NSMakeRect(89,5,116,21),NSTextAlignmentLeft,14).toolTip=_name;
+    _order=storageButton(self,@"",NSMakeRect(208,2,90,28),self,@selector(changeOrder:),_name);
+    _order.enabled=item.editable&&_mode<=3&&_limit>=0&&_limit<=3200&&
+        game_lab::originalPlayerStationLimitValid(unsigned(_limit));
+    _loads=storageLabel(self,@"",NSMakeRect(307,5,55,21),NSTextAlignmentCenter,14);
+    _loads.font=OriginalAdvisorDigitFont(14);
+    _down=storageButton(self,@"▼",NSMakeRect(366,2,33,28),self,@selector(step:),
+        [_name stringByAppendingString:@"：降低存储限制"]);
+    _up=storageButton(self,@"▲",NSMakeRect(402,2,33,28),self,@selector(step:),
+        [_name stringByAppendingString:@"：提高存储限制"]);
+    [self refresh];return self;
+}
+- (void)refresh {
+    NSString* const titles[]={@"接受",@"不接受",@"获取",@"清空"};
+    _order.title=_mode<4?titles[_mode]:@"不可用";
+    _order.accessibilityLabel=[NSString stringWithFormat:@"%@：%@",_name,_order.title];
+    _order.toolTip=_order.enabled?(_mode>1?@"切换到接受；此处不能重新下达获取或清空指令":@"切换接受／不接受"):@"不可用";
+    _loads.stringValue=_limit<0?@"—":[NSString stringWithFormat:@"%g",_limit/100.0];
+    _down.enabled=_order.enabled&&_mode<=1&&_limit>0;
+    _up.enabled=_order.enabled&&_mode<=1&&_limit<3200;
+}
+- (void)changeOrder:(id)sender {
+    (void)sender;if(!_order.enabled)return;
+    _mode=_mode==0?1:0;[self refresh];
+}
+- (void)refuse {if(_order.enabled){_mode=1;[self refresh];}}
+- (void)step:(NSButton*)sender {
+    // HYPOTHESIS(storage-panel-steps): reuse the validated native warehouse
+    // limit ladder for both storage types until the original arrows are measured.
+    if(!sender.enabled)return;
+    if(sender==_up)_limit+=_limit<1200?100:400;
+    else if(sender==_down)_limit-=_limit<=1200?100:400;
+    [self refresh];
+}
+- (BOOL)changed {return _mode!=_initialMode||_limit!=_initialLimit;}
+@end
+
+@interface OriginalStoragePanel : NSPanel
+@property(nonatomic,readonly) NSArray<OriginalStorageRow*>* rows;
+@property(nonatomic,readonly) ImperialChromeButton* rejectAll;
+@property(nonatomic,readonly) ImperialChromeButton* confirm;
+@property(nonatomic,readonly) ImperialChromeButton* cancel;
+@property(nonatomic,readonly) NSTextField* summary;
+- (instancetype)initWithTitle:(NSString*)title summary:(NSString*)summary
+    items:(const std::vector<game_lab::StoragePanelItem>&)items;
+- (std::vector<game_lab::AppStorageIntakeChange>)changes;
+@end
+
+@implementation OriginalStoragePanel
+- (BOOL)canBecomeKeyWindow {return YES;}
+- (instancetype)initWithTitle:(NSString*)title summary:(NSString*)summary
+    items:(const std::vector<game_lab::StoragePanelItem>&)items {
+    const CGFloat visible=32*std::clamp<size_t>(items.size(),1,9),width=496,height=visible+188;
+    const NSRect bounds=NSMakeRect(0,0,width,height);
+    if(!(self=[super initWithContentRect:bounds styleMask:NSWindowStyleMaskBorderless
+        backing:NSBackingStoreBuffered defer:NO]))return nil;
+    self.title=title;self.hasShadow=YES;self.releasedWhenClosed=NO;self.hidesOnDeactivate=NO;
     self.accessibilityIdentifier=@"city-storage-controls";
-    NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(0,60,400,192)];
-    scroll.borderType=NSBezelBorder;scroll.hasVerticalScroller=YES;
-    _stock=[[NSTextView alloc] initWithFrame:NSMakeRect(0,0,scroll.contentSize.width,scroll.contentSize.height)];
-    _stock.editable=NO;_stock.selectable=YES;_stock.verticallyResizable=YES;
-    _stock.textContainer.widthTracksTextView=YES;
-    _stock.font=[NSFont systemFontOfSize:13];_stock.textContainerInset=NSMakeSize(8,6);
-    _stock.accessibilityLabel=@"库存、订单与上限";
-    scroll.documentView=_stock;[self addSubview:scroll];
-    _resources=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,26,146,26) pullsDown:NO];
-    _resources.target=self;_resources.action=@selector(storageResourceChanged:);
-    _resources.accessibilityLabel=@"要调整的物资";
-    _mode=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(150,26,130,26) pullsDown:NO];
-    _mode.accessibilityLabel=@"入库指令";
-    for(NSString* label in @[@"不修改",@"接收",@"不接收"]){
-        [_mode addItemWithTitle:label];_mode.lastItem.tag=_mode.numberOfItems-2;
+    auto* body=[[OriginalAdvisorBackdropView alloc] initWithFrame:bounds];self.contentView=body;
+    storageLabel(body,title,NSMakeRect(16,height-42,width-32,28),NSTextAlignmentCenter,20,YES);
+    _summary=storageLabel(body,summary,NSMakeRect(12,height-69,width-24,23),NSTextAlignmentCenter,14);
+    storageLabel(body,@"存量（件）",NSMakeRect(15,height-99,86,22),NSTextAlignmentCenter,13,YES);
+    storageLabel(body,@"物资",NSMakeRect(109,height-99,100,22),NSTextAlignmentLeft,13,YES);
+    storageLabel(body,@"定货方式",NSMakeRect(228,height-99,90,22),NSTextAlignmentCenter,13,YES);
+    storageLabel(body,@"存储限制（担）",NSMakeRect(321,height-99,137,22),NSTextAlignmentCenter,13,YES);
+    auto* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(20,86,width-40,visible)];
+    scroll.hasVerticalScroller=items.size()>9;scroll.backgroundColor=OriginalAdvisorLacquerWellColor();
+    const CGFloat total=32*std::max<size_t>(items.size(),1);
+    auto* document=[[NSView alloc] initWithFrame:NSMakeRect(0,0,scroll.contentSize.width,total)];
+    scroll.documentView=document;[body addSubview:scroll];
+    NSMutableArray<OriginalStorageRow*>* rows=[NSMutableArray array];
+    BOOL all=YES,any=NO;
+    for(const auto& item:items){
+        auto* row=[[OriginalStorageRow alloc] initWithItem:item];
+        row.frameOrigin=NSMakePoint(0,total-32*(rows.count+1));[document addSubview:row];
+        [rows addObject:row];any|=row.order.enabled;all&=row.order.enabled;
     }
-    _limit=[[NSTextField alloc] initWithFrame:NSMakeRect(285,28,112,23)];
-    _limit.accessibilityLabel=@"库存上限（件）";
-    NSTextField* help=[NSTextField labelWithString:@"入库上限（件）：0–1200 每 100 一档；之后每 400 一档，最多 3200。"];
-    help.font=[NSFont systemFontOfSize:11];help.frame=NSMakeRect(0,4,400,17);
-    for(NSView* v in @[_resources,_mode,_limit,help])[self addSubview:v];
+    _rows=[rows copy];
+    if(!rows.count)storageLabel(document,@"暂无可列出的物资。",NSMakeRect(4,4,432,22),NSTextAlignmentCenter,14);
+    [document scrollPoint:NSMakePoint(0,total-visible)];
+    storageLabel(body,@"1 担 = 100 件",NSMakeRect(23,52,138,22),NSTextAlignmentLeft,13);
+    _rejectAll=storageButton(body,@"×  全部不接受",NSMakeRect(322,48,133,29),self,
+        @selector(rejectAllRows:),@"仅本建筑全部不接受，保留现有存量和存储限制");
+    // Do not turn a partial/legacy policy into a misleading all-rows command.
+    _rejectAll.enabled=any&&all;
+    _confirm=storageButton(body,any?@"确定":@"关闭",NSMakeRect(365,12,90,29),self,@selector(apply:),@"确定");
+    _cancel=storageButton(body,@"取消",NSMakeRect(262,12,90,29),self,@selector(cancelOperation:),@"取消修改");
+    _cancel.hidden=!any;_confirm.keyEquivalent=@"\r";_cancel.keyEquivalent=@"\e";
     return self;
 }
-- (void)loadLimits:(const game_lab::OriginalFigureStoragePolicy&)policy {
-    std::copy_n(policy.limit.begin(),_limits.size(),_limits.begin());
-    [self storageResourceChanged:nil];
+- (void)rejectAllRows:(id)sender {
+    (void)sender;if(_rejectAll.enabled)for(OriginalStorageRow* row in _rows)[row refuse];
 }
-- (void)storageResourceChanged:(id)sender {
-    (void)sender;
-    const NSInteger resource=self.resources.selectedItem.tag;
-    const bool valid=resource>0&&size_t(resource)<_limits.size();
-    self.limit.stringValue=valid?[NSString stringWithFormat:@"%d",_limits[size_t(resource)]]:@"";
-    self.limit.enabled=valid;self.mode.enabled=valid;
-    [self.mode selectItemWithTag:-1];
+- (std::vector<game_lab::AppStorageIntakeChange>)changes {
+    std::vector<game_lab::AppStorageIntakeChange> changes;
+    for(OriginalStorageRow* row in _rows)if(row.changed)changes.push_back({row.resource,row.mode,unsigned(row.limit)});
+    return changes;
 }
+- (void)apply:(id)sender {(void)sender;[NSApp stopModalWithCode:NSModalResponseOK];}
+- (void)cancelOperation:(id)sender {(void)sender;[NSApp stopModalWithCode:NSModalResponseCancel];}
 @end
