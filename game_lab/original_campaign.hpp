@@ -173,6 +173,19 @@ inline bool originalCampaignExternalCity(const ResourceRoot& root,OriginalCampai
     mission.mapPayload=std::move(map.payload);return true;
 }
 struct OriginalCampaignIdentity {std::string relativePath;unsigned currentMission=0;};
+// HYPOTHESIS(xia-tutorial-live-city): manual pp. 6-7 continue Banpo for
+// tutorials 2-4. These Mode 2 slots have a MAP *as well*, unlike the six
+// checkpoint selectors. Slot 4 reuses that MAP but starts a different city.
+// Restrict the exception to evidenced edges. A legacy save may have a later
+// fresh origin (1 or 2), which remains the immutable scene baseline.
+inline bool originalXiaCarryRange(const OriginalCampaignIdentity& active,unsigned origin){
+    return active.relativePath=="Campaigns/1 Xia Dynasty - Tutorials.pak"&&
+        origin<active.currentMission&&active.currentMission<=3;
+}
+inline bool originalXiaCarryMission(const OriginalCampaignMission& mission){
+    return !mission.savedCitySource&&!mission.mapPayload.empty()&&mission.externalMap.empty()&&
+        mission.faction==0&&mission.scenario.size()==1479&&detail::u32(mission.scenario.data()+1107)==2;
+}
 // 42E864..878 restores the current mission from Scenario6 runtime+410;
 // 42E880..8A8 copies runtime+461 to 10DE2EA, the 436570 package stem.
 inline std::optional<OriginalCampaignIdentity> originalSavedCampaignIdentity(

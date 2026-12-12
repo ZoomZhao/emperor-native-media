@@ -4394,7 +4394,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         if(!source||!profile||source->snapshotRevision!=snapshot->source.legacyRevision){error="world_restore_presentation_source";return NO;}
         std::string relative=snapshot->source.source.relative;
         std::string campaignLabel;
-        if(app->opening)campaignLabel=relative+" · 第 "+std::to_string(app->opening->mission+1)+" 关";
+        if(app->opening)campaignLabel=relative+" · 第 "+std::to_string(app->campaign->currentMission+1)+" 关";
         auto camera=snapshot->camera.value_or(game_lab::originalBuildingFocusCamera(profile->footprints,game_lab::OriginalMapCamera{}));
         if(!snapshot->camera){
             // A valid checkpoint can omit the UI camera (for example a
@@ -4417,13 +4417,13 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         auto sources=_originalMapSources;size_t selected=sources.size();
         const auto kind=app->opening?game_lab::OriginalMapSourceKind::PakCity:game_lab::OriginalMapSourceKind::SaveFile;
         for(size_t i=0;i<sources.size();++i)
-            if(sources[i].kind==kind&&sources[i].relativePath==relative&&(!app->opening||sources[i].mission==app->opening->mission)){selected=i;break;}
+            if(sources[i].kind==kind&&sources[i].relativePath==relative&&(!app->opening||sources[i].mission==app->campaign->currentMission)){selected=i;break;}
         if(selected==sources.size()){
             game_lab::OriginalMapSource item{kind,relative,relative,0};
             if(app->opening){
                 std::vector<uint8_t> pak;if(!game_lab::detail::readFile(_resourceRoot.resolve(relative),128u<<20,pak)){error="campaign_asset_read";return NO;}
-                const auto mission=game_lab::originalCampaignMission(pak,app->opening->mission);if(!mission){error="world_restore_campaign_mission";return NO;}
-                item.mission=app->opening->mission;item.partIndex=mission->mapPart;item.label=campaignLabel;
+                const auto mission=game_lab::originalCampaignMission(pak,app->campaign->currentMission);if(!mission){error="world_restore_campaign_mission";return NO;}
+                item.mission=app->campaign->currentMission;item.partIndex=mission->mapPart;item.label=campaignLabel;
             }
             sources.push_back(std::move(item));
         }
@@ -4821,9 +4821,11 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
         [self updateCityPlaybackStatusText];return;
     }
     if([self pendingCityChoice]!=game_lab::AppCampaignChoice::EnterCity)return;
+    bool continued=false;
     if(const auto city=_originalMapSurface->campaignCityView()){
         std::vector<uint8_t> bytes;std::string readError;
         const unsigned next=city->mission+1;
+        continued=game_lab::originalXiaCarryRange({city->package,next},city->mission);
         if(game_lab::detail::readFile(_resourceRoot.resolve(city->package),128u<<20,bytes))
             if(const auto source=game_lab::originalCampaignSavedCitySourceMission(bytes,next)){
                 NSURL* url=[self chooseWorldCheckpointURL];if(!url)return;
@@ -4838,12 +4840,18 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
                 return;
             }
     }
+    const auto previousCamera=_cityImageCamera;
     if(!_cityPlayback->startNextCampaignCity(uint32_t([self cityPlaybackNowMs]))){
         _cityPlaybackMessage="进入下一城失败："+_originalMapSurface->cityPlaybackError();
         [self updateCityPlaybackStatusText];return;
     }
     [self installCampaignCityView];
-    _cityPlaybackMessage="已进入下一城。";[self refreshCityGoalDiagnostics];
+    if(continued&&previousCamera){
+        _cityImageCamera=previousCamera;
+        _originalMapCameraX.stringValue=[NSString stringWithFormat:@"%.17g",previousCamera->centerX];
+        _originalMapCameraY.stringValue=[NSString stringWithFormat:@"%.17g",previousCamera->centerY];
+    }
+    _cityPlaybackMessage=continued?"已在原城继续下一关。":"已进入下一城。";[self refreshCityGoalDiagnostics];
     [self renderCityPlaybackFrame];
 }
 - (void)onCityAdjustLaborPriority:(NSMenuItem*)sender {

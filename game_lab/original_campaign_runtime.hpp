@@ -35,9 +35,14 @@ inline void originalCampaignClassifyResources(OriginalBuildingUpdateContext& cit
 // rebuilds its scene before the target's overrides at 42E90D..42EC67.
 // The source's pools, terrain, stocks, monuments and monthly phase persist.
 inline bool originalCampaignRebindSavedCity(OriginalCombinedState& city,
-    const OriginalCampaignMission& mission,unsigned target,std::string& error){
+    const OriginalCampaignMission& mission,unsigned target,std::string& error,
+    const OriginalCampaignIdentity* liveSource=nullptr){
     error="campaign_saved_city_services";
-    if(!mission.savedCitySource||!city.buildingContext||!city.figures.services||mission.faction>=22)return false;
+    if(liveSource){
+        if(target!=liveSource->currentMission+1||!originalXiaCarryRange({liveSource->relativePath,target},liveSource->currentMission)||
+           !originalXiaCarryMission(mission))return false;
+    }else if(!mission.savedCitySource)return false;
+    if(!city.buildingContext||!city.figures.services||mission.faction>=22)return false;
     auto& c=*city.buildingContext;
     if(!c.trade||!c.statistics||!c.accounting||!c.treasury||!c.religion||!c.labor||
        !c.roadEndpoints||!c.scenarioMonths||*c.scenarioMonths<0||c.labor->difficulty<0||c.labor->difficulty>4)return false;

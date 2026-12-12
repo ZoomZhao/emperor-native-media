@@ -161,7 +161,9 @@ inline std::string originalAppWorldIssue(const OriginalAppWorld& a){
  if(a.sourceKind!=(a.opening?2u:1u))return "world_app_source_kind_unsupported";
  if(a.opening){
     const auto& entry=*a.opening;
-    if(!a.campaign||entry.mission!=a.campaign->currentMission||entry.mission>=10||
+    // The opening owns the terrain baseline, not the active tutorial.
+    // No new wire field: equal indices still mean the legacy fresh entry.
+    if(!a.campaign||(entry.mission!=a.campaign->currentMission&&!originalXiaCarryRange(*a.campaign,entry.mission))||entry.mission>=10||
        s.source.source.relative!=a.campaign->relativePath||entry.difficulty>4||
        entry.initialSession.randomHistory.cursor>=100||bool(entry.transition)!=bool(entry.mission)||
        (entry.transition&&(entry.transition->waterMode||entry.transition->serviceGrid.size()!=51984)))return "world_campaign_entry";

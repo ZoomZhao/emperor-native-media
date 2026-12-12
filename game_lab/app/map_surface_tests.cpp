@@ -911,6 +911,31 @@ int campaignMissions(const std::string& directory,unsigned updates,bool allMissi
 constexpr unsigned xiaCheckpointUpdate=1224;
 constexpr const char* xiaTutorials="Campaigns/1 Xia Dynasty - Tutorials.pak";
 
+// Compare the city-owned state, not the authored year/cash, next goal
+// progress or event queues. A newly decoded empty MAP cannot satisfy this.
+void checkXiaCarry(const game_lab::OriginalAppWorld& before,const game_lab::OriginalAppWorld& after,unsigned active){
+    using namespace game_lab;
+    const auto same=[](const auto& a,const auto& b){
+        original_world_codec_detail::Writer left,right;
+        left.v2=right.v2=true;left.value(a);right.value(b);return left.bytes==right.bytes;
+    };
+    const auto& a=before.world;const auto& b=after.world;
+    need(after.campaign&&after.campaign->relativePath==xiaTutorials&&after.campaign->currentMission==active&&
+        after.opening&&before.opening&&same(before.opening,after.opening)&&!after.victoryProceeded&&
+        !b.city.goalCompletionObserved&&!b.city.bankruptcyObserved&&a.continuation.updates==b.continuation.updates,
+        "Xia keeps the original entry services without replaying a tick or carrying a victory");
+    need(a.city.buildingContext&&b.city.buildingContext&&
+        a.city.buildingContext->populationTotal==b.city.buildingContext->populationTotal&&
+        same(a.terrain,b.terrain)&&same(a.scene,b.scene)&&same(a.ledger,b.ledger)&&
+        same(a.city.buildings,b.city.buildings)&&same(a.city.figures.figures,b.city.figures.figures)&&
+        same(a.city.figures.buildings,b.city.figures.buildings)&&same(a.city.figures.goods,b.city.figures.goods)&&
+        same(before.construction,after.construction)&&same(a.camera,b.camera),
+        "Xia preserves people, roads, construction, market orders, stocks and live entities");
+    if(active==1)need(b.city.activeGoals&&b.city.activeGoals->size()==1&&
+        b.city.activeGoals->front().kind==OriginalScenarioGoal::Kind::Housing&&
+        b.city.activeGoals->front().selector==6&&b.city.activeGoals->front().target==250,
+        "Xia II applies the new housing goal to the carried town");
+}
 int missionConstructionTest(const game_lab::ResourceRoot& root){
     using namespace game_lab;
     using R=AppMissionConstructionRefusal;
@@ -980,10 +1005,18 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
         funds==surface.cityPlaybackState()->buildingContext->treasury,
         "permission refusal leaves world, placement, and actual treasury unchanged");
     // Reach the real target mission through a test-seeded victory, not a claimed
-    // natural playthrough. This tests rebinding the policy, not city carryover.
+    // natural playthrough. Carry the real market and its food shop.
     auto world=player->appWorld(error);need(bool(world),error.c_str());
     world->world.city.goalCompletionObserved=true;world->victoryProceeded=true;
     player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
+    const auto beforeEnter=surface.worldRevision();
+    surface.setCityPublicationProbe([](const char* event){
+        if(std::string(event)=="campaign_before_publish")throw std::runtime_error("seeded failure");
+    });
+    need(!player->startNextCampaignCity(2)&&surface.worldRevision()==beforeEnter&&
+        surface.pendingCampaignChoice()==AppCampaignChoice::EnterCity&&surface.installedSceneDigest()==digest,
+        "failed carry publishes nothing and stays retryable");
+    surface.setCityPublicationProbe({});
     need(player->startNextCampaignCity(2),surface.cityPlaybackError().c_str());
     const auto next=surface.campaignCityView();
     need(next&&next->mission==1&&next->package==xiaTutorials,"test-seeded Xia 1 victory reaches Xia 2");
@@ -992,10 +1025,29 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     need(denied(195)==R::LocalResource&&denied(127)==R::Mission&&denied(60)==R::Mission,
         "millet does not unlock wheat, watchtowers or the Grand Market in Xia 2");
     auto reopened=player->appWorld(error);need(bool(reopened),error.c_str());
+    checkXiaCarry(*world,*reopened,1);
     player=AppCityPlayback::fromAppWorld(surface,*reopened,0,&session,error);need(bool(player),error.c_str());
     need(denied(115)==R::None&&denied(60)==R::Mission&&denied(196)==R::None,
         "checkpoint reopen rebinds current mission structures and resources");
-    std::cout<<"MISSION CONSTRUCTION: Xia 1 and Xia 2 permission rebinding; direct denials do not alter world or funds; authored local/seller controls\n";
+    auto wrong=*reopened;wrong.campaign->currentMission=4;
+    need(!encodeOriginalAppWorld(wrong,error)&&error=="world_campaign_entry","cannot label Banpo as a carried fifth mission");
+    wrong.campaign->currentMission=2;
+    need(!AppCityPlayback::fromAppWorld(surface,wrong,0,&session,error)&&error=="world_restore_xia_carry",
+        "wrong target goals cannot be relabeled as a later tutorial");
+    for(unsigned n=2;n<=4;++n){
+        reopened->world.city.goalCompletionObserved=true;reopened->victoryProceeded=true;
+        player=AppCityPlayback::fromAppWorld(surface,*reopened,0,&session,error);need(bool(player),error.c_str());
+        need(player->startNextCampaignCity(2),surface.cityPlaybackError().c_str());
+        auto result=player->appWorld(error);need(bool(result),error.c_str());
+        if(n==4)need(result->opening&&result->opening->mission==4&&result->campaign&&result->campaign->currentMission==4&&
+            !result->construction&&result->world.city.buildings.empty(),"Xia V starts fresh even though the MAP is shared");
+        else checkXiaCarry(*reopened,*result,n);
+        const auto encoded=encodeOriginalAppWorld(*result,error);need(bool(encoded),error.c_str());
+        reopened=decodeOriginalAppWorld(*encoded,error);need(bool(reopened),error.c_str());
+        player=AppCityPlayback::fromAppWorld(surface,*reopened,0,&session,error);need(bool(player),error.c_str());
+        need(surface.campaignCityView()->mission==n,"reopened Xia mission retains active slot");
+    }
+    std::cout<<"MISSION CONSTRUCTION: Xia I-IV same city, V fresh (seeded); permissions, rollback and v2 reload passed\n";
     return 0;
 }
 
@@ -1006,7 +1058,7 @@ void stepCampaign(game_lab::AppCityPlayback& player,const char* campaign="Xia"){
     need(player.status().updates==next&&player.status().refusal.empty(),"campaign advances one admitted update");
 }
 
-enum class XiaStage { Opening, Growing, Won };
+enum class XiaStage { Opening, Growing, Won, Carried };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -1027,7 +1079,7 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
         const auto world=player.appWorld(error);need(bool(world),error.c_str());
         const auto receipt=writeOriginalAppWorldNew(path,directory,*world);
         need(receipt.state==OriginalWorldPublication::PublishedDurable,receipt.error.c_str());
-        std::cout<<"Xia mission 0 checkpoint N="<<player.status().updates<<std::endl;
+        std::cout<<"Xia mission "<<world->campaign->currentMission<<" checkpoint N="<<player.status().updates<<std::endl;
         const auto pid=fork();need(pid>=0,"fork the Xia checkpoint reload");
         if(!pid){execl(executable,executable,mode,path.c_str(),static_cast<char*>(nullptr));_exit(42);}
         int status=0;
@@ -1039,6 +1091,16 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
         const auto world=decodeOriginalAppWorld(*bytes,error);need(bool(world),error.c_str());
         auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
         const auto view=surface.campaignCityView();
+        if(stage==XiaStage::Carried){
+            const auto restored=player->appWorld(error);need(bool(restored),error.c_str());
+            checkXiaCarry(*world,*restored,1);
+            need(view&&view->mission==1&&restored->opening->mission==0&&restored->world.city.buildingContext->populationTotal.value_or(0)>=150&&
+                surface.missionConstructionRefusal(115)==R::None&&surface.missionConstructionRefusal(60)==R::Mission,
+                "fresh Xia II process keeps occupied housing and applies the current construction list");
+            for(unsigned n=0;n<100;++n)stepCampaign(*player);
+            std::cout<<"Xia II earned-city checkpoint reopened; 100/100 updates\n";
+            return 0;
+        }
         need(view&&view->package==xiaTutorials&&view->mission==0,"fresh process resumes Xia mission zero");
         checkOpeningPolicy();
         if(stage==XiaStage::Growing){
@@ -1073,6 +1135,9 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
              surface.missionConstructionRefusal(196)==R::None&&
              surface.missionConstructionRefusal(60)==R::Mission,
              "earned Xia 2 entry unlocks gardens and millet, but not the grand market");
+        const auto moved=player->appWorld(error);need(bool(moved),error.c_str());
+        checkXiaCarry(*world,*moved,1);
+        saveAndReload(*player,std::string(filename)+".carried.emworld","--non-qin-playthrough-carried");
         const auto transitionUpdate=player->status().updates;
         for(unsigned n=0;n<100;++n)stepCampaign(*player);
         std::cout<<"XIA PLAYTHROUGH 1/1 checkpoint N="<<xiaCheckpointUpdate<<" victory N="<<victoryUpdate
@@ -2762,6 +2827,7 @@ int main(int argc,char** argv){try{
     }
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-test")return xiaPlaythrough(argv[0],argv[2],XiaStage::Opening);
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-child")return xiaPlaythrough(argv[0],argv[2],XiaStage::Growing);
+    if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-carried")return xiaPlaythrough(argv[0],argv[2],XiaStage::Carried);
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-won")return xiaPlaythrough(argv[0],argv[2],XiaStage::Won);
     if(argc==3&&(std::string(argv[1])=="--shang-natural-playthrough-test"||std::string(argv[1])=="--shang-natural-playthrough-child"))
         return shangNaturalPlaythrough(argv[0],argv[2],std::string(argv[1])=="--shang-natural-playthrough-child");
