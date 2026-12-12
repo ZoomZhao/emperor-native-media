@@ -3307,7 +3307,8 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityEmpireButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityEmpireButton.title=@"帝国";_cityEmpireButton.target=self;_cityEmpireButton.action=@selector(onCityEmpire:);
     _cityMusicButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
-    _cityMusicButton.title=@"♫";_cityMusicButton.target=self;_cityMusicButton.action=@selector(onCityMusic:);
+    _cityMusicButton.title=@"音乐";_cityMusicButton.hidden=YES;
+    _cityMusicButton.target=self;_cityMusicButton.action=@selector(onCityMusic:);
     _citySaveButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _citySaveButton.title=@"存档";_citySaveButton.target=self;_citySaveButton.action=@selector(onWorldSave:);
     _cityLoadButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
@@ -3792,8 +3793,8 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityHUDDate.frame=NSMakeRect(std::max(statusLeft+treasuryW+innerGap+populationW+innerGap,statusRight-dateW),hudY0,dateW,hudH0);
     _cityHUDDate.alignment=NSTextAlignmentRight;
 
-    // Right-hand action rail. Four original actions and our music shortcut sit
-    // under the minimap. Save/load/main menu live in 文件,
+    // Right-hand action rail. Keep the four proven actions in their positions;
+    // original map rotation is not implemented, and music belongs in 选项. Save/load/main menu live in 文件,
     // taxes/trade/labor in 大臣 and 选项; their buttons stay parked for code paths.
     const CGFloat lowerArtH=std::round(height*310.0/768.0);
     const CGFloat railGap=4,globalH=40,utilityH=26;
@@ -3805,13 +3806,15 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     const CGFloat paletteY=utilityY+utilityH+2.0; // room for the original second row above y=428 tools
     const CGFloat paletteH=std::max(120.0,height-railGap-paletteY);
 
-    CGFloat gx=innerX;
     const CGFloat gw=(innerW-railGap*4)/5.0;
-    for(NSButton* button in @[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,
-            _cityNoticesButton,_cityMusicButton]){
-        button.frame=NSMakeRect(gx,globalY,gw,globalH);
-        gx+=gw+railGap;
-    }
+    // Original manual p.16 shows goals, map rotation, city summary, empire,
+    // and messages in that order. The build-footprint rotation is not the
+    // map's rotation; leave the latter's slot empty until it can work.
+    NSArray<NSButton*>* originalActions=@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton];
+    for(NSUInteger i=0;i<originalActions.count;++i)
+        originalActions[i].frame=NSMakeRect(innerX+(i==0?0:i+1)*(gw+railGap),globalY,gw,globalH);
+    _cityMusicButton.hidden=YES;
+    _cityMusicButton.frame=NSMakeRect(width+4,globalY,1,1);
     CGFloat sx=width+8;
     for(NSButton* button in @[_cityTaxesButton,_cityTradeButton,_cityLaborButton,
             _citySaveButton,_cityLoadButton,_cityMenuButton]){
@@ -3941,7 +3944,10 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         {@"劳工",@selector(onCityLaborPriorities:),_cityLaborButton}};
     for(const auto& item:items){
         NSMenuItem* entry=[[NSMenuItem alloc] initWithTitle:item.title action:item.action keyEquivalent:@""];
-        entry.target=self;entry.enabled=item.mirror?item.mirror.enabled:YES;[menu addItem:entry];
+        entry.target=self;entry.enabled=item.mirror?item.mirror.enabled:YES;
+        if(item.action==@selector(onCityMusic:))
+            entry.state=_media&&_media->musicPlaying()?NSControlStateValueOn:NSControlStateValueOff;
+        [menu addItem:entry];
     }
     return menu;
 }

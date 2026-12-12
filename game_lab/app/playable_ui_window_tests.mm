@@ -602,17 +602,23 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_cityEmpirePanel orderOut:nil];
     [_window makeKeyAndOrderFront:nil];
 }
-// The in-game 音乐 button must be reachable by its identifier, pick a
-// context-appropriate peaceful track, toggle playback and go quiet again.
+// The original-style 选项 menu retains a working 音乐 action without
+// inserting that native shortcut into the original action rack.
 - (void)exerciseCityMusic {
     // applicationDidFinishLaunching normally fills the track list; this harness
     // calls setupWindow directly, so run that launch step before the toggle.
     [self setupAudio];
-    requireUI(_cityMusicButton!=nil,"in-game music button is missing");
-    requireUI([_cityMusicButton.accessibilityIdentifier isEqualToString:@"original-city-music"],
-        "in-game music button identifier changed");
-    requireUI(findViewWithIdentifier(_originalMapView,@"original-city-music")==_cityMusicButton,
-        "in-game music button is not reachable from the city chrome");
+    requireUI(_cityMusicButton.hidden,"the native music shortcut must stay out of the original action bar");
+    const auto musicOption=[&]()->NSMenuItem*{
+        for(NSMenuItem* item in [self cityOptionsMenu].itemArray)if(item.action==@selector(onCityMusic:))return item;
+        return nil;
+    };
+    const auto chooseMusic=[&](){
+        NSMenuItem* entry=musicOption();
+        requireUI(entry&&entry.enabled&&[entry.title isEqualToString:@"音乐"]&&entry.target==self,
+            "音乐 must be available from 选项");
+        [NSApp sendAction:entry.action to:entry.target from:entry];
+    };
     requireUI(!_cityMusicTrackSelected,
         "the music test expected no prior Tab 3 track selection");
 
@@ -637,23 +643,19 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "campaign city soundtrack resolved to a BAT* battle track");
 
     const auto cityState=_cityPlayback->status().state;
-    [_cityMusicButton performClick:nil];
+    chooseMusic();
     requireUI(_cityMusicTrackSelected,
         "音乐 click did not select a default Audio/Music track");
     requireUI([[self currentMusicRelativePath] isEqualToString:cityTrack],
         "音乐 click did not select the recommended peaceful BG track");
     requireUI(!_media->muted(),"音乐 click did not unmute audio");
-    requireUI([_cityMusicButton.accessibilityLabel isEqualToString:
-        (_media->musicPlaying()?@"音乐 ⏸":@"音乐 ♫")],
-        "音乐 label does not follow the playback state");
-    requireUI(!_cityMusicButton.faceArt||_cityMusicButton.title.length==0,
-        "音乐 icon face still has Chinese text stamped on the artwork");
+    requireUI(musicOption().state==(_media->musicPlaying()?NSControlStateValueOn:NSControlStateValueOff),
+        "选项 music state follows playback");
     requireUI(!_media->status().message.empty(),"音乐 click left no audio status");
     const bool started=_media->musicPlaying();
-    [_cityMusicButton performClick:nil];
+    chooseMusic();
     requireUI(!_media->musicPlaying(),"second 音乐 click did not pause music");
-    requireUI([_cityMusicButton.accessibilityLabel isEqualToString:@"音乐 ♫"],
-        "音乐 label did not return to the idle label after pausing");
+    requireUI(musicOption().state==NSControlStateValueOff,"选项 music checkmark clears on pause");
     requireUI(_cityPlayback->status().state==cityState&&
         _cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused,
         "音乐 toggle changed or refused city playback");
@@ -1004,8 +1006,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             }
         }
     };
-    auditRailRow(@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
-        _cityMusicButton],"global action row");
+    NSArray<NSButton*>* globalActions=@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton];
+    const CGFloat actionW=(railRight-railLeft-16)/5.0;
+    for(NSUInteger i=0;i<globalActions.count;++i)
+        same(globalActions[i].frame,
+            NSMakeRect(railLeft+(i==0?0:i+1)*(actionW+4),4,actionW,40),"original action slot");
+    requireUI(_cityMusicButton.hidden,"music must remain in 选项, not the empty map rotation slot");
     auditRailRow(@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton,_cityRotateButton,
         _cityCancelButton],"utility row");
     same(_cityMinimap.frame,NSMakeRect(railLeft,NSMinY(_cityMinimap.frame),220,NSHeight(_cityMinimap.frame)),"minimap");
@@ -1313,9 +1319,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
     }
     std::cout<<"manual p.18 utilities: 4/4 action bindings, 16/16 original face variants, 3/3 duplicate tool faces\n";
-    requireUI(!_cityMusicButton.faceArt&&_cityMusicButton.title.length>0,
-        "native music must not borrow an original construction icon");
-    std::cout<<"manual rack: 4/4 original action faces and 8/8 face variants; music has a native symbol\n";
+    requireUI(_cityMusicButton.hidden&&!_cityMusicButton.faceArt,
+        "native music must stay out of the original action rack");
+    std::cout<<"manual rack: 4/4 original action faces and 8/8 face variants; music in 选项\n";
     NSArray<NSView*>* row1=@[_cityFileButton,_cityOptionsButton,_cityHelpButton,
         _cityHUDTreasury,_cityHUDPopulation,_cityHUDDate,
         _cityPlayButton,_cityPauseButton,_cityStepButton,_citySpeedControl,_cityHUDSpeed];
@@ -3061,7 +3067,7 @@ int main(int argc,char** argv) {
             exerciseNativeShovelAsset();
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, in-game music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus text-only Infrastructure, 4 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
+            std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus text-only Infrastructure, 4 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }
