@@ -936,6 +936,19 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(std::abs(NSMidY(item.frame)-sharedHudMidY)<=0.5,
             "HUD labels do not share one row at "+at+": "+uiIdentifier(item));
     }
+    // The captions paint at original 40pt pitch without changing click or
+    // popup anchor positions, even at wider client sizes.
+    NSInteger menuIndex=0;
+    const CGFloat captionStarts[]={10.0,49.5,89.0};
+    const SEL menuActions[]={@selector(onCityFileMenu:),@selector(onCityOptionsMenu:),@selector(onCityHelpMenu:)};
+    for(ImperialMenuTextButton* menu in @[_cityFileButton,_cityOptionsButton,_cityHelpButton]){
+        same(menu.frame,NSMakeRect(6+42*menuIndex,2,40,20),"menu hit target");
+        requireUI(std::fabs(NSMinX(menu.frame)+NSMinX([menu captionRect])-captionStarts[menuIndex])<0.5,
+            "top-left reference caption anchor shifted at "+at);
+        requireUI(menu.target==self&&menu.action==menuActions[menuIndex],
+            "caption alignment changed the native menu binding at "+at);
+        ++menuIndex;
+    }
     const NSPoint statusCenter=[_originalMapView convertPoint:NSMakePoint(NSMidX(_cityPlaybackStatus.frame),
         NSMidY(_cityPlaybackStatus.frame)) toView:nil];
     requireUI([_window.contentView hitTest:statusCenter]==_originalMapImage,

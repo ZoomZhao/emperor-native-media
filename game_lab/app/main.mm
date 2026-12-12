@@ -978,8 +978,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 }
 @end
 
-// Menu titles and HUD values use the same font and drawing rule, so their
-// baselines align even though menus remain buttons and values remain labels.
+// HUD values share the row baseline even when their text mixes CJK and digits.
 static NSFont* cityHudRowFont(){
     return [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
 }
@@ -1013,24 +1012,34 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 }
 @end
 
-// Frameless top-bar menu title (文件 / 选项 / 帮助): ivory-gold type straight on
-// the 1221 wood bar with a soft warm glow on hover, no boxed plate.
+// Qin I's DATA1024 reference puts the three plain CJK captions 40 logical
+// points apart, with the ink near x=10/50/90 and y=18..29. The controls
+// retain their original native hit frames and menu anchoring; only paint is
+// shifted in them. The system glyph shape is deliberately not a bitmap copy.
 @interface ImperialMenuTextButton : ImperialChromeButton
+@property(nonatomic) CGFloat captionInset;
+- (NSRect)captionRect;
 @end
 @implementation ImperialMenuTextButton
+- (NSRect)captionRect {
+    const NSRect b=self.bounds;
+    return NSMakeRect(self.captionInset,NSMinY(b)+6.0,
+        MAX(0.0,NSWidth(b)-self.captionInset),MAX(0.0,NSHeight(b)-4.0));
+}
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
     const BOOL active=self.enabled;
     const BOOL lit=active&&(_hovered||_pressed||self.highlighted);
-    if(lit){
-        NSGradient* glow=[[NSGradient alloc] initWithStartingColor:
-            [NSColor colorWithCalibratedRed:1 green:.82 blue:.45 alpha:.30]
-            endingColor:[NSColor colorWithCalibratedRed:1 green:.82 blue:.45 alpha:0]];
-        [glow drawInRect:self.bounds relativeCenterPosition:NSZeroPoint];
-    }
-    drawCityHudRowText(self.title,self.bounds,NSTextAlignmentCenter,
-        lit?[NSColor colorWithCalibratedRed:1 green:.95 blue:.74 alpha:1]
-           :[NSColor colorWithCalibratedRed:.95 green:.86 blue:.62 alpha:active?1:.45]);
+    // The resting original captions have unadorned ivory-white ink over
+    // the original wood. Highlight text only; there is no floating plate.
+    const NSColor* color=lit?[NSColor colorWithSRGBRed:1 green:.95 blue:.77 alpha:1]
+        :[NSColor colorWithSRGBRed:248.0/255 green:252.0/255 blue:248.0/255 alpha:active?1:.48];
+    [NSGraphicsContext saveGraphicsState];
+    NSRectClip(self.bounds);
+    [self.title drawInRect:[self captionRect] withAttributes:@{
+        NSFontAttributeName:[NSFont systemFontOfSize:12.5 weight:NSFontWeightLight],
+        NSForegroundColorAttributeName:color}];
+    [NSGraphicsContext restoreGraphicsState];
 }
 @end
 
@@ -1285,9 +1294,9 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     ImperialArtView* _citySidebarUpperArtView;
     ImperialArtView* _citySidebarLowerArtView;
     ImperialArtView* _citySidebarPillarArtView;
-    ImperialChromeButton* _cityFileButton;
-    ImperialChromeButton* _cityOptionsButton;
-    ImperialChromeButton* _cityHelpButton;
+    ImperialMenuTextButton* _cityFileButton;
+    ImperialMenuTextButton* _cityOptionsButton;
+    ImperialMenuTextButton* _cityHelpButton;
     ImperialChromeButton* _cityRoadButton;
     ImperialChromeButton* _cityRoadblockButton;
     ImperialChromeButton* _cityClearButton;
@@ -3221,20 +3230,20 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityHudEdgeArtView.autoresizingMask=NSViewWidthSizable|NSViewMaxYMargin;
     [_cityHudView addSubview:_cityHudEdgeArtView];
     _cityFileButton=[[ImperialMenuTextButton alloc] initWithFrame:NSZeroRect];
-    _cityFileButton.title=@"文件";_cityFileButton.chromeFontSize=12.0;
+    _cityFileButton.title=@"文件";((ImperialMenuTextButton*)_cityFileButton).captionInset=4.0;
     _cityFileButton.target=self;_cityFileButton.action=@selector(onCityFileMenu:);
     _cityFileButton.accessibilityIdentifier=@"original-city-file-menu";
-    _cityFileButton.toolTip=@"保存 / 读取 / 返回旧城 / 主菜单";_cityFileButton.chromeFontSize=13.0;
+    _cityFileButton.toolTip=@"保存 / 读取 / 返回旧城 / 主菜单";
     _cityOptionsButton=[[ImperialMenuTextButton alloc] initWithFrame:NSZeroRect];
-    _cityOptionsButton.title=@"选项";_cityOptionsButton.chromeFontSize=12.0;
+    _cityOptionsButton.title=@"选项";((ImperialMenuTextButton*)_cityOptionsButton).captionInset=1.5;
     _cityOptionsButton.target=self;_cityOptionsButton.action=@selector(onCityOptionsMenu:);
     _cityOptionsButton.accessibilityIdentifier=@"original-city-options-menu";
-    _cityOptionsButton.toolTip=@"暂停 / 速度 / 音乐 / 大臣 / 税薪 / 贸易 / 劳工";_cityOptionsButton.chromeFontSize=13.0;
+    _cityOptionsButton.toolTip=@"暂停 / 速度 / 音乐 / 大臣 / 税薪 / 贸易 / 劳工";
     _cityHelpButton=[[ImperialMenuTextButton alloc] initWithFrame:NSZeroRect];
-    _cityHelpButton.title=@"帮助";_cityHelpButton.chromeFontSize=12.0;
+    _cityHelpButton.title=@"帮助";((ImperialMenuTextButton*)_cityHelpButton).captionInset=-1.0;
     _cityHelpButton.target=self;_cityHelpButton.action=@selector(onCityHelpMenu:);
     _cityHelpButton.accessibilityIdentifier=@"original-city-help-menu";
-    _cityHelpButton.toolTip=@"控制说明 / 片头动画";_cityHelpButton.chromeFontSize=13.0;
+    _cityHelpButton.toolTip=@"控制说明 / 片头动画";
     for(NSButton* b in @[_cityFileButton,_cityOptionsButton,_cityHelpButton])[_cityHudView addSubview:b];
     NSTextField* treasury=[ImperialHudValue labelWithString:@"国库 —"];
     treasury.font=cityHudRowFont();
