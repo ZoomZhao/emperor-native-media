@@ -1262,6 +1262,32 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 "bottom action uses wrong original face "+std::to_string(expected[i]+state));
         }
     }
+    NSArray<ImperialChromeButton*>* tools=@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton];
+    const unsigned utilityFaces[]={1275,1279,1283,1287};
+    const NSInteger toolTypes[]={22,126,23};
+    NSArray<NSString*>* utilityNames=@[@"道路",@"路障",@"拆除",@"撤销"];
+    for(NSUInteger i=0;i<tools.count;++i){
+        ImperialChromeButton* button=tools[i];
+        NSImage* variants[]={button.faceArt,button.faceArtHover,button.faceArtSelected,button.faceArtDisabled};
+        requireUI(button.title.length==0&&[button.accessibilityLabel isEqualToString:utilityNames[i]]&&
+            button.action==(i<3?@selector(onCitySelectToolType:):@selector(onCityUndoConstruction:)),
+            "original utility faces must retain their accessible labels and original native actions");
+        if(i<3)requireUI(button.tag==toolTypes[i],"utility face was placed on the wrong construction tool");
+        for(unsigned state=0;state<4;++state){
+            const unsigned id=utilityFaces[i]+state;
+            const auto src=_media->sprite(archive,id-1,"DATA/China_Interface.555");
+            requireUI(src.image.valid()&&src.image.width==33&&src.image.height==33,"utility face failed to decode");
+            NSImage* art=imageFromPixels(src.image.width,src.image.height,src.image.pixelsBGRA);
+            requireUI(variants[state]&&[variants[state].TIFFRepresentation isEqualToData:art.TIFFRepresentation],
+                "utility action uses wrong original face "+std::to_string(id));
+            if(i<3&&state==0){
+                NSImage* duplicate=_cityPalette.buildingArtProvider(toolTypes[i]);
+                requireUI(duplicate&&[duplicate.TIFFRepresentation isEqualToData:art.TIFFRepresentation],
+                    "construction palette used different artwork for the same utility tool");
+            }
+        }
+    }
+    std::cout<<"manual p.18 utilities: 4/4 action bindings, 16/16 original face variants, 3/3 duplicate tool faces\n";
     requireUI(!_cityMusicButton.faceArt&&_cityMusicButton.title.length>0,
         "native music must not borrow an original construction icon");
     std::cout<<"manual rack: 4/4 original action faces and 8/8 face variants; music has a native symbol\n";
@@ -1687,28 +1713,28 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseMinistryIcons {
     requireUI(_cityPalette!=nil,"palette view is missing");
     requireUI(_cityPalette.categoryIconProvider!=nil,"categoryIconProvider is not wired");
-    NSInteger found=0,total=0,stateFound=0,stateTotal=0,distinctStates=0;
+    const auto archive=_media->sg3("DATA/China_Interface.sg3");
+    const unsigned expected[]={0,1323,1327,1331,1335,1339,1339,1343,1347,1351,1355,1359,1319};
+    NSInteger icons=0,states=0,dedicatedText=0;
     for(NSInteger index=0;index<13;++index){
-        ++total;
-        NSImage* normal=_cityPalette.categoryIconProvider(index,OriginalPaletteIconStateNormal);
-        if(normal&&normal.size.width>0&&normal.size.height>0)++found;
-        NSImage* selected=_cityPalette.categoryIconProvider(index,OriginalPaletteIconStateSelected);
-        if(normal&&selected&&normal!=selected)++distinctStates;
         for(NSInteger state=OriginalPaletteIconStateNormal;state<=OriginalPaletteIconStateDisabled;++state){
-            ++stateTotal;
             NSImage* icon=_cityPalette.categoryIconProvider(index,state);
-            if(icon&&icon.size.width>0&&icon.size.height>0)++stateFound;
+            if(!expected[index]){
+                requireUI(!icon,"port-only Infrastructure must keep its text rather than borrow a ministry face");
+                ++dedicatedText;
+                continue;
+            }
+            const auto src=_media->sprite(archive,expected[index]+state-1,"DATA/China_Interface.555");
+            requireUI(src.image.valid(),"ministry face failed to decode from the original archive");
+            NSImage* art=imageFromPixels(src.image.width,src.image.height,src.image.pixelsBGRA);
+            requireUI(icon&&[icon.TIFFRepresentation isEqualToData:art.TIFFRepresentation],
+                "wrong original face for ministry "+std::to_string(index));
+            ++states;
+            if(state==OriginalPaletteIconStateNormal)++icons;
         }
     }
-    requireUI(found==total,"original ministry icons decoded only "+
-        std::to_string(found)+"/"+std::to_string(total));
-    requireUI(stateFound==stateTotal,"ministry icon states decoded only "+
-        std::to_string(stateFound)+"/"+std::to_string(stateTotal));
-    requireUI(distinctStates==13,"state-aware ministry lookup is not distinct for "+
-        std::to_string(distinctStates)+"/13 categories");
-    std::cout<<"ministry icons: "<<found<<"/"<<total
-        <<" categories and "<<stateFound<<"/"<<stateTotal
-        <<" normal/hover/selected/disabled China_Interface images\n";
+    requireUI(icons==12&&states==48&&dedicatedText==4,"unexpected count of ministry faces or text-only variants");
+    std::cout<<"ministry icons: 12/12 covered tabs (Safety art shared), 48/48 source variants; Infrastructure stays text\n";
 }
 - (void)exerciseIMEHotkeys {
     requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"IME hotkeys need a live city");
@@ -2558,10 +2584,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 
     const auto updatesBeforeDemolition=_cityPlayback->status().updates;
     requireUI(_cityClearButton.faceArt!=nil&&[_cityClearButton.accessibilityLabel isEqualToString:@"拆除"],
-        "Clear must show a shovel icon without losing its accessible name");
+        "Clear must show its original button face without losing its accessible name");
     [self clickButton:_cityClearButton];
     requireUI(_cityConstructionTool.selectedItem.tag==23&&_cityClearButton.state==NSControlStateValueOn,
-        "shovel button did not select demolition");
+        "Clear button did not select the shovel tool");
     requireCityCursorRegistration(mapView,true);
     [self sendKeyCode:53 characters:@"\x1b"];
     requireCityCursorRegistration(mapView,false);

@@ -29,6 +29,8 @@
 // drawn above the label. Nil keeps the pure lacquer/gold fallback when GameData is absent.
 @property(nonatomic,strong) NSImage* faceArt;
 @property(nonatomic,strong) NSImage* faceArtHover;
+@property(nonatomic,strong) NSImage* faceArtSelected;
+@property(nonatomic,strong) NSImage* faceArtDisabled;
 @property(nonatomic) CGFloat chromeFontSize;
 // Optional secondary hint revealed on hover (for example "点击查看报告" on the
 // active ministry heading). Nil keeps the plain centred/single-line label.
@@ -95,10 +97,12 @@
     [gold setStroke];plate.lineWidth=lit?1.6:1.0;[plate stroke];
     [[NSColor colorWithCalibratedRed:.96 green:.80 blue:.40 alpha:active?.55:.18] setFill];
     NSRectFill(NSMakeRect(3,NSHeight(self.bounds)-3,MAX(0.0,NSWidth(self.bounds)-6),1));
-    NSImage* art=lit&&self.faceArtHover?self.faceArtHover:self.faceArt;
+    NSImage* art=!active?self.faceArtDisabled:
+        selected&&self.faceArtSelected?self.faceArtSelected:
+        lit&&self.faceArtHover?self.faceArtHover:self.faceArt;
     const BOOL hasTitle=self.title.length>0;
     CGFloat textY=0,textH=NSHeight(self.bounds);
-    if(art&&active){
+    if(art){
         const CGFloat labelH=hasTitle?13.0:0.0;
         const NSRect area=NSMakeRect(2,labelH+1,MAX(1.0,NSWidth(self.bounds)-4),MAX(1.0,NSHeight(self.bounds)-labelH-4));
         const NSSize is=art.size;
@@ -107,7 +111,7 @@
             const NSRect rect=NSMakeRect(NSMidX(area)-is.width*s/2,NSMidY(area)-is.height*s/2,
                 is.width*s,is.height*s);
             [art drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
-                    fraction:active?1:.45 respectFlipped:YES
+                    fraction:1 respectFlipped:YES
                        hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
         }
         textY=0;textH=labelH;
@@ -130,7 +134,7 @@
                     :[NSColor colorWithCalibratedRed:.96 green:.87 blue:.64 alpha:active?1:.42],
             NSParagraphStyleAttributeName:style};
         const NSSize ts=[label sizeWithAttributes:attrs];
-        const CGFloat y=art&&active?textY:std::floor((NSHeight(self.bounds)-ts.height)/2.0);
+        const CGFloat y=art?textY:std::floor((NSHeight(self.bounds)-ts.height)/2.0);
         [label drawInRect:NSMakeRect(3.0,y,MAX(1.0,NSWidth(self.bounds)-6.0),textH)
                 withAttributes:attrs];
     }
@@ -199,6 +203,18 @@ inline bool originalPaletteUsesMeasuredSelector(OriginalBuildingUICategory categ
            category==OriginalBuildingUICategory::Agriculture||
            category==OriginalBuildingUICategory::SafetyWater;
 }
+
+// Manual p. 18 visually identifies these original 33×33 utility button
+// families. Clear's round face is distinct from the map-only shovel pointer.
+inline unsigned originalCityConstructionToolFace(NSInteger type) {
+    switch(type){
+        case 22:return 1275; // Build Roads
+        case 126:return 1279; // Place Roadblocks
+        case 23:return 1283; // Clear Item
+        default:return 0;
+    }
+}
+inline constexpr unsigned kOriginalCityUndoFace=1287;
 
 // Proved associations only: record1491/type2 and record1551/type72 occupy the
 // first slot, record1512/type33 the last slot of the 3x2 selector (row1,col2).

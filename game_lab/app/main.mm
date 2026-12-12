@@ -3416,8 +3416,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityRoadblockButton.accessibilityIdentifier=@"original-city-roadblock";
     _cityRoadblockButton.toolTip=@"设置路障";
     _cityClearButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
-    _cityClearButton.title=@"";_cityClearButton.tag=23;_cityClearButton.chromeFontSize=10.0;
-    _cityClearButton.faceArt=game_lab::cityShovelGlyph();
+    _cityClearButton.title=@"拆除";_cityClearButton.tag=23;_cityClearButton.chromeFontSize=10.0;
     _cityClearButton.accessibilityLabel=@"拆除";
     _cityClearButton.target=self;_cityClearButton.action=@selector(onCitySelectToolType:);
     _cityClearButton.accessibilityIdentifier=@"original-city-clear";
@@ -3436,6 +3435,27 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityCancelButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityCancelButton.title=@"取消";_cityCancelButton.chromeFontSize=10.0;
     _cityCancelButton.target=self;_cityCancelButton.action=@selector(onCityCancelConstruction:);
+    if(_media){
+        const auto archive=_media->sg3("DATA/China_Interface.sg3");
+        const auto loadFace=[&](unsigned id)->NSImage*{
+            if(!id||id>archive.sprites.size())return nil;
+            const auto result=_media->sprite(archive,id-1,"DATA/China_Interface.555");
+            if(!result.image.valid()||result.image.width!=33||result.image.height!=33)return nil;
+            return imageFromPixels(result.image.width,result.image.height,result.image.pixelsBGRA);
+        };
+        // Manual p. 18 proves each action family, not the runtime state
+        // order. Keep the port convention normal/hover/selected/disabled.
+        for(ImperialChromeButton* button in @[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton]){
+            const unsigned base=button==_cityUndoButton?game_lab::kOriginalCityUndoFace:
+                game_lab::originalCityConstructionToolFace(button.tag);
+            button.accessibilityLabel=button.title;
+            NSImage* normal=loadFace(base);
+            if(!normal)continue; // Missing GameData: retain the useful label.
+            button.faceArt=normal;button.faceArtHover=loadFace(base+1);
+            button.faceArtSelected=loadFace(base+2);button.faceArtDisabled=loadFace(base+3)?:normal;
+            button.title=@"";
+        }
+    }
     for(NSButton* b in @[_cityZoomOutButton,_cityZoomInButton,_cityRoadButton,_cityRoadblockButton,
             _cityClearButton,_cityUndoButton,_cityRotateButton,_cityCancelButton]){
         b.autoresizingMask=NSViewNotSizable;[_originalMapView addSubview:b];
@@ -3547,8 +3567,8 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         // Three original interface bindings corroborated by Stage 52
         // screenshots (docs/SG3.md). Otherwise use the building's own art
         // as a miniature, not a claimed match to its original menu record.
-        if(type==23)return game_lab::cityShovelGlyph();
-        const unsigned physicalID=game_lab::originalPaletteInterfaceID(type);
+        const unsigned toolFace=game_lab::originalCityConstructionToolFace(type);
+        const unsigned physicalID=toolFace?toolFace:game_lab::originalPaletteInterfaceID(type);
         NSImage* art=nil;
         if(physicalID&&owner->_media){
             const auto archive=owner->_media->sg3("DATA/China_Interface.sg3");
@@ -3558,7 +3578,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
             }
         }
         auto* resolver=[owner cityPreviewResolver];
-        if(!art&&resolver){
+        if(!art&&resolver&&!toolFace){
             if(const auto sprite=resolver->resolve(uint16_t(type),0)){
                 const auto pixels=sprite->composite();
                 if(pixels.valid())art=imageFromPixels(pixels.width,pixels.height,pixels.pixelsBGRA);
@@ -5768,17 +5788,14 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
 - (void)ensureCityMinistryIcons {
     if(_cityMinistryIcons)return;
     // HYPOTHESIS(ui-ministry-icon-bindings): China_Interface.sg3 stores the
-    // eleven ministry glyphs as four consecutive state records per category at
-    // physical IDs 1319..1362 (46x37/38, +0 normal / +1 hover / +2 selected /
-    // +3 disabled; every record decodes non-empty). Visual order is roads,
-    // housing, agriculture, industry, commerce, well/water, office gate,
-    // entertainment fan, religion yin-yang, military swords, garden plant.
-    // The port's SafetyWater and Health categories share the well glyph because
-    // the original row has one water/health glyph. Monuments uses the
-    // 1522..1525 pagoda run, which also decodes non-empty in all four states.
-    // Alternate-state absence falls back to the normal image in the tab.
+    // eleven ministry families as four consecutive records at IDs 1319..1362
+    // (46x37/38). Manual pp. 16, 18 identify 1319's curved wall as Monuments,
+    // not a road. The app's extra Infrastructure tab uses its text label.
+    // SafetyWater and Health still share the original Safety glyph.
+    // Runtime variant order is unverified; keep the port's normal/hover/
+    // selected/disabled convention. Missing state/asset keeps its fallback.
     static const unsigned physicalIDs[][4]={
-        {1319,1320,1321,1322}, // 基础设施 roads
+        {0,0,0,0},             // 基础设施 (port-only group)
         {1323,1324,1325,1326}, // 住宅 housing
         {1327,1328,1329,1330}, // 农业与养殖 agriculture
         {1331,1332,1333,1334}, // 工业 industry
@@ -5790,7 +5807,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         {1351,1352,1353,1354}, // 宗教 yin-yang
         {1355,1356,1357,1358}, // 军事与防御 swords
         {1359,1360,1361,1362}, // 景观 garden plant
-        {1522,1523,1524,1525}  // 纪念物 pagoda
+        {1319,1320,1321,1322}  // 纪念物 curved wall
     };
     static const size_t categoryCount=sizeof(physicalIDs)/sizeof(physicalIDs[0]);
     NSMutableArray* categories=[NSMutableArray arrayWithCapacity:categoryCount];
