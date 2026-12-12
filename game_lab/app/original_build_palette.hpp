@@ -203,10 +203,14 @@ inline bool originalPaletteUsesMeasuredSelector(OriginalBuildingUICategory categ
 // Proved associations only: record1491/type2 and record1551/type72 occupy the
 // first slot, record1512/type33 the last slot of the 3x2 selector (row1,col2).
 // No other binding is inferred.
-struct OriginalPaletteSlotPin {NSInteger type;size_t slot;};
+struct OriginalPaletteSlotPin {NSInteger type;size_t slot;unsigned physicalID;};
 inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
-    static const std::vector<OriginalPaletteSlotPin> pins={{2,0},{72,0},{33,5}};
+    static const std::vector<OriginalPaletteSlotPin> pins={{2,0,1491},{72,0,1551},{33,5,1512}};
     return pins;
+}
+inline unsigned originalPaletteInterfaceID(NSInteger type) {
+    for(const auto& pin:originalPaletteSlotPins())if(pin.type==type)return pin.physicalID;
+    return 0;
 }
 
 // Places each pinned entry at its slot and fills the remaining slots with the
@@ -332,6 +336,28 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
     const BOOL selected=self.state==NSControlStateValueOn;
     const BOOL pressed=_pressed&&active;
     const BOOL lit=active&&(_hovered||pressed||selected);
+    // Stage 52: these three opaque records contain the entire 54x53 face,
+    // including the frame. Insetting them like map miniatures shrinks them
+    // to 45x45 and adds a second border. Keep the measured grid/hitbox.
+    const NSSize faceSize=NSMakeSize(game_lab::kOriginalSelectorSlotW,game_lab::kOriginalSelectorSlotH);
+    if(self.buildingArt&&game_lab::originalPaletteInterfaceID(self.tag)&&
+       NSEqualSizes(self.buildingArt.size,faceSize)&&NSEqualSizes(bounds.size,faceSize)){
+        [self.buildingArt drawInRect:bounds fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+            fraction:active?1.0:.40 respectFlipped:YES hints:@{NSImageHintInterpolation:@(NSImageInterpolationNone)}];
+        // Same native selection/press affordances as NativeBuildButton; no
+        // assumptions about adjacent SG3 records being other button states.
+        if(lit){
+            const CGFloat width=selected?2:1;
+            NSBezierPath* edge=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,width/2,width/2)];
+            [[NSColor colorWithCalibratedRed:1 green:.84 blue:.42 alpha:selected?.90:.68] setStroke];
+            edge.lineWidth=width;[edge stroke];
+        }
+        if(pressed){
+            [[NSColor colorWithWhite:1 alpha:.15] setFill];
+            NSRectFillUsingOperation(bounds,NSCompositingOperationSourceOver);
+        }
+        return;
+    }
     // Original Emperor building plates are clean carved wood: one warm
     // dark-brown face, one thin tan/gold frame and the ivory Chinese name
     // alone. No cost badge or "待接入" tag may clutter the face.

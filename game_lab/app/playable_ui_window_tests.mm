@@ -1140,6 +1140,37 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         std::to_string(NSWidth(rect))+"x"+std::to_string(NSHeight(rect))+
         "), expected ("+std::to_string(x)+","+std::to_string(top)+" "+
         std::to_string(width)+"x"+std::to_string(height)+")");
+    // A correctly placed button can still shrink or blur a complete SG3 face.
+    // Compare this actual button's neutral draw, not just its NSImage or frame,
+    // with the independently decoded source at both logical and Retina scale.
+    const unsigned record=type==2?1491:type==72?1551:type==33?1512:0;
+    if(!record)return;
+    const auto archive=_media->sg3("DATA/China_Interface.sg3");
+    const auto sprite=_media->sprite(archive,record-1,"DATA/China_Interface.555");
+    const auto& source=sprite.image;
+    requireUI(source.valid()&&source.width==54&&source.height==53&&button.state==NSControlStateValueOff,
+        std::string(context)+": expected an unselected 54x53 interface face");
+    [button mouseExited:[self mouseEventForView:button type:NSEventTypeMouseMoved point:NSMakePoint(-1,-1)]];
+    for(const int k:{1,2}){
+        NSBitmapImageRep* rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
+            pixelsWide:k*54 pixelsHigh:k*53 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+            isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        requireUI(rep!=nil,"could not allocate selector test bitmap");
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+        NSAffineTransform* scale=[NSAffineTransform transform];[scale scaleBy:k];[scale concat];
+        [button drawRect:button.bounds];
+        [NSGraphicsContext restoreGraphicsState];
+        size_t mismatches=0;
+        for(int y=0;y<53*k;++y)for(int x=0;x<54*k;++x){
+            NSUInteger pixel[4]={};[rep getPixel:pixel atX:x y:y];
+            const uint32_t actual=uint32_t((pixel[3]<<24)|(pixel[0]<<16)|(pixel[1]<<8)|pixel[2]);
+            if(actual!=source.pixelsBGRA[(y/k)*54+x/k])++mismatches;
+        }
+        requireUI(!mismatches,std::string(context)+": "+std::to_string(mismatches)+
+            " selector pixels differ at "+std::to_string(k)+"x");
+    }
+    std::cout<<context<<": SG3 face "<<record<<" exact at 1x and 2x\n";
 }
 - (void)exerciseOriginalPaletteAlignmentAudit {
     requireUI(NSEqualSizes(_originalMapView.bounds.size,NSMakeSize(1024,768)),

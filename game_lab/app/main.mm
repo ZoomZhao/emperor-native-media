@@ -3536,7 +3536,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         // screenshots (docs/SG3.md). Otherwise use the building's own art
         // as a miniature, not a claimed match to its original menu record.
         if(type==23)return game_lab::cityShovelGlyph();
-        const unsigned physicalID=type==2?1491:type==72?1551:type==33?1512:0;
+        const unsigned physicalID=game_lab::originalPaletteInterfaceID(type);
         NSImage* art=nil;
         if(physicalID&&owner->_media){
             const auto archive=owner->_media->sg3("DATA/China_Interface.sg3");
