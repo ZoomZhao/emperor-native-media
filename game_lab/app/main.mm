@@ -1265,7 +1265,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     ImperialChromeButton* _citySaveButton;
     ImperialChromeButton* _cityLoadButton;
     ImperialChromeButton* _cityMenuButton;
-    ImperialChromeButton* _cityCancelButton;
+    ImperialChromeButton* _cityLastEventButton;
     ImperialChromeButton* _cityUndoButton;
     NSPopUpButton* _cityOverlayPicker;
     OriginalAdvisorsPanel* _cityAdvisorsPanel;
@@ -1279,7 +1279,6 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     uint64_t _cityOverlayLastRefreshMs;
     ImperialChromeButton* _cityZoomInButton;
     ImperialChromeButton* _cityZoomOutButton;
-    ImperialChromeButton* _cityRotateButton;
     NSPanel* _cityDevPanel;
     NSScrollView* _cityDevScroll;
     NSView* _cityDevDocument;
@@ -3468,17 +3467,20 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityClearButton.onContextHelp=^{
         EmperorAppDelegate* owner=weakSelf;if(owner)[owner showCityToolHelpFor:owner->_cityClearButton];
     };
-    _cityRotateButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
-    _cityRotateButton.title=@"旋转 0°";_cityRotateButton.chromeFontSize=10.0;
-    _cityRotateButton.target=self;_cityRotateButton.action=@selector(onCityRotate:);
     _cityUndoButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityUndoButton.title=@"撤销";_cityUndoButton.chromeFontSize=10.0;
     _cityUndoButton.accessibilityIdentifier=@"original-city-undo";
     _cityUndoButton.toolTip=@"撤销最近一次施工并退回实际费用";
     _cityUndoButton.target=self;_cityUndoButton.action=@selector(onCityUndoConstruction:);
-    _cityCancelButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
-    _cityCancelButton.title=@"取消";_cityCancelButton.chromeFontSize=10.0;
-    _cityCancelButton.target=self;_cityCancelButton.action=@selector(onCityCancelConstruction:);
+    _cityLastEventButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityLastEventButton.title=@"事件";_cityLastEventButton.chromeFontSize=10.0;
+    _cityLastEventButton.accessibilityIdentifier=@"original-city-last-event";
+    _cityLastEventButton.accessibilityLabel=@"前往最近事件";
+    // The panel has a message feed, not a verified location for its latest event.
+    // Never jump to a guessed cell or repurpose the original star as another tool.
+    _cityLastEventButton.enabled=NO;
+    _cityLastEventButton.toolTip=@"暂不支持定位最近事件";
+    _cityLastEventButton.accessibilityHelp=_cityLastEventButton.toolTip;
     if(_media){
         const auto archive=_media->sg3("DATA/China_Interface.sg3");
         const auto loadFace=[&](unsigned id)->NSImage*{
@@ -3489,10 +3491,10 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         };
         // Manual p. 18 proves each action family, not the runtime state
         // order. Keep the port convention normal/hover/selected/disabled.
-        for(ImperialChromeButton* button in @[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton]){
+        for(ImperialChromeButton* button in @[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton,_cityLastEventButton]){
             const unsigned base=button==_cityUndoButton?game_lab::kOriginalCityUndoFace:
-                game_lab::originalCityConstructionToolFace(button.tag);
-            button.accessibilityLabel=button.title;
+                button==_cityLastEventButton?1291:game_lab::originalCityConstructionToolFace(button.tag);
+            if(!button.accessibilityLabel.length)button.accessibilityLabel=button.title;
             NSImage* normal=loadFace(base);
             if(!normal)continue; // Missing GameData: retain the useful label.
             button.faceArt=normal;button.faceArtHover=loadFace(base+1);
@@ -3501,12 +3503,10 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         }
     }
     for(NSButton* b in @[_cityZoomOutButton,_cityZoomInButton,_cityRoadButton,_cityRoadblockButton,
-            _cityClearButton,_cityUndoButton,_cityRotateButton,_cityCancelButton]){
+            _cityClearButton,_cityUndoButton,_cityLastEventButton]){
         b.autoresizingMask=NSViewNotSizable;[_originalMapView addSubview:b];
     }
     _cityZoomOutButton.accessibilityIdentifier=@"original-city-zoom-out";_cityZoomInButton.accessibilityIdentifier=@"original-city-zoom-in";
-    _cityRotateButton.accessibilityIdentifier=@"original-city-rotate";
-    _cityCancelButton.accessibilityIdentifier=@"original-city-cancel";
 
     // Backing model only: the 97-item popup stays alive and synchronised for
     // placement, but it is fully transparent and placed outside the view so it
@@ -3842,13 +3842,13 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     // original map rotation is not implemented, and music belongs in 选项. Save/load/main menu live in 文件,
     // taxes/trade/labor in 大臣 and 选项; their buttons stay parked for code paths.
     const CGFloat lowerArtH=std::round(height*310.0/768.0);
-    const CGFloat railGap=4,globalH=40,utilityH=26;
+    const CGFloat railGap=4,globalH=40,utilityH=33;
     const CGFloat globalY=railGap;
     const CGFloat secondaryY=globalY;
     const CGFloat minimapY=globalY+globalH+railGap;
-    const CGFloat minimapH=std::max(120.0,lowerArtH-minimapY);
-    const CGFloat utilityY=minimapY+minimapH+railGap;
-    const CGFloat paletteY=utilityY+utilityH+3.0; // last selector pixel y=424, utility controls start at y=428
+    const CGFloat minimapH=std::max(120.0,lowerArtH-minimapY-3.0);
+    const CGFloat utilityY=minimapY+minimapH;
+    const CGFloat paletteY=utilityY+utilityH+3.0; // at 768pt: shelf ends y=425, controls start y=428
     const CGFloat paletteH=std::max(120.0,height-railGap-paletteY);
 
     // CH Qin I: native faces start at x=814,851,895,938,976 and y=734
@@ -3872,19 +3872,12 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityZoomOutButton.frame=NSMakeRect(width+22,minimapY,1,1);
     _cityZoomInButton.hidden=YES;
     _cityZoomOutButton.hidden=YES;
-    // Utility strip: 道路 / 路障 / 拆除 / 撤销 / 旋转 / 取消.
-    CGFloat ux=innerX;
-    // Rotation needs room for the angle; the two rows still share exact
-    // outer edges and the same internal gap as the inset wood plate.
-    const CGFloat rotationExtra=16.0;
-    const CGFloat utilityW=(innerW-railGap*5-rotationExtra)/6.0;
-    const CGFloat utilityWidths[]={utilityW,utilityW,utilityW,utilityW,utilityW+rotationExtra,utilityW};
+    // Archived Chinese Qin I window: five native 33pt faces, starting at
+    // (854,428) from the top-left of the 1024×768 content, 34pt pitch.
     NSArray<NSButton*>* utilities=@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,
-        _cityUndoButton,_cityRotateButton,_cityCancelButton];
-    for(NSUInteger i=0;i<utilities.count;++i){
-        utilities[i].frame=NSMakeRect(ux,utilityY,utilityWidths[i],utilityH);
-        ux+=utilityWidths[i]+railGap;
-    }
+        _cityUndoButton,_cityLastEventButton];
+    for(NSUInteger i=0;i<utilities.count;++i)
+        utilities[i].frame=NSMakeRect(sideX+56+34*i,utilityY,33,utilityH);
     _cityPalette.frame=NSMakeRect(innerX,paletteY,innerW,paletteH);
     // Parked developer buttons keep working from menus/code but never draw.
     _cityDevButton.frame=NSMakeRect(width+4,secondaryY,1,1);
@@ -3991,6 +3984,20 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     NSMenuItem* infrastructure=[[NSMenuItem alloc] initWithTitle:@"基础设施工具" action:@selector(onCityInfrastructureMenu:) keyEquivalent:@""];
     infrastructure.target=self;infrastructure.enabled=_cityPalette!=nil;
     [menu addItem:infrastructure];
+    // Mouse-accessible equivalents of R and right-click/Esc without adding
+    // text buttons to the original five-icon utility strip.
+    const auto* selectedTool=selectedConstruction(_cityConstructionTool);
+    NSMenuItem* rotate=[[NSMenuItem alloc] initWithTitle:@"旋转待建建筑 (R)"
+        action:@selector(onCityRotate:) keyEquivalent:@""];
+    rotate.target=self;
+    rotate.enabled=!waiting&&_originalMapResult.terrain.valid()&&selectedTool&&
+        !selectedTool->clearing;
+    [menu addItem:rotate];
+    NSMenuItem* cancel=[[NSMenuItem alloc] initWithTitle:@"取消建造 (Esc)"
+        action:@selector(onCityCancelConstruction:) keyEquivalent:@""];
+    cancel.target=self;cancel.enabled=!waiting&&selectedTool;
+    [menu addItem:cancel];
+
     [menu addItem:[NSMenuItem separatorItem]];
     const struct {NSString* title;SEL action;NSButton* mirror;} items[]={
         {@"音乐",@selector(onCityMusic:),_cityMusicButton},
@@ -6044,8 +6051,6 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
 - (void)onCityRotate:(id)sender {(void)sender;[self rotateCityConstruction];}
 - (void)rotateCityConstruction {
     _cityConstructionRotation=(_cityConstructionRotation+1)&3;
-    const int degrees=_cityConstructionRotation*90;
-    _cityRotateButton.title=[NSString stringWithFormat:@"旋转 %d°",degrees];
     const auto* item=selectedConstruction(_cityConstructionTool);
     if(item)_cityPlaybackMessage.clear();
     if(_cityHoverTile){
@@ -6661,7 +6666,7 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
         _cityMusicButton.title=(_media&&_media->musicPlaying())?@"⏸":@"♫";
     }
     _citySpeedControl.enabled=source;_cityZoomInButton.enabled=_originalMapResult.terrain.valid();
-    _cityZoomOutButton.enabled=_originalMapResult.terrain.valid();_cityRotateButton.enabled=_originalMapResult.terrain.valid();
+    _cityZoomOutButton.enabled=_originalMapResult.terrain.valid();
     _cityDevButton.enabled=YES;
     if(_cityAdvisorsPanel&&_cityAdvisorsPanel.visible)[self refreshCityAdvisors];
     if(_cityEmpirePanel&&_cityEmpirePanel.visible)[self refreshCityEmpire];

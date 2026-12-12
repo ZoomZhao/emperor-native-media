@@ -422,12 +422,22 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     return std::nullopt;
 }
-// Rotation goes through the real on-screen button, so the construction popup,
+- (void)clickConstructionMenuItem:(NSString*)title {
+    const NSPoint point=[_cityOptionsButton convertPoint:NSMakePoint(NSMidX(_cityOptionsButton.bounds),
+        NSMidY(_cityOptionsButton.bounds)) toView:nil];
+    requireUI(_cityOptionsButton.window==_window&&_window.visible&&
+        [_window.contentView hitTest:point]==_cityOptionsButton,
+        "选项 menu title must be visible and hittable");
+    NSMenuItem* item=[[self cityOptionsMenu] itemWithTitle:title];
+    requireUI(item.enabled&&[NSApp sendAction:item.action to:item.target from:item],
+        "construction command missing, disabled, or not dispatched from 选项");
+}
+// Rotation goes through the Options command, so the construction popup,
 // hover preview and backend all see the same orientation.
 - (BOOL)setCityConstructionRotation:(unsigned)rotation {
     const unsigned target=rotation&3u;
     for(unsigned n=0;n<4&&(unsigned(_cityConstructionRotation)&3u)!=target;++n)
-        [self clickButton:_cityRotateButton];
+        [self clickConstructionMenuItem:@"旋转待建建筑 (R)"];
     return (unsigned(_cityConstructionRotation)&3u)==target;
 }
 // Player-visible shore sites for the 2x2 Irrigation Pump. Each candidate uses
@@ -959,7 +969,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     for(NSView* control in @[_cityGoalsButton,_cityMapRotateButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
             _cityMusicButton,_cityTaxesButton,_cityTradeButton,_cityLaborButton,_citySaveButton,
             _cityLoadButton,_cityMenuButton,_cityMinimap,_cityZoomInButton,_cityZoomOutButton,
-            _cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton,_cityRotateButton,_cityCancelButton,
+            _cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton,_cityLastEventButton,
             _cityPalette,_cityOverlayPicker]){
         if(!uiVisible(control))continue;
         requireUI(NSContainsRect(panel,control.frame),
@@ -969,7 +979,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSArray<NSView*>* panelRows=@[_cityGoalsButton,_cityMapRotateButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
         _cityMusicButton,_cityTaxesButton,_cityTradeButton,_cityLaborButton,_citySaveButton,
         _cityLoadButton,_cityMenuButton,_cityMinimap,_cityRoadButton,_cityRoadblockButton,
-        _cityClearButton,_cityUndoButton,_cityRotateButton,_cityCancelButton,_cityPalette];
+        _cityClearButton,_cityUndoButton,_cityLastEventButton,_cityPalette];
     for(NSUInteger i=0;i<panelRows.count;++i)for(NSUInteger j=i+1;j<panelRows.count;++j){
         NSView* a=panelRows[i];NSView* b=panelRows[j];
         if(!uiVisible(a)||!uiVisible(b))continue;
@@ -991,29 +1001,6 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // The right rail's outer rows, minimap and palette share the same 3pt
     // inset: x=801..1021 at 1024x768 (W-223..W-3), with uniform internal gaps.
     const CGFloat railLeft=W-223,railRight=W-3;
-    auto auditRailRow=[&](NSArray<NSView*>* controls,const char* name){
-        NSMutableArray<NSView*>* shown=[NSMutableArray array];
-        for(NSView* control in controls)if(uiVisible(control))[shown addObject:control];
-        requireUI(shown.count>=2,std::string(name)+" has too few visible controls at "+at);
-        CGFloat uniformGap=-1.0;
-        for(NSUInteger i=0;i<shown.count;++i){
-            NSView* control=shown[i];
-            if(i==0)requireUI(std::fabs(NSMinX(control.frame)-railLeft)<=0.5,
-                std::string(name)+" does not start at the right-rail inset at "+at+": "+
-                uiIdentifier(control)+" "+std::string(uiRectText(control.frame).UTF8String));
-            if(i+1==shown.count)requireUI(std::fabs(NSMaxX(control.frame)-railRight)<=0.5,
-                std::string(name)+" does not end at the right-rail inset at "+at+": "+
-                uiIdentifier(control)+" "+std::string(uiRectText(control.frame).UTF8String));
-            if(i>0){
-                NSView* previous=shown[i-1];
-                const CGFloat gap=NSMinX(control.frame)-NSMaxX(previous.frame);
-                if(uniformGap<0)uniformGap=gap;
-                else requireUI(std::fabs(gap-uniformGap)<=0.5,
-                    std::string(name)+" has uneven internal gaps at "+at+": "+
-                    std::to_string(gap)+"pt vs "+std::to_string(uniformGap)+"pt");
-            }
-        }
-    };
     NSArray<NSButton*>* globalActions=@[_cityGoalsButton,_cityMapRotateButton,_cityAdvisorsButton,
         _cityEmpireButton,_cityNoticesButton];
     const CGFloat originalX[]={814,851,895,938,976},originalW[]={36,44,43,38,38};
@@ -1029,13 +1016,24 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(!_cityMapRotateButton.enabled&&!_cityMapRotateButton.target&&!_cityMapRotateButton.action&&
         [_cityMapRotateButton.accessibilityLabel containsString:@"地图"]&&
         [_cityMapRotateButton.accessibilityHelp containsString:@"暂不支持"]&&
-        _cityMapRotateButton.toolTip.length&&_cityRotateButton.action==@selector(onCityRotate:),
+        _cityMapRotateButton.toolTip.length&&[[[self cityOptionsMenu] itemWithTitle:@"旋转待建建筑 (R)"] action]==@selector(onCityRotate:),
         "map compass must explain its disabled state, separate from footprint rotation");
     requireUI(_cityMusicButton.hidden,"music must remain in 选项, not the map rotation slot");
-    auditRailRow(@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton,_cityRotateButton,
-        _cityCancelButton],"utility row");
-    same(_cityMinimap.frame,NSMakeRect(railLeft,NSMinY(_cityMinimap.frame),220,NSHeight(_cityMinimap.frame)),"minimap");
-    same(_citySidebarLowerArtView.frame,NSMakeRect(railLeft,0,220,NSMaxY(_cityMinimap.frame)),"lower wood plate");
+    NSArray<NSButton*>* utilityActions=@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,
+        _cityUndoButton,_cityLastEventButton];
+    const CGFloat plateH=std::round(H*310.0/768.0);
+    for(NSUInteger i=0;i<utilityActions.count;++i){
+        NSButton* button=utilityActions[i];
+        same(button.frame,NSMakeRect(W-170+34*i,plateH-3,33,33),"original utility slot");
+        const auto point=[button convertPoint:NSMakePoint(16,16) toView:nil];
+        requireUI(uiVisible(button)&&[_window.contentView hitTest:point]==button,
+            "neighbour intercepts original utility face at "+at+": "+uiIdentifier(button));
+    }
+    requireUI(!_cityLastEventButton.enabled&&!_cityLastEventButton.action&&
+        _cityLastEventButton.accessibilityHelp.length,
+        "last-event star must not be repurposed or jump to an unverified cell");
+    same(_cityMinimap.frame,NSMakeRect(railLeft,48,220,plateH-51),"minimap");
+    same(_citySidebarLowerArtView.frame,NSMakeRect(railLeft,0,220,plateH),"lower wood plate");
     requireUI(_citySidebarLowerArtView.sourceSideInset==3.0&&_citySidebarUpperArtView.fixedTopHeight==18.0,
         "wood registration or fixed roof cap changed at "+at);
     auto* heading=(ImperialChromeButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
@@ -1398,15 +1396,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 "bottom action uses wrong original face "+std::to_string(expected[i]+state));
         }
     }
-    NSArray<ImperialChromeButton*>* tools=@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton];
-    const unsigned utilityFaces[]={1275,1279,1283,1287};
+    NSArray<ImperialChromeButton*>* tools=@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton,_cityLastEventButton];
+    const unsigned utilityFaces[]={1275,1279,1283,1287,1291};
     const NSInteger toolTypes[]={22,126,23};
-    NSArray<NSString*>* utilityNames=@[@"道路",@"路障",@"拆除",@"撤销"];
+    NSArray<NSString*>* utilityNames=@[@"道路",@"路障",@"拆除",@"撤销",@"前往最近事件"];
     for(NSUInteger i=0;i<tools.count;++i){
         ImperialChromeButton* button=tools[i];
         NSImage* variants[]={button.faceArt,button.faceArtHover,button.faceArtSelected,button.faceArtDisabled};
         requireUI(button.title.length==0&&[button.accessibilityLabel isEqualToString:utilityNames[i]]&&
-            button.action==(i<3?@selector(onCitySelectToolType:):@selector(onCityUndoConstruction:)),
+            button.action==(i<3?@selector(onCitySelectToolType:):i==3?@selector(onCityUndoConstruction:):NULL),
             "original utility faces must retain their accessible labels and original native actions");
         if(i<3)requireUI(button.tag==toolTypes[i],"utility face was placed on the wrong construction tool");
         for(unsigned state=0;state<4;++state){
@@ -1423,7 +1421,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             }
         }
     }
-    std::cout<<"manual p.18 utilities: 4/4 action bindings, 16/16 original face variants, 3/3 duplicate tool faces\n";
+    std::cout<<"manual p.18 utilities: 4/4 action bindings, one disabled last-event slot, 20/20 original face variants, 3/3 duplicate tool faces\n";
     const std::pair<NSInteger,unsigned> catalogFaces[]={{11,1494},{123,1575},{210,1578},
         {207,1554},{208,1557},{124,1560},{127,1563}};
     for(const auto& [type,id]:catalogFaces){
@@ -2561,8 +2559,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(mapView.hoverFootprint.width==4&&mapView.hoverFootprint.height==7,
         "market upright hover footprint is not 4x7");
     [self hideCityToast];
-    [self clickButton:_cityRotateButton];
-    requireUI(_cityConstructionRotation==1&&[_cityRotateButton.title containsString:@"90"],
+    [self clickConstructionMenuItem:@"旋转待建建筑 (R)"];
+    requireUI(_cityConstructionRotation==1,
         "rotate button did not select 90 degrees");
     requireUI([_cityHoverLabel.stringValue containsString:@"7×4"]&&_cityHoverLabel.superview==_cityPalette,
         "rotation did not report its footprint in the cabinet");
@@ -2584,15 +2582,21 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
     requireUI(mapView.hoverFootprint.width==8&&mapView.hoverFootprint.height==4,
         "administrative city rotated hover footprint is not 8x4");
-    [self clickButton:_cityRotateButton];[self clickButton:_cityRotateButton];
+    [self clickConstructionMenuItem:@"旋转待建建筑 (R)"];[self clickConstructionMenuItem:@"旋转待建建筑 (R)"];
     requireUI(_cityConstructionRotation==3,"rotation did not reach 270 degrees");
-    [self clickButton:_cityRotateButton];
-    requireUI(_cityConstructionRotation==0&&[_cityRotateButton.title containsString:@"0"],
+    [self clickConstructionMenuItem:@"旋转待建建筑 (R)"];
+    requireUI(_cityConstructionRotation==0,
         "rotation did not return to 0 degrees");
     [self onCityMapHover:[self viewPointForCellX:roadX y:roadY]];
     requireUI(mapView.hoverFootprint.width==4&&mapView.hoverFootprint.height==8,
         "administrative city upright hover footprint is not 4x8");
-    [self cancelCityConstruction];
+    const auto cacheRevisionBeforeCancel=_originalMapSurface->worldRevision();
+    [self clickConstructionMenuItem:@"取消建造 (Esc)"];
+    requireUI(_cityConstructionTool.indexOfSelectedItem==0&&_cityPalette.activeType==0&&
+        !_cityHoverTile&&_originalMapSurface->worldRevision()==cacheRevisionBeforeCancel,
+        "cancel command must exit construction without committing a world edit");
+    requireUI(![[[self cityOptionsMenu] itemWithTitle:@"取消建造 (Esc)"] isEnabled],
+        "cancel command must be disabled when no tool is selected");
     _originalMapSurface->enforcePlayerMissionConstruction();
     [self updateCityPlaybackStatusText];
 
@@ -2853,8 +2857,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "no road-connected flat 7x4 dry site for the rotated Common Market");
     requireUI([self selectPaletteType:59],"palette did not select the Common Market for placement");
     [self hideCityToast];
-    [self clickButton:_cityRotateButton];
-    requireUI(_cityConstructionRotation==1&&[_cityRotateButton.title containsString:@"90"],
+    [self clickConstructionMenuItem:@"旋转待建建筑 (R)"];
+    requireUI(_cityConstructionRotation==1,
         "market placement rotation did not reach 90 degrees");
     [self centerCityCameraOnX:marketSite->x y:marketSite->y];
     [self onCityMapHover:[self viewPointForCellX:marketSite->x y:marketSite->y]];
@@ -3220,7 +3224,7 @@ int main(int argc,char** argv) {
             exerciseNativeShovelAsset();
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus Infrastructure in Options, 4 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
+            std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus Infrastructure in Options, 5 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }
