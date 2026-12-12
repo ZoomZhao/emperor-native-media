@@ -2634,6 +2634,32 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exercisePlayableWindow {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
     [_window makeKeyAndOrderFront:nil];
+    // Real content sizes: register the five native entries to the original
+    // board, clear of the logo and dragon; the artwork and hit areas resize
+    // together. The first menu action is clicked below via AppKit events.
+    NSView* rack=findViewWithIdentifier(_mainMenuView,@"original-title-menu-rack");
+    requireUI(rack&&rack.subviews.count==5,"title must contain only the five player actions");
+    for(NSSize size:{NSMakeSize(1024,768),NSMakeSize(1280,800),NSMakeSize(1440,900)}){
+        [self setExactContentSize:size];
+        [_mainMenuView layoutSubtreeIfNeeded];
+        const CGFloat sx=size.width/1024.,sy=size.height/768.;
+        const NSRect safe=NSMakeRect(182*sx,(768-599)*sy,372*sx,294*sy);
+        NSArray* actions=@[@"onChooseOriginalCampaign:",@"onWorldOpen:",@"onReturnSavedCity:",@"onPlayIntroBink:",@"terminate:"];
+        for(NSUInteger i=0;i<rack.subviews.count;++i){
+            NSButton* button=(NSButton*)rack.subviews[i];
+            const NSPoint p=[button convertPoint:NSMakePoint(NSMidX(button.bounds),NSMidY(button.bounds)) toView:nil];
+            const CGFloat sourceX=NSMinX(button.frame)/sx,sourceTop=(size.height-NSMaxY(button.frame))/sy;
+            requireUI(NSContainsRect(safe,button.frame)&&std::abs(sourceX-266)<1.0&&
+                std::abs(sourceTop-(324+42*(i==4?5:i)))<1.0&&[_window.contentView hitTest:p]==button&&
+                button.target==self&&[NSStringFromSelector(button.action) isEqualToString:actions[i]],
+                "main menu action moved outside the artwork or lost its click binding");
+        }
+        const NSPoint logo=[rack convertPoint:NSMakePoint(310*sx,(768-247)*sy) toView:nil];
+        requireUI([_window.contentView hitTest:logo]!=rack,"title rack intercepts the artwork outside its buttons");
+        if(size.width==1280)[self captureWindowPNG:@"main_menu_1280x800.png"];
+    }
+    [self setExactContentSize:NSMakeSize(1024,768)];
+    std::cout<<"title menu: original wood anchor, five actions/hit areas and unblocked logo at three sizes\n";
     NSButton* choose=nil;
     for(NSView* group in _mainMenuView.subviews)for(NSView* item in group.subviews)
         if([item isKindOfClass:[NSButton class]]&&

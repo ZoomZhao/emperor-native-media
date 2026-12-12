@@ -840,10 +840,8 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 }
 @end
 
-// Warm lacquer-and-gold button used by the player-facing title screen. The
-// original title screen has no aqua chrome: menu entries sit directly on the
-// artwork with a lacquer fill, a thin gold frame and a brighter hover/press
-// state. `title` still drives accessibility and the existing click helpers.
+// The title-screen buttons are lightly engraved on the existing wood, so
+// neither the original logo nor the dragon gets another panel over it.
 @interface ImperialMenuButton : NSButton {
     BOOL _hovered;
     BOOL _pressed;
@@ -887,30 +885,54 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     const BOOL active=self.enabled;
     const BOOL pressed=_pressed||self.highlighted;
     const BOOL lit=active&&(_hovered||pressed);
-    CGFloat red=.155,green=.10,blue=.052;
-    if(pressed){red=.27;green=.175;blue=.075;}
-    else if(_hovered&&active){red=.245;green=.155;blue=.072;}
-    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,1,1)
-        xRadius:3 yRadius:3];
-    [[NSColor colorWithCalibratedRed:red green:green blue:blue alpha:active?1:.5] setFill];
-    [plate fill];
-    NSColor* gold=lit?[NSColor colorWithCalibratedRed:1 green:.85 blue:.47 alpha:1]
-                     :[NSColor colorWithCalibratedRed:.80 green:.62 blue:.30 alpha:active?.95:.35];
-    [gold setStroke];plate.lineWidth=lit?1.8:1.0;[plate stroke];
-    // Inner gold accent on the left edge, echoing the original carved frame.
-    [[NSColor colorWithCalibratedRed:.96 green:.79 blue:.38 alpha:active?.8:.28] setFill];
-    NSRectFill(NSMakeRect(4,5,2,NSHeight(self.bounds)-10));
+    const CGFloat height=NSHeight(self.bounds);
+    const NSRect box=NSInsetRect(self.bounds,.5,.5);
+    [(lit?[NSColor colorWithSRGBRed:.31 green:.16 blue:.06 alpha:pressed?.68:.42]:
+           [NSColor colorWithSRGBRed:.26 green:.12 blue:.035 alpha:active?.19:.08]) setFill];
+    NSRectFill(box);
+    [(lit?[NSColor colorWithSRGBRed:1 green:.80 blue:.43 alpha:.88]:
+           [NSColor colorWithSRGBRed:.86 green:.63 blue:.30 alpha:.55]) setStroke];
+    NSBezierPath* outline=[NSBezierPath bezierPathWithRect:box];
+    outline.lineWidth=1;[outline stroke];
     NSMutableParagraphStyle* style=[[NSMutableParagraphStyle alloc] init];
     style.alignment=NSTextAlignmentCenter;style.lineBreakMode=NSLineBreakByTruncatingTail;
     NSDictionary* attributes=@{
-        NSFontAttributeName:[NSFont systemFontOfSize:17 weight:NSFontWeightSemibold],
-        NSForegroundColorAttributeName:lit?[NSColor colorWithCalibratedRed:1 green:.95 blue:.76 alpha:1]
-                                          :[NSColor colorWithCalibratedRed:.96 green:.87 blue:.66 alpha:active?1:.45],
+        NSFontAttributeName:[NSFont systemFontOfSize:std::clamp(height*.53,11.0,17.0) weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName:lit?[NSColor colorWithSRGBRed:1 green:.95 blue:.76 alpha:1]
+                                          :[NSColor colorWithSRGBRed:.99 green:.93 blue:.78 alpha:active?1:.45],
         NSParagraphStyleAttributeName:style};
     const NSSize textSize=[self.title sizeWithAttributes:attributes];
     const NSRect textRect=NSMakeRect(12,std::floor((NSHeight(self.bounds)-textSize.height)/2.0),
         NSWidth(self.bounds)-24,textSize.height+1);
     [self.title drawInRect:textRect withAttributes:attributes];
+}
+@end
+
+// Fit the interactive rack to the source-art coordinates. The archived
+// original menu has the first face near (266,324) and its Quit face in slot 6
+// on the 1024×768 artwork. Keep the port's five existing actions (not the
+// original network/site entries); give Quit the original separated position.
+@interface OriginalTitleMenuRack : NSView
+@end
+@implementation OriginalTitleMenuRack
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+    [self setNeedsLayout:YES];
+}
+- (void)layout {
+    [super layout];
+    const CGFloat sx=NSWidth(self.bounds)/1024.0,sy=NSHeight(self.bounds)/768.0;
+    for(NSView* b in self.subviews){
+        const NSInteger slot=b.tag;
+        const CGFloat top=324+42*slot;
+        const CGFloat x=std::round(266*sx),right=std::round(458*sx);
+        const CGFloat y=NSHeight(self.bounds)-std::round((top+24)*sy);
+        b.frame=NSMakeRect(x,y,right-x,std::round((top+24)*sy)-std::round(top*sy));
+    }
+}
+- (NSView*)hitTest:(NSPoint)point {
+    NSView* hit=[super hitTest:point];
+    return hit==self?nil:hit;
 }
 @end
 
@@ -2039,50 +2061,30 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     _mainMenuImageView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [_mainMenuView addSubview:_mainMenuImageView];
     
-    // Player-facing title screen: a warm lacquer-and-gold menu anchored over
-    // the original China_FE_MainMenu artwork. No developer subtitles, no raw
-    // filesystem paths, no prototype scene buttons.
-    const CGFloat panelWidth=372,panelHeight=356;
-    const NSRect host=_mainMenuView.bounds;
-    NSView* menuOverlay=[[NSView alloc] initWithFrame:NSMakeRect(
-        std::floor((NSWidth(host)-panelWidth)/2.0),
-        std::floor((NSHeight(host)-panelHeight)/2.0),panelWidth,panelHeight)];
-    // Flexible margins on every side keep the fixed-size title panel centred
-    // when the window is resized, so the composition never drifts off the art.
-    menuOverlay.autoresizingMask=NSViewMinXMargin|NSViewMaxXMargin|NSViewMinYMargin|NSViewMaxYMargin;
-    menuOverlay.wantsLayer=YES;
-    menuOverlay.layer.backgroundColor=[NSColor colorWithCalibratedRed:0.115 green:0.075 blue:0.040 alpha:0.88].CGColor;
-    menuOverlay.layer.borderColor=[NSColor colorWithCalibratedRed:0.80 green:0.62 blue:0.30 alpha:0.95].CGColor;
-    menuOverlay.layer.borderWidth=1.5;
-    menuOverlay.layer.cornerRadius=6;
+    OriginalTitleMenuRack* menuOverlay=[[OriginalTitleMenuRack alloc] initWithFrame:_mainMenuView.bounds];
+    menuOverlay.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+    menuOverlay.accessibilityIdentifier=@"original-title-menu-rack";
     [_mainMenuView addSubview:menuOverlay];
-    
-    NSTextField* titleLabel=[NSTextField labelWithString:@"皇帝：龙之崛起"];
-    titleLabel.frame=NSMakeRect(20,panelHeight-64,panelWidth-40,38);
-    titleLabel.alignment=NSTextAlignmentCenter;
-    titleLabel.font=[NSFont systemFontOfSize:29 weight:NSFontWeightBold];
-    titleLabel.textColor=[NSColor colorWithCalibratedRed:0.98 green:0.87 blue:0.52 alpha:1.0];
-    [menuOverlay addSubview:titleLabel];
-    NSView* titleRule=[[NSView alloc] initWithFrame:NSMakeRect(34,panelHeight-74,panelWidth-68,1)];
-    titleRule.wantsLayer=YES;
-    titleRule.layer.backgroundColor=[NSColor colorWithCalibratedRed:0.80 green:0.62 blue:0.30 alpha:0.7].CGColor;
-    [menuOverlay addSubview:titleRule];
     NSArray* buttons=@[
         @[@"开始历史战役",@"onChooseOriginalCampaign:",@"original-campaign-picker"],
         @[@"读取游戏存档",@"onWorldOpen:",@"main-menu-load-save"],
         @[@"返回旧城续玩",@"onReturnSavedCity:",@"main-menu-return-city"],
         @[@"播放片头动画",@"onPlayIntroBink:",@"main-menu-intro-bink"],
         @[@"退出游戏",@"terminate:",@"native-home-quit"]];
-    CGFloat y=panelHeight-78-44;
+    NSInteger slot=0;
     for(NSArray* item in buttons){
-        NSButton* button=[[ImperialMenuButton alloc] initWithFrame:NSMakeRect(22,y,panelWidth-44,44)];
+        NSButton* button=[[ImperialMenuButton alloc] initWithFrame:NSZeroRect];
         button.title=item[0];
+        button.tag=slot==4?5:slot;
         button.target=self;
         button.action=NSSelectorFromString(item[1]);
         button.accessibilityIdentifier=item[2];
         [menuOverlay addSubview:button];
-        y-=54;
+        ++slot;
     }
+    [menuOverlay setNeedsLayout:YES];
+    [menuOverlay layoutSubtreeIfNeeded];
+
 }
 
 - (void)onChooseOriginalCampaign:(id)sender {
