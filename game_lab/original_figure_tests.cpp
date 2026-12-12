@@ -4748,7 +4748,125 @@ void criminalHomeTest(){
              "pool cleanup clears the matching house link and retains the separately recounted count");
     }
 }
+// Synthetic storage and road fixture; use production dispatch, movement,
+// both ends of the transfer and full ordered cleanup. No cart state is
+// injected or advanced by hand, and no market buyer exists in this scene.
+enum class GetCase { Strict, Limit, LastBay, Shrink, Empty, EmptyRefused };
+void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
+    const bool empty=scenario==GetCase::Empty||scenario==GetCase::EmptyRefused;
+    const bool last=scenario==GetCase::LastBay||scenario==GetCase::Shrink;
+    OriginalBuildingUpdateContext c{OriginalBuildingUpdateScope::AdmittedTicks,true};
+    c.employmentModel=OriginalBuildingEmployment{{53,10},{54,10}};
+    c.buildingInputs.emplace();c.buildingLinks.emplace();c.buildings.emplace();
+    c.figures=std::vector<OriginalFigure>(2000);
+    for(size_t slot=0;slot<2000;++slot)c.figures->at(slot).slot=slot;
+    c.figureServices.emplace();c.figureServices->allocationSerial=7;c.figureServices->directions.assign(500000,255);
+    c.cropBase=10000;c.activeSide=20;c.stationNetworkMode=0;c.freshFigureHeapZero=true;
+    c.figureCellHeads=std::vector<uint16_t>(51984);c.figureStationary.emplace();c.scenarioFigurePlacementCheck=false;
+    c.figureSpeechCounters.emplace();c.figureSpeechCounts.emplace();c.figureSpeechCounts->at(254)=3;
+    c.freeFigureSlots={7,8,9};c.poolRoadSelected.emplace();c.poolRoadSelected->emplace(4,true);
+    c.movement.emplace();c.movement->fullMovementMasks=true;c.movement->cells.assign(51984,0);
+    c.movement->spawn.cropBase=*c.cropBase;
+    for(unsigned x=5;x<=8;++x)c.movement->cells[*c.cropBase+228*6+x]=4;
+    c.goods.emplace();c.goods->policies.resize(2);
+    OriginalBuildingUpdateState b;b.building.slot=4;b.building.type=type;b.inputs.hookIndustry.emplace();b.inputs.workers=10;
+    b.inputs.roadX=5;b.inputs.roadY=6;b.inputs.operational=1;
+    for(unsigned n=0;n<2;++n) {
+        auto& link=(*c.buildingLinks)[4+n];link.type=n?54:type;link.storagePolicy=n;
+        link.roadX=n?8:5;link.roadY=6;link.alive=1;link.workers=10;link.roadAccess=1;link.roadDistance=1;
+        link.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
+        c.goods->policies[n].limit[resource]=400;
+        (*c.buildings)[4+n].type=link.type;
+        (*c.buildingInputs)[4+n].alive=1;
+    }
+    auto& home=c.buildingLinks->at(4);auto& source=c.buildingLinks->at(5);
+    auto& policy=c.goods->policies[0];
+    policy.accept[resource]=empty?3:2;
+    policy.limit[resource]=scenario==GetCase::Limit?100:last?800:400;
+    c.goods->policies[1].accept[resource]=scenario==GetCase::EmptyRefused?1:0;
+    (empty?home:source).storage->at(0)={resource,400,400};c.goods->warehouse[resource]=400;
+    source.storage->at(1)={2,100,400};
+    for(unsigned k=1;k<=(last?7u:1u);++k)home.storage->at(k)={2,200,400};
+    c.goods->warehouse[2]=last?1500:300;
+    if(scenario==GetCase::LastBay){home.storage->front()={resource,200,400};c.goods->warehouse[resource]+=200;}
+    const auto stored=c.goods->warehouse[resource];
+    need(originalBuildingStorageHook(b,c)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
+        "positive storage order reaches combined dispatch");
+    const auto result=type==54?originalCombinedWarehouseHook(b,c):originalCombinedGranaryGet(b,c);
+    if(empty){
+        need(result==OriginalBuildingUpdateBlocker::BuildingVirtual20&&c.allocatedFigures.empty()&&
+             !b.inputs.primaryFigure&&home.storage->front().amount==400&&source.storage->front().amount==0&&
+             c.goods->warehouse[resource]==stored,
+             "unsupported Empty refuses without a debit, whether or not another store accepts");
+        return;
+    }
+    need(result==OriginalBuildingUpdateBlocker::None&&b.inputs.primaryFigure==7&&home.primaryFigure==7&&
+         c.figures->at(7).owner==4&&c.figures->at(7).type==21&&!c.figures->at(7).amount,
+         "Get dispatches its own empty cart");
+    OriginalFigureUpdateContext f;f.activeSide=c.activeSide;f.cropBase=c.cropBase;f.passability=c.movement;
+    f.buildings=c.buildingLinks;f.goods=c.goods;f.services=c.figureServices;f.cellHeads=*c.figureCellHeads;
+    f.terrain.assign(51984,0x40);f.movementMasks.assign(51984,4);f.roadNetworks.assign(51984,1);
+    f.elevation.assign(51984,0);f.buildingOwners.assign(51984,0);f.roadblockGate=0;
+    f.modelSpeeds[21]=6;f.models[21][0]=0;f.models[20][0]=0;
+    for(const auto& figure:*c.figures)f.figures.emplace(figure.slot,figure);
+    for(size_t n=1;n<2000;++n)if(n!=7)f.freeSlots.push_back(n);
+    SG3Archive group;group.version=214;group.numImages=512;group.sprites.resize(512);group.imageIndex.fill(1);
+    group.bitmaps.emplace_back();group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;
+    const std::map<uint32_t,const SG3Archive*> archives{{38,&group},{39,&group}};
+    f.stationPartialReturnHypothesis=scenario!=GetCase::Strict;
+    const unsigned expected=scenario==GetCase::Limit?100:scenario==GetCase::LastBay?200:400;
+    bool arrived=false,loaded=false,waiting=false;unsigned blockedTicks=0,added=0;
+    for(unsigned n=1;n<=180;++n){
+        auto next=originalFigureOrderedNextPass(f,archives);
+        need(next.complete&&next.context,"storage cart ordered movement and cleanup");
+        f=std::move(*next.context);
+        const auto& cart=f.figures.at(7);
+        auto& dest=f.buildings->at(4);const auto& src=f.buildings->at(5);
+        const auto physical=dest.storage->front().amount+src.storage->front().amount;
+        need(physical==f.goods->warehouse[resource]&&physical+unsigned(cart.amount)==stored+added&&
+             dest.storage->at(1).amount==200&&src.storage->at(1).amount==100&&
+             f.goods->warehouse[2]==c.goods->warehouse[2],"stock plus live cargo is conserved on every pass");
+        if(!cart.alive){
+            need(arrived&&loaded&&!dest.primaryFigure&&src.storage->front().amount==400-expected&&
+                 dest.storage->front().amount==stored-400+expected&&
+                 (scenario!=GetCase::Shrink||(waiting&&blockedTicks==6&&!added)),
+                 "loaded Get returns to its owner and frees the link exactly once");
+            return;
+        }
+        need(cart.owner==4&&cart.type==21&&dest.primaryFigure==7,"Get remains linked to its requester");
+        if(cart.action==12&&cart.x==8&&cart.delivery==5&&!cart.amount&&src.storage->front().amount==400)arrived=true;
+        if(!loaded&&cart.amount){
+            need(arrived&&cart.action==10&&cart.x==8&&cart.delivery==5&&unsigned(cart.amount)==expected&&
+                 src.storage->front().amount==400-expected,"pickup debits only the load that can fit");
+            loaded=true;
+            if(scenario==GetCase::Shrink){
+                // An independent delivery fills half of the last free bay in transit.
+                need(originalFigureWarehouseDeliver(dest,resource,200,*f.goods)==200,"competing delivery");
+                added=200;
+            }
+        }
+        if(scenario==GetCase::Shrink&&added&&dest.storage->front().amount==400){
+            need(cart.x==5&&cart.amount==200&&cart.watchCoverage==1&&!cart.delivery,
+                 "Get waits with its undelivered balance rather than deleting or duplicating it");
+            waiting=true;
+            if(++blockedTicks==6){
+                need(originalFigureStorageWithdraw(dest,resource,200,true,*f.goods)==0,"free space after waiting");
+                added=0;
+            }
+        }
+    }
+    need(false,"storage cart did not complete its round trip");
+}
+void storageCartTests(){
+    for(unsigned type:{53u,54u}){
+        const unsigned resource=type==53?4:19;
+        for(const auto scenario:{GetCase::Strict,GetCase::Limit,GetCase::LastBay,GetCase::Shrink,GetCase::Empty,GetCase::EmptyRefused})
+            storageCartRoundTrip(type,resource,scenario);
+        storageCartRoundTrip(type,type==53?1:25,GetCase::Strict);
+    }
+}
 void authored(){
+    storageCartTests();
     banditArsonTransactionTest();criminalFallbackBridgeTest();
     criminalHomeTest();
     {auto city=std::make_unique<OriginalCombinedState>();city->process.partnerEventHypotheses=true;

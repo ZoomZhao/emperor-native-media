@@ -2042,6 +2042,29 @@ inline std::optional<size_t> originalFigureStationImportSource(
         if(stocked&&*b.storagePolicy<firstPolicy){selected=entry.first;firstPolicy=*b.storagePolicy;}}
     return selected;
 }
+// HYPOTHESIS(get-cart-room): in playable mode a storage-owned Get
+// cart takes only what its owner's policy and compatible bays can hold.
+// Recheck before unloading; capacity or orders can change on the way back.
+// Do not change the original transfer callback: physical exhaustion there
+// reports zero even after writing a prefix. Never offer it such a prefix.
+inline bool originalStorageGetResource(unsigned type,unsigned r){
+    return (type==53&&r>=1&&r<=9)||(type==54&&(r==19||r==25));
+}
+inline std::optional<unsigned> originalStorageGetRoom(const OriginalFigureBuildingLink& home,
+    const OriginalFigureGoodsServices& goods,unsigned r,bool pickingUp){
+    if(!originalStorageGetResource(home.type,r)||
+       !home.storage||home.storage->size()!=8||!home.storagePolicy||*home.storagePolicy>=goods.policies.size())
+        return std::nullopt;
+    const auto& policy=goods.policies[*home.storagePolicy];
+    if(policy.accept[r]!=2&&(pickingUp||policy.accept[r]!=0))return 0;
+    int stock=0,space=0;
+    for(const auto& bay:*home.storage){
+        if(bay.capacity!=400||bay.amount>400||bay.resource>28||(!bay.resource&&bay.amount))return std::nullopt;
+        if(bay.resource==r)stock+=int(bay.amount);
+        if(!bay.resource||bay.resource==r)space+=400-int(bay.amount);
+    }
+    return unsigned(std::max(0,std::min(space,int(policy.limit[r])-stock)));
+}
 //5D50C0 returns the amount NOT removed. Smallest positive compartment,
 //first tie, then repeat. 5D2760 clears identity only when clear is true.
 inline std::optional<unsigned> originalFigureStorageWithdraw(OriginalFigureBuildingLink& b,unsigned resource,
@@ -2580,9 +2603,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>2){f.counter=0;
             const auto& owner=local.buildings->at(size_t(f.owner));
-            // HYPOTHESIS(mill-get-partial-return-wait): a cart rejected by
-            // its full mill keeps its remaining food until space opens.
-            if(owner.type==53&&f.amount>0&&f.x==f.homeX&&f.y==f.homeY&&context->stationPartialReturnHypothesis==true){
+            // HYPOTHESIS(get-cart-room): retry a loaded Get at its owner.
+            // A fresh source search would drop retained cargo on removal.
+            if(f.amount>0&&f.x==f.homeX&&f.y==f.homeY&&context->stationPartialReturnHypothesis==true&&
+               (owner.type==53||(owner.type==54&&f.resource==f.subtype&&(f.resource==19||f.resource==25)))){
                 f.action=10;f.destinationX=f.homeX;f.destinationY=f.homeY;
             }else{
                 const auto selected=originalWarehouseGetSource(*local.buildings,*local.goods,*local.passability,*local.cropBase,size_t(f.owner),true,owner.secondaryFigures[1]==int(f.slot)?1:0);
@@ -2739,8 +2763,15 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(destination->second.type!=53&&destination->second.type!=54&&!originalBuildingTradingDepot(destination->second.type))return out;
         f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>4){if(!local.goods)return out;
-            const auto remaining=originalFigureStorageWithdraw(destination->second,f.resource,400,true,*local.goods);if(!remaining)return out;
-            f.amount=originalFigureWord(int(400-*remaining));
+            const auto& home=local.buildings->at(size_t(f.owner));
+            unsigned requested=400;
+            if(context->stationPartialReturnHypothesis==true&&originalStorageGetResource(home.type,f.resource)){
+                if(f.amount||f.delivery==f.owner)return out;
+                const auto room=originalStorageGetRoom(home,*local.goods,f.resource,true);if(!room)return out;
+                requested=std::min(requested,*room);
+            }
+            const auto remaining=originalFigureStorageWithdraw(destination->second,f.resource,requested,true,*local.goods);if(!remaining)return out;
+            f.amount=originalFigureWord(int(requested-*remaining));
             if(!f.amount){f.subtype=0;f.action=6;}
             else {f.subtype=f.resource;f.action=10;f.counter=0;f.destinationX=f.homeX;f.destinationY=f.homeY;}
             if(f.route>0){if(f.route>=1000||!local.services)return out;
@@ -2767,9 +2798,22 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         else if(f.type==21&&f.action==10&&f.direction==8){ //4CDF22->4E34E0 accepted owner return.
             out.status=OriginalFigureUpdateStatus::GoodsArrival;if(!local.goods||!local.buildings)return out;
             auto& b=local.buildings->at(size_t(f.owner));
-            const auto accepted=originalFigureWarehouseDeliver(b,f.subtype,unsigned(uint16_t(f.amount)),*local.goods);
+            const bool boundedGet=context->stationPartialReturnHypothesis==true&&f.resource==f.subtype&&
+                originalStorageGetResource(b.type,f.resource);
+            unsigned offered=unsigned(uint16_t(f.amount));
+            if(boundedGet){
+                if(f.amount<=0||f.x!=f.homeX||f.y!=f.homeY)return out;
+                const auto room=originalStorageGetRoom(b,*local.goods,f.resource,false);if(!room)return out;
+                offered=std::min(offered,*room);
+            }
+            const auto accepted=originalFigureWarehouseDeliver(b,f.subtype,offered,*local.goods);
             if(!accepted)return out;
-            if(*accepted!=unsigned(uint16_t(f.amount))){
+            if(boundedGet&&*accepted!=unsigned(f.amount)){
+                // Explicit no-recipient wait at home, with the balance still
+                // on the cart. Retry only after the ordinary action-6 delay.
+                f.amount=originalFigureWord(int(f.amount)-int(*accepted));f.delivery=0;
+                f.action=6;f.watchCoverage=1;f.frame=0;f.counter=0;
+            }else if(*accepted!=unsigned(uint16_t(f.amount))){
                 // HYPOTHESIS(station-partial-return-search): 4E3778 calls
                 // 4E2960 after debiting the accepted prefix. Reuse the bound
                 // supplier search only when its resource identity is known;
