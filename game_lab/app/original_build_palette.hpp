@@ -14,19 +14,30 @@
 #include <string>
 #include <vector>
 
-// Shared imperial chrome for the playable city view. The original Emperor
-// interface has no Aqua buttons: every control is a carved bronze/lacquer plate
-// with a thin gold frame, warm ivory/gold Chinese type and a brighter
-// hover/pressed state. The class keeps the synchronous mouseDown/mouseUp action
-// path used by the AppKit window tests, so both real clicks and clickButton:
-// helpers fire immediately.
+// The interface archive stores *complete*, opaque faces. A 33x33 utility
+// doesn't become a 54x53 building plate merely because it has a larger hit
+// target. Keep its authored matte and let the actual cabinet show around it.
+// Snap to whole points, never enlarge a face, and do not crop or colour-key.
+static NSRect drawOriginalControlArt(NSImage* art,NSRect box,CGFloat opacity,
+                                     NSImageInterpolation interpolation=NSImageInterpolationNone){
+    const NSSize src=art.size;
+    if(src.width<=0||src.height<=0||NSWidth(box)<1||NSHeight(box)<1)return NSZeroRect;
+    const CGFloat scale=std::min({1.0,std::floor(NSWidth(box))/src.width,std::floor(NSHeight(box))/src.height});
+    const CGFloat w=MAX(1.0,std::round(src.width*scale)),h=MAX(1.0,std::round(src.height*scale));
+    const NSRect face=NSMakeRect(std::floor(NSMidX(box)-w*.5),std::floor(NSMidY(box)-h*.5),w,h);
+    [art drawInRect:face fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+        fraction:opacity respectFlipped:YES hints:@{NSImageHintInterpolation:@(interpolation)}];
+    return face;
+}
+
+// The native plate is for text controls or missing art only. Keep synchronous
+// mouseDown/mouseUp for both real clicks and the AppKit test driver.
 @interface ImperialChromeButton : NSButton {
     BOOL _hovered;
     BOOL _pressed;
     NSTrackingArea* _hoverTracking;
 }
-// Optional China_Interface.sg3 button face (original 38x28 / 33x33 records)
-// drawn above the label. Nil keeps the pure lacquer/gold fallback when GameData is absent.
+// Original button face; the action name lives in the tooltip and AX label.
 @property(nonatomic,strong) NSImage* faceArt;
 @property(nonatomic,strong) NSImage* faceArtHover;
 @property(nonatomic,strong) NSImage* faceArtSelected;
@@ -39,6 +50,7 @@
 @end
 
 @implementation ImperialChromeButton
+- (BOOL)isOpaque {return NO;}
 - (instancetype)initWithFrame:(NSRect)frame {
     self=[super initWithFrame:frame];
     if(self){
@@ -81,6 +93,14 @@
     const BOOL pressed=_pressed||self.highlighted;
     const BOOL selected=self.state==NSControlStateValueOn;
     const BOOL lit=active&&(_hovered||pressed||selected);
+    if(self.faceArt&&!self.title.length){
+        NSImage* art=!active?(self.faceArtDisabled?:self.faceArt)
+            :(pressed||selected)&&self.faceArtSelected?self.faceArtSelected
+            :lit&&self.faceArtHover?self.faceArtHover:self.faceArt;
+        // A rack action without a disabled record must not go blank.
+        drawOriginalControlArt(art,self.bounds,active||self.faceArtDisabled?1.0:.40);
+        return;
+    }
     CGFloat red=.195,green=.125,blue=.060;
     if(pressed){red=.315;green=.195;blue=.080;}
     else if(selected){red=.300;green=.190;blue=.078;}
@@ -97,26 +117,8 @@
     [gold setStroke];plate.lineWidth=lit?1.6:1.0;[plate stroke];
     [[NSColor colorWithCalibratedRed:.96 green:.80 blue:.40 alpha:active?.55:.18] setFill];
     NSRectFill(NSMakeRect(3,NSHeight(self.bounds)-3,MAX(0.0,NSWidth(self.bounds)-6),1));
-    NSImage* art=!active?self.faceArtDisabled:
-        selected&&self.faceArtSelected?self.faceArtSelected:
-        lit&&self.faceArtHover?self.faceArtHover:self.faceArt;
-    const BOOL hasTitle=self.title.length>0;
-    CGFloat textY=0,textH=NSHeight(self.bounds);
-    if(art){
-        const CGFloat labelH=hasTitle?13.0:0.0;
-        const NSRect area=NSMakeRect(2,labelH+1,MAX(1.0,NSWidth(self.bounds)-4),MAX(1.0,NSHeight(self.bounds)-labelH-4));
-        const NSSize is=art.size;
-        if(is.width>0&&is.height>0){
-            const CGFloat s=MIN(NSWidth(area)/is.width,NSHeight(area)/is.height);
-            const NSRect rect=NSMakeRect(NSMidX(area)-is.width*s/2,NSMidY(area)-is.height*s/2,
-                is.width*s,is.height*s);
-            [art drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
-                    fraction:1 respectFlipped:YES
-                       hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
-        }
-        textY=0;textH=labelH;
-    }
-    if(hasTitle){
+    if(self.title.length){
+        const CGFloat textH=NSHeight(self.bounds);
         // The heading plates are narrow (the map overlay selector owns the
         // right-hand strip above the grid), so the hover hint replaces the
         // label instead of competing for the same pixels. The full title stays
@@ -134,7 +136,7 @@
                     :[NSColor colorWithCalibratedRed:.96 green:.87 blue:.64 alpha:active?1:.42],
             NSParagraphStyleAttributeName:style};
         const NSSize ts=[label sizeWithAttributes:attrs];
-        const CGFloat y=art?textY:std::floor((NSHeight(self.bounds)-ts.height)/2.0);
+        const CGFloat y=std::floor((NSHeight(self.bounds)-ts.height)/2.0);
         [label drawInRect:NSMakeRect(3.0,y,MAX(1.0,NSWidth(self.bounds)-6.0),textH)
                 withAttributes:attrs];
     }
@@ -320,6 +322,7 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
 @property(nonatomic,readonly) BOOL hovered;
 @end
 @implementation OriginalPaletteButton
+- (BOOL)isOpaque {return NO;}
 - (instancetype)initWithFrame:(NSRect)frame {
     self=[super initWithFrame:frame];
     if(self){
@@ -363,31 +366,28 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
     const BOOL selected=self.state==NSControlStateValueOn;
     const BOOL pressed=_pressed&&active;
     const BOOL lit=active&&(_hovered||pressed||selected);
-    // Stage 52: these opaque records contain the entire 54x53 face,
-    // including the frame. Insetting them like map miniatures shrinks them
-    // to 45x45 and adds a second border. Keep the measured grid/hitbox.
-    const NSSize faceSize=NSMakeSize(game_lab::kOriginalSelectorSlotW,game_lab::kOriginalSelectorSlotH);
-    if(self.buildingArt&&game_lab::originalPaletteInterfaceID(self.tag)&&
-       NSEqualSizes(self.buildingArt.size,faceSize)&&NSEqualSizes(bounds.size,faceSize)){
-        [self.buildingArt drawInRect:bounds fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
-            fraction:active?1.0:.40 respectFlipped:YES hints:@{NSImageHintInterpolation:@(NSImageInterpolationNone)}];
-        // Same native selection/press affordances as NativeBuildButton; no
-        // assumptions about adjacent SG3 records being other button states.
+    if(self.buildingArt){
+        // Measured selector records already contain their own border. Utility
+        // duplicates keep their 33pt size. Unverified building icons remain
+        // transparent world miniatures; never invent a matching plate.
+        const bool interfaceFace=game_lab::originalCityConstructionToolFace(self.tag)||
+            game_lab::originalPaletteInterfaceID(self.tag);
+        const NSRect face=drawOriginalControlArt(self.buildingArt,bounds,active?1.0:.40,
+            interfaceFace?NSImageInterpolationNone:NSImageInterpolationHigh);
+        // Existing transient native feedback only; the idle cell is unpainted.
         if(lit){
             const CGFloat width=selected?2:1;
-            NSBezierPath* edge=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,width/2,width/2)];
+            NSBezierPath* edge=[NSBezierPath bezierPathWithRect:NSInsetRect(face,width/2,width/2)];
             [[NSColor colorWithCalibratedRed:1 green:.84 blue:.42 alpha:selected?.90:.68] setStroke];
             edge.lineWidth=width;[edge stroke];
         }
         if(pressed){
             [[NSColor colorWithWhite:1 alpha:.15] setFill];
-            NSRectFillUsingOperation(bounds,NSCompositingOperationSourceOver);
+            NSRectFillUsingOperation(face,NSCompositingOperationSourceOver);
         }
         return;
     }
-    // Original Emperor building plates are clean carved wood: one warm
-    // dark-brown face, one thin tan/gold frame and the ivory Chinese name
-    // alone. No cost badge or "待接入" tag may clutter the face.
+    // Only the text fallback needs a plate for contrast.
     CGFloat red=.25,green=.17,blue=.095;
     if(pressed){red=.330;green=.225;blue=.125;}
     else if(selected){red=.310;green=.205;blue=.115;}
@@ -399,12 +399,7 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
     NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:
         [NSColor colorWithCalibratedRed:red*1.16 green:green*1.14 blue:blue*1.12 alpha:opacity]
         endingColor:[NSColor colorWithCalibratedRed:red*.82 green:green*.82 blue:blue*.80 alpha:opacity]];
-    if(!self.buildingArt)[gradient drawInBezierPath:plate angle:90];
-    else {
-        [[NSColor colorWithCalibratedRed:red green:green blue:blue
-            alpha:lit?.72:active?.26:.48] setFill];
-        [plate fill];
-    }
+    [gradient drawInBezierPath:plate angle:90];
     // Single carved highlight just under the top edge.
     [[NSColor colorWithCalibratedRed:.97 green:.83 blue:.52 alpha:active?.20:.08] setFill];
     NSRectFill(NSMakeRect(2.0,NSHeight(bounds)-3.0,MAX(0.0,NSWidth(bounds)-4.0),1.0));
@@ -417,17 +412,6 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
               :[NSColor colorWithCalibratedRed:.72 green:.56 blue:.32 alpha:.90])
         :[NSColor colorWithCalibratedRed:.50 green:.40 blue:.26 alpha:.55];
     [border setStroke];plate.lineWidth=1.0;[plate stroke];
-    if(self.buildingArt&&self.buildingArt.size.width>0&&self.buildingArt.size.height>0){
-        const NSRect inner=NSInsetRect(bounds,4.0,4.0);
-        const NSSize source=self.buildingArt.size;
-        const CGFloat scale=MIN(1.0,MIN(NSWidth(inner)/source.width,NSHeight(inner)/source.height));
-        const NSSize size=NSMakeSize(std::floor(source.width*scale),std::floor(source.height*scale));
-        [self.buildingArt drawInRect:NSMakeRect(std::floor(NSMidX(inner)-size.width*.5),
-                std::floor(NSMidY(inner)-size.height*.5),size.width,size.height)
-            fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:active?1.0:.40
-            respectFlipped:YES hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
-        return;
-    }
     NSMutableParagraphStyle* nameParagraph=[[NSMutableParagraphStyle alloc] init];
     nameParagraph.alignment=NSTextAlignmentCenter;nameParagraph.lineBreakMode=NSLineBreakByWordWrapping;
     NSDictionary* nameAttrs=@{
@@ -473,6 +457,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 @property(nonatomic,readonly) BOOL hovered;
 @end
 @implementation OriginalPaletteTabButton
+- (BOOL)isOpaque {return NO;}
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if(_hoverTracking)[self removeTrackingArea:_hoverTracking];
@@ -488,6 +473,13 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     (void)dirty;
     const BOOL selected=self.state==NSControlStateValueOn;
     const BOOL active=self.enabled;
+    NSImage* icon=!active?(self.disabledIcon?:self.categoryIcon)
+        :(selected||self.highlighted)?(self.selectedIcon?:self.categoryIcon)
+        :_hovered?(self.hoverIcon?:self.categoryIcon):self.categoryIcon;
+    if(icon){
+        drawOriginalControlArt(icon,self.bounds,active||self.disabledIcon?1:.34);
+        return;
+    }
     CGFloat red=.17,green=.12,blue=.065;
     if(selected){red=.42;green=.27;blue=.09;}
     else if(_hovered&&active){red=.31;green=.20;blue=.11;}
@@ -504,32 +496,13 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     const CGFloat opacity=active?1:.34;
     NSColor* textColor=selected?[NSColor colorWithCalibratedRed:1 green:.90 blue:.58 alpha:opacity]
                               :[NSColor colorWithCalibratedRed:1 green:(_hovered?.84:.78) blue:(_hovered?.54:.42) alpha:opacity];
-    NSImage* icon=selected?(self.selectedIcon?:self.categoryIcon)
-        :(_hovered&&active)?(self.hoverIcon?:self.categoryIcon)
-        :(active?self.categoryIcon:(self.disabledIcon?:self.categoryIcon));
-    if(icon){
-        // The original ministry glyph is the visual star of the strip: scale the
-        // 46x37/38 record to fill the 36-42pt tab and keep the Chinese name in
-        // the heading/tooltip rather than cramming it beside the icon.
-        const NSSize is=icon.size;
-        const NSRect area=NSInsetRect(self.bounds,2,2);
-        if(is.width>0&&is.height>0){
-            const CGFloat s=MIN(NSWidth(area)/is.width,NSHeight(area)/is.height);
-            const NSRect iconRect=NSMakeRect(NSMidX(area)-is.width*s/2,
-                NSMidY(area)-is.height*s/2,is.width*s,is.height*s);
-            [icon drawInRect:iconRect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
-                      fraction:opacity respectFlipped:YES
-                         hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
-        }
-    }else{
-        p.alignment=NSTextAlignmentCenter;
-        NSFont* font=[NSFont systemFontOfSize:11 weight:selected?NSFontWeightSemibold:NSFontWeightMedium];
-        [self.title drawInRect:NSMakeRect(0,MAX(0.0,(self.bounds.size.height-15)/2),
-                self.bounds.size.width,16)
-                withAttributes:@{NSFontAttributeName:font,
-                                 NSForegroundColorAttributeName:textColor,
-                                 NSParagraphStyleAttributeName:p}];
-    }
+    p.alignment=NSTextAlignmentCenter;
+    NSFont* font=[NSFont systemFontOfSize:11 weight:selected?NSFontWeightSemibold:NSFontWeightMedium];
+    [self.title drawInRect:NSMakeRect(0,MAX(0.0,(self.bounds.size.height-15)/2),
+            self.bounds.size.width,16)
+            withAttributes:@{NSFontAttributeName:font,
+                             NSForegroundColorAttributeName:textColor,
+                             NSParagraphStyleAttributeName:p}];
     if(self.highlighted){[[NSColor colorWithWhite:1 alpha:.12] setFill];NSRectFill(self.bounds);}
 }
 @end
@@ -580,6 +553,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 // Use the original 1223 wood inset instead of covering the cabinet with a
 // full-height flat gradient. Its grey tab placeholders are painted over.
 @property(nonatomic,strong) NSImage* cabinetArt;
+@property(nonatomic,strong) NSImage* selectorBacking;
 @property(nonatomic,strong) NSTextField* constructionReadout;
 - (void)layoutConstructionReadout;
 // Heading plate in palette coordinates. Its y/height match the root view's
@@ -817,10 +791,10 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     const bool measured=game_lab::originalPaletteUsesMeasuredSelector(category.uiCategory);
     constexpr size_t columns=game_lab::kOriginalSelectorColumns;
     // Measured categories: 54pt pitch, 54x53 slots flush from the grid origin.
-    // Others keep the existing centred 54pt rows with 2pt gaps.
+    // Centred rows retain their 54pt pitch and full 53pt face height.
     const CGFloat rowHeight=measured?game_lab::kOriginalSelectorPitch:54.0;
     const CGFloat gap=measured?0.0:2.0;
-    const CGFloat slotH=measured?game_lab::kOriginalSelectorSlotH:rowHeight-2.0;
+    const CGFloat slotH=game_lab::kOriginalSelectorSlotH;
     const CGFloat cellWidth=measured?game_lab::kOriginalSelectorSlotW
         :std::min(54.0,std::floor((width-2.0*gap)/columns));
     const CGFloat firstX=measured?0.0:std::floor((width-(columns*cellWidth+2.0*gap))*.5);
@@ -965,10 +939,28 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         [self.cabinetArt drawInRect:cupboard fromRect:cleanWood
             operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES
             hints:@{NSImageHintInterpolation:@(NSImageInterpolationHigh)}];
-        [self.cabinetArt drawInRect:rail fromRect:NSMakeRect(57,146,46,272)
-            operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES hints:nil];
-        [[NSColor colorWithCalibratedRed:.14 green:.075 blue:.030 alpha:.23] setFill];
-        NSRectFillUsingOperation(rail,NSCompositingOperationSourceOver);
+        if(self.selectorBacking){
+            // The 1223 overlay has fixed engraved slots, whereas native tabs
+            // and the scrollable selector can move/resize. Reuse 2045's bare
+            // cabinet material (without its roof) under those controls only.
+            // Keep the dark readout area and frame intact.
+            // HYPOTHESIS(ui-cabinet-stack): not exact runtime coordinates.
+            const CGFloat inset=(self.selectorBacking.size.width-NSWidth(bounds))*.5;
+            for(const NSRect region:{rail,NSMakeRect(railW,0,NSWidth(cupboard),NSMaxY(_scroll.frame))}){
+                if(NSIsEmptyRect(region))continue;
+                const CGFloat top=MAX(18.0,NSHeight(bounds)-NSMaxY(region)+4.0);
+                const CGFloat height=MIN(NSHeight(region),self.selectorBacking.size.height-top);
+                if(height<=0)continue;
+                const NSRect source=NSMakeRect(inset+NSMinX(region),
+                    self.selectorBacking.size.height-top-height,NSWidth(region),height);
+                [self.selectorBacking drawInRect:region fromRect:source
+                    operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES
+                    hints:@{NSImageHintInterpolation:@(NSImageInterpolationNone)}];
+            }
+        }else{
+            [self.cabinetArt drawInRect:rail fromRect:NSMakeRect(57,146,46,272)
+                operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES hints:nil];
+        }
     }else{
         NSGradient* wood=[[NSGradient alloc] initWithStartingColor:
             [NSColor colorWithCalibratedRed:.20 green:.125 blue:.060 alpha:1]

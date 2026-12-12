@@ -1225,6 +1225,66 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // hunter is not reshuffled into an earlier column.
     [self requirePaletteSlotForType:33 x:964 top:372 width:54 height:53
         context:"food/hunting last slot"];
+    // 2045 supplies the cabinet through 1223's transparent ministry wells.
+    // Draw actual controls over clear pixels, independently of their parents:
+    // only the source face should be opaque, never an extra native bezel.
+    const auto archive=_media->sg3("DATA/China_Interface.sg3");
+    const auto backing=_media->sprite(archive,2045-1,"DATA/China_Interface.555").image;
+    requireUI(backing.valid()&&backing.width==226&&backing.height==768&&
+        _cityPalette.selectorBacking==_citySidebarBackdrop.art&&
+        [_cityPalette.selectorBacking.TIFFRepresentation isEqualToData:
+            imageFromPixels(backing.width,backing.height,backing.pixelsBGRA).TIFFRepresentation],
+        "selector and ministry cabinet backing must use the same original material");
+    const auto check=[&](NSButton* button,unsigned record){
+        const auto source=_media->sprite(archive,record-1,"DATA/China_Interface.555").image;
+        requireUI(button&&source.valid(),"missing face or test button "+std::to_string(record));
+        const BOOL enabled=button.enabled;
+        const auto state=button.state;
+        button.enabled=YES;button.state=NSControlStateValueOff;
+        [button mouseExited:[self mouseEventForView:button type:NSEventTypeMouseMoved point:NSMakePoint(-1,-1)]];
+        const auto box=button.bounds;
+        const int w=int(NSWidth(box)),h=int(NSHeight(box));
+        const double ratio=std::min({1.0,double(w)/source.width,double(h)/source.height});
+        const int width=std::lround(source.width*ratio),height=std::lround(source.height*ratio);
+        const int left=(w-width)/2,top=h-height-(h-height)/2;
+        for(const int k:{1,2}){
+            NSBitmapImageRep* rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
+                pixelsWide:k*w pixelsHigh:k*h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+                isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+            requireUI(rep!=nil&&width>0&&height>0,"invalid test surface for original face");
+            [NSGraphicsContext saveGraphicsState];
+            [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+            NSAffineTransform* scale=[NSAffineTransform transform];[scale scaleBy:k];[scale concat];
+            NSRectFillUsingOperation(box,NSCompositingOperationClear);
+            [button drawRect:box];
+            [NSGraphicsContext restoreGraphicsState];
+            size_t errors=0;
+            for(int y=0;y<h*k;++y)for(int x=0;x<w*k;++x){
+                NSUInteger p[4]={};[rep getPixel:p atX:x y:y];
+                const int sx=x/k-left,sy=y/k-top;
+                const bool inside=sx>=0&&sy>=0&&sx<width&&sy<height;
+                if(p[3]!=(inside?255u:0u))++errors;
+                else if(inside&&ratio==1.0){
+                    const uint32_t pixel=uint32_t((p[3]<<24)|(p[0]<<16)|(p[1]<<8)|p[2]);
+                    if(pixel!=source.pixelsBGRA[sy*width+sx])++errors;
+                }
+            }
+            requireUI(!errors,"extra bezel, lost matte or altered native pixels on "+
+                std::to_string(record)+" at "+std::to_string(k)+"x: "+std::to_string(errors));
+        }
+        button.enabled=enabled;button.state=state;
+    };
+    check([self paletteButtonForType:123],1575);check([self paletteButtonForType:210],1578);
+    check([self paletteButtonForType:207],1554);check([self paletteButtonForType:208],1557);
+    check([self paletteButtonForType:22],1275);check([self paletteButtonForType:126],1279);
+    check([self paletteButtonForType:23],1283);
+    check(_cityGoalsButton,1259);check(_cityAdvisorsButton,1267);
+    check(_cityEmpireButton,1263);check(_cityNoticesButton,1271);
+    check(_cityRoadButton,1275);check(_cityRoadblockButton,1279);
+    check(_cityClearButton,1283);check(_cityUndoButton,1287);
+    check((NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-1"),1323);
+    check((NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-12"),1319);
+    std::cout<<"17 controls at 1x/2x: no extra bezel; native-size faces exact; cabinet 2045 verified\n";
     [_cityPalette selectCategoryIndex:0];
     std::cout<<"Stage 52 selector: housing/well first slots and hunter last slot "
         <<"use 54x53 slots at pitch 54 (1024x768)\n";

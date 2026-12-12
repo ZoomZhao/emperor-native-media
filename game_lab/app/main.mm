@@ -1276,6 +1276,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     NSImage* _cityTopBarArt;
     NSImage* _cityTopBarEdgeArt;
     NSImage* _citySidebarUpperArt;
+    NSImage* _citySidebarBackingArt;
     NSImage* _citySidebarLowerArt;
     NSImage* _citySidebarPillarArt;
     NSArray<NSArray*>* _cityGlobalButtonIcons;
@@ -1292,7 +1293,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     ImperialChromeButton* _cityClearButton;
     NSPopover* _cityToolHelpPopover;
     // Warm imperial city chrome: sidebar/status backdrops and gold hairlines.
-    NSView* _citySidebarBackdrop;
+    ImperialArtView* _citySidebarBackdrop;
     NSView* _cityStatusBar;
     ImperialArtView* _cityBottomTrimArtView;
     NSMutableArray<NSString*>* _cityMessageLog;
@@ -3152,11 +3153,12 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     // Unified warm backdrop behind the utility strip, building palette and
     // minimap, plus the dark lacquer status bar. Both sit below their controls
     // and above the window background.
-    _citySidebarBackdrop=[[NSView alloc] initWithFrame:NSZeroRect];
-    _citySidebarBackdrop.wantsLayer=YES;
-    _citySidebarBackdrop.layer.backgroundColor=[NSColor colorWithCalibratedRed:.095 green:.070 blue:.042 alpha:1].CGColor;
-    _citySidebarBackdrop.layer.borderColor=[NSColor colorWithCalibratedRed:.72 green:.56 blue:.29 alpha:.45].CGColor;
-    _citySidebarBackdrop.layer.borderWidth=1.0;
+    // 1223 has open ministry wells. The underlying original 226x768
+    // material is also the backing of the opaque ministry and tool faces.
+    _citySidebarBackdrop=[[ImperialArtView alloc] initWithFrame:NSZeroRect];
+    _citySidebarBackdrop.art=_citySidebarBackingArt;
+    _citySidebarBackdrop.fixedTopHeight=18.0;
+    _citySidebarBackdrop.fallbackColor=[NSColor colorWithCalibratedRed:.095 green:.070 blue:.042 alpha:1];
     [_originalMapView addSubview:_citySidebarBackdrop];
     // Original China_Interface carved upper/lower panels sit above the flat
     // backdrop but below every control, so the lacquer texture shows through the
@@ -3513,6 +3515,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityPalette=[[OriginalBuildPaletteView alloc] initWithFrame:NSMakeRect(sideX+8,contentY+162,sideWidth-16,std::max(120.0,contentHeight-260))];
     _cityPalette.autoresizingMask=NSViewNotSizable;
     _cityPalette.cabinetArt=_citySidebarUpperArt;
+    _cityPalette.selectorBacking=_citySidebarBackingArt;
     _cityPalette.constructionReadout=_cityHoverLabel;
     [_cityPalette addSubview:_cityHoverLabel];
     _cityPalette.accessibilityIdentifier=@"original-city-palette";
@@ -5784,6 +5787,8 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     _cityTopBarArt=load(1221);
     _cityTopBarEdgeArt=load(1222);
     _citySidebarUpperArt=load(1223);
+    NSImage* backing=load(2045);
+    if(backing&&NSEqualSizes(backing.size,NSMakeSize(226,768)))_citySidebarBackingArt=backing;
     _citySidebarLowerArt=load(1224);
     _citySidebarPillarArt=load(1226);
     // Original manual p. 19: 成, the city pavilion, globe and scroll
