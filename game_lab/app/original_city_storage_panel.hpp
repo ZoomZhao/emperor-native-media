@@ -16,6 +16,7 @@ struct StoragePanelItem {
     uint8_t order;
     int limit;
     bool editable;
+    bool canGet=false;
 };
 }
 static inline NSTextField* storageLabel(NSView* parent,NSString* text,NSRect frame,
@@ -47,13 +48,14 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 @end
 
 @implementation OriginalStorageRow {
+    bool _canGet;
     uint8_t _initialMode;
     int _initialLimit;
     NSString* _name;
 }
 - (instancetype)initWithItem:(const game_lab::StoragePanelItem&)item {
     if(!(self=[super initWithFrame:NSMakeRect(0,0,440,32)]))return nil;
-    _resource=item.resource;_initialMode=_mode=item.order;_initialLimit=_limit=item.limit;
+    _canGet=item.canGet;_resource=item.resource;_initialMode=_mode=item.order;_initialLimit=_limit=item.limit;
     _name=[NSString stringWithUTF8String:item.name.c_str()];
     self.accessibilityIdentifier=[NSString stringWithFormat:@"storage-row-%u",_resource];
     _stock=storageLabel(self,@(item.units).stringValue,NSMakeRect(0,5,69,21),NSTextAlignmentRight,14);
@@ -74,14 +76,21 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     NSString* const titles[]={@"接受",@"不接受",@"获取",@"清空"};
     _order.title=_mode<4?titles[_mode]:@"不可用";
     _order.accessibilityLabel=[NSString stringWithFormat:@"%@：%@",_name,_order.title];
-    _order.toolTip=_order.enabled?(_mode>1?@"切换到接受；此处不能重新下达获取或清空指令":@"切换接受／不接受"):@"不可用";
+    if(!_order.enabled)_order.toolTip=@"该物资或存储限制不支持修改。";
+    else if(_mode==3)_order.toolTip=@"切换到接受；不能重新下达清空指令。";
+    else if(_canGet)_order.toolTip=_limit>0?@"接受／不接受／获取。获取会派本建筑的车到其他仓储取货。":
+        @"提高存储限制后可选择获取。";
+    else _order.toolTip=@"切换接受／不接受。";
     _loads.stringValue=_limit<0?@"—":[NSString stringWithFormat:@"%g",_limit/100.0];
-    _down.enabled=_order.enabled&&_mode<=1&&_limit>0;
-    _up.enabled=_order.enabled&&_mode<=1&&_limit<3200;
+    const bool adjustable=_order.enabled&&(_mode<=1||(_mode==2&&_canGet));
+    _down.enabled=adjustable&&_limit>(_mode==2?100:0);
+    _up.enabled=adjustable&&_limit<3200;
 }
 - (void)changeOrder:(id)sender {
     (void)sender;if(!_order.enabled)return;
-    _mode=_mode==0?1:0;[self refresh];
+    // HYPOTHESIS(storage-get-order-cycle): manual pp. 58–59 documents
+    // the commands, but their exact original click order is unverified.
+    _mode=_mode==0?1:_mode==1&&_canGet&&_limit>0?2:0;[self refresh];
 }
 - (void)refuse {if(_order.enabled){_mode=1;[self refresh];}}
 - (void)step:(NSButton*)sender {

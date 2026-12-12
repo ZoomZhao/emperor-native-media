@@ -4753,6 +4753,7 @@ void criminalHomeTest(){
 // injected or advanced by hand, and no market buyer exists in this scene.
 enum class GetCase { Strict, Limit, LastBay, Shrink, Empty, EmptyRefused };
 void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
+    const unsigned other=resource==2?3:2;
     const bool empty=scenario==GetCase::Empty||scenario==GetCase::EmptyRefused;
     const bool last=scenario==GetCase::LastBay||scenario==GetCase::Shrink;
     OriginalBuildingUpdateContext c{OriginalBuildingUpdateScope::AdmittedTicks,true};
@@ -4781,13 +4782,28 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
     }
     auto& home=c.buildingLinks->at(4);auto& source=c.buildingLinks->at(5);
     auto& policy=c.goods->policies[0];
-    policy.accept[resource]=empty?3:2;
-    policy.limit[resource]=scenario==GetCase::Limit?100:last?800:400;
+    if(empty||scenario==GetCase::Strict){
+        // Original orders already present on load; no new player permission.
+        policy.accept[resource]=empty?3:2;
+    }else{
+        c.warehouseFoodFlags.emplace();c.warehouseResourceFlags.emplace();
+        if(type==53)c.warehouseFoodFlags->at(resource)=1;
+        else c.warehouseResourceFlags->at(resource)=1;
+        std::vector<OriginalBuildingGoodsRecord> records(2);records[0].alive=1;records[0].owner=4;
+        const unsigned cap=scenario==GetCase::Limit?100:last?800:400;
+        need(!originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,2,cap,false)&&
+             !originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,2,0,true)&&
+             !originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,cap,true)&&
+             policy.accept[resource]!=2,"Get requires playable mode and a nonzero limit; Empty stays guarded");
+        need(originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,2,cap,true)&&
+             policy.accept[resource]==2&&records[0].mode[resource]==2&&policy.limit[resource]==int(cap),
+             "player Get publishes a matching order, limit and goods record");
+    }
     c.goods->policies[1].accept[resource]=scenario==GetCase::EmptyRefused?1:0;
     (empty?home:source).storage->at(0)={resource,400,400};c.goods->warehouse[resource]=400;
-    source.storage->at(1)={2,100,400};
-    for(unsigned k=1;k<=(last?7u:1u);++k)home.storage->at(k)={2,200,400};
-    c.goods->warehouse[2]=last?1500:300;
+    source.storage->at(1)={other,100,400};
+    for(unsigned k=1;k<=(last?7u:1u);++k)home.storage->at(k)={other,200,400};
+    c.goods->warehouse[other]=last?1500:300;
     if(scenario==GetCase::LastBay){home.storage->front()={resource,200,400};c.goods->warehouse[resource]+=200;}
     const auto stored=c.goods->warehouse[resource];
     need(originalBuildingStorageHook(b,c)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
@@ -4825,7 +4841,7 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
         const auto physical=dest.storage->front().amount+src.storage->front().amount;
         need(physical==f.goods->warehouse[resource]&&physical+unsigned(cart.amount)==stored+added&&
              dest.storage->at(1).amount==200&&src.storage->at(1).amount==100&&
-             f.goods->warehouse[2]==c.goods->warehouse[2],"stock plus live cargo is conserved on every pass");
+             f.goods->warehouse[other]==c.goods->warehouse[other],"stock plus live cargo is conserved on every pass");
         if(!cart.alive){
             need(arrived&&loaded&&!dest.primaryFigure&&src.storage->front().amount==400-expected&&
                  dest.storage->front().amount==stored-400+expected&&
@@ -4863,6 +4879,8 @@ void storageCartTests(){
         for(const auto scenario:{GetCase::Strict,GetCase::Limit,GetCase::LastBay,GetCase::Shrink,GetCase::Empty,GetCase::EmptyRefused})
             storageCartRoundTrip(type,resource,scenario);
         storageCartRoundTrip(type,type==53?1:25,GetCase::Strict);
+        if(type==54)storageCartRoundTrip(type,25,GetCase::Limit);
+        else for(unsigned r=1;r<=9;++r)if(r!=4)storageCartRoundTrip(type,r,GetCase::Limit);
     }
 }
 void authored(){

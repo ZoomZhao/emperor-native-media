@@ -1764,7 +1764,8 @@ bool AppMapSurface::configureStoragePolicy(uint16_t x,uint16_t y,const std::vect
             if(!resource||resource>=seen.size()||seen[resource])return false;
             seen[resource]=true;
             if(intake){
-                if(!originalPlayerStorageIntakeSet(goods,*c.goodsRecords,policy,slot,c,found->second,resource,mode,limit))return false;
+                if(!originalPlayerStorageIntakeSet(goods,*c.goodsRecords,policy,slot,c,found->second,resource,mode,limit,
+                    candidate->loadHypotheses&&city.process.stationPartialReturnHypothesis==true&&city.process.schedulerGate16==0))return false;
             }else if(!c.warehouseResourceFlags||resource>=c.warehouseResourceFlags->size()||
                 !c.warehouseResourceFlags->at(resource)||
                 !originalPlayerWarehouseSetPolicy(goods,*c.goodsRecords,policy,resource,mode,limit))return false;

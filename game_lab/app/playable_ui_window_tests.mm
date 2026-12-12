@@ -237,6 +237,26 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseStoragePanelButtons:(OriginalStoragePanel*)panel {
     OriginalStorageRow* row=panel.rows.firstObject;
     requireUI(row&&row.order.enabled,"storage has no editable commodity");
+    if(_storageRequest==3||_storageRequest==-3){
+        row=nil;
+        for(OriginalStorageRow* candidate in panel.rows)if(candidate.resource==4){row=candidate;break;}
+        requireUI(row&&row.order.enabled,"missing game meat row");
+        [row scrollRectToVisible:row.bounds];
+        if(_storageRequest==-3){
+            requireUI(row.mode==2&&[row.order.title isEqualToString:@"获取"]&&row.limit==400,
+                "reopened Get lost order or limit");
+            [self captureWindowPNG:@"磨坊-获取.png" content:panel.contentView];
+            [self clickStorageButton:panel.cancel];return;
+        }
+        if(row.mode==2)[self clickStorageButton:row.order];
+        if(!row.limit)[self clickStorageButton:row.up];
+        for(int n=0;n<3&&row.mode!=2;++n)[self clickStorageButton:row.order];
+        requireUI(row.mode==2&&[row.order.title isEqualToString:@"获取"],"supported Get not reached");
+        for(int n=0;n<24&&row.limit!=100;++n)[self clickStorageButton:row.limit>100?row.down:row.up];
+        requireUI(row.limit==100&&!row.down.enabled,"a Get must have at least one load");
+        for(int n=0;n<3;++n)[self clickStorageButton:row.up];
+        [self clickStorageButton:panel.confirm];return;
+    }
     _storageResource=row.resource;
     if(_storageRequest==-1){
         [self captureWindowPNG:[panel.title stringByAppendingString:@".png"] content:panel.contentView];
@@ -248,7 +268,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             requireUI(item.mode==1&&[item.order.title isEqualToString:@"不接受"],"all refuse missed a storage row");
         [self clickStorageButton:_storageRequest==2?panel.confirm:panel.cancel];return;
     }
-    for(int n=0;n<2&&row.mode!=_storageRequest;++n)[self clickStorageButton:row.order];
+    for(int n=0;n<3&&row.mode!=_storageRequest;++n)[self clickStorageButton:row.order];
     requireUI(row.mode==_storageRequest,"order did not toggle to requested mode");
     for(int n=0;n<20&&row.limit!=1200;++n)[self clickStorageButton:row.limit>1200?row.down:row.up];
     requireUI(row.limit==1200&&[row.loads.stringValue isEqualToString:@"12"],"limit units not converted to loads");
@@ -2763,7 +2783,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(!_cityPlayback->configureCityStorageIntake(x,y,{{_storageResource,1,400},{type==53?25u:28u,0,400}})&&
             !_cityPlayback->configureCityStorageIntake(x,y,{{_storageResource,1,400},{_storageResource,0,400}})&&
             !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,3,400)&&
-            !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,2,400)&&
+            !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,2,0)&&
+            !_cityPlayback->configureCityStorageIntake(x,y,type==53?25:4,2,400)&&
             !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,0,1300)&&
             read().first.accept==after.first.accept&&_originalMapSurface->worldRevision()==v0+1,
             "unsupported storage or invalid batch changed the city");
@@ -2787,11 +2808,69 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         for(OriginalStorageRow* row in _storagePanel.rows)
             requireUI(row.mode==1&&refused.first.accept[row.resource]==1&&
                 city->buildingContext->goodsRecords->at(policy).mode[row.resource]==1,"reopened all-refuse missed a row");
+        if(type==53){
+            _storageRequest=3;click();_storageRequest=-3;click();_storageRequest=-1;
+            const auto requested=read();
+            requireUI(requested.first.accept[4]==2&&requested.first.limit[4]==400&&
+                requested.second==before.second&&[self cityTreasuryNow]==gold&&_originalMapSurface->worldRevision()==v0+3,
+                "Get issuance must change one order without crediting goods");
+            // Leave the stocked mill as a source for the round trip below.
+            _storageRequest=2;click();_storageRequest=-1;
+        }
         std::cout<<"PASS: storage "<<title.UTF8String<<" right-click, "<<_storagePanel.rows.count
             <<" rows, stock "<<after.second<<", limit 4 loads, cancel, atomic refuse-all and invalid batches\n";
     };
     check(mill->first,mill->second,53,@"磨坊");
     check(site->x,site->y,54,@"仓库");
+    const auto next=[self connectedFlatSiteWidth:5 height:5];
+    requireUI(next&&_cityPlayback->placeMill(next->x,next->y),"second mill placement failed");
+    [self renderCityPlaybackFrame];
+    [self centerCityCameraOnX:next->x y:next->y];
+    const auto issue=[&](int request){
+        auto* map=(OriginalCityMapView*)_originalMapImage;
+        const NSPoint p=[self viewPointForCellX:next->x y:next->y];
+        _storageRequest=request;
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:p]];
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:p]];
+    };
+    issue(2);issue(3);issue(-3);
+    const auto* current=_originalMapSurface->cityPlaybackState();
+    const auto from=cityBuildingOwner(current,mill->first,mill->second)->building.slot;
+    const auto to=cityBuildingOwner(current,next->x,next->y)->building.slot;
+    const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+    const auto total=[](const auto& b){
+        unsigned n=0;for(const auto& bay:*b.storage)if(bay.resource==4)n+=bay.amount;
+        return n;
+    };
+    unsigned cartId=0;
+    bool loaded=false,delivered=false;
+    for(unsigned tick=1;tick<=500&&!delivered;++tick){
+        _testNow+=cadence;
+        if(!_cityPlayback->step(_testNow))throw std::runtime_error("Get refused: "+_cityPlayback->status().refusal);
+        current=_originalMapSurface->cityPlaybackState();
+        const auto& dest=current->figures.buildings->at(to);
+        const auto& src=current->figures.buildings->at(from);
+        if(dest.primaryFigure>0&&!cartId){
+            const auto& cart=current->figures.figures.at(dest.primaryFigure);
+            if(cart.alive&&cart.owner==int(to)&&cart.type==21&&cart.resource==4&&cart.delivery==int(from))
+                cartId=dest.primaryFigure;
+        }
+        unsigned cargo=0;
+        if(cartId){
+            const auto& cart=current->figures.figures.at(cartId);
+            if(cart.alive){
+                requireUI(cart.owner==int(to)&&cart.type==21&&cart.resource==4,"Get lost its owner or resource");
+                cargo=unsigned(cart.amount);
+                if(cargo==100&&total(src)==0&&total(dest)==0)loaded=true;
+            }else if(loaded&&total(src)==0&&total(dest)==100&&!dest.primaryFigure){
+                delivered=true;
+                std::cout<<"PASS: Get cart "<<cartId<<" transferred 100 game meat from mill "<<from
+                    <<" to owner "<<to<<" in "<<tick<<" updates\n";
+            }
+        }
+        requireUI(total(src)+total(dest)+cargo==100,"Get stock and cargo must balance on every update");
+    }
+    requireUI(delivered,"Get cart never moved source stock to its own mill");
 }
 // Optional self-authored fixture: an occupied city with a visible walker.
 // This entry reads the file only. It does not save or change the checkpoint.

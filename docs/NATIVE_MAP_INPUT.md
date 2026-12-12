@@ -80,11 +80,17 @@ and orders in these buildings' own right-click dialogs. The native modal
 shows the building's eight bays, live staffing and a row per listed resource.
 Labels follow EmperorText 4386–4397. Stock is in units (件); the limit is in
 loads (担, 100 units). Each row has an order button and two limit arrows.
-Clicking the order switches between 接受 and 不接受. An existing 获取 or
-清空 can be replaced with 接受; cancel to discard that change. This panel
-cannot newly issue either logistics order. The simulation has separate Get
-source-selection, dispatch and arrival paths, but player-issued transfers
-are not verified. Empty still has an unhandled positive withdrawal path.
+The native order button cycles 接受 → 不接受 → 获取 → 接受 only on
+supported rows with a positive limit. A Get requires at least one load.
+Other rows toggle 接受 and 不接受. A preexisting 清空 can be replaced with
+接受 but cannot be reissued. Confirming Get changes policy, not stock.
+
+Get is limited to listed mill foods 1–9 and warehouse resources 19 and 25
+with the playable partial-return guard and normal scheduler. A valid order
+is not a promise of delivery: the home building still needs workers, an
+available cart, space and a reachable stocked source. Strict play and
+unbound resources cannot issue Get. Empty still has an unhandled positive
+withdrawal path.
 
 The × control sets all listed orders to 不接受 for this building only, keeping
 stock and limits intact; it is disabled if a row cannot safely be edited.
@@ -94,10 +100,13 @@ row validates. Cancel and unmodified confirmation make no changes.
 The Developer warehouse policy command is unchanged.
 
 Use the AppKit suite's `--storage-world PATH` with a disposable populated
-checkpoint containing 100 units of game meat in a mill. The harness also
-constructs an empty warehouse in memory. Right clicks open the real modal
+checkpoint with 100 units of game meat in a mill, room and labor for a
+second road-connected mill and a warehouse, and no competing deliveries
+during that transfer. The harness constructs both buildings in memory. Right clicks open the real modal
 loop: the harness sends test-window mouse events to change orders, step
-limits, cancel, confirm and reopen. The fixture is not a natural playthrough
+limits, cancel, confirm and reopen. The second mill requests game meat with
+a four-load cap. The fixture checks the home cart, source debit, return
+credit and physical stock plus cargo on every step. This is not a natural playthrough
 or a measurement of the original executable.
 
 The mill illustration on p. 59 shows stock in units and a separate limit in
@@ -105,9 +114,10 @@ loads on each row. It does not establish the exact Chinese warehouse layout
 or threshold for Get. The storage dialog's bottom X refuses all resources at
 that building; it is not the Commerce screen's citywide stockpile setting.
 Archived original market-buyer pickup (100 units left the mill) is a control,
-not evidence for a mill-owned cart. To accept Get and Empty in native play,
-test a stocked mill and warehouse with two resources: verify which building
-owns the cart, source and destination stock, and stock plus cargo conservation.
+not evidence for a mill-owned cart. The synthetic figure suite covers
+player-set Get for all eleven bound combinations against a stocked warehouse
+with a second resource. This does not establish a window-tested warehouse
+round trip, original dispatch timing or any other commodity route.
 For Empty, also test that a loaded cart does not discard cargo when there is
 no accepting destination.
 

@@ -5651,7 +5651,10 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
             const bool listed=game_lab::originalPlayerStorageLists(*context,*link,r);
             if(!listed&&!quant[r])continue;
             const auto label=r<names.goods.size()&&!names.goods[r].empty()?names.goods[r]:"物资 "+std::to_string(r);
-            items.push_back({r,label,quant[r],policy->accept[r],policy->limit[r],listed&&editable});
+            const bool canGet=game_lab::originalPlayerStorageCanGet(*context,*city.figures.goods,
+                !_cityPlayback->status().strictPremises&&!_cityPlayback->status().experiment&&
+                city.process.stationPartialReturnHypothesis==true&&city.process.schedulerGate16==0,*link,r);
+            items.push_back({r,label,quant[r],policy->accept[r],policy->limit[r],listed&&editable,canGet});
         }
     }
     auto* panel=[[OriginalStoragePanel alloc] initWithTitle:title summary:summary items:items];

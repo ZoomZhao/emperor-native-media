@@ -29,11 +29,22 @@ inline bool originalPlayerStorageLists(const OriginalBuildingUpdateContext& c,
     return (resource<=9&&c.warehouseFoodFlags&&c.warehouseFoodFlags->at(resource))||
         (link.type==54&&c.warehouseResourceFlags&&c.warehouseResourceFlags->at(resource));
 }
+// Only expose the Get subset with a complete native route and the playable
+// capacity guard. Strict/replay sessions must not opt into a new order.
+inline bool originalPlayerStorageCanGet(const OriginalBuildingUpdateContext& c,const OriginalFigureGoodsServices& goods,
+    bool playable,
+    const OriginalFigureBuildingLink& link,unsigned resource){
+    return playable&&originalPlayerStorageLists(c,link,resource)&&
+        originalStorageGetResource(link.type,resource)&&link.storage&&link.storage->size()==8&&
+        link.storagePolicy&&originalStorageGetRoom(link,goods,resource,false).has_value();
+}
 inline bool originalPlayerStorageIntakeSet(OriginalFigureGoodsServices& goods,
     std::vector<OriginalBuildingGoodsRecord>& records,size_t index,size_t slot,
     const OriginalBuildingUpdateContext& context,const OriginalFigureBuildingLink& link,
-    unsigned resource,uint8_t mode,unsigned limit){
-    if(mode>1||limit>3200||!originalPlayerStationLimitValid(limit)||
+    unsigned resource,uint8_t mode,unsigned limit,bool playable=false){
+    if(mode>2||(mode==2&&(!limit||link.storagePolicy!=index||
+       !originalPlayerStorageCanGet(context,goods,playable,link,resource)))||
+       limit>3200||!originalPlayerStationLimitValid(limit)||
        !originalPlayerStorageLists(context,link,resource)||
        index>=goods.policies.size()||index>=records.size()||!records[index].alive||
        records[index].owner!=int(slot))return false;
