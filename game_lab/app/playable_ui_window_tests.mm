@@ -948,6 +948,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     // The captions paint at original 40pt pitch without changing click or
     // popup anchor positions, even at wider client sizes.
+    // Capture the real HUD hierarchy: calling drawRect: in an unflipped
+    // bitmap context gives a false pass for AppKit's flipped menu buttons.
+    const NSRect menuBand=NSMakeRect(0,0,132,40);
+    NSBitmapImageRep* band=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:132
+        pixelsHigh:40 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    requireUI(band!=nil,"cannot allocate top-left menu capture");
+    [_cityHudView cacheDisplayInRect:menuBand toBitmapImageRep:band];
     NSInteger menuIndex=0;
     const CGFloat captionStarts[]={10.0,49.5,89.0};
     const SEL menuActions[]={@selector(onCityFileMenu:),@selector(onCityOptionsMenu:),@selector(onCityHelpMenu:)};
@@ -957,6 +965,20 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             "top-left reference caption anchor shifted at "+at);
         requireUI(menu.target==self&&menu.action==menuActions[menuIndex],
             "caption alignment changed the native menu binding at "+at);
+        int first=40,last=-1,count=0;
+        for(int y=16;y<38;++y)for(int x=int(NSMinX(menu.frame));x<int(NSMaxX(menu.frame));++x){
+            NSUInteger pixel[4]={};
+            [band getPixel:pixel atX:x y:y];
+            if(pixel[0]<150||pixel[1]<150||pixel[2]<150)continue;
+            first=std::min(first,y);last=std::max(last,y);++count;
+        }
+        requireUI(first>=18&&first<=20&&last>=28&&last<=30&&count>=40,
+            "menu ink outside original y=18..29 band at "+at+": "+uiIdentifier(menu)+
+            " y="+std::to_string(first)+".."+std::to_string(last)+" pixels="+std::to_string(count));
+        const NSPoint inkPoint=[_cityHudView convertPoint:NSMakePoint(captionStarts[menuIndex]+12,
+            NSHeight(_cityHudView.bounds)-24) toView:nil];
+        requireUI(menu.enabled&&[_window.contentView hitTest:inkPoint]==menu,
+            "top-left menu ink does not hit its own action at "+at+": "+uiIdentifier(menu));
         ++menuIndex;
     }
     const NSPoint statusCenter=[_originalMapView convertPoint:NSMakePoint(NSMidX(_cityPlaybackStatus.frame),

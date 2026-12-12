@@ -1006,8 +1006,8 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 @implementation ImperialHudValue
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
-    // NSTextField is flipped while the menu button is not. Match the
-    // raster baseline rather than rounding the opposite way in each view.
+    // Compensate for the flipped text-field baseline independently of the
+    // separately measured menu captions.
     const NSRect textBounds=self.isFlipped?NSOffsetRect(self.bounds,0,-1):self.bounds;
     drawCityHudRowText(self.stringValue,textBounds,self.alignment,self.textColor?:NSColor.controlTextColor);
 }
@@ -1024,8 +1024,13 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 @implementation ImperialMenuTextButton
 - (NSRect)captionRect {
     const NSRect b=self.bounds;
-    return NSMakeRect(self.captionInset,NSMinY(b)+6.0,
-        MAX(0.0,NSWidth(b)-self.captionInset),MAX(0.0,NSHeight(b)-4.0));
+    // NSButton paints in flipped coordinates. Anchor the line box to the
+    // visual top, not the bottom: the font's leading precedes the glyphs.
+    // The button still clips to the wood band; no ink can reach the eaves.
+    const CGFloat lineHeight=MAX(0.0,NSHeight(b)-4.0);
+    const CGFloat top=-1.5;
+    const CGFloat y=self.isFlipped?NSMinY(b)+top:NSMaxY(b)-top-lineHeight;
+    return NSMakeRect(self.captionInset,y,MAX(0.0,NSWidth(b)-self.captionInset),lineHeight);
 }
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
