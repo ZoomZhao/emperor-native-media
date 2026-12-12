@@ -956,7 +956,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // Every visible right-panel control stays inside the 226pt panel; the
     // palette is exactly 46pt ministry strip + 174pt grid with 3pt padding.
     const NSRect panel=_citySidebarBackdrop.frame;
-    for(NSView* control in @[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
+    for(NSView* control in @[_cityGoalsButton,_cityMapRotateButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
             _cityMusicButton,_cityTaxesButton,_cityTradeButton,_cityLaborButton,_citySaveButton,
             _cityLoadButton,_cityMenuButton,_cityMinimap,_cityZoomInButton,_cityZoomOutButton,
             _cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton,_cityRotateButton,_cityCancelButton,
@@ -966,7 +966,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             "right-panel control is clipped at "+at+": "+uiIdentifier(control)+" "+
             std::string(uiRectText(control.frame).UTF8String));
     }
-    NSArray<NSView*>* panelRows=@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
+    NSArray<NSView*>* panelRows=@[_cityGoalsButton,_cityMapRotateButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton,
         _cityMusicButton,_cityTaxesButton,_cityTradeButton,_cityLaborButton,_citySaveButton,
         _cityLoadButton,_cityMenuButton,_cityMinimap,_cityRoadButton,_cityRoadblockButton,
         _cityClearButton,_cityUndoButton,_cityRotateButton,_cityCancelButton,_cityPalette];
@@ -1014,12 +1014,24 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             }
         }
     };
-    NSArray<NSButton*>* globalActions=@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton];
-    const CGFloat actionW=(railRight-railLeft-16)/5.0;
-    for(NSUInteger i=0;i<globalActions.count;++i)
-        same(globalActions[i].frame,
-            NSMakeRect(railLeft+(i==0?0:i+1)*(actionW+4),4,actionW,40),"original action slot");
-    requireUI(_cityMusicButton.hidden,"music must remain in 选项, not the empty map rotation slot");
+    NSArray<NSButton*>* globalActions=@[_cityGoalsButton,_cityMapRotateButton,_cityAdvisorsButton,
+        _cityEmpireButton,_cityNoticesButton];
+    const CGFloat originalX[]={814,851,895,938,976},originalW[]={36,44,43,38,38};
+    for(NSUInteger i=0;i<globalActions.count;++i){
+        NSButton* button=globalActions[i];
+        same(button.frame,NSMakeRect(W-1024+originalX[i],0,originalW[i],40),"original action slot");
+        for(CGFloat x:{1.0,originalW[i]/2,originalW[i]-1.0}){
+            const auto point=[button convertPoint:NSMakePoint(x,20) toView:nil];
+            requireUI(uiVisible(button)&&[_window.contentView hitTest:point]==button,
+                "neighbour intercepts bottom face at "+at+": "+uiIdentifier(button));
+        }
+    }
+    requireUI(!_cityMapRotateButton.enabled&&!_cityMapRotateButton.target&&!_cityMapRotateButton.action&&
+        [_cityMapRotateButton.accessibilityLabel containsString:@"地图"]&&
+        [_cityMapRotateButton.accessibilityHelp containsString:@"暂不支持"]&&
+        _cityMapRotateButton.toolTip.length&&_cityRotateButton.action==@selector(onCityRotate:),
+        "map compass must explain its disabled state, separate from footprint rotation");
+    requireUI(_cityMusicButton.hidden,"music must remain in 选项, not the map rotation slot");
     auditRailRow(@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,_cityUndoButton,_cityRotateButton,
         _cityCancelButton],"utility row");
     same(_cityMinimap.frame,NSMakeRect(railLeft,NSMinY(_cityMinimap.frame),220,NSHeight(_cityMinimap.frame)),"minimap");
@@ -1265,12 +1277,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             (parent?"information well and shelf":"scrollable slots")+" at "+std::to_string(k)+"x");
     }
     std::cout<<"cabinet 1223: dark well, engraved shelf and scrolling overflow exact at 1x/2x\n";
-    const auto check=[&](NSButton* button,unsigned record){
+    const auto check=[&](NSButton* button,unsigned record,BOOL active=YES){
         const auto source=_media->sprite(archive,record-1,"DATA/China_Interface.555").image;
         requireUI(button&&source.valid(),"missing face or test button "+std::to_string(record));
         const BOOL enabled=button.enabled;
         const auto state=button.state;
-        button.enabled=YES;button.state=NSControlStateValueOff;
+        button.enabled=active;button.state=NSControlStateValueOff;
         [button mouseExited:[self mouseEventForView:button type:NSEventTypeMouseMoved point:NSMakePoint(-1,-1)]];
         const auto box=button.bounds;
         const int w=int(NSWidth(box)),h=int(NSHeight(box));
@@ -1309,12 +1321,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     check([self paletteButtonForType:22],1275);check([self paletteButtonForType:126],1279);
     check([self paletteButtonForType:23],1283);
     check(_cityGoalsButton,1259);check(_cityAdvisorsButton,1267);
+    check(_cityMapRotateButton,1227);check(_cityMapRotateButton,1234,NO);
     check(_cityEmpireButton,1263);check(_cityNoticesButton,1271);
     check(_cityRoadButton,1275);check(_cityRoadblockButton,1279);
     check(_cityClearButton,1283);check(_cityUndoButton,1287);
     check((NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-1"),1323);
     check((NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-12"),1319);
-    std::cout<<"17 controls at 1x/2x: no extra bezel; native-size faces exact; cabinet 2045 verified\n";
+    std::cout<<"18 controls (19 faces incl. map compass 1227/1234) at 1x/2x: no extra bezel; native-size faces exact; cabinet 2045 verified\n";
     [_cityPalette selectCategoryIndex:0];
     std::cout<<"Stage 52 selector: housing/well first slots and hunter last slot "
         <<"use 54x53 slots at pitch 54 (1024x768)\n";
@@ -1426,7 +1439,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSArray<NSView*>* row1=@[_cityFileButton,_cityOptionsButton,_cityHelpButton,
         _cityHUDTreasury,_cityHUDPopulation,_cityHUDDate,
         _cityPlayButton,_cityPauseButton,_cityStepButton,_citySpeedControl,_cityHUDSpeed];
-    NSArray<NSView*>* row2=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
+    NSArray<NSView*>* row2=@[_cityGoalsButton,_cityMapRotateButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
         _cityLaborButton,_cityAdvisorsButton,_cityEmpireButton,_cityOverlayPicker,_cityMusicButton,
         _citySaveButton,_cityLoadButton,_cityMenuButton,_cityDevButton,_cityNativeButton];
     requireUI(_navBar.hidden&&_browserAudioBar.hidden,

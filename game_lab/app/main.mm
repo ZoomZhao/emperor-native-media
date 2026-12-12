@@ -1224,6 +1224,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     std::string _cityCampaignLabel;
     ImperialChromeButton* _cityNoticesButton;
     ImperialChromeButton* _cityGoalsButton;
+    ImperialChromeButton* _cityMapRotateButton; // distinct from the building-footprint action
     OriginalMissionGoalsView* _cityPlayerGoals;
     std::optional<game_lab::MissionGoalNames> _cityGoalNames;
     NSPanel* _cityGoalsPanel;
@@ -1289,6 +1290,8 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     NSImage* _citySidebarLowerArt;
     NSImage* _citySidebarPillarArt;
     NSArray<NSArray*>* _cityGlobalButtonIcons;
+    NSImage* _cityCompassArt;
+    NSImage* _cityCompassDisabledArt;
     ImperialArtView* _cityHudArtView;
     ImperialArtView* _cityHudEdgeArtView;
     ImperialArtView* _citySidebarUpperArtView;
@@ -3305,6 +3308,16 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     // Right-hand action rail. Goals/advisors/empire/notices/music are the five
     // original bottom-row actions; taxes/trade/labor/save/load/menu sit in a
     // compact 24pt sub-bar so every existing test hook stays visible.
+    _cityMapRotateButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
+    _cityMapRotateButton.enabled=NO;
+    _cityMapRotateButton.target=nil;_cityMapRotateButton.action=NULL;
+    _cityMapRotateButton.accessibilityIdentifier=@"original-city-map-rotate";
+    _cityMapRotateButton.accessibilityLabel=@"旋转地图视角";
+    _cityMapRotateButton.toolTip=@"暂不支持旋转地图视角。R 键只旋转待建建筑。";
+    _cityMapRotateButton.accessibilityHelp=_cityMapRotateButton.toolTip;
+    _cityMapRotateButton.faceArt=_cityCompassArt;
+    _cityMapRotateButton.faceArtDisabled=_cityCompassDisabledArt;
+    _cityMapRotateButton.title=_cityCompassArt?@"":@"转向";
     _cityGoalsButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityGoalsButton.title=@"目标";_cityGoalsButton.target=self;_cityGoalsButton.action=@selector(onCityGoals:);
     _cityNoticesButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
@@ -3339,7 +3352,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityOverlayPicker.font=[NSFont systemFontOfSize:11];
     _cityOverlayPicker.target=self;_cityOverlayPicker.action=@selector(onCityOverlayChanged:);
     _cityOverlayPicker.hidden=YES; // Existing overlay choices live in Options, not the original ministry title.
-    NSArray<ImperialChromeButton*>* quick=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
+    NSArray<ImperialChromeButton*>* quick=@[_cityGoalsButton,_cityMapRotateButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
         _cityLaborButton,_cityAdvisorsButton,_cityEmpireButton,_cityMusicButton,_citySaveButton,
         _cityLoadButton,_cityMenuButton,_cityDevButton,_cityNativeButton];
     for(ImperialChromeButton* b in quick){
@@ -3820,13 +3833,14 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     const CGFloat paletteY=utilityY+utilityH+3.0; // last selector pixel y=424, utility controls start at y=428
     const CGFloat paletteH=std::max(120.0,height-railGap-paletteY);
 
-    const CGFloat gw=(innerW-railGap*4)/5.0;
-    // Original manual p.16 shows goals, map rotation, city summary, empire,
-    // and messages in that order. The build-footprint rotation is not the
-    // map's rotation; leave the latter's slot empty until it can work.
-    NSArray<NSButton*>* originalActions=@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton];
+    // CH Qin I: native faces start at x=814,851,895,938,976 and y=734
+    // in the 1024x768 view. Keep the full 40pt hit height around 28pt art;
+    // equal-width columns would shrink the compass and shift its neighbours.
+    NSArray<NSButton*>* originalActions=@[_cityGoalsButton,_cityMapRotateButton,
+        _cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton];
+    static constexpr CGFloat offsets[]={16,53,97,140,178}, widths[]={36,44,43,38,38};
     for(NSUInteger i=0;i<originalActions.count;++i)
-        originalActions[i].frame=NSMakeRect(innerX+(i==0?0:i+1)*(gw+railGap),globalY,gw,globalH);
+        originalActions[i].frame=NSMakeRect(sideX+offsets[i],0,widths[i],globalH);
     _cityMusicButton.hidden=YES;
     _cityMusicButton.frame=NSMakeRect(width+4,globalY,1,1);
     CGFloat sx=width+8;
@@ -5827,6 +5841,16 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         [groups addObject:[states copy]];
     }
     _cityGlobalButtonIcons=[groups copy];
+    // Manual p.19: the compass rotates the map, not a construction preview.
+    // The default CH view matches 1227; each of the four eight-frame groups
+    // ends with a dark bronze face. Use the first group's native muted face
+    // while the camera has no orientation. Do not bind the direction states.
+    NSImage* compass=load(1227);
+    NSImage* muted=load(1234);
+    if(compass&&muted&&NSEqualSizes(compass.size,NSMakeSize(44,28))&&NSEqualSizes(compass.size,muted.size)){
+        _cityCompassArt=compass;
+        _cityCompassDisabledArt=muted;
+    }
 }
 - (void)ensureCityMinistryIcons {
     if(_cityMinistryIcons)return;
