@@ -3304,7 +3304,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityEmpireButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityEmpireButton.title=@"帝国";_cityEmpireButton.target=self;_cityEmpireButton.action=@selector(onCityEmpire:);
     _cityMusicButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
-    _cityMusicButton.title=@"音乐 ♫";_cityMusicButton.target=self;_cityMusicButton.action=@selector(onCityMusic:);
+    _cityMusicButton.title=@"♫";_cityMusicButton.target=self;_cityMusicButton.action=@selector(onCityMusic:);
     _citySaveButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _citySaveButton.title=@"存档";_citySaveButton.target=self;_citySaveButton.action=@selector(onWorldSave:);
     _cityLoadButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
@@ -3335,13 +3335,11 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityAdvisorsButton.chromeFontSize=10.0;
     _cityEmpireButton.chromeFontSize=10.0;
     _cityMusicButton.chromeFontSize=10.0;
-    // Attach the original four-state China_Interface button faces to the five
-    // bottom-row actions (HYPOTHESIS(original-city-icon-bindings): exact original
-    // icon-to-action mapping still needs a live screenshot, so the Chinese label
-    // remains authoritative).
-    if(_cityGlobalButtonIcons.count==5){
+    // The manual's control illustrations identify these four SG3 faces.
+    // Music is a native convenience, not an original bottom-row action.
+    if(_cityGlobalButtonIcons.count==4){
         NSArray<ImperialChromeButton*>* bottom=@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,
-            _cityNoticesButton,_cityMusicButton];
+            _cityNoticesButton];
         for(NSUInteger i=0;i<bottom.count&&i<_cityGlobalButtonIcons.count;++i){
             NSArray* states=_cityGlobalButtonIcons[i];
             bottom[i].faceArt=states.count>0&&states[0]!=[NSNull null]?(NSImage*)states[0]:nil;
@@ -3353,7 +3351,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     {
         NSArray<ImperialChromeButton*>* bottom=@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,
             _cityNoticesButton,_cityMusicButton];
-        NSArray<NSString*>* names=@[@"目标",@"大臣",@"帝国",@"消息",@"音乐 ♫"];
+        NSArray<NSString*>* names=@[@"任务目标",@"城市概况",@"帝国地图",@"城市消息",@"音乐 ♫"];
         for(NSUInteger i=0;i<bottom.count;++i){
             bottom[i].accessibilityLabel=names[i];
             if(!bottom[i].toolTip.length)bottom[i].toolTip=names[i];
@@ -3759,8 +3757,8 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityHUDDate.frame=NSMakeRect(std::max(statusLeft+treasuryW+innerGap+populationW+innerGap,statusRight-dateW),hudY0,dateW,hudH0);
     _cityHUDDate.alignment=NSTextAlignmentRight;
 
-    // Right-hand action rail. Only the five original bottom-row actions sit
-    // under the minimap (Emperor's y=735 bar). Save/load/main menu live in 文件,
+    // Right-hand action rail. Four original actions and our music shortcut sit
+    // under the minimap. Save/load/main menu live in 文件,
     // taxes/trade/labor in 大臣 and 选项; their buttons stay parked for code paths.
     const CGFloat lowerArtH=std::round(height*310.0/768.0);
     const CGFloat railGap=4,globalH=40,utilityH=26;
@@ -5739,15 +5737,12 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     _citySidebarUpperArt=load(1223);
     _citySidebarLowerArt=load(1224);
     _citySidebarPillarArt=load(1226);
-    // HYPOTHESIS(original-city-icon-bindings): the four-state button records are
-    // used for goals (1271, 38x28), advisors (1279, 33x33), empire (1263, 38x28),
-    // notices (1275, 33x33) and music (1283, 33x33). Each +0/+1 pair is
-    // normal/hover; the Chinese label stays authoritative until a live original
-    // screenshot confirms the mapping.
-    static const unsigned physicalIDs[5][2]={
-        {1271,1272},{1279,1280},{1263,1264},{1275,1276},{1283,1284}
+    // Original manual p. 19: 成, the city pavilion, globe and scroll
+    // identify these faces. The +0/+1 display states are a native mapping.
+    static const unsigned physicalIDs[4][2]={
+        {1259,1260},{1267,1268},{1263,1264},{1271,1272}
     };
-    NSMutableArray* groups=[NSMutableArray arrayWithCapacity:5];
+    NSMutableArray* groups=[NSMutableArray arrayWithCapacity:4];
     for(const auto& pair:physicalIDs){
         NSMutableArray* states=[NSMutableArray arrayWithCapacity:2];
         for(unsigned physicalID:pair){
@@ -6551,7 +6546,7 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     {
         NSString* musicName=(_media&&_media->musicPlaying())?@"音乐 ⏸":@"音乐 ♫";
         _cityMusicButton.accessibilityLabel=musicName;_cityMusicButton.toolTip=musicName;
-        _cityMusicButton.title=_cityMusicButton.faceArt?@"":musicName;
+        _cityMusicButton.title=(_media&&_media->musicPlaying())?@"⏸":@"♫";
     }
     _citySpeedControl.enabled=source;_cityZoomInButton.enabled=_originalMapResult.terrain.valid();
     _cityZoomOutButton.enabled=_originalMapResult.terrain.valid();_cityRotateButton.enabled=_originalMapResult.terrain.valid();

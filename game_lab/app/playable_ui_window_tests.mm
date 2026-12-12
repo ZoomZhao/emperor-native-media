@@ -1217,6 +1217,23 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // pairwise overlap.
 - (void)exerciseWindowLayoutAudit {
     const NSSize sizes[]={NSMakeSize(1024,768),NSMakeSize(1280,800),NSMakeSize(1440,900)};
+    // Manual p. 19 plus the corresponding China_Interface pixel records.
+    const auto archive=_media->sg3("DATA/China_Interface.sg3");
+    const NSArray<ImperialChromeButton*>* labeled=@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton];
+    const unsigned expected[]={1259,1267,1263,1271};
+    for(NSUInteger i=0;i<labeled.count;++i){
+        for(unsigned state=0;state<2;++state){
+            const auto src=_media->sprite(archive,expected[i]+state-1,"DATA/China_Interface.555");
+            requireUI(src.image.valid(),"documented action face must decode");
+            NSImage* art=imageFromPixels(src.image.width,src.image.height,src.image.pixelsBGRA);
+            NSImage* shown=state?labeled[i].faceArtHover:labeled[i].faceArt;
+            requireUI(shown&&[shown.TIFFRepresentation isEqualToData:art.TIFFRepresentation],
+                "bottom action uses wrong original face "+std::to_string(expected[i]+state));
+        }
+    }
+    requireUI(!_cityMusicButton.faceArt&&_cityMusicButton.title.length>0,
+        "native music must not borrow an original construction icon");
+    std::cout<<"manual rack: 4/4 original action faces and 8/8 face variants; music has a native symbol\n";
     NSArray<NSView*>* row1=@[_cityFileButton,_cityOptionsButton,_cityHelpButton,
         _cityHUDTreasury,_cityHUDPopulation,_cityHUDDate,
         _cityPlayButton,_cityPauseButton,_cityStepButton,_citySpeedControl,_cityHUDSpeed];
