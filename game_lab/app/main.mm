@@ -38,6 +38,7 @@
 #include "native_game_chrome.hpp"
 #include "native_minimap_view.hpp"
 #include "original_minimap_view.hpp"
+#include "original_city_hud_values.hpp"
 #include "building_preview_helper.hpp"
 #include "demolition_preview.hpp"
 #include "demolition_cursor.hpp"
@@ -1247,6 +1248,9 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     NSTextField* _cityHUDTreasury;
     NSTextField* _cityHUDPopulation;
     NSTextField* _cityHUDDate;
+    NSTextField* _cityHUDYearElement;
+    NSTextField* _cityHUDYearAnimal;
+    ImperialArtView* _cityHUDYearSprite;
     NSTextField* _cityHUDSpeed;
     NSTextField* _cityHoverLabel;
     NSSegmentedControl* _citySpeedControl;
@@ -1292,6 +1296,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     NSArray<NSArray*>* _cityGlobalButtonIcons;
     NSImage* _cityCompassArt;
     NSImage* _cityCompassDisabledArt;
+    NSArray* _cityHUDZodiacFaces;
     ImperialArtView* _cityHudArtView;
     ImperialArtView* _cityHudEdgeArtView;
     ImperialArtView* _citySidebarUpperArtView;
@@ -3248,19 +3253,28 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityHelpButton.accessibilityIdentifier=@"original-city-help-menu";
     _cityHelpButton.toolTip=@"控制说明 / 片头动画";
     for(NSButton* b in @[_cityFileButton,_cityOptionsButton,_cityHelpButton])[_cityHudView addSubview:b];
-    NSTextField* treasury=[ImperialHudValue labelWithString:@"国库 —"];
-    treasury.font=cityHudRowFont();
-    treasury.textColor=[NSColor colorWithCalibratedRed:1 green:.88 blue:.55 alpha:1];treasury.accessibilityIdentifier=@"original-city-hud-treasury";
-    [_cityHudView addSubview:treasury];_cityHUDTreasury=treasury;
-    NSTextField* population=[ImperialHudValue labelWithString:@"人口 —"];
-    population.font=cityHudRowFont();
-    population.textColor=[NSColor colorWithCalibratedRed:.85 green:.95 blue:.72 alpha:1];population.accessibilityIdentifier=@"original-city-hud-population";
-    [_cityHudView addSubview:population];_cityHUDPopulation=population;
-    NSTextField* date=[ImperialHudValue labelWithString:@"日期 —"];
-    date.font=cityHudRowFont();
-    date.textColor=[NSColor colorWithCalibratedRed:.95 green:.93 blue:.82 alpha:1];date.accessibilityIdentifier=@"original-city-hud-date";
-    date.maximumNumberOfLines=1;date.usesSingleLineMode=YES;date.lineBreakMode=NSLineBreakByTruncatingTail;
-    [_cityHudView addSubview:date];_cityHUDDate=date;
+    // Qin's original Chinese HUD uses the same near-white RGB555 ink
+    // (248, 252, 248 in the logical capture) for all values.
+    // Keep readable named fallbacks where the specific source icon has not
+    // been identified; do not paint a replacement coin or population icon.
+    const auto addHudValue=[&](NSString* initial,NSString* identifier)->NSTextField* {
+        NSTextField* field=[ImperialHudValue labelWithString:initial];
+        field.font=cityHudRowFont();
+        field.textColor=[NSColor colorWithSRGBRed:248.0/255.0 green:252.0/255.0 blue:248.0/255.0 alpha:1];
+        field.accessibilityIdentifier=identifier;
+        field.maximumNumberOfLines=1;field.usesSingleLineMode=YES;
+        field.lineBreakMode=NSLineBreakByTruncatingTail;
+        [_cityHudView addSubview:field];
+        return field;
+    };
+    _cityHUDTreasury=addHudValue(@"国库 —",@"original-city-hud-treasury");
+    _cityHUDPopulation=addHudValue(@"人口 —",@"original-city-hud-population");
+    _cityHUDYearElement=addHudValue(@"",@"original-city-hud-year-element");
+    _cityHUDYearAnimal=addHudValue(@"",@"original-city-hud-year-animal");
+    _cityHUDYearSprite=[[ImperialArtView alloc] initWithFrame:NSZeroRect];
+    _cityHUDYearSprite.hidden=YES;
+    [_cityHudView addSubview:_cityHUDYearSprite];
+    _cityHUDDate=addHudValue(@"日期 —",@"original-city-hud-date");
 
     _cityPlayButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityPlayButton.title=@"▶";_cityPlayButton.toolTip=@"播放";
@@ -3805,19 +3819,23 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         }
         statusRight=x;
     }
-    const CGFloat statusGap=18,innerGap=10;
-    const CGFloat statusLeft=menuX+statusGap;
-    const CGFloat statusRoom=std::max(0.0,statusRight-statusLeft);
-    CGFloat treasuryW=120,populationW=96;
-    CGFloat dateW=std::max(120.0,std::min<CGFloat>(300.0,statusRoom-treasuryW-populationW-2*innerGap));
-    if(treasuryW+populationW+dateW+2*innerGap>statusRoom){
-        treasuryW=96;populationW=76;
-        dateW=std::max(100.0,statusRoom-treasuryW-populationW-2*innerGap);
-    }
-    _cityHUDTreasury.frame=NSMakeRect(statusLeft,hudY0,treasuryW,hudH0);
-    _cityHUDPopulation.frame=NSMakeRect(statusLeft+treasuryW+innerGap,hudY0,populationW,hudH0);
-    // Like the original, the date sits flush against the right end of the bar.
-    _cityHUDDate.frame=NSMakeRect(std::max(statusLeft+treasuryW+innerGap+populationW+innerGap,statusRight-dateW),hudY0,dateW,hudH0);
+    // The archived Qin row places cash near x=200, population near x=300,
+    // and the element/head/animal near x=380/406/448. The date follows far
+    // right, bounded by the map-width bar and any live campaign action.
+    const CGFloat minStatusX=NSMaxX(_cityHelpButton.frame)+12;
+    const CGFloat statusLeft=std::max(minStatusX,std::min<CGFloat>(200,statusRight-414));
+    const CGFloat room=std::max<CGFloat>(0,statusRight-statusLeft);
+    const CGFloat scale=std::clamp<CGFloat>(room/414,0,1);
+    const auto valueFrame=[&](CGFloat x,CGFloat w){
+        return NSMakeRect(statusLeft+x*scale,hudY0,w*scale,hudH0);
+    };
+    _cityHUDTreasury.frame=valueFrame(0,96);
+    _cityHUDPopulation.frame=valueFrame(100,72);
+    _cityHUDYearElement.frame=valueFrame(178,24);
+    _cityHUDYearSprite.frame=NSMakeRect(statusLeft+206*scale,2,32*scale,24);
+    _cityHUDYearAnimal.frame=valueFrame(246,24);
+    const CGFloat dateWidth=136*scale;
+    _cityHUDDate.frame=NSMakeRect(statusRight-dateWidth,hudY0,dateWidth,hudH0);
     _cityHUDDate.alignment=NSTextAlignmentRight;
 
     // Right-hand action rail. Keep the four proven actions in their positions;
@@ -5851,6 +5869,12 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         _cityCompassArt=compass;
         _cityCompassDisabledArt=muted;
     }
+    NSMutableArray* zodiac=[NSMutableArray arrayWithCapacity:12];
+    for(unsigned record:game_lab::originalCityZodiacFaces){
+        NSImage* face=load(record);
+        [zodiac addObject:face&&NSEqualSizes(face.size,NSMakeSize(32,24))?face:(id)[NSNull null]];
+    }
+    _cityHUDZodiacFaces=[zodiac copy];
 }
 - (void)ensureCityMinistryIcons {
     if(_cityMinistryIcons)return;
@@ -6601,6 +6625,7 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
 - (void)updateOriginalCityHUD {
     if(!_cityHUDTreasury)return;
     NSString* treasury=@"国库 —";NSString* population=@"人口 —";NSString* date=@"日期 —";
+    std::optional<game_lab::OriginalCityHudYear> year;
     const auto* city=(_cityPlayback&&_originalMapSurface)?_originalMapSurface->cityPlaybackState():nullptr;
     if(city&&city->buildingContext){
         const auto& context=*city->buildingContext;
@@ -6609,34 +6634,18 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
         std::optional<uint32_t> month;
         if(_cityPlayback&&_cityPlayback->status().calendar)month=_cityPlayback->status().calendar->first;
         else if(context.month)month=*context.month;
-        NSString* monthText=@"—";
-        if(month){const uint32_t shown=*month?*month:12u;monthText=[NSString stringWithFormat:@"%u月",shown];}
-        if(context.elapsedYears){
-            // HYPOTHESIS(hud-zodiac-element-cycle): EmperorText.txt lists the
-            // twelve animals (鼠牛虎兔龙蛇马羊猴鸡狗猪) and five elements
-            // (木火土金水) in this order. Use the standard sexagenary cycle with
-            // astronomical year = elapsedYears+1 (1984 = 甲子/木鼠). The exact
-            // BCE offset the original HUD uses still needs a live screenshot.
-            static NSString* const zodiac[]={@"鼠",@"牛",@"虎",@"兔",@"龙",@"蛇",
-                @"马",@"羊",@"猴",@"鸡",@"狗",@"猪"};
-            static NSString* const elements[]={@"木",@"火",@"土",@"金",@"水"};
-            const auto positiveMod=[](int64_t value,int64_t modulus){
-                const int64_t remainder=value%modulus;
-                return remainder<0?remainder+modulus:remainder;
-            };
-            const int64_t elapsed=int64_t(*context.elapsedYears);
-            const int64_t astronomical=elapsed+1;
-            const int64_t cycle=positiveMod(astronomical-4,60);
-            NSString* yearText=elapsed<0
-                ?[NSString stringWithFormat:@"公元前%lld年",(long long)(-elapsed)]
-                :[NSString stringWithFormat:@"%lld年",(long long)astronomical];
-            date=[NSString stringWithFormat:@"%@ %@ · %@/%@",yearText,monthText,
-                zodiac[positiveMod(cycle,12)],elements[(cycle/2)%5]];
-        }else date=[NSString stringWithFormat:@"日期 %@",monthText];
+        if(context.elapsedYears)year=game_lab::originalCityHudYear(*context.elapsedYears);
+        date=game_lab::originalCityHudCalendar(month,year);
     }else if(!_originalSourceRelative.empty()){
         date=[NSString stringWithFormat:@"来源 %@",[NSString stringWithUTF8String:_originalSourceRelative.c_str()]];
     }
     _cityHUDTreasury.stringValue=treasury;_cityHUDPopulation.stringValue=population;_cityHUDDate.stringValue=date;
+    _cityHUDYearElement.stringValue=year?game_lab::originalCityElementName(year->element):@"";
+    _cityHUDYearAnimal.stringValue=year?game_lab::originalCityAnimalName(year->animal):@"";
+    id face=year&&year->animal<_cityHUDZodiacFaces.count?_cityHUDZodiacFaces[year->animal]:nil;
+    NSImage* art=[face isKindOfClass:[NSImage class]]?(NSImage*)face:nil;
+    if(_cityHUDYearSprite.art!=art){_cityHUDYearSprite.art=art;_cityHUDYearSprite.needsDisplay=YES;}
+    _cityHUDYearSprite.hidden=!art;
     if(_cityHUDSpeed)_cityHUDSpeed.stringValue=[NSString stringWithFormat:@"×%u",std::max(1u,_cityPlaybackSpeed)];
     const BOOL source=[self cityPlaybackSourceSelected]||[self selectedCampaignMission];
     const BOOL waiting=[self pendingCityChoice]!=game_lab::AppCampaignChoice::None;

@@ -569,3 +569,19 @@ Release andUBSan each pass117/117 authored resolver/cache assertions,120/120 ori
 Final candidate2 normal GUI verifies New/source confirmation,road/house/well/hunter construction,invalid overlap without charge,pause stability,food/immigration/tax,demolition preview cancellation,confirmed demolition/rebuild,andunsaved Quit cancellation before aunique save. Normal Continue in another process reads an identical checkpoint,resaves unchanged,then advances update4→6,population2→3 andretains funds1891. Resize1120→1024 keeps minimap/main camera synchronized2/2. Twelve independently named checkpoint comparisons are byte-identical12/12,includingCPU/Metal medium/large sequences andnew-process continuation. All11 stage54 test App processes exit0;four movie decoder processes are absent. Final-package playing-movie Cmd+Q also passes1/1;see BINK.md. No forced movie-close failure is claimed.
 
 The final App is stage54/candidate-2/EmperorApp.app under the local task evidence directory. It compiles31 units,binds133/133 production source hashes andpasses strict signature verification. The stage54 CPU/Metal launchers select it;CPU stays default. Source/test binaries,action receipts,local captures,measurement parameters andchecks are bound in stage54/source-GUI-test-bindings.json. Original assets12/12,copies12/12 andmovie1/1 are unchanged. All prior packages remain preserved. There is no asset upload,original-game launch,commit orpush. Strict original-city update remains0/6 at the event UI guard;advisors andunsupported original systems remain unavailable. This is measured native-playable-subset integration,not full original behavior compatibility or60FPS certification.
+
+
+## Original city header values
+
+The archived Chinese 1024×768 Qin capture shows live cash and population near
+x=200 and x=300; separate Five Elements, zodiac head and animal text near x=380,
+406 and 448; and the calendar in month / year / BCE order on the far right.
+The ox head agrees with **369/369 opaque RGB5 pixels** at (406,14) of physical
+record **1372** from `DATA/China_Interface.sg3`. All twelve original animal
+heads (1363–1374) share group 210, `China_Interface_New_parts.BMP`, and 32×24
+geometry. The manual/date example corroborates the existing year conversion at
+260 BCE (金牛), not every era. The app continues to read its normal live treasury,
+population and calendar values. It retains text labels rather than substituting
+an unverified stack or person image; neither the original currency/player art
+mapping nor exact Chinese CE date typography has been verified. No original
+images or reference captures enter Git.

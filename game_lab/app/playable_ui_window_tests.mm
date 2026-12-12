@@ -927,7 +927,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // Below 14pt of decorative tile, keep a four-point safety strip clear
     // even when the menu has a hover highlight. The six row frames align.
     NSArray<NSView*>* hudLabels=@[_cityFileButton,_cityOptionsButton,_cityHelpButton,
-        _cityHUDTreasury,_cityHUDPopulation,_cityHUDDate];
+        _cityHUDTreasury,_cityHUDPopulation,_cityHUDYearElement,_cityHUDYearAnimal,_cityHUDDate];
     const CGFloat sharedHudMidY=NSMidY(hudLabels.firstObject.frame);
     for(NSView* item in hudLabels){
         requireUI(NSHeight(_cityHudView.bounds)-NSMaxY(item.frame)>=17.99&&NSMinY(item.frame)>=1.0,
@@ -1056,8 +1056,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     // Every top-bar control sits inside the W-226 x 40 bar without overlap.
     NSArray<NSView*>* bar=@[_cityFileButton,_cityOptionsButton,_cityHelpButton,_cityHUDTreasury,
-        _cityHUDPopulation,_cityHUDDate,_cityPlayButton,_cityPauseButton,_cityStepButton,
-        _citySpeedControl,_cityHUDSpeed,_cityProceedButton,_cityEnterButton];
+        _cityHUDPopulation,_cityHUDYearElement,_cityHUDYearSprite,_cityHUDYearAnimal,_cityHUDDate,
+        _cityPlayButton,_cityPauseButton,_cityStepButton,_citySpeedControl,_cityHUDSpeed,
+        _cityProceedButton,_cityEnterButton];
     for(NSUInteger i=0;i<bar.count;++i){
         NSView* a=bar[i];if(!uiVisible(a))continue;
         requireUI(NSContainsRect(_cityHudView.bounds,a.frame),"top-bar control is clipped at "+at+": "+
@@ -1436,9 +1437,30 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityMusicButton.hidden&&!_cityMusicButton.faceArt,
         "native music must stay out of the original action rack");
     std::cout<<"manual rack: 4/4 original action faces and 8/8 face variants; music in 选项\n";
+    const auto archivedQin=game_lab::originalCityHudYear(-260);
+    requireUI([game_lab::originalCityHudCalendar(2,archivedQin) isEqualToString:@"2月  260  公元前"]&&
+        [game_lab::originalCityElementName(archivedQin.element) isEqualToString:@"金"]&&
+        [game_lab::originalCityAnimalName(archivedQin.animal) isEqualToString:@"牛"]&&
+        game_lab::originalCityZodiacFaces[archivedQin.animal]==1372,
+        "the archived Chinese 260 BCE date and metal ox fixture does not match");
+    requireUI([game_lab::originalCityHudCalendar(0,game_lab::originalCityHudYear(-1)) isEqualToString:@"12月  1  公元前"]&&
+        [game_lab::originalCityHudCalendar(1,game_lab::originalCityHudYear(0)) isEqualToString:@"1月  1年"]&&
+        [game_lab::originalCityHudCalendar(std::nullopt,std::nullopt) isEqualToString:@"日期 —"],
+        "HUD date interval has a missing December/BCE/CE/unknown guard");
+    requireUI(_cityHUDZodiacFaces.count==12,"expected all twelve original zodiac faces");
+    for(size_t i=0;i<12;++i){
+        const auto src=_media->sprite(archive,game_lab::originalCityZodiacFaces[i]-1,"DATA/China_Interface.555");
+        NSImage* expected=src.image.valid()?imageFromPixels(src.image.width,src.image.height,src.image.pixelsBGRA):nil;
+        id art=_cityHUDZodiacFaces[i];
+        requireUI(expected&&[art isKindOfClass:[NSImage class]]&&
+            [[art TIFFRepresentation] isEqualToData:expected.TIFFRepresentation],
+            "wrong original zodiac art binding at animal index "+std::to_string(i));
+    }
+    std::cout<<"HUD values: archived 260 BCE 金牛 fixture, BCE/CE boundaries, and 12/12 original 32x24 SG3 faces\n";
+
     NSArray<NSView*>* row1=@[_cityFileButton,_cityOptionsButton,_cityHelpButton,
-        _cityHUDTreasury,_cityHUDPopulation,_cityHUDDate,
-        _cityPlayButton,_cityPauseButton,_cityStepButton,_citySpeedControl,_cityHUDSpeed];
+        _cityHUDTreasury,_cityHUDPopulation,_cityHUDYearElement,_cityHUDYearSprite,_cityHUDYearAnimal,
+        _cityHUDDate,_cityPlayButton,_cityPauseButton,_cityStepButton,_citySpeedControl,_cityHUDSpeed];
     NSArray<NSView*>* row2=@[_cityGoalsButton,_cityMapRotateButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
         _cityLaborButton,_cityAdvisorsButton,_cityEmpireButton,_cityOverlayPicker,_cityMusicButton,
         _citySaveButton,_cityLoadButton,_cityMenuButton,_cityDevButton,_cityNativeButton];
@@ -1532,29 +1554,35 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         // including after the programmatic scroll that exposes the last slot.
         for(const NSInteger type:{2,72,33})
             [self requirePaletteToolVisibleAndHittable:type context:"layout size"];
-        // The date now carries the Chinese zodiac and five-element cycle and
-        // must still fit without text clipping at every audited size.
+        // The original calendar, element and animal are separate fields.
         NSString* dateText=_cityHUDDate.stringValue;
-        requireUI(dateText.length>0&&[dateText rangeOfString:@"/"].location!=NSNotFound,
-            "HUD date is missing the zodiac/element readout at "+
-            std::to_string(int(size.width))+"x"+std::to_string(int(size.height))+": "+
-            (dateText.UTF8String?dateText.UTF8String:"nil"));
-        NSArray<NSString*>* zodiac=@[@"鼠",@"牛",@"虎",@"兔",@"龙",@"蛇",
-            @"马",@"羊",@"猴",@"鸡",@"狗",@"猪"];
-        NSArray<NSString*>* elements=@[@"木",@"火",@"土",@"金",@"水"];
-        BOOL zodiacFound=NO,elementFound=NO;
-        for(NSString* name in zodiac)if([dateText containsString:name]){zodiacFound=YES;break;}
-        for(NSString* name in elements)if([dateText containsString:name]){elementFound=YES;break;}
-        requireUI(zodiacFound&&elementFound,
-            "HUD date lacks a known zodiac/element at "+
-            std::to_string(int(size.width))+"x"+std::to_string(int(size.height))+": "+
-            (dateText.UTF8String?dateText.UTF8String:"nil"));
+        const auto* liveCity=_originalMapSurface->cityPlaybackState();
+        requireUI(liveCity&&liveCity->buildingContext.has_value()&&liveCity->buildingContext->elapsedYears.has_value(),
+            "live city/era absent from the HUD test");
+        const auto& values=*liveCity->buildingContext;
+        const auto actualYear=game_lab::originalCityHudYear(*values.elapsedYears);
+        std::optional<uint32_t> month;
+        if(_cityPlayback->status().calendar)month=_cityPlayback->status().calendar->first;
+        else if(values.month)month=*values.month;
+        requireUI([dateText isEqualToString:game_lab::originalCityHudCalendar(month,actualYear)]&&
+            [_cityHUDYearElement.stringValue isEqualToString:game_lab::originalCityElementName(actualYear.element)]&&
+            [_cityHUDYearAnimal.stringValue isEqualToString:game_lab::originalCityAnimalName(actualYear.animal)],
+            "HUD did not render the current year element, zodiac and date separately");
+        requireUI(values.treasury&&[_cityHUDTreasury.stringValue isEqualToString:
+            [NSString stringWithFormat:@"国库 %d",*values.treasury]],"HUD treasury is not the live value");
+        requireUI(values.populationTotal&&[_cityHUDPopulation.stringValue isEqualToString:
+            [NSString stringWithFormat:@"人口 %d",*values.populationTotal]],"HUD population is not the live value");
         const NSSize dateNeeded=[dateText sizeWithAttributes:@{NSFontAttributeName:_cityHUDDate.font}];
-        requireUI(dateNeeded.width<=NSWidth(_cityHUDDate.frame)+0.5,
-            "HUD date text clips at "+std::to_string(int(size.width))+"x"+
-            std::to_string(int(size.height))+": needs "+
-            std::to_string(dateNeeded.width)+"pt, frame "+
-            std::to_string(NSWidth(_cityHUDDate.frame))+"pt");
+        requireUI(dateNeeded.width+2<=NSWidth(_cityHUDDate.frame)&&
+            (size.width>1024||NSMinX(_cityHUDYearSprite.frame)==406)&&
+            NSEqualSizes(_cityHUDYearSprite.frame.size,NSMakeSize(32,24))&&
+            NSHeight(_cityHudView.bounds)-NSMaxY(_cityHUDYearSprite.frame)==14,
+            "calendar text clips or original animal art leaves its measured 32x24 band");
+        const auto src=_media->sprite(archive,game_lab::originalCityZodiacFaces[actualYear.animal]-1,"DATA/China_Interface.555");
+        NSImage* expected=src.image.valid()?imageFromPixels(src.image.width,src.image.height,src.image.pixelsBGRA):nil;
+        requireUI(!_cityHUDYearSprite.hidden&&expected&&
+            [_cityHUDYearSprite.art.TIFFRepresentation isEqualToData:expected.TIFFRepresentation],
+            "live zodiac image is not the original SG3 asset");
         requireUI(!viewTreeContainsClass(_cityPalette,[NSPopUpButton class]),
             "OriginalBuildPaletteView still contains an NSPopUpButton category dropdown");
         requireUI(_cityPalette.selectedCategoryIndex>=0,
