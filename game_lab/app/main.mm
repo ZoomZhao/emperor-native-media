@@ -4366,6 +4366,14 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         std::string campaignLabel;
         if(app->opening)campaignLabel=relative+" · 第 "+std::to_string(app->opening->mission+1)+" 关";
         auto camera=snapshot->camera.value_or(game_lab::originalBuildingFocusCamera(profile->footprints,game_lab::OriginalMapCamera{}));
+        if(!snapshot->camera){
+            // A valid checkpoint can omit the UI camera (for example a
+            // simulation checkpoint). Its city must not reopen at tile 0,0.
+            const auto center=surface->campaignOpeningCameraCenter();
+            camera.centerX=center.x;camera.centerY=center.y;
+            camera.zoom=0.75;
+            camera=[self cityCameraForViewport:camera];
+        }
         const auto view=player->render(camera,-1);
         if(!view.image.valid()||view.bases.decodeFailures||view.overlayDecodeFailures||view.overlayInvalid||view.groundUnresolved){error="world_restore_presentation_pixels";return NO;}
         const auto picture=originalCityPresentation(view,snapshot->terrain.map,campaignLabel.empty()?relative:campaignLabel,player->status(),camera,[self originalWorldCPUImage:view.image]);
@@ -4394,7 +4402,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         NSString* x=[NSString stringWithFormat:@"%.17g",camera.centerX];NSString* y=[NSString stringWithFormat:@"%.17g",camera.centerY];
         NSString* slot=buildings->footprints.empty()?@"":[NSString stringWithFormat:@"%zu",buildings->footprints.front().slot];
         if(!menu||!x||!y||!slot){error="world_restore_presentation_text";return NO;}
-        std::string message="已恢复原版世界；保持暂停，前提标签与未知业务拒绝仍有效。";
+        std::string message="已读取存档，游戏已暂停。";
         static_assert(std::is_nothrow_copy_assignable<game_lab::AppCitySessionState>::value,"session publication mustnot throw");
         static_assert(std::is_nothrow_move_assignable<game_lab::OriginalMapResult>::value,"map publication mustnot throw");
         [self stopCityPlaybackTimer];_citySession=session;player->bindSession(&_citySession);

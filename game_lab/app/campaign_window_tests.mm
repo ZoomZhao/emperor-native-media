@@ -100,6 +100,7 @@ static void requireCampaign(bool ok,const std::string& message) {
     requireCampaign(_cityPlayback->step(_testNow),_cityPlayback->status().refusal);
     std::string error;
     auto result=_cityPlayback->appWorld(error);requireCampaign(bool(result),error);
+    result->world.camera.reset();
     // Seed only victory in the last authored city to exercise the UI and
     // checkpoint contract, not to claim a natural win of this campaign.
     result->world.city.goalCompletionObserved=true;
@@ -112,6 +113,15 @@ static void requireCampaign(bool ok,const std::string& message) {
     };
     NSURL* victory=save(*result);
     _checkpointURL=victory;[self onWorldOpen:nil];
+    const auto center=_originalMapSurface->campaignOpeningCameraCenter();
+    requireCampaign(_cityImageCamera&&std::abs(_cityImageCamera->centerX-center.x)<1e-9&&
+        std::abs(_cityImageCamera->centerY-center.y)<1e-9&&(center.x>0||center.y>0),
+        "camera-less checkpoint focuses the active city rather than the origin");
+    requireCampaign(_cityPlaybackMessage=="已读取存档，游戏已暂停。","restore shows plain player status");
+    const auto viewport=[self cityCameraForViewport:*_cityImageCamera];
+    requireCampaign(_cityImageCamera->width==viewport.width&&_cityImageCamera->height==viewport.height&&
+        std::abs(game_lab::originalMapEffectiveScale(*_cityImageCamera)-0.75)<1e-9,
+        "camera-less checkpoint fills the current viewport at the ordinary zoom");
     requireCampaign([self pendingCityChoice]==game_lab::AppCampaignChoice::Proceed,"terminal city shows the ordinary victory action first");
     [self clickButton:_cityProceedButton];
     requireCampaign([self pendingCityChoice]==game_lab::AppCampaignChoice::CampaignComplete&&
