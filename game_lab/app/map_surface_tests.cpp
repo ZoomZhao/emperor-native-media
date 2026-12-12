@@ -1006,38 +1006,77 @@ void stepCampaign(game_lab::AppCityPlayback& player,const char* campaign="Xia"){
     need(player.status().updates==next&&player.status().refusal.empty(),"campaign advances one admitted update");
 }
 
-int xiaPlaythrough(const char* executable,const char* filename,bool reload){
+enum class XiaStage { Opening, Growing, Won };
+int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
     if(!directory||!*directory){std::cout<<"{\"skipped\":true}\n";return 0;}
     const auto root=ResourceRoot::fromAbsolute(directory);
-    AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=1;
+    AppMapSurface surface(root);
+    surface.enforcePlayerMissionConstruction(); // Same policy as the player window, also after each exec.
+    AppCitySessionState session;session.crtRandom=1;
     std::string error;
-    if(reload){
+    using R=AppMissionConstructionRefusal;
+    const auto checkOpeningPolicy=[&]{
+        need(surface.missionConstructionRefusal(115)==R::Mission&&
+             surface.missionConstructionRefusal(122)==R::Mission&&
+             surface.missionConstructionRefusal(33)==R::None,
+             "Xia 1 cannot use gardens or private gardens, but can hunt");
+    };
+    const auto saveAndReload=[&](AppCityPlayback& player,const std::string& path,const char* mode){
+        const auto world=player.appWorld(error);need(bool(world),error.c_str());
+        const auto receipt=writeOriginalAppWorldNew(path,directory,*world);
+        need(receipt.state==OriginalWorldPublication::PublishedDurable,receipt.error.c_str());
+        std::cout<<"Xia mission 0 checkpoint N="<<player.status().updates<<std::endl;
+        const auto pid=fork();need(pid>=0,"fork the Xia checkpoint reload");
+        if(!pid){execl(executable,executable,mode,path.c_str(),static_cast<char*>(nullptr));_exit(42);}
+        int status=0;
+        need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,
+             "fresh Xia process resumes the earned campaign state");
+    };
+    if(stage!=XiaStage::Opening){
         const auto bytes=readOriginalWorldCheckpointFile(filename,directory,error);need(bool(bytes),error.c_str());
         const auto world=decodeOriginalAppWorld(*bytes,error);need(bool(world),error.c_str());
         auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
         const auto view=surface.campaignCityView();
-        need(view&&view->package==xiaTutorials&&view->mission==0&&player->status().updates==xiaCheckpointUpdate,
-            "fresh process resumes Xia mission zero at its checkpoint");
-        while(!surface.cityPlaybackState()->goalCompletionObserved&&player->status().updates<19584)
-            stepCampaign(*player);
+        need(view&&view->package==xiaTutorials&&view->mission==0,"fresh process resumes Xia mission zero");
+        checkOpeningPolicy();
+        if(stage==XiaStage::Growing){
+            need(player->status().updates==xiaCheckpointUpdate&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
+                 "fresh process resumes the growing Xia settlement before victory");
+            // Roadside shrines improve the housing near the hunters and mill;
+            // ornamental gardens are unavailable until the next tutorial.
+            need(player->placeAncestralShrine(52,52)&&player->placeAncestralShrine(54,52)&&
+                 player->placeAncestralShrine(47,59),"build Xia neighborhood shrines");
+            while(surface.pendingCampaignChoice()==AppCampaignChoice::None&&player->status().updates<19584)
+                stepCampaign(*player);
+        }
         const auto& won=*surface.cityPlaybackState();
         need(won.goalCompletionObserved&&won.activeGoals&&won.activeGoals->size()==1,"Xia mission zero completes the original goal");
         const auto goal=won.activeGoals->front();
         need(goal.kind==OriginalScenarioGoal::Kind::Housing&&goal.selector==5&&goal.target==150&&goal.current>=goal.target,
             "Xia houses reach the required level and population");
         const unsigned victoryUpdate=player->status().updates;
-        need(surface.pendingCampaignChoice()==AppCampaignChoice::Proceed&&player->proceedCampaignVictory(),"proceed from Xia victory");
+        need(victoryUpdate>xiaCheckpointUpdate&&surface.pendingCampaignChoice()==AppCampaignChoice::Proceed,
+             "Xia settlement earned victory and has not already proceeded");
+        if(stage==XiaStage::Growing){
+            saveAndReload(*player,std::string(filename)+".won.emworld","--non-qin-playthrough-won");
+            return 0;
+        }
+        need(player->proceedCampaignVictory(),"proceed from reloaded Xia victory");
         need(surface.pendingCampaignChoice()==AppCampaignChoice::EnterCity,"Xia offers entry into its next city");
         const bool entered=player->startNextCampaignCity(uint32_t(victoryUpdate*player->status().intervalMs));
         need(entered,surface.cityPlaybackError().c_str());
         const auto next=surface.campaignCityView();
         need(next&&next->package==xiaTutorials&&next->mission==1,"Xia mission one is active");
+        need(surface.missionConstructionRefusal(115)==R::None&&
+             surface.missionConstructionRefusal(196)==R::None&&
+             surface.missionConstructionRefusal(60)==R::Mission,
+             "earned Xia 2 entry unlocks gardens and millet, but not the grand market");
         const auto transitionUpdate=player->status().updates;
-        for(unsigned n=0;n<10;++n)stepCampaign(*player);
+        for(unsigned n=0;n<100;++n)stepCampaign(*player);
         std::cout<<"XIA PLAYTHROUGH 1/1 checkpoint N="<<xiaCheckpointUpdate<<" victory N="<<victoryUpdate
-            <<" housing "<<goal.current<<'/'<<goal.target<<" mission 1 updates "<<player->status().updates-transitionUpdate<<"/10\n";
+            <<" housing "<<goal.current<<'/'<<goal.target<<" mission 1 updates "<<player->status().updates-transitionUpdate<<"/100 player permissions enabled; victory reloaded\n";
         return 0;
     }
     Bytes pak;need(detail::readFile(root.resolve(xiaTutorials),128u<<20,pak),"read Xia campaign package");
@@ -1046,6 +1085,7 @@ int xiaPlaythrough(const char* executable,const char* filename,bool reload){
     const OriginalMapSource source{OriginalMapSourceKind::PakCity,xiaTutorials,xiaTutorials,mission->mapPart,0};
     auto player=AppCityPlayback::fromCampaignOpening(surface,source,2,prefs,2,session,error);need(bool(player),error.c_str());
     need(player->status().updates==0&&surface.cityPlaybackState()->buildings.empty(),"cold-start the empty Xia city");
+    checkOpeningPolicy();
     need(player->placeRoad(62,102)&&player->placeRoad(49,50),"extend the authored Xia roads");
     for(uint16_t y=63;y<=71;++y)need(player->placeRoad(49,y),"build the farm and residential road");
     for(uint16_t x=59;x<=62;++x)need(player->placeRoad(x,66),"connect the Xia market aisle to the main road");
@@ -1058,24 +1098,11 @@ int xiaPlaythrough(const char* executable,const char* filename,bool reload){
     const std::pair<uint16_t,uint16_t> houses[]={{47,47},{47,49},{50,52},{50,54},{50,56},{50,58},{50,60},
         {52,60},{54,60},{56,60},{56,58},{56,56},{56,54},{56,52},{47,64},{47,66},{50,65},{56,64},{56,66}};
     for(const auto& [x,y]:houses)need(player->placeHouse(x,y),"build a Xia house");
-    // Offset the mill and hunting sites' desirability penalties near the housing.
-    need(player->placePrivateGarden(52,46)&&player->placePrivateGarden(53,68)&&
-        player->placePrivateGarden(42,59),"build Xia neighborhood gardens");
-    const std::pair<uint16_t,uint16_t> gardens[]={{52,52},{54,52},{53,53},{55,53},{52,54},{54,54},
-        {55,55},{52,56},{54,56},{53,57},{55,57},{52,58},{54,58},{53,59},{55,59}};
-    for(const auto& [x,y]:gardens)need(player->placeGarden(x,y),"plant the central Xia gardens");
     while(player->status().updates<xiaCheckpointUpdate)stepCampaign(*player);
     const auto& city=*surface.cityPlaybackState();
     need(city.buildingContext&&city.buildingContext->populationTotal.value_or(0)>0&&!city.goalCompletionObserved,
         "the Xia checkpoint contains a growing city before victory");
-    const auto world=player->appWorld(error);need(bool(world),error.c_str());
-    const auto receipt=writeOriginalAppWorldNew(filename,directory,*world);
-    need(receipt.state==OriginalWorldPublication::PublishedDurable,receipt.error.c_str());
-    std::cout<<"Xia mission 0 checkpoint N="<<xiaCheckpointUpdate<<std::endl;
-    const auto pid=fork();need(pid>=0,"fork the Xia checkpoint reload");
-    if(!pid){execl(executable,executable,"--non-qin-playthrough-child",filename,static_cast<char*>(nullptr));_exit(42);}
-    int status=0;
-    need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"fresh Xia process reaches victory and enters mission one");
+    saveAndReload(*player,filename,"--non-qin-playthrough-child");
     return 0;
 }
 
@@ -2733,8 +2760,9 @@ int main(int argc,char** argv){try{
         }
         throw std::runtime_error("return-city test arguments");
     }
-    if(argc==3&&(std::string(argv[1])=="--non-qin-playthrough-test"||std::string(argv[1])=="--non-qin-playthrough-child"))
-        return xiaPlaythrough(argv[0],argv[2],std::string(argv[1])=="--non-qin-playthrough-child");
+    if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-test")return xiaPlaythrough(argv[0],argv[2],XiaStage::Opening);
+    if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-child")return xiaPlaythrough(argv[0],argv[2],XiaStage::Growing);
+    if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-won")return xiaPlaythrough(argv[0],argv[2],XiaStage::Won);
     if(argc==3&&(std::string(argv[1])=="--shang-natural-playthrough-test"||std::string(argv[1])=="--shang-natural-playthrough-child"))
         return shangNaturalPlaythrough(argv[0],argv[2],std::string(argv[1])=="--shang-natural-playthrough-child");
     if(argc==3&&(std::string(argv[1])=="--zhou-natural-playthrough-test"||std::string(argv[1])=="--zhou-natural-playthrough-child"))
