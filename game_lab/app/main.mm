@@ -1519,6 +1519,8 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (void)onCityAdvisors:(id)sender;
 - (void)onCityEmpire:(id)sender;
 - (void)onCityOverlayChanged:(id)sender;
+- (void)onCityOverlayMenuSelection:(NSMenuItem*)item;
+- (void)onCityInfrastructureMenu:(id)sender;
 - (void)toggleCityMinistryOverlay;
 - (void)onCityMusic:(id)sender;
 - (NSString*)recommendedMusicTrackForCurrentContext;
@@ -3327,7 +3329,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityOverlayPicker.accessibilityLabel=@"地图覆盖层";
     _cityOverlayPicker.font=[NSFont systemFontOfSize:11];
     _cityOverlayPicker.target=self;_cityOverlayPicker.action=@selector(onCityOverlayChanged:);
-    [_originalMapView addSubview:_cityOverlayPicker];
+    _cityOverlayPicker.hidden=YES; // Existing overlay choices live in Options, not the original ministry title.
     NSArray<ImperialChromeButton*>* quick=@[_cityGoalsButton,_cityNoticesButton,_cityTaxesButton,_cityTradeButton,
         _cityLaborButton,_cityAdvisorsButton,_cityEmpireButton,_cityMusicButton,_citySaveButton,
         _cityLoadButton,_cityMenuButton,_cityDevButton,_cityNativeButton];
@@ -3843,7 +3845,6 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         ux+=utilityWidths[i]+railGap;
     }
     _cityPalette.frame=NSMakeRect(innerX,paletteY,innerW,paletteH);
-    _cityOverlayPicker.frame=[_cityPalette convertRect:[_cityPalette overlayPickerFrame] toView:_originalMapView];
     // Parked developer buttons keep working from menus/code but never draw.
     _cityDevButton.frame=NSMakeRect(width+4,secondaryY,1,1);
     _cityNativeButton.frame=NSMakeRect(width+6,secondaryY,1,1);
@@ -3852,9 +3853,6 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
 
     _originalMapPicker.frame=NSMakeRect(width+4,contentTop-24,innerW,24);
     _originalMapPicker.alphaValue=0.0;
-    // Moving these to the front keeps the palette header and minimap art from
-    // covering the overlay selector and the zoom pair.
-    [_originalMapView addSubview:_cityOverlayPicker positioned:NSWindowAbove relativeTo:_cityPalette];
     // Keep the full-height 226pt silhouette. The inset lower wood plate,
     // radar compartment and both control rows share the same 220pt edges.
     // The upper asset keeps the 18pt roof strip at its original height.
@@ -3938,6 +3936,20 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     }
     NSMenuItem* speedItem=[[NSMenuItem alloc] initWithTitle:@"速度 ([ / ])" action:nil keyEquivalent:@""];
     speedItem.submenu=speeds;[menu addItem:speedItem];
+    NSMenuItem* overlays=[[NSMenuItem alloc] initWithTitle:@"地图覆盖层" action:nil keyEquivalent:@""];
+    overlays.enabled=_cityOverlayPicker.enabled;
+    NSMenu* overlayMenu=[[NSMenu alloc] initWithTitle:overlays.title];
+    overlayMenu.autoenablesItems=NO;
+    for(NSMenuItem* choice in _cityOverlayPicker.itemArray){
+        NSMenuItem* entry=[[NSMenuItem alloc] initWithTitle:choice.title action:@selector(onCityOverlayMenuSelection:) keyEquivalent:@""];
+        entry.target=self;entry.tag=[_cityOverlayPicker indexOfItem:choice];entry.enabled=_cityOverlayPicker.enabled;
+        entry.state=entry.tag==_cityOverlayPicker.indexOfSelectedItem?NSControlStateValueOn:NSControlStateValueOff;
+        [overlayMenu addItem:entry];
+    }
+    overlays.submenu=overlayMenu;[menu addItem:overlays];
+    NSMenuItem* infrastructure=[[NSMenuItem alloc] initWithTitle:@"基础设施工具" action:@selector(onCityInfrastructureMenu:) keyEquivalent:@""];
+    infrastructure.target=self;infrastructure.enabled=_cityPalette!=nil;
+    [menu addItem:infrastructure];
     [menu addItem:[NSMenuItem separatorItem]];
     const struct {NSString* title;SEL action;NSButton* mirror;} items[]={
         {@"音乐",@selector(onCityMusic:),_cityMusicButton},
@@ -6314,6 +6326,13 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     const NSInteger i=palette.selectedCategoryIndex;
     if(!palette||i<0||size_t(i)>=categories.size())return std::nullopt;
     return categories[size_t(i)].uiCategory;
+}
+- (void)onCityInfrastructureMenu:(id)sender {
+    (void)sender;[_cityPalette activateCategoryIndex:0];[self restoreCityMapFocusIfActive];
+}
+- (void)onCityOverlayMenuSelection:(NSMenuItem*)item {
+    if(!_cityOverlayPicker.enabled||item.tag<0||item.tag>=_cityOverlayPicker.numberOfItems)return;
+    [_cityOverlayPicker selectItemAtIndex:item.tag];[self onCityOverlayChanged:item];
 }
 - (void)onCityOverlayChanged:(id)sender {
     _cityOverlayMode=_cityOverlayPicker.indexOfSelectedItem;

@@ -1013,31 +1013,18 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     same(_citySidebarLowerArtView.frame,NSMakeRect(railLeft,0,220,NSMaxY(_cityMinimap.frame)),"lower wood plate");
     requireUI(_citySidebarLowerArtView.sourceSideInset==3.0&&_citySidebarUpperArtView.fixedTopHeight==18.0,
         "wood registration or fixed roof cap changed at "+at);
-    // The ministry header and map-overlay selector share one frame row. The
-    // roof decoration occupies y=0..14 from the top, so a top edge at y>=18
-    // keeps at least 4pt of visible ink clearance; the aligned target is y=20.
-    NSView* heading=findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
-    requireUI(heading!=nil&&uiVisible(heading),"right-panel ministry header is missing at "+at);
+    auto* heading=(ImperialChromeButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
+    requireUI(heading!=nil&&uiVisible(heading)&&heading.plainMinistryTitle,"right-panel bare ministry title missing at "+at);
+    requireUI(_cityOverlayPicker.hidden&&!_cityOverlayPicker.superview,"native overlay picker must not occupy the original title row");
+    NSView* hiddenInfrastructure=findViewWithIdentifier(_cityPalette,@"original-palette-cat-0");
+    requireUI(hiddenInfrastructure&&hiddenInfrastructure.hidden,"native category must not draw above the real ministry tabs");
     const NSRect headingRect=[heading convertRect:heading.bounds toView:_window.contentView];
-    const NSRect overlayRect=[_cityOverlayPicker convertRect:_cityOverlayPicker.bounds toView:_window.contentView];
-    const CGFloat contentH=NSHeight(_window.contentView.bounds);
-    const CGFloat headingTop=contentH-NSMaxY(headingRect);
-    const CGFloat overlayTop=contentH-NSMaxY(overlayRect);
-    requireUI(std::fabs(NSHeight(headingRect)-NSHeight(overlayRect))<=0.5,
-        "right header and overlay selector heights differ at "+at+": "+
-        std::to_string(NSHeight(headingRect))+"pt vs "+std::to_string(NSHeight(overlayRect))+"pt");
-    requireUI(std::fabs(NSMinY(headingRect)-NSMinY(overlayRect))<=0.5,
-        "right header and overlay selector rows differ at "+at);
+    const CGFloat headingTop=NSHeight(_window.contentView.bounds)-NSMaxY(headingRect);
     requireUI(std::abs(NSMinX(headingRect)-(railLeft+55.0))<=0.5&&
-        std::abs(NSMaxX(overlayRect)-railRight)<=0.5&&NSMinX(overlayRect)-NSMaxX(headingRect)>=3.99,
-        "right header and overlay are not on the cabinet guide at "+at);
-    requireUI(headingTop>=17.5&&overlayTop>=17.5,
-        "right header/selector encroaches on the roof decoration at "+at+": top y "+
-        std::to_string(headingTop)+"/"+std::to_string(overlayTop));
+        std::abs(NSMaxX(headingRect)-(railRight-4))<=0.5&&headingTop>=17.5,
+        "ministry name is not centred in the unobstructed original title area");
     if(W==1024&&H==768){
-        requireUI(std::fabs(headingTop-20.0)<=0.5&&std::fabs(overlayTop-20.0)<=0.5,
-            "1024x768 right header/selector top is not the aligned y=20: "+
-            std::to_string(headingTop)+"/"+std::to_string(overlayTop));
+        requireUI(std::fabs(headingTop-20.0)<=0.5,"1024x768 title row must clear the fixed roof");
         requireUI(NSEqualSizes(_originalMapImage.frame.size,NSMakeSize(798,720)),
             "right-rail alignment changed the 1024x768 map viewport: "+
             std::string(uiRectText(_originalMapImage.frame).UTF8String));
@@ -1852,7 +1839,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         for(NSInteger state=OriginalPaletteIconStateNormal;state<=OriginalPaletteIconStateDisabled;++state){
             NSImage* icon=_cityPalette.categoryIconProvider(index,state);
             if(!expected[index]){
-                requireUI(!icon,"port-only Infrastructure must keep its text rather than borrow a ministry face");
+                requireUI(!icon,"port-only Infrastructure must not borrow a ministry face");
                 ++dedicatedText;
                 continue;
             }
@@ -1866,7 +1853,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
     }
     requireUI(icons==12&&states==48&&dedicatedText==4,"unexpected count of ministry faces or text-only variants");
-    std::cout<<"ministry icons: 12/12 covered tabs (Safety art shared), 48/48 source variants; Infrastructure stays text\n";
+    std::cout<<"ministry icons: 12/12 covered tabs (Safety art shared), 48/48 source variants; Infrastructure in Options\n";
 }
 - (void)exerciseIMEHotkeys {
     requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"IME hotkeys need a live city");
@@ -2461,11 +2448,20 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "city does not open at the default x0.75 zoom");
     // Validate the whole first slot is visible, not just its hit-test center.
     [_window.contentView layoutSubtreeIfNeeded];
-    NSButton* firstInfrastructure=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-23");
-    // When clipsToBounds is off AppKit can return a visibleRect larger than
-    // the view's bounds, so containment is the actual no-clipping condition.
-    requireUI(firstInfrastructure&&NSContainsRect(firstInfrastructure.visibleRect,firstInfrastructure.bounds),
-        "the initial ministry first row is clipped: "+std::string(uiRectText(firstInfrastructure.visibleRect).UTF8String));
+    NSButton* firstHousing=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-2");
+    ImperialChromeButton* openingHeading=(ImperialChromeButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
+    requireUI(_cityPalette.selectedCategoryIndex==1&&[openingHeading.title isEqualToString:@"人口"]&&
+        firstHousing&&NSContainsRect(firstHousing.visibleRect,firstHousing.bounds),
+        "original initial Population tab and first slot are visible");
+    NSMenu* options=[self cityOptionsMenu];
+    NSMenuItem* infrastructure=[options itemWithTitle:@"基础设施工具"];
+    requireUI(infrastructure.enabled&&infrastructure.target==self&&infrastructure.action==@selector(onCityInfrastructureMenu:),
+        "native Infrastructure remains accessible under Options");
+    [NSApp sendAction:infrastructure.action to:infrastructure.target from:infrastructure];
+    requireUI(_cityPalette.selectedCategoryIndex==0&&openingHeading.title.length==0&&
+        findViewWithIdentifier(_cityPalette,@"original-palette-23")!=nil,
+        "native tool shortcut should not introduce a false original ministry heading");
+    [_cityPalette selectCategoryIndex:1];
     [self captureWindowPNG:@"after_xia_1024x768_opening.png"];
     // Separate opening-state evidence for the expanded housing selector, before
     // any hover, construction, update or resize changes the client.
@@ -3040,8 +3036,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         _cityPlayback->status().refusal.empty(),"city refused after the special-site placements");
     std::cout<<"advanced 5 updates with zero refusals after the special-site placements\n";
 
-    [_cityOverlayPicker selectItemAtIndex:1];
-    [self onCityOverlayChanged:_cityOverlayPicker];
+    NSMenu* coverageMenu=[[self cityOptionsMenu] itemWithTitle:@"地图覆盖层"].submenu;
+    NSMenuItem* waterChoice=[coverageMenu itemWithTitle:@"水源"];
+    requireUI(waterChoice.enabled&&waterChoice.target==self,"water remains accessible through Options");
+    [NSApp sendAction:waterChoice.action to:waterChoice.target from:waterChoice];
     requireUI(_cityOverlayMode==1&&_cityOverlayColors.size()>0,
         "water overlay did not build an overlay grid");
     [self clickButton:_cityAdvisorsButton];
@@ -3168,7 +3166,7 @@ int main(int argc,char** argv) {
             exerciseNativeShovelAsset();
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus text-only Infrastructure, 4 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
+            std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus Infrastructure in Options, 4 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }

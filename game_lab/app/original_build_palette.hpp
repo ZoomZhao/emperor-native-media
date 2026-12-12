@@ -43,6 +43,7 @@ static NSRect drawOriginalControlArt(NSImage* art,NSRect box,CGFloat opacity,
 @property(nonatomic,strong) NSImage* faceArtSelected;
 @property(nonatomic,strong) NSImage* faceArtDisabled;
 @property(nonatomic) CGFloat chromeFontSize;
+@property(nonatomic) BOOL plainMinistryTitle;
 // Optional secondary hint revealed on hover (for example "点击查看报告" on the
 // active ministry heading). Nil keeps the plain centred/single-line label.
 @property(nonatomic,copy) NSString* hoverHint;
@@ -93,6 +94,18 @@ static NSRect drawOriginalControlArt(NSImage* art,NSRect box,CGFloat opacity,
     const BOOL pressed=_pressed||self.highlighted;
     const BOOL selected=self.state==NSControlStateValueOn;
     const BOOL lit=active&&(_hovered||pressed||selected);
+    if(self.plainMinistryTitle){
+        NSMutableParagraphStyle* paragraph=[[NSMutableParagraphStyle alloc] init];
+        paragraph.alignment=NSTextAlignmentCenter;
+        paragraph.lineBreakMode=NSLineBreakByTruncatingTail;
+        NSDictionary* style=@{NSFontAttributeName:[NSFont systemFontOfSize:14 weight:NSFontWeightSemibold],
+            NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:1 green:lit?.93:.78 blue:lit?.62:.21 alpha:active?1:.45],
+            NSParagraphStyleAttributeName:paragraph};
+        const CGFloat h=[self.title sizeWithAttributes:style].height;
+        [self.title drawInRect:NSMakeRect(2,std::floor((NSHeight(self.bounds)-h)*.5),
+            MAX(1.0,NSWidth(self.bounds)-4),h+1) withAttributes:style];
+        return;
+    }
     if(self.faceArt&&!self.title.length){
         NSImage* art=!active?(self.faceArtDisabled?:self.faceArt)
             :(pressed||selected)&&self.faceArtSelected?self.faceArtSelected
@@ -275,7 +288,7 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
         struct Group {const char* name;const char* shortName;OriginalBuildingUICategory category;};
         static const Group groups[]={
             {"基础设施","基建",OriginalBuildingUICategory::Infrastructure},
-            {"住宅","住宅",OriginalBuildingUICategory::Housing},
+            {"人口","人口",OriginalBuildingUICategory::Housing},
             {"农业与养殖","农林",OriginalBuildingUICategory::Agriculture},
             {"工业","工业",OriginalBuildingUICategory::Industry},
             {"商业","商业",OriginalBuildingUICategory::Commerce},
@@ -576,11 +589,8 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 @property(nonatomic,strong) NSImage* selectorBacking;
 @property(nonatomic,strong) NSTextField* constructionReadout;
 - (void)layoutConstructionReadout;
-// Heading plate in palette coordinates. Its y/height match the root view's
-// overlay selector (paletteBottom+paletteH-38, height 22), so the top edge sits
-// 16pt below the palette top (screen y=20 at 1024x768) and clear of the roof.
+// Plain department title in palette coordinates, aligned under the roof.
 - (NSRect)headingFrame;
-- (NSRect)overlayPickerFrame;
 // Building-grid scroll frame for the selected category.
 - (NSRect)selectorGridFrame;
 - (void)selectCategoryIndex:(NSInteger)index;
@@ -599,11 +609,11 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
 @implementation OriginalBuildPaletteView
 - (instancetype)initWithFrame:(NSRect)frame {
     if(!(self=[super initWithFrame:frame]))return nil;
-    _selectedCategory=0;
+    _selectedCategory=1; // Original city opens with Population, not the port-only Infrastructure.
     _lastWidth=frame.size.width;
     _headingButton=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(1,frame.size.height-kPaletteHeadingInset,
         MAX(40.0,frame.size.width-126),kPaletteHeadingHeight)];
-    _headingButton.chromeFontSize=11.5;
+    _headingButton.plainMinistryTitle=YES;
     _headingButton.hoverHint=@"点击查看报告";
     _headingButton.target=self;_headingButton.action=@selector(headingClicked:);
     _headingButton.accessibilityIdentifier=@"original-city-ministry-heading";
@@ -626,6 +636,9 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         NSString* categoryName=[NSString stringWithUTF8String:category.name];
         tab.toolTip=hotkey?[NSString stringWithFormat:@"%@（快捷键 %@）",categoryName,hotkey]
                           :categoryName;
+        // Infrastructure has no original ministry tab. Keep its existing
+        // tools reachable via Options without adding a fake label to the rail.
+        tab.hidden=category.uiCategory==game_lab::OriginalBuildingUICategory::Infrastructure;
         [_tabs addSubview:tab];_tabButtons.push_back(tab);
     }
     _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(tabWidth,0,std::max(1.0,frame.size.width-tabWidth),std::max(1.0,frame.size.height-kPaletteHeaderBand))];
@@ -653,11 +666,10 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     NSString* hotkey=selected<9?[NSString stringWithFormat:@"%ld",(long)selected+1]
         :selected==9?@"0":selected==10?@"-":nil;
     NSString* categoryName=[NSString stringWithUTF8String:category.name];
-    // The heading carries the full ministry name; the hotkey and the
-    // "click to open the report" hint live in the tooltip/hover hint so the
-    // right panel reads exactly like the original ministry strip.
-    _headingButton.title=categoryName;
-    _headingButton.hoverHint=@"点击查看报告";
+    // Stable title; hints live in the tooltip, not in the visible header.
+    _headingButton.title=category.uiCategory==game_lab::OriginalBuildingUICategory::Infrastructure?@"":categoryName;
+    _headingButton.enabled=_headingButton.title.length>0;
+    _headingButton.hoverHint=nil;
     _headingButton.accessibilityLabel=categoryName;
     _headingButton.toolTip=hotkey
         ?[NSString stringWithFormat:@"%@（快捷键 %@）：点击打开大臣报告",categoryName,hotkey]
@@ -854,15 +866,10 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     [clip scrollToPoint:NSMakePoint(0.0,std::clamp(maxY-offsetFromTop,0.0,maxY))];
     [_scroll reflectScrolledClipView:clip];
 }
-- (NSRect)overlayPickerFrame {
-    constexpr CGFloat overlayWidth=92.0;
-    return NSMakeRect(NSWidth(self.bounds)-overlayWidth,NSHeight(self.bounds)-kPaletteHeadingInset,
-        overlayWidth,kPaletteHeadingHeight);
-}
 - (NSRect)headingFrame {
-    const auto overlay=[self overlayPickerFrame];
     const CGFloat detailX=_tabWidth+9.0;
-    return NSMakeRect(detailX,NSMinY(overlay),MAX(1.0,NSMinX(overlay)-detailX-4.0),NSHeight(overlay));
+    return NSMakeRect(detailX,NSHeight(self.bounds)-kPaletteHeadingInset,
+        MAX(1.0,NSWidth(self.bounds)-detailX-4.0),kPaletteHeadingHeight);
 }
 - (NSRect)selectorGridFrame {
     const CGFloat width=MAX(1.0,NSWidth(self.bounds));
@@ -902,10 +909,12 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     [self layoutConstructionReadout];
     const auto& categories=game_lab::originalBuildPaletteCategories();
     if(!categories.empty()){
-        const CGFloat step=MIN(34.0,MAX(19.0,(body-4.0)/double(categories.size())));
+        const size_t visible=std::count_if(_tabButtons.begin(),_tabButtons.end(),[](NSButton* button){return !button.hidden;});
+        const CGFloat step=MIN(38.0,MAX(19.0,(body-4.0)/double(std::max<size_t>(1,visible))));
         const CGFloat top=body-2.0;
-        for(size_t i=0;i<_tabButtons.size();++i)
-            _tabButtons[i].frame=NSMakeRect(0,top-step*double(i+1),tabWidth,step-2.0);
+        size_t row=0;
+        for(NSButton* tab:_tabButtons)
+            tab.frame=tab.hidden?NSZeroRect:NSMakeRect(0,top-step*double(++row),tabWidth,step-2.0);
     }
     const NSRect viewport=_scroll.contentView.bounds;
     if(std::fabs(NSWidth(viewport)-_lastWidth)>0.5||
