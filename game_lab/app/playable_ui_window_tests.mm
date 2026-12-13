@@ -339,6 +339,31 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self clickStorageButton:panel.cancel];
 }
 - (void)exerciseStoragePanelButtons:(OriginalStoragePanel*)panel {
+    if(_storageRequest<=-14){
+        requireUI(!panel.rejectAll.enabled&&[panel changes].empty(),"read-only rows must block all-refuse");
+        NSArray* loads=@[@"-0.01",@"13.5",@"36",@"32"];
+        NSArray* reasons=@[@"限额为负",@"不在可选档位",@"超过 32 担",@"定货方式 8"];
+        OriginalStorageRow* peer=nil;unsigned locked=0;
+        for(OriginalStorageRow* row in panel.rows){
+            if(row.resource==19)peer=row;
+            if(row.resource<4||row.resource>7)continue;
+            const auto i=row.resource-4;
+            requireUI(!row.order.enabled&&!row.down.enabled&&!row.up.enabled&&row.restore.hidden&&
+                !row.limitNotice.hidden&&[row.limitNotice.stringValue containsString:reasons[i]]&&
+                row.limitNotice.intrinsicContentSize.width<=row.limitNotice.frame.size.width&&
+                [row.loads.stringValue isEqualToString:loads[i]]&&[row.admission.stringValue isEqualToString:@"—"],
+                std::string("legacy row ")+std::to_string(row.resource)+" "+row.limitNotice.stringValue.UTF8String);
+            ++locked;
+        }
+        requireUI(locked==4&&peer.order.enabled&&peer.limit==(_storageRequest==-16?200:100),
+            "legacy policy leaked or blocked unrelated row");
+        [self captureWindowPNG:@"legacy-limit.png" content:panel.contentView];
+        if(_storageRequest!=-16){
+            [self clickStorageButton:peer.up];const auto changes=[panel changes];
+            requireUI(changes.size()==1&&changes[0].resource==19&&changes[0].limit==200,"legacy value staged");
+        }
+        [self clickStorageButton:(_storageRequest==-15?panel.confirm:panel.cancel)];return;
+    }
     if(_storageRequest<=-5){[self exerciseStorageAdmissionPanel:panel];return;}
     OriginalStorageRow* row=panel.rows.firstObject;
     requireUI(row&&row.order.enabled,"storage has no editable commodity");
@@ -3186,6 +3211,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"PASS: cart panel slot "<<slot<<" "<<text.UTF8String<<std::endl;
 }
 - (void)exerciseCartIdentity {
+    const game_lab::StoragePanelItem unlisted{28,"特殊物资",100,0,3200,false,true,false,std::nullopt};
+    auto* unsupported=[[OriginalStorageRow alloc] initWithItem:unlisted];
+    requireUI(!unsupported.order.enabled&&[unsupported.limitNotice.stringValue containsString:@"本建筑不能设置该物资"],
+        "unsupported good mislabelled as a legacy limit");
     game_lab::OriginalBuildingUpdateState target{};
     target.building.type=54;target.building.slot=23;target.inputs.workers=3;
     requireUI([game_lab::storageDispatchStatus(target,nullptr) isEqualToString:@"道路状态不明　用工需求不明"],
@@ -3223,8 +3252,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([lines() isEqualToArray:@[@"运货员载货等候接收方　苎麻 50 件"]],"missing route data must not imply a refusal");
 }
 - (void)exerciseAdmissionAt:(size_t)slot {
-    const auto initialPool=_originalMapSurface->cityPlaybackState()->figures.goods->warehouse[19];
-    for(int request:{-5,-6,-7,-8,-9,-10,-11,-12,-13}){
+    const auto click=[&](int request){
         const auto& b=_originalMapSurface->cityPlaybackState()->figures.buildings->at(slot);
         [self renderCityPlaybackFrame];[self centerCityCameraOnX:b.x y:b.y];
         auto* map=(OriginalCityMapView*)_originalMapImage;
@@ -3233,6 +3261,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         _storagePanel=nil;_storageTitle=nil;_storageRequest=request;
         [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:p]];
         [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:p]];
+        return revision;
+    };
+    const auto initialPool=_originalMapSurface->cityPlaybackState()->figures.goods->warehouse[19];
+    for(int request:{-5,-6,-7,-8,-9,-10,-11,-12,-13}){
+        const auto revision=click(request);
         const auto& live=_originalMapSurface->cityPlaybackState()->figures;
         const auto& warehouse=live.buildings->at(slot);
         const unsigned expected=request==-5?200:(request<=-9?0:100);
@@ -3265,6 +3298,43 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
         std::cout<<"PASS: 8/8 bays; ramie can accept "<<expected<<", porcelain 0, revision "
                  <<_originalMapSurface->worldRevision()<<std::endl;
+    }
+    // Round-trip a disposable checkpoint, not an original save or player file.
+    std::string error;auto fixture=_cityPlayback->appWorld(error);requireUI(fixture.has_value(),error);
+    auto& city=fixture->world.city;
+    const auto index=*city.figures.buildings->at(slot).storagePolicy;
+    auto& policy=city.figures.goods->policies.at(index);
+    policy.limit[4]=-1;policy.limit[5]=1350;policy.limit[6]=3600;
+    policy.accept[7]=8;city.buildingContext->goodsRecords->at(index).mode[7]=8;
+    city.buildingContext->goods=city.figures.goods;
+    const auto reopen=[&](const game_lab::OriginalAppWorld& world){
+        NSString* path=[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
+        const auto result=game_lab::writeOriginalAppWorldNew(path.UTF8String,_resourceRoot.configuredDirectory(),world);
+        requireUI(result.state==game_lab::OriginalWorldPublication::PublishedDurable,result.error);
+        const BOOL opened=[self openWorldCheckpointPath:path error:error];
+        requireUI([NSFileManager.defaultManager removeItemAtPath:path error:nullptr],"legacy checkpoint cleanup");
+        requireUI(opened,error);
+    };
+    reopen(*fixture);
+    for(int request:{-14,-15,-16}){
+        if(request==-16){
+            auto committed=_cityPlayback->appWorld(error);requireUI(committed.has_value(),error);
+            reopen(*committed);
+        }
+        const auto revision=click(request);
+        const auto& after=*_originalMapSurface->cityPlaybackState();
+        auto expected=policy.limit;
+        if(request!=-14)expected[19]=200;
+        for(const auto* ledger:{&*after.figures.goods,&*after.buildingContext->goods}){
+            const auto& actual=ledger->policies.at(index);
+            requireUI(actual.limit==expected&&actual.accept==policy.accept&&ledger->warehouse==city.figures.goods->warehouse,
+                "legacy limit or other order normalized");
+        }
+        requireUI(_storagePanel&&_originalMapSurface->worldRevision()==revision+(request==-15)&&
+            after.buildingContext->goodsRecords->at(index).mode==city.buildingContext->goodsRecords->at(index).mode,
+            "legacy policy revision or building mode changed");
+        std::cout<<"PASS: signed limits -1/1350/3600 and mode 8 preserved; ramie "<<expected[19]<<std::endl;
     }
 }
 - (void)exerciseWarehouseTransfers:(unsigned)r {

@@ -16,7 +16,7 @@ struct StoragePanelItem {
     uint64_t units;
     uint8_t order;
     int limit;
-    bool editable;
+    bool listed,bound;
     bool canGet=false;
     std::optional<unsigned> space;
 };
@@ -163,6 +163,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     uint8_t _initialMode;
     int _initialLimit;
     NSString* _name;
+    NSString* _readOnly;
     NSTextField* _commodity;
 }
 - (instancetype)initWithItem:(const game_lab::StoragePanelItem&)item {
@@ -182,10 +183,17 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     _limitNotice=storageLabel(self,@"",NSMakeRect(4,0,278,16),NSTextAlignmentCenter,12,YES);
     _limitNotice.accessibilityIdentifier=[NSString stringWithFormat:@"storage-over-limit-%u",_resource];
     _order=storageButton(self,@"",NSMakeRect(288,2,90,28),self,@selector(changeOrder:),_name);
-    _order.enabled=item.editable&&_mode<=3&&_limit>=0&&_limit<=3200&&
-        game_lab::originalPlayerStationLimitValid(unsigned(_limit));
+    // Never substitute the closest ladder value for a stored signed limit.
+    if(_limit<0||_limit>3200||!game_lab::originalPlayerStationLimitValid(unsigned(_limit))){
+        NSString* reason=_limit<0?@"限额为负":_limit>3200?@"超过 32 担":@"不在可选档位";
+        _readOnly=[NSString stringWithFormat:@"只读：旧档限额 %d 件，%@",_limit,reason];
+    }else if(_mode>3)_readOnly=[NSString stringWithFormat:@"只读：不支持存档中的定货方式 %u",unsigned(_mode)];
+    else if(!item.listed)_readOnly=@"只读：本建筑不能设置该物资";
+    else if(!item.bound)_readOnly=@"只读：无法核对本建筑的存储记录";
+    _order.enabled=!_readOnly;
     _loads=storageLabel(self,@"",NSMakeRect(387,5,55,21),NSTextAlignmentCenter,14);
-    _loads.font=OriginalAdvisorDigitFont(14);
+    _loads.font=OriginalAdvisorDigitFont(_readOnly?12:14);
+    _loads.toolTip=_readOnly;
     _down=storageButton(self,@"▼",NSMakeRect(446,2,33,28),self,@selector(step:),
         [_name stringByAppendingString:@"：降低存储限制"]);
     _up=storageButton(self,@"▲",NSMakeRect(482,2,33,28),self,@selector(step:),
@@ -200,7 +208,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     NSString* const titles[]={@"接受",@"不接受",@"获取",@"清空"};
     _order.title=_mode<4?titles[_mode]:@"不可用";
     _order.accessibilityLabel=[NSString stringWithFormat:@"%@：%@",_name,_order.title];
-    if(!_order.enabled)_order.toolTip=@"该物资或存储限制不支持修改。";
+    if(!_order.enabled)_order.toolTip=_readOnly;
     else if(_canEmpty)_order.toolTip=@"清空会派车把存货送往接受该物资的仓储。没有接收方时，车会带货等待。";
     else if(_mode==3)_order.toolTip=@"切换到接受；不能重新下达清空指令。";
     else if(_canGet)_order.toolTip=_limit>0?@"接受／不接受／获取。获取会派本建筑的车到其他仓储取货。":
@@ -210,13 +218,13 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     _admission.accessibilityLabel=[NSString stringWithFormat:@"%@：到货可收 %@ 件",_name,_admission.stringValue];
     // This is a policy preview, not a clearance or a cart movement.
     const bool over=_order.enabled&&_space&&_units>unsigned(_limit);
-    _limitNotice.hidden=!over;
-    _limitNotice.stringValue=!over?@"":(_mode==3?@"超限：停止收货，已选清空转运":@"超限：保留存货，停止收货");
+    _limitNotice.hidden=!over&&!_readOnly;
+    _limitNotice.stringValue=_readOnly?:(!over?@"":(_mode==3?@"超限：停止收货，已选清空转运":@"超限：保留存货，停止收货"));
     _limitNotice.accessibilityLabel=[NSString stringWithFormat:@"%@：%@",_name,_limitNotice.stringValue];
     for(NSTextField* cell in @[_stock,_admission,_commodity]){
-        NSRect f=cell.frame;f.origin.y=over?16:5;f.size.height=over?16:21;cell.frame=f;
+        NSRect f=cell.frame;f.origin.y=_limitNotice.hidden?5:16;f.size.height=_limitNotice.hidden?21:16;cell.frame=f;
     }
-    _loads.stringValue=_limit<0?@"—":[NSString stringWithFormat:@"%g",_limit/100.0];
+    _loads.stringValue=[NSString stringWithFormat:@"%g",_limit/100.0];
     const bool adjustable=_order.enabled&&(_mode<=1||(_mode==2&&_canGet));
     _down.enabled=adjustable&&_limit>(_mode==2?100:0);
     _up.enabled=adjustable&&_limit<3200;

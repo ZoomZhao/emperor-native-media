@@ -218,6 +218,15 @@ Check that copies of the live warehouse can take the indicated amount
 but not one unit more. Never use a failed oversize delivery alone as
 evidence of no available space: it can write a prefix before returning 0.
 
+The same admission run then reopens a disposable copy with injected
+limits of -1, 1350, 3600 units and a separate unsupported order (8).
+These are compatibility probes, not values claimed to occur naturally.
+Each row keeps its signed limit, gives a specific read-only reason and
+offers no approximate admission number. Bulk refusal is unavailable.
+Cancel and confirm edits to a different supported row, then save and
+reopen. Both policy copies, order records and inventory must retain the
+original values except for the one confirmed limit.
+
 The right-click panel reports new Get/Empty dispatch separately from
 cart activity. It checks the working switch (inputs.laborDisabled), the
 selected dispatch exit (poolRoadSelected) and the model's half-staff
