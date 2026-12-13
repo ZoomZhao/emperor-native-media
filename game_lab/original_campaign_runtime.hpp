@@ -137,7 +137,7 @@ inline bool originalCampaignProceedCityStatus(OriginalCombinedState& city){
         }
         if(!(flags&0x20000))continue;
         const unsigned subtype=record[96];
-        if(record[2]!=22||subtype<18||subtype>21)return false;
+        if(record[2]!=22||(subtype!=9&&(subtype<18||subtype>21)))return false;
         const int target=detail::i16(record.data()+28);
         if(target<0||size_t(target)>=trade.partners.size())return false;
         // 4A0BE0 admits pending records during 4933B0, including records
@@ -145,6 +145,26 @@ inline bool originalCampaignProceedCityStatus(OriginalCombinedState& city){
         record[40]|=4;
         auto& partner=trade.partners[size_t(target)];
         if(partner.kind==6)continue;
+        if(subtype==9){
+            // HYPOTHESIS(victory-proceed-relation-reset): 4A2035 changes
+            // relation state 1 to 0, then 440C10/441250 update both sides.
+            // Admit the ordinary unblocked-city branch; the special city
+            // flag and other diplomatic callbacks remain unsupported.
+            const auto& stats=city.buildingContext->statistics;
+            if(!stats||stats->currentFaction<0||size_t(stats->currentFaction)>=trade.partners.size()||
+               partner.faction>=trade.partners.size()||partner.faction!=target||target==stats->currentFaction)return false;
+            const auto current=size_t(stats->currentFaction);
+            auto& direct=partner.relations[current];
+            if(direct.state!=1)continue; // 4A2035 and 4A24D0 leave equal values unchanged
+            if(partner.blocked&1)return false;
+            auto& reverse=trade.partners[current].relations[partner.faction];
+            direct.state=reverse.state=0;
+            direct.previousState=reverse.previousState=0;
+            direct.annualFlag=reverse.annualFlag=0;
+            partner.relationship=0;
+            originalBuildingRefreshCityAccess(trade,size_t(target),int(current));
+            continue;
+        }
         const int32_t enabled=subtype==18?1:subtype==19?0:partner.enabled;
         const bool blocked=subtype==21||(subtype==19&&(partner.blocked&4));
         if(enabled==partner.enabled&&blocked==bool(partner.blocked&4))continue;

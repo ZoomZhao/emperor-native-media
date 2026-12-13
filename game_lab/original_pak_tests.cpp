@@ -487,6 +487,34 @@ int main(){try{
   need(originalCampaignProceedCityStatus(qin)&&qin.buildingContext->trade->partners[4].enabled==0&&
        qin.buildingContext->trade->partners[4].blocked==12&&detail::u32(qin.scenarioMessages->records[2].data()+40)==0x20004,
        "Qin city events disable a partner and block access in record order");
+  auto relation=old;relation.scenarioMessages->count=2;
+  relation.buildingContext->statistics.emplace();relation.buildingContext->statistics->currentFaction=0;
+  auto& grid=relation.buildingContext->trade->partners;
+  grid[3].faction=3;grid[3].kind=2;grid[3].enabled=1;grid[3].blocked=4;
+  grid[3].relationship=1;grid[3].relations[0].state=grid[0].relations[3].state=1;
+  grid[3].relations[0].previousState=grid[0].relations[3].previousState=1;
+  grid[3].relations[0].annualFlag=grid[0].relations[3].annualFlag=1;
+  auto& rows=relation.scenarioMessages->records;
+  rows[0][40]=0;rows[0][96]=20;rows[1]=rows[0];rows[1][96]=9;
+  auto refused=relation;refused.buildingContext->trade->partners[3].blocked|=1;
+  need(!originalCampaignProceedCityStatus(refused)&&refused.buildingContext->trade->partners[3].blocked==5&&
+       refused.scenarioMessages->records[0][40]==0&&refused.buildingContext->trade->partners[3].relations[0].state==1,
+       "unsupported diplomatic branch rolls back earlier pending event");
+  auto unchanged=relation;unchanged.buildingContext->trade->partners[3].relations[0].state=2;
+  need(originalCampaignProceedCityStatus(unchanged)&&unchanged.buildingContext->trade->partners[3].blocked==0&&
+       unchanged.buildingContext->trade->partners[3].relations[0].state==2&&
+       unchanged.buildingContext->trade->partners[0].relations[3].state==1&&
+       detail::u32(unchanged.scenarioMessages->records[1].data()+40)==0x20004,
+       "nonmatching relation state completes without a diplomatic transition");
+  auto self=relation;self.scenarioMessages->records[1][28]=0;
+  need(!originalCampaignProceedCityStatus(self)&&self.scenarioMessages->records[0][40]==0&&
+       self.buildingContext->trade->partners[3].blocked==4,"self-target relation event refuses atomically");
+  need(originalCampaignProceedCityStatus(relation)&&grid[3].blocked==0&&grid[3].relationship==0&&
+       grid[3].relations[0].state==0&&grid[0].relations[3].state==0&&
+       grid[3].relations[0].previousState==0&&grid[0].relations[3].previousState==0&&
+       grid[3].relations[0].annualFlag==0&&grid[0].relations[3].annualFlag==0&&
+       detail::u32(rows[1].data()+40)==0x20004,
+       "Qin relation event resets both sides after the earlier unblock");
   auto hidden=old;hidden.scenarioMessages->count=1;hidden.scenarioMessages->records[0][96]=21;
   hidden.buildingContext->trade->partners[3].kind=6;
   need(originalCampaignProceedCityStatus(hidden)&&hidden.buildingContext->trade->partners[3].blocked==0,

@@ -17,6 +17,7 @@ static void requireCampaign(bool ok,const std::string& message) {
 - (void)exerciseBankruptcy:(NSString*)entry;
 - (void)exerciseFinale:(const std::string&)package;
 - (void)exerciseEarnedXiaFour:(NSString*)victory;
+- (void)exerciseEarnedQin:(NSString*)victory;
 @end
 
 @implementation CampaignWindowHarness {
@@ -141,6 +142,69 @@ static void requireCampaign(bool ok,const std::string& message) {
     requireCampaign([NSFileManager.defaultManager removeItemAtURL:victory error:&failure]&&
         [NSFileManager.defaultManager removeItemAtURL:completed error:&failure],"clean up generated finale checkpoints");
     [_window orderOut:nil];
+}
+- (void)exerciseEarnedQin:(NSString*)victory {
+    using namespace game_lab;
+    [self setupWindow];[self setupOriginalMapView];[self showTab:7];[_window makeKeyAndOrderFront:nil];
+    _testNow=300000;_checkpointURL=[NSURL fileURLWithPath:victory];[self onWorldOpen:nil];
+    requireCampaign(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
+    constexpr auto qin="Campaigns/4 Qin Dynasty.pak";
+    const auto entry=_originalMapSurface->campaignCityView();
+    requireCampaign(entry&&entry->package==qin&&entry->mission<2&&
+        [self pendingCityChoice]==AppCampaignChoice::Proceed&&!_cityPlaybackTimer,"expected a Qin I or II victory");
+    const auto chapter=entry->mission;
+    const auto n=_cityPlayback->status().updates;
+    const auto* earned=_originalMapSurface->cityPlaybackState();
+    requireCampaign(earned&&earned->goalCompletionObserved&&earned->activeGoals&&earned->activeGoals->size()==2&&
+        std::all_of(earned->activeGoals->begin(),earned->activeGoals->end(),[](const auto& goal){
+            return goal.target>0&&goal.current>=goal.target;
+        }),"both live Qin targets must be met before Proceed");
+    if(chapter==1){
+        requireCampaign(earned->scenarioMessages&&earned->scenarioMessages->count>19,"missing Qin II event 19");
+        const auto& event=earned->scenarioMessages->records[19];
+        requireCampaign(event[2]==22&&event[96]==9&&(game_lab::detail::u32(event.data()+40)&0x20000)&&
+            game_lab::detail::i16(event.data()+28)==1,"expected Qin II's pending city-relation event");
+    }
+    [self clickButton:_cityProceedButton];
+    const auto checkPhase=[&](unsigned mission,AppCampaignChoice choice){
+        const auto view=_originalMapSurface->campaignCityView();
+        requireCampaign(view&&view->package==qin&&view->mission==mission&&
+            [self pendingCityChoice]==choice&&_cityPlayback->status().updates==n&&!_cityPlaybackTimer,
+            "Qin handoff at N="+std::to_string(n)+": "+_cityPlaybackMessage);
+    };
+    checkPhase(chapter,AppCampaignChoice::EnterCity);
+    if(chapter==1){
+        const auto& settled=*_originalMapSurface->cityPlaybackState();
+        const auto& partners=settled.buildingContext->trade->partners;
+        requireCampaign((settled.scenarioMessages->records[19][40]&4)&&!(partners[1].blocked&4)&&
+            !partners[10].enabled&&partners[1].relations[0].state==0&&partners[0].relations[1].state==0,
+            "Qin II must apply all three pending city events in order");
+    }
+    [self clickButton:_cityEnterButton];
+    checkPhase(chapter+1,AppCampaignChoice::None);
+    NSURL* next=[NSURL fileURLWithPath:[NSTemporaryDirectory()
+        stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+    _checkpointURL=next;[self onWorldSave:nil];
+    requireCampaign(_worldReceipt.savedRevision&&[NSFileManager.defaultManager fileExistsAtPath:next.path],
+        "saving the new Qin city failed: "+_cityPlaybackMessage);
+    // Loading the earned victory again distinguishes a successful reload from a no-op.
+    _checkpointURL=[NSURL fileURLWithPath:victory];[self onWorldOpen:nil];
+    checkPhase(chapter,AppCampaignChoice::Proceed);
+    _checkpointURL=next;[self onWorldOpen:nil];
+    checkPhase(chapter+1,AppCampaignChoice::None);
+    for(unsigned tick=1;tick<=100;++tick){
+        @autoreleasepool {
+            _testNow+=_cityPlayback->status().intervalMs;[self onCityStep:nil];
+            requireCampaign(_cityPlayback->status().updates==n+tick,_cityPlayback->status().refusal);
+        }
+    }
+    requireCampaign([self pendingCityChoice]==AppCampaignChoice::None&&
+        [_originalMapImage.accessibilityLabel containsString:[NSString stringWithFormat:@"N=%llu",
+            static_cast<unsigned long long>(n+100)]],"the reloaded Qin city must display the advanced frame");
+    requireCampaign([NSFileManager.defaultManager removeItemAtURL:next error:nil],"remove temporary Qin checkpoint");
+    [_window orderOut:nil];
+    std::cout<<"PASS: earned Qin "<<chapter+1<<" at N="<<n<<", Proceed, enter "<<chapter+2
+             <<", reload both cities and advance 100 updates to N="<<n+100<<"\n";
 }
 - (void)exerciseEarnedXiaFour:(NSString*)victory {
     [self setupWindow];[self setupOriginalMapView];[self showTab:7];[_window makeKeyAndOrderFront:nil];
@@ -369,12 +433,14 @@ int main(int argc,char** argv) {
         const bool bankruptcy=argc==3&&std::string(argv[1])=="--bankruptcy-entry";
         const bool finale=argc==3&&std::string(argv[1])=="--campaign-finale";
         const bool xiaFour=argc==3&&std::string(argv[1])=="--xia-four-earned-handoff";
-        if(argc!=2&&!resume&&!bankruptcy&&!finale&&!xiaFour){std::cerr<<"Expected campaign PAK or zoom2 SAV path relative to data root\n";return 2;}
+        const bool qin=argc==3&&std::string(argv[1])=="--qin-earned-handoff";
+        if(argc!=2&&!resume&&!bankruptcy&&!finale&&!xiaFour&&!qin){std::cerr<<"Expected campaign PAK or zoom2 SAV path relative to data root\n";return 2;}
         try {
             auto root=game_lab::ResourceRoot::fromAbsolute(configured);
             [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
             [NSApp finishLaunching];
             auto harness=[[CampaignWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
+            if(qin){[harness exerciseEarnedQin:[NSString stringWithUTF8String:argv[2]]];return 0;}
             if(xiaFour){[harness exerciseEarnedXiaFour:[NSString stringWithUTF8String:argv[2]]];return 0;}
             if(finale){[harness exerciseFinale:argv[2]];std::cout<<"PASS: seeded final victory, settled checkpoint and return home\n";return 0;}
             if(bankruptcy){[harness exerciseBankruptcy:[NSString stringWithUTF8String:argv[2]]];std::cout<<"PASS: cold bankruptcy and checkpoint recovery button\n";return 0;}
