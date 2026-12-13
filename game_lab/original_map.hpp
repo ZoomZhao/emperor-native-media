@@ -116,6 +116,14 @@ DecodedImage renderOriginalMapSpatialFlags(const OriginalMapTerrain&,const Origi
 // or permission to rotate the live sprite renderer. Coordinates stay in the
 // authored world. Deliberately not a field of the shared live camera.
 enum class FlatMapTurn : uint8_t { North, Clockwise, Half, Counterclockwise };
+// Screen offsets are in image pixels (+right, +down), not grid units.
+// Results are world offsets BEFORE map-edge clamping. Zoom anchors are
+// relative to each image midpoint, which may move on a viewport resize.
+std::optional<OriginalMapPoint> flatMapPanDelta(FlatMapTurn,double scale,OriginalMapPoint screen);
+std::optional<OriginalMapPoint> flatMapZoomDelta(FlatMapTurn,double oldScale,OriginalMapPoint oldOffset,
+                                                 double newScale,OriginalMapPoint newOffset);
+// Unclipped world corners in screen TL, TR, BR, BL order, not an AABB.
+std::optional<std::array<OriginalMapPoint,4>> flatMapViewport(const OriginalMapCamera&,FlatMapTurn);
 std::optional<OriginalMapPoint> projectFlatMapCell(const OriginalMapAnalysis&,const OriginalMapCamera&,
     FlatMapTurn,uint32_t activeX,uint32_t activeY);
 std::optional<std::pair<uint32_t,uint32_t>> pickFlatMapCell(const OriginalMapAnalysis&,const OriginalMapCamera&,

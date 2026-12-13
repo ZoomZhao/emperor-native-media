@@ -119,6 +119,30 @@ static OriginalMapPoint unprojected(const OriginalMapCamera& camera,double image
 OriginalMapPoint originalMapUnprojectPoint(const OriginalMapCamera& camera,double imageX,double imageY){
     return unprojected(camera,imageX,imageY,FlatMapTurn::North);
 }
+static bool validFlatOffset(FlatMapTurn turn,double scale,OriginalMapPoint offset){
+    return validTurn(turn)&&scale>=originalMapMinZoom&&scale<=originalMapMaxZoom&&
+           std::isfinite(offset.x)&&std::isfinite(offset.y);
+}
+std::optional<OriginalMapPoint> flatMapPanDelta(FlatMapTurn turn,double scale,OriginalMapPoint screen){
+    if(!validFlatOffset(turn,scale,screen))return std::nullopt;
+    const double east=screen.x/(80.0*scale),south=screen.y/(40.0*scale);
+    return turnDelta(turn,south+east,south-east,true);
+}
+std::optional<OriginalMapPoint> flatMapZoomDelta(FlatMapTurn turn,double oldScale,OriginalMapPoint a,
+                                                double newScale,OriginalMapPoint b){
+    if(!validFlatOffset(turn,oldScale,a)||!validFlatOffset(turn,newScale,b))return std::nullopt;
+    // Preserve the live north-facing arithmetic order, including fractional zoom.
+    const double dx=(a.x/oldScale-b.x/newScale)/40.0;
+    const double dy=(a.y/oldScale-b.y/newScale)/20.0;
+    if(!std::isfinite(dx)||!std::isfinite(dy))return std::nullopt;
+    return turnDelta(turn,(dx+dy)/2.0,(dy-dx)/2.0,true);
+}
+std::optional<std::array<OriginalMapPoint,4>> flatMapViewport(const OriginalMapCamera& c,FlatMapTurn turn){
+    if(!c.width||!c.height||!originalMapZoomValid(c)||
+       !validFlatOffset(turn,originalMapEffectiveScale(c),{c.centerX,c.centerY}))return std::nullopt;
+    return std::array<OriginalMapPoint,4>{unprojected(c,0,0,turn),unprojected(c,c.width,0,turn),
+        unprojected(c,c.width,c.height,turn),unprojected(c,0,c.height,turn)};
+}
 std::optional<OriginalMapZoomPlan> planOriginalMapZoom(const OriginalMapCamera& camera) {
     if(!originalMapZoomValid(camera)||camera.scale<1||camera.scale>4||!camera.width||!camera.height)return std::nullopt;
     OriginalMapZoomPlan plan;plan.logical=camera;

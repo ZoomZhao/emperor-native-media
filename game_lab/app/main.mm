@@ -6762,10 +6762,12 @@ static NSString* cityTributeMessageKey(const game_lab::AppCityNotifications& not
     auto camera=[self currentCityCamera];
     const double scale=game_lab::originalMapEffectiveScale(camera);
     if(!(scale>0))return;
-    const double horizontal=dx/(80.0*scale);
-    const double vertical=(_originalMapImage.isFlipped?-dy:dy)/(40.0*scale);
-    camera.centerX+=vertical-horizontal;
-    camera.centerY+=vertical+horizontal;
+    // A drag moves the image opposite the camera; convert view Y once.
+    const auto delta=game_lab::flatMapPanDelta(game_lab::FlatMapTurn::North,scale,
+        {-dx,_originalMapImage.isFlipped?-dy:dy});
+    if(!delta)return;
+    camera.centerX+=delta->x;
+    camera.centerY+=delta->y;
     [self updateOriginalCityCamera:camera];
 }
 - (void)panCityCameraByCellsX:(double)dx y:(double)dy {
@@ -6920,9 +6922,10 @@ static NSString* cityTributeMessageKey(const game_lab::AppCityNotifications& not
     if(!_originalMapResult.terrain.valid())return;
     auto camera=[self currentCityCamera];
     const double scale=std::max(game_lab::originalMapMinZoom,game_lab::originalMapEffectiveScale(camera));
-    const double alongEast=east/(80.0*scale),alongSouth=south/(40.0*scale);
-    camera.centerX+=alongSouth+alongEast;
-    camera.centerY+=alongSouth-alongEast;
+    const auto delta=game_lab::flatMapPanDelta(game_lab::FlatMapTurn::North,scale,{east,south});
+    if(!delta)return;
+    camera.centerX+=delta->x;
+    camera.centerY+=delta->y;
     [self updateOriginalCityCamera:camera];
 }
 - (void)restoreCityMapFocusIfActive {
@@ -6965,12 +6968,14 @@ static NSString* cityTributeMessageKey(const game_lab::AppCityNotifications& not
     camera=[self cityCameraForViewport:camera];
     const NSRect next=[view imageRectForCamera:camera];
     // Keep the world point under the anchor fixed across the scale change.
-    const double dx=((anchor.x-NSMidX(previous))/oldScale-(anchor.x-NSMidX(next))/newScale)/40.0;
-    const double dy=direction*((anchor.y-NSMidY(previous))/oldScale-(anchor.y-NSMidY(next))/newScale)/20.0;
+    const auto delta=game_lab::flatMapZoomDelta(game_lab::FlatMapTurn::North,
+        oldScale,{anchor.x-NSMidX(previous),direction*(anchor.y-NSMidY(previous))},
+        newScale,{anchor.x-NSMidX(next),direction*(anchor.y-NSMidY(next))});
+    if(!delta)return;
     if(newScale==std::floor(newScale)){camera.scale=uint32_t(newScale);camera.zoom=0.0;}
     else{camera.scale=1;camera.zoom=newScale;}
-    camera.centerX+=(dx+dy)/2.0;
-    camera.centerY+=(dy-dx)/2.0;
+    camera.centerX+=delta->x;
+    camera.centerY+=delta->y;
     char label[32];std::snprintf(label,sizeof label,"%g",newScale);
     _cityPlaybackMessage=std::string("缩放 ×")+label+"。";
     [self updateOriginalCityCamera:camera];

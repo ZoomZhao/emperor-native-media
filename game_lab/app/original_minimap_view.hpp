@@ -303,17 +303,16 @@ static uint32_t minimapColour(uint32_t value) {
 }
 - (NSRect)viewportRect {
     if(!_hasCamera||!_side)return NSZeroRect;
-    const double effective=game_lab::originalMapEffectiveScale(_camera);
-    const double cs=effective>0?effective:1.0;
-    const double w=_camera.width?double(_camera.width):798.0;
-    const double h=_camera.height?double(_camera.height):720.0;
-    const double xs[4]={0,w,0,w},ys[4]={0,0,h,h};
+    auto camera=_camera;
+    if(!camera.width)camera.width=798;
+    if(!camera.height)camera.height=720;
+    if(!(game_lab::originalMapEffectiveScale(camera)>0))camera.scale=1;
+    const auto corners=game_lab::flatMapViewport(camera,game_lab::FlatMapTurn::North);
+    if(!corners)return NSZeroRect;
+    // Keep the existing bounding rectangle. Its extents alone cannot
+    // distinguish a quarter turn from north on this square world grid.
     double minX=_side,maxX=0,minY=_side,maxY=0;
-    for(int i=0;i<4;++i){
-        const double dx=(xs[i]-w/2.0)/(40.0*cs);
-        const double dy=(ys[i]-h/2.0)/(20.0*cs);
-        const double x=_camera.centerX+(dx+dy)/2.0;
-        const double y=_camera.centerY+(dy-dx)/2.0;
+    for(const auto& [x,y]:*corners){
         minX=std::min(minX,x);maxX=std::max(maxX,x);
         minY=std::min(minY,y);maxY=std::max(maxY,y);
     }

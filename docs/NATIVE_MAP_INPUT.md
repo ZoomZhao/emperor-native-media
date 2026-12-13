@@ -811,3 +811,32 @@ Stock below the desired grade but at the minimum is separately
 exercised by authored dispatch and arrival tests. The guard tests use
 an actual second-mill placement and a separate seeded seasoning
 snapshot, not natural seasoning production.
+
+### Camera motion and radar bounds (U09, flat diagnostic)
+
+`flatMapPanDelta` converts the requested camera movement in image pixels
+(right, down) to a world displacement. Dragging the surface negates that
+movement; AppKit converts its Y origin at the call site. `flatMapZoomDelta`
+takes offsets from both image midpoints in that same basis: an odd-sized
+resize can change the midpoint by half a pixel. These deltas apply before
+the existing active-square clamp. Near the edge the clamp can legitimately
+move the world point away from the cursor.
+
+`flatMapViewport` returns **unclipped**, continuous world corners in screen
+TL, TR, BR, BL order, not four click targets. The existing minimap still
+takes the axis-aligned bounds and clamps them to the radar. This rectangle
+cannot identify a quarter turn. For example, the 798×720 map at ×1 has
+top-left offset (−13.9875, −4.0125) when north, (−4.0125, +13.9875) when
+clockwise. Both have identical X and Y extrema ±13.9875. In contrast a
+23 px right scroll at ×1 requires (+0.2875, −0.2875) when north and
+(−0.2875, −0.2875) when clockwise. Keeping the north scroll would reveal
+the wrong terrain even if the radar rectangle looked correct.
+
+The standalone map tests use independent projected world-axis vectors,
+not the production inverse as their oracle. They cover 798×720, 1054×752,
+1214×852 map areas (1024×768, 1280×800, 1440×900 content), all four
+turns and all seven live scale settings. They check corner order, cardinal
+edge-scroll, diagonal and fractional motion, both directions of adjacent
+zoom steps, a shifted midpoint and unchanged north formulas. The AppKit
+adapters **only request North**. Neither this test nor native window
+regression verifies a rotated original city or an original radar shape.

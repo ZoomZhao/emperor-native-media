@@ -19,6 +19,77 @@ Bytes encode(const Bytes& body){Bytes result;append(result,0xfedcbaaa);
   need(compress2(out.data(),&n,body.data()+p,size,9)==Z_OK,"self zlib stream");out.resize(n);append(result,0xabcdefff);append(result,n);append(result,size);result.insert(result.end(),out.begin(),out.end());}
  return result;
 }
+// Independent forward basis: columns are the screen vectors of the authored
+// world +X and +Y steps. Never call the production projection/inverse here.
+void checkFlatCameraMotion(){
+ using namespace game_lab;
+ struct Basis {FlatMapTurn turn;OriginalMapPoint x,y;};
+ const Basis bases[]={
+    {FlatMapTurn::North,{40,20},{-40,20}},
+    {FlatMapTurn::Clockwise,{-40,20},{-40,-20}},
+    {FlatMapTurn::Half,{-40,-20},{40,-20}},
+    {FlatMapTurn::Counterclockwise,{40,-20},{40,20}}};
+ const std::pair<unsigned,unsigned> windows[]={{1024,768},{1280,800},{1440,900}};
+ const auto close=[](OriginalMapPoint a,OriginalMapPoint b){
+    return std::abs(a.x-b.x)<1e-9&&std::abs(a.y-b.y)<1e-9;};
+ for(const auto& [w,h]:windows)for(const auto& axis:bases){
+  const auto screen=[&](double x,double y,double scale){
+    return OriginalMapPoint{scale*(x*axis.x.x+y*axis.y.x),scale*(x*axis.x.y+y*axis.y.y)};};
+  OriginalMapCamera c;c.width=w-226;c.height=h-48;c.centerX=41.25;c.centerY=39.375;
+  const double rx=c.width*.5,ry=c.height*.5;
+  const OriginalMapPoint corners[]={{-rx,-ry},{rx,-ry},{rx,ry},{-rx,ry}};
+  for(double z:{.5,.75,1.,1.5,2.,3.,4.}){
+   c.zoom=z==std::floor(z)?0.:z;c.scale=c.zoom?1u:unsigned(z);
+   const auto polygon=flatMapViewport(c,axis.turn);
+   need(bool(polygon),"missing world viewport");
+   for(size_t i=0;i<4;++i){
+    const auto p=(*polygon)[i];
+    need(close(screen(p.x-c.centerX,p.y-c.centerY,z),corners[i]),"wrong viewport corner order or aspect");
+    if(axis.turn==FlatMapTurn::North){
+     const double x=corners[i].x/(40*z),y=corners[i].y/(20*z);
+     need(p.x==c.centerX+(x+y)/2&&p.y==c.centerY+(y-x)/2,"north minimap changed");
+    }
+   }
+   const OriginalMapPoint steps[]={{23,0},{-23,0},{0,23},{0,-23},{46,-46},{-13.25,7.5}};
+   for(auto step:steps){
+    const auto d=flatMapPanDelta(axis.turn,z,step);
+    need(d&&close(screen(d->x,d->y,z),step),"wrong screen pan");
+    if(axis.turn==FlatMapTurn::North){
+     const double s=step.y/(40*z),e=step.x/(80*z);
+     need(d->x==s+e&&d->y==s-e,"north panning changed");
+    }
+   }
+   // Choose a world point visible even at x4; measure where it lands after
+   // zoom. Include a half-pixel image midpoint shift on a pending resize.
+   for(int direction:{-1,1}){
+    const double next=originalMapZoomStep(c,direction);
+    if(next==z)continue;
+    const double x=rx/320.,y=-ry/480.;
+    const auto a=screen(x,y,z);
+    for(double shift:{0.,.5}){
+     const OriginalMapPoint b{a.x+shift,a.y-shift};
+     const auto d=flatMapZoomDelta(axis.turn,z,a,next,b);
+     need(d&&close(screen(x-d->x,y-d->y,next),b),"zoom lost the anchor");
+     if(axis.turn==FlatMapTurn::North){
+      const double dx=(a.x/z-b.x/next)/40.,dy=(a.y/z-b.y/next)/20.;
+      need(d->x==(dx+dy)/2&&d->y==(dy-dx)/2,"north zoom changed");
+     }
+    }
+   }
+  }
+ }
+ const auto invalid=static_cast<FlatMapTurn>(255);
+ const auto inf=std::numeric_limits<double>::infinity();
+ OriginalMapCamera edge;edge.centerX=.5;edge.centerY=.25;
+ const auto corners=flatMapViewport(edge,FlatMapTurn::North);
+ need(corners&&(*corners)[0].x<0&&(*corners)[0].y<0,"viewport clipped before radar transform");
+ need(!flatMapPanDelta(invalid,1,{})&&!flatMapViewport(edge,invalid)&&
+      !flatMapZoomDelta(invalid,1,{},2,{}),"camera accepted invalid turn");
+ edge.width=0;
+ need(!flatMapViewport(edge,FlatMapTurn::North)&&!flatMapPanDelta(FlatMapTurn::North,0,{})&&
+      !flatMapPanDelta(FlatMapTurn::Half,1,{inf,0})&&!flatMapZoomDelta(FlatMapTurn::North,1,{},inf,{})&&
+      !flatMapZoomDelta(FlatMapTurn::North,1,{},2,{0,inf}),"camera accepted invalid extent/offset");
+}
 // Independently permute a square fixture by whole cells. Comparing only
 // projection to its own inverse would miss a mirrored screen or a 90° swap.
 void checkFlatMapTurns(){
@@ -87,6 +158,7 @@ void checkFlatMapTurns(){
 }
 int main(){try{
  checkFlatMapTurns();
+ checkFlatCameraMotion();
  auto root=std::filesystem::temp_directory_path()/("emperor-map-self-"+std::to_string(getpid()));need(std::filesystem::create_directory(root),"fresh own root");auto file=root/"own.map";
  Bytes body(261455+228u*228u*4+17,0);body[0]=5;body[2]=0xfe;body[3]=0xca;body[6]=2;put(body,84,140);
  for(size_t i=0;i<228u*228u;++i)put(body,261455+i*4,uint32_t(i));put(body,261455+51983u*4,0x80000001u);auto framed=encode(body);write(file,framed);
