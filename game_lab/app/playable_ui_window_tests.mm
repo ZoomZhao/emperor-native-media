@@ -220,6 +220,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     unsigned _storageResource;
 
 }
+// Construct the harness window with its actual class before AppKit registers
+// window-layer observations; mutating a live window class broke teardown.
+- (Class)mainWindowClass {return UnconstrainedTestWindow.class;}
 - (uint64_t)cityPlaybackNowMs { return _testNow; }
 - (NSURL*)chooseWorldCheckpointURL { return _checkpointURL; }
 - (NSURL*)chooseNewWorldCheckpointURL {
@@ -1683,7 +1686,6 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // yields 1440x872 under the menu bar); setFrame:display: applies the exact
 // content size so all three audited sizes are real.
 - (void)setExactContentSize:(NSSize)size {
-    if(object_getClass(_window)==[NSWindow class])object_setClass(_window,[UnconstrainedTestWindow class]);
     const NSRect current=_window.frame;
     NSRect frame=[_window frameRectForContentRect:NSMakeRect(0,0,size.width,size.height)];
     frame.origin=NSMakePoint(NSMinX(current),NSMaxY(current)-NSHeight(frame));

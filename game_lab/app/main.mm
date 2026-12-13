@@ -1909,6 +1909,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     [self restoreCityMapFocusIfActive];
 }
 
+- (Class)mainWindowClass {return NSWindow.class;}
 - (void)setupWindow {
     // Open generously (1280x800 content) so the city map has room, clamped to
     // the screen's visible frame and never below the 1024x760 minimum.
@@ -1922,7 +1923,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
         contentSize.height=std::max<CGFloat>(760,std::min<CGFloat>(contentSize.height,NSHeight(visible)-extraH));
     }
     NSRect frame = NSMakeRect(100, 100, contentSize.width, contentSize.height);
-    _window = [[NSWindow alloc] initWithContentRect:frame
+    _window = [[[self mainWindowClass] alloc] initWithContentRect:frame
                                           styleMask:style
                                             backing:NSBackingStoreBuffered
                                               defer:NO];
