@@ -2127,7 +2127,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     check(_cityRoadButton,1275);check(_cityRoadblockButton,1279);
     check(_cityClearButton,1283);check(_cityUndoButton,1287);
     check((NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-1"),1323);
-    check((NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-12"),1319);
+    check((NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-11"),1319);
     std::cout<<"18 controls (19 faces incl. map compass 1227/1234) at 1x/2x: no extra bezel; native-size faces exact; cabinet 2045 verified\n";
     [_cityPalette selectCategoryIndex:0];
     std::cout<<"Stage 52 selector: housing/well first slots and hunter last slot "
@@ -2694,9 +2694,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPalette!=nil,"palette view is missing");
     requireUI(_cityPalette.categoryIconProvider!=nil,"categoryIconProvider is not wired");
     const auto archive=_media->sg3("DATA/China_Interface.sg3");
-    const unsigned expected[]={0,1323,1327,1331,1335,1339,1339,1343,1347,1351,1355,1359,1319};
+    const unsigned expected[]={0,1323,1327,1331,1335,1339,1343,1347,1351,1355,1359,1319};
     NSInteger icons=0,states=0,dedicatedText=0;
-    for(NSInteger index=0;index<13;++index){
+    for(NSInteger index=0;index<NSInteger(std::size(expected));++index){
         for(NSInteger state=OriginalPaletteIconStateNormal;state<=OriginalPaletteIconStateDisabled;++state){
             NSImage* icon=_cityPalette.categoryIconProvider(index,state);
             if(!expected[index]){
@@ -2713,8 +2713,33 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             if(state==OriginalPaletteIconStateNormal)++icons;
         }
     }
-    requireUI(icons==12&&states==48&&dedicatedText==4,"unexpected count of ministry faces or text-only variants");
-    std::cout<<"ministry icons: 12/12 covered tabs (Safety art shared), 48/48 source variants; Infrastructure in Options\n";
+    requireUI(icons==11&&states==44&&dedicatedText==4,"unexpected count of ministry faces or text-only variants");
+    const NSInteger safety=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::SafetyWater);
+    requireUI(safety>=0&&game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Health)==-1,
+        "Safety is still split into two ministries");
+    auto* safetyTab=(NSButton*)findViewWithIdentifier(_cityPalette,
+        [NSString stringWithFormat:@"original-palette-cat-%ld",(long)safety]);
+    [self clickButton:safetyTab];[_window.contentView layoutSubtreeIfNeeded];
+    auto* heading=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
+    requireUI(_cityPalette.selectedCategoryIndex==safety&&[heading.title isEqualToString:@"安全"],
+        "Safety did not open from the original rail");
+    unsigned exercised=0;
+    for(NSInteger type:{72,207,208,124,127}){
+        auto* button=(NSButton*)findViewWithIdentifier(_cityPalette,
+            [NSString stringWithFormat:@"original-palette-%ld",(long)type]);
+        requireUI(button,"Safety lost a tool");
+        [button scrollRectToVisible:button.bounds];
+        const bool admitted=_originalMapSurface->missionConstructionRefusal(unsigned(type))==game_lab::AppMissionConstructionRefusal::None;
+        requireUI(bool(button.enabled)==admitted,"ministry relocation changed campaign permissions");
+        if(admitted){
+            [self clickButton:button];++exercised;
+            requireUI(_cityConstructionTool.selectedItem.tag==type,"Safety tool started a different construction mode");
+            [self sendKeyCode:53 characters:@"\033"];
+        }
+    }
+    requireUI(exercised>0,"Safety scenario permitted no authentic tool to click");
+    std::cout<<"PASS: one Safety ministry, all five original tools retain the campaign gates; "<<exercised<<" actual permitted clicks\n";
+    std::cout<<"ministry icons: 11/11 original tabs and 44/44 source variants; Infrastructure in Options\n";
 }
 - (void)exerciseIMEHotkeys {
     requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"IME hotkeys need a live city");
@@ -4070,7 +4095,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     const auto revision=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
     const auto updates=_cityPlayback->status().updates;
-    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-7")];
+    const auto government=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government);
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,
+        [NSString stringWithFormat:@"original-palette-cat-%ld",(long)government])];
     [_window.contentView layoutSubtreeIfNeeded];
     NSButton* heading=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
     requireUI(!_cityGovernment.hidden&&_cityGovernment.tiles.count==49&&_cityCommerce.hidden&&
@@ -6471,7 +6498,7 @@ int main(int argc,char** argv) {
             }
             [harness exercisePlayableWindow];
             if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_RATES"])return 0;
-            std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus Infrastructure in Options, 5 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
+            std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 11 SG3 ministry tabs (44 variants) plus Infrastructure in Options, 5 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }

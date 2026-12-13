@@ -3708,8 +3708,11 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     };
     _cityPalette.onHeading=^{
         EmperorAppDelegate* owner=weakSelf;if(!owner)return;
-        if(owner->_cityPalette.selectedCategoryIndex==9){[owner showCityHomage];return;}
-        if(owner->_cityPalette.selectedCategoryIndex==7){
+        const auto category=owner->_cityPalette.selectedCategoryIndex;
+        if(category==game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Religion)){
+            [owner showCityHomage];return;
+        }
+        if(category==game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government)){
             [owner->_cityGovernment showReport:owner->_originalMapSurface?owner->_originalMapSurface->cityPlaybackState():nullptr];
             return;
         }
@@ -6774,7 +6777,7 @@ static NSString* cityTributeMessageKey(const game_lab::AppCityNotifications& not
     // eleven ministry families as four consecutive records at IDs 1319..1362
     // (46x37/38). Manual pp. 16, 18 identify 1319's curved wall as Monuments,
     // not a road. The app's extra Infrastructure tab uses its text label.
-    // SafetyWater and Health still share the original Safety glyph.
+    // Water, medicine and building safety share the one original Safety ministry.
     // Runtime variant order is unverified; keep the port's normal/hover/
     // selected/disabled convention. Missing state/asset keeps its fallback.
     static const unsigned physicalIDs[][4]={
@@ -6783,8 +6786,7 @@ static NSString* cityTributeMessageKey(const game_lab::AppCityNotifications& not
         {1327,1328,1329,1330}, // 农业与养殖 agriculture
         {1331,1332,1333,1334}, // 工业 industry
         {1335,1336,1337,1338}, // 商业 commerce
-        {1339,1340,1341,1342}, // 安全与供水 well/water
-        {1339,1340,1341,1342}, // 医疗 shares the original water/health glyph
+        {1339,1340,1341,1342}, // 安全 water, medicine and building safety
         {1343,1344,1345,1346}, // 政府 office gate
         {1347,1348,1349,1350}, // 娱乐 fan
         {1351,1352,1353,1354}, // 宗教 yin-yang

@@ -241,9 +241,8 @@ inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
 }
 inline unsigned originalPaletteInterfaceID(NSInteger type) {
     for(const auto& pin:originalPaletteSlotPins())if(pin.type==type)return pin.physicalID;
-    // Verified art without a slot pin: the current port splits Safety and
-    // keeps bridge/ferry in Infrastructure. The original manual pp. 71/95
-    // corroborates the faces, not those local menu positions.
+    // Verified art without a slot pin. The original manual pp. 71/95
+    // corroborates the faces without proving their exact physical shelf slots.
     switch(type){
         case 123:return 1575; // Bridge
         case 210:return 1578; // Ferry
@@ -293,8 +292,7 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
             {"农业与养殖","农林",OriginalBuildingUICategory::Agriculture},
             {"工业","工业",OriginalBuildingUICategory::Industry},
             {"商业","商业",OriginalBuildingUICategory::Commerce},
-            {"安全与供水","水电",OriginalBuildingUICategory::SafetyWater},
-            {"医疗","医疗",OriginalBuildingUICategory::Health},
+            {"安全","安全",OriginalBuildingUICategory::SafetyWater},
             {"政府","政府",OriginalBuildingUICategory::Government},
             {"娱乐","娱乐",OriginalBuildingUICategory::Entertainment},
             {"宗教","宗教",OriginalBuildingUICategory::Religion},
@@ -318,6 +316,11 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
         return out;
     }();
     return categories;
+}
+inline NSInteger originalPaletteCategoryIndex(OriginalBuildingUICategory category){
+    const auto& categories=originalBuildPaletteCategories();
+    for(size_t i=0;i<categories.size();++i)if(categories[i].uiCategory==category)return NSInteger(i);
+    return -1;
 }
 }
 
@@ -697,7 +700,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     if(category.uiCategory==game_lab::OriginalBuildingUICategory::Religion){
         _headingButton.hoverHint=@"举行祭祀";
         _headingButton.accessibilityLabel=@"宗教：举行祭祀";
-        _headingButton.toolTip=@"宗教（快捷键 0）：点击选择神明与祭品";
+        _headingButton.toolTip=hotkey?[NSString stringWithFormat:@"宗教（快捷键 %@）：点击选择神明与祭品",hotkey]:@"宗教：点击选择神明与祭品";
         return;
     }
     _headingButton.toolTip=hotkey
@@ -766,7 +769,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _populationPanel.hidden=_selectedCategory!=1||_activeType!=0;
     _agriculturePanel.hidden=_selectedCategory!=2||_activeType!=0;
     _commercePanel.hidden=_selectedCategory!=4||_activeType!=0;
-    _governmentPanel.hidden=_selectedCategory!=7||_activeType!=0;
+    _governmentPanel.hidden=_selectedCategory!=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government)||_activeType!=0;
     self.needsLayout=YES;
     [self updateTabStates];
     [self refreshHeading];
@@ -811,7 +814,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _populationPanel.hidden=_selectedCategory!=1||activeType!=0;
     _agriculturePanel.hidden=_selectedCategory!=2||activeType!=0;
     _commercePanel.hidden=_selectedCategory!=4||activeType!=0;
-    _governmentPanel.hidden=_selectedCategory!=7||activeType!=0;
+    _governmentPanel.hidden=_selectedCategory!=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government)||activeType!=0;
     for(size_t i=0;i<_buttons.size();++i){
         NSButton* button=_buttons[i];
         button.state=(activeType&&button.tag==activeType)?NSControlStateValueOn:NSControlStateValueOff;

@@ -35,7 +35,7 @@ enum class OriginalBuildingUICategory : uint8_t {
     Industry,
     Commerce,
     SafetyWater,
-    Health,
+    Health, // legacy port category; no original ministry tab
     Government,
     Entertainment,
     Religion,
@@ -164,8 +164,8 @@ inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRow
         {124, 2, 0x0486,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::SafetyWater,    "Inspector's Tower",    "巡检塔"},
         {127, 2, 0x0488,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::SafetyWater,    "Watchtower",           "瞭望塔"},
         // Health
-        {207, 2, 0x0484,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Health,         "Herbalist's Stall",    "草药摊"},
-        {208, 2, 0x0485,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Health,         "Acupuncturist",        "针灸诊所"},
+        {207, 2, 0x0484,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::SafetyWater,    "Herbalist's Stall",    "草药摊"},
+        {208, 2, 0x0485,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::SafetyWater,    "Acupuncturist",        "针灸诊所"},
         // Government
         {125, 2, 0x048b,  4, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Government,     "Tax Office",           "税务所"},
         {209, 4, 0x0481,  4, 0,  0,  OriginalBuildingSiteKind::AdminComplex,      OriginalBuildingUICategory::Government,     "Administrative City",  "行政城"},
