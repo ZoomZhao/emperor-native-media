@@ -2,11 +2,11 @@
 import os
 import sys
 CAMPAIGN_TESTS=('campaign-opening-test','campaign-all-missions-test')
-XIA_FIVE_TESTS=('xia-five-playthrough-test','xia-silk-playthrough-test')
+XIA_FIVE_TESTS=('xia-five-playthrough-test','xia-silk-playthrough-test','xia-import-playthrough-test')
 PLAYTHROUGH_TESTS={'non-qin-playthrough-test':'xia','xia-millet-playthrough-test':'xia-millet',
                    'xia-hero-playthrough-test':'xia-hero','xia-trade-playthrough-test':'xia-trade',
                    'xia-hemudu-playthrough-test':'xia-hemudu','xia-five-playthrough-test':'xia-five',
-                   'xia-silk-playthrough-test':'xia-silk',
+                   'xia-silk-playthrough-test':'xia-silk','xia-import-playthrough-test':'xia-import',
                    'xia-food-playthrough-test':'xia-food','shang-natural-playthrough-test':'shang',
                    'zhou-natural-playthrough-test':'zhou','han-natural-playthrough-test':'han'}
 if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','walker-turn-test','primary-metric','refusal-census',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','mission-construction-test','dynasty-buildings-test','special-buildings-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
@@ -90,11 +90,16 @@ def constraint_summary(metrics):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('task',choices=['test','metrics','constraints','playback','walker-turn-test','primary-metric','refusal-census','stall-test',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','mission-construction-test','dynasty-buildings-test','special-buildings-test']);p.add_argument('--mode',choices=['release','undefined'],default='release');p.add_argument('--build-dir',type=Path);p.add_argument('--updates',type=int,default=100);p.add_argument('--state-hash',action='store_true')
-    p.add_argument('--xia-five-entry',type=Path,metavar='PATH',
-                   help='start the settlement or silk test from a copy of an earned Xia V opening')
+    entry=p.add_mutually_exclusive_group()
+    entry.add_argument('--xia-five-entry',type=Path,metavar='PATH',
+                       help='start a Xia V test from a copy of the earned opening')
+    entry.add_argument('--xia-annual-entry',type=Path,metavar='PATH',
+                       help='start the Xia V import test from a copy of the earned annual silk checkpoint')
     a=p.parse_args();cache='emperor-app-surface-'+hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
     if a.xia_five_entry and (a.task not in XIA_FIVE_TESTS or not a.xia_five_entry.is_file()):
         p.error('--xia-five-entry requires a Xia V test and an existing checkpoint')
+    if a.xia_annual_entry and (a.task!='xia-import-playthrough-test' or not a.xia_annual_entry.is_file()):
+        p.error('--xia-annual-entry requires xia-import-playthrough-test and an existing checkpoint')
     build=(a.build_dir or Path(tempfile.gettempdir())/cache).resolve()
     configured=os.environ.get('EMPEROR_GAMEDATA_ROOT')
     if configured and build.is_relative_to(Path(configured).resolve()):p.error('--build-dir must be outside the data root')
@@ -111,10 +116,16 @@ def main():
         dynasty=PLAYTHROUGH_TESTS[a.task]
         def settle(entry):
             result=subprocess.run([str(binary),'--xia-develop-v',entry],check=False)
-            if result.returncode or a.task!='xia-silk-playthrough-test':return result.returncode
-            return subprocess.run([str(binary),'--xia-silk-v',entry+'.settled.emworld'],check=False).returncode
+            if result.returncode or a.task=='xia-five-playthrough-test':return result.returncode
+            settled=entry+'.settled.emworld'
+            result=subprocess.run([str(binary),'--xia-silk-v',settled],check=False)
+            if result.returncode or a.task!='xia-import-playthrough-test':return result.returncode
+            return subprocess.run([str(binary),'--xia-import-v',settled+'.silk.emworld.annual.emworld'],check=False).returncode
         with tempfile.TemporaryDirectory(prefix=f'emperor-{dynasty}-',dir=build) as directory:
             path=str(Path(directory)/f'{dynasty}.emworld')
+            if a.xia_annual_entry:
+                shutil.copyfile(a.xia_annual_entry,path)
+                return subprocess.run([str(binary),'--xia-import-v',path],check=False).returncode
             if a.xia_five_entry:
                 shutil.copyfile(a.xia_five_entry,path)
                 return settle(path)

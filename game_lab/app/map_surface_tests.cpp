@@ -1602,8 +1602,77 @@ void checkXiaSilkRoads(const game_lab::ResourceRoot& root,const game_lab::Origin
              <<" demand="<<std::get<2>(first)<<" funds="<<std::get<0>(first)<<std::endl;
 }
 
+// Xia V produces wheat and fish locally. Buy a third food for the elite
+// housing route. A trade agreement by itself must not count as a delivery.
+void checkXiaMilletImport(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player,bool reload){
+    using namespace game_lab;
+    constexpr unsigned partnerId=0,millet=5;
+    const auto city=[&]() -> const OriginalCombinedState& {return *surface.cityPlaybackState();};
+    const auto ctx=[&]() -> const OriginalBuildingUpdateContext& {return *city().buildingContext;};
+    need(ctx().trade&&ctx().statistics&&ctx().accounting&&ctx().accounting->buckets&&city().figures.buildings&&
+         city().activeGoals->at(1).current>=500&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
+         "Xia V import starts with an earned production goal and an unfinished city");
+    const auto partner=[&]() -> const auto& {return ctx().trade->partners[partnerId];};
+    const auto favor=[&]{return partner().relations.at(ctx().statistics->currentFaction).value;};
+    const auto goods=[&]{
+        int units=0;
+        for(const auto& [slot,b]:*city().figures.buildings)
+            if((b.alive==1||b.alive==3)&&b.storage)for(const auto& bay:*b.storage)
+                if(bay.resource==millet)units+=bay.amount;
+        for(const auto& [slot,f]:city().figures.figures)
+            if(f.alive==1&&(f.type==19||f.type==21||f.type==22)&&f.subtype==millet&&f.amount>0)units+=f.amount;
+        return units;
+    };
+    const auto receipt=[&]{
+        need(!partner().relationship&&partner().quotaUsed[millet]==1&&goods()==100&&
+             ctx().accounting->buckets->imports==27&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
+             "first paid millet receipt must agree with inventory, quota and accounts");
+    };
+    if(reload){
+        receipt();
+        for(unsigned i=0;i<100;++i)stepCampaign(player);
+        std::cout<<"Xia V paid millet 100, cost 27, reload N="<<player.status().updates<<std::endl;
+        return;
+    }
+    need(player.status().updates==58752&&favor()==50&&partner().relationship==1&&partner().access.sell[millet]&&
+         !partner().quotaUsed[millet]&&!goods()&&!ctx().accounting->buckets->imports,"no free millet or prior imports");
+    const auto request=[&]{
+        const auto offer=surface.tradeRequestAvailability(partnerId);
+        const int before=*ctx().treasury;
+        need(offer.allowed()&&offer.fee==100&&player.requestTrade(partnerId)&&*ctx().treasury==before-100,
+             "pay the Xia V envoy fee");
+        bool observed=false;
+        for(unsigned n=0;n<3*816;++n){
+            for(const auto& [slot,f]:city().figures.figures)
+                if(f.alive==1&&f.type==44&&f.emissaryPayload[0]==partnerId)observed=true;
+            stepCampaign(player);
+        }
+        need(observed,"Xia V dispatches a real trade envoy");
+    };
+    request();
+    const auto& messages=city().scenarioMessages;
+    need(messages&&messages->count>=3&&messages->records[2][2]==40&&(messages->records[2][40]&4)&&
+         partner().relationship==1&&favor()==50,"first trade request completes without an agreement");
+    const int funds=*ctx().treasury;
+    need(surface.payHomage(partnerId,500)&&*ctx().treasury==funds-500&&favor()==55,"pay homage before retrying");
+    request();
+    const int treasury=*ctx().treasury;
+    need(!partner().relationship&&partner().access.sell[millet]&&player.placeTradingStation(68,55,partnerId)&&
+         *ctx().treasury==treasury-140&&player.configureStationTrade(68,55,millet,AppTradeDirection::Import,400),
+         "the second reply permits a paid station and millet import order");
+    bool merchant=false;
+    for(unsigned n=0;n<3*816&&!partner().quotaUsed[millet];++n){
+        for(const auto& [slot,f]:city().figures.figures)if(f.alive==1&&f.type==45&&f.faction==partnerId)merchant=true;
+        const int before=*ctx().treasury;
+        stepCampaign(player);
+        if(partner().quotaUsed[millet])need(merchant&&*ctx().treasury==before-27,"pay a live merchant on delivery");
+    }
+    receipt();
+}
+
 enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV,
-                      TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV, DevelopV, SettledV, SilkV, WovenV, AnnualV };
+                      TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV, DevelopV, SettledV, SilkV, WovenV, AnnualV,
+                      ImportV, ImportedV };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -1659,8 +1728,7 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
         };
         // Direct entry from an earned, pre-dispatch contact checkpoint;
         // an earlier Xia IV opening first runs the shared embargo controls below.
-        const bool fifth=stage==XiaStage::FreshV||stage==XiaStage::DevelopV||
-                         stage==XiaStage::SettledV||stage==XiaStage::SilkV||stage==XiaStage::WovenV||stage==XiaStage::AnnualV;
+        const bool fifth=stage>=XiaStage::FreshV&&stage<=XiaStage::ImportedV;
         if((stage==XiaStage::HemuduIV&&player->status().updates==36720)||stage==XiaStage::JadeIV||stage==XiaStage::WonIV||fifth){
             need(view&&view->package==xiaTutorials&&view->mission==(fifth?4u:3u)&&
                  world->opening&&world->opening->mission==(fifth?4u:0u),"earned Xia campaign origin");
@@ -1683,6 +1751,12 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                 need(goals().size()==2&&goals()[0].kind==K::Housing&&goals()[0].selector==14&&goals()[0].target==40&&
                      goals()[1].kind==K::YearlyProduction&&goals()[1].selector==24&&goals()[1].target==500,
                      "Xia V targets high-level housing and annual silk production");
+                if(stage==XiaStage::ImportV||stage==XiaStage::ImportedV){
+                    checkXiaMilletImport(surface,*player,stage==XiaStage::ImportedV);
+                    if(stage==XiaStage::ImportV)
+                        saveAndReload(*player,std::string(filename)+".grain.emworld","--xia-imported-v");
+                    return 0;
+                }
                 if(stage==XiaStage::SilkV||stage==XiaStage::WovenV||stage==XiaStage::AnnualV){
                     const auto cargo=[&](unsigned resource,uint16_t origin,uint16_t destination){
                         int delivered=0;
@@ -3922,6 +3996,8 @@ int main(int argc,char** argv){try{
     if(argc==3&&std::string(argv[1])=="--xia-silk-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::SilkV);
     if(argc==3&&std::string(argv[1])=="--xia-woven-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::WovenV);
     if(argc==3&&std::string(argv[1])=="--xia-annual-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::AnnualV);
+    if(argc==3&&std::string(argv[1])=="--xia-import-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::ImportV);
+    if(argc==3&&std::string(argv[1])=="--xia-imported-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::ImportedV);
     if(argc==3&&std::string(argv[1])=="--xia-settled-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::SettledV);
     if(argc==3&&std::string(argv[1])=="--xia-develop-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::DevelopV);
     if(argc==3&&std::string(argv[1])=="--xia-won-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonIV);
