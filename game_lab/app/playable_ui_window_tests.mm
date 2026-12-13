@@ -5096,6 +5096,103 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback->setBuildingWorking(x,y,false)==false,"combined stop failed");
     test(@"获取／清空暂停派车：已停工、派车口未接道路",@"stopped-road.png",false);
 }
+// A seeded warehouse on the same map and one actual mill. Keep stock
+// and the Get limit identical between runs; only the time of the order varies.
+- (void)exerciseMillWarehouseHold:(unsigned)r mill:(size_t)to warehouse:(size_t)from {
+    requireUI(r==4||r==5,"expected a supported mill ingredient");
+    const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+    auto step=[&]{
+        _testNow+=cadence;
+        if(!_cityPlayback->step(_testNow))throw std::runtime_error("mill hold step: "+_cityPlayback->status().refusal);
+    };
+    for(unsigned i=0;i<100;++i)step();
+    auto amount=[](const auto& b,unsigned resource){
+        unsigned n=0;for(const auto& bay:*b.storage)if(bay.resource==resource)n+=bay.amount;
+        return n;
+    };
+    const auto& mill=_originalMapSurface->cityPlaybackState()->figures.buildings->at(to);
+    const auto initial=amount(mill,r);
+    requireUI(mill.type==53&&mill.workers&&!mill.primaryFigure&&
+        _cityPlayback->configureCityStorageIntake(mill.x,mill.y,r,2,400),"mill Get setup");
+    const auto& warehouse=_originalMapSurface->cityPlaybackState()->figures.buildings->at(from);
+    requireUI(_cityPlayback->configureCityStorageIntake(warehouse.x,warehouse.y,{{4,0,400},{5,0,400}}),
+        "warehouse must accept both ingredients");
+    std::string error;
+    auto saved=_cityPlayback->appWorld(error);requireUI(bool(saved),error);
+    auto& city=saved->world.city;
+    auto& source=city.figures.buildings->at(from);
+    const unsigned peer=r==4?5:4;
+    requireUI(source.type==54&&source.workers&&source.roadAccess&&!source.primaryFigure,
+        "warehouse not ready type "+std::to_string(source.type)+" workers "+std::to_string(source.workers)+
+        " access "+std::to_string(source.roadAccess)+" cart "+std::to_string(source.primaryFigure));
+    requireUI(game_lab::originalFigureWarehouseDeliver(source,r,100,*city.figures.goods)==100,"seed warehouse target");
+    requireUI(game_lab::originalFigureWarehouseDeliver(source,peer,100,*city.figures.goods)==100,"seed warehouse peer");
+    city.buildingContext->goods=city.figures.goods;
+    city.buildingContext->buildingLinks=city.figures.buildings;
+    requireUI(game_lab::originalCombinedSyncBuildings(city).empty(),"warehouse fixture did not sync");
+    NSString* path=[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
+    const auto result=game_lab::writeOriginalAppWorldNew(path.UTF8String,_resourceRoot.configuredDirectory(),*saved);
+    requireUI(result.state==game_lab::OriginalWorldPublication::PublishedDurable,result.error);
+    for(unsigned phase:{0u,1u,12u,10u}){
+        _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0,_cityPlaybackMessage);
+        requireUI(_cityPlayback->setCityStockpile(peer,true),"independent order for second ingredient");
+        if(phase==1)requireUI(_cityPlayback->setCityStockpile(r,true),"hold before dispatch");
+        bool changed=false,done=false,released=false,credited=false;
+        unsigned first=0,lastCargo=0,lastMill=initial;
+        for(unsigned tick=1;tick<=900;++tick){
+            step();
+            const auto& f=_originalMapSurface->cityPlaybackState()->figures;
+            const auto& src=f.buildings->at(from);const auto& dest=f.buildings->at(to);
+            unsigned cargo=0;bool arrived=false;
+            for(int id:{dest.primaryFigure,dest.secondaryFigures[1]})if(id>0){
+                const auto& cart=f.figures.at(size_t(id));
+                requireUI(cart.owner==int(to)&&cart.type==21&&cart.resource==r,"wrong Get owner or ingredient");
+                if(!first)first=tick;
+                if(cart.action==12&&cart.delivery==int(from))arrived=true;
+                cargo+=unsigned(cart.amount);
+            }
+            const auto debit=amount(src,r),credit=amount(dest,r);
+            // A market buyer and a hunter can independently remove/add meat.
+            // Track this warehouse's units in transit and the mill's one-step
+            // increase precisely when the Get cargo is unloaded.
+            if(lastCargo&&!cargo){
+                requireUI(!credited&&lastCargo==100&&credit==lastMill+100,"missing or duplicate return credit");
+                credited=true;
+            }
+            lastCargo=cargo;lastMill=credit;
+            requireUI(debit+cargo+(credited?100:0)==100&&amount(src,peer)==100&&
+                f.goods->policies.at(*dest.storagePolicy).accept[r]==2,
+                "mill Get balance phase="+std::to_string(phase)+" tick="+std::to_string(tick)+
+                " initial="+std::to_string(initial)+" src="+std::to_string(debit)+" cargo="+std::to_string(cargo)+
+                " mill="+std::to_string(credit)+" peer="+std::to_string(amount(src,peer))+
+                " mode="+std::to_string(f.goods->policies.at(*dest.storagePolicy).accept[r]));
+            if(phase==1&&!released){
+                requireUI(!first&&debit==100,"reserved warehouse dispatched a cart");
+                if(tick==100){requireUI(_cityPlayback->setCityStockpile(r,false),"release before dispatch");released=true;}
+                continue;
+            }
+            if(!changed&&((phase==12&&arrived)||(phase==10&&cargo==100))){
+                requireUI(_cityPlayback->setCityStockpile(r,true),"in-flight order");changed=true;continue;
+            }
+            if(phase==12&&changed&&!released){
+                requireUI(debit==100&&!cargo,"changed order did not block pickup");
+                if(!dest.primaryFigure&&!dest.secondaryFigures[1]){
+                    requireUI(_cityPlayback->setCityStockpile(r,false),"release after empty pickup");released=true;
+                }
+                continue;
+            }
+            if(!debit&&!cargo&&credited&&!dest.primaryFigure&&!dest.secondaryFigures[1]){
+                done=first&&(phase==0||(phase==1&&released)||(phase==12&&released)||(phase==10&&changed));
+                std::cout<<"PASS: warehouse "<<from<<" -> mill "<<to<<" r="<<r<<" hold phase "<<phase
+                    <<" dispatch "<<first<<" complete "<<tick<<" peer 100"<<std::endl;break;
+            }
+        }
+        requireUI(done,"warehouse to mill Get did not complete and release carts");
+    }
+    requireUI([NSFileManager.defaultManager removeItemAtPath:path error:nullptr],"temporary mill hold cleanup");
+}
 - (void)exerciseStorageInPopulatedWorld {
     if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_ADMISSION"]){[self exerciseWarehouseTransfers:19];return;}
     NSString* warehouse=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_WAREHOUSE"];
@@ -5118,6 +5215,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
     }
     requireUI(mill.has_value(),"fixture needs a mill with 100 game meat");
+    NSString* hold=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_MILL_HOLD"];
+    if(hold){
+        const auto to=cityBuildingOwner(live,mill->first,mill->second)->building.slot;
+        const auto from=cityBuildingOwner(live,site->x,site->y)->building.slot;
+        [self cancelCityConstruction];
+        [self exerciseMillWarehouseHold:unsigned(hold.integerValue) mill:to warehouse:from];return;
+    }
     [self cancelCityConstruction];
     const auto check=[&](unsigned x,unsigned y,uint16_t type,NSString* title){
         [self centerCityCameraOnX:x y:y];

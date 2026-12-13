@@ -347,6 +347,20 @@ Run `original_figure_tests --mill-stockpile-test` for ordered cart paths
 including both owner slots, alternative suppliers, a warehouse's own Get,
 late holds, already loaded cargo, and the normal Get and Empty regressions.
 
+For the AppKit run, use the occupied Xia input described above with
+`EMPEROR_TEST_MILL_HOLD=4` or `5` and `--storage-world PATH`. This places
+a test warehouse, accepts both ingredients and seeds 100 units of each
+after staffing. Keep the peer held in all four trials. Load the same
+disposable file before each trial; use the production order API to
+vary only when the target is held: never, the first 100 updates, after
+the cart reaches the warehouse but before the debit, or after loading.
+In the third trial release once the empty carts retire. Track warehouse
+balance, cart cargo and the one-step credit on unload. A separate market
+buyer can consume food from the mill while the cart is away, so total mill
+stock by itself is not a valid measure of the Get transfer. These checks
+use real playback and the File menu, not a natural campaign or an
+original-game run.
+
 Original Chinese recording evidence (local `BV1W4411971F_p2`, 05:31–05:41):
 the warehouse and mill each have a separate order table. The warehouse
 shows stored 0 and remaining 32 loads even though no workers are present.
