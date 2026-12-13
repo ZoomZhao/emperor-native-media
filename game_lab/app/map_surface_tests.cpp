@@ -1602,7 +1602,8 @@ void checkXiaSilkRoads(const game_lab::ResourceRoot& root,const game_lab::Origin
              <<" demand="<<std::get<2>(first)<<" funds="<<std::get<0>(first)<<std::endl;
 }
 
-enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV, TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV, DevelopV, SettledV, SilkV, WovenV };
+enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV,
+                      TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV, DevelopV, SettledV, SilkV, WovenV, AnnualV };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -1659,7 +1660,7 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
         // Direct entry from an earned, pre-dispatch contact checkpoint;
         // an earlier Xia IV opening first runs the shared embargo controls below.
         const bool fifth=stage==XiaStage::FreshV||stage==XiaStage::DevelopV||
-                         stage==XiaStage::SettledV||stage==XiaStage::SilkV||stage==XiaStage::WovenV;
+                         stage==XiaStage::SettledV||stage==XiaStage::SilkV||stage==XiaStage::WovenV||stage==XiaStage::AnnualV;
         if((stage==XiaStage::HemuduIV&&player->status().updates==36720)||stage==XiaStage::JadeIV||stage==XiaStage::WonIV||fifth){
             need(view&&view->package==xiaTutorials&&view->mission==(fifth?4u:3u)&&
                  world->opening&&world->opening->mission==(fifth?4u:0u),"earned Xia campaign origin");
@@ -1682,7 +1683,7 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                 need(goals().size()==2&&goals()[0].kind==K::Housing&&goals()[0].selector==14&&goals()[0].target==40&&
                      goals()[1].kind==K::YearlyProduction&&goals()[1].selector==24&&goals()[1].target==500,
                      "Xia V targets high-level housing and annual silk production");
-                if(stage==XiaStage::SilkV||stage==XiaStage::WovenV){
+                if(stage==XiaStage::SilkV||stage==XiaStage::WovenV||stage==XiaStage::AnnualV){
                     const auto cargo=[&](unsigned resource,uint16_t origin,uint16_t destination){
                         int delivered=0;
                         for(const auto& [id,f]:city().figures.figures)
@@ -1698,15 +1699,43 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                             if(b.type==54&&b.storage)for(const auto& bay:*b.storage)if(bay.resource==24)units+=bay.amount;
                         return units;
                     };
-                    need(ctx().buildings&&city().figures.buildings&&!goals()[0].current&&!goals()[1].current&&
+                    need(ctx().buildings&&city().figures.buildings,"Xia V production requires live warehouse links");
+                    const auto annual=[&]{
+                        need(player->status().updates==58752&&stored()>=500&&ctx().previousYearProduction[24]>=500&&
+                             !ctx().dispatchedProduction[24]&&goals()[1].current==ctx().previousYearProduction[24]&&
+                             !goals()[0].current&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
+                             "year rollover credits finished silk without awarding a housing victory");
+                    };
+                    if(stage==XiaStage::AnnualV){
+                        annual();
+                        const auto produced=goals()[1].current;
+                        for(unsigned tick=0;tick<100;++tick)step();
+                        need(goals()[1].current==produced&&!goals()[0].current&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
+                             "reloaded silk production credit survives a further 100 updates");
+                        std::cout<<"Xia V annual silk="<<produced<<" housing="<<goals()[0].current
+                                 <<" reloaded N="<<player->status().updates<<std::endl;
+                        return 0;
+                    }
+                    need(!goals()[0].current&&!goals()[1].current&&
                          !ctx().previousYearProduction[24]&&!stored(),"no preexisting silk stock or annual goal credit");
                     if(stage==XiaStage::WovenV){
                         need(ctx().dispatchedProduction[24]==100&&cargo(24,47,54)==100,
                              "cold reload retains the first finished silk shipment");
+                        need(player->placeInspectorTower(70,66),"pay for an inspector serving the warehouse");
                         for(int n=0;n<816&&!stored();++n)step();
                         need(stored()>=100&&!goals()[1].current&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
                              "warehouse receives woven silk before the annual settlement");
                         std::cout<<"Xia V silk received N="<<player->status().updates<<" stored="<<stored()<<std::endl;
+                        while(player->status().updates<58751){
+                            step();
+                            need(!goals()[1].current&&!ctx().previousYearProduction[24],
+                                 "this year's silk dispatch must not count before rollover");
+                        }
+                        const auto dispatched=ctx().dispatchedProduction[24];
+                        need(dispatched>=500&&stored()>=500,"produce and store the annual target before settlement");
+                        step();annual();
+                        need(goals()[1].current==dispatched,"annual production matches the previous dispatch ledger");
+                        saveAndReload(*player,std::string(filename)+".annual.emworld","--xia-annual-v");
                         return 0;
                     }
                     need(player->status().updates==49980&&*ctx().treasury==8734&&*ctx().populationTotal>=30&&
