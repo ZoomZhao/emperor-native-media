@@ -7489,6 +7489,10 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
     else {out.blocked+=out.computed;out.computed=0;}
     return out;
 }
+inline bool originalSavedWaitingTradeEnvoy(const OriginalFigure& f){
+    return f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary&&f.alive==1&&f.linkedBuilding==4&&
+           f.action==6&&f.hidden==1&&f.counter>0&&!f.frame&&!f.secondaryImage&&f.image&&!f.emissaryPayload[1];
+}
 inline OriginalFigureOrderedPass originalFigurePostLoadContext(const OriginalFigureProfile& profile,
     const std::map<uint32_t,const SG3Archive*>& archives,const std::vector<uint32_t>& terrainFlags,
     const std::map<unsigned,int>& modelSpeeds={},const OriginalFigureSavedServices* services=nullptr,
@@ -7506,8 +7510,7 @@ inline OriginalFigureOrderedPass originalFigurePostLoadContext(const OriginalFig
     // is claimed. Admit only that waiting phase when its image resolves and
     // agrees, and leave all other unknown callbacks (including strict) blocked.
     if(retainWaitingTradeImage&&callbacks.accepted&&callbacks.blocked)for(const auto& f:canonical.live){
-        if(f.type!=44||f.runtimeClass!=OriginalFigureClass::Emissary||f.alive!=1||f.linkedBuilding!=4||
-           f.action!=6||f.hidden!=1||f.counter<=0||f.frame||f.secondaryImage||!f.image||f.emissaryPayload[1])continue;
+        if(!originalSavedWaitingTradeEnvoy(f))continue;
         auto& entry=callbacks.figures.at(f.slot);
         if(entry.status!=OriginalFigurePostLoadStatus::TypeUnspecified||entry.images||f.cell>=terrainFlags.size())continue;
         const auto draw=figureImage(originalFigureImageInputs(f),archives,terrainFlags[f.cell],profile.savedView);

@@ -1204,7 +1204,7 @@ static bool bindImportedTradeEnvoys(const OriginalFigureProfile& raw,const Origi
     if(!city.buildingContext||!city.buildingContext->statistics)return false;
     const int me=city.buildingContext->statistics->currentFaction;
     for(const auto& f:raw.slots){
-        if(f.alive!=1||f.type!=44||f.linkedBuilding!=4||f.action<6||f.action>8)continue;
+        if(!originalSavedWaitingTradeEnvoy(f))continue;
         if(f.faction!=me)return false;
         const auto target=places.find(f.emissaryPayload[0]);
         if(target==places.end()||target->second==me)return false;
