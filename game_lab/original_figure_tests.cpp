@@ -4814,14 +4814,16 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
              !b.inputs.primaryFigure&&home.storage->front().amount==400&&source.storage->front().amount==0&&
              c.goods->warehouse[resource]==stored,
              "unsupported Empty refuses without a debit, whether or not another store accepts");
-        if(type==53){
-            source.type=53;
-            std::vector<OriginalBuildingGoodsRecord> records(2);records[0].alive=1;records[0].owner=4;
-            policy.accept[resource]=1;
-            need(!originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,400,false)&&
-                originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,400,true)&&
-                records[0].mode[resource]==3,"stocked mill Empty requires playable order gate");
-        }
+        if(type==53)source.type=53;
+        std::vector<OriginalBuildingGoodsRecord> records(2);records[0].alive=1;records[0].owner=4;
+        policy.accept[resource]=1;
+        if(type==54)need(!originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,other,3,400,true)&&
+            !originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,other,2,400,true)&&
+            !policy.accept[other]&&!records[0].mode[other],
+            "stock alone must not authorize unsupported warehouse logistics");
+        need(!originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,400,false)&&
+            originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,400,true)&&
+            records[0].mode[resource]==3,"stocked Empty requires playable order gate");
         need(originalBuildingStorageHook(b,c,false,true)==OriginalBuildingUpdateBlocker::None&&
              b.inputs.primaryFigure==7&&home.primaryFigure==7&&c.figures->at(7).amount==100&&
              home.storage->at(0).amount==300&&c.goods->warehouse[resource]==300,

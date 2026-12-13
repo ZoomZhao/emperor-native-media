@@ -82,7 +82,7 @@ Labels follow EmperorText 4386–4397. Stock is in units (件); the limit is in
 loads (担, 100 units). Each row has an order button and two limit arrows.
 The native button cycles 接受 → 不接受 → 获取 → 清空 → 接受, skipping
 unsupported orders. 获取 needs at least one load of capacity. 清空 is only
-offered for stocked, supported mill rows. Confirming changes policy, not
+offered for stocked rows in the same supported set as 获取. Confirming changes policy, not
 physical stock. The original click order is not measured.
 
 Get is limited to listed mill foods 1–9 and warehouse resources 19 and 25
@@ -100,9 +100,8 @@ Empty commodity before Get when the primary cart is free. It retries every
 12 updates using the nearest road-connected staffed store explicitly set to
 Accept, checks the target's current policy and compatible bays at arrival,
 and retries with any undelivered remainder. Native-only cart actions 240–242
-distinguish this path from an existing Get or a depot's trade cart. Warehouse
-Empty (19/25) is exercised with preloaded orders only; the player panel
-does not offer it. Strict dispatch retains its prior refusal.
+distinguish this path from an existing Get or a depot's trade cart.
+Strict dispatch retains its prior refusal.
 
 The × control sets all listed orders to 不接受 for this building only, keeping
 stock and limits intact; it is disabled if a row cannot safely be edited.
@@ -142,8 +141,23 @@ that building; it is not the Commerce screen's citywide stockpile setting.
 Archived original market-buyer pickup (100 units left the mill) is a control,
 not evidence for a mill-owned cart. The synthetic figure suite covers
 player-set Get for all eleven bound combinations against a stocked warehouse
-with a second resource. This does not establish a window-tested warehouse
-round trip, original dispatch timing or any other commodity route.
+with a second resource. This does not establish original dispatch timing
+or any other commodity route.
+
+For a warehouse round trip, run the same `--storage-world PATH` separately
+with `EMPEROR_TEST_WAREHOUSE=19` and `EMPEROR_TEST_WAREHOUSE=25`. As with the
+mill fixture, the test bypasses campaign construction restrictions to place
+two warehouses. Staffing and access come from 100 normal updates. The test
+prepares initial stocks of 200 and 100 through the normal storage callback
+in a disposable checkpoint, then opens it. Right-click the second warehouse
+to Get up to two loads; both warehouses now have 100 and 200 respectively.
+Change the second warehouse to Accept up to three loads and the first to
+Empty. The second cart must belong to the first warehouse, not the Get owner.
+The trace checks loaded movement between the two road entrances, physical
+arrival, all 300 units conserved, no mill deposits, and no duplicate delivery
+32 updates after each return. No figure or route is seeded. This does not
+test natural resource production or whether the campaign unlocks these tools.
+
 For Empty, run the same `--storage-world` test with `EMPEROR_TEST_EMPTY=direct`
 and `EMPEROR_TEST_EMPTY=wait`. The second run changes the target to Accept
 by right click after observing 48 loaded waiting updates. Both runs check

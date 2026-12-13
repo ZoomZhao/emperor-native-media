@@ -42,7 +42,7 @@ inline bool originalPlayerStorageIntakeSet(OriginalFigureGoodsServices& goods,
     std::vector<OriginalBuildingGoodsRecord>& records,size_t index,size_t slot,
     const OriginalBuildingUpdateContext& context,const OriginalFigureBuildingLink& link,
     unsigned resource,uint8_t mode,unsigned limit,bool playable=false){
-    if(mode>3||(mode==3&&(link.type!=53||!link.storage||
+    if(mode>3||(mode==3&&(!link.storage||
        std::none_of(link.storage->begin(),link.storage->end(),[&](const auto& bay){
            return bay.resource==resource&&bay.amount;
        })))||(mode>=2&&((mode==2&&!limit)||link.storagePolicy!=index||

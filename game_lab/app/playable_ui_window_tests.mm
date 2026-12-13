@@ -249,6 +249,20 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseStoragePanelButtons:(OriginalStoragePanel*)panel {
     OriginalStorageRow* row=panel.rows.firstObject;
     requireUI(row&&row.order.enabled,"storage has no editable commodity");
+    if(_storageRequest>=10){
+        row=nil;
+        for(OriginalStorageRow* candidate in panel.rows)if(candidate.resource==_storageResource){row=candidate;break;}
+        requireUI(row&&row.order.enabled,"missing stocked warehouse row");
+        [row scrollRectToVisible:row.bounds];
+        const int mode=int(_storageRequest-10),limit=mode==2?200:300;
+        for(int n=0;n<24&&row.limit!=limit;++n)[self clickStorageButton:row.limit>limit?row.down:row.up];
+        requireUI(row.limit==limit,"warehouse limit not applied");
+        for(int n=0;n<4&&row.mode!=mode;++n)[self clickStorageButton:row.order];
+        requireUI(row.mode==mode,"warehouse order unavailable");
+        [self captureWindowPNG:[NSString stringWithFormat:@"仓库-%u-%@.png",_storageResource,row.order.title]
+            content:panel.contentView];
+        [self clickStorageButton:panel.confirm];return;
+    }
     if(_storageRequest==3||_storageRequest==-3||_storageRequest>=4){
         row=nil;
         for(OriginalStorageRow* candidate in panel.rows)if(candidate.resource==4){row=candidate;break;}
@@ -2807,7 +2821,118 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"PASS: AppKit map clicks: road cancel, house ground and roof, bare ground, ordinary walker, overlay on/off; "
         <<walkerTitle.UTF8String<<" / "<<houseSummary.UTF8String<<"\n";
 }
+// Same occupied test world as the mill suite. Only the initial commodity is
+// authored, via the regular storage callback before the checkpoint is opened.
+// Do not edit workers, flags, roads, mission data, carts, routes or transfers.
+- (void)exerciseWarehouseTransfers:(unsigned)r {
+    requireUI(r==19||r==25,"unsupported warehouse test commodity");
+    // These are fixture placements, not a claim about campaign unlocks.
+    _originalMapSurface->enforcePlayerMissionConstruction(false);
+    const auto a=[self connectedFlatSiteWidth:3 height:3];
+    requireUI(a&&_cityPlayback->placeWarehouse(a->x,a->y),"no warehouse source site");
+    const auto b=[self connectedFlatSiteWidth:3 height:3];
+    requireUI(b&&_cityPlayback->placeWarehouse(b->x,b->y),"no warehouse recipient site");
+    const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+    const auto step=[&]{
+        _testNow+=cadence;
+        if(!_cityPlayback->step(_testNow))throw std::runtime_error("warehouse step: "+_cityPlayback->status().refusal);
+    };
+    for(unsigned i=0;i<100;++i)step();
+    const auto* first=_originalMapSurface->cityPlaybackState();
+    const auto from=cityBuildingOwner(first,a->x,a->y)->building.slot;
+    const auto to=cityBuildingOwner(first,b->x,b->y)->building.slot;
+    std::string error;
+    auto saved=_cityPlayback->appWorld(error);requireUI(saved.has_value(),error);
+    auto& city=saved->world.city;
+    for(const auto slot:{from,to}){
+        auto& link=city.figures.buildings->at(slot);
+        std::cerr<<"warehouse "<<slot<<" at "<<link.x<<","<<link.y<<" road="<<link.roadX<<","<<link.roadY
+            <<" workers="<<link.workers<<" stock limit="<<city.figures.goods->policies.at(*link.storagePolicy).limit[r]<<"\n";
+        requireUI(link.type==54&&link.workers>0&&link.roadAccess&&!link.primaryFigure,"waiting for staffed warehouses");
+        const auto amount=slot==from?200u:100u;
+        requireUI(game_lab::originalFigureWarehouseDeliver(link,r,amount,*city.figures.goods)==amount,
+            "initial warehouse inventory not accepted");
+    }
+    city.buildingContext->goods=city.figures.goods;
+    city.buildingContext->buildingLinks=city.figures.buildings;
+    requireUI(game_lab::originalCombinedSyncBuildings(city).empty(),"warehouse fixture did not sync");
+    NSString* path=[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
+    const auto result=game_lab::writeOriginalAppWorldNew(path.UTF8String,_resourceRoot.configuredDirectory(),*saved);
+    requireUI(result.state==game_lab::OriginalWorldPublication::PublishedDurable,result.error);
+    const BOOL opened=[self openWorldCheckpointPath:path error:error];
+    requireUI([NSFileManager.defaultManager removeItemAtPath:path error:nullptr],"temporary warehouse cleanup failed");
+    requireUI(opened,error);
+    const auto order=[&](const auto& site,size_t slot,unsigned mode){
+        [self renderCityPlaybackFrame];[self centerCityCameraOnX:site.x y:site.y];
+        auto* map=(OriginalCityMapView*)_originalMapImage;
+        const auto point=[self viewPointForCellX:site.x y:site.y];
+        _storageResource=r;_storageRequest=10+mode;_storageTitle=nil;
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:point]];
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:point]];
+        const auto& ctx=_originalMapSurface->cityPlaybackState()->figures;
+        const auto& policy=ctx.goods->policies.at(*ctx.buildings->at(slot).storagePolicy);
+        requireUI([_storageTitle isEqualToString:@"仓库"]&&policy.accept[r]==int(mode)&&policy.limit[r]==(mode==2?200:300),
+            "warehouse click failed to commit");
+    };
+    const auto total=[&](const auto& store){
+        unsigned stock=0;for(const auto& bay:*store.storage)if(bay.resource==r)stock+=bay.amount;
+        return stock;
+    };
+    for(const bool empty:{false,true}){
+        if(empty){order(*b,to,0);order(*a,from,3);}
+        else order(*b,to,2);
+        const auto owner=empty?from:to,other=empty?to:from;
+        unsigned id=0,credit=0,returned=0;
+        bool loaded=false,inTransit=false;
+        for(unsigned n=0;n<=650;++n){
+            if(n)step();
+            const auto& ctx=_originalMapSurface->cityPlaybackState()->figures;
+            const auto& home=ctx.buildings->at(owner);
+            const auto& source=ctx.buildings->at(from);const auto& dest=ctx.buildings->at(to);
+            if(!n)requireUI(total(source)==(empty?100u:200u)&&total(dest)==(empty?200u:100u),
+                "order itself moved warehouse stock");
+            if(home.primaryFigure>0&&!id)id=unsigned(home.primaryFigure);
+            unsigned cargo=0;
+            if(id&&!returned){
+                const auto& cart=ctx.figures.at(id);
+                if(cart.alive){
+                    requireUI(cart.owner==int(owner)&&cart.type==21&&home.primaryFigure==int(id),"wrong warehouse cart");
+                    cargo=unsigned(cart.amount);
+                    if(cargo){
+                        requireUI(cargo==100&&cart.subtype==r&&total(source)==(empty?0u:100u),"wrong warehouse load");
+                        if(cart.delivery==int(other))loaded=true;
+                        if((cart.x!=source.roadX||cart.y!=source.roadY)&&
+                           (cart.x!=dest.roadX||cart.y!=dest.roadY))inTransit=true;
+                    }
+                    if(empty&&total(dest)==300&&!credit){
+                        requireUI(cart.x==dest.roadX&&cart.y==dest.roadY&&!cargo,"warehouse credited outside destination");
+                        credit=n;
+                    }
+                }else if(!home.primaryFigure&&loaded){
+                    returned=n;
+                    if(!empty)credit=n;
+                    requireUI(inTransit&&total(dest)==(empty?300u:200u)&&credit,"warehouse cart removed without delivery");
+                }
+            }
+            requireUI(total(source)+total(dest)+cargo==300,"warehouse stock plus cargo diverged");
+            for(const auto& [slot,store]:*ctx.buildings){
+                (void)slot;
+                if(store.type==53&&store.storage)requireUI(!total(store),"non-food entered a mill");
+            }
+            if(returned&&n==returned+32){
+                requireUI(!home.primaryFigure&&total(dest)==(empty?300u:200u),"duplicate warehouse delivery");
+                std::cout<<"PASS: warehouse "<<(empty?"Empty":"Get")<<" r="<<r<<" cart="<<id
+                    <<" owner="<<owner<<" credit="<<credit<<" return="<<returned<<" final="<<n<<std::endl;
+                break;
+            }
+            if(n==650)throw std::runtime_error("warehouse order timed out");
+        }
+    }
+}
 - (void)exerciseStorageInPopulatedWorld {
+    NSString* warehouse=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_WAREHOUSE"];
+    if(warehouse){[self exerciseWarehouseTransfers:unsigned(warehouse.integerValue)];return;}
     _storageRequest=-1;
 
     const auto site=[self connectedFlatSiteWidth:3 height:3];

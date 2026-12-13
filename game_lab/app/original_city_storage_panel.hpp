@@ -55,7 +55,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 }
 - (instancetype)initWithItem:(const game_lab::StoragePanelItem&)item {
     if(!(self=[super initWithFrame:NSMakeRect(0,0,440,32)]))return nil;
-    _canEmpty=item.canGet&&item.resource<=9&&item.units>0;_canGet=item.canGet;_resource=item.resource;_initialMode=_mode=item.order;_initialLimit=_limit=item.limit;
+    _canEmpty=item.canGet&&item.units>0;_canGet=item.canGet;_resource=item.resource;_initialMode=_mode=item.order;_initialLimit=_limit=item.limit;
     _name=[NSString stringWithUTF8String:item.name.c_str()];
     self.accessibilityIdentifier=[NSString stringWithFormat:@"storage-row-%u",_resource];
     _stock=storageLabel(self,@(item.units).stringValue,NSMakeRect(0,5,69,21),NSTextAlignmentRight,14);
