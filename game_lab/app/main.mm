@@ -1844,6 +1844,22 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     if(_nativePanel.visible)[self onNativeClose:nil];
     [self showTab:item.tag];[_window makeKeyAndOrderFront:nil];
 }
+- (game_lab::CityRatePreview)cityRatePreview:(BOOL)tax {
+    game_lab::CityRatePreview preview;preview.percent=tax;
+    const auto* city=_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
+    if(!city||!city->buildingContext||!city->buildingContext->accounting)return preview;
+    const auto& c=*city->buildingContext;
+    preview.current=tax?c.accounting->taxRate:c.accounting->wages;
+    if(!_cityPlayback||!_cityPlayback->prepared()||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None||
+       !c.month||*c.month>12||(tax?!c.houseTaxModel:(!c.labor||!c.cityEmployment)))return preview;
+    auto adjacent=[&](const auto& rates){
+        const size_t index=size_t(game_lab::originalCityRateBand(*preview.current,rates));
+        if(index)preview.lower=rates[index-1];
+        if(index+1<rates.size())preview.higher=rates[index+1];
+    };
+    if(tax)adjacent(game_lab::originalCityTaxRates);else adjacent(game_lab::originalCityWages);
+    return preview;
+}
 - (BOOL)validateMenuItem:(NSMenuItem*)item {
     if(_cityPlayerGoals.superview&&item.target==self)return NO;
     if(item.action==@selector(onNativeDiagnostics:)||item.action==@selector(onNativeSaveAs:)||item.action==@selector(onNativeReturn:)||item.action==@selector(onNativeRules:)||item.action==@selector(onNativeClose:))return bool(_nativeState);
@@ -1856,15 +1872,9 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
         return current>=0&&current<=5&&current+direction>=0&&current+direction<=5;
     }
     if(item.action==@selector(onCityAdjustWages:)||item.action==@selector(onCityAdjustTaxRate:)){
-        if(_navBar.selectedSegment!=7||![self cityPlaybackSourceSelected]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return NO;
-        const auto* city=_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
-        if(!city||!city->buildingContext||!city->buildingContext->accounting)return YES;
-        if(item.action==@selector(onCityAdjustTaxRate:)){
-            const int next=game_lab::originalCityRateBand(city->buildingContext->accounting->taxRate,game_lab::originalCityTaxRates)+int(item.tag);
-            return next>=0&&next<int(game_lab::originalCityTaxRates.size());
-        }
-        const int next=game_lab::originalCityWageBand(city->buildingContext->accounting->wages)+int(item.tag);
-        return next>=0&&next<int(game_lab::originalCityWages.size());
+        const auto preview=[self cityRatePreview:item.action==@selector(onCityAdjustTaxRate:)];
+        item.title=preview.title(item.tag);
+        return _navBar.selectedSegment==7&&[self cityPlaybackSourceSelected]&&preview.next(item.tag).has_value();
     }
     if(item.action==@selector(onWorldOpen:))return _navBar.selectedSegment==7&&bool(_originalMapSurface);
     if(item.action==@selector(onWorldSave:))return _navBar.selectedSegment==7&&[self cityPlaybackSourceSelected]&&(!_cityPlayback||_originalMapSurface->canSaveAppWorld());
@@ -6765,20 +6775,34 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     (void)sender;if(!_cityDevPanel)[self installCityDevPanelWithHeight:_originalMapView.bounds.size.height];
     [_cityDevPanel makeKeyAndOrderFront:nil];
 }
+- (NSModalResponse)presentCityRates:(NSAlert*)alert {return [alert runModal];}
 - (void)onCityTaxesWages:(id)sender {
     (void)sender;
     if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const auto tax=[self cityRatePreview:YES],wage=[self cityRatePreview:NO];
     NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"税率与工资";
-    alert.informativeText=@"每次调整一个档位；与原版菜单相同的城市账目路径。";
-    [alert addButtonWithTitle:@"提高税率"];[alert addButtonWithTitle:@"降低税率"];
-    [alert addButtonWithTitle:@"提高工资"];[alert addButtonWithTitle:@"降低工资"];
+    alert.informativeText=[NSString stringWithFormat:@"当前税率 %@，工资 %@。选择一项调整一档。",
+        tax.value(tax.current),wage.value(wage.current)];
+    for(const auto& rate:{tax,wage})for(int direction:{1,-1}){
+        NSButton* button=[alert addButtonWithTitle:rate.title(direction)];
+        button.enabled=rate.next(direction).has_value();
+    }
     [alert addButtonWithTitle:@"取消"];
-    const NSModalResponse response=[alert runModal];
+    alert.buttons.firstObject.keyEquivalent=@"";
+    alert.buttons.lastObject.keyEquivalent=@"\033";
+    const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
+    [self stopCityPlaybackTimer];
+    const auto response=[self presentCityRates:alert];
+    if(playing)[self startCityPlaybackTimer];
+    if(response<NSAlertFirstButtonReturn||response>=NSAlertFirstButtonReturn+4)return;
+    const NSInteger index=response-NSAlertFirstButtonReturn;
+    const int direction=index%2?-1:1;
+    const auto& before=index<2?tax:wage;
+    const auto now=[self cityRatePreview:index<2];
+    if(!before.next(direction)||before.current!=now.current||before.next(direction)!=now.next(direction))return;
     NSMenuItem* item=[[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
-    if(response==NSAlertFirstButtonReturn){item.tag=1;[self onCityAdjustTaxRate:item];}
-    else if(response==NSAlertSecondButtonReturn){item.tag=-1;[self onCityAdjustTaxRate:item];}
-    else if(response==NSAlertThirdButtonReturn){item.tag=1;[self onCityAdjustWages:item];}
-    else if(response==NSAlertThirdButtonReturn+1){item.tag=-1;[self onCityAdjustWages:item];}
+    item.tag=direction;
+    if(index<2)[self onCityAdjustTaxRate:item];else [self onCityAdjustWages:item];
 }
 - (void)onCityTradeGifts:(id)sender {
     (void)sender;
@@ -6816,12 +6840,12 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         _cityAdvisorsPanel.onTaxAdjust=^(int direction){
             EmperorAppDelegate* owner=weakSelf;if(!owner)return;
             NSMenuItem* item=[[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
-            item.tag=direction;[owner onCityAdjustTaxRate:item];[owner refreshCityAdvisors];
+            item.tag=direction;[owner onCityAdjustTaxRate:item];
         };
         _cityAdvisorsPanel.onWageAdjust=^(int direction){
             EmperorAppDelegate* owner=weakSelf;if(!owner)return;
             NSMenuItem* item=[[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
-            item.tag=direction;[owner onCityAdjustWages:item];[owner refreshCityAdvisors];
+            item.tag=direction;[owner onCityAdjustWages:item];
         };
         _cityAdvisorsPanel.onLaborAdjust=^(unsigned category,int direction){
             EmperorAppDelegate* owner=weakSelf;if(!owner)return;
@@ -6843,7 +6867,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         const auto& context=*city->buildingContext;
         if(context.treasury)snapshot.treasury=*context.treasury;
         if(context.populationTotal)snapshot.population=*context.populationTotal;
-        if(context.accounting){snapshot.taxRate=context.accounting->taxRate;snapshot.wages=context.accounting->wages;}
+        snapshot.taxRate=[self cityRatePreview:YES];snapshot.wages=[self cityRatePreview:NO];
         const auto& labor=_cityPlayback?_cityPlayback->laborPriorities():_originalMapSurface->cityLaborPriorities();
         if(labor)snapshot.laborPriorities=*labor;
         std::string finance;

@@ -213,6 +213,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     BOOL _marketChangeBuying;
     NSString* _marketBuyingTitle;
     NSString* _marketCapture;
+    NSString* _rateSummary;
+    NSString* _rateFile;
+    NSString* _rateTitles[4];
+    BOOL _rateEnabled[4];
+    unsigned _rateChoice;
     NSString* _objectTitle;
     NSString* _objectSummary;
     NSString* _cartScreenshot;
@@ -4640,6 +4645,125 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     _checkpointURL=nil;NSApp.delegate=priorDelegate;NSApp.mainMenu=priorMenu;
     std::cout<<"PASS: Cmd+Q and File return: clean / camera / cancel / chooser cancel / failed save / durable save / reload / discard\n";
 }
+- (NSModalResponse)presentCityRates:(NSAlert*)alert {
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.08 repeats:NO block:^(NSTimer*){
+        try{
+            requireUI(alert.window==NSApp.modalWindow&&alert.window.visible&&!self->_cityPlaybackTimer&&
+                alert.buttons.count==5&&[alert.informativeText isEqualToString:self->_rateSummary],
+                "missing live preview: "+std::string(alert.informativeText.UTF8String));
+            for(unsigned i=0;i<4;++i){
+                NSButton* b=alert.buttons[i];
+                requireUI(b.enabled==self->_rateEnabled[i]&&[b.title isEqualToString:self->_rateTitles[i]],
+                    "incorrect preview: "+std::string(b.title.UTF8String));
+            }
+            [self captureWindowPNG:self->_rateFile content:alert.window.contentView];
+            [alert.buttons[self->_rateChoice] performClick:nil];
+        }catch(const std::exception& e){failure=e.what();[NSApp abortModal];}
+    }];
+    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto result=[super presentCityRates:alert];[timer invalidate];requireUI(failure.empty(),failure);
+    return result;
+}
+- (void)exerciseCityRates {
+    [self setupPlaybackMenu];
+    NSMenu* game=[NSApp.mainMenu itemWithTitle:@"游戏"].submenu;
+    NSMenuItem* options=[[self cityOptionsMenu] itemWithTitle:@"税/薪"];
+    NSMenuItem* advisors=[[self cityOptionsMenu] itemWithTitle:@"大臣"];
+    requireUI(options.enabled&&advisors.enabled&&game,"missing rate commands");
+    [NSApp sendAction:advisors.action to:advisors.target from:advisors];
+    [self pumpRunLoopFor:0.1];
+    auto ledger=[&]()->const auto&{return *_originalMapSurface->cityPlaybackState()->buildingContext->accounting;};
+    auto cash=[&]{return _originalMapSurface->cityPlaybackState()->buildingContext->treasury.value();};
+    const auto initial=cash();const auto updates=_cityPlayback->status().updates;
+    std::array<int,2> current{ledger().taxRate,ledger().wages};
+    const std::array<std::vector<int>,2> levels{{{0,3,7,9,11,15,20},{0,20,26,30,34,40}}};
+    NSArray* ids=@[@"tax-up",@"tax-down",@"wage-up",@"wage-down"];
+    auto button=[&](unsigned i){
+        return (NSButton*)findViewWithIdentifier(_cityAdvisorsPanel.contentView,
+            [@"original-advisor-" stringByAppendingString:ids[i]]);
+    };
+    auto menu=[&](unsigned i)->NSMenuItem*{
+        for(NSMenuItem* item in game.itemArray)
+            if(item.action==(i<2?@selector(onCityAdjustTaxRate:):@selector(onCityAdjustWages:))&&item.tag==(i%2?-1:1))return item;
+        return nil;
+    };
+    auto verify=[&](uint64_t revision){
+        requireUI(current[0]==ledger().taxRate&&current[1]==ledger().wages&&cash()==initial&&
+            _cityPlayback->status().updates==updates&&_originalMapSurface->worldRevision()==revision,
+            "rate operation changed funds, time, revision or the wrong setting");
+    };
+    auto preview=[&]{
+        [game update];
+        _rateSummary=[NSString stringWithFormat:@"当前税率 %d%%，工资 %d。选择一项调整一档。",current[0],current[1]];
+        for(unsigned i=0;i<4;++i){
+            const auto& bands=levels[i/2];const auto rate=current[i/2];
+            const int next=int(std::find(bands.begin(),bands.end(),rate)-bands.begin())+(i%2?-1:1);
+            _rateEnabled[i]=next>=0&&next<int(bands.size());
+            NSString* verb=i%2?@"降低":@"提高";NSString* unit=i<2?@"%":@"";
+            NSString* label=[verb stringByAppendingString:i<2?@"税率":@"工资"];
+            _rateTitles[i]=_rateEnabled[i]?[NSString stringWithFormat:@"%@：%d%@ → %d%@",label,rate,unit,bands[next],unit]:label;
+            NSString* compact=_rateEnabled[i]?[NSString stringWithFormat:@"%@至 %d%@",verb,bands[next],unit]:verb;
+            NSMenuItem* item=menu(i);NSButton* b=button(i);
+            requireUI(item&&item.enabled==_rateEnabled[i]&&[item.title isEqualToString:_rateTitles[i]],
+                "invalid Game rate item: "+std::string(item.title.UTF8String?:"missing"));
+            requireUI(b&&b.enabled==_rateEnabled[i]&&[b.title isEqualToString:compact]&&
+                [b.title sizeWithAttributes:@{NSFontAttributeName:b.font}].width<=NSWidth(b.bounds)-12,
+                "invalid finance stepper: "+std::string(b.title.UTF8String?:"missing"));
+        }
+    };
+    auto modal=[&](unsigned choice,NSString* file){
+        preview();_rateChoice=choice;_rateFile=file;
+        [NSApp sendAction:options.action to:options.target from:options];
+    };
+    const auto revision=_originalMapSurface->worldRevision();
+    requireUI(current[0]==9&&current[1]==30,"unexpected campaign defaults");
+    [self captureWindowPNG:@"rate-advisor.png" content:_cityAdvisorsPanel.contentView];
+    modal(4,@"rate-cancel.png");verify(revision);
+    requireUI(!_cityPlaybackTimer,"paused city resumed after closing the rate panel");
+    _cityPlayback->play([self cityPlaybackNowMs]);[self startCityPlaybackTimer];
+    modal(4,@"rate-running-cancel.png");verify(revision);
+    requireUI(_cityPlaybackTimer&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,
+        "running city did not resume after cancel");
+    [self onCityPause:nil];
+    modal(0,@"rate-tax.png");current[0]=11;verify(revision+1);
+    modal(3,@"rate-wage.png");current[1]=26;verify(revision+2);
+    preview();
+    for(unsigned i:{1u,2u}){
+        NSMenuItem* item=menu(i);
+        [game performActionForItemAtIndex:[game indexOfItem:item]];
+        current[i/2]=i==1?9:30;verify(revision+(i==1?3:4));
+    }
+    auto click=[&](unsigned i){
+        NSButton* b=button(i);NSWindow* w=b.window;
+        const NSPoint p=[b convertPoint:NSMakePoint(NSMidX(b.bounds),NSMidY(b.bounds)) toView:nil];
+        requireUI(w.visible&&[w.contentView hitTest:p]==b,"finance stepper not hittable");
+        for(auto type:{NSEventTypeLeftMouseDown,NSEventTypeLeftMouseUp})
+            [w sendEvent:[NSEvent mouseEventWithType:type location:p modifierFlags:0
+                timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber
+                context:nil eventNumber:1 clickCount:1 pressure:1]];
+    };
+    unsigned changes=0;
+    for(unsigned field:{0u,1u}){
+        const auto& bands=levels[field];
+        for(int stop:{0,bands.back(),bands[3]}){
+            const int delta=stop>current[field]?1:-1;const unsigned i=field*2+(delta<0);
+            while(stop!=current[field]){
+                preview();const auto r=_originalMapSurface->worldRevision();
+                const auto pos=std::find(bands.begin(),bands.end(),current[field]);
+                click(i);current[field]=*(pos+delta);verify(r+1);++changes;
+            }
+            if(stop==bands[3])continue;
+            const auto r=_originalMapSurface->worldRevision();
+            modal(4,[NSString stringWithFormat:@"rate-bound-%u.png",i]);verify(r);
+            requireUI(!_rateEnabled[i]&&_rateEnabled[i^1],"bad boundary");
+            for(unsigned repeat=0;repeat<3;++repeat){click(i);verify(r);}
+        }
+    }
+    [_cityAdvisorsPanel orderOut:nil];[_window makeKeyAndOrderFront:nil];
+    std::cout<<"PASS: rates cancel, tax + wage modal and Game menu, "<<changes
+        <<" advisor adjustments, 4 limits x 3 disabled clicks; treasury "<<initial<<" unchanged\n";
+}
 - (void)exercisePlayableWindow {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
     [_window makeKeyAndOrderFront:nil];
@@ -4737,6 +4861,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_cityPalette layoutSubtreeIfNeeded];
     [_window.contentView layoutSubtreeIfNeeded];
     [self captureWindowPNG:@"xia_housing_palette.png"];
+    if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_RATES"]){[self exerciseCityRates];return;}
     [self exercisePopulationOverlay];
     [self exerciseCommerce:0];
     [self exerciseGovernment:nil];
@@ -5521,6 +5646,7 @@ int main(int argc,char** argv) {
                 [harness exerciseGovernment:[NSString stringWithUTF8String:argv[2]]];return 0;
             }
             [harness exercisePlayableWindow];
+            if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_RATES"])return 0;
             std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus Infrastructure in Options, 5 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

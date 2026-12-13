@@ -295,6 +295,25 @@ exhaustion can return zero after writing part of a delivery.
 
 ### Government and city finances
 
+The Options → 税/薪 alert, Game menu and 大臣 → 人口与财政 controls
+preview one band at a time. The manual (pp. 50–51 and 68–69) describes
+the wage and tax settings and distinguishes forecasts from receipts.
+Numeric candidates come from the existing `originalCityWages` and
+`originalCityTaxRates` tables, not the manual's approximate revenue
+ratios. The alert pauses the host timer while open. Choosing a direction
+commits one change; cancelling does not write. The menu and advisor
+buttons commit the displayed step directly. At a limit only the outward
+direction is disabled. The accounting handlers still decide whether the
+change can be applied.
+
+Set `EMPEROR_TEST_RATES=1` on the no-argument AppKit window harness for
+the dedicated Xia opening test. It checks paused and running cancellation,
+one change per setting in the alert and the reverse via Game, then visits
+every band through advisor mouse events. At all four limits it checks the
+menu, alert and stepper states and clicks the disabled stepper three times.
+Every step checks both settings, treasury, simulation time and revision.
+No monthly collection or payout is simulated by this test.
+
 Manual pp. 68–69: select Government for this year's collected vs uncollected
 tax and the share of residents in recently visited homes. Click the title
 for a last-year / year-to-date comparison. The report lists selected
