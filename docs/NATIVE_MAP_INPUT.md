@@ -421,6 +421,35 @@ change. Also check the non-selectable home marker, dormant grid 4,
 blank grid 5, mismatched locale, invalid or ambiguous bindings and the
 list fallback. This does not test a successful long-distance dispatch.
 
+### Outgoing envoys (partial E28)
+
+The manual (pp. 64, 76, 78) and the Chinese EmperorText line 1951
+support showing an outgoing envoy and its destination. They do not
+establish a position, a map sprite binding or a rule for two concurrent
+trade applications. Show a text suffix on the destination, not a
+fabricated moving sprite. Click that city for the selected-row summary;
+the original city status remains in the status cell tooltip. No new
+eligibility rule, countdown, duplicate suppression or diplomacy effect.
+
+Recompute from the committed state, not a notification. For the player's
+type 44, count living actions 6–8, distinguishing trade (linkedBuilding
+4) from gifts (1). After exit, count only active generated records
+matching the same sender and live recipient, with positive counter,
+subtype 40 / +96=1 for trade or 1 / +96=10 / +48=3 for gifts. Completed
+or disabled records cannot contribute. A reply clears that indicator;
+its absence alone is not proof of an agreement.
+
+Run the AppKit harness twice from a clean, earned N36720 Xia IV
+checkpoint before dispatch: `--trade-envoy-world PATH` and
+`--gift-envoy-world PATH`. In separate runs select 大汶口, pay tribute
+of 500 and request trade, or confirm a 500 cash gift. Both use the normal
+controls, verify the 100 dispatch fee, check every update for a gap or
+double count until the reply, and check the map, list and 河姆渡 control
+at the phase boundaries. The trade test uses the live agreement flag;
+the gift test uses the recipient's cash-gift timer, not the display.
+On this fixture both switch to pending at N38000 and clear at N39168.
+These are observed native ticks, not a hard-coded original travel time.
+
 ### Government and city finances
 
 The Options → 税/薪 alert, Game menu and 大臣 → 人口与财政 controls

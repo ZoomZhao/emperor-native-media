@@ -7152,6 +7152,51 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
     if(!_cityAdvisorsPanel)return;
     [_cityAdvisorsPanel applySnapshot:[self cityAdvisorsSnapshot]];
 }
+// Rebuild from the committed city, not the last click. At the exit the
+// departing type-44 figure retires and its monthly event takes over atomically.
+// Do not infer an ETA, an agreement or a limit on simultaneous requests.
+struct EmpireEnvoyProgress {
+    unsigned tradeLeaving=0,tradeWaiting=0,giftLeaving=0,giftWaiting=0;
+    std::string description()const {
+        std::string result;
+        auto add=[&](unsigned count,const char* text){
+            if(!count)return;
+            if(!result.empty())result+=" · ";
+            result+=text;
+            if(count>1)result+=" ×"+std::to_string(count);
+        };
+        add(tradeLeaving,"贸易使节在途");add(tradeWaiting,"贸易申请待答复");
+        add(giftLeaving,"赠礼使节在途");add(giftWaiting,"赠礼待答复");
+        return result;
+    }
+};
+static std::array<EmpireEnvoyProgress,22> cityOutgoingEnvoys(const game_lab::OriginalCombinedState& city,int faction){
+    std::array<EmpireEnvoyProgress,22> result{};
+    if(faction<0||faction>=22||!city.buildingContext||!city.buildingContext->trade)return result;
+    auto matches=[&](unsigned id){
+        const auto& partners=city.buildingContext->trade->partners;
+        return id<result.size()&&id!=unsigned(faction)&&partners[id].alive&&partners[id].faction==id;
+    };
+    for(const auto& entry:city.figures.figures){
+        const auto& f=entry.second;
+        const auto target=f.emissaryPayload[0];
+        if(f.alive!=1||f.type!=44||f.faction!=faction||f.action<6||f.action>8||!matches(target))continue;
+        if(f.linkedBuilding==4)++result[target].tradeLeaving;
+        else if(f.linkedBuilding==1)++result[target].giftLeaving;
+    }
+    if(!city.scenarioMessages)return result;
+    const auto& messages=*city.scenarioMessages;
+    if(messages.count>messages.records.size())return result;
+    for(unsigned i=0;i<messages.count;++i){
+        const auto& r=messages.records[i];
+        auto word=[&](unsigned offset){return game_lab::detail::i16(r.data()+offset);};
+        const auto target=word(60);
+        if((r[40]&5)||!(r[41]&1)||word(58)!=faction||word(46)<=0||!matches(target))continue;
+        if(r[2]==40&&r[96]==1)++result[target].tradeWaiting;
+        else if(r[2]==1&&r[96]==10&&word(48)==3)++result[target].giftWaiting;
+    }
+    return result;
+}
 - (void)refreshCityEmpire {
     if(!_cityEmpirePanel)return;
     [self loadEmpireDirectory];
@@ -7161,6 +7206,7 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
     if(city&&city->buildingContext&&city->buildingContext->trade){
         const auto& trade=*city->buildingContext->trade;
         const int faction=(city->buildingContext->statistics)?city->buildingContext->statistics->currentFaction:-1;
+        const auto envoys=cityOutgoingEnvoys(*city,faction);
         const auto& goodsNames=[self cityGoalNames];
         for(size_t i=0;i<trade.partners.size();++i){
             const auto& partner=trade.partners[i];
@@ -7173,6 +7219,7 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
             game_lab::EmpirePartnerRow row;row.index=unsigned(i);row.alive=partner.alive!=0;
             if(const auto* place=_empireDirectory.visible(trade,unsigned(i)))row.place=*place;
             row.local=faction==int(i);
+            row.envoys=envoys.at(i).description();
             row.seaRoute=partner.sea!=0;row.blocked=partner.blocked!=0;row.relation=partner.relationship;
             if(faction>=0&&faction<22)row.relation=partner.relations[size_t(faction)].value;
             row.status=row.alive?"已接触":"未发现";

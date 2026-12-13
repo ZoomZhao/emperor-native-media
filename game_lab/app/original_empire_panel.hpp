@@ -38,6 +38,7 @@ struct EmpirePartnerRow {
     std::string sells;
     std::string buyingQuota;
     std::string sellingQuota;
+    std::string envoys;
     std::string tradeRequestStatus;
     bool canRequestTrade=false;
 };
@@ -285,6 +286,8 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
         [_icons[@(row.place.sprite)] drawInRect:rect];
         NSString* label=[NSString stringWithUTF8String:row.place.name.c_str()];
         if(row.local)label=[label stringByAppendingString:@"（本城）"];
+        if(!row.envoys.empty())label=[label stringByAppendingString:
+            row.envoys.find("在途")!=std::string::npos?@" · 使节在途":@" · 待答复"];
         NSDictionary* attr=@{NSFontAttributeName:OriginalEmpireFont(11,YES),
             NSForegroundColorAttributeName:row.index==_selected?OriginalEmpireBrightGoldColor():NSColor.whiteColor,
             NSBackgroundColorAttributeName:[NSColor.blackColor colorWithAlphaComponent:0.72]};
@@ -354,7 +357,8 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     self.contentView=backdrop;
 
     _header=[NSTextField labelWithString:@"帝国 · 伙伴与外交"];
-    _header.frame=NSMakeRect(18,content.size.height-38,content.size.width-36,22);
+    _header.accessibilityIdentifier=@"original-empire-heading";
+    _header.frame=NSMakeRect(18,content.size.height-38,content.size.width-154,22);
     _header.font=OriginalEmpireFont(15.0,YES);
     _header.textColor=OriginalEmpireGoldTextColor();
     _header.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
@@ -481,7 +485,10 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
         cell.stringValue=partner.place.name.empty()?(partner.alive?@"未核实":@"未发现"):[NSString stringWithUTF8String:partner.place.name.c_str()];
         cell.toolTip=cell.stringValue;
     }
-    else if([identifier isEqualToString:@"状态"])cell.stringValue=[NSString stringWithUTF8String:partner.status.c_str()];
+    else if([identifier isEqualToString:@"状态"]){
+        cell.stringValue=[NSString stringWithUTF8String:(partner.envoys.empty()?partner.status:partner.envoys).c_str()];
+        cell.toolTip=[NSString stringWithUTF8String:partner.status.c_str()];
+    }
     else if([identifier isEqualToString:@"关系"])cell.stringValue=[NSString stringWithUTF8String:partner.relationName.c_str()];
     else if([identifier isEqualToString:@"路线"])cell.stringValue=[NSString stringWithUTF8String:partner.routeName.c_str()];
     else if([identifier isEqualToString:@"买入"])cell.stringValue=[NSString stringWithUTF8String:partner.buys.c_str()];
@@ -528,15 +535,20 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
 }
 - (void)updateActionState {
     const BOOL has=_table.selectedRow>=0&&size_t(_table.selectedRow)<_rows.size();
+    _header.stringValue=@"帝国 · 伙伴与外交";
     _buyingQuota.hidden=_sellingQuota.hidden=!has;
     if(has){
         const auto& row=_rows[size_t(_table.selectedRow)];
+        if(!row.envoys.empty())_header.stringValue=[NSString stringWithFormat:@"帝国 · %@ · %@",
+            row.place.name.empty()?@"未核实":[NSString stringWithUTF8String:row.place.name.c_str()],
+            [NSString stringWithUTF8String:row.envoys.c_str()]];
         for(NSTextField* field in @[_buyingQuota,_sellingQuota]){
             const auto& text=field==_buyingQuota?row.buyingQuota:row.sellingQuota;
             field.stringValue=[NSString stringWithUTF8String:text.c_str()];
             field.toolTip=field.stringValue;
         }
     }
+    _header.toolTip=_header.stringValue;
     _map.selected=has?NSInteger(_rows[size_t(_table.selectedRow)].index):-1;_map.needsDisplay=YES;
     for(NSButton* button in @[_sendGift,_demandGoods,_alliance,_military,_payHomage,_menagerie])button.enabled=has&&_map.hidden;
     _requestTrade.enabled=has&&_map.hidden&&_rows[size_t(_table.selectedRow)].canRequestTrade;

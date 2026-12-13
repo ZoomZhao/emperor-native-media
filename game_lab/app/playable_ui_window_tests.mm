@@ -169,7 +169,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseCityFireHistory:(NSString*)path;
 - (void)exerciseTradeQuota:(NSString*)path;
 - (void)exerciseGiftPreview:(NSString*)path;
-- (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available;
+- (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available gift:(BOOL)gift;
 - (void)exerciseCityMusic;
 - (void)exerciseWindowLayoutAudit;
 - (void)exerciseCityKeyboardControls;
@@ -219,6 +219,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* _marketCapture;
     unsigned _giftRecipient;
     NSString* _giftCity;
+    BOOL _confirmCashEnvoy;
     NSString* _rateSummary;
     NSString* _rateFile;
     NSString* _rateTitles[4];
@@ -939,11 +940,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSTimer* timer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer*){
         seen=alert.window.visible&&NSApp.modalWindow==alert.window&&
             [alert.informativeText containsString:self->_giftCity];
-        [alert.buttons.lastObject performClick:nil];
+        if(self->_confirmCashEnvoy&&seen&&[alert.accessoryView isKindOfClass:NSPopUpButton.class]&&
+           [(NSPopUpButton*)alert.accessoryView selectItemWithTag:290500])
+            [alert.buttons.firstObject performClick:nil];
+        else [alert.buttons.lastObject performClick:nil];
     }];
     [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
     const auto answer=[super presentEmpireGift:alert];[timer invalidate];
-    requireUI(seen&&answer==NSAlertSecondButtonReturn,"recipient missing in gift preparation");
+    requireUI(seen&&answer==(_confirmCashEnvoy?NSAlertFirstButtonReturn:NSAlertSecondButtonReturn),"wrong gift recipient or quantity");
     _giftCity=nil;return answer;
 }
 - (void)exerciseEmpirePlaces:(NSString*)path {
@@ -3351,7 +3355,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "preview cancel/insufficient stock modified the session");
     std::cout<<"PASS: two native gift previews display eligible quantities and actual balance/stock; no dispatch, debit or tick on cancel or unavailable wheat"<<std::endl;
 }
-- (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available {
+- (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available gift:(BOOL)gift {
     using Reason=game_lab::AppTradeRequestBlocker;
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
@@ -3394,25 +3398,91 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(_originalMapSurface->worldRevision()==old,"disabled trade button submitted a mutation");
         std::cout<<"PASS: player blocked case "<<partner<<" "<<label.stringValue.UTF8String<<std::endl;
     };
-    open(blocked);
-    requireUI(_cityPlayback->status().updates==33456,"require Xia IV opening checkpoint");
-    checkDenied(3,Reason::Embargo,@"贸易封锁期");
-    checkDenied(0,Reason::OwnCity,@"本城");
+    if(blocked){
+        open(blocked);
+        requireUI(_cityPlayback->status().updates==33456,"require Xia IV opening checkpoint");
+        checkDenied(3,Reason::Embargo,@"贸易封锁期");
+        checkDenied(0,Reason::OwnCity,@"本城");
+    }
     open(available);
     checkDenied(13,Reason::MissingRoute,@"路线尚未支持");
     select(3);
     const auto check=_cityPlayback->tradeRequestAvailability(3);
     requireUI(check.allowed()&&check.fee>0&&control()&&control().enabled,"a legal side city was disabled");
     auto treasury=[&](){return *_originalMapSurface->cityPlaybackState()->buildingContext->treasury;};
+    if(!blocked){
+        requireUI(_cityPlayback->status().updates==36720,"use the earned Xia IV contact checkpoint");
+    }
+    if(!blocked&&!gift){
+        const auto before=treasury();
+        click((NSButton*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-pay-homage"));
+        requireUI(before-treasury()==500,"expected the normal tribute before seeking trade");
+    }
     const auto balance=treasury();
-    click(control());
+    if(gift){
+        _giftCity=@"大汶口";_confirmCashEnvoy=YES;
+        click((NSButton*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-send-gift"));
+        _confirmCashEnvoy=NO;
+    }else click(control());
     const auto& figures=_originalMapSurface->cityPlaybackState()->figures.figures;
-    const auto envoy=std::find_if(figures.begin(),figures.end(),[](const auto& entry){
+    const auto envoy=std::find_if(figures.begin(),figures.end(),[&](const auto& entry){
         const auto& f=entry.second;
-        return f.type==44&&f.alive==1&&f.linkedBuilding==4&&f.emissaryPayload[0]==3;
+        return f.type==44&&f.alive==1&&f.linkedBuilding==(gift?1:4)&&f.emissaryPayload[0]==3&&f.emissaryPayload[1]==(gift?500u:0u);
     });
-    requireUI(balance-treasury()==check.fee&&envoy!=figures.end(),"legal trade request did not publish the one correct envoy and fee");
-    std::cout<<"PASS: one actual trade request to city 3, treasury debit "<<check.fee<<std::endl;
+    requireUI(balance-treasury()==check.fee&&envoy!=figures.end(),"incorrect envoy or fee");
+    std::cout<<"PASS: "<<(gift?"cash gift":"trade request")<<" to city 3, treasury debit "<<check.fee<<std::endl;
+    if(!blocked){
+        auto* heading=(NSTextField*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-heading");
+        auto* map=(OriginalEmpireMap*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-map");
+        auto verify=[&](NSString* text){
+            requireUI(_cityEmpirePanel.selectedPartner==3&&[heading.stringValue containsString:text]&&
+                [heading.stringValue containsString:@"大汶口"],"missing envoy status for selected city");
+            unsigned count=0;
+            for(const auto& row:map->rows)if(!row.envoys.empty()){
+                requireUI(row.index==3&&row.envoys==text.UTF8String,"wrong in-flight destination or quantity");++count;
+            }
+            requireUI(count==1,"missing map designation");
+            select(13);
+            requireUI(![heading.stringValue containsString:text],"envoy leaked to Hemudu");
+            select(3);
+            std::cout<<"PASS N"<<_cityPlayback->status().updates<<" "<<heading.stringValue.UTF8String<<std::endl;
+        };
+        verify(gift?@"赠礼使节在途":@"贸易使节在途");
+        [self captureWindowPNG:@"envoy-start.png" content:_cityEmpirePanel.contentView];
+        auto* toggle=(NSButton*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-toggle");
+        click(toggle);requireUI(!map.hidden,"missing map during departure");
+        [self captureWindowPNG:@"envoy-map.png" content:_cityEmpirePanel.contentView];click(toggle);
+        const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+        int previous=-1;
+        while(_cityPlayback->status().updates<39168){
+            _testNow+=cadence;
+            requireUI(_cityPlayback->step(_testNow),"failed while awaiting trade: "+_cityPlayback->status().refusal);
+            const auto& city=*_originalMapSurface->cityPlaybackState();
+            const auto progress=cityOutgoingEnvoys(city,0);
+            for(unsigned i=0;i<progress.size();++i)if(i!=3)requireUI(progress[i].description().empty(),"unrelated envoy");
+            const auto& status=progress[3];
+            const auto& partner=city.buildingContext->trade->partners[3];
+            const bool accepted=gift?partner.relationTimers.at(0)[1][29]>0:partner.relations[0].previousState==0;
+            const unsigned leaving=gift?status.giftLeaving:status.tradeLeaving;
+            const unsigned waiting=gift?status.giftWaiting:status.tradeWaiting;
+            requireUI(leaving+waiting==(accepted?0u:1u),"gap or duplicate in the physical / monthly hand-off");
+            const int phase=accepted?2:waiting?1:0;
+            if(phase==previous)continue;
+            requireUI(phase==previous+1,"skipped envoy phase");previous=phase;
+            [self renderCityPlaybackFrame];
+            if(phase==0)verify(gift?@"赠礼使节在途":@"贸易使节在途");
+            else if(phase==1){
+                verify(gift?@"赠礼待答复":@"贸易申请待答复");
+                [self captureWindowPNG:@"envoy-wait.png" content:_cityEmpirePanel.contentView];
+            }else{
+                requireUI([heading.stringValue isEqualToString:@"帝国 · 伙伴与外交"]&&
+                    _cityEmpirePanel.selectedPartner==3,"completed request still shown");
+                std::cout<<"PASS N"<<_cityPlayback->status().updates<<" reply and cleared pending status"<<std::endl;
+                break;
+            }
+        }
+        requireUI(previous==2,"no natural reply");
+    }
     [_cityEmpirePanel orderOut:nil];
 }
 - (void)exerciseTradeQuota:(NSString*)path {
@@ -6284,9 +6354,12 @@ int main(int argc,char** argv) {
             if(argc==3&&std::string(argv[1])=="--gift-preview-world"){
                 [harness exerciseGiftPreview:[NSString stringWithUTF8String:argv[2]]];return 0;
             }
+            if(argc==3&&(std::string(argv[1])=="--trade-envoy-world"||std::string(argv[1])=="--gift-envoy-world")){
+                [harness exerciseTradeReadiness:nil available:[NSString stringWithUTF8String:argv[2]] gift:std::string(argv[1])=="--gift-envoy-world"];return 0;
+            }
             if(argc==4&&std::string(argv[1])=="--trade-readiness-world"){
                 [harness exerciseTradeReadiness:[NSString stringWithUTF8String:argv[2]]
-                    available:[NSString stringWithUTF8String:argv[3]]];return 0;
+                    available:[NSString stringWithUTF8String:argv[3]] gift:NO];return 0;
             }
             if(argc==3&&std::string(argv[1])=="--trade-quota-world"){
                 [harness exerciseTradeQuota:[NSString stringWithUTF8String:argv[2]]];return 0;
