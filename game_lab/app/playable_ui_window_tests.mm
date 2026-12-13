@@ -277,6 +277,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         try {
             requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
                 "market panel must pause in its own modal window");
+            if([self->_marketCapture hasPrefix:@"saved-market-"])
+                requireUI(panel.buttons.count==1&&[panel.buttons[0].title isEqualToString:@"关闭"]&&
+                    !panel.accessoryView,"read-only market exposed an editor");
             [self captureWindowPNG:self->_marketCapture content:panel.window.contentView];
             if(self->_marketNewMinimum){
                 requireUI(panel.buttons.count==3&&[panel.buttons[2].accessibilityIdentifier isEqualToString:@"market-food-bounds"]&&
@@ -4018,6 +4021,84 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     copy.house.reset();
     requireUI([cityHouseSupplyDetails(copy) containsString:@"供水与其他服务：未知"],"missing house service became zero");
 }
+- (void)exerciseSavedMarketBounds {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    unsigned checked=0;
+    for(size_t n=0;n<_originalMapVisibleSources.size();++n)@autoreleasepool{
+        const auto& source=_originalMapSources.at(_originalMapVisibleSources[n]);
+        if(source.kind!=game_lab::OriginalMapSourceKind::SaveFile)continue;
+        [_originalMapPicker selectItemAtIndex:NSInteger(n)];[self onOriginalMapChanged:nil];
+        requireUI([self prepareCityPlayback],_cityPlaybackMessage);
+        const auto* city=_originalMapSurface->cityPlaybackState();
+        if(!city||!city->figures.buildings||!city->figures.buildings->count(32)||
+           city->figures.buildings->at(32).type!=59)continue;
+        std::string error;
+        auto snapshot=[&]{
+            const auto app=_cityPlayback->appWorld(error);requireUI(bool(app),error);
+            auto bytes=game_lab::encodeOriginalAppWorld(*app,error);requireUI(bool(bytes),error);
+            return std::move(*bytes);
+        };
+        // SAV preparation has no building-pass mirror until the first admitted step.
+        auto openPanel=[&](NSString* name){
+            const auto& shop=_originalMapSurface->cityPlaybackState()->buildings.at(33).state.building;
+            [self centerCityCameraOnX:shop.x y:shop.y];
+            const auto point=[self viewPointForCellX:shop.x y:shop.y];
+            const auto revision=_originalMapSurface->worldRevision();
+            const auto bytes=snapshot();
+            _marketCapture=name;_marketSummary=nil;
+            for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
+                [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:point]];
+            _marketCapture=nil;
+            requireUI(_marketSummary&&!_marketBuyingTitle&&!_cityPlaybackTimer&&
+                _cityPlayback->status().state!=game_lab::AppCityPlaybackState::Playing&&
+                revision==_originalMapSurface->worldRevision()&&bytes==snapshot(),
+                "saved city changed while reading bounds");
+        };
+        const auto stock=city->figures.buildings->at(32).marketStorage->at(0).amount;
+        requireUI(!city->buildingContext->buildingLinks,"unexpected mirror before first step");
+        openPanel([NSString stringWithFormat:@"saved-market-initial-%u.png",stock]);
+        requireUI(!_cityPlayback->status().updates&&
+            [_marketSummary containsString:[NSString stringWithFormat:@"食品铺：库存 %u，容量800",stock]]&&
+            ![_marketSummary containsString:@"要求品质"]&&![_marketSummary containsString:@"最低品质"],
+            "unmirrored market advanced, changed stock or showed saved bounds");
+        [self advanceUpdates:1];
+        city=_originalMapSurface->cityPlaybackState();
+        const auto& m=city->figures.buildings->at(32);
+        requireUI(m.marketStorage->at(0).amount==stock,"initial food changed");
+        requireUI((stock==707||stock==479)&&m.marketStorage->at(0).resource==28&&
+            m.storagePolicy==2&&city->buildingContext->goodsRecords->at(2).mode[28]==0&&
+            m.marketQuality==40&&m.marketFoodGrade==1&&m.marketFoodPolicy==3,"unexpected original market");
+        const auto revision=_originalMapSurface->worldRevision();
+        const auto before=snapshot();
+        requireUI(!_cityPlayback->marketFoodBuying(32)&&!_cityPlayback->marketFoodMinimum(32)&&
+            !_cityPlayback->marketFoodDesired(32)&&!_cityPlayback->setMarketFoodBounds(32,1,1)&&
+            !_cityPlayback->setMarketFoodBuying(32,true)&&!_cityPlayback->setMarketFoodBuying(32,false),
+            "mode zero must not enable either editor");
+        openPanel([NSString stringWithFormat:@"saved-market-%u.png",stock]);
+        requireUI([_marketSummary containsString:@"目前品质：40 / 100"]&&
+            [_marketSummary containsString:@"最低品质：乏味的饭菜\n要求品质：鲜美的饭菜（只读）"]&&
+            !_marketBuyingTitle,std::string("missing saved food bounds: ")+(_marketSummary.UTF8String?:"no dialog"));
+        requireUI(revision==_originalMapSurface->worldRevision()&&_cityPlayback->status().updates==1&&
+            before==snapshot(),"saved city changed while reading bounds");
+        auto reject=[&](auto breakLink){
+            auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),error);
+            auto& c=sample->world.city;breakLink(c);
+            NSString* summary=cityMarketShops(c,c.buildings.at(32).state.building,false);
+            requireUI(![summary containsString:@"要求品质"]&&![summary containsString:@"最低品质"],
+                "unbound saved order presented as known");
+        };
+        reject([](auto& c){c.buildings.at(33).state.inputs.parentSlot.reset();});
+        reject([](auto& c){c.buildings.at(33).state.inputs.stallResourceIndex=2;});
+        reject([](auto& c){c.buildingContext->buildingLinks->at(32).marketFoodPolicy=1;});
+        reject([](auto& c){c.buildingContext->goodsRecords->at(2).owner=31;});
+        reject([](auto& c){c.buildingContext->goods->policies.at(2).accept[28]=1;});
+        reject([](auto& c){c.figures.buildings->at(31).storagePolicy=2;});
+        std::cout<<"saved market stock "<<stock<<" raw 40 floor 1 desired 3 mode 0 read-only; bytes unchanged; 6 guards\n";
+        ++checked;
+    }
+    requireUI(checked==2,"expected both original markets");
+}
 - (void)exerciseMarketBuying:(NSString*)path {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
@@ -7192,6 +7273,9 @@ int main(int argc,char** argv) {
             }
             if(argc==3&&std::string(argv[1])=="--empire-places-world"){
                 [harness exerciseEmpirePlaces:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
+            if(argc==2&&std::string(argv[1])=="--saved-market-bounds"){
+                [harness exerciseSavedMarketBounds];return 0;
             }
             if(argc==3&&std::string(argv[1])=="--market-buying-world"){
                 [harness exerciseMarketBuying:[NSString stringWithUTF8String:argv[2]]];return 0;

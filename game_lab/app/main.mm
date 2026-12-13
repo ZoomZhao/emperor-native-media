@@ -5664,6 +5664,33 @@ static NSString* cityStallProcurement(const game_lab::OriginalCombinedState& cit
 }
 // Manual pp.61–62. Slot order comes from the market layout, not the
 // six inventory bays. Only an actual type-62 child is a vacant stall.
+// The two saved common markets have Goods1 mode 0 on their occupied
+// food bay, not the editable 1/4 pair. Display the independent framed
+// bounds only. Never normalize this order or derive a grade from raw quality.
+// Called only for a uniquely linked food shop with a known food bay.
+static NSString* citySavedFoodBounds(const game_lab::OriginalCombinedState& city,
+    size_t slot,const game_lab::OriginalFigureBuildingLink& m) {
+    if(!slot||m.type!=59||(m.alive!=1&&m.alive!=3)||!m.storagePolicy||!*m.storagePolicy||
+       !m.marketFoodGrade||!m.marketFoodPolicy||*m.marketFoodGrade<1||
+       *m.marketFoodGrade>*m.marketFoodPolicy||*m.marketFoodPolicy>3||
+       !city.buildingContext||!city.figures.goods||!city.figures.buildings)return nil;
+    const auto& c=*city.buildingContext;
+    const auto policy=*m.storagePolicy;
+    if(!c.goodsRecords||!c.goods||!c.buildingLinks||!c.buildingLinks->count(slot)||
+       policy>=c.goodsRecords->size()||policy>=c.goods->policies.size()||
+       policy>=city.figures.goods->policies.size())return nil;
+    const auto& copy=c.buildingLinks->at(slot);
+    const auto& order=c.goodsRecords->at(policy);
+    if(copy.type!=m.type||copy.alive!=m.alive||copy.storagePolicy!=m.storagePolicy||
+       copy.marketFoodGrade!=m.marketFoodGrade||copy.marketFoodPolicy!=m.marketFoodPolicy||
+       !order.alive||order.owner!=int(slot)||order.mode[28]!=0||
+       c.goods->policies[policy].accept[28]!=0||city.figures.goods->policies[policy].accept[28]!=0)return nil;
+    for(const auto& [id,b]:*city.figures.buildings)
+        if(id!=slot&&(b.alive==1||b.alive==3)&&b.storagePolicy==policy)return nil;
+    NSArray<NSString*>* names=@[@"乏味的饭菜",@"家常的饭菜",@"鲜美的饭菜"];
+    return [NSString stringWithFormat:@"最低品质：%@\n要求品质：%@（只读）",
+        names[*m.marketFoodGrade-1],names[*m.marketFoodPolicy-1]];
+}
 static NSString* cityMarketShops(const game_lab::OriginalCombinedState& city,
     const game_lab::OriginalBuildingFootprint& market,bool foodBuyingPaused){
     if(!market.imageInputs||!market.imageInputs->marketOrientation)return @"铺位信息未知";
@@ -5703,6 +5730,10 @@ static NSString* cityMarketShops(const game_lab::OriginalCombinedState& city,
         }
         if(descriptor->resource==28)line=[line stringByAppendingFormat:@"\n%@",
             cityMarketFoodQuality(known?link:nullptr,bay)];
+        if(known&&descriptor->resource==28){
+            NSString* saved=citySavedFoodBounds(city,market.slot,*link);
+            if(saved)line=[line stringByAppendingFormat:@"\n%@",saved];
+        }
         NSString* status=known?cityStallProcurement(city,shop,descriptor->resource,
             stock->at(size_t(*bay)).amount,foodBuyingPaused):@"采购：未知";
         return [line stringByAppendingFormat:@"\n%@",status];
