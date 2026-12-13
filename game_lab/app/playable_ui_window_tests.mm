@@ -2595,10 +2595,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"Chinese checkpoint test needs a live city");
     [self showTab:7];[_window makeKeyAndOrderFront:nil];[self pumpRunLoopFor:0.05];
     const auto savedUpdates=_cityPlayback->status().updates;
-    NSString* name=@"测试中文存档_夏朝.emworld";
+    // Parallel harnesses must not delete one another's temporary save.
+    NSString* name=[NSString stringWithFormat:@"测试中文存档_夏朝_%@.emworld",NSUUID.UUID.UUIDString];
     _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
-    NSError* removeError=nil;
-    [NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&removeError];
     [self clickFileMenuItem:@"保存城市…"];
     requireUI(_worldReceipt.savedRevision.has_value(),"Chinese-filename save failed: "+_cityPlaybackMessage);
     requireUI([NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],
