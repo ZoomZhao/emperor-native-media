@@ -162,6 +162,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 @interface PlayableUIWindowHarness : EmperorAppDelegate
 - (void)exercisePlayableWindow;
 - (void)exercisePopulatedWorld:(NSString*)path storage:(BOOL)storage;
+- (void)exerciseAgricultureWorld:(NSString*)positive zero:(NSString*)zero;
 - (void)exerciseReturnSavedCity;
 - (void)exerciseEmpireDiplomacy;
 - (void)exerciseCityMusic;
@@ -3255,6 +3256,49 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     if(storage)[self exerciseStorageInPopulatedWorld];
     [_window orderOut:nil];
 }
+// Two read-only, self-authored checkpoints: a nonzero forecast, then a
+// measured zero with remaining stock. No scene or save is patched in place.
+- (void)exerciseAgricultureWorld:(NSString*)positive zero:(NSString*)zero {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-2")];
+    requireUI(!_cityAgriculture.hidden&&[_cityAgriculture.lines[1] isEqualToString:@"—"]&&
+        [_cityAgriculture.lines[3] containsString:@"—"]&&[_cityAgriculture.lines[6] isEqualToString:@"—"],
+        "missing forecast, food kinds and duration must not display as zero");
+    for(NSString* path in @[positive,zero]){
+        _checkpointURL=[NSURL fileURLWithPath:path];
+        [self clickFileMenuItem:@"读取存档…"];
+        const auto* city=_originalMapSurface->cityPlaybackState();
+        requireUI(city&&city->buildingContext&&_cityPlaybackMessage.find("已读取存档")==0,"read Agriculture world: "+_cityPlaybackMessage);
+        const auto& c=*city->buildingContext;
+        requireUI(c.populationTotal.value_or(0)>0&&c.cycleTail&&c.cityDerived&&c.foodCalls&&
+            c.cityDerived->food>0&&c.cityDerived->foodConsumption>0,"need measured population and stocks");
+        const auto& d=*c.cityDerived;
+        const auto forecast=c.cycleTail->foodForecast[0];
+        int kinds=0;for(unsigned i=1;i<=9;++i)if(d.millFood[i]>0)++kinds;
+        requireUI((path==positive?forecast>0:forecast==0)&&kinds>0&&d.foodMonths==d.food/d.foodConsumption,
+            "expected independent stock months and positive then zero forecasts");
+        const auto revision=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
+        const auto updates=_cityPlayback->status().updates;
+        [self hideCityToast];
+        requireUI(!_cityAgriculture.hidden&&_cityPopulation.hidden&&_cityAgriculture.tiles.count==49&&
+            [_cityAgriculture.lines[1] isEqualToString:[NSString stringWithFormat:@"%d",forecast]]&&
+            [_cityAgriculture.lines[3] isEqualToString:[NSString stringWithFormat:@"磨坊实存 %d 种食物",kinds]]&&
+            [_cityAgriculture.lines[6] isEqualToString:[NSString stringWithFormat:@"%d",d.foodMonths]]&&
+            [_cityAgriculture.accessibilityLabel containsString:_cityAgriculture.lines[3]],
+            "visible Agriculture ministry did not refresh the three distinct values");
+        [self captureWindowPNG:path==positive?@"agriculture-positive.png":@"agriculture-zero.png"];
+        [self captureWindowPNG:path==positive?@"positive-panel.png":@"zero-panel.png" content:_cityPalette];
+        [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-1")];
+        requireUI(_cityAgriculture.hidden&&!_cityPopulation.hidden,"agriculture leaked into population");
+        [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-2")];
+        requireUI(_originalMapSurface->worldRevision()==revision&&_originalMapSurface->installedSceneDigest()==digest&&
+            _cityPlayback->status().updates==updates,"sidebar changed city state");
+        std::cout<<"PASS: Agriculture population="<<*c.populationTotal<<" forecastPeople="<<forecast<<" millKinds="<<kinds
+            <<" stock="<<d.food<<" monthlyUse="<<d.foodConsumption<<" months="<<d.foodMonths<<"\n";
+    }
+    [_window orderOut:nil];
+}
 - (void)exercisePopulationOverlay {
     auto* map=(OriginalCityMapView*)_originalMapImage;
     requireUI(_cityPopulation.tiles.count==49&&_cityPopulation.supplies.faceArt&&
@@ -3323,7 +3367,25 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "second click did not restore the normal city image");
     [self sendKeyCode:49 characters:@" "];
     requireUI(_cityOverlayMode==game_lab::kCityWalkersOverlay,"Space did not remember the picked overlay");
-    [_cityPalette activateCategoryIndex:2];
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-2")];
+    requireUI(!_cityAgriculture.hidden&&_cityAgriculture.tiles.count==49&&
+        NSMinY(_cityAgriculture.frame)>=NSMaxY([_cityPalette selectorGridFrame])&&
+        NSContainsRect(_cityPalette.bounds,_cityAgriculture.frame),"agriculture obscures the building shelf");
+    auto sample=std::make_unique<game_lab::OriginalCombinedState>(*_originalMapSurface->cityPlaybackState());
+    auto& c=*sample->buildingContext;
+    c.cycleTail.emplace();c.cityDerived.emplace();c.foodCalls=0;
+    auto reading=game_lab::cityAgricultureReading(sample.get());
+    requireUI(!reading.forecastPeople&&!reading.stockedKinds&&!reading.storedMonths,"cold zero is not a measurement");
+    c.cycleTail->foodForecast={812,47};c.foodCalls=1;
+    auto& food=*c.cityDerived;food.food=120;food.foodConsumption=10;food.foodMonths=12;
+    food.millFood[0]=500;food.millFood[1]=30;food.millFood[9]=40;
+    reading=game_lab::cityAgricultureReading(sample.get());
+    requireUI(reading.forecastPeople==812&&reading.stockedKinds==2&&reading.storedMonths==12,
+        "Agriculture double-divided people, counted the empty slot or used the supply ratio for months");
+    food.foodConsumption=0;food.foodMonths=1;food.millFood[3]=-1;c.cycleTail->foodForecast[0]=-1;
+    reading=game_lab::cityAgricultureReading(sample.get());
+    requireUI(!reading.storedMonths&&!reading.stockedKinds&&!reading.forecastPeople,
+        "zero monthly use or negative food data must not be presented as a valid measurement");
     requireUI(_cityPopulation.hidden&&_cityOverlayMode==0&&[map.image.TIFFRepresentation isEqualToData:normal]&&
         _originalMapSurface->worldRevision()==revision&&_originalMapSurface->installedSceneDigest()==installed&&
         _cityPlayback->status().updates==updates,"population overlay leaked to next ministry or changed the world");
@@ -4419,6 +4481,10 @@ int main(int argc,char** argv) {
             if(argc==3&&(std::string(argv[1])=="--population-world"||std::string(argv[1])=="--storage-world")){
                 [harness exercisePopulatedWorld:[NSString stringWithUTF8String:argv[2]]
                     storage:std::string(argv[1])=="--storage-world"];return 0;
+            }
+            if(argc==4&&std::string(argv[1])=="--agriculture-world"){
+                [harness exerciseAgricultureWorld:[NSString stringWithUTF8String:argv[2]]
+                    zero:[NSString stringWithUTF8String:argv[3]]];return 0;
             }
             [harness exercisePlayableWindow];
             std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus Infrastructure in Options, 5 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";

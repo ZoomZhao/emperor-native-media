@@ -90,6 +90,19 @@ inline std::vector<CityHouseSupplies> cityHouseSupplies(const OriginalBuildingUp
     }
     return out;
 }
+inline void drawCityMinistryWell(NSArray<NSImage*>* tiles) {
+    // CH Qin I: the 160x224 well starts at (858,81). Border tiles are
+    // fixed; repeat the interior of the original 7x7 family on each axis.
+    const auto slot=[](int p,int count){return p==0?0:p==count-1?6:1+(p-1)%5;};
+    if(tiles.count==49){
+        NSDictionary* hints=@{NSImageHintInterpolation:@(NSImageInterpolationNone)};
+        for(int y=0;y<14;++y)for(int x=0;x<10;++x){
+            NSImage* tile=tiles[slot(y,14)*7+slot(x,10)];
+            [tile drawInRect:NSMakeRect(x*16,208-y*16,16,16) fromRect:NSZeroRect
+                operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
+        }
+    }
+}
 } // namespace game_lab
 
 @interface OriginalPopulationButton : ImperialChromeButton
@@ -146,17 +159,7 @@ inline std::vector<CityHouseSupplies> cityHouseSupplies(const OriginalBuildingUp
 }
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
-    // CH Qin I: the 160x224 well starts at (858,81). Border tiles are
-    // fixed; repeat the interior of the original 7x7 family on each axis.
-    const auto slot=[](int p,int count){return p==0?0:p==count-1?6:1+(p-1)%5;};
-    if(self.tiles.count==49){
-        NSDictionary* hints=@{NSImageHintInterpolation:@(NSImageInterpolationNone)};
-        for(int y=0;y<14;++y)for(int x=0;x<10;++x){
-            NSImage* tile=self.tiles[slot(y,14)*7+slot(x,10)];
-            [tile drawInRect:NSMakeRect(x*16,208-y*16,16,16) fromRect:NSZeroRect
-                operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
-        }
-    }
+    game_lab::drawCityMinistryWell(self.tiles);
     const unsigned bevel[]={0xa88858,0x805830,0x402008};
     for(int top:{64,132})for(int j=0;j<3;++j){
         const unsigned rgb=bevel[j];
