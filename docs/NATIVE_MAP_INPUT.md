@@ -661,6 +661,11 @@ including a non-straight option, and must choose the non-straight one.
 Compare with cancelling from the same start and choosing no second site.
 Observe actual original range and eligibility; do not extend the existing
 straight-line 30-tile check sideways by assumption.
+The [original 1.0.1.0 patch README](https://www.gamefront.com/games/emperor-rise-of-the-middle-kingdom-1/file/emperor-rise-of-the-middle-kingdom-v1-0-1-0-patch-english)
+also records a ferry-deletion fix for lost walkers. In a deletion trial,
+identify a traveller before the crossing, delete the landing mid-crossing
+on a disposable copy, and check the same traveller survives. Record the
+original patch version; the note does not identify the recovery shore.
 
 Run the AppKit harness with `--government-crossings`. Confirm Xia I
 locks both entries under mission permission. On the Warring States
