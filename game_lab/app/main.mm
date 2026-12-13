@@ -5853,8 +5853,9 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
             items.push_back({r,label,quant[r],policy->accept[r],policy->limit[r],listed&&editable,canGet});
         }
     }
-    NSArray* carts=game_lab::storageCartLines(city.figures,target.building.slot,link,[self cityGoalNames]);
-    auto* panel=[[OriginalStoragePanel alloc] initWithTitle:title summary:summary carts:carts items:items];
+    NSString* dispatch=game_lab::storageDispatchStatus(target,context);
+    NSArray* carts=game_lab::storageCartLines(city.figures,target.building.slot,link,[self cityGoalNames],!dispatch.length);
+    auto* panel=[[OriginalStoragePanel alloc] initWithTitle:title summary:summary carts:carts dispatch:dispatch items:items];
     const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
     [self stopCityPlaybackTimer];
     if([self presentCityStoragePanel:panel]==NSModalResponseOK){

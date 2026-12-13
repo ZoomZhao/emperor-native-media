@@ -2993,6 +2993,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"PASS: cart panel slot "<<slot<<" "<<text.UTF8String<<std::endl;
 }
 - (void)exerciseCartIdentity {
+    game_lab::OriginalBuildingUpdateState target{};
+    target.building.type=54;target.building.slot=23;target.inputs.workers=3;
+    requireUI([game_lab::storageDispatchStatus(target,nullptr) isEqualToString:@"道路状态不明　用工需求不明"],
+        "missing storage model or roads are not a proven shutdown");
     auto c=std::make_unique<game_lab::OriginalFigureUpdateContext>();
     auto& home=c->buildings.emplace()[23];home.type=54;home.alive=1;home.workers=4;
     auto& buyer=c->figures[77];buyer.slot=77;buyer.type=24;buyer.alive=1;buyer.owner=90;buyer.delivery=23;
@@ -3193,6 +3197,72 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
     }
 }
+- (void)exerciseStorageDispatch:(size_t)slot {
+    const auto& initial=_originalMapSurface->cityPlaybackState()->buildings.at(slot).state;
+    const auto x=initial.building.x,y=initial.building.y;
+    const auto working=_cityPlayback->inspectBuildingWorking(x,y);
+    requireUI(working&&working->working&&working->required==16&&working->workers>=8,"need staffed mill");
+    const auto test=[&](NSString* reason,NSString* name,bool dispatch){
+        const auto* live=_originalMapSurface->cityPlaybackState();
+        [self checkCartAt:slot expected:reason.length?@"本处尚未出车":@"运货员待命" file:name];
+        NSTextField* label=_storagePanel.dispatchStatus;
+        requireUI([label.stringValue isEqualToString:reason]&&label.hidden==!reason.length&&
+            !NSIntersectsRect(label.frame,_storagePanel.carts.frame),
+            "expected "+std::string(reason.UTF8String)+" got "+std::string(label.stringValue.UTF8String));
+        // Run the existing phase-31 dispatch on a copy of exactly the city
+        // displayed, excluding unrelated building hooks. No animation proxy.
+        auto trial=std::make_unique<game_lab::OriginalCombinedState>(*live);
+        trial->phase=31;std::set<size_t> excluded;
+        for(const auto& entry:trial->buildings)if(entry.first!=slot)excluded.insert(entry.first);
+        const auto result=game_lab::originalCombinedBuildingPhase(*trial,excluded);
+        requireUI(result.empty(),"storage phase: "+result);
+        const auto& home=trial->figures.buildings->at(slot);
+        const auto cart=home.primaryFigure;
+        unsigned stock=0;for(const auto& bay:*home.storage)if(bay.resource==4)stock+=bay.amount;
+        requireUI((cart>0)==dispatch&&stock==(dispatch?0u:100u),"worker/road message disagrees with dispatch");
+        if(cart){
+            const auto& f=trial->figures.figures.at(cart);
+            requireUI(f.owner==int(slot)&&f.type==21&&f.amount==100&&f.subtype==4,"wrong dispatched cart");
+        }
+        std::cout<<"PASS: dispatch "<<slot<<" "<<name.UTF8String<<" "<<reason.UTF8String
+                 <<" stock="<<stock<<" cart="<<cart<<std::endl;
+    };
+    test(@"",@"working.png",true);
+    requireUI(_cityPlayback->setBuildingWorking(x,y,false)==false,"player stop failed");
+    test(@"获取／清空暂停派车：已停工",@"stopped.png",false);
+    requireUI(_cityPlayback->setBuildingWorking(x,y,true)==true,"player resume failed");
+    test(@"",@"resumed.png",true);
+    std::string error;auto saved=_cityPlayback->appWorld(error);requireUI(saved.has_value(),error);
+    auto& city=saved->world.city;auto& c=*city.buildingContext;
+    const auto fixture=[&](int workers,bool road){
+        auto& link=city.figures.buildings->at(slot);
+        link.workers=workers;link.roadAccess=road;
+        c.poolRoadSelected->at(slot)=road;c.poolHookRoadAccess->at(slot).selected=road;
+        c.storageRoadStatus->at(slot)=road;
+        c.buildingLinks=city.figures.buildings;
+        requireUI(game_lab::originalCombinedSyncBuildings(city).empty(),"dispatch fixture sync");
+        c.buildingInputs->at(slot)=city.buildings.at(slot).state.inputs;
+        NSString* temp=[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
+        auto result=game_lab::writeOriginalAppWorldNew(temp.UTF8String,_resourceRoot.configuredDirectory(),*saved);
+        requireUI(result.state==game_lab::OriginalWorldPublication::PublishedDurable,result.error);
+        const BOOL opened=[self openWorldCheckpointPath:temp error:error];
+        requireUI([NSFileManager.defaultManager removeItemAtPath:temp error:nullptr],"dispatch checkpoint cleanup");
+        requireUI(opened,error);
+    };
+    fixture(0,true);test(@"获取／清空暂停派车：无工人",@"zero.png",false);
+    fixture(7,true);test(@"获取／清空暂停派车：工人不足一半",@"short.png",false);
+    fixture(8,true);test(@"",@"half.png",true);
+    // An isolated road still gives the building an exit. It is not proof
+    // that all local transfers are disabled.
+    c.poolRoadReachable->at(slot)=false;c.poolRoadAccess->at(slot).distance=0;
+    city.figures.buildings->at(slot).roadDistance=0;
+    fixture(8,true);test(@"道路未连通城市入口",@"isolated.png",true);
+    fixture(8,false);test(@"获取／清空暂停派车：派车口未接道路",@"road.png",false);
+    fixture(0,false);test(@"获取／清空暂停派车：派车口未接道路、无工人",@"road-zero.png",false);
+    requireUI(_cityPlayback->setBuildingWorking(x,y,false)==false,"combined stop failed");
+    test(@"获取／清空暂停派车：已停工、派车口未接道路",@"stopped-road.png",false);
+}
 - (void)exerciseStorageInPopulatedWorld {
     NSString* warehouse=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_WAREHOUSE"];
     if(warehouse){[self exerciseWarehouseTransfers:unsigned(warehouse.integerValue)];return;}
@@ -3315,6 +3385,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto* current=_originalMapSurface->cityPlaybackState();
     const auto from=cityBuildingOwner(current,mill->first,mill->second)->building.slot;
     const auto to=cityBuildingOwner(current,next->x,next->y)->building.slot;
+    if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_DISPATCH_STATUS"]){
+        issue(5);[self exerciseStorageDispatch:from];return;
+    }
     NSString* empty=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_EMPTY"];
     if(!empty){issue(3);issue(-3);[self trackStorageFrom:from to:to loadedCart:0];return;}
     const bool wait=[empty isEqualToString:@"wait"];

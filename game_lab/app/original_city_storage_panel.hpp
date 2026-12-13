@@ -19,10 +19,37 @@ struct StoragePanelItem {
     bool editable;
     bool canGet=false;
 };
+// Scope this message to *new* storage Get/Empty carts. A workshop
+// supplier has a different staffing gate; a cart already out keeps moving.
+// The working switch changes inputs.laborDisabled immediately, even before
+// the next employment pass releases the workers. Do not infer it from them.
+inline NSString* storageDispatchStatus(const OriginalBuildingUpdateState& target,const OriginalBuildingUpdateContext* c){
+    const auto slot=target.building.slot;
+    const auto& i=target.inputs;
+    NSMutableArray* blocked=[NSMutableArray array],*notes=[NSMutableArray array];
+    if(i.laborDisabled)[blocked addObject:@"已停工"];
+    if(c&&c->poolRoadSelected&&c->poolRoadSelected->count(slot)){
+        // The dispatch exit is not the fallback perimeter used by stock
+        // accounting. City entrance reachability is a separate observation.
+        if(!c->poolRoadSelected->at(slot))[blocked addObject:@"派车口未接道路"];
+        else if(c->poolRoadReachable&&c->poolRoadReachable->count(slot)&&!c->poolRoadReachable->at(slot))
+            [notes addObject:@"道路未连通城市入口"];
+    }else [notes addObject:@"道路状态不明"];
+    if(!i.laborDisabled){
+        if(!i.workers)[blocked addObject:@"无工人"];
+        else if(i.workers<0||!c||!c->employmentModel||!c->employmentModel->count(target.building.type)||
+                c->employmentModel->at(target.building.type)<=0)[notes addObject:@"用工需求不明"];
+        else if(int(i.workers)*100/c->employmentModel->at(target.building.type)<50)
+            [blocked addObject:@"工人不足一半"];
+    }
+    if(blocked.count)[notes insertObject:[@"获取／清空暂停派车：" stringByAppendingString:
+        [blocked componentsJoinedByString:@"、"]] atIndex:0];
+    return [notes componentsJoinedByString:@"　"];
+}
 // Mirror the registration checks in original_figure_update.hpp. A market
 // buyer can visit the same bay, but is not a cart owned by this building.
 inline NSArray<NSString*>* storageCartLines(const OriginalFigureUpdateContext& c,size_t owner,
-        const OriginalFigureBuildingLink* home,const MissionGoalNames& names){
+        const OriginalFigureBuildingLink* home,const MissionGoalNames& names,bool showIdle=true){
     NSString* unknown=@"运货员状态不明";
     if(!home||!owner||home->alive!=1||(home->type!=53&&home->type!=54))return @[unknown];
     auto describe=[&](int slot,int type)->NSString*{
@@ -73,7 +100,7 @@ inline NSArray<NSString*>* storageCartLines(const OriginalFigureUpdateContext& c
     if(home->secondaryFigures[1]&&home->secondaryFigures[1]!=home->primaryFigure)
         [lines addObject:describe(home->secondaryFigures[1],21)];
     if(home->type==54&&home->secondaryFigures[0])[lines addObject:describe(home->secondaryFigures[0],22)];
-    if(!lines.count)[lines addObject:home->workers>0?@"运货员待命":@"本处尚未出车"];
+    if(!lines.count)[lines addObject:showIdle&&home->workers>0?@"运货员待命":@"本处尚未出车"];
     return lines;
 }
 }
@@ -174,7 +201,9 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 @property(nonatomic,readonly) ImperialChromeButton* cancel;
 @property(nonatomic,readonly) NSTextField* summary;
 @property(nonatomic,readonly) NSTextField* carts;
+@property(nonatomic,readonly) NSTextField* dispatchStatus;
 - (instancetype)initWithTitle:(NSString*)title summary:(NSString*)summary carts:(NSArray<NSString*>*)carts
+    dispatch:(NSString*)dispatch
     items:(const std::vector<game_lab::StoragePanelItem>&)items;
 - (std::vector<game_lab::AppStorageIntakeChange>)changes;
 @end
@@ -182,9 +211,10 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 @implementation OriginalStoragePanel
 - (BOOL)canBecomeKeyWindow {return YES;}
 - (instancetype)initWithTitle:(NSString*)title summary:(NSString*)summary carts:(NSArray<NSString*>*)carts
+    dispatch:(NSString*)dispatch
     items:(const std::vector<game_lab::StoragePanelItem>&)items {
-    const CGFloat cartHeight=22*carts.count;
-    const CGFloat visible=32*std::clamp<size_t>(items.size(),1,9),width=496,height=visible+188+cartHeight;
+    const CGFloat cartHeight=22*carts.count,dispatchHeight=dispatch.length?22:0;
+    const CGFloat visible=32*std::clamp<size_t>(items.size(),1,9),width=496,height=visible+188+cartHeight+dispatchHeight;
     const NSRect bounds=NSMakeRect(0,0,width,height);
     if(!(self=[super initWithContentRect:bounds styleMask:NSWindowStyleMaskBorderless
         backing:NSBackingStoreBuffered defer:NO]))return nil;
@@ -197,10 +227,14 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
         NSTextAlignmentCenter,13,YES);
     _carts.maximumNumberOfLines=carts.count;_carts.cell.wraps=YES;
     _carts.accessibilityIdentifier=@"storage-owned-carts";
-    storageLabel(body,@"存量（件）",NSMakeRect(15,height-cartHeight-99,86,22),NSTextAlignmentCenter,13,YES);
-    storageLabel(body,@"物资",NSMakeRect(109,height-cartHeight-99,100,22),NSTextAlignmentLeft,13,YES);
-    storageLabel(body,@"定货方式",NSMakeRect(228,height-cartHeight-99,90,22),NSTextAlignmentCenter,13,YES);
-    storageLabel(body,@"存储限制（担）",NSMakeRect(321,height-cartHeight-99,137,22),NSTextAlignmentCenter,13,YES);
+    _dispatchStatus=storageLabel(body,dispatch,NSMakeRect(12,height-69-cartHeight-dispatchHeight,width-24,dispatchHeight),
+        NSTextAlignmentCenter,13);
+    _dispatchStatus.hidden=!dispatch.length;_dispatchStatus.accessibilityIdentifier=@"storage-dispatch-status";
+    _dispatchStatus.toolTip=dispatch;
+    storageLabel(body,@"存量（件）",NSMakeRect(15,height-cartHeight-dispatchHeight-99,86,22),NSTextAlignmentCenter,13,YES);
+    storageLabel(body,@"物资",NSMakeRect(109,height-cartHeight-dispatchHeight-99,100,22),NSTextAlignmentLeft,13,YES);
+    storageLabel(body,@"定货方式",NSMakeRect(228,height-cartHeight-dispatchHeight-99,90,22),NSTextAlignmentCenter,13,YES);
+    storageLabel(body,@"存储限制（担）",NSMakeRect(321,height-cartHeight-dispatchHeight-99,137,22),NSTextAlignmentCenter,13,YES);
     auto* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(20,86,width-40,visible)];
     scroll.hasVerticalScroller=items.size()>9;scroll.backgroundColor=OriginalAdvisorLacquerWellColor();
     const CGFloat total=32*std::max<size_t>(items.size(),1);

@@ -186,6 +186,23 @@ cargo and both stocks. Both branches check the orders, three-load limits
 and all 300 units. Only the chooser path is supplied by the harness.
 Omit `--warehouse` to run the separate mill Get and cancellation suite.
 
+The right-click panel reports new Get/Empty dispatch separately from
+cart activity. It checks the working switch (inputs.laborDisabled), the
+selected dispatch exit (poolRoadSelected) and the model's half-staff
+threshold. A stopped store can still show workers until reassignment.
+An isolated road is not the same as no exit: a cart may still leave on
+the local network. These gates do not diagnose every workshop delivery
+or cancel a trip already underway.
+
+Use `EMPEROR_TEST_DISPATCH_STATUS=1` with the same `--storage-world`
+fixture. The harness orders Empty by right click and uses the existing
+working API to stop and resume the same mill. Worker counts and cached
+road-selection inputs are staged in disposable checkpoints, not produced
+by removing roads in play. Each right-click reading is compared with the
+native phase-31 dispatch on a copy of the displayed city, excluding other
+building hooks. The controls check source stock and the owned 100-unit
+load, not merely the presence of a cart animation.
+
 The cart line is a snapshot at right-click. It follows only the building's
 registered slots, checking the live figure's identity, owner and type
 against the update and cleanup paths. A visiting market buyer does not
