@@ -335,7 +335,9 @@ Original Chinese recording evidence (local `BV1W4411971F_p2`, 05:31–05:41):
 the warehouse and mill each have a separate order table. The warehouse
 shows stored 0 and remaining 32 loads even though no workers are present.
 In the mill, game meat shows 1,000 physical units with 获取, and millet
-shows 0 with 接受. Each row has its own limit and down/up triangles.
+shows 0 with 接受. At 05:35 the millet order changes from 不接受 to 接受 when the pointer is
+over its outlined order field. The recording does not identify the mouse
+button or every state of the cycle. Each row has its own limit and down/up triangles.
 Across 05:37.6–05:40.8 the down arrow changes each of these two mill rows
 through 32 → 28 → 24 → 20 → 16 loads, one row at a time. This verifies
 the high-range mill steps and separation of quantity, order and limit.
