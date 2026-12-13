@@ -1388,6 +1388,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     NSMutableArray<NSString*>* _cityMessageLog;
     NSMutableArray<NSString*>* _cityMessageKeys;
     uint64_t _cityMessageSerial;
+    NSMutableDictionary<NSString*,NSNumber*>* _cityNoticeArrival;
     NSString* _cityLastObservedStatus;
     NSArray<NSView*>* _cityHairlines;
     NSTimer* _cityEdgeScrollTimer;
@@ -4452,7 +4453,8 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     [self stopCityPlaybackTimer];
     [_cityNoticesPanel orderOut:nil];
     _cityNoticesText.string=@"";_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
-    [_cityMessageLog removeAllObjects];[_cityMessageKeys removeAllObjects];_cityLastObservedStatus=nil;
+    [_cityMessageLog removeAllObjects];[_cityMessageKeys removeAllObjects];
+    [_cityNoticeArrival removeAllObjects];_cityLastObservedStatus=nil;
     [_cityConstructionTool selectItemAtIndex:0];if(_cityPalette)_cityPalette.activeType=0;
     _cityHoverTile.reset();if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];
     _cityOverlayColors.clear();_cityOverlaySide=0;_cityOverlayMode=0;
@@ -6494,35 +6496,52 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
     if(!date.length||[date hasPrefix:@"日期 —"]||[date hasPrefix:@"来源 "])return text;
     return [NSString stringWithFormat:@"%@ · %@",date,text];
 }
+static NSString* cityTributeMessageKey(const game_lab::AppCityNotifications& notices,unsigned slot){
+    return [NSString stringWithFormat:@"tribute:%llu:%u",(unsigned long long)notices.loadIdentity(),slot];
+}
+- (void)observeCityTributeArrivals {
+    if(!_cityNoticeArrival)_cityNoticeArrival=[NSMutableDictionary dictionary];
+    if(const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr){
+        for(const auto& row:notices->generated()){
+            NSString* key=cityTributeMessageKey(*notices,row.slot);
+            if(!_cityNoticeArrival[key])_cityNoticeArrival[key]=@(++_cityMessageSerial);
+        }
+    }
+}
 - (void)appendCityRecentMessage:(NSString*)message {
     if(!message.length)return;
+    [self observeCityTributeArrivals];
     if(!_cityMessageLog)_cityMessageLog=[NSMutableArray array];
     if(!_cityMessageKeys)_cityMessageKeys=[NSMutableArray array];
     [_cityMessageLog addObject:[self cityMessageWithDate:message]];
-    [_cityMessageKeys addObject:[NSString stringWithFormat:@"ordinary:%llu",(unsigned long long)++_cityMessageSerial]];
+    NSString* key=[NSString stringWithFormat:@"ordinary:%llu",(unsigned long long)++_cityMessageSerial];
+    [_cityMessageKeys addObject:key];_cityNoticeArrival[key]=@(_cityMessageSerial);
     if(_cityMessageLog.count>40){
         const NSRange expired=NSMakeRange(0,_cityMessageLog.count-40);
+        for(NSString* old in [_cityMessageKeys subarrayWithRange:expired])[_cityNoticeArrival removeObjectForKey:old];
         [_cityMessageLog removeObjectsInRange:expired];[_cityMessageKeys removeObjectsInRange:expired];
     }
 }
 - (NSArray<NSString*>*)cityRecentMessagesWithKeys:(NSMutableArray<NSString*>*)keys {
+    [self observeCityTributeArrivals];
     NSMutableArray<NSString*>* out=[NSMutableArray array];
-    const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr;
-    if(notices){
+    NSMutableDictionary<NSString*,NSString*>* received=[NSMutableDictionary dictionary];
+    if(const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr){
         const auto& names=[self cityGoalNames];
-        const auto append=[&](const auto& rows){
-            for(const auto& row:rows){
-                [out addObject:[@"年贡 · " stringByAppendingString:cityTributeLine(row,names)]];
-                [keys addObject:[NSString stringWithFormat:@"tribute:%llu:%u",
-                    (unsigned long long)notices->loadIdentity(),unsigned(row.slot)]];
-            }
-        };
-        append(notices->saved());append(notices->generated());
+        // Saved records predate the live session. Do not infer the historical
+        // day or ordering of ordinary events no longer in the loaded history.
+        for(const auto& row:notices->saved()){
+            [out addObject:[@"年贡 · " stringByAppendingString:cityTributeLine(row,names)]];
+            [keys addObject:cityTributeMessageKey(*notices,row.slot)];
+        }
+        for(const auto& row:notices->generated())
+            received[cityTributeMessageKey(*notices,row.slot)]=[@"年贡 · " stringByAppendingString:cityTributeLine(row,names)];
     }
-    if(_cityMessageLog){
-        [out addObjectsFromArray:_cityMessageLog];
-        [keys addObjectsFromArray:_cityMessageKeys];
-    }
+    for(NSUInteger n=0;n<_cityMessageLog.count;++n)received[_cityMessageKeys[n]]=_cityMessageLog[n];
+    NSArray<NSString*>* ordered=[received.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSString* first,NSString* second){
+        return [_cityNoticeArrival[first] compare:_cityNoticeArrival[second]];
+    }];
+    for(NSString* key in ordered){[out addObject:received[key]];[keys addObject:key];}
     return out;
 }
 - (NSArray<NSString*>*)cityRecentMessages {return [self cityRecentMessagesWithKeys:nil];}
@@ -6542,9 +6561,10 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
         _cityNoticeAccept.enabled=pending;_cityNoticeReject.enabled=pending;
         _cityNoticeNext.enabled=!waiting&&notices&&notices->nextPending().has_value()&&!pending;
         NSMutableString* shown=[cityTributePanelText(notices,selected,[self cityGoalNames],_cityNoticeActionMessage) mutableCopy];
-        if(_cityMessageLog.count){
-            [shown appendString:@"\n\n其他城市消息\n"];
-            for(NSString* line in _cityMessageLog)[shown appendFormat:@"%@\n",line];
+        const NSUInteger history=notices?notices->saved().size():0;
+        if(messages.count>history){
+            [shown appendString:@"\n\n其他城市消息与本次年贡（按收到顺序）\n"];
+            for(NSUInteger n=history;n<messages.count;++n)[shown appendFormat:@"%@\n",messages[n]];
         }
         if(![_cityNoticesText.string isEqualToString:shown])_cityNoticesText.string=shown;
     }

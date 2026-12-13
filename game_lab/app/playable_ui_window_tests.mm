@@ -1060,6 +1060,23 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // Stage one pending notice, not a simulated building fire. Both surfaces
     // must show the same real modal's archived text after the player accepts.
     const BOOL duplicate=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_DUPLICATE_NOTICES"]!=nil;
+    const BOOL ordered=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_MIXED_NOTICES"]!=nil;
+    if(ordered){
+        requireUI(_cityPlayback->status().updates==39168&&world->world.city.buildingContext&&
+            world->world.city.buildingContext->trade&&world->world.city.buildingContext->statistics,
+            "mixed timeline fixture must start at Xia IV January");
+        auto& city=world->world.city;
+        auto& p=city.buildingContext->trade->partners[3];
+        requireUI(p.alive&&p.enabled&&!(p.blocked&4)&&p.faction==3&&
+            city.buildingContext->statistics->currentFaction==0,"needs a real visible eligible city");
+        // Stage only the conditions of an annual offer. The actual runtime
+        // transition must publish the tribute after the fire acknowledgement.
+        p.relations[0].state=2;p.relations[0].war=1;
+        if(!city.annualOffers)city.annualOffers.emplace();
+        city.annualOffers->at(3)={700,29};
+        city.process.annualDemandResponseMode=2;
+        world->world.policy.preferences.annualDemandResponseMode=2;
+    }
     world->pendingFireNotices=duplicate?2:1;
     NSString* temp=[NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
     const auto written=game_lab::writeOriginalAppWorldNew(temp.UTF8String,_resourceRoot.configuredDirectory(),*world);
@@ -1084,11 +1101,38 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "messages panel did not show the same complete fire text plus the tribute section");
     requireUI(!_cityNoticeAccept.enabled&&!_cityNoticeReject.enabled,"ordinary events must not become payable tribute");
     [self onCloseCityNotices:nil];
+    NSString* arrivedDate=[_cityHUDDate.stringValue copy];
+    if(ordered){
+        const auto count=_cityPlayback->notifications()->generated().size();
+        for(unsigned i=0;i<8&&_cityPlayback->notifications()->generated().size()==count;++i)[self advanceUpdates:40];
+        const auto* notices=_cityPlayback->notifications();
+        requireUI(notices->generated().size()==count+1&&notices->generated().back().amount==700&&
+            [_cityHUDDate.stringValue isEqualToString:arrivedDate],"actual annual offer did not reach the UI in the same month");
+    }
     [self onEmpireDiplomaticAction:0 action:2];
     [self clickButton:_cityNoticesButton];
     requireUI([_cityNoticesText.string containsString:fire]&&[_cityNoticesText.string containsString:@"目标城市当前不可用"],
         "opening full messages lost fire history or the later player-facing event");
     std::cout<<"PASS: staged pending fire acknowledged in a real modal; radar and Messages share full fire and later history; tribute controls unchanged"<<std::endl;
+    if(ordered){
+        auto received=[self cityRecentMessages];
+        NSInteger first=-1,tribute=-1,last=-1;
+        for(NSInteger n=0;n<NSInteger(received.count);++n){
+            if([received[n] containsString:fire])first=n;
+            if([received[n] containsString:@"年贡 · 700 金 · 待处理"])tribute=n;
+            if([received[n] containsString:@"目标城市当前不可用"])last=n;
+        }
+        requireUI(first>=0&&first<tribute&&tribute<last&&[_cityHUDDate.stringValue isEqualToString:arrivedDate],
+            "radar source did not retain actual same-month receipt order");
+        NSString* full=_cityNoticesText.string;
+        const auto section=[full rangeOfString:@"其他城市消息与本次年贡"];
+        requireUI(section.location!=NSNotFound,"full Messages lacks a chronological section");
+        NSString* timeline=[full substringFromIndex:section.location];
+        const auto a=[timeline rangeOfString:fire],b=[timeline rangeOfString:@"年贡 · 700 金"],c=[timeline rangeOfString:@"目标城市当前不可用"];
+        requireUI(a.location!=NSNotFound&&b.location!=NSNotFound&&c.location!=NSNotFound&&a.location<b.location&&b.location<c.location&&
+            _cityNoticeAccept.enabled&&_cityNoticeReject.enabled,"full Messages differs from radar chronology or lost tribute controls");
+        std::cout<<"PASS: same-month AppKit first fire -> actual 700-gold tribute -> later diplomacy; full report and radar agree"<<std::endl;
+    }
     if(duplicate){
         const auto beforeLog=_cityMessageLog.count;
         requireUI(beforeLog>=3&&[_cityMessageLog[beforeLog-3] isEqualToString:_cityMessageLog[beforeLog-2]],
