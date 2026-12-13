@@ -33,6 +33,8 @@ struct EmpirePartnerRow {
     std::string routeName;
     std::string buys;
     std::string sells;
+    std::string buyingQuota;
+    std::string sellingQuota;
 };
 }
 
@@ -252,6 +254,8 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     NSTableView* _table;
     NSTextField* _status;
     NSTextField* _header;
+    NSTextField* _buyingQuota;
+    NSTextField* _sellingQuota;
     NSButton* _requestTrade;
     NSButton* _sendGift;
     NSButton* _demandGoods;
@@ -306,7 +310,7 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     [backdrop addSubview:rule];
 
     NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:
-        NSMakeRect(12,76,content.size.width-24,content.size.height-76-58)];
+        NSMakeRect(12,120,content.size.width-24,content.size.height-120-58)];
     scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
     scroll.hasVerticalScroller=YES;scroll.borderType=NSNoBorder;scroll.drawsBackground=YES;
     scroll.backgroundColor=OriginalEmpireTableColor();
@@ -349,6 +353,17 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     headerView.tableView=_table;
     scroll.documentView=_table;[backdrop addSubview:scroll];
 
+    _buyingQuota=[NSTextField labelWithString:@""];
+    _sellingQuota=[NSTextField labelWithString:@""];
+    _buyingQuota.accessibilityIdentifier=@"original-empire-buying-quota";
+    _sellingQuota.accessibilityIdentifier=@"original-empire-selling-quota";
+    _buyingQuota.frame=NSMakeRect(16,96,content.size.width-32,18);
+    _sellingQuota.frame=NSMakeRect(16,76,content.size.width-32,18);
+    for(NSTextField* field in @[_buyingQuota,_sellingQuota]){
+        field.font=OriginalEmpireFont(12.0,NO);field.textColor=OriginalEmpireGoldTextColor();
+        field.autoresizingMask=NSViewWidthSizable;field.lineBreakMode=NSLineBreakByTruncatingTail;
+        [backdrop addSubview:field];
+    }
     _status=[NSTextField wrappingLabelWithString:@"开始城市或载入存档后显示帝国伙伴。"];
     _status.frame=NSMakeRect(16,42,470,24);_status.font=OriginalEmpireFont(12.0,NO);
     _status.textColor=OriginalEmpireGoldTextColor();_status.maximumNumberOfLines=1;
@@ -421,6 +436,15 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
 - (void)clearPartnerSelection {[_table deselectAll:nil];[self updateActionState];}
 - (void)updateActionState {
     const BOOL has=_table.selectedRow>=0&&size_t(_table.selectedRow)<_rows.size();
+    _buyingQuota.hidden=_sellingQuota.hidden=!has;
+    if(has){
+        const auto& row=_rows[size_t(_table.selectedRow)];
+        for(NSTextField* field in @[_buyingQuota,_sellingQuota]){
+            const auto& text=field==_buyingQuota?row.buyingQuota:row.sellingQuota;
+            field.stringValue=[NSString stringWithUTF8String:text.c_str()];
+            field.toolTip=field.stringValue;
+        }
+    }
     for(NSButton* button in @[_requestTrade,_sendGift,_demandGoods,_alliance,_military,_payHomage,_menagerie])button.enabled=has;
 }
 - (unsigned)selectedPartner {

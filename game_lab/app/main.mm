@@ -7020,6 +7020,28 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
                 return out;
             };
             row.buys=names(partner.buys);row.sells=names(partner.sells);
+            // “买入/卖出”表头是伙伴方向；两条额度文案改用玩家方向。
+            const bool validQuota=faction>=0&&faction<22&&int(i)!=faction&&partner.alive&&
+                                  partner.kind!=5&&partner.kind!=6;
+            auto quotas=[&](const auto& goods,const char* direction){
+                std::string out=std::string(direction)+"本年剩余 / 上限：";
+                if(!validQuota)return out+"未知";
+                bool found=false;
+                for(unsigned resource:goods){
+                    if(!resource||resource>=37)continue;
+                    if(found)out+="　";
+                    found=true;out+=goodsNames.commodity(resource)+" ";
+                    // The actual buyer and seller both count full 100-unit loads.
+                    if(resource>=29){out+="未知";continue;}
+                    const unsigned base=partner.quota[resource];
+                    const unsigned cap=partner.quotaBonus[resource]&&base?(base==12?24:36):base;
+                    const unsigned used=partner.quotaUsed[resource];
+                    out+=std::to_string(cap>used?cap-used:0)+"/"+std::to_string(cap)+" 担";
+                }
+                return found?out:out+"无";
+            };
+            row.buyingQuota=quotas(partner.sells,"进口");
+            row.sellingQuota=quotas(partner.buys,"出口");
             rows.push_back(std::move(row));
         }
         status=rows.empty()?@"当前城市尚未接触任何帝国伙伴。":@"选择伙伴后执行贸易或外交行动。";
