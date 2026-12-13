@@ -762,6 +762,41 @@ class ReferenceRunTests(unittest.TestCase):
         script.poll(m)
         self.assertTrue(script.events[0]["done"])
 
+    def test_script_can_hold_a_button_without_changing_prior_click_duration(self):
+        for key, hold, mask, down, up in (
+                ("click", None, 1, scripted_input.WM_LBUTTONDOWN, scripted_input.WM_LBUTTONUP),
+                ("click", 900, 1, scripted_input.WM_LBUTTONDOWN, scripted_input.WM_LBUTTONUP),
+                ("rclick", 750, 2, scripted_input.WM_RBUTTONDOWN, scripted_input.WM_RBUTTONUP)):
+            with self.subTest(key=key, hold=hold):
+                spec = {"screen": 1, key: [40, 50]}
+                if hold is not None:
+                    spec["hold_ms"] = hold
+                script = scripted_input.InputScript(events=[spec])
+                messages = []
+                m = SimpleNamespace(screen_updates=1, clock=100, read_u8=lambda _: 1,
+                                    log=lambda _: None, now_ms=lambda: m.clock)
+                with patch.object(script, "_post", side_effect=lambda _, w, f, p: messages.append((w, f, p))):
+                    script.poll(m)
+                    self.assertEqual([v[0] for v in messages], [scripted_input.WM_MOUSEMOVE, down])
+                    self.assertEqual(script.mouse_buttons, mask)
+                    m.clock += (hold or 150) - 1
+                    script.poll(m)
+                    self.assertEqual(len(messages), 2)
+                    self.assertEqual(script.mouse_buttons, mask)
+                    m.clock += 1
+                    script.poll(m)
+                    script.poll(m)
+                    self.assertEqual(messages[-1], (up, 0, 40 | (50 << 16)))
+                    self.assertEqual(len(messages), 3)
+                    self.assertEqual(script.mouse_buttons, 0)
+
+    def test_button_hold_refuses_invalid_or_ambiguous_events(self):
+        for spec in ({"hold_ms": 200}, {"click": [1, 2], "hold_ms": True},
+                     {"click": [1, 2], "hold_ms": 0}, {"rclick": [1, 2], "hold_ms": 5001},
+                     {"click": [1, 2], "rclick": [1, 2], "hold_ms": 200}):
+            with self.subTest(spec=spec), self.assertRaisesRegex(ValueError, "exactly one click"):
+                scripted_input.InputScript(events=[spec])
+
     def test_victory_checkpoint_precedes_ui_choice(self):
         calls = []
         script = scripted_input.InputScript(events=[{"mode": 66, "updates": 9792,

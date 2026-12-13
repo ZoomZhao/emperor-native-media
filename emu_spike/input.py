@@ -21,6 +21,8 @@ fires only when all conditions hold.
 `updates` is a minimum admitted city-update count and `message` matches the
 active DATA1024 message index at 0x10bf504. A `choice` labels the input;
 the run log records it after the active dialog changes or closes.
+One `click` or `rclick` may specify a `hold_ms` from 1 to 5000 guest
+milliseconds for a held-button capture. The default remains 150.
 
 HYPOTHESIS(message-ok-ack): load_first_save_ack.json clicks the visible
 bottom-right OK button on the observed mode-5 notification. That input is
@@ -48,6 +50,10 @@ MK_RBUTTON = 0x0002
 
 
 def _make_event(spec):
+    hold = spec.get("hold_ms", 150)
+    if "hold_ms" in spec and (type(hold) is not int or not 1 <= hold <= 5000
+                              or bool(spec.get("click")) == bool(spec.get("rclick"))):
+        raise ValueError("hold_ms needs exactly one click and 1..5000 guest milliseconds")
     ev = {
         "screen": spec.get("screen"),
         "t_ms": spec.get("t_ms"),
@@ -63,6 +69,7 @@ def _make_event(spec):
         "move": spec.get("move"),
         "click": spec.get("click"),
         "rclick": spec.get("rclick"),
+        "hold_ms": hold,
         "key_down": spec.get("key_down"),
         "key_up": spec.get("key_up"),
         "key": spec.get("key"),
@@ -164,21 +171,23 @@ class InputScript:
         self.cursor = [int(x), int(y)]
         self._post(m, WM_MOUSEMOVE, buttons, self._lp(x, y))
 
-    def _click(self, m, x, y, button="left"):
+    def _click(self, m, x, y, button="left", hold_ms=150):
         self._move_to(m, x, y)
         if button == "left":
             self.mouse_buttons |= MK_LBUTTON
             self.keys_pressed.add(1)
             self._post(m, WM_LBUTTONDOWN, MK_LBUTTON, self._lp(x, y))
-            self.pending.append((m.now_ms() + 150,
-                                 lambda m=m, x=x, y=y: self._release(m, x, y, "left")))
         else:
             self.mouse_buttons |= MK_RBUTTON
             self.keys_pressed.add(2)
             self._post(m, WM_RBUTTONDOWN, MK_RBUTTON, self._lp(x, y))
-            self.pending.append((m.now_ms() + 150,
-                                 lambda m=m, x=x, y=y: self._release(m, x, y, "right")))
+        now = m.now_ms()
+        self.pending.append((now + hold_ms,
+                             lambda: self._release(m, x, y, button)))
         m.log("INPUT click %s at (%d,%d)" % (button, x, y))
+        if hold_ms != 150:
+            m.log("INPUT_HOLD %s down_guest_ms=%d release_due_guest_ms=%d" %
+                  (button, now, now + hold_ms))
 
     def _release(self, m, x, y, button):
         if button == "left":
@@ -216,9 +225,9 @@ class InputScript:
         if ev["move"]:
             self._move_to(m, ev["move"][0], ev["move"][1])
         if ev["click"]:
-            self._click(m, ev["click"][0], ev["click"][1])
+            self._click(m, ev["click"][0], ev["click"][1], hold_ms=ev["hold_ms"])
         if ev["rclick"]:
-            self._click(m, ev["rclick"][0], ev["rclick"][1], "right")
+            self._click(m, ev["rclick"][0], ev["rclick"][1], "right", ev["hold_ms"])
         if ev["key_down"] is not None:
             self._key_down(m, ev["key_down"])
         if ev["key_up"] is not None:
