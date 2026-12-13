@@ -616,6 +616,12 @@ GroundSelection selectGroundTileCode(const GroundCodeRequest& request) {
     // determinately declines to write.
     return {0,false,false,"chain-declined",true};
 }
+std::optional<GroundSelection> selectOrdinaryRoadTile(const GroundCodeRequest& request,uint8_t material){
+    const auto base=selectGroundTileCode(request);
+    if(!base.known||base.block||base.chainNoWrite||(request.terrainFlags&0x10000u)||
+       std::strcmp(base.branch,"0x40-road")!=0)return std::nullopt;
+    return roadSelection(request,int8_t(material));
+}
 namespace {
 // FUN_004B05F0 @0x004B05F0, 0x4B061A..0x4B0657: storage-space diamond
 // bounds and midpoints. 0x00856C64 (file 0x456C64) supplies side and grid origin.

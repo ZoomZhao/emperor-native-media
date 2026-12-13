@@ -10,16 +10,18 @@ struct OriginalStaticBaseSlice {
     OriginalSceneHit hit{};
     size_t decodedCells=0;
 };
-inline OriginalStaticBaseSlice renderOriginalStaticBaseSlice(
+struct OriginalDisplayBases {
+    OriginalMapTerrain grid;
+    OriginalBuildingScene scene;
+    std::vector<uint16_t> owners;
+    size_t cells=0;
+};
+inline std::optional<OriginalDisplayBases> prepareOriginalDisplayBases(
     const OriginalMapTerrain& terrain,const std::vector<OriginalBuildingFootprint>& stamps,
-    const SG3Archive& archive,const std::string& companion,const OriginalMapCamera& camera,
-    FlatMapTurn turn,std::optional<std::pair<unsigned,unsigned>> sample=std::nullopt){
+    const SG3Archive& archive,FlatMapTurn turn){
     const auto crop=analyzeOriginalMap(terrain);
-    if(!crop.cropValid()||stamps.empty()||stamps.size()>4000||camera.zoom!=0||
-       (sample&&(sample->first>=camera.width||sample->second>=camera.height)))return {};
+    if(!crop.cropValid()||stamps.size()>4000)return {};
     const auto display=[&](double x,double y){return flatMapDisplayPoint(turn,crop.cropSide,{x,y});};
-    const auto centre=display(camera.centerX,camera.centerY);if(!centre)return {};
-    auto view=camera;view.centerX=centre->x;view.centerY=centre->y;
     // SAV.md: (0,s-1), (0,0), (s-1,0), (s-1,s-1) for view 0,2,4,6.
     // In each display basis the draw cell is the leftmost corner. Thus
     // clockwise display selects the world SE corner (6), not view 2.
@@ -61,6 +63,21 @@ inline OriginalStaticBaseSlice renderOriginalStaticBaseSlice(
             ++cells;
         }
     }
+    return OriginalDisplayBases{std::move(grid),std::move(layer),std::move(owners),cells};
+}
+inline OriginalStaticBaseSlice renderOriginalStaticBaseSlice(
+    const OriginalMapTerrain& terrain,const std::vector<OriginalBuildingFootprint>& stamps,
+    const SG3Archive& archive,const std::string& companion,const OriginalMapCamera& camera,
+    FlatMapTurn turn,std::optional<std::pair<unsigned,unsigned>> sample=std::nullopt){
+    if(stamps.empty()||camera.zoom!=0||
+       (sample&&(sample->first>=camera.width||sample->second>=camera.height)))return {};
+    const auto centre=flatMapDisplayPoint(turn,terrain.activeSide,{camera.centerX,camera.centerY});
+    if(!centre)return {};
+    auto view=camera;view.centerX=centre->x;view.centerY=centre->y;
+    auto prepared=prepareOriginalDisplayBases(terrain,stamps,archive,turn);
+    if(!prepared)return {};
+    auto& [grid,layer,owners,cells]=*prepared;
+    const auto& s=layer.surface;
     const std::vector<MapImageGridTileset> sets{{2,&archive,companion,201}};
     auto base=renderMapImageGridViewport(grid,s,sets,view,MapImageGridOrder::View0DrawCorner);
     if(!base.image.valid()||base.stats.decodedCells!=cells)return {};

@@ -1082,3 +1082,62 @@ plane comparisons and 44 pixel picks, 436 commands including 211 mirrored
 records. Sixty consecutive eligible observations of the same slot and
 type had both a changed progress byte and a changed image word. This
 tests dynamic updates, not a complete rotated city or a rotated SAV.
+
+### Mixed road, static base and walker cut (U09; no compass)
+
+`AppMapSurface::renderCityTurnSlice` is a read-only **partial** input
+to the same CPU depth compositor and alpha picker as the city. It is
+not an alternate full city renderer. It does not replace a north frame
+or change camera, placement, playback, undo or save state. The result
+reports roads by **world storage cell**, omitted road flags (a subset
+of terrain flags, not necessarily drawn commands), omitted installed
+nonzero base cells and omitted installed overlay commands separately.
+Transparent portions are not evidence of an empty map.
+
+* Road placement's 53EC90 → 540300 → 4B6F90 branch is the starting
+  point. Reconstruct with the ordinary road descriptor and signed
+  material split of the seeded city rebuild. Require an unowned,
+  one-cell draw whose installed north word agrees exactly. For a display
+  turn read the same N, NE, E, … ring in the new basis (CW starts at
+  world W), including full neighbour flags for the 623 corner test.
+  Keep the cell's material fixed. Do not treat river crossings, ramps,
+  bridge heads, owner cells or other unmatched images as ordinary roads.
+  No road sprite or direction table is added to the repository.
+* Validate installed north stamps and owner cells before reusing the
+  independent static-base preparation above. Reuse the installed walker
+  selection, frame and offsets; **do not** paste the isolated walker
+  picture on top. The surface and figures are ordered in one display
+  grid. At an opaque base pixel, a private owner tag outside the
+  building range maps back to the original storage index, including
+  fringes where a geometric floor pick would select a neighbour.
+  Figures and static bases retain the original slot.
+* Integer cameras only. An inconsistent owner-grid length or differing
+  installed terrain and map arrays refuses the slice. Exploratory N=0
+  calls on three other saves returned no slice; the first stopped at
+  that consistency gate. Do not infer N=0 coverage of all six saves.
+  A missing ground layer, unsupported composite or unverified direction
+  is **not** patched by a north-facing background. A rotated original
+  screenshot comparison, full floor reconstruction, elevation, composite
+  animations, other figure classes and original click priority remain
+  separate work.
+
+The mixed part of `python3 scripts/app_map_surface.py walker-turn-test`
+uses two of the six real saves with 65 supported static stamps each:
+197 of 205 and 191 of 199 marked road cells. It checks the seven
+snapshots with qualifying walkers (N=1,20,100 on both; also N=0 on the
+second). The oracle cycles the descriptor offsets against the installed
+north IDs, projects centres from world coordinates, directly decodes
+the SG3 records and builds a separate painter list and per-pixel source
+mask. It queries the production alpha picker at cross-class overlaps
+and at the same world sources visible in all four directions. No
+AppKit interaction, injected actor or original-turn capture is claimed.
+
+Release: **28/28** complete *slice* rasters; **5,420/5,420** road words.
+Cross-class pixel picks **54/54**: figure/base 4, figure/road 33,
+base/road 15, all three 2. There were 24 distinct winning
+(save, source-class, source-ID) tuples; all three classes won somewhere.
+One sample per present (class mask, winning class) per frame, not an
+exhaustive census of overlap pixels. Same-source four-way picks: 28/28
+road centres with a connected neighbour on each side, 28/28 walkers,
+16/16 static bases (four snapshots with a common visible stamp).
+These are native regression checks, not original overlap priority.

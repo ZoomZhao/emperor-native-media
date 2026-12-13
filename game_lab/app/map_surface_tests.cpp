@@ -282,6 +282,10 @@ int walkerTurnTest(const game_lab::ResourceRoot& root){
     }
     size_t sources=0,frames=0,commands=0,picks=0,moved=0,mirrored=0,skipped=0;
     std::set<unsigned> types,headings;
+    size_t roadWords=0,mixedFrames=0,walkerHits=0,baseHits=0,roadHits=0;
+    std::map<unsigned,unsigned> overlapHits;
+    std::set<unsigned> winners;
+    std::set<std::pair<size_t,size_t>> overlapSources;
     std::map<unsigned,size_t> byUpdate;
     for(const auto& source:catalog.sources){
         if(source.kind!=OriginalMapSourceKind::SaveFile)continue;
@@ -302,6 +306,13 @@ int walkerTurnTest(const game_lab::ResourceRoot& root){
             c.centerX=c.centerY=save.terrain.activeSide/2.;
             const auto north=surface.renderCityWalkerPlane(c,FlatMapTurn::North);
             need(north.image.valid(),"valid live walker plane");
+            // Only use the residential-wall pair for the mixed oracle.
+            // The two saves have stable static stamps, including mills/wells.
+            const auto stampCountExpected=std::count_if(save.buildings.footprints.begin(),save.buildings.footprints.end(),
+                [](const auto& f){return f.type==53||f.type==72||f.type==231;});
+            const auto probe=stampCountExpected==65?surface.renderCityTurnSlice(c,FlatMapTurn::North):AppCityTurnSlice{};
+            if(stampCountExpected==65)need(probe.image.valid()&&probe.staticStamps==65&&probe.omittedRoads==8&&
+                (probe.roads.size()==197||probe.roads.size()==191)&&probe.omittedBaseCells&&probe.omittedOverlays,"north slice coverage");
             skipped+=north.omittedCommands;byUpdate[n]+=north.commands.size();
             if(north.commands.empty())continue;
             const auto& focus=pool.at(north.commands.front().sourceSlot);
@@ -317,6 +328,7 @@ int walkerTurnTest(const game_lab::ResourceRoot& root){
                 if(old!=previous.end()&&old->second.type==f.type&&old->second.progress!=f.progress&&old->second.image!=f.image)++moved;
                 previous[f.slot]=f;
             }
+            std::map<size_t,std::array<std::optional<size_t>,4>> centres;
             const FlatMapTurn turns[]={FlatMapTurn::North,FlatMapTurn::Clockwise,FlatMapTurn::Half,FlatMapTurn::Counterclockwise};
             for(unsigned k=0;k<4;++k){
                 const auto plane=surface.renderCityWalkerPlane(c,turns[k]);
@@ -348,21 +360,29 @@ int walkerTurnTest(const game_lab::ResourceRoot& root){
                     const int top=int(std::floor(c.height*.5+py[k]*20*c.scale+.5))+(rise+sy[d]*step-f.height-s.animationOffsetY)*int(c.scale);
                     draws.push_back({row[k],col[k],sy[d]*step,f.slot,left,top,std::move(image)});
                 }
-                std::sort(draws.begin(),draws.end(),[](const auto& a,const auto& b){
-                    return std::tie(a.row,a.col,a.subY,a.slot)<std::tie(b.row,b.col,b.subY,b.slot);});
-                for(const auto& draw:draws){
-                    const auto& img=draw.image;
-                    for(int y=std::max(0,draw.y);y<std::min(int(c.height),draw.y+int(img.height*c.scale));++y)
-                    for(int x=std::max(0,draw.x);x<std::min(int(c.width),draw.x+int(img.width*c.scale));++x){
-                        const auto p=img.pixelsBGRA[size_t((y-draw.y)/c.scale)*img.width+(x-draw.x)/c.scale];
-                        const unsigned alpha=p>>24;if(!alpha)continue;
-                        const auto index=size_t(y)*c.width+x;owner[index]=draw.slot;
-                        auto& dst=pixels[index];uint32_t mixed=0;
-                        for(unsigned shift:{0u,8u,16u,24u})
-                            mixed|=(((p>>shift)&255)+(((dst>>shift)&255)*(255-alpha)+127)/255)<<shift;
-                        dst=mixed;
+                constexpr size_t house=10000,road=20000;
+                const auto kind=[](size_t key)->unsigned{return key<house?1:key<road?2:4;};
+                std::vector<unsigned char> layers(owner.size());
+                const auto paint=[&](){
+                    std::sort(draws.begin(),draws.end(),[](const auto& a,const auto& b){
+                        return std::tie(a.row,a.col,a.subY,a.slot)<std::tie(b.row,b.col,b.subY,b.slot);});
+                    for(const auto& draw:draws){
+                        const auto& img=draw.image;
+                        for(int y=std::max(0,draw.y);y<std::min(int(c.height),draw.y+int(img.height*c.scale));++y)
+                        for(int x=std::max(0,draw.x);x<std::min(int(c.width),draw.x+int(img.width*c.scale));++x){
+                            const auto p=img.pixelsBGRA[size_t((y-draw.y)/c.scale)*img.width+(x-draw.x)/c.scale];
+                            const unsigned alpha=p>>24;if(!alpha)continue;
+                            const auto index=size_t(y)*c.width+x;
+                            layers[index]|=kind(draw.slot);
+                            owner[index]=draw.slot;
+                            auto& dst=pixels[index];uint32_t mixed=0;
+                            for(unsigned shift:{0u,8u,16u,24u})
+                                mixed|=(((p>>shift)&255)+(((dst>>shift)&255)*(255-alpha)+127)/255)<<shift;
+                            dst=mixed;
+                        }
                     }
-                }
+                };
+                paint();
                 need(plane.image.pixelsBGRA==pixels,"walker pixels differ from independent frame, substep and depth");
                 const auto hit=std::find_if(owner.begin(),owner.end(),[](size_t slot){return slot!=0;});
                 need(hit!=owner.end(),"walker plane should have visible pixels");
@@ -370,6 +390,115 @@ int walkerTurnTest(const game_lab::ResourceRoot& root){
                 const auto picked=surface.renderCityWalkerPlane(c,turns[k],std::make_pair(unsigned(pixel%c.width),unsigned(pixel/c.width)));
                 need(picked.hit.figure&&picked.hit.slot==*hit&&picked.image.pixelsBGRA==pixels,"turned walker pick disagrees with compositor");
                 ++picks;++frames;
+                if(probe.staticStamps!=65)continue;
+                // Do not reuse the turned command inputs to locate pavement or
+                // buildings. Start with installed north IDs, centre each source
+                // on its *world* footprint, then sort together with the independent
+                // figure oracle. Keys encode layer identity, not painter depth.
+                const auto mixed=surface.renderCityTurnSlice(c,turns[k]);
+                need(mixed.image.valid()&&mixed.roads.size()==probe.roads.size()&&mixed.staticStamps==probe.staticStamps&&
+                     mixed.walkers==draws.size()&&mixed.omittedBaseCells==probe.omittedBaseCells&&
+                     mixed.omittedOverlays==probe.omittedOverlays&&mixed.omittedRoads==probe.omittedRoads,"mixed layer coverage drift");
+                const auto& data=*surface.previewTerrainState();
+                const auto tiles=surface.previewTilesets();
+                const int origin=(228-int(save.terrain.activeSide))/2;
+                const auto addBase=[&](unsigned slot,unsigned id,int wx,int wy,int side,size_t key){
+                    const auto set=std::find_if(tiles.begin(),tiles.end(),[&](const auto& a){return a.tileset==slot;});
+                    need(set!=tiles.end(),"mixed oracle missing archive");
+                    const double x=wx+.5*(side-1),y=wy+.5*(side-1);
+                    const double row[]={x+y,x-y,-x-y,y-x},col[]={x-y,-x-y,y-x,x+y};
+                    const double a=x-c.centerX,b=y-c.centerY;
+                    const double px[]={a-b,-a-b,b-a,a+b},py[]={a+b,a-b,-a-b,b-a};
+                    const auto& meta=set->archive->sprites.at(id-1);
+                    const int left=int(std::floor(c.width*.5+px[k]*40*c.scale+.5))-(40*side-1)*int(c.scale);
+                    const int top=int(std::floor(c.height*.5+py[k]*20*c.scale+.5))+(20*side-int(meta.height))*int(c.scale);
+                    if(left>=int(c.width)||top>=int(c.height)||left+meta.width*int(c.scale)<=0||top+meta.height*int(c.scale)<=0)return;
+                    auto img=decodeSG3Sprite(*set->archive,id-1,set->internal555).image;
+                    need(img.valid(),"mixed oracle direct source decode");
+                    draws.push_back({int(row[k]),int(col[k])-side+1,-100,key,left,top,std::move(img)});
+                };
+                for(const auto& [cell,id]:mixed.roads){
+                    const unsigned northId=probe.roads.at(cell);
+                    need(data.image.at(cell)==((3u<<14)|(northId-201)),"road not installed in north");
+                    const auto from=selectOrdinaryRoadTile(groundCodeRequest(data,cell),save.layers.ground->material.at(cell));
+                    need(from&&from->known,"missing road family");
+                    // Descriptor cycles: axis, outside corners, ends and T-junctions.
+                    // Count only cycles independently checked against the installed word.
+                    const unsigned v=from->variant;
+                    unsigned rotated=v;
+                    if(from->code==0x623)rotated=(v&~3u)+((v+k)&3u);
+                    else if(v<2)rotated=(v+k)%2;
+                    else if(v==12||v==17||v==48)rotated=v;
+                    else if((v>=4&&v<=11)||(v>=13&&v<=16)||(v>=18&&v<=37)||(v>=42&&v<=45)){
+                        const unsigned base=v<=11?(v&~3u):v<=16?13:18+((v-18)/4)*4;
+                        rotated=base+(v-base+k)%4;
+                    }else need(false,"unreviewed material pattern in this sample");
+                    need(id==northId-v+rotated,"wrong rotated road variant");
+                    ++roadWords;
+                }
+                for(const auto& [cell,id]:mixed.roads)addBase(3,id,int(cell%228)-origin,int(cell/228)-origin,1,road+cell);
+                size_t stampCount=0;
+                for(const auto& f:save.buildings.footprints){
+                    if(f.type!=53&&f.type!=72&&f.type!=231)continue;
+                    const size_t cell=(origin+f.y)*228+origin+f.x;
+                    unsigned id=(data.image.at(cell)&0x3fff)+201;
+                    if(f.type==231){
+                        const auto mask=*f.imageInputs->wallMask;
+                        id=id-*originalResidentialWallVariant(mask,0,f.x,f.y)+*originalResidentialWallVariant(mask,(8-2*k)%8,f.x,f.y);
+                    }
+                    addBase(2,id,f.x,f.y,f.size,house+f.slot);++stampCount;
+                }
+                need(stampCount==mixed.staticStamps,"missing installed static base");
+                std::fill(pixels.begin(),pixels.end(),0);
+                std::fill(owner.begin(),owner.end(),0);
+                std::fill(layers.begin(),layers.end(),0);
+                paint();
+                need(pixels==mixed.image.pixelsBGRA,"mixed road/building/walker pixels differ from direct depth oracle");
+                ++mixedFrames;
+                std::map<size_t,size_t> locations;
+                for(size_t i=0;i<owner.size();++i)if(owner[i])locations.emplace(owner[i],i);
+                const auto map=analyzeOriginalMap(save.terrain);
+                for(auto [key,offset]:locations){
+                    if(key<road){centres[key][k]=offset;continue;}
+                    const auto cell=key-road;
+                    const auto screen=projectFlatMapCell(map,c,turns[k],cell%228-origin,cell/228-origin);
+                    if(!screen||screen->x<0||screen->x>=c.width||screen->y<0||screen->y>=c.height)continue;
+                    const auto back=pickFlatMapCell(map,c,turns[k],screen->x,screen->y);
+                    need(back&&(back->second+origin)*228+back->first+origin==cell,"ground inverse missed world road");
+                    const size_t centre=size_t(screen->y)*c.width+size_t(screen->x);
+                    if(owner.at(centre)==key)centres[key][k]=centre;
+                }
+                const auto checkHit=[&](unsigned axis,size_t key,size_t p){
+                    const auto hit=surface.renderCityTurnSlice(c,turns[axis],std::make_pair(unsigned(p%c.width),unsigned(p/c.width)));
+                    need(hit.image.valid(),"combined hit lost the frame");
+                    if(key>=road)need(hit.road==key-road&&!hit.object.slot&&!hit.object.figure,"combined road hit");
+                    else need(!hit.road&&hit.object.figure==(key<house)&&hit.object.slot==(key<house?key:key-house),"combined object hit");
+                };
+                std::set<std::pair<unsigned,unsigned>> checked;
+                for(size_t p=0;p<owner.size();++p){
+                    const auto mask=layers[p];
+                    if(mask!=3&&mask!=5&&mask!=6&&mask!=7)continue;
+                    const auto key=owner[p];
+                    if(!checked.emplace(mask,kind(key)).second)continue;
+                    checkHit(k,key,p);
+                    ++overlapHits[mask];winners.insert(kind(key));
+                    overlapSources.emplace(sources,key);
+                }
+                if(k==3){
+                    std::set<unsigned> tested;
+                    for(const auto& [key,points]:centres){
+                        const auto group=kind(key);
+                        if(tested.count(group)||std::any_of(points.begin(),points.end(),[](auto p){return !p;}))continue;
+                        if(key>=road){
+                            const auto cell=key-road;
+                            if(!(mixed.roads.count(cell-1)&&mixed.roads.count(cell+1))&&
+                               !(mixed.roads.count(cell-228)&&mixed.roads.count(cell+228)))continue;
+                        }
+                        for(unsigned a=0;a<4;++a)checkHit(a,key,*points[a]);
+                        tested.insert(group);
+                    }
+                    walkerHits+=4*tested.count(1);baseHits+=4*tested.count(2);roadHits+=4*tested.count(4);
+                }
             }
             need(!surface.renderCityWalkerPlane(c,static_cast<FlatMapTurn>(255)).image.valid()&&
                  !surface.renderCityWalkerPlane(c,FlatMapTurn::Half,std::make_pair(c.width,0u)).image.valid(),"bad display input accepted");
@@ -379,6 +508,11 @@ int walkerTurnTest(const game_lab::ResourceRoot& root){
                  play.status().updates==n,"diagnostic changed the live city");
         }
     }
+    std::cout<<"mixed frames="<<mixedFrames<<" road words="<<roadWords<<" road hits="<<roadHits
+        <<" walker hits="<<walkerHits<<" base hits="<<baseHits<<" different overlap winners="<<overlapSources.size()<<" categories="<<winners.size()
+        <<" walker/building="<<overlapHits[3]<<" walker/road="<<overlapHits[5]<<" building/road="<<overlapHits[6]<<" triple="<<overlapHits[7]<<'\n';
+    need(mixedFrames==28&&roadWords==5420&&roadHits==28&&walkerHits>=4&&baseHits>=4&&
+        overlapSources.size()>=2&&overlapHits[5]&&overlapHits[6],"missing mixed overlap or same-source picks");
     std::cout<<"walker turns: sources="<<sources<<" frames="<<frames<<" commands="<<commands
         <<" picks="<<picks<<" changed-progress-and-image="<<moved<<" mirrored="<<mirrored
         <<" north-omissions="<<skipped<<" headings="<<headings.size()<<" types=";

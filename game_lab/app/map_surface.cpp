@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "map_surface.hpp"
+#include "../original_static_base_slice.hpp"
 #include "city_mission_construction.hpp"
 #include "../original_pak.hpp"
 #include "../original_campaign_cold_start.hpp"
@@ -3829,25 +3830,15 @@ static std::optional<OriginalSceneOverlay> turnedWalker(const OriginalSceneOverl
     out.depth={uint32_t(out.anchorX)+out.anchorY,out.anchorX,3,size_t(*score+128)*8192*2+f.slot*2};
     return out;
 }
-AppWalkerPlane AppMapSurface::renderCityWalkerPlane(const OriginalMapCamera& camera,FlatMapTurn turn,
-    std::optional<std::pair<unsigned,unsigned>> sample)const{
+bool AppMapSurface::collectDisplayWalkers(FlatMapTurn turn,std::vector<OriginalSceneOverlay>& commands,size_t& omitted)const{
     const auto* city=cityPlaybackState();
-    const auto centre=flatMapDisplayPoint(turn,terrain_.activeSide,{camera.centerX,camera.centerY});
     const auto view=flatMapDisplayView(turn);
-    size_t count=0;
-    if(!view||!centre||!city||city->figures.view||!savedBuildings_||!savedBuildings_->accepted||
-       !terrain_.valid()||!playback_->resourcesCurrent()||camera.zoom!=0||camera.scale<1||camera.scale>4||
-       camera.width>2048||camera.height>2048||!imagePixelCount(camera.width,camera.height,count)||
-       (sample&&(sample->first>=camera.width||sample->second>=camera.height)))return {};
-    AppWalkerPlane result;
-    OriginalBuildingScene plane;
-    // No base words: the city compositor visits only the walking phase.
-    // Neither unrelated sprites nor a north-facing road floor are mixed in.
-    plane.surface.image.assign(terrain_.flags.size(),0);
+    if(!view||!city||city->figures.view||!savedBuildings_||!savedBuildings_->accepted||
+       !terrain_.valid()||!playback_->resourcesCurrent())return false;
     for(const auto& item:savedBuildings_->overlays){
         if(item.mode!=4)continue;
         const auto found=city->figures.figures.find(item.sourceSlot);
-        if(found==city->figures.figures.end())return {};
+        if(found==city->figures.figures.end())return false;
         const auto& f=found->second;
         std::optional<uint16_t> type;
         if(f.owner>0){
@@ -3855,9 +3846,121 @@ AppWalkerPlane AppMapSurface::renderCityWalkerPlane(const OriginalMapCamera& cam
             if(b!=city->buildings.end())type=b->second.state.building.type;
         }
         const auto pose=turnedWalker(item,f,playback_->refs,type,terrain_.activeSide,turn,*view);
-        if(pose)plane.overlays.push_back(*pose);
-        else ++result.omittedCommands;
+        if(pose)commands.push_back(*pose);
+        else ++omitted;
     }
+    return true;
+}
+AppCityTurnSlice AppMapSurface::renderCityTurnSlice(const OriginalMapCamera& camera,FlatMapTurn turn,
+    std::optional<std::pair<unsigned,unsigned>> sample)const{
+    AppCityTurnSlice out;
+    const auto* city=cityPlaybackState();
+    const auto centre=flatMapDisplayPoint(turn,terrain_.activeSide,{camera.centerX,camera.centerY});
+    const auto view=flatMapDisplayView(turn);
+    size_t count=0;
+    if(!view||!centre||!city||!city->buildingContext||!city->buildingContext->terrainOwners||
+       !playback_->save.layers.ground||!playback_->save.layers.ground->valid()||
+       !savedBuildings_||!savedBuildings_->groundRebuilt||!savedBuildings_->surface.valid()||
+       !archives_.count(2)||!archives_.count(3)||camera.zoom!=0||camera.scale<1||camera.scale>4||
+       camera.width>2048||camera.height>2048||!imagePixelCount(camera.width,camera.height,count)||
+       (sample&&(sample->first>=camera.width||sample->second>=camera.height)))return {};
+    const auto& owners=*city->buildingContext->terrainOwners;
+    const auto& world=savedBuildings_->surface;
+    if(owners.size()!=world.cells||world.terrain!=terrain_.flags)return {};
+    const auto& general=archives_.at(2);
+    const auto& ground=archives_.at(3).index;
+    const auto side=terrain_.activeSide;
+    const size_t origin=(228-side)/2;
+    const auto index=[&](unsigned x,unsigned y){return (origin+y)*228+origin+x;};
+    std::vector<OriginalBuildingFootprint> stamps;
+    for(const auto& p:savedBuildings_->placed){
+        const auto& f=p.footprint;
+        if(f.type!=53&&f.type!=72&&f.type!=231)continue;
+        const auto north=bindOriginalBuildingBaseImage(f,"DATA/China_General.sg3",general.index,0);
+        if(!north||north->physicalId<201||north->physicalId!=p.binding.physicalId||
+           !validOriginalBuildingFootprint(terrain_,f))continue;
+        bool installed=true;
+        for(unsigned y=0;y<f.size;++y)for(unsigned x=0;x<f.size;++x){
+            const auto i=index(f.x+x,f.y+y);
+            if(owners[i]!=f.slot||world.image[i]!=((2u<<14)|(north->physicalId-201)))installed=false;
+        }
+        if(installed)stamps.push_back(f);
+    }
+    auto prepared=prepareOriginalDisplayBases(terrain_,stamps,general.index,turn);
+    if(!prepared)return {};
+    auto& [grid,layer,tags,cells]=*prepared;
+    out.staticStamps=stamps.size();
+    // Private owner tags are disjoint from the 0..3999 building table.
+    // Preserve the source cell even when its painted fringe crosses a diamond.
+    constexpr unsigned roadTag=4000;
+    static_assert(roadTag+OriginalTerrainState::cells<=65536);
+    const auto& material=playback_->save.layers.ground->material;
+    for(unsigned y=0;y<side;++y)for(unsigned x=0;x<side;++x){
+        const auto cell=index(x,y);
+        if(world.image[cell])++out.omittedBaseCells;
+        if(!(world.terrain[cell]&0x40u))continue;
+        ++out.omittedRoads;
+        if(owners[cell]||(world.terrain[cell]&0x90008u)||(world.subTile[cell]&0x8f)||
+           !(world.draw[cell]&64)||(world.image[cell]>>14)!=3)continue;
+        auto request=groundCodeRequest(world,cell);
+        const auto select=[&]()->std::optional<size_t>{
+            const auto tile=selectOrdinaryRoadTile(request,material[cell]);
+            size_t id=0;
+            if(!tile||!tile->known||tile->block||tile->chainNoWrite||tile->code>>9!=3||
+               !resolveGroundTileCode(ground,tile->code,tile->variant,id)||id<200||id-200>0x3fff)return {};
+            return id;
+        };
+        const auto north=select();
+        if(!north||*north-200!=(world.image[cell]&0x3fff))continue;
+        // N,NE,E,... in the displayed grid read world W,NW,N,... on a CW turn.
+        const auto rotate=[&](auto& ring){std::rotate(ring.begin(),ring.begin()+*view,ring.end());};
+        rotate(request.neighbourFlags);rotate(request.neighbourRoadDistance);rotate(request.neighbourPresent);
+        const auto id=select();
+        const auto point=flatMapDisplayPoint(turn,side,{double(x),double(y)});
+        if(!point||!id)return {};
+        const auto at=index(unsigned(point->x),unsigned(point->y));
+        if(tags[at])return {};
+        layer.surface.image[at]=(3u<<14)|uint32_t(*id-200);
+        layer.surface.draw[at]=64;layer.surface.subTile[at]=0;
+        tags[at]=uint16_t(roadTag+cell);
+        out.roads.emplace(cell,unsigned(*id+1));++cells;--out.omittedRoads;
+    }
+    if(!cells||cells>out.omittedBaseCells)return {};
+    out.omittedBaseCells-=cells;
+    size_t skipped=0;
+    if(!collectDisplayWalkers(turn,layer.overlays,skipped))return {};
+    out.walkers=layer.overlays.size();
+    out.omittedOverlays=savedBuildings_->overlays.size()-out.walkers;
+    auto display=camera;display.centerX=centre->x;display.centerY=centre->y;
+    auto sets=buildingSceneTilesets(true);
+    sets.push_back({2,&general.index,general.companion,201});
+    auto base=renderMapImageGridViewport(grid,layer.surface,sets,display,MapImageGridOrder::View0DrawCorner);
+    if(!base.image.valid()||base.stats.decodedCells!=cells)return {};
+    OriginalBuildingSceneView stats;
+    if(!renderOriginalSceneOverlays(grid,layer,sets,display,stats,base.image)||
+       stats.overlayInvalid||stats.overlayDecodeFailures||stats.figureDecoded!=out.walkers)return {};
+    if(sample){
+        OriginalScenePointPick pick{int(sample->first),int(sample->second),&tags};
+        if(!renderOriginalSceneOverlays(grid,layer,sets,display,stats,base.image,nullptr,nullptr,false,&pick))return {};
+        if(!pick.hit.figure&&pick.hit.slot>=roadTag)out.road=pick.hit.slot-roadTag;
+        else out.object=pick.hit;
+    }
+    out.image=std::move(base.image);
+    return out;
+}
+AppWalkerPlane AppMapSurface::renderCityWalkerPlane(const OriginalMapCamera& camera,FlatMapTurn turn,
+    std::optional<std::pair<unsigned,unsigned>> sample)const{
+    const auto centre=flatMapDisplayPoint(turn,terrain_.activeSide,{camera.centerX,camera.centerY});
+    size_t count=0;
+    if(!centre||camera.zoom!=0||camera.scale<1||camera.scale>4||
+       camera.width>2048||camera.height>2048||!imagePixelCount(camera.width,camera.height,count)||
+       (sample&&(sample->first>=camera.width||sample->second>=camera.height)))return {};
+    AppWalkerPlane result;
+    OriginalBuildingScene plane;
+    // No base words: the city compositor visits only the walking phase.
+    // Neither unrelated sprites nor a north-facing road floor are mixed in.
+    plane.surface.image.assign(terrain_.flags.size(),0);
+    if(!collectDisplayWalkers(turn,plane.overlays,result.omittedCommands))return {};
     auto display=camera;display.centerX=centre->x;display.centerY=centre->y;
     const auto sets=buildingSceneTilesets(false);
     result.image.width=camera.width;result.image.height=camera.height;result.image.pixelsBGRA.resize(count);

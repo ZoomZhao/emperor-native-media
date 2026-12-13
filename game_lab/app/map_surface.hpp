@@ -99,6 +99,16 @@ struct AppWalkerPlane {
     size_t omittedCommands=0;
     OriginalSceneHit hit{};
 };
+// Diagnostic cut through the installed city, never a complete player view.
+// Road keys and hits are WORLD storage indices (228 stride); IDs are physical.
+struct AppCityTurnSlice {
+    DecodedImage image;
+    std::map<size_t,unsigned> roads;
+    size_t omittedRoads=0,omittedBaseCells=0,omittedOverlays=0;
+    size_t staticStamps=0,walkers=0;
+    OriginalSceneHit object{};
+    std::optional<size_t> road;
+};
 struct AppCityTimelineStep {
     bool complete=false;
     unsigned updates=0;
@@ -295,6 +305,8 @@ public:
         OriginalScenePointPick* pick=nullptr) const;
     AppWalkerPlane renderCityWalkerPlane(const OriginalMapCamera&,FlatMapTurn,
         std::optional<std::pair<unsigned,unsigned>> sample=std::nullopt) const;
+    AppCityTurnSlice renderCityTurnSlice(const OriginalMapCamera&,FlatMapTurn,
+        std::optional<std::pair<unsigned,unsigned>> sample=std::nullopt) const;
     OriginalSceneHit pickSavedCityObject(const OriginalMapCamera&, double imageX,double imageY,bool walkersOnly) const;
     // Read-only construction-preview inputs: the presented terrain state (city
     // scene surface when one is installed) and the General/Terrain/Elevation
@@ -321,6 +333,7 @@ public:
     bool requestMenagerieAnimal(unsigned partner,std::string* detail=nullptr);
     int32_t cityMilitaryStrength() const;
 private:
+    bool collectDisplayWalkers(FlatMapTurn,std::vector<OriginalSceneOverlay>&,size_t&) const;
     bool configureStoragePolicy(uint16_t x,uint16_t y,const std::vector<AppStorageIntakeChange>& changes,bool intake);
     friend class AppCityPlayback;
     std::optional<OriginalAppWorld> savedCityContinuationWorld(const std::string& campaignRelativePath,
