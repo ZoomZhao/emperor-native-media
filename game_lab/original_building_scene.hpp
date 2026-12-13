@@ -550,12 +550,18 @@ inline bool renderOriginalSceneOverlays(const OriginalMapTerrain& terrain,const 
         commands.push_back({object.depth,object.tileset,object.physicalId,p.first,p.second,true,object.mode==3,object.mode==4,object.sourceSlot});
     }
     std::stable_sort(commands.begin(),commands.end(),[](const auto& a,const auto& b){return a.depth<b.depth;});
+    // HYPOTHESIS(figure-shadow-marker): use the shadow RLE path for
+    // SprAmbient and SprMain figures only. Destruction and UI remain raw.
+    const auto colorMode=[](const Command& c){
+        return c.figure&&(c.tileset==14||(c.tileset>=38&&c.tileset<=40))?
+            SG3ColorMode::FigureShadows:SG3ColorMode::Source;
+    };
     if(pick){
         // HYPOTHESIS(city-inspection-overlap): the foremost nontransparent pixel in the
         // same painter order wins. Original overlap priority isn't documented.
         for(auto it=commands.rbegin();it!=commands.rend();++it){
             const auto* t=findTileset(it->tileset);
-            const auto decoded=decodeSG3Resource(*t->archive,it->id-1,t->internal555,spriteCache);
+            const auto decoded=decodeSG3Resource(*t->archive,it->id-1,t->internal555,spriteCache,colorMode(*it));
             const auto& image=decoded.value->image;
             const auto x=unsigned((pick->x-it->left)/scale),y=unsigned((pick->y-it->top)/scale);
             if(!image.valid()||x>=image.width||y>=image.height||
@@ -565,11 +571,13 @@ inline bool renderOriginalSceneOverlays(const OriginalMapTerrain& terrain,const 
         return true;
     }
     canvas.pixelsBGRA.assign(canvas.pixelsBGRA.size(),0);
-    std::map<std::pair<uint32_t,uint32_t>,SG3DecodedSprite> cache;std::set<std::pair<uint32_t,uint32_t>> failed;size_t bytes=0;
+    using SpriteKey=std::tuple<uint32_t,uint32_t,SG3ColorMode>;
+    std::map<SpriteKey,SG3DecodedSprite> cache;std::set<SpriteKey> failed;size_t bytes=0;
     for(const auto& command:commands){
-        const auto key=std::make_pair(command.tileset,command.id);auto image=cache.find(key);
+        const auto mode=colorMode(command);
+        const SpriteKey key{command.tileset,command.id,mode};auto image=cache.find(key);
         if(image==cache.end()&&!failed.count(key)){
-            const auto* t=findTileset(command.tileset);auto decoded=decodeSG3Resource(*t->archive,command.id-1,t->internal555,spriteCache);
+            const auto* t=findTileset(command.tileset);auto decoded=decodeSG3Resource(*t->archive,command.id-1,t->internal555,spriteCache,mode);
             if(!decoded.value->image.valid())failed.insert(key);
             else {const size_t added=decoded.value->image.pixelsBGRA.size()*4;if(added>64u*1024u*1024u-bytes)return false;bytes+=added;image=cache.emplace(key,std::move(decoded)).first;}
         }

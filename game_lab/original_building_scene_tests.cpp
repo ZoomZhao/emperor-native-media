@@ -50,7 +50,8 @@ SG3Archive archive(const std::filesystem::path& file){
     auto& walker=a.sprites[217];walker.type=256;walker.width=100;walker.height=100;walker.offset=uint32_t(bytes.size());
     for(unsigned y=0;y<100;++y){
         bytes.push_back(255);bytes.push_back(20);bytes.push_back(80);
-        for(unsigned x=20;x<100;++x){bytes.push_back(0);bytes.push_back(0x7c);}
+        // Only x=24 is a shadow. x=25 shares its expanded RGB but has bit 15 set.
+        for(unsigned x=20;x<100;++x){bytes.push_back(x==24||x==25?0:1);bytes.push_back(x==25?0xfc:0x7c);}
     }
     walker.length=uint32_t(bytes.size())-walker.offset;
     std::ofstream out(file,std::ios::binary);out.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
@@ -266,8 +267,16 @@ void authored(const std::filesystem::path& temp){
                 need(renderOriginalSceneOverlays(t,query,tiles,c,pick,raster,nullptr,nullptr,false,&hit)&&
                     hit.hit.slot==(showBody?81u:41u)&&hit.hit.figure==showBody,
                     "overlap picks top opaque pixel; transparency or missing walker art falls through");
-                need(raster.pixelsBGRA[size_t(y)*raster.width+x]==(showBody?0xffff0000u:0xff0000ffu),
+                need(raster.pixelsBGRA[size_t(y)*raster.width+x]==(showBody?0xffff0008u:0xff0000ffu),
                     "picked owner agrees with independently colored rendered pixel");
+                const int markerX=300-23*int(scale);
+                for(unsigned dx=0;dx<scale;++dx){
+                    const size_t sample=size_t(y)*raster.width+markerX+dx;
+                    need(raster.pixelsBGRA[sample]==(inFront&&artPresent?0xff00007fu:0xff0000ffu),
+                        "only a foreground walker shadow darkens the underlying blue roof");
+                    need(raster.pixelsBGRA[sample+scale]==(inFront&&artPresent?0xffff0000u:0xff0000ffu),
+                        "the high-bit red literal remains an opaque color");
+                }
             }
         }
         c.scale=1;

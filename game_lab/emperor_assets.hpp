@@ -136,7 +136,9 @@ struct SG3CompanionMemo {
     uint64_t resolutions=0,hits=0;
 };
 SG3ResolvedSprite resolveSG3Sprite(const SG3Archive&,size_t,const std::string&,SG3CompanionMemo* memo=nullptr);
-SG3DecodeResult decodeResolvedSG3Sprite(const SG3ResolvedSprite&);
+// The asset browser and ordinary draw calls retain the original colors.
+enum class SG3ColorMode { Source, FigureShadows };
+SG3DecodeResult decodeResolvedSG3Sprite(const SG3ResolvedSprite&,SG3ColorMode=SG3ColorMode::Source);
 SG3DecodeResult decodeSG3Sprite(const SG3Archive&, size_t index, const std::string& companion555Path);
 DecodedImage extractSprite(const SG3Sprite& sprite, const std::string& companion555Path);
 // Decoded single-cell geometry only; this is not an original MAP draw origin.

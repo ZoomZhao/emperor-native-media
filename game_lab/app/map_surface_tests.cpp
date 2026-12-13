@@ -287,6 +287,42 @@ int walkerTurnTest(const game_lab::ResourceRoot& root){
     std::set<unsigned> winners;
     std::set<std::pair<size_t,size_t>> overlapSources;
     std::map<unsigned,size_t> byUpdate;
+    size_t rawShadowMarkers=0,rawHighBitAliases=0;
+    // HYPOTHESIS(figure-shadow-marker): this oracle reads the actual type-256
+    // literal words itself. In particular, 0xfc00 decodes to the same RGB as
+    // 0x7c00 but is not a shadow marker. This is independent of the production
+    // figure shadow transform and preserves generic decoded source pixels.
+    const auto shadowOracle=[&](const SG3Archive& archive,size_t index,const std::string& companion){
+        const auto source=resolveSG3Sprite(archive,index,companion);
+        auto image=decodeSG3Sprite(archive,index,companion).image;
+        need(source.status==SG3DecodeStatus::Decoded&&image.valid(),"independent walker SG3 decode");
+        const auto& sprite=source.sprite;
+        if(sprite.type!=256||sprite.alphaLength)return image;
+        need(sprite.offset>=sprite.external,"invalid walker source offset");
+        std::vector<uint8_t> bytes;
+        need(detail::readRange(source.path,size_t(sprite.offset)-sprite.external,sprite.length,bytes),
+            "walker shadow oracle cannot read source payload");
+        size_t in=0,out=0;const size_t count=image.pixelsBGRA.size();
+        while(in<bytes.size()){
+            const unsigned length=bytes[in++];
+            if(length==255){
+                need(in<bytes.size(),"truncated walker shadow skip");
+                const unsigned skip=bytes[in++];need(skip<=count-out,"walker shadow skip outside sprite");out+=skip;
+            }else{
+                need(length<=count-out&&size_t(length)<=(bytes.size()-in)/2,"walker shadow literals outside sprite");
+                for(unsigned n=0;n<length;++n,++out,in+=2){
+                    const uint16_t raw=uint16_t(bytes[in])|(uint16_t(bytes[in+1])<<8);
+                    if(raw==0xfc00)++rawHighBitAliases;
+                    if(raw!=0x7c00)continue;
+                    ++rawShadowMarkers;
+                    const size_t y=out/image.width,x=out%image.width;
+                    const size_t pixel=y*image.width+(source.mirrored?image.width-1-x:x);
+                    image.pixelsBGRA[pixel]=0x80000000u;
+                }
+            }
+        }
+        return image;
+    };
     for(const auto& source:catalog.sources){
         if(source.kind!=OriginalMapSourceKind::SaveFile)continue;
         const auto path=root.resolve(source.relativePath);
@@ -344,8 +380,7 @@ int walkerTurnTest(const game_lab::ResourceRoot& root){
                     const auto& a=archives.at(f.image>>14);const auto& s=a.sprites.at(id);
                     need(o.sourceSlot==f.slot&&o.physicalId==id+1&&o.tileset==(f.image>>14),"turn selected wrong SG3 facing/frame");
                     mirrored+=s.mirrorOffset<0;headings.insert(f.direction);types.insert(f.type);++commands;
-                    auto image=decodeSG3Sprite(a,id,companions.at(f.image>>14)).image;
-                    need(image.valid(),"independent walker SG3 decode");
+                    auto image=shadowOracle(a,id,companions.at(f.image>>14));
                     const int row[]={f.x+f.y,f.x-f.y,-f.x-f.y,f.y-f.x},col[]={f.x-f.y,-f.x-f.y,f.y-f.x,f.x+f.y};
                     const double x=f.x-c.centerX,y=f.y-c.centerY;
                     const double px[]={x-y,-x-y,y-x,x+y},py[]={x+y,x-y,-x-y,y-x};
@@ -508,6 +543,8 @@ int walkerTurnTest(const game_lab::ResourceRoot& root){
                  play.status().updates==n,"diagnostic changed the live city");
         }
     }
+    std::cout<<"walker source shadow markers="<<rawShadowMarkers<<" high-bit red aliases="<<rawHighBitAliases<<'\n';
+    need(rawShadowMarkers>0,"walker source did not exercise shadow markers");
     std::cout<<"mixed frames="<<mixedFrames<<" road words="<<roadWords<<" road hits="<<roadHits
         <<" walker hits="<<walkerHits<<" base hits="<<baseHits<<" different overlap winners="<<overlapSources.size()<<" categories="<<winners.size()
         <<" walker/building="<<overlapHits[3]<<" walker/road="<<overlapHits[5]<<" building/road="<<overlapHits[6]<<" triple="<<overlapHits[7]<<'\n';

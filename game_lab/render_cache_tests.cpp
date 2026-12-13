@@ -16,6 +16,28 @@ bool same(const SG3DecodeResult&a,const SG3DecodeResult&b){return a.status==b.st
 uint64_t rss(){mach_task_basic_info_data_t i{};mach_msg_type_number_t n=MACH_TASK_BASIC_INFO_COUNT;return task_info(mach_task_self(),MACH_TASK_BASIC_INFO,reinterpret_cast<task_info_t>(&i),&n)==KERN_SUCCESS?i.resident_size:0;}
 void authored(){
  char path[]="/tmp/emperor-cache-owned-XXXXXX";need(mkdtemp(path),"unique owned fixture");const auto root=std::filesystem::path(path),file=root/"own.555";put(file,{0,0x7c,0xe0,3,0x1f,0});
+ {
+  const auto marker=root/"marker.555";put(marker,{3,0,0x7c,0,0xfc,1,0x7c,3,31,31,31});
+  SG3Sprite record;record.type=256;record.width=3;record.height=1;record.length=7;
+  SG3Archive index;index.sprites={record,record};index.sprites[1].mirrorOffset=-1;index.numImages=2;
+  SG3SpriteCache cache;cache.beginFrame();
+  const auto raw=cache.decodeResource(index,0,marker.string());
+  const auto shadow=cache.decodeResource(index,0,marker.string(),SG3ColorMode::FigureShadows);
+  need(raw.identity!=shadow.identity&&raw.value->image.pixelsBGRA==std::vector<uint32_t>{0xffff0000,0xffff0000,0xffff0008}&&
+       shadow.value->image.pixelsBGRA==std::vector<uint32_t>{0x80000000,0xffff0000,0xffff0008},
+       "draw-list identities separate source colors and the exact walker shadow marker");
+  cache.beginFrame();
+  need(cache.decodeResource(index,0,marker.string()).identity==raw.identity&&
+       cache.decodeResource(index,0,marker.string(),SG3ColorMode::FigureShadows).identity==shadow.identity,
+       "cached original and shadow variants stay independent");
+  const auto mirror=decodeSG3Resource(index,1,marker.string(),nullptr,SG3ColorMode::FigureShadows);
+  need(mirror.value->image.pixelsBGRA==std::vector<uint32_t>{0xffff0008,0xffff0000,0x80000000},
+       "uncached walker mirror transforms only exact 555 marker");
+  index.sprites[0].alphaLength=4;
+  const auto masked=cache.decodeResource(index,0,marker.string(),SG3ColorMode::FigureShadows);
+  need(masked.value->alphaApplied&&masked.value->image.pixelsBGRA==raw.value->image.pixelsBGRA,
+       "explicit alpha masks keep their own color handling");
+ }
  SG3Sprite s;s.width=2;s.height=1;s.type=1;s.length=4;SG3Archive a;a.sprites={s};a.numImages=1;
  SG3SpriteCache cache(16,2);cache.beginFrame();auto first=cache.decode(a,0,file.string());need(same(*first,decodeSG3Sprite(a,0,file.string())),"cold exact pixels");cache.beginFrame();auto hit=cache.decode(a,0,file.string());need(first==hit&&cache.statistics().hits==1,"cross-frame shared immutable hit");
  a.sprites[0].offset=2;cache.beginFrame();auto shifted=cache.decode(a,0,file.string());need(same(*shifted,decodeSG3Sprite(a,0,file.string()))&&shifted->image.pixelsBGRA!=first->image.pixelsBGRA,"changed index parameters cannot alias");
@@ -66,8 +88,8 @@ void authored(){
  std::cout<<"{\"authored_cache_checks\":"<<checks<<",\"passed\":true}\n";
 }
 struct Timing {double project=0,prepare=0,raster=0;};
-void real(){const char* env=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!env||!*env){std::cout<<"{\"SKIP\":\"EMPEROR_GAMEDATA_ROOT unset\"}\n";return;}
- const auto root=ResourceRoot::fromAbsolute(env);std::string error;auto source=loadNativeSessionSource(root,"Save/2026102301/202610230101.sav",error);need(bool(source),error.c_str());const auto& seed=source->seed;
+void real(const std::string& relative){const char* env=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!env||!*env){std::cout<<"{\"SKIP\":\"EMPEROR_GAMEDATA_ROOT unset\"}\n";return;}
+ const auto root=ResourceRoot::fromAbsolute(env);std::string error;auto source=loadNativeSessionSource(root,relative,error);need(bool(source),error.c_str());const auto& seed=source->seed;
  std::vector<NativeSessionState> states;states.push_back(startNativeSession(seed,5));auto city=states.front();
  auto command=[&](NativeSessionAction action,int x,int y){auto result=transactNativeSession(seed,city,{action,city.revision,x,y});need(result.committed,"real source construction admitted");};
  for(const auto& c:std::vector<std::pair<int,int>>{{81,56},{81,58},{85,57}})command(NativeSessionAction::Road,c.first,c.second);
@@ -94,4 +116,9 @@ void real(){const char* env=std::getenv("EMPEROR_GAMEDATA_ROOT");if(!env||!*env)
  std::cout<<"{\"real_pixel_comparisons\":"<<comparisons<<",\"maximum_overlay_objects\":"<<maxOverlayObjects<<",\"pixels_each\":505920,\"save_reload\":true,\"passed\":true}\n";
 }
 }
-int main(int argc,char**){try{if(argc==1)authored();else real();return 0;}catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(int argc,char** argv){try{
+ if(argc==1)authored();
+ else if((argc==2||argc==3)&&std::string(argv[1])=="--real")real(argc==3?argv[2]:"Save/2026102301/202610230101.sav");
+ else throw std::runtime_error("usage: render-cache-tests [--real [relative-empty-city.sav]]");
+ return 0;
+}catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}

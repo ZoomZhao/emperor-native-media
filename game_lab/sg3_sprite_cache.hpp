@@ -72,9 +72,10 @@ public:
     void clear(){entries_.clear();ages_.clear();frameFiles_.clear();companionMemo_.paths.clear();stats_.bytes=stats_.entries=0;++stats_.invalidations;}
     SG3CacheStats statistics()const{auto result=stats_;result.pathResolutions=companionMemo_.resolutions;result.pathHits=companionMemo_.hits;return result;}
     size_t budget()const{return budget_;}
-    SG3DecodedSprite decodeResource(const SG3Archive& archive,size_t index,const std::string& companion){
+    SG3DecodedSprite decodeResource(const SG3Archive& archive,size_t index,const std::string& companion,
+                                    SG3ColorMode mode=SG3ColorMode::Source){
         ++stats_.requests;auto a=Clock::now();const auto source=resolveSG3Sprite(archive,index,companion,&companionMemo_);stats_.resolveNs+=ns(a);
-        const auto decodeFresh=[&](){auto t=Clock::now();auto d=std::make_shared<const SG3DecodeResult>(decodeResolvedSG3Sprite(source));stats_.decodeNs+=ns(t);++stats_.decodes;return identifySG3Sprite(std::move(d));};
+        const auto decodeFresh=[&](){auto t=Clock::now();auto d=std::make_shared<const SG3DecodeResult>(decodeResolvedSG3Sprite(source,mode));stats_.decodeNs+=ns(t);++stats_.decodes;return identifySG3Sprite(std::move(d));};
         if(source.status!=SG3DecodeStatus::Decoded||!budget_||!entryLimit_)return decodeFresh();
         a=Clock::now();auto file=frameFiles_.find(source.path);
         // At most entryLimit distinct dependency checks are memoized in a frame.
@@ -88,7 +89,7 @@ public:
         if(!before)return decodeFresh();
         const auto& s=source.sprite;
         // Every field consumed by pixels(), plus the resolved mirror parity.
-        Key key{source.path,{{s.offset,s.length,s.uncompressedLength,s.width,s.height,s.type,s.alphaOffset,s.alphaLength,s.external,s.tileSize,source.mirrored,0}}};
+        Key key{source.path,{{s.offset,s.length,s.uncompressedLength,s.width,s.height,s.type,s.alphaOffset,s.alphaLength,s.external,s.tileSize,source.mirrored,int64_t(mode)}}};
         auto found=entries_.find(key);
         if(found!=entries_.end()&&found->second.stamp==*before){++stats_.hits;ages_.splice(ages_.end(),ages_,found->second.age);return found->second.resource;}
         auto decoded=decodeFresh();a=Clock::now();const auto after=stamp(source.path);stats_.validateNs+=ns(a);
@@ -100,8 +101,10 @@ public:
     }
     std::shared_ptr<const SG3DecodeResult> decode(const SG3Archive& a,size_t i,const std::string& p){return decodeResource(a,i,p).value;}
 };
-inline SG3DecodedSprite decodeSG3Resource(const SG3Archive& a,size_t i,const std::string& p,SG3SpriteCache* cache){
-    return cache?cache->decodeResource(a,i,p):identifySG3Sprite(std::make_shared<const SG3DecodeResult>(decodeSG3Sprite(a,i,p)));
+inline SG3DecodedSprite decodeSG3Resource(const SG3Archive& a,size_t i,const std::string& p,SG3SpriteCache* cache,
+                                         SG3ColorMode mode=SG3ColorMode::Source){
+    return cache?cache->decodeResource(a,i,p,mode):identifySG3Sprite(
+        std::make_shared<const SG3DecodeResult>(decodeResolvedSG3Sprite(resolveSG3Sprite(a,i,p),mode)));
 }
 inline std::shared_ptr<const SG3DecodeResult> decodeSG3Shared(const SG3Archive& a,size_t i,const std::string& p,SG3SpriteCache* cache){
     return cache?cache->decode(a,i,p):std::make_shared<const SG3DecodeResult>(decodeSG3Sprite(a,i,p));

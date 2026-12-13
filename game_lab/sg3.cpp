@@ -21,7 +21,7 @@ uint32_t color555(uint16_t color, bool key) {
     return 0xff000000u|(expand((color>>10)&31)<<16)|(expand((color>>5)&31)<<8)|expand(color&31);
 }
 // RLE omission at the end means transparent, not fabricated pixel content.
-bool rle(DecodedImage& image,const uint8_t* data,size_t length,bool alpha) {
+bool rle(DecodedImage& image,const uint8_t* data,size_t length,bool alpha,bool figureShadows=false) {
     size_t in=0,out=0;
     while(in<length) {
         const uint8_t n=data[in++];
@@ -34,7 +34,13 @@ bool rle(DecodedImage& image,const uint8_t* data,size_t length,bool alpha) {
             const size_t stride=alpha?1:2;
             if(n>image.pixelsBGRA.size()-out || n>(length-in)/stride)return false;
             for(size_t j=0;j<n;++j,++out,in+=stride) {
-                if(!alpha)image.pixelsBGRA[out]=color555(detail::u16(data+in),false);
+                if(!alpha){
+                    const auto word=detail::u16(data+in);
+                    // DATA1024 41B0C8 -> 41AEC0 halves the destination's
+                    // 555 channels for this literal. Black at alpha 128
+                    // halves the expanded channels in both BGRA compositors.
+                    image.pixelsBGRA[out]=figureShadows&&word==0x7c00?0x80000000u:color555(word,false);
+                }
                 else {
                     const uint32_t a=((data[in]&31)<<3)|((data[in]&31)>>2);
                     const auto rgb=image.pixelsBGRA[out];
@@ -72,7 +78,7 @@ bool isometric(DecodedImage& image,const SG3Sprite& s,const std::vector<uint8_t>
     }
     return input==s.uncompressedLength && rle(image,bytes.data()+input,bytes.size()-input,false);
 }
-SG3DecodeResult pixels(const SG3Sprite& s,const std::string& path) {
+SG3DecodeResult pixels(const SG3Sprite& s,const std::string& path,SG3ColorMode mode=SG3ColorMode::Source) {
     SG3DecodeResult result;
     size_t count=0;
     if(s.width<=0 || s.height<=0 || !imagePixelCount(s.width,s.height,count) || !s.length ||
@@ -92,7 +98,8 @@ SG3DecodeResult pixels(const SG3Sprite& s,const std::string& path) {
             for(size_t i=0;i<count;++i)image.pixelsBGRA[i]=color555(detail::u16(bytes.data()+2*i),s.type==0);
             good=true;
         }
-    } else if(compressed)good=rle(image,bytes.data(),bytes.size(),false);
+    } else if(compressed)good=rle(image,bytes.data(),bytes.size(),false,
+        mode==SG3ColorMode::FigureShadows&&s.type==256&&!s.alphaLength);
     else good=isometric(image,s,bytes);
     if(!good){result.status=SG3DecodeStatus::InvalidPayload;return result;}
     if(s.alphaLength) {
@@ -204,10 +211,10 @@ SG3ResolvedSprite resolveSG3Sprite(const SG3Archive& a,size_t index,const std::s
         return result;
     } catch(const std::bad_alloc&){return {};}
 }
-SG3DecodeResult decodeResolvedSG3Sprite(const SG3ResolvedSprite& source) {
+SG3DecodeResult decodeResolvedSG3Sprite(const SG3ResolvedSprite& source,SG3ColorMode mode) {
     SG3DecodeResult result;result.status=source.status;result.mirrored=source.mirrored;
     if(source.status!=SG3DecodeStatus::Decoded)return result;
-    try {result=pixels(source.sprite,source.path);result.mirrored=source.mirrored;
+    try {result=pixels(source.sprite,source.path,mode);result.mirrored=source.mirrored;
         if(result.image.valid()&&source.mirrored)for(size_t y=0;y<result.image.height;++y){auto first=result.image.pixelsBGRA.begin()+y*result.image.width;std::reverse(first,first+result.image.width);}
         return result;
     }catch(const std::bad_alloc&){return {};}
