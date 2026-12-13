@@ -237,11 +237,18 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseStoragePanelButtons:(OriginalStoragePanel*)panel {
     OriginalStorageRow* row=panel.rows.firstObject;
     requireUI(row&&row.order.enabled,"storage has no editable commodity");
-    if(_storageRequest==3||_storageRequest==-3){
+    if(_storageRequest==3||_storageRequest==-3||_storageRequest==4){
         row=nil;
         for(OriginalStorageRow* candidate in panel.rows)if(candidate.resource==4){row=candidate;break;}
         requireUI(row&&row.order.enabled,"missing game meat row");
         [row scrollRectToVisible:row.bounds];
+        if(_storageRequest==4){
+            requireUI(row.mode==2&&row.limit==400,"unexpected source Get");
+            [self clickStorageButton:row.down];
+            [self clickStorageButton:panel.rejectAll];
+            requireUI(row.mode==1&&row.limit==300,"source must refuse at three loads");
+            [self clickStorageButton:panel.confirm];return;
+        }
         if(_storageRequest==-3){
             requireUI(row.mode==2&&[row.order.title isEqualToString:@"获取"]&&row.limit==400,
                 "reopened Get lost order or limit");
@@ -2877,7 +2884,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 requested.second==before.second&&[self cityTreasuryNow]==gold&&_originalMapSurface->worldRevision()==v0+3,
                 "Get issuance must change one order without crediting goods");
             // Leave the stocked mill as a source for the round trip below.
-            _storageRequest=2;click();_storageRequest=-1;
+            _storageRequest=4;click();_storageRequest=-1;
         }
         std::cout<<"PASS: storage "<<title.UTF8String<<" right-click, "<<_storagePanel.rows.count
             <<" rows, stock "<<after.second<<", limit 4 loads, cancel, atomic refuse-all and invalid batches\n";
@@ -2899,40 +2906,93 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto* current=_originalMapSurface->cityPlaybackState();
     const auto from=cityBuildingOwner(current,mill->first,mill->second)->building.slot;
     const auto to=cityBuildingOwner(current,next->x,next->y)->building.slot;
+    [self trackStorageFrom:from to:to loadedCart:0];
+}
+- (void)trackStorageFrom:(size_t)from to:(size_t)to loadedCart:(unsigned)cartId {
     const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
     const auto total=[](const auto& b){
         unsigned n=0;for(const auto& bay:*b.storage)if(bay.resource==4)n+=bay.amount;
         return n;
     };
-    unsigned cartId=0;
+    NSString* action=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE"];
+    const bool resume=cartId!=0;
     bool loaded=false,delivered=false;
-    for(unsigned tick=1;tick<=500&&!delivered;++tick){
-        _testNow+=cadence;
-        if(!_cityPlayback->step(_testNow))throw std::runtime_error("Get refused: "+_cityPlayback->status().refusal);
-        current=_originalMapSurface->cityPlaybackState();
+    unsigned tail=0;
+    for(unsigned tick=resume?0:1;tick<=500&&tail<32;++tick){
+        if(tick){
+            _testNow+=cadence;
+            if(!_cityPlayback->step(_testNow))throw std::runtime_error("Get refused: "+_cityPlayback->status().refusal);
+        }
+        const auto* current=_originalMapSurface->cityPlaybackState();
         const auto& dest=current->figures.buildings->at(to);
         const auto& src=current->figures.buildings->at(from);
+        const auto checkOrder=[&](const auto& mill,size_t slot,int mode,int limit){
+            requireUI(mill.type==53&&mill.storagePolicy&&mill.storage,"missing mill");
+            const auto& policy=current->figures.goods->policies.at(*mill.storagePolicy);
+            const auto& record=current->buildingContext->goodsRecords->at(*mill.storagePolicy);
+            requireUI(policy.accept[4]==mode&&policy.limit[4]==limit&&record.alive&&
+                record.owner==int(slot)&&record.mode[4]==mode,"mill owner, order or limit changed");
+        };
+        checkOrder(src,from,1,300);checkOrder(dest,to,2,400);
         if(dest.primaryFigure>0&&!cartId){
             const auto& cart=current->figures.figures.at(dest.primaryFigure);
             if(cart.alive&&cart.owner==int(to)&&cart.type==21&&cart.resource==4&&cart.delivery==int(from))
                 cartId=dest.primaryFigure;
         }
         unsigned cargo=0;
+        bool pickup=false;
         if(cartId){
             const auto& cart=current->figures.figures.at(cartId);
-            if(cart.alive){
-                requireUI(cart.owner==int(to)&&cart.type==21&&cart.resource==4,"Get lost its owner or resource");
+            if(delivered){
+                requireUI(!dest.primaryFigure&&total(src)==0&&total(dest)==100,"duplicate Get after delivery");
+                ++tail;
+            }else if(cart.alive){
+                requireUI(cart.owner==int(to)&&cart.type==21&&cart.resource==4&&dest.primaryFigure==int(cartId),
+                    "Get lost its owner, home link or resource");
                 cargo=unsigned(cart.amount);
-                if(cargo==100&&total(src)==0&&total(dest)==0)loaded=true;
+                if(!loaded&&cargo==100&&total(src)==0&&total(dest)==0){
+                    requireUI(cart.delivery==int(from),"wrong Get source");
+                    pickup=loaded=true;
+                }
             }else if(loaded&&total(src)==0&&total(dest)==100&&!dest.primaryFigure){
                 delivered=true;
                 std::cout<<"PASS: Get cart "<<cartId<<" transferred 100 game meat from mill "<<from
                     <<" to owner "<<to<<" in "<<tick<<" updates\n";
             }
+            if(action&&loaded)std::cout<<"GET "<<_cityPlayback->status().updates<<" "<<from<<" "<<to<<" "
+                <<*src.storagePolicy<<" "<<*dest.storagePolicy<<" "<<cartId<<" "<<total(src)<<" "<<cargo<<" "
+                <<total(dest)<<" "<<int(cart.action)<<" "<<cart.x<<" "<<cart.y<<" "<<tail<<"\n";
         }
         requireUI(total(src)+total(dest)+cargo==100,"Get stock and cargo must balance on every update");
+        if(!tick)requireUI(pickup,"checkpoint did not restore a loaded cart");
+        if(pickup&&action&&!resume){
+            const auto revision=_originalMapSurface->worldRevision();
+            const auto updates=_cityPlayback->status().updates;
+            [self onCityPause:nil];
+            if([action isEqualToString:@"save"]){
+                NSString* path=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE_FILE"];
+                requireUI(path.length&&![NSFileManager.defaultManager fileExistsAtPath:path],"need a new checkpoint path");
+                _checkpointURL=[NSURL fileURLWithPath:path];
+                [self clickFileMenuItem:@"保存城市…"];
+                requireUI(_worldReceipt.savedRevision==revision&&[NSFileManager.defaultManager fileExistsAtPath:path],
+                    _cityPlaybackMessage);
+                return;
+            }
+            if([action hasPrefix:@"cancel-"]){
+                const bool running=[action isEqualToString:@"cancel-running"];
+                if(running){_cityPlayback->play(400);[self startCityPlaybackTimer];}
+                const auto target=_cityPlayback->status().target;
+                _checkpointURL=nil;
+                [self clickFileMenuItem:@"读取存档…"];
+                requireUI(_cityPlayback->status().updates==updates&&_originalMapSurface->worldRevision()==revision&&
+                    _cityPlayback->status().target==target&&(_cityPlaybackTimer!=nil)==running&&
+                    _cityPlayback->status().state==(running?game_lab::AppCityPlaybackState::Playing:
+                        game_lab::AppCityPlaybackState::Paused),"cancelled load lost the Get run");
+                if(running)[self onCityPause:nil];
+            }
+        }
     }
-    requireUI(delivered,"Get cart never moved source stock to its own mill");
+    requireUI(delivered&&tail==32,"Get did not settle exactly once");
 }
 // Optional self-authored fixture: an occupied city with a visible walker.
 // This entry reads the file only. It does not save or change the checkpoint.
@@ -2944,6 +3004,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto* live=_originalMapSurface->cityPlaybackState();
     requireUI(live&&live->buildingContext&&live->buildingContext->houses&&
         live->buildingContext->populationTotal.value_or(0)>0,"fixture requires an occupied city");
+    if(storage&&[NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE"] isEqualToString:@"resume"]){
+        requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,"restored Get must pause");
+        for(const auto& [slot,cart]:live->figures.figures){
+            if(cart.alive&&cart.type==21&&cart.amount==100&&cart.resource==4&&cart.owner>0&&cart.delivery>0){
+                [self trackStorageFrom:cart.delivery to:cart.owner loadedCart:slot];
+                [_window orderOut:nil];return;
+            }
+        }
+        throw std::runtime_error("missing loaded Get after fresh launch");
+    }
     const auto& c=*live->buildingContext;
     requireUI(!c.houses->empty(),"fixture has no houses");
     double sumX=0,sumY=0;

@@ -109,6 +109,20 @@ a four-load cap. The fixture checks the home cart, source debit, return
 credit and physical stock plus cargo on every step. This is not a natural playthrough
 or a measurement of the original executable.
 
+For the in-flight checkpoint regression, set `EMPEROR_GAMEDATA_ROOT` and run
+`python3 scripts/storage_checkpoint.py APPKIT_TEST_BINARY OCCUPIED_WORLD`.
+Use the same disposable input as above with 32 additional updates free of
+competing transfers. The source refuses game meat at a three-load limit;
+the requester uses Get at four. The test checks both policy records every
+step and compares the loaded cart's identity, position, action, cargo and
+the two stocks at matching updates through 32 steps beyond delivery.
+It compares uninterrupted play, cancelling the File menu's load while
+paused and while running a finite target, and saving from the File menu
+then restoring in a fresh process. Only the file chooser result is stubbed
+for menu actions. The fresh process uses the native checkpoint open routine.
+The script creates and removes its own temporary checkpoint, never replacing
+the input.
+
 The mill illustration on p. 59 shows stock in units and a separate limit in
 loads on each row. It does not establish the exact Chinese warehouse layout
 or threshold for Get. The storage dialog's bottom X refuses all resources at
