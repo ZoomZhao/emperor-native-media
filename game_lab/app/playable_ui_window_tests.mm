@@ -2085,7 +2085,6 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // rim in the parent, plus the slots that move with a scrolling document.
     const auto panel=_media->sprite(archive,1223-1,"DATA/China_Interface.555").image;
     requireUI(panel.valid()&&panel.width==226&&panel.height==458,"missing original cabinet");
-    const auto& categories=game_lab::originalBuildPaletteCategories();
     const auto military=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Military);
     requireUI(military>=0&&categories[size_t(military)].entries.size()==9,"expected nine military selector entries");
     NSButton* overflow=[self paletteButtonForType:categories[size_t(military)].entries.back().type];
