@@ -156,6 +156,26 @@ static void requireCampaign(bool ok,const std::string& message) {
     const auto& goals=_originalMapSurface->cityPlaybackState()->activeGoals;
     requireCampaign(goals&&goals->size()==3&&goals->at(0).current>=500&&goals->at(1).current>=1&&
         goals->at(2).current>=400,"win has independently met all three native Xia IV goals");
+    const auto* earned=_originalMapSurface->cityPlaybackState();
+    requireCampaign(earned&&earned->buildingContext&&earned->figures.buildings,
+        "victory checkpoint must expose its city and building ledger");
+    const auto citySignature=[&](){
+        const auto* state=_originalMapSurface->cityPlaybackState();
+        const auto& context=*state->buildingContext;
+        std::vector<std::tuple<size_t,unsigned,unsigned,unsigned>> sites;
+        std::vector<std::tuple<size_t,unsigned,unsigned>> stores;
+        for(const auto& [slot,entry]:state->buildings){
+            const auto& building=entry.state.building;
+            sites.emplace_back(slot,building.type,building.x,building.y);
+        }
+        for(const auto& [slot,row]:*state->figures.buildings){
+            if(!row.storage)continue;
+            for(const auto& bay:*row.storage)if(bay.amount)stores.emplace_back(slot,bay.resource,bay.amount);
+        }
+        return std::make_tuple(std::move(sites),std::move(stores),context.populationTotal,context.treasury,
+            context.previousYearProduction,_originalMapResult.terrain.flags);
+    };
+    const auto originalCity=citySignature();
     const auto entryCamera=_originalMapImage.image;
     [self onCityStep:nil];[self onCityPlay:nil];
     requireCampaign(_cityPlayback->status().updates==n&&!_cityPlaybackTimer&&_originalMapImage.image==entryCamera,
@@ -192,9 +212,13 @@ static void requireCampaign(bool ok,const std::string& message) {
     requireCampaign(chapter(4)&&[self pendingCityChoice]==game_lab::AppCampaignChoice::None&&!_cityPlaybackTimer&&
         [_originalMapImage.accessibilityLabel containsString:[NSString stringWithFormat:@"N=%llu",
             static_cast<unsigned long long>(n+100)]],"reopened Xia V advances 100 ticks and updates the visible city");
+    _checkpointURL=[NSURL fileURLWithPath:victory];[self onWorldOpen:nil];
+    requireCampaign(chapter(3)&&_cityPlayback->status().updates==n&&
+        [self pendingCityChoice]==game_lab::AppCampaignChoice::Proceed&&citySignature()==originalCity,
+        "return via the original Xia IV save preserves terrain, located buildings, stores, population and jade tally");
     requireCampaign([NSFileManager.defaultManager removeItemAtURL:next error:nil],"remove temporary Xia V checkpoint");
     [_window orderOut:nil];
-    std::cout<<"PASS: controlled Xia IV cold victory / native Proceed / Enter / Xia V save and read / 100 steps at N="<<n+100<<"\n";
+    std::cout<<"PASS: Xia IV cold victory / native Proceed / Enter / Xia V save and read / 100 steps then restore Xia IV; N="<<n+100<<"\n";
 }
 - (void)exerciseBuiltCityCheckpoint {
     requireCampaign(_cityPlayback->placeLaborersCamp(52,50),"place camp before saving");
