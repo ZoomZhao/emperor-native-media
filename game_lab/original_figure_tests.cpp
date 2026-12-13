@@ -8378,7 +8378,7 @@ void authored(){
                     depot.goods->trade7[18]==alternate.goods->trade7[18]+3&&
                     depot.goods->warehouse[18]==alternate.goods->warehouse[18],
                     "type21 alternate depot delivery credits export storage and sends the empty cart home");}
-            for(const unsigned resource:{14u,20u}){
+            for(const unsigned resource:{14u,17u,20u}){
                 auto outbound=context;
                 outbound.stationPartialReturnHypothesis=true;
                 outbound.roadNetworks.assign(51984,1);
@@ -8391,7 +8391,7 @@ void authored(){
                 need(team.state&&team.state->action==6&&team.state->counter==30&&team.state->amount==100&&
                     team.linkedWrites.at(1500).action==(resource==20?6:7)&&team.linkedWrites.at(1500).leaderLink==int(cart.slot)&&
                     team.linkedWrites.at(1501).action==(resource==20?8:9)&&team.linkedWrites.at(1501).leaderLink==1500,
-                    "stone and lacquer carts create the matching pair of followers before searching");
+                    "stone, jade and lacquer carts create the matching pair of followers before searching");
                 cart=*team.state;outbound.figures[cart.slot]=cart;
                 for(const auto& [slot,figure]:team.linkedWrites)outbound.figures[slot]=figure;
                 const auto loaded=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
@@ -8405,9 +8405,27 @@ void authored(){
                 outbound.goods->storageSearch->at(resource)=0;
                 outbound.goods->policies[0].accept[resource]=2;outbound.goods->policies[0].limit[resource]=400;
                 cart=*loaded.state;outbound.figures[cart.slot]=cart;
+                outbound.buildings->at(size_t(cart.owner)).category=receiver.category;
                 const auto selected=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
                 need(selected.state&&selected.state->action==7&&selected.state->delivery==8&&selected.state->amount==100,
                     "loaded station cart selects a warehouse that accepts its cargo");
+                if(resource==17){
+                    cart=*selected.state;cart.action=8;cart.counter=4;cart.amount=400;
+                    outbound.figures[cart.slot]=cart;
+                    const auto delivered=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
+                    need(delivered.state&&delivered.state->action==9&&!delivered.state->amount&&
+                        delivered.buildings->at(8).storage->front().amount==400&&
+                        delivered.goods->warehouse[17]==outbound.goods->warehouse[17]+400,
+                        "jade cart transfers one load to its receiving warehouse");
+                    receiver.storage=std::vector<OriginalStorageCompartment>(8,{18,400,400});
+                    receiver.storage->back()={17,200,400};
+                    outbound.goods->policies[0].limit[17]=3200;
+                    const auto blocked=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
+                    need(blocked.state&&blocked.state->action==6&&blocked.state->amount==400&&
+                        blocked.buildings->at(8).storage->back().amount==200&&
+                        blocked.goods->warehouse[17]==outbound.goods->warehouse[17],
+                        "insufficient room after departure never credits a partial load twice");
+                }
                 if(resource==14){
                     receiver.type=44;receiver.industryInput=300;receiver.incomingFigures=1;
                     cart.action=8;cart.counter=4;cart.delivery=8;outbound.figures[cart.slot]=cart;

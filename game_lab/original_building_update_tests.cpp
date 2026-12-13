@@ -2384,7 +2384,7 @@ void authored(){
     need(originalBuildingStorageHook(hookStation,stationContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20&&
          originalBuildingStorageHook(hookStation,stationContext,true)==OriginalBuildingUpdateBlocker::None,
          "station cargo permission hypothesis remains opt-in and strict calls refuse");
-    for(const unsigned resource:{14u,20u}){
+    for(const unsigned resource:{14u,17u,20u}){
         auto state=hookStation;
         auto ctx=std::make_unique<OriginalBuildingUpdateContext>(stationContext);
         ctx->stationNetworkMode=0;
@@ -2406,19 +2406,31 @@ void authored(){
         warehouse.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
         auto& receiver=ctx->goods->policies[1];
         receiver.limit[resource]=399;
-        need(originalBuildingStorageHook(state,*ctx,true)==OriginalBuildingUpdateBlocker::None&&
+        need(originalBuildingStorageHook(state,*ctx,true,resource==17)==OriginalBuildingUpdateBlocker::None&&
             ctx->allocatedFigures.empty()&&ctx->goods->trade5[resource]==500,
             "import station waits for warehouse space for a whole 400-unit load");
         receiver.limit[resource]=400;
-        need(originalBuildingStorageHook(state,*ctx,true)==OriginalBuildingUpdateBlocker::None&&
+        if(resource==17){
+            need(originalBuildingStorageHook(state,*ctx,false)==OriginalBuildingUpdateBlocker::BuildingVirtual20&&
+                originalBuildingStorageHook(state,*ctx,true)==OriginalBuildingUpdateBlocker::None&&
+                ctx->allocatedFigures.empty()&&ctx->goods->trade5[17]==500,"strict and nonplayable paths do not issue jade");
+            receiver.accept[17]=1;
+            need(originalBuildingStorageHook(state,*ctx,true,true)==OriginalBuildingUpdateBlocker::None&&
+                ctx->allocatedFigures.empty(),"jade needs an accepting warehouse");
+            receiver.accept[17]=0;++warehouse.category;
+            need(originalBuildingStorageHook(state,*ctx,true,true)==OriginalBuildingUpdateBlocker::None&&
+                ctx->allocatedFigures.empty(),"jade cannot dispatch across networks");
+            --warehouse.category;
+        }
+        need(originalBuildingStorageHook(state,*ctx,true,resource==17)==OriginalBuildingUpdateBlocker::None&&
             ctx->allocatedFigures==std::vector<size_t>{19}&&station.cargoFigures[0]==19&&
             state.inputs.hookIndustry->at(0x70-4)==19,"import station registers a single outbound cart");
         const auto& load=ctx->figures->at(19);
         need(load.type==21&&load.owner==7&&load.subtype==resource&&load.resource==0&&load.amount==400&&
             load.action==(resource==20?15:14)&&load.effectAnimation==0&&station.storage->at(0).amount==100&&
             station.storage->at(1).resource==0&&ctx->goods->trade5[resource]==100&&ctx->goods->warehouse[resource]==0,
-            "outbound stone and lacquer use their own team and debit only the station");
-        need(originalBuildingStorageHook(state,*ctx,true)==OriginalBuildingUpdateBlocker::None&&
+            "outbound stone, jade and lacquer use their own team and debit only the station");
+        need(originalBuildingStorageHook(state,*ctx,true,resource==17)==OriginalBuildingUpdateBlocker::None&&
             ctx->allocatedFigures.size()==1&&ctx->goods->trade5[resource]==100,
             "occupied station cargo slot prevents a second withdrawal");
     }

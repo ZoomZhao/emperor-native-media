@@ -2263,6 +2263,29 @@ inline std::optional<size_t> originalFigureGoodsRoute(OriginalFigure& f,Original
         context.services->routeOwners[allocated]=int16_t(f.slot);f.route=int16_t(allocated);f.routeLength=int16_t(route->size());}
     return selected;
 }
+// HYPOTHESIS(station-outbound-warehouse): use the same full-load test at
+// dispatch and recheck it before unloading jade. The storage callback may
+// report zero after a partial write, so never offer a load that cannot fit.
+inline bool originalStationWarehouseReady(const OriginalFigureBuildingLink& target,
+    const OriginalFigureGoodsServices& goods,int network,unsigned r,int load){
+    if(target.type!=54||target.alive!=1||target.workers<=0||target.suppress||target.storageLaborDisabled||
+       target.roadAccess!=1||target.roadDistance<=0||target.category!=network||
+       !target.storage||target.storage->size()!=8||!target.storagePolicy||*target.storagePolicy>=goods.policies.size())return false;
+    const auto& receiver=goods.policies[*target.storagePolicy];
+    if(receiver.accept[r]!=0&&receiver.accept[r]!=2)return false;
+    int64_t held=0,space=0;
+    for(const auto& bay:*target.storage){
+        if(bay.amount>400||bay.capacity!=400)return false;
+        if(bay.resource==r)held+=bay.amount;
+        if(bay.resource==r||(!bay.resource&&!bay.amount))space+=400-bay.amount;
+    }
+    return space>=load&&held+load<=receiver.limit[r];
+}
+inline bool originalStationJadeCart(const OriginalFigure& f,const OriginalFigureUpdateContext& context){
+    if(context.stationPartialReturnHypothesis!=true||f.type!=21||f.resource||f.subtype!=17||!context.buildings)return false;
+    const auto station=context.buildings->find(size_t(f.owner));
+    return station!=context.buildings->end()&&station->second.type==58;
+}
 inline std::optional<size_t> originalFigureGoodsSupplier(OriginalFigure& f,OriginalFigureUpdateContext& context){
     if(!context.goods||!context.goods->storageSearch||!context.buildings||!context.goods->godGate||!context.cropBase)return std::nullopt;
     auto& goods=*context.goods;const unsigned resource=f.subtype;if(resource>28)return std::nullopt;
@@ -2294,7 +2317,8 @@ inline std::optional<size_t> originalFigureGoodsSupplier(OriginalFigure& f,Origi
     //506CD0: the supplied industrial vector's Hunter/Clay have both input
     //predicates0;Kiln5F5130 main resource18,secondary4FA3F0=0. Rejecting
     //a different resource happens before capacity/scoring/route side effects.
-    if(!goods.unavailable[resource]){if(!goods.industrySearch)return std::nullopt;
+    const bool jadeStation=originalStationJadeCart(f,context);
+    if(!jadeStation&&!goods.unavailable[resource]){if(!goods.industrySearch)return std::nullopt;
         auto& industry=goods.industrySearch->at(resource);if(industry!=1){industry=1;size_t best=0;int64_t bestScore=0;
             for(const auto& e:*context.buildings){const auto& b=e.second;
                 if(((b.type>=0x21&&b.type<=0x2f)||b.type==125||b.type==219)&&b.alive==1&&b.destinationEnabled){
@@ -2333,10 +2357,12 @@ inline std::optional<size_t> originalFigureGoodsSupplier(OriginalFigure& f,Origi
     //5D2F60 first asks accepting mode2,then0.5D31A0 asks trade mode7.
     //Positive candidates require further route/accounting predicates;none
     //of those are elided by accepting a no-candidate result.
-    for(unsigned query=0;query<3;++query){if(cache==1)break;
+    for(unsigned query=0;query<(jadeStation?2u:3u);++query){if(cache==1)break;
         std::vector<size_t> candidates;
         const uint8_t bit=query<2?8:16;if(!cache||(cache&0x1c))cache=uint8_t((cache&0x1c)|bit);
         for(const auto& e:*context.buildings){const auto& b=e.second;
+            if(jadeStation&&(goods.unavailable[resource]||!originalStationWarehouseReady(b,goods,
+                context.buildings->at(size_t(f.owner)).category,resource,f.amount)))continue;
             if(b.alive!=1||(query<2?b.type!=54:!originalBuildingTradingDepot(b.type))||!b.roadAccess||b.roadDistance<=0)continue;
             const auto required=context.buildingEmployment.find(b.type);if(required==context.buildingEmployment.end())return std::nullopt;
             if(b.storageLaborDisabled||required->second<=0||int64_t(b.workers)*100/required->second<=0){++noLabor;continue;}
@@ -2606,9 +2632,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     const bool quarryCarrier=initializedCarrier&&f.action==17&&f.subtype==20&&f.leaderLink>0&&
         local.figures.count(size_t(f.leaderLink))&&local.figures.at(size_t(f.leaderLink)).alive==1&&
         local.figures.at(size_t(f.leaderLink)).type==42&&local.figures.at(size_t(f.leaderLink)).owner==f.owner;
-    const bool outboundStation=f.type==21&&!f.resource&&(f.subtype==14||f.subtype==20);
+    const bool jadeStation=originalStationJadeCart(f,local);
+    const bool outboundStation=f.type==21&&!f.resource&&(f.subtype==14||f.subtype==20||jadeStation);
     const bool initializedOutbound=outboundStation&&f.amount>0&&
-        ((f.subtype==14&&f.action==14)||(f.subtype==20&&f.action==15));
+        (((f.subtype==14||jadeStation)&&f.action==14)||(f.subtype==20&&f.action==15));
     const bool initializedStation=(f.type==21&&f.action==14&&f.resource==25)||initializedOutbound;
     const bool initializedSupplier=(f.type==22&&(f.action==10||f.action==11))||initializedCarrier||initializedStation;
     if(initializedSupplier){ //4D1467..15B2->4CBC70/4CBA70.
@@ -2646,7 +2673,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             if(*selected){f.action=local.buildings->at(*selected).type==0x35?8:local.buildings->at(*selected).type==0x36?7:9;f.stationary=0;}
             else {f.action=6;f.stationary=1;}}
         const auto first=allocate(uint8_t(bulk?6:7),int16_t(f.slot),0);if(!first)return out;
-        if(!*first)f.alive=2;else {const auto second=allocate(uint8_t(bulk?8:9),int16_t(*first),f.resource);if(!second)return out;if(!*second)f.alive=2;}
+        if(!*first){if(jadeStation)return out;f.alive=2;}else {const auto second=allocate(uint8_t(bulk?8:9),int16_t(*first),f.resource);if(!second)return out;if(!*second){if(jadeStation)return out;f.alive=2;}}
         f.action=6;f.counter=30;f.frame=0; //4CBC41..64/4CBE92..AF overwrite the query action.
     }
     f.movementMode=1;f.frame=uint8_t(f.frame+1);if(f.frame>=12)f.frame=0;
@@ -2739,7 +2766,9 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(*recipient){f.action=7;}
         else {if(!local.services||f.route<0||f.route>=1000)return out;
             if(f.route&&local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;
-            f.route=f.routeCursor=f.routeLength=0;f.action=10;f.destinationX=f.homeX;f.destinationY=f.homeY;}
+            f.route=f.routeCursor=f.routeLength=0;
+            if(jadeStation){f.action=6;f.watchCoverage=1;} // Wait loaded; the station may have refilled.
+            else {f.action=10;f.destinationX=f.homeX;f.destinationY=f.homeY;}}
     }else if(f.type==21&&f.action==6&&local.buildings&&(local.buildings->at(size_t(f.owner)).type==53||local.buildings->at(size_t(f.owner)).type==54)){
         if(!local.goods||!local.passability||!local.cropBase)return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
@@ -2872,7 +2901,11 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(target.type!=0x36&&!originalBuildingTradingDepot(target.type)&&!maker)return out;
         f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>4){
-            if(maker){
+            if(jadeStation&&(local.goods->unavailable[17]||!originalStationWarehouseReady(target,*local.goods,
+                local.buildings->at(size_t(f.owner)).category,17,f.amount))){
+                // Keep the entire load on board. The normal search below
+                // will either find a new warehouse or wait with the cargo.
+            }else if(maker){
                 if(target.alive!=1||f.amount<=0||f.amount%100||target.industryInput<0||
                    target.industryInput>400||target.industryInput%100)return out;
                 // 5F2140 accepts only the free space. 4E34E0 releases one
@@ -2938,7 +2971,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         else if(f.type==21&&f.action==7&&f.direction==8)f.action=8; //4CDCED; alternate delivery waits on a later call.
         else if(f.type==21&&f.action==7&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
             if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
-        else if(f.type==21&&f.action==7&&f.direction==10)f.alive=2;
+        else if(f.type==21&&f.action==7&&f.direction==10){
+            if(jadeStation){f.action=6;f.delivery=0;f.counter=0;f.watchCoverage=1;}
+            else f.alive=2;
+        }
         else if(f.type==21&&f.action==11&&f.direction==8)f.action=12; //4CDDF4: withdrawal is a later action12 call.
         else if(f.type==21&&f.action==10&&f.direction==8){ //4CDF22->4E34E0 accepted owner return.
             out.status=OriginalFigureUpdateStatus::GoodsArrival;if(!local.goods||!local.buildings)return out;

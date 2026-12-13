@@ -1295,22 +1295,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
             // HYPOTHESIS(station-outbound-warehouse): bind the staffed same-network
             // warehouse with room for a full load. Its actual recipient is chosen
             // later by 4E3840, which may prefer a workshop.
-            if(stationCargoDeniedHypothesis&&policy.trade[r]==5&&(r==14||r==20)&&stock>0&&
+            // HYPOTHESIS(station-jade): only active land imports of whole
+            // jade loads; never bind a direct workshop delivery for this cart.
+            const bool jade=playableStorage&&r==17&&stock%100==0&&
+                std::find(partner.sells.begin(),partner.sells.end(),r)!=partner.sells.end();
+            if(stationCargoDeniedHypothesis&&policy.trade[r]==5&&(r==14||r==20||jade)&&stock>0&&
                !c.goods->unavailable[r]&&c.stationNetworkMode&&!*c.stationNetworkMode){
                 const bool hasWarehouse=std::any_of(c.buildingLinks->begin(),c.buildingLinks->end(),[&](const auto& entry){
                     const auto& target=entry.second;
-                    if(target.type!=54||target.alive!=1||target.workers<=0||target.suppress||target.storageLaborDisabled||
-                       target.roadAccess!=1||target.roadDistance<=0||target.category!=b.category||
-                       !target.storage||target.storage->size()!=8||!target.storagePolicy||*target.storagePolicy>=c.goods->policies.size())return false;
-                    const auto& receiver=c.goods->policies[*target.storagePolicy];
-                    if(receiver.accept[r]!=0&&receiver.accept[r]!=2)return false;
-                    int64_t held=0,space=0;
-                    for(const auto& bay:*target.storage){
-                        if(bay.amount>400||bay.capacity!=400)return false;
-                        if(bay.resource==r)held+=bay.amount;
-                        if(bay.resource==r||(!bay.resource&&!bay.amount))space+=400-bay.amount;
-                    }
-                    return space>=400&&held+400<=receiver.limit[r];
+                    return originalStationWarehouseReady(target,*c.goods,b.category,r,400);
                 });
                 if(hasWarehouse){
                     const auto id=originalBuildingAllocateService(c,21,i.faction,b.roadX,b.roadY,4);
