@@ -1481,7 +1481,7 @@ std::optional<int32_t> AppMapSurface::adjustCityLaborPriority(unsigned category,
         ++candidate->worldRevision;playback_.swap(candidate);*savedBuildings_=std::move(scene);return result;
     }catch(...){return std::nullopt;}
 }
-// Manual p.54: right-click a building and use its Working/Not Working button.
+// Manual p.57 and EmperorMM: a city order on the commodity name, not a station policy.
 bool AppMapSurface::setCityStockpile(unsigned resource,bool hold){
     try{
         const auto index=cityStockpileIndex(resource);
