@@ -210,6 +210,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     BOOL _worldCancelFolder;
     NSData* _worldRace;
     NSString* _marketSummary;
+    NSString* _marketCapture;
     NSString* _objectTitle;
     NSString* _objectSummary;
     NSString* _cartScreenshot;
@@ -233,10 +234,23 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "could not create late collision fixture");
     return selected;
 }
-// Capture the native dialog's presentation arguments without blocking the
-// test runner in AppKit's modal loop. The normal build presents this NSAlert.
+// The dedicated market run exercises the real NSAlert and dismisses it.
+// Shorter placement checks only inspect the presentation arguments.
 - (void)presentCityMarketSummary:(NSAlert*)panel {
     _marketSummary=[panel.informativeText copy];
+    if(!_marketCapture)return;
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer*){
+        try {
+            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+                "market panel must pause in its own modal window");
+            [self captureWindowPNG:self->_marketCapture content:panel.window.contentView];
+            [panel.buttons.firstObject performClick:nil];
+        }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    [super presentCityMarketSummary:panel];
+    [timer invalidate];requireUI(failure.empty(),failure);
 }
 - (void)presentCityObjectInspection:(NSAlert*)panel {
     _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
@@ -2991,6 +3005,63 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [timer invalidate];requireUI(failure.empty(),failure);++_homageOpened;
     return answer;
 }
+- (void)exerciseMarketQuality:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+    requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read earned Xia II fixture: "+_cityPlaybackMessage);
+    auto advance=[&](unsigned n){
+        requireUI(_cityPlayback->status().updates<=n,"start before mixed pickup");
+        [self advanceUpdates:n-_cityPlayback->status().updates];
+        requireUI(_cityPlayback->status().updates==n,"market audit skipped an update");
+    };
+    const auto& surface=*_originalMapSurface;
+    auto mill=[&](unsigned resource){
+        unsigned total=0;
+        for(const auto& bay:*surface.cityPlaybackState()->figures.buildings->at(14).storage)
+            if(bay.resource==resource)total+=bay.amount;
+        return total;
+    };
+    auto inspect=[&](unsigned n,unsigned quality){
+        advance(n);
+        const auto& market=surface.cityPlaybackState()->figures.buildings->at(8);
+        const auto& stall=surface.cityPlaybackState()->buildings.at(9).state;
+        requireUI(market.type==59&&market.marketQuality==int(quality)&&stall.building.type==66&&
+            stall.inputs.parentSlot==8&&stall.inputs.stallResourceIndex,"unexpected market or stall");
+        const auto& bay=market.marketStorage->at(*stall.inputs.stallResourceIndex);
+        requireUI(bay.resource==28&&bay.amount,"expected a stocked food stall");
+        const unsigned amount=bay.amount;
+        const auto x=stall.building.x,y=stall.building.y;
+        [self centerCityCameraOnX:x y:y];
+        const auto point=[self viewPointForCellX:x y:y];
+        const auto revision=surface.worldRevision(),digest=surface.installedSceneDigest();
+        _marketSummary=nil;_marketCapture=[NSString stringWithFormat:@"market-%u.png",n];
+        for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
+            [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:point]];
+        _marketCapture=nil;
+        NSString* expected=[NSString stringWithFormat:@"食品铺：库存 %u\n目前品质：%u / 100",amount,quality];
+        requireUI([_marketSummary containsString:expected],
+            std::string("market right-click mismatch: ")+(_marketSummary.UTF8String?:"no panel"));
+        requireUI(surface.worldRevision()==revision&&_cityPlayback->status().updates==n,"market dialog changed simulation");
+        requireUI(surface.installedSceneDigest()==digest,"market dialog changed the scene");
+        std::cout<<"PASS: market N="<<n<<" "<<expected.UTF8String<<std::endl;
+        return amount;
+    };
+    inspect(20677,20);
+    const auto grain=mill(5),meat=mill(4);
+    advance(20678);
+    requireUI(mill(5)+200==grain&&mill(4)+200==meat,"expected two-food pickup");
+    const auto before=inspect(20874,20);
+    requireUI(before==339&&inspect(20875,25)==439,"mixed delivery not credited");
+    const auto stock=inspect(21331,31);
+    const auto& house=surface.cityPlaybackState()->figures.buildings->at(28);
+    requireUI(house.houseGoods&&house.houseGoods->at(0)==34,"expected initial house food");
+    requireUI(inspect(21332,31)+10==stock,"market debit on house visit");
+    const auto& delivered=surface.cityPlaybackState()->figures.buildings->at(28);
+    requireUI(delivered.houseGoods&&delivered.houseGoods->at(0)==44&&delivered.foodQuality==31,
+        "house did not receive mixed food");
+    std::cout<<"PASS: pickup millet 200 + game 200; house 28 food 34 -> 44, quality 31"<<std::endl;
+}
 - (void)exerciseHomage:(NSString*)path empty:(NSString*)empty {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
@@ -4934,9 +5005,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     _marketSummary=nil;
     [self sendMapMouse:NSEventTypeRightMouseDown atCellX:foodX y:foodY];
     [self sendMapMouse:NSEventTypeRightMouseUp atCellX:foodX y:foodY];
-    requireUI([_marketSummary containsString:@"食品铺：库存 0"]&&_originalMapSurface->worldRevision()==afterFood&&
+    requireUI([_marketSummary containsString:@"食品铺：库存 0\n目前品质：0 / 100"]&&_originalMapSurface->worldRevision()==afterFood&&
         [self cityTreasuryNow]==afterFoodCash,"market right-click inventory mismatch: "+
         std::string(_marketSummary.UTF8String?:"(no market dialog)"));
+    auto missing=marketLink;missing.marketQuality.reset();
+    requireUI([cityMarketFoodQuality(&missing,food.inputs.stallResourceIndex) isEqualToString:@"目前品质：未知"],
+        "missing food quality became zero");
+    missing.marketQuality=101;
+    requireUI([cityMarketFoodQuality(&missing,food.inputs.stallResourceIndex) isEqualToString:@"目前品质：未知"]&&
+        [cityMarketFoodQuality(&marketLink,std::nullopt) isEqualToString:@"目前品质：未知"],
+        "invalid food quality or missing stall reported a value");
     placedDynasty.push_back({66,foodX,foodY});
     std::cout<<"market food shop: exact debit "<<foodCost<<", occupied slot blocks, right-click inventory 0\n";
 
@@ -5181,6 +5259,9 @@ int main(int argc,char** argv) {
             if(argc==3&&(std::string(argv[1])=="--population-world"||std::string(argv[1])=="--storage-world")){
                 [harness exercisePopulatedWorld:[NSString stringWithUTF8String:argv[2]]
                     storage:std::string(argv[1])=="--storage-world"];return 0;
+            }
+            if(argc==3&&std::string(argv[1])=="--market-world"){
+                [harness exerciseMarketQuality:[NSString stringWithUTF8String:argv[2]]];return 0;
             }
             if(argc==4&&std::string(argv[1])=="--homage-world"){
                 [harness exerciseHomage:[NSString stringWithUTF8String:argv[2]]

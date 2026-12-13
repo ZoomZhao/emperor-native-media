@@ -5475,6 +5475,17 @@ static const game_lab::OriginalBuildingUpdateState* cityBuildingOwner(
     const auto found=city->buildings.find(context.terrainOwners->at(index));
     return found==city->buildings.end()?nullptr:&found->second.state;
 }
+// Manual p. 62; EmperorText 3853–3854. The parent market holds the
+// current 0..100 value used for deliveries. Buyer targets and the mix of
+// goods still in the mill are not measurements of the food on sale.
+static NSString* cityMarketFoodQuality(const game_lab::OriginalFigureBuildingLink* market,
+    std::optional<int32_t> bay) {
+    if(!market||(market->type!=59&&market->type!=60)||!market->marketStorage||
+       market->marketStorage->size()!=6||!bay||*bay<0||size_t(*bay)>=market->marketStorage->size()||
+       market->marketStorage->at(size_t(*bay)).resource!=28||!market->marketQuality||
+       *market->marketQuality<0||*market->marketQuality>100)return @"目前品质：未知";
+    return [NSString stringWithFormat:@"目前品质：%d / 100",*market->marketQuality];
+}
 static const game_lab::OriginalBuildingUpdateState* cityMarketParent(
     const game_lab::OriginalCombinedState* city,const game_lab::OriginalBuildingUpdateState* owner) {
     if(!city||!owner)return nullptr;
@@ -5935,12 +5946,13 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     if(market&&market->building.imageInputs){
         // Manual pp.61–62: the market's right-click view lists shops and
         // inventory. This read-only list does not invent policy/status controls.
-        const std::vector<game_lab::OriginalStorageCompartment>* stock=nullptr;
+        const game_lab::OriginalFigureBuildingLink* link=nullptr;
         if(city->figures.buildings){
             const auto parent=city->figures.buildings->find(market->building.slot);
-            if(parent!=city->figures.buildings->end()&&parent->second.marketStorage)
-                stock=&*parent->second.marketStorage;
+            if(parent!=city->figures.buildings->end()&&parent->second.type==market->building.type)
+                link=&parent->second;
         }
+        const auto* stock=link&&link->marketStorage?&*link->marketStorage:nullptr;
         NSMutableArray<NSString*>* shops=[NSMutableArray array];
         for(const auto id:market->building.imageInputs->marketStalls){
             const auto found=city->buildings.find(id);
@@ -5955,8 +5967,11 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
             const bool known=stock&&bay&&*bay>=0&&size_t(*bay)<stock->size()&&
                 stock->at(size_t(*bay)).resource==descriptor->resource;
             NSString* shopName=[NSString stringWithUTF8String:name];
-            [shops addObject:known?[NSString stringWithFormat:@"%@：库存 %u",shopName,
-                unsigned(stock->at(size_t(*bay)).amount)]:shopName];
+            NSString* line=known?[NSString stringWithFormat:@"%@：库存 %u",shopName,
+                unsigned(stock->at(size_t(*bay)).amount)]:shopName;
+            if(descriptor->resource==28)line=[line stringByAppendingFormat:@"\n%@",
+                cityMarketFoodQuality(shop.inputs.parentSlot==market->building.slot?link:nullptr,bay)];
+            [shops addObject:line];
         }
         const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
         [self stopCityPlaybackTimer];

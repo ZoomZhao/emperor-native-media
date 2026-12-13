@@ -327,3 +327,25 @@ confirms 400 and reopens for the monthly refusal. Only the selected
 warehouse stock and hero's favor may change among the tested goods,
 treasury and deity values. Detached checks cover population 99/100, a
 disabled hero and an unstaffed sanctuary.
+
+### Market food quality
+
+Right-click a market or its food shop. The food row shows the stock of
+its bound bay and the parent market's current quality (manual p. 62;
+EmperorText lines 3853–3854). The 0–100 score is the native delivery
+value, not an estimate based on mill variety. A known zero stays zero;
+missing or invalid scores and unbound bays show 未知. This is a read-only
+native presentation, not a claim about original quality labels, thresholds
+or controls for desired/minimum quality.
+
+Run the AppKit harness with `--market-world PATH` on the earned Xia II
+millet route at N=18768, or a continuation at N=20677 immediately before
+the mixed pickup. The fixture uses normal city updates, not edited stock.
+The food shop's score stays 20 during transit despite the pickup of 200
+millet and 200 game meat. The first delivery at N=20875 takes the shop
+from 339 to 439 units and quality 25. After the other loads, house 28
+receives ten units at N=21332 (34 → 44, quality 31), while the shop drops
+from 739 to 729. The harness opens the native market alert at five points
+and checks that inspection changes neither simulation revision nor scene.
+The default window suite covers an empty newly placed shop and detached
+missing/invalid values.
