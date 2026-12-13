@@ -118,6 +118,33 @@ house drops a tier and tea becomes an upgrade requirement instead.
 This is a controlled common-house regression, not a naturally achieved
 apartment, original executable trace or elite-house window test.
 
+### Household tax coverage and receipts
+
+Manual pp. 68–70 distinguish recent visits from year-to-date receipts
+and say to right-click a house for the latter. The overview uses this
+home's active visit byte (not a citywide percentage), plus its House1
+payment accumulator rounded the same way as originalBuildingMonthlyTaxes.
+AnnualFinance clears that value for occupied houses. Lack of current
+coverage is neither proof of debt nor zero past payments. An unbound
+home or unrepresentable total does not become a false zero. Household
+sentiment remains unknown: the city's rating and the watch-risk value
+are not demonstrated mappings to the localized mood messages.
+
+Run `EMPEROR_TEST_HOUSE_TAX=1` with `--house-world PATH` on a controlled
+Xia IV N=39372 checkpoint. This is **not** a campaign-permitted build.
+The setup starts from the N=39168 trading checkpoint in an isolated
+test map with mission construction restrictions off. Place an upright
+administrative city (37,58), advance 102 updates, place the tax office
+(61,61), then advance another 102. Supply 100 wood to the office and
+its inventory mirrors. The city employs 40 administrators and 8 office
+workers. No tax official, home visit, payment or treasury income is
+injected. Reload normally. At N=39605 house 29 has no coverage; at
+N=39606 official 258 has visited but no payment has posted. N=39983
+still shows zero, N=39984 shows 4 gold (41000 ten-thousandths) for
+this home versus 26 collected across the city. The regression opens
+four real house dialogs. Detached checks cover expired coverage and
+missing data. The tax calculation itself is unchanged.
+
 ### Warehouse and mill
 
 The supplied manual pp. 58–60 and 63 describes per-resource stock, limit

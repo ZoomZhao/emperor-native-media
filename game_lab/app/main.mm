@@ -5978,6 +5978,20 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
         service(49),service(51),service(44),service(41),service(43),service(42),service(45),
         service(13),service(16),service(14),service(15)];
 }
+// EmperorText 4298–4300 and originalBuildingMonthlyTaxes. A service
+// visit is independent of actual receipts. AnnualFinance clears this
+// House1 accumulator for occupied homes, not when a visit expires.
+static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs& i){
+    NSString* coverage=@"未知",*paid=@"未知";
+    if(i.house&&i.houseInUse&&i.residents>0&&(i.alive==1||i.alive==3)){
+        coverage=i.byte52?@"有":@"无";
+        const auto raw=game_lab::detail::u32(i.house->data()+57);
+        if(raw<=uint32_t(INT32_MAX-5000))paid=[NSString stringWithFormat:@"%u 金",(raw+5000u)/10000u];
+    }
+    // The city's sentiment band and this home's watch risk are not
+    // established mappings to the original household mood messages.
+    return [NSString stringWithFormat:@"税吏覆盖：%@　今年已缴税：%@\n本户民情：未知",coverage,paid];
+}
 - (NSModalResponse)presentCityHousePage:(NSAlert*)panel {return [panel runModal];}
 - (void)presentCityHouseInspection:(const game_lab::OriginalBuildingUpdateState&)house
     context:(const game_lab::OriginalBuildingUpdateContext&)context {
@@ -6022,6 +6036,7 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
     }
     NSString* summary=[NSString stringWithFormat:@"居民：%@　%@\n%@",occupancy,
         !i.house||i.houseWater>2?@"供水未知":i.houseWater?@"已有供水":@"尚未供水",advice];
+    summary=[summary stringByAppendingFormat:@"\n\n%@",cityHouseTaxStatus(i)];
     NSString* supplies=cityHouseSupplyDetails(i);
     const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
     [self stopCityPlaybackTimer];

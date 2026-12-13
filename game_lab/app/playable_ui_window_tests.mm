@@ -3347,10 +3347,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
     _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
-    requireUI(_cityPlayback&&_cityPlayback->status().updates==20677,"expected pre-delivery Xia II checkpoint");
-    auto rightClick=[&](unsigned n){
+    auto rightClick=[&](unsigned n,size_t slot=28){
         const auto& surface=*_originalMapSurface;
-        const auto& house=surface.cityPlaybackState()->buildings.at(28).state;
+        const auto& house=surface.cityPlaybackState()->buildings.at(slot).state;
         const auto& b=house.building;
         [self centerCityCameraOnX:b.x y:b.y];
         const auto camera=*_cityImageCamera;
@@ -3358,12 +3357,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         std::optional<NSPoint> point;
         for(int dy=0;dy<70&&!point;dy+=3)for(int dx=-16;dx<=16&&!point;dx+=4){
             const auto hit=surface.pickSavedCityObject(camera,origin.x+dx,origin.y-dy,false);
-            if(!hit.figure&&hit.slot==28)point=[(OriginalCityMapView*)_originalMapImage
+            if(!hit.figure&&hit.slot==slot)point=[(OriginalCityMapView*)_originalMapImage
                 viewPointForImagePoint:NSMakePoint(origin.x+dx,origin.y-dy)];
         }
-        requireUI(bool(point),"house 28 not visible");
+        requireUI(bool(point),"target house not visible");
         const auto revision=surface.worldRevision(),digest=surface.installedSceneDigest();
-        _housePage=0;_houseDetails=nil;_houseCapture=[NSString stringWithFormat:@"house-28-%u.png",n];
+        _housePage=0;_houseDetails=nil;_houseCapture=[NSString stringWithFormat:@"house-%zu-%u.png",slot,n];
         for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
             [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:*point]];
         _houseCapture=nil;
@@ -3371,6 +3370,45 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(surface.worldRevision()==revision&&surface.installedSceneDigest()==digest&&
             _cityPlayback->status().updates==n&&!_cityPlaybackTimer,"inspection changed the simulation");
     };
+    if(std::getenv("EMPEROR_TEST_HOUSE_TAX")){
+        // Isolated Xia IV setup: a staffed administrative city and tax
+        // office with wood. Neither visits nor tax receipts were seeded.
+        requireUI(_cityPlayback&&_cityPlayback->status().updates==39372,"expected pre-visit tax fixture");
+        const auto& start=*_originalMapSurface->cityPlaybackState();
+        const auto& office=start.buildings.at(111).state;
+        requireUI(office.building.type==125&&office.inputs.workers==8&&office.inputs.stock==100&&
+            office.inputs.model==10&&!office.inputs.primaryFigure&&start.buildings.at(110).state.inputs.workers==40,
+            "tax office must start staffed, stocked and without a collector");
+        auto trial=[&](unsigned n,bool covered,bool credited){
+            [self advanceUpdates:n-_cityPlayback->status().updates];
+            const auto& city=*_originalMapSurface->cityPlaybackState();
+            const auto& i=city.buildings.at(29).state.inputs;
+            const auto& actor=city.figures.figures.at(258);
+            const auto& ledger=*city.buildingContext->accounting;
+            requireUI(actor.type==27&&actor.alive==1&&actor.owner==111&&
+                city.buildings.at(111).state.inputs.primaryFigure==258,"unregistered tax official");
+            requireUI(i.house&&i.houseInUse&&bool(i.byte52)==covered&&
+                game_lab::detail::u32(i.house->data()+57)==(credited?41000u:0u)&&
+                ledger.taxReceived==(credited?26:0),"unexpected visit, household or city tax");
+            rightClick(n,29);
+            NSString* expected=[NSString stringWithFormat:@"税吏覆盖：%@　今年已缴税：%d 金",
+                covered?@"有":@"无",credited?4:0];
+            requireUI([_objectSummary containsString:expected]&&[_objectSummary containsString:@"本户民情：未知"]&&
+                ![_objectSummary containsString:@"欠税"],std::string("incorrect tax summary: ")+(_objectSummary.UTF8String?:"none"));
+            std::cout<<"PASS: tax house 29 N="<<n<<" "<<expected.UTF8String<<" city="<<ledger.taxReceived<<std::endl;
+        };
+        trial(39605,false,false);trial(39606,true,false);
+        trial(39983,true,false);trial(39984,true,true);
+        auto copy=_originalMapSurface->cityPlaybackState()->buildings.at(29).state.inputs;
+        copy.byte52=0;
+        requireUI([cityHouseTaxStatus(copy) containsString:@"税吏覆盖：无　今年已缴税：4 金"],
+            "expired visit erased recorded tax");
+        copy.house.reset();
+        requireUI([cityHouseTaxStatus(copy) containsString:@"税吏覆盖：未知　今年已缴税：未知"],
+            "missing household became zero tax");
+        return;
+    }
+    requireUI(_cityPlayback&&_cityPlayback->status().updates==20677,"expected pre-delivery Xia II checkpoint");
     if(std::getenv("EMPEROR_TEST_TOP_HOUSE")){
         // Isolated supply setup, not a naturally attained apartment.
         // The existing force flag isolates supply from low desirability.
