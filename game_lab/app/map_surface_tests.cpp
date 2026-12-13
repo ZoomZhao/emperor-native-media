@@ -1239,6 +1239,17 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     fixture.statistics->currentFaction=0;
     fixture.empireProduction->at(4)=true;
     need(classify(33)==R::None&&classify(193)==R::LocalResource,"hunting does not enable the crop farmhouse");
+    fixture.unavailableResources.emplace();
+    for(const unsigned crop:{1u,3u,5u,6u,7u}){
+        fixture.empireProduction->at(crop)=true;
+        need(classify(193)==R::None&&originalBuildingHasFoodCrop(*fixture.empireProduction,&*fixture.unavailableResources),
+             "any one local food crop enables a farmhouse");
+        fixture.unavailableResources->at(crop)=1;
+        need(!originalBuildingHasFoodCrop(*fixture.empireProduction,&*fixture.unavailableResources),
+             "hunting and one disabled crop cannot supply a farmhouse");
+        fixture.unavailableResources->at(crop)=0;
+        fixture.empireProduction->at(crop)=false;
+    }
     need(classify(43)==R::Supply,"kiln needs clay");
     auto& partner=fixture.trade->partners[1];
     partner.alive=1;partner.enabled=1;partner.faction=1;partner.access.placeVisible=1;partner.buys[0]=18;
@@ -1340,7 +1351,25 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
         player=AppCityPlayback::fromAppWorld(surface,*reopened,0,&session,error);need(bool(player),error.c_str());
         need(surface.campaignCityView()->mission==n,"reopened Xia mission retains active slot");
     }
-    std::cout<<"MISSION CONSTRUCTION: Xia I-IV same city, V fresh (seeded); permissions, rollback and v2 reload passed\n";
+    const auto beforeFarm=surface.worldRevision();
+    const auto cash=*surface.cityPlaybackState()->buildingContext->treasury;
+    need(denied(193)==R::None&&denied(195)==R::None&&denied(196)==R::LocalResource&&
+         !player->placeMilletField(75,56)&&surface.worldRevision()==beforeFarm&&
+         surface.cityPlaybackState()->buildingContext->treasury==cash,"imported millet cannot unlock local planting");
+    need(player->placeFoodFarm(72,56)&&player->placeWheatField(75,56)&&
+         *surface.cityPlaybackState()->buildingContext->treasury<cash,"Xia V must permit a paid wheat farm without millet");
+    const auto farm=player->appWorld(error);need(bool(farm),error.c_str());
+    const auto farmBytes=encodeOriginalAppWorld(*farm,error);need(bool(farmBytes),error.c_str());
+    const auto restored=decodeOriginalAppWorld(*farmBytes,error);need(bool(restored),error.c_str());
+    player=AppCityPlayback::fromAppWorld(surface,*restored,0,&session,error);need(bool(player),error.c_str());
+    for(unsigned n=1;n<=102;++n)need(player->step(uint64_t(n)*player->status().intervalMs),"advance Xia V wheat farm");
+    const auto& farming=*surface.cityPlaybackState()->buildingContext;
+    const auto farmer=farming.terrainOwners->at(*farming.cropBase+72+228*56);
+    const auto wheat=farming.terrainOwners->at(*farming.cropBase+75+228*56);
+    need(farming.buildings->at(farmer).type==193&&farming.buildings->at(wheat).type==195&&
+         farming.buildingUnavailable&&!farming.buildingUnavailable->at(farmer),
+         "the employment pass must keep the wheat farmhouse available");
+    std::cout<<"MISSION CONSTRUCTION: Xia I-IV same city, V fresh (seeded), wheat without millet, rollback and v2 reload passed\n";
     return 0;
 }
 

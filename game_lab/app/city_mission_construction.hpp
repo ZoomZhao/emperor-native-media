@@ -86,8 +86,7 @@ inline AppMissionConstructionRefusal cityMissionConstructionRefusal(
     case 40:return localOnly(15); // iron
     case 41:return localOnly(16); // steel; site/ore still checked at placement
     case 193:
-        // Same crop families used by the farmhouse availability pass.
-        return local(1)||local(3)||local(5)||local(6)||local(7)?Refusal::None:Refusal::LocalResource;
+        return originalBuildingHasFoodCrop(*c.empireProduction)?Refusal::None:Refusal::LocalResource;
     case 192:case 194:return localOnly(19);
     case 195:return localOnly(7);
     case 196:return localOnly(5);

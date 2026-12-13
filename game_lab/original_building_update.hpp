@@ -2469,12 +2469,20 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
         city->trade=std::move(*trade);}
     return out;
 }
+// Type 193 dispatches farmers to all five field types (195..199).
+// The mission menu only checks production. Construction and employment
+// also exclude resources that are currently unavailable.
+inline bool originalBuildingHasFoodCrop(const std::array<bool,36>& production,
+                                        const std::array<int16_t,36>* unavailable=nullptr){
+    for(unsigned r:{1u,3u,5u,6u,7u})if(production[r]&&(!unavailable||!(*unavailable)[r]))return true;
+    return false;
+}
 inline OriginalBuildingUpdateBlocker originalBuildingUnavailableStep(OriginalBuildingUpdateContext& c){
     if(!c.buildings||!c.buildingInputs||!c.unavailableResources||!c.empireProduction)return OriginalBuildingUpdateBlocker::Employment;
     c.buildingUnavailable.emplace();for(const auto& e:*c.buildingInputs){const auto type=c.buildings->at(e.first).type;const auto& i=e.second;bool unavailable=!i.enabled;
         if(!unavailable){if(originalBuildingIsCropField(type))unavailable=false;
             else if(type==192||originalOrchardShed(type)){const unsigned resource=originalOrchardShed(type)?originalOrchardResource(type):19;unavailable=c.unavailableResources->at(resource)!=0||!c.empireProduction->at(resource);}
-            else if(type==193){unavailable=true;for(unsigned r:{1u,3u,5u,6u,7u})if(!c.unavailableResources->at(r)&&c.empireProduction->at(r))unavailable=false;}
+            else if(type==193)unavailable=!originalBuildingHasFoodCrop(*c.empireProduction,&*c.unavailableResources);
             else {if(i.output>=36)return OriginalBuildingUpdateBlocker::Employment;unavailable=c.unavailableResources->at(i.output)!=0;}}
         c.buildingUnavailable->emplace(e.first,unavailable);}
     return OriginalBuildingUpdateBlocker::None;

@@ -2625,9 +2625,12 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
         // local hemp production is permitted and the resource is available.
         if((hempFarm||hempField)&&(!c.empireProduction||!c.unavailableResources||
            !c.empireProduction->at(19)||c.unavailableResources->at(19)))return false;
-        // HYPOTHESIS(player-millet-availability): admit these tools only
-        // when the scenario permits local millet resource 5.
-        if((foodFarm||foodField)&&(!c.empireProduction||!c.unavailableResources||
+        // HYPOTHESIS(player-food-farm-availability): use the same local
+        // crop gate as the live farmhouse. Xia V grows wheat without millet.
+        if(foodFarm&&(!c.empireProduction||!c.unavailableResources||
+           !originalBuildingHasFoodCrop(*c.empireProduction,&*c.unavailableResources)))return false;
+        // HYPOTHESIS(player-millet-availability): local millet for its field.
+        if(foodField&&(!c.empireProduction||!c.unavailableResources||
            !c.empireProduction->at(5)||c.unavailableResources->at(5)))return false;
         // HYPOTHESIS(player-wheat-availability): mirror the millet gate for
         // local wheat resource 7 (DATA1024 4C18C0 maps type195 to 7).
