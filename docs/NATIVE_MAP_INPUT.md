@@ -1161,3 +1161,83 @@ exhaustive census of overlap pixels. Same-source four-way picks: 28/28
 road centres with a connected neighbour on each side, 28/28 walkers,
 16/16 static bases (four snapshots with a common visible stamp).
 These are native regression checks, not original overlap priority.
+
+### Original DATA1024 compass: separating a press from a redraw
+
+Use the documented [isolated reference setup](ORIGINAL_GAME_OPERATIONS.md)
+and the canonical six-save order. Confirm the **zoom3** save path in
+both logs. With the reference Python environment and the legitimate
+DATA1024 executable, prepare and capture outside the checkout:
+
+```sh
+tmp=$(mktemp -d /tmp/emperor-compass.XXXXXX)
+python3 -B emu_spike/scripts/compass_reference.py prepare "$tmp/inputs"
+python3 -B emu_spike/run.py --exe "$EXE" --data-root "$EMPEROR_GAMEDATA_ROOT" \
+  --out "$tmp/output" --seconds 1200 --quiet --frames 0 --until-screen 60 \
+  --fixed-clock --find-filter emu_spike/scripts/reference_find_filter.json \
+  --fork-experiments "$tmp/inputs/experiments.json"
+python3 -B emu_spike/scripts/compass_reference.py audit "$tmp/output/exp_running"
+python3 -B emu_spike/scripts/compass_reference.py audit "$tmp/output/exp_paused"
+```
+
+The screen counter restarts in each fork. The recorded city begins at
+screen 50. Move two presentations before pressing. Issue left-button
+presses at **screens** 53/59/65 (not guest wall-clock deadlines), y=748,
+x=861/872/885. Stop after frame 22: a longer running trial opened the
+N=24 notice during a hold. On return the screen counter had advanced
+through several input gates and multiple actions fired together. Reject
+such a trace. The paired fork presses P at screen 50 and releases it at
+51, then uses 55/63/71/79 for x=861/872/885/872.
+Do not silently accept a different corpus, missing frames, or a paused
+fork whose update count advances. Each explicit hold requests 850
+guest milliseconds. A delayed poll can post the release later. Audit the
+actual poll and both window-message dispatches. Neither a post nor a
+dispatch proves the game performed the action. Inspect the resulting
+primary surfaces. This is original code under the reference host, not
+a Wine or native AppKit run.
+
+#### Observations, distinct from the sampling recipe
+
+Original DATA1024 at 1024×768, zoom3, fixed clock. The paused fork
+completed 38 frames at update 1 with a visible pause banner. Each
+press/release was isolated: down after F6/14/22/30 respectively, up
+after F8/16/24/32. In each case the first captured surface after the
+release retained the prior layout. The **next** surface carried the
+new layout; this does not identify the internal event handler. Input
+deadlines were not used as observations.
+
+| First changed frame | x at y=748 | Visible result | Red box TL | A | B |
+| --- | --- | --- | --- | --- | --- |
+| F6 reference | — | North | 866,566 | 236,245 | 302,285 |
+| F10 | 861 | clockwise | 910,550 | 636,285 | 582,345 |
+| F18 | 872 | North | 868,564 | 156,285 | 222,325 |
+| F26 | 885 | counterclockwise | 880,610 | 236,525 | 262,505 |
+| F34 | 872 | North | 870,566 | 76,245 | 142,285 |
+
+A/B are the top-lefts of two distinct 14×9 patches in the rock area
+that matched uniquely, byte for byte, across the full frame. As a
+separate check, a 14×9 crop-field patch started at (611,517), was
+at (531,557) on F18, (571,257) on F26, and (451,517) on F34; no
+exact match on F10. The road layout and the river on the radar
+changed orientation together. The pure red box measured **20×37**
+inclusive in all five samples. A retrospective check against the F6
+111×111 radar region at (853,542), testing four quarter turns and
+integer translations ±4 on each axis, found 8,636 / 12,105 / 8,521 /
+12,165 exact RGB matches of 12,321 at the four listed orientations;
+no competing orientation exceeded 2,165. This is directional evidence,
+not exact minimap reproduction.
+
+The first and second returns to North left net content translations
+of **(−80,+40)** and **(−160,0)** relative to F6, with radar box
+shifts **(+2,−2)** and **(+4,0)**. North is not a guarantee of the
+same screen position. Do not infer the camera pivot, rounding, general
+drift, zone boundaries or hit priority from these observations.
+
+In a separate longer running trial, only the isolated prefix before
+the notice is evidence: F10 and F18 showed the same first two results,
+including A, B and the red box, with updates advancing. The third
+release coincided with the N=24 dialog; the subsequent inputs overlapped.
+The full trace fails the shorter recipe's audit and contributes **no**
+running counterclockwise result. A different attempt that timed out
+before the warmup target also fails audit and contributes no result.
+No source frames, local input logs or asset derivatives are checked in.
