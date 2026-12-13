@@ -268,36 +268,82 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "could not create late collision fixture");
     return selected;
 }
-// The dedicated market run exercises the real NSAlert and dismisses it.
+// Compare the rendered panel's frame and its actual dismissal control to
+// the source records, not a screenshot of an NSAlert or a mocked presenter.
+- (void)checkInspectionArt:(OriginalInspectionPanel*)panel {
+    requireUI([panel.contentView isKindOfClass:InspectionBackdrop.class]&&
+        panel.art.count==194&&panel.parentWindow==_window&&NSContainsRect(_window.frame,panel.frame),
+        "inspection must be an in-game panel within the city");
+    const auto archive=_media->sg3("DATA/China_Interface.sg3");
+    for(unsigned id:{348u,349u,359u,480u,491u,492u,534u,545u}){
+        if((id==492||id==534)&&panel.buttons.count<2)continue;
+        const auto result=_media->sprite(archive,id-1,"DATA/China_Interface.555");
+        const auto& src=result.image;
+        const int side=id==545?24:16;
+        NSView* view=id==545?(NSView*)panel.buttons.firstObject:
+            id==492||id==534?(NSView*)panel.buttons[1]:panel.contentView;
+        const int w=int(NSWidth(view.bounds)),h=int(NSHeight(view.bounds));
+        const int x0=id==359||id==491?w-16:id==349?16:0,y0=id==480||id==491||id==534?h-16:0;
+        requireUI(src.valid()&&int(src.width)==side&&int(src.height)==side,"inspection tile unavailable");
+        for(int k:{1,2}){
+            NSBitmapImageRep* rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
+                pixelsWide:k*side pixelsHigh:k*side bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+                isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+            requireUI(rep!=nil,"inspection bitmap");
+            [NSGraphicsContext saveGraphicsState];
+            [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+            NSAffineTransform* scale=[NSAffineTransform transform];[scale scaleBy:k];
+            [scale translateXBy:-x0 yBy:y0+side-h];[scale concat];
+            [view drawRect:view.bounds];[NSGraphicsContext restoreGraphicsState];
+            for(int y=0;y<side*k;++y)for(int x=0;x<side*k;++x){
+                NSUInteger px[4]={};[rep getPixel:px atX:x y:y];
+                const auto expected=src.pixelsBGRA[(y/k)*side+x/k];
+                const uint32_t actual=uint32_t((px[3]<<24)|(px[0]<<16)|(px[1]<<8)|px[2]);
+                requireUI(actual==expected,"wrong inspection art "+std::to_string(id)+" at "+std::to_string(k)+"x");
+            }
+        }
+    }
+    std::cout<<"inspection "<<NSWidth(_window.contentView.bounds)<<": real modal, "<<(panel.buttons.count>1?8:6)<<" SG3 records exact at 1x/2x"<<std::endl;
+}
+// The dedicated market run exercises the real game panel and dismisses it.
 // Shorter placement checks only inspect the presentation arguments.
-- (NSModalResponse)presentCityMarketSummary:(NSAlert*)panel {
+- (NSModalResponse)presentCityMarketSummary:(OriginalInspectionPanel*)panel {
     _marketSummary=[panel.informativeText copy];
     _marketBuyingTitle=panel.buttons.count>=2?panel.buttons[1].title:nil;
     if(!_marketCapture)return NSAlertFirstButtonReturn;
     __block std::string failure;
     NSTimer* timer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer*){
         try {
-            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+            requireUI(panel.visible&&panel==NSApp.modalWindow&&!self->_cityPlaybackTimer,
                 "market panel must pause in its own modal window");
+            if([self->_marketCapture hasPrefix:@"saved-market-"]||self->_marketChangeBuying)[self checkInspectionArt:panel];
             if([self->_marketCapture hasPrefix:@"saved-market-"])
-                requireUI(panel.buttons.count==1&&[panel.buttons[0].title isEqualToString:@"关闭"]&&
+                requireUI(panel.buttons.count==1&&[panel.buttons[0].accessibilityLabel isEqualToString:@"关闭"]&&
                     !panel.accessoryView,"read-only market exposed an editor");
-            [self captureWindowPNG:self->_marketCapture content:panel.window.contentView];
+            [self captureWindowPNG:self->_marketCapture content:panel.contentView];
+            if([self->_marketBuyingTitle isEqualToString:@"恢复采购食品"])
+                [self captureWindowPNG:@"market-buying-stopped.png" content:panel.contentView];
             if(self->_marketNewMinimum){
                 requireUI(panel.buttons.count==3&&[panel.buttons[2].accessibilityIdentifier isEqualToString:@"market-food-bounds"]&&
                     panel.accessoryView.subviews.count==4,"missing market bounds");
-                auto* grades=(NSSegmentedControl*)panel.accessoryView.subviews[1];
-                auto* upper=(NSSegmentedControl*)panel.accessoryView.subviews[3];
+                auto* grades=(InspectionGrades*)panel.accessoryView.subviews[1];
+                auto* upper=(InspectionGrades*)panel.accessoryView.subviews[3];
                 requireUI(grades.selectedSegment+1==self->_marketExpectedMinimum&&upper.selectedSegment+1==self->_marketExpectedDesired&&
                     NSHeight(grades.visibleRect)>0&&NSHeight(upper.visibleRect)>0,"wrong or hidden food bounds");
-                upper.selectedSegment=self->_marketNewDesired-1;
-                grades.selectedSegment=std::abs(int(self->_marketNewMinimum))-1;
-                [panel.buttons[self->_marketNewMinimum>0?2:0] performClick:nil];
+                [self clickStorageButton:(NSButton*)upper.subviews[self->_marketNewDesired-1]];
+                [self clickStorageButton:(NSButton*)grades.subviews[std::abs(int(self->_marketNewMinimum))-1]];
+                requireUI(upper.selectedSegment+1==self->_marketNewDesired&&
+                    grades.selectedSegment+1==std::abs(int(self->_marketNewMinimum)),"grade click missed");
+                [self clickStorageButton:panel.buttons[self->_marketNewMinimum>0?2:0]];
             }else if(self->_marketChangeBuying){
                 requireUI(panel.buttons.count>=2&&[panel.buttons[1].accessibilityIdentifier isEqualToString:@"market-food-buying"],
                     "market procurement control is missing");
-                [panel.buttons[1] performClick:nil];
-            }else [panel.buttons.firstObject performClick:nil];
+                [self clickStorageButton:panel.buttons[1]];
+            }else if([self->_marketCapture containsString:@"-esc-"]){
+                [panel sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+                    modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:panel.windowNumber
+                    context:nil characters:@"\e" charactersIgnoringModifiers:@"\e" isARepeat:NO keyCode:53]];
+            }else [self clickStorageButton:panel.buttons.firstObject];
         }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
     }];
     [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
@@ -340,37 +386,37 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto answer=[super presentCityGiftPanel:panel];
     [timer invalidate];requireUI(failure.empty(),failure);return answer;
 }
-- (NSModalResponse)presentCityHousePage:(NSAlert*)panel {
+- (NSModalResponse)presentCityHousePage:(OriginalInspectionPanel*)panel {
     _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
     if(!_houseCapture)return NSAlertFirstButtonReturn;
     const auto page=_housePage++;
     __block std::string failure;
     NSTimer* timer=[NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer*){
         try{
-            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+            requireUI(panel.visible&&panel==NSApp.modalWindow&&!self->_cityPlaybackTimer,
                 "house popup must pause simulation");
             requireUI(page<3&&panel.buttons.count==2&&
                 [panel.buttons[1].title isEqualToString:page==1?@"返回概况":@"供给详情"],
                 "unexpected house disclosure state");
             if(page==0)[self captureWindowPNG:[@"summary-" stringByAppendingString:self->_houseCapture]
-                content:panel.window.contentView];
+                content:panel.contentView];
             if(page==1){
                 self->_houseDetails=[panel.informativeText copy];
-                [self captureWindowPNG:self->_houseCapture content:panel.window.contentView];
+                [self captureWindowPNG:self->_houseCapture content:panel.contentView];
             }else requireUI([panel.informativeText containsString:@"居民："],"missing house summary");
-            [panel.buttons[page<2?1:0] performClick:nil];
+            [self clickStorageButton:panel.buttons[page<2?1:0]];
         }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
     }];
     [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
     const auto answer=[super presentCityHousePage:panel];
     [timer invalidate];requireUI(failure.empty(),failure);return answer;
 }
-- (NSModalResponse)presentCityWorkSummary:(NSAlert*)panel {
+- (NSModalResponse)presentCityWorkSummary:(OriginalInspectionPanel*)panel {
     if(!_workTitle)return NSAlertFirstButtonReturn;
     __block std::string failure;
     NSTimer* timer=[NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer*){
         try{
-            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+            requireUI(panel.visible&&panel==NSApp.modalWindow&&!self->_cityPlaybackTimer,
                 "specialized work dialog did not pause updates");
             requireUI([panel.messageText isEqualToString:self->_workTitle]&&panel.buttons.count==2&&
                 [panel.informativeText containsString:@"工人 "]&&[panel.informativeText containsString:@"道路"]&&
@@ -379,25 +425,25 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 "wrong work dialog state");
             requireUI([[panel.informativeText componentsSeparatedByString:@"\n"][1] isEqualToString:self->_workMaterial]&&
                 ![panel.informativeText containsString:@"成品铁"],"wrong material: "+std::string(panel.informativeText.UTF8String));
-            [self captureWindowPNG:self->_workCapture content:panel.window.contentView];
+            [self captureWindowPNG:self->_workCapture content:panel.contentView];
             self->_workTitle=nil;
-            [panel.buttons[self->_workChange?1:0] performClick:nil];
+            [self clickStorageButton:panel.buttons[self->_workChange?1:0]];
         }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
     }];
     [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
     const auto answer=[super presentCityWorkSummary:panel];
     [timer invalidate];requireUI(failure.empty(),failure);return answer;
 }
-- (void)presentCityObjectInspection:(NSAlert*)panel {
+- (void)presentCityObjectInspection:(OriginalInspectionPanel*)panel {
     _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
     if(!_walkerCapture)return;
     __block std::string failure;
     NSTimer* timer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer*){
         try{
-            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+            requireUI(panel.visible&&panel==NSApp.modalWindow&&!self->_cityPlaybackTimer,
                 "walker popup did not pause the real city");
-            [self captureWindowPNG:self->_walkerCapture content:panel.window.contentView];
-            [panel.buttons.firstObject performClick:nil];
+            [self captureWindowPNG:self->_walkerCapture content:panel.contentView];
+            [self clickStorageButton:panel.buttons.firstObject];
         }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
     }];
     [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
@@ -4224,7 +4270,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             !_cityPlayback->marketFoodDesired(32)&&!_cityPlayback->setMarketFoodBounds(32,1,1)&&
             !_cityPlayback->setMarketFoodBuying(32,true)&&!_cityPlayback->setMarketFoodBuying(32,false),
             "mode zero must not enable either editor");
-        openPanel([NSString stringWithFormat:@"saved-market-%u.png",stock]);
+        openPanel([NSString stringWithFormat:@"saved-market-1024-%u.png",stock]);
         requireUI([_marketSummary containsString:@"目前品质：40 / 100"]&&
             [_marketSummary containsString:@"最低品质：乏味的饭菜\n要求品质：鲜美的饭菜（只读）"]&&
             !_marketBuyingTitle,std::string("missing saved food bounds: ")+(_marketSummary.UTF8String?:"no dialog"));
@@ -4244,6 +4290,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         reject([](auto& c){c.buildingContext->goods->policies.at(2).accept[28]=1;});
         reject([](auto& c){c.figures.buildings->at(31).storagePolicy=2;});
         std::cout<<"saved market stock "<<stock<<" raw 40 floor 1 desired 3 mode 0 read-only; bytes unchanged; 6 guards\n";
+        // A resize can change the camera. Compare bytes within each
+        // right-click transaction, not across different window sizes.
+        for(const NSSize size:{NSMakeSize(1280,800),NSMakeSize(1440,900)}){
+            [self setExactContentSize:size];
+            openPanel([NSString stringWithFormat:@"saved-market-%@-%u.png",
+                size.width==1280?@"esc-1280":@(int(size.width)).stringValue,stock]);
+        }
+        [self setExactContentSize:NSMakeSize(1024,768)];
         ++checked;
     }
     requireUI(checked==2,"expected both original markets");
@@ -4275,7 +4329,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             "market procurement dialog changed time or displayed incorrect next action");
         checkStock();
     };
+    _cityPlayback->play(17);[self startCityPlaybackTimer];
+    const auto target=_cityPlayback->status().target;
     rightClick(NO,@"停止采购食品");
+    requireUI(_cityPlaybackTimer&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing&&
+        _cityPlayback->status().target==target,"inspection did not restore playing city and target");
+    [self onCityPause:nil];
     requireUI(_cityPlayback->marketFoodBuying(8)==std::optional<bool>{true},"closing changed active purchase order");
     rightClick(YES,@"停止采购食品");
     requireUI(_cityPlayback->marketFoodBuying(8)==std::optional<bool>{false},"real button did not stop procurement");

@@ -79,6 +79,7 @@ sources = [
     'game_lab/app/original_build_palette.hpp', 'game_lab/app/original_minimap_view.hpp',
     'game_lab/app/original_population_ministry.hpp', 'game_lab/app/original_agriculture_ministry.hpp',
     'game_lab/app/original_commerce_ministry.hpp', 'game_lab/app/original_government_ministry.hpp',
+    'game_lab/app/original_inspection_panel.hpp',
     'game_lab/app/original_city_storage_panel.hpp', 'game_lab/app/original_homage_panel.hpp',
     'game_lab/app/original_city_hud_values.hpp',
     'game_lab/app/original_mission_goals_view.hpp',

@@ -49,6 +49,7 @@ APP = [
     'file_io/include/city19_religion_archive.hpp', 'file_io/include/city19_postgoals_archive.hpp',
     'game_lab/app/original_build_palette.hpp', 'game_lab/app/original_minimap_view.hpp',
     'game_lab/app/original_mission_goals_view.hpp',
+    'game_lab/app/original_inspection_panel.hpp',
     'game_lab/app/original_city_storage_panel.hpp', 'game_lab/app/original_homage_panel.hpp',
     'game_lab/app/main.mm', 'game_lab/app/movie_quit_menu.hpp', 'game_lab/app/city_goal_feedback.hpp', 'game_lab/app/city_goal_feedback_adapter.hpp',
     'game_lab/app/build.sh', 'game_lab/app/build_provenance.py',
