@@ -73,6 +73,30 @@ revision. Do not commit the checkpoint, screenshots of original resources or
 any game data.
 
 
+### Individual work settings in specialized dialogs
+
+Manual p.54 separates the individual building switch from the industry
+setting. The ironworks, Confucian academy and tax office retain their
+staffing, material and road panels. For an independently employed
+building, the action reads and changes only its own `laborDisabled` flag
+via the common work command. An enabled building can have no employees.
+Opening the dialog still refreshes road access and advances the revision
+once; closing it does not submit a work command. A command requires the
+same revision, owner, type and work setting that were displayed.
+
+Local AppKit test: `playable-ui-window-tests --work-world MIXED OFFICE`
+uses two disposable Xia IV checkpoints at N=39372. OFFICE has the staffed
+tax office (slot 111, 61,61) near the administrative city. In a test-only
+copy, allow Confucian worship and bypass mission placement restrictions,
+place an ironworks (112, 63,60) and an academy (113, 42,58), then save
+MIXED without stepping. The test right-clicks each, stops, closes,
+resumes and closes again. It checks the other buildings' switches, cash,
+and staff before any labor pass. Only OFFICE advances: after stop and
+resume, two 102-update windows show 8 → 0 → 8 workers. These are controlled
+UI checks, not campaign eligibility or production tests. In particular,
+stepping the forced ironworks in this mission can hit the existing
+`building_virtual20_416d20_slot_112_type_40` refusal.
+
 ### Residential supply detail
 
 The native 供给详情 / 返回概况 buttons follow the housing detail toggle

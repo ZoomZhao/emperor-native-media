@@ -1596,6 +1596,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (void)commitCityDemolitionFrom:(std::pair<uint32_t,uint32_t>)start to:(std::pair<uint32_t,uint32_t>)end;
 - (void)onCityMapRightClick;
 - (NSModalResponse)presentCityMarketSummary:(NSAlert*)panel;
+- (NSModalResponse)presentCityWorkSummary:(NSAlert*)panel;
 - (void)onCityZoomIn:(id)sender;
 - (void)onCityZoomOut:(id)sender;
 - (void)onCityRotate:(id)sender;
@@ -5949,6 +5950,18 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     [self updateCityHoverLabel];
 }
 - (NSModalResponse)presentCityMarketSummary:(NSAlert*)panel {return [panel runModal];}
+- (NSModalResponse)presentCityWorkSummary:(NSAlert*)panel {return [panel runModal];}
+- (void)toggleCityWorkAtX:(int)x y:(int)y inspection:(const game_lab::AppBuildingWorkingInspection&)working
+                revision:(uint64_t)revision {
+    const auto current=_cityPlayback->inspectBuildingWorking(x,y);
+    if(_originalMapSurface->worldRevision()!=revision||!current||current->slot!=working.slot||
+       current->type!=working.type||current->working!=working.working){
+        _cityPlaybackMessage="建筑状态已改变，请重新查看。";[self updateCityPlaybackStatusText];return;
+    }
+    const auto result=_cityPlayback->setBuildingWorking(x,y,!working.working);
+    _cityPlaybackMessage=result?(*result?"建筑已恢复工作。":"建筑已停止工作，下一轮用工将释放其工人。"):"当前无法改变该建筑的工作状态。";
+    [self updateCityPlaybackStatusText];
+}
 - (void)presentCityObjectInspection:(NSAlert*)panel {[panel runModal];}
 // House1 wire fields, shared with the market delivery and service decay
 // passes. Service counters are not percentages, days or citywide coverage.
@@ -6288,12 +6301,9 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
             working->working?@"工作中":@"已停工"];
         [panel addButtonWithTitle:working->working?@"停止工作":@"恢复工作"];
         [panel addButtonWithTitle:@"取消"];
-        if([panel runModal]==NSAlertFirstButtonReturn){
-            const bool requested=!working->working;
-            const auto result=_cityPlayback->setBuildingWorking(tile->first,tile->second,requested);
-            _cityPlaybackMessage=result?(requested?"建筑已恢复工作。":"建筑已停止工作，下一轮用工将释放其工人。"):"当前无法改变该建筑的工作状态。";
-            [self updateCityPlaybackStatusText];
-        }
+        const auto revision=_originalMapSurface->worldRevision();
+        if([panel runModal]==NSAlertFirstButtonReturn)
+            [self toggleCityWorkAtX:tile->first y:tile->second inspection:*working revision:revision];
         if(playing)[self startCityPlaybackTimer];
         return;
     }
@@ -6304,7 +6314,18 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
     NSString* road=info->roadAccess==1?@"道路已连接":info->roadAccess==2?@"出口未连接道路":@"附近没有道路";
     panel.informativeText=academy?[NSString stringWithFormat:@"工人 %d / %d　%@\n%@ %d",info->workers,info->capacity,road,info->ore==27?@"纸":@"木材",info->finishedIron]:[NSString stringWithFormat:@"工人 %d / %d　%@\n铁矿石 %d　成品铁 %d",info->workers,info->capacity,road,info->ore,info->finishedIron];
     [panel addButtonWithTitle:@"确定"];
-    [panel runModal];
+    // Manual p.54: the per-building switch is separate from staffing and
+    // industry policy. Take the revision after the panel refreshes road access.
+    const auto working=_cityPlayback->inspectBuildingWorking(tile->first,tile->second);
+    const auto revision=_originalMapSurface->worldRevision();
+    const bool canToggle=working&&working->type==(taxOffice?125:academy?219:40);
+    if(canToggle){
+        panel.informativeText=[panel.informativeText stringByAppendingFormat:@"\n工作设置：%@",
+            working->working?@"已启用":@"已停工"];
+        [panel addButtonWithTitle:working->working?@"停止工作":@"恢复工作"].accessibilityIdentifier=@"building-working";
+    }
+    if([self presentCityWorkSummary:panel]==NSAlertSecondButtonReturn&&canToggle)
+        [self toggleCityWorkAtX:tile->first y:tile->second inspection:*working revision:revision];
     if(playing)[self startCityPlaybackTimer];
 }
 - (void)onCityMapPlacement:(OriginalCityMapView*)view {

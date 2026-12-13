@@ -229,6 +229,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* _houseCapture;
     NSString* _houseDetails;
     unsigned _housePage;
+    NSString* _workTitle;
+    NSString* _workCapture;
+    BOOL _workEnabled, _workChange;
     unsigned _giftPreviewPanels;
     BOOL _giftPreviewTesting;
     NSString* _cartScreenshot;
@@ -335,6 +338,27 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }];
     [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
     const auto answer=[super presentCityHousePage:panel];
+    [timer invalidate];requireUI(failure.empty(),failure);return answer;
+}
+- (NSModalResponse)presentCityWorkSummary:(NSAlert*)panel {
+    if(!_workTitle)return NSAlertFirstButtonReturn;
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer*){
+        try{
+            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+                "specialized work dialog did not pause updates");
+            requireUI([panel.messageText isEqualToString:self->_workTitle]&&panel.buttons.count==2&&
+                [panel.informativeText containsString:@"工人 "]&&[panel.informativeText containsString:@"道路"]&&
+                [panel.informativeText containsString:self->_workEnabled?@"工作设置：已启用":@"工作设置：已停工"]&&
+                [panel.buttons[1].title isEqualToString:self->_workEnabled?@"停止工作":@"恢复工作"],
+                "wrong work dialog state");
+            [self captureWindowPNG:self->_workCapture content:panel.window.contentView];
+            self->_workTitle=nil;
+            [panel.buttons[self->_workChange?1:0] performClick:nil];
+        }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto answer=[super presentCityWorkSummary:panel];
     [timer invalidate];requireUI(failure.empty(),failure);return answer;
 }
 - (void)presentCityObjectInspection:(NSAlert*)panel {
@@ -3405,6 +3429,64 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(imports.hidden&&exports.hidden,"deselection left stale quota details");
     [_cityEmpirePanel orderOut:nil];
 }
+- (void)exerciseSpecialWork:(NSString*)path staffedOffice:(NSString*)office {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    auto load=[&](NSString* file){
+        _checkpointURL=[NSURL fileURLWithPath:file];[self clickFileMenuItem:@"读取存档…"];
+        requireUI(_cityPlayback&&_cityPlaybackMessage.find("已读取存档")==0&&_cityPlayback->status().updates==39372,
+            "expected the controlled Xia IV work fixture: "+_cityPlaybackMessage);
+    };
+    auto action=[&](size_t slot,bool enabled,bool change){
+        const auto& surface=*_originalMapSurface;
+        const auto& city=*surface.cityPlaybackState();
+        const auto b=city.buildings.at(slot).state.building;
+        const auto before=_cityPlayback->inspectBuildingWorking(b.x,b.y);
+        requireUI(before&&before->slot==slot&&before->working==enabled,"wrong initial working flag");
+        std::map<size_t,int> expected;
+        for(const auto& [id,row]:city.buildings)expected[id]=row.state.inputs.laborDisabled;
+        if(change)expected[slot]=enabled?1:0;
+        [self centerCityCameraOnX:b.x y:b.y];
+        const auto camera=*_cityImageCamera;
+        const auto origin=game_lab::originalMapProjectTile(camera,b.x,b.y);
+        std::optional<NSPoint> point;
+        for(int dy=0;dy<110&&!point;dy+=3)for(int dx=-32;dx<=32&&!point;dx+=4){
+            const auto hit=surface.pickSavedCityObject(camera,origin.x+dx,origin.y-dy,false);
+            if(!hit.figure&&hit.slot==slot)point=[(OriginalCityMapView*)_originalMapImage
+                viewPointForImagePoint:NSMakePoint(origin.x+dx,origin.y-dy)];
+        }
+        requireUI(bool(point),"special building not visible: "+std::to_string(slot));
+        const auto revision=surface.worldRevision();
+        const auto cash=[self cityTreasuryNow];
+        _workEnabled=enabled;_workChange=change;
+        _workTitle=b.type==125?@"税务所":b.type==219?@"书院":@"冶铁场";
+        _workCapture=[NSString stringWithFormat:@"work-%zu-%d-%d.png",slot,enabled,change];
+        for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
+            [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:*point]];
+        // Each industrial inspection itself also refreshes road access (+1).
+        requireUI(!_workTitle&&surface.worldRevision()==revision+1+change&&cash==[self cityTreasuryNow]&&
+            !_cityPlaybackTimer,"unexpected work action, clock or cost");
+        const auto& live=*surface.cityPlaybackState();
+        for(const auto& [id,flag]:expected)
+            requireUI(live.buildings.at(id).state.inputs.laborDisabled==flag,"work switch leaked across buildings");
+        requireUI(live.figures.buildings->at(slot).laborDisabled==expected.at(slot)&&
+            live.buildingContext->buildingInputs->at(slot).laborDisabled==expected.at(slot)&&
+            live.buildings.at(slot).state.inputs.workers==before->workers,"worker state diverged before labor pass");
+        std::cout<<"PASS: work type="<<b.type<<" workers="<<before->workers<<"/"<<before->required
+                 <<" enabled="<<enabled<<" toggle="<<change<<std::endl;
+    };
+    load(path);
+    for(size_t slot:{111,112,113}){
+        action(slot,true,true);action(slot,false,false);action(slot,false,true);action(slot,true,false);
+    }
+    // Separate staffed-office fixture: no forced ironworks in this timeline.
+    load(office);
+    auto workers=[&](){return _originalMapSurface->cityPlaybackState()->buildings.at(111).state.inputs.workers;};
+    requireUI(workers()==8,"expected staffed office");
+    action(111,true,true);[self advanceUpdates:102];requireUI(workers()==0,"workers not released");
+    action(111,false,true);[self advanceUpdates:102];requireUI(workers()==8,"workers not restored");
+    std::cout<<"PASS: staffed office 8 -> 0 -> 8 on two labor windows"<<std::endl;
+}
 - (void)exerciseHouseSupplies:(NSString*)path {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
@@ -6176,6 +6258,10 @@ int main(int argc,char** argv) {
             }
             if(argc==3&&std::string(argv[1])=="--trade-quota-world"){
                 [harness exerciseTradeQuota:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
+            if(argc==4&&std::string(argv[1])=="--work-world"){
+                [harness exerciseSpecialWork:[NSString stringWithUTF8String:argv[2]]
+                    staffedOffice:[NSString stringWithUTF8String:argv[3]]];return 0;
             }
             if(argc==3&&std::string(argv[1])=="--house-world"){
                 [harness exerciseHouseSupplies:[NSString stringWithUTF8String:argv[2]]];return 0;
