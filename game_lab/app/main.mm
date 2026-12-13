@@ -52,6 +52,7 @@
 #include "original_advisors_panel.hpp"
 #include "original_government_ministry.hpp"
 #include "original_mission_goals_view.hpp"
+#include "original_homage_panel.hpp"
 #include "original_empire_panel.hpp"
 #include "original_mission_browser_panel.hpp"
 #include "native_metal_display.hpp"
@@ -1604,6 +1605,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (void)onCityGoalDiagnostics:(id)sender;
 - (void)refreshCityPlayerGoals;
 - (void)onCityAdvisors:(id)sender;
+- (void)showCityHomage;
 - (void)onCityEmpire:(id)sender;
 - (void)onCityOverlayChanged:(id)sender;
 - (void)onCityOverlayMenuSelection:(NSMenuItem*)item;
@@ -3682,6 +3684,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     };
     _cityPalette.onHeading=^{
         EmperorAppDelegate* owner=weakSelf;if(!owner)return;
+        if(owner->_cityPalette.selectedCategoryIndex==9){[owner showCityHomage];return;}
         if(owner->_cityPalette.selectedCategoryIndex==7){
             [owner->_cityGovernment showReport:owner->_originalMapSurface?owner->_originalMapSurface->cityPlaybackState():nullptr];
             return;
@@ -5800,7 +5803,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     if(playing)[self startCityPlaybackTimer];
     return YES;
 }
-- (NSModalResponse)presentCityStoragePanel:(OriginalStoragePanel*)panel {
+- (NSModalResponse)presentCityCommandPanel:(NSPanel*)panel {
     NSRect frame=_window.frame;
     [panel setFrameOrigin:NSMakePoint(floor(NSMidX(frame)-NSWidth(panel.frame)/2),
         floor(NSMidY(frame)-NSHeight(panel.frame)/2))];
@@ -5808,6 +5811,28 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const NSModalResponse result=[NSApp runModalForWindow:panel];
     [_window removeChildWindow:panel];[panel orderOut:nil];[_window makeKeyWindow];
     return result;
+}
+- (NSModalResponse)presentCityStoragePanel:(OriginalStoragePanel*)panel {
+    return [self presentCityCommandPanel:panel];
+}
+- (void)showCityHomage {
+    if(!_cityPlayback||!_cityPlayback->prepared()||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    const auto& status=_cityPlayback->status();
+    const bool playing=status.state==game_lab::AppCityPlaybackState::Playing;
+    [self stopCityPlaybackTimer];
+    const auto revision=_originalMapSurface->worldRevision();
+    const auto* city=status.strictPremises||status.experiment?nullptr:_originalMapSurface->cityPlaybackState();
+    auto* panel=[[OriginalHomagePanel alloc] initWithCity:city names:[self cityGoalNames]];
+    if([self presentCityCommandPanel:panel]==NSModalResponseOK&&panel.confirm.enabled){
+        if(_originalMapSurface->worldRevision()==revision&&
+           _originalMapSurface->offerHeroGoods(panel.hero,panel.resource,panel.quantity)){
+            _cityPlaybackMessage=std::string("已举行祭祀：")+panel.preview.stringValue.UTF8String;
+            [self renderCityPlaybackFrame];
+        }else{
+            _cityPlaybackMessage="未能举行祭祀，未扣除祭品。";[self updateCityPlaybackStatusText];
+        }
+    }
+    if(playing)[self startCityPlaybackTimer];
 }
 - (void)inspectCityStorage:(const game_lab::OriginalBuildingUpdateState&)target
     city:(const game_lab::OriginalCombinedState&)city {

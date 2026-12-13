@@ -218,6 +218,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     OriginalStoragePanel* _storagePanel;
     NSInteger _storageRequest;
     unsigned _storageResource;
+    unsigned _homageRequest,_homageOpened;
 
 }
 // Construct the harness window with its actual class before AppKit registers
@@ -2896,6 +2897,105 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // Same occupied test world as the mill suite. Only the initial commodity is
 // authored, via the regular storage callback before the checkpoint is opened.
 // Do not edit workers, flags, roads, mission data, carts, routes or transfers.
+- (NSModalResponse)presentCityCommandPanel:(NSPanel*)sheet {
+    if(![sheet isKindOfClass:OriginalHomagePanel.class])return [super presentCityCommandPanel:sheet];
+    auto* panel=(OriginalHomagePanel*)sheet;
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.03 repeats:NO block:^(NSTimer* t){
+        (void)t;
+        try {
+            requireUI(panel.visible&&!self->_cityPlaybackTimer&&!panel.confirm.enabled,"homage must pause without preselection");
+            if(self->_homageRequest==0||self->_homageRequest==3){
+                NSString* reason=self->_homageRequest?@"本月已举行祭祀":@"没有足够的可用祭品";
+                requireUI(!panel.confirm&&[panel.preview.stringValue containsString:reason],
+                    std::string("wrong homage refusal: ")+panel.preview.stringValue.UTF8String);
+                [self captureWindowPNG:self->_homageRequest?@"monthly.png":@"no-stock.png" content:panel.contentView];
+                [self clickStorageButton:panel.cancel];return;
+            }
+            auto button=[&](NSString* name){return (NSButton*)findViewWithIdentifier(panel.contentView,name);};
+            auto* deity=button(@"homage-hero-0");
+            auto* good=button(@"homage-good-25");
+            auto* small=button(@"homage-size-100");
+            requireUI([deity.title isEqualToString:@"女娲"]&&!button(@"homage-hero-1")&&
+                [good.title containsString:@"瓷器"]&&!good.enabled&&!small.enabled,"incorrect hero or stock selector");
+            [self clickStorageButton:deity];[self clickStorageButton:good];
+            requireUI(!panel.confirm.enabled&&small.enabled,"quantity required");
+            for(unsigned amount:{100u,200u,400u}){
+                [self clickStorageButton:button([NSString stringWithFormat:@"homage-size-%u",amount])];
+                NSString* expected=[NSString stringWithFormat:@"向女娲献上瓷器 %u 件　·　存量 400 → %u 件",amount,400-amount];
+                requireUI(panel.confirm.enabled&&panel.hero==0&&panel.resource==25&&panel.quantity==amount&&
+                    [panel.preview.stringValue isEqualToString:expected],"wrong offering preview");
+            }
+            [self captureWindowPNG:@"offering.png" content:panel.contentView];
+            [self clickStorageButton:(self->_homageRequest==1?panel.cancel:panel.confirm)];
+        }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto answer=[super presentCityCommandPanel:sheet];
+    [timer invalidate];requireUI(failure.empty(),failure);++_homageOpened;
+    return answer;
+}
+- (void)exerciseHomage:(NSString*)path empty:(NSString*)empty {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    for(_homageRequest=0;_homageRequest<=3;++_homageRequest){
+        if(_homageRequest<2){
+            _checkpointURL=[NSURL fileURLWithPath:(_homageRequest?path:empty)];
+            [self clickFileMenuItem:@"读取存档…"];
+            requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read homage fixture: "+_cityPlaybackMessage);
+        }
+        [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-9")];
+        [_window.contentView layoutSubtreeIfNeeded];
+        auto* heading=(ImperialChromeButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
+        requireUI([heading.hoverHint isEqualToString:@"举行祭祀"],"missing religion action");
+        const auto& before=*_originalMapSurface->cityPlaybackState();
+        if(_homageRequest==1){
+            // Isolate boundaries from the earned city used in actual clicks.
+            auto trial=std::make_unique<game_lab::OriginalCombinedState>(before);
+            auto& c=*trial->buildingContext;
+            const auto& names=[self cityGoalNames];
+            auto options=[&](){return game_lab::cityHomageOptions(trial.get(),names);};
+            c.populationTotal=99;requireUI(options().items.empty(),"offering below 100 residents");
+            c.populationTotal=100;requireUI(options().stock[25]==400,"100 residents should qualify");
+            c.religion->scenarioEnabled[0]=0;
+            requireUI(options().heroes.empty(),"disabled hero selected");
+            c.religion->scenarioEnabled[0]=1;
+            for(auto& [slot,b]:*c.buildings)if(b.type==214)c.buildingInputs->at(slot).workers=0;
+            requireUI(options().heroes.empty(),"unstaffed sanctuary qualified");
+        }
+        const auto religion=*before.buildingContext->religion;
+        const auto treasury=before.buildingContext->treasury;
+        const auto goods=*before.figures.goods;
+        const auto revision=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
+        const auto updates=_cityPlayback->status().updates;
+        const bool running=_cityPlaybackTimer!=nil;
+        const bool commit=_homageRequest==2;
+        [self clickButton:heading];
+        const auto& after=*_originalMapSurface->cityPlaybackState();
+        const auto& c=*after.buildingContext;
+        const auto& live=*after.figures.goods;
+        requireUI(_homageOpened==_homageRequest+1&&_originalMapSurface->worldRevision()==revision+commit&&
+            (commit||_originalMapSurface->installedSceneDigest()==digest)&&_cityPlayback->status().updates==updates&&
+            bool(_cityPlaybackTimer)==running&&treasury==c.treasury,"homage revision, clock or treasury changed unexpectedly");
+        auto expected=goods.warehouse;
+        if(commit){
+            requireUI(expected[25]==400&&c.religion->lastOfferingMonth==c.scenarioMonths,"expected this month's porcelain offering");
+            expected[25]=0;
+            for(auto& [slot,b]:*after.figures.buildings)if(b.type==54&&b.storage)
+                for(const auto& bay:*b.storage)requireUI(bay.resource!=25||!bay.amount,"offered porcelain left in warehouse");
+        }else requireUI(c.religion->lastOfferingMonth==religion.lastOfferingMonth,"refused gift consumed the month");
+        requireUI(expected==live.warehouse&&live.trade5==goods.trade5&&live.trade7==goods.trade7,"wrong commodity debit");
+        for(unsigned g=0;g<4;++g)for(unsigned i=0;i<3;++i){
+            const auto& was=religion.worship[g].entries[i];
+            const auto& now=c.religion->worship[g].entries[i];
+            requireUI(was.type==now.type&&was.status==now.status&&
+                (commit&&was.type==0?now.value>was.value:now.value==was.value),"wrong hero credited");
+        }
+        std::cout<<"PASS: homage request "<<_homageRequest<<" N="<<updates<<" porcelain "<<goods.warehouse[25]
+            <<" -> "<<live.warehouse[25]<<" favor "<<religion.worship[0].entries[0].value
+            <<" -> "<<c.religion->worship[0].entries[0].value<<std::endl;
+    }
+}
 - (void)exerciseGovernment:(NSString*)path {
     if(path){
         [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
@@ -4977,6 +5077,10 @@ int main(int argc,char** argv) {
             if(argc==3&&(std::string(argv[1])=="--population-world"||std::string(argv[1])=="--storage-world")){
                 [harness exercisePopulatedWorld:[NSString stringWithUTF8String:argv[2]]
                     storage:std::string(argv[1])=="--storage-world"];return 0;
+            }
+            if(argc==4&&std::string(argv[1])=="--homage-world"){
+                [harness exerciseHomage:[NSString stringWithUTF8String:argv[2]]
+                    empty:[NSString stringWithUTF8String:argv[3]]];return 0;
             }
             if(argc==4&&std::string(argv[1])=="--agriculture-world"){
                 [harness exerciseAgricultureWorld:[NSString stringWithUTF8String:argv[2]]

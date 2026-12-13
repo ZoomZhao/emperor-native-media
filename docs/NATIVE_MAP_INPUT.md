@@ -283,3 +283,29 @@ to exercise the display, not to demonstrate naturally collected taxes.
 The standard window run covers the empty city and detached missing-ledger
 and stale-summary cases. This does not verify the original display's exact
 rounding, tax overlays or a tax-rate control in the sidebar.
+
+### Religion: offering goods
+
+Select Religion and click its heading (manual pp. 79, 84–86). Pick a
+scenario-enabled hero with a staffed, connected sanctuary, a priced good,
+then a size. The native panel shows the quantity and balance before a
+separate confirmation. The available balance counts only goods eligible
+for the existing warehouse / trade depot withdrawal, not mill inventory.
+The city needs 100 residents and may offer to one hero per month. Labels
+come from the local Chinese commodity and hero tables (EmperorText lines
+5191–5202 for the latter); without verified names the action stays closed.
+
+The heading route and monthly rule follow the manual. The confirmation
+step is a native guard, not a claim about the original click sequence.
+The existing 100/200/400 quantities and favor coefficients remain
+hypotheses. No favor gain, hero arrival or mission win is promised.
+
+Run the window harness with `--homage-world XIA_III_PRE_OFFER XIA_I_NO_GOODS`.
+The first checkpoint is the earned N=27438 city with 400 porcelain; the
+second has 254 residents and mill stock but no eligible offering at N=7344.
+The harness loads both via File, clicks the ministry, heading and modal
+controls, checks no-stock refusal, previews all three sizes, cancels,
+confirms 400 and reopens for the monthly refusal. Only the selected
+warehouse stock and hero's favor may change among the tested goods,
+treasury and deity values. Detached checks cover population 99/100, a
+disabled hero and an unstaffed sanctuary.

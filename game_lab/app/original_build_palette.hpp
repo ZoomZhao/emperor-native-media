@@ -101,8 +101,9 @@ static NSRect drawOriginalControlArt(NSImage* art,NSRect box,CGFloat opacity,
         NSDictionary* style=@{NSFontAttributeName:[NSFont systemFontOfSize:14 weight:NSFontWeightSemibold],
             NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:1 green:lit?.93:.78 blue:lit?.62:.21 alpha:active?1:.45],
             NSParagraphStyleAttributeName:paragraph};
-        const CGFloat h=[self.title sizeWithAttributes:style].height;
-        [self.title drawInRect:NSMakeRect(2,std::floor((NSHeight(self.bounds)-h)*.5),
+        NSString* label=active&&_hovered&&self.hoverHint.length?self.hoverHint:self.title;
+        const CGFloat h=[label sizeWithAttributes:style].height;
+        [label drawInRect:NSMakeRect(2,std::floor((NSHeight(self.bounds)-h)*.5),
             MAX(1.0,NSWidth(self.bounds)-4),h+1) withAttributes:style];
         return;
     }
@@ -693,6 +694,12 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _headingButton.enabled=_headingButton.title.length>0;
     _headingButton.hoverHint=nil;
     _headingButton.accessibilityLabel=categoryName;
+    if(category.uiCategory==game_lab::OriginalBuildingUICategory::Religion){
+        _headingButton.hoverHint=@"举行祭祀";
+        _headingButton.accessibilityLabel=@"宗教：举行祭祀";
+        _headingButton.toolTip=@"宗教（快捷键 0）：点击选择神明与祭品";
+        return;
+    }
     _headingButton.toolTip=hotkey
         ?[NSString stringWithFormat:@"%@（快捷键 %@）：点击打开大臣报告",categoryName,hotkey]
         :[NSString stringWithFormat:@"%@：点击打开大臣报告",categoryName];
