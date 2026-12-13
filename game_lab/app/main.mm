@@ -5632,7 +5632,7 @@ static NSString* cityStallProcurement(const game_lab::OriginalCombinedState& cit
         return (type==56||type==58)?@"采购员正前往贸易站":unknown;
     }
     const bool food=resource==28;
-    if(game_lab::cityStockpiled(city.figures.stockpiles,resource))return @"采购：全城囤积";
+    if(game_lab::cityStockpiled(city.figures,resource))return @"采购：全城囤积";
     if(food&&foodBuyingPaused)return @"采购：已暂停新订单";
     if(stock>=(food?400u:200u))return @"库存充足，暂不采购";
     // supplierStatus==1 is NOT proof of an empty source. Check the

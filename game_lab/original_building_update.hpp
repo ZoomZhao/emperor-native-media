@@ -1341,14 +1341,14 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
 //541220 storage-resource arm (descriptor+18=1). Goods registry order,
 //Chebyshev<40,positive availability/distance,policy9/7 andunavailable
 //precede a fresh5B1080 mask10C flood. Strict minimum wins;no RNG.
-inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,unsigned resource,bool singleMillFoodHypothesis=false,const CityStockpiles& stockpiles={},const CityStockpiles& foodStockpiles={}){
+inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,unsigned resource,bool singleMillFoodHypothesis=false,const CityStockpiles& stockpiles={},const CityStockpiles& foodStockpiles={},bool silkStockpiled=false){
     if(!c.stallSuppliers||!*c.stallSuppliers)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     if(!c.goodsRecords||!c.goods||!c.buildingLinks||!c.buildings||!c.buildingInputs||!c.movement||!c.cropBase||!c.stallHookRoadAccess||!c.stallHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
     const auto descriptor=originalMarketStallDescriptor(s.building.type);
     if(!descriptor||descriptor->resource!=resource||!s.inputs.parentSlot)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     if(!c.buildingLinks->count(*s.inputs.parentSlot))return OriginalBuildingUpdateBlocker::MissingContext;
     auto& parent=c.buildingLinks->at(*s.inputs.parentSlot);const auto& road=c.stallHookRoadAccess->at(s.building.slot);
-    if(cityStockpiled(stockpiles,resource)){
+    if(cityStockpiled(stockpiles,resource,silkStockpiled)){
         s.inputs.spawnCounter=0;++c.stallSupplierCalls;
         return OriginalBuildingUpdateBlocker::None;
     }
@@ -1458,7 +1458,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
 }
 //541B80->540B40;the parent-specific road query5409D0 preserves the
 //candidate's network write even when another ranked exit wins.
-inline OriginalBuildingUpdateBlocker originalBuildingStallHook(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,const CityStockpiles& stockpiles={},const CityStockpiles& foodStockpiles={}){
+inline OriginalBuildingUpdateBlocker originalBuildingStallHook(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,const CityStockpiles& stockpiles={},const CityStockpiles& foodStockpiles={},bool silkStockpiled=false){
     auto& i=s.inputs;
     if(!i.parentSlot||!c.buildingInputs||!c.buildings||!c.buildingInputs->count(*i.parentSlot)||!c.buildings->count(*i.parentSlot)||
         !c.terrain||!c.terrainOwners||!c.cropBase||c.roadNetworks.size()!=51984||c.terrain->size()!=51984||c.terrainOwners->size()!=51984)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1504,7 +1504,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallHook(OriginalBuildingU
     if(parentLink.marketStorage->at(size_t(*i.stallResourceIndex)).amount>=(resource==28?400u:200u))return OriginalBuildingUpdateBlocker::None;
     //Remaining nonzero-road branch needs the parent's descriptor policy and
     //supplier reservation service;do not infer its result from total market stock.
-    return originalBuildingStallSupplier(s,c,resource,singleMillFoodHypothesis,stockpiles,foodStockpiles);
+    return originalBuildingStallSupplier(s,c,resource,singleMillFoodHypothesis,stockpiles,foodStockpiles,silkStockpiled);
 }
 //5AEA60/5AEB60/5AEBB0 FIFO flood,mask13D. Unlike the road-refresh
 //flood this admits crop-owned10000000 cells and excludes other such owners.
@@ -1648,7 +1648,7 @@ inline std::optional<bool> originalBuildingStoneSourceReachable(const OriginalBu
 }
 //Per-type+20 targets are individually cited in SAV.md. Guarded service/Hunter
 //allocation executes;unported positive dispatch retains the named refusal.
-inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,bool stationCargoDeniedHypothesis=false,bool playableStorage=false,const CityStockpiles& stockpiles={},const CityStockpiles& foodStockpiles={}){
+inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,bool stationCargoDeniedHypothesis=false,bool playableStorage=false,const CityStockpiles& stockpiles={},const CityStockpiles& foodStockpiles={},bool silkStockpiled=false){
     auto& i=s.inputs;const auto type=s.building.type;
     if(i.alive!=1&&i.alive!=3)return OriginalBuildingUpdateBlocker::None;
     //4C1A90/4C1A20: every field type with a matching 0x7AE19C row gets the
@@ -2080,7 +2080,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             if(percent<50)return OriginalBuildingUpdateBlocker::None;
         }
         if(type==53||type==54||type==58)return originalBuildingStorageHook(s,c,stationCargoDeniedHypothesis,playableStorage);
-        if(originalMarketStallDescriptor(type))return originalBuildingStallHook(s,c,singleMillFoodHypothesis,stockpiles,foodStockpiles);
+        if(originalMarketStallDescriptor(type))return originalBuildingStallHook(s,c,singleMillFoodHypothesis,stockpiles,foodStockpiles,silkStockpiled);
         //Storage/market/stall dispatches have positive supplier/reservation
         //effects;retain the named refusal until those complete services exist.
         return OriginalBuildingUpdateBlocker::BuildingVirtual20;

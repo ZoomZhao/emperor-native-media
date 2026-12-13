@@ -390,7 +390,9 @@ inline bool cityFoodStockpiled(const CityStockpiles& holds,unsigned resource){
     const auto index=cityFoodStockpileIndex(resource);
     return index&&holds[*index];
 }
-inline bool cityStockpiled(const CityStockpiles& holds,unsigned resource){
+// Finished silk (market stall 69) is distinct from its raw input 12.
+inline bool cityStockpiled(const CityStockpiles& holds,unsigned resource,bool silkStockpiled=false){
+    if(resource==24)return silkStockpiled;
     const auto index=cityStockpileIndex(resource);
     return index&&holds[*index];
 }
@@ -500,6 +502,7 @@ struct OriginalFigureUpdateFields {
     std::optional<int32_t> traderScenarioNetworkMode; //408AC0->4FAE50
     CityStockpiles stockpiles{}; // v2 field 30 stays exactly two booleans
     CityStockpiles foodStockpiles{}; // field 31: game meat, millet
+    bool silkStockpiled=false; // optional App v2 field 32, not an original SAV bit
     // Bound for one combined ordered pass; never serialized.
     std::function<bool(OriginalFigureUpdateContext&,size_t)> banditIgnite;
     // 5F057C -> 5F03F0; bound only during a combined ordered pass.
@@ -523,7 +526,7 @@ struct OriginalFigureUpdateContext : OriginalFigureUpdateFields {
     }
 };
 inline bool cityStockpiled(const OriginalFigureUpdateContext& c,unsigned resource){
-    return cityStockpiled(c.stockpiles,resource)||cityFoodStockpiled(c.foodStockpiles,resource);
+    return cityStockpiled(c.stockpiles,resource,c.silkStockpiled)||cityFoodStockpiled(c.foodStockpiles,resource);
 }
 // HYPOTHESIS(plain-mill-food-hold): no dispatch ranking between mills,
 // seasoning substitution or grand-market order is inferred. A hold can
@@ -5077,7 +5080,7 @@ inline OriginalMarketPickup originalFigureMarketGoodsPickup(OriginalFigure& f,Or
     const int room=int(c.goods->policies[*market->second.storagePolicy].limit[resource])-stock;
     // A hold placed while the buyer was travelling returns it empty via
     // the normal no-load path. Never claw back an already loaded cart.
-    const int loads=cityStockpiled(c.stockpiles,resource)||c.goods->unavailable[resource]||room<=0||available<=0?0:
+    const int loads=cityStockpiled(c,resource)||c.goods->unavailable[resource]||room<=0||available<=0?0:
         std::min(std::max(1,room/100),std::min(4,std::max(1,available/100)));
     if(loads){const auto remaining=originalFigureStorageWithdraw(source->second,resource,unsigned(loads*100),true,*c.goods);
         if(!remaining||*remaining)return OriginalMarketPickup::Unsupported;}

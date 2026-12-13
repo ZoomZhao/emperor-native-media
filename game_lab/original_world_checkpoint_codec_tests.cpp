@@ -16,19 +16,27 @@ void representedCases(){
         restored->world.continuation.initialFigures->stockpiles==pair,"independent App stockpiles survive reload");
     need(!encodeOriginalWorldCheckpoint(app->world,error),"v1 may not lose active orders");
   }
-  for(unsigned bits=0;bits<16;++bits){
+  for(unsigned bits=0;bits<32;++bits){
     CityStockpiles goods{bool(bits&1),bool(bits&2)},food{bool(bits&4),bool(bits&8)};
     auto& start=*app->world.continuation.initialFigures;
-    start.stockpiles=state.stockpiles=goods;start.foodStockpiles=state.foodStockpiles=food;
+    start.silkStockpiled=state.silkStockpiled=bool(bits&16);start.stockpiles=state.stockpiles=goods;start.foodStockpiles=state.foodStockpiles=food;
     Writer wire;wire.v2=true;worldExtra(wire,state);
-    need(uint8_t(wire.bytes.front())==(bits>=4?31:bits?30:29),"stockpile field counts preserve both old forms");
+    need(uint8_t(wire.bytes.front())==(bits>=16?32:bits>=4?31:bits?30:29),"stockpile field counts preserve both old forms");
     const auto bytes=encodeOriginalAppWorld(*app,error);need(bool(bytes),error.c_str());
     const auto restored=decodeOriginalAppWorld(*bytes,error);
     need(restored&&restored->world.city.figures.stockpiles==goods&&restored->world.city.figures.foodStockpiles==food&&
-         restored->world.continuation.initialFigures->foodStockpiles==food&&encodeOriginalAppWorld(*restored,error)==bytes,
-         "all four commodity flags independently round trip");
+         restored->world.continuation.initialFigures->foodStockpiles==food&&
+         restored->world.city.figures.silkStockpiled==bool(bits&16)&&
+         restored->world.continuation.initialFigures->silkStockpiled==bool(bits&16)&&encodeOriginalAppWorld(*restored,error)==bytes,
+         "all five commodity flags independently round trip");
     if(bits>=4)need(!encodeOriginalWorldCheckpoint(app->world,error),"v1 cannot discard food holds");
   }
+  app->world.continuation.initialFigures->silkStockpiled=false;
+  need(!encodeOriginalAppWorld(*app,error)&&error=="world_app_stockpile_alias","contradictory silk order refused");
+  Writer silkWire;silkWire.v2=true;worldExtra(silkWire,state);silkWire.bytes.back()=2;
+  Reader silkRead(silkWire.bytes);silkRead.v2=true;bool badSilk=false;
+  try{OriginalFigureUpdateContext bad;worldExtra(silkRead,bad);}catch(const Failure&){badSilk=true;}
+  need(badSilk,"invalid silk hold bit refused");state.silkStockpiled=false;
   app->world.continuation.initialFigures->foodStockpiles={};
   need(!encodeOriginalAppWorld(*app,error)&&error=="world_app_stockpile_alias","contradictory food order refused");
   Writer foodWire;foodWire.v2=true;worldExtra(foodWire,state);foodWire.bytes.back()=2;

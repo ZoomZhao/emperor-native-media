@@ -200,7 +200,7 @@ void marketPickupOddRoomTest(){
         "five-load room selects two 200-unit foods and creates four companions");
 }
 void stockpileExportsTest(){
-    for(unsigned r:{4u,5u,19u,25u})for(unsigned type:{56u,58u}){
+    for(unsigned r:{4u,5u,19u,24u,25u})for(unsigned type:{56u,58u}){
         OriginalFigureUpdateContext c;c.buildings.emplace();c.goods.emplace();
         c.services.emplace();c.services->traderLedgers.emplace();c.tradeBridge.emplace();
         auto& t=*c.tradeBridge;t.noGodPriceEffects=true;
@@ -215,14 +215,16 @@ void stockpileExportsTest(){
         auto& ledger=c.services->traderLedgers->at(3);
         need(originalTraderExportCandidates(f,c)==true,"stocked export is initially eligible");
         auto& orders=r<=5?c.foodStockpiles:c.stockpiles;
-        const auto index=r<=5?*cityFoodStockpileIndex(r):*cityStockpileIndex(r);
-        orders.at(index)=true;
+        const auto index=r<=5?cityFoodStockpileIndex(r):cityStockpileIndex(r);
+        if(r==24)c.silkStockpiled=true;else orders.at(index.value())=true;
+        need(cityStockpiled(c,r)&&!cityStockpiled(c,12),"the silk hold does not reserve its raw input");
         const auto cursor=policy.tradeCursor;
         need(originalTraderExportCandidates(f,c)==false&&!originalTraderStationSale(f,c)&&
             !p.quotaUsed[r]&&!t.partners[0].quotaUsed[r]&&!t.changed&&!t.exportIncome&&!f.traderSold&&
             !ledger.sold&&!ledger.income&&policy.tradeCursor==cursor&&c.goods->trade7[r]==200&&
             b.storage->front().amount==200,"stockpile prevents both sale and candidate without side effects");
-        orders.at(index)=false;orders.at(1-index)=true;
+        if(r==24){c.silkStockpiled=false;orders={true,true};}
+        else {orders.at(index.value())=false;orders.at(1-index.value())=true;c.silkStockpiled=true;}
         need(originalTraderExportCandidates(f,c)==true&&originalTraderStationSale(f,c)&&
             p.quotaUsed[r]==1&&t.partners[0].quotaUsed[r]==1&&t.exportIncome==30&&ledger.soldGoods[r]==1&&
             f.traderSold==1&&c.goods->trade7[r]==100&&b.storage->front().amount==100,
@@ -248,8 +250,8 @@ void marketGoodsPickupTest(){
     OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;buyer.threat=category;
     buyer.threatDistance=buyer.herdTarget=buyer.herdDistance=UINT32_MAX;c.figures[10]=buyer;c.cellHeads[1000]=10;
     c.freeSlots={1,2,3};for(size_t n:c.freeSlots)c.figures[n]=OriginalFigure{};
-    if(auto index=cityStockpileIndex(resource)){
-        c.stockpiles[*index]=true;
+    if(auto index=cityStockpileIndex(resource);index||resource==24){
+        if(index)c.stockpiles[*index]=true;else c.silkStockpiled=true;
         for(unsigned type:{54u,56u,58u}){
             auto atSource=c;auto travelling=buyer;atSource.buildings->at(31).type=type;
             need(originalFigureMarketGoodsPickup(travelling,atSource)==OriginalMarketPickup::Completed&&
@@ -257,7 +259,8 @@ void marketGoodsPickupTest(){
                 atSource.buildings->at(31).storage->front().amount==250&&atSource.goods->warehouse[resource]==250,
                 "already dispatched buyer returns empty from held commodity without a debit");
         }
-        c.stockpiles[*index]=false;c.stockpiles[1-*index]=true;
+        if(index){c.stockpiles[*index]=false;c.stockpiles[1-*index]=true;c.silkStockpiled=true;}
+        else {c.silkStockpiled=false;c.stockpiles={true,true};}
     }
     for(unsigned mode:{5u,7u,8u}){
         auto station=c;auto stationBuyer=buyer;
@@ -280,7 +283,7 @@ void marketGoodsPickupTest(){
     SG3Archive archive;archive.version=214;archive.numImages=512;archive.sprites.resize(512);archive.bitmaps.resize(1);archive.imageIndex.fill(1);
     archive.sprites[0].animationSpriteCount=12;archive.sprites[0].animationDirections=8;
     const std::map<uint32_t,const SG3Archive*> refs{{39,&archive}};
-    c.stockpiles={true,true}; // A later order never takes back cargo.
+    c.stockpiles={true,true};c.silkStockpiled=true; // A later order never takes back cargo.
     const auto delivered=originalMarketCompanionFirstUpdate(c.figures.at(1),refs,&c,0);
     need(delivered.state&&delivered.state->alive==2&&delivered.buildings&&
          delivered.buildings->at(32).marketStorage->at(0).amount==200&&

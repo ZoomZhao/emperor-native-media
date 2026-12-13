@@ -2662,7 +2662,9 @@ void authored(){
     {auto silkHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& silk=*silkHeap;
         auto stall=hempStall;stall.building.type=69;silk.buildingLinks->at(8).storage->at(0).resource=24;
         silk.figureSpeechCounts->at(259)=5;silk.figureSpeechCounters->at(259)=7;
-        need(originalBuildingStallSupplier(stall,silk,24)==OriginalBuildingUpdateBlocker::None&&stall.inputs.word30==19&&
+        need(originalBuildingStallSupplier(stall,silk,24,false,{},{},true)==OriginalBuildingUpdateBlocker::None&&
+             !stall.inputs.word30&&silk.allocatedFigures.empty(),"silk hold blocks a new silk buyer without debiting the source");
+        need(originalBuildingStallSupplier(stall,silk,24,false,{true,true},{},false)==OriginalBuildingUpdateBlocker::None&&stall.inputs.word30==19&&
              silk.figures->at(19).delivery==8&&silk.figures->at(19).action==6&&
              silk.supplierRequests.at(19)==std::array<int32_t,7>{3,-1,-1,-1,-1,-1,-1}&&
              silk.figureSpeechCounters->at(259)==8,"silk stall dispatches to stocked warehouse with category3 and descriptor speech");}
