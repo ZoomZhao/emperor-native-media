@@ -173,7 +173,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseCityFireHistory:(NSString*)path;
 - (void)exerciseTradeQuota:(NSString*)path hemudu:(BOOL)hemudu;
 - (void)exerciseGiftPreview:(NSString*)path;
-- (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available gift:(BOOL)gift recipient:(unsigned)recipient;
+- (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available gift:(BOOL)gift recipient:(unsigned)recipient repeat:(BOOL)repeat;
 - (void)exerciseCityMusic;
 - (void)exerciseWindowLayoutAudit;
 - (void)exerciseCityKeyboardControls;
@@ -3696,7 +3696,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "preview cancel/insufficient stock modified the session");
     std::cout<<"PASS: two native gift previews display eligible quantities and actual balance/stock; no dispatch, debit or tick on cancel or unavailable wheat"<<std::endl;
 }
-- (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available gift:(BOOL)gift recipient:(unsigned)recipient {
+- (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available gift:(BOOL)gift recipient:(unsigned)recipient repeat:(BOOL)repeat {
     using Reason=game_lab::AppTradeRequestBlocker;
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
@@ -3792,6 +3792,61 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             std::cout<<"PASS N"<<_cityPlayback->status().updates<<" "<<heading.stringValue.UTF8String<<std::endl;
         };
         verify(gift?@"赠礼使节在途":@"贸易使节在途");
+        if(repeat){
+            requireUI(!gift&&recipient==13&&_cityPlayback->status().updates==36720&&control().enabled,
+                "the first trade request must leave the same N36720 control open");
+            click(control());
+            requireUI(balance-treasury()==2*check.fee&&_cityPlayback->status().updates==36720,
+                "the second physical click must pay another fee without advancing time");
+            const auto& current=*_originalMapSurface->cityPlaybackState();
+            unsigned living=0;
+            for(const auto& [slot,f]:current.figures.figures)
+                if(slot&&f.type==44&&f.alive==1&&f.action>=6&&f.action<=8&&f.faction==0&&
+                   f.linkedBuilding==4&&f.emissaryPayload[0]==recipient&&!f.emissaryPayload[1])++living;
+            requireUI(living==2,"repeated use created fewer or more than two physical envoys");
+            verify(@"贸易使节在途 ×2");
+            [self captureWindowPNG:@"repeat-envoys-leaving.png" content:_cityEmpirePanel.contentView];
+            auto* toggle=(NSButton*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-toggle");
+            click(toggle);requireUI(!map.hidden,"repeat order absent from Empire map");
+            [self captureWindowPNG:@"repeat-envoys-map.png" content:_cityEmpirePanel.contentView];click(toggle);
+            const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+            unsigned lastWaiting=0;
+            while(_cityPlayback->status().updates<39168){
+                _testNow+=cadence;
+                requireUI(_cityPlayback->step(_testNow),"failed awaiting two envoys: "+_cityPlayback->status().refusal);
+                const auto& city=*_originalMapSurface->cityPlaybackState();
+                const auto progress=cityOutgoingEnvoys(city,0);
+                for(unsigned i=0;i<progress.size();++i)if(i!=recipient)
+                    requireUI(progress[i].description().empty(),"repeat order leaked to another city");
+                const auto& status=progress[recipient];
+                const auto& trade=city.buildingContext->trade->partners[recipient];
+                requireUI(!status.giftLeaving&&!status.giftWaiting,"trade request shown as a gift");
+                if(_cityPlayback->status().updates==39168){
+                    requireUI(!trade.relations[0].previousState&&trade.access.sell[17]&&status.description().empty()&&lastWaiting==2,
+                        "both requests must clear while only the actual agreement opens the route");
+                    break;
+                }
+                requireUI(trade.relations[0].previousState&&status.tradeLeaving+status.tradeWaiting==2&&
+                    status.tradeWaiting>=lastWaiting,"one repeated request vanished before its reply");
+                const auto waiting=status.tradeWaiting;
+                if(waiting!=lastWaiting){
+                    [self renderCityPlaybackFrame];
+                    verify(waiting==1?@"贸易使节在途 · 贸易申请待答复":@"贸易申请待答复 ×2");
+                    [self captureWindowPNG:waiting==1?@"repeat-envoys-mixed.png":@"repeat-envoys-wait.png"
+                        content:_cityEmpirePanel.contentView];
+                    lastWaiting=waiting;
+                }
+            }
+            [self renderCityPlaybackFrame];
+            requireUI([heading.stringValue isEqualToString:@"帝国 · 伙伴与外交"]&&!control().enabled,
+                "a completed agreement must remove status and disable new requests");
+            const auto revision=_originalMapSurface->worldRevision();const auto cash=treasury();
+            click(control());
+            requireUI(_originalMapSurface->worldRevision()==revision&&treasury()==cash,
+                "the disabled, already agreed city accepted a third fee");
+            std::cout<<"PASS: two real same-city trade clicks; two fees, paired pending statuses, one agreement, no post-agreement charge"<<std::endl;
+            [_cityEmpirePanel orderOut:nil];return;
+        }
         [self captureWindowPNG:@"envoy-start.png" content:_cityEmpirePanel.contentView];
         auto* toggle=(NSButton*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-toggle");
         click(toggle);requireUI(!map.hidden,"missing map during departure");
@@ -7346,14 +7401,16 @@ int main(int argc,char** argv) {
                 [harness exerciseGiftPreview:[NSString stringWithUTF8String:argv[2]]];return 0;
             }
             if(argc==3&&(std::string(argv[1])=="--trade-envoy-world"||std::string(argv[1])=="--gift-envoy-world"||
-                        std::string(argv[1])=="--hemudu-envoy-world")){
+                        std::string(argv[1])=="--hemudu-envoy-world"||std::string(argv[1])=="--repeat-trade-envoy-world")){
                 [harness exerciseTradeReadiness:nil available:[NSString stringWithUTF8String:argv[2]]
                     gift:std::string(argv[1])=="--gift-envoy-world"
-                    recipient:std::string(argv[1])=="--hemudu-envoy-world"?13u:3u];return 0;
+                    recipient:(std::string(argv[1])=="--hemudu-envoy-world"||
+                               std::string(argv[1])=="--repeat-trade-envoy-world")?13u:3u
+                    repeat:std::string(argv[1])=="--repeat-trade-envoy-world"];return 0;
             }
             if(argc==4&&std::string(argv[1])=="--trade-readiness-world"){
                 [harness exerciseTradeReadiness:[NSString stringWithUTF8String:argv[2]]
-                    available:[NSString stringWithUTF8String:argv[3]] gift:NO recipient:3];return 0;
+                    available:[NSString stringWithUTF8String:argv[3]] gift:NO recipient:3 repeat:NO];return 0;
             }
             if(argc==3&&(std::string(argv[1])=="--trade-quota-world"||std::string(argv[1])=="--hemudu-import-world")){
                 [harness exerciseTradeQuota:[NSString stringWithUTF8String:argv[2]]
