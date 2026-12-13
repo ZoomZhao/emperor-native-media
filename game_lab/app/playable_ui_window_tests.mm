@@ -166,6 +166,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseAgricultureWorld:(NSString*)positive zero:(NSString*)zero;
 - (void)exerciseReturnSavedCity;
 - (void)exerciseEmpireDiplomacy;
+- (void)exerciseCityFireHistory:(NSString*)path;
 - (void)exerciseTradeQuota:(NSString*)path;
 - (void)exerciseGiftPreview:(NSString*)path;
 - (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available;
@@ -1011,9 +1012,58 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // live partner row, then press each button so the panel's blocks reach
 // onEmpireDiplomaticAction:action:1..5. Every result must be reported in the
 // playback message and the city must still admit updates afterwards.
+- (NSModalResponse)presentCityFireNotice:(NSAlert*)alert {
+    __block bool seen=false;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.04 repeats:NO block:^(NSTimer*){
+        seen=alert.window.visible&&NSApp.modalWindow==alert.window&&
+            [alert.messageText isEqualToString:@"发生火灾"]&&[alert.informativeText isEqualToString:@"城市中有建筑起火。"];
+        [alert.buttons.firstObject performClick:nil];
+    }];
+    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto response=[super presentCityFireNotice:alert];[timer invalidate];
+    requireUI(seen&&response==NSAlertFirstButtonReturn,"fixture fire did not take the native notice path");
+    return response;
+}
+- (void)exerciseCityFireHistory:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    std::string error;requireUI([self openWorldCheckpointPath:path error:error],error);
+    auto world=_cityPlayback->appWorld(error);requireUI(world.has_value(),error);
+    // Stage one pending notice, not a simulated building fire. Both surfaces
+    // must show the same real modal's archived text after the player accepts.
+    world->pendingFireNotices=1;
+    NSString* temp=[NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
+    const auto written=game_lab::writeOriginalAppWorldNew(temp.UTF8String,_resourceRoot.configuredDirectory(),*world);
+    requireUI(written.state==game_lab::OriginalWorldPublication::PublishedDurable,written.error);
+    requireUI([self openWorldCheckpointPath:temp error:error],error);
+    requireUI([NSFileManager.defaultManager removeItemAtPath:temp error:nullptr],"fire notice fixture cleanup");
+    requireUI(_cityPlayback->fireNoticeCount()==1,"loaded checkpoint lost staged notice");
+    _cityPlaybackMessage.clear();
+    const auto before=_cityPlayback->status().updates;
+    [self showCityFireNotices];
+    requireUI(!_cityPlayback->hasFireNotice()&&_cityPlayback->status().updates==before,"acknowledgement changed clock or left pending");
+    NSString* fire=@"发生火灾：城市中有建筑起火。";
+    if(_cityMinimap.showingMessages)[_cityMinimap toggleMessagesMode];
+    const NSPoint mid=NSMakePoint(NSMidX(_cityMinimap.bounds),NSMidY(_cityMinimap.bounds));
+    for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
+        [_window sendEvent:[self mouseEventForView:_cityMinimap type:type point:mid]];
+    requireUI(_cityMinimap.showingMessages&&[_cityMinimap.accessibilityLabel containsString:fire],
+        "radar did not display the acknowledged fire");
+    [self clickButton:_cityNoticesButton];
+    requireUI(_cityNoticesPanel.visible&&[_cityNoticesText.string containsString:@"其他城市消息"]&&
+        [_cityNoticesText.string containsString:fire]&&[_cityNoticesText.string containsString:@"年贡消息"],
+        "messages panel did not show the same complete fire text plus the tribute section");
+    requireUI(!_cityNoticeAccept.enabled&&!_cityNoticeReject.enabled,"ordinary events must not become payable tribute");
+    [self onCloseCityNotices:nil];
+    [self onEmpireDiplomaticAction:0 action:2];
+    [self clickButton:_cityNoticesButton];
+    requireUI([_cityNoticesText.string containsString:fire]&&[_cityNoticesText.string containsString:@"目标城市当前不可用"],
+        "opening full messages lost fire history or the later player-facing event");
+    std::cout<<"PASS: staged pending fire acknowledged in a real modal; radar and Messages share full fire and later history; tribute controls unchanged"<<std::endl;
+}
 - (void)exerciseEmpireDiplomacy {
     [self clickButton:_cityNoticesButton];
-    requireUI(_cityNoticesPanel.visible&&[_cityNoticesPanel.title isEqualToString:@"年贡消息"],
+    requireUI(_cityNoticesPanel.visible&&[_cityNoticesPanel.title isEqualToString:@"城市消息"],
         "player Messages button did not open annual tribute");
     requireUI(_cityNoticesText.string.length&&![_cityNoticesText.string containsString:@"来源编号"]&&
         ![_cityNoticesText.string containsString:@"其他收入"],"player notices exposed diagnostics");
@@ -6129,6 +6179,9 @@ int main(int argc,char** argv) {
             }
             if(argc==3&&std::string(argv[1])=="--house-world"){
                 [harness exerciseHouseSupplies:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
+            if(argc==3&&std::string(argv[1])=="--city-fire-history"){
+                [harness exerciseCityFireHistory:[NSString stringWithUTF8String:argv[2]]];return 0;
             }
             if(argc==3&&std::string(argv[1])=="--empire-places-world"){
                 [harness exerciseEmpirePlaces:[NSString stringWithUTF8String:argv[2]]];return 0;

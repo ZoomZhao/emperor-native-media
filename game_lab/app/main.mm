@@ -5104,7 +5104,7 @@ static NSString* cityTributePanelText(const game_lab::AppCityNotifications* noti
         _cityNoticesPanel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,660,400)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable
             backing:NSBackingStoreBuffered defer:NO];
-        _cityNoticesPanel.title=@"年贡消息";_cityNoticesPanel.releasedWhenClosed=NO;
+        _cityNoticesPanel.title=@"城市消息";_cityNoticesPanel.releasedWhenClosed=NO;
         _cityNoticesPanel.hidesOnDeactivate=NO;
         _cityNoticesPanel.minSize=NSMakeSize(580,300);
         NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(16,68,628,316)];
@@ -6441,6 +6441,7 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
     else [self updateCityPlaybackStatusText];
     if(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Playing)[self stopCityPlaybackTimer];
 }
+- (NSModalResponse)presentCityFireNotice:(NSAlert*)alert {return [alert runModal];}
 - (void)showCityFireNotices {
     if(!_cityPlayback || !_cityPlayback->hasFireNotice())return;
     [self stopCityPlaybackTimer];
@@ -6449,7 +6450,7 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
     while(_cityPlayback && _cityPlayback->hasFireNotice()){
         NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"发生火灾";
         alert.informativeText=@"城市中有建筑起火。";[alert addButtonWithTitle:@"确定"];
-        if([alert runModal]!=NSAlertFirstButtonReturn)break;
+        if([self presentCityFireNotice:alert]!=NSAlertFirstButtonReturn)break;
         _cityPlayback->acknowledgeFireNotice();
         if(!_cityMessageLog)_cityMessageLog=[NSMutableArray array];
         [_cityMessageLog addObject:[self cityMessageWithDate:@"发生火灾：城市中有建筑起火。"]];
@@ -6493,6 +6494,20 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
         if(_cityMessageLog.count>40)[_cityMessageLog removeObjectsInRange:NSMakeRange(0,_cityMessageLog.count-40)];
     }
     [_cityMinimap updateRecentMessages:[self cityRecentMessages]];
+    if(_cityNoticesText){
+        const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr;
+        const auto* selected=notices&&_cityNoticeSelection?notices->find(*_cityNoticeSelection):nullptr;
+        const bool waiting=[self pendingCityChoice]!=game_lab::AppCampaignChoice::None;
+        const bool pending=!waiting&&selected&&selected->state==game_lab::AppCityTributeState::Pending;
+        _cityNoticeAccept.enabled=pending;_cityNoticeReject.enabled=pending;
+        _cityNoticeNext.enabled=!waiting&&notices&&notices->nextPending().has_value()&&!pending;
+        NSMutableString* shown=[cityTributePanelText(notices,selected,[self cityGoalNames],_cityNoticeActionMessage) mutableCopy];
+        if(_cityMessageLog.count){
+            [shown appendString:@"\n\n其他城市消息\n"];
+            for(NSString* line in _cityMessageLog)[shown appendFormat:@"%@\n",line];
+        }
+        if(![_cityNoticesText.string isEqualToString:shown])_cityNoticesText.string=shown;
+    }
 }
 - (void)renderCityPlaybackFrame {
     if(!_cityPlayback||!_originalSaveBuildings){[self updateCityPlaybackStatusText];return;}
@@ -7626,19 +7641,10 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
         complete?@"战役完成":choice==game_lab::AppCampaignChoice::Proceed?@"已达成胜利目标":choice==game_lab::AppCampaignChoice::Bankruptcy?@"任务失败：城市连续负债 36 个月；可打开先前存档重试":@"关卡已结算，请进入下一城",
         message.length?[NSString stringWithFormat:@" · %@",message]:@""];
     [self postCityToast:text];
-    const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr;
     _cityNoticesButton.enabled=!waiting&&[self cityPlaybackSourceSelected];
     _cityGoalsButton.enabled=[self cityPlaybackSourceSelected]||[self selectedCampaignMission];
     _cityNoticesButton.title=_cityNoticesButton.faceArt?@"":@"消息";
-    _cityNoticesButton.toolTip=notices?[NSString stringWithFormat:@"年贡消息（%zu）",notices->saved().size()+notices->generated().size()]:@"年贡消息";
-    if(_cityNoticesText){
-        const auto* selected=notices&&_cityNoticeSelection?notices->find(*_cityNoticeSelection):nullptr;
-        const bool pending=!waiting&&selected&&selected->state==game_lab::AppCityTributeState::Pending;
-        _cityNoticeAccept.enabled=pending;_cityNoticeReject.enabled=pending;
-        _cityNoticeNext.enabled=!waiting&&notices&&notices->nextPending().has_value()&&!pending;
-        NSString* shown=cityTributePanelText(notices,selected,[self cityGoalNames],_cityNoticeActionMessage);
-        if(![_cityNoticesText.string isEqualToString:shown])_cityNoticesText.string=shown;
-    }
+    _cityNoticesButton.toolTip=@"城市消息与年贡";
     if(_cityOverlayMode>0)[self refreshCityOverlay];
     [self updateOriginalCityHUD];
     [self refreshCityRecentMessages];
