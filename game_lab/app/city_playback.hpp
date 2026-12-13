@@ -138,8 +138,11 @@ public:
     std::optional<int> marketFoodMinimum(size_t marketSlot) const {
         return prepared_ ? surface_.marketFoodMinimum(marketSlot) : std::nullopt;
     }
-    bool setMarketFoodMinimum(size_t marketSlot,int minimum) {
-        return prepared_ && surface_.setMarketFoodMinimum(marketSlot,minimum);
+    std::optional<int> marketFoodDesired(size_t marketSlot) const {
+        return prepared_ ? surface_.marketFoodDesired(marketSlot) : std::nullopt;
+    }
+    bool setMarketFoodBounds(size_t marketSlot,int minimum,int desired) {
+        return prepared_ && surface_.setMarketFoodBounds(marketSlot,minimum,desired);
     }
     std::optional<bool> marketFoodBuying(size_t marketSlot) const {
         return prepared_ ? surface_.marketFoodBuying(marketSlot) : std::nullopt;

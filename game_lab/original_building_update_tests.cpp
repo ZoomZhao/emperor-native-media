@@ -2589,6 +2589,14 @@ void authored(){
         need(originalBuildingStallSupplier(stall,*gated,28,true)==OriginalBuildingUpdateBlocker::None&&
              stall.inputs.word30==19&&gated->figures->at(19).delivery==8,"one more complete variety meets purchase floor");
     }
+    {
+        auto capped=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier);
+        auto& m=capped->buildingLinks->at(6);m.type=59;m.marketFoodGrade=1;m.marketFoodPolicy=2;
+        auto stall=foodStall;
+        need(originalBuildingStallSupplier(stall,*capped,28,true)==OriginalBuildingUpdateBlocker::None&&
+             stall.inputs.word30==19&&capped->figures->at(19).delivery==8,
+             "desired grade two is not a minimum: single-food mill still dispatches");
+    }
     auto heap_strictFood=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier); auto& strictFood=*heap_strictFood;auto strictStall=foodStall;
     need(originalBuildingStallSupplier(strictStall,strictFood,28)==OriginalBuildingUpdateBlocker::BuildingVirtual20,"food supplier remains refused without the explicit grade hypothesis");
     {

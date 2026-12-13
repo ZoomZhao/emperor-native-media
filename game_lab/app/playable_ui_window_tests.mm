@@ -221,6 +221,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     BOOL _marketChangeBuying;
     NSInteger _marketNewMinimum;
     NSInteger _marketExpectedMinimum;
+    NSInteger _marketExpectedDesired;
+    NSInteger _marketNewDesired;
     NSString* _marketBuyingTitle;
     NSString* _marketCapture;
     unsigned _giftRecipient;
@@ -277,10 +279,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 "market panel must pause in its own modal window");
             [self captureWindowPNG:self->_marketCapture content:panel.window.contentView];
             if(self->_marketNewMinimum){
-                requireUI(panel.buttons.count==3&&[panel.buttons[2].accessibilityIdentifier isEqualToString:@"market-food-minimum"]&&
-                    [panel.accessoryView isKindOfClass:NSSegmentedControl.class],"missing market minimum");
-                auto* grades=(NSSegmentedControl*)panel.accessoryView;
-                requireUI(grades.selectedSegment+1==self->_marketExpectedMinimum,"wrong minimum selection");
+                requireUI(panel.buttons.count==3&&[panel.buttons[2].accessibilityIdentifier isEqualToString:@"market-food-bounds"]&&
+                    panel.accessoryView.subviews.count==4,"missing market bounds");
+                auto* grades=(NSSegmentedControl*)panel.accessoryView.subviews[1];
+                auto* upper=(NSSegmentedControl*)panel.accessoryView.subviews[3];
+                requireUI(grades.selectedSegment+1==self->_marketExpectedMinimum&&upper.selectedSegment+1==self->_marketExpectedDesired&&
+                    NSHeight(grades.visibleRect)>0&&NSHeight(upper.visibleRect)>0,"wrong or hidden food bounds");
+                upper.selectedSegment=self->_marketNewDesired-1;
                 grades.selectedSegment=std::abs(int(self->_marketNewMinimum))-1;
                 [panel.buttons[self->_marketNewMinimum>0?2:0] performClick:nil];
             }else if(self->_marketChangeBuying){
@@ -4033,16 +4038,18 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "stopped market did not show stock reminder or changed on close");
     rightClick(YES,@"恢复采购食品");
     requireUI(_cityPlayback->marketFoodBuying(8)==std::optional<bool>{true},"real button did not restore procurement");
-    auto minimum=[&](int expected,int value){
+    auto bounds=[&](int expected,int value,int oldDesired,int desired){
         _marketNewMinimum=value;_marketExpectedMinimum=expected;
+        _marketExpectedDesired=oldDesired;_marketNewDesired=desired;
         rightClick(NO,@"停止采购食品");_marketNewMinimum=0;
         requireUI(_cityPlayback->marketFoodMinimum(8)==(value>0?value:expected)&&
-            _cityPlayback->marketFoodBuying(8)==true,"minimum changed on cancel or lost active purchasing");
+            _cityPlayback->marketFoodDesired(8)==(value>0?desired:oldDesired)&&
+            _cityPlayback->marketFoodBuying(8)==true,"quality bounds changed on cancel or lost active purchasing");
     };
     const auto revision=_originalMapSurface->worldRevision();
-    requireUI(!_cityPlayback->setMarketFoodMinimum(9,2)&&!_cityPlayback->setMarketFoodMinimum(8,0)&&
-        !_cityPlayback->setMarketFoodMinimum(8,4),"child and invalid grade must not commit");
-    minimum(1,-3);
+    requireUI(!_cityPlayback->setMarketFoodBounds(9,2,3)&&!_cityPlayback->setMarketFoodBounds(8,0,1)&&
+        !_cityPlayback->setMarketFoodBounds(8,1,4)&&!_cityPlayback->setMarketFoodBounds(8,2,1),"child and invalid grades must not commit");
+    bounds(1,-3,3,2);
     requireUI(_originalMapSurface->worldRevision()==revision,"invalid or cancelled minimum published");
     if(step==20677){
         const auto buyer=_originalMapSurface->cityPlaybackState()->figures.buildings->at(9).stallSupplier;
@@ -4052,12 +4059,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 if(bay.resource==resource)total+=bay.amount;
             return total;
         };
-        for(int floor:{3,2}){
-            if(floor==2){
+        for(const auto& [floor,desired]:{std::pair{3,3},std::pair{2,3},std::pair{1,1},std::pair{1,2}}){
+            if(floor!=3){
                 _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
                 [self centerCityCameraOnX:x y:y];
             }
-            minimum(1,floor);
+            bounds(1,floor,3,desired);
             _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
                 [NSUUID.UUID.UUIDString stringByAppendingString:@".emworld"]]];
             [self clickFileMenuItem:@"保存城市…"];
@@ -4066,16 +4073,50 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             [self clickFileMenuItem:@"读取存档…"];
             requireUI(_cityPlaybackMessage.find("已读取存档")==0&&_cityPlayback->marketFoodMinimum(8)==floor,
                 "market minimum reopen: "+_cityPlaybackMessage);
-            [self centerCityCameraOnX:x y:y];minimum(floor,-1);
+            [self centerCityCameraOnX:x y:y];bounds(floor,-1,desired,3);
             const auto& m=_originalMapSurface->cityPlaybackState()->figures.buildings->at(8);
-            requireUI(m.marketFoodPolicy==3&&m.marketQuality==20&&stock(4)==800&&stock(5)==500&&
+            requireUI(m.marketFoodPolicy==desired&&m.marketQuality==20&&stock(4)==800&&stock(5)==500&&
                 _originalMapSurface->cityPlaybackState()->figures.buildings->at(9).stallSupplier==buyer,"wrong pre-arrival market state");
             [self advanceUpdates:1];
-            const unsigned share=floor==2?200:0;
+            const unsigned meat=floor==3?0:desired==1?400:200;
+            const unsigned grain=floor==3||desired==1?0:200;
             const auto& returned=_originalMapSurface->cityPlaybackState()->figures.figures.at(size_t(buyer));
-            requireUI(returned.action==7&&returned.marketPickupAmounts[0]==2*share&&stock(4)+share==800&&
-                stock(5)+share==500&&_cityPlayback->marketFoodMinimum(8)==floor,"reopened minimum not enforced at arrival");
-            std::cout<<"PASS: market minimum "<<floor<<" buyer "<<buyer<<" purchased "<<2*share<<" after save/reopen"<<std::endl;
+            requireUI(returned.action==7&&returned.marketPickupAmounts[0]==meat+grain&&stock(4)+meat==800&&
+                stock(5)+grain==500&&_cityPlayback->marketFoodMinimum(8)==floor&&_cityPlayback->marketFoodDesired(8)==desired,
+                "reopened market bounds not enforced at arrival");
+            std::cout<<"PASS: market ["<<floor<<","<<desired<<"] buyer "<<buyer<<" purchased "<<meat<<" + "<<grain<<" after save/reopen"<<std::endl;
+        }
+        // Isolate the two unsupported changes to supply after setting a
+        // raised floor. Only the seasoning trial seeds the supply snapshot.
+        for(bool seasoning:{false,true}){
+            _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+            requireUI(_cityPlayback->setMarketFoodBounds(8,2,3),"guard trial needs an active raised floor");
+            if(seasoning){
+                std::string error;auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),error);
+                auto& city=sample->world.city;
+                auto& mill=city.figures.buildings->at(14);
+                auto& bays=*mill.storage;
+                auto empty=std::find_if(bays.begin(),bays.end(),[](const auto& b){return !b.amount;});
+                requireUI(empty!=bays.end(),"expected room for an isolated seasoning");
+                *empty={8,100,400};city.buildingContext->buildingLinks->at(14)=mill;
+                city.figures.goods->warehouse[8]+=100;city.buildingContext->goods->warehouse[8]+=100;
+                auto encoded=game_lab::encodeOriginalAppWorld(*sample,error);requireUI(bool(encoded),error);
+                _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                    [NSUUID.UUID.UUIDString stringByAppendingString:@".emworld"]]];
+                requireUI([[NSData dataWithBytes:encoded->data() length:encoded->size()]
+                    writeToURL:_checkpointURL options:NSDataWritingWithoutOverwriting error:nil],"write seasoned mill");
+                [self clickFileMenuItem:@"读取存档…"];
+                requireUI(_cityPlaybackMessage.find("已读取存档")==0&&stock(8)>=100,"read seasoned mill: "+_cityPlaybackMessage);
+            }else{
+                const auto site=[self connectedFlatSiteWidth:5 height:5];
+                requireUI(site&&_cityPlayback->placeMill(site->x,site->y),"second mill guard placement");
+            }
+            const auto before=_originalMapSurface->worldRevision();
+            requireUI(!_cityPlayback->setMarketFoodBounds(8,3,3)&&!_cityPlayback->setMarketFoodBounds(8,1,2)&&
+                _originalMapSurface->worldRevision()==before&&_cityPlayback->marketFoodMinimum(8)==2&&
+                _cityPlayback->marketFoodDesired(8)==3&&_cityPlayback->setMarketFoodBounds(8,1,3)&&
+                _cityPlayback->marketFoodMinimum(8)==1,"unsupported order must preserve prior range but allow reset");
+            std::cout<<"PASS: market default reset only: "<<(seasoning?"seeded seasoning":"second mill")<<std::endl;
         }
     }
     [_window orderOut:nil];

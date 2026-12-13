@@ -6296,27 +6296,43 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
             [panel addButtonWithTitle:*buying?@"停止采购食品":@"恢复采购食品"].accessibilityIdentifier=@"market-food-buying";
         }
         const auto minimum=_cityPlayback->marketFoodMinimum(marketSlot);
-        NSSegmentedControl* grades=nil;
-        if(minimum){
+        const auto desired=_cityPlayback->marketFoodDesired(marketSlot);
+        NSSegmentedControl *grades=nil,*upper=nil;
+        if(minimum&&desired){
             // EmperorText 925–927, 3855/3858; manual pp.48,62. This
             // native editor is not an assertion about original artwork.
             panel.informativeText=[panel.informativeText stringByAppendingString:
-                @"\n要求品质：鲜美的饭菜\n最低品质（仅支持单座磨坊、无调味料）："];
-            grades=[NSSegmentedControl segmentedControlWithLabels:@[@"乏味的饭菜",@"家常的饭菜",@"鲜美的饭菜"]
-                trackingMode:NSSegmentSwitchTrackingSelectOne target:nil action:NULL];
-            grades.selectedSegment=*minimum-1;
-            grades.accessibilityLabel=@"最低品质";
-            [grades sizeToFit];panel.accessoryView=grades;
-            [panel addButtonWithTitle:@"应用最低品质"].accessibilityIdentifier=@"market-food-minimum";
+                @"\n仅支持单座磨坊、无调味料。最低品质不能高于要求品质。"];
+            auto choice=[](NSString* label,int selected){
+                auto* control=[NSSegmentedControl segmentedControlWithLabels:@[@"乏味的饭菜",@"家常的饭菜",@"鲜美的饭菜"]
+                    trackingMode:NSSegmentSwitchTrackingSelectOne target:nil action:NULL];
+                control.selectedSegment=selected-1;control.accessibilityLabel=label;
+                [control sizeToFit];return control;
+            };
+            grades=choice(@"最低品质",*minimum);upper=choice(@"要求品质",*desired);
+            // NSAlert positions a frame-based accessory under the text.
+            // A bare stack view can anchor itself to the window's left edge.
+            const CGFloat height=NSHeight(grades.frame)+26;
+            NSView* controls=[[NSView alloc] initWithFrame:NSMakeRect(0,0,NSWidth(grades.frame)+8,2*height)];
+            for(NSSegmentedControl* row in @[grades,upper]){
+                NSTextField* label=[NSTextField labelWithString:row.accessibilityLabel];
+                [label sizeToFit];const CGFloat y=row==grades?height:0;
+                [label setFrameOrigin:NSMakePoint(4,y+NSHeight(row.frame)+2)];
+                [row setFrameOrigin:NSMakePoint(4,y)];
+                [controls addSubview:label];[controls addSubview:row];
+            }
+            panel.accessoryView=controls;
+            [panel addButtonWithTitle:@"应用进货品质"].accessibilityIdentifier=@"market-food-bounds";
         }
         const auto answer=[self presentCityMarketSummary:panel];
-        if(answer==NSAlertThirdButtonReturn&&minimum&&grades){
-            const int value=int(grades.selectedSegment)+1;
-            if(_originalMapSurface->worldRevision()==revision&&_cityPlayback->setMarketFoodMinimum(marketSlot,value)){
-                _cityPlaybackMessage="已设置本集市的最低进货品质。";
+        if(answer==NSAlertThirdButtonReturn&&grades&&upper){
+            const int value=int(grades.selectedSegment)+1,cap=int(upper.selectedSegment)+1;
+            if(_originalMapSurface->worldRevision()==revision&&_cityPlayback->setMarketFoodBounds(marketSlot,value,cap)){
+                _cityPlaybackMessage="已设置本集市的进货品质。";
                 [self renderCityPlaybackFrame];
             }else{
-                _cityPlaybackMessage="当前无法修改最低进货品质。";[self updateCityPlaybackStatusText];
+                _cityPlaybackMessage=value>cap?"最低品质不能高于要求品质，未修改。":"未修改。仅单座无调味料磨坊可设置非默认品质。";
+                [self updateCityPlaybackStatusText];
             }
         }else if(answer==NSAlertSecondButtonReturn&&buying){
             if(_originalMapSurface->worldRevision()==revision&&_cityPlayback->setMarketFoodBuying(marketSlot,!*buying)){

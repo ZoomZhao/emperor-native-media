@@ -1387,8 +1387,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
             // HYPOTHESIS(common-market-food-floor): check distinct full
             // loads before dispatch AND re-evaluate at pickup. Keep the
             // existing multi-candidate refusal below, even if one is poor.
-            if(parent.type==59&&parent.marketFoodPolicy==3&&
-               (parent.marketFoodGrade==2||parent.marketFoodGrade==3)){
+            if(parent.type==59&&parent.marketFoodPolicy&&parent.marketFoodGrade&&
+               *parent.marketFoodGrade>=1&&*parent.marketFoodGrade<=*parent.marketFoodPolicy&&
+               *parent.marketFoodPolicy<=3&&(*parent.marketFoodGrade>1||*parent.marketFoodPolicy<3)){
                 belowFoodFloor=std::any_of(c.buildingLinks->begin(),c.buildingLinks->end(),[&](const auto& row){
                     return row.first!=size_t(g.owner)&&row.second.type==53&&(row.second.alive==1||row.second.alive==3);
                 })||std::any_of(b.storage->begin(),b.storage->end(),[&](const auto& bay){

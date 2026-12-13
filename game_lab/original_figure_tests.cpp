@@ -89,10 +89,20 @@ void marketPickupOddRoomTest(){
      m.marketFoodGrade=3;refused();m.marketFoodGrade=2;
      trial.buildings->emplace(34,mill);refused();trial.buildings->erase(34);
      mill.storage->push_back({8,100,400});refused();mill.storage->pop_back();
-     m.marketFoodPolicy=2;refused();m.marketFoodPolicy=3;
+     m.marketFoodPolicy=1;refused();m.marketFoodPolicy=3;
      need(originalFigureMarketFoodPickup(testBuyer,trial)==OriginalMarketPickup::Completed&&
           testBuyer.marketPickupAmounts[0]==200&&trial.figures.at(1).subtype==2&&trial.figures.at(2).subtype==2&&
           !trial.goods->warehouse[4]&&!trial.goods->warehouse[5],"first feasible grade two even below one-third preference");}
+    for(int desired:{1,2})for(bool mixed:{false,true}){
+     auto trial=c;auto testBuyer=buyer;auto& m=trial.buildings->at(32);
+     m.marketFoodPolicy=desired;m.marketStorage->at(0).amount=400;
+     auto& mill=trial.buildings->at(31);mill.alive=1;
+     if(!mixed)mill.storage->at(1).amount=trial.goods->warehouse[5]=0;
+     unsigned grade=mixed&&desired==2?2:1;
+     need(originalFigureMarketFoodPickup(testBuyer,trial)==OriginalMarketPickup::Completed&&
+          testBuyer.marketPickupAmounts[0]==400&&trial.figures.at(1).subtype==grade&&trial.figures.at(4).subtype==grade&&
+          trial.goods->warehouse[4]==(grade==2?200u:0u)&&trial.goods->warehouse[5]==(mixed?(grade==2?200u:400u):0u),
+          "cap restricts higher grades without requiring unavailable varieties");}
     {auto trial=c;auto testBuyer=buyer;trial.buildings->at(32).marketFoodGrade=3;
      auto& mill=trial.buildings->at(31);mill.alive=1;mill.storage->push_back({7,100,400});trial.goods->warehouse[7]=100;
      need(originalFigureMarketFoodPickup(testBuyer,trial)==OriginalMarketPickup::Completed&&

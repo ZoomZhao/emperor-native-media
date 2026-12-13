@@ -750,8 +750,8 @@ three fields (including unknown values). The new
 `HYPOTHESIS(common-market-food-floor)` uses the manual's minimum and the
 two default pairs, not a non-default original save, to interpret the
 grade field as a lower bound. It does not reinterpret the shop's current
-0–100 score. An ordinary market with a food shop and desired grade 3
-allows the player to select a floor of 1, 2 or 3. The editor is native,
+0–100 score. An ordinary market with a food shop allows
+1 ≤ 最低品质 ≤ 要求品质 ≤ 3, published together or not at all. The editor is native,
 not a reproduction of the original widget. Closing cancels a pending
 selection, and stopping or resuming procurement does not apply one.
 A floor can be reset even after supply conditions change.
@@ -763,8 +763,13 @@ changing the original native preference among feasible higher offers.
 The existing all-or-nothing companion path handles withdrawal. Lack
 of a feasible offer returns an already-dispatched buyer empty in normal
 play. Multiple competing mills retain their strict ranking refusal.
-No new support for seasoning, grand-market floors or changes to the
-desired upper bound is implied.
+No new support for seasoning or grand-market orders is implied.
+`HYPOTHESIS(common-market-food-cap)` interprets policy as an upper
+bound (manual p.62), not a lower one. With a single food available,
+a buyer with minimum 1 and desired 2 can still purchase grade 1.
+Changing either bound away from defaults requires exactly one live
+mill with no stocked seasoning. Returning to 1/3 remains available
+after adding a second mill or introducing seasoning.
 
 Run `--market-buying-world PATH` on the earned N=20677 fixture above.
 The real market panel test selects a floor, saves to a disposable path,
@@ -773,3 +778,21 @@ score, desired grade and food buying mode, and observes the very next
 pickup. Compare a changed original save against a default one and
 repeat the dispatch/arrival sequence there to retire this hypothesis;
 source ranking and exact retry timing are still unmeasured.
+
+
+Native save/reopen at Xia II N=20677, same buyer 1232, current score
+20, ordinary market 8, mill 14. The two right-hand columns are amounts
+withdrawn on N=20678, not the food shop's current inventory.
+
+| Minimum | Desired | Game meat | Millet |
+| --- | --- | --- | --- |
+| 3 | 3 | 0 | 0 |
+| 2 | 3 | 200 | 200 |
+| 1 | 1 | 400 | 0 |
+| 1 | 2 | 200 | 200 |
+
+The cap changes composition even when both orders yield 400 units.
+Stock below the desired grade but at the minimum is separately
+exercised by authored dispatch and arrival tests. The guard tests use
+an actual second-mill placement and a separate seeded seasoning
+snapshot, not natural seasoning production.

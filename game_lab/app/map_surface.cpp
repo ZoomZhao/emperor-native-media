@@ -1521,31 +1521,51 @@ std::optional<bool> AppMapSurface::marketFoodBuying(size_t marketSlot) const {
     return mode==4;
 }
 // HYPOTHESIS(common-market-food-floor): do not expose a guessed mapping
-// for grand markets or non-default desired grades. Allow resetting even
+// for grand markets or grades above three. Allow resetting even
 // after a second mill is built or seasonings become available.
 std::optional<int> AppMapSurface::marketFoodMinimum(size_t slot) const {
     if(!marketFoodBuying(slot))return std::nullopt;
     const auto& city=*cityPlaybackState();
     const auto& m=city.figures.buildings->at(slot);
     const auto& mirrors=city.buildingContext->buildingLinks;
-    if(m.type!=59||m.marketFoodPolicy!=3||!m.marketFoodGrade||*m.marketFoodGrade<1||*m.marketFoodGrade>3||
+    if(m.type!=59||!m.marketFoodPolicy||*m.marketFoodPolicy>3||!m.marketFoodGrade||
+       *m.marketFoodGrade<1||*m.marketFoodGrade>*m.marketFoodPolicy||
        !mirrors||!mirrors->count(slot))return std::nullopt;
     const auto& link=mirrors->at(slot);
     if(link.type!=m.type||link.marketFoodGrade!=m.marketFoodGrade||link.marketFoodPolicy!=m.marketFoodPolicy)return std::nullopt;
     return *m.marketFoodGrade;
 }
-bool AppMapSurface::setMarketFoodMinimum(size_t slot,int minimum){
+std::optional<int> AppMapSurface::marketFoodDesired(size_t slot) const {
+    if(!marketFoodMinimum(slot))return std::nullopt;
+    return cityPlaybackState()->figures.buildings->at(slot).marketFoodPolicy;
+}
+bool AppMapSurface::setMarketFoodBounds(size_t slot,int minimum,int desired){
     try{
         const auto old=marketFoodMinimum(slot);
-        if(!old||minimum<1||minimum>3||playback_->worldRevision==UINT64_MAX||
+        if(!old||minimum<1||minimum>desired||desired>3||playback_->worldRevision==UINT64_MAX||
            !playback_->resourcesCurrent()||pendingCampaignChoice()!=AppCampaignChoice::None)return false;
-        if(*old==minimum)return true;
+        if(*old==minimum&&marketFoodDesired(slot)==desired)return true;
+        // Never strand an existing non-default order. Restoration is
+        // always legal, but a new non-default range needs one plain mill.
+        if(minimum!=1||desired!=3){
+            unsigned mills=0;
+            for(const auto& entry:*cityPlaybackState()->figures.buildings){
+                const auto& mill=entry.second;
+                if(mill.type!=53||(mill.alive!=1&&mill.alive!=3))continue;
+                if(++mills>1||mill.alive!=1||!mill.storage)return false;
+                for(const auto& bay:*mill.storage)
+                    if(bay.amount&&(bay.resource==8||bay.resource==9))return false;
+            }
+            if(mills!=1)return false;
+        }
         auto candidate=Playback::clone(*playback_);
         if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
             candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
         auto& city=candidate->chainCombined;
-        city.figures.buildings->at(slot).marketFoodGrade=minimum;
-        city.buildingContext->buildingLinks->at(slot).marketFoodGrade=minimum;
+        for(auto* market:{&city.figures.buildings->at(slot),&city.buildingContext->buildingLinks->at(slot)}){
+            market->marketFoodGrade=minimum;
+            market->marketFoodPolicy=desired;
+        }
         candidate->chainInitial=city.figures;
         if(publicationProbe_)publicationProbe_("before_publish");
         ++candidate->worldRevision;playback_.swap(candidate);return true;

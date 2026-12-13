@@ -4863,14 +4863,19 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
         f.threatDistance!=UINT32_MAX||f.herdTarget!=UINT32_MAX||f.herdDistance!=UINT32_MAX)return OriginalMarketPickup::Unsupported;
     auto market=c.buildings->find(c.stallParents.at(size_t(f.owner)));auto source=c.buildings->find(size_t(f.delivery));
     if(market==c.buildings->end()||source==c.buildings->end()||source->second.type!=53||
-        !((market->second.type==59&&market->second.marketFoodPolicy==3)||(market->second.type==60&&market->second.marketFoodPolicy==5))||
+        !((market->second.type==59&&market->second.marketFoodPolicy&&*market->second.marketFoodPolicy>=1&&
+           *market->second.marketFoodPolicy<=3)||(market->second.type==60&&market->second.marketFoodPolicy==5))||
         !market->second.marketFoodGrade||!market->second.marketStorage||
         !source->second.storage||!market->second.storagePolicy||*market->second.storagePolicy>=c.goods->policies.size())return OriginalMarketPickup::Unsupported;
     // HYPOTHESIS(common-market-food-floor): manual p.62 and default pairs
     // (1,3)/(1,5). Only admit raised floors at a single live unseasoned
     // mill. Do not rank alternative mills or change grand-market orders.
     const int minimum=*market->second.marketFoodGrade;
-    if(minimum!=1&&(minimum<2||minimum>3||market->second.type!=59||source->second.alive!=1||
+    // HYPOTHESIS(common-market-food-cap): the desired grade is a ceiling,
+    // not a second minimum. The existing selection loop already caps it.
+    const auto desired=*market->second.marketFoodPolicy;
+    if(minimum<1||minimum>desired)return OriginalMarketPickup::Unsupported;
+    if((minimum!=1||desired<3)&&(market->second.type!=59||source->second.alive!=1||
         std::any_of(c.buildings->begin(),c.buildings->end(),[&](const auto& row){
             return row.first!=source->first&&row.second.type==53&&(row.second.alive==1||row.second.alive==3);
         })))return OriginalMarketPickup::Unsupported;
