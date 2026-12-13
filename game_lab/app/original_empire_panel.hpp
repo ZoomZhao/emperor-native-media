@@ -10,7 +10,9 @@
 // carved lacquer action plates instead of gray Aqua buttons.
 #pragma once
 #import <AppKit/AppKit.h>
+#include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -271,6 +273,7 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
 - (void)showCentered;
 - (NSButton*)actionButton:(NSString*)title action:(SEL)action x:(CGFloat)x identifier:(NSString*)identifier y:(CGFloat)y;
 - (void)updateActionState;
+- (void)clearPartnerSelection;
 - (unsigned)selectedPartner;
 - (BOOL)hasSelection;
 @end
@@ -405,14 +408,17 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     (void)notification;[self updateActionState];
 }
 - (void)applyRows:(const std::vector<game_lab::EmpirePartnerRow>&)rows status:(NSString*)status {
-    const NSInteger selected=_table.selectedRow;
+    const auto selected=[self hasSelection]?std::optional<unsigned>{[self selectedPartner]}:std::nullopt;
     _rows=rows;_partnerIndices.clear();
     for(const auto& row:_rows)_partnerIndices.push_back(row.index);
     [_table reloadData];
-    if(selected>=0&&size_t(selected)<_rows.size())[_table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(selected)] byExtendingSelection:NO];
+    const auto same=selected?std::find(_partnerIndices.begin(),_partnerIndices.end(),*selected):_partnerIndices.end();
+    if(same==_partnerIndices.end())[_table deselectAll:nil];
+    else [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(same-_partnerIndices.begin())] byExtendingSelection:NO];
     _status.stringValue=status?status:@"选择一个伙伴后执行外交行动。";
     [self updateActionState];
 }
+- (void)clearPartnerSelection {[_table deselectAll:nil];[self updateActionState];}
 - (void)updateActionState {
     const BOOL has=_table.selectedRow>=0&&size_t(_table.selectedRow)<_rows.size();
     for(NSButton* button in @[_requestTrade,_sendGift,_demandGoods,_alliance,_military,_payHomage,_menagerie])button.enabled=has;

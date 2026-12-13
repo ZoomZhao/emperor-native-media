@@ -615,6 +615,68 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // onEmpireDiplomaticAction:action:1..5. Every result must be reported in the
 // playback message and the city must still admit updates afterwards.
 - (void)exerciseEmpireDiplomacy {
+    [self clickButton:_cityNoticesButton];
+    requireUI(_cityNoticesPanel.visible&&[_cityNoticesPanel.title isEqualToString:@"年贡消息"],
+        "player Messages button did not open annual tribute");
+    requireUI(_cityNoticesText.string.length&&![_cityNoticesText.string containsString:@"来源编号"]&&
+        ![_cityNoticesText.string containsString:@"其他收入"],"player notices exposed diagnostics");
+    [self onCloseCityNotices:nil];
+    {
+        using namespace game_lab;
+        OriginalBuildingScenarioMessages m;
+        m.count=1;m.records[0][2]=29;m.records[0][4]=25;m.records[0][12]=30;m.records[0][28]=11;
+        auto notes=AppCityNotifications::fromSaved(m);
+        OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        c.month=0;c.elapsedYears=3;c.scenarioStartYears=1;c.treasury=1000;
+        c.accounting.emplace();c.accounting->tributeIncomeComponent=0;
+        for(unsigned i=1;i<=3;++i)
+            requireUI(originalBuildingAnnualMessage(c,m,{int16_t(i*100),29},uint8_t(i),2)==
+                OriginalBuildingUpdateBlocker::None,"could not produce annual notice fixture");
+        requireUI(notes&&notes->observeCommitted(m),"could not publish annual notice fixtures");
+        requireUI(notes->respond(*notes->nextPending(),AppCityTributeDecision::Accept,c)==AppCityTributeResult::Applied&&
+            notes->respond(*notes->nextPending(),AppCityTributeDecision::Reject,c)==AppCityTributeResult::Applied,
+            "annual notice fixture did not apply accept/reject");
+        const auto* current=notes->find(*notes->nextPending());
+        const auto& names=[self cityGoalNames];
+        NSString* view=cityTributePanelText(&*notes,current,names,"");
+        requireUI([view containsString:@"当前消息：300 金 · 待处理"]&&
+            [view containsString:@"100 金 · 已接受"]&&[view containsString:@"200 金 · 已拒绝"]&&
+            [view containsString:@"历史记录（仅查看）"]&&![view containsString:@"来源编号"]&&
+            ![view containsString:@"当前消息 3"],"player tribute summary lost statuses or exposed metadata");
+        const std::string expected=(names.goods.empty()?std::string("物资未识别"):names.commodity(25))+
+            " × 30 · 历史记录";
+        requireUI([view containsString:[NSString stringWithUTF8String:expected.c_str()]],
+            "tribute history did not use the original stock-name table");
+        AppCityTributeRecord unknown{782,88,-1,50,AppCityTributeState::History};
+        requireUI([cityTributeLine(unknown,names) isEqualToString:@"物资未识别 × 50 · 历史记录"],
+            "unsupported signed resource must not leak a slot or guess a commodity");
+        std::cout<<"PASS: native Messages opens clean annual tribute view; authored history, pending, accepted, rejected and unknown display fixtures\n";
+    }
+    {
+        auto* panel=[[OriginalEmpirePanel alloc] init];
+        NSTableView* choices=nil;
+        for(NSView* view in panel.contentView.subviews)
+            if([view isKindOfClass:[NSScrollView class]]&&
+               [((NSScrollView*)view).documentView isKindOfClass:[NSTableView class]])
+                choices=(NSTableView*)((NSScrollView*)view).documentView;
+        requireUI(choices!=nil,"Empire partner fixture table missing");
+        game_lab::EmpirePartnerRow a,b,c;a.index=0;b.index=7;c.index=14;
+        [panel applyRows:{a,b,c} status:nil];
+        __block unsigned recipient=99;panel.onDemandGoods=^(unsigned partner){recipient=partner;};
+        [choices selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+        [panel applyRows:{c,b,a} status:nil];
+        auto* send=(NSButton*)findViewWithIdentifier(panel.contentView,@"original-empire-demand-goods");
+        requireUI(panel.hasSelection&&panel.selectedPartner==0&&choices.selectedRow==2&&send.enabled,
+            "Empire refresh changed selected partner on row reorder or failed for valid partner 0");
+        [send performClick:nil];requireUI(recipient==0,"diplomatic action was forwarded to the old row's partner");
+        [panel applyRows:{b,c} status:nil];
+        requireUI(!panel.hasSelection&&!send.enabled,"removed partner left a different city selected");
+        [choices selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+        [panel clearPartnerSelection];
+        [panel applyRows:{b,c} status:nil];
+        requireUI(!panel.hasSelection&&!send.enabled,"cleared city selection revived after refreshing same slots");
+        std::cout<<"PASS: Empire selection survives reorder by ID (including zero), clears on removal/reset, correct action recipient\n";
+    }
     [self clickButton:_cityEmpireButton];
     requireUI(_cityEmpirePanel!=nil&&_cityEmpirePanel.visible,
         "Empire panel did not open for diplomacy");

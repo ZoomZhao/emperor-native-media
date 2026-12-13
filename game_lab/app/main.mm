@@ -4389,6 +4389,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
 }
 - (void)resetCityPlayback {
     [_cityPlayerGoals removeFromSuperview];
+    [_cityEmpirePanel clearPartnerSelection];
     [self stopCityPlaybackTimer];
     [_cityNoticesPanel orderOut:nil];
     _cityNoticesText.string=@"";_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
@@ -4582,6 +4583,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         static_assert(std::is_nothrow_move_assignable<game_lab::OriginalMapResult>::value,"map publication mustnot throw");
         [self stopCityPlaybackTimer];_citySession=session;player->bindSession(&_citySession);
         _cityPlayback.swap(player);_originalMapSurface.swap(surface);_cityCampaignLabel.swap(campaignLabel);
+        [_cityEmpirePanel clearPartnerSelection];
         // A restored snapshot publishes the unfiltered scene. Never keep a
         // supply badge or a checked walker button from the previous city.
         if(_cityOverlayMode==game_lab::kCitySuppliesOverlay||_cityOverlayMode==game_lab::kCityWalkersOverlay){
@@ -4879,6 +4881,41 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     }
     [self refreshCityGoalDiagnostics];[_cityGoalsPanel makeKeyAndOrderFront:nil];
 }
+static NSString* cityTributeLine(const game_lab::AppCityTributeRecord& row,
+        const game_lab::MissionGoalNames& names) {
+    NSString* detail;
+    if(row.resource==29)detail=[NSString stringWithFormat:@"%d 金",int(row.amount)];
+    else if(row.resource>0&&size_t(row.resource)<names.goods.size()&&!names.goods[row.resource].empty())
+        detail=[NSString stringWithFormat:@"%@ × %d",
+            [NSString stringWithUTF8String:names.goods[row.resource].c_str()],int(row.amount)];
+    else detail=[NSString stringWithFormat:@"物资未识别 × %d",int(row.amount)];
+    return [NSString stringWithFormat:@"%@ · %s",detail,
+        game_lab::AppCityNotifications::stateName(row.state)];
+}
+static NSString* cityTributePanelText(const game_lab::AppCityNotifications* notices,
+        const game_lab::AppCityTributeRecord* selected,const game_lab::MissionGoalNames& names,
+        const std::string& result) {
+    if(!notices)return @"暂无城市消息。";
+    NSMutableString* shown=[NSMutableString string];
+    if(selected)[shown appendFormat:@"当前消息：%@\n\n",cityTributeLine(*selected,names)];
+    using State=game_lab::AppCityTributeState;
+    if(notices->saved().empty()&&notices->generated().empty())[shown appendString:@"暂无年贡消息。"];
+    const auto append=[&](NSString* heading,State state,bool matches){
+        bool wrote=false;
+        for(const auto& row:notices->generated())if((row.state==state)==matches){
+            if(!wrote){[shown appendFormat:@"%@%@\n",shown.length?@"\n":@"",heading];wrote=true;}
+            [shown appendFormat:@"  %@\n",cityTributeLine(row,names)];
+        }
+    };
+    append(@"待处理",State::Pending,true);
+    append(@"已结束",State::Pending,false);
+    if(!notices->saved().empty()){
+        [shown appendFormat:@"%@历史记录（仅查看）\n",shown.length?@"\n":@""];
+        for(const auto& row:notices->saved())[shown appendFormat:@"  %@\n",cityTributeLine(row,names)];
+    }
+    if(!result.empty())[shown appendFormat:@"\n%@",[NSString stringWithUTF8String:result.c_str()]];
+    return shown;
+}
 - (void)onCityNotices:(id)sender {
     (void)sender;
     if(![self prepareCityPlayback]){[self updateCityPlaybackStatusText];return;}
@@ -4890,7 +4927,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
         _cityNoticesPanel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,660,400)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable
             backing:NSBackingStoreBuffered defer:NO];
-        _cityNoticesPanel.title=@"原始城市 · 年贡消息";_cityNoticesPanel.releasedWhenClosed=NO;
+        _cityNoticesPanel.title=@"年贡消息";_cityNoticesPanel.releasedWhenClosed=NO;
         _cityNoticesPanel.hidesOnDeactivate=NO;
         _cityNoticesPanel.minSize=NSMakeSize(580,300);
         NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(16,68,628,316)];
@@ -4946,6 +4983,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     return _cityPlayback && _cityPlayback->prepared() ? _originalMapSurface->pendingCampaignChoice() : game_lab::AppCampaignChoice::None;
 }
 - (void)installCampaignCityView {
+    [_cityEmpirePanel clearPartnerSelection];
     _cityImageCamera.reset();[self resetCityPreviewResolver];[self resetCityDrag];
     const auto city=_originalMapSurface->campaignCityView().value();
     _cityCampaignLabel=city.package+" · 第 "+std::to_string(city.mission+1)+" 关";
@@ -5950,17 +5988,11 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     NSMutableArray<NSString*>* out=[NSMutableArray array];
     const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr;
     if(notices){
-        const auto describe=[](const game_lab::AppCityTributeRecord& row,const char* state){
-            NSString* what=row.resource==29
-                ?[NSString stringWithFormat:@"资金 %d",int(row.amount)]
-                :[NSString stringWithFormat:@"资源 %d · 数量 %d",int(row.resource),int(row.amount)];
-            return [NSString stringWithFormat:@"年贡消息 %u · 来源 %d · %@ · %s",
-                unsigned(row.slot),int(row.faction),what,state];
-        };
+        const auto& names=[self cityGoalNames];
         for(const auto& row:notices->saved())
-            [out addObject:describe(row,game_lab::AppCityNotifications::stateName(row.state))];
+            [out addObject:[@"年贡 · " stringByAppendingString:cityTributeLine(row,names)]];
         for(const auto& row:notices->generated())
-            [out addObject:describe(row,game_lab::AppCityNotifications::stateName(row.state))];
+            [out addObject:[@"年贡 · " stringByAppendingString:cityTributeLine(row,names)]];
     }
     if(_cityMessageLog)[out addObjectsFromArray:_cityMessageLog];
     return out;
@@ -7020,17 +7052,11 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     _cityNoticesButton.title=_cityNoticesButton.faceArt?@"":@"消息";
     _cityNoticesButton.toolTip=notices?[NSString stringWithFormat:@"年贡消息（%zu）",notices->saved().size()+notices->generated().size()]:@"年贡消息";
     if(_cityNoticesText){
-        std::string report=notices?notices->report():"没有已准备的城市消息";
         const auto* selected=notices&&_cityNoticeSelection?notices->find(*_cityNoticeSelection):nullptr;
         const bool pending=!waiting&&selected&&selected->state==game_lab::AppCityTributeState::Pending;
         _cityNoticeAccept.enabled=pending;_cityNoticeReject.enabled=pending;
-        _cityNoticeNext.enabled=notices&&notices->nextPending().has_value()&&!pending;
-        if(selected)report+="\n当前消息 "+std::to_string(selected->slot)+"："+game_lab::AppCityNotifications::stateName(selected->state)+"\n";
-        if(_cityPlayback)if(const auto money=_cityPlayback->tributeFinances())
-            report+="\n余额："+std::to_string(money->treasury)+" · 其他收入："+std::to_string(money->incomeOther)+"\n";
-        if(!_cityNoticeActionMessage.empty())report+="\n"+_cityNoticeActionMessage;
-        NSString* shown=[NSString stringWithFormat:@"%@\n\n%@",[NSString stringWithUTF8String:(_cityCampaignLabel.empty()?_originalSourceRelative:_cityCampaignLabel).c_str()],
-            [NSString stringWithUTF8String:report.c_str()]];
+        _cityNoticeNext.enabled=!waiting&&notices&&notices->nextPending().has_value()&&!pending;
+        NSString* shown=cityTributePanelText(notices,selected,[self cityGoalNames],_cityNoticeActionMessage);
         if(![_cityNoticesText.string isEqualToString:shown])_cityNoticesText.string=shown;
     }
     if(_cityOverlayMode>0)[self refreshCityOverlay];
