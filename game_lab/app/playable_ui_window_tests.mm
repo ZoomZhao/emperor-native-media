@@ -490,6 +490,19 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         for(OriginalStorageRow* candidate in panel.rows)if(candidate.resource==_storageResource){row=candidate;break;}
         requireUI(row&&row.order.enabled,"missing stocked warehouse row");
         [row scrollRectToVisible:row.bounds];
+        if(_storageRequest==30||_storageRequest==31||_storageRequest==32){
+            const int start=_storageRequest==31?300:200;
+            const int want=_storageRequest==31?200:300;
+            requireUI(row.mode==2&&[row.order.title isEqualToString:@"获取"]&&row.limit==start,
+                "changing limit must start on an existing Get order");
+            [self clickStorageButton:want>start?row.up:row.down];
+            const auto staged=[panel changes];
+            requireUI(row.mode==2&&[row.order.title isEqualToString:@"获取"]&&row.limit==want&&
+                staged.size()==1&&staged[0].resource==_storageResource&&staged[0].mode==2&&staged[0].limit==unsigned(want),
+                "the arrow did not stage only the selected Get row's limit");
+            [self clickStorageButton:_storageRequest==32?panel.cancel:panel.confirm];
+            return;
+        }
         const int mode=int(_storageRequest-10),limit=mode==2?200:300;
         for(int n=0;n<24&&row.limit!=limit;++n)[self clickStorageButton:row.limit>limit?row.down:row.up];
         requireUI(row.limit==limit,"warehouse limit not applied");
@@ -4177,7 +4190,34 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         if(resumedCart){
             if(!empty)continue;
         }else if(empty){order(b,to,0);order(a,from,3);}
-        else order(b,to,2);
+        else {
+            order(b,to,2);
+            if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_GET_LIMIT"]){
+                const auto& ctx=_originalMapSurface->cityPlaybackState()->figures;
+                const auto peer=ctx.goods->policies.at(*ctx.buildings->at(from).storagePolicy);
+                const auto source=total(ctx.buildings->at(from)),dest=total(ctx.buildings->at(to));
+                const auto updates=_cityPlayback->status().updates;
+                for(int action:{32,30,31}){
+                    [self renderCityPlaybackFrame];[self centerCityCameraOnX:b.x y:b.y];
+                    auto* map=(OriginalCityMapView*)_originalMapImage;
+                    const auto point=[self viewPointForCellX:b.x y:b.y];
+                    _storageResource=r;_storageRequest=action;_storageTitle=nil;
+                    const auto revision=_originalMapSurface->worldRevision();
+                    [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:point]];
+                    [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:point]];
+                    const auto& current=_originalMapSurface->cityPlaybackState()->figures;
+                    const auto& ordered=current.goods->policies.at(*current.buildings->at(to).storagePolicy);
+                    const auto& other=current.goods->policies.at(*current.buildings->at(from).storagePolicy);
+                    const auto& home=current.buildings->at(to);
+                    requireUI([_storageTitle isEqualToString:@"仓库"]&&ordered.accept[r]==2&&ordered.limit[r]==(action==30?300:200)&&
+                        current.goods&&other.accept==peer.accept&&other.limit==peer.limit&&!home.primaryFigure&&
+                        total(current.buildings->at(from))==source&&total(home)==dest&&_cityPlayback->status().updates==updates&&
+                        (action!=32||_originalMapSurface->worldRevision()==revision),
+                        "the Get-only limit change changed order, a peer, stock, dispatch or time");
+                }
+                std::cout<<"PASS: existing Get "<<r<<" remains Get after cancel, 2→3→2 loads; no time, stock or peer change"<<std::endl;
+            }
+        }
         const auto owner=empty?from:to,other=empty?to:from;
         unsigned id=resumedCart,credit=0,returned=0;
         bool loaded=false,inTransit=false;
