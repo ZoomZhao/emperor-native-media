@@ -249,7 +249,44 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:panel.windowNumber
             context:nil eventNumber:1 clickCount:1 pressure:type==NSEventTypeLeftMouseDown?1:0]];
 }
+- (void)exerciseStorageAdmissionPanel:(OriginalStoragePanel*)panel {
+    OriginalStorageRow* ramie=nil,*porcelain=nil,*other=nil;
+    for(OriginalStorageRow* row in panel.rows){
+        if(row.resource==19)ramie=row;
+        else if(row.resource==25)porcelain=row;
+        else if(!row.mode&&row.limit>0)other=row;
+        requireUI(!NSIntersectsRect(row.stock.frame,row.admission.frame)&&row.admission.stringValue.length,
+            "admission preview collides with stock");
+    }
+    requireUI(ramie&&porcelain&&other&&[panel.summary.stringValue containsString:@"货格 8 / 8"]&&
+        [ramie.stock.stringValue isEqualToString:@"200"]&&[porcelain.stock.stringValue isEqualToString:@"2800"]&&
+        [porcelain.admission.stringValue isEqualToString:@"0"]&&[other.admission.stringValue isEqualToString:@"0"],
+        "other goods must not use a partially filled ramie bay");
+    [ramie scrollRectToVisible:ramie.bounds];
+    auto check=[&](int mode,int limit,NSString* value){
+        requireUI(ramie.mode==mode&&ramie.limit==limit&&[ramie.admission.stringValue isEqualToString:value],
+            "wrong admission preview: "+std::string(ramie.admission.stringValue.UTF8String));
+    };
+    if(_storageRequest==-7){
+        check(0,300,@"100");[self captureWindowPNG:@"limit-reopened.png" content:panel.contentView];
+        [self clickStorageButton:panel.cancel];return;
+    }
+    check(0,3200,@"200");
+    [self captureWindowPNG:@"compatible-only.png" content:panel.contentView];
+    for(int n=0;n<20&&ramie.limit>300;++n)[self clickStorageButton:ramie.down];
+    check(0,300,@"100");
+    if(_storageRequest==-6){[self clickStorageButton:panel.confirm];return;}
+    [self clickStorageButton:ramie.down];check(0,200,@"0");
+    [self clickStorageButton:ramie.down];check(0,100,@"0");
+    [self captureWindowPNG:@"over-limit.png" content:panel.contentView];
+    [self clickStorageButton:ramie.up];[self clickStorageButton:ramie.up];
+    [self clickStorageButton:ramie.order];check(1,300,@"0");
+    [self clickStorageButton:ramie.order];check(2,300,@"100");
+    [self clickStorageButton:ramie.order];check(3,300,@"0");
+    [self clickStorageButton:panel.cancel];
+}
 - (void)exerciseStoragePanelButtons:(OriginalStoragePanel*)panel {
+    if(_storageRequest<=-5){[self exerciseStorageAdmissionPanel:panel];return;}
     OriginalStorageRow* row=panel.rows.firstObject;
     requireUI(row&&row.order.enabled,"storage has no editable commodity");
     if(_storageRequest==-4){
@@ -2999,6 +3036,18 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "missing storage model or roads are not a proven shutdown");
     auto c=std::make_unique<game_lab::OriginalFigureUpdateContext>();
     auto& home=c->buildings.emplace()[23];home.type=54;home.alive=1;home.workers=4;
+    home.storagePolicy=1;
+    requireUI(!game_lab::storageAdmissionSpace(home,19)&&
+        [game_lab::storageAdmissionPreview(std::nullopt,0,0,3200) isEqualToString:@"—"]&&
+        [game_lab::storageAdmissionPreview(400,0,0,-1) isEqualToString:@"—"]&&
+        [game_lab::storageAdmissionPreview(400,0,8,400) isEqualToString:@"—"],"missing admission data became a number");
+    home.storage=std::vector<game_lab::OriginalStorageCompartment>(8,{25,0,400});
+    home.storage->back()={0,0,400};
+    requireUI(game_lab::storageAdmissionSpace(home,19)==400&&game_lab::storageAdmissionSpace(home,25)==3200,
+        "typed empty bay cannot be reassigned");
+    home.workers=0;requireUI(game_lab::storageAdmissionSpace(home,19)==0,"unstaffed store accepts goods");
+    home.workers=4;home.storage->front().capacity=399;
+    requireUI(!game_lab::storageAdmissionSpace(home,19),"malformed storage reported available space");
     auto& buyer=c->figures[77];buyer.slot=77;buyer.type=24;buyer.alive=1;buyer.owner=90;buyer.delivery=23;
     auto lines=[&]{return game_lab::storageCartLines(*c,23,&home,[self cityGoalNames]);};
     requireUI([lines() isEqualToArray:@[@"运货员待命"]],"market buyer visiting warehouse must not count");
@@ -3017,7 +3066,36 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     buyer.action=game_lab::storageEmptyWaiting;buyer.resource=0;
     requireUI([lines() isEqualToArray:@[@"运货员载货等候接收方　苎麻 50 件"]],"missing route data must not imply a refusal");
 }
+- (void)exerciseAdmissionAt:(size_t)slot {
+    for(int request:{-5,-6,-7}){
+        const auto& b=_originalMapSurface->cityPlaybackState()->figures.buildings->at(slot);
+        [self renderCityPlaybackFrame];[self centerCityCameraOnX:b.x y:b.y];
+        auto* map=(OriginalCityMapView*)_originalMapImage;
+        NSPoint p=[self viewPointForCellX:b.x y:b.y];
+        const auto revision=_originalMapSurface->worldRevision();
+        _storagePanel=nil;_storageTitle=nil;_storageRequest=request;
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:p]];
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:p]];
+        const auto& live=_originalMapSurface->cityPlaybackState()->figures;
+        const auto& warehouse=live.buildings->at(slot);
+        const unsigned expected=request==-5?200:100;
+        requireUI([_storageTitle isEqualToString:@"仓库"]&&
+            _originalMapSurface->worldRevision()==revision+(request==-6?1:0),
+            "admission request "+std::to_string(request)+" panel "+std::string(_storageTitle.UTF8String?:"nil")+
+            " revision "+std::to_string(revision)+" -> "+std::to_string(_originalMapSurface->worldRevision()));
+        const auto deliver=[&](unsigned r,unsigned amount){
+            auto copy=warehouse;auto goods=*live.goods;
+            auto accepted=game_lab::originalFigureWarehouseDeliver(copy,r,amount,goods);
+            requireUI(accepted==amount&&game_lab::originalFigureWarehouseDeliver(copy,r,1,goods)==0&&
+                goods.warehouse[r]-live.goods->warehouse[r]==amount,"display disagrees with actual delivery ceiling");
+        };
+        deliver(19,expected);deliver(25,0);
+        std::cout<<"PASS: 8/8 bays; ramie can accept "<<expected<<", porcelain 0, revision "
+                 <<_originalMapSurface->worldRevision()<<std::endl;
+    }
+}
 - (void)exerciseWarehouseTransfers:(unsigned)r {
+    const bool admission=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_ADMISSION"]!=nil;
     requireUI(r==19||r==25,"unsupported warehouse test commodity");
     if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_COMMERCE"]){
         [self exerciseCommerce:0];
@@ -3051,6 +3129,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         const auto amount=slot==from?200u:100u;
         requireUI(game_lab::originalFigureWarehouseDeliver(link,r,amount,*city.figures.goods)==amount,
             "initial warehouse inventory not accepted");
+        if(admission&&slot==from)
+            requireUI(game_lab::originalFigureWarehouseDeliver(link,25,2800,*city.figures.goods)==2800,
+                "could not fill the seven other bays");
     }
     city.buildingContext->goods=city.figures.goods;
     city.buildingContext->buildingLinks=city.figures.buildings;
@@ -3062,6 +3143,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const BOOL opened=[self openWorldCheckpointPath:path error:error];
     requireUI([NSFileManager.defaultManager removeItemAtPath:path error:nullptr],"temporary warehouse cleanup failed");
     requireUI(opened,error);
+    if(admission){[self exerciseAdmissionAt:from];return;}
     if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_COMMERCE"]){
         [self exerciseCommerce:r];
         [self renderCityPlaybackFrame];[self centerCityCameraOnX:a->x y:a->y];
@@ -3264,6 +3346,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     test(@"获取／清空暂停派车：已停工、派车口未接道路",@"stopped-road.png",false);
 }
 - (void)exerciseStorageInPopulatedWorld {
+    if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_ADMISSION"]){[self exerciseWarehouseTransfers:19];return;}
     NSString* warehouse=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_WAREHOUSE"];
     if(warehouse){[self exerciseWarehouseTransfers:unsigned(warehouse.integerValue)];return;}
     _storageRequest=-1;

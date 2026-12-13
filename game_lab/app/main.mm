@@ -5850,7 +5850,8 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
             const bool canGet=game_lab::originalPlayerStorageCanGet(*context,*city.figures.goods,
                 !_cityPlayback->status().strictPremises&&!_cityPlayback->status().experiment&&
                 city.process.stationPartialReturnHypothesis==true&&city.process.schedulerGate16==0,*link,r);
-            items.push_back({r,label,quant[r],policy->accept[r],policy->limit[r],listed&&editable,canGet});
+            items.push_back({r,label,quant[r],policy->accept[r],policy->limit[r],listed&&editable,canGet,
+                editable?game_lab::storageAdmissionSpace(*link,r):std::nullopt});
         }
     }
     NSString* dispatch=game_lab::storageDispatchStatus(target,context);

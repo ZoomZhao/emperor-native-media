@@ -186,6 +186,24 @@ cargo and both stocks. Both branches check the orders, three-load limits
 and all 300 units. Only the chooser path is supplied by the harness.
 Omit `--warehouse` to run the separate mill Get and cancellation suite.
 
+The 可收 (units) column previews the arrival gate in
+`originalFigureWarehouseDeliver`, using the order and limit currently
+shown in the panel. It is not dispatch eligibility, a promise that an
+Empty cart will choose the store, or a reservation for cargo on the road.
+Only matching bays and unassigned empty bays count. Different rows share
+empty bays, so their numbers cannot be added. A rejected or over-limit
+item has zero room. Unknown policy, invalid bay data or an unbound
+ledger is not shown as a numeric allowance.
+
+Use `EMPEROR_TEST_ADMISSION=1` with `--storage-world PATH`. A staffed
+warehouse is seeded via normal delivery with seven full porcelain bays
+and 200 ramie in the eighth. The modal must show 200 additional ramie
+and no space for porcelain or another accepted item. Test a limit below
+stock, cycle the orders, cancel, confirm a three-load cap and reopen.
+Check that copies of the live warehouse can take the indicated amount
+but not one unit more. Never use a failed oversize delivery alone as
+evidence of no available space: it can write a prefix before returning 0.
+
 The right-click panel reports new Get/Empty dispatch separately from
 cart activity. It checks the working switch (inputs.laborDisabled), the
 selected dispatch exit (poolRoadSelected) and the model's half-staff
