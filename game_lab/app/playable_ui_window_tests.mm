@@ -3149,6 +3149,87 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     _nativeExitApproved=NO;
     return NSTerminateCancel;
 }
+- (void)exerciseRejectedWorldLoads {
+    NSURL* good=_checkpointURL;
+    NSData* seed=[NSData dataWithContentsOfURL:good];
+    requireUI(seed.length>2048,"missing saved-world fixture");
+    NSFileManager* files=NSFileManager.defaultManager;
+    NSURL* dir=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+    requireUI([files createDirectoryAtURL:dir withIntermediateDirectories:NO attributes:nil error:nil],"create refusal fixtures");
+    auto file=[&](NSString* name){return [dir URLByAppendingPathComponent:name];};
+    auto fixture=[&](NSString* name,NSData* bytes){
+        requireUI([bytes writeToURL:file(name) options:NSDataWritingWithoutOverwriting error:nil],"write refusal fixture");
+    };
+    fixture(@"wrong.sav",seed);
+    fixture(@"short.emworld",[seed subdataWithRange:NSMakeRange(0,128)]);
+    fixture(@"cut.emworld",[seed subdataWithRange:NSMakeRange(0,2048)]);
+    NSMutableData* corrupt=[seed mutableCopy];
+    static_cast<uint8_t*>(corrupt.mutableBytes)[seed.length-1]^=1;
+    fixture(@"checksum.emworld",corrupt);
+    // Change only a local copy's claimed resource digest, recomputing the
+    // checkpoint checksums so the real resource verifier handles this case.
+    std::string error;
+    auto alternate=game_lab::decodeOriginalAppWorld(
+        std::string_view(static_cast<const char*>(seed.bytes),seed.length),error);
+    requireUI(alternate&&alternate->opening&&!alternate->world.source.resources.empty(),"no campaign bindings: "+error);
+    alternate->world.source.resources.front().digest[0]^=1;
+    alternate->opening->assets=alternate->world.source;
+    const auto encoded=game_lab::encodeOriginalAppWorld(*alternate,error);
+    requireUI(encoded.has_value(),"encode mismatched resources: "+error);
+    fixture(@"binding.emworld",[NSData dataWithBytes:encoded->data() length:encoded->size()]);
+    requireUI([files createDirectoryAtURL:file(@"folder.emworld") withIntermediateDirectories:NO attributes:nil error:nil],
+        "create non-file fixture");
+    const auto revision=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
+    const auto receipt=_worldReceipt.savedRevision;
+    const auto* installed=_originalMapSurface->cityPlaybackState();
+    const auto updates=_cityPlayback->status().updates;
+    const auto clean=_cityCleanRevision;
+    NSImage* image=_originalMapImage.image;
+    NSArray* titles=[_originalMapPicker.itemTitles copy];
+    const auto selected=_originalMapPicker.indexOfSelectedItem;
+    for(bool running:{false,true}){
+        if(running){_cityPlayback->play(17);[self startCityPlaybackTimer];}
+        const auto target=_cityPlayback->status().target;
+        auto reject=[&](NSString* name,NSString* explanation){
+            _checkpointURL=file(name);
+            const BOOL regular=![name isEqualToString:@"missing.emworld"]&&![name isEqualToString:@"folder.emworld"];
+            NSData* before=regular?[NSData dataWithContentsOfURL:_checkpointURL]:nil;
+            [self hideCityToast];
+            [self clickFileMenuItem:@"读取存档…"];
+            requireUI(!_cityPlaybackStatus.hidden&&[_cityPlaybackStatus.stringValue containsString:explanation]&&
+                ![_cityPlaybackStatus.stringValue containsString:@"world_"],
+                std::string("wrong refusal for ")+name.UTF8String+": "+_cityPlaybackMessage);
+            requireUI(_originalMapSurface->worldRevision()==revision&&_originalMapSurface->installedSceneDigest()==digest&&
+                _originalMapSurface->cityPlaybackState()==installed&&_originalMapImage.image==image&&
+                _worldReceipt.savedRevision==receipt&&_cityCleanRevision==clean&&
+                _originalMapPicker.indexOfSelectedItem==selected&&[titles isEqualToArray:_originalMapPicker.itemTitles],
+                "rejected load replaced city, source table, presentation or save receipt");
+            const auto& status=_cityPlayback->status();
+            requireUI(status.updates==updates&&status.target==target&&!status.continuous&&
+                status.state==(running?game_lab::AppCityPlaybackState::Playing:game_lab::AppCityPlaybackState::Paused)&&
+                bool(_cityPlaybackTimer)==running&&_window.firstResponder==_originalMapImage,"rejected load disturbed playback");
+            if(regular)requireUI([before isEqualToData:[NSData dataWithContentsOfURL:_checkpointURL]],"failed load wrote fixture");
+            else if([name isEqualToString:@"missing.emworld"])
+                requireUI(![files fileExistsAtPath:_checkpointURL.path],"missing save created by load");
+        };
+        reject(@"missing.emworld",@"找不到或无法读取");
+        reject(@"missing.emworld",@"找不到或无法读取"); // re-show an expired toast
+        reject(@"wrong.sav",@".emworld");
+        reject(@"folder.emworld",@"普通存档文件");
+        reject(@"short.emworld",@"文件过短");
+        reject(@"cut.emworld",@"存档不完整");
+        reject(@"checksum.emworld",@"存档校验失败");
+        reject(@"binding.emworld",@"原版资源与存档不匹配");
+        [self onCityPause:nil];
+    }
+    requireUI([files removeItemAtURL:dir error:nil],"clean up authored refusal fixtures");
+    _checkpointURL=good;
+    [self clickFileMenuItem:@"读取存档…"];
+    requireUI(_cityPlayback->status().updates==updates&&!_worldReceipt.savedRevision&&
+        _cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused&&
+        [seed isEqualToData:[NSData dataWithContentsOfURL:good]],"valid checkpoint no longer opens unchanged after refusals");
+    std::cout<<"PASS: File load: 16 paused/running refusals preserve scene, source table, timer and bytes; valid retry opens\n";
+}
 - (void)exerciseCityExit {
     id<NSApplicationDelegate> priorDelegate=NSApp.delegate;
     NSMenu* priorMenu=NSApp.mainMenu;
@@ -3206,9 +3287,24 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     attempt(false,@"city-exit-save",true);
     requireUI(_worldReceipt.savedRevision==revision,"return did not durably save edited city");
     attempt(true,nil,true);
+    NSURL* valid=_checkpointURL;
+    _checkpointURL=[valid URLByAppendingPathExtension:@"sav"];
+    [self clickButton:(NSButton*)findViewWithIdentifier(_mainMenuView,@"main-menu-load-save")];
+    NSButton* dismiss=(NSButton*)findViewWithIdentifier(_window.attachedSheet.contentView,@"world-open-failure-dismiss");
+    requireUI(dismiss&&_navBar.selectedSegment==0&&_cityPlaybackMessage.find(".emworld")!=std::string::npos,
+        "load failed silently on the title screen");
+    [dismiss performClick:nil];[self pumpRunLoopFor:0.3];
+    _checkpointURL=valid;
     [self onWorldOpen:nil];
     requireUI(_navBar.selectedSegment==7&&_cityPlayback->status().updates==start+1,"saved edit did not survive reload");
     attempt(true,nil,true);
+    [self advanceUpdates:1];
+    _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+    [self clickFileMenuItem:@"保存城市…"];
+    [self exerciseRejectedWorldLoads];
+    requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:nil],"remove retry test world");
+    _checkpointURL=valid;
     [self advanceUpdates:1];
     attempt(false,@"city-exit-discard",true);
     attempt(true,nil,true);

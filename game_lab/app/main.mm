@@ -4641,6 +4641,52 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         [self refreshCityPlayerGoals];error.clear();return YES;
     }catch(const std::exception& e){error=e.what();return NO;}
 }
+// Keep backend refusal tokens for diagnostics. The same bounds gate rejects
+// a missing name, non-regular file and short data, so never diagnose damage
+// from that token alone. Metadata here is advisory only; never retry a read.
+static std::string worldOpenExplanation(const std::string& error,NSString* path) {
+    if(error=="world_io_target_path")return "请选择扩展名为 .emworld 的城市存档。";
+    if(error=="world_io_data_root")return "请检查原版资源目录，并选择目录外的存档。";
+    if(error=="world_io_package_path")return "请选择应用程序包以外的存档。";
+    if(error=="world_io_parent"||error=="world_io_parent_changed")
+        return "无法访问存档所在文件夹，请重新选择。";
+    if(error=="world_io_read_bounds"){
+        struct stat info{};
+        if(path&&::lstat(path.fileSystemRepresentation,&info)==0){
+            if(!S_ISREG(info.st_mode))return "请选择普通存档文件，不要选择文件夹或链接。";
+            if(info.st_size<888)return "文件过短，可能不是完整的城市存档。";
+            if(uint64_t(info.st_size)>game_lab::originalWorldFileLimit)return "文件过大，请选择其他城市存档。";
+        }
+        return "找不到或无法读取存档，请检查位置和权限。";
+    }
+    if(error=="world_io_read_changed")return "读取时文件发生变化，请稍后重试。";
+    if(error=="world_io_read")return "无法读取存档，请检查文件权限。";
+    if(error=="world_checkpoint_checksum"||error=="world_checkpoint_section_checksum")
+        return "存档校验失败，请改用备份。";
+    if(error=="world_checkpoint_framing"||error=="world_checkpoint_truncated"||error=="world_checkpoint_section_bounds")
+        return "存档不完整或格式不符，请重新选择。";
+    if(error=="campaign_source_changed"||error=="world_binding_content_changed"||error=="world_binding_resource_set")
+        return "原版资源与存档不匹配，请使用保存时的游戏数据。";
+    if(error=="campaign_asset_read"||error=="world_binding_missing_file"||error=="world_binding_directory"||
+       error=="world_binding_root_open"||error=="world_binding_file_bounds"||error=="world_binding_read"||
+       error=="world_restore_resource_stamp"||error=="world_restore_model")
+        return "缺少或无法读取原版资源，请检查游戏数据目录。";
+    if(error.rfind("world_checkpoint_",0)==0)return "无法识别存档格式或版本，请选择兼容的存档。";
+    return "无法恢复这座城市，请尝试其他存档。";
+}
+- (void)reportWorldOpenFailure:(const std::string&)error path:(NSString*)path {
+    if(!error.empty()&&error.find_first_not_of("abcdefghijklmnopqrstuvwxyz_0123456789")==std::string::npos)
+        std::fprintf(stderr,"打开存档失败：%s\n",error.c_str());
+    _cityPlaybackMessage="打开失败："+worldOpenExplanation(error,path);
+    _cityToastShownText=nil; // A deliberate retry is a new event, even for the same file.
+    if(_window.visible&&_mainMenuView.window==_window&&!_window.attachedSheet){
+        NSAlert* alert=[[NSAlert alloc]init];
+        alert.messageText=@"无法打开城市存档";
+        alert.informativeText=[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()];
+        [alert addButtonWithTitle:@"好"].accessibilityIdentifier=@"world-open-failure-dismiss";
+        [alert beginSheetModalForWindow:_window completionHandler:nil];
+    }
+}
 - (void)onWorldOpen:(id)sender {
     (void)sender;
     const BOOL wasPlaying=_cityPlayback&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
@@ -4649,7 +4695,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     if(!url){[self restoreAfterUncommittedWorldDialog:wasPlaying];return;}
     std::string error;
     if(![self openWorldCheckpointPath:url.path error:error]){
-        _cityPlaybackMessage="打开失败："+error;[self restoreAfterUncommittedWorldDialog:wasPlaying];return;
+        [self reportWorldOpenFailure:error path:url.path];[self restoreAfterUncommittedWorldDialog:wasPlaying];return;
     }
     // Loading from the title screen moves the player into the restored city;
     // the headless presentation harness has no window and stays on its view.
@@ -5050,7 +5096,7 @@ static NSString* cityTributePanelText(const game_lab::AppCityNotifications* noti
     if([self pendingCityChoice]==game_lab::AppCampaignChoice::Bankruptcy){
         NSURL* url=[self chooseWorldCheckpointURL];if(!url)return;
         std::string error;if(![self openWorldCheckpointPath:url.path error:error]){
-            _cityPlaybackMessage="打开存档失败："+error;[self updateCityPlaybackStatusText];return;}
+            [self reportWorldOpenFailure:error path:url.path];[self updateCityPlaybackStatusText];return;}
         [self updateCityPlaybackStatusText];return;
     }
     if([self pendingCityChoice]!=game_lab::AppCampaignChoice::EnterCity)return;
