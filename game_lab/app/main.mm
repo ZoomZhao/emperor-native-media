@@ -3727,26 +3727,30 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         id icon=states[size_t(state)];
         return icon==[NSNull null]?nil:(NSImage*)icon;
     };
-    _cityPalette.buildingArtProvider=^NSImage*(NSInteger type){
+    NSImage* (^paletteArt)(NSInteger,BOOL)=^NSImage*(NSInteger type,BOOL hover){
+        const unsigned hoverID=hover?game_lab::originalPaletteHoverID(type):0;
+        if(hover&&!hoverID)return nil;
         EmperorAppDelegate* owner=weakSelf;if(!owner)return nil;
         if(!owner->_cityBuildingArt)owner->_cityBuildingArt=[NSMutableDictionary dictionary];
-        NSNumber* key=@(type);
+        // Negative tags are already used by navigation; keep states separate.
+        NSNumber* key=hover?@(0x10000+hoverID):@(type);
         id cached=owner->_cityBuildingArt[key];
         if(cached)return cached==[NSNull null]?nil:(NSImage*)cached;
         // Verified original interface bindings: Stage 52, and the manual's
         // elite housing selector. Otherwise use the building's own art
         // as a miniature, not a claimed match to its original menu record.
         const unsigned toolFace=game_lab::originalCityConstructionToolFace(type);
-        const unsigned physicalID=toolFace?toolFace:game_lab::originalPaletteInterfaceID(type);
+        const unsigned physicalID=hover?hoverID:toolFace?toolFace:game_lab::originalPaletteInterfaceID(type);
         NSImage* art=nil;
         if(physicalID&&owner->_media){
             const auto archive=owner->_media->sg3("DATA/China_Interface.sg3");
             if(physicalID<=archive.sprites.size()){
                 const auto result=owner->_media->sprite(archive,physicalID-1,"DATA/China_Interface.555");
-                if(result.image.valid())art=imageFromPixels(result.image.width,result.image.height,result.image.pixelsBGRA);
+                if(result.image.valid()&&(!hover||(result.image.width==54&&result.image.height==53)))
+                    art=imageFromPixels(result.image.width,result.image.height,result.image.pixelsBGRA);
             }
         }
-        auto* resolver=type>0?[owner cityPreviewResolver]:nil;
+        auto* resolver=!hover&&type>0?[owner cityPreviewResolver]:nil;
         if(!art&&resolver&&!toolFace){
             if(const auto sprite=resolver->resolve(uint16_t(type),0)){
                 const auto pixels=sprite->composite();
@@ -3756,6 +3760,8 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         if(art||resolver)owner->_cityBuildingArt[key]=art?:[NSNull null];
         return art;
     };
+    _cityPalette.buildingArtProvider=^NSImage*(NSInteger type){return paletteArt(type,NO);};
+    _cityPalette.buildingHoverArtProvider=^NSImage*(NSInteger type){return paletteArt(type,YES);};
     [_originalMapView addSubview:_cityPalette];
 
     // Compact translucent one-line readout tucked inside the bottom-left of the

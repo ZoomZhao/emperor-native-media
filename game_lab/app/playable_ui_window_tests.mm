@@ -2268,6 +2268,81 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(png.length>0&&[png writeToFile:path atomically:YES],"could not write capture "+std::string(path.UTF8String));
     std::cout<<"captured "<<path.UTF8String<<" ("<<rep.pixelsWide<<"x"<<rep.pixelsHigh<<" px)\n";
 }
+- (void)exerciseBuildingFaceStates:(NSSize)size {
+    struct Sample {NSInteger type;unsigned idle,hover;};
+    const Sample samples[]={{2,1491,1492},{11,1494,1495},{35,1515,1516},{72,1551,1552},
+        {207,1554,1555},{208,1557,1558},{211,1584,1585},{212,1587,1588},{213,1590,1591},{219,1605,1606}};
+    const auto archive=_media->sg3("DATA/China_Interface.sg3");
+    const auto revision=_originalMapSurface->worldRevision();
+    for(const auto& sample:samples){
+        auto* button=(OriginalPaletteButton*)[self paletteButtonForType:sample.type];
+        requireUI(button&&button.buildingHoverArt&&NSEqualSizes(button.bounds.size,NSMakeSize(54,53))&&
+            NSContainsRect(button.visibleRect,button.bounds),"missing or clipped hover candidate");
+        const BOOL enabled=button.enabled;
+        const auto state=button.state;
+        const auto idle=_media->sprite(archive,sample.idle-1,"DATA/China_Interface.555").image;
+        const auto hover=_media->sprite(archive,sample.hover-1,"DATA/China_Interface.555").image;
+        requireUI(idle.valid()&&hover.valid()&&idle.width==54&&idle.height==53&&hover.width==54&&hover.height==53,
+            "invalid original selector record");
+        const auto centre=NSMakePoint(27,26);
+        auto event=[&](NSEventType type){return [self mouseEventForView:button type:type point:centre];};
+        for(const int k:{1,2}){
+            auto draw=[&](){
+                NSBitmapImageRep* rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
+                    pixelsWide:k*54 pixelsHigh:k*53 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+                    isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+                requireUI(rep!=nil,"selector state surface");
+                [NSGraphicsContext saveGraphicsState];
+                [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+                NSAffineTransform* scale=[NSAffineTransform transform];[scale scaleBy:k];[scale concat];
+                [button drawRect:button.bounds];
+                [NSGraphicsContext restoreGraphicsState];
+                std::vector<uint32_t> pixels;
+                for(int y=0;y<53*k;++y)for(int x=0;x<54*k;++x){
+                    NSUInteger p[4]={};[rep getPixel:p atX:x y:y];
+                    pixels.push_back(uint32_t((p[3]<<24)|(p[0]<<16)|(p[1]<<8)|p[2]));
+                }
+                return pixels;
+            };
+            auto matches=[&](const auto& pixels,const auto& source){
+                for(int y=0;y<53*k;++y)for(int x=0;x<54*k;++x)
+                    if(pixels[y*54*k+x]!=source.pixelsBGRA[(y/k)*54+x/k])return false;
+                return true;
+            };
+            // Temporarily exercise both states of the same real button;
+            // no choice is delivered and no permission is changed in the city.
+            button.enabled=YES;button.state=NSControlStateValueOff;
+            [button mouseExited:event(NSEventTypeMouseMoved)];
+            const auto normal=draw();
+            [button mouseEntered:event(NSEventTypeMouseMoved)];
+            const auto highlighted=draw();
+            requireUI(matches(normal,idle)&&matches(highlighted,hover)&&normal!=highlighted,
+                "idle or hover pixels differ for "+std::to_string(sample.type));
+            [button mouseDown:event(NSEventTypeLeftMouseDown)];
+            const auto pressed=draw();
+            [button mouseExited:event(NSEventTypeMouseMoved)];
+            [button mouseUp:event(NSEventTypeLeftMouseUp)];
+            requireUI(pressed!=highlighted&&pressed!=normal&&draw()==normal,"native press/cancel feedback");
+            if(sample.type==72){
+                button.state=NSControlStateValueOn;
+                requireUI(draw()==highlighted,"selected well lost its observed face");
+                button.state=NSControlStateValueOff;
+            }
+            button.enabled=NO;
+            const auto disabled=draw();
+            [button mouseEntered:event(NSEventTypeMouseMoved)];
+            [button mouseDown:event(NSEventTypeLeftMouseDown)];
+            [button mouseUp:event(NSEventTypeLeftMouseUp)];
+            requireUI(disabled!=normal&&disabled!=highlighted&&disabled==draw(),"disabled hover/press was active");
+            [button mouseExited:event(NSEventTypeMouseMoved)];
+        }
+        button.enabled=enabled;button.state=state;
+    }
+    requireUI(_originalMapSurface->worldRevision()==revision,"selector test changed the city");
+    std::cout<<"PASS: selector states "<<size.width<<"x"<<size.height
+        <<" 10 normal/hover pairs exact at 1x and 2x; press and disabled native invariants only\n";
+}
+
 // Reclaim-the-viewport audit against DATA1024 proportions at the three real
 // AppKit content sizes. The single-row top bar is 40pt; the five bottom-row
 // actions and the compact sub-bar live on the right sidebar rail with zero
@@ -2448,6 +2523,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             [self clickButton:button];
             requireUI(_cityOverlayMode==0,"resized population control did not toggle back");
         }
+        [self exerciseBuildingFaceStates:size];
         // The three evidenced Stage 52 tools must stay reachable after resize,
         // including after the programmatic scroll that exposes the last slot.
         for(const NSInteger type:{2,72,33})

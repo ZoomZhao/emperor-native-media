@@ -271,6 +271,24 @@ inline unsigned originalPaletteInterfaceID(NSInteger type) {
     return 0;
 }
 
+// Observed with the matching tooltip visible, not inferred from the
+// position within a sprite family. See BUILD_PALETTE_FACE_AUDIT.md.
+inline unsigned originalPaletteHoverID(NSInteger type) {
+    switch(type){
+        case 2:return 1492;
+        case 11:return 1495;
+        case 35:return 1516;
+        case 72:return 1552;
+        case 207:return 1555;
+        case 208:return 1558;
+        case 211:return 1585;
+        case 212:return 1588;
+        case 213:return 1591;
+        case 219:return 1606;
+        default:return 0;
+    }
+}
+
 // Places each pinned entry at its slot and fills the remaining slots with the
 // unpinned entries in their catalog order. A pin beyond the entry count falls
 // back to the first free slot so no tool is ever hidden or duplicated.
@@ -354,6 +372,7 @@ inline NSInteger originalPaletteCategoryIndex(OriginalBuildingUICategory categor
 // badge on the carved plate. Negative means no price is known.
 @property(nonatomic) NSInteger buildingCost;
 @property(nonatomic,strong) NSImage* buildingArt;
+@property(nonatomic,strong) NSImage* buildingHoverArt;
 @property(nonatomic,readonly) BOOL hovered;
 @end
 @implementation OriginalPaletteButton
@@ -401,6 +420,12 @@ inline NSInteger originalPaletteCategoryIndex(OriginalBuildingUICategory categor
     const BOOL selected=self.state==NSControlStateValueOn;
     const BOOL pressed=_pressed&&active;
     const BOOL lit=active&&(_hovered||pressed||selected);
+    // The well also keeps this face with its placement ghost on the
+    // map. A pointer-down event is not the same as a selected tool.
+    if(active&&!pressed&&(_hovered||(selected&&self.tag==72))&&self.buildingHoverArt){
+        drawOriginalControlArt(self.buildingHoverArt,bounds,1.0,NSImageInterpolationNone);
+        return;
+    }
     if(self.buildingArt){
         // Measured selector records already contain their own border. Utility
         // duplicates keep their 33pt size. Unverified building icons remain
@@ -599,6 +624,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 @property(nonatomic,copy) void (^onUserCategoryChange)(void);
 @property(nonatomic,copy) NSInteger (^costProvider)(NSInteger type);
 @property(nonatomic,copy) NSImage* (^buildingArtProvider)(NSInteger type);
+@property(nonatomic,copy) NSImage* (^buildingHoverArtProvider)(NSInteger type);
 // Entries without a wired placement handler stay visible but disabled, so a
 // click can never look like a silent failure.
 @property(nonatomic,copy) BOOL (^supportProvider)(NSInteger type);
@@ -919,6 +945,8 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         button.enabled=supported&&!missionRefusal;
         button.buildingCost=cost;
         button.buildingArt=_buildingArtProvider?_buildingArtProvider(entry.type):nil;
+        if(button.buildingArt&&_buildingHoverArtProvider)
+            button.buildingHoverArt=_buildingHoverArtProvider(entry.type);
         NSString* entryName=[NSString stringWithUTF8String:entry.name];
         const bool monumentCategory=category.name&&std::string(category.name)=="纪念物";
         button.toolTip=navigation?entryName:!supported
