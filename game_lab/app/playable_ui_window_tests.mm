@@ -216,6 +216,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* _objectTitle;
     NSString* _objectSummary;
     NSString* _cartScreenshot;
+    NSString* _walkerCapture;
     NSString* _storageTitle;
     NSString* _storageSummary;
     OriginalStoragePanel* _storagePanel;
@@ -261,6 +262,19 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 }
 - (void)presentCityObjectInspection:(NSAlert*)panel {
     _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
+    if(!_walkerCapture)return;
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer*){
+        try{
+            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+                "walker popup did not pause the real city");
+            [self captureWindowPNG:self->_walkerCapture content:panel.window.contentView];
+            [panel.buttons.firstObject performClick:nil];
+        }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    [super presentCityObjectInspection:panel];
+    [timer invalidate];requireUI(failure.empty(),failure);
 }
 // Exercise the real modal loop. Only the test application's own window
 // receives events; a failed hit test must still leave the loop.
@@ -2958,6 +2972,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     clickImage(*walker,false);requireUI(!_objectTitle,"idle left click unexpectedly inspected walker");
     clickImage(*walker,true);
     NSString* const walkerTitle=_objectTitle;
+    if([walkerTitle isEqualToString:@"商贩"])
+        requireUI(![_objectSummary containsString:@" 件"]&&![_objectSummary containsString:@"空车"],
+            "a market peddler acquired cargo text");
     requireUI(walkerTitle.length&&!([walkerTitle isEqualToString:@"民宅"]||[walkerTitle isEqualToString:@"高级住宅"]),
         "right click didn't inspect the standing walker");
     [_cityPalette activateCategoryIndex:1];[self updateCityPlaybackStatusText];
@@ -3402,6 +3419,35 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"PASS: commerce "<<_cityCommerce.rows.entries.count<<" rows, selected resource "<<r
         <<" units "<<stock.rows[r].units<<"; separate scroll, unchanged world, detached trade fixture\n";
 }
+- (BOOL)tryWalkerCart:(const game_lab::OriginalFigure&)cart expected:(NSString*)expected file:(NSString*)file {
+    if(cart.hidden||!cart.image)return NO;
+    const auto sub=game_lab::originalFigureSubcell(cart);if(!sub)return NO;
+    [self renderCityPlaybackFrame];[self centerCityCameraOnX:cart.x y:cart.y];
+    const auto revision=_originalMapSurface->worldRevision();const auto updates=_cityPlayback->status().updates;
+    const auto camera=*_cityImageCamera;
+    const auto centre=game_lab::originalMapProjectTile(camera,cart.x,cart.y);
+    const auto scale=game_lab::originalMapEffectiveScale(camera);
+    auto* map=(OriginalCityMapView*)_originalMapImage;
+    for(int dy=-26;dy<=12;dy+=3)for(int dx=-15;dx<=15;dx+=3){
+        const NSPoint q=NSMakePoint(centre.x+(sub->first+2)*scale+dx,centre.y+(sub->second+10)*scale+dy);
+        const auto hit=_originalMapSurface->pickSavedCityObject(camera,q.x,q.y,false);
+        if(!hit.figure||hit.slot!=cart.slot)continue;
+        const auto point=[map viewPointForImagePoint:q];
+        if(!NSPointInRect(point,map.bounds))continue;
+        _objectTitle=nil;_objectSummary=nil;_walkerCapture=file;
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:point]];
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:point]];
+        _walkerCapture=nil;
+        requireUI([_objectTitle isEqualToString:@"仓库工人"],"walker title: "+std::string(_objectTitle.UTF8String?:"missing"));
+        requireUI([_objectSummary isEqualToString:expected],"walker summary: "+std::string(_objectSummary.UTF8String?:"missing"));
+        requireUI(updates==_cityPlayback->status().updates,"walker advanced simulation");
+        requireUI(revision==_originalMapSurface->worldRevision(),"walker changed revision "+std::to_string(revision)+" -> "+
+            std::to_string(_originalMapSurface->worldRevision()));
+        std::cout<<"PASS: right-click cart "<<cart.slot<<" N="<<updates<<" "<<_objectSummary.UTF8String<<std::endl;
+        return YES;
+    }
+    return NO;
+}
 - (void)checkCartAt:(size_t)slot expected:(NSString*)state file:(NSString*)file {
     const auto revision=_originalMapSurface->worldRevision();const auto updates=_cityPlayback->status().updates;
     const auto& b=_originalMapSurface->cityPlaybackState()->figures.buildings->at(slot);
@@ -3425,7 +3471,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     target.building.type=54;target.building.slot=23;target.inputs.workers=3;
     requireUI([game_lab::storageDispatchStatus(target,nullptr) isEqualToString:@"道路状态不明　用工需求不明"],
         "missing storage model or roads are not a proven shutdown");
-    auto c=std::make_unique<game_lab::OriginalFigureUpdateContext>();
+    auto fixture=std::make_unique<game_lab::OriginalCombinedState>();
+    auto* c=&fixture->figures;
     auto& home=c->buildings.emplace()[23];home.type=54;home.alive=1;home.workers=4;
     home.storagePolicy=1;
     requireUI(!game_lab::storageAdmissionSpace(home,19)&&
@@ -3456,6 +3503,25 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([lines() isEqualToArray:@[@"运货员载货等候本处卸货　苎麻 50 件"]],"retained Get cargo labelled empty");
     buyer.action=game_lab::storageEmptyWaiting;buyer.resource=0;
     requireUI([lines() isEqualToArray:@[@"运货员载货等候接收方　苎麻 50 件"]],"missing route data must not imply a refusal");
+    auto inspect=[&]{
+        _objectSummary=nil;
+        requireUI([self presentCityWalkerInspection:buyer city:*fixture],"walker inspection refused");
+    };
+    home.secondaryFigures[1]=0;inspect();
+    requireUI(!_objectSummary.length,"unregistered cart claimed cargo or a building");
+    home.primaryFigure=77;buyer.owner=24;inspect();
+    requireUI(!_objectSummary.length,"stale owner claimed cargo or a building");
+    buyer.owner=23;buyer.type=23;inspect();
+    requireUI(![_objectSummary containsString:@" 件"]&&![_objectSummary containsString:@"空车"],
+        "ordinary walker interpreted an unrelated amount as cargo");
+    buyer.type=19;buyer.action=6;home.type=44;
+    target.building.type=44;target.inputs.output=22;
+    fixture->buildings.emplace(23,game_lab::OriginalCombinedBuilding{target,
+        game_lab::OriginalBuildingUpdateContext(game_lab::OriginalBuildingUpdateScope::AdmittedTicks,true)});
+    inspect();requireUI(![_objectSummary containsString:@" 件"],"unrelated factory output appeared on cart");
+    buyer.subtype=22;inspect();
+    requireUI([_objectSummary containsString:@"载货："]&&[_objectSummary hasSuffix:@" 50 件"],
+        "registered factory cart did not show its own load");
 }
 - (void)exerciseAdmissionAt:(size_t)slot {
     const auto click=[&](int request){
@@ -3575,7 +3641,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         std::cerr<<"warehouse "<<slot<<" at "<<link.x<<","<<link.y<<" road="<<link.roadX<<","<<link.roadY
             <<" workers="<<link.workers<<" stock limit="<<city.figures.goods->policies.at(*link.storagePolicy).limit[r]<<"\n";
         requireUI(link.type==54&&link.workers>0&&link.roadAccess&&!link.primaryFigure,"waiting for staffed warehouses");
-        const auto amount=slot==from?200u:100u;
+        // Two 150-unit initial balances leave just 50 free below Get's
+        // 200-unit order limit. The cart, transfer and all later balances are live.
+        const auto amount=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_WALKER_CARGO"]?150u:slot==from?200u:100u;
         requireUI(game_lab::originalFigureWarehouseDeliver(link,r,amount,*city.figures.goods)==amount,
             "initial warehouse inventory not accepted");
         if(admission&&slot==from)
@@ -3651,7 +3719,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         unsigned id=resumedCart,credit=0,returned=0;
         bool loaded=false,inTransit=false;
         const bool inspect=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_CART_STATUS"]!=nil;
-        bool inspected=false;
+        const bool walkers=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_WALKER_CARGO"]!=nil;
+        const unsigned load=walkers&&!empty?50:100;
+        bool inspected=false,shownLoaded=false,shownEmpty=false;
         for(unsigned n=0;n<=650;++n){
             if(n){
                 _testNow+=cadence;
@@ -3660,7 +3730,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             const auto& ctx=_originalMapSurface->cityPlaybackState()->figures;
             const auto& home=ctx.buildings->at(owner);
             const auto& source=ctx.buildings->at(from);const auto& dest=ctx.buildings->at(to);
-            if(!n&&!resumedCart)requireUI(total(source)==(empty?100u:200u)&&total(dest)==(empty?200u:100u),
+            if(!n&&!resumedCart)requireUI(total(source)==(empty?100u:walkers?150u:200u)&&total(dest)==(empty?200u:walkers?150u:100u),
                 "order itself moved warehouse stock");
             if(home.primaryFigure>0&&!id)id=unsigned(home.primaryFigure);
             unsigned cargo=0;
@@ -3669,12 +3739,22 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 if(cart.alive){
                     requireUI(cart.owner==int(owner)&&cart.type==21&&home.primaryFigure==int(id),"wrong warehouse cart");
                     cargo=unsigned(cart.amount);
+                    if(walkers&&n%5==0){
+                        NSString* name=r==19?@"苎麻":@"瓷器";
+                        if(!empty&&!shownEmpty&&cart.action==11&&!cargo)
+                            shownEmpty=[self tryWalkerCart:cart expected:[NSString stringWithFormat:
+                                @"所属建筑：仓库\n空车　运货员正在取货　%@",name] file:@"walker-fetch.png"];
+                        if(cargo&&!shownLoaded&&cart.delivery==int(other))
+                            shownLoaded=[self tryWalkerCart:cart expected:[NSString stringWithFormat:
+                                @"所属建筑：仓库\n%@　%@ %u 件",empty?@"运货员正在送货":@"运货员正在载货返回",name,load]
+                                file:empty?@"walker-100.png":@"walker-50.png"];
+                    }
                     if(cargo){
-                        requireUI(cargo==100&&cart.subtype==r&&total(source)==(empty?0u:100u),"wrong warehouse load");
+                        requireUI(cargo==load&&cart.subtype==r&&total(source)==(empty?0u:100u),"wrong warehouse load");
                         if(cart.delivery==int(other))loaded=true;
                         if(inspect&&!inspected&&loaded){
                             NSString* state=empty?@"运货员正在送货":@"运货员正在载货返回";
-                            [self checkCartAt:owner expected:[NSString stringWithFormat:@"%@　%@ 100 件",state,r==19?@"苎麻":@"瓷器"]
+                            [self checkCartAt:owner expected:[NSString stringWithFormat:@"%@　%@ %u 件",state,r==19?@"苎麻":@"瓷器",load]
                                 file:empty?@"warehouse-empty.png":@"warehouse-get.png"];
                             inspected=true;
                         }
@@ -3719,6 +3799,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             }
             if(returned&&n==returned+32){
                 requireUI(!inspect||inspected,"missing warehouse status");
+                requireUI(!walkers||(shownLoaded&&(empty||shownEmpty)),"no visible cart picked during transport");
                 requireUI(!home.primaryFigure&&total(dest)==(empty?300u:200u),"duplicate warehouse delivery");
                 std::cout<<"PASS: warehouse "<<(empty?"Empty":"Get")<<" r="<<r<<" cart="<<id
                     <<" owner="<<owner<<" credit="<<credit<<" return="<<returned<<" final="<<n<<std::endl;

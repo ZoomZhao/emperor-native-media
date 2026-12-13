@@ -69,52 +69,60 @@ inline NSString* storageDispatchStatus(const OriginalBuildingUpdateState& target
 }
 // Mirror the registration checks in original_figure_update.hpp. A market
 // buyer can visit the same bay, but is not a cart owned by this building.
+inline NSString* storageCartState(const OriginalFigureUpdateContext& c,size_t owner,
+        const OriginalFigureBuildingLink* home,const MissionGoalNames& names,int slot,int type){
+    if(!home||!owner||home->alive!=1||(home->type!=53&&home->type!=54))return nil;
+    if(type==21){
+        if(home->primaryFigure!=slot&&home->secondaryFigures[1]!=slot)return nil;
+    }else if(type!=22||home->type!=54||home->secondaryFigures[0]!=slot)return nil;
+    if(slot<=0)return nil;
+    const auto it=c.figures.find(size_t(slot));if(it==c.figures.end())return nil;
+    const auto& f=it->second;
+    if(f.alive!=1||f.slot!=size_t(slot)||f.owner<=0||size_t(f.owner)!=owner||f.type!=type||f.amount<0)
+        return nil;
+    auto item=[&](unsigned r){return [NSString stringWithUTF8String:names.commodity(r).c_str()];};
+    auto loaded=[&](NSString* state)->NSString*{
+        if(!f.amount||!f.subtype||f.subtype>27)return nil;
+        return [NSString stringWithFormat:@"%@　%@ %d 件",state,item(f.subtype),f.amount];
+    };
+    if(type==22){
+        if(f.action==7||f.action==8)return loaded(@"运货员正在供货");
+        if(f.action==9&&!f.amount)return @"运货员正在空车返回";
+        if(f.action==6&&f.amount)return loaded(@"运货员正在等候供货");
+        return nil;
+    }
+    if(f.action>=storageEmptyWaiting&&f.action<=storageEmptyArrival){
+        if(f.resource||f.amount>100||!originalStorageGetResource(home->type,f.subtype))return nil;
+        if(f.action==storageEmptyWaiting&&!f.delivery){
+            // The initial dispatch also starts in Waiting, before the
+            // first lookup. Never infer a refusal from the action alone.
+            if(c.goods&&c.buildings&&c.passability&&c.cropBase&&c.passability->cells.size()==51984&&
+               f.cell<c.passability->cells.size()&&!originalStorageEmptyTarget(f,c))
+                return loaded(@"运货员载货等候：暂无可到达的接收方");
+            return loaded(@"运货员载货等候接收方");
+        }
+        if(f.delivery>0&&f.delivery!=f.owner)return loaded(@"运货员正在送货");
+        return nil;
+    }
+    if(f.action==9&&!f.amount)return @"运货员正在空车返回";
+    if(!originalStorageGetResource(home->type,f.resource))return nil;
+    if((f.action==11||f.action==12)&&!f.amount&&f.delivery>0&&f.delivery!=f.owner)
+        return [NSString stringWithFormat:@"运货员正在取货　%@",item(f.resource)];
+    if(f.amount&&f.subtype==f.resource){
+        if(!f.delivery&&f.x==f.homeX&&f.y==f.homeY&&f.watchCoverage==1&&(f.action==6||f.action==10))
+            return loaded(@"运货员载货等候本处卸货");
+        if(f.action==10)return loaded(@"运货员正在载货返回");
+    }
+    if(f.action==14&&f.resource==25&&!f.amount)return @"运货员准备取货";
+    if(f.action==6&&!f.amount)return @"运货员正在寻找货源";
+    return nil;
+}
 inline NSArray<NSString*>* storageCartLines(const OriginalFigureUpdateContext& c,size_t owner,
         const OriginalFigureBuildingLink* home,const MissionGoalNames& names,bool showIdle=true){
     NSString* unknown=@"运货员状态不明";
     if(!home||!owner||home->alive!=1||(home->type!=53&&home->type!=54))return @[unknown];
     auto describe=[&](int slot,int type)->NSString*{
-        if(slot<=0)return unknown;
-        const auto it=c.figures.find(size_t(slot));if(it==c.figures.end())return unknown;
-        const auto& f=it->second;
-        if(f.alive!=1||f.slot!=size_t(slot)||f.owner<=0||size_t(f.owner)!=owner||f.type!=type||f.amount<0)
-            return unknown;
-        auto item=[&](unsigned r){return [NSString stringWithUTF8String:names.commodity(r).c_str()];};
-        auto loaded=[&](NSString* state)->NSString*{
-            if(!f.amount||!f.subtype||f.subtype>27)return unknown;
-            return [NSString stringWithFormat:@"%@　%@ %d 件",state,item(f.subtype),f.amount];
-        };
-        if(type==22){
-            if(f.action==7||f.action==8)return loaded(@"运货员正在供货");
-            if(f.action==9&&!f.amount)return @"运货员正在空车返回";
-            if(f.action==6&&f.amount)return loaded(@"运货员正在等候供货");
-            return unknown;
-        }
-        if(f.action>=storageEmptyWaiting&&f.action<=storageEmptyArrival){
-            if(f.resource||f.amount>100||!originalStorageGetResource(home->type,f.subtype))return unknown;
-            if(f.action==storageEmptyWaiting&&!f.delivery){
-                // The initial dispatch also starts in Waiting, before the
-                // first lookup. Never infer a refusal from the action alone.
-                if(c.goods&&c.buildings&&c.passability&&c.cropBase&&c.passability->cells.size()==51984&&
-                   f.cell<c.passability->cells.size()&&!originalStorageEmptyTarget(f,c))
-                    return loaded(@"运货员载货等候：暂无可到达的接收方");
-                return loaded(@"运货员载货等候接收方");
-            }
-            if(f.delivery>0&&f.delivery!=f.owner)return loaded(@"运货员正在送货");
-            return unknown;
-        }
-        if(f.action==9&&!f.amount)return @"运货员正在空车返回";
-        if(!originalStorageGetResource(home->type,f.resource))return unknown;
-        if((f.action==11||f.action==12)&&!f.amount&&f.delivery>0&&f.delivery!=f.owner)
-            return [NSString stringWithFormat:@"运货员正在取货　%@",item(f.resource)];
-        if(f.amount&&f.subtype==f.resource){
-            if(!f.delivery&&f.x==f.homeX&&f.y==f.homeY&&f.watchCoverage==1&&(f.action==6||f.action==10))
-                return loaded(@"运货员载货等候本处卸货");
-            if(f.action==10)return loaded(@"运货员正在载货返回");
-        }
-        if(f.action==14&&f.resource==25&&!f.amount)return @"运货员准备取货";
-        if(f.action==6&&!f.amount)return @"运货员正在寻找货源";
-        return unknown;
+        return storageCartState(c,owner,home,names,slot,type)?:unknown;
     };
     NSMutableArray* lines=[NSMutableArray array];
     if(home->primaryFigure)[lines addObject:describe(home->primaryFigure,21)];

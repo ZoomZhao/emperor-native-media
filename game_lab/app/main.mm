@@ -5903,15 +5903,38 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     NSAlert* panel=[[NSAlert alloc] init];panel.messageText=names[figure.type-10];
     NSMutableArray<NSString*>* lines=[NSMutableArray array];
     if(figure.type==28)[lines addObject:@"给附近的民宅送水。"];
-    if(figure.owner>0&&city.figures.buildings){
+    if(figure.alive==1&&figure.slot&&figure.owner>0&&city.figures.buildings){
         const auto& links=*city.figures.buildings;
         const auto owner=links.find(size_t(figure.owner));
-        if(owner!=links.end()&&(owner->second.alive==1||owner->second.alive==3)){
+        const auto live=city.figures.figures.find(figure.slot);
+        if(live!=city.figures.figures.end()&& &live->second==&figure&&owner!=links.end()&&
+           (owner->second.alive==1||owner->second.alive==3)){
             const auto& link=owner->second;
-            if(link.primaryFigure==int(figure.slot)||
+            if(figure.type==21||figure.type==22){
+                // Describe this slot only. A second registered buyer can be
+                // empty while its sibling already carries goods home.
+                NSString* state=game_lab::storageCartState(city.figures,size_t(figure.owner),&link,
+                    [self cityGoalNames],int(figure.slot),figure.type);
+                if(state){
+                    [lines addObject:link.type==53?@"所属建筑：磨坊":@"所属建筑：仓库"];
+                    [lines addObject:(figure.amount||figure.action==9)?state:[@"空车　" stringByAppendingString:state]];
+                }
+            }else if(link.primaryFigure==int(figure.slot)||
                 std::find(link.secondaryFigures.begin(),link.secondaryFigures.end(),int(figure.slot))!=link.secondaryFigures.end()){
                 for(const auto& item:cityConstructionItems)if(item.type==link.type){
                     [lines addObject:[NSString stringWithFormat:@"所属建筑：%s",item.name]];break;
+                }
+                // Only an ordinary registered production cart uses subtype
+                // for the shipment here. Never treat market walkers, traders
+                // or their unrelated amount fields as loads.
+                if(figure.type==19&&link.alive==1&&link.primaryFigure==int(figure.slot)&&
+                   figure.action>=6&&figure.action<=9&&
+                   figure.amount>0&&figure.subtype>0&&figure.subtype<=27){
+                    const auto building=city.buildings.find(size_t(figure.owner));
+                    if(building!=city.buildings.end()&&building->second.state.building.type==link.type&&
+                       building->second.state.inputs.output==figure.subtype)
+                        [lines addObject:[NSString stringWithFormat:@"载货：%s %d 件",
+                            [self cityGoalNames].commodity(figure.subtype).c_str(),figure.amount]];
                 }
             }
         }

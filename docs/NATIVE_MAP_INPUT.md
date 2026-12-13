@@ -262,6 +262,23 @@ the cargo in transit is not yet counted in the receiving mill's bays.
 The ordinary window suite separately exercises stale slots, a
 visiting buyer, multiple cart roles and missing movement data.
 
+To inspect the walker itself, run separate `--storage-world` tests with
+`EMPEROR_TEST_WALKER_CARGO=1` and `EMPEROR_TEST_WAREHOUSE=19` or `25`.
+This variant seeds **150 units in each warehouse**. The receiving order
+limits Get to 200, leaving 50 units to fetch. The subsequent Empty trip
+moves 100. Only the initial stock is staged: real carts must move through
+the road network, and stock plus cargo must remain 300 on every update.
+The harness right-clicks a visible cart pixel in each of three states:
+empty outbound, loaded return and loaded delivery. The actual alert must
+pause playback and report only this cart's owner, action and load without
+advancing the city. Set `EMPEROR_CAPTURE_DIR` for the three alert captures.
+
+The alert reuses the storage panel's per-slot checks for types 21 and 22.
+For type 19 the amount is shown only on a registered primary cart in
+actions 6–9 whose subtype matches its producer's output. Detached window
+tests cover that case, invalid links and an ordinary walker with a nonzero
+amount. Other role-specific cargo (e.g. traders) is not inferred.
+
 For Empty, run the same `--storage-world` test with `EMPEROR_TEST_EMPTY=direct`
 and `EMPEROR_TEST_EMPTY=wait`. The second run changes the target to Accept
 by right click after observing 48 loaded waiting updates. Both runs check
