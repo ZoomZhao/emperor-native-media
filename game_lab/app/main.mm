@@ -5486,6 +5486,63 @@ static NSString* cityMarketFoodQuality(const game_lab::OriginalFigureBuildingLin
        *market->marketQuality<0||*market->marketQuality>100)return @"目前品质：未知";
     return [NSString stringWithFormat:@"目前品质：%d / 100",*market->marketQuality];
 }
+// originalBuildingStallHook / originalStallSupplierFirstUpdate. The
+// buyer's owner is the stall, not the parent market or a delivery helper.
+static NSString* cityStallProcurement(const game_lab::OriginalCombinedState& city,
+    const game_lab::OriginalBuildingUpdateState& shop,unsigned resource,uint32_t stock) {
+    NSString* unknown=@"采购：未知";
+    if(!city.figures.buildings)return unknown;
+    const auto& links=*city.figures.buildings;
+    const auto slot=shop.building.slot;
+    const auto stall=links.find(slot);
+    if(stall==links.end()||stall->second.type!=shop.building.type||stall->second.alive!=1||
+       stall->second.stallSupplier!=shop.inputs.word30)return unknown;
+    const auto id=stall->second.stallSupplier;
+    if(id){
+        if(id<0)return unknown;
+        const auto it=city.figures.figures.find(size_t(id));
+        if(it==city.figures.figures.end())return unknown;
+        const auto& buyer=it->second;
+        if(buyer.slot!=size_t(id)||buyer.type!=24||buyer.alive!=1||buyer.owner<=0||size_t(buyer.owner)!=slot)
+            return unknown;
+        if(buyer.action==7)return @"采购员正在返回";
+        if(buyer.action!=6||buyer.delivery<=0)return unknown;
+        const auto dest=links.find(size_t(buyer.delivery));
+        if(dest==links.end()||dest->second.alive!=1)return unknown;
+        const auto type=dest->second.type;
+        if(resource==28)return type==53?@"采购员正前往磨坊":unknown;
+        if(type==54)return @"采购员正前往仓库";
+        return (type==56||type==58)?@"采购员正前往贸易站":unknown;
+    }
+    const bool food=resource==28;
+    if(stock>=(food?400u:200u))return @"库存充足，暂不采购";
+    // supplierStatus==1 is NOT proof of an empty source. Check the
+    // actual storage of all relevant sites. The source road gate comes
+    // before range, policy and route selection in originalBuildingStallSupplier;
+    // passing it does not establish that a route or purchase is possible.
+    bool present=false,stocked=false;
+    for(const auto& [source,entry]:city.buildings){
+        const auto& state=entry.state;
+        const auto type=state.building.type;
+        if(food?type!=53:(type!=54&&type!=56&&type!=58))continue;
+        if(state.inputs.alive!=1&&state.inputs.alive!=3)continue;
+        const auto found=links.find(source);
+        if(found==links.end()||found->second.type!=type)return unknown;
+        const auto& b=found->second;
+        if(b.alive!=1||!b.storage||b.storage->size()!=8)return unknown;
+        present=true;
+        for(const auto& bay:*b.storage){
+            if(!bay.amount)continue;
+            if(!bay.resource||bay.resource>28||bay.amount>bay.capacity)return unknown;
+            if(food?bay.resource>9:bay.resource!=resource)continue;
+            if(b.roadAccess&&b.roadDistance>0)return @"采购员未出发";
+            stocked=true;
+        }
+    }
+    if(!present)return food?@"采购：没有磨坊":@"采购：没有仓库或贸易站";
+    if(!stocked)return food?@"采购：磨坊无存粮":@"采购：仓库及贸易站无此商品";
+    return food?@"采购：有粮的磨坊均未通过道路检查":@"采购：有货的供货点均未通过道路检查";
+}
 static const game_lab::OriginalBuildingUpdateState* cityMarketParent(
     const game_lab::OriginalCombinedState* city,const game_lab::OriginalBuildingUpdateState* owner) {
     if(!city||!owner)return nullptr;
@@ -5971,6 +6028,9 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
                 unsigned(stock->at(size_t(*bay)).amount)]:shopName;
             if(descriptor->resource==28)line=[line stringByAppendingFormat:@"\n%@",
                 cityMarketFoodQuality(shop.inputs.parentSlot==market->building.slot?link:nullptr,bay)];
+            NSString* status=known&&shop.inputs.parentSlot==market->building.slot?
+                cityStallProcurement(*city,shop,descriptor->resource,stock->at(size_t(*bay)).amount):@"采购：未知";
+            line=[line stringByAppendingFormat:@"\n%@",status];
             [shops addObject:line];
         }
         const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;

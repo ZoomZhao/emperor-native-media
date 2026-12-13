@@ -345,10 +345,36 @@ The food shop's score stays 20 during transit despite the pickup of 200
 millet and 200 game meat. The first delivery at N=20875 takes the shop
 from 339 to 439 units and quality 25. After the other loads, house 28
 receives ten units at N=21332 (34 → 44, quality 31), while the shop drops
-from 739 to 729. The harness opens the native market alert at five points
+from 739 to 729. The harness opens the native market alert at six points
 and checks that inspection changes neither simulation revision nor scene.
 The default window suite covers an empty newly placed shop and detached
 missing/invalid values.
+
+#### Shop procurement status
+
+The market lists a separate buyer for each shop (manual pp. 61–62;
+EmperorText lines 3837–3847). Only a live type-24 buyer registered by
+that stall in both building and figure state, and pointing back at it,
+can be shown outbound or returning. Returning does not promise cargo.
+The stall dispatch hook skips a stocked bay at 400 food or 200 other
+units. With no buyer and less stock, the panel checks mill storage for
+food, or warehouse and trading depot storage for the specific commodity.
+A road warning means **every stocked source** failed the supplier's
+road-access or positive-distance gate. The market's own access byte,
+old stall failure flags and a previous supplier miss are not proof.
+A source passing this gate does not establish a path, permission, grade,
+range or dispatch time. In that case the panel says only that no buyer
+has set out. This is a read-only diagnosis, not a policy switch.
+
+`EMPEROR_TEST_BUYER=1` adds three File → Load trials to `--market-world`.
+The earned run shows shop 9's buyer en route to the mill at N=20677
+and returning at N=20678. At N=20874 that buyer is gone even though
+delivery helpers have not finished. Isolated copies of this frame
+exercise empty mill, stocked mill without road access, then the unedited
+connected supply state. These are input substitutions, not an in-game
+road removal/rebuild. The adjacent linen shop still has no linen at a warehouse
+or trading depot. Detached checks reject a missing storage table,
+mismatched registration, another owner's buyer, and a cart.
 
 #### Why minimum food quality is not editable yet
 

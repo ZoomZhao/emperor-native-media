@@ -3061,17 +3061,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         [self advanceUpdates:n-_cityPlayback->status().updates];
         requireUI(_cityPlayback->status().updates==n,"market audit skipped an update");
     };
-    const auto& surface=*_originalMapSurface;
     auto mill=[&](unsigned resource){
         unsigned total=0;
-        for(const auto& bay:*surface.cityPlaybackState()->figures.buildings->at(14).storage)
+        for(const auto& bay:*_originalMapSurface->cityPlaybackState()->figures.buildings->at(14).storage)
             if(bay.resource==resource)total+=bay.amount;
         return total;
     };
-    auto inspect=[&](unsigned n,unsigned quality){
+    auto inspect=[&](unsigned n,unsigned quality,NSString* status,int variant=-1){
         advance(n);
-        const auto& market=surface.cityPlaybackState()->figures.buildings->at(8);
-        const auto& stall=surface.cityPlaybackState()->buildings.at(9).state;
+        const auto& market=_originalMapSurface->cityPlaybackState()->figures.buildings->at(8);
+        const auto& stall=_originalMapSurface->cityPlaybackState()->buildings.at(9).state;
         requireUI(market.type==59&&market.marketQuality==int(quality)&&stall.building.type==66&&
             stall.inputs.parentSlot==8&&stall.inputs.stallResourceIndex,"unexpected market or stall");
         const auto& bay=market.marketStorage->at(*stall.inputs.stallResourceIndex);
@@ -3080,30 +3079,83 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         const auto x=stall.building.x,y=stall.building.y;
         [self centerCityCameraOnX:x y:y];
         const auto point=[self viewPointForCellX:x y:y];
-        const auto revision=surface.worldRevision(),digest=surface.installedSceneDigest();
-        _marketSummary=nil;_marketCapture=[NSString stringWithFormat:@"market-%u.png",n];
+        const auto revision=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
+        _marketSummary=nil;_marketCapture=variant<0?[NSString stringWithFormat:@"market-%u.png",n]:
+            [NSString stringWithFormat:@"market-%u-trial-%d.png",n,variant];
         for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
             [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:point]];
         _marketCapture=nil;
         NSString* expected=[NSString stringWithFormat:@"食品铺：库存 %u\n目前品质：%u / 100",amount,quality];
+        expected=[expected stringByAppendingFormat:@"\n%@",status];
+        if(n==20677||variant>=0)requireUI([_marketSummary containsString:@"麻布铺：库存 "]&&
+            [_marketSummary containsString:@"采购：仓库及贸易站无此商品"],
+            std::string("unexpected adjacent stall: ")+(_marketSummary.UTF8String?:"no panel"));
         requireUI([_marketSummary containsString:expected],
             std::string("market right-click mismatch: ")+(_marketSummary.UTF8String?:"no panel"));
-        requireUI(surface.worldRevision()==revision&&_cityPlayback->status().updates==n,"market dialog changed simulation");
-        requireUI(surface.installedSceneDigest()==digest,"market dialog changed the scene");
+        requireUI(_originalMapSurface->worldRevision()==revision&&_cityPlayback->status().updates==n,"market dialog changed simulation");
+        requireUI(_originalMapSurface->installedSceneDigest()==digest,"market dialog changed the scene");
         std::cout<<"PASS: market N="<<n<<" "<<expected.UTF8String<<std::endl;
         return amount;
     };
-    inspect(20677,20);
+    inspect(20677,20,@"采购员正前往磨坊");
     const auto grain=mill(5),meat=mill(4);
-    advance(20678);
+    inspect(20678,20,@"采购员正在返回");
     requireUI(mill(5)+200==grain&&mill(4)+200==meat,"expected two-food pickup");
-    const auto before=inspect(20874,20);
-    requireUI(before==339&&inspect(20875,25)==439,"mixed delivery not credited");
-    const auto stock=inspect(21331,31);
-    const auto& house=surface.cityPlaybackState()->figures.buildings->at(28);
+    const auto before=inspect(20874,20,@"采购员未出发");
+    if(std::getenv("EMPEROR_TEST_BUYER")){
+        // Reload three copies of the same no-buyer frame. Only the
+        // supply snapshot varies; no alterations to the earned checkpoint.
+        std::string error;
+        auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),"capture stall: "+error);
+        auto& city=sample->world.city;
+        auto& millLink=city.figures.buildings->at(14);
+        requireUI(millLink.type==53&&millLink.roadAccess&&millLink.roadDistance>0,"expected connected mill");
+        const auto good=millLink;
+        auto& shopper=city.buildings.at(9).state;
+        auto& stall=city.figures.buildings->at(9);
+        const auto old=stall.stallSupplier;
+        requireUI(!old&&!shopper.inputs.word30,"buyer still registered");
+        auto checkUnknown=[&](){
+            requireUI([cityStallProcurement(city,shopper,28,339) isEqualToString:@"采购：未知"],
+                "unverified source or buyer shown as valid");
+        };
+        millLink.storage.reset();checkUnknown();millLink=good;
+        stall.stallSupplier=1232;checkUnknown();
+        shopper.inputs.word30=1232;
+        auto figures=city.figures.figures;
+        auto& wrong=city.figures.figures[1232];
+        wrong.slot=1232;wrong.action=7;wrong.alive=1;wrong.owner=8;wrong.type=24;
+        checkUnknown();wrong.owner=9;wrong.type=21;checkUnknown();
+        city.figures.figures=std::move(figures);
+        stall.stallSupplier=shopper.inputs.word30=old;
+        NSFileManager* files=NSFileManager.defaultManager;
+        for(int variant=0;variant<3;++variant){
+            millLink=good;
+            if(!variant){for(auto& b:*millLink.storage)b.amount=0;}
+            if(variant==1)millLink.roadAccess=0;
+            city.buildings.at(14).state.inputs.available=millLink.roadAccess;
+            city.buildingContext->buildingLinks->at(14)=millLink;
+            if(city.buildingContext->buildingInputs&&city.buildingContext->buildingInputs->count(14))
+                city.buildingContext->buildingInputs->at(14).available=millLink.roadAccess;
+            auto encoded=game_lab::encodeOriginalAppWorld(*sample,error);
+            requireUI(bool(encoded),"encode stall trial: "+error);
+            NSURL* file=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                [NSUUID.UUID.UUIDString stringByAppendingString:@".emworld"]]];
+            requireUI([[NSData dataWithBytes:encoded->data() length:encoded->size()]
+                writeToURL:file options:NSDataWritingWithoutOverwriting error:nil],"save stall trial");
+            _checkpointURL=file;[self clickFileMenuItem:@"读取存档…"];
+            requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read stall trial: "+_cityPlaybackMessage);
+            [files removeItemAtURL:file error:nil];
+            inspect(20874,20,variant==0?@"采购：磨坊无存粮":variant==1?
+                @"采购：有粮的磨坊均未通过道路检查":@"采购员未出发",variant);
+        }
+    }
+    requireUI(before==339&&inspect(20875,25,@"库存充足，暂不采购")==439,"mixed delivery not credited");
+    const auto stock=inspect(21331,31,@"库存充足，暂不采购");
+    const auto& house=_originalMapSurface->cityPlaybackState()->figures.buildings->at(28);
     requireUI(house.houseGoods&&house.houseGoods->at(0)==34,"expected initial house food");
-    requireUI(inspect(21332,31)+10==stock,"market debit on house visit");
-    const auto& delivered=surface.cityPlaybackState()->figures.buildings->at(28);
+    requireUI(inspect(21332,31,@"库存充足，暂不采购")+10==stock,"market debit on house visit");
+    const auto& delivered=_originalMapSurface->cityPlaybackState()->figures.buildings->at(28);
     requireUI(delivered.houseGoods&&delivered.houseGoods->at(0)==44&&delivered.foodQuality==31,
         "house did not receive mixed food");
     std::cout<<"PASS: pickup millet 200 + game 200; house 28 food 34 -> 44, quality 31"<<std::endl;
