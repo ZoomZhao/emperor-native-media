@@ -2,7 +2,7 @@
 import os
 import sys
 CAMPAIGN_TESTS=('campaign-opening-test','campaign-all-missions-test')
-PLAYTHROUGH_TESTS={'non-qin-playthrough-test':'xia','shang-natural-playthrough-test':'shang',
+PLAYTHROUGH_TESTS={'non-qin-playthrough-test':'xia','xia-millet-playthrough-test':'xia-millet','shang-natural-playthrough-test':'shang',
                    'zhou-natural-playthrough-test':'zhou','han-natural-playthrough-test':'han'}
 if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','primary-metric','refusal-census',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','mission-construction-test','dynasty-buildings-test','special-buildings-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
     print('{"skipped":true,"reason":"EMPEROR_GAMEDATA_ROOT unset or empty"}')
@@ -98,7 +98,12 @@ def main():
     if a.task in PLAYTHROUGH_TESTS:
         dynasty=PLAYTHROUGH_TESTS[a.task]
         with tempfile.TemporaryDirectory(prefix=f'emperor-{dynasty}-',dir=build) as directory:
-            return subprocess.run([str(binary),'--'+a.task,str(Path(directory)/f'{dynasty}.emworld')],check=False).returncode
+            path=str(Path(directory)/f'{dynasty}.emworld')
+            if a.task=='xia-millet-playthrough-test':
+                opening=subprocess.run([str(binary),'--non-qin-playthrough-test',path],check=False)
+                if opening.returncode:return opening.returncode
+                return subprocess.run([str(binary),'--xia-millet-carried',path+'.won.emworld.carried.emworld'],check=False).returncode
+            return subprocess.run([str(binary),'--'+a.task,path],check=False).returncode
     if a.task in ('dynasty-buildings-test','special-buildings-test'):
         with tempfile.TemporaryDirectory(prefix='emperor-'+a.task+'-',dir=build) as directory:
             return subprocess.run([str(binary),'--'+a.task,directory],check=False).returncode

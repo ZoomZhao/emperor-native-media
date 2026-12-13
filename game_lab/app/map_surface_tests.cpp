@@ -1098,7 +1098,110 @@ void checkXiaFarmRoads(const game_lab::ResourceRoot& root,const game_lab::Origin
     std::cout<<"Xia II: hemp/millet road order and disconnected corners, 3 x 100 updates passed\n";
 }
 
-enum class XiaStage { Opening, Growing, Won, Carried };
+// Extended, opt-in continuation of the earned Xia city. Only construction
+// and the stall's work switch are inputs; never write the simulation state.
+int xiaMillet(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player){
+    using namespace game_lab;
+    need(player.status().updates==7344,"Xia II starts from the earned Xia I checkpoint");
+    const auto& goals=surface.cityPlaybackState()->activeGoals;
+    need(goals&&goals->size()==1,"Xia II single housing goal");
+    const auto goal=goals->front();
+    need(goal.kind==OriginalScenarioGoal::Kind::Housing&&goal.selector==6&&goal.target==250&&!goal.current,
+         "Xia II starts before the level-six housing goal");
+    need(player.placeFoodFarm(55,48)&&player.placeHempFarm(55,70)&&player.placeWarehouse(59,70)&&
+         player.placeLinenStall(61,63)&&player.placeInspectorTower(59,73),"Xia II player farms, storage and linen stall");
+    for(unsigned x=52;x<=57;++x)
+        for(unsigned y=45;y<=50;++y)if(y<48||x<55)need(player.placeMilletField(x,y),"Xia II millet");
+    for(unsigned x=52;x<=57;++x)
+        for(unsigned y=68;y<=74;++y)if(x<55||y>72)need(player.placeHempField(x,y),"Xia II hemp");
+    for(unsigned x:{52,55})for(unsigned y=54;y<=59;++y)need(player.placeGarden(x,y),"Xia II garden");
+    for(auto [x,y]:{std::pair<int,int>{47,68},{47,70},{50,70},{56,68},{59,61}})
+        need(player.placeHouse(x,y),"Xia II infill housing");
+
+    struct House {int stock=0,type=0;bool fed=false;};
+    std::map<size_t,House> homes;
+    unsigned prevMillet=0,prevMeat=0,prevMarket=0,prevQuality=0;
+    bool hemp=false,field=false,crop=false,cart=false,mill=false,buyer=false,market=false,delivery=false,paused=false;
+    while(player.status().updates<=22500&&surface.pendingCampaignChoice()==AppCampaignChoice::None){
+        const unsigned n=player.status().updates;
+        const auto& s=*surface.cityPlaybackState();
+        const auto& c=*s.buildingContext;
+        auto log=[&](const char* tag)->std::ostream&{
+            return std::cout<<"Xia II N="<<n<<" year="<<*c.elapsedYears<<" month="<<(*c.month?int(*c.month):12)
+                <<" part="<<int(*c.monthPart)<<" "<<tag<<" ";
+        };
+        unsigned grain=0,millet=0,meat=0,stock=0,quality=0;
+        size_t farm=0;
+        for(const auto& [slot,l]:*s.figures.buildings){
+            if(l.alive!=1&&l.alive!=3)continue;
+            if(l.type==193)farm=slot;
+            if(!field&&l.type==194&&c.buildingInputs->at(slot).industry&&
+               detail::i16(c.buildingInputs->at(slot).industry->data())>0){
+                field=true;log("hemp field growing")<<slot<<std::endl;
+            }
+            if(l.storage)for(const auto& b:*l.storage){
+                if(!hemp&&l.type==54&&b.resource==19&&b.amount){
+                    need(field,"hemp farm dispatch after the new road");
+                    hemp=true;log("warehouse hemp")<<b.amount<<std::endl;
+                }
+                if(l.type==53&&b.resource==4)meat+=b.amount;
+                if(l.type==53&&b.resource==5)millet+=b.amount;
+                if(l.type==193&&b.resource==5)grain+=b.amount;
+            }
+            if(l.type==59&&l.marketStorage){
+                quality=l.marketQuality.value_or(0);
+                for(const auto& b:*l.marketStorage)if(b.resource==28)stock+=b.amount;
+            }
+        }
+        if(!crop&&grain){crop=true;log("farm millet")<<grain<<std::endl;}
+        if((crop&&!cart)||(!buyer&&mill&&millet<prevMillet&&meat<prevMeat))for(const auto& [id,f]:s.figures.figures){
+            if(f.alive!=1)continue;
+            if(!cart&&f.type==19&&f.subtype==5&&f.amount>0&&size_t(f.owner)==farm){
+                cart=true;log("farm cart")<<id<<" millet="<<f.amount<<std::endl;
+            }
+            if(!buyer&&mill&&millet<prevMillet&&meat<prevMeat&&f.type==25&&f.resource==28&&f.subtype==2){
+                buyer=true;log("mixed pickup")<<"millet="<<prevMillet-millet<<" meat="<<prevMeat-meat<<std::endl;
+            }
+        }
+        if(!mill&&millet){
+            need(crop&&cart,"a Xia farm harvested and dispatched millet before the mill received it");
+            mill=true;log("mill millet")<<millet<<std::endl;
+        }
+        if(!market&&buyer&&quality>20&&quality>prevQuality&&stock>prevMarket){
+            market=true;log("market")<<prevMarket<<"->"<<stock<<" quality="<<quality<<std::endl;
+        }
+        for(const auto& [slot,l]:*s.figures.buildings){
+            if(l.type<2||l.type>10||!l.houseGoods||!l.residents)continue;
+            const int amount=l.houseGoods->at(0),q=l.foodQuality.value_or(0);
+            auto& h=homes[slot];
+            if(market&&amount>h.stock&&q>20&&stock<prevMarket){
+                if(!delivery)log("house")<<slot<<" food="<<h.stock<<"->"<<amount<<" quality="<<q<<std::endl;
+                delivery=h.fed=true;
+            }
+            if(h.fed&&q>=30&&l.type==6&&h.type==5){
+                need(hemp&&l.houseGoods->at(1)>0,"upgraded house also has hemp");
+                log("level 5->6 house")<<slot<<" residents="<<l.residents<<" food="<<amount
+                    <<" quality="<<q<<" hemp="<<l.houseGoods->at(1)<<std::endl;
+                return 0;
+            }
+            h.stock=amount;h.type=l.type;
+        }
+        prevMillet=millet;prevMeat=meat;prevMarket=stock;prevQuality=quality;
+        // The 2x2 hemp farm, unlike the 3x3 millet farm, needs one more road tile.
+        if(n==13056)need(player.placeRoad(57,71),"connect hemp farm before summer");
+        if(n>=16830&&n%102==0){
+            const bool hold=n<18462&&(millet<200||meat<200)&&!buyer;
+            if(hold!=paused){
+                need(player.setBuildingWorking(59,63,!hold)==!hold,"hold food stall for mixed pickup");
+                paused=hold;
+            }
+        }
+        stepCampaign(player);
+    }
+    throw std::runtime_error("Xia II did not deliver mixed food and upgrade an occupied house");
+}
+
+enum class XiaStage { Opening, Growing, Won, Carried, Millet };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -1131,12 +1234,13 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
         const auto world=decodeOriginalAppWorld(*bytes,error);need(bool(world),error.c_str());
         auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
         const auto view=surface.campaignCityView();
-        if(stage==XiaStage::Carried){
+        if(stage==XiaStage::Carried||stage==XiaStage::Millet){
             const auto restored=player->appWorld(error);need(bool(restored),error.c_str());
             checkXiaCarry(*world,*restored,1);
             need(view&&view->mission==1&&restored->opening->mission==0&&restored->world.city.buildingContext->populationTotal.value_or(0)>=150&&
                 surface.missionConstructionRefusal(115)==R::None&&surface.missionConstructionRefusal(60)==R::Mission,
                 "fresh Xia II process keeps occupied housing and applies the current construction list");
+            if(stage==XiaStage::Millet)return xiaMillet(surface,*player);
             for(unsigned n=0;n<100;++n)stepCampaign(*player);
             checkXiaFarmRoads(root,*world);
             std::cout<<"Xia II earned-city checkpoint reopened; 100/100 updates\n";
@@ -2868,6 +2972,7 @@ int main(int argc,char** argv){try{
     }
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-test")return xiaPlaythrough(argv[0],argv[2],XiaStage::Opening);
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-child")return xiaPlaythrough(argv[0],argv[2],XiaStage::Growing);
+    if(argc==3&&std::string(argv[1])=="--xia-millet-carried")return xiaPlaythrough(argv[0],argv[2],XiaStage::Millet);
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-carried")return xiaPlaythrough(argv[0],argv[2],XiaStage::Carried);
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-won")return xiaPlaythrough(argv[0],argv[2],XiaStage::Won);
     if(argc==3&&(std::string(argv[1])=="--shang-natural-playthrough-test"||std::string(argv[1])=="--shang-natural-playthrough-child"))
