@@ -111,5 +111,15 @@ std::optional<OriginalMapPoint> projectOriginalMapCell(const OriginalMapTerrain&
 // not assert the original executable's mouse projection or placement rules.
 std::optional<std::pair<uint32_t,uint32_t>> originalMapCellAtPoint(const OriginalMapTerrain&,const OriginalMapCamera&,double imageX,double imageY);
 DecodedImage renderOriginalMapSpatialFlags(const OriginalMapTerrain&,const OriginalMapCamera&,int bit=-1);
+// Diagnostic flat plane only. These are rotations of the displayed world
+// around the camera centre, not original save view codes, placement rotations
+// or permission to rotate the live sprite renderer. Coordinates stay in the
+// authored world. Deliberately not a field of the shared live camera.
+enum class FlatMapTurn : uint8_t { North, Clockwise, Half, Counterclockwise };
+std::optional<OriginalMapPoint> projectFlatMapCell(const OriginalMapAnalysis&,const OriginalMapCamera&,
+    FlatMapTurn,uint32_t activeX,uint32_t activeY);
+std::optional<std::pair<uint32_t,uint32_t>> pickFlatMapCell(const OriginalMapAnalysis&,const OriginalMapCamera&,
+    FlatMapTurn,double imageX,double imageY);
+DecodedImage renderFlatMapFlags(const OriginalMapTerrain&,const OriginalMapCamera&,FlatMapTurn,int bit=-1);
 std::string describeOriginalMap(const OriginalMapResult&);
 } // namespace game_lab

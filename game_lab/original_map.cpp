@@ -40,8 +40,21 @@ bool validCamera(const OriginalMapCamera& camera,const OriginalMapAnalysis& anal
         camera.scale>=1&&camera.scale<=4&&originalMapZoomValid(camera)&&camera.width<=2048&&camera.height<=2048&&
         imagePixelCount(camera.width,camera.height,pixels)&&pixels<=2048u*2048u;
 }
-OriginalMapPoint projected(const OriginalMapCamera& camera,double x,double y) {
-    const double dx=x-camera.centerX,dy=y-camera.centerY,scale=originalMapEffectiveScale(camera);
+// Rotate in the square cell basis BEFORE applying the 2:1 diamond aspect.
+// The inverse is the transpose. Only camera-relative offsets are transformed.
+bool validTurn(FlatMapTurn turn){return turn<=FlatMapTurn::Counterclockwise;}
+OriginalMapPoint turnDelta(FlatMapTurn turn,double x,double y,bool inverse=false){
+    switch(turn){
+        case FlatMapTurn::North:return {x,y};
+        case FlatMapTurn::Clockwise:return inverse?OriginalMapPoint{y,-x}:OriginalMapPoint{-y,x};
+        case FlatMapTurn::Half:return {-x,-y};
+        case FlatMapTurn::Counterclockwise:return inverse?OriginalMapPoint{-y,x}:OriginalMapPoint{y,-x};
+    }
+    return {}; // validated by each public entry
+}
+OriginalMapPoint projected(const OriginalMapCamera& camera,double x,double y,FlatMapTurn turn=FlatMapTurn::North) {
+    const auto [dx,dy]=turnDelta(turn,x-camera.centerX,y-camera.centerY);
+    const auto scale=originalMapEffectiveScale(camera);
     // Canonical flat cell-centre basis, matching the public78x40 diamond.
     return {(dx-dy)*40*scale+double(camera.width)/2,
             (dx+dy)*20*scale+double(camera.height)/2};
@@ -55,7 +68,7 @@ uint32_t chunkedSide(double need,uint32_t quantum,uint32_t& count,uint32_t& chun
     chunk=quantum*((required+quantum*count-1)/(quantum*count));
     return count*chunk;
 }
-DecodedImage spatialFlags(const OriginalMapTerrain& grid,const OriginalMapAnalysis& analysis,const OriginalMapCamera& camera,int bit) {
+DecodedImage spatialFlags(const OriginalMapTerrain& grid,const OriginalMapAnalysis& analysis,const OriginalMapCamera& camera,int bit,FlatMapTurn turn) {
     size_t count=0;
     if(!std::isfinite(camera.centerX)||!std::isfinite(camera.centerY)||camera.scale<1||camera.scale>4||
        camera.width>2048||camera.height>2048||!imagePixelCount(camera.width,camera.height,count))return {};
@@ -64,7 +77,7 @@ DecodedImage spatialFlags(const OriginalMapTerrain& grid,const OriginalMapAnalys
     for(uint32_t y=0;y<analysis.cropSide;++y)for(uint32_t x=0;x<analysis.cropSide;++x) {
         const uint32_t value=grid.flags[size_t(y+analysis.cropOrigin)*OriginalMapTerrain::storageSide+x+analysis.cropOrigin];
         if(value&outsideFlag)continue;
-        const auto center=projected(camera,x,y);
+        const auto center=projected(camera,x,y,turn);
         // Half-pixel ties go toward +infinity on both sides of zero;
         // unlike lround, this preserves the phase under integer translations.
         const int left=int(std::floor(center.x+.5))-39*scale,top=int(std::floor(center.y+.5))-20*scale;
@@ -97,10 +110,14 @@ double originalMapZoomStep(const OriginalMapCamera& camera,int direction) {
     return current;
 }
 OriginalMapPoint originalMapProjectTile(const OriginalMapCamera& camera,double x,double y){return projected(camera,x,y);}
-OriginalMapPoint originalMapUnprojectPoint(const OriginalMapCamera& camera,double imageX,double imageY){
+static OriginalMapPoint unprojected(const OriginalMapCamera& camera,double imageX,double imageY,FlatMapTurn turn){
     const double scale=originalMapEffectiveScale(camera);
     const double dx=(imageX-double(camera.width)/2)/(40*scale),dy=(imageY-double(camera.height)/2)/(20*scale);
-    return {camera.centerX+(dx+dy)/2,camera.centerY+(dy-dx)/2};
+    const auto offset=turnDelta(turn,(dx+dy)/2,(dy-dx)/2,true);
+    return {camera.centerX+offset.x,camera.centerY+offset.y};
+}
+OriginalMapPoint originalMapUnprojectPoint(const OriginalMapCamera& camera,double imageX,double imageY){
+    return unprojected(camera,imageX,imageY,FlatMapTurn::North);
 }
 std::optional<OriginalMapZoomPlan> planOriginalMapZoom(const OriginalMapCamera& camera) {
     if(!originalMapZoomValid(camera)||camera.scale<1||camera.scale>4||!camera.width||!camera.height)return std::nullopt;
@@ -318,27 +335,47 @@ std::optional<OriginalMapPoint> projectOriginalMapCell(const OriginalMapTerrain&
 }
 std::optional<OriginalMapPoint> projectOriginalMapCell(const OriginalMapAnalysis& analysis,const OriginalMapCamera& camera,
                                                      uint32_t activeX,uint32_t activeY) {
+    return projectFlatMapCell(analysis,camera,FlatMapTurn::North,activeX,activeY);
+}
+std::optional<OriginalMapPoint> projectFlatMapCell(const OriginalMapAnalysis& analysis,const OriginalMapCamera& camera,
+                                                  FlatMapTurn turn,uint32_t activeX,uint32_t activeY){
     size_t count=0;
-    if(!validCamera(camera,analysis,count)||activeX>=analysis.cropSide||activeY>=analysis.cropSide)return std::nullopt;
-    return projected(camera,activeX,activeY);
+    if(!validTurn(turn)||!validCamera(camera,analysis,count)||activeX>=analysis.cropSide||activeY>=analysis.cropSide)return std::nullopt;
+    return projected(camera,activeX,activeY,turn);
 }
 std::optional<std::pair<uint32_t,uint32_t>> originalMapCellAtPoint(const OriginalMapTerrain& grid,const OriginalMapCamera& camera,double imageX,double imageY){
-    const auto analysis=analyzeOriginalMap(grid);size_t count=0;
-    if(!validCamera(camera,analysis,count)||!std::isfinite(imageX)||!std::isfinite(imageY)||
+    return pickFlatMapCell(analyzeOriginalMap(grid),camera,FlatMapTurn::North,imageX,imageY);
+}
+std::optional<std::pair<uint32_t,uint32_t>> pickFlatMapCell(const OriginalMapAnalysis& analysis,const OriginalMapCamera& camera,
+                                                          FlatMapTurn turn,double imageX,double imageY){
+    size_t count=0;
+    if(!validTurn(turn)||!validCamera(camera,analysis,count)||!std::isfinite(imageX)||!std::isfinite(imageY)||
        imageX<0||imageY<0||imageX>=camera.width||imageY>=camera.height)return std::nullopt;
-    const auto point=originalMapUnprojectPoint(camera,imageX,imageY);
+    // Round in WORLD coordinates to retain the original half-open ownership of shared edges.
+    const auto point=unprojected(camera,imageX,imageY,turn);
     const double x=std::floor(point.x+0.5);
     const double y=std::floor(point.y+0.5);
     if(x<0||y<0||x>=analysis.cropSide||y>=analysis.cropSide)return std::nullopt;
     return std::make_pair(uint32_t(x),uint32_t(y));
 }
 DecodedImage renderOriginalMapSpatialFlags(const OriginalMapTerrain& grid,const OriginalMapCamera& camera,int bit) {
-    if(bit<-1||bit>31)return {};
+    return renderFlatMapFlags(grid,camera,FlatMapTurn::North,bit);
+}
+DecodedImage renderFlatMapFlags(const OriginalMapTerrain& grid,const OriginalMapCamera& camera,FlatMapTurn turn,int bit){
+    if(!validTurn(turn)||bit<-1||bit>31)return {};
     const auto analysis=analyzeOriginalMap(grid);size_t count=0;if(!validCamera(camera,analysis,count))return {};
     try {
-        if(camera.zoom==0.0)return spatialFlags(grid,analysis,camera,bit);
-        // Chunk centres may leave the crop; the diagram itself has no such limit.
-        return renderOriginalMapZoomed(camera,[&](const OriginalMapCamera& c){return spatialFlags(grid,analysis,c,bit);}).image;
+        if(camera.zoom==0.0)return spatialFlags(grid,analysis,camera,bit,turn);
+        // The zoom splitter expresses its chunk centres in the screen-aligned
+        // cell basis. Convert the DELTA back to the authored world; an outer
+        // chunk can legitimately have its centre beyond the crop.
+        return renderOriginalMapZoomed(camera,[&](OriginalMapCamera c){
+            if(turn!=FlatMapTurn::North){
+                const auto offset=turnDelta(turn,c.centerX-camera.centerX,c.centerY-camera.centerY,true);
+                c.centerX=camera.centerX+offset.x;c.centerY=camera.centerY+offset.y;
+            }
+            return spatialFlags(grid,analysis,c,bit,turn);
+        }).image;
     }catch(const std::bad_alloc&){return {};}
 }
 std::string describeOriginalMap(const OriginalMapResult& result) {

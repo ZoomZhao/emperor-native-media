@@ -19,8 +19,74 @@ Bytes encode(const Bytes& body){Bytes result;append(result,0xfedcbaaa);
   need(compress2(out.data(),&n,body.data()+p,size,9)==Z_OK,"self zlib stream");out.resize(n);append(result,0xabcdefff);append(result,n);append(result,size);result.insert(result.end(),out.begin(),out.end());}
  return result;
 }
+// Independently permute a square fixture by whole cells. Comparing only
+// projection to its own inverse would miss a mirrored screen or a 90° swap.
+void checkFlatMapTurns(){
+ using namespace game_lab;
+ OriginalMapTerrain grid;grid.activeSide=84;grid.flags.assign(228u*228u,0x80000u);
+ const auto at=[](unsigned x,unsigned y){return size_t(y+72)*228+x+72;};
+ for(unsigned y=0;y<84;++y)for(unsigned x=0;x<84;++x)
+  if((x+3*y)%13!=0)grid.flags[at(x,y)]=1+x+84*y;
+ const auto analysis=analyzeOriginalMap(grid);
+ const auto before=grid.flags;
+ OriginalMapCamera c;c.width=293;c.height=173;c.centerX=40.25;c.centerY=42.375;
+ const FlatMapTurn turns[]={FlatMapTurn::North,FlatMapTurn::Clockwise,FlatMapTurn::Half,FlatMapTurn::Counterclockwise};
+ // Projection of world +x in screen pixels (y down). A clockwise turn
+ // must move a southeast offset to the southwest.
+ const int eastX[]={40,-40,-40,40},eastY[]={20,20,-20,-20};
+ auto reference=grid;auto north=c;
+ for(unsigned k=0;k<4;++k){
+  const auto turn=turns[k];
+  auto centre=c;centre.centerX=40;centre.centerY=42;
+  const auto point=projectFlatMapCell(analysis,centre,turn,41,42);
+  need(point&&point->x==c.width*.5+eastX[k]&&point->y==c.height*.5+eastY[k],"wrong turn sense or diamond aspect");
+  const auto tie=pickFlatMapCell(analysis,centre,turn,c.width*.5+eastX[k]*.5,c.height*.5+eastY[k]*.5);
+  need(tie==std::make_pair(41u,42u),"shared edge must belong to the same world tile");
+  for(double zoom:{.5,.75,1.,1.5,2.,3.,4.}){
+   auto camera=c;camera.zoom=zoom;
+   auto oracle=north;oracle.zoom=zoom;
+   const auto image=renderFlatMapFlags(grid,camera,turn);
+   const auto rotated=renderOriginalMapSpatialFlags(reference,oracle);
+   need(image.valid()&&image.pixelsBGRA==rotated.pixelsBGRA,"flat view disagrees with physically permuted terrain");
+   size_t visible=0;bool matches=true;
+   for(unsigned y=0;y<84;++y)for(unsigned x=0;x<84;++x){
+    const auto p=projectFlatMapCell(analysis,camera,turn,x,y);
+    if(!p){matches=false;continue;}
+    const auto pick=pickFlatMapCell(analysis,camera,turn,p->x,p->y);
+    if(p->x<0||p->x>=camera.width||p->y<0||p->y>=camera.height){matches&=!pick;continue;}
+    ++visible;matches&=pick==std::make_pair(x,y);
+    if(grid.flags[at(x,y)]==0x80000u)continue;
+    const unsigned px=unsigned(p->x),py=unsigned(p->y);
+    matches&=image.pixelsBGRA[size_t(py)*camera.width+px]!=0;
+   }
+   need(visible&&matches,"project/sample/pick disagree after a turn");
+  }
+  // More than 1920 logical pixels on both axes forces four chunks.
+  auto large=c,oracle=north;large.zoom=oracle.zoom=.5;
+  large.width=oracle.width=981;large.height=oracle.height=965;
+  const auto image=renderFlatMapFlags(grid,large,turn,6);
+  need(image.valid()&&image.pixelsBGRA==renderOriginalMapSpatialFlags(reference,oracle,6).pixelsBGRA,
+       "rotated chunk offset or phase mismatch");
+  auto edge=c;edge.centerX=83.75;edge.centerY=.25;
+  const auto p=projectFlatMapCell(analysis,edge,turn,83,0);
+  need(p&&pickFlatMapCell(analysis,edge,turn,p->x,p->y)==std::make_pair(83u,0u)&&
+       !pickFlatMapCell(analysis,edge,turn,edge.width*.5,edge.height*.5),"world edges must not wrap");
+  need(!projectFlatMapCell(analysis,c,turn,84,1)&&!pickFlatMapCell(analysis,c,turn,c.width,1)&&
+       !pickFlatMapCell(analysis,c,turn,0,c.height)&&
+       !pickFlatMapCell(analysis,c,turn,0,std::numeric_limits<double>::infinity()),"invalid view coordinates");
+  auto old=reference.flags;
+  for(unsigned y=0;y<84;++y)for(unsigned x=0;x<84;++x)reference.flags[at(83-y,x)]=old[at(x,y)];
+  const double oldX=north.centerX;north.centerX=83-north.centerY;north.centerY=oldX;
+ }
+ need(reference.flags==before&&grid.flags==before&&north.centerX==c.centerX&&north.centerY==c.centerY,
+      "rotation mutated the source or failed to return north");
+ const auto invalid=static_cast<FlatMapTurn>(255);
+ need(!projectFlatMapCell(analysis,c,invalid,40,41)&&!pickFlatMapCell(analysis,c,invalid,100,70)&&
+      !renderFlatMapFlags(grid,c,invalid).valid(),"unbound view should be rejected");
+}
 }
 int main(){try{
+ checkFlatMapTurns();
  auto root=std::filesystem::temp_directory_path()/("emperor-map-self-"+std::to_string(getpid()));need(std::filesystem::create_directory(root),"fresh own root");auto file=root/"own.map";
  Bytes body(261455+228u*228u*4+17,0);body[0]=5;body[2]=0xfe;body[3]=0xca;body[6]=2;put(body,84,140);
  for(size_t i=0;i<228u*228u;++i)put(body,261455+i*4,uint32_t(i));put(body,261455+51983u*4,0x80000001u);auto framed=encode(body);write(file,framed);

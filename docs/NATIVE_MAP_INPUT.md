@@ -31,6 +31,39 @@ semantics, faithful city rules, App interaction, rendering or original save
 compatibility. The separate local city prototype has no demonstrated original
 rule source and is outside this component's publication.
 
+## Quarter turns: flat geometry only
+
+The manual (p. 19) separates clockwise / counterclockwise map turns and
+reset to north from building rotation. The live compass stays disabled.
+`FlatMapTurn` is an explicit diagnostic argument, **not** a saved view
+number or a change to `OriginalMapCamera`. Its axes describe the displayed
+world, not a camera orbit: a clockwise step sends a southeast offset
+southwest. Rotate relative cell coordinates before applying the diamond
+aspect ratio. Invert before rounding a click in world coordinates. For a
+fractional zoom, inverse-rotate the splitter's logical chunk offsets too.
+
+Run `python3 scripts/map_data.py test` and repeat with `--mode undefined`.
+For all four turns the tests compare asymmetric flags, cell centres and
+inverse picks with an independently permuted north-facing grid at seven
+zoom levels, plus a 981×965 half-zoom view split on both axes. This is a
+flat, top-left image-space contract. A bare geometric pick tests crop
+bounds, not terrain eligibility, elevation, sprite opacity or object hits.
+
+Do not enable live rotation until the following agree in the same scene:
+
+* `map_reference.cpp` consumes multi-cell stamps and schedules their
+  `View0DrawCorner`; directional ground variants and draw flags cannot
+  be recovered by rotating the output pixels.
+* `original_building_scene.hpp` has multiple logical footprint corners,
+  but placement offsets, composite bases and overlay draw/pick order
+  are not bound for the other views. Figure facing in
+  `original_figure_image.hpp` is separate from walking offsets and
+  depth ordering. Changing the figure update view is not a camera fix.
+* `app/main.mm` screen panning, hover/drag, zoom anchoring, and
+  `app/original_minimap_view.hpp` viewport inversion must use the same
+  basis. Camera invalidation in `app/map_surface.cpp` and checkpoint
+  restoration also need an explicit view contract before exposure.
+
 ## Residential wall selector
 
 The supplied manual p.98 shows Gardens at the top left and Residential
