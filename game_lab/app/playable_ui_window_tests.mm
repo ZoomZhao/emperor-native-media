@@ -281,6 +281,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             requireUI(page<3&&panel.buttons.count==2&&
                 [panel.buttons[1].title isEqualToString:page==1?@"返回概况":@"供给详情"],
                 "unexpected house disclosure state");
+            if(page==0)[self captureWindowPNG:[@"summary-" stringByAppendingString:self->_houseCapture]
+                content:panel.window.contentView];
             if(page==1){
                 self->_houseDetails=[panel.informativeText copy];
                 [self captureWindowPNG:self->_houseCapture content:panel.window.contentView];
@@ -3112,14 +3114,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
     _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
     requireUI(_cityPlayback&&_cityPlayback->status().updates==20677,"expected pre-delivery Xia II checkpoint");
-    auto inspect=[&](unsigned n,int water,int food,int quality){
-        if(n>_cityPlayback->status().updates)[self advanceUpdates:n-_cityPlayback->status().updates];
+    auto rightClick=[&](unsigned n){
         const auto& surface=*_originalMapSurface;
-        const auto& city=*surface.cityPlaybackState();
-        const auto& house=city.buildings.at(28).state;
-        const auto& link=city.figures.buildings->at(28);
-        requireUI(house.inputs.house&&link.waterService&&link.waterService->at(0)==water&&link.houseGoods&&
-            link.houseGoods->at(0)==food&&link.foodQuality==quality,"house delivery model mismatch");
+        const auto& house=surface.cityPlaybackState()->buildings.at(28).state;
         const auto& b=house.building;
         [self centerCityCameraOnX:b.x y:b.y];
         const auto camera=*_cityImageCamera;
@@ -3136,14 +3133,74 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
             [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:*point]];
         _houseCapture=nil;
+        requireUI(_housePage==3,"house did not return from detail to summary");
+        requireUI(surface.worldRevision()==revision&&surface.installedSceneDigest()==digest&&
+            _cityPlayback->status().updates==n&&!_cityPlaybackTimer,"inspection changed the simulation");
+    };
+    if(std::getenv("EMPEROR_TEST_TOP_HOUSE")){
+        // Isolated supply setup, not a naturally attained apartment.
+        // The existing force flag isolates supply from low desirability.
+        // Never assign a level or edit the requirements or grace period.
+        std::string error;
+        auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),"capture housing: "+error);
+        auto& c=sample->world.city;
+        c.process.forceHouseEvolution=true;c.buildingContext->forceHouseEvolution=true;
+        auto& state=c.buildings.at(28).state;
+        auto& i=state.inputs;auto& link=c.figures.buildings->at(28);
+        requireUI(state.building.type==5&&i.house&&link.houseGoods&&link.entertainment&&link.religion&&
+            c.buildingContext->houseModels&&c.buildingContext->houseModels->at(7)[11]==1,
+            "expected occupied cottage and the loaded apartment tea requirement");
+        link.acupuncture=link.herbalist=96;link.entertainment->fill(96);link.religion->fill(40);link.foodQuality=100;
+        auto& goods=*link.houseGoods;
+        goods[0]=80;goods[1]=10;goods[2]=10;goods[6]=1;
+        for(unsigned wire:{41,42,43,44,45})i.house->at(wire-4)=96;
+        for(unsigned wire:{13,14,15,16})i.house->at(wire-4)=40;
+        i.house->at(53-4)=100;
+        requireUI(game_lab::originalHouseGoodsToPayload(*i.house,goods),"prepare top-tier supplied fixture");
+        c.buildingContext->buildingInputs->at(28)=i;c.buildingContext->buildingLinks->at(28)=link;
+        auto encoded=game_lab::encodeOriginalAppWorld(*sample,error);
+        requireUI(bool(encoded),"encode top-tier trial: "+error);
+        NSURL* file=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingString:@".emworld"]]];
+        requireUI([[NSData dataWithBytes:encoded->data() length:encoded->size()]
+            writeToURL:file options:NSDataWritingWithoutOverwriting error:nil],"save top-tier trial");
+        _checkpointURL=file;[self clickFileMenuItem:@"读取存档…"];
+        [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read top-tier trial: "+_cityPlaybackMessage);
+        for(unsigned n:{20899,21255,21256,21765,21766}){
+            [self advanceUpdates:n-_cityPlayback->status().updates];
+            const auto& live=*_originalMapSurface->cityPlaybackState();
+            const auto& house=live.buildings.at(28).state;
+            const auto& current=*live.figures.buildings->at(28).houseGoods;
+            const bool top=n<21766,tea=n<21256;
+            requireUI(house.building.type==(top?10:9)&&current[6]==int(tea)&&
+                game_lab::originalBuildingHouseFirstShortfall(house,*live.buildingContext,false)==
+                unsigned(top&&!tea?11:0),"unexpected evolution or current-level shortfall");
+            rightClick(n);
+            NSString* expected=top?(tea?@"当前等级所需的供给已满足。":@"维持当前等级还缺：茶叶。"):@"升级还缺：茶叶。";
+            requireUI([_objectSummary containsString:expected]&&bool([_objectSummary containsString:@"已达最高等级"])==top&&
+                [_houseDetails containsString:tea?@"茶叶 1":@"茶叶 0"],
+                std::string("wrong maintenance advice: ")+(_objectSummary.UTF8String?:"no house popup"));
+            std::cout<<"PASS: controlled house N="<<n<<" type="<<house.building.type<<" tea="<<current[6]
+                <<" "<<expected.UTF8String<<std::endl;
+        }
+        return;
+    }
+    auto inspect=[&](unsigned n,int water,int food,int quality){
+        if(n>_cityPlayback->status().updates)[self advanceUpdates:n-_cityPlayback->status().updates];
+        const auto& surface=*_originalMapSurface;
+        const auto& city=*surface.cityPlaybackState();
+        const auto& house=city.buildings.at(28).state;
+        const auto& link=city.figures.buildings->at(28);
+        requireUI(house.inputs.house&&link.waterService&&link.waterService->at(0)==water&&link.houseGoods&&
+            link.houseGoods->at(0)==food&&link.foodQuality==quality,"house delivery model mismatch");
+        rightClick(n);
         NSString* supplies=[NSString stringWithFormat:@"食物库存 %d　品质 %d / 100",food,quality];
         NSString* wells=[NSString stringWithFormat:@"普通供水 %d　改善供水 0",water];
-        requireUI(_housePage==3&&[_houseDetails containsString:supplies]&&[_houseDetails containsString:wells]&&
+        requireUI([_houseDetails containsString:supplies]&&[_houseDetails containsString:wells]&&
             [_houseDetails containsString:@"草药 0　针灸 0"]&&[_houseDetails containsString:@"音乐 0　杂技 0　戏剧 0"]&&
             [_houseDetails containsString:n<21000?@"祖先祭祀 39":@"祖先祭祀 40"],
             std::string("wrong household detail: ")+(_houseDetails.UTF8String?:"no panel"));
-        requireUI(surface.worldRevision()==revision&&surface.installedSceneDigest()==digest&&
-            _cityPlayback->status().updates==n&&!_cityPlaybackTimer,"inspection changed the simulation");
         std::cout<<"PASS: house 28 N="<<n<<" "<<supplies.UTF8String<<" "<<wells.UTF8String<<std::endl;
     };
     inspect(20677,82,39,20);inspect(20685,96,39,20);

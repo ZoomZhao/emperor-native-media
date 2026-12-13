@@ -5905,12 +5905,19 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
         @"",@"",@"",@"",@"",@"",@"",@"祖先祭祀",@"儒学",@"道教或佛教"};
     NSString* advice=@"暂无足够资料判断升级条件。";
     const auto current=game_lab::originalBuildingHouseFirstShortfall(house,context,false);
-    const auto next=game_lab::originalBuildingHouseFirstShortfall(house,context,true);
+    const bool top=type==10||type==17;
+    const auto next=top?std::nullopt:game_lab::originalBuildingHouseFirstShortfall(house,context,true);
     if(!i.house)advice=@"住宅供给信息未知。";
     else if((type==2||type==3)&&i.residents<=0)
         advice=i.distance>0?@"等待居民入住。":@"住宅需要接通道路，才能安排居民入住。";
     else if(context.evolutionDisabled.value_or(false))advice=@"当前城市的住宅升级已停用。";
-    else if(type==10||type==17)advice=@"已达最高等级。";
+    else if(top){
+        // Manual pp.29–32: both final tiers still depend on their
+        // current supply. Do not infer a next model or a countdown.
+        if(i.model!=(type==10?7:14)||!current)advice=@"已达最高等级。维持所需的供给未知。";
+        else if(*current)advice=[NSString stringWithFormat:@"已达最高等级。\n维持当前等级还缺：%@。",labels[*current]];
+        else advice=@"已达最高等级。当前等级所需的供给已满足。";
+    }
     else if(current&&*current&&type!=11)advice=[NSString stringWithFormat:@"维持当前等级还缺：%@。",labels[*current]];
     else if(next&&*next)advice=[NSString stringWithFormat:@"升级还缺：%@。",labels[*next]];
     else if(next&&context.houseModels&&i.modelDesirability){

@@ -84,8 +84,7 @@ use the same counters that visits replenish and the service pass decays.
 These numbers are not days or percentages. Water counters can refresh
 before the next pass that derives the overview's supply flag. A missing
 payload, negative stock or an out-of-range quality score is not a zero.
-The layout is native, not a pixel match. Tax, sentiment and highest-tier
-maintenance advice are outside this change.
+The layout is native, not a pixel match. Tax and sentiment are separate.
 
 `--house-world PATH` opens a disposable Xia II N=20677 checkpoint. Four
 map right-clicks on house 28 each open the real summary, enter the detail
@@ -95,6 +94,29 @@ food unchanged at 39. N=21331 → 21332 shows food 34 → 44 and quality
 links against displayed house data, zero service values, timer suspension
 and unchanged scene/revision. Detached checks cover missing and invalid
 values without modifying the simulation.
+
+### Supply at the final housing tier
+
+Manual pp. 29–32 distinguish the last common and elite tiers and their
+continued dependence on supplies. For type 10/model 7 and type 17/model
+14 the overview checks the **current** model, as the evolution pass does,
+and reports its first missing supply even at the top. A satisfied supply
+check is not a guarantee about desirability. Missing requirements are
+unknown. This does not infer era caps, predict a date, change consumption
+or claim the native transition to apartment graphics matches the original.
+
+`EMPEROR_TEST_TOP_HOUSE=1` with `--house-world PATH` uses an isolated
+copy of the same Xia II checkpoint. No top-tier home was present in the
+six local original saves. To isolate supply, the test seeds goods and
+services at occupied house 28 and uses the existing force-evolution flag
+to bypass desirability. It never writes the building type, model table
+or delay. The native simulation raises the cottage to the last common
+tier at N=20899. It consumes its last tea at N=21256; the right-click
+summary switches from sufficient supply to missing tea while the house
+is still at the top. At N=21765 that warning remains. At N=21766 the
+house drops a tier and tea becomes an upgrade requirement instead.
+This is a controlled common-house regression, not a naturally achieved
+apartment, original executable trace or elite-house window test.
 
 ### Warehouse and mill
 
