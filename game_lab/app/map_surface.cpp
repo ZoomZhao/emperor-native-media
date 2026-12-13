@@ -3414,7 +3414,11 @@ bool AppMapSurface::placeRoad(uint16_t x,uint16_t y){
             // Refreshing distance alone can hire workers but leaves the
             // farmer/cart dispatch gate closed. Don't move existing exits.
             if(c.buildings&&c.poolRoadSelected&&c.poolHookRoadAccess)for(const auto& [slot,f]:*c.buildings){
-                if((f.type!=192&&f.type!=193)||!c.poolRoadSelected->count(slot)||c.poolRoadSelected->at(slot))continue;
+                // HYPOTHESIS(player-silk-first-road): the 4ACFC0 rescan
+                // runs 426DF0 for existing sheds. Refresh the cached inputs
+                // now, leaving publication of the live fields to phase 21.
+                // poolRoadAccess.selected can also mean a non-road fallback.
+                if((!originalCropHold(f.type)&&f.type!=47)||!c.poolRoadSelected->count(slot)||c.poolRoadSelected->at(slot))continue;
                 const int dx=int(x)-f.x,dy=int(y)-f.y;
                 if(!(((dx==-1||dx==f.size)&&dy>=0&&dy<f.size)||
                      ((dy==-1||dy==f.size)&&dx>=0&&dx<f.size)))continue;

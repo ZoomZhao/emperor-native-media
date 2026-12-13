@@ -1548,7 +1548,61 @@ void developXiaIII(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& p
          "Xia III earns victory with a visiting hero after an actual offering");
 }
 
-enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV, TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV, DevelopV, SettledV };
+// Two copies of the same earned Xia V city. Only the order of construction
+// differs. The first two road cells end at a corner of the shed and weaver.
+void checkXiaSilkRoads(const game_lab::ResourceRoot& root,const game_lab::OriginalAppWorld& settled){
+    using namespace game_lab;
+    const auto run=[&](bool roadFirst){
+        AppMapSurface surface(root);surface.enforcePlayerMissionConstruction();
+        AppCitySessionState session;session.crtRandom=1;std::string error;
+        auto player=AppCityPlayback::fromAppWorld(surface,settled,0,&session,error);need(bool(player),error.c_str());
+        const auto ctx=[&]() -> const OriginalBuildingUpdateContext& {return *surface.cityPlaybackState()->buildingContext;};
+        const auto buildings=[&]{
+            need(player->placeSilkwormShed(61,69)&&player->placeWeaver(61,66),"paid Xia V shed and weaver");
+        };
+        const auto exits=[&](bool connected){
+            const auto& c=ctx();unsigned seen=0;
+            for(const auto& [slot,b]:*c.buildings){
+                if(b.type!=239&&b.type!=47)continue;
+                ++seen;
+                const auto& road=c.poolRoadAccess->at(slot);const auto& hook=c.poolHookRoadAccess->at(slot);
+                need(c.poolRoadSelected->at(slot)==connected&&hook.selected==connected,connected?"direct road must enable silk dispatch":"a corner road must not enable silk dispatch");
+                if(connected)need(road.selected&&road.distance&&road.network.value_or(0)&&road.x==61&&road.y==68&&
+                    hook.distance&&hook.x==61&&hook.y==68,"both silk exits must use the new road");
+            }
+            need(seen==2,"silk production buildings retained");
+        };
+        if(!roadFirst)buildings();
+        need(player->placeRoad(59,68)&&player->placeRoad(60,68),"Xia V corner road");
+        if(!roadFirst)exits(false);
+        need(player->placeRoad(61,68),"Xia V first direct silk road");
+        if(roadFirst)buildings();
+        exits(true);
+        need(player->adjustLaborPriority(0,1)==4,"prioritize agriculture");
+        const auto snapshot=player->appWorld(error);need(bool(snapshot),error.c_str());
+        const auto bytes=encodeOriginalAppWorld(*snapshot,error);need(bool(bytes),error.c_str());
+        const auto loaded=decodeOriginalAppWorld(*bytes,error);need(bool(loaded),error.c_str());
+        player=AppCityPlayback::fromAppWorld(surface,*loaded,0,&session,error);need(bool(player),error.c_str());
+        exits(true);
+        for(unsigned n=0;n<102;++n)stepCampaign(*player);
+        exits(true);
+        const auto& c=ctx();unsigned shedWorkers=0;
+        for(const auto& [slot,b]:*c.buildings)if(b.type==239||b.type==47){
+            const auto& input=c.buildingInputs->at(slot);
+            need(input.operational&&input.roadX==61&&input.roadY==68&&input.network,
+                 "silk workplaces must operate on the new network after road and employment updates");
+            if(b.type==239)shedWorkers=input.workers;
+        }
+        need(shedWorkers&&c.cityEmployment->rows[0].demand>0,"paid Xia V shed must receive workers");
+        return std::make_tuple(*c.treasury,shedWorkers,c.cityEmployment->rows[0].demand);
+    };
+    const auto first=run(true);
+    need(first==run(false),"connecting a shed after construction must recover employment at the same cost");
+    std::cout<<"Xia V silk road order, v2 reload and 102 updates: shed workers="<<std::get<1>(first)
+             <<" demand="<<std::get<2>(first)<<" funds="<<std::get<0>(first)<<std::endl;
+}
+
+enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV, TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV, DevelopV, SettledV, SilkV, WovenV };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -1604,7 +1658,8 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
         };
         // Direct entry from an earned, pre-dispatch contact checkpoint;
         // an earlier Xia IV opening first runs the shared embargo controls below.
-        const bool fifth=stage==XiaStage::FreshV||stage==XiaStage::DevelopV||stage==XiaStage::SettledV;
+        const bool fifth=stage==XiaStage::FreshV||stage==XiaStage::DevelopV||
+                         stage==XiaStage::SettledV||stage==XiaStage::SilkV||stage==XiaStage::WovenV;
         if((stage==XiaStage::HemuduIV&&player->status().updates==36720)||stage==XiaStage::JadeIV||stage==XiaStage::WonIV||fifth){
             need(view&&view->package==xiaTutorials&&view->mission==(fifth?4u:3u)&&
                  world->opening&&world->opening->mission==(fifth?4u:0u),"earned Xia campaign origin");
@@ -1627,6 +1682,65 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                 need(goals().size()==2&&goals()[0].kind==K::Housing&&goals()[0].selector==14&&goals()[0].target==40&&
                      goals()[1].kind==K::YearlyProduction&&goals()[1].selector==24&&goals()[1].target==500,
                      "Xia V targets high-level housing and annual silk production");
+                if(stage==XiaStage::SilkV||stage==XiaStage::WovenV){
+                    const auto cargo=[&](unsigned resource,uint16_t origin,uint16_t destination){
+                        int delivered=0;
+                        for(const auto& [id,f]:city().figures.figures)
+                            if(f.alive==1&&f.type==19&&f.subtype==resource&&f.amount>0&&
+                               ctx().buildings->count(f.owner)&&ctx().buildings->at(f.owner).type==origin&&
+                               ctx().buildings->count(f.delivery)&&ctx().buildings->at(f.delivery).type==destination)
+                                delivered+=f.amount;
+                        return delivered;
+                    };
+                    const auto stored=[&]{
+                        int units=0;
+                        for(const auto& [slot,b]:*city().figures.buildings)
+                            if(b.type==54&&b.storage)for(const auto& bay:*b.storage)if(bay.resource==24)units+=bay.amount;
+                        return units;
+                    };
+                    need(ctx().buildings&&city().figures.buildings&&!goals()[0].current&&!goals()[1].current&&
+                         !ctx().previousYearProduction[24]&&!stored(),"no preexisting silk stock or annual goal credit");
+                    if(stage==XiaStage::WovenV){
+                        need(ctx().dispatchedProduction[24]==100&&cargo(24,47,54)==100,
+                             "cold reload retains the first finished silk shipment");
+                        for(int n=0;n<816&&!stored();++n)step();
+                        need(stored()>=100&&!goals()[1].current&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
+                             "warehouse receives woven silk before the annual settlement");
+                        std::cout<<"Xia V silk received N="<<player->status().updates<<" stored="<<stored()<<std::endl;
+                        return 0;
+                    }
+                    need(player->status().updates==49980&&*ctx().treasury==8734&&*ctx().populationTotal>=30&&
+                         !ctx().dispatchedProduction[24]&&!ctx().goods->warehouse[12],"start with the earned settlement");
+                    for(unsigned x=59;x<=73;++x)need(player->placeRoad(x,68),"pay to close the road gap");
+                    need(player->placeSilkwormShed(61,69)&&player->placeSilkwormShed(65,69)&&
+                         player->placeWeaver(59,66)&&player->placeWeaver(61,66)&&player->placeWarehouse(72,69),
+                         "paid Xia V silkworm sheds, weavers and warehouse");
+                    unsigned planted=0;
+                    for(unsigned y=71;y<=74;++y)for(unsigned x=58;x<=69;++x){
+                        const auto i=*ctx().cropBase+x+228*y;
+                        if(ctx().terrain->at(i)==0x80&&!ctx().terrainOwners->at(i)){
+                            need(player->placeMulberry(x,y),"plant mulberry on open fertile ground");++planted;
+                        }
+                    }
+                    need(planted==39&&*ctx().treasury==8269&&player->adjustLaborPriority(0,1)==4&&player->adjustWages(1)==34,
+                         "earn the first harvest with paid planting, farm priority and a wage raise");
+                    bool tended=false,shipped=false,stocked=false;
+                    while(player->status().updates<58751&&!ctx().dispatchedProduction[24]){
+                        if(player->status().updates==52020)need(player->placeRoad(75,68),"extend Xia V road by one cell");
+                        step();
+                        for(const auto& [slot,i]:*ctx().buildingInputs){
+                            const auto type=ctx().buildings->at(slot).type;
+                            if(type==239&&i.workers>0&&i.cropWorkers&&i.cropWorkers->at(1))tended=true;
+                            if(type==47&&shipped&&i.stock>=100)stocked=true;
+                        }
+                        if(tended&&cargo(12,239,47)>0)shipped=true;
+                    }
+                    need(tended&&shipped&&stocked&&ctx().dispatchedProduction[24]==100&&cargo(24,47,54)==100&&
+                         !stored()&&!goals()[1].current,"tend trees, ship raw silk, supply a weaver and dispatch 100 finished silk");
+                    std::cout<<"Xia V first silk N="<<player->status().updates<<" cargo=100 funds="<<*ctx().treasury<<std::endl;
+                    saveAndReload(*player,std::string(filename)+".silk.emworld","--xia-woven-v");
+                    return 0;
+                }
                 if(stage==XiaStage::SettledV){
                     need(player->status().updates==49980&&*ctx().populationTotal>=30&&*ctx().treasury==8734&&
                          !city().buildings.empty()&&goals()[0].current==0&&goals()[1].current==0&&
@@ -1636,6 +1750,7 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                     need(player->status().updates==50080&&*ctx().populationTotal>=30&&*ctx().treasury==8734&&
                          goals()[0].current==0&&goals()[1].current==0&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
                          "100 live updates preserve the reloaded settlement without goal credit");
+                    checkXiaSilkRoads(root,*world);
                     std::cout<<"Xia V settled reload N="<<player->status().updates<<" population="<<*ctx().populationTotal
                              <<" funds="<<*ctx().treasury<<std::endl;
                     return 0;
@@ -3746,6 +3861,8 @@ int main(int argc,char** argv){try{
     if(argc==3&&std::string(argv[1])=="--xia-food-paused")return xiaPlaythrough(argv[0],argv[2],XiaStage::PausedFoodIV);
     if(argc==3&&std::string(argv[1])=="--xia-hemudu-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::HemuduIV);
     if(argc==3&&std::string(argv[1])=="--xia-jade-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::JadeIV);
+    if(argc==3&&std::string(argv[1])=="--xia-silk-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::SilkV);
+    if(argc==3&&std::string(argv[1])=="--xia-woven-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::WovenV);
     if(argc==3&&std::string(argv[1])=="--xia-settled-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::SettledV);
     if(argc==3&&std::string(argv[1])=="--xia-develop-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::DevelopV);
     if(argc==3&&std::string(argv[1])=="--xia-won-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonIV);
