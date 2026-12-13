@@ -41,6 +41,7 @@ struct EmpirePartnerRow {
     std::string envoys;
     std::string tradeRequestStatus;
     bool canRequestTrade=false;
+    bool canViewAnnualTribute=false;
 };
 }
 
@@ -321,6 +322,7 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     NSButton* _military;
     NSButton* _payHomage;
     NSButton* _menagerie;
+    NSButton* _annualTribute;
     std::vector<game_lab::EmpirePartnerRow> _rows;
     std::vector<unsigned> _partnerIndices;
 }
@@ -331,6 +333,7 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
 @property(nonatomic,copy) void (^onMilitary)(unsigned partner);
 @property(nonatomic,copy) void (^onPayHomage)(unsigned partner);
 @property(nonatomic,copy) void (^onMenagerie)(unsigned partner);
+@property(nonatomic,copy) void (^onAnnualTribute)(unsigned partner);
 - (void)applyRows:(const std::vector<game_lab::EmpirePartnerRow>&)rows status:(NSString*)status;
 - (void)showCentered;
 - (void)setEmpireLand:(NSImage*)land icons:(NSDictionary<NSNumber*,NSImage*>*)icons;
@@ -453,6 +456,7 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     _military=[self actionButton:@"军事行动" action:@selector(military:) x:252 identifier:@"original-empire-military" y:10];
     _payHomage=[self actionButton:game_lab::empireTributeTitle(false) action:@selector(payHomage:) x:370 identifier:@"original-empire-pay-homage" y:10];
     _menagerie=[self actionButton:@"请求珍兽" action:@selector(menagerie:) x:488 identifier:@"original-empire-menagerie" y:10];
+    _annualTribute=[self actionButton:@"贡品信息" action:@selector(annualTribute:) x:612 identifier:@"original-empire-annual-tribute" y:10];
     [self updateActionState];
     [self center];
     return self;
@@ -552,6 +556,7 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     _map.selected=has?NSInteger(_rows[size_t(_table.selectedRow)].index):-1;_map.needsDisplay=YES;
     for(NSButton* button in @[_sendGift,_demandGoods,_alliance,_military,_payHomage,_menagerie])button.enabled=has&&_map.hidden;
     _requestTrade.enabled=has&&_map.hidden&&_rows[size_t(_table.selectedRow)].canRequestTrade;
+    _annualTribute.enabled=has&&_map.hidden&&_rows[size_t(_table.selectedRow)].canViewAnnualTribute;
     NSString* tradeStatus=has?[NSString stringWithUTF8String:_rows[size_t(_table.selectedRow)].tradeRequestStatus.c_str()]:nil;
     _status.stringValue=tradeStatus.length?tradeStatus:(_generalStatus?:@"选择一个伙伴后执行外交行动。");
     _requestTrade.toolTip=tradeStatus;
@@ -569,5 +574,9 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
 - (void)military:(id)sender {(void)sender;if([self hasSelection]&&self.onMilitary)self.onMilitary([self selectedPartner]);}
 - (void)payHomage:(id)sender {(void)sender;if([self hasSelection]&&self.onPayHomage)self.onPayHomage([self selectedPartner]);}
 - (void)menagerie:(id)sender {(void)sender;if([self hasSelection]&&self.onMenagerie)self.onMenagerie([self selectedPartner]);}
+- (void)annualTribute:(id)sender {
+    (void)sender;
+    if(_annualTribute.enabled&&[self hasSelection]&&self.onAnnualTribute)self.onAnnualTribute([self selectedPartner]);
+}
 - (void)showCentered {[self center];[self makeKeyAndOrderFront:nil];}
 @end

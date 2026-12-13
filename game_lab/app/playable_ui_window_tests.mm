@@ -227,6 +227,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* _marketCapture;
     unsigned _giftRecipient;
     NSString* _giftCity;
+    NSString* _annualCity;
+    NSString* _annualMessage;
     BOOL _confirmCashEnvoy;
     NSString* _rateSummary;
     NSString* _rateFile;
@@ -983,6 +985,90 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto answer=[super presentEmpireGift:alert];[timer invalidate];
     requireUI(seen&&answer==(_confirmCashEnvoy?NSAlertFirstButtonReturn:NSAlertSecondButtonReturn),"wrong gift recipient or quantity");
     _giftCity=nil;return answer;
+}
+- (NSModalResponse)presentAnnualTribute:(NSAlert*)alert {
+    __block bool seen=false;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.07 repeats:NO block:^(NSTimer*){
+        NSString* expected=[NSString stringWithFormat:@"年贡要求：%@每年向本城进贡 100 金。%@",self->_annualCity,self->_annualMessage];
+        seen=alert.window.visible&&NSApp.modalWindow==alert.window&&alert.buttons.count==1&&
+            [alert.buttons.firstObject.title isEqualToString:@"关闭"]&&
+            [alert.messageText isEqualToString:[self->_annualCity stringByAppendingString:@"城的贡品信息"]]&&
+            [alert.informativeText isEqualToString:expected];
+        [alert.buttons.firstObject performClick:nil];
+    }];
+    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto result=[super presentAnnualTribute:alert];[timer invalidate];
+    requireUI(seen&&result==NSAlertFirstButtonReturn,"wrong vassal, annual terms or notice status");
+    _annualCity=nil;return result;
+}
+- (void)exerciseZhouAnnualTribute {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    [self onChooseOriginalCampaign:nil];
+    const std::string package="Campaigns/3 Zhou Dynasty.pak";
+    std::vector<std::string> seen;
+    for(const auto& source:_originalMapSources){
+        if(source.kind!=game_lab::OriginalMapSourceKind::PakCity||!source.mission||*source.mission!=0)continue;
+        if(std::find(seen.begin(),seen.end(),source.relativePath)!=seen.end())continue;
+        seen.push_back(source.relativePath);
+        if(source.relativePath==package)break;
+    }
+    requireUI(!seen.empty()&&seen.back()==package,"missing Zhou campaign");
+    [self startCampaignRow:NSInteger(seen.size()-1) difficulty:2];[_campaignBrowserPanel orderOut:nil];
+    [_window makeKeyAndOrderFront:nil];[self showTab:7];[self layoutOriginalCityUI];
+    const auto view=_originalMapSurface->campaignCityView();
+    requireUI(view&&view->package==package&&view->mission==0&&_cityPlayback->prepared(),"wrong opening");
+    const auto* opening=_originalMapSurface->cityPlaybackState();
+    requireUI(opening&&opening->annualOffers&&opening->buildingContext&&opening->buildingContext->trade&&
+        opening->annualOffers->at(10).requestedAmount==100&&!cityAnnualCash(*opening,10)&&
+        cityAnnualCash(*opening,5)==100&&cityAnnualCash(*opening,8)==100,"Zhou opening annual terms");
+    // Negative controls mutate a detached copy only, never the running city.
+    {
+        auto copy=std::make_unique<game_lab::OriginalCombinedState>(*opening);
+        auto& p=copy->buildingContext->trade->partners[5];
+        p.blocked=1;requireUI(!cityAnnualCash(*copy,5),"rebellion advertised normal tribute");p.blocked=0;
+        p.relations[13].war=2;requireUI(!cityAnnualCash(*copy,5),"reversed direction");p.relations[13].war=1;
+        for(const auto& offer:std::array<game_lab::OriginalBuildingAnnualOffer,4>{{{0,29},{-1,29},{32768,29},{100,2}}}){
+            copy->annualOffers->at(5)=offer;
+            requireUI(!cityAnnualCash(*copy,5)&&cityAnnualCash(*copy,8)==100,"invalid or cross-city tribute");
+        }
+    }
+    [self clickButton:_cityEmpireButton];
+    auto* content=_cityEmpirePanel.contentView;
+    auto* info=(NSButton*)findViewWithIdentifier(content,@"original-empire-annual-tribute");
+    NSTableView* table=nil;
+    for(NSView* v in content.subviews)if([v isKindOfClass:NSScrollView.class])
+        table=(NSTableView*)((NSScrollView*)v).documentView;
+    requireUI(info&&table&&!info.enabled&&NSContainsRect(content.bounds,info.frame),"missing or stale tribute button");
+    auto read=[&](unsigned id,NSString* city,NSString* state){
+        [table deselectAll:nil];
+        for(NSInteger n=0;n<table.numberOfRows;++n){
+            auto* label=(NSTextField*)[table viewAtColumn:0 row:n makeIfNecessary:YES];
+            if([label.stringValue isEqualToString:city]){
+                [table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(n)] byExtendingSelection:NO];break;
+            }
+        }
+        requireUI(_cityEmpirePanel.hasSelection&&_cityEmpirePanel.selectedPartner==id&&info.enabled==(id!=10),"wrong tribute eligibility");
+        const auto rev=_originalMapSurface->worldRevision(),tick=uint64_t(_cityPlayback->status().updates);
+        const auto money=[self cityTreasuryNow];const auto report=_cityPlayback->notifications()->report();
+        _annualCity=id==10?nil:city;
+        _annualMessage=state?[NSString stringWithFormat:@"\n最近一条年贡消息：%@",state]:@"";
+        [info performClick:nil];
+        requireUI(!_annualCity&&_originalMapSurface->worldRevision()==rev&&_cityPlayback->status().updates==tick&&
+            [self cityTreasuryNow]==money&&report==_cityPlayback->notifications()->report(),"tribute viewer mutated timeline or notices");
+    };
+    read(10,@"蜀",nil);read(5,@"曲阜",nil);read(8,@"安阳",nil);
+    [_cityEmpirePanel orderOut:nil];const auto gold=[self cityTreasuryNow];_testNow=500000;
+    [self advanceUpdates:102];
+    const auto& generated=_cityPlayback->notifications()->generated();
+    requireUI(generated.size()==2&&generated[0].faction==5&&generated[1].faction==8&&
+        [self cityTreasuryNow]==gold,"expected two natural notices without a deposit");
+    [self clickButton:_cityEmpireButton];read(5,@"曲阜",@"待处理");read(8,@"安阳",@"待处理");
+    [_cityEmpirePanel orderOut:nil];[self clickButton:_cityNoticesButton];
+    requireUI(_cityNoticeReject.enabled,"missing reject action");[_cityNoticeReject performClick:nil];[self onCloseCityNotices:nil];
+    [self clickButton:_cityEmpireButton];read(5,@"曲阜",@"已拒绝");read(8,@"安阳",@"待处理");
+    requireUI([self cityTreasuryNow]==gold,"rejection credited treasury");
+    std::cout<<"PASS Zhou I annual cash: Qufu and Anyang 100 each, Shu excluded; N102 rejected/pending, no credit"<<std::endl;
 }
 - (void)exerciseEmpirePlaces:(NSString*)path {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
@@ -7275,6 +7361,7 @@ int main(int argc,char** argv) {
             if(argc==3&&std::string(argv[1])=="--city-fire-history"){
                 [harness exerciseCityFireHistory:[NSString stringWithUTF8String:argv[2]]];return 0;
             }
+            if(argc==2&&std::string(argv[1])=="--zhou-annual-tribute"){[harness exerciseZhouAnnualTribute];return 0;}
             if(argc==3&&std::string(argv[1])=="--empire-places-world"){
                 [harness exerciseEmpirePlaces:[NSString stringWithUTF8String:argv[2]]];return 0;
             }

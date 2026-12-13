@@ -644,6 +644,26 @@ the gift test uses the recipient's cash-gift timer, not the display.
 On this fixture both switch to pending at N38000 and clear at N39168.
 These are observed native ticks, not a hard-coded original travel time.
 
+### Read-only annual tribute (Empire → 贡品信息)
+
+The selected, named vassal's current Grid15 annual terms are separate
+from the one-off 500 cash controls. Only show cash (29), positive and
+representable in a signed notice word, for a visible live partner in
+its own slot. Require reciprocal vassal states, war 1 toward the player
+and 2 back, and no block or annual flag on the incoming relation. The
+latest matching **generated** notice is a separate status, not a receipt
+inferred from the terms or the save's history. Do not enable the
+opposite direction, material tribute, or editing from this evidence.
+
+Run the AppKit harness with `--zhou-annual-tribute` and the original
+preferences' annual response mode 2. On Zhou I, 曲阜 and 安阳 each
+show 100 cash due per year; 蜀 has the same default field but no such
+relation. At N102 the normal cycle generates two distinct notices.
+Rejecting 曲阜 in Messages leaves 安阳 pending. Opening and closing
+the viewer changes neither the notices, treasury, revision nor tick.
+Blocked, reversed and invalid inputs are detached negative controls,
+not a claim to have observed a naturally occurring rebellion.
+
 ### Government crossings
 
 The manual's Government diagram (p. 68) places Bridge and Ferry at the

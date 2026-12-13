@@ -1637,6 +1637,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (void)onCityCancelConstruction:(id)sender;
 - (void)onEmpireRequestTrade:(unsigned)partner;
 - (void)onEmpireSendGift:(unsigned)partner;
+- (void)onEmpireAnnualTribute:(unsigned)partner;
 - (void)onEmpireDiplomaticAction:(unsigned)partner action:(NSInteger)action;
 - (void)refreshCityOverlay;
 - (void)refreshCityAdvisors;
@@ -5297,7 +5298,7 @@ static void addCityGoodsGiftChoice(NSPopUpButton* goods,const game_lab::MissionG
     }
 }
 - (NSModalResponse)presentCityGiftPanel:(NSAlert*)panel {return [panel runModal];}
-- (NSModalResponse)runCityGiftPanel:(NSAlert*)panel {
+- (NSModalResponse)runPausedCityAlert:(NSAlert*)panel {
     const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
     [self stopCityPlaybackTimer];
     const auto response=[self presentCityGiftPanel:panel];
@@ -5364,7 +5365,7 @@ static void addCityGoodsGiftChoice(NSPopUpButton* goods,const game_lab::MissionG
     NSView* controls=[[NSView alloc] initWithFrame:NSMakeRect(0,0,400,64)];
     [controls addSubview:cities];[controls addSubview:goods];alert.accessoryView=controls;
     [alert addButtonWithTitle:@"派遣"];[alert addButtonWithTitle:@"取消"];
-    if([self runCityGiftPanel:alert]!=NSAlertFirstButtonReturn)return;
+    if([self runPausedCityAlert:alert]!=NSAlertFirstButtonReturn)return;
     const unsigned choice=unsigned(goods.selectedItem.tag);
     const bool sent=choice/10000==29?_cityPlayback->sendCashGift(unsigned(cities.selectedItem.tag),choice%10000):
         _cityPlayback->sendGoodsGift(unsigned(cities.selectedItem.tag),choice/10000,choice%10000);
@@ -7325,6 +7326,26 @@ static std::array<EmpireEnvoyProgress,22> cityOutgoingEnvoys(const game_lab::Ori
     }
     return result;
 }
+// The annual cycle reads offers by grid slot, not by place ordinal. Only
+// its cash-to-player path has a live, non-truncating notice 225 binding.
+// An offer alone (even 100 cash) does not establish a vassal or payment.
+static std::optional<int32_t> cityAnnualCash(const game_lab::OriginalCombinedState& city,unsigned id){
+    if(!city.buildingContext||!city.annualOffers||id>=city.annualOffers->size())return {};
+    const auto& c=*city.buildingContext;
+    if(!c.trade||!c.statistics)return {};
+    const auto& partners=c.trade->partners;
+    const int me=c.statistics->currentFaction;
+    if(me<0||size_t(me)>=partners.size()||id==unsigned(me))return {};
+    const auto& own=partners[size_t(me)];
+    const auto& p=partners[id];
+    if(own.alive!=1||own.faction!=me||p.alive!=1||p.faction!=id||!p.enabled||p.blocked||p.kind==6)return {};
+    const auto& direct=p.relations[size_t(me)];
+    const auto& reverse=own.relations[id];
+    if(direct.state!=2||reverse.state!=2||direct.war!=1||reverse.war!=2||direct.annualFlag)return {};
+    const auto& offer=city.annualOffers->at(id);
+    if(offer.requestedResource!=29||offer.requestedAmount<1||offer.requestedAmount>INT16_MAX)return {};
+    return offer.requestedAmount;
+}
 - (void)refreshCityEmpire {
     if(!_cityEmpirePanel)return;
     [self loadEmpireDirectory];
@@ -7347,6 +7368,7 @@ static std::array<EmpireEnvoyProgress,22> cityOutgoingEnvoys(const game_lab::Ori
             game_lab::EmpirePartnerRow row;row.index=unsigned(i);row.alive=partner.alive!=0;
             if(const auto* place=_empireDirectory.visible(trade,unsigned(i)))row.place=*place;
             row.local=faction==int(i);
+            row.canViewAnnualTribute=!row.place.name.empty()&&cityAnnualCash(*city,row.index).has_value();
             row.envoys=envoys.at(i).description();
             row.seaRoute=partner.sea!=0;row.blocked=partner.blocked!=0;row.relation=partner.relationship;
             if(faction>=0&&faction<22)row.relation=partner.relations[size_t(faction)].value;
@@ -7407,6 +7429,7 @@ static std::array<EmpireEnvoyProgress,22> cityOutgoingEnvoys(const game_lab::Ori
         __weak EmperorAppDelegate* weakSelf=self;
         _cityEmpirePanel.onRequestTrade=^(unsigned partner){[weakSelf onEmpireRequestTrade:partner];};
         _cityEmpirePanel.onSendGift=^(unsigned partner){[weakSelf onEmpireSendGift:partner];};
+        _cityEmpirePanel.onAnnualTribute=^(unsigned partner){[weakSelf onEmpireAnnualTribute:partner];};
         _cityEmpirePanel.onDemandGoods=^(unsigned partner){[weakSelf onEmpireDiplomaticAction:partner action:1];};
         _cityEmpirePanel.onAlliance=^(unsigned partner){[weakSelf onEmpireDiplomaticAction:partner action:2];};
         _cityEmpirePanel.onMilitary=^(unsigned partner){[weakSelf onEmpireDiplomaticAction:partner action:3];};
@@ -7424,7 +7447,30 @@ static std::array<EmpireEnvoyProgress,22> cityOutgoingEnvoys(const game_lab::Ori
         "贸易使者未能出发，未扣除费用。";
     [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];[self refreshCityEmpire];
 }
-- (NSModalResponse)presentEmpireGift:(NSAlert*)alert {return [self runCityGiftPanel:alert];}
+- (NSModalResponse)presentAnnualTribute:(NSAlert*)alert {return [self runPausedCityAlert:alert];}
+- (void)onEmpireAnnualTribute:(unsigned)partner {
+    const auto* city=(_cityPlayback&&_originalMapSurface)?_originalMapSurface->cityPlaybackState():nullptr;
+    if(!city||!_cityEmpirePanel.hasSelection||_cityEmpirePanel.selectedPartner!=partner)return;
+    const auto cash=cityAnnualCash(*city,partner);
+    if(!cash)return;
+    [self loadEmpireDirectory];
+    const auto* place=_empireDirectory.visible(*city->buildingContext->trade,partner);
+    if(!place)return;
+    NSAlert* alert=[NSAlert new];
+    NSString* name=[NSString stringWithUTF8String:place->name.c_str()];
+    alert.messageText=[NSString stringWithFormat:@"%@城的贡品信息",name];
+    NSMutableString* text=[NSMutableString stringWithFormat:@"年贡要求：%@每年向本城进贡 %d 金。",name,*cash];
+    if(const auto* notices=_cityPlayback->notifications()){
+        const auto& rows=notices->generated();
+        const auto latest=std::find_if(rows.rbegin(),rows.rend(),[&](const auto& r){return r.faction==int(partner);});
+        if(latest!=rows.rend()&&latest->resource==29&&latest->amount==*cash)
+            [text appendFormat:@"\n最近一条年贡消息：%@",[NSString stringWithUTF8String:game_lab::AppCityNotifications::stateName(latest->state)]];
+    }
+    alert.informativeText=text;
+    [alert addButtonWithTitle:@"关闭"];
+    [self presentAnnualTribute:alert];
+}
+- (NSModalResponse)presentEmpireGift:(NSAlert*)alert {return [self runPausedCityAlert:alert];}
 - (void)onEmpireSendGift:(unsigned)partner {
     if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"赠送礼物";
