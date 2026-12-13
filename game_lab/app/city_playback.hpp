@@ -106,6 +106,7 @@ public:
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner) { return prepared_ && surface_.placeTradingStation(x,y,partner); }
     std::optional<int> tradeRequestPrice(unsigned partner) const { return prepared_ ? surface_.tradeRequestPrice(partner) : std::nullopt; }
     std::optional<int> emissaryFee(unsigned partner) const { return prepared_ ? surface_.emissaryFee(partner) : std::nullopt; }
+    std::optional<uint64_t> giftStockAvailable(unsigned resource) const { return prepared_ ? surface_.giftStockAvailable(resource) : std::nullopt; }
     std::vector<unsigned> giftQuantities(unsigned resource) const { return prepared_ ? surface_.giftQuantities(resource) : std::vector<unsigned>{}; }
     std::vector<unsigned> cashGiftQuantities() const { return prepared_ ? surface_.cashGiftQuantities() : std::vector<unsigned>{}; }
     bool sendCashGift(unsigned partner,unsigned quantity) { return prepared_ && surface_.sendCashGift(partner,quantity); }

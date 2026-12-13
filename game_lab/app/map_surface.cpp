@@ -1897,21 +1897,24 @@ std::optional<int> AppMapSurface::tradeRequestPrice(unsigned partner) const{
     const auto& c=*city.buildingContext;const auto current=c.statistics->currentFaction;
     return c.trade->partners[partner].relations[size_t(current)].previousState?fee:std::nullopt;
 }
-std::vector<unsigned> AppMapSurface::giftQuantities(unsigned resource) const{
+std::optional<uint64_t> AppMapSurface::giftStockAvailable(unsigned resource) const{
     // 482DA0 includes ordinary resources 1..26 and 28. Only gifts fully
     // available in the 4AECB0 storage scan can be dispatched here.
-    if(resource<1||resource>28||resource==27||!playback_)return {};
+    if(resource<1||resource>28||resource==27||!playback_)return std::nullopt;
     const auto& city=playback_->chained?playback_->chainCombined:playback_->combined;
-    if(!city.figures.buildings||!city.figures.goods)return {};
+    if(!city.figures.buildings||!city.figures.goods)return std::nullopt;
     uint64_t stock=0;
     for(const auto& [slot,b]:*city.figures.buildings){
         if(!slot||(b.alive!=1&&b.alive!=3)||(b.type!=54&&b.type!=58)||!b.storage)continue;
         for(const auto& bay:*b.storage)if(bay.resource==resource)stock+=bay.amount;
     }
     const auto& goods=*city.figures.goods;
-    stock=std::min(stock,uint64_t(goods.warehouse[resource])+goods.trade5[resource]+goods.trade7[resource]);
+    return std::min(stock,uint64_t(goods.warehouse[resource])+goods.trade5[resource]+goods.trade7[resource]);
+}
+std::vector<unsigned> AppMapSurface::giftQuantities(unsigned resource) const{
+    const auto stock=giftStockAvailable(resource);
     std::vector<unsigned> choices;
-    for(unsigned quantity:{400u,800u,1600u})if(stock>=quantity)choices.push_back(quantity);
+    if(stock)for(unsigned quantity:{400u,800u,1600u})if(*stock>=quantity)choices.push_back(quantity);
     return choices;
 }
 bool AppMapSurface::sendGoodsGift(unsigned partner,unsigned resource,unsigned quantity){

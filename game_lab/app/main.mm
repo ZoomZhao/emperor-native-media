@@ -5244,19 +5244,36 @@ static NSString* cityTributePanelText(const game_lab::AppCityNotifications* noti
 // item tag will dispatch. Use the verified EmperorText range, not the
 // unrelated advisor classification or an independently maintained name list.
 static void addCityGoodsGiftChoice(NSPopUpButton* goods,const game_lab::MissionGoalNames& names,
-    unsigned resource,unsigned quantity){
+    unsigned resource,unsigned quantity,std::optional<uint64_t> available=std::nullopt){
     NSString* name=[NSString stringWithUTF8String:names.commodity(resource).c_str()];
-    [goods addItemWithTitle:[NSString stringWithFormat:@"%@ · %u 单位",name,quantity]];
+    NSString* title=available?[NSString stringWithFormat:@"%@ · %u 单位（可赠库存 %llu）",
+        name,quantity,(unsigned long long)*available]:[NSString stringWithFormat:@"%@ · %u 单位",name,quantity];
+    [goods addItemWithTitle:title];
     goods.lastItem.tag=NSInteger(resource*10000+quantity);
 }
 - (void)populateCityGiftChoices:(NSPopUpButton*)goods {
-    for(unsigned quantity:_cityPlayback->cashGiftQuantities()){
-        [goods addItemWithTitle:[NSString stringWithFormat:@"现金 · %u 金",quantity]];
-        goods.lastItem.tag=NSInteger(290000+quantity);
-    }
+    const auto* state=_originalMapSurface?_originalMapSurface->cityPlaybackState():nullptr;
+    if(state&&state->buildingContext&&state->buildingContext->treasury)
+        for(unsigned quantity:_cityPlayback->cashGiftQuantities()){
+            [goods addItemWithTitle:[NSString stringWithFormat:@"现金 · %u 金（金库 %d）",
+                quantity,*state->buildingContext->treasury]];
+            goods.lastItem.tag=NSInteger(290000+quantity);
+        }
     const auto& names=[self cityGoalNames];
-    for(unsigned r=1;r<=28;++r)for(unsigned quantity:_cityPlayback->giftQuantities(r))
-        addCityGoodsGiftChoice(goods,names,r,quantity);
+    for(unsigned r=1;r<=28;++r){
+        const auto choices=_cityPlayback->giftQuantities(r);
+        if(choices.empty())continue;
+        const auto available=_cityPlayback->giftStockAvailable(r);
+        for(unsigned quantity:choices)addCityGoodsGiftChoice(goods,names,r,quantity,available);
+    }
+}
+- (NSModalResponse)presentCityGiftPanel:(NSAlert*)panel {return [panel runModal];}
+- (NSModalResponse)runCityGiftPanel:(NSAlert*)panel {
+    const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
+    [self stopCityPlaybackTimer];
+    const auto response=[self presentCityGiftPanel:panel];
+    if(playing)[self startCityPlaybackTimer];
+    return response;
 }
 - (void)onCityGoodsGift:(id)sender {
     (void)sender;
@@ -5266,16 +5283,17 @@ static void addCityGoodsGiftChoice(NSPopUpButton* goods,const game_lab::MissionG
         [cities addItemWithTitle:[NSString stringWithFormat:@"伙伴 %u · 使者费用 %d",n,*fee]];
         cities.lastItem.tag=n;
     }
-    NSPopUpButton* goods=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,310,26) pullsDown:NO];
+    NSPopUpButton* goods=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,390,26) pullsDown:NO];
+    goods.accessibilityIdentifier=@"original-city-gift-choices";
     [self populateCityGiftChoices:goods];
     if(!cities.numberOfItems||!goods.numberOfItems){
         _cityPlaybackMessage="赠礼需要可派使者的城市和可用的现金或物资。";[self updateCityPlaybackStatusText];return;
     }
     NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"赠送物资";
-    NSView* controls=[[NSView alloc] initWithFrame:NSMakeRect(0,0,320,64)];
+    NSView* controls=[[NSView alloc] initWithFrame:NSMakeRect(0,0,400,64)];
     [controls addSubview:cities];[controls addSubview:goods];alert.accessoryView=controls;
     [alert addButtonWithTitle:@"派遣"];[alert addButtonWithTitle:@"取消"];
-    if([alert runModal]!=NSAlertFirstButtonReturn)return;
+    if([self runCityGiftPanel:alert]!=NSAlertFirstButtonReturn)return;
     const unsigned choice=unsigned(goods.selectedItem.tag);
     const bool sent=choice/10000==29?_cityPlayback->sendCashGift(unsigned(cities.selectedItem.tag),choice%10000):
         _cityPlayback->sendGoodsGift(unsigned(cities.selectedItem.tag),choice/10000,choice%10000);
@@ -7083,11 +7101,12 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
     if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"赠送礼物";
     alert.informativeText=[NSString stringWithFormat:@"选择送给伙伴 %u 的现金或物资。",partner];
-    NSPopUpButton* goods=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,320,26) pullsDown:NO];
+    NSPopUpButton* goods=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,390,26) pullsDown:NO];
+    goods.accessibilityIdentifier=@"original-city-gift-choices";
     [self populateCityGiftChoices:goods];
     if(!goods.numberOfItems){_cityPlaybackMessage="赠礼需要可用的现金或物资。";[self updateCityPlaybackStatusText];return;}
     alert.accessoryView=goods;[alert addButtonWithTitle:@"派遣"];[alert addButtonWithTitle:@"取消"];
-    if([alert runModal]!=NSAlertFirstButtonReturn)return;
+    if([self runCityGiftPanel:alert]!=NSAlertFirstButtonReturn)return;
     const unsigned choice=unsigned(goods.selectedItem.tag);
     const bool sent=choice/10000==29?_cityPlayback->sendCashGift(partner,choice%10000):
         _cityPlayback->sendGoodsGift(partner,choice/10000,choice%10000);

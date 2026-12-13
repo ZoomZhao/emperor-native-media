@@ -167,6 +167,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseReturnSavedCity;
 - (void)exerciseEmpireDiplomacy;
 - (void)exerciseTradeQuota:(NSString*)path;
+- (void)exerciseGiftPreview:(NSString*)path;
 - (void)exerciseCityMusic;
 - (void)exerciseWindowLayoutAudit;
 - (void)exerciseCityKeyboardControls;
@@ -224,6 +225,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* _houseCapture;
     NSString* _houseDetails;
     unsigned _housePage;
+    unsigned _giftPreviewPanels;
     NSString* _cartScreenshot;
     NSString* _walkerCapture;
     NSString* _storageTitle;
@@ -268,6 +270,41 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
     const auto result=[super presentCityMarketSummary:panel];
     [timer invalidate];requireUI(failure.empty(),failure);return result;
+}
+- (NSModalResponse)presentCityGiftPanel:(NSAlert*)panel {
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer*){
+        try{
+            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+                "gift preview must have a visible paused modal");
+            auto* popup=(NSPopUpButton*)findViewWithIdentifier(panel.accessoryView,@"original-city-gift-choices");
+            const auto& c=*self->_originalMapSurface->cityPlaybackState()->buildingContext;
+            requireUI(popup&&c.treasury&&popup.numberOfItems>1,"gift preview is missing its original controls");
+            unsigned cash=0,goods=0;
+            for(NSMenuItem* choice in popup.itemArray){
+                const unsigned resource=unsigned(choice.tag)/10000,quantity=unsigned(choice.tag)%10000;
+                if(resource==29){
+                    requireUI(c.treasury&&int(quantity)<=*c.treasury&&[choice.title containsString:
+                        [NSString stringWithFormat:@"%u 金（金库 %d）",quantity,*c.treasury]],
+                        "cash gift title did not show the live treasury");
+                    ++cash;
+                }else{
+                    const auto stock=self->_cityPlayback->giftStockAvailable(resource);
+                    requireUI(stock&&*stock>=quantity&&[choice.title containsString:
+                        [NSString stringWithFormat:@"%u 单位（可赠库存 %llu）",quantity,(unsigned long long)*stock]],
+                        "physical gift title uses wrong available stock or admits too little stock");
+                    requireUI(resource!=7,"empty wheat was offered for gift");
+                    ++goods;
+                }
+            }
+            requireUI(cash&&goods,"fixture must exercise both cash and physical goods");
+            ++self->_giftPreviewPanels;
+            [self clickStorageButton:panel.buttons.lastObject];
+        }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto answer=[super presentCityGiftPanel:panel];
+    [timer invalidate];requireUI(failure.empty(),failure);return answer;
 }
 - (NSModalResponse)presentCityHousePage:(NSAlert*)panel {
     _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
@@ -3063,6 +3100,21 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [timer invalidate];requireUI(failure.empty(),failure);++_homageOpened;
     return answer;
 }
+- (void)exerciseGiftPreview:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+    requireUI(_cityPlayback&&_cityPlayback->status().updates==39168,"expected Xia IV real trade station checkpoint");
+    const auto before=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
+    requireUI(_cityPlayback->emissaryFee(3).has_value()&&_cityPlayback->giftStockAvailable(7)==0&&
+        !_cityPlayback->sendGoodsGift(3,7,400),
+        "400 wheat with zero giftable stock must be refused before dispatch");
+    [self onCityGoodsGift:nil];[self onEmpireSendGift:3];
+    requireUI(_giftPreviewPanels==2&&_originalMapSurface->worldRevision()==before&&
+        _originalMapSurface->installedSceneDigest()==digest&&_cityPlayback->status().updates==39168&&!_cityPlaybackTimer,
+        "preview cancel/insufficient stock modified the session");
+    std::cout<<"PASS: two native gift previews display eligible quantities and actual balance/stock; no dispatch, debit or tick on cancel or unavailable wheat"<<std::endl;
+}
 - (void)exerciseTradeQuota:(NSString*)path {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
@@ -5805,6 +5857,9 @@ int main(int argc,char** argv) {
             if(argc==3&&(std::string(argv[1])=="--population-world"||std::string(argv[1])=="--storage-world")){
                 [harness exercisePopulatedWorld:[NSString stringWithUTF8String:argv[2]]
                     storage:std::string(argv[1])=="--storage-world"];return 0;
+            }
+            if(argc==3&&std::string(argv[1])=="--gift-preview-world"){
+                [harness exerciseGiftPreview:[NSString stringWithUTF8String:argv[2]]];return 0;
             }
             if(argc==3&&std::string(argv[1])=="--trade-quota-world"){
                 [harness exerciseTradeQuota:[NSString stringWithUTF8String:argv[2]]];return 0;

@@ -198,6 +198,7 @@ public:
     std::optional<int> tradeRequestPrice(unsigned partner) const;
     bool requestTrade(unsigned partner);
     std::optional<int> emissaryFee(unsigned partner) const;
+    std::optional<uint64_t> giftStockAvailable(unsigned resource) const;
     std::vector<unsigned> giftQuantities(unsigned resource) const;
     std::vector<unsigned> cashGiftQuantities() const;
     bool sendCashGift(unsigned partner,unsigned quantity);
