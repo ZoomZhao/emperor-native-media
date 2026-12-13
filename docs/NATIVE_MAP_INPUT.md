@@ -547,6 +547,29 @@ commodity cannot receive a ninth bay's cargo. For future cart tests, assert
 stock and cargo independently of the delivery function's return: physical
 exhaustion can return zero after writing part of a delivery.
 
+### Reproduce the real Xia IV to V handoff
+
+Set `EMPEROR_GAMEDATA_ROOT` to the player's own data. The long
+`python3 -B scripts/app_map_surface.py xia-hemudu-playthrough-test` also runs
+the established Xia I–III paths in a temporary directory. For the separately
+validated leg, run the map-surface test binary with
+`--xia-hemudu-iv /absolute/path/to/disposable-copy.emworld` on the earned
+Xia IV opening (N33456) or its first-contact stage (N36720, before dispatch).
+The test writes to new sibling paths without replacing old snapshots.
+
+The native headless replay dispatches and pays the Hemudu envoy, waits for
+the active treaty, builds the land station and orders jade and rice with
+normal player actions. The rice order is an alternative to growing wheat.
+Physical cargo and imports must reconcile at every update. It then checks
+the natural yearly win, new Xia V terrain with empty stocks, and 100
+additional updates after a fresh-process reload. The AppKit companion
+`--xia-four-earned-handoff PATH` uses the produced Xia IV victory snapshot
+to check the actual Proceed/Enter controls, save/reopen of the new city, and
+manual opening of the old IV snapshot without changes. Original Xia VI points
+to Xia V, not to IV. See [P03 result](ORIGINAL_GAME_GAP_AUDIT.md) for
+the original comparison and observed amounts. No generated checkpoint,
+log or original material is checked in.
+
 ### Empire city identity and map selection
 
 Campaign Creator pp. 6–7 distinguishes the four map backgrounds, city

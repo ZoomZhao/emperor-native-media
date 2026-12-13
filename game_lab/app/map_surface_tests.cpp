@@ -1255,7 +1255,7 @@ void developXiaIII(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& p
          "Xia III earns victory with a visiting hero after an actual offering");
 }
 
-enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV, TradeIV, FoodIV, PausedFoodIV };
+enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV, TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -1309,6 +1309,126 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
             need(surface.missionConstructionRefusal(56)==R::None&&surface.missionConstructionRefusal(58)==R::None&&
                  surface.missionConstructionRefusal(60)==R::Mission,"Xia IV trade rows unlock before the Grand Market");
         };
+        // Direct entry from an earned, pre-dispatch contact checkpoint;
+        // an earlier Xia IV opening first runs the shared embargo controls below.
+        if((stage==XiaStage::HemuduIV&&player->status().updates==36720)||stage==XiaStage::JadeIV||stage==XiaStage::WonIV||stage==XiaStage::FreshV){
+            const bool fifth=stage==XiaStage::FreshV;
+            need(view&&view->package==xiaTutorials&&view->mission==(fifth?4u:3u)&&
+                 world->opening&&world->opening->mission==(fifth?4u:0u),"earned Xia campaign origin");
+            const auto city=[&]() -> const OriginalCombinedState& {return *surface.cityPlaybackState();};
+            const auto ctx=[&]() -> const OriginalBuildingUpdateContext& {return *city().buildingContext;};
+            const auto partner=[&]() -> const auto& {return ctx().trade->partners[13];};
+            const auto step=[&]{stepCampaign(*player);};
+            const auto verifyFresh=[&]{
+                need(surface.campaignCityView()->mission==4&&!*ctx().populationTotal&&*ctx().treasury==9000&&
+                     city().buildings.empty()&&!ctx().previousYearProduction[26]&&!ctx().dispatchedProduction[26]&&
+                     !city().figures.goods->warehouse[17]&&!city().figures.goods->warehouse[26]&&
+                     city().activeGoals->size()==2&&city().activeGoals->at(0).target==40&&
+                     city().activeGoals->at(1).target==500,"Xia V opens fresh, without IV lots, jade or annual credit");
+            };
+            if(fifth){
+                verifyFresh();
+                for(unsigned i=0;i<100;++i)step();
+                std::cout<<"Xia V cold advance N="<<player->status().updates<<std::endl;
+                return 0;
+            }
+            if(stage==XiaStage::HemuduIV){
+                checkFourth(*world);
+                Bytes pak;need(detail::readFile(root.resolve(xiaTutorials),128u<<20,pak),"read Xia package");
+                const auto next=originalCampaignMissionData(pak,4,&error,&root);
+                need(next&&!next->savedCitySource&&!next->mapPayload.empty()&&originalCampaignSavedCitySourceMission(pak,5)==4,
+                     "V has its own map; the saved city for VI is V, not IV");
+                const int funds=*ctx().treasury;
+                need(player->status().updates==36720&&partner().relationship==1&&!partner().access.sell[17]&&
+                     !partner().quotaUsed[17]&&!ctx().dispatchedProduction[26]&&!ctx().previousYearProduction[26]&&
+                     surface.tradeRequestPrice(13)==100&&player->requestTrade(13)&&*ctx().treasury==funds-100,
+                     "the uncontacted Hemudu checkpoint pays a normal envoy fee");
+                bool envoy=false;
+                while(player->status().updates<39168){
+                    need(partner().relationship==1&&!partner().access.sell[17]&&!city().activeGoals->at(1).current,
+                         "no instant agreement or premature jade permission");
+                    for(const auto& [id,f]:city().figures.figures)
+                        if(f.alive==1&&f.type==44&&f.emissaryPayload[0]==13)envoy=true;
+                    step();
+                }
+                need(envoy&&!partner().relationship&&partner().access.sell[17]&&partner().access.sell[6]&&
+                     !partner().quotaUsed[17]&&city().activeGoals->at(1).current==1,"Hemudu envoy opens the actual trade route");
+                saveAndReload(*player,std::string(filename)+".hemudu.emworld","--xia-jade-iv");
+                return 0;
+            }
+            const auto victory=[&]{
+                const auto& goals=*city().activeGoals;
+                need(goals.size()==3&&goals[0].target==500&&goals[0].current>=500&&goals[1].target==1&&
+                     goals[1].current==1&&goals[2].target==400&&goals[2].current>=400&&
+                     goals[2].current==ctx().previousYearProduction[26]&&!ctx().dispatchedProduction[26]&&
+                     surface.pendingCampaignChoice()==AppCampaignChoice::Proceed,"natural housing, trade and prior-year jade win");
+                std::cout<<"Xia IV N="<<player->status().updates<<" housing="<<goals[0].current<<" partners="<<goals[1].current
+                         <<" annual jade="<<goals[2].current<<" population="<<*ctx().populationTotal<<" funds="<<*ctx().treasury<<std::endl;
+            };
+            if(stage==XiaStage::WonIV){
+                victory();
+                need(player->proceedCampaignVictory()&&player->startNextCampaignCity(
+                    uint32_t(player->status().updates*player->status().intervalMs)),"advance the actual Xia IV win");
+                verifyFresh();
+                saveAndReload(*player,std::string(filename)+".v.emworld","--xia-fresh-v");
+                return 0;
+            }
+            need(player->status().updates==39168&&!partner().relationship&&partner().access.sell[17]&&
+                 !partner().quotaUsed[17]&&!partner().quotaUsed[6]&&!ctx().accounting->buckets->imports&&
+                 !ctx().dispatchedProduction[26]&&!ctx().previousYearProduction[26],"cold agreement has no purchases or production");
+            for(int x=44;x>=37;--x)need(player->placeRoad(x,61),"western station road");
+            need(player->placeTradingStation(37,62,13)&&
+                 player->configureStationTrade(37,62,17,AppTradeDirection::Import,400)&&
+                 player->configureStationTrade(37,62,6,AppTradeDirection::Import,800)&&
+                 player->placePotteryStall(59,68),"order Hemudu jade and rice, not Dawenkou wheat");
+            for(auto [x,y]:{std::pair{61,77},{59,80},{61,61},{49,72}})
+                need(player->placeBuildingByType(46,x,y),"permitted jade carver");
+            need(player->setBuildingWorking(50,68,true)==true&&player->placeRoad(49,49)&&player->placeRoad(49,48)&&
+                 player->placeMusicSchool(47,47)&&player->placeRoadblock(44,61),"hunter, school and roadblock");
+            for(auto [x,y]:{std::pair{58,47},{59,47},{60,47},{58,48},{60,48},{58,49},{59,49},{60,49},
+                    {44,64},{44,65},{45,64},{50,48},{51,48},{59,52},{60,52},{55,64},{52,64},{54,65},
+                    {55,65},{46,67},{45,66},{45,68},{46,68}})
+                need(player->placeGarden(x,y),"legal neighborhood gardens");
+            need(player->setMarketFoodBounds(8,3,3),"three-food market");
+            bool merchant=false,stationCart=false,stored=false,warehouseCart=false,input=false,produced=false;
+            int paid=0,previousCash=*ctx().treasury,previousQuota=0;
+            while(player->status().updates<48960){
+                const auto n=player->status().updates;
+                if(n==44064)need(player->setBuildingWorking(50,68,false)==false,"stand down south hunter");
+                const int jade=partner().quotaUsed[17],rice=partner().quotaUsed[6],imports=ctx().accounting->buckets->imports;
+                need(jade<=12&&rice<=12&&jade>=previousQuota&&imports==95*jade+29*rice&&
+                     (paid==imports||previousCash-*ctx().treasury==imports-paid),"purchases debit exactly once within the annual quota");
+                int raw=0,finished=0;
+                for(const auto& [id,b]:*city().figures.buildings)if(b.alive==1){
+                    if(b.storage)for(const auto& bay:*b.storage){
+                        if(bay.resource==17){raw+=bay.amount;if(stationCart&&b.type==54&&bay.amount)stored=true;}
+                        if(bay.resource==26)finished+=bay.amount;
+                    }
+                    if(b.type==46){raw+=b.industryInput;if(warehouseCart&&b.industryInput)input=true;}
+                }
+                for(const auto& [id,f]:city().figures.figures)if(f.alive==1){
+                    if(f.type==45&&f.faction==13&&f.delivery==109)merchant=true;
+                    if((f.type!=19&&f.type!=21&&f.type!=22)||f.amount<=0)continue;
+                    if(f.subtype==17){
+                        raw+=f.amount;
+                        if(merchant&&f.type==21&&f.owner==109&&f.delivery==41)stationCart=true;
+                        if(stored&&f.type==22&&f.owner==41&&f.delivery==110)warehouseCart=true;
+                    }
+                    if(f.subtype==26)finished+=f.amount;
+                }
+                need(raw+finished==100*jade&&finished==ctx().dispatchedProduction[26]&&
+                     !city().activeGoals->at(2).current,"conserve actual bills of cargo; no goal before the year closes");
+                if(input&&finished>=400)produced=true;
+                previousQuota=jade;previousCash=*ctx().treasury;paid=imports;
+                if(n%816==0)std::cout<<"Xia IV N="<<n<<" housing="<<city().activeGoals->at(0).current
+                                     <<" rice="<<rice<<" jade="<<jade<<" finished="<<finished<<std::endl;
+                step();
+            }
+            need(produced&&previousQuota==12&&paid==1488,"actual station, warehouse, workshop and both paid quotas");
+            victory();
+            saveAndReload(*player,std::string(filename)+".won.emworld","--xia-won-iv");
+            return 0;
+        }
         if(stage==XiaStage::FoodIV||stage==XiaStage::PausedFoodIV){
             need(view&&view->package==xiaTutorials&&view->mission==3&&world->opening&&world->opening->mission==0,
                  "market test uses the earned Xia IV settlement");
@@ -1427,7 +1547,7 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
             }
             throw std::runtime_error("no Xia IV trade receipt within eight months");
         }
-        if(stage==XiaStage::DevelopIV){
+        if(stage==XiaStage::DevelopIV||stage==XiaStage::HemuduIV){
             need(view&&view->package==xiaTutorials&&view->mission==3&&world->opening&&world->opening->mission==0,
                  "cold Xia IV retains the earned city origin");
             checkFourth(*world);
@@ -1450,10 +1570,10 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
             const int before=*city().buildingContext->treasury;
             need(after.records[0]==events.records[0]&&after.records[1]==events.records[1]&&after.records[2]==events.records[2]&&
                  detail::u32(after.records[3].data()+40)==4&&distant.blocked==0&&distant.enabled==1&&
-                 distant.relationship==1&&!distant.access.sell[17]&&city().process.diplomacyShortRoutes->at(13)==0&&
-                 !surface.emissaryFee(13)&&!surface.tradeRequestPrice(13)&&!player->requestTrade(13)&&
-                 !player->sendCashGift(13,500)&&*city().buildingContext->treasury==before&&foreign().blocked==4&&
-                 city().activeGoals->at(1).current==0,"unbound travel time permits neither a debit nor an automatic agreement");
+                 distant.relationship==1&&!distant.access.sell[17]&&city().process.diplomacyShortRoutes->at(13)==3&&
+                 surface.emissaryFee(13)==100&&surface.tradeRequestPrice(13)==100&&
+                 *city().buildingContext->treasury==before&&foreign().blocked==4&&city().activeGoals->at(1).current==0,
+                 "Hemudu contact permits a paid request but does not spend or establish a treaty by itself");
             for(unsigned i=0;i<3*816-1;++i)stepCampaign(*player);
             need(foreign().blocked==4&&!surface.tradeRequestPrice(partner),"the October embargo is still in force in September");
             stepCampaign(*player);
@@ -1462,6 +1582,11 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                  !surface.tradeRequestPrice(1)&&!surface.tradeRequestPrice(2)&&city().activeGoals->at(1).current==0,
                  "only the due short route now admits a request");
             std::cout<<"Xia IV first diplomatic contact N="<<player->status().updates<<std::endl;
+            if(stage==XiaStage::HemuduIV){
+                need(player->status().updates==36720,"natural Xia IV reaches the pre-dispatch checkpoint");
+                saveAndReload(*player,std::string(filename)+".contact.emworld","--xia-hemudu-iv");
+                return 0;
+            }
             const int funds=*city().buildingContext->treasury;
             need(surface.payHomage(partner,500)&&surface.payHomage(partner,500)&&player->requestTrade(partner)&&
                  *city().buildingContext->treasury==funds-1100&&
@@ -3284,6 +3409,10 @@ int main(int argc,char** argv){try{
     if(argc==3&&std::string(argv[1])=="--xia-iii-won")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonIII);
     if(argc==3&&std::string(argv[1])=="--xia-food-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::FoodIV);
     if(argc==3&&std::string(argv[1])=="--xia-food-paused")return xiaPlaythrough(argv[0],argv[2],XiaStage::PausedFoodIV);
+    if(argc==3&&std::string(argv[1])=="--xia-hemudu-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::HemuduIV);
+    if(argc==3&&std::string(argv[1])=="--xia-jade-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::JadeIV);
+    if(argc==3&&std::string(argv[1])=="--xia-won-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonIV);
+    if(argc==3&&std::string(argv[1])=="--xia-fresh-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::FreshV);
     if(argc==3&&std::string(argv[1])=="--xia-trade-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::TradeIV);
     if(argc==3&&std::string(argv[1])=="--xia-develop-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::DevelopIV);
     if(argc==3&&std::string(argv[1])=="--xia-iv-carried")return xiaPlaythrough(argv[0],argv[2],XiaStage::CarriedIV);

@@ -4,6 +4,7 @@ import sys
 CAMPAIGN_TESTS=('campaign-opening-test','campaign-all-missions-test')
 PLAYTHROUGH_TESTS={'non-qin-playthrough-test':'xia','xia-millet-playthrough-test':'xia-millet',
                    'xia-hero-playthrough-test':'xia-hero','xia-trade-playthrough-test':'xia-trade',
+                   'xia-hemudu-playthrough-test':'xia-hemudu',
                    'xia-food-playthrough-test':'xia-food','shang-natural-playthrough-test':'shang',
                    'zhou-natural-playthrough-test':'zhou','han-natural-playthrough-test':'han'}
 if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','primary-metric','refusal-census',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','mission-construction-test','dynasty-buildings-test','special-buildings-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
@@ -101,7 +102,7 @@ def main():
         dynasty=PLAYTHROUGH_TESTS[a.task]
         with tempfile.TemporaryDirectory(prefix=f'emperor-{dynasty}-',dir=build) as directory:
             path=str(Path(directory)/f'{dynasty}.emworld')
-            if a.task in ('xia-millet-playthrough-test','xia-hero-playthrough-test','xia-trade-playthrough-test','xia-food-playthrough-test'):
+            if a.task in ('xia-millet-playthrough-test','xia-hero-playthrough-test','xia-trade-playthrough-test','xia-food-playthrough-test','xia-hemudu-playthrough-test'):
                 opening=subprocess.run([str(binary),'--non-qin-playthrough-test',path],check=False)
                 if opening.returncode:return opening.returncode
                 carried=path+'.won.emworld.carried.emworld'
@@ -111,7 +112,8 @@ def main():
                 hero=subprocess.run([str(binary),'--xia-develop-iii',third],check=False)
                 if hero.returncode or a.task=='xia-hero-playthrough-test':return hero.returncode
                 fourth=third+'.iii-won.emworld.iv.emworld'
-                mode='--xia-food-iv' if a.task=='xia-food-playthrough-test' else '--xia-develop-iv'
+                mode={'xia-food-playthrough-test':'--xia-food-iv',
+                      'xia-hemudu-playthrough-test':'--xia-hemudu-iv'}.get(a.task,'--xia-develop-iv')
                 return subprocess.run([str(binary),mode,fourth],check=False).returncode
             return subprocess.run([str(binary),'--'+a.task,path],check=False).returncode
     if a.task in ('dynasty-buildings-test','special-buildings-test'):
