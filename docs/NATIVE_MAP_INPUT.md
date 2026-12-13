@@ -73,6 +73,29 @@ revision. Do not commit the checkpoint, screenshots of original resources or
 any game data.
 
 
+### Residential supply detail
+
+The native 供给详情 / 返回概况 buttons follow the housing detail toggle
+attested in EmperorText 4282–4283. The overview still uses the evolution
+pass's first known shortfall. The detail page reads this house's own
+House1 payload, not the market or city totals. Goods use the seven mapped
+MarketHouse inventory slots. Water, medicine, entertainment and religion
+use the same counters that visits replenish and the service pass decays.
+These numbers are not days or percentages. Water counters can refresh
+before the next pass that derives the overview's supply flag. A missing
+payload, negative stock or an out-of-range quality score is not a zero.
+The layout is native, not a pixel match. Tax, sentiment and highest-tier
+maintenance advice are outside this change.
+
+`--house-world PATH` opens a disposable Xia II N=20677 checkpoint. Four
+map right-clicks on house 28 each open the real summary, enter the detail
+page, return and close. N=20677 → 20685 shows ordinary water 82 → 96,
+food unchanged at 39. N=21331 → 21332 shows food 34 → 44 and quality
+20 → 31 with ordinary water unchanged at 95. The test checks the figure
+links against displayed house data, zero service values, timer suspension
+and unchanged scene/revision. Detached checks cover missing and invalid
+values without modifying the simulation.
+
 ### Warehouse and mill
 
 The supplied manual pp. 58–60 and 63 describes per-resource stock, limit

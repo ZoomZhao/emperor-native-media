@@ -220,6 +220,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     unsigned _rateChoice;
     NSString* _objectTitle;
     NSString* _objectSummary;
+    NSString* _houseCapture;
+    NSString* _houseDetails;
+    unsigned _housePage;
     NSString* _cartScreenshot;
     NSString* _walkerCapture;
     NSString* _storageTitle;
@@ -264,6 +267,29 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
     const auto result=[super presentCityMarketSummary:panel];
     [timer invalidate];requireUI(failure.empty(),failure);return result;
+}
+- (NSModalResponse)presentCityHousePage:(NSAlert*)panel {
+    _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
+    if(!_houseCapture)return NSAlertFirstButtonReturn;
+    const auto page=_housePage++;
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer*){
+        try{
+            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+                "house popup must pause simulation");
+            requireUI(page<3&&panel.buttons.count==2&&
+                [panel.buttons[1].title isEqualToString:page==1?@"返回概况":@"供给详情"],
+                "unexpected house disclosure state");
+            if(page==1){
+                self->_houseDetails=[panel.informativeText copy];
+                [self captureWindowPNG:self->_houseCapture content:panel.window.contentView];
+            }else requireUI([panel.informativeText containsString:@"居民："],"missing house summary");
+            [panel.buttons[page<2?1:0] performClick:nil];
+        }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto answer=[super presentCityHousePage:panel];
+    [timer invalidate];requireUI(failure.empty(),failure);return answer;
 }
 - (void)presentCityObjectInspection:(NSAlert*)panel {
     _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
@@ -3034,6 +3060,54 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [timer invalidate];requireUI(failure.empty(),failure);++_homageOpened;
     return answer;
 }
+- (void)exerciseHouseSupplies:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+    requireUI(_cityPlayback&&_cityPlayback->status().updates==20677,"expected pre-delivery Xia II checkpoint");
+    auto inspect=[&](unsigned n,int water,int food,int quality){
+        if(n>_cityPlayback->status().updates)[self advanceUpdates:n-_cityPlayback->status().updates];
+        const auto& surface=*_originalMapSurface;
+        const auto& city=*surface.cityPlaybackState();
+        const auto& house=city.buildings.at(28).state;
+        const auto& link=city.figures.buildings->at(28);
+        requireUI(house.inputs.house&&link.waterService&&link.waterService->at(0)==water&&link.houseGoods&&
+            link.houseGoods->at(0)==food&&link.foodQuality==quality,"house delivery model mismatch");
+        const auto& b=house.building;
+        [self centerCityCameraOnX:b.x y:b.y];
+        const auto camera=*_cityImageCamera;
+        const auto origin=game_lab::originalMapProjectTile(camera,b.x,b.y);
+        std::optional<NSPoint> point;
+        for(int dy=0;dy<70&&!point;dy+=3)for(int dx=-16;dx<=16&&!point;dx+=4){
+            const auto hit=surface.pickSavedCityObject(camera,origin.x+dx,origin.y-dy,false);
+            if(!hit.figure&&hit.slot==28)point=[(OriginalCityMapView*)_originalMapImage
+                viewPointForImagePoint:NSMakePoint(origin.x+dx,origin.y-dy)];
+        }
+        requireUI(bool(point),"house 28 not visible");
+        const auto revision=surface.worldRevision(),digest=surface.installedSceneDigest();
+        _housePage=0;_houseDetails=nil;_houseCapture=[NSString stringWithFormat:@"house-28-%u.png",n];
+        for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
+            [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:*point]];
+        _houseCapture=nil;
+        NSString* supplies=[NSString stringWithFormat:@"食物库存 %d　品质 %d / 100",food,quality];
+        NSString* wells=[NSString stringWithFormat:@"普通供水 %d　改善供水 0",water];
+        requireUI(_housePage==3&&[_houseDetails containsString:supplies]&&[_houseDetails containsString:wells]&&
+            [_houseDetails containsString:@"草药 0　针灸 0"]&&[_houseDetails containsString:@"音乐 0　杂技 0　戏剧 0"]&&
+            [_houseDetails containsString:n<21000?@"祖先祭祀 39":@"祖先祭祀 40"],
+            std::string("wrong household detail: ")+(_houseDetails.UTF8String?:"no panel"));
+        requireUI(surface.worldRevision()==revision&&surface.installedSceneDigest()==digest&&
+            _cityPlayback->status().updates==n&&!_cityPlaybackTimer,"inspection changed the simulation");
+        std::cout<<"PASS: house 28 N="<<n<<" "<<supplies.UTF8String<<" "<<wells.UTF8String<<std::endl;
+    };
+    inspect(20677,82,39,20);inspect(20685,96,39,20);
+    inspect(21331,95,34,20);inspect(21332,95,44,31);
+    auto copy=_originalMapSurface->cityPlaybackState()->buildings.at(28).state.inputs;
+    requireUI(game_lab::originalHouseSetGoodsWord(copy.house->data(),copy.house->size(),0,-1),"food sentinel fixture");
+    copy.house->at(53-4)=101;
+    requireUI([cityHouseSupplyDetails(copy) containsString:@"食物库存 未知　品质 未知"],"invalid food exposed");
+    copy.house.reset();
+    requireUI([cityHouseSupplyDetails(copy) containsString:@"供水与其他服务：未知"],"missing house service became zero");
+}
 - (void)exerciseMarketBuying:(NSString*)path {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
@@ -5627,6 +5701,9 @@ int main(int argc,char** argv) {
             if(argc==3&&(std::string(argv[1])=="--population-world"||std::string(argv[1])=="--storage-world")){
                 [harness exercisePopulatedWorld:[NSString stringWithUTF8String:argv[2]]
                     storage:std::string(argv[1])=="--storage-world"];return 0;
+            }
+            if(argc==3&&std::string(argv[1])=="--house-world"){
+                [harness exerciseHouseSupplies:[NSString stringWithUTF8String:argv[2]]];return 0;
             }
             if(argc==3&&std::string(argv[1])=="--market-buying-world"){
                 [harness exerciseMarketBuying:[NSString stringWithUTF8String:argv[2]]];return 0;

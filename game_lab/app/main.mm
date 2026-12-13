@@ -5864,6 +5864,35 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
 }
 - (NSModalResponse)presentCityMarketSummary:(NSAlert*)panel {return [panel runModal];}
 - (void)presentCityObjectInspection:(NSAlert*)panel {[panel runModal];}
+// House1 wire fields, shared with the market delivery and service decay
+// passes. Service counters are not percentages, days or citywide coverage.
+static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateInputs& i){
+    if(!i.house)return @"食物与用品：未知\n供水与其他服务：未知";
+    const auto& h=*i.house;
+    const auto goods=game_lab::originalHouseGoodsFromPayload(h);
+    const auto quantity=[&](unsigned index)->NSString*{
+        return goods&&goods->at(index)>=0?@(goods->at(index)).stringValue:@"未知";
+    };
+    const auto service=[&](unsigned wire){return unsigned(h.at(wire-game_lab::originalHousePayloadWireOffset));};
+    const auto quality=service(53);
+    NSString* score=quality<=100?[NSString stringWithFormat:@"%u / 100",quality]:@"未知";
+    // MarketHouse goods 0–6 and the same service slots used by
+    // originalBuildingHouseFirstShortfall and originalBuildingWaterStep.
+    return [NSString stringWithFormat:
+        @"食物库存 %@　品质 %@\n"
+         "麻布 %@　瓷器 %@　茶叶 %@\n"
+         "丝绸 %@　青铜器 %@　漆器 %@\n\n"
+         "服务余量（随时间减少）\n"
+         "普通供水 %u　改善供水 %u\n"
+         "草药 %u　针灸 %u\n"
+         "音乐 %u　杂技 %u　戏剧 %u\n"
+         "祖先祭祀 %u　儒学 %u\n"
+         "道教 %u　佛教 %u",
+        quantity(0),score,quantity(1),quantity(2),quantity(6),quantity(3),quantity(4),quantity(5),
+        service(49),service(51),service(44),service(41),service(43),service(42),service(45),
+        service(13),service(16),service(14),service(15)];
+}
+- (NSModalResponse)presentCityHousePage:(NSAlert*)panel {return [panel runModal];}
 - (void)presentCityHouseInspection:(const game_lab::OriginalBuildingUpdateState&)house
     context:(const game_lab::OriginalBuildingUpdateContext&)context {
     const auto& i=house.inputs;
@@ -5877,7 +5906,8 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     NSString* advice=@"暂无足够资料判断升级条件。";
     const auto current=game_lab::originalBuildingHouseFirstShortfall(house,context,false);
     const auto next=game_lab::originalBuildingHouseFirstShortfall(house,context,true);
-    if((type==2||type==3)&&i.residents<=0)
+    if(!i.house)advice=@"住宅供给信息未知。";
+    else if((type==2||type==3)&&i.residents<=0)
         advice=i.distance>0?@"等待居民入住。":@"住宅需要接通道路，才能安排居民入住。";
     else if(context.evolutionDisabled.value_or(false))advice=@"当前城市的住宅升级已停用。";
     else if(type==10||type==17)advice=@"已达最高等级。";
@@ -5897,12 +5927,21 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         if(cap!=context.houseModelCapacity->end()&&cap->second>=0)
             occupancy=[NSString stringWithFormat:@"%d / %d 人",i.residents,cap->second];
     }
-    NSAlert* panel=[[NSAlert alloc] init];panel.messageText=title;
-    panel.informativeText=[NSString stringWithFormat:@"居民：%@　%@\n%@",occupancy,
-        i.houseWater?@"已有供水":@"尚未供水",advice];
-    [panel addButtonWithTitle:@"确定"];
+    NSString* summary=[NSString stringWithFormat:@"居民：%@　%@\n%@",occupancy,
+        !i.house||i.houseWater>2?@"供水未知":i.houseWater?@"已有供水":@"尚未供水",advice];
+    NSString* supplies=cityHouseSupplyDetails(i);
     const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
-    [self stopCityPlaybackTimer];[self presentCityObjectInspection:panel];
+    [self stopCityPlaybackTimer];
+    bool expanded=false;
+    for(;;){
+        NSAlert* panel=[[NSAlert alloc] init];
+        panel.messageText=expanded?[title stringByAppendingString:@" · 供给详情"]:title;
+        panel.informativeText=expanded?supplies:summary;
+        [panel addButtonWithTitle:@"关闭"];
+        [panel addButtonWithTitle:expanded?@"返回概况":@"供给详情"];
+        if([self presentCityHousePage:panel]!=NSAlertSecondButtonReturn)break;
+        expanded=!expanded;
+    }
     if(playing)[self startCityPlaybackTimer];
 }
 - (BOOL)presentCityWalkerInspection:(const game_lab::OriginalFigure&)figure
@@ -6083,7 +6122,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     }
     if(!tile)return;
     if(!owner)owner=cityBuildingOwner(city,int(tile->first),int(tile->second));
-    if(owner&&city->buildingContext&&owner->inputs.house&&game_lab::originalBuildingIsHouse(owner->building.type)){
+    if(owner&&city->buildingContext&&game_lab::originalBuildingIsHouse(owner->building.type)){
         [self presentCityHouseInspection:*owner context:*city->buildingContext];
         return;
     }
