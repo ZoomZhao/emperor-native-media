@@ -1404,6 +1404,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     uint64_t _worldHostAnchor;
     uint32_t _worldLogicalAnchor;
     game_lab::OriginalWorldSaveReceipt _worldReceipt;
+    NSURL* _worldSaveDirectory;
     uint64_t _cityCleanRevision;
     BOOL _cityExitPromptActive;
     std::string _cityPlaybackMessage;
@@ -4491,18 +4492,68 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     const auto result=game_lab::writeOriginalAppWorldNew(destination.path.UTF8String,_resourceRoot.configuredDirectory(),*world);
     if(_worldReceipt.acknowledge(result,world->world.commitRevision,_originalMapSurface->worldRevision()))
         _cityCleanRevision=world->world.commitRevision;
-    if(result.state==game_lab::OriginalWorldPublication::PublishedDurable)_cityPlaybackMessage="世界已保存；恢复时保持暂停。";
+    if(result.state==game_lab::OriginalWorldPublication::PublishedDurable){
+        _worldSaveDirectory=destination.URLByDeletingLastPathComponent;
+        _cityPlaybackMessage=std::string("已保存：")+destination.lastPathComponent.UTF8String+"。读档后保持暂停。";
+    }
     else if(result.state==game_lab::OriginalWorldPublication::PublishedDurabilityUnknown)_cityPlaybackMessage="文件已经发布，持久性尚未确认："+result.error+"；请核对该文件，勿盲目重试。";
-    else {_cityPlaybackMessage="保存失败："+result.error;[self restoreAfterUncommittedWorldDialog:wasPlaying];return;}
+    else {
+        _cityPlaybackMessage=result.error=="world_io_exists"?"保存失败：同名文件已存在，未覆盖。请换个名称。":"保存失败："+result.error;
+        [self restoreAfterUncommittedWorldDialog:wasPlaying];return;
+    }
     [self updateCityPlaybackStatusText];
     [self restoreCityMapFocusIfActive];
 }
+// Choose the folder, not an existing file. NSSavePanel can offer Replace
+// before URL validation; the checkpoint publisher intentionally never can.
+static NSString* availableWorldName(NSURL* folder,NSString* stem) {
+    for(unsigned i=1;i<=100;++i){
+        NSString* candidate=i==1?[stem stringByAppendingPathExtension:@"emworld"]:
+            [NSString stringWithFormat:@"%@ %u.emworld",stem,i];
+        if(!folder)return candidate;
+        struct stat info{};
+        if(::lstat([folder URLByAppendingPathComponent:candidate].fileSystemRepresentation,&info)!=0)
+            return candidate; // The exclusive publisher still checks the actual destination.
+    }
+    return [NSString stringWithFormat:@"%@ %@.emworld",stem,NSUUID.UUID.UUIDString];
+}
+- (NSURL*)runWorldFolderChooser:(NSOpenPanel*)panel {
+    return [panel runModal]==NSModalResponseOK?panel.URL:nil;
+}
 - (NSURL*)chooseNewWorldCheckpointURL {
-    NSSavePanel* panel=[NSSavePanel savePanel];panel.title=@"保存原版世界 checkpoint";
-    panel.nameFieldStringValue=@"original-world.emworld";panel.canCreateDirectories=YES;
-    NSURL* url=[panel runModal]==NSModalResponseOK?panel.URL:nil;
+    NSOpenPanel* panel=[NSOpenPanel openPanel];
+    panel.canChooseDirectories=YES;panel.canChooseFiles=NO;
+    panel.allowsMultipleSelection=NO;panel.canCreateDirectories=YES;
+    panel.prompt=@"保存到此文件夹";
+    panel.message=@"选择存档文件夹。每次保存都会新建文件，不会覆盖已有存档。";
+    if(_worldSaveDirectory)panel.directoryURL=_worldSaveDirectory;
+    NSView* accessory=[[NSView alloc]initWithFrame:NSMakeRect(0,0,386,35)];
+    NSTextField* label=[NSTextField labelWithString:@"存档名："];
+    label.frame=NSMakeRect(0,9,64,20);[accessory addSubview:label];
+    NSTextField* name=[[NSTextField alloc]initWithFrame:NSMakeRect(66,7,320,24)];
+    name.accessibilityLabel=@"存档名";name.accessibilityIdentifier=@"world-save-name";
+    name.stringValue=availableWorldName(_worldSaveDirectory,@"城市存档");
+    [accessory addSubview:name];panel.accessoryView=accessory;panel.accessoryViewDisclosed=YES;
+    NSURL* directory=[self runWorldFolderChooser:panel];
     [self restoreCityMapFocusIfActive];
-    return url;
+    if(!directory)return nil;
+    NSString* stem=[name.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if([stem.pathExtension.lowercaseString isEqualToString:@"emworld"])stem=stem.stringByDeletingPathExtension;
+    if(!stem.length||[stem hasPrefix:@"."]||[stem containsString:@"/"]||[stem containsString:@":"]||
+       [stem rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound){
+        _cityPlaybackMessage="保存失败：请输入存档名称，不要包含路径或特殊字符。";return nil;
+    }
+    NSString* proposed=availableWorldName(directory,stem);
+    if(![proposed isEqualToString:[stem stringByAppendingPathExtension:@"emworld"]]){
+        NSAlert* alert=[[NSAlert alloc]init];
+        alert.messageText=@"同名存档已存在";
+        alert.informativeText=[NSString stringWithFormat:@"原文件不会被覆盖。要另存为“%@”吗？",proposed];
+        [alert addButtonWithTitle:@"另存为新文件"].accessibilityIdentifier=@"world-save-alternate";
+        NSButton* cancel=[alert addButtonWithTitle:@"取消"];
+        cancel.keyEquivalent=@"\e";cancel.accessibilityIdentifier=@"world-save-cancel";
+        if([alert runModal]!=NSAlertFirstButtonReturn)return nil;
+    }
+    return [directory URLByAppendingPathComponent:proposed isDirectory:NO];
 }
 - (NSURL*)chooseWorldCheckpointURL {
     NSOpenPanel* panel=[NSOpenPanel openPanel];panel.title=@"打开原版世界 checkpoint";

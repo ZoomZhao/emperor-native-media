@@ -202,6 +202,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSApplicationTerminateReply _quitReply;
     uint64_t _testNow;
     NSURL* _checkpointURL;
+    NSURL* _worldTestFolder;
+    NSString* _worldTypedName;
+    NSString* _worldSuggestedName;
+    BOOL _worldCancelFolder;
+    NSData* _worldRace;
     NSString* _marketSummary;
     NSString* _objectTitle;
     NSString* _objectSummary;
@@ -214,7 +219,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 }
 - (uint64_t)cityPlaybackNowMs { return _testNow; }
 - (NSURL*)chooseWorldCheckpointURL { return _checkpointURL; }
-- (NSURL*)chooseNewWorldCheckpointURL { return _checkpointURL; }
+- (NSURL*)chooseNewWorldCheckpointURL {
+    if(!_worldTestFolder)return _checkpointURL;
+    NSURL* selected=[super chooseNewWorldCheckpointURL];
+    if(_worldRace)requireUI(selected&&[_worldRace writeToURL:selected options:NSDataWritingWithoutOverwriting error:nil],
+        "could not create late collision fixture");
+    return selected;
+}
 // Capture the native dialog's presentation arguments without blocking the
 // test runner in AppKit's modal loop. The normal build presents this NSAlert.
 - (void)presentCityMarketSummary:(NSAlert*)panel {
@@ -3210,6 +3221,80 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     _nativeExitApproved=NO;
     return NSTerminateCancel;
 }
+- (NSURL*)runWorldFolderChooser:(NSOpenPanel*)panel {
+    auto* field=(NSTextField*)findViewWithIdentifier(panel.accessoryView,@"world-save-name");
+    requireUI(panel.canChooseDirectories&&!panel.canChooseFiles&&!panel.allowsMultipleSelection&&
+        panel.accessoryViewDisclosed&&field.editable&&[panel.message containsString:@"不会覆盖"],
+        "city saver offers a replaceable file or hides its editable filename");
+    _worldSuggestedName=field.stringValue;
+    if(_worldTypedName)field.stringValue=_worldTypedName;
+    return _worldCancelFolder?nil:_worldTestFolder;
+}
+- (void)exerciseDistinctWorldSaves {
+    NSFileManager* files=NSFileManager.defaultManager;
+    NSURL* previous=_worldSaveDirectory;
+    _worldSaveDirectory=nil;
+    _worldTestFolder=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+    requireUI([files createDirectoryAtURL:_worldTestFolder withIntermediateDirectories:NO attributes:nil error:nil],"save folder");
+    auto url=[&](NSString* leaf){return [_worldTestFolder URLByAppendingPathComponent:leaf];};
+    auto save=[&](NSString* choice){
+        __block BOOL clicked=NO;
+        NSTimer* timer=[NSTimer timerWithTimeInterval:0.08 repeats:NO block:^(NSTimer*){
+            NSButton* button=choice?(NSButton*)findViewWithIdentifier(NSApp.modalWindow.contentView,choice):nil;
+            if(!button||!button.enabled||button.hidden){[NSApp abortModal];return;}
+            clicked=YES;[button performClick:nil];
+        }];
+        [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+        [self clickFileMenuItem:@"保存城市…"];
+        [timer invalidate];
+        requireUI(bool(clicked)==bool(choice),"unexpected or missing duplicate-name dialog");
+    };
+    save(nil);
+    NSString* first=_worldSuggestedName;
+    NSData* original=[NSData dataWithContentsOfURL:url(first)];
+    requireUI(original.length>2048&&[first.pathExtension isEqualToString:@"emworld"],"first suggestion was not saved");
+    [self advanceUpdates:1];
+    save(nil);
+    NSString* second=_worldSuggestedName;
+    NSData* next=[NSData dataWithContentsOfURL:url(second)];
+    requireUI(![first isEqualToString:second]&&next.length>2048&&![original isEqualToData:next],
+        "consecutive saves did not produce distinct files");
+    const auto receipt=_worldReceipt.savedRevision;
+    [self advanceUpdates:1];
+    _cityPlayback->play(17);[self startCityPlaybackTimer];
+    const auto target=_cityPlayback->status().target;
+    _worldCancelFolder=YES;save(nil);_worldCancelFolder=NO;
+    _worldTypedName=first;
+    save(@"world-save-cancel");
+    requireUI(_worldReceipt.savedRevision==receipt&&receipt!=_originalMapSurface->worldRevision()&&
+        _cityPlaybackTimer&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing&&
+        _cityPlayback->status().target==target&&[files contentsOfDirectoryAtPath:_worldTestFolder.path error:nil].count==2,
+        "save cancellation wrote a file, cleared dirty state or stopped finite playback");
+    [self onCityPause:nil];
+    save(@"world-save-alternate");
+    NSData* third=[NSData dataWithContentsOfURL:url(@"城市存档 3.emworld")];
+    requireUI(third.length>2048&&![third isEqualToData:next]&&_worldReceipt.savedRevision==_originalMapSurface->worldRevision(),
+        "confirmed reroute did not publish the proposed third checkpoint");
+    _worldTypedName=@"夏朝备份";save(nil);
+    requireUI([files fileExistsAtPath:url(@"夏朝备份.emworld").path],"custom Chinese name lost extension");
+    _worldTypedName=@"../子目录";save(nil);
+    requireUI(_cityPlaybackMessage.find("保存失败：")==0&&[files contentsOfDirectoryAtPath:_worldTestFolder.path error:nil].count==4,
+        "save name allowed path components");
+    [self advanceUpdates:1];
+    const auto oldReceipt=_worldReceipt.savedRevision;
+    _worldTypedName=@"抢先写入.EMWORLD";
+    _worldRace=[@"existing checkpoint sentinel" dataUsingEncoding:NSUTF8StringEncoding];
+    save(nil);
+    requireUI([_worldRace isEqualToData:[NSData dataWithContentsOfURL:url(@"抢先写入.emworld")]]&&
+        _cityPlaybackMessage.find("未覆盖")!=std::string::npos&&_worldReceipt.savedRevision==oldReceipt&&
+        _cityCleanRevision!=_originalMapSurface->worldRevision(),"late collision overwrote bytes or acknowledged stale save");
+    _worldRace=nil;
+    requireUI([original isEqualToData:[NSData dataWithContentsOfURL:url(first)]]&&
+        [next isEqualToData:[NSData dataWithContentsOfURL:url(second)]],"another save overwrote an earlier checkpoint");
+    requireUI([files removeItemAtURL:_worldTestFolder error:nil],"remove authored save folder");
+    _worldSaveDirectory=previous;_worldTestFolder=nil;_worldTypedName=nil;
+    std::cout<<"PASS: consecutive save proposals, chooser and collision cancel, alternative name, Chinese extension, invalid path, late collision and original bytes\n";
+}
 - (void)exerciseRejectedWorldLoads {
     NSURL* good=_checkpointURL;
     NSData* seed=[NSData dataWithContentsOfURL:good];
@@ -3364,6 +3449,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
     [self clickFileMenuItem:@"保存城市…"];
     [self exerciseRejectedWorldLoads];
+    [self exerciseDistinctWorldSaves];
     requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:nil],"remove retry test world");
     _checkpointURL=valid;
     [self advanceUpdates:1];
