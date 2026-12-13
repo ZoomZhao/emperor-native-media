@@ -1166,6 +1166,17 @@ These are native regression checks, not original overlap priority.
 
 ### Original DATA1024 compass: separating a press from a redraw
 
+Use a four-turn pixel round trip only as a native invariant with a pinned
+camera. For the original anchor, pick at least three known ground tile
+contacts (road corners or crossroads, not roof or walker pixels). For each
+bearing subtract the projected world tile from the observed screen point.
+If all controls share one offset within rounding, distinguish that camera
+translation from the bearing before choosing a pivot. Repeat with an
+interior camera and near an edge; park the pointer off the edge and include
+a held frame before each press. For later AppKit shortcut acceptance, check
+Page Up / Page Down / Home separately from plain arrow panning; on compact
+Mac keyboards also check Fn–Up / Fn–Down / Fn–Left.
+
 Use the documented [isolated reference setup](ORIGINAL_GAME_OPERATIONS.md)
 and the canonical six-save order. Confirm the **zoom3** save path in
 both logs. With the reference Python environment and the legitimate
