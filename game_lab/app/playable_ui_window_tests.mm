@@ -5702,6 +5702,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 const auto rev=_originalMapSurface->worldRevision();
                 [self clickMapAtX:x y:y];
                 requireUI(_originalMapSurface->worldRevision()==rev&&*context().treasury==funds,"invalid inland click charged or built");
+                requireUI(!_cityPlaybackStatus.hidden&&[_cityPlaybackStatus.stringValue isEqualToString:
+                    type==123?@"此处无法建造桥梁。":@"此处无法建造渡口。"],"missing inland refusal");
                 inland=true;
             }
             requireUI(inland,"no inland control");
@@ -5711,6 +5713,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             [self clickMapAtX:site.x y:site.y];
             requireUI(_originalMapSurface->worldRevision()==revisionBeforeClick+1&&funds-*context().treasury==site.price,
                 "wrong crossing cost or transaction count: "+_cityPlaybackMessage);
+            requireUI(_cityPlaybackStatus.hidden,"successful crossing still displays inland refusal");
             [self cancelCityConstruction];
             [self captureWindowPNG:type==123?@"bridge.png":@"ferry.png"];
         }

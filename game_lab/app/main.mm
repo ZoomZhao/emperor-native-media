@@ -6436,11 +6436,17 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
         item->type==58?(_cityTradePartner>=0&&_cityPlayback->placeTradingStation(uint16_t(tx),uint16_t(ty),unsigned(_cityTradePartner))):
         placeCityConstruction(*_cityPlayback,*item,uint16_t(tx),uint16_t(ty),unsigned(_cityConstructionRotation));
     if(!warehousePolicy&&!stationPolicy)_originalMapSurface->endConstructionUndo(placed);
+    const auto siteRefusal="此处无法建造"+buildingName+"。";
     if(!placed){
-        _cityPlaybackMessage=warehousePolicy?"该仓库当前无法调整此商品。":stationPolicy?"该贸易站当前无法调整此商品。":"此处无法建造"+buildingName+"。";
+        _cityPlaybackMessage=warehousePolicy?"该仓库当前无法调整此商品。":stationPolicy?"该贸易站当前无法调整此商品。":siteRefusal;
         [self updateCityPlaybackStatusText];
         return;
     }
+    // A successful retry supersedes only this tool's own invalid-site
+    // notice. Ordinary frame updates must still let other notices expire.
+    if(!warehousePolicy&&!stationPolicy&&_cityToastVisible&&
+       [_cityPlaybackStatus.stringValue isEqualToString:[NSString stringWithUTF8String:siteRefusal.c_str()]])
+        [self hideCityToast];
     // Original manual p.25: left clicks (or drags) place roads; right-click
     // exits the tool and does not reverse anything already built.
     if(item->type!=game_lab::buildingPreviewRoadType){
