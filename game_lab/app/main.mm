@@ -3746,7 +3746,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
                 if(result.image.valid())art=imageFromPixels(result.image.width,result.image.height,result.image.pixelsBGRA);
             }
         }
-        auto* resolver=[owner cityPreviewResolver];
+        auto* resolver=type>0?[owner cityPreviewResolver]:nil;
         if(!art&&resolver&&!toolFace){
             if(const auto sprite=resolver->resolve(uint16_t(type),0)){
                 const auto pixels=sprite->composite();

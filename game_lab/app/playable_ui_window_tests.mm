@@ -678,6 +678,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_window sendEvent:event(NSEventTypeLeftMouseUp)];
 }
 - (NSButton*)paletteButtonForType:(NSInteger)type {
+    if(type==202||type==203){
+        if(!_cityPalette.showingIrrigationTools){
+            auto* group=[self paletteButtonForType:game_lab::kIrrigationGroup];
+            requireUI(group&&group.enabled,"Irrigation is missing from the Agriculture panel");
+            [self clickButton:group];
+        }
+        return (NSButton*)findViewWithIdentifier(_cityPalette,[NSString stringWithFormat:@"original-palette-%ld",(long)type]);
+    }
+    if(type==game_lab::kIrrigationGroup&&_cityPalette.showingIrrigationTools)
+        [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette--203")];
     const auto& categories=game_lab::originalBuildPaletteCategories();
     for(size_t i=0;i<categories.size();++i){
         const bool contains=std::any_of(categories[i].entries.begin(),categories[i].entries.end(),
@@ -2075,13 +2085,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // rim in the parent, plus the slots that move with a scrolling document.
     const auto panel=_media->sprite(archive,1223-1,"DATA/China_Interface.555").image;
     requireUI(panel.valid()&&panel.width==226&&panel.height==458,"missing original cabinet");
-    // Crossings moved out of Infrastructure, so use another real third row.
-    NSButton* overflow=[self paletteButtonForType:131];
+    const auto& categories=game_lab::originalBuildPaletteCategories();
+    const auto military=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Military);
+    requireUI(military>=0&&categories[size_t(military)].entries.size()==9,"expected nine military selector entries");
+    NSButton* overflow=[self paletteButtonForType:categories[size_t(military)].entries.back().type];
     NSScrollView* shelf=overflow.enclosingScrollView;
     requireUI(overflow&&NSContainsRect(overflow.visibleRect,overflow.bounds)&&
         NSEqualSizes(shelf.contentView.bounds.size,NSMakeSize(162,107))&&
         NSHeight(shelf.documentView.bounds)==161&&NSMinY(shelf.contentView.bounds)==0,
-        "last military entry must scroll into the two-row shelf");
+        "last Military entry must scroll into the two-row shelf");
     for(const int k:{1,2})for(NSView* layer in @[_cityPalette,shelf.documentView]){
         const bool parent=layer==_cityPalette;
         const int w=int(NSWidth(layer.bounds)),h=int(NSHeight(layer.bounds));
@@ -6369,6 +6381,26 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // dry outlet; the gate sits on a road extension published by the road tool.
     const auto pumpSites=[self shorePumpSites];
     requireUI(!pumpSites.empty(),"no Irrigation Pump shore site on the Xia map");
+    auto* group=(OriginalPaletteButton*)[self paletteButtonForType:game_lab::kIrrigationGroup];
+    const auto irrigationArchive=_media->sg3("DATA/China_Interface.sg3");
+    const auto face=_media->sprite(irrigationArchive,1502,"DATA/China_Interface.555").image;
+    requireUI(group&&face.valid()&&[group.buildingArt.TIFFRepresentation isEqualToData:
+        imageFromPixels(face.width,face.height,face.pixelsBGRA).TIFFRepresentation],"wrong original irrigation group face");
+    const auto beforeGroup=_originalMapSurface->worldRevision();
+    [self clickButton:group];
+    auto* pumpChoice=(OriginalPaletteButton*)[self paletteButtonForType:203];
+    auto* ditchChoice=(OriginalPaletteButton*)[self paletteButtonForType:202];
+    NSData* parentArt=group.buildingArt.TIFFRepresentation;
+    requireUI(_cityPalette.showingIrrigationTools&&pumpChoice.tag==203&&ditchChoice.tag==202&&
+        [pumpChoice.title isEqualToString:@"水泵"]&&[ditchChoice.title isEqualToString:@"灌溉渠"]&&
+        ![pumpChoice.buildingArt.TIFFRepresentation isEqualToData:parentArt]&&
+        ![ditchChoice.buildingArt.TIFFRepresentation isEqualToData:parentArt]&&
+        _cityConstructionTool.selectedItem.tag==0&&_originalMapSurface->worldRevision()==beforeGroup,
+        "irrigation navigation selected construction, lost separate tools, or reused its parent graphic");
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette--203")];
+    requireUI(!_cityPalette.showingIrrigationTools&&_originalMapSurface->worldRevision()==beforeGroup,
+        "returning from Irrigation changed the scene");
+    std::cout<<"PASS: Agriculture original 1503 irrigation parent, distinct ditch/pump actions, cancel before construction\n";
     requireUI([self selectPaletteType:203],"palette did not select the Irrigation Pump");
     std::optional<UIPumpSite> pumpSite;
     for(const auto& site:pumpSites){

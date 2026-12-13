@@ -210,6 +210,10 @@ constexpr double kOriginalSelectorPitch=54.0;
 constexpr double kOriginalSelectorSlotW=54.0;
 constexpr double kOriginalSelectorSlotH=53.0;
 constexpr size_t kOriginalSelectorColumns=3;
+// Navigation, not construction types. Manual p.43 places this original
+// irrigation parent in the upper-right Agriculture slot.
+constexpr NSInteger kIrrigationGroup=-202;
+constexpr NSInteger kIrrigationBack=-203;
 
 // Only categories with proven associations reorder their tools. The physical
 // six-slot cabinet is common to all ministries, independent of those pins.
@@ -243,7 +247,7 @@ inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
     // Manual p.98: Residential Walls is the lower-middle main Aesthetics tool, not a submenu slot.
     static const std::vector<OriginalPaletteSlotPin> pins={
         {2,0,1491},{11,1,1494},{72,0,1551},{207,1,1554},{208,2,1557},{124,3,1560},{127,4,1563},
-        {33,5,1512},{123,3,1575},{210,4,1578},{231,4,1638}};
+        {33,5,1512},{123,3,1575},{210,4,1578},{231,4,1638},{kIrrigationGroup,2,1503}};
     return pins;
 }
 inline unsigned originalPaletteInterfaceID(NSInteger type) {
@@ -304,8 +308,10 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
             if(group.category==OriginalBuildingUICategory::Infrastructure)
                 palette.entries.push_back({23,"拆除"});
             for(const auto& row:originalBuildingCatalogRows())
-                if(row.uiCategory==group.category)
+                if(row.uiCategory==group.category&&row.type!=202&&row.type!=203)
                     palette.entries.push_back({NSInteger(row.type),row.nameZh});
+            if(group.category==OriginalBuildingUICategory::Agriculture)
+                palette.entries.push_back({kIrrigationGroup,"灌溉"});
             if(originalPaletteHasSlotPins(group.category))
                 palette.entries=originalPaletteApplySlotPins(palette.entries);
             if(!palette.entries.empty())out.push_back(std::move(palette));
@@ -566,6 +572,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     OriginalSelectorRows* _rows;
     std::vector<NSButton*> _buttons;
     NSInteger _selectedCategory;
+    BOOL _irrigationOpen;
     CGFloat _lastWidth,_lastViewportHeight;
     NSImage* (^_categoryIconProvider)(NSInteger categoryIndex, NSInteger state);
     ImperialChromeButton* _headingButton;
@@ -618,6 +625,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 - (NSRect)selectorGridFrame;
 - (void)selectCategoryIndex:(NSInteger)index;
 - (void)activateCategoryIndex:(NSInteger)index;
+- (BOOL)showingIrrigationTools;
 - (NSInteger)selectedCategoryIndex;
 - (void)refreshCategoryIcons;
 - (void)refreshHeading;
@@ -762,7 +770,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     if(categories.empty()){_selectedCategory=0;[self updateTabStates];return;}
     const NSInteger clamped=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,index));
     if(clamped==_selectedCategory&&!_buttons.empty()){[self updateTabStates];[self refreshHeading];return;}
-    _selectedCategory=clamped;
+    _selectedCategory=clamped;_irrigationOpen=NO;
     _populationPanel.hidden=_selectedCategory!=1||_activeType!=0;
     _agriculturePanel.hidden=_selectedCategory!=2||_activeType!=0;
     _commercePanel.hidden=_selectedCategory!=4||_activeType!=0;
@@ -827,8 +835,15 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
 - (void)tabSelected:(NSButton*)button {
     [self activateCategoryIndex:button.tag];
 }
+- (BOOL)showingIrrigationTools {return _irrigationOpen;}
 - (void)buttonSelected:(NSButton*)button {
     if(!button.enabled)return;
+    if(button.tag==game_lab::kIrrigationGroup||button.tag==game_lab::kIrrigationBack){
+        _irrigationOpen=button.tag==game_lab::kIrrigationGroup;
+        if(_onUserCategoryChange)_onUserCategoryChange();
+        else self.activeType=0;
+        [self refresh];return;
+    }
     self.activeType=button.tag;
     if(_onSelect)_onSelect(button.tag);
 }
@@ -848,6 +863,9 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     if(categories.empty()){_rows.frame=NSMakeRect(0,0,std::max(1.0,_scroll.frame.size.width),1);return;}
     const NSInteger selected=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,_selectedCategory));
     const auto& category=categories[size_t(selected)];
+    static const std::vector<game_lab::OriginalPaletteEntry> irrigation{
+        {202,"灌溉渠"},{203,"水泵"},{game_lab::kIrrigationBack,"返回"}};
+    const auto& entries=_irrigationOpen?irrigation:category.entries;
     const NSRect gridFrame=[self selectorGridFrame];
     if(!NSEqualRects(_scroll.frame,gridFrame)){
         _scroll.frame=gridFrame;
@@ -862,12 +880,12 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     constexpr CGFloat rowHeight=game_lab::kOriginalSelectorPitch;
     constexpr CGFloat slotH=game_lab::kOriginalSelectorSlotH;
     constexpr CGFloat cellWidth=game_lab::kOriginalSelectorSlotW;
-    const size_t rowCount=(category.entries.size()+columns-1)/columns;
+    const size_t rowCount=(entries.size()+columns-1)/columns;
     const CGFloat contentHeight=rowCount==0?0.0:double(rowCount-1)*rowHeight+slotH;
     const CGFloat height=std::max(viewportHeight,contentHeight);
     _rows.frame=NSMakeRect(0,0,width,height);
-    for(size_t i=0;i<category.entries.size();++i){
-        const auto& entry=category.entries[i];
+    for(size_t i=0;i<entries.size();++i){
+        const auto& entry=entries[i];
         if(!entry.name)continue;
         const size_t row=i/columns,column=i%columns;
         OriginalPaletteButton* button=[[OriginalPaletteButton alloc] initWithFrame:
@@ -878,15 +896,16 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         button.tag=entry.type;
         button.accessibilityIdentifier=[NSString stringWithFormat:@"original-palette-%ld",(long)entry.type];
         button.accessibilityLabel=[NSString stringWithUTF8String:entry.name];
-        NSInteger cost=_costProvider?_costProvider(entry.type):-1;
-        const BOOL supported=!_supportProvider||_supportProvider(entry.type);
-        NSString* missionRefusal=supported&&_missionRefusalProvider?_missionRefusalProvider(entry.type):nil;
+        const bool navigation=entry.type==game_lab::kIrrigationGroup||entry.type==game_lab::kIrrigationBack;
+        NSInteger cost=!navigation&&_costProvider?_costProvider(entry.type):-1;
+        const BOOL supported=navigation||!_supportProvider||_supportProvider(entry.type);
+        NSString* missionRefusal=!navigation&&supported&&_missionRefusalProvider?_missionRefusalProvider(entry.type):nil;
         button.enabled=supported&&!missionRefusal;
         button.buildingCost=cost;
         button.buildingArt=_buildingArtProvider?_buildingArtProvider(entry.type):nil;
         NSString* entryName=[NSString stringWithUTF8String:entry.name];
         const bool monumentCategory=category.name&&std::string(category.name)=="纪念物";
-        button.toolTip=!supported
+        button.toolTip=navigation?entryName:!supported
             ?(monumentCategory
                 ?[NSString stringWithFormat:@"%@ · 玩家可建纪念物暂未接入放置（10 座奇观已禁用）；战役预置纪念物正常显示",entryName]
                 :[NSString stringWithFormat:@"%@ · 暂未接入放置；战役预置建筑正常显示",entryName])
