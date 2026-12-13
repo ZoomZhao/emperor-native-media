@@ -1482,13 +1482,11 @@ std::optional<int32_t> AppMapSurface::adjustCityLaborPriority(unsigned category,
     }catch(...){return std::nullopt;}
 }
 // Manual p.54: right-click a building and use its Working/Not Working button.
-// DATA1024 428EB0 reads common +0x6E and returns the model's worker demand
-// (0x44CC50 field 5) as 0 while set; 4B02A0 clears the same byte when a whole
-// industry is resumed. Only buildings that hire independently expose it.
 // The market owns one policy per commodity. Manual p.62 and the Chinese
 // market help describe "not buying", not shutting down the shop. As the
 // stall supplier hook tests accept[28], only NEW food trips are suppressed.
 std::optional<bool> AppMapSurface::marketFoodBuying(size_t marketSlot) const {
+    if(!playback_||playback_->recordReplay||!playback_->loadHypotheses)return std::nullopt;
     const auto* city=cityPlaybackState();
     if(!marketSlot||!city||!city->buildingContext||!city->figures.buildings||!city->figures.goods)return std::nullopt;
     const auto& c=*city->buildingContext;
@@ -1542,6 +1540,9 @@ bool AppMapSurface::setMarketFoodBuying(size_t marketSlot,bool buying){
         ++candidate->worldRevision;playback_.swap(candidate);return true;
     }catch(...){return false;}
 }
+// DATA1024 428EB0 reads common +0x6E and returns the model's worker demand
+// (0x44CC50 field 5) as 0 while set; 4B02A0 clears the same byte when a whole
+// industry is resumed. Only buildings that hire independently expose it.
 std::optional<AppBuildingWorkingInspection> AppMapSurface::inspectCityBuildingWorking(int x,int y) const {
     if(!playback_)return std::nullopt;const auto& p=*playback_;const auto& city=p.chained?p.chainCombined:p.combined;
     if(!city.buildingContext||!city.figures.buildings)return std::nullopt;
