@@ -1386,6 +1386,9 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     NSView* _cityStatusBar;
     ImperialArtView* _cityBottomTrimArtView;
     NSMutableArray<NSString*>* _cityMessageLog;
+    NSMutableArray<NSString*>* _cityMessageKeys;
+    uint64_t _cityMessageSerial;
+    NSString* _cityLastObservedStatus;
     NSArray<NSView*>* _cityHairlines;
     NSTimer* _cityEdgeScrollTimer;
     NSArray<NSArray*>* _cityMinistryIcons;
@@ -1581,6 +1584,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (void)panCityCameraByCellsX:(double)dx y:(double)dy;
 - (void)panCityCameraScreenEast:(double)east south:(double)south;
 - (NSArray<NSString*>*)cityRecentMessages;
+- (void)appendCityRecentMessage:(NSString*)message;
 - (NSString*)cityMessageWithDate:(NSString*)text;
 - (void)refreshCityRecentMessages;
 - (void)zoomCityCameraBy:(int)steps anchorX:(double)x anchorY:(double)y;
@@ -4448,7 +4452,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     [self stopCityPlaybackTimer];
     [_cityNoticesPanel orderOut:nil];
     _cityNoticesText.string=@"";_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
-    [_cityMessageLog removeAllObjects];
+    [_cityMessageLog removeAllObjects];[_cityMessageKeys removeAllObjects];_cityLastObservedStatus=nil;
     [_cityConstructionTool selectItemAtIndex:0];if(_cityPalette)_cityPalette.activeType=0;
     _cityHoverTile.reset();if(_originalMapImage)[((OriginalCityMapView*)_originalMapImage) clearHoverTile];[self updateCityHoverLabel];
     _cityOverlayColors.clear();_cityOverlaySide=0;_cityOverlayMode=0;
@@ -6473,8 +6477,7 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
         alert.informativeText=@"城市中有建筑起火。";[alert addButtonWithTitle:@"确定"];
         if([self presentCityFireNotice:alert]!=NSAlertFirstButtonReturn)break;
         _cityPlayback->acknowledgeFireNotice();
-        if(!_cityMessageLog)_cityMessageLog=[NSMutableArray array];
-        [_cityMessageLog addObject:[self cityMessageWithDate:@"发生火灾：城市中有建筑起火。"]];
+        [self appendCityRecentMessage:@"发生火灾：城市中有建筑起火。"];
     }
     [self refreshCityRecentMessages];
     if(_cityPlayback && !_cityPlayback->hasFireNotice() &&
@@ -6491,30 +6494,46 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
     if(!date.length||[date hasPrefix:@"日期 —"]||[date hasPrefix:@"来源 "])return text;
     return [NSString stringWithFormat:@"%@ · %@",date,text];
 }
-- (NSArray<NSString*>*)cityRecentMessages {
+- (void)appendCityRecentMessage:(NSString*)message {
+    if(!message.length)return;
+    if(!_cityMessageLog)_cityMessageLog=[NSMutableArray array];
+    if(!_cityMessageKeys)_cityMessageKeys=[NSMutableArray array];
+    [_cityMessageLog addObject:[self cityMessageWithDate:message]];
+    [_cityMessageKeys addObject:[NSString stringWithFormat:@"ordinary:%llu",(unsigned long long)++_cityMessageSerial]];
+    if(_cityMessageLog.count>40){
+        const NSRange expired=NSMakeRange(0,_cityMessageLog.count-40);
+        [_cityMessageLog removeObjectsInRange:expired];[_cityMessageKeys removeObjectsInRange:expired];
+    }
+}
+- (NSArray<NSString*>*)cityRecentMessagesWithKeys:(NSMutableArray<NSString*>*)keys {
     NSMutableArray<NSString*>* out=[NSMutableArray array];
     const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr;
     if(notices){
         const auto& names=[self cityGoalNames];
-        for(const auto& row:notices->saved())
-            [out addObject:[@"年贡 · " stringByAppendingString:cityTributeLine(row,names)]];
-        for(const auto& row:notices->generated())
-            [out addObject:[@"年贡 · " stringByAppendingString:cityTributeLine(row,names)]];
+        const auto append=[&](const auto& rows){
+            for(const auto& row:rows){
+                [out addObject:[@"年贡 · " stringByAppendingString:cityTributeLine(row,names)]];
+                [keys addObject:[NSString stringWithFormat:@"tribute:%llu:%u",
+                    (unsigned long long)notices->loadIdentity(),unsigned(row.slot)]];
+            }
+        };
+        append(notices->saved());append(notices->generated());
     }
-    if(_cityMessageLog)[out addObjectsFromArray:_cityMessageLog];
+    if(_cityMessageLog){
+        [out addObjectsFromArray:_cityMessageLog];
+        [keys addObjectsFromArray:_cityMessageKeys];
+    }
     return out;
 }
+- (NSArray<NSString*>*)cityRecentMessages {return [self cityRecentMessagesWithKeys:nil];}
 - (void)refreshCityRecentMessages {
     if(!_cityMinimap)return;
-    if(!_cityMessageLog)_cityMessageLog=[NSMutableArray array];
-    if(!_cityPlaybackMessage.empty()){
-        NSString* message=[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()];
-        NSString* last=_cityMessageLog.lastObject;
-        if(message.length&&(!last||![last hasSuffix:message]))
-            [_cityMessageLog addObject:[self cityMessageWithDate:message]];
-        if(_cityMessageLog.count>40)[_cityMessageLog removeObjectsInRange:NSMakeRange(0,_cityMessageLog.count-40)];
-    }
-    [_cityMinimap updateRecentMessages:[self cityRecentMessages]];
+    NSString* status=_cityPlaybackMessage.empty()?nil:[NSString stringWithUTF8String:_cityPlaybackMessage.c_str()];
+    if(status.length&&![_cityLastObservedStatus isEqualToString:status])[self appendCityRecentMessage:status];
+    _cityLastObservedStatus=[status copy];
+    NSMutableArray<NSString*>* keys=[NSMutableArray array];
+    NSArray<NSString*>* messages=[self cityRecentMessagesWithKeys:keys];
+    [_cityMinimap updateRecentMessages:messages keys:keys];
     if(_cityNoticesText){
         const auto* notices=_cityPlayback?_cityPlayback->notifications():nullptr;
         const auto* selected=notices&&_cityNoticeSelection?notices->find(*_cityNoticeSelection):nullptr;

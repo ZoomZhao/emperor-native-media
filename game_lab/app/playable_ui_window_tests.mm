@@ -1055,13 +1055,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     auto world=_cityPlayback->appWorld(error);requireUI(world.has_value(),error);
     // Stage one pending notice, not a simulated building fire. Both surfaces
     // must show the same real modal's archived text after the player accepts.
-    world->pendingFireNotices=1;
+    const BOOL duplicate=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_DUPLICATE_NOTICES"]!=nil;
+    world->pendingFireNotices=duplicate?2:1;
     NSString* temp=[NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
     const auto written=game_lab::writeOriginalAppWorldNew(temp.UTF8String,_resourceRoot.configuredDirectory(),*world);
     requireUI(written.state==game_lab::OriginalWorldPublication::PublishedDurable,written.error);
     requireUI([self openWorldCheckpointPath:temp error:error],error);
     requireUI([NSFileManager.defaultManager removeItemAtPath:temp error:nullptr],"fire notice fixture cleanup");
-    requireUI(_cityPlayback->fireNoticeCount()==1,"loaded checkpoint lost staged notice");
+    requireUI(_cityPlayback->fireNoticeCount()==(duplicate?2u:1u),"loaded checkpoint lost staged notice");
     _cityPlaybackMessage.clear();
     const auto before=_cityPlayback->status().updates;
     [self showCityFireNotices];
@@ -1084,6 +1085,37 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([_cityNoticesText.string containsString:fire]&&[_cityNoticesText.string containsString:@"目标城市当前不可用"],
         "opening full messages lost fire history or the later player-facing event");
     std::cout<<"PASS: staged pending fire acknowledged in a real modal; radar and Messages share full fire and later history; tribute controls unchanged"<<std::endl;
+    if(duplicate){
+        const auto beforeLog=_cityMessageLog.count;
+        requireUI(beforeLog>=3&&[_cityMessageLog[beforeLog-3] isEqualToString:_cityMessageLog[beforeLog-2]],
+            "two distinct same-text events were not retained");
+        [self onCloseCityNotices:nil];
+        if(_cityMinimap.showingMessages)[_cityMinimap toggleMessagesMode];
+        [_cityMinimap toggleMessagesMode];
+        [self clickButton:_cityMinimap.previousButton];
+        const auto prefix=[NSString stringWithFormat:@"城市消息 %lu/",(unsigned long)([self cityRecentMessages].count-1)];
+        requireUI([_cityMinimap.accessibilityLabel hasPrefix:prefix]&&[_cityMinimap.accessibilityLabel containsString:fire],
+            "radar did not navigate to the newer of the same-text pair");
+        const auto beforeRedraw=[self cityRecentMessages].count;
+        for(unsigned i=0;i<4;++i)[self updateCityPlaybackStatusText];
+        requireUI([self cityRecentMessages].count==beforeRedraw,"ordinary redraw appended duplicate history");
+        _cityPlaybackMessage="本地验收：后来消息";
+        [self updateCityPlaybackStatusText];
+        requireUI([_cityMinimap.accessibilityLabel hasPrefix:prefix]&&[_cityMinimap.accessibilityLabel containsString:fire],
+            "refresh moved navigation to the older same-text event");
+        [self clickButton:_cityMinimap.previousButton];
+        requireUI(![_cityMinimap.accessibilityLabel hasPrefix:prefix]&&[_cityMinimap.accessibilityLabel containsString:fire],
+            "both equal-text notices are not navigable independently");
+        const auto dayBefore=_cityHUDDate.stringValue;
+        [self advanceUpdates:816];
+        requireUI(![_cityHUDDate.stringValue isEqualToString:dayBefore],"fixture did not cross a month");
+        [self appendCityRecentMessage:fire];
+        const auto last=_cityMessageLog.count-1;
+        requireUI([_cityMessageLog[last] hasSuffix:fire]&&
+            ![_cityMessageLog[last] isEqualToString:_cityMessageLog[beforeLog-2]],
+            "same kind after a calendar change did not keep its own date");
+        std::cout<<"PASS: two equal-text real modal events stay independent on radar; no redraw duplicates; later month keeps its own event date"<<std::endl;
+    }
 }
 - (void)exerciseEmpireDiplomacy {
     [self clickButton:_cityNoticesButton];
