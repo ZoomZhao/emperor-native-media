@@ -4216,6 +4216,68 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     copy.house.reset();
     requireUI([cityHouseSupplyDetails(copy) containsString:@"供水与其他服务：未知"],"missing house service became zero");
 }
+// Explicitly opt-in, private DATA1024 controls described in ORIGINAL_GAME_OPERATIONS.md.
+// Never look for a user's historical save or derive a partner from the fixture filename.
+- (void)exerciseOriginalEnvoys:(BOOL)withSingle {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    unsigned seen=0;
+    for(size_t n=0;n<_originalMapVisibleSources.size();++n)@autoreleasepool{
+        const auto& source=_originalMapSources.at(_originalMapVisibleSources[n]);
+        if(source.kind!=game_lab::OriginalMapSourceKind::SaveFile)continue;
+        const auto& path=source.relativePath;
+        const unsigned count=path=="Save/Probe/e28zero.sav"?0:withSingle&&path=="Save/Probe/e28one.sav"?1:
+                             path=="Save/Probe/e28double.sav"?2:3;
+        if(count==3)continue;
+        [_originalMapPicker selectItemAtIndex:NSInteger(n)];[self onOriginalMapChanged:nil];
+        requireUI([self prepareCityPlayback],_cityPlaybackMessage);
+        const auto* city=_originalMapSurface->cityPlaybackState();
+        const int cash=17985-int(count)*100;
+        requireUI(city&&city->buildingContext&&city->buildingContext->trade&&_cityPlayback->status().updates==0&&
+                  city->buildingContext->treasury==cash,"not the untouched Zhou trade control");
+        [self clickButton:_cityEmpireButton];
+        requireUI(_cityEmpirePanel.visible,"missing Empire panel");
+        NSTableView* table=nil;
+        for(NSView* v in _cityEmpirePanel.contentView.subviews)if([v isKindOfClass:NSScrollView.class])
+            table=(NSTableView*)((NSScrollView*)v).documentView;
+        requireUI(table&&table.numberOfRows>0,"missing Empire table");
+        unsigned matched=0;
+        for(NSInteger row=0;row<table.numberOfRows;++row){
+            [table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(row)] byExtendingSelection:NO];
+            const auto id=_cityEmpirePanel.selectedPartner;
+            auto text=[&](NSString* key){
+                auto* cell=(NSTextField*)[table viewAtColumn:[table columnWithIdentifier:key] row:row makeIfNecessary:YES];
+                return cell.stringValue;
+            };
+            NSString* status=text(@"状态");
+            if(id==6){
+                requireUI([text(@"伙伴") isEqualToString:@"平阳"]&&status&&
+                    (count?[status isEqualToString:(count==2?@"贸易使节在途 ×2":@"贸易使节在途")]:
+                           ![status containsString:@"在途"]),"Pingyang SAV trade count mismatch");
+                matched|=1;
+            }else if(id==9){
+                requireUI([text(@"伙伴") isEqualToString:@"吴"]&&status&&![status containsString:@"在途"],
+                    "raw place 9 misattributed to faction 9");matched|=2;
+            }
+        }
+        [_cityEmpirePanel orderOut:nil];requireUI(matched==3,"missing comparison rows");
+        std::string error;
+        auto world=_cityPlayback->appWorld(error);requireUI(bool(world),error);
+        const auto bytes=game_lab::encodeOriginalAppWorld(*world,error);requireUI(bool(bytes),error);
+        auto decoded=game_lab::decodeOriginalAppWorld(*bytes,error);requireUI(bool(decoded),error);
+        game_lab::AppMapSurface other(_resourceRoot);
+        game_lab::AppCitySessionState session;
+        auto player=game_lab::AppCityPlayback::fromAppWorld(other,*decoded,0,&session,error);requireUI(bool(player),error);
+        requireUI(player->step(250),player->status().error);
+        const auto* live=other.cityPlaybackState();requireUI(live&&live->buildingContext&&live->buildingContext->treasury==cash,"restore changed treasury");
+        const auto envoys=cityOutgoingEnvoys(*live,13);
+        requireUI(envoys[6].tradeLeaving==count&&envoys[9].tradeLeaving==0,"native restore remapped an existing faction");
+        std::cout<<"Zhou SAV cash="<<cash<<" Pingyang="<<count<<" Wu=0; v2 reload +1 verified\n";
+        seen|=1u<<count;
+    }
+    requireUI(seen==(withSingle?7u:5u),"missing Zhou SAV fixtures");
+    [_window orderOut:nil];
+}
 - (void)exerciseSavedMarketBounds {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
@@ -7488,6 +7550,9 @@ int main(int argc,char** argv) {
             if(argc==2&&std::string(argv[1])=="--zhou-annual-tribute"){[harness exerciseZhouAnnualTribute];return 0;}
             if(argc==3&&std::string(argv[1])=="--empire-places-world"){
                 [harness exerciseEmpirePlaces:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
+            if(argc==2&&(std::string(argv[1])=="--zhou-saved-envoys"||std::string(argv[1])=="--zhou-saved-envoys-three")){
+                [harness exerciseOriginalEnvoys:std::string(argv[1])=="--zhou-saved-envoys-three"];return 0;
             }
             if(argc==2&&std::string(argv[1])=="--saved-market-bounds"){
                 [harness exerciseSavedMarketBounds];return 0;
