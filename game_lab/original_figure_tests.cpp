@@ -75,6 +75,50 @@ void marketPickupOddRoomTest(){
     OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;
     buyer.threatDistance=buyer.herdTarget=buyer.herdDistance=UINT32_MAX;c.figures[10]=buyer;c.cellHeads[1000]=10;
     c.freeSlots={1,2,3,4};for(size_t n:c.freeSlots)c.figures[n]=OriginalFigure{};
+    for(int floor:{1,2})for(CityStockpiles holds:{CityStockpiles{true,false},CityStockpiles{false,true},CityStockpiles{true,true}}){
+        auto trial=c;auto testBuyer=buyer;trial.foodStockpiles=holds;
+        auto& m=trial.buildings->at(32);m.marketFoodGrade=floor;
+        auto& mill=trial.buildings->at(31);mill.alive=1;
+        const bool canBuy=floor==1&&holds[0]!=holds[1];
+        const auto result=originalFigureMarketFoodPickup(testBuyer,trial);
+        need(result==(canBuy?OriginalMarketPickup::Completed:OriginalMarketPickup::Unsupported)&&
+            testBuyer.marketPickupAmounts[0]==(canBuy?400:0)&&trial.marketClockCursor==(canBuy?4u:0u)&&
+            mill.storage->at(0).amount==(canBuy&&!holds[0]?0u:400u)&&mill.storage->at(1).amount==(canBuy&&!holds[1]?0u:400u)&&
+            trial.goods->warehouse[4]==mill.storage->at(0).amount&&trial.goods->warehouse[5]==mill.storage->at(1).amount&&
+            (!canBuy||trial.figures.at(1).subtype==1),"rank and debit only released food; never combine held stock");
+    }
+    {auto trial=c;auto testBuyer=buyer;
+     auto& m=trial.buildings->at(32);m.marketFoodGrade=2;m.marketStorage->at(0).amount=0;
+     auto& mill=trial.buildings->at(31);mill.alive=1;
+     mill.storage->at(0).amount=trial.goods->warehouse[4]=100;
+     mill.storage->at(1).amount=trial.goods->warehouse[5]=99;
+     auto refused=[&]{
+        need(originalFigureMarketFoodPickup(testBuyer,trial)==OriginalMarketPickup::Unsupported&&
+             !testBuyer.marketPickupCount&&!trial.allocationCount&&!trial.marketClockCursor&&
+             trial.goods->warehouse[4]==100&&mill.storage->at(0).amount==100,"floor refusal must not consume food or buyer");
+     };
+     refused();mill.storage->at(1).amount=trial.goods->warehouse[5]=100;
+     m.marketFoodGrade=3;refused();m.marketFoodGrade=2;
+     trial.buildings->emplace(34,mill);refused();trial.buildings->erase(34);
+     mill.storage->push_back({8,100,400});refused();mill.storage->pop_back();
+     m.marketFoodPolicy=1;refused();m.marketFoodPolicy=3;
+     need(originalFigureMarketFoodPickup(testBuyer,trial)==OriginalMarketPickup::Completed&&
+          testBuyer.marketPickupAmounts[0]==200&&trial.figures.at(1).subtype==2&&trial.figures.at(2).subtype==2&&
+          !trial.goods->warehouse[4]&&!trial.goods->warehouse[5],"first feasible grade two even below one-third preference");}
+    for(int desired:{1,2})for(bool mixed:{false,true}){
+     auto trial=c;auto testBuyer=buyer;auto& m=trial.buildings->at(32);
+     m.marketFoodPolicy=desired;m.marketStorage->at(0).amount=400;
+     auto& mill=trial.buildings->at(31);mill.alive=1;
+     if(!mixed)mill.storage->at(1).amount=trial.goods->warehouse[5]=0;
+     unsigned grade=mixed&&desired==2?2:1;
+     need(originalFigureMarketFoodPickup(testBuyer,trial)==OriginalMarketPickup::Completed&&
+          testBuyer.marketPickupAmounts[0]==400&&trial.figures.at(1).subtype==grade&&trial.figures.at(4).subtype==grade&&
+          trial.goods->warehouse[4]==(grade==2?200u:0u)&&trial.goods->warehouse[5]==(mixed?(grade==2?200u:400u):0u),
+          "cap restricts higher grades without requiring unavailable varieties");}
+    {auto trial=c;auto testBuyer=buyer;trial.buildings->at(32).marketFoodGrade=3;
+     auto& mill=trial.buildings->at(31);mill.alive=1;mill.storage->push_back({7,100,400});trial.goods->warehouse[7]=100;
+     need(originalFigureMarketFoodPickup(testBuyer,trial)==OriginalMarketPickup::Completed&&
+          testBuyer.marketPickupAmounts[0]==300&&trial.figures.at(3).subtype==3,"three varieties meet grade three");}
     {auto extra=c;auto twoBuyer=buyer;
      extra.buildings->at(31).storage->push_back({7,50,400});extra.goods->warehouse[7]=50;
      need(originalFigureMarketFoodPickup(twoBuyer,extra)==OriginalMarketPickup::Completed&&
@@ -155,17 +199,66 @@ void marketPickupOddRoomTest(){
         c.goods->warehouse[4]==200&&c.goods->warehouse[5]==200&&c.allocationCount==4,
         "five-load room selects two 200-unit foods and creates four companions");
 }
+void stockpileExportsTest(){
+    for(unsigned r:{4u,5u,19u,22u,23u,24u,25u})for(unsigned type:{56u,58u}){
+        OriginalFigureUpdateContext c;c.buildings.emplace();c.goods.emplace();
+        c.services.emplace();c.services->traderLedgers.emplace();c.tradeBridge.emplace();
+        auto& t=*c.tradeBridge;t.noGodPriceEffects=true;
+        auto& p=t.partners[1];p.kind=1;p.enabled=1;p.buys[0]=r;p.quota[r]=12;
+        p.basePrice[r]=40;p.price[r]=p.previousPrice[r]=30;
+        c.goods->policies.resize(1);auto& policy=c.goods->policies[0];
+        policy.trade[r]=7;policy.limit[r]=400;c.goods->trade7[r]=200;
+        c.buildingEmployment[type]=10;auto& b=(*c.buildings)[7];
+        b.type=type;b.alive=1;b.workers=10;b.traderFaction=1;b.storagePolicy=0;
+        b.storage=std::vector<OriginalStorageCompartment>{{r,200,400}};
+        OriginalFigure f;f.faction=1;f.delivery=7;f.traderLedgerIndex=3;
+        auto& ledger=c.services->traderLedgers->at(3);
+        need(originalTraderExportCandidates(f,c)==true,"stocked export is initially eligible");
+        auto& orders=r<=5?c.foodStockpiles:c.stockpiles;
+        const auto index=r<=5?cityFoodStockpileIndex(r):cityStockpileIndex(r);
+        const auto bit=cityFinishedHoldBit(r);
+        if(bit)c.finishedHolds=bit;
+        else if(r==24)c.silkStockpiled=true;else orders.at(index.value())=true;
+        if(bit){
+            need(!cityStockpiled(c,14)&&!cityStockpiled(c,11)&&!cityStockpiled(c,13)&&!cityStockpiled(c,UINT32_MAX),
+                 "finished holds never freeze raw lacquer, bronze, tea or unknown resources");
+            auto incoming=c;auto purchasing=f;
+            incoming.traderStationGoodsHypothesis=true;
+            incoming.tradeBridge->partners[1].sells[0]=r;
+            incoming.goods->policies[0].trade[r]=5;incoming.goods->trade7[r]=0;
+            incoming.buildings->at(7).storage=std::vector<OriginalStorageCompartment>(15,{0,0,400});
+            need(originalTraderImportCandidates(purchasing,incoming)==true&&originalTraderStationPurchase(purchasing,incoming)&&
+                 incoming.goods->trade5[r]==100&&incoming.tradeBridge->importExpense==30&&
+                 incoming.tradeBridge->partners[1].quotaUsed[r]==1&&cityStockpiled(incoming,r),
+                 "a finished hold permits paid imports and charges one quota at the station or quay");
+        }
+        need(cityStockpiled(c,r)&&!cityStockpiled(c,12),"the silk hold does not reserve its raw input");
+        const auto cursor=policy.tradeCursor;
+        need(originalTraderExportCandidates(f,c)==false&&!originalTraderStationSale(f,c)&&
+            !p.quotaUsed[r]&&!t.partners[0].quotaUsed[r]&&!t.changed&&!t.exportIncome&&!f.traderSold&&
+            !ledger.sold&&!ledger.income&&policy.tradeCursor==cursor&&c.goods->trade7[r]==200&&
+            b.storage->front().amount==200,"stockpile prevents both sale and candidate without side effects");
+        if(bit)c.finishedHolds=cityFinishedHoldMask^bit;
+        else if(r==24){c.silkStockpiled=false;orders={true,true};}
+        else {orders.at(index.value())=false;orders.at(1-index.value())=true;c.silkStockpiled=true;}
+        need(originalTraderExportCandidates(f,c)==true&&originalTraderStationSale(f,c)&&
+            p.quotaUsed[r]==1&&t.partners[0].quotaUsed[r]==1&&t.exportIncome==30&&ledger.soldGoods[r]==1&&
+            f.traderSold==1&&c.goods->trade7[r]==100&&b.storage->front().amount==100,
+            "lifting one hold restores sale while another commodity remains held");
+    }
+}
 void marketGoodsPickupTest(){
+    stockpileExportsTest();
     need(originalFigureCropInSeason(28,3)==true&&originalFigureCropInSeason(28,5)==false&&
          originalFigureCropInSeason(28,6)==true&&originalFigureCropInSeason(28,8)==false,
          "mulberry has two half-open growing intervals");
-  for(const unsigned marketType:{59u,60u}) for(const unsigned resource:{19u,22u,24u,25u}){
-    const unsigned category=resource==22?5:resource==24?3:resource==25?2:1;
+  for(const unsigned marketType:{59u,60u}) for(const unsigned resource:{19u,22u,23u,24u,25u}){
+    const unsigned category=resource==23?4:resource==22?5:resource==24?3:resource==25?2:1;
     OriginalFigureUpdateContext c;c.buildings.emplace();c.goods.emplace();c.goods->policies.resize(3);
     c.goods->policies[2].limit[resource]=800;c.goods->warehouse[resource]=250;
     OriginalFigureBuildingLink market;market.type=marketType;market.storagePolicy=2;
     market.marketStorage=std::vector<OriginalStorageCompartment>{{resource,100,400}};c.buildings->emplace(32,market);
-    OriginalFigureBuildingLink stall;stall.type=resource==22?68:resource==24?69:resource==25?65:67;c.buildings->emplace(33,stall);
+    OriginalFigureBuildingLink stall;stall.type=resource==23?64:resource==22?68:resource==24?69:resource==25?65:67;c.buildings->emplace(33,stall);
     OriginalFigureBuildingLink source;source.type=54;source.storagePolicy=0;
     source.storage=std::vector<OriginalStorageCompartment>{{resource,250,400}};c.buildings->emplace(31,source);
     c.stallParents[33]=32;c.services.emplace();c.services->allocationSerial=1;c.speechCounters.emplace();c.speechCounts.emplace();
@@ -173,6 +266,20 @@ void marketGoodsPickupTest(){
     OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;buyer.threat=category;
     buyer.threatDistance=buyer.herdTarget=buyer.herdDistance=UINT32_MAX;c.figures[10]=buyer;c.cellHeads[1000]=10;
     c.freeSlots={1,2,3};for(size_t n:c.freeSlots)c.figures[n]=OriginalFigure{};
+    const auto bit=cityFinishedHoldBit(resource);
+    if(auto index=cityStockpileIndex(resource);index||resource==24||bit){
+        if(bit)c.finishedHolds=bit;else if(index)c.stockpiles[*index]=true;else c.silkStockpiled=true;
+        for(unsigned type:{54u,56u,58u}){
+            auto atSource=c;auto travelling=buyer;atSource.buildings->at(31).type=type;
+            need(originalFigureMarketGoodsPickup(travelling,atSource)==OriginalMarketPickup::Completed&&
+                !travelling.marketPickupAmounts[0]&&!atSource.marketClockCursor&&!atSource.allocationCount&&
+                atSource.buildings->at(31).storage->front().amount==250&&atSource.goods->warehouse[resource]==250,
+                "already dispatched buyer returns empty from held commodity without a debit");
+        }
+        if(bit)c.finishedHolds=cityFinishedHoldMask^bit;
+        else if(index){c.stockpiles[*index]=false;c.stockpiles[1-*index]=true;c.silkStockpiled=true;}
+        else {c.silkStockpiled=false;c.stockpiles={true,true};}
+    }
     for(unsigned mode:{5u,7u,8u}){
         auto station=c;auto stationBuyer=buyer;
         station.buildings->at(31).type=58;
@@ -194,6 +301,7 @@ void marketGoodsPickupTest(){
     SG3Archive archive;archive.version=214;archive.numImages=512;archive.sprites.resize(512);archive.bitmaps.resize(1);archive.imageIndex.fill(1);
     archive.sprites[0].animationSpriteCount=12;archive.sprites[0].animationDirections=8;
     const std::map<uint32_t,const SG3Archive*> refs{{39,&archive}};
+    c.stockpiles={true,true};c.silkStockpiled=true;c.finishedHolds=cityFinishedHoldMask; // A later order never takes back cargo.
     const auto delivered=originalMarketCompanionFirstUpdate(c.figures.at(1),refs,&c,0);
     need(delivered.state&&delivered.state->alive==2&&delivered.buildings&&
          delivered.buildings->at(32).marketStorage->at(0).amount==200&&
@@ -3762,6 +3870,30 @@ void combinedAuthored(){
         need(originalCombinedWarehouseHook(weaverWarehouse,*raw)==OriginalBuildingUpdateBlocker::None&&
              raw->figures->at(7).type==22&&raw->figures->at(7).subtype==12&&raw->figures->at(7).action==6&&raw->figures->at(7).amount==100&&
              raw->goods->warehouse[12]==0,"warehouse dispatches raw silk with action6 to the weaver without creating stock");}
+    {auto raw=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto source=warehouse;
+        auto& studio=raw->buildingLinks->at(5);studio.type=46;studio.incomingFigures=0;
+        auto& bay=raw->buildingLinks->at(4).storage->front();bay.resource=17;bay.amount=400;
+        raw->goods->warehouse[17]=400;raw->goods->warehouse[18]=0;
+        raw->buildings=std::map<size_t,OriginalBuildingFootprint>{{4,{}},{5,{}}};raw->buildings->at(5).type=46;
+        raw->poolRoadSelected=std::map<size_t,bool>{{4,true}};
+        auto& demand=raw->buildingInputs->at(5);demand.stock=0;
+        const auto admit=[&]{return originalBuildingStorageHook(source,*raw,false,true);};
+        const auto none=OriginalBuildingUpdateBlocker::None;
+        need(originalBuildingStorageHook(source,*raw)==none,"strict hook does not opt into playable jade supply");
+        demand.workers=0;need(admit()==none,"unstaffed studio does not request jade");demand.workers=9;
+        demand.stock=400;need(admit()==none,"full studio does not request jade");demand.stock=0;
+        raw->goods->unavailable[17]=1;need(admit()==none,"reserved raw jade stays in warehouse");raw->goods->unavailable[17]=0;
+        bay.resource=26;need(admit()==none,"finished jade is not raw material");bay.resource=17;
+        studio.category=3;
+        need(admit()==OriginalBuildingUpdateBlocker::BuildingVirtual20&&originalCombinedWarehouseHook(source,*raw)==none&&
+             raw->storageSupplierMismatch.at(4)==1&&bay.amount==400&&raw->goods->warehouse[17]==400,
+             "disconnected studio does not debit jade");
+        studio.category=2;
+        need(admit()==OriginalBuildingUpdateBlocker::BuildingVirtual20&&originalCombinedWarehouseHook(source,*raw)==none&&
+             raw->figures->at(7).type==22&&raw->figures->at(7).owner==4&&raw->figures->at(7).subtype==17&&
+             raw->figures->at(7).action==6&&raw->figures->at(7).amount==400&&
+             raw->goods->warehouse[17]==0&&demand.stock==0&&raw->dispatchedProduction[26]==0,
+             "warehouse loads raw jade into a real supplier, not directly into studio or annual production");}
     {auto raw=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto makerWarehouse=warehouse;
         raw->buildingLinks->at(5).type=44;raw->buildingLinks->at(4).storage->front().resource=14;
         raw->goods->warehouse[14]=100;raw->goods->warehouse[18]=0;
@@ -4751,9 +4883,10 @@ void criminalHomeTest(){
 // Synthetic storage and road fixture; use production dispatch, movement,
 // both ends of the transfer and full ordered cleanup. No cart state is
 // injected or advanced by hand, and no market buyer exists in this scene.
-enum class GetCase { Strict, Limit, LastBay, Shrink, Empty, EmptyRefused };
+enum class GetCase { Strict, Limit, LastBay, Shrink, Empty, EmptyRefused, EmptyChanged };
 void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
-    const bool empty=scenario==GetCase::Empty||scenario==GetCase::EmptyRefused;
+    const unsigned other=resource==2?3:2;
+    const bool empty=scenario==GetCase::Empty||scenario==GetCase::EmptyRefused||scenario==GetCase::EmptyChanged;
     const bool last=scenario==GetCase::LastBay||scenario==GetCase::Shrink;
     OriginalBuildingUpdateContext c{OriginalBuildingUpdateScope::AdmittedTicks,true};
     c.employmentModel=OriginalBuildingEmployment{{53,10},{54,10}};
@@ -4781,26 +4914,81 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
     }
     auto& home=c.buildingLinks->at(4);auto& source=c.buildingLinks->at(5);
     auto& policy=c.goods->policies[0];
-    policy.accept[resource]=empty?3:2;
-    policy.limit[resource]=scenario==GetCase::Limit?100:last?800:400;
+    if(empty||scenario==GetCase::Strict){
+        // Original orders already present on load; no new player permission.
+        policy.accept[resource]=empty?3:2;
+    }else{
+        c.warehouseFoodFlags.emplace();c.warehouseResourceFlags.emplace();
+        if(type==53)c.warehouseFoodFlags->at(resource)=1;
+        else c.warehouseResourceFlags->at(resource)=1;
+        std::vector<OriginalBuildingGoodsRecord> records(2);records[0].alive=1;records[0].owner=4;
+        const unsigned cap=scenario==GetCase::Limit?100:last?800:400;
+        need(!originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,2,cap,false)&&
+             !originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,2,0,true)&&
+             !originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,cap,true)&&
+             policy.accept[resource]!=2,"Get requires playable mode and a nonzero limit; Empty stays guarded");
+        need(originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,2,cap,true)&&
+             policy.accept[resource]==2&&records[0].mode[resource]==2&&policy.limit[resource]==int(cap),
+             "player Get publishes a matching order, limit and goods record");
+    }
     c.goods->policies[1].accept[resource]=scenario==GetCase::EmptyRefused?1:0;
     (empty?home:source).storage->at(0)={resource,400,400};c.goods->warehouse[resource]=400;
-    source.storage->at(1)={2,100,400};
-    for(unsigned k=1;k<=(last?7u:1u);++k)home.storage->at(k)={2,200,400};
-    c.goods->warehouse[2]=last?1500:300;
+    source.storage->at(1)={other,100,400};
+    for(unsigned k=1;k<=(last?7u:1u);++k)home.storage->at(k)={other,200,400};
+    c.goods->warehouse[other]=last?1500:300;
     if(scenario==GetCase::LastBay){home.storage->front()={resource,200,400};c.goods->warehouse[resource]+=200;}
     const auto stored=c.goods->warehouse[resource];
     need(originalBuildingStorageHook(b,c)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
         "positive storage order reaches combined dispatch");
+    const bool millHold=type==53&&scenario==GetCase::Limit&&(resource==4||resource==5);
+    CityStockpiles hold{};
+    if(millHold){
+        const unsigned peer=resource==4?5:4;
+        hold[*cityFoodStockpileIndex(resource)]=true;
+        need(originalCombinedGranaryGet(b,c,hold)==OriginalBuildingUpdateBlocker::None&&
+            !b.inputs.primaryFigure&&!home.primaryFigure&&c.allocatedFigures.empty()&&
+            source.storage->front().amount==400&&policy.accept[resource]==2,"hold suppresses warehouse dispatch without refusal");
+        auto links=*c.buildingLinks;
+        auto goods=*c.goods;
+        auto find=[&](bool nearest,unsigned ordinal=0){
+            return originalWarehouseGetSource(links,goods,*c.movement,*c.cropBase,4,nearest,ordinal,hold);
+        };
+        for(unsigned sourceType:{53u,56u,58u}){
+            links.at(5).type=sourceType;
+            need(find(false)==std::make_pair(resource,size_t(5))&&find(true)==find(false),
+                "a warehouse hold must not eliminate a mill or trading source");
+        }
+        links.at(5).type=54;
+        goods.policies[0].accept[peer]=2;goods.policies[0].limit[peer]=400;
+        links.at(5).storage->at(2)={peer,100,400};
+        need(find(false)==std::make_pair(peer,size_t(5))&&find(true)==find(false)&&find(true,1)==find(false),
+            "both dispatch slots can still find the unreserved ingredient");
+        goods.policies[1].accept[peer]=2;
+        need(find(true)==std::make_pair(0u,size_t(0)),"the source warehouse's own Get is a separate exclusion");
+    }
     const auto result=type==54?originalCombinedWarehouseHook(b,c):originalCombinedGranaryGet(b,c);
     if(empty){
         need(result==OriginalBuildingUpdateBlocker::BuildingVirtual20&&c.allocatedFigures.empty()&&
              !b.inputs.primaryFigure&&home.storage->front().amount==400&&source.storage->front().amount==0&&
              c.goods->warehouse[resource]==stored,
              "unsupported Empty refuses without a debit, whether or not another store accepts");
-        return;
-    }
-    need(result==OriginalBuildingUpdateBlocker::None&&b.inputs.primaryFigure==7&&home.primaryFigure==7&&
+        if(type==53)source.type=53;
+        std::vector<OriginalBuildingGoodsRecord> records(2);records[0].alive=1;records[0].owner=4;
+        policy.accept[resource]=1;
+        if(type==54)need(!originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,other,3,400,true)&&
+            !originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,other,2,400,true)&&
+            !policy.accept[other]&&!records[0].mode[other],
+            "stock alone must not authorize unsupported warehouse logistics");
+        need(!originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,400,false)&&
+            originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,400,true)&&
+            records[0].mode[resource]==3,"stocked Empty requires playable order gate");
+        need(originalBuildingStorageHook(b,c,false,true)==OriginalBuildingUpdateBlocker::None&&
+             b.inputs.primaryFigure==7&&home.primaryFigure==7&&c.figures->at(7).amount==100&&
+             home.storage->at(0).amount==300&&c.goods->warehouse[resource]==300,
+             "Empty takes one load into a home-owned cart");
+        need(originalBuildingStorageHook(b,c,false,true)==OriginalBuildingUpdateBlocker::None&&
+             c.allocatedFigures.size()==1&&home.storage->at(0).amount==300,"Empty must not double dispatch");
+    }else need(result==OriginalBuildingUpdateBlocker::None&&b.inputs.primaryFigure==7&&home.primaryFigure==7&&
          c.figures->at(7).owner==4&&c.figures->at(7).type==21&&!c.figures->at(7).amount,
          "Get dispatches its own empty cart");
     OriginalFigureUpdateContext f;f.activeSide=c.activeSide;f.cropBase=c.cropBase;f.passability=c.movement;
@@ -4814,6 +5002,80 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
     group.bitmaps.emplace_back();group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;
     const std::map<uint32_t,const SG3Archive*> archives{{38,&group},{39,&group}};
     f.stationPartialReturnHypothesis=scenario!=GetCase::Strict;
+    if(millHold){
+        // Fork the same production dispatch before search, on arrival and
+        // after loading. The original context below remains the release run.
+        for(const int phase:{6,12,10}){
+            auto fork=std::make_unique<OriginalFigureUpdateContext>(f);
+            bool changed=false,done=false;
+            for(unsigned n=0;n<180;++n){
+                const auto& prior=fork->figures.at(7);
+                if(!changed&&prior.action==phase){
+                    need((phase==10)==bool(prior.amount),"wrong cargo at stockpile boundary");
+                    fork->foodStockpiles=hold;changed=true;
+                }
+                auto pass=originalFigureOrderedNextPass(*fork,archives);
+                need(pass.complete&&pass.context,"warehouse hold cannot stall an ordered pass");
+                *fork=std::move(*pass.context);
+                const auto& cart=fork->figures.at(7);
+                const auto& mill=fork->buildings->at(4);
+                const auto& warehouse=fork->buildings->at(5);
+                const auto total=mill.storage->front().amount+warehouse.storage->front().amount;
+                need(total+unsigned(cart.amount)==400&&fork->goods->warehouse[resource]==total&&
+                    warehouse.storage->front().amount==(phase==10&&(changed||cart.amount)?300u:400u)&&
+                    fork->goods->warehouse[other]==300,"hold changed stock or removed a loaded cart's cargo");
+                if(!cart.alive){
+                    done=changed&&!mill.primaryFigure&&mill.storage->front().amount==(phase==10?100u:0u);
+                    break;
+                }
+            }
+            need(done,"held cart must release its owner without a debit, loaded cart still unloads");
+        }
+        f.foodStockpiles[1-*cityFoodStockpileIndex(resource)]=true;
+    }else if(empty||type==54)f.foodStockpiles={true,true};
+    if(empty){
+        bool received=false,changed=false,reopened=false;
+        if(type==54){
+            // A nearer mill must never win the non-food dispatch.
+            auto mill=source;mill.type=53;mill.roadX=6;
+            f.buildings->emplace(6,mill);
+        }
+        for(unsigned n=1;n<=180;++n){
+            auto next=originalFigureOrderedNextPass(f,archives);
+            need(next.complete&&next.context,"Empty ordered movement and cleanup");
+            f=std::move(*next.context);
+            const auto& cart=f.figures.at(7);
+            const auto& origin=f.buildings->at(4);const auto& receiver=f.buildings->at(5);
+            const auto stock=receiver.storage->at(0).amount;
+            need(origin.storage->at(0).amount==300&&stock+unsigned(cart.amount)==100&&
+                f.goods->warehouse[resource]==300+stock&&f.goods->warehouse[other]==300&&
+                origin.storage->at(1).amount==200&&receiver.storage->at(1).amount==100,
+                "Empty conserves both stocks, in-transit load and other commodity");
+            if(scenario==GetCase::EmptyRefused&&n<=35){
+                need(cart.alive&&cart.owner==4&&cart.amount==100&&cart.action==storageEmptyWaiting&&
+                    !cart.delivery&&cart.x==5,"Empty waits loaded without an accepting store");
+                if(n==35)f.goods->policies[1].accept[resource]=0;
+            }
+            if(scenario==GetCase::EmptyChanged){
+                if(!changed&&cart.action==storageEmptyOutbound){
+                    f.goods->policies[1].accept[resource]=1;changed=true;
+                }else if(changed&&!reopened&&cart.action==storageEmptyWaiting){
+                    need(cart.x==8&&cart.amount==100&&stock==0,"refusal during transit must retain cargo");
+                    f.goods->policies[1].accept[resource]=0;reopened=true;
+                }
+            }
+            if(!received&&stock==100){
+                need(cart.x==8&&cart.owner==4&&cart.action==9,"Empty credits recipient only on physical arrival");
+                received=true;
+            }
+            if(!cart.alive){
+                need(received&&!origin.primaryFigure&&stock==100&&(scenario!=GetCase::EmptyChanged||reopened),
+                    "Empty returns and releases the home cart");
+                return;
+            }
+        }
+        need(false,"Empty cart never returned");
+    }
     const unsigned expected=scenario==GetCase::Limit?100:scenario==GetCase::LastBay?200:400;
     bool arrived=false,loaded=false,waiting=false;unsigned blockedTicks=0,added=0;
     for(unsigned n=1;n<=180;++n){
@@ -4825,7 +5087,7 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
         const auto physical=dest.storage->front().amount+src.storage->front().amount;
         need(physical==f.goods->warehouse[resource]&&physical+unsigned(cart.amount)==stored+added&&
              dest.storage->at(1).amount==200&&src.storage->at(1).amount==100&&
-             f.goods->warehouse[2]==c.goods->warehouse[2],"stock plus live cargo is conserved on every pass");
+             f.goods->warehouse[other]==c.goods->warehouse[other],"stock plus live cargo is conserved on every pass");
         if(!cart.alive){
             need(arrived&&loaded&&!dest.primaryFigure&&src.storage->front().amount==400-expected&&
                  dest.storage->front().amount==stored-400+expected&&
@@ -4860,9 +5122,14 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
 void storageCartTests(){
     for(unsigned type:{53u,54u}){
         const unsigned resource=type==53?4:19;
-        for(const auto scenario:{GetCase::Strict,GetCase::Limit,GetCase::LastBay,GetCase::Shrink,GetCase::Empty,GetCase::EmptyRefused})
+        for(const auto scenario:{GetCase::Strict,GetCase::Limit,GetCase::LastBay,GetCase::Shrink,GetCase::Empty,GetCase::EmptyRefused,GetCase::EmptyChanged})
             storageCartRoundTrip(type,resource,scenario);
         storageCartRoundTrip(type,type==53?1:25,GetCase::Strict);
+        if(type==54){
+            storageCartRoundTrip(type,25,GetCase::Limit);storageCartRoundTrip(type,25,GetCase::Empty);
+        }else for(unsigned r=1;r<=9;++r)if(r!=4){
+            storageCartRoundTrip(type,r,GetCase::Limit);storageCartRoundTrip(type,r,GetCase::Empty);
+        }
     }
 }
 void authored(){
@@ -7428,6 +7695,17 @@ void authored(){
             const auto artisanArrival=originalFigureFirstUpdate(struck,shotRefs,&artisanCell,0);
             need(artisanArrival.state&&artisanArrival.state->alive==1&&!artisanArrival.linkedWrites.count(victim.slot),
                 "category-2 type29 figure stops a Hunter projectile collision search without impact");
+            auto farmCell=cartCell;farmCell.figures.at(1998).type=26;farmCell.models[26].fill(0);farmCell.models[26][0]=1;
+            const auto farmArrival=originalFigureFirstUpdate(struck,shotRefs,&farmCell,0);
+            need(farmArrival.state&&farmArrival.state->alive==1&&farmArrival.state->secondaryImage==0&&
+                !farmArrival.linkedWrites.count(1998)&&!farmArrival.linkedWrites.count(victim.slot),
+                "category-1 farmer first in the cell prevents impact without looking for the later pheasant");
+            farmCell.models[26][0]=6;
+            need(!originalFigureFirstUpdate(struck,shotRefs,&farmCell,0).state,
+                "unexpected farmer model category is not treated as neutral");
+            farmCell.models.erase(26);
+            need(!originalFigureFirstUpdate(struck,shotRefs,&farmCell,0).state,
+                "missing farmer model retains the existing refusal");
             cartCell.models.erase(20);
             need(!originalFigureFirstUpdate(struck,shotRefs,&cartCell,0).state,
                 "type20 projectile relation remains refused when its model is unavailable");
@@ -8121,7 +8399,7 @@ void authored(){
                     depot.goods->trade7[18]==alternate.goods->trade7[18]+3&&
                     depot.goods->warehouse[18]==alternate.goods->warehouse[18],
                     "type21 alternate depot delivery credits export storage and sends the empty cart home");}
-            for(const unsigned resource:{14u,20u}){
+            for(const unsigned resource:{14u,17u,20u}){
                 auto outbound=context;
                 outbound.stationPartialReturnHypothesis=true;
                 outbound.roadNetworks.assign(51984,1);
@@ -8134,7 +8412,7 @@ void authored(){
                 need(team.state&&team.state->action==6&&team.state->counter==30&&team.state->amount==100&&
                     team.linkedWrites.at(1500).action==(resource==20?6:7)&&team.linkedWrites.at(1500).leaderLink==int(cart.slot)&&
                     team.linkedWrites.at(1501).action==(resource==20?8:9)&&team.linkedWrites.at(1501).leaderLink==1500,
-                    "stone and lacquer carts create the matching pair of followers before searching");
+                    "stone, jade and lacquer carts create the matching pair of followers before searching");
                 cart=*team.state;outbound.figures[cart.slot]=cart;
                 for(const auto& [slot,figure]:team.linkedWrites)outbound.figures[slot]=figure;
                 const auto loaded=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
@@ -8148,9 +8426,27 @@ void authored(){
                 outbound.goods->storageSearch->at(resource)=0;
                 outbound.goods->policies[0].accept[resource]=2;outbound.goods->policies[0].limit[resource]=400;
                 cart=*loaded.state;outbound.figures[cart.slot]=cart;
+                outbound.buildings->at(size_t(cart.owner)).category=receiver.category;
                 const auto selected=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
                 need(selected.state&&selected.state->action==7&&selected.state->delivery==8&&selected.state->amount==100,
                     "loaded station cart selects a warehouse that accepts its cargo");
+                if(resource==17){
+                    cart=*selected.state;cart.action=8;cart.counter=4;cart.amount=400;
+                    outbound.figures[cart.slot]=cart;
+                    const auto delivered=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
+                    need(delivered.state&&delivered.state->action==9&&!delivered.state->amount&&
+                        delivered.buildings->at(8).storage->front().amount==400&&
+                        delivered.goods->warehouse[17]==outbound.goods->warehouse[17]+400,
+                        "jade cart transfers one load to its receiving warehouse");
+                    receiver.storage=std::vector<OriginalStorageCompartment>(8,{18,400,400});
+                    receiver.storage->back()={17,200,400};
+                    outbound.goods->policies[0].limit[17]=3200;
+                    const auto blocked=originalFigureFirstUpdate(cart,refs,&outbound,0xc0);
+                    need(blocked.state&&blocked.state->action==6&&blocked.state->amount==400&&
+                        blocked.buildings->at(8).storage->back().amount==200&&
+                        blocked.goods->warehouse[17]==outbound.goods->warehouse[17],
+                        "insufficient room after departure never credits a partial load twice");
+                }
                 if(resource==14){
                     receiver.type=44;receiver.industryInput=300;receiver.incomingFigures=1;
                     cart.action=8;cart.counter=4;cart.delivery=8;outbound.figures[cart.slot]=cart;
@@ -10119,6 +10415,12 @@ void corpus(){
 }
 }
 int main(int argc,char** argv){std::cout.setf(std::ios::unitbuf);try{
+    if(argc==2&&std::string(argv[1])=="--mill-stockpile-test"){
+        storageCartTests();std::cout<<"PASS: "<<checks<<" storage cart and mill hold checks\n";return 0;
+    }
+    if(argc==2&&std::string(argv[1])=="--stockpile-test"){
+        marketPickupOddRoomTest();marketGoodsPickupTest();std::cout<<"PASS: "<<checks<<" stockpile and goods checks\n";return 0;
+    }
     if(argc==2&&std::string(argv[1])=="--generic-monument-test"){
         genericMonumentConstructionTest();std::cout<<"GENERIC MONUMENTS 6/6\n";return 0;
     }

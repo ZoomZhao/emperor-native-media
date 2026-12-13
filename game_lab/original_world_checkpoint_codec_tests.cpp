@@ -4,6 +4,112 @@
 using namespace game_lab;using namespace game_lab::world_test;
 namespace {
 void representedCases(){
+ {using namespace original_world_codec_detail;
+  auto app=std::make_unique<OriginalAppWorld>();app->world=fixture();
+  auto& state=app->world.city.figures;std::string error;
+  const auto old=encodeOriginalAppWorld(*app,error);need(bool(old),error.c_str());
+  for(CityStockpiles pair:{CityStockpiles{true,false},CityStockpiles{false,true},CityStockpiles{true,true}}){
+    state.stockpiles=pair;app->world.continuation.initialFigures->stockpiles=pair;
+    const auto encoded=encodeOriginalAppWorld(*app,error);need(bool(encoded),error.c_str());
+    const auto restored=decodeOriginalAppWorld(*encoded,error);
+    need(restored&&restored->world.city.figures.stockpiles==pair&&
+        restored->world.continuation.initialFigures->stockpiles==pair,"independent App stockpiles survive reload");
+    need(!encodeOriginalWorldCheckpoint(app->world,error),"v1 may not lose active orders");
+  }
+  for(unsigned bits=0;bits<32;++bits){
+    CityStockpiles goods{bool(bits&1),bool(bits&2)},food{bool(bits&4),bool(bits&8)};
+    auto& start=*app->world.continuation.initialFigures;
+    start.silkStockpiled=state.silkStockpiled=bool(bits&16);start.stockpiles=state.stockpiles=goods;start.foodStockpiles=state.foodStockpiles=food;
+    Writer wire;wire.v2=true;worldExtra(wire,state);
+    need(uint8_t(wire.bytes.front())==(bits>=16?32:bits>=4?31:bits?30:29),"stockpile field counts preserve both old forms");
+    const auto bytes=encodeOriginalAppWorld(*app,error);need(bool(bytes),error.c_str());
+    const auto restored=decodeOriginalAppWorld(*bytes,error);
+    need(restored&&restored->world.city.figures.stockpiles==goods&&restored->world.city.figures.foodStockpiles==food&&
+         restored->world.continuation.initialFigures->foodStockpiles==food&&
+         restored->world.city.figures.silkStockpiled==bool(bits&16)&&
+         restored->world.continuation.initialFigures->silkStockpiled==bool(bits&16)&&encodeOriginalAppWorld(*restored,error)==bytes,
+         "all five commodity flags independently round trip");
+    if(bits>=4)need(!encodeOriginalWorldCheckpoint(app->world,error),"v1 cannot discard food holds");
+  }
+  auto& initial=*app->world.continuation.initialFigures;
+  for(unsigned bits=1;bits<4;++bits){
+    initial.finishedHolds=state.finishedHolds=bits<<22;
+    Writer extra;extra.v2=true;worldExtra(extra,state);
+    need(uint8_t(extra.bytes.front())==33,"new finished holds append just one v2 record field");
+    const auto encoded=encodeOriginalAppWorld(*app,error);need(bool(encoded),error.c_str());
+    const auto loaded=decodeOriginalAppWorld(*encoded,error);
+    need(loaded&&loaded->world.city.figures.finishedHolds==state.finishedHolds&&
+         loaded->world.continuation.initialFigures->finishedHolds==state.finishedHolds&&
+         encodeOriginalAppWorld(*loaded,error)==encoded,"both finished holds round trip alongside all older holds");
+    need(!encodeOriginalWorldCheckpoint(app->world,error),"v1 refuses active holds");
+    if(bits==1)for(unsigned n=0;n<32;++n){
+      if(cityFinishedHoldBit(n))continue;
+      auto wire=extra.bytes;
+      wire[wire.size()-4+n/8]|=char(1u<<(n%8));
+      Reader read(wire);read.v2=true;bool refused=false;
+      try{OriginalFigureUpdateContext bad;worldExtra(read,bad);}catch(const Failure&){refused=true;}
+      need(refused,"any unbound bit, including a duplicate legacy resource, invalidates the entire field");
+    }
+  }
+  initial.finishedHolds=0;
+  need(!encodeOriginalAppWorld(*app,error)&&error=="world_app_stockpile_alias","contradictory finished holds refused");
+  initial.finishedHolds=state.finishedHolds=1u<<14;
+  need(!encodeOriginalAppWorld(*app,error),"unbound raw lacquer cannot be serialized as a finished order");
+  initial.finishedHolds=state.finishedHolds=0;
+  app->world.continuation.initialFigures->silkStockpiled=false;
+  need(!encodeOriginalAppWorld(*app,error)&&error=="world_app_stockpile_alias","contradictory silk order refused");
+  Writer silkWire;silkWire.v2=true;worldExtra(silkWire,state);silkWire.bytes.back()=2;
+  Reader silkRead(silkWire.bytes);silkRead.v2=true;bool badSilk=false;
+  try{OriginalFigureUpdateContext bad;worldExtra(silkRead,bad);}catch(const Failure&){badSilk=true;}
+  need(badSilk,"invalid silk hold bit refused");state.silkStockpiled=false;
+  app->world.continuation.initialFigures->foodStockpiles={};
+  need(!encodeOriginalAppWorld(*app,error)&&error=="world_app_stockpile_alias","contradictory food order refused");
+  Writer foodWire;foodWire.v2=true;worldExtra(foodWire,state);foodWire.bytes.back()=2;
+  Reader foodRead(foodWire.bytes);foodRead.v2=true;bool badFood=false;
+  try{OriginalFigureUpdateContext bad;worldExtra(foodRead,bad);}catch(const Failure&){badFood=true;}
+  need(badFood,"invalid food hold bit refused");state.foodStockpiles={};
+  app->world.continuation.initialFigures->stockpiles={};
+  need(!encodeOriginalAppWorld(*app,error)&&error=="world_app_stockpile_alias","contradictory stockpile refused");
+  Writer w;w.v2=true;worldExtra(w,state);w.bytes.back()=2;Reader r(w.bytes);r.v2=true;
+  bool refused=false;try{OriginalFigureUpdateContext bad;worldExtra(r,bad);}catch(const Failure&){refused=true;}
+  need(refused,"invalid stockpile bit refused");
+  state.stockpiles={};app->world.continuation.initialFigures->stockpiles={};
+  initial.finishedHolds=state.finishedHolds=cityFinishedHoldBit(23);
+  need(!encodeOriginalWorldCheckpoint(app->world,error),"v1 must not silently drop a stand-alone finished hold");
+  initial.finishedHolds=state.finishedHolds=0;
+  Writer legacy;legacy.v2=true;worldExtra(legacy,state);
+  need(uint8_t(legacy.bytes.front())==29&&old==encodeOriginalAppWorld(*app,error),"clearing final hold restores canonical legacy bytes");}
+ {auto app=std::make_unique<OriginalAppWorld>();
+  app->world=fixture();app->campaign=OriginalCampaignIdentity{"Campaigns/authored.pak",1};
+  app->world.city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+  auto& city=*app->world.city.buildingContext;
+  city.previousYearProduction[26]=100;city.dispatchedProduction[26]=200;
+  app->world.city.activeGoals=std::vector<OriginalScenarioGoal>{
+     {OriginalScenarioGoal::Kind::YearlyProduction,26,400,400}};
+  std::string error;const auto encoded=encodeOriginalAppWorld(*app,error);
+  need(bool(encoded),error.c_str());
+  const auto restored=decodeOriginalAppWorld(*encoded,error);need(bool(restored),error.c_str());
+  const auto& result=restored->world.city;
+  need(result.activeGoals&&result.activeGoals->size()==1&&
+       result.activeGoals->front().kind==OriginalScenarioGoal::Kind::YearlyProduction&&
+       result.activeGoals->front().selector==26&&result.activeGoals->front().target==400&&
+       result.activeGoals->front().current==400&&result.buildingContext&&
+       result.buildingContext->previousYearProduction[26]==100&&result.buildingContext->dispatchedProduction[26]==200,
+       "earned jade goal survives cold App checkpoint independently of present and previous production");}
+ {using namespace original_world_codec_detail;
+  // Storage identity only: a non-default field surviving the wire is not
+  // evidence that dispatch or pickup implements the corresponding policy.
+  OriginalFigureBuildingLink market;market.type=59;market.alive=1;
+  const auto roundTrip=[&](){
+      Writer w;w.v2=true;w.value(market);Reader r(w.bytes);r.v2=true;
+      OriginalFigureBuildingLink restored;r.value(restored);
+      need(restored.marketQuality==market.marketQuality&&restored.marketFoodGrade==market.marketFoodGrade&&
+           restored.marketFoodPolicy==market.marketFoodPolicy,"market quality and food controls survive v2 independently");
+  };
+  market.marketQuality=0;roundTrip();
+  market.marketQuality=25;market.marketFoodGrade=2;market.marketFoodPolicy=3;roundTrip();
+  market.marketFoodGrade.reset();market.marketFoodPolicy=2;roundTrip();
+  market.type=60;market.marketQuality.reset();market.marketFoodGrade=1;market.marketFoodPolicy=5;roundTrip();}
  {using namespace original_world_codec_detail;OriginalBuildingUpdateContext::Trade::Partner old;
   Writer w;w.v2=true;w.value(old);Reader r(w.bytes);r.v2=true;decltype(old) restored;r.value(restored);
   need(!restored.cashGiftDivisor,"old partner checkpoint retains unknown cash gift divisor");

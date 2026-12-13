@@ -14,6 +14,9 @@ The SAV lands in <out>/exp_save/fs/save/<player>/.  A single run with
 counts assume the fork), and --frames defaults to 12, which stops early.
 The acknowledgement script uses the original OK button for an observed
 in-game message; use load_first_save.json to leave that message open.
+Fork experiments may set diagnostic_capture_at_or_after_ms to wait until
+the given absolute guest clock time before dumping frames. Unlike the
+mode/settle filter, this also captures a popup whose mode is not yet known.
 """
 
 import argparse
@@ -405,6 +408,12 @@ class Logger:
         self.f.close()
 
 
+def validate_fork_start(presents, required, reason):
+    if required and presents < required:
+        raise RuntimeError("refusing original experiment fork: reached %d/%d required presents (%s)" %
+                           (presents, required, reason or "no stop reason"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", default=os.environ.get("EMPEROR_EXE"))
@@ -618,6 +627,7 @@ def main():
             for key, av, ret in m.calls[-20:]:
                 f.write("  %-40s %s\n" % (key, " ".join("0x%x" % x for x in av)))
         if args.fork_experiments:
+            validate_fork_start(m.screen_updates, args.until_screen, m.stop_reason)
             import json
             with open(args.fork_experiments, "r", encoding="utf-8") as f:
                 exps = json.load(f)
@@ -644,6 +654,10 @@ def main():
                         m.max_frames = int(exp.get("frames", 20))
                         m.diagnostic_capture_mode = exp.get("diagnostic_capture_mode")
                         m.diagnostic_capture_after_ms = int(exp.get("diagnostic_capture_after_ms", 0))
+                        m.diagnostic_capture_at_or_after_ms = exp.get("diagnostic_capture_at_or_after_ms", 0)
+                        if (type(m.diagnostic_capture_at_or_after_ms) is not int or
+                                m.diagnostic_capture_at_or_after_ms < 0):
+                            raise ValueError("diagnostic_capture_at_or_after_ms must be a nonnegative integer")
                         m._diagnostic_mode_since = None
                         m.stop_after_screen = int(exp.get("until_screen", 0))
                         m.dump_interval_ms = int(exp.get("dump_every_ms", 0))

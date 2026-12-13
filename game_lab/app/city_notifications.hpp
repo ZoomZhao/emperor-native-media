@@ -70,6 +70,7 @@ public:
         if(saved_.size()+next.size()>150)return false;
         live_=std::move(next);committedCount_=messages.count;return true;
     }
+    uint64_t loadIdentity() const {return load_;}
     const std::vector<AppCityTributeRecord>& saved() const {return saved_;}
     const std::vector<AppCityTributeRecord>& generated() const {return live_;}
     const AppCityTributeRecord* find(AppCityTributeId id) const {

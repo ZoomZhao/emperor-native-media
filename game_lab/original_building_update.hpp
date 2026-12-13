@@ -1212,7 +1212,7 @@ inline std::optional<int> originalBuildingStorageExport(const OriginalFigureBuil
 }
 //Storage+20=5D5350 ->+29C=556130/5D63C0/5DDD30. Closed
 //negative candidate domain;positive supplier reservations retain refusal.
-inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool stationCargoDeniedHypothesis=false){
+inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool stationCargoDeniedHypothesis=false,bool playableStorage=false){
     auto& i=s.inputs;const auto type=s.building.type;
     if(!c.figures||!i.hookIndustry||!c.employmentModel||!c.employmentModel->count(type)||!c.buildingLinks||!c.goods||!c.buildingInputs)return OriginalBuildingUpdateBlocker::MissingContext;
     const auto slot=s.building.slot;auto link=c.buildingLinks->find(slot);if(link==c.buildingLinks->end())return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1230,6 +1230,30 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
     else if(type==53&&percent<50)return OriginalBuildingUpdateBlocker::None;
     if(!c.poolRoadSelected||!c.poolRoadSelected->count(slot))return OriginalBuildingUpdateBlocker::MissingContext;
     if(!c.poolRoadSelected->at(slot))return OriginalBuildingUpdateBlocker::None;
+    // Manual pp. 59–60: Empty leaves the store on its own loaded cart,
+    // even without an accepting target. HYPOTHESIS(storage-empty): one
+    // available primary slot, one load, first stocked bay before Get.
+    if(playableStorage&&(type==53||type==54)&&percent>=50&&b.storage&&b.storagePolicy&&
+       *b.storagePolicy<c.goods->policies.size()){
+        const auto& policy=c.goods->policies[*b.storagePolicy];
+        for(const auto& bay:*b.storage){
+            const auto r=bay.resource;
+            if(!bay.amount||!originalStorageGetResource(type,r)||policy.accept[r]!=3)continue;
+            if(i.primaryFigure||b.primaryFigure||i.operational<=0||b.alive!=1)return OriginalBuildingUpdateBlocker::None;
+            const auto id=originalBuildingAllocateService(c,21,i.faction,i.roadX,i.roadY,4);
+            if(!id)return OriginalBuildingUpdateBlocker::MissingContext;
+            if(!*id)return OriginalBuildingUpdateBlocker::None;
+            const auto amount=std::min(100u,bay.amount);
+            const auto left=originalFigureStorageWithdraw(b,r,amount,true,*c.goods);
+            if(!left||*left)return OriginalBuildingUpdateBlocker::MissingContext;
+            auto& cart=c.figures->at(*id);
+            cart.owner=int16_t(slot);cart.subtype=uint8_t(r);cart.amount=int16_t(amount);
+            cart.action=storageEmptyWaiting;cart.stationary=1;
+            i.primaryFigure=b.primaryFigure=int16_t(*id);
+            if(s.building.imageInputs)s.building.imageInputs->compartments=b.storage;
+            return OriginalBuildingUpdateBlocker::None;
+        }
+    }
     if(type==58)i.available=1; //5DDD30 writes byte+48,427EC3 wire66.
     if(type==54){
         if(!b.storage)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1241,6 +1265,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
                 for(const auto& e:*c.buildingInputs){const auto& target=e.second;const auto targetType=c.buildings->at(e.first).type;
                     if((target.alive==1||target.alive==3)&&target.workers&&target.enabled&&
                        ((targetType==43&&bay.resource==18)||(targetType==44&&bay.resource==14)||
+                        // HYPOTHESIS(jade-warehouse-supplier): admit only the
+                        // playable studio's catalog input to the existing type22 route.
+                        (playableStorage&&targetType==46&&bay.resource==originalDynastyWorkshopInput(46))||
                         (targetType==47&&bay.resource==12)||((targetType==125||targetType==219)&&target.model==int(bay.resource)))&&target.stock<400)
                         return OriginalBuildingUpdateBlocker::BuildingVirtual20;}}}
         const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1268,22 +1295,15 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
             // HYPOTHESIS(station-outbound-warehouse): bind the staffed same-network
             // warehouse with room for a full load. Its actual recipient is chosen
             // later by 4E3840, which may prefer a workshop.
-            if(stationCargoDeniedHypothesis&&policy.trade[r]==5&&(r==14||r==20)&&stock>0&&
+            // HYPOTHESIS(station-jade): only active land imports of whole
+            // jade loads; never bind a direct workshop delivery for this cart.
+            const bool jade=playableStorage&&r==17&&stock%100==0&&
+                std::find(partner.sells.begin(),partner.sells.end(),r)!=partner.sells.end();
+            if(stationCargoDeniedHypothesis&&policy.trade[r]==5&&(r==14||r==20||jade)&&stock>0&&
                !c.goods->unavailable[r]&&c.stationNetworkMode&&!*c.stationNetworkMode){
                 const bool hasWarehouse=std::any_of(c.buildingLinks->begin(),c.buildingLinks->end(),[&](const auto& entry){
                     const auto& target=entry.second;
-                    if(target.type!=54||target.alive!=1||target.workers<=0||target.suppress||target.storageLaborDisabled||
-                       target.roadAccess!=1||target.roadDistance<=0||target.category!=b.category||
-                       !target.storage||target.storage->size()!=8||!target.storagePolicy||*target.storagePolicy>=c.goods->policies.size())return false;
-                    const auto& receiver=c.goods->policies[*target.storagePolicy];
-                    if(receiver.accept[r]!=0&&receiver.accept[r]!=2)return false;
-                    int64_t held=0,space=0;
-                    for(const auto& bay:*target.storage){
-                        if(bay.amount>400||bay.capacity!=400)return false;
-                        if(bay.resource==r)held+=bay.amount;
-                        if(bay.resource==r||(!bay.resource&&!bay.amount))space+=400-bay.amount;
-                    }
-                    return space>=400&&held+400<=receiver.limit[r];
+                    return originalStationWarehouseReady(target,*c.goods,b.category,r,400);
                 });
                 if(hasWarehouse){
                     const auto id=originalBuildingAllocateService(c,21,i.faction,b.roadX,b.roadY,4);
@@ -1321,13 +1341,17 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
 //541220 storage-resource arm (descriptor+18=1). Goods registry order,
 //Chebyshev<40,positive availability/distance,policy9/7 andunavailable
 //precede a fresh5B1080 mask10C flood. Strict minimum wins;no RNG.
-inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,unsigned resource,bool singleMillFoodHypothesis=false){
+inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,unsigned resource,bool singleMillFoodHypothesis=false,const CityStockpiles& stockpiles={},const CityStockpiles& foodStockpiles={},bool silkStockpiled=false,uint32_t finishedHolds=0){
     if(!c.stallSuppliers||!*c.stallSuppliers)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     if(!c.goodsRecords||!c.goods||!c.buildingLinks||!c.buildings||!c.buildingInputs||!c.movement||!c.cropBase||!c.stallHookRoadAccess||!c.stallHookRoadAccess->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
     const auto descriptor=originalMarketStallDescriptor(s.building.type);
     if(!descriptor||descriptor->resource!=resource||!s.inputs.parentSlot)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     if(!c.buildingLinks->count(*s.inputs.parentSlot))return OriginalBuildingUpdateBlocker::MissingContext;
     auto& parent=c.buildingLinks->at(*s.inputs.parentSlot);const auto& road=c.stallHookRoadAccess->at(s.building.slot);
+    if(cityStockpiled(stockpiles,resource,silkStockpiled,finishedHolds)){
+        s.inputs.spawnCounter=0;++c.stallSupplierCalls;
+        return OriginalBuildingUpdateBlocker::None;
+    }
     // 544030 and 5440E0 enumerate food stock at live mills after a miss.
     // If every such compartment is empty, both sums are zero and 540E33
     // writes status 1 without choosing a supplier or evaluating food grades.
@@ -1341,7 +1365,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
         s.inputs.spawnCounter=0;s.inputs.supplierStatus=1;++c.stallSupplierCalls;
         return OriginalBuildingUpdateBlocker::None;
     }
-    std::vector<size_t> candidates;bool selectedFoodGrade=false;
+    std::vector<size_t> candidates;bool selectedFoodGrade=false,belowFoodFloor=false;
     for(size_t n=1;n<c.goodsRecords->size();++n){const auto& g=c.goodsRecords->at(n);if(!g.alive||!g.owner)continue;
         if(g.owner<0||!c.buildingLinks->count(size_t(g.owner))||!c.buildings->count(size_t(g.owner)))return OriginalBuildingUpdateBlocker::InvalidState;
         const auto& b=c.buildingLinks->at(size_t(g.owner));
@@ -1352,10 +1376,29 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
             if(*c.scenarioFoodOverride||b.category!=s.inputs.network)continue;
             const auto& f=c.buildings->at(size_t(g.owner));if(std::max(std::abs(int(s.building.x)-int(f.x)),std::abs(int(s.building.y)-int(f.y)))>=40)continue;
             if(!b.storage||!parent.storagePolicy||*parent.storagePolicy>=c.goods->policies.size())return OriginalBuildingUpdateBlocker::MissingContext;
-            bool anyFood=false,availableGradeOne=false;
+            bool anyFood=false,heldFood=false;unsigned varieties=0;
             for(unsigned r=1;r<=7;++r){int32_t stock=0;for(const auto& bay:*b.storage)if(bay.resource==r)stock=originalBuildingAdd32(stock,originalBuildingI32(bay.amount));
-                anyFood|=stock!=0;if(!c.goods->unavailable[r]&&stock>=100)availableGradeOne=true;}
-            if(!anyFood)continue;candidates.push_back(size_t(g.owner));selectedFoodGrade=availableGradeOne;continue;
+                anyFood|=stock!=0;
+                if(cityFoodStockpiled(foodStockpiles,r)){heldFood|=stock>0;continue;}
+                if(!c.goods->unavailable[r]&&stock>=100)++varieties;}
+            if(!anyFood)continue;
+            candidates.push_back(size_t(g.owner));selectedFoodGrade=varieties>0;
+            // Preserve the candidate set (and multi-mill refusal) but
+            // never dispatch just because held ingredients fill a mill.
+            if(heldFood&&!varieties)belowFoodFloor=true;
+            // HYPOTHESIS(common-market-food-floor): check distinct full
+            // loads before dispatch AND re-evaluate at pickup. Keep the
+            // existing multi-candidate refusal below, even if one is poor.
+            if(parent.type==59&&parent.marketFoodPolicy&&parent.marketFoodGrade&&
+               *parent.marketFoodGrade>=1&&*parent.marketFoodGrade<=*parent.marketFoodPolicy&&
+               *parent.marketFoodPolicy<=3&&(*parent.marketFoodGrade>1||*parent.marketFoodPolicy<3)){
+                belowFoodFloor=std::any_of(c.buildingLinks->begin(),c.buildingLinks->end(),[&](const auto& row){
+                    return row.first!=size_t(g.owner)&&row.second.type==53&&(row.second.alive==1||row.second.alive==3);
+                })||std::any_of(b.storage->begin(),b.storage->end(),[&](const auto& bay){
+                    return bay.amount&&bay.resource>=1&&bay.resource<=9&&(bay.resource>=8||c.goods->unavailable[bay.resource]);
+                })||varieties<unsigned(*parent.marketFoodGrade);
+            }
+            continue;
         }
         if(b.type!=54&&b.type!=56&&b.type!=58)continue;
         const auto& f=c.buildings->at(size_t(g.owner));if(std::max(std::abs(int(s.building.x)-int(f.x)),std::abs(int(s.building.y)-int(f.y)))>=40)continue;
@@ -1369,7 +1412,11 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
     if(resource==28&&!candidates.empty()){
         // HYPOTHESIS(single-mill-food-qualifies): 544480 accepts grade 1
         // when one Mill meets the cited 541220 gates and has >=100 available
-        // food. The saved Market grade bounds are not yet retained here.
+        // food. Higher common-market floors are checked above.
+        if(candidates.size()==1&&belowFoodFloor){
+            s.inputs.spawnCounter=0;s.inputs.supplierStatus=1;++c.stallSupplierCalls;
+            return OriginalBuildingUpdateBlocker::None;
+        }
         if(candidates.size()!=1||!selectedFoodGrade||!parent.storagePolicy||
            c.goods->policies[*parent.storagePolicy].limit[28]<=0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     }
@@ -1411,7 +1458,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
 }
 //541B80->540B40;the parent-specific road query5409D0 preserves the
 //candidate's network write even when another ranked exit wins.
-inline OriginalBuildingUpdateBlocker originalBuildingStallHook(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false){
+inline OriginalBuildingUpdateBlocker originalBuildingStallHook(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,const CityStockpiles& stockpiles={},const CityStockpiles& foodStockpiles={},bool silkStockpiled=false,uint32_t finishedHolds=0){
     auto& i=s.inputs;
     if(!i.parentSlot||!c.buildingInputs||!c.buildings||!c.buildingInputs->count(*i.parentSlot)||!c.buildings->count(*i.parentSlot)||
         !c.terrain||!c.terrainOwners||!c.cropBase||c.roadNetworks.size()!=51984||c.terrain->size()!=51984||c.terrainOwners->size()!=51984)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1457,7 +1504,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallHook(OriginalBuildingU
     if(parentLink.marketStorage->at(size_t(*i.stallResourceIndex)).amount>=(resource==28?400u:200u))return OriginalBuildingUpdateBlocker::None;
     //Remaining nonzero-road branch needs the parent's descriptor policy and
     //supplier reservation service;do not infer its result from total market stock.
-    return originalBuildingStallSupplier(s,c,resource,singleMillFoodHypothesis);
+    return originalBuildingStallSupplier(s,c,resource,singleMillFoodHypothesis,stockpiles,foodStockpiles,silkStockpiled,finishedHolds);
 }
 //5AEA60/5AEB60/5AEBB0 FIFO flood,mask13D. Unlike the road-refresh
 //flood this admits crop-owned10000000 cells and excludes other such owners.
@@ -1601,7 +1648,7 @@ inline std::optional<bool> originalBuildingStoneSourceReachable(const OriginalBu
 }
 //Per-type+20 targets are individually cited in SAV.md. Guarded service/Hunter
 //allocation executes;unported positive dispatch retains the named refusal.
-inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,bool stationCargoDeniedHypothesis=false){
+inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,bool stationCargoDeniedHypothesis=false,bool playableStorage=false,const CityStockpiles& stockpiles={},const CityStockpiles& foodStockpiles={},bool silkStockpiled=false,uint32_t finishedHolds=0){
     auto& i=s.inputs;const auto type=s.building.type;
     if(i.alive!=1&&i.alive!=3)return OriginalBuildingUpdateBlocker::None;
     //4C1A90/4C1A20: every field type with a matching 0x7AE19C row gets the
@@ -2032,8 +2079,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             const int required=i.laborDisabled?0:c.employmentModel->at(type),percent=required>0?int(i.workers)*100/required:0;
             if(percent<50)return OriginalBuildingUpdateBlocker::None;
         }
-        if(type==53||type==54||type==58)return originalBuildingStorageHook(s,c,stationCargoDeniedHypothesis);
-        if(originalMarketStallDescriptor(type))return originalBuildingStallHook(s,c,singleMillFoodHypothesis);
+        if(type==53||type==54||type==58)return originalBuildingStorageHook(s,c,stationCargoDeniedHypothesis,playableStorage);
+        if(originalMarketStallDescriptor(type))return originalBuildingStallHook(s,c,singleMillFoodHypothesis,stockpiles,foodStockpiles,silkStockpiled,finishedHolds);
         //Storage/market/stall dispatches have positive supplier/reservation
         //effects;retain the named refusal until those complete services exist.
         return OriginalBuildingUpdateBlocker::BuildingVirtual20;
@@ -3703,7 +3750,13 @@ inline void originalBuildingMonthlyUnblockCity(OriginalBuildingUpdateContext& c,
     const int target=detail::i16(record.data()+28);
     if(target<0||target>=int(c.trade->partners.size()))return;
     auto& partner=c.trade->partners[size_t(target)];
-    if(!partner.alive||partner.kind!=2||partner.enabled||!(partner.blocked&4))return;
+    if(!partner.alive||partner.kind!=2||!(partner.blocked&4))return;
+    // HYPOTHESIS(monthly-visible-city-unblock): Xia IV also schedules
+    // subtype 20 for a visible, enabled foreign city. As on Proceed, clear
+    // only the embargo; do not enable a city or award a trade agreement.
+    if(partner.enabled&&(partner.enabled!=1||partner.faction!=target||
+       partner.access.placeVisible!=1||!c.statistics||c.statistics->currentFaction<0||
+       c.statistics->currentFaction>=22||c.statistics->currentFaction==target))return;
     // HYPOTHESIS(monthly-city-unblock): notice history has no further modeled effects.
     record[40]|=4;
     partner.blocked&=uint8_t(~4u);

@@ -35,7 +35,7 @@ enum class OriginalBuildingUICategory : uint8_t {
     Industry,
     Commerce,
     SafetyWater,
-    Health,
+    Health, // legacy port category; no original ministry tab
     Government,
     Entertainment,
     Religion,
@@ -101,10 +101,11 @@ inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRow
         // Infrastructure
         {22,  1, 0x061e, -1, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Infrastructure, "Road",                 "道路"},
         {126, 1, 0x0492, -1, 0,  0,  OriginalBuildingSiteKind::RoadCell,          OriginalBuildingUICategory::Infrastructure, "Roadblock",            "路障"},
-        {123, 1, 0x0491,  4, 0,  0,  OriginalBuildingSiteKind::WaterBridge,       OriginalBuildingUICategory::Infrastructure, "Bridge",               "桥梁"},
-        {210, 2, 0x048c, -1, 0,  0,  OriginalBuildingSiteKind::ShoreWater,        OriginalBuildingUICategory::Infrastructure, "Ferry",                "渡口"},
-        {202, 1, 0x0435, -1, 0,  0,  OriginalBuildingSiteKind::IrrigationChannel, OriginalBuildingUICategory::Infrastructure, "Irrigation Ditch",     "灌溉渠"},
-        {203, 2, 0x0439,  0, 0,  0,  OriginalBuildingSiteKind::ShoreWater,        OriginalBuildingUICategory::Infrastructure, "Irrigation Pump",      "水泵"},
+        // Retain catalog order; both crossing tools belong to Government (manual p. 68).
+        {123, 1, 0x0491,  4, 0,  0,  OriginalBuildingSiteKind::WaterBridge,       OriginalBuildingUICategory::Government,     "Bridge",               "桥梁"},
+        {210, 2, 0x048c, -1, 0,  0,  OriginalBuildingSiteKind::ShoreWater,        OriginalBuildingUICategory::Government,     "Ferry",                "渡口"},
+        {202, 1, 0x0435, -1, 0,  0,  OriginalBuildingSiteKind::IrrigationChannel, OriginalBuildingUICategory::Agriculture,     "Irrigation Ditch",     "灌溉渠"},
+        {203, 2, 0x0439,  0, 0,  0,  OriginalBuildingSiteKind::ShoreWater,        OriginalBuildingUICategory::Agriculture,     "Irrigation Pump",      "水泵"},
         // Housing
         {2,   2, 0x047a, -1, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Housing,        "Ordinary House",       "平民住宅"},
         {11,  4, 0x0479, -1, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Housing,        "Elite House",          "贵族住宅"},
@@ -164,8 +165,8 @@ inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRow
         {124, 2, 0x0486,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::SafetyWater,    "Inspector's Tower",    "巡检塔"},
         {127, 2, 0x0488,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::SafetyWater,    "Watchtower",           "瞭望塔"},
         // Health
-        {207, 2, 0x0484,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Health,         "Herbalist's Stall",    "草药摊"},
-        {208, 2, 0x0485,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Health,         "Acupuncturist",        "针灸诊所"},
+        {207, 2, 0x0484,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::SafetyWater,    "Herbalist's Stall",    "草药摊"},
+        {208, 2, 0x0485,  3, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::SafetyWater,    "Acupuncturist",        "针灸诊所"},
         // Government
         {125, 2, 0x048b,  4, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Government,     "Tax Office",           "税务所"},
         {209, 4, 0x0481,  4, 0,  0,  OriginalBuildingSiteKind::AdminComplex,      OriginalBuildingUICategory::Government,     "Administrative City",  "行政城"},

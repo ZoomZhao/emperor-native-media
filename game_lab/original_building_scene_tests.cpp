@@ -1,4 +1,5 @@
 #include "app/map_surface.hpp"
+#include "original_static_base_slice.hpp"
 #include "original_pak.hpp"
 #include "cg_image_conversion.hpp"
 #include "asset_bytes.hpp"
@@ -25,7 +26,7 @@ OriginalBuildingProfile profile(std::vector<OriginalBuildingFootprint> f){Origin
     p.status=OriginalBuildingStatus::Complete;p.liveSizedRecords=f.size();p.footprints=std::move(f);return p;
 }
 SG3Archive archive(const std::filesystem::path& file){
-    SG3Archive a;a.version=213;a.numImages=217;a.sprites.resize(a.numImages);a.bitmaps.resize(4);
+    SG3Archive a;a.version=213;a.numImages=218;a.sprites.resize(a.numImages);a.bitmaps.resize(4);
     a.bitmaps[0].filename="China_Safety.bmp";a.bitmaps[1].filename="China_StorNDist.bmp";a.bitmaps[2].filename="China_Government2.bmp";
     std::vector<uint8_t> bytes;
     const auto add=[&](unsigned id,unsigned side,uint16_t color,unsigned bitmap,unsigned topRows){
@@ -46,11 +47,85 @@ SG3Archive archive(const std::filesystem::path& file){
         for(unsigned y=0;y<100;++y){bytes.push_back(100);for(unsigned x=0;x<100;++x){bytes.push_back(id==211?0x1f:0);bytes.push_back(id==211?0:0x7c);}}
         s.length=uint32_t(bytes.size())-s.offset;s.uncompressedLength=s.length;
     }
+    auto& walker=a.sprites[217];walker.type=256;walker.width=100;walker.height=100;walker.offset=uint32_t(bytes.size());
+    for(unsigned y=0;y<100;++y){
+        bytes.push_back(255);bytes.push_back(20);bytes.push_back(80);
+        for(unsigned x=20;x<100;++x){bytes.push_back(0);bytes.push_back(0x7c);}
+    }
+    walker.length=uint32_t(bytes.size())-walker.offset;
     std::ofstream out(file,std::ios::binary);out.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
     need(bool(out),"authored companion written outside repository");return a;
 }
+// Independent sample: project the footprint CENTRE, not its draw cell, and
+// compare every destination pixel with a direct physical SG3 decode.
+void checkStaticStamp(const OriginalMapTerrain& t,const OriginalBuildingFootprint& f,const SG3Archive& a,
+                      const std::string& path,const std::array<unsigned,4>& ids,unsigned scale=1){
+    const FlatMapTurn turns[]={FlatMapTurn::North,FlatMapTurn::Clockwise,FlatMapTurn::Half,FlatMapTurn::Counterclockwise};
+    OriginalMapCamera c;c.width=431;c.height=427;c.scale=scale;
+    c.centerX=f.x+(f.size-1)*.5+.25;c.centerY=f.y+(f.size-1)*.5-.125;
+    // Offset (-.25,+.125) through the four independent screen bases.
+    const double dx[]={-15,5,15,-5},dy[]={-2.5,-7.5,2.5,7.5};
+    for(unsigned i=0;i<4;++i){
+        const auto sprite=decodeSG3Sprite(a,ids[i]-1,path);
+        const auto& src=sprite.image;
+        need(src.valid(),"direct static layer oracle must decode");
+        const int left=int(std::floor(c.width*.5+dx[i]*scale+.5))-(40*f.size-1)*int(scale);
+        const int top=int(std::floor(c.height*.5+dy[i]*scale+.5))+(20*f.size-int(src.height))*int(scale);
+        std::vector<uint32_t> expected(size_t(c.width)*c.height);
+        std::optional<std::pair<unsigned,unsigned>> sample;
+        for(int y=0;y<int(c.height);++y)for(int x=0;x<int(c.width);++x){
+            if(x<left||y<top)continue;
+            const unsigned u=unsigned(x-left)/scale,v=unsigned(y-top)/scale;
+            if(u>=src.width||v>=src.height)continue;
+            const auto pixel=src.pixelsBGRA[size_t(v)*src.width+u];
+            if(!(pixel>>24))continue;
+            if(!sample)sample=std::make_pair(unsigned(x),unsigned(y));
+            expected[size_t(y)*c.width+x]=pixel;
+        }
+        const auto result=renderOriginalStaticBaseSlice(t,{f},a,path,c,turns[i],sample);
+        need(sample&&result.image.valid()&&result.decodedCells==size_t(f.size)*f.size&&
+             result.image.pixelsBGRA==expected,"static layer changed sprite, direction, registration or clip");
+        need(!result.hit.figure&&result.hit.slot==f.slot,"static layer failed to pick an opaque original pixel");
+    }
+}
+void staticStampsAuthored(const OriginalMapTerrain& t,const SG3Archive& a,const std::string& path){
+    auto well=footprint(72,2,39,43,23),mill=footprint(53,5,41,39,72);
+    checkStaticStamp(t,well,a,path,{201,201,201,201},2);
+    checkStaticStamp(t,mill,a,path,{202,202,202,202},2);
+    OriginalMapCamera c;c.width=600;c.height=500;c.centerX=41;c.centerY=42;
+    const auto turn=FlatMapTurn::Clockwise;
+    // Opaque green and red tops overlap. A 180-degree turn reverses
+    // their depth; ownership follows the topmost pixel, not input order.
+    for(auto direction:{FlatMapTurn::Clockwise,FlatMapTurn::Counterclockwise}){
+        const auto first=renderOriginalStaticBaseSlice(t,{well},a,path,c,direction);
+        const auto second=renderOriginalStaticBaseSlice(t,{mill},a,path,c,direction);
+        need(first.image.valid()&&second.image.valid(),"individual overlapping tops render");
+        size_t j=0;
+        while(j<first.image.pixelsBGRA.size()&&(!first.image.pixelsBGRA[j]||!second.image.pixelsBGRA[j]))++j;
+        need(j<first.image.pixelsBGRA.size(),"mixed-size fixture needs a real overlap");
+        const auto point=std::make_pair(unsigned(j%c.width),unsigned(j/c.width));
+        const auto mixed=renderOriginalStaticBaseSlice(t,{well,mill},a,path,c,direction,point);
+        const auto reverse=renderOriginalStaticBaseSlice(t,{mill,well},a,path,c,direction,point);
+        const bool wellFront=direction==FlatMapTurn::Counterclockwise;
+        need(mixed.image.valid()&&mixed.image.pixelsBGRA==reverse.image.pixelsBGRA&&
+            mixed.image.pixelsBGRA[j]==(wellFront?0xff00ff00u:0xffff0000u)&&
+            mixed.hit.slot==(wellFront?well.slot:mill.slot)&&mixed.hit.slot==reverse.hit.slot,
+            "mixed-size scene draw and pick must follow turned depth");
+    }
+    const auto clear=renderOriginalStaticBaseSlice(t,{well},a,path,c,turn,std::make_pair(0u,0u));
+    need(clear.image.valid()&&!clear.hit.slot,"empty pixel must not pick");
+    auto duplicate=well;duplicate.slot++;
+    need(!renderOriginalStaticBaseSlice(t,{well,duplicate},a,path,c,turn).image.valid()&&
+         !renderOriginalStaticBaseSlice(t,{well,footprint(54,3,11,12,33)},a,path,c,turn).image.valid()&&
+         !renderOriginalStaticBaseSlice(t,{well},a,path,c,static_cast<FlatMapTurn>(255)).image.valid()&&
+         !renderOriginalStaticBaseSlice(t,{well},a,path,c,turn,std::make_pair(c.width,0u)).image.valid()&&
+         !renderOriginalStaticBaseSlice(t,{well},a,path+".missing",c,turn).image.valid(),"bad layer must fail closed");
+    c.zoom=.75;
+    need(!renderOriginalStaticBaseSlice(t,{well},a,path,c,turn).image.valid(),"integer compositor cannot pretend fractional support");
+}
 void authored(const std::filesystem::path& temp){
     auto t=terrain();const auto a=archive(temp/"own.555");
+    staticStampsAuthored(t,a,(temp/"own.555").string());
     for(unsigned side=1;side<=6;++side){auto f=footprint(72,uint8_t(side),3,4,0);
         const std::pair<uint32_t,uint32_t> expected[]={{3,4+side-1},{3,4},{3+side-1,4},{3+side-1,4+side-1}};
         for(unsigned v=0;v<4;++v)need(originalBuildingDrawCorner(f,2*v)==expected[v],"four exe view corners independently enumerated");
@@ -165,6 +240,38 @@ void authored(const std::filesystem::path& temp){
     c.scale=1;ordered.surface.image[cell+228]=(2u<<14)|2u;ordered.surface.draw[cell+228]=0x40;
     auto orderView=renderOriginalBuildingScene(t,ordered,a,(temp/"own.555").string(),c);
     need(orderView.image.pixelsBGRA[200*c.width+270]==0xff0000ffu,"later surface cell occludes earlier object; objects cannot be a final pass");
+    {
+        // Native overlap regression, not an original priority claim. Both the
+        // body and roof paint the same pixels; only painter order changes.
+        auto query=ordered;
+        std::vector<uint16_t> owners(t.flags.size());
+        owners[cell+228]=41;
+        const auto companion=(temp/"own.555").string();
+        for(unsigned scale:{1u,2u})for(bool inFront:{false,true})for(bool artPresent:{true,false}){
+            c.scale=scale;
+            query.overlays[0]={"DATA/SprMain.sg3",218,38,10,uint16_t(10+inFront),
+                -8+40*int(inFront),-53-20*int(inFront),{unsigned(20+inFront),10,3,0},0,4,81};
+            const std::vector<MapImageGridTileset> tiles{
+                {2,&a,companion,201},{38,&a,artPresent?companion:(temp/"absent.555").string(),1}};
+            DecodedImage raster;raster.width=c.width;raster.height=c.height;
+            raster.pixelsBGRA.resize(size_t(c.width)*c.height);
+            OriginalBuildingSceneView paint;
+            need(renderOriginalSceneOverlays(t,query,tiles,c,paint,raster),"authored body and roof can render");
+            for(bool transparent:{false,true}){
+                // Scaled offsets relative to the same centered cell.
+                const int x=300+(transparent?-30:-20)*int(scale),y=250-50*int(scale);
+                OriginalScenePointPick hit{x,y,&owners};
+                OriginalBuildingSceneView pick;
+                const bool showBody=inFront&&artPresent&&!transparent;
+                need(renderOriginalSceneOverlays(t,query,tiles,c,pick,raster,nullptr,nullptr,false,&hit)&&
+                    hit.hit.slot==(showBody?81u:41u)&&hit.hit.figure==showBody,
+                    "overlap picks top opaque pixel; transparency or missing walker art falls through");
+                need(raster.pixelsBGRA[size_t(y)*raster.width+x]==(showBody?0xffff0000u:0xff0000ffu),
+                    "picked owner agrees with independently colored rendered pixel");
+            }
+        }
+        c.scale=1;
+    }
     ordered.surface.image[cell+228]=0;
     ordered.overlays.push_back({"DATA/China_General.sg3",211,2,10,10,-8,-53,{20,10,4,0},8,2,2});
     auto modeView=renderOriginalBuildingScene(t,ordered,a,(temp/"own.555").string(),c);
@@ -356,6 +463,7 @@ void corpus(){
     std::map<uint16_t,size_t> newlyBound;
     size_t animationCandidates=0,animationEnabled=0,animationGated=0,animationSelected=0,animationDecoded=0,animationFrames=0,animationFramesDecoded=0;
     std::set<uint32_t> animationUnique;std::map<uint16_t,size_t> animatingTypes;
+    std::map<unsigned,size_t> staticStamps;
     AppMapSurface app(root);
     for(const auto& source:catalog.sources){if(source.kind!=OriginalMapSourceKind::SaveFile)continue;++sources;
         const auto snapshot=loadOriginalSave(root.resolve(source.relativePath));need(snapshot.status==OriginalSaveStatus::LoadedSnapshot&&snapshot.readStable&&snapshot.buildings.savedView==0,"original save stable complete snapshot with explicit saved view0");
@@ -374,6 +482,25 @@ void corpus(){
             const auto correct=originalBuildingBaseSelection(f),previous=originalBuildingBaseSelection(wrong);
             need(correct&&previous,"both diagnostic random inputs remain in the closed selector domain");
             changedSelections+=correct->code!=previous->code||correct->variant!=previous->variant;
+        }
+        // Four display bases, always using the original north-facing SAV as input.
+        // Keep world-coordinate random bits even when the virtual origin changes.
+        for(const auto& f:snapshot.buildings.footprints){
+            if(f.type!=53&&f.type!=72&&f.type!=231)continue;
+            std::array<unsigned,4> ids;
+            if(f.type==231){
+                constexpr uint8_t columns[16][4]={{0,2,0,2},{2,0,2,0},{0,2,0,2},{7,4,5,6},
+                    {2,0,2,0},{2,0,2,0},{4,5,6,7},{9,10,11,8},{0,2,0,2},{6,7,4,5},
+                    {0,2,0,2},{8,9,10,11},{5,6,7,4},{11,8,9,10},{10,11,8,9},{12,12,12,12}};
+                need(f.imageInputs&&f.imageInputs->wallMask&&*f.imageInputs->wallMask<16,"wall needs original neighbour mask");
+                const uint32_t seed=f.x/((f.y+8)/3),bit=((1664525ull*seed+1013904223ull)>>4)&1;
+                for(unsigned k=0;k<4;++k){
+                    const unsigned b=columns[*f.imageInputs->wallMask][k];
+                    ids[k]=370+b+((b==0||b==2)?bit:0);
+                }
+            }else ids.fill(f.type==53?647:1559);
+            checkStaticStamp(snapshot.terrain,f,a,root.resolve("DATA/China_General.555"),ids);
+            ++staticStamps[f.type];
         }
         auto s=composeOriginalBuildingScene(snapshot.terrain,snapshot.buildings,a);
         need(s.accepted&&s.rejectedRecords==0,"original base stamps have no shape or overlap rejection");++scenes;withBases+=!s.placed.empty();
@@ -499,6 +626,7 @@ void corpus(){
         app.clear();need(!app.renderSavedBuildings(c).image.valid(),"source clear drops saved scene without stale image");
     }
     need(sources==6&&scenes==6&&withBases==4&&live==1065&&bindable==1065&&placed==1065&&focused==1063&&boundTypes.size()==27,"supplied six-source placed-record denominator lock");
+    need(staticStamps==std::map<unsigned,size_t>{{53,4},{72,2},{231,126}},"four-view static slice corpus denominator");
     need(withheld==0&&outlines==0&&markers==0&&decoded==cells&&failures==0&&native==6,"withheld shapes/markers and complete decode/native scene counts");
     need(overlayRecords==2&&overlayObjects==20&&overlayExpected==20&&overlayDecoded==20&&overlayFocused==20&&overlayFailures==0&&overlayModes==std::map<unsigned,size_t>{{1,16},{2,4}}&&
         overlayPhysical==std::map<unsigned,size_t>{{603,2},{604,2},{605,2},{606,2},{607,8},{610,4}},"entertainment record/object, mode and physical record denominators");

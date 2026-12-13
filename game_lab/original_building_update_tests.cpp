@@ -1978,6 +1978,34 @@ void authored(){
              "monthly unblock completes the event, preserves other target flags and emits OK");
         originalBuildingMonthlyEventCounters(c,&messages);
         need(c.notificationEffects.size()==notices+1,"completed status does not emit a second notice");}
+    {auto context=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*context;
+        c.elapsedYears=c.scenarioStartYears=-1934;c.month=4;c.trade.emplace();c.statistics->currentFaction=0;
+        auto& target=c.trade->partners[13];target.alive=1;target.enabled=1;target.kind=2;target.faction=13;
+        target.blocked=4;target.access.placeVisible=1;target.access.sourceGrid=13;
+        target.relationship=target.relations[0].previousState=1;target.sells={6,17,0,0};target.access.sell[17]=1;
+        auto& other=c.trade->partners[3];other=target;other.faction=3;other.access.sourceGrid=3;
+        OriginalBuildingScenarioMessages messages;messages.count=2;auto& r=messages.records[0];
+        r[2]=22;r[3]=5;r[28]=13;r[36]=r[37]=255;r[96]=20;
+        auto& later=messages.records[1];later=r;later[3]=10;later[28]=3;const auto future=later;
+        const auto notices=c.notificationEffects.size();
+        const auto wait=[&]{
+            originalBuildingMonthlyEventCounters(c,&messages);
+            need(!r[40]&&target.blocked==4&&target.access.sell[17]&&c.notificationEffects.size()==notices,
+                 "scheduled embargo remains intact outside admitted foreign city events");
+        };
+        wait();c.month=6;c.monthlyRolloverHypotheses=false;wait();
+        c.monthlyRolloverHypotheses=true;target.access.placeVisible=0;wait();
+        target.access.placeVisible=1;target.faction=12;wait();target.faction=13;
+        c.statistics->currentFaction=13;wait();c.statistics->currentFaction=0;
+        r[96]=21;wait();r[96]=20;r[42]=2;wait();r[42]=0;
+        originalBuildingMonthlyEventCounters(c,&messages);
+        need(r[40]==4&&!target.blocked&&target.enabled==1&&target.relationship==1&&
+             target.relations[0].previousState==1&&!target.access.sell[17]&&messages.notificationPending&&
+             c.notificationEffects.size()==notices+1&&c.notificationEffects.back()==224,
+             "due visible foreign city event lifts embargo without granting trade");
+        originalBuildingMonthlyEventCounters(c,&messages);
+        need(c.notificationEffects.size()==notices+1&&later==future&&other.blocked==4&&other.enabled==1&&
+             other.relationship==1&&other.access.sell[17],"one notice and no change to the future partner or event");}
     {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*eventContext;c.trade.emplace();
         c.monthlyRolloverHypotheses=true;c.statistics->currentFaction=0;c.labor->difficulty=2;
         auto& partner=c.trade->partners[5];partner.alive=1;partner.enabled=1;partner.kind=2;partner.faction=5;
@@ -2142,6 +2170,38 @@ void authored(){
              annual->figureServices->arsonCounters==std::optional<std::array<uint32_t,3>>({0,0,0})&&
              annual->figureServices->population->theftsMonth==0&&annual->figureServices->population->theftsYear==0,
              "year rollover resets both theft and arson counters in the annual branch");}
+    // Campaign Creator guide p.26: yearly production starts in February;
+    // annual rollover, stock imports and victory are different predicates.
+    {
+        using Kind=OriginalScenarioGoal::Kind;
+        auto fiscal=std::make_unique<OriginalBuildingUpdateContext>(yearBoundary);
+        std::vector<OriginalScenarioGoal> goals{{Kind::YearlyProduction,26,400,0},{Kind::Treasury,0,INT32_MAX,0}};
+        bool victory=false;
+        const auto close=[&](unsigned month){
+            fiscal->month=uint8_t(month);fiscal->monthPart=15;
+            need(originalBuildingCycleTailWithAnnualStep(*fiscal,std::nullopt,nullptr,std::nullopt,&goals,&victory)==
+                OriginalBuildingUpdateBlocker::None,"explicit synthetic monthly boundary should run production rollover");
+        };
+        fiscal->dispatchedProduction[26]=300; // three loads of carved jade
+        fiscal->dispatchedProduction[17]=800; // raw jade; not the goal commodity
+        fiscal->dispatchedProduction[7]=500;  // wheat; not the goal commodity
+        fiscal->accounting->buckets->imports=28;
+        close(0); // January -> February
+        need(fiscal->month==1&&fiscal->previousYearProduction[26]==300&&
+            fiscal->dispatchedProduction[26]==0&&goals[0].current==300&&!victory,
+            "January closes 300 carved jade into the prior production year, not raw jade, wheat or imports");
+        fiscal->dispatchedProduction[26]=100;
+        close(1); // February -> March
+        need(fiscal->month==2&&fiscal->previousYearProduction[26]==300&&
+            fiscal->dispatchedProduction[26]==100&&goals[0].current==300&&!victory,
+            "a new February load must not add to January's separate yearly target");
+        fiscal->dispatchedProduction[26]=400;close(0);
+        need(fiscal->previousYearProduction[26]==400&&goals[0].current==400&&!victory,
+            "one qualifying carved-jade year earns the goal without claiming campaign victory");
+        fiscal->dispatchedProduction[26]=100;close(0);
+        need(fiscal->previousYearProduction[26]==100&&goals[0].current==400&&!victory,
+            "a later below-target year does not revoke the earned best-year amount");
+    }
     yearBoundary.figureServices->randomHistory.reset();
     need(originalBuildingCycleTailStep(yearBoundary)==OriginalBuildingUpdateBlocker::MissingContext&&yearBoundary.month==0&&
          yearBoundary.monthPart==15&&yearBoundary.elapsedYears==12&&yearBoundary.treasury==400&&yearBoundary.labor->statisticsPending==0,
@@ -2324,7 +2384,7 @@ void authored(){
     need(originalBuildingStorageHook(hookStation,stationContext)==OriginalBuildingUpdateBlocker::BuildingVirtual20&&
          originalBuildingStorageHook(hookStation,stationContext,true)==OriginalBuildingUpdateBlocker::None,
          "station cargo permission hypothesis remains opt-in and strict calls refuse");
-    for(const unsigned resource:{14u,20u}){
+    for(const unsigned resource:{14u,17u,20u}){
         auto state=hookStation;
         auto ctx=std::make_unique<OriginalBuildingUpdateContext>(stationContext);
         ctx->stationNetworkMode=0;
@@ -2346,19 +2406,31 @@ void authored(){
         warehouse.storage=std::vector<OriginalStorageCompartment>(8,{0,0,400});
         auto& receiver=ctx->goods->policies[1];
         receiver.limit[resource]=399;
-        need(originalBuildingStorageHook(state,*ctx,true)==OriginalBuildingUpdateBlocker::None&&
+        need(originalBuildingStorageHook(state,*ctx,true,resource==17)==OriginalBuildingUpdateBlocker::None&&
             ctx->allocatedFigures.empty()&&ctx->goods->trade5[resource]==500,
             "import station waits for warehouse space for a whole 400-unit load");
         receiver.limit[resource]=400;
-        need(originalBuildingStorageHook(state,*ctx,true)==OriginalBuildingUpdateBlocker::None&&
+        if(resource==17){
+            need(originalBuildingStorageHook(state,*ctx,false)==OriginalBuildingUpdateBlocker::BuildingVirtual20&&
+                originalBuildingStorageHook(state,*ctx,true)==OriginalBuildingUpdateBlocker::None&&
+                ctx->allocatedFigures.empty()&&ctx->goods->trade5[17]==500,"strict and nonplayable paths do not issue jade");
+            receiver.accept[17]=1;
+            need(originalBuildingStorageHook(state,*ctx,true,true)==OriginalBuildingUpdateBlocker::None&&
+                ctx->allocatedFigures.empty(),"jade needs an accepting warehouse");
+            receiver.accept[17]=0;++warehouse.category;
+            need(originalBuildingStorageHook(state,*ctx,true,true)==OriginalBuildingUpdateBlocker::None&&
+                ctx->allocatedFigures.empty(),"jade cannot dispatch across networks");
+            --warehouse.category;
+        }
+        need(originalBuildingStorageHook(state,*ctx,true,resource==17)==OriginalBuildingUpdateBlocker::None&&
             ctx->allocatedFigures==std::vector<size_t>{19}&&station.cargoFigures[0]==19&&
             state.inputs.hookIndustry->at(0x70-4)==19,"import station registers a single outbound cart");
         const auto& load=ctx->figures->at(19);
         need(load.type==21&&load.owner==7&&load.subtype==resource&&load.resource==0&&load.amount==400&&
             load.action==(resource==20?15:14)&&load.effectAnimation==0&&station.storage->at(0).amount==100&&
             station.storage->at(1).resource==0&&ctx->goods->trade5[resource]==100&&ctx->goods->warehouse[resource]==0,
-            "outbound stone and lacquer use their own team and debit only the station");
-        need(originalBuildingStorageHook(state,*ctx,true)==OriginalBuildingUpdateBlocker::None&&
+            "outbound stone, jade and lacquer use their own team and debit only the station");
+        need(originalBuildingStorageHook(state,*ctx,true,resource==17)==OriginalBuildingUpdateBlocker::None&&
             ctx->allocatedFigures.size()==1&&ctx->goods->trade5[resource]==100,
             "occupied station cargo slot prevents a second withdrawal");
     }
@@ -2517,6 +2589,39 @@ void authored(){
             "new mill with empty grain compartments reports no food before grade selection");}
     foodMill.category=foodStall.inputs.network;foodMill.storage=std::vector<OriginalStorageCompartment>{{4,400,400},{4,400,400},{4,400,400},{4,400,400}};
     foodSupplier.buildingLinks->at(6).storagePolicy=0;foodSupplier.goods->policies[0].limit[28]=800;
+    for(int minimum:{1,2})for(CityStockpiles holds:{CityStockpiles{true,false},CityStockpiles{false,true},CityStockpiles{true,true}}){
+        auto test=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier);
+        auto& m=test->buildingLinks->at(6);m.type=59;m.marketFoodGrade=minimum;m.marketFoodPolicy=3;
+        auto& bays=*test->buildingLinks->at(8).storage;bays[1].resource=5;
+        auto stall=foodStall;
+        const bool dispatch=minimum==1&&holds[0]!=holds[1];
+        need(originalBuildingStallSupplier(stall,*test,28,true,{},holds)==OriginalBuildingUpdateBlocker::None&&
+            (dispatch?stall.inputs.word30==19&&test->figures->at(19).delivery==8:
+                        !stall.inputs.word30&&test->allocatedFigures.empty())&&
+            bays[0].amount==400&&bays[1].amount==400,"food dispatch counts only unreserved varieties");
+        if(!dispatch)need(originalBuildingStallSupplier(stall,*test,28,true)==OriginalBuildingUpdateBlocker::None&&
+            stall.inputs.word30==19&&test->figures->at(19).delivery==8,"food dispatch resumes when both holds clear");
+    }
+    for(int minimum:{2,3}){
+        auto gated=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier);
+        auto& m=gated->buildingLinks->at(6);m.type=59;m.marketFoodGrade=minimum;m.marketFoodPolicy=3;
+        auto& bays=*gated->buildingLinks->at(8).storage;auto stall=foodStall;
+        if(minimum==3)bays[1].resource=5;
+        bays[2]={7,99,400};
+        need(originalBuildingStallSupplier(stall,*gated,28,true)==OriginalBuildingUpdateBlocker::None&&
+             !stall.inputs.word30&&gated->allocatedFigures.empty(),"no buyer for repeated varieties and a partial load below floor");
+        bays[2].amount=100;
+        need(originalBuildingStallSupplier(stall,*gated,28,true)==OriginalBuildingUpdateBlocker::None&&
+             stall.inputs.word30==19&&gated->figures->at(19).delivery==8,"one more complete variety meets purchase floor");
+    }
+    {
+        auto capped=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier);
+        auto& m=capped->buildingLinks->at(6);m.type=59;m.marketFoodGrade=1;m.marketFoodPolicy=2;
+        auto stall=foodStall;
+        need(originalBuildingStallSupplier(stall,*capped,28,true)==OriginalBuildingUpdateBlocker::None&&
+             stall.inputs.word30==19&&capped->figures->at(19).delivery==8,
+             "desired grade two is not a minimum: single-food mill still dispatches");
+    }
     auto heap_strictFood=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier); auto& strictFood=*heap_strictFood;auto strictStall=foodStall;
     need(originalBuildingStallSupplier(strictStall,strictFood,28)==OriginalBuildingUpdateBlocker::BuildingVirtual20,"food supplier remains refused without the explicit grade hypothesis");
     {
@@ -2530,6 +2635,14 @@ void authored(){
     }
     auto heap_twoMills=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier); auto& twoMills=*heap_twoMills;auto secondMill=twoMills.buildings->at(8);secondMill.slot=9;twoMills.buildings->emplace(9,secondMill);
     twoMills.buildingLinks->emplace(9,twoMills.buildingLinks->at(8));twoMills.goodsRecords->push_back({});twoMills.goodsRecords->back().alive=1;twoMills.goodsRecords->back().owner=9;
+    {
+        auto& parent=twoMills.buildingLinks->at(6);
+        const auto initial=parent;parent.type=59;parent.marketFoodPolicy=3;parent.marketFoodGrade=2;
+        auto stall=foodStall;
+        need(originalBuildingStallSupplier(stall,twoMills,28,true)==OriginalBuildingUpdateBlocker::BuildingVirtual20&&
+             !stall.inputs.word30,"raised floor must not rank multiple suppliers");
+        parent=initial;
+    }
     auto competingStall=foodStall;need(originalBuildingStallSupplier(competingStall,twoMills,28,true)==OriginalBuildingUpdateBlocker::BuildingVirtual20,"two food Mills retain the unported ranking refusal");
     need(originalBuildingStallSupplier(foodStall,foodSupplier,28,true)==OriginalBuildingUpdateBlocker::None&&
          foodStall.inputs.word30==19&&foodSupplier.figures->at(19).delivery==8&&
@@ -2549,16 +2662,45 @@ void authored(){
     {auto silkHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& silk=*silkHeap;
         auto stall=hempStall;stall.building.type=69;silk.buildingLinks->at(8).storage->at(0).resource=24;
         silk.figureSpeechCounts->at(259)=5;silk.figureSpeechCounters->at(259)=7;
-        need(originalBuildingStallSupplier(stall,silk,24)==OriginalBuildingUpdateBlocker::None&&stall.inputs.word30==19&&
+        need(originalBuildingStallSupplier(stall,silk,24,false,{},{},true)==OriginalBuildingUpdateBlocker::None&&
+             !stall.inputs.word30&&silk.allocatedFigures.empty(),"silk hold blocks a new silk buyer without debiting the source");
+        need(originalBuildingStallSupplier(stall,silk,24,false,{true,true},{},false)==OriginalBuildingUpdateBlocker::None&&stall.inputs.word30==19&&
              silk.figures->at(19).delivery==8&&silk.figures->at(19).action==6&&
              silk.supplierRequests.at(19)==std::array<int32_t,7>{3,-1,-1,-1,-1,-1,-1}&&
              silk.figureSpeechCounters->at(259)==8,"silk stall dispatches to stocked warehouse with category3 and descriptor speech");}
+    for(unsigned type:{64u,68u}){
+        auto held=std::make_unique<OriginalBuildingUpdateContext>(supplier);
+        auto stall=hempStall;stall.building.type=type;
+        const auto row=originalMarketStallDescriptor(type).value();
+        auto& bay=held->buildingLinks->at(8).storage->at(0);bay.resource=row.resource;
+        const auto amount=bay.amount;
+        held->figureSpeechCounts->at(row.speech)=5;
+        need(originalBuildingStallSupplier(stall,*held,row.resource,false,{},{},false,cityFinishedHoldMask)==
+             OriginalBuildingUpdateBlocker::None&&!stall.inputs.word30&&held->allocatedFigures.empty()&&bay.amount==amount,
+             "finished hold blocks new buyer without touching physical stock");
+        const auto peer=cityFinishedHoldMask^cityFinishedHoldBit(row.resource);
+        need(originalBuildingStallSupplier(stall,*held,row.resource,false,{},{},true,peer)==OriginalBuildingUpdateBlocker::None&&
+             stall.inputs.word30==19&&held->figures->at(19).delivery==8&&held->supplierRequests.at(19)[0]==row.category,
+             "releasing one finished good admits its buyer while silk and its peer remain held");
+    }
     {auto lacquerHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& lacquer=*lacquerHeap;
         auto stall=hempStall;stall.building.type=68;lacquer.buildingLinks->at(8).storage->at(0).resource=22;
         lacquer.figureSpeechCounts->at(259)=5;lacquer.figureSpeechCounters->at(259)=7;
         need(originalBuildingStallSupplier(stall,lacquer,22)==OriginalBuildingUpdateBlocker::None&&stall.inputs.word30==19&&
              lacquer.figures->at(19).delivery==8&&lacquer.supplierRequests.at(19)==std::array<int32_t,7>{5,-1,-1,-1,-1,-1,-1}&&
              lacquer.figureSpeechCounters->at(259)==8,"lacquerware stall selects stocked warehouse and descriptor category5");}
+    for(unsigned resource:{19u,25u}){
+        auto held=std::make_unique<OriginalBuildingUpdateContext>(supplier);
+        auto stall=hempStall;if(resource==25)stall.building.type=65;
+        held->buildingLinks->at(8).storage->at(0).resource=resource;
+        held->figureSpeechCounts->at(267)=5;
+        CityStockpiles orders{};const size_t index=*cityStockpileIndex(resource);orders[index]=true;
+        need(originalBuildingStallSupplier(stall,*held,resource,false,orders)==OriginalBuildingUpdateBlocker::None&&
+             !stall.inputs.word30&&held->allocatedFigures.empty(),"held city commodity cannot dispatch a new buyer");
+        orders[index]=false;orders[1-index]=true;
+        need(originalBuildingStallSupplier(stall,*held,resource,false,orders)==OriginalBuildingUpdateBlocker::None&&
+             stall.inputs.word30==19&&held->figures->at(19).delivery==8,"release dispatches independently of the other hold");
+    }
     {auto potteryHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& pottery=*potteryHeap;
         auto stall=hempStall;stall.building.type=65;pottery.buildingLinks->at(8).storage->at(0).resource=25;
         pottery.figureSpeechCounts->at(267)=5;pottery.figureSpeechCounters->at(267)=7;

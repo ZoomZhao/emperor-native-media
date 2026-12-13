@@ -50,6 +50,7 @@ struct OriginalMinimapObject {
     NSUInteger _messageIndex;
     BOOL _showingMessages;
     NSArray<NSString*>* _recentMessages;
+    NSArray<NSString*>* _recentMessageKeys;
 }
 @property(nonatomic,copy) void (^onLocate)(double,double);
 @property(nonatomic,copy) void (^onToggleMessages)(BOOL showingMessages);
@@ -65,6 +66,7 @@ struct OriginalMinimapObject {
 // chronological order; the log initially shows the newest. Passing an empty
 // array restores the "暂无城市消息" placeholder.
 - (void)updateRecentMessages:(NSArray<NSString*>*)messages;
+- (void)updateRecentMessages:(NSArray<NSString*>*)messages keys:(NSArray<NSString*>*)keys;
 - (BOOL)showingMessages;
 - (NSRect)radarRect;
 - (void)toggleMessagesMode;
@@ -206,25 +208,39 @@ static uint32_t minimapColour(uint32_t value) {
 // EmperorManual.pdf pp.10,16,19: right-click or the upper-right switch,
 // one condensed message at a time, with arrows down the right edge.
 - (void)updateRecentMessages:(NSArray<NSString*>*)messages {
+    [self updateRecentMessages:messages keys:@[]];
+}
+- (void)updateRecentMessages:(NSArray<NSString*>*)messages keys:(NSArray<NSString*>*)keys {
     NSMutableArray<NSString*>* cleaned=[NSMutableArray array];
-    for(id entry in messages){
+    NSMutableArray<NSString*>* cleanedKeys=[NSMutableArray array];
+    NSMutableDictionary<NSString*,NSNumber*>* occurrences=[NSMutableDictionary dictionary];
+    const BOOL hasKeys=messages.count==keys.count;
+    for(NSUInteger i=0;i<messages.count;++i){
+        id entry=messages[i];
         if(![entry isKindOfClass:[NSString class]])continue;
         NSString* text=[(NSString*)entry stringByTrimmingCharactersInSet:
             [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        if(text.length)[cleaned addObject:text];
+        if(!text.length)continue;
+        [cleaned addObject:text];
+        if(hasKeys)[cleanedKeys addObject:keys[i]];
+        else {
+            const NSUInteger n=occurrences[text].unsignedIntegerValue;
+            occurrences[text]=@(n+1);
+            [cleanedKeys addObject:[NSString stringWithFormat:@"compat-%lu:%@",(unsigned long)n,text]];
+        }
     }
-    // Keep a compact rolling window: the log shows the newest notices only.
     const NSUInteger limit=40;
-    if(cleaned.count>limit)[cleaned removeObjectsInRange:NSMakeRange(0,cleaned.count-limit)];
-    if([_recentMessages isEqualToArray:cleaned])return;
-    // Stay on an older notice during status refreshes. If the selection has
-    // aged out of the rolling window, fall forward to the oldest remaining.
+    if(cleaned.count>limit){
+        const NSRange expired=NSMakeRange(0,cleaned.count-limit);
+        [cleaned removeObjectsInRange:expired];[cleanedKeys removeObjectsInRange:expired];
+    }
+    if([_recentMessages isEqualToArray:cleaned]&&[_recentMessageKeys isEqualToArray:cleanedKeys])return;
     const BOOL browsing=_showingMessages&&_messageIndex+1<_recentMessages.count;
     if(browsing){
-        const NSUInteger found=[cleaned indexOfObject:_recentMessages[_messageIndex]];
+        const NSUInteger found=[cleanedKeys indexOfObject:_recentMessageKeys[_messageIndex]];
         _messageIndex=found==NSNotFound?0:found;
     }else _messageIndex=cleaned.count?cleaned.count-1:0;
-    _recentMessages=[cleaned copy];
+    _recentMessages=[cleaned copy];_recentMessageKeys=[cleanedKeys copy];
     [self refreshMinimapControls];
 }
 
@@ -287,17 +303,16 @@ static uint32_t minimapColour(uint32_t value) {
 }
 - (NSRect)viewportRect {
     if(!_hasCamera||!_side)return NSZeroRect;
-    const double effective=game_lab::originalMapEffectiveScale(_camera);
-    const double cs=effective>0?effective:1.0;
-    const double w=_camera.width?double(_camera.width):798.0;
-    const double h=_camera.height?double(_camera.height):720.0;
-    const double xs[4]={0,w,0,w},ys[4]={0,0,h,h};
+    auto camera=_camera;
+    if(!camera.width)camera.width=798;
+    if(!camera.height)camera.height=720;
+    if(!(game_lab::originalMapEffectiveScale(camera)>0))camera.scale=1;
+    const auto corners=game_lab::flatMapViewport(camera,game_lab::FlatMapTurn::North);
+    if(!corners)return NSZeroRect;
+    // Keep the existing bounding rectangle. Its extents alone cannot
+    // distinguish a quarter turn from north on this square world grid.
     double minX=_side,maxX=0,minY=_side,maxY=0;
-    for(int i=0;i<4;++i){
-        const double dx=(xs[i]-w/2.0)/(40.0*cs);
-        const double dy=(ys[i]-h/2.0)/(20.0*cs);
-        const double x=_camera.centerX+(dx+dy)/2.0;
-        const double y=_camera.centerY+(dy-dx)/2.0;
+    for(const auto& [x,y]:*corners){
         minX=std::min(minX,x);maxX=std::max(maxX,x);
         minY=std::min(minY,y);maxY=std::max(maxY,y);
     }

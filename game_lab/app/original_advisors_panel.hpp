@@ -12,11 +12,36 @@
 #import <AppKit/AppKit.h>
 #include "../original_building.hpp"
 #include <array>
+#include <optional>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace game_lab {
+// Display exactly the adjacent band used by AppMapSurface, not an
+// arithmetic increment. A missing city ledger is distinct from a zero rate.
+struct CityRatePreview {
+    std::optional<int32_t> current,lower,higher;
+    bool percent=false;
+    NSString* value(std::optional<int32_t> n)const{
+        return n?[NSString stringWithFormat:@"%d%@",int(*n),percent?@"%":@""]:@"—";
+    }
+    std::optional<int32_t> next(NSInteger direction)const{
+        return direction==1?higher:direction==-1?lower:std::nullopt;
+    }
+    NSString* title(NSInteger direction,bool compact=false)const{
+        NSString* verb=direction>0?@"提高":@"降低";
+        NSString* name=percent?@"税率":@"工资";
+        auto candidate=next(direction);
+        if(!candidate)return compact?verb:[verb stringByAppendingString:name];
+        if(compact)return [NSString stringWithFormat:@"%@至 %@",verb,value(candidate)];
+        return [NSString stringWithFormat:@"%@%@：%@ → %@",verb,name,value(current),value(candidate)];
+    }
+    void configure(NSButton* down,NSButton* up)const{
+        down.title=title(-1,true);up.title=title(1,true);
+        down.enabled=lower.has_value();up.enabled=higher.has_value();
+    }
+};
 // Snapshot handed to the advisor window. Strings are pre-formatted by the App
 // from the active AppMapSurface/OriginalCombinedState; the panel never invents
 // gameplay state of its own.
@@ -24,8 +49,7 @@ struct AdvisorsSnapshot {
     bool hasCity=false;
     int64_t treasury=0;
     int64_t population=0;
-    int taxRate=0;
-    int wages=0;
+    CityRatePreview taxRate,wages;
     std::array<int32_t,9> laborPriorities{};
     std::string financeSummary;
     std::string agricultureSummary;
@@ -47,14 +71,7 @@ inline int originalAdvisorCategoryCount(const OriginalBuildingProfile* profile,b
     for(const auto& entry:profile->liveTypeCounts)if(predicate(entry.first))total+=int(entry.second);
     return total;
 }
-inline const char* originalAdvisorResourceName(unsigned resource){
-    static const char* names[37]={
-        "无","大豆","鱼","稻米","白菜","小米","稻谷","小麦","盐","茶",
-        "木材","青铜","麻布","铁","漆","茶叶","钢","陶器","黏土","大麻",
-        "石料","青铜器","漆器","纸张","丝绸","陶器","茶","玉石","兵器","--",
-        "--","--","--","--","--","--"};
-    return resource<37?names[resource]:"物资";
-}
+
 }
 
 // ---------------------------------------------------------------------------
@@ -422,7 +439,7 @@ static inline NSFont* OriginalAdvisorDigitFont(CGFloat size) {
     _wagesUp.title=@"+ 提高";_wagesUp.target=self;_wagesUp.action=@selector(wagesUp:);
     _wagesUp.accessibilityIdentifier=@"original-advisor-wage-up";
     _wagesUp.autoresizingMask=NSViewMinYMargin;[page addSubview:_wagesUp];
-    NSTextField* note=[NSTextField wrappingLabelWithString:@"每次调整一个原版档位；变化经 AppCityPlayback 的城市账目路径执行。"];
+    NSTextField* note=[NSTextField wrappingLabelWithString:@"点击按钮立即调整一档。调整税率或工资时，国库余额不会立即变化。"];
     note.frame=NSMakeRect(24,90,660,48);note.font=OriginalAdvisorFont(12.0,NO);
     note.textColor=OriginalAdvisorDimGoldColor();note.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
     [page addSubview:note];
@@ -469,14 +486,14 @@ static inline NSFont* OriginalAdvisorDigitFont(CGFloat size) {
 - (void)laborUp:(NSButton*)sender {if(_hasCity&&self.onLaborAdjust)self.onLaborAdjust(unsigned(sender.tag),1);}
 - (void)applySnapshot:(const game_lab::AdvisorsSnapshot&)snapshot {
     _hasCity=snapshot.hasCity;
-    _taxDown.enabled=_hasCity;_taxUp.enabled=_hasCity;_wagesDown.enabled=_hasCity;_wagesUp.enabled=_hasCity;
+    snapshot.taxRate.configure(_taxDown,_taxUp);snapshot.wages.configure(_wagesDown,_wagesUp);
     _financeSummary.stringValue=snapshot.hasCity
         ?[NSString stringWithFormat:@"国库 %lld 金\n人口 %lld",(long long)snapshot.treasury,(long long)snapshot.population]
         :@"尚无城市数据。";
     if(!snapshot.financeSummary.empty())
         _financeSummary.stringValue=[_financeSummary.stringValue stringByAppendingFormat:@"\n%@",[NSString stringWithUTF8String:snapshot.financeSummary.c_str()]];
-    _financeTax.stringValue=snapshot.hasCity?[NSString stringWithFormat:@"%d%%",snapshot.taxRate]:@"—";
-    _financeWages.stringValue=snapshot.hasCity?[NSString stringWithFormat:@"%d",snapshot.wages]:@"—";
+    _financeTax.stringValue=snapshot.taxRate.value(snapshot.taxRate.current);
+    _financeWages.stringValue=snapshot.wages.value(snapshot.wages.current);
     for(NSUInteger i=0;i<_laborValues.count&&i<snapshot.laborPriorities.size();++i)
         _laborValues[i].stringValue=snapshot.hasCity?[NSString stringWithFormat:@"%d",snapshot.laborPriorities[i]]:@"—";
     _agricultureText.string=[NSString stringWithUTF8String:snapshot.agricultureSummary.c_str()];

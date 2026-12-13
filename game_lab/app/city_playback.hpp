@@ -105,7 +105,11 @@ public:
     }
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner) { return prepared_ && surface_.placeTradingStation(x,y,partner); }
     std::optional<int> tradeRequestPrice(unsigned partner) const { return prepared_ ? surface_.tradeRequestPrice(partner) : std::nullopt; }
+    AppTradeRequestAvailability tradeRequestAvailability(unsigned partner) const{
+        return prepared_?surface_.tradeRequestAvailability(partner):AppTradeRequestAvailability{};
+    }
     std::optional<int> emissaryFee(unsigned partner) const { return prepared_ ? surface_.emissaryFee(partner) : std::nullopt; }
+    std::optional<uint64_t> giftStockAvailable(unsigned resource) const { return prepared_ ? surface_.giftStockAvailable(resource) : std::nullopt; }
     std::vector<unsigned> giftQuantities(unsigned resource) const { return prepared_ ? surface_.giftQuantities(resource) : std::vector<unsigned>{}; }
     std::vector<unsigned> cashGiftQuantities() const { return prepared_ ? surface_.cashGiftQuantities() : std::vector<unsigned>{}; }
     bool sendCashGift(unsigned partner,unsigned quantity) { return prepared_ && surface_.sendCashGift(partner,quantity); }
@@ -130,6 +134,24 @@ public:
     std::optional<std::array<int32_t,9>> laborPriorities() const { return prepared_ ? surface_.cityLaborPriorities() : std::nullopt; }
     std::optional<int32_t> adjustLaborPriority(unsigned category,int direction) {
         return prepared_ ? surface_.adjustCityLaborPriority(category,direction) : std::nullopt;
+    }
+    bool setCityStockpile(unsigned resource,bool hold){
+        return prepared_&&surface_.setCityStockpile(resource,hold);
+    }
+    std::optional<int> marketFoodMinimum(size_t marketSlot) const {
+        return prepared_ ? surface_.marketFoodMinimum(marketSlot) : std::nullopt;
+    }
+    std::optional<int> marketFoodDesired(size_t marketSlot) const {
+        return prepared_ ? surface_.marketFoodDesired(marketSlot) : std::nullopt;
+    }
+    bool setMarketFoodBounds(size_t marketSlot,int minimum,int desired) {
+        return prepared_ && surface_.setMarketFoodBounds(marketSlot,minimum,desired);
+    }
+    std::optional<bool> marketFoodBuying(size_t marketSlot) const {
+        return prepared_ ? surface_.marketFoodBuying(marketSlot) : std::nullopt;
+    }
+    bool setMarketFoodBuying(size_t marketSlot,bool buying) {
+        return prepared_ && surface_.setMarketFoodBuying(marketSlot,buying);
     }
     std::optional<AppBuildingWorkingInspection> inspectBuildingWorking(int x,int y) const {
         return prepared_ ? surface_.inspectCityBuildingWorking(x,y) : std::nullopt;
@@ -197,6 +219,7 @@ public:
     // Explicit bounded requests remain available for mechanics checks.
     void play(unsigned additional);
     void pause();
+    bool resumePausedRun(); // Keep the pre-dialog continuous flag and target.
     // Exactly one admitted update, never earlier than the cadence allows;
     // `nowMs` is monotonic milliseconds since App start.
     bool step(uint64_t nowMs, const std::vector<std::pair<uint8_t,uint32_t>>* farmerClocks = nullptr,

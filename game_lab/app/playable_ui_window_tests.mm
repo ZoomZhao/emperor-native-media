@@ -101,7 +101,7 @@ static std::string uiIdentifier(NSView* view) {
 @end
 
 // Capture registration without moving the user's hardware cursor.
-static char registeredShovelRectKey,registeredRoadTileRectKey;
+static char registeredShovelRectKey,registeredRoadTileRectKey,unexpectedCursorKey;
 @interface ShovelCursorAuditMap : OriginalCityMapView
 @end
 @implementation ShovelCursorAuditMap
@@ -110,12 +110,15 @@ static char registeredShovelRectKey,registeredRoadTileRectKey;
         objc_setAssociatedObject(self,&registeredShovelRectKey,[NSValue valueWithRect:rect],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if(cursor==game_lab::cityRoadTileCursor())
         objc_setAssociatedObject(self,&registeredRoadTileRectKey,[NSValue valueWithRect:rect],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if(cursor!=NSCursor.arrowCursor&&cursor!=game_lab::cityRoadTileCursor()&&cursor!=game_lab::cityShovelCursor())
+        objc_setAssociatedObject(self,&unexpectedCursorKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [super addCursorRect:rect cursor:cursor];
 }
 @end
 static void requireCityCursorRegistration(OriginalCityMapView* map,bool shovel,bool road=false) {
     auto cls=object_getClass(map);
     object_setClass(map,[ShovelCursorAuditMap class]);
+    objc_setAssociatedObject(map,&unexpectedCursorKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(map,&registeredShovelRectKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(map,&registeredRoadTileRectKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [map discardCursorRects];
@@ -124,6 +127,7 @@ static void requireCityCursorRegistration(OriginalCityMapView* map,bool shovel,b
     NSValue* registeredRoad=objc_getAssociatedObject(map,&registeredRoadTileRectKey);
     object_setClass(map,cls);
     [map.window invalidateCursorRectsForView:map];
+    requireUI(!objc_getAssociatedObject(map,&unexpectedCursorKey),"map registered an unexpected substitute cursor");
     const bool present=shovel&&game_lab::cityShovelCursor()!=nil;
     requireUI(present?registered&&NSEqualRects(registered.rectValue,map.visibleRect):registered==nil,
         present?"selected Clear did not register a shovel for the visible city map":
@@ -162,8 +166,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 @interface PlayableUIWindowHarness : EmperorAppDelegate
 - (void)exercisePlayableWindow;
 - (void)exercisePopulatedWorld:(NSString*)path storage:(BOOL)storage;
+- (void)exerciseGovernment:(NSString*)path;
+- (void)exerciseAgricultureWorld:(NSString*)positive zero:(NSString*)zero;
 - (void)exerciseReturnSavedCity;
 - (void)exerciseEmpireDiplomacy;
+- (void)exerciseCityFireHistory:(NSString*)path;
+- (void)exerciseTradeQuota:(NSString*)path hemudu:(BOOL)hemudu;
+- (void)exerciseGiftPreview:(NSString*)path;
+- (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available gift:(BOOL)gift recipient:(unsigned)recipient;
 - (void)exerciseCityMusic;
 - (void)exerciseWindowLayoutAudit;
 - (void)exerciseCityKeyboardControls;
@@ -199,28 +209,200 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 @end
 
 @implementation PlayableUIWindowHarness {
+    NSApplicationTerminateReply _quitReply;
     uint64_t _testNow;
     NSURL* _checkpointURL;
+    NSURL* _worldTestFolder;
+    NSString* _worldTypedName;
+    NSString* _worldSuggestedName;
+    BOOL _worldCancelFolder;
+    NSData* _worldRace;
     NSString* _marketSummary;
+    BOOL _marketChangeBuying;
+    NSInteger _marketNewMinimum;
+    NSInteger _marketExpectedMinimum;
+    NSInteger _marketExpectedDesired;
+    NSInteger _marketNewDesired;
+    NSString* _marketBuyingTitle;
+    NSString* _marketCapture;
+    unsigned _giftRecipient;
+    NSString* _giftCity;
+    NSString* _annualCity;
+    NSString* _annualMessage;
+    BOOL _confirmCashEnvoy;
+    NSString* _rateSummary;
+    NSString* _rateFile;
+    NSString* _rateTitles[4];
+    BOOL _rateEnabled[4];
+    unsigned _rateChoice;
     NSString* _objectTitle;
     NSString* _objectSummary;
+    NSString* _houseCapture;
+    NSString* _houseDetails;
+    unsigned _housePage;
+    NSString* _workTitle;
+    NSString* _workMaterial;
+    NSString* _workCapture;
+    BOOL _workEnabled, _workChange;
+    unsigned _giftPreviewPanels;
+    BOOL _giftPreviewTesting;
+    NSString* _cartScreenshot;
+    NSString* _walkerCapture;
     NSString* _storageTitle;
     NSString* _storageSummary;
     OriginalStoragePanel* _storagePanel;
     NSInteger _storageRequest;
     unsigned _storageResource;
+    unsigned _homageRequest,_homageOpened;
 
 }
+// Construct the harness window with its actual class before AppKit registers
+// window-layer observations; mutating a live window class broke teardown.
+- (Class)mainWindowClass {return UnconstrainedTestWindow.class;}
 - (uint64_t)cityPlaybackNowMs { return _testNow; }
 - (NSURL*)chooseWorldCheckpointURL { return _checkpointURL; }
-- (NSURL*)chooseNewWorldCheckpointURL { return _checkpointURL; }
-// Capture the native dialog's presentation arguments without blocking the
-// test runner in AppKit's modal loop. The normal build presents this NSAlert.
-- (void)presentCityMarketSummary:(NSAlert*)panel {
+- (NSURL*)chooseNewWorldCheckpointURL {
+    if(!_worldTestFolder)return _checkpointURL;
+    NSURL* selected=[super chooseNewWorldCheckpointURL];
+    if(_worldRace)requireUI(selected&&[_worldRace writeToURL:selected options:NSDataWritingWithoutOverwriting error:nil],
+        "could not create late collision fixture");
+    return selected;
+}
+// The dedicated market run exercises the real NSAlert and dismisses it.
+// Shorter placement checks only inspect the presentation arguments.
+- (NSModalResponse)presentCityMarketSummary:(NSAlert*)panel {
     _marketSummary=[panel.informativeText copy];
+    _marketBuyingTitle=panel.buttons.count>=2?panel.buttons[1].title:nil;
+    if(!_marketCapture)return NSAlertFirstButtonReturn;
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer*){
+        try {
+            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+                "market panel must pause in its own modal window");
+            if([self->_marketCapture hasPrefix:@"saved-market-"])
+                requireUI(panel.buttons.count==1&&[panel.buttons[0].title isEqualToString:@"关闭"]&&
+                    !panel.accessoryView,"read-only market exposed an editor");
+            [self captureWindowPNG:self->_marketCapture content:panel.window.contentView];
+            if(self->_marketNewMinimum){
+                requireUI(panel.buttons.count==3&&[panel.buttons[2].accessibilityIdentifier isEqualToString:@"market-food-bounds"]&&
+                    panel.accessoryView.subviews.count==4,"missing market bounds");
+                auto* grades=(NSSegmentedControl*)panel.accessoryView.subviews[1];
+                auto* upper=(NSSegmentedControl*)panel.accessoryView.subviews[3];
+                requireUI(grades.selectedSegment+1==self->_marketExpectedMinimum&&upper.selectedSegment+1==self->_marketExpectedDesired&&
+                    NSHeight(grades.visibleRect)>0&&NSHeight(upper.visibleRect)>0,"wrong or hidden food bounds");
+                upper.selectedSegment=self->_marketNewDesired-1;
+                grades.selectedSegment=std::abs(int(self->_marketNewMinimum))-1;
+                [panel.buttons[self->_marketNewMinimum>0?2:0] performClick:nil];
+            }else if(self->_marketChangeBuying){
+                requireUI(panel.buttons.count>=2&&[panel.buttons[1].accessibilityIdentifier isEqualToString:@"market-food-buying"],
+                    "market procurement control is missing");
+                [panel.buttons[1] performClick:nil];
+            }else [panel.buttons.firstObject performClick:nil];
+        }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto result=[super presentCityMarketSummary:panel];
+    [timer invalidate];requireUI(failure.empty(),failure);return result;
+}
+- (NSModalResponse)presentCityGiftPanel:(NSAlert*)panel {
+    if(!_giftPreviewTesting)return [super presentCityGiftPanel:panel];
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer*){
+        try{
+            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+                "gift preview must have a visible paused modal");
+            auto* popup=(NSPopUpButton*)findViewWithIdentifier(panel.accessoryView,@"original-city-gift-choices");
+            const auto& c=*self->_originalMapSurface->cityPlaybackState()->buildingContext;
+            requireUI(popup&&c.treasury&&popup.numberOfItems>1,"gift preview is missing its original controls");
+            unsigned cash=0,goods=0;
+            for(NSMenuItem* choice in popup.itemArray){
+                const unsigned resource=unsigned(choice.tag)/10000,quantity=unsigned(choice.tag)%10000;
+                if(resource==29){
+                    requireUI(c.treasury&&int(quantity)<=*c.treasury&&[choice.title containsString:
+                        [NSString stringWithFormat:@"%u 金（金库 %d）",quantity,*c.treasury]],
+                        "cash gift title did not show the live treasury");
+                    ++cash;
+                }else{
+                    const auto stock=self->_cityPlayback->giftStockAvailable(resource);
+                    requireUI(stock&&*stock>=quantity&&[choice.title containsString:
+                        [NSString stringWithFormat:@"%u 单位（可赠库存 %llu）",quantity,(unsigned long long)*stock]],
+                        "physical gift title uses wrong available stock or admits too little stock");
+                    requireUI(resource!=7,"empty wheat was offered for gift");
+                    ++goods;
+                }
+            }
+            requireUI(cash&&goods,"fixture must exercise both cash and physical goods");
+            ++self->_giftPreviewPanels;
+            [self clickStorageButton:panel.buttons.lastObject];
+        }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto answer=[super presentCityGiftPanel:panel];
+    [timer invalidate];requireUI(failure.empty(),failure);return answer;
+}
+- (NSModalResponse)presentCityHousePage:(NSAlert*)panel {
+    _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
+    if(!_houseCapture)return NSAlertFirstButtonReturn;
+    const auto page=_housePage++;
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer*){
+        try{
+            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+                "house popup must pause simulation");
+            requireUI(page<3&&panel.buttons.count==2&&
+                [panel.buttons[1].title isEqualToString:page==1?@"返回概况":@"供给详情"],
+                "unexpected house disclosure state");
+            if(page==0)[self captureWindowPNG:[@"summary-" stringByAppendingString:self->_houseCapture]
+                content:panel.window.contentView];
+            if(page==1){
+                self->_houseDetails=[panel.informativeText copy];
+                [self captureWindowPNG:self->_houseCapture content:panel.window.contentView];
+            }else requireUI([panel.informativeText containsString:@"居民："],"missing house summary");
+            [panel.buttons[page<2?1:0] performClick:nil];
+        }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto answer=[super presentCityHousePage:panel];
+    [timer invalidate];requireUI(failure.empty(),failure);return answer;
+}
+- (NSModalResponse)presentCityWorkSummary:(NSAlert*)panel {
+    if(!_workTitle)return NSAlertFirstButtonReturn;
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer*){
+        try{
+            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+                "specialized work dialog did not pause updates");
+            requireUI([panel.messageText isEqualToString:self->_workTitle]&&panel.buttons.count==2&&
+                [panel.informativeText containsString:@"工人 "]&&[panel.informativeText containsString:@"道路"]&&
+                [panel.informativeText containsString:self->_workEnabled?@"工作设置：已启用":@"工作设置：已停工"]&&
+                [panel.buttons[1].title isEqualToString:self->_workEnabled?@"停止工作":@"恢复工作"],
+                "wrong work dialog state");
+            requireUI([[panel.informativeText componentsSeparatedByString:@"\n"][1] isEqualToString:self->_workMaterial]&&
+                ![panel.informativeText containsString:@"成品铁"],"wrong material: "+std::string(panel.informativeText.UTF8String));
+            [self captureWindowPNG:self->_workCapture content:panel.window.contentView];
+            self->_workTitle=nil;
+            [panel.buttons[self->_workChange?1:0] performClick:nil];
+        }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto answer=[super presentCityWorkSummary:panel];
+    [timer invalidate];requireUI(failure.empty(),failure);return answer;
 }
 - (void)presentCityObjectInspection:(NSAlert*)panel {
     _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
+    if(!_walkerCapture)return;
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer*){
+        try{
+            requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
+                "walker popup did not pause the real city");
+            [self captureWindowPNG:self->_walkerCapture content:panel.window.contentView];
+            [panel.buttons.firstObject performClick:nil];
+        }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    [super presentCityObjectInspection:panel];
+    [timer invalidate];requireUI(failure.empty(),failure);
 }
 // Exercise the real modal loop. Only the test application's own window
 // receives events; a failed hit test must still leave the loop.
@@ -234,9 +416,193 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:panel.windowNumber
             context:nil eventNumber:1 clickCount:1 pressure:type==NSEventTypeLeftMouseDown?1:0]];
 }
+- (void)exerciseStorageAdmissionPanel:(OriginalStoragePanel*)panel {
+    OriginalStorageRow* ramie=nil,*porcelain=nil,*other=nil;
+    for(OriginalStorageRow* row in panel.rows){
+        if(row.resource==19)ramie=row;
+        else if(row.resource==25)porcelain=row;
+        else if(!row.mode&&row.limit>0)other=row;
+        requireUI(!NSIntersectsRect(row.stock.frame,row.admission.frame)&&row.admission.stringValue.length,
+            "admission preview collides with stock");
+    }
+    requireUI(ramie&&porcelain&&other&&[panel.summary.stringValue containsString:@"货格 8 / 8"]&&
+        [ramie.stock.stringValue isEqualToString:@"200"]&&[porcelain.stock.stringValue isEqualToString:@"2800"]&&
+        [porcelain.admission.stringValue isEqualToString:@"0"]&&[other.admission.stringValue isEqualToString:@"0"],
+        "other goods must not use a partially filled ramie bay");
+    [ramie scrollRectToVisible:ramie.bounds];
+    auto check=[&](int mode,int limit,NSString* value){
+        requireUI(ramie.mode==mode&&ramie.limit==limit&&[ramie.admission.stringValue isEqualToString:value],
+            "wrong admission preview: "+std::string(ramie.admission.stringValue.UTF8String));
+        requireUI(ramie.limitNotice.hidden==(limit>=200),"over-limit warning missing or stale");
+        if(limit<200){
+            NSString* expected=mode==3?@"超限：停止收货，已选清空转运":@"超限：保留存货，停止收货";
+            requireUI([ramie.limitNotice.stringValue isEqualToString:expected]&&
+                ramie.limitNotice.intrinsicContentSize.width<=ramie.limitNotice.frame.size.width&&
+                !NSIntersectsRect(ramie.limitNotice.frame,ramie.stock.frame)&&
+                !NSIntersectsRect(ramie.limitNotice.frame,ramie.admission.frame),"incorrect or obscured policy warning");
+        }
+    };
+    if(_storageRequest<=-11){
+        check(0,100,@"0");
+        requireUI(ramie.restore.hidden&&!ramie.restore.enabled&&porcelain.restore.hidden&&[panel changes].empty(),
+            "restore is available without a pending change");
+        if(_storageRequest==-13){
+            requireUI(porcelain.mode==1&&porcelain.limit==2800,"confirmed peer row was lost");
+            [self clickStorageButton:panel.cancel];return;
+        }
+        requireUI(porcelain.mode==0&&porcelain.limit==3200,"cancel leaked another row");
+        [porcelain scrollRectToVisible:porcelain.bounds];
+        [self clickStorageButton:porcelain.down];[self clickStorageButton:porcelain.order];
+        [ramie scrollRectToVisible:ramie.bounds];
+        [self clickStorageButton:ramie.up];[self clickStorageButton:ramie.up];
+        for(int i=0;i<3;++i)[self clickStorageButton:ramie.order];
+        check(3,300,@"0");
+        requireUI([panel changes].size()==2&&NSContainsRect(ramie.bounds,ramie.restore.frame)&&
+            !NSIntersectsRect(ramie.restore.frame,ramie.up.frame)&&[ramie.restore.accessibilityLabel containsString:@"苎麻"],
+            "row restore obscured or unidentified");
+        [self captureWindowPNG:@"restore-before.png" content:panel.contentView];
+        [self clickStorageButton:ramie.restore];check(0,100,@"0");
+        const auto edits=[panel changes];
+        requireUI(ramie.restore.hidden&&!ramie.changed&&porcelain.restore.enabled&&edits.size()==1&&
+            edits[0].resource==25&&edits[0].limit==2800&&edits[0].mode==1,"restore touched a different draft");
+        [self captureWindowPNG:@"restore-after.png" content:panel.contentView];
+        [self clickStorageButton:(_storageRequest==-11?panel.cancel:panel.confirm)];return;
+    }
+    if(_storageRequest==-10){
+        check(0,100,@"0");[self captureWindowPNG:@"over-limit-reopened.png" content:panel.contentView];
+        [self clickStorageButton:panel.cancel];return;
+    }
+    if(_storageRequest==-8||_storageRequest==-9){
+        check(0,300,@"100");
+        [self clickStorageButton:ramie.down];check(0,200,@"0");
+        [self clickStorageButton:ramie.down];check(0,100,@"0");
+        [self clickStorageButton:(_storageRequest==-8?panel.cancel:panel.confirm)];return;
+    }
+    if(_storageRequest==-7){
+        check(0,300,@"100");[self captureWindowPNG:@"limit-reopened.png" content:panel.contentView];
+        [self clickStorageButton:panel.cancel];return;
+    }
+    check(0,3200,@"200");
+    [self captureWindowPNG:@"compatible-only.png" content:panel.contentView];
+    for(int n=0;n<20&&ramie.limit>300;++n)[self clickStorageButton:ramie.down];
+    check(0,300,@"100");
+    if(_storageRequest==-6){[self clickStorageButton:panel.confirm];return;}
+    [self clickStorageButton:ramie.down];check(0,200,@"0");
+    [self clickStorageButton:ramie.down];check(0,100,@"0");
+    [self captureWindowPNG:@"over-limit.png" content:panel.contentView];
+    [self clickStorageButton:ramie.order];check(1,100,@"0");
+    [self clickStorageButton:ramie.order];check(2,100,@"0");
+    [self clickStorageButton:ramie.order];check(3,100,@"0");
+    [self captureWindowPNG:@"over-limit-empty.png" content:panel.contentView];
+    [self clickStorageButton:ramie.order];check(0,100,@"0");
+    [self clickStorageButton:ramie.up];check(0,200,@"0");[self clickStorageButton:ramie.up];
+    [self clickStorageButton:ramie.order];check(1,300,@"0");
+    [self clickStorageButton:ramie.order];check(2,300,@"100");
+    [self clickStorageButton:ramie.order];check(3,300,@"0");
+    [self clickStorageButton:panel.cancel];
+}
 - (void)exerciseStoragePanelButtons:(OriginalStoragePanel*)panel {
+    if(_storageRequest<=-14){
+        requireUI(!panel.rejectAll.enabled&&[panel changes].empty(),"read-only rows must block all-refuse");
+        NSArray* loads=@[@"-0.01",@"13.5",@"36",@"32"];
+        NSArray* reasons=@[@"限额为负",@"不在可选档位",@"超过 32 担",@"定货方式 8"];
+        OriginalStorageRow* peer=nil;unsigned locked=0;
+        for(OriginalStorageRow* row in panel.rows){
+            if(row.resource==19)peer=row;
+            if(row.resource<4||row.resource>7)continue;
+            const auto i=row.resource-4;
+            requireUI(!row.order.enabled&&!row.down.enabled&&!row.up.enabled&&row.restore.hidden&&
+                !row.limitNotice.hidden&&[row.limitNotice.stringValue containsString:reasons[i]]&&
+                row.limitNotice.intrinsicContentSize.width<=row.limitNotice.frame.size.width&&
+                [row.loads.stringValue isEqualToString:loads[i]]&&[row.admission.stringValue isEqualToString:@"—"],
+                std::string("legacy row ")+std::to_string(row.resource)+" "+row.limitNotice.stringValue.UTF8String);
+            ++locked;
+        }
+        requireUI(locked==4&&peer.order.enabled&&peer.limit==(_storageRequest==-16?200:100),
+            "legacy policy leaked or blocked unrelated row");
+        [self captureWindowPNG:@"legacy-limit.png" content:panel.contentView];
+        if(_storageRequest!=-16){
+            [self clickStorageButton:peer.up];const auto changes=[panel changes];
+            requireUI(changes.size()==1&&changes[0].resource==19&&changes[0].limit==200,"legacy value staged");
+        }
+        [self clickStorageButton:(_storageRequest==-15?panel.confirm:panel.cancel)];return;
+    }
+    if(_storageRequest<=-5){[self exerciseStorageAdmissionPanel:panel];return;}
     OriginalStorageRow* row=panel.rows.firstObject;
     requireUI(row&&row.order.enabled,"storage has no editable commodity");
+    if(_storageRequest==-4){
+        requireUI(NSContainsRect(panel.contentView.bounds,panel.carts.frame)&&
+            !NSIntersectsRect(panel.summary.frame,panel.carts.frame)&&panel.carts.stringValue.length,
+            "storage cart line missing or obscured");
+        [self captureWindowPNG:_cartScreenshot content:panel.contentView];
+        [self clickStorageButton:panel.cancel];return;
+    }
+    if(_storageRequest>=10){
+        row=nil;
+        for(OriginalStorageRow* candidate in panel.rows)if(candidate.resource==_storageResource){row=candidate;break;}
+        requireUI(row&&row.order.enabled,"missing stocked warehouse row");
+        [row scrollRectToVisible:row.bounds];
+        if(_storageRequest==30||_storageRequest==31||_storageRequest==32){
+            const int start=_storageRequest==31?300:200;
+            const int want=_storageRequest==31?200:300;
+            requireUI(row.mode==2&&[row.order.title isEqualToString:@"获取"]&&row.limit==start,
+                "changing limit must start on an existing Get order");
+            [self clickStorageButton:want>start?row.up:row.down];
+            const auto staged=[panel changes];
+            requireUI(row.mode==2&&[row.order.title isEqualToString:@"获取"]&&row.limit==want&&
+                staged.size()==1&&staged[0].resource==_storageResource&&staged[0].mode==2&&staged[0].limit==unsigned(want),
+                "the arrow did not stage only the selected Get row's limit");
+            [self clickStorageButton:_storageRequest==32?panel.cancel:panel.confirm];
+            return;
+        }
+        const int mode=int(_storageRequest-10),limit=mode==2?200:300;
+        for(int n=0;n<24&&row.limit!=limit;++n)[self clickStorageButton:row.limit>limit?row.down:row.up];
+        requireUI(row.limit==limit,"warehouse limit not applied");
+        for(int n=0;n<4&&row.mode!=mode;++n)[self clickStorageButton:row.order];
+        requireUI(row.mode==mode,"warehouse order unavailable");
+        [self captureWindowPNG:[NSString stringWithFormat:@"仓库-%u-%@.png",_storageResource,row.order.title]
+            content:panel.contentView];
+        [self clickStorageButton:panel.confirm];return;
+    }
+    if(_storageRequest==3||_storageRequest==-3||_storageRequest>=4){
+        row=nil;
+        for(OriginalStorageRow* candidate in panel.rows)if(candidate.resource==4){row=candidate;break;}
+        requireUI(row&&row.order.enabled,"missing game meat row");
+        [row scrollRectToVisible:row.bounds];
+        if(_storageRequest==5||_storageRequest==6){
+            const int mode=_storageRequest==5?3:0;
+            for(int n=0;n<4&&row.mode!=mode;++n)[self clickStorageButton:row.order];
+            requireUI(row.mode==mode&&row.limit>0,"Empty/Accept order unavailable");
+            if(mode==3)[self captureWindowPNG:@"磨坊-清空.png" content:panel.contentView];
+            [self clickStorageButton:panel.confirm];return;
+        }
+        if(_storageRequest==4){
+            requireUI(row.mode==2&&row.limit==400,"unexpected source Get");
+            [self clickStorageButton:row.down];
+            [self clickStorageButton:panel.rejectAll];
+            requireUI(row.mode==1&&row.limit==300,"source must refuse at three loads");
+            [self clickStorageButton:panel.confirm];return;
+        }
+        if(_storageRequest==-3){
+            requireUI(row.mode==2&&[row.order.title isEqualToString:@"获取"]&&row.limit==400,
+                "reopened Get lost order or limit");
+            [self captureWindowPNG:@"磨坊-获取.png" content:panel.contentView];
+            [self clickStorageButton:row.down];[self clickStorageButton:panel.rejectAll];
+            requireUI(row.mode==1&&row.limit==300,"mill draft did not change");
+            [self clickStorageButton:row.restore];
+            requireUI(row.mode==2&&row.limit==400&&!row.changed&&row.restore.hidden&&
+                [row.order.title isEqualToString:@"获取"],"restore did not return to opening Get");
+            [self clickStorageButton:panel.cancel];return;
+        }
+        if(row.mode==2)[self clickStorageButton:row.order];
+        if(!row.limit)[self clickStorageButton:row.up];
+        for(int n=0;n<3&&row.mode!=2;++n)[self clickStorageButton:row.order];
+        requireUI(row.mode==2&&[row.order.title isEqualToString:@"获取"],"supported Get not reached");
+        for(int n=0;n<24&&row.limit!=100;++n)[self clickStorageButton:row.limit>100?row.down:row.up];
+        requireUI(row.limit==100&&!row.down.enabled,"a Get must have at least one load");
+        for(int n=0;n<3;++n)[self clickStorageButton:row.up];
+        [self clickStorageButton:panel.confirm];return;
+    }
     _storageResource=row.resource;
     if(_storageRequest==-1){
         [self captureWindowPNG:[panel.title stringByAppendingString:@".png"] content:panel.contentView];
@@ -248,7 +614,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             requireUI(item.mode==1&&[item.order.title isEqualToString:@"不接受"],"all refuse missed a storage row");
         [self clickStorageButton:_storageRequest==2?panel.confirm:panel.cancel];return;
     }
-    for(int n=0;n<2&&row.mode!=_storageRequest;++n)[self clickStorageButton:row.order];
+    for(int n=0;n<3&&row.mode!=_storageRequest;++n)[self clickStorageButton:row.order];
     requireUI(row.mode==_storageRequest,"order did not toggle to requested mode");
     for(int n=0;n<20&&row.limit!=1200;++n)[self clickStorageButton:row.limit>1200?row.down:row.up];
     requireUI(row.limit==1200&&[row.loads.stringValue isEqualToString:@"12"],"limit units not converted to loads");
@@ -335,6 +701,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_window sendEvent:event(NSEventTypeLeftMouseUp)];
 }
 - (NSButton*)paletteButtonForType:(NSInteger)type {
+    if(type==202||type==203){
+        if(!_cityPalette.showingIrrigationTools){
+            auto* group=[self paletteButtonForType:game_lab::kIrrigationGroup];
+            requireUI(group&&group.enabled,"Irrigation is missing from the Agriculture panel");
+            [self clickButton:group];
+        }
+        return (NSButton*)findViewWithIdentifier(_cityPalette,[NSString stringWithFormat:@"original-palette-%ld",(long)type]);
+    }
+    if(type==game_lab::kIrrigationGroup&&_cityPalette.showingIrrigationTools)
+        [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette--203")];
     const auto& categories=game_lab::originalBuildPaletteCategories();
     for(size_t i=0;i<categories.size();++i){
         const bool contains=std::any_of(categories[i].entries.begin(),categories[i].entries.end(),
@@ -590,11 +966,388 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     for(const auto& footprint:profile->footprints)if(footprint.slot==slot)return &footprint;
     return nullptr;
 }
+- (void)onEmpireSendGift:(unsigned)partner {
+    _giftRecipient=partner;
+    [super onEmpireSendGift:partner];
+}
+- (NSModalResponse)presentEmpireGift:(NSAlert*)alert {
+    if(!_giftCity)return [super presentEmpireGift:alert];
+    __block bool seen=false;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer*){
+        seen=alert.window.visible&&NSApp.modalWindow==alert.window&&
+            [alert.informativeText containsString:self->_giftCity];
+        if(self->_confirmCashEnvoy&&seen&&[alert.accessoryView isKindOfClass:NSPopUpButton.class]&&
+           [(NSPopUpButton*)alert.accessoryView selectItemWithTag:290500])
+            [alert.buttons.firstObject performClick:nil];
+        else [alert.buttons.lastObject performClick:nil];
+    }];
+    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto answer=[super presentEmpireGift:alert];[timer invalidate];
+    requireUI(seen&&answer==(_confirmCashEnvoy?NSAlertFirstButtonReturn:NSAlertSecondButtonReturn),"wrong gift recipient or quantity");
+    _giftCity=nil;return answer;
+}
+- (NSModalResponse)presentAnnualTribute:(NSAlert*)alert {
+    __block bool seen=false;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.07 repeats:NO block:^(NSTimer*){
+        NSString* expected=[NSString stringWithFormat:@"年贡要求：%@每年向本城进贡 100 金。%@",self->_annualCity,self->_annualMessage];
+        seen=alert.window.visible&&NSApp.modalWindow==alert.window&&alert.buttons.count==1&&
+            [alert.buttons.firstObject.title isEqualToString:@"关闭"]&&
+            [alert.messageText isEqualToString:[self->_annualCity stringByAppendingString:@"城的贡品信息"]]&&
+            [alert.informativeText isEqualToString:expected];
+        [alert.buttons.firstObject performClick:nil];
+    }];
+    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto result=[super presentAnnualTribute:alert];[timer invalidate];
+    requireUI(seen&&result==NSAlertFirstButtonReturn,"wrong vassal, annual terms or notice status");
+    _annualCity=nil;return result;
+}
+- (void)exerciseZhouAnnualTribute {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    [self onChooseOriginalCampaign:nil];
+    const std::string package="Campaigns/3 Zhou Dynasty.pak";
+    std::vector<std::string> seen;
+    for(const auto& source:_originalMapSources){
+        if(source.kind!=game_lab::OriginalMapSourceKind::PakCity||!source.mission||*source.mission!=0)continue;
+        if(std::find(seen.begin(),seen.end(),source.relativePath)!=seen.end())continue;
+        seen.push_back(source.relativePath);
+        if(source.relativePath==package)break;
+    }
+    requireUI(!seen.empty()&&seen.back()==package,"missing Zhou campaign");
+    [self startCampaignRow:NSInteger(seen.size()-1) difficulty:2];[_campaignBrowserPanel orderOut:nil];
+    [_window makeKeyAndOrderFront:nil];[self showTab:7];[self layoutOriginalCityUI];
+    const auto view=_originalMapSurface->campaignCityView();
+    requireUI(view&&view->package==package&&view->mission==0&&_cityPlayback->prepared(),"wrong opening");
+    const auto* opening=_originalMapSurface->cityPlaybackState();
+    requireUI(opening&&opening->annualOffers&&opening->buildingContext&&opening->buildingContext->trade&&
+        opening->annualOffers->at(10).requestedAmount==100&&!cityAnnualCash(*opening,10)&&
+        cityAnnualCash(*opening,5)==100&&cityAnnualCash(*opening,8)==100,"Zhou opening annual terms");
+    // Negative controls mutate a detached copy only, never the running city.
+    {
+        auto copy=std::make_unique<game_lab::OriginalCombinedState>(*opening);
+        auto& p=copy->buildingContext->trade->partners[5];
+        p.blocked=1;requireUI(!cityAnnualCash(*copy,5),"rebellion advertised normal tribute");p.blocked=0;
+        p.relations[13].war=2;requireUI(!cityAnnualCash(*copy,5),"reversed direction");p.relations[13].war=1;
+        for(const auto& offer:std::array<game_lab::OriginalBuildingAnnualOffer,4>{{{0,29},{-1,29},{32768,29},{100,2}}}){
+            copy->annualOffers->at(5)=offer;
+            requireUI(!cityAnnualCash(*copy,5)&&cityAnnualCash(*copy,8)==100,"invalid or cross-city tribute");
+        }
+    }
+    [self clickButton:_cityEmpireButton];
+    auto* content=_cityEmpirePanel.contentView;
+    auto* info=(NSButton*)findViewWithIdentifier(content,@"original-empire-annual-tribute");
+    NSTableView* table=nil;
+    for(NSView* v in content.subviews)if([v isKindOfClass:NSScrollView.class])
+        table=(NSTableView*)((NSScrollView*)v).documentView;
+    requireUI(info&&table&&!info.enabled&&NSContainsRect(content.bounds,info.frame),"missing or stale tribute button");
+    auto read=[&](unsigned id,NSString* city,NSString* state){
+        [table deselectAll:nil];
+        for(NSInteger n=0;n<table.numberOfRows;++n){
+            auto* label=(NSTextField*)[table viewAtColumn:0 row:n makeIfNecessary:YES];
+            if([label.stringValue isEqualToString:city]){
+                [table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(n)] byExtendingSelection:NO];break;
+            }
+        }
+        requireUI(_cityEmpirePanel.hasSelection&&_cityEmpirePanel.selectedPartner==id&&info.enabled==(id!=10),"wrong tribute eligibility");
+        const auto rev=_originalMapSurface->worldRevision(),tick=uint64_t(_cityPlayback->status().updates);
+        const auto money=[self cityTreasuryNow];const auto report=_cityPlayback->notifications()->report();
+        _annualCity=id==10?nil:city;
+        _annualMessage=state?[NSString stringWithFormat:@"\n最近一条年贡消息：%@",state]:@"";
+        [info performClick:nil];
+        requireUI(!_annualCity&&_originalMapSurface->worldRevision()==rev&&_cityPlayback->status().updates==tick&&
+            [self cityTreasuryNow]==money&&report==_cityPlayback->notifications()->report(),"tribute viewer mutated timeline or notices");
+    };
+    read(10,@"蜀",nil);read(5,@"曲阜",nil);read(8,@"安阳",nil);
+    [_cityEmpirePanel orderOut:nil];const auto gold=[self cityTreasuryNow];_testNow=500000;
+    [self advanceUpdates:102];
+    const auto& generated=_cityPlayback->notifications()->generated();
+    requireUI(generated.size()==2&&generated[0].faction==5&&generated[1].faction==8&&
+        [self cityTreasuryNow]==gold,"expected two natural notices without a deposit");
+    [self clickButton:_cityEmpireButton];read(5,@"曲阜",@"待处理");read(8,@"安阳",@"待处理");
+    [_cityEmpirePanel orderOut:nil];[self clickButton:_cityNoticesButton];
+    requireUI(_cityNoticeReject.enabled,"missing reject action");[_cityNoticeReject performClick:nil];[self onCloseCityNotices:nil];
+    [self clickButton:_cityEmpireButton];read(5,@"曲阜",@"已拒绝");read(8,@"安阳",@"待处理");
+    requireUI([self cityTreasuryNow]==gold,"rejection credited treasury");
+    std::cout<<"PASS Zhou I annual cash: Qufu and Anyang 100 each, Shu excluded; N102 rejected/pending, no credit"<<std::endl;
+}
+- (void)exerciseEmpirePlaces:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    std::string error;requireUI([self openWorldCheckpointPath:path error:error],error);
+    const auto view=_originalMapSurface->campaignCityView();
+    requireUI(view&&view->mission==3&&view->package=="Campaigns/1 Xia Dynasty - Tutorials.pak","expected Xia IV");
+    const auto revision=_originalMapSurface->worldRevision();const auto gold=[self cityTreasuryNow];
+    [self clickButton:_cityEmpireButton];[self pumpRunLoopFor:0.1];
+    auto* content=_cityEmpirePanel.contentView;
+    auto* map=(OriginalEmpireMap*)findViewWithIdentifier(content,@"original-empire-map");
+    auto* toggle=(NSButton*)findViewWithIdentifier(content,@"original-empire-toggle");
+    auto* gift=(NSButton*)findViewWithIdentifier(content,@"original-empire-send-gift");
+    NSTableView* table=nil;
+    for(NSView* v in content.subviews)if([v isKindOfClass:NSScrollView.class])
+        table=(NSTableView*)((NSScrollView*)v).documentView;
+    requireUI(map&&table&&gift&&toggle&&!toggle.hidden&&_empireDirectory.background==4,"missing original campaign map");
+    auto click=[&](NSPoint local){
+        const auto q=[map convertPoint:local toView:nil];
+        requireUI([content hitTest:q]==map,"marker obscured");
+        for(auto type:{NSEventTypeLeftMouseDown,NSEventTypeLeftMouseUp})
+            [_cityEmpirePanel sendEvent:[NSEvent mouseEventWithType:type location:q modifierFlags:0
+                timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:_cityEmpirePanel.windowNumber
+                context:nil eventNumber:1 clickCount:1 pressure:1]];
+    };
+    auto prepare=[&](unsigned id,NSString* name){
+        requireUI(_cityEmpirePanel.hasSelection&&_cityEmpirePanel.selectedPartner==id&&gift.enabled,"wrong action target");
+        _giftRecipient=99;_giftCity=name;[gift performClick:nil];
+        requireUI(!_giftCity&&_giftRecipient==id&&_originalMapSurface->worldRevision()==revision&&
+            [self cityTreasuryNow]==gold,"gift addressed to wrong faction or cancelled preparation mutated city");
+    };
+    for(const auto& target:std::array<std::array<unsigned,3>,2>{{{13,656,510},{3,478,346}}}){
+        const auto id=target[0];NSString* name=id==13?@"河姆渡":@"大汶口";
+        [toggle performClick:nil];[self pumpRunLoopFor:0.05];
+        requireUI(!map.hidden&&table.enclosingScrollView.hidden&&!gift.enabled,"map switch left stale actions");
+        const auto rect=map.mapRect;const auto scale=rect.size.width/848.;
+        auto point=[&](unsigned x,unsigned y){return NSMakePoint(NSMinX(rect)+x*scale,NSMaxY(rect)-y*scale);};
+        if(id==13){
+            [self captureWindowPNG:@"empire-places.png" content:content];
+            click(point(295,480));
+            requireUI(!map.hidden&&!_cityEmpirePanel.hasSelection,"player marker generated an external target");
+        }
+        click(point(target[1]+17,target[2]+14));
+        requireUI(map.hidden&&table.selectedRow>=0,"map click missed bound city");
+        const auto row=table.selectedRow;
+        auto* label=(NSTextField*)[table viewAtColumn:0 row:row makeIfNecessary:YES];
+        requireUI([label.stringValue isEqualToString:name]&&[label.stringValue sizeWithAttributes:@{NSFontAttributeName:label.font}].width<=NSWidth(label.bounds),
+            "wrong or clipped name on the selected row");
+        [self captureWindowPNG:[NSString stringWithFormat:@"empire-row-%u.png",id] content:content];
+        prepare(id,name);
+        [table deselectAll:nil];
+        for(NSInteger n=0;n<table.numberOfRows;++n){
+            auto* text=(NSTextField*)[table viewAtColumn:0 row:n makeIfNecessary:YES];
+            if([text.stringValue isEqualToString:name]){
+                [table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(n)] byExtendingSelection:NO];break;
+            }
+        }
+        prepare(id,name);
+        std::cout<<"PASS: map "<<target[1]<<","<<target[2]<<" -> "<<name.UTF8String<<" row "<<row
+            <<" -> gift recipient "<<id<<" from both paths, cancelled without write"<<std::endl;
+    }
+    requireUI(table.numberOfRows==6&&_empireDirectory.places[0].name=="半坡"&&
+        _empireDirectory.places[1].name=="二里头"&&_empireDirectory.places[2].name=="平阳"&&
+        !_empireDirectory.unused[4]&&_empireDirectory.unused[5]&&
+        std::any_of(map->rows.begin(),map->rows.end(),[](const auto& r){return r.index==4&&r.place.name.empty();})&&
+        std::none_of(map->rows.begin(),map->rows.end(),[](const auto& r){return r.index==5;}),
+        "dormant place hidden or unused grid leaked");
+    auto sample=_originalMapSurface->cityPlaybackState()->buildingContext->trade.value();
+    auto& partner=sample.partners[13];
+    requireUI(!_empireDirectory.visible(sample,22)&&_empireDirectory.visible(sample,13),"bad directory bounds");
+    partner.access.placeVisible=0;requireUI(!_empireDirectory.visible(sample,13),"hidden place revealed");
+    partner.access.placeVisible=1;partner.access.visibleCityCount=2;
+    requireUI(!_empireDirectory.visible(sample,13),"ambiguous place revealed");
+    partner.access.visibleCityCount=1;partner.faction=3;
+    requireUI(!_empireDirectory.visible(sample,13),"misbound place revealed");
+    std::vector<uint8_t> bytes;
+    requireUI(game_lab::detail::readFile(_resourceRoot.resolve(view->package),128u<<20,bytes),"cannot read Xia PAK");
+    const auto mission=game_lab::originalCampaignMissionData(bytes,view->mission);
+    auto lines=_media->text("EmperorText.txt");
+    requireUI(mission&&lines.size()>7152,"missing authored city labels");
+    lines[7152]="??";
+    const auto mismatch=game_lab::empireDirectory(*mission,lines);
+    requireUI(mismatch.places[13].name.empty()&&mismatch.places[3].name=="大汶口","unrelated locale mismatch changed partner identity");
+    [_cityEmpirePanel setEmpireLand:nil icons:nil];
+    requireUI(toggle.hidden&&!table.enclosingScrollView.hidden&&_cityEmpirePanel.selectedPartner==3,
+        "missing map art prevented list use");
+}
 // Exercise the five Empire diplomacy actions through the real panel: select a
 // live partner row, then press each button so the panel's blocks reach
 // onEmpireDiplomaticAction:action:1..5. Every result must be reported in the
 // playback message and the city must still admit updates afterwards.
+- (NSModalResponse)presentCityFireNotice:(NSAlert*)alert {
+    __block bool seen=false;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.04 repeats:NO block:^(NSTimer*){
+        seen=alert.window.visible&&NSApp.modalWindow==alert.window&&
+            [alert.messageText isEqualToString:@"发生火灾"]&&[alert.informativeText isEqualToString:@"城市中有建筑起火。"];
+        [alert.buttons.firstObject performClick:nil];
+    }];
+    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto response=[super presentCityFireNotice:alert];[timer invalidate];
+    requireUI(seen&&response==NSAlertFirstButtonReturn,"fixture fire did not take the native notice path");
+    return response;
+}
+- (void)exerciseCityFireHistory:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    std::string error;requireUI([self openWorldCheckpointPath:path error:error],error);
+    auto world=_cityPlayback->appWorld(error);requireUI(world.has_value(),error);
+    // Stage one pending notice, not a simulated building fire. Both surfaces
+    // must show the same real modal's archived text after the player accepts.
+    const BOOL duplicate=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_DUPLICATE_NOTICES"]!=nil;
+    const BOOL ordered=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_MIXED_NOTICES"]!=nil;
+    if(ordered){
+        requireUI(_cityPlayback->status().updates==39168&&world->world.city.buildingContext&&
+            world->world.city.buildingContext->trade&&world->world.city.buildingContext->statistics,
+            "mixed timeline fixture must start at Xia IV January");
+        auto& city=world->world.city;
+        auto& p=city.buildingContext->trade->partners[3];
+        requireUI(p.alive&&p.enabled&&!(p.blocked&4)&&p.faction==3&&
+            city.buildingContext->statistics->currentFaction==0,"needs a real visible eligible city");
+        // Stage only the conditions of an annual offer. The actual runtime
+        // transition must publish the tribute after the fire acknowledgement.
+        p.relations[0].state=2;p.relations[0].war=1;
+        if(!city.annualOffers)city.annualOffers.emplace();
+        city.annualOffers->at(3)={700,29};
+        city.process.annualDemandResponseMode=2;
+        world->world.policy.preferences.annualDemandResponseMode=2;
+    }
+    world->pendingFireNotices=duplicate?2:1;
+    NSString* temp=[NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
+    const auto written=game_lab::writeOriginalAppWorldNew(temp.UTF8String,_resourceRoot.configuredDirectory(),*world);
+    requireUI(written.state==game_lab::OriginalWorldPublication::PublishedDurable,written.error);
+    requireUI([self openWorldCheckpointPath:temp error:error],error);
+    requireUI([NSFileManager.defaultManager removeItemAtPath:temp error:nullptr],"fire notice fixture cleanup");
+    requireUI(_cityPlayback->fireNoticeCount()==(duplicate?2u:1u),"loaded checkpoint lost staged notice");
+    _cityPlaybackMessage.clear();
+    const auto before=_cityPlayback->status().updates;
+    [self showCityFireNotices];
+    requireUI(!_cityPlayback->hasFireNotice()&&_cityPlayback->status().updates==before,"acknowledgement changed clock or left pending");
+    NSString* fire=@"发生火灾：城市中有建筑起火。";
+    if(_cityMinimap.showingMessages)[_cityMinimap toggleMessagesMode];
+    const NSPoint mid=NSMakePoint(NSMidX(_cityMinimap.bounds),NSMidY(_cityMinimap.bounds));
+    for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
+        [_window sendEvent:[self mouseEventForView:_cityMinimap type:type point:mid]];
+    requireUI(_cityMinimap.showingMessages&&[_cityMinimap.accessibilityLabel containsString:fire],
+        "radar did not display the acknowledged fire");
+    [self clickButton:_cityNoticesButton];
+    requireUI(_cityNoticesPanel.visible&&[_cityNoticesText.string containsString:@"其他城市消息"]&&
+        [_cityNoticesText.string containsString:fire]&&[_cityNoticesText.string containsString:@"年贡消息"],
+        "messages panel did not show the same complete fire text plus the tribute section");
+    requireUI(!_cityNoticeAccept.enabled&&!_cityNoticeReject.enabled,"ordinary events must not become payable tribute");
+    [self onCloseCityNotices:nil];
+    NSString* arrivedDate=[_cityHUDDate.stringValue copy];
+    if(ordered){
+        const auto count=_cityPlayback->notifications()->generated().size();
+        for(unsigned i=0;i<8&&_cityPlayback->notifications()->generated().size()==count;++i)[self advanceUpdates:40];
+        const auto* notices=_cityPlayback->notifications();
+        requireUI(notices->generated().size()==count+1&&notices->generated().back().amount==700&&
+            [_cityHUDDate.stringValue isEqualToString:arrivedDate],"actual annual offer did not reach the UI in the same month");
+    }
+    [self onEmpireDiplomaticAction:0 action:2];
+    [self clickButton:_cityNoticesButton];
+    requireUI([_cityNoticesText.string containsString:fire]&&[_cityNoticesText.string containsString:@"目标城市当前不可用"],
+        "opening full messages lost fire history or the later player-facing event");
+    std::cout<<"PASS: staged pending fire acknowledged in a real modal; radar and Messages share full fire and later history; tribute controls unchanged"<<std::endl;
+    if(ordered){
+        auto received=[self cityRecentMessages];
+        NSInteger first=-1,tribute=-1,last=-1;
+        for(NSInteger n=0;n<NSInteger(received.count);++n){
+            if([received[n] containsString:fire])first=n;
+            if([received[n] containsString:@"年贡 · 700 金 · 待处理"])tribute=n;
+            if([received[n] containsString:@"目标城市当前不可用"])last=n;
+        }
+        requireUI(first>=0&&first<tribute&&tribute<last&&[_cityHUDDate.stringValue isEqualToString:arrivedDate],
+            "radar source did not retain actual same-month receipt order");
+        NSString* full=_cityNoticesText.string;
+        const auto section=[full rangeOfString:@"其他城市消息与本次年贡"];
+        requireUI(section.location!=NSNotFound,"full Messages lacks a chronological section");
+        NSString* timeline=[full substringFromIndex:section.location];
+        const auto a=[timeline rangeOfString:fire],b=[timeline rangeOfString:@"年贡 · 700 金"],c=[timeline rangeOfString:@"目标城市当前不可用"];
+        requireUI(a.location!=NSNotFound&&b.location!=NSNotFound&&c.location!=NSNotFound&&a.location<b.location&&b.location<c.location&&
+            _cityNoticeAccept.enabled&&_cityNoticeReject.enabled,"full Messages differs from radar chronology or lost tribute controls");
+        std::cout<<"PASS: same-month AppKit first fire -> actual 700-gold tribute -> later diplomacy; full report and radar agree"<<std::endl;
+    }
+    if(duplicate){
+        const auto beforeLog=_cityMessageLog.count;
+        requireUI(beforeLog>=3&&[_cityMessageLog[beforeLog-3] isEqualToString:_cityMessageLog[beforeLog-2]],
+            "two distinct same-text events were not retained");
+        [self onCloseCityNotices:nil];
+        if(_cityMinimap.showingMessages)[_cityMinimap toggleMessagesMode];
+        [_cityMinimap toggleMessagesMode];
+        [self clickButton:_cityMinimap.previousButton];
+        const auto prefix=[NSString stringWithFormat:@"城市消息 %lu/",(unsigned long)([self cityRecentMessages].count-1)];
+        requireUI([_cityMinimap.accessibilityLabel hasPrefix:prefix]&&[_cityMinimap.accessibilityLabel containsString:fire],
+            "radar did not navigate to the newer of the same-text pair");
+        const auto beforeRedraw=[self cityRecentMessages].count;
+        for(unsigned i=0;i<4;++i)[self updateCityPlaybackStatusText];
+        requireUI([self cityRecentMessages].count==beforeRedraw,"ordinary redraw appended duplicate history");
+        _cityPlaybackMessage="本地验收：后来消息";
+        [self updateCityPlaybackStatusText];
+        requireUI([_cityMinimap.accessibilityLabel hasPrefix:prefix]&&[_cityMinimap.accessibilityLabel containsString:fire],
+            "refresh moved navigation to the older same-text event");
+        [self clickButton:_cityMinimap.previousButton];
+        requireUI(![_cityMinimap.accessibilityLabel hasPrefix:prefix]&&[_cityMinimap.accessibilityLabel containsString:fire],
+            "both equal-text notices are not navigable independently");
+        const auto dayBefore=_cityHUDDate.stringValue;
+        [self advanceUpdates:816];
+        requireUI(![_cityHUDDate.stringValue isEqualToString:dayBefore],"fixture did not cross a month");
+        [self appendCityRecentMessage:fire];
+        const auto last=_cityMessageLog.count-1;
+        requireUI([_cityMessageLog[last] hasSuffix:fire]&&
+            ![_cityMessageLog[last] isEqualToString:_cityMessageLog[beforeLog-2]],
+            "same kind after a calendar change did not keep its own date");
+        std::cout<<"PASS: two equal-text real modal events stay independent on radar; no redraw duplicates; later month keeps its own event date"<<std::endl;
+    }
+}
 - (void)exerciseEmpireDiplomacy {
+    [self clickButton:_cityNoticesButton];
+    requireUI(_cityNoticesPanel.visible&&[_cityNoticesPanel.title isEqualToString:@"城市消息"],
+        "player Messages button did not open annual tribute");
+    requireUI(_cityNoticesText.string.length&&![_cityNoticesText.string containsString:@"来源编号"]&&
+        ![_cityNoticesText.string containsString:@"其他收入"],"player notices exposed diagnostics");
+    [self onCloseCityNotices:nil];
+    {
+        using namespace game_lab;
+        OriginalBuildingScenarioMessages m;
+        m.count=1;m.records[0][2]=29;m.records[0][4]=25;m.records[0][12]=30;m.records[0][28]=11;
+        auto notes=AppCityNotifications::fromSaved(m);
+        OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        c.month=0;c.elapsedYears=3;c.scenarioStartYears=1;c.treasury=1000;
+        c.accounting.emplace();c.accounting->tributeIncomeComponent=0;
+        for(unsigned i=1;i<=3;++i)
+            requireUI(originalBuildingAnnualMessage(c,m,{int16_t(i*100),29},uint8_t(i),2)==
+                OriginalBuildingUpdateBlocker::None,"could not produce annual notice fixture");
+        requireUI(notes&&notes->observeCommitted(m),"could not publish annual notice fixtures");
+        requireUI(notes->respond(*notes->nextPending(),AppCityTributeDecision::Accept,c)==AppCityTributeResult::Applied&&
+            notes->respond(*notes->nextPending(),AppCityTributeDecision::Reject,c)==AppCityTributeResult::Applied,
+            "annual notice fixture did not apply accept/reject");
+        const auto* current=notes->find(*notes->nextPending());
+        const auto& names=[self cityGoalNames];
+        NSString* view=cityTributePanelText(&*notes,current,names,"");
+        requireUI([view containsString:@"当前消息：300 金 · 待处理"]&&
+            [view containsString:@"100 金 · 已接受"]&&[view containsString:@"200 金 · 已拒绝"]&&
+            [view containsString:@"历史记录（仅查看）"]&&![view containsString:@"来源编号"]&&
+            ![view containsString:@"当前消息 3"],std::string("player tribute summary lost statuses or exposed metadata: ")+view.UTF8String);
+        const std::string expected=(names.goods.empty()?std::string("物资未识别"):names.commodity(25))+
+            " × 30 · 历史记录";
+        requireUI([view containsString:[NSString stringWithUTF8String:expected.c_str()]],
+            "tribute history did not use the original stock-name table");
+        AppCityTributeRecord unknown{782,88,-1,50,AppCityTributeState::History};
+        requireUI([cityTributeLine(unknown,names) isEqualToString:@"物资未识别 × 50 · 历史记录"],
+            "unsupported signed resource must not leak a slot or guess a commodity");
+        std::cout<<"PASS: native Messages opens clean annual tribute view; authored history, pending, accepted, rejected and unknown display fixtures\n";
+    }
+    {
+        auto* panel=[[OriginalEmpirePanel alloc] init];
+        NSTableView* choices=nil;
+        for(NSView* view in panel.contentView.subviews)
+            if([view isKindOfClass:[NSScrollView class]]&&
+               [((NSScrollView*)view).documentView isKindOfClass:[NSTableView class]])
+                choices=(NSTableView*)((NSScrollView*)view).documentView;
+        requireUI(choices!=nil,"Empire partner fixture table missing");
+        game_lab::EmpirePartnerRow a,b,c;a.index=0;b.index=7;c.index=14;
+        [panel applyRows:{a,b,c} status:nil];
+        __block unsigned recipient=99;panel.onDemandGoods=^(unsigned partner){recipient=partner;};
+        [choices selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+        [panel applyRows:{c,b,a} status:nil];
+        auto* send=(NSButton*)findViewWithIdentifier(panel.contentView,@"original-empire-demand-goods");
+        requireUI(panel.hasSelection&&panel.selectedPartner==0&&choices.selectedRow==2&&send.enabled,
+            "Empire refresh changed selected partner on row reorder or failed for valid partner 0");
+        [send performClick:nil];requireUI(recipient==0,"diplomatic action was forwarded to the old row's partner");
+        [panel applyRows:{b,c} status:nil];
+        requireUI(!panel.hasSelection&&!send.enabled,"removed partner left a different city selected");
+        [choices selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+        [panel clearPartnerSelection];
+        [panel applyRows:{b,c} status:nil];
+        requireUI(!panel.hasSelection&&!send.enabled,"cleared city selection revived after refreshing same slots");
+        std::cout<<"PASS: Empire selection survives reorder by ID (including zero), clears on removal/reset, correct action recipient\n";
+    }
     [self clickButton:_cityEmpireButton];
     requireUI(_cityEmpirePanel!=nil&&_cityEmpirePanel.visible,
         "Empire panel did not open for diplomacy");
@@ -606,6 +1359,47 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(table!=nil,"Empire panel has no partner table");
     requireUI(table.numberOfRows>=1,
         "Empire panel has no visible partner row during the live campaign");
+    // Compare the UI to the actual edition's text slots, not to a second
+    // list of resource names. An unrecognized range must not guess names.
+    const auto original=_media->text("EmperorText.txt");
+    const auto& names=[self cityGoalNames];
+    const auto expectedName=[&](unsigned r){
+        return !names.goods.empty()&&r<=32&&!original.at(874+r).empty()
+            ?original.at(874+r):"物资 "+std::to_string(r);
+    };
+    const game_lab::MissionGoalNames unknown(std::vector<std::string>{});
+    requireUI(unknown.commodity(4)=="物资 4"&&names.commodity(35)=="物资 35",
+        "unrecognized commodity table incorrectly invented a trade name");
+    if(original.size()>906&&original[875]=="豆腐"&&original[889]=="铁"&&original[906]=="动物")
+        requireUI(names.goods.size()==33&&names.commodity(4)=="野味肉"&&names.commodity(25)=="瓷器",
+            "Chinese trade names do not use the stock-dialog text table");
+    auto* giftOptions=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,320,26) pullsDown:NO];
+    for(unsigned r=1;r<=28;++r){
+        addCityGoodsGiftChoice(giftOptions,names,r,400);
+        const std::string title=expectedName(r)+" · 400 单位";
+        requireUI(giftOptions.lastItem.tag==NSInteger(r*10000+400)&&
+            giftOptions.lastItem.title.UTF8String==title,"gift label does not match dispatched commodity");
+    }
+    const auto* live=_originalMapSurface->cityPlaybackState();
+    requireUI(live&&live->buildingContext&&live->buildingContext->trade,"missing live trade table");
+    size_t checked=0;
+    for(NSInteger row=0;row<table.numberOfRows;++row){
+        [table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(row)] byExtendingSelection:NO];
+        const auto& partner=live->buildingContext->trade->partners.at([_cityEmpirePanel selectedPartner]);
+        for(NSString* column in @[@"买入",@"卖出"]){
+            const auto& goods=[column isEqualToString:@"买入"]?partner.buys:partner.sells;
+            std::string expected;
+            for(unsigned r:goods)if(r>0&&r<37){
+                if(!expected.empty())expected+="、";
+                expected+=expectedName(r);
+            }
+            if(expected.empty())expected="—";
+            auto* cell=(NSTextField*)[table viewAtColumn:[table columnWithIdentifier:column] row:row makeIfNecessary:YES];
+            requireUI(cell&&cell.stringValue.UTF8String==expected,"Empire buy/sell cell mislabels a commodity");
+            ++checked;
+        }
+    }
+    std::cout<<"PASS: 28 gift labels and item tags; "<<checked<<" Empire buy/sell cells checked against original text\n";
     [table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
     [_cityEmpirePanel updateActionState];
     requireUI([_cityEmpirePanel hasSelection],"Empire partner row 0 is not selectable");
@@ -622,8 +1416,20 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         NSButton* button=(NSButton*)findViewWithIdentifier(_cityEmpirePanel.contentView,step.identifier);
         requireUI(button!=nil&&button.enabled,
             std::string("Empire action button is missing or disabled: ")+step.identifier.UTF8String);
+        NSString* cashTitle=[step.identifier isEqualToString:@"original-empire-demand-goods"]?@"索取贡金 500 金":
+            [step.identifier isEqualToString:@"original-empire-pay-homage"]?@"进贡 500 金":nil;
+        if(cashTitle)requireUI([button.title isEqualToString:cashTitle]&&
+            [button.title sizeWithAttributes:@{NSFontAttributeName:button.font}].width<=NSWidth(button.bounds)-12,
+            "Empire tribute button hides the action or amount before click");
+        const auto previousCash=[self cityTreasuryNow];
         const std::string before=_cityPlaybackMessage;
         [button performClick:nil];
+        if(cashTitle){
+            requireUI(_cityPlaybackMessage.find(cashTitle.UTF8String)==0,"tribute amount changed between preview and result");
+            const auto delta=_cityPlaybackMessage.find("成功")==std::string::npos?0:
+                [step.identifier isEqualToString:@"original-empire-demand-goods"]?500:-500;
+            requireUI([self cityTreasuryNow]==previousCash+delta,"tribute ledger differs from visible cash direction");
+        }
         requireUI(!_cityPlaybackMessage.empty()&&_cityPlaybackMessage!=before,
             std::string("Empire action left no playback result: ")+step.title);
         requireUI(_cityPlaybackMessage.find("伙伴")!=std::string::npos,
@@ -638,7 +1444,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         std::cout<<scope<<" "<<step.title<<": "<<_cityPlaybackMessage<<'\n';
         return _cityPlaybackMessage;
     };
-    for(const auto& step:steps)(void)pressStep(step,"empire diplomacy row 0");
+    for(const auto& step:steps){
+        const auto result=pressStep(step,"empire diplomacy row 0");
+        requireUI(result.find("目标城市当前不可用")!=std::string::npos&&
+            result.find("partner unavailable")==std::string::npos&&
+            [[self cityDiplomacyDiagnosticText] containsString:@"partner unavailable"],
+            "invalid-partner detail must be Chinese for players and retained in Development diagnostics");
+    }
 
     // Row 0 is the current faction in campaign grids, so it reports the
     // invalid-partner guard. The continuation city also exposes live,
@@ -661,11 +1473,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     requireUI(liveRow>=0,"Empire panel has no live non-player partner row");
     requireUI([_cityEmpirePanel hasSelection],"live Empire partner row is not selectable");
+    [self captureWindowPNG:@"empire-trade.png" content:_cityEmpirePanel.contentView];
     std::cout<<"empire panel live partner "<<livePartner<<" selected on row "<<liveRow<<'\n';
-    for(const auto& step:steps){
-        const auto message=pressStep(step,"empire diplomacy live");
-        requireUI(message.find("partner unavailable")==std::string::npos,
-            std::string("live partner action still hit the invalid-partner guard: ")+message);
+    const char* const expected[]={"对方拒绝缴纳贡金","好感未达到结盟要求","兵力不足","成功","需要已建成的行政城或宫殿"};
+    const char* const raw[]={"partner refused demand","partner favor below 60","insufficient military strength",
+        "homage paid","no live administrative city or palace for menagerie"};
+    for(size_t n=0;n<std::size(steps);++n){
+        const auto message=pressStep(steps[n],"empire diplomacy live");
+        requireUI(message.find(expected[n])!=std::string::npos&&message.find(raw[n])==std::string::npos&&
+            [[self cityDiplomacyDiagnosticText] containsString:[NSString stringWithUTF8String:raw[n]]],
+            std::string("invalid diplomacy localization or diagnostics: ")+message);
     }
 
     const auto before=_cityPlayback->status().updates;
@@ -1283,7 +2100,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // Compare this actual button's neutral draw, not just its NSImage or frame,
     // with the independently decoded source at both logical and Retina scale.
     const unsigned record=type==2?1491:type==11?1494:type==72?1551:type==33?1512:
-        type==124?1560:type==127?1563:0;
+        type==124?1560:type==127?1563:type==231?1638:0;
     if(!record)return;
     const auto archive=_media->sg3("DATA/China_Interface.sg3");
     const auto sprite=_media->sprite(archive,record-1,"DATA/China_Interface.555");
@@ -1325,14 +2142,41 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // fill the first row at the same pitch.
     [self requirePaletteSlotForType:72 x:857 top:318 width:54 height:53
         context:"safety first slot"];
-    [self requirePaletteSlotForType:124 x:911 top:318 width:54 height:53
-        context:"safety second slot"];
-    [self requirePaletteSlotForType:127 x:965 top:318 width:54 height:53
-        context:"safety third slot"];
+    [self requirePaletteSlotForType:207 x:911 top:318 width:54 height:53
+        context:"safety herbalist slot"];
+    [self requirePaletteSlotForType:208 x:965 top:318 width:54 height:53
+        context:"safety acupuncture slot"];
+    [self requirePaletteSlotForType:124 x:857 top:372 width:54 height:53
+        context:"safety inspector slot"];
+    [self requirePaletteSlotForType:127 x:911 top:372 width:54 height:53
+        context:"safety watchtower slot"];
     // Food/hunting: scrolling to its last tool keeps the real slot row; the
     // hunter is not reshuffled into an earlier column.
     [self requirePaletteSlotForType:33 x:965 top:372 width:54 height:53
         context:"food/hunting last slot"];
+    [self requirePaletteSlotForType:123 x:857 top:372 width:54 height:53 context:"government bridge"];
+    [self requirePaletteSlotForType:210 x:911 top:372 width:54 height:53 context:"government ferry"];
+    // Manual p.98 shows Gardens first, Residential Walls in row 2
+    // column 2. Do not mistake this for any sub-selector or City Wall.
+    [self requirePaletteSlotForType:115 x:857 top:318 width:54 height:53 context:"garden first slot"];
+    [self requirePaletteSlotForType:231 x:911 top:372 width:54 height:53 context:"residential wall"];
+    const auto& categories=game_lab::originalBuildPaletteCategories();
+    requireUI(categories.at(_cityPalette.selectedCategoryIndex).uiCategory==game_lab::OriginalBuildingUICategory::Aesthetics,
+        "residential wall is outside Aesthetics");
+    [self captureWindowPNG:@"xia_residential_wall_palette.png"];
+    auto* defense=(OriginalPaletteButton*)[self requirePaletteToolVisibleAndHittable:129 context:"city wall"];
+    requireUI(categories.at(_cityPalette.selectedCategoryIndex).uiCategory==game_lab::OriginalBuildingUICategory::Military&&
+        defense.buildingArt&&defense.tag==129,"defensive wall is missing or outside Military");
+    const auto wallArchive=_media->sg3("DATA/China_Interface.sg3");
+    for(unsigned id:{1638,1639,1640}){
+        const auto source=_media->sprite(wallArchive,id-1,"DATA/China_Interface.555").image;
+        requireUI(source.valid()&&source.width==54&&source.height==53&&
+            game_lab::originalPaletteInterfaceID(129)!=id&&game_lab::originalPaletteInterfaceID(232)!=id&&
+            ![defense.buildingArt.TIFFRepresentation isEqualToData:
+                imageFromPixels(source.width,source.height,source.pixelsBGRA).TIFFRepresentation],
+            "residential wall family reused for defensive wall or gate");
+    }
+    [self captureWindowPNG:@"xia_city_wall_palette.png"];
     // 2045 supplies the cabinet through 1223's transparent ministry wells.
     // Draw actual controls over clear pixels, independently of their parents:
     // only the source face should be opaque, never an extra native bezel.
@@ -1348,12 +2192,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // rim in the parent, plus the slots that move with a scrolling document.
     const auto panel=_media->sprite(archive,1223-1,"DATA/China_Interface.555").image;
     requireUI(panel.valid()&&panel.width==226&&panel.height==458,"missing original cabinet");
-    NSButton* pump=[self paletteButtonForType:203];
-    NSScrollView* shelf=pump.enclosingScrollView;
-    requireUI(pump&&NSContainsRect(pump.visibleRect,pump.bounds)&&
+    const auto military=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Military);
+    requireUI(military>=0&&categories[size_t(military)].entries.size()==9,"expected nine military selector entries");
+    NSButton* overflow=[self paletteButtonForType:categories[size_t(military)].entries.back().type];
+    NSScrollView* shelf=overflow.enclosingScrollView;
+    requireUI(overflow&&NSContainsRect(overflow.visibleRect,overflow.bounds)&&
         NSEqualSizes(shelf.contentView.bounds.size,NSMakeSize(162,107))&&
         NSHeight(shelf.documentView.bounds)==161&&NSMinY(shelf.contentView.bounds)==0,
-        "seventh Infrastructure entry must scroll into the two-row shelf");
+        "last Military entry must scroll into the two-row shelf");
     for(const int k:{1,2})for(NSView* layer in @[_cityPalette,shelf.documentView]){
         const bool parent=layer==_cityPalette;
         const int w=int(NSWidth(layer.bounds)),h=int(NSHeight(layer.bounds));
@@ -1417,6 +2263,45 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
         button.enabled=enabled;button.state=state;
     };
+    // Independent manual order and one-based source numbers. Only the
+    // Laborers' Camp lives in a different ministry in the native catalog.
+    struct ToolFace {NSInteger type;unsigned record;int slot;};
+    const ToolFace singleActions[]={
+        {35,1515,0},{37,1530,5},
+        {53,1533,0},{54,1542,3},{58,1545,4},{56,1548,5},
+        {209,1566,0},{125,1569,1},{110,1572,2},
+        {211,1584,0},{212,1587,1},{213,1590,2},{75,1593,3},
+        {214,1596,0},{219,1605,3},
+        {220,1608,0},{221,1611,1},{223,1617,3},{226,1623,5},{233,1644,-1}};
+    for(const auto& face:singleActions){
+        auto* button=[self requirePaletteToolVisibleAndHittable:face.type context:"single-action selector"];
+        const auto source=_media->sprite(archive,face.record-1,"DATA/China_Interface.555").image;
+        requireUI(source.valid()&&source.width==54&&source.height==53&&
+            NSEqualSizes(button.bounds.size,NSMakeSize(54,53))&&button.tag==face.type,
+            "wrong face or target for "+std::to_string(face.type));
+        check(button,face.record);
+        if(face.slot>=0){
+            const auto box=[button convertRect:button.bounds toView:_window.contentView];
+            requireUI(std::abs(NSMinX(box)-(857+54*(face.slot%3)))<=1&&
+                std::abs(NSHeight(_window.contentView.bounds)-NSMaxY(box)-(318+54*(face.slot/3)))<=1,
+                "wrong selector slot for "+std::to_string(face.type));
+        }
+        if(face.slot==0)[self captureWindowPNG:[NSString stringWithFormat:@"single-action-%u.png",face.record]];
+    }
+    std::cout<<"PASS: 20 individual building faces exact at 1x/2x, 19 documented slots and one art-only camp\n";
+    // Inventory the actual live controls with the selected source data.
+    // Do not infer a menu face from a world sprite that happens to fit.
+    std::set<NSInteger> seen;
+    for(const auto& item:game_lab::originalBuildingCatalogRows()){
+        auto* button=(OriginalPaletteButton*)[self paletteButtonForType:item.type];
+        requireUI(button&&button.tag==item.type&&seen.insert(item.type).second,"missing or repeated selector tool");
+        const auto record=game_lab::originalPaletteInterfaceID(item.type);
+        const auto utility=game_lab::originalCityConstructionToolFace(item.type);
+        requireUI(button.buildingArt||(!record&&!utility&&button.title.length),"missing catalog art and label");
+        std::cout<<"selector audit "<<item.type<<" "<<(record?"interface":utility?"utility":
+            button.buildingArt?"miniature":"text")<<" "<<(record?record:utility)<<"\n";
+    }
+    requireUI(seen.size()==game_lab::originalBuildingCatalogRows().size(),"incomplete selector audit");
     check([self paletteButtonForType:123],1575);check([self paletteButtonForType:210],1578);
     check([self paletteButtonForType:207],1554);check([self paletteButtonForType:208],1557);
     check([self paletteButtonForType:22],1275);check([self paletteButtonForType:126],1279);
@@ -1427,7 +2312,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     check(_cityRoadButton,1275);check(_cityRoadblockButton,1279);
     check(_cityClearButton,1283);check(_cityUndoButton,1287);
     check((NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-1"),1323);
-    check((NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-12"),1319);
+    check((NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-11"),1319);
     std::cout<<"18 controls (19 faces incl. map compass 1227/1234) at 1x/2x: no extra bezel; native-size faces exact; cabinet 2045 verified\n";
     [_cityPalette selectCategoryIndex:0];
     std::cout<<"Stage 52 selector: housing/well first slots and hunter last slot "
@@ -1437,7 +2322,6 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // yields 1440x872 under the menu bar); setFrame:display: applies the exact
 // content size so all three audited sizes are real.
 - (void)setExactContentSize:(NSSize)size {
-    if(object_getClass(_window)==[NSWindow class])object_setClass(_window,[UnconstrainedTestWindow class]);
     const NSRect current=_window.frame;
     NSRect frame=[_window frameRectForContentRect:NSMakeRect(0,0,size.width,size.height)];
     frame.origin=NSMakePoint(NSMinX(current),NSMaxY(current)-NSHeight(frame));
@@ -1478,6 +2362,89 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(png.length>0&&[png writeToFile:path atomically:YES],"could not write capture "+std::string(path.UTF8String));
     std::cout<<"captured "<<path.UTF8String<<" ("<<rep.pixelsWide<<"x"<<rep.pixelsHigh<<" px)\n";
 }
+- (void)exerciseBuildingFaceStates:(NSSize)size {
+    struct Sample {NSInteger type;unsigned idle,hover;};
+    const Sample samples[]={{2,1491,1492},{11,1494,1495},{35,1515,1516},{72,1551,1552},
+        {207,1554,1555},{208,1557,1558},{211,1584,1585},{212,1587,1588},{213,1590,1591},{219,1605,1606}};
+    const auto archive=_media->sg3("DATA/China_Interface.sg3");
+    const auto revision=_originalMapSurface->worldRevision();
+    for(const auto& sample:samples){
+        auto* button=(OriginalPaletteButton*)[self paletteButtonForType:sample.type];
+        requireUI(button&&button.buildingHoverArt&&NSEqualSizes(button.bounds.size,NSMakeSize(54,53))&&
+            NSContainsRect(button.visibleRect,button.bounds),"missing or clipped hover candidate");
+        const BOOL enabled=button.enabled;
+        const auto state=button.state;
+        const auto idle=_media->sprite(archive,sample.idle-1,"DATA/China_Interface.555").image;
+        const auto hover=_media->sprite(archive,sample.hover-1,"DATA/China_Interface.555").image;
+        requireUI(idle.valid()&&hover.valid()&&idle.width==54&&idle.height==53&&hover.width==54&&hover.height==53,
+            "invalid original selector record");
+        const auto centre=NSMakePoint(27,26);
+        auto event=[&](NSEventType type){return [self mouseEventForView:button type:type point:centre];};
+        for(const int k:{1,2}){
+            auto draw=[&](){
+                NSBitmapImageRep* rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
+                    pixelsWide:k*54 pixelsHigh:k*53 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+                    isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+                requireUI(rep!=nil,"selector state surface");
+                [NSGraphicsContext saveGraphicsState];
+                [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+                NSAffineTransform* scale=[NSAffineTransform transform];[scale scaleBy:k];[scale concat];
+                [button drawRect:button.bounds];
+                [NSGraphicsContext restoreGraphicsState];
+                std::vector<uint32_t> pixels;
+                for(int y=0;y<53*k;++y)for(int x=0;x<54*k;++x){
+                    NSUInteger p[4]={};[rep getPixel:p atX:x y:y];
+                    pixels.push_back(uint32_t((p[3]<<24)|(p[0]<<16)|(p[1]<<8)|p[2]));
+                }
+                return pixels;
+            };
+            auto matches=[&](const auto& pixels,const auto& source){
+                for(int y=0;y<53*k;++y)for(int x=0;x<54*k;++x)
+                    if(pixels[y*54*k+x]!=source.pixelsBGRA[(y/k)*54+x/k])return false;
+                return true;
+            };
+            // Temporarily exercise both states of the same real button;
+            // no choice is delivered and no permission is changed in the city.
+            button.enabled=YES;button.state=NSControlStateValueOff;
+            [button mouseExited:event(NSEventTypeMouseMoved)];
+            const auto normal=draw();
+            [button mouseEntered:event(NSEventTypeMouseMoved)];
+            const auto highlighted=draw();
+            requireUI(matches(normal,idle)&&matches(highlighted,hover)&&normal!=highlighted,
+                "idle or hover pixels differ for "+std::to_string(sample.type));
+            const auto activeBefore=_cityPalette.activeType;
+            const auto toolBefore=_cityConstructionTool.selectedItem.tag;
+            const auto unchanged=[&](){
+                return button.state==NSControlStateValueOff&&_cityPalette.activeType==activeBefore&&
+                    _cityConstructionTool.selectedItem.tag==toolBefore&&_originalMapSurface->worldRevision()==revision;
+            };
+            [button mouseDown:event(NSEventTypeLeftMouseDown)];
+            const auto pressed=draw();
+            requireUI(unchanged(),"selector mouseDown activated a tool or changed the city");
+            [button mouseExited:event(NSEventTypeMouseMoved)];
+            [button mouseUp:event(NSEventTypeLeftMouseUp)];
+            requireUI(draw()==normal&&unchanged(),"selector exit did not cancel");
+            if(sample.type==72){
+                requireUI(pressed==normal&&matches(pressed,idle),"well press must keep unmodified #1551");
+                button.state=NSControlStateValueOn;
+                requireUI(draw()==highlighted,"selected well lost its observed face");
+                button.state=NSControlStateValueOff;
+            }else requireUI(pressed!=highlighted&&pressed!=normal,"native press feedback");
+            button.enabled=NO;
+            const auto disabled=draw();
+            [button mouseEntered:event(NSEventTypeMouseMoved)];
+            [button mouseDown:event(NSEventTypeLeftMouseDown)];
+            [button mouseUp:event(NSEventTypeLeftMouseUp)];
+            requireUI(disabled!=normal&&disabled!=highlighted&&disabled==draw(),"disabled hover/press was active");
+            [button mouseExited:event(NSEventTypeMouseMoved)];
+        }
+        button.enabled=enabled;button.state=state;
+    }
+    requireUI(_originalMapSurface->worldRevision()==revision,"selector test changed the city");
+    std::cout<<"PASS: selector states "<<size.width<<"x"<<size.height
+        <<" 10 normal/hover pairs exact at 1x and 2x; well press/cancel #1551 and selected #1552 exact; other presses and disabled native only\n";
+}
+
 // Reclaim-the-viewport audit against DATA1024 proportions at the three real
 // AppKit content sizes. The single-row top bar is 40pt; the five bottom-row
 // actions and the compact sub-bar live on the right sidebar rail with zero
@@ -1658,6 +2625,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             [self clickButton:button];
             requireUI(_cityOverlayMode==0,"resized population control did not toggle back");
         }
+        [self exerciseBuildingFaceStates:size];
         // The three evidenced Stage 52 tools must stay reachable after resize,
         // including after the programmatic scroll that exposes the last slot.
         for(const NSInteger type:{2,72,33})
@@ -1995,9 +2963,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPalette!=nil,"palette view is missing");
     requireUI(_cityPalette.categoryIconProvider!=nil,"categoryIconProvider is not wired");
     const auto archive=_media->sg3("DATA/China_Interface.sg3");
-    const unsigned expected[]={0,1323,1327,1331,1335,1339,1339,1343,1347,1351,1355,1359,1319};
+    const unsigned expected[]={0,1323,1327,1331,1335,1339,1343,1347,1351,1355,1359,1319};
     NSInteger icons=0,states=0,dedicatedText=0;
-    for(NSInteger index=0;index<13;++index){
+    for(NSInteger index=0;index<NSInteger(std::size(expected));++index){
         for(NSInteger state=OriginalPaletteIconStateNormal;state<=OriginalPaletteIconStateDisabled;++state){
             NSImage* icon=_cityPalette.categoryIconProvider(index,state);
             if(!expected[index]){
@@ -2014,8 +2982,33 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             if(state==OriginalPaletteIconStateNormal)++icons;
         }
     }
-    requireUI(icons==12&&states==48&&dedicatedText==4,"unexpected count of ministry faces or text-only variants");
-    std::cout<<"ministry icons: 12/12 covered tabs (Safety art shared), 48/48 source variants; Infrastructure in Options\n";
+    requireUI(icons==11&&states==44&&dedicatedText==4,"unexpected count of ministry faces or text-only variants");
+    const NSInteger safety=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::SafetyWater);
+    requireUI(safety>=0&&game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Health)==-1,
+        "Safety is still split into two ministries");
+    auto* safetyTab=(NSButton*)findViewWithIdentifier(_cityPalette,
+        [NSString stringWithFormat:@"original-palette-cat-%ld",(long)safety]);
+    [self clickButton:safetyTab];[_window.contentView layoutSubtreeIfNeeded];
+    auto* heading=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
+    requireUI(_cityPalette.selectedCategoryIndex==safety&&[heading.title isEqualToString:@"安全"],
+        "Safety did not open from the original rail");
+    unsigned exercised=0;
+    for(NSInteger type:{72,207,208,124,127}){
+        auto* button=(NSButton*)findViewWithIdentifier(_cityPalette,
+            [NSString stringWithFormat:@"original-palette-%ld",(long)type]);
+        requireUI(button,"Safety lost a tool");
+        [button scrollRectToVisible:button.bounds];
+        const bool admitted=_originalMapSurface->missionConstructionRefusal(unsigned(type))==game_lab::AppMissionConstructionRefusal::None;
+        requireUI(bool(button.enabled)==admitted,"ministry relocation changed campaign permissions");
+        if(admitted){
+            [self clickButton:button];++exercised;
+            requireUI(_cityConstructionTool.selectedItem.tag==type,"Safety tool started a different construction mode");
+            [self sendKeyCode:53 characters:@"\033"];
+        }
+    }
+    requireUI(exercised>0,"Safety scenario permitted no authentic tool to click");
+    std::cout<<"PASS: one Safety ministry, all five original tools retain the campaign gates; "<<exercised<<" actual permitted clicks\n";
+    std::cout<<"ministry icons: 11/11 original tabs and 44/44 source variants; Infrastructure in Options\n";
 }
 - (void)exerciseIMEHotkeys {
     requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"IME hotkeys need a live city");
@@ -2066,10 +3059,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"Chinese checkpoint test needs a live city");
     [self showTab:7];[_window makeKeyAndOrderFront:nil];[self pumpRunLoopFor:0.05];
     const auto savedUpdates=_cityPlayback->status().updates;
-    NSString* name=@"测试中文存档_夏朝.emworld";
+    // Parallel harnesses must not delete one another's temporary save.
+    NSString* name=[NSString stringWithFormat:@"测试中文存档_夏朝_%@.emworld",NSUUID.UUID.UUIDString];
     _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
-    NSError* removeError=nil;
-    [NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&removeError];
     [self clickFileMenuItem:@"保存城市…"];
     requireUI(_worldReceipt.savedRevision.has_value(),"Chinese-filename save failed: "+_cityPlaybackMessage);
     requireUI([NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],
@@ -2632,6 +3624,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     clickImage(*walker,false);requireUI(!_objectTitle,"idle left click unexpectedly inspected walker");
     clickImage(*walker,true);
     NSString* const walkerTitle=_objectTitle;
+    if([walkerTitle isEqualToString:@"商贩"])
+        requireUI(![_objectSummary containsString:@" 件"]&&![_objectSummary containsString:@"空车"],
+            "a market peddler acquired cargo text");
     requireUI(walkerTitle.length&&!([walkerTitle isEqualToString:@"民宅"]||[walkerTitle isEqualToString:@"高级住宅"]),
         "right click didn't inspect the standing walker");
     [_cityPalette activateCategoryIndex:1];[self updateCityPlaybackStatusText];
@@ -2645,7 +3640,1764 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"PASS: AppKit map clicks: road cancel, house ground and roof, bare ground, ordinary walker, overlay on/off; "
         <<walkerTitle.UTF8String<<" / "<<houseSummary.UTF8String<<"\n";
 }
+// Same occupied test world as the mill suite. Only the initial commodity is
+// authored, via the regular storage callback before the checkpoint is opened.
+// Do not edit workers, flags, roads, mission data, carts, routes or transfers.
+- (NSModalResponse)presentCityCommandPanel:(NSPanel*)sheet {
+    if(![sheet isKindOfClass:OriginalHomagePanel.class])return [super presentCityCommandPanel:sheet];
+    auto* panel=(OriginalHomagePanel*)sheet;
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.03 repeats:NO block:^(NSTimer* t){
+        (void)t;
+        try {
+            requireUI(panel.visible&&!self->_cityPlaybackTimer&&!panel.confirm.enabled,"homage must pause without preselection");
+            if(self->_homageRequest==0||self->_homageRequest==3){
+                NSString* reason=self->_homageRequest?@"本月已举行祭祀":@"没有足够的可用祭品";
+                requireUI(!panel.confirm&&[panel.preview.stringValue containsString:reason],
+                    std::string("wrong homage refusal: ")+panel.preview.stringValue.UTF8String);
+                [self captureWindowPNG:self->_homageRequest?@"monthly.png":@"no-stock.png" content:panel.contentView];
+                [self clickStorageButton:panel.cancel];return;
+            }
+            auto button=[&](NSString* name){return (NSButton*)findViewWithIdentifier(panel.contentView,name);};
+            auto* deity=button(@"homage-hero-0");
+            auto* good=button(@"homage-good-25");
+            auto* small=button(@"homage-size-100");
+            requireUI([deity.title isEqualToString:@"女娲"]&&!button(@"homage-hero-1")&&
+                [good.title containsString:@"瓷器"]&&!good.enabled&&!small.enabled,"incorrect hero or stock selector");
+            [self clickStorageButton:deity];[self clickStorageButton:good];
+            requireUI(!panel.confirm.enabled&&small.enabled,"quantity required");
+            for(unsigned amount:{100u,200u,400u}){
+                [self clickStorageButton:button([NSString stringWithFormat:@"homage-size-%u",amount])];
+                NSString* expected=[NSString stringWithFormat:@"向女娲献上瓷器 %u 件　·　存量 400 → %u 件",amount,400-amount];
+                requireUI(panel.confirm.enabled&&panel.hero==0&&panel.resource==25&&panel.quantity==amount&&
+                    [panel.preview.stringValue isEqualToString:expected],"wrong offering preview");
+            }
+            [self captureWindowPNG:@"offering.png" content:panel.contentView];
+            [self clickStorageButton:(self->_homageRequest==1?panel.cancel:panel.confirm)];
+        }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto answer=[super presentCityCommandPanel:sheet];
+    [timer invalidate];requireUI(failure.empty(),failure);++_homageOpened;
+    return answer;
+}
+- (void)exerciseGiftPreview:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+    requireUI(_cityPlayback&&_cityPlayback->status().updates==39168,"expected Xia IV real trade station checkpoint");
+    const auto before=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
+    requireUI(_cityPlayback->emissaryFee(3).has_value()&&_cityPlayback->giftStockAvailable(7)==0&&
+        !_cityPlayback->sendGoodsGift(3,7,400),
+        "400 wheat with zero giftable stock must be refused before dispatch");
+    _giftPreviewTesting=YES;[self onCityGoodsGift:nil];[self onEmpireSendGift:3];_giftPreviewTesting=NO;
+    requireUI(_giftPreviewPanels==2&&_originalMapSurface->worldRevision()==before&&
+        _originalMapSurface->installedSceneDigest()==digest&&_cityPlayback->status().updates==39168&&!_cityPlaybackTimer,
+        "preview cancel/insufficient stock modified the session");
+    std::cout<<"PASS: two native gift previews display eligible quantities and actual balance/stock; no dispatch, debit or tick on cancel or unavailable wheat"<<std::endl;
+}
+- (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available gift:(BOOL)gift recipient:(unsigned)recipient {
+    using Reason=game_lab::AppTradeRequestBlocker;
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    auto open=[&](NSString* path){
+        if(_cityEmpirePanel)[_cityEmpirePanel orderOut:nil];
+        _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+        [self clickButton:_cityEmpireButton];
+        requireUI(_cityEmpirePanel.visible&&_cityPlayback,"trade readiness requires a visible live Empire panel");
+    };
+    auto select=[&](unsigned partner){
+        NSTableView* table=nil;
+        for(NSView* view in _cityEmpirePanel.contentView.subviews)
+            if([view isKindOfClass:[NSScrollView class]]&&[((NSScrollView*)view).documentView isKindOfClass:[NSTableView class]])
+                table=(NSTableView*)((NSScrollView*)view).documentView;
+        requireUI(table!=nil,"missing Empire table");
+        for(NSInteger row=0;row<table.numberOfRows;++row){
+            [table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(row)] byExtendingSelection:NO];
+            if(_cityEmpirePanel.selectedPartner==partner)return;
+        }
+        requireUI(false,"missing partner row "+std::to_string(partner));
+    };
+    auto control=[&](){return (NSButton*)findViewWithIdentifier(
+        _cityEmpirePanel.contentView,@"original-empire-request-trade");};
+    auto click=[&](NSButton* button){
+        requireUI(button&&!button.hidden&&button.window==_cityEmpirePanel,"missing trade request button");
+        NSPoint p=[button convertPoint:NSMakePoint(NSMidX(button.bounds),NSMidY(button.bounds)) toView:nil];
+        requireUI([_cityEmpirePanel.contentView hitTest:p]==button,"trade request button is not hittable");
+        for(NSEventType type:{NSEventTypeLeftMouseDown,NSEventTypeLeftMouseUp})
+            [_cityEmpirePanel sendEvent:[NSEvent mouseEventWithType:type location:p modifierFlags:0
+                timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:_cityEmpirePanel.windowNumber
+                context:nil eventNumber:1 clickCount:1 pressure:type==NSEventTypeLeftMouseDown?1:0]];
+    };
+    auto checkDenied=[&](unsigned partner,Reason reason,NSString* text){
+        select(partner);
+        auto* label=(NSTextField*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-trade-readiness");
+        requireUI(control()&&!control().enabled&&label&&[label.stringValue containsString:text]&&
+            _cityPlayback->tradeRequestAvailability(partner).blocker==reason,"wrong disabled trade reason");
+        const auto old=_originalMapSurface->worldRevision();
+        click(control());
+        requireUI(_originalMapSurface->worldRevision()==old,"disabled trade button submitted a mutation");
+        std::cout<<"PASS: player blocked case "<<partner<<" "<<label.stringValue.UTF8String<<std::endl;
+    };
+    if(blocked){
+        open(blocked);
+        requireUI(_cityPlayback->status().updates==33456,"require Xia IV opening checkpoint");
+        checkDenied(3,Reason::Embargo,@"贸易封锁期");
+        checkDenied(0,Reason::OwnCity,@"本城");
+    }
+    open(available);
+    requireUI(recipient==3||recipient==13,"trade test takes an observed recipient");
+    const unsigned other=recipient==3?13:3;
+    NSString* const cityName=recipient==13?@"河姆渡":@"大汶口";
+    select(recipient);
+    const auto check=_cityPlayback->tradeRequestAvailability(recipient);
+    requireUI(check.allowed()&&check.fee>0&&control()&&control().enabled,"a legal city was disabled");
+    if(recipient==13)requireUI(check.fee==100,"Hemudu request should debit the observed fee");
+    auto treasury=[&](){return *_originalMapSurface->cityPlaybackState()->buildingContext->treasury;};
+    if(!blocked){
+        requireUI(_cityPlayback->status().updates==36720,"use the earned Xia IV contact checkpoint");
+    }
+    if(!blocked&&!gift&&recipient==3){
+        const auto before=treasury();
+        click((NSButton*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-pay-homage"));
+        requireUI(before-treasury()==500,"expected the normal tribute before seeking trade");
+    }
+    const auto balance=treasury();
+    if(gift){
+        _giftCity=cityName;_confirmCashEnvoy=YES;
+        click((NSButton*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-send-gift"));
+        _confirmCashEnvoy=NO;
+    }else click(control());
+    const auto& figures=_originalMapSurface->cityPlaybackState()->figures.figures;
+    const auto envoy=std::find_if(figures.begin(),figures.end(),[&](const auto& entry){
+        const auto& f=entry.second;
+        return f.type==44&&f.alive==1&&f.linkedBuilding==(gift?1:4)&&f.emissaryPayload[0]==recipient&&f.emissaryPayload[1]==(gift?500u:0u);
+    });
+    requireUI(balance-treasury()==check.fee&&envoy!=figures.end(),"incorrect envoy or fee");
+    std::cout<<"PASS: "<<(gift?"cash gift":"trade request")<<" to city "<<recipient<<", treasury debit "<<check.fee<<std::endl;
+    if(!blocked){
+        auto* heading=(NSTextField*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-heading");
+        auto* map=(OriginalEmpireMap*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-map");
+        auto verify=[&](NSString* text){
+            requireUI(_cityEmpirePanel.selectedPartner==recipient&&[heading.stringValue containsString:text]&&
+                [heading.stringValue containsString:cityName],"missing envoy status for selected city");
+            unsigned count=0;
+            for(const auto& row:map->rows)if(!row.envoys.empty()){
+                requireUI(row.index==recipient&&row.envoys==text.UTF8String,"wrong in-flight destination or quantity");++count;
+            }
+            requireUI(count==1,"missing map designation");
+            select(other);
+            requireUI(![heading.stringValue containsString:text],"envoy leaked to another partner");
+            select(recipient);
+            std::cout<<"PASS N"<<_cityPlayback->status().updates<<" "<<heading.stringValue.UTF8String<<std::endl;
+        };
+        verify(gift?@"赠礼使节在途":@"贸易使节在途");
+        [self captureWindowPNG:@"envoy-start.png" content:_cityEmpirePanel.contentView];
+        auto* toggle=(NSButton*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-toggle");
+        click(toggle);requireUI(!map.hidden,"missing map during departure");
+        [self captureWindowPNG:@"envoy-map.png" content:_cityEmpirePanel.contentView];click(toggle);
+        const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+        int previous=-1;
+        while(_cityPlayback->status().updates<39168){
+            _testNow+=cadence;
+            requireUI(_cityPlayback->step(_testNow),"failed while awaiting trade: "+_cityPlayback->status().refusal);
+            const auto& city=*_originalMapSurface->cityPlaybackState();
+            const auto progress=cityOutgoingEnvoys(city,0);
+            for(unsigned i=0;i<progress.size();++i)if(i!=recipient)requireUI(progress[i].description().empty(),"unrelated envoy");
+            const auto& status=progress[recipient];
+            const auto& partner=city.buildingContext->trade->partners[recipient];
+            const bool accepted=gift?partner.relationTimers.at(0)[1][29]>0:partner.relations[0].previousState==0;
+            const unsigned leaving=gift?status.giftLeaving:status.tradeLeaving;
+            const unsigned waiting=gift?status.giftWaiting:status.tradeWaiting;
+            requireUI(leaving+waiting==(accepted?0u:1u),"gap or duplicate in the physical / monthly hand-off");
+            const int phase=accepted?2:waiting?1:0;
+            if(phase==previous)continue;
+            requireUI(phase==previous+1,"skipped envoy phase");previous=phase;
+            [self renderCityPlaybackFrame];
+            if(phase==0)verify(gift?@"赠礼使节在途":@"贸易使节在途");
+            else if(phase==1){
+                verify(gift?@"赠礼待答复":@"贸易申请待答复");
+                [self captureWindowPNG:@"envoy-wait.png" content:_cityEmpirePanel.contentView];
+            }else{
+                requireUI([heading.stringValue isEqualToString:@"帝国 · 伙伴与外交"]&&
+                    _cityEmpirePanel.selectedPartner==recipient,"completed request still shown");
+                std::cout<<"PASS N"<<_cityPlayback->status().updates<<" reply and cleared pending status"<<std::endl;
+                break;
+            }
+        }
+        requireUI(previous==2,"no natural reply");
+    }
+    [_cityEmpirePanel orderOut:nil];
+}
+- (void)exerciseTradeQuota:(NSString*)path hemudu:(BOOL)hemudu {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+    requireUI(_cityPlayback&&_cityPlayback->status().updates==39168,"expected Xia IV station after agreement");
+    const unsigned partner=hemudu?13u:3u,resource=hemudu?17u:7u,firstTick=hemudu?40447u:40387u;
+    const int price=hemudu?95:28;
+    [self advanceUpdates:firstTick-1-39168];
+    [self clickButton:_cityEmpireButton];
+    NSTableView* table=nil;
+    for(NSView* view in _cityEmpirePanel.contentView.subviews)
+        if([view isKindOfClass:[NSScrollView class]]&&[((NSScrollView*)view).documentView isKindOfClass:[NSTableView class]])
+            table=(NSTableView*)((NSScrollView*)view).documentView;
+    auto* imports=(NSTextField*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-buying-quota");
+    auto* exports=(NSTextField*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-selling-quota");
+    requireUI(_cityEmpirePanel.visible&&table&&imports&&exports&&imports.hidden&&exports.hidden,
+        "quota fields must not describe an unselected partner");
+    for(NSInteger row=0;row<table.numberOfRows;++row){
+        [table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(row)] byExtendingSelection:NO];
+        if(_cityEmpirePanel.selectedPartner==partner)break;
+    }
+    requireUI(_cityEmpirePanel.hasSelection&&_cityEmpirePanel.selectedPartner==partner,"expected partner is not selected");
+    const auto commodity=([self cityGoalNames]).commodity(resource);
+    auto read=[&](unsigned used){
+        const auto& model=*_originalMapSurface->cityPlaybackState()->buildingContext;
+        const auto& p=model.trade->partners[partner];
+        requireUI(p.enabled&&p.quota[resource]>1&&!p.quotaBonus[resource]&&p.quotaUsed[resource]==used&&
+            model.treasury&&model.accounting&&model.accounting->buckets,"import ledger controls missing");
+        const std::string label=commodity+" "+std::to_string(p.quota[resource]-used)+"/"+std::to_string(p.quota[resource])+" 担";
+        requireUI(!imports.hidden&&!exports.hidden&&[imports.stringValue containsString:
+            [NSString stringWithUTF8String:label.c_str()]]&&![exports.stringValue containsString:
+            [NSString stringWithUTF8String:commodity.c_str()]],"quota shown for wrong good or direction");
+        return std::make_pair(*model.treasury,model.accounting->buckets->imports);
+    };
+    const auto before=read(0);
+    const std::string labelBefore=imports.stringValue.UTF8String;
+    [self captureWindowPNG:@"xia-quota-before.png" content:_cityEmpirePanel.contentView];
+    auto previous=before;
+    for(unsigned used=1;used<=(hemudu?4u:1u);++used){
+        [self advanceUpdates:1];
+        const auto after=read(used);
+        requireUI(previous.first-after.first==price&&after.second-previous.second==price&&
+            _cityEmpirePanel.selectedPartner==partner,"receipt must debit the balance and update only that partner's import quota");
+        if(hemudu){
+            const auto& state=*_originalMapSurface->cityPlaybackState();
+            const auto& station=state.figures.buildings->at(109);
+            requireUI(station.type==58&&station.storage.has_value(),"the imported jade belongs in the dedicated land station");
+            unsigned stored=0;for(const auto& bay:*station.storage)if(bay.resource==17)stored+=bay.amount;
+            requireUI(stored==100*used,"real import must credit each paid load once");
+        }
+        previous=after;
+    }
+    [self captureWindowPNG:@"xia-quota-after.png" content:_cityEmpirePanel.contentView];
+    std::cout<<"PASS: Xia IV "<<commodity<<" import at N"<<firstTick<<", price "<<price<<"; "
+        <<labelBefore<<" → "<<imports.stringValue.UTF8String<<std::endl;
+    [_cityEmpirePanel clearPartnerSelection];
+    requireUI(imports.hidden&&exports.hidden,"deselection left stale quota details");
+    [_cityEmpirePanel orderOut:nil];
+}
+- (void)exerciseSpecialWork:(NSString*)path staffedOffice:(NSString*)office paper:(NSString*)paper {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    auto load=[&](NSString* file){
+        _checkpointURL=[NSURL fileURLWithPath:file];[self clickFileMenuItem:@"读取存档…"];
+        requireUI(_cityPlayback&&_cityPlaybackMessage.find("已读取存档")==0&&_cityPlayback->status().updates==39372,
+            "expected the controlled Xia IV work fixture: "+_cityPlaybackMessage);
+    };
+    auto action=[&](size_t slot,bool enabled,bool change,NSString* material=nil){
+        const auto& surface=*_originalMapSurface;
+        const auto& city=*surface.cityPlaybackState();
+        const auto b=city.buildings.at(slot).state.building;
+        const auto before=_cityPlayback->inspectBuildingWorking(b.x,b.y);
+        requireUI(before&&before->slot==slot&&before->working==enabled,"wrong initial working flag");
+        std::map<size_t,int> expected;
+        for(const auto& [id,row]:city.buildings)expected[id]=row.state.inputs.laborDisabled;
+        if(change)expected[slot]=enabled?1:0;
+        [self centerCityCameraOnX:b.x y:b.y];
+        const auto camera=*_cityImageCamera;
+        const auto origin=game_lab::originalMapProjectTile(camera,b.x,b.y);
+        std::optional<NSPoint> point;
+        for(int dy=0;dy<110&&!point;dy+=3)for(int dx=-32;dx<=32&&!point;dx+=4){
+            const auto hit=surface.pickSavedCityObject(camera,origin.x+dx,origin.y-dy,false);
+            if(!hit.figure&&hit.slot==slot)point=[(OriginalCityMapView*)_originalMapImage
+                viewPointForImagePoint:NSMakePoint(origin.x+dx,origin.y-dy)];
+        }
+        requireUI(bool(point),"special building not visible: "+std::to_string(slot));
+        const auto revision=surface.worldRevision();
+        const auto cash=[self cityTreasuryNow];
+        _workEnabled=enabled;_workChange=change;
+        _workTitle=b.type==125?@"税务所":b.type==219?@"书院":@"冶铁场";
+        _workMaterial=material?:b.type==125?@"存储木材：100":b.type==219?@"存储木材：0":@"存储铁矿石：0";
+        _workCapture=[NSString stringWithFormat:@"work-%zu-%u-%d-%d-%u.png",slot,unsigned(b.type),enabled,change,unsigned(_cityPlayback->status().updates)];
+        for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
+            [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:*point]];
+        // Each industrial inspection itself also refreshes road access (+1).
+        requireUI(!_workTitle&&surface.worldRevision()==revision+1+change&&cash==[self cityTreasuryNow]&&
+            !_cityPlaybackTimer,"unexpected work action, clock or cost");
+        const auto& live=*surface.cityPlaybackState();
+        for(const auto& [id,flag]:expected)
+            requireUI(live.buildings.at(id).state.inputs.laborDisabled==flag,"work switch leaked across buildings");
+        requireUI(live.figures.buildings->at(slot).laborDisabled==expected.at(slot)&&
+            live.buildingContext->buildingInputs->at(slot).laborDisabled==expected.at(slot)&&
+            live.buildings.at(slot).state.inputs.workers==before->workers,"worker state diverged before labor pass");
+        std::cout<<"PASS: work type="<<b.type<<" workers="<<before->workers<<"/"<<before->required
+                 <<" enabled="<<enabled<<" toggle="<<change<<" "<<_workMaterial.UTF8String<<std::endl;
+    };
+    load(path);
+    for(size_t slot:{111,112,113}){
+        action(slot,true,true);action(slot,false,false);action(slot,false,true);action(slot,true,false);
+    }
+    {
+        const auto& city=*_originalMapSurface->cityPlaybackState();
+        auto state=city.buildings.at(113).state;
+        auto link=city.figures.buildings->at(113);
+        auto label=[&](){return cityWorkMaterial(game_lab::appWorkInspection(state,link,12,1));};
+        state.inputs.model=link.traderFaction=0;
+        requireUI([label() isEqualToString:@"原料库存：未知"],"unbound model guessed timber");
+        state.inputs.model=27;link.traderFaction=10;
+        requireUI([label() isEqualToString:@"原料库存：未知"],"conflicting paper binding");
+        link.traderFaction=27;state.inputs.stock=link.industryInput=-1;
+        requireUI([label() isEqualToString:@"存储纸张：未知"],"invalid paper quantity");
+        state=city.buildings.at(112).state;link=city.figures.buildings->at(112);
+        state.production.reset();
+        requireUI([label() isEqualToString:@"存储铁矿石：未知"],"missing production became zero");
+    }
+    // Separate staffed-office fixture: no forced ironworks in this timeline.
+    load(office);
+    auto workers=[&](){return _originalMapSurface->cityPlaybackState()->buildings.at(111).state.inputs.workers;};
+    requireUI(workers()==8,"expected staffed office");
+    action(111,true,true);[self advanceUpdates:102];requireUI(workers()==0,"workers not released");
+    action(111,false,true);[self advanceUpdates:102];requireUI(workers()==8,"workers not restored");
+    std::cout<<"PASS: staffed office 8 -> 0 -> 8 on two labor windows"<<std::endl;
+    if(paper){
+        load(paper);
+        // A new academy selects paper, but the previously built office
+        // must retain timber until its own staffed lifecycle changes it.
+        requireUI(game_lab::originalBuildingPaperInput(*_originalMapSurface->cityPlaybackState()->buildingContext)==27,
+            "fixture should allow local paper");
+        action(112,true,false,@"存储纸张：0");
+        [self advanceUpdates:40];action(111,true,false,@"存储木材：100");
+        [self advanceUpdates:1];action(111,true,false,@"存储纸张：0");
+        const auto& i=_originalMapSurface->cityPlaybackState()->buildings.at(111).state.inputs;
+        requireUI(i.model==27&&i.stock==0&&i.workers==8,"office did not switch paper and clear old timber");
+    }
+}
+- (void)exerciseHouseSupplies:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+    auto rightClick=[&](unsigned n,size_t slot=28){
+        const auto& surface=*_originalMapSurface;
+        const auto& house=surface.cityPlaybackState()->buildings.at(slot).state;
+        const auto& b=house.building;
+        [self centerCityCameraOnX:b.x y:b.y];
+        const auto camera=*_cityImageCamera;
+        const auto origin=game_lab::originalMapProjectTile(camera,b.x,b.y);
+        std::optional<NSPoint> point;
+        for(int dy=0;dy<70&&!point;dy+=3)for(int dx=-16;dx<=16&&!point;dx+=4){
+            const auto hit=surface.pickSavedCityObject(camera,origin.x+dx,origin.y-dy,false);
+            if(!hit.figure&&hit.slot==slot)point=[(OriginalCityMapView*)_originalMapImage
+                viewPointForImagePoint:NSMakePoint(origin.x+dx,origin.y-dy)];
+        }
+        requireUI(bool(point),"target house not visible");
+        const auto revision=surface.worldRevision(),digest=surface.installedSceneDigest();
+        _housePage=0;_houseDetails=nil;_houseCapture=[NSString stringWithFormat:@"house-%zu-%u.png",slot,n];
+        for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
+            [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:*point]];
+        _houseCapture=nil;
+        requireUI(_housePage==3,"house did not return from detail to summary");
+        requireUI(surface.worldRevision()==revision&&surface.installedSceneDigest()==digest&&
+            _cityPlayback->status().updates==n&&!_cityPlaybackTimer,"inspection changed the simulation");
+    };
+    if(std::getenv("EMPEROR_TEST_HOUSE_TAX")){
+        // Isolated Xia IV setup: a staffed administrative city and tax
+        // office with wood. Neither visits nor tax receipts were seeded.
+        requireUI(_cityPlayback&&_cityPlayback->status().updates==39372,"expected pre-visit tax fixture");
+        const auto& start=*_originalMapSurface->cityPlaybackState();
+        const auto& office=start.buildings.at(111).state;
+        requireUI(office.building.type==125&&office.inputs.workers==8&&office.inputs.stock==100&&
+            office.inputs.model==10&&!office.inputs.primaryFigure&&start.buildings.at(110).state.inputs.workers==40,
+            "tax office must start staffed, stocked and without a collector");
+        auto trial=[&](unsigned n,bool covered,bool credited){
+            [self advanceUpdates:n-_cityPlayback->status().updates];
+            const auto& city=*_originalMapSurface->cityPlaybackState();
+            const auto& i=city.buildings.at(29).state.inputs;
+            const auto& actor=city.figures.figures.at(258);
+            const auto& ledger=*city.buildingContext->accounting;
+            requireUI(actor.type==27&&actor.alive==1&&actor.owner==111&&
+                city.buildings.at(111).state.inputs.primaryFigure==258,"unregistered tax official");
+            requireUI(i.house&&i.houseInUse&&bool(i.byte52)==covered&&
+                game_lab::detail::u32(i.house->data()+57)==(credited?41000u:0u)&&
+                ledger.taxReceived==(credited?26:0),"unexpected visit, household or city tax");
+            rightClick(n,29);
+            NSString* expected=[NSString stringWithFormat:@"税吏覆盖：%@　今年已缴税：%d 金",
+                covered?@"有":@"无",credited?4:0];
+            requireUI([_objectSummary containsString:expected]&&[_objectSummary containsString:@"本户民情：未知"]&&
+                ![_objectSummary containsString:@"欠税"],std::string("incorrect tax summary: ")+(_objectSummary.UTF8String?:"none"));
+            std::cout<<"PASS: tax house 29 N="<<n<<" "<<expected.UTF8String<<" city="<<ledger.taxReceived<<std::endl;
+        };
+        trial(39605,false,false);trial(39606,true,false);
+        trial(39983,true,false);trial(39984,true,true);
+        auto copy=_originalMapSurface->cityPlaybackState()->buildings.at(29).state.inputs;
+        copy.byte52=0;
+        requireUI([cityHouseTaxStatus(copy) containsString:@"税吏覆盖：无　今年已缴税：4 金"],
+            "expired visit erased recorded tax");
+        copy.house.reset();
+        requireUI([cityHouseTaxStatus(copy) containsString:@"税吏覆盖：未知　今年已缴税：未知"],
+            "missing household became zero tax");
+        return;
+    }
+    requireUI(_cityPlayback&&_cityPlayback->status().updates==20677,"expected pre-delivery Xia II checkpoint");
+    if(std::getenv("EMPEROR_TEST_TOP_HOUSE")){
+        // Isolated supply setup, not a naturally attained apartment.
+        // The existing force flag isolates supply from low desirability.
+        // Never assign a level or edit the requirements or grace period.
+        std::string error;
+        auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),"capture housing: "+error);
+        auto& c=sample->world.city;
+        c.process.forceHouseEvolution=true;c.buildingContext->forceHouseEvolution=true;
+        auto& state=c.buildings.at(28).state;
+        auto& i=state.inputs;auto& link=c.figures.buildings->at(28);
+        requireUI(state.building.type==5&&i.house&&link.houseGoods&&link.entertainment&&link.religion&&
+            c.buildingContext->houseModels&&c.buildingContext->houseModels->at(7)[11]==1,
+            "expected occupied cottage and the loaded apartment tea requirement");
+        link.acupuncture=link.herbalist=96;link.entertainment->fill(96);link.religion->fill(40);link.foodQuality=100;
+        auto& goods=*link.houseGoods;
+        goods[0]=80;goods[1]=10;goods[2]=10;goods[6]=1;
+        for(unsigned wire:{41,42,43,44,45})i.house->at(wire-4)=96;
+        for(unsigned wire:{13,14,15,16})i.house->at(wire-4)=40;
+        i.house->at(53-4)=100;
+        requireUI(game_lab::originalHouseGoodsToPayload(*i.house,goods),"prepare top-tier supplied fixture");
+        c.buildingContext->buildingInputs->at(28)=i;c.buildingContext->buildingLinks->at(28)=link;
+        auto encoded=game_lab::encodeOriginalAppWorld(*sample,error);
+        requireUI(bool(encoded),"encode top-tier trial: "+error);
+        NSURL* file=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingString:@".emworld"]]];
+        requireUI([[NSData dataWithBytes:encoded->data() length:encoded->size()]
+            writeToURL:file options:NSDataWritingWithoutOverwriting error:nil],"save top-tier trial");
+        _checkpointURL=file;[self clickFileMenuItem:@"读取存档…"];
+        [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read top-tier trial: "+_cityPlaybackMessage);
+        for(unsigned n:{20899,21255,21256,21765,21766}){
+            [self advanceUpdates:n-_cityPlayback->status().updates];
+            const auto& live=*_originalMapSurface->cityPlaybackState();
+            const auto& house=live.buildings.at(28).state;
+            const auto& current=*live.figures.buildings->at(28).houseGoods;
+            const bool top=n<21766,tea=n<21256;
+            requireUI(house.building.type==(top?10:9)&&current[6]==int(tea)&&
+                game_lab::originalBuildingHouseFirstShortfall(house,*live.buildingContext,false)==
+                unsigned(top&&!tea?11:0),"unexpected evolution or current-level shortfall");
+            rightClick(n);
+            NSString* expected=top?(tea?@"当前等级所需的供给已满足。":@"维持当前等级还缺：茶叶。"):@"升级还缺：茶叶。";
+            requireUI([_objectSummary containsString:expected]&&bool([_objectSummary containsString:@"已达最高等级"])==top&&
+                [_houseDetails containsString:tea?@"茶叶 1":@"茶叶 0"],
+                std::string("wrong maintenance advice: ")+(_objectSummary.UTF8String?:"no house popup"));
+            std::cout<<"PASS: controlled house N="<<n<<" type="<<house.building.type<<" tea="<<current[6]
+                <<" "<<expected.UTF8String<<std::endl;
+        }
+        return;
+    }
+    auto inspect=[&](unsigned n,int water,int food,int quality){
+        if(n>_cityPlayback->status().updates)[self advanceUpdates:n-_cityPlayback->status().updates];
+        const auto& surface=*_originalMapSurface;
+        const auto& city=*surface.cityPlaybackState();
+        const auto& house=city.buildings.at(28).state;
+        const auto& link=city.figures.buildings->at(28);
+        requireUI(house.inputs.house&&link.waterService&&link.waterService->at(0)==water&&link.houseGoods&&
+            link.houseGoods->at(0)==food&&link.foodQuality==quality,"house delivery model mismatch");
+        rightClick(n);
+        NSString* supplies=[NSString stringWithFormat:@"食物库存 %d　品质 %d / 100",food,quality];
+        NSString* wells=[NSString stringWithFormat:@"普通供水 %d　改善供水 0",water];
+        requireUI([_houseDetails containsString:supplies]&&[_houseDetails containsString:wells]&&
+            [_houseDetails containsString:@"草药 0　针灸 0"]&&[_houseDetails containsString:@"音乐 0　杂技 0　戏剧 0"]&&
+            [_houseDetails containsString:n<21000?@"祖先祭祀 39":@"祖先祭祀 40"],
+            std::string("wrong household detail: ")+(_houseDetails.UTF8String?:"no panel"));
+        std::cout<<"PASS: house 28 N="<<n<<" "<<supplies.UTF8String<<" "<<wells.UTF8String<<std::endl;
+    };
+    inspect(20677,82,39,20);inspect(20685,96,39,20);
+    inspect(21331,95,34,20);inspect(21332,95,44,31);
+    auto copy=_originalMapSurface->cityPlaybackState()->buildings.at(28).state.inputs;
+    requireUI(game_lab::originalHouseSetGoodsWord(copy.house->data(),copy.house->size(),0,-1),"food sentinel fixture");
+    copy.house->at(53-4)=101;
+    requireUI([cityHouseSupplyDetails(copy) containsString:@"食物库存 未知　品质 未知"],"invalid food exposed");
+    copy.house.reset();
+    requireUI([cityHouseSupplyDetails(copy) containsString:@"供水与其他服务：未知"],"missing house service became zero");
+}
+- (void)exerciseSavedMarketBounds {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    unsigned checked=0;
+    for(size_t n=0;n<_originalMapVisibleSources.size();++n)@autoreleasepool{
+        const auto& source=_originalMapSources.at(_originalMapVisibleSources[n]);
+        if(source.kind!=game_lab::OriginalMapSourceKind::SaveFile)continue;
+        [_originalMapPicker selectItemAtIndex:NSInteger(n)];[self onOriginalMapChanged:nil];
+        requireUI([self prepareCityPlayback],_cityPlaybackMessage);
+        const auto* city=_originalMapSurface->cityPlaybackState();
+        if(!city||!city->figures.buildings||!city->figures.buildings->count(32)||
+           city->figures.buildings->at(32).type!=59)continue;
+        std::string error;
+        auto snapshot=[&]{
+            const auto app=_cityPlayback->appWorld(error);requireUI(bool(app),error);
+            auto bytes=game_lab::encodeOriginalAppWorld(*app,error);requireUI(bool(bytes),error);
+            return std::move(*bytes);
+        };
+        // SAV preparation has no building-pass mirror until the first admitted step.
+        auto openPanel=[&](NSString* name){
+            const auto& shop=_originalMapSurface->cityPlaybackState()->buildings.at(33).state.building;
+            [self centerCityCameraOnX:shop.x y:shop.y];
+            const auto point=[self viewPointForCellX:shop.x y:shop.y];
+            const auto revision=_originalMapSurface->worldRevision();
+            const auto bytes=snapshot();
+            _marketCapture=name;_marketSummary=nil;
+            for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
+                [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:point]];
+            _marketCapture=nil;
+            requireUI(_marketSummary&&!_marketBuyingTitle&&!_cityPlaybackTimer&&
+                _cityPlayback->status().state!=game_lab::AppCityPlaybackState::Playing&&
+                revision==_originalMapSurface->worldRevision()&&bytes==snapshot(),
+                "saved city changed while reading bounds");
+        };
+        const auto stock=city->figures.buildings->at(32).marketStorage->at(0).amount;
+        requireUI(!city->buildingContext->buildingLinks,"unexpected mirror before first step");
+        openPanel([NSString stringWithFormat:@"saved-market-initial-%u.png",stock]);
+        requireUI(!_cityPlayback->status().updates&&
+            [_marketSummary containsString:[NSString stringWithFormat:@"食品铺：库存 %u，容量800",stock]]&&
+            ![_marketSummary containsString:@"要求品质"]&&![_marketSummary containsString:@"最低品质"],
+            "unmirrored market advanced, changed stock or showed saved bounds");
+        [self advanceUpdates:1];
+        city=_originalMapSurface->cityPlaybackState();
+        const auto& m=city->figures.buildings->at(32);
+        requireUI(m.marketStorage->at(0).amount==stock,"initial food changed");
+        requireUI((stock==707||stock==479)&&m.marketStorage->at(0).resource==28&&
+            m.storagePolicy==2&&city->buildingContext->goodsRecords->at(2).mode[28]==0&&
+            m.marketQuality==40&&m.marketFoodGrade==1&&m.marketFoodPolicy==3,"unexpected original market");
+        const auto revision=_originalMapSurface->worldRevision();
+        const auto before=snapshot();
+        requireUI(!_cityPlayback->marketFoodBuying(32)&&!_cityPlayback->marketFoodMinimum(32)&&
+            !_cityPlayback->marketFoodDesired(32)&&!_cityPlayback->setMarketFoodBounds(32,1,1)&&
+            !_cityPlayback->setMarketFoodBuying(32,true)&&!_cityPlayback->setMarketFoodBuying(32,false),
+            "mode zero must not enable either editor");
+        openPanel([NSString stringWithFormat:@"saved-market-%u.png",stock]);
+        requireUI([_marketSummary containsString:@"目前品质：40 / 100"]&&
+            [_marketSummary containsString:@"最低品质：乏味的饭菜\n要求品质：鲜美的饭菜（只读）"]&&
+            !_marketBuyingTitle,std::string("missing saved food bounds: ")+(_marketSummary.UTF8String?:"no dialog"));
+        requireUI(revision==_originalMapSurface->worldRevision()&&_cityPlayback->status().updates==1&&
+            before==snapshot(),"saved city changed while reading bounds");
+        auto reject=[&](auto breakLink){
+            auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),error);
+            auto& c=sample->world.city;breakLink(c);
+            NSString* summary=cityMarketShops(c,c.buildings.at(32).state.building,false);
+            requireUI(![summary containsString:@"要求品质"]&&![summary containsString:@"最低品质"],
+                "unbound saved order presented as known");
+        };
+        reject([](auto& c){c.buildings.at(33).state.inputs.parentSlot.reset();});
+        reject([](auto& c){c.buildings.at(33).state.inputs.stallResourceIndex=2;});
+        reject([](auto& c){c.buildingContext->buildingLinks->at(32).marketFoodPolicy=1;});
+        reject([](auto& c){c.buildingContext->goodsRecords->at(2).owner=31;});
+        reject([](auto& c){c.buildingContext->goods->policies.at(2).accept[28]=1;});
+        reject([](auto& c){c.figures.buildings->at(31).storagePolicy=2;});
+        std::cout<<"saved market stock "<<stock<<" raw 40 floor 1 desired 3 mode 0 read-only; bytes unchanged; 6 guards\n";
+        ++checked;
+    }
+    requireUI(checked==2,"expected both original markets");
+}
+- (void)exerciseMarketBuying:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+    requireUI(_cityPlayback&&_cityPlayback->marketFoodBuying(8)==std::optional<bool>{true},"supported two-stall market fixture");
+    // Reopening a world replaces both the playback and its surface.
+    const auto initial=*_originalMapSurface->cityPlaybackState()->figures.buildings->at(8).marketStorage;
+    const auto checkStock=[&]{
+        const auto& now=*_originalMapSurface->cityPlaybackState()->figures.buildings->at(8).marketStorage;
+        requireUI(now.size()==initial.size(),"market stall count changed");
+        for(size_t i=0;i<now.size();++i)requireUI(now[i].resource==initial[i].resource&&now[i].amount==initial[i].amount,
+            "purchase toggle changed food or neighboring stall inventory");
+    };
+    const auto x=_originalMapSurface->cityPlaybackState()->buildings.at(9).state.building.x;
+    const auto y=_originalMapSurface->cityPlaybackState()->buildings.at(9).state.building.y;
+    [self centerCityCameraOnX:x y:y];
+    const auto point=[self viewPointForCellX:x y:y];
+    const auto step=_cityPlayback->status().updates;
+    auto rightClick=[&](BOOL change,NSString* expected){
+        _marketChangeBuying=change;_marketCapture=@"market-food-buying.png";
+        for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
+            [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:point]];
+        _marketCapture=nil;_marketChangeBuying=NO;
+        requireUI([_marketBuyingTitle isEqualToString:expected]&&_cityPlayback->status().updates==step,
+            "market procurement dialog changed time or displayed incorrect next action");
+        checkStock();
+    };
+    rightClick(NO,@"停止采购食品");
+    requireUI(_cityPlayback->marketFoodBuying(8)==std::optional<bool>{true},"closing changed active purchase order");
+    rightClick(YES,@"停止采购食品");
+    requireUI(_cityPlayback->marketFoodBuying(8)==std::optional<bool>{false},"real button did not stop procurement");
+    rightClick(NO,@"恢复采购食品");
+    requireUI([_marketSummary containsString:@"已有存货仍可出售"]&&_cityPlayback->marketFoodBuying(8)==std::optional<bool>{false},
+        "stopped market did not show stock reminder or changed on close");
+    rightClick(YES,@"恢复采购食品");
+    requireUI(_cityPlayback->marketFoodBuying(8)==std::optional<bool>{true},"real button did not restore procurement");
+    auto bounds=[&](int expected,int value,int oldDesired,int desired){
+        _marketNewMinimum=value;_marketExpectedMinimum=expected;
+        _marketExpectedDesired=oldDesired;_marketNewDesired=desired;
+        rightClick(NO,@"停止采购食品");_marketNewMinimum=0;
+        requireUI(_cityPlayback->marketFoodMinimum(8)==(value>0?value:expected)&&
+            _cityPlayback->marketFoodDesired(8)==(value>0?desired:oldDesired)&&
+            _cityPlayback->marketFoodBuying(8)==true,"quality bounds changed on cancel or lost active purchasing");
+    };
+    const auto revision=_originalMapSurface->worldRevision();
+    requireUI(!_cityPlayback->setMarketFoodBounds(9,2,3)&&!_cityPlayback->setMarketFoodBounds(8,0,1)&&
+        !_cityPlayback->setMarketFoodBounds(8,1,4)&&!_cityPlayback->setMarketFoodBounds(8,2,1),"child and invalid grades must not commit");
+    bounds(1,-3,3,2);
+    requireUI(_originalMapSurface->worldRevision()==revision,"invalid or cancelled minimum published");
+    if(step==20677){
+        const auto buyer=_originalMapSurface->cityPlaybackState()->figures.buildings->at(9).stallSupplier;
+        auto stock=[&](unsigned resource){
+            unsigned total=0;
+            for(const auto& bay:*_originalMapSurface->cityPlaybackState()->figures.buildings->at(14).storage)
+                if(bay.resource==resource)total+=bay.amount;
+            return total;
+        };
+        for(const auto& [floor,desired]:{std::pair{3,3},std::pair{2,3},std::pair{1,1},std::pair{1,2}}){
+            if(floor!=3){
+                _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+                [self centerCityCameraOnX:x y:y];
+            }
+            bounds(1,floor,3,desired);
+            _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                [NSUUID.UUID.UUIDString stringByAppendingString:@".emworld"]]];
+            [self clickFileMenuItem:@"保存城市…"];
+            requireUI(_worldReceipt.savedRevision.has_value()&&[NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],
+                "market minimum save: "+_cityPlaybackMessage);
+            [self clickFileMenuItem:@"读取存档…"];
+            requireUI(_cityPlaybackMessage.find("已读取存档")==0&&_cityPlayback->marketFoodMinimum(8)==floor,
+                "market minimum reopen: "+_cityPlaybackMessage);
+            [self centerCityCameraOnX:x y:y];bounds(floor,-1,desired,3);
+            const auto& m=_originalMapSurface->cityPlaybackState()->figures.buildings->at(8);
+            requireUI(m.marketFoodPolicy==desired&&m.marketQuality==20&&stock(4)==800&&stock(5)==500&&
+                _originalMapSurface->cityPlaybackState()->figures.buildings->at(9).stallSupplier==buyer,"wrong pre-arrival market state");
+            [self advanceUpdates:1];
+            const unsigned meat=floor==3?0:desired==1?400:200;
+            const unsigned grain=floor==3||desired==1?0:200;
+            const auto& returned=_originalMapSurface->cityPlaybackState()->figures.figures.at(size_t(buyer));
+            requireUI(returned.action==7&&returned.marketPickupAmounts[0]==meat+grain&&stock(4)+meat==800&&
+                stock(5)+grain==500&&_cityPlayback->marketFoodMinimum(8)==floor&&_cityPlayback->marketFoodDesired(8)==desired,
+                "reopened market bounds not enforced at arrival");
+            std::cout<<"PASS: market ["<<floor<<","<<desired<<"] buyer "<<buyer<<" purchased "<<meat<<" + "<<grain<<" after save/reopen"<<std::endl;
+        }
+        // Same earned in-flight buyer. Click actual sparse commodity rows,
+        // save, clear the live flags, reload and advance exactly one update.
+        auto showCommerce=[&]{
+            if(_cityCommerce.hidden)[self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-4")];
+            [_window.contentView layoutSubtreeIfNeeded];
+            requireUI([_cityCommerce.status.stringValue containsString:@"野味肉、粟子"],"plain mill food hold unavailable");
+        };
+        auto toggle=[&](unsigned r){
+            showCommerce();
+            auto* rows=_cityCommerce.rows;
+            const auto index=[rows.resources indexOfObject:@(r)];
+            requireUI(index!=NSNotFound&&[rows.entries[index][0] isEqualToString:r==4?@"野味肉":@"粟子"],
+                "food stockpile row absent or mismatched");
+            [rows scrollRectToVisible:NSMakeRect(0,21*index,100,21)];
+            NSPoint pt=NSMakePoint(10,21*index+10);
+            requireUI([_window.contentView hitTest:[rows convertPoint:pt toView:nil]]==rows,"food name not hittable");
+            const bool old=[rows.held containsIndex:r];
+            for(auto kind:{NSEventTypeLeftMouseDown,NSEventTypeLeftMouseUp})
+                [_window sendEvent:[self mouseEventForView:rows type:kind point:pt]];
+            requireUI([rows.held containsIndex:r]!=old,"food toggle did not update row");
+        };
+        for(const auto& [mask,floor]:{std::pair{1,1},std::pair{2,1},std::pair{3,1},
+                                      std::pair{1,2},std::pair{2,2},std::pair{0,2}}){
+            _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+            requireUI(_cityPlaybackMessage.find("已读取存档")==0&&_cityPlayback->setMarketFoodBounds(8,floor,3)&&
+                !_cityPlayback->setCityStockpile(28,true),"invalid mixed food setup");
+            if(mask&1)toggle(4);
+            if(mask&2)toggle(5);
+            if(!mask){toggle(4);toggle(5);toggle(4);toggle(5);}
+            checkStock();
+            _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+            [self clickFileMenuItem:@"保存城市…"];
+            requireUI(_worldReceipt.savedRevision==_originalMapSurface->worldRevision()&&
+                [NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],_cityPlaybackMessage);
+            if(mask&1)toggle(4);
+            if(mask&2)toggle(5);
+            [self clickFileMenuItem:@"读取存档…"];
+            requireUI(_cityPlaybackMessage.find("已读取存档")==0,_cityPlaybackMessage);
+            showCommerce();
+            const game_lab::CityStockpiles expected{bool(mask&1),bool(mask&2)};
+            const auto& before=_originalMapSurface->cityPlaybackState()->figures;
+            requireUI(before.foodStockpiles==expected&&before.stockpiles==game_lab::CityStockpiles{}&&
+                [_cityCommerce.rows.held containsIndex:4]==expected[0]&&[_cityCommerce.rows.held containsIndex:5]==expected[1]&&
+                before.buildings->at(9).stallSupplier==buyer&&_cityPlayback->status().updates==20677&&
+                _cityPlayback->marketFoodBuying(8)==true&&_cityPlayback->marketFoodMinimum(8)==floor&&stock(4)==800&&stock(5)==500,
+                "food orders, supplier, inventory or market policy changed on reload");
+            [self captureWindowPNG:[NSString stringWithFormat:@"commerce-food-%d-%d.png",mask,floor] content:_cityPalette];
+            [self advanceUpdates:1];
+            const unsigned meat=!mask?200:mask==2&&floor==1?400:0;
+            const unsigned grain=!mask?200:mask==1&&floor==1?400:0;
+            const auto& after=_originalMapSurface->cityPlaybackState()->figures;
+            const auto& returned=after.figures.at(size_t(buyer));
+            requireUI(returned.action==7&&returned.marketPickupAmounts[0]==meat+grain&&stock(4)+meat==800&&
+                stock(5)+grain==500&&after.foodStockpiles==expected&&_cityPlayback->status().updates==20678,
+                "held ingredient consumed or available ingredient lost at arrival");
+            requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:nullptr],"temporary food hold cleanup");
+            std::cout<<"PASS: food hold mask "<<mask<<" minimum "<<floor<<" buyer "<<buyer<<" debited "<<meat<<" + "<<grain<<" after reload"<<std::endl;
+        }
+        // Isolate the two unsupported changes to supply after setting a
+        // raised floor. Only the seasoning trial seeds the supply snapshot.
+        for(bool seasoning:{false,true}){
+            _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+            requireUI(_cityPlayback->setMarketFoodBounds(8,2,3)&&_cityPlayback->setCityStockpile(4,true),"guard trial needs a raised floor and hold");
+            if(seasoning){
+                std::string error;auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),error);
+                auto& city=sample->world.city;
+                auto& mill=city.figures.buildings->at(14);
+                auto& bays=*mill.storage;
+                auto empty=std::find_if(bays.begin(),bays.end(),[](const auto& b){return !b.amount;});
+                requireUI(empty!=bays.end(),"expected room for an isolated seasoning");
+                *empty={8,100,400};city.buildingContext->buildingLinks->at(14)=mill;
+                city.figures.goods->warehouse[8]+=100;city.buildingContext->goods->warehouse[8]+=100;
+                auto encoded=game_lab::encodeOriginalAppWorld(*sample,error);requireUI(bool(encoded),error);
+                _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                    [NSUUID.UUID.UUIDString stringByAppendingString:@".emworld"]]];
+                requireUI([[NSData dataWithBytes:encoded->data() length:encoded->size()]
+                    writeToURL:_checkpointURL options:NSDataWritingWithoutOverwriting error:nil],"write seasoned mill");
+                [self clickFileMenuItem:@"读取存档…"];
+                requireUI(_cityPlaybackMessage.find("已读取存档")==0&&stock(8)>=100,"read seasoned mill: "+_cityPlaybackMessage);
+            }else{
+                const auto site=[self connectedFlatSiteWidth:5 height:5];
+                requireUI(site&&_cityPlayback->placeMill(site->x,site->y),"second mill guard placement");
+            }
+            const auto before=_originalMapSurface->worldRevision();
+            requireUI(!_cityPlayback->setCityStockpile(5,true)&&!_cityPlayback->setMarketFoodBounds(8,3,3)&&!_cityPlayback->setMarketFoodBounds(8,1,2)&&
+                _originalMapSurface->worldRevision()==before&&_cityPlayback->marketFoodMinimum(8)==2&&
+                _cityPlayback->marketFoodDesired(8)==3&&_cityPlayback->setMarketFoodBounds(8,1,3)&&
+                _cityPlayback->marketFoodMinimum(8)==1&&_cityPlayback->setCityStockpile(4,false),"unsupported order must preserve prior range but allow reset");
+            std::cout<<"PASS: market default reset only: "<<(seasoning?"seeded seasoning":"second mill")<<std::endl;
+        }
+    }
+    [_window orderOut:nil];
+    std::cout<<"PASS: native market independently closes, stops and restores food buying without changing food or peer inventory or time\n";
+}
+- (void)exerciseMarketQuality:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+    requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read earned Xia II fixture: "+_cityPlaybackMessage);
+    auto advance=[&](unsigned n){
+        requireUI(_cityPlayback->status().updates<=n,"start before mixed pickup");
+        [self advanceUpdates:n-_cityPlayback->status().updates];
+        requireUI(_cityPlayback->status().updates==n,"market audit skipped an update");
+    };
+    auto mill=[&](unsigned resource){
+        unsigned total=0;
+        for(const auto& bay:*_originalMapSurface->cityPlaybackState()->figures.buildings->at(14).storage)
+            if(bay.resource==resource)total+=bay.amount;
+        return total;
+    };
+    auto inspect=[&](unsigned n,unsigned quality,NSString* status,int variant=-1){
+        advance(n);
+        const auto& market=_originalMapSurface->cityPlaybackState()->figures.buildings->at(8);
+        const auto& stall=_originalMapSurface->cityPlaybackState()->buildings.at(9).state;
+        requireUI(market.type==59&&market.marketQuality==int(quality)&&stall.building.type==66&&
+            stall.inputs.parentSlot==8&&stall.inputs.stallResourceIndex,"unexpected market or stall");
+        const auto& bay=market.marketStorage->at(*stall.inputs.stallResourceIndex);
+        requireUI(bay.resource==28&&bay.amount&&bay.capacity==800,"expected a stocked 800-unit food stall");
+        const unsigned amount=bay.amount;
+        const auto x=stall.building.x,y=stall.building.y;
+        [self centerCityCameraOnX:x y:y];
+        const auto point=[self viewPointForCellX:x y:y];
+        const auto revision=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
+        _marketSummary=nil;_marketCapture=variant<0?[NSString stringWithFormat:@"market-%u.png",n]:
+            [NSString stringWithFormat:@"market-%u-trial-%d.png",n,variant];
+        for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
+            [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:point]];
+        _marketCapture=nil;
+        NSString* expected=[NSString stringWithFormat:@"食品铺：库存 %u，容量800\n目前品质：%u / 100",amount,quality];
+        expected=[expected stringByAppendingFormat:@"\n%@",status];
+        if(n==20677)requireUI([_marketSummary containsString:@"麻布铺：库存 70，容量400"]&&
+            ![_marketSummary containsString:@"空铺位："],"incorrect neighboring capacity or a fake empty-stall bay");
+        if(n==20677||variant>=0)requireUI([_marketSummary containsString:@"麻布铺：库存 "]&&
+            [_marketSummary containsString:@"采购：仓库及贸易站无此商品"],
+            std::string("unexpected adjacent stall: ")+(_marketSummary.UTF8String?:"no panel"));
+        requireUI([_marketSummary containsString:expected],
+            std::string("market right-click mismatch: ")+(_marketSummary.UTF8String?:"no panel"));
+        requireUI(_originalMapSurface->worldRevision()==revision&&_cityPlayback->status().updates==n,"market dialog changed simulation");
+        requireUI(_originalMapSurface->installedSceneDigest()==digest,"market dialog changed the scene");
+        std::cout<<"PASS: market N="<<n<<" "<<expected.UTF8String<<std::endl;
+        return amount;
+    };
+    inspect(20677,20,@"采购员正前往磨坊");
+    const auto grain=mill(5),meat=mill(4);
+    inspect(20678,20,@"采购员正在返回");
+    requireUI(mill(5)+200==grain&&mill(4)+200==meat,"expected two-food pickup");
+    const auto before=inspect(20874,20,@"采购员未出发");
+    if(std::getenv("EMPEROR_TEST_BUYER")){
+        // Reload three copies of the same no-buyer frame. Only the
+        // supply snapshot varies; no alterations to the earned checkpoint.
+        std::string error;
+        auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),"capture stall: "+error);
+        auto& city=sample->world.city;
+        auto& millLink=city.figures.buildings->at(14);
+        requireUI(millLink.type==53&&millLink.roadAccess&&millLink.roadDistance>0,"expected connected mill");
+        const auto good=millLink;
+        auto& shopper=city.buildings.at(9).state;
+        auto& stall=city.figures.buildings->at(9);
+        const auto old=stall.stallSupplier;
+        requireUI(!old&&!shopper.inputs.word30,"buyer still registered");
+        auto checkUnknown=[&](){
+            requireUI([cityStallProcurement(city,shopper,28,339,false) isEqualToString:@"采购：未知"],
+                "unverified source or buyer shown as valid");
+        };
+        millLink.storage.reset();checkUnknown();millLink=good;
+        stall.stallSupplier=1232;checkUnknown();
+        shopper.inputs.word30=1232;
+        auto figures=city.figures.figures;
+        auto& wrong=city.figures.figures[1232];
+        wrong.slot=1232;wrong.action=7;wrong.alive=1;wrong.owner=8;wrong.type=24;
+        checkUnknown();wrong.owner=9;wrong.type=21;checkUnknown();
+        city.figures.figures=std::move(figures);
+        stall.stallSupplier=shopper.inputs.word30=old;
+        NSFileManager* files=NSFileManager.defaultManager;
+        for(int variant=0;variant<3;++variant){
+            millLink=good;
+            if(!variant){for(auto& b:*millLink.storage)b.amount=0;}
+            if(variant==1)millLink.roadAccess=0;
+            city.buildings.at(14).state.inputs.available=millLink.roadAccess;
+            city.buildingContext->buildingLinks->at(14)=millLink;
+            if(city.buildingContext->buildingInputs&&city.buildingContext->buildingInputs->count(14))
+                city.buildingContext->buildingInputs->at(14).available=millLink.roadAccess;
+            auto encoded=game_lab::encodeOriginalAppWorld(*sample,error);
+            requireUI(bool(encoded),"encode stall trial: "+error);
+            NSURL* file=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                [NSUUID.UUID.UUIDString stringByAppendingString:@".emworld"]]];
+            requireUI([[NSData dataWithBytes:encoded->data() length:encoded->size()]
+                writeToURL:file options:NSDataWritingWithoutOverwriting error:nil],"save stall trial");
+            _checkpointURL=file;[self clickFileMenuItem:@"读取存档…"];
+            requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read stall trial: "+_cityPlaybackMessage);
+            [files removeItemAtURL:file error:nil];
+            inspect(20874,20,variant==0?@"采购：磨坊无存粮":variant==1?
+                @"采购：有粮的磨坊均未通过道路检查":@"采购员未出发",variant);
+        }
+    }
+    requireUI(before==339&&inspect(20875,25,@"库存充足，暂不采购")==439,"mixed delivery not credited");
+    const auto stock=inspect(21331,31,@"库存充足，暂不采购");
+    const auto& house=_originalMapSurface->cityPlaybackState()->figures.buildings->at(28);
+    requireUI(house.houseGoods&&house.houseGoods->at(0)==34,"expected initial house food");
+    requireUI(inspect(21332,31,@"库存充足，暂不采购")+10==stock,"market debit on house visit");
+    const auto& delivered=_originalMapSurface->cityPlaybackState()->figures.buildings->at(28);
+    requireUI(delivered.houseGoods&&delivered.houseGoods->at(0)==44&&delivered.foodQuality==31,
+        "house did not receive mixed food");
+    std::cout<<"PASS: pickup millet 200 + game 200; house 28 food 34 -> 44, quality 31"<<std::endl;
+    if(std::getenv("EMPEROR_TEST_MARKET_MISSING")){
+        std::string error;
+        auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),"capture market: "+error);
+        auto& city=sample->world.city;
+        const auto& building=city.buildings.at(8).state.building;
+        auto bad=building;
+        bad.imageInputs->marketStalls[0]=0;
+        NSString* invalid=cityMarketShops(city,bad,false);
+        requireUI([invalid hasPrefix:@"1 · 铺位信息未知"]&&![invalid containsString:@"1 · 空铺位"],
+            "missing child became a vacant stall");
+        bad=building;bad.imageInputs->marketStalls[1]=bad.imageInputs->marketStalls[0];
+        requireUI([cityMarketShops(city,bad,false) hasPrefix:@"1 · 铺位信息未知\n2 · 铺位信息未知"],
+            "duplicate child shown twice");
+        auto& bay=city.figures.buildings->at(8).marketStorage->at(*city.buildings.at(9).state.inputs.stallResourceIndex);
+        bay.capacity=925; // deliberately unlike the placement default or the parent limit
+        requireUI([cityMarketShops(city,building,false) containsString:@"食品铺：库存 729，容量925"],
+            "capacity came from a constant or a parent policy");
+        bay.capacity=UINT32_MAX;
+        requireUI([cityMarketShops(city,building,false) containsString:@"食品铺：库存 729，容量未知"],
+            "invalid capacity hid a known stock or displayed an unsigned sentinel");
+        city.figures.buildings->at(8).marketStorage.reset();
+        city.buildingContext->buildingLinks->at(8).marketStorage.reset();
+        auto encoded=game_lab::encodeOriginalAppWorld(*sample,error);
+        requireUI(bool(encoded),"encode missing inventory: "+error);
+        NSURL* file=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingString:@".emworld"]]];
+        requireUI([[NSData dataWithBytes:encoded->data() length:encoded->size()]
+            writeToURL:file options:NSDataWritingWithoutOverwriting error:nil],"save missing inventory");
+        _checkpointURL=file;[self clickFileMenuItem:@"读取存档…"];
+        [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read missing inventory: "+_cityPlaybackMessage);
+        const auto beforeRevision=_originalMapSurface->worldRevision();
+        const auto& stall=_originalMapSurface->cityPlaybackState()->buildings.at(9).state.building;
+        [self centerCityCameraOnX:stall.x y:stall.y];
+        _marketCapture=@"market-missing-inventory.png";_marketSummary=nil;
+        [self sendMapMouse:NSEventTypeRightMouseDown atCellX:stall.x y:stall.y];
+        [self sendMapMouse:NSEventTypeRightMouseUp atCellX:stall.x y:stall.y];
+        _marketCapture=nil;
+        requireUI([_marketSummary containsString:@"食品铺：库存未知\n目前品质：未知\n采购：未知"]&&
+            [_marketSummary containsString:@"麻布铺：库存未知"]&&![_marketSummary containsString:@"库存 0"]&&
+            ![_marketSummary containsString:@"容量"]&&!_marketBuyingTitle&&_originalMapSurface->worldRevision()==beforeRevision,
+            std::string("unavailable stock treated as empty: ")+(_marketSummary.UTF8String?:"no panel"));
+        std::cout<<"PASS: missing inventory shown as unknown; no buying control; vacant slots remain separate\n";
+    }
+}
+- (void)exerciseHomage:(NSString*)path empty:(NSString*)empty {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    for(_homageRequest=0;_homageRequest<=3;++_homageRequest){
+        if(_homageRequest<2){
+            _checkpointURL=[NSURL fileURLWithPath:(_homageRequest?path:empty)];
+            [self clickFileMenuItem:@"读取存档…"];
+            requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read homage fixture: "+_cityPlaybackMessage);
+        }
+        if(_homageRequest==2)requireUI(_cityPlayback->setCityStockpile(25,true),"cannot hold porcelain before offering");
+        const auto religionIndex=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Religion);
+        [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,
+            [NSString stringWithFormat:@"original-palette-cat-%ld",(long)religionIndex])];
+        [_window.contentView layoutSubtreeIfNeeded];
+        auto* heading=(ImperialChromeButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
+        requireUI([heading.hoverHint isEqualToString:@"举行祭祀"],"missing religion action");
+        const auto& before=*_originalMapSurface->cityPlaybackState();
+        if(_homageRequest==1){
+            // Isolate boundaries from the earned city used in actual clicks.
+            auto trial=std::make_unique<game_lab::OriginalCombinedState>(before);
+            auto& c=*trial->buildingContext;
+            const auto& names=[self cityGoalNames];
+            auto options=[&](){return game_lab::cityHomageOptions(trial.get(),names);};
+            c.populationTotal=99;requireUI(options().items.empty(),"offering below 100 residents");
+            c.populationTotal=100;requireUI(options().stock[25]==400,"100 residents should qualify");
+            c.religion->scenarioEnabled[0]=0;
+            requireUI(options().heroes.empty(),"disabled hero selected");
+            c.religion->scenarioEnabled[0]=1;
+            for(auto& [slot,b]:*c.buildings)if(b.type==214)c.buildingInputs->at(slot).workers=0;
+            requireUI(options().heroes.empty(),"unstaffed sanctuary qualified");
+        }
+        const auto religion=*before.buildingContext->religion;
+        const auto treasury=before.buildingContext->treasury;
+        const auto goods=*before.figures.goods;
+        const auto revision=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
+        const auto updates=_cityPlayback->status().updates;
+        const bool running=_cityPlaybackTimer!=nil;
+        const bool commit=_homageRequest==2;
+        [self clickButton:heading];
+        const auto& after=*_originalMapSurface->cityPlaybackState();
+        const auto& c=*after.buildingContext;
+        const auto& live=*after.figures.goods;
+        requireUI(_homageOpened==_homageRequest+1&&_originalMapSurface->worldRevision()==revision+commit&&
+            (commit||_originalMapSurface->installedSceneDigest()==digest)&&_cityPlayback->status().updates==updates&&
+            bool(_cityPlaybackTimer)==running&&treasury==c.treasury,"homage revision, clock or treasury changed unexpectedly");
+        auto expected=goods.warehouse;
+        if(commit){
+            requireUI(game_lab::cityStockpiled(after.figures.stockpiles,25)&&expected[25]==400&&c.religion->lastOfferingMonth==c.scenarioMonths,"expected this month's porcelain offering");
+            expected[25]=0;
+            for(auto& [slot,b]:*after.figures.buildings)if(b.type==54&&b.storage)
+                for(const auto& bay:*b.storage)requireUI(bay.resource!=25||!bay.amount,"offered porcelain left in warehouse");
+        }else requireUI(c.religion->lastOfferingMonth==religion.lastOfferingMonth,"refused gift consumed the month");
+        requireUI(expected==live.warehouse&&live.trade5==goods.trade5&&live.trade7==goods.trade7,"wrong commodity debit");
+        for(unsigned g=0;g<4;++g)for(unsigned i=0;i<3;++i){
+            const auto& was=religion.worship[g].entries[i];
+            const auto& now=c.religion->worship[g].entries[i];
+            requireUI(was.type==now.type&&was.status==now.status&&
+                (commit&&was.type==0?now.value>was.value:now.value==was.value),"wrong hero credited");
+        }
+        std::cout<<"PASS: homage request "<<_homageRequest<<" N="<<updates<<" porcelain "<<goods.warehouse[25]
+            <<" -> "<<live.warehouse[25]<<" favor "<<religion.worship[0].entries[0].value
+            <<" -> "<<c.religion->worship[0].entries[0].value<<std::endl;
+    }
+}
+- (void)exerciseGovernment:(NSString*)path {
+    if(path){
+        [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+        [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+        _checkpointURL=[NSURL fileURLWithPath:path];
+        [self clickFileMenuItem:@"读取存档…"];
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read finance fixture: "+_cityPlaybackMessage);
+    }
+    const auto revision=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
+    const auto updates=_cityPlayback->status().updates;
+    const auto government=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government);
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,
+        [NSString stringWithFormat:@"original-palette-cat-%ld",(long)government])];
+    [_window.contentView layoutSubtreeIfNeeded];
+    NSButton* heading=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
+    requireUI(!_cityGovernment.hidden&&_cityGovernment.tiles.count==49&&_cityCommerce.hidden&&
+        !NSIntersectsRect(heading.frame,_cityGovernment.frame)&&NSContainsRect(_cityPalette.bounds,_cityGovernment.frame)&&
+        NSMinY(_cityGovernment.frame)>=NSMaxY([_cityPalette selectorGridFrame]),"government panel layout");
+    [self clickButton:heading];
+    requireUI(_cityGovernment.report.visible&&!_cityAdvisorsPanel.visible,"government heading did not open city finances");
+    const auto check=[&](NSUInteger row,NSString* last,NSString* now){
+        auto cells=_cityGovernment.cells[row];
+        requireUI([cells[1].stringValue isEqualToString:last]&&[cells[2].stringValue isEqualToString:now],
+            std::string(cells[0].stringValue.UTF8String)+": "+cells[1].stringValue.UTF8String+"/"+cells[2].stringValue.UTF8String);
+    };
+    check(0,@"去年",@"今年");
+    if(path){
+        // Unmodified checkpoint from the second original sample, N=2.
+        check(1,@"0",@"0");check(3,@"1206",@"825");check(7,@"1793",@"1326");check(8,@"-587",@"-501");
+        requireUI([_cityGovernment.lines[3] isEqualToString:@"0%"]&&[_cityGovernment.lines[5] isEqualToString:@"516"]&&
+            [_cityGovernment.lines[7] isEqualToString:@"0"],"missed taxes confused with receipts or no coverage");
+        [self captureWindowPNG:@"government.png" content:_cityPalette];
+        [self captureWindowPNG:@"finance.png" content:_cityGovernment.report.contentView];
+    }else{
+        requireUI([_cityGovernment.lines[3] isEqualToString:@"—"]&&[_cityGovernment.lines[5] isEqualToString:@"0"],
+            "empty city must distinguish undefined coverage and measured zero missed taxes");
+        auto sample=std::make_unique<game_lab::OriginalCombinedState>();
+        auto& c=sample->buildingContext.emplace(game_lab::OriginalBuildingUpdateScope::AdmittedTicks,true);
+        auto& a=c.accounting.emplace();a.taxReceived=8;a.taxOther=11;a.wagesPaid=9;a.incomeOther=37;
+        a.income=300;a.taxForecast=777;a.incomeReceived=29;a.expensesPaid=40;
+        auto f=game_lab::cityFinance(sample.get());
+        requireUI(!f.missed&&!f.last.tax&&f.now.income==56&&f.now.tax==19&&f.now.net==47&&f.last.net==-11&&a.income==300,
+            "legacy missing buckets or stale cached budget");
+        c.accounting.reset();f=game_lab::cityFinance(sample.get());
+        requireUI(!f.now.income&&!f.last.income&&!f.rate&&!f.coverage,"missing finance treated as zero");
+    }
+    [_cityGovernment.report close];[_window makeKeyAndOrderFront:nil];
+    requireUI(_originalMapSurface->worldRevision()==revision&&_originalMapSurface->installedSceneDigest()==digest&&
+        _cityPlayback->status().updates==updates,"viewing finances changed the city");
+    if(path){
+        // Independent seeded checkpoint: the original samples have no tax
+        // receipts. Give one occupied home a recent visit, not all homes.
+        std::string error;auto saved=_cityPlayback->appWorld(error);requireUI(saved.has_value(),error);
+        auto& city=saved->world.city;auto& a=*city.buildingContext->accounting;
+        a.taxReceived=11;a.taxOther=17;a.buckets->priorTax=22;a.buckets->priorExports-=22;
+        a.buckets->taxScratchA=5;a.buckets->taxScratchB=4;a.taxForecast=999;
+        int visited=0;
+        for(auto& entry:*city.figures.buildings){
+            auto& b=entry.second;
+            if(!game_lab::originalBuildingIsHouse(b.type)||!b.taxService||!city.buildings.count(entry.first))continue;
+            const auto& h=city.buildings.at(entry.first).state.inputs;
+            if(h.alive==1&&h.residents>=12){visited=h.residents;b.taxService->at(0)=50;break;}
+        }
+        requireUI(visited&&game_lab::originalCombinedSyncBuildings(city).empty(),"no occupied house for tax visit");
+        NSString* temp=[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
+        auto result=game_lab::writeOriginalAppWorldNew(temp.UTF8String,_resourceRoot.configuredDirectory(),*saved);
+        requireUI(result.state==game_lab::OriginalWorldPublication::PublishedDurable,result.error);
+        _checkpointURL=[NSURL fileURLWithPath:temp];[self clickFileMenuItem:@"读取存档…"];
+        requireUI([NSFileManager.defaultManager removeItemAtPath:temp error:nullptr],"finance fixture cleanup");
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0,"load seeded finance fixture: "+_cityPlaybackMessage);
+        [self clickButton:heading];check(1,@"22",@"28");check(2,@"1184",@"825");check(3,@"1206",@"853");check(8,@"-587",@"-473");
+        requireUI([_cityGovernment.lines[3] isEqualToString:[NSString stringWithFormat:@"%d%%",visited*100/572]]&&
+            [_cityGovernment.lines[5] isEqualToString:@"9"]&&[_cityGovernment.lines[7] isEqualToString:@"28"],
+            "resident-weighted coverage, received and missed tax must be distinct");
+        [self captureWindowPNG:@"government-seeded.png" content:_cityPalette];
+        [self captureWindowPNG:@"finance-seeded.png" content:_cityGovernment.report.contentView];
+        [_cityGovernment.report close];[_window makeKeyAndOrderFront:nil];
+        std::cout<<"PASS: actual 825/1326 vs last 1206/1793, uncollected 516, received 0; seeded visit "
+                 <<visited<<"/572 uncollected 9 received 28, forecast excluded\n";
+    }
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-1")];
+    requireUI(_cityGovernment.hidden&&!_cityGovernment.report.visible,"finance panel remained open");
+    if(path)[_window orderOut:nil];
+    std::cout<<"PASS: Government ministry and city finances, read-only navigation\n";
+}
+- (void)exerciseCommerce:(unsigned)r {
+    const auto revision=_originalMapSurface->worldRevision();
+    const auto updates=_cityPlayback->status().updates;
+    const auto digest=_originalMapSurface->installedSceneDigest();
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-4")];
+    [_window.contentView layoutSubtreeIfNeeded];
+    NSButton* heading=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
+    NSScrollView* shelf=findViewWithIdentifier(_cityPalette,@"original-palette-53").enclosingScrollView;
+    requireUI(!_cityCommerce.hidden&&_cityPopulation.hidden&&shelf&&_cityCommerce.list!=shelf&&
+        NSContainsRect(_cityPalette.bounds,_cityCommerce.frame)&&
+        !NSIntersectsRect(_cityCommerce.frame,heading.frame)&&!NSIntersectsRect(_cityCommerce.frame,shelf.frame),
+        "commerce quick view overlaps heading or shelf");
+    const auto* live=_originalMapSurface->cityPlaybackState();
+    const auto stock=game_lab::cityCommerce(live);
+    requireUI(stock.stockKnown&&_cityCommerce.rows.entries.count>0,"no commerce inventory");
+    if(r){
+        NSArray* target=@[r==19?@"苎麻":r==22?@"漆器":r==23?@"铜器":r==24?@"丝绸":@"瓷器",@"3",@"—"];
+        requireUI(stock.rows[r].units==300&&[_cityCommerce.rows.entries containsObject:target]&&
+            [_cityCommerce.rows.entries containsObject:@[r==19?@"瓷器":@"苎麻",@"0",@"—"]],
+            "combined warehouse stock or known zero missing: "+std::string(_cityCommerce.rows.accessibilityLabel.UTF8String?:"nil"));
+        requireUI([_cityCommerce.status.stringValue containsString:@"点品名囤积"]&&
+            [_cityCommerce.status.toolTip containsString:@"苎麻、瓷器、丝绸、漆器、铜器"]&&
+            [_cityCommerce.status.toolTip containsString:@"该仓库"],"stockpile vs local refusal ambiguity");
+        requireUI(_cityCommerce.rows.entries.count>8,"fixture must have a long list of goods");
+        [_cityCommerce.rows scrollRectToVisible:NSMakeRect(0,21*[_cityCommerce.rows.entries indexOfObject:target],50,21)];
+        [self captureWindowPNG:_storageRequest==2?@"commerce-refused.png":@"commerce.png" content:_cityPalette];
+    }
+    if(_cityCommerce.rows.entries.count>8){
+        const auto shelfOrigin=shelf.contentView.bounds.origin;
+        [_cityCommerce.rows scrollPoint:NSMakePoint(0,21)];
+        [self updateOriginalCityHUD];
+        requireUI(NSMinY(_cityCommerce.list.documentVisibleRect)>0&&NSEqualPoints(shelfOrigin,shelf.contentView.bounds.origin),
+            "commodity scrolling moved the building shelf or reset on HUD refresh");
+        [_cityCommerce.rows scrollPoint:NSZeroPoint];
+    }
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-1")];
+    requireUI(_cityCommerce.hidden&&!_cityOverlayMode&&_originalMapSurface->worldRevision()==revision&&
+        _cityPlayback->status().updates==updates&&_originalMapSurface->installedSceneDigest()==digest,
+        "commerce view leaked into another ministry or changed the city");
+
+    auto fixture=std::make_unique<game_lab::OriginalCombinedState>();
+    auto& ctx=fixture->buildingContext.emplace(game_lab::OriginalBuildingUpdateScope::AdmittedTicks,true);ctx.warehouseResourceFlags.emplace().at(25)=1;
+    auto& links=fixture->figures.buildings.emplace();
+    auto& goods=fixture->figures.goods.emplace();goods.policies.resize(3);
+    for(int slot:{1,2,3,4}){
+        auto& b=links[slot];b.type=slot==1?53:slot==2?54:slot==3?56:58;
+        b.alive=1;b.storage.emplace().push_back({4,slot<3?55u:0u,400});
+        if(slot>=3)b.storagePolicy=slot-2;
+    }
+    goods.policies[1].trade[4]=5;goods.policies[2].trade[4]=7;
+    goods.policies[1].trade[24]=6;goods.policies[2].trade[19]=8;
+    links[5].type=54;links[5].alive=0;links[5].storage.emplace().push_back({4,400,400});
+    const auto sample=game_lab::cityCommerce(fixture.get());
+    requireUI(sample.rows[4].units==110&&sample.rows[4].loads()==1&&sample.rows[4].imports&&sample.rows[4].exports&&
+        sample.rows[25].known&&!sample.rows[25].units&&sample.rows[24].paused&&!sample.rows[24].imports&&
+        sample.rows[19].paused&&!sample.rows[19].exports,"stock, paused or bidirectional exchange semantics");
+    links[2].storage.reset();
+    requireUI(!game_lab::cityCommerce(fixture.get()).stockKnown,"missing bays must not produce false zeros");
+    std::cout<<"PASS: commerce "<<_cityCommerce.rows.entries.count<<" rows, selected resource "<<r
+        <<" units "<<stock.rows[r].units<<"; separate scroll, unchanged world, detached trade fixture\n";
+}
+- (BOOL)tryWalkerCart:(const game_lab::OriginalFigure&)cart expected:(NSString*)expected file:(NSString*)file {
+    if(cart.hidden||!cart.image)return NO;
+    const auto sub=game_lab::originalFigureSubcell(cart);if(!sub)return NO;
+    [self renderCityPlaybackFrame];[self centerCityCameraOnX:cart.x y:cart.y];
+    const auto revision=_originalMapSurface->worldRevision();const auto updates=_cityPlayback->status().updates;
+    const auto camera=*_cityImageCamera;
+    const auto centre=game_lab::originalMapProjectTile(camera,cart.x,cart.y);
+    const auto scale=game_lab::originalMapEffectiveScale(camera);
+    auto* map=(OriginalCityMapView*)_originalMapImage;
+    for(int dy=-26;dy<=12;dy+=3)for(int dx=-15;dx<=15;dx+=3){
+        const NSPoint q=NSMakePoint(centre.x+(sub->first+2)*scale+dx,centre.y+(sub->second+10)*scale+dy);
+        const auto hit=_originalMapSurface->pickSavedCityObject(camera,q.x,q.y,false);
+        if(!hit.figure||hit.slot!=cart.slot)continue;
+        const auto point=[map viewPointForImagePoint:q];
+        if(!NSPointInRect(point,map.bounds))continue;
+        _objectTitle=nil;_objectSummary=nil;_walkerCapture=file;
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:point]];
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:point]];
+        _walkerCapture=nil;
+        requireUI([_objectTitle isEqualToString:@"仓库工人"],"walker title: "+std::string(_objectTitle.UTF8String?:"missing"));
+        requireUI([_objectSummary isEqualToString:expected],"walker summary: "+std::string(_objectSummary.UTF8String?:"missing"));
+        requireUI(updates==_cityPlayback->status().updates,"walker advanced simulation");
+        requireUI(revision==_originalMapSurface->worldRevision(),"walker changed revision "+std::to_string(revision)+" -> "+
+            std::to_string(_originalMapSurface->worldRevision()));
+        std::cout<<"PASS: right-click cart "<<cart.slot<<" N="<<updates<<" "<<_objectSummary.UTF8String<<std::endl;
+        return YES;
+    }
+    return NO;
+}
+- (void)checkCartAt:(size_t)slot expected:(NSString*)state file:(NSString*)file {
+    const auto revision=_originalMapSurface->worldRevision();const auto updates=_cityPlayback->status().updates;
+    const auto& b=_originalMapSurface->cityPlaybackState()->figures.buildings->at(slot);
+    [self renderCityPlaybackFrame];[self centerCityCameraOnX:b.x y:b.y];
+    auto* map=(OriginalCityMapView*)_originalMapImage;
+    NSPoint p=[self viewPointForCellX:b.x y:b.y];
+    _storagePanel=nil;_storageRequest=-4;_cartScreenshot=file;
+    [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:p]];
+    [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:p]];
+    NSString* text=_storagePanel.carts.stringValue;
+    requireUI([text isEqualToString:state]&&revision==_originalMapSurface->worldRevision()&&updates==_cityPlayback->status().updates,
+        "expected "+std::string(state.UTF8String)+"; got "+std::string(text.UTF8String?:"no panel"));
+    std::cout<<"PASS: cart panel slot "<<slot<<" "<<text.UTF8String<<std::endl;
+}
+- (void)exerciseCartIdentity {
+    const game_lab::StoragePanelItem unlisted{28,"特殊物资",100,0,3200,false,true,false,std::nullopt};
+    auto* unsupported=[[OriginalStorageRow alloc] initWithItem:unlisted];
+    requireUI(!unsupported.order.enabled&&[unsupported.limitNotice.stringValue containsString:@"本建筑不能设置该物资"],
+        "unsupported good mislabelled as a legacy limit");
+    game_lab::OriginalBuildingUpdateState target{};
+    target.building.type=54;target.building.slot=23;target.inputs.workers=3;
+    requireUI([game_lab::storageDispatchStatus(target,nullptr) isEqualToString:@"道路状态不明　用工需求不明"],
+        "missing storage model or roads are not a proven shutdown");
+    auto fixture=std::make_unique<game_lab::OriginalCombinedState>();
+    auto* c=&fixture->figures;
+    auto& home=c->buildings.emplace()[23];home.type=54;home.alive=1;home.workers=4;
+    home.storagePolicy=1;
+    requireUI(!game_lab::storageAdmissionSpace(home,19)&&
+        [game_lab::storageAdmissionPreview(std::nullopt,0,0,3200) isEqualToString:@"—"]&&
+        [game_lab::storageAdmissionPreview(400,0,0,-1) isEqualToString:@"—"]&&
+        [game_lab::storageAdmissionPreview(400,0,8,400) isEqualToString:@"—"],"missing admission data became a number");
+    home.storage=std::vector<game_lab::OriginalStorageCompartment>(8,{25,0,400});
+    home.storage->back()={0,0,400};
+    requireUI(game_lab::storageAdmissionSpace(home,19)==400&&game_lab::storageAdmissionSpace(home,25)==3200,
+        "typed empty bay cannot be reassigned");
+    home.workers=0;requireUI(game_lab::storageAdmissionSpace(home,19)==0,"unstaffed store accepts goods");
+    home.workers=4;home.storage->front().capacity=399;
+    requireUI(!game_lab::storageAdmissionSpace(home,19),"malformed storage reported available space");
+    auto& buyer=c->figures[77];buyer.slot=77;buyer.type=24;buyer.alive=1;buyer.owner=90;buyer.delivery=23;
+    auto lines=[&]{return game_lab::storageCartLines(*c,23,&home,[self cityGoalNames]);};
+    requireUI([lines() isEqualToArray:@[@"运货员待命"]],"market buyer visiting warehouse must not count");
+    home.primaryFigure=77;
+    requireUI([lines() isEqualToArray:@[@"运货员状态不明"]],"stale market slot mislabelled");
+    buyer.type=21;buyer.resource=19;buyer.action=11;
+    requireUI([lines() isEqualToArray:@[@"运货员状态不明"]],"another owner's cart counted");
+    home.primaryFigure=0;home.secondaryFigures[1]=77;buyer.owner=23;buyer.delivery=90;
+    auto& supply=c->figures[88];supply.slot=88;supply.type=22;supply.alive=1;supply.owner=23;
+    supply.subtype=19;supply.amount=100;supply.action=7;home.secondaryFigures[0]=88;
+    requireUI([lines() isEqualToArray:@[@"运货员正在取货　苎麻",@"运货员正在供货　苎麻 100 件"]],"secondary slots dropped");
+    buyer.alive=2;home.secondaryFigures[0]=0;
+    requireUI([lines() isEqualToArray:@[@"运货员状态不明"]],"retiring cart counted as active");
+    buyer.alive=1;buyer.action=6;buyer.amount=50;buyer.subtype=19;buyer.delivery=0;buyer.watchCoverage=1;
+    requireUI([lines() isEqualToArray:@[@"运货员载货等候本处卸货　苎麻 50 件"]],"retained Get cargo labelled empty");
+    buyer.action=game_lab::storageEmptyWaiting;buyer.resource=0;
+    requireUI([lines() isEqualToArray:@[@"运货员载货等候接收方　苎麻 50 件"]],"missing route data must not imply a refusal");
+    auto inspect=[&]{
+        _objectSummary=nil;
+        requireUI([self presentCityWalkerInspection:buyer city:*fixture],"walker inspection refused");
+    };
+    home.secondaryFigures[1]=0;inspect();
+    requireUI(!_objectSummary.length,"unregistered cart claimed cargo or a building");
+    home.primaryFigure=77;buyer.owner=24;inspect();
+    requireUI(!_objectSummary.length,"stale owner claimed cargo or a building");
+    buyer.owner=23;buyer.type=23;inspect();
+    requireUI(![_objectSummary containsString:@" 件"]&&![_objectSummary containsString:@"空车"],
+        "ordinary walker interpreted an unrelated amount as cargo");
+    buyer.type=19;buyer.action=6;home.type=44;
+    target.building.type=44;target.inputs.output=22;
+    fixture->buildings.emplace(23,game_lab::OriginalCombinedBuilding{target,
+        game_lab::OriginalBuildingUpdateContext(game_lab::OriginalBuildingUpdateScope::AdmittedTicks,true)});
+    inspect();requireUI(![_objectSummary containsString:@" 件"],"unrelated factory output appeared on cart");
+    buyer.subtype=22;inspect();
+    requireUI([_objectSummary containsString:@"载货："]&&[_objectSummary hasSuffix:@" 50 件"],
+        "registered factory cart did not show its own load");
+}
+- (void)exerciseAdmissionAt:(size_t)slot {
+    const auto click=[&](int request){
+        const auto& b=_originalMapSurface->cityPlaybackState()->figures.buildings->at(slot);
+        [self renderCityPlaybackFrame];[self centerCityCameraOnX:b.x y:b.y];
+        auto* map=(OriginalCityMapView*)_originalMapImage;
+        NSPoint p=[self viewPointForCellX:b.x y:b.y];
+        const auto revision=_originalMapSurface->worldRevision();
+        _storagePanel=nil;_storageTitle=nil;_storageRequest=request;
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:p]];
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:p]];
+        return revision;
+    };
+    const auto initialPool=_originalMapSurface->cityPlaybackState()->figures.goods->warehouse[19];
+    for(int request:{-5,-6,-7,-8,-9,-10,-11,-12,-13}){
+        const auto revision=click(request);
+        const auto& live=_originalMapSurface->cityPlaybackState()->figures;
+        const auto& warehouse=live.buildings->at(slot);
+        const unsigned expected=request==-5?200:(request<=-9?0:100);
+        const auto& policy=live.goods->policies.at(*warehouse.storagePolicy);
+        unsigned stock=0;
+        for(const auto& bay:*warehouse.storage)if(bay.resource==19)stock+=bay.amount;
+        requireUI(stock==200&&live.goods->warehouse[19]==initialPool&&policy.accept[19]==0&&
+            policy.limit[19]==(request==-5?3200:request<=-9?100:300),"limit edit changed stock, order or wrong cap");
+        const bool changedPeer=request<=-12;
+        requireUI(policy.accept[25]==int(changedPeer)&&policy.limit[25]==(changedPeer?2800:3200)&&
+            live.goods->warehouse[25]==2800,"restoring ramie changed porcelain stock or wrong peer policy");
+        requireUI([_storageTitle isEqualToString:@"仓库"]&&
+            _originalMapSurface->worldRevision()==revision+((request==-6||request==-9||request==-12)?1:0),
+            "admission request "+std::to_string(request)+" panel "+std::string(_storageTitle.UTF8String?:"nil")+
+            " revision "+std::to_string(revision)+" -> "+std::to_string(_originalMapSurface->worldRevision()));
+        const auto deliver=[&](unsigned r,unsigned amount){
+            auto copy=warehouse;auto goods=*live.goods;
+            auto accepted=game_lab::originalFigureWarehouseDeliver(copy,r,amount,goods);
+            requireUI(accepted==amount&&game_lab::originalFigureWarehouseDeliver(copy,r,1,goods)==0&&
+                goods.warehouse[r]-live.goods->warehouse[r]==amount,"display disagrees with actual delivery ceiling");
+        };
+        deliver(19,expected);deliver(25,0);
+        if(request<=-9){
+            auto copy=warehouse;auto goods=*live.goods;
+            const auto receipt=game_lab::originalFigureWarehouseDeliver(copy,19,100,goods);
+            unsigned after=0;
+            for(const auto& bay:*copy.storage)if(bay.resource==19)after+=bay.amount;
+            requireUI(receipt==0&&after==200&&goods.warehouse[19]==initialPool,
+                "over-limit receipt mutated the warehouse or shared balance");
+        }
+        std::cout<<"PASS: 8/8 bays; ramie can accept "<<expected<<", porcelain 0, revision "
+                 <<_originalMapSurface->worldRevision()<<std::endl;
+    }
+    // Round-trip a disposable checkpoint, not an original save or player file.
+    std::string error;auto fixture=_cityPlayback->appWorld(error);requireUI(fixture.has_value(),error);
+    auto& city=fixture->world.city;
+    const auto index=*city.figures.buildings->at(slot).storagePolicy;
+    auto& policy=city.figures.goods->policies.at(index);
+    policy.limit[4]=-1;policy.limit[5]=1350;policy.limit[6]=3600;
+    policy.accept[7]=8;city.buildingContext->goodsRecords->at(index).mode[7]=8;
+    city.buildingContext->goods=city.figures.goods;
+    const auto reopen=[&](const game_lab::OriginalAppWorld& world){
+        NSString* path=[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
+        const auto result=game_lab::writeOriginalAppWorldNew(path.UTF8String,_resourceRoot.configuredDirectory(),world);
+        requireUI(result.state==game_lab::OriginalWorldPublication::PublishedDurable,result.error);
+        const BOOL opened=[self openWorldCheckpointPath:path error:error];
+        requireUI([NSFileManager.defaultManager removeItemAtPath:path error:nullptr],"legacy checkpoint cleanup");
+        requireUI(opened,error);
+    };
+    reopen(*fixture);
+    for(int request:{-14,-15,-16}){
+        if(request==-16){
+            auto committed=_cityPlayback->appWorld(error);requireUI(committed.has_value(),error);
+            reopen(*committed);
+        }
+        const auto revision=click(request);
+        const auto& after=*_originalMapSurface->cityPlaybackState();
+        auto expected=policy.limit;
+        if(request!=-14)expected[19]=200;
+        for(const auto* ledger:{&*after.figures.goods,&*after.buildingContext->goods}){
+            const auto& actual=ledger->policies.at(index);
+            requireUI(actual.limit==expected&&actual.accept==policy.accept&&ledger->warehouse==city.figures.goods->warehouse,
+                "legacy limit or other order normalized");
+        }
+        requireUI(_storagePanel&&_originalMapSurface->worldRevision()==revision+(request==-15)&&
+            after.buildingContext->goodsRecords->at(index).mode==city.buildingContext->goodsRecords->at(index).mode,
+            "legacy policy revision or building mode changed");
+        std::cout<<"PASS: signed limits -1/1350/3600 and mode 8 preserved; ramie "<<expected[19]<<std::endl;
+    }
+}
+- (void)exerciseWarehouseTransfers:(unsigned)r {
+    const bool admission=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_ADMISSION"]!=nil;
+    requireUI(r==19||r==25||((r==24||game_lab::cityFinishedHoldBit(r))&&NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_COMMERCE"]),"unsupported warehouse test commodity");
+    if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_COMMERCE"]){
+        [self exerciseCommerce:0];
+        NSArray* initial=_cityCommerce.rows.entries;
+        requireUI([initial containsObject:@[@"苎麻",@"0",@"—"]]&&[initial containsObject:@[@"瓷器",@"0",@"—"]]&&
+            [initial containsObject:@[@"野味肉",@"1",@"—"]],"initial warehouse zeros or mill stock missing");
+    }
+    // These are fixture placements, not a claim about campaign unlocks.
+    _originalMapSurface->enforcePlayerMissionConstruction(false);
+    const auto a=[self connectedFlatSiteWidth:3 height:3];
+    requireUI(a&&_cityPlayback->placeWarehouse(a->x,a->y),"no warehouse source site");
+    const auto b=[self connectedFlatSiteWidth:3 height:3];
+    requireUI(b&&_cityPlayback->placeWarehouse(b->x,b->y),"no warehouse recipient site");
+    const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+    const auto step=[&]{
+        _testNow+=cadence;
+        if(!_cityPlayback->step(_testNow))throw std::runtime_error("warehouse step: "+_cityPlayback->status().refusal);
+    };
+    for(unsigned i=0;i<100;++i)step();
+    const auto* first=_originalMapSurface->cityPlaybackState();
+    const auto from=cityBuildingOwner(first,a->x,a->y)->building.slot;
+    const auto to=cityBuildingOwner(first,b->x,b->y)->building.slot;
+    std::string error;
+    auto saved=_cityPlayback->appWorld(error);requireUI(saved.has_value(),error);
+    auto& city=saved->world.city;
+    for(const auto slot:{from,to}){
+        auto& link=city.figures.buildings->at(slot);
+        std::cerr<<"warehouse "<<slot<<" at "<<link.x<<","<<link.y<<" road="<<link.roadX<<","<<link.roadY
+            <<" workers="<<link.workers<<" stock limit="<<city.figures.goods->policies.at(*link.storagePolicy).limit[r]<<"\n";
+        requireUI(link.type==54&&link.workers>0&&link.roadAccess&&!link.primaryFigure,"waiting for staffed warehouses");
+        // Only in this disposable commerce fixture, supply two accepting
+        // warehouse rows for goods not yet available in the early settlement.
+        if(r==24||game_lab::cityFinishedHoldBit(r)){
+            city.buildingContext->warehouseResourceFlags->at(r)=1;
+            city.figures.goods->policies.at(*link.storagePolicy).accept[r]=0;
+            city.buildingContext->goodsRecords->at(*link.storagePolicy).mode[r]=0;
+        }
+        // Two 150-unit initial balances leave just 50 free below Get's
+        // 200-unit order limit. The cart, transfer and all later balances are live.
+        const auto amount=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_WALKER_CARGO"]?150u:slot==from?200u:100u;
+        requireUI(game_lab::originalFigureWarehouseDeliver(link,r,amount,*city.figures.goods)==amount,
+            "initial warehouse inventory not accepted");
+        if(admission&&slot==from)
+            requireUI(game_lab::originalFigureWarehouseDeliver(link,25,2800,*city.figures.goods)==2800,
+                "could not fill the seven other bays");
+    }
+    city.buildingContext->goods=city.figures.goods;
+    city.buildingContext->buildingLinks=city.figures.buildings;
+    requireUI(game_lab::originalCombinedSyncBuildings(city).empty(),"warehouse fixture did not sync");
+    NSString* path=[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
+    const auto result=game_lab::writeOriginalAppWorldNew(path.UTF8String,_resourceRoot.configuredDirectory(),*saved);
+    requireUI(result.state==game_lab::OriginalWorldPublication::PublishedDurable,result.error);
+    const BOOL opened=[self openWorldCheckpointPath:path error:error];
+    requireUI([NSFileManager.defaultManager removeItemAtPath:path error:nullptr],"temporary warehouse cleanup failed");
+    requireUI(opened,error);
+    if(admission){[self exerciseAdmissionAt:from];return;}
+    if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_COMMERCE"]){
+        [self exerciseCommerce:r];
+        [self renderCityPlaybackFrame];[self centerCityCameraOnX:a->x y:a->y];
+        auto* map=(OriginalCityMapView*)_originalMapImage;
+        const auto point=[self viewPointForCellX:a->x y:a->y];
+        const auto& before=_originalMapSurface->cityPlaybackState()->figures;
+        const auto flags=before.goods->unavailable;
+        const auto other=before.goods->policies.at(*before.buildings->at(to).storagePolicy);
+        requireUI(before.goods->policies.at(*before.buildings->at(from).storagePolicy).accept[r]==0,
+            "first warehouse was already refusing");
+        _storageResource=r;_storageRequest=2;_storageTitle=nil;
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:point]];
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:point]];
+        const auto& after=_originalMapSurface->cityPlaybackState()->figures;
+        const auto& peer=after.goods->policies.at(*after.buildings->at(to).storagePolicy);
+        requireUI([_storageTitle isEqualToString:@"仓库"]&&
+            after.goods->policies.at(*after.buildings->at(from).storagePolicy).accept[r]==1&&
+            peer.accept==other.accept&&peer.limit==other.limit&&flags==after.goods->unavailable,
+            "all-refuse must not change the second warehouse or global goods flags");
+        [self exerciseCommerce:r];
+        const auto local=after.goods->policies.at(*after.buildings->at(from).storagePolicy);
+        auto tick=_cityPlayback->status().updates;
+        auto selectCommodity=[&](){
+            if(_cityCommerce.hidden)[self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-4")];
+            [_window.contentView layoutSubtreeIfNeeded];
+            auto* rows=_cityCommerce.rows;
+            NSUInteger index=[rows.resources indexOfObject:@(r)];
+            requireUI(index!=NSNotFound,"commodity lost from visible rows");
+            [rows scrollRectToVisible:NSMakeRect(0,21*index,100,21)];
+            return 21*index+10;
+        };
+        auto click=[&](CGFloat x){
+            CGFloat y=selectCommodity();
+            NSPoint origin=_cityCommerce.list.documentVisibleRect.origin;
+            auto* rows=_cityCommerce.rows;
+            auto* hit=[_window.contentView hitTest:[rows convertPoint:NSMakePoint(x,y) toView:nil]];
+            requireUI(hit==rows,"commerce hit "+std::string(hit.description.UTF8String?:"nil"));
+            for(auto kind:{NSEventTypeLeftMouseDown,NSEventTypeLeftMouseUp})
+                [_window sendEvent:[self mouseEventForView:rows type:kind point:NSMakePoint(x,y)]];
+            requireUI(NSEqualPoints(origin,_cityCommerce.list.documentVisibleRect.origin),"stockpile changed scroll");
+        };
+        auto check=[&](bool held){
+            selectCommodity();
+            const auto& f=_originalMapSurface->cityPlaybackState()->figures;
+            const auto& aPolicy=f.goods->policies.at(*f.buildings->at(from).storagePolicy);
+            const auto& bPolicy=f.goods->policies.at(*f.buildings->at(to).storagePolicy);
+            auto units=[&](size_t id){
+                unsigned total=0;
+                for(const auto& bay:*f.buildings->at(id).storage)if(bay.resource==r)total+=bay.amount;
+                return total;
+            };
+            requireUI(game_lab::cityStockpiled(f,r)==held&&!game_lab::cityStockpiled(f,r==19?25:19)&&
+                !game_lab::cityStockpiled(f,12)&&!game_lab::cityStockpiled(f,11)&&!game_lab::cityStockpiled(f,14)&&
+                f.finishedHolds==(held?game_lab::cityFinishedHoldBit(r):0)&&
+                [_cityCommerce.rows.held containsIndex:r]==held&&_cityCommerce.rows.held.count==unsigned(held),
+                "wrong commodity selected or restored, expected="+std::to_string(held)+" bits="+
+                std::to_string(f.stockpiles[0])+std::to_string(f.stockpiles[1])+" list="+
+                std::string(_cityCommerce.rows.held.description.UTF8String?:"nil"));
+            requireUI(units(from)==200&&units(to)==100&&aPolicy.accept==local.accept&&aPolicy.limit==local.limit&&
+                aPolicy.trade==local.trade&&bPolicy.accept==other.accept&&bPolicy.limit==other.limit&&bPolicy.trade==other.trade&&
+                flags==f.goods->unavailable&&_cityPlayback->giftStockAvailable(r)==300&&_cityPlayback->status().updates==tick,
+                "city hold altered local orders, stock, gift availability or time");
+        };
+        const auto revision=_originalMapSurface->worldRevision();
+        requireUI(_cityPlayback->setCityStockpile(r,false),"stockpile unavailable");
+        click(69);check(false);
+        requireUI(!_cityPlayback->setCityStockpile(28,true)&&!_cityPlayback->setCityStockpile(6,true)&&
+            !_cityPlayback->setCityStockpile(12,true)&&!_cityPlayback->setCityStockpile(11,true)&&
+            !_cityPlayback->setCityStockpile(14,true)&&!_cityPlayback->setCityStockpile(13,true)&&
+            _originalMapSurface->worldRevision()==revision,
+            "amount column or unsupported product changed state");
+        click(10);check(true);
+        requireUI(_originalMapSurface->worldRevision()==revision+1,"stockpile did not dirty city");
+        [self captureWindowPNG:@"commerce-held.png" content:_cityPalette];
+        _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+        [self clickFileMenuItem:@"保存城市…"];
+        requireUI(_worldReceipt.savedRevision==_originalMapSurface->worldRevision()&&
+            [NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],_cityPlaybackMessage);
+        click(10);check(false);
+        [self clickFileMenuItem:@"读取存档…"];
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0,_cityPlaybackMessage);
+        check(true);
+        [self captureWindowPNG:@"commerce-reopened.png" content:_cityPalette];
+        [self advanceUpdates:1];++tick;check(true);
+        click(10);check(false);
+        [self captureWindowPNG:@"commerce-released.png" content:_cityPalette];
+        requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:nullptr],"temporary stockpile cleanup");
+        std::cout<<"PASS: stockpile "<<r<<" AppKit toggle, disk reopen, release and gift stock\n";
+        std::cout<<"PASS: local warehouse all-refuse preserved its peer, global flags and combined stock\n";
+        return;
+    }
+    [self trackWarehouse:r from:from to:to resumedCart:0];
+}
+- (void)trackWarehouse:(unsigned)r from:(size_t)from to:(size_t)to resumedCart:(unsigned)resumedCart {
+    const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+    const auto& links=*_originalMapSurface->cityPlaybackState()->figures.buildings;
+    const UISite a{unsigned(links.at(from).x),unsigned(links.at(from).y)};
+    const UISite b{unsigned(links.at(to).x),unsigned(links.at(to).y)};
+    NSString* action=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE"];
+    const bool save=[action isEqualToString:@"warehouse-save"];
+    bool recorded=false;
+    const auto order=[&](const auto& site,size_t slot,unsigned mode){
+        [self renderCityPlaybackFrame];[self centerCityCameraOnX:site.x y:site.y];
+        auto* map=(OriginalCityMapView*)_originalMapImage;
+        const auto point=[self viewPointForCellX:site.x y:site.y];
+        _storageResource=r;_storageRequest=10+mode;_storageTitle=nil;
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:point]];
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:point]];
+        const auto& ctx=_originalMapSurface->cityPlaybackState()->figures;
+        const auto& policy=ctx.goods->policies.at(*ctx.buildings->at(slot).storagePolicy);
+        requireUI([_storageTitle isEqualToString:@"仓库"]&&policy.accept[r]==int(mode)&&policy.limit[r]==(mode==2?200:300),
+            "warehouse click failed to commit");
+    };
+    const auto total=[&](const auto& store){
+        unsigned stock=0;for(const auto& bay:*store.storage)if(bay.resource==r)stock+=bay.amount;
+        return stock;
+    };
+    for(const bool empty:{false,true}){
+        if(resumedCart){
+            if(!empty)continue;
+        }else if(empty){order(b,to,0);order(a,from,3);}
+        else {
+            order(b,to,2);
+            if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_GET_LIMIT"]){
+                const auto& ctx=_originalMapSurface->cityPlaybackState()->figures;
+                const auto peer=ctx.goods->policies.at(*ctx.buildings->at(from).storagePolicy);
+                const auto source=total(ctx.buildings->at(from)),dest=total(ctx.buildings->at(to));
+                const auto updates=_cityPlayback->status().updates;
+                for(int action:{32,30,31}){
+                    [self renderCityPlaybackFrame];[self centerCityCameraOnX:b.x y:b.y];
+                    auto* map=(OriginalCityMapView*)_originalMapImage;
+                    const auto point=[self viewPointForCellX:b.x y:b.y];
+                    _storageResource=r;_storageRequest=action;_storageTitle=nil;
+                    const auto revision=_originalMapSurface->worldRevision();
+                    [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:point]];
+                    [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:point]];
+                    const auto& current=_originalMapSurface->cityPlaybackState()->figures;
+                    const auto& ordered=current.goods->policies.at(*current.buildings->at(to).storagePolicy);
+                    const auto& other=current.goods->policies.at(*current.buildings->at(from).storagePolicy);
+                    const auto& home=current.buildings->at(to);
+                    requireUI([_storageTitle isEqualToString:@"仓库"]&&ordered.accept[r]==2&&ordered.limit[r]==(action==30?300:200)&&
+                        current.goods&&other.accept==peer.accept&&other.limit==peer.limit&&!home.primaryFigure&&
+                        total(current.buildings->at(from))==source&&total(home)==dest&&_cityPlayback->status().updates==updates&&
+                        (action!=32||_originalMapSurface->worldRevision()==revision),
+                        "the Get-only limit change changed order, a peer, stock, dispatch or time");
+                }
+                std::cout<<"PASS: existing Get "<<r<<" remains Get after cancel, 2→3→2 loads; no time, stock or peer change"<<std::endl;
+            }
+        }
+        const auto owner=empty?from:to,other=empty?to:from;
+        unsigned id=resumedCart,credit=0,returned=0;
+        bool loaded=false,inTransit=false;
+        const bool inspect=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_CART_STATUS"]!=nil;
+        const bool walkers=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_WALKER_CARGO"]!=nil;
+        const unsigned load=walkers&&!empty?50:100;
+        bool inspected=false,shownLoaded=false,shownEmpty=false;
+        for(unsigned n=0;n<=650;++n){
+            if(n){
+                _testNow+=cadence;
+                if(!_cityPlayback->step(_testNow))throw std::runtime_error("warehouse step: "+_cityPlayback->status().refusal);
+            }
+            const auto& ctx=_originalMapSurface->cityPlaybackState()->figures;
+            const auto& home=ctx.buildings->at(owner);
+            const auto& source=ctx.buildings->at(from);const auto& dest=ctx.buildings->at(to);
+            if(!n&&!resumedCart)requireUI(total(source)==(empty?100u:walkers?150u:200u)&&total(dest)==(empty?200u:walkers?150u:100u),
+                "order itself moved warehouse stock");
+            if(home.primaryFigure>0&&!id)id=unsigned(home.primaryFigure);
+            unsigned cargo=0;
+            if(id&&!returned){
+                const auto& cart=ctx.figures.at(id);
+                if(cart.alive){
+                    requireUI(cart.owner==int(owner)&&cart.type==21&&home.primaryFigure==int(id),"wrong warehouse cart");
+                    cargo=unsigned(cart.amount);
+                    if(walkers&&n%5==0){
+                        NSString* name=r==19?@"苎麻":@"瓷器";
+                        if(!empty&&!shownEmpty&&cart.action==11&&!cargo)
+                            shownEmpty=[self tryWalkerCart:cart expected:[NSString stringWithFormat:
+                                @"所属建筑：仓库\n空车　运货员正在取货　%@",name] file:@"walker-fetch.png"];
+                        if(cargo&&!shownLoaded&&cart.delivery==int(other))
+                            shownLoaded=[self tryWalkerCart:cart expected:[NSString stringWithFormat:
+                                @"所属建筑：仓库\n%@　%@ %u 件",empty?@"运货员正在送货":@"运货员正在载货返回",name,load]
+                                file:empty?@"walker-100.png":@"walker-50.png"];
+                    }
+                    if(cargo){
+                        requireUI(cargo==load&&cart.subtype==r&&total(source)==(empty?0u:100u),"wrong warehouse load");
+                        if(cart.delivery==int(other))loaded=true;
+                        if(inspect&&!inspected&&loaded){
+                            NSString* state=empty?@"运货员正在送货":@"运货员正在载货返回";
+                            [self checkCartAt:owner expected:[NSString stringWithFormat:@"%@　%@ %u 件",state,r==19?@"苎麻":@"瓷器",load]
+                                file:empty?@"warehouse-empty.png":@"warehouse-get.png"];
+                            inspected=true;
+                        }
+                        if((cart.x!=source.roadX||cart.y!=source.roadY)&&
+                           (cart.x!=dest.roadX||cart.y!=dest.roadY))inTransit=true;
+                    }
+                    if(empty&&total(dest)==300&&!credit){
+                        requireUI(cart.x==dest.roadX&&cart.y==dest.roadY&&!cargo,"warehouse credited outside destination");
+                        credit=n;
+                    }
+                }else if(!home.primaryFigure&&loaded){
+                    returned=n;
+                    if(!empty)credit=n;
+                    requireUI(inTransit&&total(dest)==(empty?300u:200u)&&credit,"warehouse cart removed without delivery");
+                }
+            }
+            requireUI(total(source)+total(dest)+cargo==300,"warehouse stock plus cargo diverged");
+            for(const auto& [slot,store]:*ctx.buildings){
+                (void)slot;
+                if(store.type==53&&store.storage)requireUI(!total(store),"non-food entered a mill");
+            }
+            if(!n&&resumedCart)requireUI(loaded&&inTransit,"Empty not restored between road entrances");
+            if(empty&&inTransit&&(save||resumedCart)){
+                const auto& cart=ctx.figures.at(id);
+                const auto& send=ctx.goods->policies.at(*source.storagePolicy);
+                const auto& receive=ctx.goods->policies.at(*dest.storagePolicy);
+                requireUI(send.accept[r]==3&&receive.accept[r]==0&&send.limit[r]==300&&receive.limit[r]==300,
+                    "warehouse Empty lost order or limit");
+                std::cout<<"EMPTY "<<_cityPlayback->status().updates<<" "<<from<<" "<<to<<" "
+                    <<*source.storagePolicy<<" "<<*dest.storagePolicy<<" "<<id<<" "<<total(source)<<" "
+                    <<cargo<<" "<<total(dest)<<" "<<int(cart.action)<<" "<<cart.x<<" "<<cart.y<<" "
+                    <<(returned?n-returned:0)<<"\n";
+                if(save&&!recorded){
+                    NSString* file=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE_FILE"];
+                    requireUI(file.length&&![NSFileManager.defaultManager fileExistsAtPath:file],"new path required");
+                    _checkpointURL=[NSURL fileURLWithPath:file];
+                    [self clickFileMenuItem:@"保存城市…"];
+                    requireUI(_worldReceipt.savedRevision==_originalMapSurface->worldRevision()&&
+                        [NSFileManager.defaultManager fileExistsAtPath:file],_cityPlaybackMessage);
+                    recorded=true;
+                }
+            }
+            if(returned&&n==returned+32){
+                requireUI(!inspect||inspected,"missing warehouse status");
+                requireUI(!walkers||(shownLoaded&&(empty||shownEmpty)),"no visible cart picked during transport");
+                requireUI(!home.primaryFigure&&total(dest)==(empty?300u:200u),"duplicate warehouse delivery");
+                std::cout<<"PASS: warehouse "<<(empty?"Empty":"Get")<<" r="<<r<<" cart="<<id
+                    <<" owner="<<owner<<" credit="<<credit<<" return="<<returned<<" final="<<n<<std::endl;
+                break;
+            }
+            if(n==650)throw std::runtime_error("warehouse order timed out");
+        }
+    }
+}
+- (void)exerciseStorageDispatch:(size_t)slot {
+    const auto& initial=_originalMapSurface->cityPlaybackState()->buildings.at(slot).state;
+    const auto x=initial.building.x,y=initial.building.y;
+    const auto working=_cityPlayback->inspectBuildingWorking(x,y);
+    requireUI(working&&working->working&&working->required==16&&working->workers>=8,"need staffed mill");
+    const auto test=[&](NSString* reason,NSString* name,bool dispatch){
+        const auto* live=_originalMapSurface->cityPlaybackState();
+        [self checkCartAt:slot expected:reason.length?@"本处尚未出车":@"运货员待命" file:name];
+        NSTextField* label=_storagePanel.dispatchStatus;
+        requireUI([label.stringValue isEqualToString:reason]&&label.hidden==!reason.length&&
+            !NSIntersectsRect(label.frame,_storagePanel.carts.frame),
+            "expected "+std::string(reason.UTF8String)+" got "+std::string(label.stringValue.UTF8String));
+        // Run the existing phase-31 dispatch on a copy of exactly the city
+        // displayed, excluding unrelated building hooks. No animation proxy.
+        auto trial=std::make_unique<game_lab::OriginalCombinedState>(*live);
+        trial->phase=31;std::set<size_t> excluded;
+        for(const auto& entry:trial->buildings)if(entry.first!=slot)excluded.insert(entry.first);
+        const auto result=game_lab::originalCombinedBuildingPhase(*trial,excluded);
+        requireUI(result.empty(),"storage phase: "+result);
+        const auto& home=trial->figures.buildings->at(slot);
+        const auto cart=home.primaryFigure;
+        unsigned stock=0;for(const auto& bay:*home.storage)if(bay.resource==4)stock+=bay.amount;
+        requireUI((cart>0)==dispatch&&stock==(dispatch?0u:100u),"worker/road message disagrees with dispatch");
+        if(cart){
+            const auto& f=trial->figures.figures.at(cart);
+            requireUI(f.owner==int(slot)&&f.type==21&&f.amount==100&&f.subtype==4,"wrong dispatched cart");
+        }
+        std::cout<<"PASS: dispatch "<<slot<<" "<<name.UTF8String<<" "<<reason.UTF8String
+                 <<" stock="<<stock<<" cart="<<cart<<std::endl;
+    };
+    test(@"",@"working.png",true);
+    requireUI(_cityPlayback->setBuildingWorking(x,y,false)==false,"player stop failed");
+    test(@"获取／清空暂停派车：已停工",@"stopped.png",false);
+    requireUI(_cityPlayback->setBuildingWorking(x,y,true)==true,"player resume failed");
+    test(@"",@"resumed.png",true);
+    std::string error;auto saved=_cityPlayback->appWorld(error);requireUI(saved.has_value(),error);
+    auto& city=saved->world.city;auto& c=*city.buildingContext;
+    const auto fixture=[&](int workers,bool road){
+        auto& link=city.figures.buildings->at(slot);
+        link.workers=workers;link.roadAccess=road;
+        c.poolRoadSelected->at(slot)=road;c.poolHookRoadAccess->at(slot).selected=road;
+        c.storageRoadStatus->at(slot)=road;
+        c.buildingLinks=city.figures.buildings;
+        requireUI(game_lab::originalCombinedSyncBuildings(city).empty(),"dispatch fixture sync");
+        c.buildingInputs->at(slot)=city.buildings.at(slot).state.inputs;
+        NSString* temp=[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
+        auto result=game_lab::writeOriginalAppWorldNew(temp.UTF8String,_resourceRoot.configuredDirectory(),*saved);
+        requireUI(result.state==game_lab::OriginalWorldPublication::PublishedDurable,result.error);
+        const BOOL opened=[self openWorldCheckpointPath:temp error:error];
+        requireUI([NSFileManager.defaultManager removeItemAtPath:temp error:nullptr],"dispatch checkpoint cleanup");
+        requireUI(opened,error);
+    };
+    fixture(0,true);test(@"获取／清空暂停派车：无工人",@"zero.png",false);
+    fixture(7,true);test(@"获取／清空暂停派车：工人不足一半",@"short.png",false);
+    fixture(8,true);test(@"",@"half.png",true);
+    // An isolated road still gives the building an exit. It is not proof
+    // that all local transfers are disabled.
+    c.poolRoadReachable->at(slot)=false;c.poolRoadAccess->at(slot).distance=0;
+    city.figures.buildings->at(slot).roadDistance=0;
+    fixture(8,true);test(@"道路未连通城市入口",@"isolated.png",true);
+    fixture(8,false);test(@"获取／清空暂停派车：派车口未接道路",@"road.png",false);
+    fixture(0,false);test(@"获取／清空暂停派车：派车口未接道路、无工人",@"road-zero.png",false);
+    requireUI(_cityPlayback->setBuildingWorking(x,y,false)==false,"combined stop failed");
+    test(@"获取／清空暂停派车：已停工、派车口未接道路",@"stopped-road.png",false);
+}
+// A seeded warehouse on the same map and one actual mill. Keep stock
+// and the Get limit identical between runs; only the time of the order varies.
+- (void)exerciseMillWarehouseHold:(unsigned)r mill:(size_t)to warehouse:(size_t)from {
+    requireUI(r==4||r==5,"expected a supported mill ingredient");
+    const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+    auto step=[&]{
+        _testNow+=cadence;
+        if(!_cityPlayback->step(_testNow))throw std::runtime_error("mill hold step: "+_cityPlayback->status().refusal);
+    };
+    for(unsigned i=0;i<100;++i)step();
+    auto amount=[](const auto& b,unsigned resource){
+        unsigned n=0;for(const auto& bay:*b.storage)if(bay.resource==resource)n+=bay.amount;
+        return n;
+    };
+    const auto& mill=_originalMapSurface->cityPlaybackState()->figures.buildings->at(to);
+    const auto initial=amount(mill,r);
+    requireUI(mill.type==53&&mill.workers&&!mill.primaryFigure&&
+        _cityPlayback->configureCityStorageIntake(mill.x,mill.y,r,2,400),"mill Get setup");
+    const auto& warehouse=_originalMapSurface->cityPlaybackState()->figures.buildings->at(from);
+    requireUI(_cityPlayback->configureCityStorageIntake(warehouse.x,warehouse.y,{{4,0,400},{5,0,400}}),
+        "warehouse must accept both ingredients");
+    std::string error;
+    auto saved=_cityPlayback->appWorld(error);requireUI(bool(saved),error);
+    auto& city=saved->world.city;
+    auto& source=city.figures.buildings->at(from);
+    const unsigned peer=r==4?5:4;
+    requireUI(source.type==54&&source.workers&&source.roadAccess&&!source.primaryFigure,
+        "warehouse not ready type "+std::to_string(source.type)+" workers "+std::to_string(source.workers)+
+        " access "+std::to_string(source.roadAccess)+" cart "+std::to_string(source.primaryFigure));
+    requireUI(game_lab::originalFigureWarehouseDeliver(source,r,100,*city.figures.goods)==100,"seed warehouse target");
+    requireUI(game_lab::originalFigureWarehouseDeliver(source,peer,100,*city.figures.goods)==100,"seed warehouse peer");
+    city.buildingContext->goods=city.figures.goods;
+    city.buildingContext->buildingLinks=city.figures.buildings;
+    requireUI(game_lab::originalCombinedSyncBuildings(city).empty(),"warehouse fixture did not sync");
+    NSString* path=[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
+    const auto result=game_lab::writeOriginalAppWorldNew(path.UTF8String,_resourceRoot.configuredDirectory(),*saved);
+    requireUI(result.state==game_lab::OriginalWorldPublication::PublishedDurable,result.error);
+    for(unsigned phase:{0u,1u,12u,10u}){
+        _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0,_cityPlaybackMessage);
+        requireUI(_cityPlayback->setCityStockpile(peer,true),"independent order for second ingredient");
+        if(phase==1)requireUI(_cityPlayback->setCityStockpile(r,true),"hold before dispatch");
+        bool changed=false,done=false,released=false,credited=false;
+        unsigned first=0,lastCargo=0,lastMill=initial;
+        for(unsigned tick=1;tick<=900;++tick){
+            step();
+            const auto& f=_originalMapSurface->cityPlaybackState()->figures;
+            const auto& src=f.buildings->at(from);const auto& dest=f.buildings->at(to);
+            unsigned cargo=0;bool arrived=false;
+            for(int id:{dest.primaryFigure,dest.secondaryFigures[1]})if(id>0){
+                const auto& cart=f.figures.at(size_t(id));
+                requireUI(cart.owner==int(to)&&cart.type==21&&cart.resource==r,"wrong Get owner or ingredient");
+                if(!first)first=tick;
+                if(cart.action==12&&cart.delivery==int(from))arrived=true;
+                cargo+=unsigned(cart.amount);
+            }
+            const auto debit=amount(src,r),credit=amount(dest,r);
+            // A market buyer and a hunter can independently remove/add meat.
+            // Track this warehouse's units in transit and the mill's one-step
+            // increase precisely when the Get cargo is unloaded.
+            if(lastCargo&&!cargo){
+                requireUI(!credited&&lastCargo==100&&credit==lastMill+100,"missing or duplicate return credit");
+                credited=true;
+            }
+            lastCargo=cargo;lastMill=credit;
+            requireUI(debit+cargo+(credited?100:0)==100&&amount(src,peer)==100&&
+                f.goods->policies.at(*dest.storagePolicy).accept[r]==2,
+                "mill Get balance phase="+std::to_string(phase)+" tick="+std::to_string(tick)+
+                " initial="+std::to_string(initial)+" src="+std::to_string(debit)+" cargo="+std::to_string(cargo)+
+                " mill="+std::to_string(credit)+" peer="+std::to_string(amount(src,peer))+
+                " mode="+std::to_string(f.goods->policies.at(*dest.storagePolicy).accept[r]));
+            if(phase==1&&!released){
+                requireUI(!first&&debit==100,"reserved warehouse dispatched a cart");
+                if(tick==100){requireUI(_cityPlayback->setCityStockpile(r,false),"release before dispatch");released=true;}
+                continue;
+            }
+            if(!changed&&((phase==12&&arrived)||(phase==10&&cargo==100))){
+                requireUI(_cityPlayback->setCityStockpile(r,true),"in-flight order");changed=true;continue;
+            }
+            if(phase==12&&changed&&!released){
+                requireUI(debit==100&&!cargo,"changed order did not block pickup");
+                if(!dest.primaryFigure&&!dest.secondaryFigures[1]){
+                    requireUI(_cityPlayback->setCityStockpile(r,false),"release after empty pickup");released=true;
+                }
+                continue;
+            }
+            if(!debit&&!cargo&&credited&&!dest.primaryFigure&&!dest.secondaryFigures[1]){
+                done=first&&(phase==0||(phase==1&&released)||(phase==12&&released)||(phase==10&&changed));
+                std::cout<<"PASS: warehouse "<<from<<" -> mill "<<to<<" r="<<r<<" hold phase "<<phase
+                    <<" dispatch "<<first<<" complete "<<tick<<" peer 100"<<std::endl;break;
+            }
+        }
+        requireUI(done,"warehouse to mill Get did not complete and release carts");
+    }
+    requireUI([NSFileManager.defaultManager removeItemAtPath:path error:nullptr],"temporary mill hold cleanup");
+}
 - (void)exerciseStorageInPopulatedWorld {
+    if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_ADMISSION"]){[self exerciseWarehouseTransfers:19];return;}
+    NSString* warehouse=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_WAREHOUSE"];
+    if(warehouse){[self exerciseWarehouseTransfers:unsigned(warehouse.integerValue)];return;}
     _storageRequest=-1;
 
     const auto site=[self connectedFlatSiteWidth:3 height:3];
@@ -2664,6 +5416,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
     }
     requireUI(mill.has_value(),"fixture needs a mill with 100 game meat");
+    NSString* hold=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_MILL_HOLD"];
+    if(hold){
+        const auto to=cityBuildingOwner(live,mill->first,mill->second)->building.slot;
+        const auto from=cityBuildingOwner(live,site->x,site->y)->building.slot;
+        [self cancelCityConstruction];
+        [self exerciseMillWarehouseHold:unsigned(hold.integerValue) mill:to warehouse:from];return;
+    }
     [self cancelCityConstruction];
     const auto check=[&](unsigned x,unsigned y,uint16_t type,NSString* title){
         [self centerCityCameraOnX:x y:y];
@@ -2708,8 +5467,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 "one edit changed another row");
         requireUI(!_cityPlayback->configureCityStorageIntake(x,y,{{_storageResource,1,400},{type==53?25u:28u,0,400}})&&
             !_cityPlayback->configureCityStorageIntake(x,y,{{_storageResource,1,400},{_storageResource,0,400}})&&
-            !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,3,400)&&
-            !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,2,400)&&
+            !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,4,400)&&
+            !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,2,0)&&
+            !_cityPlayback->configureCityStorageIntake(x,y,type==53?25:4,2,400)&&
             !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,0,1300)&&
             read().first.accept==after.first.accept&&_originalMapSurface->worldRevision()==v0+1,
             "unsupported storage or invalid batch changed the city");
@@ -2733,11 +5493,201 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         for(OriginalStorageRow* row in _storagePanel.rows)
             requireUI(row.mode==1&&refused.first.accept[row.resource]==1&&
                 city->buildingContext->goodsRecords->at(policy).mode[row.resource]==1,"reopened all-refuse missed a row");
+        if(type==53){
+            _storageRequest=3;click();_storageRequest=-3;click();_storageRequest=-1;
+            const auto requested=read();
+            requireUI(requested.first.accept[4]==2&&requested.first.limit[4]==400&&
+                requested.second==before.second&&[self cityTreasuryNow]==gold&&_originalMapSurface->worldRevision()==v0+3,
+                "Get issuance must change one order without crediting goods");
+            // Leave the stocked mill as a source for the round trip below.
+            _storageRequest=4;click();_storageRequest=-1;
+        }
         std::cout<<"PASS: storage "<<title.UTF8String<<" right-click, "<<_storagePanel.rows.count
             <<" rows, stock "<<after.second<<", limit 4 loads, cancel, atomic refuse-all and invalid batches\n";
     };
     check(mill->first,mill->second,53,@"磨坊");
     check(site->x,site->y,54,@"仓库");
+    const auto next=[self connectedFlatSiteWidth:5 height:5];
+    requireUI(next&&_cityPlayback->placeMill(next->x,next->y),"second mill placement failed");
+    [self renderCityPlaybackFrame];
+    [self centerCityCameraOnX:next->x y:next->y];
+    const auto issue=[&](int request){
+        const auto x=request==5?mill->first:next->x,y=request==5?mill->second:next->y;
+        [self centerCityCameraOnX:x y:y];
+        auto* map=(OriginalCityMapView*)_originalMapImage;
+        const NSPoint p=[self viewPointForCellX:x y:y];
+        _storageRequest=request;
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:p]];
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:p]];
+    };
+    issue(2);
+    const auto* current=_originalMapSurface->cityPlaybackState();
+    const auto from=cityBuildingOwner(current,mill->first,mill->second)->building.slot;
+    const auto to=cityBuildingOwner(current,next->x,next->y)->building.slot;
+    if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_DISPATCH_STATUS"]){
+        issue(5);[self exerciseStorageDispatch:from];return;
+    }
+    NSString* empty=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_EMPTY"];
+    if(!empty){issue(3);issue(-3);[self trackStorageFrom:from to:to loadedCart:0];return;}
+    const bool wait=[empty isEqualToString:@"wait"];
+    if(!wait)issue(6);
+    issue(5);
+    const auto total=[](const auto& b){
+        unsigned n=0;for(const auto& bay:*b.storage)if(bay.resource==4)n+=bay.amount;
+        return n;
+    };
+    const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+    unsigned cartId=0,waiting=0,credit=0,returned=0;
+    for(unsigned tick=0;tick<500;++tick){
+        if(tick){
+            _testNow+=cadence;
+            if(!_cityPlayback->step(_testNow))throw std::runtime_error("Empty refused: "+_cityPlayback->status().refusal);
+        }
+        current=_originalMapSurface->cityPlaybackState();
+        const auto& src=current->figures.buildings->at(from);
+        const auto& dest=current->figures.buildings->at(to);
+        requireUI(current->figures.goods->policies.at(*src.storagePolicy).accept[4]==3,
+            "right-click Empty not published");
+        if(!tick)requireUI(total(src)==100&&!total(dest),"Empty edited stock before dispatch");
+        unsigned cargo=0;
+        if(!cartId&&src.primaryFigure>0)cartId=src.primaryFigure;
+        if(cartId){
+            const auto& cart=current->figures.figures.at(cartId);
+            if(!returned&&cart.alive){
+                requireUI(cart.owner==int(from)&&cart.type==21&&src.primaryFigure==int(cartId),"wrong Empty cart owner");
+                cargo=unsigned(cart.amount);
+                if(wait&&waiting<48){
+                    requireUI(!cart.delivery&&cargo==100&&!total(src)&&!total(dest)&&
+                        cart.action==game_lab::storageEmptyWaiting,"Empty failed to wait with its cargo");
+                    ++waiting;
+                }
+                if(!credit&&total(dest)==100){
+                    requireUI(!cargo&&cart.x==dest.roadX&&cart.y==dest.roadY,"Empty credited away from recipient");
+                    credit=tick;
+                }
+            }else if(!returned&&credit&&!src.primaryFigure)returned=tick;
+        }
+        requireUI(total(src)+total(dest)+cargo==100,"Empty stock and cargo must balance on every update");
+        if(wait&&waiting==48){
+            if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_CART_STATUS"])
+                [self checkCartAt:from expected:@"运货员载货等候：暂无可到达的接收方　野味肉 100 件" file:@"mill-wait.png"];
+            [self renderCityPlaybackFrame];issue(6);++waiting;
+        }
+        if(returned&&tick==returned+32){
+            requireUI(!total(src)&&total(dest)==100&&!src.primaryFigure,"Empty duplicated a delivery");
+            std::cout<<"PASS: Empty cart "<<cartId<<" from mill "<<from<<" to "<<to<<" waited "
+                <<(wait?48:0)<<" updates, credited 100 at "<<credit<<", returned at "<<returned<<", final "<<tick<<"\n";
+            return;
+        }
+    }
+    throw std::runtime_error("Empty did not complete");
+
+}
+- (void)trackStorageFrom:(size_t)from to:(size_t)to loadedCart:(unsigned)cartId {
+    const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+    const auto total=[](const auto& b){
+        unsigned n=0;for(const auto& bay:*b.storage)if(bay.resource==4)n+=bay.amount;
+        return n;
+    };
+    NSString* action=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE"];
+    const bool resume=cartId!=0;
+    bool loaded=false,delivered=false,inspected=false;
+    const bool inspect=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_CART_STATUS"]!=nil;
+    unsigned tail=0;
+    for(unsigned tick=resume?0:1;tick<=500&&tail<32;++tick){
+        if(tick){
+            _testNow+=cadence;
+            if(!_cityPlayback->step(_testNow))throw std::runtime_error("Get refused: "+_cityPlayback->status().refusal);
+        }
+        const auto* current=_originalMapSurface->cityPlaybackState();
+        const auto& dest=current->figures.buildings->at(to);
+        const auto& src=current->figures.buildings->at(from);
+        const auto checkOrder=[&](const auto& mill,size_t slot,int mode,int limit){
+            requireUI(mill.type==53&&mill.storagePolicy&&mill.storage,"missing mill");
+            const auto& policy=current->figures.goods->policies.at(*mill.storagePolicy);
+            const auto& record=current->buildingContext->goodsRecords->at(*mill.storagePolicy);
+            requireUI(policy.accept[4]==mode&&policy.limit[4]==limit&&record.alive&&
+                record.owner==int(slot)&&record.mode[4]==mode,"mill owner, order or limit changed");
+        };
+        checkOrder(src,from,1,300);checkOrder(dest,to,2,400);
+        if(dest.primaryFigure>0&&!cartId){
+            const auto& cart=current->figures.figures.at(dest.primaryFigure);
+            if(cart.alive&&cart.owner==int(to)&&cart.type==21&&cart.resource==4&&cart.delivery==int(from))
+                cartId=dest.primaryFigure;
+        }
+        unsigned cargo=0;
+        bool pickup=false;
+        if(cartId){
+            const auto& cart=current->figures.figures.at(cartId);
+            if(delivered){
+                requireUI(!dest.primaryFigure&&total(src)==0&&total(dest)==100,"duplicate Get after delivery");
+                ++tail;
+            }else if(cart.alive){
+                requireUI(cart.owner==int(to)&&cart.type==21&&cart.resource==4&&dest.primaryFigure==int(cartId),
+                    "Get lost its owner, home link or resource");
+                cargo=unsigned(cart.amount);
+                if(inspect&&!inspected&&cart.action==11){
+                    [self checkCartAt:to expected:@"运货员正在取货　野味肉" file:@"mill-get.png"];
+                    inspected=true;
+                }
+                if(!loaded&&cargo==100&&total(src)==0&&total(dest)==0){
+                    if(inspect){
+                        // At first pickup the mill has also dispatched a
+                        // second Get. Confirm both registered carts, not just
+                        // an arbitrary one whose text matches the assertion.
+                        const auto secondary=dest.secondaryFigures[1];
+                        requireUI(secondary>0&&secondary!=int(cartId),"missing second mill registration");
+                        const auto& second=current->figures.figures.at(size_t(secondary));
+                        requireUI(second.owner==int(to)&&second.alive==1&&second.type==21&&second.resource==4&&
+                            !second.amount&&(second.action==11||second.action==12),"wrong second mill cart");
+                        [self checkCartAt:to expected:@"运货员正在载货返回　野味肉 100 件\n运货员正在取货　野味肉" file:@"mill-return.png"];
+                    }
+                    requireUI(cart.delivery==int(from),"wrong Get source");
+                    pickup=loaded=true;
+                }
+            }else if(loaded&&total(src)==0&&total(dest)==100&&!dest.primaryFigure){
+                delivered=true;
+                std::cout<<"PASS: Get cart "<<cartId<<" transferred 100 game meat from mill "<<from
+                    <<" to owner "<<to<<" in "<<tick<<" updates\n";
+            }
+            if(action&&loaded)std::cout<<"GET "<<_cityPlayback->status().updates<<" "<<from<<" "<<to<<" "
+                <<*src.storagePolicy<<" "<<*dest.storagePolicy<<" "<<cartId<<" "<<total(src)<<" "<<cargo<<" "
+                <<total(dest)<<" "<<int(cart.action)<<" "<<cart.x<<" "<<cart.y<<" "<<tail<<"\n";
+        }
+        requireUI(total(src)+total(dest)+cargo==100,"Get stock and cargo must balance on every update");
+        if(!tick)requireUI(pickup,"checkpoint did not restore a loaded cart");
+        if(pickup&&action&&!resume){
+            const auto revision=_originalMapSurface->worldRevision();
+            const auto updates=_cityPlayback->status().updates;
+            [self onCityPause:nil];
+            if([action isEqualToString:@"save"]){
+                NSString* path=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE_FILE"];
+                requireUI(path.length&&![NSFileManager.defaultManager fileExistsAtPath:path],"need a new checkpoint path");
+                _checkpointURL=[NSURL fileURLWithPath:path];
+                [self clickFileMenuItem:@"保存城市…"];
+                requireUI(_worldReceipt.savedRevision==revision&&[NSFileManager.defaultManager fileExistsAtPath:path],
+                    _cityPlaybackMessage);
+                return;
+            }
+            if([action hasPrefix:@"cancel-"]){
+                const bool running=[action isEqualToString:@"cancel-running"];
+                if(running){_cityPlayback->play(400);[self startCityPlaybackTimer];}
+                const auto target=_cityPlayback->status().target;
+                _checkpointURL=nil;
+                [self clickFileMenuItem:@"读取存档…"];
+                requireUI(_cityPlayback->status().updates==updates&&_originalMapSurface->worldRevision()==revision&&
+                    _cityPlayback->status().target==target&&(_cityPlaybackTimer!=nil)==running&&
+                    _cityPlayback->status().state==(running?game_lab::AppCityPlaybackState::Playing:
+                        game_lab::AppCityPlaybackState::Paused),"cancelled load lost the Get run");
+                if(running)[self onCityPause:nil];
+            }
+        }
+    }
+    requireUI(delivered&&tail==32,"Get did not settle exactly once");
+    if(inspect){
+        requireUI(inspected||resume,"missed outbound Get cart");
+        [self checkCartAt:to expected:@"运货员待命" file:@"mill-idle.png"];
+    }
 }
 // Optional self-authored fixture: an occupied city with a visible walker.
 // This entry reads the file only. It does not save or change the checkpoint.
@@ -2749,6 +5699,30 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto* live=_originalMapSurface->cityPlaybackState();
     requireUI(live&&live->buildingContext&&live->buildingContext->houses&&
         live->buildingContext->populationTotal.value_or(0)>0,"fixture requires an occupied city");
+    if(storage&&[NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE"] isEqualToString:@"warehouse-resume"]){
+        const unsigned r=unsigned(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_WAREHOUSE"].integerValue);
+        requireUI((r==19||r==25)&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+            "warehouse checkpoint must reopen paused");
+        for(const auto& [slot,cart]:live->figures.figures){
+            if(cart.alive&&cart.type==21&&cart.amount==100&&cart.action==game_lab::storageEmptyOutbound&&
+               cart.subtype==r&&cart.owner>0&&cart.delivery>0&&live->figures.buildings->at(cart.owner).type==54&&
+               live->figures.buildings->at(cart.delivery).type==54){
+                [self trackWarehouse:r from:cart.owner to:cart.delivery resumedCart:slot];
+                [_window orderOut:nil];return;
+            }
+        }
+        throw std::runtime_error("missing loaded warehouse Empty after fresh launch");
+    }
+    if(storage&&[NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE"] isEqualToString:@"resume"]){
+        requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,"restored Get must pause");
+        for(const auto& [slot,cart]:live->figures.figures){
+            if(cart.alive&&cart.type==21&&cart.amount==100&&cart.resource==4&&cart.owner>0&&cart.delivery>0){
+                [self trackStorageFrom:cart.delivery to:cart.owner loadedCart:slot];
+                [_window orderOut:nil];return;
+            }
+        }
+        throw std::runtime_error("missing loaded Get after fresh launch");
+    }
     const auto& c=*live->buildingContext;
     requireUI(!c.houses->empty(),"fixture has no houses");
     double sumX=0,sumY=0;
@@ -2790,6 +5764,49 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         <<" figure layers and exact return to original pixels\n";
     [self exerciseCityInspectionInPopulatedWorld];
     if(storage)[self exerciseStorageInPopulatedWorld];
+    [_window orderOut:nil];
+}
+// Two read-only, self-authored checkpoints: a nonzero forecast, then a
+// measured zero with remaining stock. No scene or save is patched in place.
+- (void)exerciseAgricultureWorld:(NSString*)positive zero:(NSString*)zero {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-2")];
+    requireUI(!_cityAgriculture.hidden&&[_cityAgriculture.lines[1] isEqualToString:@"—"]&&
+        [_cityAgriculture.lines[3] containsString:@"—"]&&[_cityAgriculture.lines[6] isEqualToString:@"—"],
+        "missing forecast, food kinds and duration must not display as zero");
+    for(NSString* path in @[positive,zero]){
+        _checkpointURL=[NSURL fileURLWithPath:path];
+        [self clickFileMenuItem:@"读取存档…"];
+        const auto* city=_originalMapSurface->cityPlaybackState();
+        requireUI(city&&city->buildingContext&&_cityPlaybackMessage.find("已读取存档")==0,"read Agriculture world: "+_cityPlaybackMessage);
+        const auto& c=*city->buildingContext;
+        requireUI(c.populationTotal.value_or(0)>0&&c.cycleTail&&c.cityDerived&&c.foodCalls&&
+            c.cityDerived->food>0&&c.cityDerived->foodConsumption>0,"need measured population and stocks");
+        const auto& d=*c.cityDerived;
+        const auto forecast=c.cycleTail->foodForecast[0];
+        int kinds=0;for(unsigned i=1;i<=9;++i)if(d.millFood[i]>0)++kinds;
+        requireUI((path==positive?forecast>0:forecast==0)&&kinds>0&&d.foodMonths==d.food/d.foodConsumption,
+            "expected independent stock months and positive then zero forecasts");
+        const auto revision=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
+        const auto updates=_cityPlayback->status().updates;
+        [self hideCityToast];
+        requireUI(!_cityAgriculture.hidden&&_cityPopulation.hidden&&_cityAgriculture.tiles.count==49&&
+            [_cityAgriculture.lines[1] isEqualToString:[NSString stringWithFormat:@"%d",forecast]]&&
+            [_cityAgriculture.lines[3] isEqualToString:[NSString stringWithFormat:@"磨坊实存 %d 种食物",kinds]]&&
+            [_cityAgriculture.lines[6] isEqualToString:[NSString stringWithFormat:@"%d",d.foodMonths]]&&
+            [_cityAgriculture.accessibilityLabel containsString:_cityAgriculture.lines[3]],
+            "visible Agriculture ministry did not refresh the three distinct values");
+        [self captureWindowPNG:path==positive?@"agriculture-positive.png":@"agriculture-zero.png"];
+        [self captureWindowPNG:path==positive?@"positive-panel.png":@"zero-panel.png" content:_cityPalette];
+        [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-1")];
+        requireUI(_cityAgriculture.hidden&&!_cityPopulation.hidden,"agriculture leaked into population");
+        [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-2")];
+        requireUI(_originalMapSurface->worldRevision()==revision&&_originalMapSurface->installedSceneDigest()==digest&&
+            _cityPlayback->status().updates==updates,"sidebar changed city state");
+        std::cout<<"PASS: Agriculture population="<<*c.populationTotal<<" forecastPeople="<<forecast<<" millKinds="<<kinds
+            <<" stock="<<d.food<<" monthlyUse="<<d.foodConsumption<<" months="<<d.foodMonths<<"\n";
+    }
     [_window orderOut:nil];
 }
 - (void)exercisePopulationOverlay {
@@ -2860,7 +5877,25 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "second click did not restore the normal city image");
     [self sendKeyCode:49 characters:@" "];
     requireUI(_cityOverlayMode==game_lab::kCityWalkersOverlay,"Space did not remember the picked overlay");
-    [_cityPalette activateCategoryIndex:2];
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-2")];
+    requireUI(!_cityAgriculture.hidden&&_cityAgriculture.tiles.count==49&&
+        NSMinY(_cityAgriculture.frame)>=NSMaxY([_cityPalette selectorGridFrame])&&
+        NSContainsRect(_cityPalette.bounds,_cityAgriculture.frame),"agriculture obscures the building shelf");
+    auto sample=std::make_unique<game_lab::OriginalCombinedState>(*_originalMapSurface->cityPlaybackState());
+    auto& c=*sample->buildingContext;
+    c.cycleTail.emplace();c.cityDerived.emplace();c.foodCalls=0;
+    auto reading=game_lab::cityAgricultureReading(sample.get());
+    requireUI(!reading.forecastPeople&&!reading.stockedKinds&&!reading.storedMonths,"cold zero is not a measurement");
+    c.cycleTail->foodForecast={812,47};c.foodCalls=1;
+    auto& food=*c.cityDerived;food.food=120;food.foodConsumption=10;food.foodMonths=12;
+    food.millFood[0]=500;food.millFood[1]=30;food.millFood[9]=40;
+    reading=game_lab::cityAgricultureReading(sample.get());
+    requireUI(reading.forecastPeople==812&&reading.stockedKinds==2&&reading.storedMonths==12,
+        "Agriculture double-divided people, counted the empty slot or used the supply ratio for months");
+    food.foodConsumption=0;food.foodMonths=1;food.millFood[3]=-1;c.cycleTail->foodForecast[0]=-1;
+    reading=game_lab::cityAgricultureReading(sample.get());
+    requireUI(!reading.storedMonths&&!reading.stockedKinds&&!reading.forecastPeople,
+        "zero monthly use or negative food data must not be presented as a valid measurement");
     requireUI(_cityPopulation.hidden&&_cityOverlayMode==0&&[map.image.TIFFRepresentation isEqualToData:normal]&&
         _originalMapSurface->worldRevision()==revision&&_originalMapSurface->installedSceneDigest()==installed&&
         _cityPlayback->status().updates==updates,"population overlay leaked to next ministry or changed the world");
@@ -2871,6 +5906,551 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self centerCityCameraOnX:camera.centerX y:camera.centerY];
     [self hideCityToast];
     std::cout<<"population: live housing, real supply/walker toggles, Space, ministry exit, image and Undo verified; detached vacancy/goods fixture passed\n";
+}
+// The harness has already built a real window. AppKit can deliver a
+// pending launch notification when entering a nested alert loop; do not
+// bootstrap a second title screen on top of that city.
+- (void)applicationDidFinishLaunching:(NSNotification*)notification {(void)notification;}
+// Dispatch real Cmd+Q events, but intercept the final reply so the test can
+// inspect successful exits too. Only the file chooser is substituted.
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
+    _quitReply=[super applicationShouldTerminate:sender];
+    _nativeExitApproved=NO;
+    return NSTerminateCancel;
+}
+- (NSURL*)runWorldFolderChooser:(NSOpenPanel*)panel {
+    auto* field=(NSTextField*)findViewWithIdentifier(panel.accessoryView,@"world-save-name");
+    requireUI(panel.canChooseDirectories&&!panel.canChooseFiles&&!panel.allowsMultipleSelection&&
+        panel.accessoryViewDisclosed&&field.editable&&[panel.message containsString:@"不会覆盖"],
+        "city saver offers a replaceable file or hides its editable filename");
+    _worldSuggestedName=field.stringValue;
+    if(_worldTypedName)field.stringValue=_worldTypedName;
+    return _worldCancelFolder?nil:_worldTestFolder;
+}
+- (void)exerciseDistinctWorldSaves {
+    NSFileManager* files=NSFileManager.defaultManager;
+    NSURL* previous=_worldSaveDirectory;
+    _worldSaveDirectory=nil;
+    _worldTestFolder=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+    requireUI([files createDirectoryAtURL:_worldTestFolder withIntermediateDirectories:NO attributes:nil error:nil],"save folder");
+    auto url=[&](NSString* leaf){return [_worldTestFolder URLByAppendingPathComponent:leaf];};
+    auto save=[&](NSString* choice){
+        __block BOOL clicked=NO;
+        NSTimer* timer=[NSTimer timerWithTimeInterval:0.08 repeats:NO block:^(NSTimer*){
+            NSButton* button=choice?(NSButton*)findViewWithIdentifier(NSApp.modalWindow.contentView,choice):nil;
+            if(!button||!button.enabled||button.hidden){[NSApp abortModal];return;}
+            clicked=YES;[button performClick:nil];
+        }];
+        [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+        [self clickFileMenuItem:@"保存城市…"];
+        [timer invalidate];
+        requireUI(bool(clicked)==bool(choice),"unexpected or missing duplicate-name dialog");
+    };
+    save(nil);
+    NSString* first=_worldSuggestedName;
+    NSData* original=[NSData dataWithContentsOfURL:url(first)];
+    requireUI(original.length>2048&&[first.pathExtension isEqualToString:@"emworld"],"first suggestion was not saved");
+    [self advanceUpdates:1];
+    save(nil);
+    NSString* second=_worldSuggestedName;
+    NSData* next=[NSData dataWithContentsOfURL:url(second)];
+    requireUI(![first isEqualToString:second]&&next.length>2048&&![original isEqualToData:next],
+        "consecutive saves did not produce distinct files");
+    const auto receipt=_worldReceipt.savedRevision;
+    [self advanceUpdates:1];
+    _cityPlayback->play(17);[self startCityPlaybackTimer];
+    const auto target=_cityPlayback->status().target;
+    _worldCancelFolder=YES;save(nil);_worldCancelFolder=NO;
+    _worldTypedName=first;
+    save(@"world-save-cancel");
+    requireUI(_worldReceipt.savedRevision==receipt&&receipt!=_originalMapSurface->worldRevision()&&
+        _cityPlaybackTimer&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing&&
+        _cityPlayback->status().target==target&&[files contentsOfDirectoryAtPath:_worldTestFolder.path error:nil].count==2,
+        "save cancellation wrote a file, cleared dirty state or stopped finite playback");
+    [self onCityPause:nil];
+    save(@"world-save-alternate");
+    NSData* third=[NSData dataWithContentsOfURL:url(@"城市存档 3.emworld")];
+    requireUI(third.length>2048&&![third isEqualToData:next]&&_worldReceipt.savedRevision==_originalMapSurface->worldRevision(),
+        "confirmed reroute did not publish the proposed third checkpoint");
+    _worldTypedName=@"夏朝备份";save(nil);
+    requireUI([files fileExistsAtPath:url(@"夏朝备份.emworld").path],"custom Chinese name lost extension");
+    _worldTypedName=@"../子目录";save(nil);
+    requireUI(_cityPlaybackMessage.find("保存失败：")==0&&[files contentsOfDirectoryAtPath:_worldTestFolder.path error:nil].count==4,
+        "save name allowed path components");
+    [self advanceUpdates:1];
+    const auto oldReceipt=_worldReceipt.savedRevision;
+    _worldTypedName=@"抢先写入.EMWORLD";
+    _worldRace=[@"existing checkpoint sentinel" dataUsingEncoding:NSUTF8StringEncoding];
+    save(nil);
+    requireUI([_worldRace isEqualToData:[NSData dataWithContentsOfURL:url(@"抢先写入.emworld")]]&&
+        _cityPlaybackMessage.find("未覆盖")!=std::string::npos&&_worldReceipt.savedRevision==oldReceipt&&
+        _cityCleanRevision!=_originalMapSurface->worldRevision(),"late collision overwrote bytes or acknowledged stale save");
+    _worldRace=nil;
+    requireUI([original isEqualToData:[NSData dataWithContentsOfURL:url(first)]]&&
+        [next isEqualToData:[NSData dataWithContentsOfURL:url(second)]],"another save overwrote an earlier checkpoint");
+    requireUI([files removeItemAtURL:_worldTestFolder error:nil],"remove authored save folder");
+    _worldSaveDirectory=previous;_worldTestFolder=nil;_worldTypedName=nil;
+    std::cout<<"PASS: consecutive save proposals, chooser and collision cancel, alternative name, Chinese extension, invalid path, late collision and original bytes\n";
+}
+- (void)exerciseRejectedWorldLoads {
+    NSURL* good=_checkpointURL;
+    NSData* seed=[NSData dataWithContentsOfURL:good];
+    requireUI(seed.length>2048,"missing saved-world fixture");
+    NSFileManager* files=NSFileManager.defaultManager;
+    NSURL* dir=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+    requireUI([files createDirectoryAtURL:dir withIntermediateDirectories:NO attributes:nil error:nil],"create refusal fixtures");
+    auto file=[&](NSString* name){return [dir URLByAppendingPathComponent:name];};
+    auto fixture=[&](NSString* name,NSData* bytes){
+        requireUI([bytes writeToURL:file(name) options:NSDataWritingWithoutOverwriting error:nil],"write refusal fixture");
+    };
+    fixture(@"wrong.sav",seed);
+    fixture(@"short.emworld",[seed subdataWithRange:NSMakeRange(0,128)]);
+    fixture(@"cut.emworld",[seed subdataWithRange:NSMakeRange(0,2048)]);
+    NSMutableData* corrupt=[seed mutableCopy];
+    static_cast<uint8_t*>(corrupt.mutableBytes)[seed.length-1]^=1;
+    fixture(@"checksum.emworld",corrupt);
+    // Change only a local copy's claimed resource digest, recomputing the
+    // checkpoint checksums so the real resource verifier handles this case.
+    std::string error;
+    auto alternate=game_lab::decodeOriginalAppWorld(
+        std::string_view(static_cast<const char*>(seed.bytes),seed.length),error);
+    requireUI(alternate&&alternate->opening&&!alternate->world.source.resources.empty(),"no campaign bindings: "+error);
+    alternate->world.source.resources.front().digest[0]^=1;
+    alternate->opening->assets=alternate->world.source;
+    const auto encoded=game_lab::encodeOriginalAppWorld(*alternate,error);
+    requireUI(encoded.has_value(),"encode mismatched resources: "+error);
+    fixture(@"binding.emworld",[NSData dataWithBytes:encoded->data() length:encoded->size()]);
+    requireUI([files createDirectoryAtURL:file(@"folder.emworld") withIntermediateDirectories:NO attributes:nil error:nil],
+        "create non-file fixture");
+    const auto revision=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
+    const auto receipt=_worldReceipt.savedRevision;
+    const auto* installed=_originalMapSurface->cityPlaybackState();
+    const auto updates=_cityPlayback->status().updates;
+    const auto clean=_cityCleanRevision;
+    NSImage* image=_originalMapImage.image;
+    NSArray* titles=[_originalMapPicker.itemTitles copy];
+    const auto selected=_originalMapPicker.indexOfSelectedItem;
+    for(bool running:{false,true}){
+        if(running){_cityPlayback->play(17);[self startCityPlaybackTimer];}
+        const auto target=_cityPlayback->status().target;
+        auto reject=[&](NSString* name,NSString* explanation){
+            _checkpointURL=file(name);
+            const BOOL regular=![name isEqualToString:@"missing.emworld"]&&![name isEqualToString:@"folder.emworld"];
+            NSData* before=regular?[NSData dataWithContentsOfURL:_checkpointURL]:nil;
+            [self hideCityToast];
+            [self clickFileMenuItem:@"读取存档…"];
+            requireUI(!_cityPlaybackStatus.hidden&&[_cityPlaybackStatus.stringValue containsString:explanation]&&
+                ![_cityPlaybackStatus.stringValue containsString:@"world_"],
+                std::string("wrong refusal for ")+name.UTF8String+": "+_cityPlaybackMessage);
+            requireUI(_originalMapSurface->worldRevision()==revision&&_originalMapSurface->installedSceneDigest()==digest&&
+                _originalMapSurface->cityPlaybackState()==installed&&_originalMapImage.image==image&&
+                _worldReceipt.savedRevision==receipt&&_cityCleanRevision==clean&&
+                _originalMapPicker.indexOfSelectedItem==selected&&[titles isEqualToArray:_originalMapPicker.itemTitles],
+                "rejected load replaced city, source table, presentation or save receipt");
+            const auto& status=_cityPlayback->status();
+            requireUI(status.updates==updates&&status.target==target&&!status.continuous&&
+                status.state==(running?game_lab::AppCityPlaybackState::Playing:game_lab::AppCityPlaybackState::Paused)&&
+                bool(_cityPlaybackTimer)==running&&_window.firstResponder==_originalMapImage,"rejected load disturbed playback");
+            if(regular)requireUI([before isEqualToData:[NSData dataWithContentsOfURL:_checkpointURL]],"failed load wrote fixture");
+            else if([name isEqualToString:@"missing.emworld"])
+                requireUI(![files fileExistsAtPath:_checkpointURL.path],"missing save created by load");
+        };
+        reject(@"missing.emworld",@"找不到或无法读取");
+        reject(@"missing.emworld",@"找不到或无法读取"); // re-show an expired toast
+        reject(@"wrong.sav",@".emworld");
+        reject(@"folder.emworld",@"普通存档文件");
+        reject(@"short.emworld",@"文件过短");
+        reject(@"cut.emworld",@"存档不完整");
+        reject(@"checksum.emworld",@"存档校验失败");
+        reject(@"binding.emworld",@"原版资源与存档不匹配");
+        [self onCityPause:nil];
+    }
+    requireUI([files removeItemAtURL:dir error:nil],"clean up authored refusal fixtures");
+    _checkpointURL=good;
+    [self clickFileMenuItem:@"读取存档…"];
+    requireUI(_cityPlayback->status().updates==updates&&!_worldReceipt.savedRevision&&
+        _cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused&&
+        [seed isEqualToData:[NSData dataWithContentsOfURL:good]],"valid checkpoint no longer opens unchanged after refusals");
+    std::cout<<"PASS: File load: 16 paused/running refusals preserve scene, source table, timer and bytes; valid retry opens\n";
+}
+- (void)exerciseCityExit {
+    id<NSApplicationDelegate> priorDelegate=NSApp.delegate;
+    NSMenu* priorMenu=NSApp.mainMenu;
+    NSApp.delegate=self;
+    game_lab::installApplicationMainMenu(@"皇帝：龙之崛起");
+    auto attempt=[&](bool quit,NSString* choice,bool leave){
+        __block BOOL clicked=NO;
+        NSTimer* timer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer*){
+            NSView* root=NSApp.modalWindow.contentView;
+            NSButton* action=choice?(NSButton*)findViewWithIdentifier(root,choice):nil;
+            if(!action||!action.enabled||!action.window||action.hidden){
+                [NSApp abortModal];return;
+            }
+            clicked=YES;
+            [action performClick:nil];
+        }];
+        [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+        if(quit){
+            _quitReply=NSTerminateLater;
+            [NSApp sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+                modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:0 context:nil
+                characters:@"q" charactersIgnoringModifiers:@"q" isARepeat:NO keyCode:12]];
+        }else [self clickFileMenuItem:@"返回主菜单"];
+        [timer invalidate];
+        requireUI(bool(clicked)==bool(choice),"unexpected exit prompt or missing choice");
+        if(quit)requireUI(_quitReply==(leave?NSTerminateNow:NSTerminateCancel),"wrong Cmd+Q termination reply");
+        else requireUI(_navBar.selectedSegment==(leave?0:7),std::string("File → return did not respect exit choice ")+(choice.UTF8String?:"clean")+" expected leave="+std::to_string(leave)+" actual tab="+std::to_string(_navBar.selectedSegment)+" "+_cityPlaybackMessage);
+    };
+    attempt(true,nil,true);
+    [self panCityCameraByViewDx:48 dy:24];
+    attempt(true,nil,true);
+    const auto start=_cityPlayback->status().updates;
+    NSMenuItem* step=[[self cityOptionsMenu] itemWithTitle:@"单步"];
+    requireUI(step.enabled&&[NSApp sendAction:step.action to:step.target from:step]&&
+        _cityPlayback->status().updates==start+1,"Options step failed to edit the fresh city");
+    const auto revision=_originalMapSurface->worldRevision();
+    _cityPlayback->play(17);[self startCityPlaybackTimer];
+    const auto target=_cityPlayback->status().target;
+    attempt(true,@"city-exit-cancel",false);
+    requireUI(_cityPlaybackTimer&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing&&
+        _cityPlayback->status().target==target&&!_cityPlayback->status().continuous,"quit cancel lost finite run");
+    [self onCityPause:nil];
+    attempt(false,@"city-exit-cancel",false);
+    _checkpointURL=nil;
+    attempt(true,@"city-exit-save",false);
+    _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathComponent:@"missing.emworld"]]];
+    attempt(false,@"city-exit-save",false);
+    requireUI(_cityPlaybackMessage.find("保存失败：")==0&&!_worldReceipt.savedRevision&&
+        _originalMapSurface->worldRevision()==revision&&_window.firstResponder==_originalMapImage&&
+        !_cityPlaybackTimer,"failed save lost city, focus, or paused state");
+    attempt(true,@"city-exit-discard",true);
+    _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+    attempt(false,@"city-exit-save",true);
+    requireUI(_worldReceipt.savedRevision==revision,"return did not durably save edited city");
+    attempt(true,nil,true);
+    NSURL* valid=_checkpointURL;
+    _checkpointURL=[valid URLByAppendingPathExtension:@"sav"];
+    [self clickButton:(NSButton*)findViewWithIdentifier(_mainMenuView,@"main-menu-load-save")];
+    NSButton* dismiss=(NSButton*)findViewWithIdentifier(_window.attachedSheet.contentView,@"world-open-failure-dismiss");
+    requireUI(dismiss&&_navBar.selectedSegment==0&&_cityPlaybackMessage.find(".emworld")!=std::string::npos,
+        "load failed silently on the title screen");
+    [dismiss performClick:nil];[self pumpRunLoopFor:0.3];
+    _checkpointURL=valid;
+    [self onWorldOpen:nil];
+    requireUI(_navBar.selectedSegment==7&&_cityPlayback->status().updates==start+1,"saved edit did not survive reload");
+    attempt(true,nil,true);
+    [self advanceUpdates:1];
+    _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+    [self clickFileMenuItem:@"保存城市…"];
+    [self exerciseRejectedWorldLoads];
+    [self exerciseDistinctWorldSaves];
+    requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:nil],"remove retry test world");
+    _checkpointURL=valid;
+    [self advanceUpdates:1];
+    attempt(false,@"city-exit-discard",true);
+    attempt(true,nil,true);
+    NSError* error=nil;
+    requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&error],"remove test world");
+    _checkpointURL=nil;NSApp.delegate=priorDelegate;NSApp.mainMenu=priorMenu;
+    std::cout<<"PASS: Cmd+Q and File return: clean / camera / cancel / chooser cancel / failed save / durable save / reload / discard\n";
+}
+- (NSModalResponse)presentCityRates:(NSAlert*)alert {
+    __block std::string failure;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.08 repeats:NO block:^(NSTimer*){
+        try{
+            requireUI(alert.window==NSApp.modalWindow&&alert.window.visible&&!self->_cityPlaybackTimer&&
+                alert.buttons.count==5&&[alert.informativeText isEqualToString:self->_rateSummary],
+                "missing live preview: "+std::string(alert.informativeText.UTF8String));
+            for(unsigned i=0;i<4;++i){
+                NSButton* b=alert.buttons[i];
+                requireUI(b.enabled==self->_rateEnabled[i]&&[b.title isEqualToString:self->_rateTitles[i]],
+                    "incorrect preview: "+std::string(b.title.UTF8String));
+            }
+            [self captureWindowPNG:self->_rateFile content:alert.window.contentView];
+            [alert.buttons[self->_rateChoice] performClick:nil];
+        }catch(const std::exception& e){failure=e.what();[NSApp abortModal];}
+    }];
+    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto result=[super presentCityRates:alert];[timer invalidate];requireUI(failure.empty(),failure);
+    return result;
+}
+- (void)exerciseCityRates {
+    [self setupPlaybackMenu];
+    NSMenu* game=[NSApp.mainMenu itemWithTitle:@"游戏"].submenu;
+    NSMenuItem* options=[[self cityOptionsMenu] itemWithTitle:@"税/薪"];
+    NSMenuItem* advisors=[[self cityOptionsMenu] itemWithTitle:@"大臣"];
+    requireUI(options.enabled&&advisors.enabled&&game,"missing rate commands");
+    [NSApp sendAction:advisors.action to:advisors.target from:advisors];
+    [self pumpRunLoopFor:0.1];
+    auto ledger=[&]()->const auto&{return *_originalMapSurface->cityPlaybackState()->buildingContext->accounting;};
+    auto cash=[&]{return _originalMapSurface->cityPlaybackState()->buildingContext->treasury.value();};
+    const auto initial=cash();const auto updates=_cityPlayback->status().updates;
+    std::array<int,2> current{ledger().taxRate,ledger().wages};
+    const std::array<std::vector<int>,2> levels{{{0,3,7,9,11,15,20},{0,20,26,30,34,40}}};
+    NSArray* ids=@[@"tax-up",@"tax-down",@"wage-up",@"wage-down"];
+    auto button=[&](unsigned i){
+        return (NSButton*)findViewWithIdentifier(_cityAdvisorsPanel.contentView,
+            [@"original-advisor-" stringByAppendingString:ids[i]]);
+    };
+    auto menu=[&](unsigned i)->NSMenuItem*{
+        for(NSMenuItem* item in game.itemArray)
+            if(item.action==(i<2?@selector(onCityAdjustTaxRate:):@selector(onCityAdjustWages:))&&item.tag==(i%2?-1:1))return item;
+        return nil;
+    };
+    auto verify=[&](uint64_t revision){
+        requireUI(current[0]==ledger().taxRate&&current[1]==ledger().wages&&cash()==initial&&
+            _cityPlayback->status().updates==updates&&_originalMapSurface->worldRevision()==revision,
+            "rate operation changed funds, time, revision or the wrong setting");
+    };
+    auto preview=[&]{
+        [game update];
+        _rateSummary=[NSString stringWithFormat:@"当前税率 %d%%，工资 %d。选择一项调整一档。",current[0],current[1]];
+        for(unsigned i=0;i<4;++i){
+            const auto& bands=levels[i/2];const auto rate=current[i/2];
+            const int next=int(std::find(bands.begin(),bands.end(),rate)-bands.begin())+(i%2?-1:1);
+            _rateEnabled[i]=next>=0&&next<int(bands.size());
+            NSString* verb=i%2?@"降低":@"提高";NSString* unit=i<2?@"%":@"";
+            NSString* label=[verb stringByAppendingString:i<2?@"税率":@"工资"];
+            _rateTitles[i]=_rateEnabled[i]?[NSString stringWithFormat:@"%@：%d%@ → %d%@",label,rate,unit,bands[next],unit]:label;
+            NSString* compact=_rateEnabled[i]?[NSString stringWithFormat:@"%@至 %d%@",verb,bands[next],unit]:verb;
+            NSMenuItem* item=menu(i);NSButton* b=button(i);
+            requireUI(item&&item.enabled==_rateEnabled[i]&&[item.title isEqualToString:_rateTitles[i]],
+                "invalid Game rate item: "+std::string(item.title.UTF8String?:"missing"));
+            requireUI(b&&b.enabled==_rateEnabled[i]&&[b.title isEqualToString:compact]&&
+                [b.title sizeWithAttributes:@{NSFontAttributeName:b.font}].width<=NSWidth(b.bounds)-12,
+                "invalid finance stepper: "+std::string(b.title.UTF8String?:"missing"));
+        }
+    };
+    auto modal=[&](unsigned choice,NSString* file){
+        preview();_rateChoice=choice;_rateFile=file;
+        [NSApp sendAction:options.action to:options.target from:options];
+    };
+    const auto revision=_originalMapSurface->worldRevision();
+    requireUI(current[0]==9&&current[1]==30,"unexpected campaign defaults");
+    [self captureWindowPNG:@"rate-advisor.png" content:_cityAdvisorsPanel.contentView];
+    modal(4,@"rate-cancel.png");verify(revision);
+    requireUI(!_cityPlaybackTimer,"paused city resumed after closing the rate panel");
+    _cityPlayback->play([self cityPlaybackNowMs]);[self startCityPlaybackTimer];
+    modal(4,@"rate-running-cancel.png");verify(revision);
+    requireUI(_cityPlaybackTimer&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,
+        "running city did not resume after cancel");
+    [self onCityPause:nil];
+    modal(0,@"rate-tax.png");current[0]=11;verify(revision+1);
+    modal(3,@"rate-wage.png");current[1]=26;verify(revision+2);
+    preview();
+    for(unsigned i:{1u,2u}){
+        NSMenuItem* item=menu(i);
+        [game performActionForItemAtIndex:[game indexOfItem:item]];
+        current[i/2]=i==1?9:30;verify(revision+(i==1?3:4));
+    }
+    auto click=[&](unsigned i){
+        NSButton* b=button(i);NSWindow* w=b.window;
+        const NSPoint p=[b convertPoint:NSMakePoint(NSMidX(b.bounds),NSMidY(b.bounds)) toView:nil];
+        requireUI(w.visible&&[w.contentView hitTest:p]==b,"finance stepper not hittable");
+        for(auto type:{NSEventTypeLeftMouseDown,NSEventTypeLeftMouseUp})
+            [w sendEvent:[NSEvent mouseEventWithType:type location:p modifierFlags:0
+                timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber
+                context:nil eventNumber:1 clickCount:1 pressure:1]];
+    };
+    unsigned changes=0;
+    for(unsigned field:{0u,1u}){
+        const auto& bands=levels[field];
+        for(int stop:{0,bands.back(),bands[3]}){
+            const int delta=stop>current[field]?1:-1;const unsigned i=field*2+(delta<0);
+            while(stop!=current[field]){
+                preview();const auto r=_originalMapSurface->worldRevision();
+                const auto pos=std::find(bands.begin(),bands.end(),current[field]);
+                click(i);current[field]=*(pos+delta);verify(r+1);++changes;
+            }
+            if(stop==bands[3])continue;
+            const auto r=_originalMapSurface->worldRevision();
+            modal(4,[NSString stringWithFormat:@"rate-bound-%u.png",i]);verify(r);
+            requireUI(!_rateEnabled[i]&&_rateEnabled[i^1],"bad boundary");
+            for(unsigned repeat=0;repeat<3;++repeat){click(i);verify(r);}
+        }
+    }
+    [_cityAdvisorsPanel orderOut:nil];[_window makeKeyAndOrderFront:nil];
+    std::cout<<"PASS: rates cancel, tax + wage modal and Game menu, "<<changes
+        <<" advisor adjustments, 4 limits x 3 disabled clicks; treasury "<<initial<<" unchanged\n";
+}
+// Validate the cursor installed on the live campaign map, not the toolbar
+// face or a standalone image. AppKit registration is inspected in place;
+// this never warps the user's pointer or writes to the original files.
+- (void)exerciseClearCursor:(BOOL)expected {
+    requireUI((game_lab::cityShovelCursor()!=nil)==expected,"unexpected authenticated cursor availability");
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    [self onChooseOriginalCampaign:nil];
+    const std::string package="Campaigns/1 Xia Dynasty - Tutorials.pak";
+    std::vector<std::string> seen;
+    for(const auto& source:_originalMapSources){
+        if(source.kind!=game_lab::OriginalMapSourceKind::PakCity||!source.mission||*source.mission!=0)continue;
+        if(std::find(seen.begin(),seen.end(),source.relativePath)!=seen.end())continue;
+        seen.push_back(source.relativePath);
+        if(source.relativePath==package)break;
+    }
+    requireUI(!seen.empty()&&seen.back()==package,"missing Xia campaign");
+    [self startCampaignRow:NSInteger(seen.size()-1) difficulty:0];[_campaignBrowserPanel orderOut:nil];
+    [_window makeKeyAndOrderFront:nil];[self showTab:7];[self layoutOriginalCityUI];
+    const auto view=_originalMapSurface->campaignCityView();
+    requireUI(view&&view->package==package&&view->mission==0&&_cityPlayback->prepared(),"wrong opening");
+    auto* map=(OriginalCityMapView*)_originalMapImage;
+    const auto site=[self connectedRoadCandidate];
+    requireUI(site.has_value(),"missing legal road site");
+    const auto x=site->roadX,y=site->roadY;
+    [self centerCityCameraOnX:x y:y];
+    auto check=[&](NSInteger tool){
+        requireUI(_cityConstructionTool.selectedItem.tag==tool&&map.cityToolCursorType==(tool==22||tool==23?tool:0)&&
+            !NSIsEmptyRect(map.visibleRect)&&_window.visible&&map.window==_window,"unexpected live tool or map");
+        requireCityCursorRegistration(map,tool==23,tool==22);
+    };
+    auto clear=[&](){[self clickButton:_cityClearButton];check(23);};
+    auto exit=[&](){
+        [self sendMapMouse:NSEventTypeRightMouseDown atCellX:x y:y];
+        [self sendMapMouse:NSEventTypeRightMouseUp atCellX:x y:y];check(0);
+    };
+    const auto initial=[self cityRoadTileCount];
+    check(0);[self clickButton:_cityRoadButton];check(22);
+    [self clickMapAtX:x y:y];requireUI([self cityRoadTileCount]==initial+1,"road was not built");
+    const auto rev=_originalMapSurface->worldRevision();const auto cash=[self cityTreasuryNow];
+    clear();[self sendKeyCode:53 characters:@"\x1b"];check(0);
+    clear();[self clickButton:_cityRoadButton];check(22);
+    clear();requireUI([self selectPaletteType:33],"missing tent");check(33);
+    clear();exit();
+    requireUI(_originalMapSurface->worldRevision()==rev&&[self cityTreasuryNow]==cash,
+        "switching tools or cancelling mutated the city");
+    [self clickConstructionMenuItem:@"基础设施工具"];
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-23")];check(23);
+    [self onCityMapHover:[self viewPointForCellX:x y:y]];
+    const auto fee=_originalMapSurface->cityPlaybackState()->buildingContext->buildingModels->at(23)[0];
+    requireUI(_cityPreviewDragCount==1&&_cityPreviewDragCost==fee,"missing valid demolition target");
+    [self clickMapAtX:x y:y];check(23);
+    requireUI([self cityRoadTileCount]==initial&&_originalMapSurface->worldRevision()==rev+1&&[self cityTreasuryNow]==cash-fee,
+        "Clear did not remove the exact road segment for its displayed charge");
+    exit();
+    std::cout<<"PASS: Xia I live map "<<(expected?"authenticated shovel":"system fallback")
+        <<" on both Clear controls; Esc, road, tent, right-click; cleared ("<<x<<","<<y<<") for "<<fee<<std::endl;
+}
+- (void)exerciseGovernmentCrossings {
+    using namespace game_lab;
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    const auto& categories=originalBuildPaletteCategories();
+    const auto government=std::find_if(categories.begin(),categories.end(),[](const auto& c){
+        return c.uiCategory==OriginalBuildingUICategory::Government;
+    });
+    requireUI(government!=categories.end(),"no Government category");
+    for(int type:{125,209,110,123,210}){
+        unsigned copies=0;
+        for(const auto& c:categories)for(const auto& e:c.entries)if(e.type==type){
+            requireUI(c.uiCategory==OriginalBuildingUICategory::Government,"misrouted government tool");++copies;
+        }
+        requireUI(copies==1,"missing or duplicate government tool");
+    }
+    [self onChooseOriginalCampaign:nil];
+    for(const bool enabled:{false,true}){
+        const char* package=enabled?"Campaigns/2 Warring States.pak":"Campaigns/1 Xia Dynasty - Tutorials.pak";
+        std::vector<std::string> seen;
+        for(const auto& source:_originalMapSources){
+            if(source.kind!=OriginalMapSourceKind::PakCity||!source.mission||*source.mission!=0)continue;
+            if(std::find(seen.begin(),seen.end(),source.relativePath)!=seen.end())continue;
+            seen.push_back(source.relativePath);
+            if(source.relativePath==package)break;
+        }
+        requireUI(!seen.empty()&&seen.back()==package,"missing campaign");
+        [self startCampaignRow:NSInteger(seen.size()-1) difficulty:0];
+        if(_campaignBrowserPanel)[_campaignBrowserPanel orderOut:nil];
+        [_window makeKeyAndOrderFront:nil];[self showTab:7];[self layoutOriginalCityUI];
+        const auto view=_originalMapSurface->campaignCityView();
+        requireUI(view&&view->package==package&&view->mission==0&&_cityPlayback->prepared(),"wrong opening");
+        [self clickConstructionMenuItem:@"基础设施工具"];
+        requireUI(!findViewWithIdentifier(_cityPalette,@"original-palette-123")&&
+            !findViewWithIdentifier(_cityPalette,@"original-palette-210"),"duplicated Infrastructure shortcut");
+        auto button=[&](NSInteger type){
+            return (NSButton*)findViewWithIdentifier(_cityPalette,[NSString stringWithFormat:@"original-palette-%ld",(long)type]);
+        };
+        [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,
+            [NSString stringWithFormat:@"original-palette-cat-%zu",size_t(government-categories.begin())])];
+        requireUI(!_cityGovernment.hidden&&button(125)&&button(209)&&button(110),"government controls displaced");
+        [self captureWindowPNG:enabled?@"government-open.png":@"government-locked.png"];
+        const auto context=[&]() -> const OriginalBuildingUpdateContext& {
+            return *_originalMapSurface->cityPlaybackState()->buildingContext;
+        };
+        const auto cell=[&](int x,int y){return size_t(*context().cropBase)+x+228*y;};
+        // Same river map, two separate shoreline sites. The ferry backend
+        // presently chooses the peer, rather than asking for a second click.
+        struct Site {int type,x,y,price;};
+        for(const Site site: {Site{123,88,21,12},Site{210,66,29,40}}){
+            const int type=site.type;
+            const auto refusal=_originalMapSurface->missionConstructionRefusal(type);
+            requireUI(button(type)&&button(type).enabled==enabled&&
+                (enabled?refusal==AppMissionConstructionRefusal::None:
+                    (refusal==AppMissionConstructionRefusal::Mission&&[button(type).toolTip containsString:@"本关"])),
+                "crossing eligibility mismatch");
+            std::cout<<package<<" tool "<<type<<" allowed="<<enabled<<std::endl;
+            if(!enabled)continue;
+            [self requirePaletteSlotForType:type x:type==123?857:911 top:372 width:54 height:53 context:"crossing"];
+            [self clickButton:button(type)];
+            requireUI(_cityConstructionTool.selectedItem.tag==type,"wrong construction mode");
+            requireUI([self setCityConstructionRotation:2],"rotation not applied");
+            const int funds=*context().treasury;
+            bool inland=false;
+            for(int y=5;y+5<int(*context().activeSide)&&!inland;++y)for(int x=5;x+5<int(*context().activeSide)&&!inland;++x){
+                auto plain=[&](int a,int b){return context().terrain->at(cell(a,b))==0x80&&!context().terrainOwners->at(cell(a,b));};
+                if(!plain(x,y)||!plain(x+1,y)||!plain(x,y+1)||!plain(x+1,y+1))continue;
+                [self centerCityCameraOnX:x y:y];
+                const auto rev=_originalMapSurface->worldRevision();
+                [self clickMapAtX:x y:y];
+                requireUI(_originalMapSurface->worldRevision()==rev&&*context().treasury==funds,"invalid inland click charged or built");
+                requireUI(!_cityPlaybackStatus.hidden&&[_cityPlaybackStatus.stringValue isEqualToString:
+                    type==123?@"此处无法建造桥梁。":@"此处无法建造渡口。"],"missing inland refusal");
+                inland=true;
+            }
+            requireUI(inland,"no inland control");
+            [self centerCityCameraOnX:site.x y:site.y];
+            [self onCityMapHover:[self viewPointForCellX:site.x y:site.y]];
+            const auto revisionBeforeClick=_originalMapSurface->worldRevision();
+            [self clickMapAtX:site.x y:site.y];
+            requireUI(_originalMapSurface->worldRevision()==revisionBeforeClick+1&&funds-*context().treasury==site.price,
+                "wrong crossing cost or transaction count: "+_cityPlaybackMessage);
+            requireUI(_cityPlaybackStatus.hidden,"successful crossing still displays inland refusal");
+            [self cancelCityConstruction];
+            [self captureWindowPNG:type==123?@"bridge.png":@"ferry.png"];
+        }
+        if(!enabled)continue;
+        const auto verify=[&](){
+            const auto& c=context();
+            for(int y:{21,22}){
+                const auto at=cell(88,y);
+                requireUI((c.terrain->at(at)&0x44)==0x44&&c.movement->cells[at]==4,"missing bridge segment");
+            }
+            const auto& sites=_originalMapSurface->cityPlaybackState()->buildings;
+            const auto a=c.terrainOwners->at(cell(66,29));
+            requireUI(a&&sites.at(a).state.building.type==210,"missing ferry");
+            const int b=sites.at(a).state.inputs.nextPart.value_or(0);
+            requireUI(b>0&&size_t(b)!=a&&int(c.terrainOwners->at(cell(66,35)))==b&&
+                sites.at(b).state.building.type==210&&sites.at(b).state.inputs.nextPart==int(a),
+                "unpaired ferry");
+            std::cout<<"PASS: bridge at (88,21) 2 cells / 12; ferry at (66,29) / 40 peer "
+                <<sites.at(b).state.building.x<<","<<sites.at(b).state.building.y<<std::endl;
+        };
+        verify();
+        const auto revision=_originalMapSurface->worldRevision();
+        _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+        [self clickFileMenuItem:@"保存城市…"];
+        requireUI(_worldReceipt.savedRevision==revision&&[NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],
+            "crossing checkpoint not saved");
+        [self advanceUpdates:5];
+        [self clickFileMenuItem:@"读取存档…"];
+        requireUI(_cityPlayback&&_cityPlayback->status().updates==0&&_originalMapSurface->worldRevision()==revision,
+            "crossing checkpoint not restored");
+        verify();
+        [NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:nil];_checkpointURL=nil;
+    }
 }
 - (void)exercisePlayableWindow {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
@@ -2934,6 +6514,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback->status().updates==0,"campaign opening must not advance before play");
     auto view=_originalMapSurface->campaignCityView();
     requireUI(view&&view->package==package&&view->mission==0,"running city matches the selected campaign");
+    [self exerciseCityExit];
+    [self startCampaignRow:row difficulty:0];
+    requireUI(_cityPlayback&&_cityPlayback->prepared()&&!_cityPlayback->status().updates,"restart fresh after exit test");
     // Unobstructed opening at the original 1024x768: 798x40 top bar, 798x720
     // map, 798x8 trim and the 226x768 right panel.
     [self setExactContentSize:NSMakeSize(1024,768)];
@@ -2966,7 +6549,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_cityPalette layoutSubtreeIfNeeded];
     [_window.contentView layoutSubtreeIfNeeded];
     [self captureWindowPNG:@"xia_housing_palette.png"];
+    if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_RATES"]){[self exerciseCityRates];return;}
     [self exercisePopulationOverlay];
+    [self exerciseCommerce:0];
+    [self exerciseGovernment:nil];
+    [self exerciseCartIdentity];
     // The historical geometry fixture audits inactive slots too; leave
     // their normal disabled policy in place for all player-facing captures.
     _originalMapSurface->enforcePlayerMissionConstruction(false);
@@ -3390,6 +6977,19 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "placed rotated Common Market is missing its stall image inputs");
     const auto marketStallSlots=placedMarket->imageInputs->marketStalls;
     const auto placedMarketSlot=placedMarket->slot;
+    [self cancelCityConstruction];
+    const auto* vacant=[self footprintForSlot:size_t(marketStallSlots[0])];
+    requireUI(vacant&&vacant->type==62,"first market stall missing");
+    [self centerCityCameraOnX:vacant->x y:vacant->y];
+    _marketCapture=@"market-four-vacancies.png";_marketSummary=nil;
+    const auto beforeVacant=_originalMapSurface->worldRevision();
+    [self sendMapMouse:NSEventTypeRightMouseDown atCellX:vacant->x y:vacant->y];
+    [self sendMapMouse:NSEventTypeRightMouseUp atCellX:vacant->x y:vacant->y];
+    _marketCapture=nil;
+    requireUI([_marketSummary isEqualToString:@"1 · 空铺位\n2 · 空铺位\n3 · 空铺位\n4 · 空铺位"]&&
+        !_marketBuyingTitle&&_originalMapSurface->worldRevision()==beforeVacant,
+        std::string("unexpected vacant market: ")+(_marketSummary.UTF8String?:"no panel"));
+    std::cout<<"vacant market: 4 linked stalls, no stock or purchase control\n";
     const NSInteger stallTypes[2]={64,70};
     for(size_t n=0;n<2;++n){
         const auto* child=[self footprintForSlot:size_t(marketStallSlots[n])];
@@ -3453,14 +7053,26 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "blocked second food-shop click altered world or treasury");
     [self cancelCityConstruction];
     [self captureWindowPNG:@"xia_market_food_shop_placed.png"];
-    _marketSummary=nil;
+    _marketCapture=@"market-three-shops.png";_marketSummary=nil;
     [self sendMapMouse:NSEventTypeRightMouseDown atCellX:foodX y:foodY];
     [self sendMapMouse:NSEventTypeRightMouseUp atCellX:foodX y:foodY];
-    requireUI([_marketSummary containsString:@"食品铺：库存 0"]&&_originalMapSurface->worldRevision()==afterFood&&
+    _marketCapture=nil;
+    requireUI([_marketSummary containsString:@"1 · 青铜摊位：库存 0，容量400"]&&
+        [_marketSummary containsString:@"2 · 茶叶摊位：库存 0，容量400"]&&
+        [_marketSummary containsString:@"3 · 食品铺：库存 0，容量800\n目前品质：0 / 100"]&&
+        [_marketSummary containsString:@"4 · 空铺位"]&&![_marketSummary containsString:@"5 · "]&&
+        _originalMapSurface->worldRevision()==afterFood&&
         [self cityTreasuryNow]==afterFoodCash,"market right-click inventory mismatch: "+
         std::string(_marketSummary.UTF8String?:"(no market dialog)"));
+    auto missing=marketLink;missing.marketQuality.reset();
+    requireUI([cityMarketFoodQuality(&missing,food.inputs.stallResourceIndex) isEqualToString:@"目前品质：未知"],
+        "missing food quality became zero");
+    missing.marketQuality=101;
+    requireUI([cityMarketFoodQuality(&missing,food.inputs.stallResourceIndex) isEqualToString:@"目前品质：未知"]&&
+        [cityMarketFoodQuality(&marketLink,std::nullopt) isEqualToString:@"目前品质：未知"],
+        "invalid food quality or missing stall reported a value");
     placedDynasty.push_back({66,foodX,foodY});
-    std::cout<<"market food shop: exact debit "<<foodCost<<", occupied slot blocks, right-click inventory 0\n";
+    std::cout<<"market food shop: exact debit "<<foodCost<<", occupied slot blocks, right-click inventory 0, capacity 800 vs 400\n";
 
     const auto updatesBeforeDynastyAdvance=_cityPlayback->status().updates;
     [self advanceUpdates:5];
@@ -3475,6 +7087,26 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // dry outlet; the gate sits on a road extension published by the road tool.
     const auto pumpSites=[self shorePumpSites];
     requireUI(!pumpSites.empty(),"no Irrigation Pump shore site on the Xia map");
+    auto* group=(OriginalPaletteButton*)[self paletteButtonForType:game_lab::kIrrigationGroup];
+    const auto irrigationArchive=_media->sg3("DATA/China_Interface.sg3");
+    const auto face=_media->sprite(irrigationArchive,1502,"DATA/China_Interface.555").image;
+    requireUI(group&&face.valid()&&[group.buildingArt.TIFFRepresentation isEqualToData:
+        imageFromPixels(face.width,face.height,face.pixelsBGRA).TIFFRepresentation],"wrong original irrigation group face");
+    const auto beforeGroup=_originalMapSurface->worldRevision();
+    [self clickButton:group];
+    auto* pumpChoice=(OriginalPaletteButton*)[self paletteButtonForType:203];
+    auto* ditchChoice=(OriginalPaletteButton*)[self paletteButtonForType:202];
+    NSData* parentArt=group.buildingArt.TIFFRepresentation;
+    requireUI(_cityPalette.showingIrrigationTools&&pumpChoice.tag==203&&ditchChoice.tag==202&&
+        [pumpChoice.title isEqualToString:@"水泵"]&&[ditchChoice.title isEqualToString:@"灌溉渠"]&&
+        ![pumpChoice.buildingArt.TIFFRepresentation isEqualToData:parentArt]&&
+        ![ditchChoice.buildingArt.TIFFRepresentation isEqualToData:parentArt]&&
+        _cityConstructionTool.selectedItem.tag==0&&_originalMapSurface->worldRevision()==beforeGroup,
+        "irrigation navigation selected construction, lost separate tools, or reused its parent graphic");
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette--203")];
+    requireUI(!_cityPalette.showingIrrigationTools&&_originalMapSurface->worldRevision()==beforeGroup,
+        "returning from Irrigation changed the scene");
+    std::cout<<"PASS: Agriculture original 1503 irrigation parent, distinct ditch/pump actions, cancel before construction\n";
     requireUI([self selectPaletteType:203],"palette did not select the Irrigation Pump");
     std::optional<UIPumpSite> pumpSite;
     for(const auto& site:pumpSites){
@@ -3555,6 +7187,36 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_cityEmpirePanel orderOut:nil];
     [_window makeKeyAndOrderFront:nil];
     std::cout<<"overlay, advisors and empire panels verified\n";
+
+    // Invoke the actual File menu actions, overriding only the chooser's
+    // result. Cancellation and refusal must not replace the city, tick it,
+    // drop its timer, or switch a finite run to continuous play.
+    const auto dialogUpdates=_cityPlayback->status().updates;
+    const auto dialogRevision=_originalMapSurface->worldRevision();
+    [self onCityPause:nil];_checkpointURL=nil;
+    for(NSString* action in @[@"保存城市…",@"读取存档…"]){
+        [self clickFileMenuItem:action];
+        requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused&&!_cityPlaybackTimer,
+            "cancelled world dialog resumed an already paused city");
+    }
+    _cityPlayback->play(17);[self startCityPlaybackTimer];
+    const auto dialogTarget=_cityPlayback->status().target;
+    for(NSString* action in @[@"保存城市…",@"读取存档…"]){
+        [self clickFileMenuItem:action];
+        requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing&&_cityPlaybackTimer&&
+            !_cityPlayback->status().continuous&&_cityPlayback->status().target==dialogTarget&&
+            _cityPlayback->status().updates==dialogUpdates&&_originalMapSurface->worldRevision()==dialogRevision,
+            "cancelled dialog did not preserve the running city and finite target");
+    }
+    _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+    [self clickFileMenuItem:@"读取存档…"];
+    requireUI(_cityPlaybackMessage.find("打开失败：")==0&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing&&
+        _cityPlaybackTimer&&_cityPlayback->status().target==dialogTarget&&_cityPlayback->status().updates==dialogUpdates&&
+        _originalMapSurface->worldRevision()==dialogRevision&&![[NSFileManager defaultManager] fileExistsAtPath:_checkpointURL.path],
+        "failed load did not leave the old city running without a new file");
+    [self onCityPause:nil];
+    std::cout<<"PASS: File menu cancellation and missing checkpoint preserve paused or finite running city\n";
 
     const auto savedUpdates=_cityPlayback->status().updates;
     const auto savedRevision=_originalMapSurface->worldRevision();
@@ -3670,12 +7332,70 @@ int main(int argc,char** argv) {
             requireImperialArtUsesNearestSampling();
             exerciseNativeShovelAsset();
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
+            if(argc==3&&std::string(argv[1])=="--clear-cursor-window"){
+                const std::string mode=argv[2];
+                requireUI(mode=="original"||mode=="system","expected original or system");
+                [harness exerciseClearCursor:mode=="original"];return 0;
+            }
+            if(argc==2&&std::string(argv[1])=="--government-crossings"){[harness exerciseGovernmentCrossings];return 0;}
             if(argc==3&&(std::string(argv[1])=="--population-world"||std::string(argv[1])=="--storage-world")){
                 [harness exercisePopulatedWorld:[NSString stringWithUTF8String:argv[2]]
                     storage:std::string(argv[1])=="--storage-world"];return 0;
             }
+            if(argc==3&&std::string(argv[1])=="--gift-preview-world"){
+                [harness exerciseGiftPreview:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
+            if(argc==3&&(std::string(argv[1])=="--trade-envoy-world"||std::string(argv[1])=="--gift-envoy-world"||
+                        std::string(argv[1])=="--hemudu-envoy-world")){
+                [harness exerciseTradeReadiness:nil available:[NSString stringWithUTF8String:argv[2]]
+                    gift:std::string(argv[1])=="--gift-envoy-world"
+                    recipient:std::string(argv[1])=="--hemudu-envoy-world"?13u:3u];return 0;
+            }
+            if(argc==4&&std::string(argv[1])=="--trade-readiness-world"){
+                [harness exerciseTradeReadiness:[NSString stringWithUTF8String:argv[2]]
+                    available:[NSString stringWithUTF8String:argv[3]] gift:NO recipient:3];return 0;
+            }
+            if(argc==3&&(std::string(argv[1])=="--trade-quota-world"||std::string(argv[1])=="--hemudu-import-world")){
+                [harness exerciseTradeQuota:[NSString stringWithUTF8String:argv[2]]
+                    hemudu:std::string(argv[1])=="--hemudu-import-world"];return 0;
+            }
+            if((argc==4||argc==5)&&std::string(argv[1])=="--work-world"){
+                [harness exerciseSpecialWork:[NSString stringWithUTF8String:argv[2]]
+                    staffedOffice:[NSString stringWithUTF8String:argv[3]] paper:argc==5?[NSString stringWithUTF8String:argv[4]]:nil];return 0;
+            }
+            if(argc==3&&std::string(argv[1])=="--house-world"){
+                [harness exerciseHouseSupplies:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
+            if(argc==3&&std::string(argv[1])=="--city-fire-history"){
+                [harness exerciseCityFireHistory:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
+            if(argc==2&&std::string(argv[1])=="--zhou-annual-tribute"){[harness exerciseZhouAnnualTribute];return 0;}
+            if(argc==3&&std::string(argv[1])=="--empire-places-world"){
+                [harness exerciseEmpirePlaces:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
+            if(argc==2&&std::string(argv[1])=="--saved-market-bounds"){
+                [harness exerciseSavedMarketBounds];return 0;
+            }
+            if(argc==3&&std::string(argv[1])=="--market-buying-world"){
+                [harness exerciseMarketBuying:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
+            if(argc==3&&std::string(argv[1])=="--market-world"){
+                [harness exerciseMarketQuality:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
+            if(argc==4&&std::string(argv[1])=="--homage-world"){
+                [harness exerciseHomage:[NSString stringWithUTF8String:argv[2]]
+                    empty:[NSString stringWithUTF8String:argv[3]]];return 0;
+            }
+            if(argc==4&&std::string(argv[1])=="--agriculture-world"){
+                [harness exerciseAgricultureWorld:[NSString stringWithUTF8String:argv[2]]
+                    zero:[NSString stringWithUTF8String:argv[3]]];return 0;
+            }
+            if(argc==3&&std::string(argv[1])=="--government-world"){
+                [harness exerciseGovernment:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
             [harness exercisePlayableWindow];
-            std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus Infrastructure in Options, 5 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
+            if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_RATES"])return 0;
+            std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 11 SG3 ministry tabs (44 variants) plus Infrastructure in Options, 5 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";
             return 0;
         } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }

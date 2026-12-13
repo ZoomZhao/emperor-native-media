@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "original_diplomacy_actions.hpp"
+#include "original_campaign_trade.hpp"
 #include <iostream>
 #include <stdexcept>
 
@@ -83,6 +84,28 @@ int main() {
     need(originalMilitaryBribeCost(50, 0) == 250 && originalMilitaryBribeCost(50, 2) == 500 &&
          originalMilitaryBribeCost(50, 4) == 1000, "bribe cost difficulty scaling");
 
-    std::cout << "{\"passed\":true,\"diplomacy_military_checks\":9}\n";
+    // Authored PAK-shaped record: one empirical date observation must not
+    // loosen the generic length-derived rule or legacy checkpoint projection.
+    OriginalCampaignMission mission;mission.faction=0;
+    mission.empirePayload.resize(232*0x144+0x90+4+0x2260+4);
+    mission.empirePayload[0]=0x18;mission.empirePayload[1]=0x08;
+    auto* route=mission.empirePayload.data()+4+0x2260+0x144;
+    route[0]=5;route[0x134]=82;route[0x13c]=13;route[0x140]=1;route[0x141]=2;route[0x142]=1;
+    const OriginalCampaignIdentity xia{"Campaigns/1 Xia Dynasty - Tutorials.pak",3};
+    const OriginalCampaignIdentity earlier{xia.relativePath,2};
+    const OriginalCampaignIdentity unrelated{"Campaigns/Other.pak",3};
+    const auto days=[&](bool legacy,const OriginalCampaignIdentity* identity){
+        return originalCampaignShortDiplomacyRoutes(mission,legacy,identity).value().at(13);
+    };
+    need(days(false,nullptr)==0,"generic policy still withholds this longer path");
+    need(days(false,&xia)==3,"observed Xia IV Hemudu land record admits a three-month window");
+    need(days(true,&xia)==0,"legacy policy is unchanged");
+    need(days(false,&earlier)==0&&days(false,&unrelated)==0,"other missions and packages do not inherit the observation");
+    route[0x134]=83;
+    need(days(false,&xia)==0,"modified long route does not inherit the observation");
+    route[0x134]=82;route[0x140]=2;
+    need(days(false,&xia)==0,"water route does not inherit the land observation");
+
+    std::cout << "{\"passed\":true,\"diplomacy_military_checks\":15}\n";
     return 0;
 }

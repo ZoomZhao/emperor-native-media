@@ -65,6 +65,9 @@ struct GroundSelection {
     uint8_t variant = 0;
 };
 GroundSelection selectGroundTileCode(const GroundCodeRequest&);
+// Only the ordinary one-cell road branch, with the same signed SAV
+// material split as the full seeded reconstruction.
+std::optional<GroundSelection> selectOrdinaryRoadTile(const GroundCodeRequest&,uint8_t material);
 // Whole-map reconstruction in FUN_005403C0's row order. A stamp can replace an
 // earlier prediction; covered cells retain the stamping branch and origin.
 // The stored image/draw/subTile grids are never inputs to block selection.

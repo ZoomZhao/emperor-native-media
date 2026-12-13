@@ -762,6 +762,70 @@ class ReferenceRunTests(unittest.TestCase):
         script.poll(m)
         self.assertTrue(script.events[0]["done"])
 
+    def test_script_can_hold_a_button_without_changing_prior_click_duration(self):
+        for key, hold, mask, down, up in (
+                ("click", None, 1, scripted_input.WM_LBUTTONDOWN, scripted_input.WM_LBUTTONUP),
+                ("click", 900, 1, scripted_input.WM_LBUTTONDOWN, scripted_input.WM_LBUTTONUP),
+                ("rclick", 750, 2, scripted_input.WM_RBUTTONDOWN, scripted_input.WM_RBUTTONUP)):
+            with self.subTest(key=key, hold=hold):
+                spec = {"screen": 1, key: [40, 50]}
+                if hold is not None:
+                    spec["hold_ms"] = hold
+                script = scripted_input.InputScript(events=[spec])
+                messages = []
+                m = SimpleNamespace(screen_updates=1, clock=100, read_u8=lambda _: 1,
+                                    log=lambda _: None, now_ms=lambda: m.clock)
+                with patch.object(script, "_post", side_effect=lambda _, w, f, p: messages.append((w, f, p))):
+                    script.poll(m)
+                    self.assertEqual([v[0] for v in messages], [scripted_input.WM_MOUSEMOVE, down])
+                    self.assertEqual(script.mouse_buttons, mask)
+                    m.clock += (hold or 150) - 1
+                    script.poll(m)
+                    self.assertEqual(len(messages), 2)
+                    self.assertEqual(script.mouse_buttons, mask)
+                    m.clock += 1
+                    script.poll(m)
+                    script.poll(m)
+                    self.assertEqual(messages[-1], (up, 0, 40 | (50 << 16)))
+                    self.assertEqual(len(messages), 3)
+                    self.assertEqual(script.mouse_buttons, 0)
+
+    def test_explicit_hold_reports_posting_poll_not_release_deadline(self):
+        for key, button, hold in (("click", "left", 850), ("rclick", "right", 150),
+                                  ("click", "left", None)):
+            with self.subTest(key=key, hold=hold):
+                spec = {"screen": 1, key: [861, 748]}
+                if hold is not None:
+                    spec["hold_ms"] = hold
+                script = scripted_input.InputScript(events=[spec])
+                logs = []
+                m = SimpleNamespace(screen_updates=1, clock=100, update_count=1,
+                                    read_u8=lambda _: 1, log=logs.append, now_ms=lambda: m.clock)
+                with patch.object(script, "_post"):
+                    script.poll(m)
+                    due = 100 + (hold or 150)
+                    m.clock = due - 1
+                    script.poll(m)
+                    self.assertNotEqual(script.mouse_buttons, 0)
+                    m.clock, m.screen_updates, m.update_count = due + 321, 57, 3
+                    script.poll(m)
+                    script.poll(m)
+                self.assertEqual(script.mouse_buttons, 0)
+                self.assertEqual(logs.count("INPUT release %s at (861,748)" % button), 1)
+                expected = [] if hold is None else [
+                    "INPUT_HOLD %s down_guest_ms=100 release_due_guest_ms=%d" % (button, due),
+                    "INPUT_HOLD_RELEASE %s at (861,748) down_guest_ms=100 "
+                    "release_due_guest_ms=%d release_guest_ms=%d screen=57 update=3" %
+                    (button, due, due + 321)]
+                self.assertEqual([line for line in logs if line.startswith("INPUT_HOLD")], expected)
+
+    def test_button_hold_refuses_invalid_or_ambiguous_events(self):
+        for spec in ({"hold_ms": 200}, {"click": [1, 2], "hold_ms": True},
+                     {"click": [1, 2], "hold_ms": 0}, {"rclick": [1, 2], "hold_ms": 5001},
+                     {"click": [1, 2], "rclick": [1, 2], "hold_ms": 200}):
+            with self.subTest(spec=spec), self.assertRaisesRegex(ValueError, "exactly one click"):
+                scripted_input.InputScript(events=[spec])
+
     def test_victory_checkpoint_precedes_ui_choice(self):
         calls = []
         script = scripted_input.InputScript(events=[{"mode": 66, "updates": 9792,

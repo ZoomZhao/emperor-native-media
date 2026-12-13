@@ -210,6 +210,9 @@ def _maybe_dump(m, s, why):
                 m._diagnostic_mode_since = now
             if now - m._diagnostic_mode_since < delay:
                 return
+    capture_not_before = getattr(m, "diagnostic_capture_at_or_after_ms", 0)
+    if capture_not_before and m.now_ms() < capture_not_before:
+        return
     if m.frame_count >= m.max_frames:
         return
     _dump(m, s, why)
@@ -249,6 +252,10 @@ def _dump(m, s, why):
         png.write_png(path, w, h, rgb)
         m.log("FRAME %d %dx%d %dbpp (%s) -> %s" % (
             m.frame_count, w, h, s["bpp"], why, path))
+        mode = getattr(m, "diagnostic_capture_mode", None)
+        if mode is not None or getattr(m, "diagnostic_capture_at_or_after_ms", 0):
+            m.log("FRAME_OBSERVATION frame=%d guest_ms=%d screen=%d update=%d mode=%d" %
+                  (m.frame_count, now, m.screen_updates, m.update_count, m.read_u8(0x10DE045)))
     except Exception as e:
         m.log("FRAME dump failed: %s" % e)
 

@@ -268,6 +268,262 @@ void authored(const std::filesystem::path& root){
     std::filesystem::rename(root/"assets-absent",root/"DATA");pakChecks(root);
     std::cout<<"{\"passed\":true,\"checks\":"<<checks<<",\"original_data\":false}\n";
 }
+// Real SAVs and admitted App playback only. The independent oracle starts
+// from the north image in the world, not the turned selector's result.
+int walkerTurnTest(const game_lab::ResourceRoot& root){
+    using namespace game_lab;
+    AppCityPlaybackPreferences preferences;std::string error;
+    need(readAppCityPlaybackPreferences(root,preferences,error),"walker preferences");
+    const auto catalog=enumerateOriginalMapSources(root);need(catalog.complete,"walker source catalog");
+    std::map<unsigned,SG3Archive> archives;std::map<unsigned,std::string> companions;
+    for(unsigned slot:{38u,39u,40u}){
+        const auto path=root.resolve(std::string("DATA/")+originalFigureArchiveName(slot));
+        archives[slot]=loadSG3(path);companions[slot]=std::filesystem::path(path).replace_extension(".555").string();
+    }
+    size_t sources=0,frames=0,commands=0,picks=0,moved=0,mirrored=0,skipped=0;
+    std::set<unsigned> types,headings;
+    size_t roadWords=0,mixedFrames=0,walkerHits=0,baseHits=0,roadHits=0;
+    std::map<unsigned,unsigned> overlapHits;
+    std::set<unsigned> winners;
+    std::set<std::pair<size_t,size_t>> overlapSources;
+    std::map<unsigned,size_t> byUpdate;
+    for(const auto& source:catalog.sources){
+        if(source.kind!=OriginalMapSourceKind::SaveFile)continue;
+        const auto path=root.resolve(source.relativePath);
+        const auto save=loadOriginalSave(path);std::vector<uint8_t> raw;
+        need(save.readStable&&save.layers.figures&&save.layers.figures->savedView==0&&
+             detail::readFile(path,4u*1024u*1024u,raw),"stable north snapshot");
+        AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=1;
+        AppCityPlayback play(surface,save,decodeOriginalMapContainer(raw).payload,preferences,1,0,false,&session);
+        need(play.prepared(),"real city preparation");++sources;
+        std::map<size_t,OriginalFigure> previous;
+        for(unsigned n:{0u,1u,20u,100u}){
+            while(play.status().updates<n)need(play.step((play.status().updates+1)*uint64_t(play.status().intervalMs)),"live city step");
+            const auto& city=*surface.cityPlaybackState();
+            const auto digest=surface.installedSceneDigest(),revision=surface.worldRevision();
+            const auto& pool=city.figures.figures;
+            OriginalMapCamera c;c.width=609;c.height=391;c.scale=n==20?2:1;
+            c.centerX=c.centerY=save.terrain.activeSide/2.;
+            const auto north=surface.renderCityWalkerPlane(c,FlatMapTurn::North);
+            need(north.image.valid(),"valid live walker plane");
+            // Only use the residential-wall pair for the mixed oracle.
+            // The two saves have stable static stamps, including mills/wells.
+            const auto stampCountExpected=std::count_if(save.buildings.footprints.begin(),save.buildings.footprints.end(),
+                [](const auto& f){return f.type==53||f.type==72||f.type==231;});
+            const auto probe=stampCountExpected==65?surface.renderCityTurnSlice(c,FlatMapTurn::North):AppCityTurnSlice{};
+            if(stampCountExpected==65)need(probe.image.valid()&&probe.staticStamps==65&&probe.omittedRoads==8&&
+                (probe.roads.size()==197||probe.roads.size()==191)&&probe.omittedBaseCells&&probe.omittedOverlays,"north slice coverage");
+            skipped+=north.omittedCommands;byUpdate[n]+=north.commands.size();
+            if(north.commands.empty())continue;
+            const auto& focus=pool.at(north.commands.front().sourceSlot);
+            c.centerX=focus.x+.25;c.centerY=focus.y-.125;
+            for(const auto& o:north.commands){
+                const auto& f=pool.at(o.sourceSlot);
+                if(n==0){
+                    const auto& saved=save.layers.figures->live;
+                    const auto it=std::find_if(saved.begin(),saved.end(),[&](const auto& a){return a.slot==f.slot;});
+                    need(it!=saved.end()&&it->image==f.image,"opening image must match the original SAV");
+                }
+                const auto old=previous.find(f.slot);
+                if(old!=previous.end()&&old->second.type==f.type&&old->second.progress!=f.progress&&old->second.image!=f.image)++moved;
+                previous[f.slot]=f;
+            }
+            std::map<size_t,std::array<std::optional<size_t>,4>> centres;
+            const FlatMapTurn turns[]={FlatMapTurn::North,FlatMapTurn::Clockwise,FlatMapTurn::Half,FlatMapTurn::Counterclockwise};
+            for(unsigned k=0;k<4;++k){
+                const auto plane=surface.renderCityWalkerPlane(c,turns[k]);
+                need(plane.image.valid()&&plane.commands.size()==north.commands.size()&&plane.omittedCommands==north.omittedCommands,
+                     "turn changed visible actor set");
+                std::vector<uint32_t> pixels(size_t(c.width)*c.height);
+                std::vector<size_t> owner(pixels.size());
+                struct Draw{int row,col,subY;size_t slot;int x,y;DecodedImage image;};
+                std::vector<Draw> draws;
+                for(size_t i=0;i<plane.commands.size();++i){
+                    const auto& o=plane.commands[i];const auto& f=pool.at(north.commands[i].sourceSlot);
+                    const unsigned d=(f.direction+2*k)%8,id=(f.image&0x3fff)-f.direction+d;
+                    const auto& a=archives.at(f.image>>14);const auto& s=a.sprites.at(id);
+                    need(o.sourceSlot==f.slot&&o.physicalId==id+1&&o.tileset==(f.image>>14),"turn selected wrong SG3 facing/frame");
+                    mirrored+=s.mirrorOffset<0;headings.insert(f.direction);types.insert(f.type);++commands;
+                    auto image=decodeSG3Sprite(a,id,companions.at(f.image>>14)).image;
+                    need(image.valid(),"independent walker SG3 decode");
+                    const int row[]={f.x+f.y,f.x-f.y,-f.x-f.y,f.y-f.x},col[]={f.x-f.y,-f.x-f.y,f.y-f.x,f.x+f.y};
+                    const double x=f.x-c.centerX,y=f.y-c.centerY;
+                    const double px[]={x-y,-x-y,y-x,x+y},py[]={x+y,x-y,-x-y,y-x};
+                    const int sx[]={2,4,2,0,-2,-4,-2,0},sy[]={-1,0,1,2,1,0,-1,-2};
+                    const int step=f.progress<10?f.progress+1:f.progress<20?int(f.progress)-19:0;
+                    int rise=10;
+                    const auto& surfaceData=*surface.previewTerrainState();
+                    if(surfaceData.terrain.at(f.cell)&0x20000){
+                        const auto road=surfaceData.roadDistance.at(f.cell);rise+=road==0?8:road==100?4:0;
+                    }
+                    const int left=int(std::floor(c.width*.5+px[k]*40*c.scale+.5))+(2+sx[d]*step-s.animationOffsetX)*int(c.scale);
+                    const int top=int(std::floor(c.height*.5+py[k]*20*c.scale+.5))+(rise+sy[d]*step-f.height-s.animationOffsetY)*int(c.scale);
+                    draws.push_back({row[k],col[k],sy[d]*step,f.slot,left,top,std::move(image)});
+                }
+                constexpr size_t house=10000,road=20000;
+                const auto kind=[](size_t key)->unsigned{return key<house?1:key<road?2:4;};
+                std::vector<unsigned char> layers(owner.size());
+                const auto paint=[&](){
+                    std::sort(draws.begin(),draws.end(),[](const auto& a,const auto& b){
+                        return std::tie(a.row,a.col,a.subY,a.slot)<std::tie(b.row,b.col,b.subY,b.slot);});
+                    for(const auto& draw:draws){
+                        const auto& img=draw.image;
+                        for(int y=std::max(0,draw.y);y<std::min(int(c.height),draw.y+int(img.height*c.scale));++y)
+                        for(int x=std::max(0,draw.x);x<std::min(int(c.width),draw.x+int(img.width*c.scale));++x){
+                            const auto p=img.pixelsBGRA[size_t((y-draw.y)/c.scale)*img.width+(x-draw.x)/c.scale];
+                            const unsigned alpha=p>>24;if(!alpha)continue;
+                            const auto index=size_t(y)*c.width+x;
+                            layers[index]|=kind(draw.slot);
+                            owner[index]=draw.slot;
+                            auto& dst=pixels[index];uint32_t mixed=0;
+                            for(unsigned shift:{0u,8u,16u,24u})
+                                mixed|=(((p>>shift)&255)+(((dst>>shift)&255)*(255-alpha)+127)/255)<<shift;
+                            dst=mixed;
+                        }
+                    }
+                };
+                paint();
+                need(plane.image.pixelsBGRA==pixels,"walker pixels differ from independent frame, substep and depth");
+                const auto hit=std::find_if(owner.begin(),owner.end(),[](size_t slot){return slot!=0;});
+                need(hit!=owner.end(),"walker plane should have visible pixels");
+                const size_t pixel=size_t(hit-owner.begin());
+                const auto picked=surface.renderCityWalkerPlane(c,turns[k],std::make_pair(unsigned(pixel%c.width),unsigned(pixel/c.width)));
+                need(picked.hit.figure&&picked.hit.slot==*hit&&picked.image.pixelsBGRA==pixels,"turned walker pick disagrees with compositor");
+                ++picks;++frames;
+                if(probe.staticStamps!=65)continue;
+                // Do not reuse the turned command inputs to locate pavement or
+                // buildings. Start with installed north IDs, centre each source
+                // on its *world* footprint, then sort together with the independent
+                // figure oracle. Keys encode layer identity, not painter depth.
+                const auto mixed=surface.renderCityTurnSlice(c,turns[k]);
+                need(mixed.image.valid()&&mixed.roads.size()==probe.roads.size()&&mixed.staticStamps==probe.staticStamps&&
+                     mixed.walkers==draws.size()&&mixed.omittedBaseCells==probe.omittedBaseCells&&
+                     mixed.omittedOverlays==probe.omittedOverlays&&mixed.omittedRoads==probe.omittedRoads,"mixed layer coverage drift");
+                const auto& data=*surface.previewTerrainState();
+                const auto tiles=surface.previewTilesets();
+                const int origin=(228-int(save.terrain.activeSide))/2;
+                const auto addBase=[&](unsigned slot,unsigned id,int wx,int wy,int side,size_t key){
+                    const auto set=std::find_if(tiles.begin(),tiles.end(),[&](const auto& a){return a.tileset==slot;});
+                    need(set!=tiles.end(),"mixed oracle missing archive");
+                    const double x=wx+.5*(side-1),y=wy+.5*(side-1);
+                    const double row[]={x+y,x-y,-x-y,y-x},col[]={x-y,-x-y,y-x,x+y};
+                    const double a=x-c.centerX,b=y-c.centerY;
+                    const double px[]={a-b,-a-b,b-a,a+b},py[]={a+b,a-b,-a-b,b-a};
+                    const auto& meta=set->archive->sprites.at(id-1);
+                    const int left=int(std::floor(c.width*.5+px[k]*40*c.scale+.5))-(40*side-1)*int(c.scale);
+                    const int top=int(std::floor(c.height*.5+py[k]*20*c.scale+.5))+(20*side-int(meta.height))*int(c.scale);
+                    if(left>=int(c.width)||top>=int(c.height)||left+meta.width*int(c.scale)<=0||top+meta.height*int(c.scale)<=0)return;
+                    auto img=decodeSG3Sprite(*set->archive,id-1,set->internal555).image;
+                    need(img.valid(),"mixed oracle direct source decode");
+                    draws.push_back({int(row[k]),int(col[k])-side+1,-100,key,left,top,std::move(img)});
+                };
+                for(const auto& [cell,id]:mixed.roads){
+                    const unsigned northId=probe.roads.at(cell);
+                    need(data.image.at(cell)==((3u<<14)|(northId-201)),"road not installed in north");
+                    const auto from=selectOrdinaryRoadTile(groundCodeRequest(data,cell),save.layers.ground->material.at(cell));
+                    need(from&&from->known,"missing road family");
+                    // Descriptor cycles: axis, outside corners, ends and T-junctions.
+                    // Count only cycles independently checked against the installed word.
+                    const unsigned v=from->variant;
+                    unsigned rotated=v;
+                    if(from->code==0x623)rotated=(v&~3u)+((v+k)&3u);
+                    else if(v<2)rotated=(v+k)%2;
+                    else if(v==12||v==17||v==48)rotated=v;
+                    else if((v>=4&&v<=11)||(v>=13&&v<=16)||(v>=18&&v<=37)||(v>=42&&v<=45)){
+                        const unsigned base=v<=11?(v&~3u):v<=16?13:18+((v-18)/4)*4;
+                        rotated=base+(v-base+k)%4;
+                    }else need(false,"unreviewed material pattern in this sample");
+                    need(id==northId-v+rotated,"wrong rotated road variant");
+                    ++roadWords;
+                }
+                for(const auto& [cell,id]:mixed.roads)addBase(3,id,int(cell%228)-origin,int(cell/228)-origin,1,road+cell);
+                size_t stampCount=0;
+                for(const auto& f:save.buildings.footprints){
+                    if(f.type!=53&&f.type!=72&&f.type!=231)continue;
+                    const size_t cell=(origin+f.y)*228+origin+f.x;
+                    unsigned id=(data.image.at(cell)&0x3fff)+201;
+                    if(f.type==231){
+                        const auto mask=*f.imageInputs->wallMask;
+                        id=id-*originalResidentialWallVariant(mask,0,f.x,f.y)+*originalResidentialWallVariant(mask,(8-2*k)%8,f.x,f.y);
+                    }
+                    addBase(2,id,f.x,f.y,f.size,house+f.slot);++stampCount;
+                }
+                need(stampCount==mixed.staticStamps,"missing installed static base");
+                std::fill(pixels.begin(),pixels.end(),0);
+                std::fill(owner.begin(),owner.end(),0);
+                std::fill(layers.begin(),layers.end(),0);
+                paint();
+                need(pixels==mixed.image.pixelsBGRA,"mixed road/building/walker pixels differ from direct depth oracle");
+                ++mixedFrames;
+                std::map<size_t,size_t> locations;
+                for(size_t i=0;i<owner.size();++i)if(owner[i])locations.emplace(owner[i],i);
+                const auto map=analyzeOriginalMap(save.terrain);
+                for(auto [key,offset]:locations){
+                    if(key<road){centres[key][k]=offset;continue;}
+                    const auto cell=key-road;
+                    const auto screen=projectFlatMapCell(map,c,turns[k],cell%228-origin,cell/228-origin);
+                    if(!screen||screen->x<0||screen->x>=c.width||screen->y<0||screen->y>=c.height)continue;
+                    const auto back=pickFlatMapCell(map,c,turns[k],screen->x,screen->y);
+                    need(back&&(back->second+origin)*228+back->first+origin==cell,"ground inverse missed world road");
+                    const size_t centre=size_t(screen->y)*c.width+size_t(screen->x);
+                    if(owner.at(centre)==key)centres[key][k]=centre;
+                }
+                const auto checkHit=[&](unsigned axis,size_t key,size_t p){
+                    const auto hit=surface.renderCityTurnSlice(c,turns[axis],std::make_pair(unsigned(p%c.width),unsigned(p/c.width)));
+                    need(hit.image.valid(),"combined hit lost the frame");
+                    if(key>=road)need(hit.road==key-road&&!hit.object.slot&&!hit.object.figure,"combined road hit");
+                    else need(!hit.road&&hit.object.figure==(key<house)&&hit.object.slot==(key<house?key:key-house),"combined object hit");
+                };
+                std::set<std::pair<unsigned,unsigned>> checked;
+                for(size_t p=0;p<owner.size();++p){
+                    const auto mask=layers[p];
+                    if(mask!=3&&mask!=5&&mask!=6&&mask!=7)continue;
+                    const auto key=owner[p];
+                    if(!checked.emplace(mask,kind(key)).second)continue;
+                    checkHit(k,key,p);
+                    ++overlapHits[mask];winners.insert(kind(key));
+                    overlapSources.emplace(sources,key);
+                }
+                if(k==3){
+                    std::set<unsigned> tested;
+                    for(const auto& [key,points]:centres){
+                        const auto group=kind(key);
+                        if(tested.count(group)||std::any_of(points.begin(),points.end(),[](auto p){return !p;}))continue;
+                        if(key>=road){
+                            const auto cell=key-road;
+                            if(!(mixed.roads.count(cell-1)&&mixed.roads.count(cell+1))&&
+                               !(mixed.roads.count(cell-228)&&mixed.roads.count(cell+228)))continue;
+                        }
+                        for(unsigned a=0;a<4;++a)checkHit(a,key,*points[a]);
+                        tested.insert(group);
+                    }
+                    walkerHits+=4*tested.count(1);baseHits+=4*tested.count(2);roadHits+=4*tested.count(4);
+                }
+            }
+            need(!surface.renderCityWalkerPlane(c,static_cast<FlatMapTurn>(255)).image.valid()&&
+                 !surface.renderCityWalkerPlane(c,FlatMapTurn::Half,std::make_pair(c.width,0u)).image.valid(),"bad display input accepted");
+            c.zoom=.75;
+            need(!surface.renderCityWalkerPlane(c,FlatMapTurn::Half).image.valid(),"fractional turn must be explicit");
+            need(surface.worldRevision()==revision&&surface.installedSceneDigest()==digest&&city.figures.view==0&&
+                 play.status().updates==n,"diagnostic changed the live city");
+        }
+    }
+    std::cout<<"mixed frames="<<mixedFrames<<" road words="<<roadWords<<" road hits="<<roadHits
+        <<" walker hits="<<walkerHits<<" base hits="<<baseHits<<" different overlap winners="<<overlapSources.size()<<" categories="<<winners.size()
+        <<" walker/building="<<overlapHits[3]<<" walker/road="<<overlapHits[5]<<" building/road="<<overlapHits[6]<<" triple="<<overlapHits[7]<<'\n';
+    need(mixedFrames==28&&roadWords==5420&&roadHits==28&&walkerHits>=4&&baseHits>=4&&
+        overlapSources.size()>=2&&overlapHits[5]&&overlapHits[6],"missing mixed overlap or same-source picks");
+    std::cout<<"walker turns: sources="<<sources<<" frames="<<frames<<" commands="<<commands
+        <<" picks="<<picks<<" changed-progress-and-image="<<moved<<" mirrored="<<mirrored
+        <<" north-omissions="<<skipped<<" headings="<<headings.size()<<" types=";
+    for(auto type:types)std::cout<<type<<',';
+    for(const auto& [n,count]:byUpdate)std::cout<<" N"<<n<<":"<<count;
+    std::cout<<'\n';
+    need(sources==6&&frames==44&&commands==436&&picks==frames&&moved==60&&mirrored==211&&
+         skipped==719&&headings.size()==6&&types==std::set<unsigned>{11,13,23,26,28,30,35,36,39}&&
+         byUpdate.at(0)&&byUpdate.at(1)&&byUpdate.at(20)&&byUpdate.at(100),"missing live directional coverage");
+    return 0;
+}
 // Primary metric: the six catalogued original SAV sources, each driven through
 // the normal App Play path (experiment off, load hypotheses on) for up to
 // `updates` admitted updates (100 unless the caller says otherwise). One line
@@ -1058,13 +1314,210 @@ void stepCampaign(game_lab::AppCityPlayback& player,const char* campaign="Xia"){
     need(player.status().updates==next&&player.status().refusal.empty(),"campaign advances one admitted update");
 }
 
-enum class XiaStage { Opening, Growing, Won, Carried };
+// Run on independent copies of the same earned Xia II city, not a seeded
+// goal or synthetic labor roster. The corner road must serve neither farm.
+void checkXiaFarmRoads(const game_lab::ResourceRoot& root,const game_lab::OriginalAppWorld& world){
+    using namespace game_lab;
+    const auto run=[&](bool roadFirst,bool connect){
+        AppMapSurface surface(root);surface.enforcePlayerMissionConstruction();
+        AppCitySessionState session;session.crtRandom=1;
+        std::string error;
+        auto player=AppCityPlayback::fromAppWorld(surface,world,0,&session,error);need(bool(player),error.c_str());
+        const auto roads=[&]{need(player->placeRoad(57,71)&&player->placeRoad(57,74),"two Xia farm spurs");};
+        if(roadFirst)roads();
+        need(player->placeHempFarm(55,70)&&player->placeFoodFarm(54,73)&&
+             player->placeHempField(54,70)&&player->placeMilletField(53,74),"two farms with nearby fields");
+        need(player->placeRoad(57,72),"road beside corners only");
+        if(!roadFirst&&connect)roads();
+        const auto exits=[&]{
+            const auto& c=*surface.cityPlaybackState()->buildingContext;
+            std::map<unsigned,std::tuple<int,int,int,int,int,int>> found;
+            for(const auto& [slot,b]:*c.buildings){
+                if(b.type!=192&&b.type!=193)continue;
+                const auto& r=c.poolRoadAccess->at(slot);const auto& hook=c.poolHookRoadAccess->at(slot);
+                need(c.poolRoadSelected->at(slot)==connect&&hook.selected==connect,"only direct roads enable dispatch");
+                if(connect)need(hook.x==57&&hook.y==(b.type==192?71:74)&&hook.distance&&r.selected&&r.distance,
+                                "farm dispatch and labor exits lead to the new road");
+                found.emplace(b.type,std::make_tuple(r.x,r.y,r.distance,hook.x,hook.y,hook.distance));
+            }
+            need(found.size()==2,"both farm types checked");
+            return found;
+        };
+        const auto before=exits();
+        for(unsigned n=0;n<100;++n)stepCampaign(*player);
+        need(before==exits(),"normal city updates keep the farm exits");
+        return before;
+    };
+    run(false,false);
+    const auto reference=run(true,true);
+    need(reference==run(false,true),"farm before road matches road before farm");
+    std::cout<<"Xia II: hemp/millet road order and disconnected corners, 3 x 100 updates passed\n";
+}
+
+// Extended, opt-in continuation of the earned Xia city. Only construction
+// and the stall's work switch are inputs; never write the simulation state.
+int xiaMillet(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player){
+    using namespace game_lab;
+    need(player.status().updates==7344,"Xia II starts from the earned Xia I checkpoint");
+    const auto& goals=surface.cityPlaybackState()->activeGoals;
+    need(goals&&goals->size()==1,"Xia II single housing goal");
+    const auto goal=goals->front();
+    need(goal.kind==OriginalScenarioGoal::Kind::Housing&&goal.selector==6&&goal.target==250&&!goal.current,
+         "Xia II starts before the level-six housing goal");
+    need(player.placeFoodFarm(55,48)&&player.placeHempFarm(55,70)&&player.placeWarehouse(59,70)&&
+         player.placeLinenStall(61,63)&&player.placeInspectorTower(59,73),"Xia II player farms, storage and linen stall");
+    for(unsigned x=52;x<=57;++x)
+        for(unsigned y=45;y<=50;++y)if(y<48||x<55)need(player.placeMilletField(x,y),"Xia II millet");
+    for(unsigned x=52;x<=57;++x)
+        for(unsigned y=68;y<=74;++y)if(x<55||y>72)need(player.placeHempField(x,y),"Xia II hemp");
+    for(unsigned x:{52,55})for(unsigned y=54;y<=59;++y)need(player.placeGarden(x,y),"Xia II garden");
+    for(auto [x,y]:{std::pair<int,int>{47,68},{47,70},{50,70},{56,68},{59,61}})
+        need(player.placeHouse(x,y),"Xia II infill housing");
+
+    struct House {int stock=0,type=0;bool fed=false;};
+    std::map<size_t,House> homes;
+    unsigned prevMillet=0,prevMeat=0,prevMarket=0,prevQuality=0;
+    bool hemp=false,field=false,crop=false,cart=false,mill=false,buyer=false,market=false,delivery=false,paused=false;
+    while(player.status().updates<=22500&&surface.pendingCampaignChoice()==AppCampaignChoice::None){
+        const unsigned n=player.status().updates;
+        const auto& s=*surface.cityPlaybackState();
+        const auto& c=*s.buildingContext;
+        auto log=[&](const char* tag)->std::ostream&{
+            return std::cout<<"Xia II N="<<n<<" year="<<*c.elapsedYears<<" month="<<(*c.month?int(*c.month):12)
+                <<" part="<<int(*c.monthPart)<<" "<<tag<<" ";
+        };
+        unsigned grain=0,millet=0,meat=0,stock=0,quality=0;
+        size_t farm=0;
+        for(const auto& [slot,l]:*s.figures.buildings){
+            if(l.alive!=1&&l.alive!=3)continue;
+            if(l.type==193)farm=slot;
+            if(!field&&l.type==194&&c.buildingInputs->at(slot).industry&&
+               detail::i16(c.buildingInputs->at(slot).industry->data())>0){
+                field=true;log("hemp field growing")<<slot<<std::endl;
+            }
+            if(l.storage)for(const auto& b:*l.storage){
+                if(!hemp&&l.type==54&&b.resource==19&&b.amount){
+                    need(field,"hemp farm dispatch after the new road");
+                    hemp=true;log("warehouse hemp")<<b.amount<<std::endl;
+                }
+                if(l.type==53&&b.resource==4)meat+=b.amount;
+                if(l.type==53&&b.resource==5)millet+=b.amount;
+                if(l.type==193&&b.resource==5)grain+=b.amount;
+            }
+            if(l.type==59&&l.marketStorage){
+                quality=l.marketQuality.value_or(0);
+                for(const auto& b:*l.marketStorage)if(b.resource==28)stock+=b.amount;
+            }
+        }
+        if(!crop&&grain){crop=true;log("farm millet")<<grain<<std::endl;}
+        if((crop&&!cart)||(!buyer&&mill&&millet<prevMillet&&meat<prevMeat))for(const auto& [id,f]:s.figures.figures){
+            if(f.alive!=1)continue;
+            if(!cart&&f.type==19&&f.subtype==5&&f.amount>0&&size_t(f.owner)==farm){
+                cart=true;log("farm cart")<<id<<" millet="<<f.amount<<std::endl;
+            }
+            if(!buyer&&mill&&millet<prevMillet&&meat<prevMeat&&f.type==25&&f.resource==28&&f.subtype==2){
+                buyer=true;log("mixed pickup")<<"millet="<<prevMillet-millet<<" meat="<<prevMeat-meat<<std::endl;
+            }
+        }
+        if(!mill&&millet){
+            need(crop&&cart,"a Xia farm harvested and dispatched millet before the mill received it");
+            mill=true;log("mill millet")<<millet<<std::endl;
+        }
+        if(!market&&buyer&&quality>20&&quality>prevQuality&&stock>prevMarket){
+            market=true;log("market")<<prevMarket<<"->"<<stock<<" quality="<<quality<<std::endl;
+        }
+        for(const auto& [slot,l]:*s.figures.buildings){
+            if(l.type<2||l.type>10||!l.houseGoods||!l.residents)continue;
+            const int amount=l.houseGoods->at(0),q=l.foodQuality.value_or(0);
+            auto& h=homes[slot];
+            if(market&&amount>h.stock&&q>20&&stock<prevMarket){
+                if(!delivery)log("house")<<slot<<" food="<<h.stock<<"->"<<amount<<" quality="<<q<<std::endl;
+                delivery=h.fed=true;
+            }
+            if(h.fed&&q>=30&&l.type==6&&h.type==5){
+                need(hemp&&l.houseGoods->at(1)>0,"upgraded house also has hemp");
+                log("level 5->6 house")<<slot<<" residents="<<l.residents<<" food="<<amount
+                    <<" quality="<<q<<" hemp="<<l.houseGoods->at(1)<<std::endl;
+                return 0;
+            }
+            h.stock=amount;h.type=l.type;
+        }
+        prevMillet=millet;prevMeat=meat;prevMarket=stock;prevQuality=quality;
+        // The 2x2 hemp farm, unlike the 3x3 millet farm, needs one more road tile.
+        if(n==13056)need(player.placeRoad(57,71),"connect hemp farm before summer");
+        if(n>=16830&&n%102==0){
+            const bool hold=n<18462&&(millet<200||meat<200)&&!buyer;
+            if(hold!=paused){
+                need(player.setBuildingWorking(59,63,!hold)==!hold,"hold food stall for mixed pickup");
+                paused=hold;
+            }
+        }
+        stepCampaign(player);
+    }
+    throw std::runtime_error("Xia II did not deliver mixed food and upgrade an occupied house");
+}
+
+// Xia III uses the existing player offering action, not a direct favor,
+// hero or goal write. AppKit availability is a separate interaction test.
+void developXiaIII(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player){
+    using namespace game_lab;
+    for(int x=48;x>=45;--x)need(player.placeRoad(x,61),"western service spur");
+    need(player.placeMusicSchool(45,62)&&player.placeHerbalist(45,59)&&player.placeMusicSchool(59,50),
+         "music schools and western herbalist");
+    for(int x=59;x<=62;++x)need(player.placeRoad(x,60),"eastern service spur");
+    need(player.placeHerbalist(61,58),"eastern herbalist");
+    for(unsigned y:{47,48,49,50,51,52,53,54,55,56,57,58,64,65,66})need(player.placeGarden(46,y),"western gardens");
+    for(unsigned x:{52,55,56,57})need(player.placeGarden(x,63),"market gardens");
+    for(auto [x,y]:{std::pair<int,int>{53,54},{54,54},{54,56},{53,57},{54,58},{53,59}})
+        need(player.placeGarden(x,y),"courtyard gardens");
+    need(player.placeClayPit(59,77)&&player.placeKiln(56,77)&&player.placeKiln(56,79),"Xia pottery district");
+    const auto pottery=[&]{
+        unsigned total=0;
+        for(const auto& [slot,l]:*surface.cityPlaybackState()->figures.buildings)
+            if(l.type==54&&l.storage)for(const auto& b:*l.storage)if(b.resource==25)total+=b.amount;
+        return total;
+    };
+    need(!pottery(),"no inherited pottery");
+    bool offered=false,resident=false;
+    while(surface.pendingCampaignChoice()==AppCampaignChoice::None&&player.status().updates<36000){
+        const auto n=player.status().updates;
+        // The first winter ends with 800 game and 600 millet in the
+        // mill. Rest the three hunting lodges while the kilns finish.
+        if(n==29376){
+            unsigned game=0,millet=0;
+            for(const auto& [slot,b]:*surface.cityPlaybackState()->figures.buildings)
+                if(b.type==53&&b.storage)for(const auto& bay:*b.storage){
+                    if(bay.resource==4)game+=bay.amount;
+                    if(bay.resource==5)millet+=bay.amount;
+                }
+            need(game>=800&&millet>=600,"Xia winter food reserve before pausing hunting");
+            for(auto [x,y]:{std::pair<int,int>{47,53},{47,57},{50,68}})
+                need(player.setBuildingWorking(x,y,false)==false,"pause staffed hunting lodge");
+        }
+        if(n%51==0){
+            const auto& c=*surface.cityPlaybackState()->buildingContext;
+            const auto& deity=c.religion->worship[0].entries.at(0);
+            const auto stock=pottery();
+            if(deity.status==2&&c.statistics->religionBonusEnabled.value_or(false))resident=true;
+            if(deity.status==1&&stock>=400&&c.religion->lastOfferingMonth!=c.scenarioMonths){
+                need(surface.offerHeroGoods(0,25,400)&&pottery()+400==stock,"offer 400 locally fired pottery from storage");
+                std::cout<<"Xia III N="<<n<<" pottery "<<stock<<"->"<<pottery()<<std::endl;
+                offered=true;
+            }
+        }
+        stepCampaign(player);
+    }
+    need(offered&&resident&&surface.pendingCampaignChoice()==AppCampaignChoice::Proceed,
+         "Xia III earns victory with a visiting hero after an actual offering");
+}
+
+enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV, TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
     if(!directory||!*directory){std::cout<<"{\"skipped\":true}\n";return 0;}
     const auto root=ResourceRoot::fromAbsolute(directory);
-    AppMapSurface surface(root);
+    AppMapSurface surface(root,std::make_shared<SG3SpriteCache>());
     surface.enforcePlayerMissionConstruction(); // Same policy as the player window, also after each exec.
     AppCitySessionState session;session.crtRandom=1;
     std::string error;
@@ -1091,13 +1544,394 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
         const auto world=decodeOriginalAppWorld(*bytes,error);need(bool(world),error.c_str());
         auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
         const auto view=surface.campaignCityView();
-        if(stage==XiaStage::Carried){
+        const auto checkThird=[&](const OriginalAppWorld& after){
+            const auto& goals=after.world.city.activeGoals;
+            need(goals&&goals->size()==2&&goals->at(0).kind==OriginalScenarioGoal::Kind::Housing&&
+                 goals->at(0).selector==7&&goals->at(0).target==400&&!goals->at(0).current&&
+                 goals->at(1).kind==OriginalScenarioGoal::Homage&&goals->at(1).target==2&&!goals->at(1).current,
+                 "Xia III resets both original goals: level-seven housing and hero months");
+            need(surface.missionConstructionRefusal(35)==R::None&&surface.missionConstructionRefusal(43)==R::None&&
+                 surface.missionConstructionRefusal(127)==R::None&&surface.missionConstructionRefusal(60)==R::Mission,
+                 "Xia III unlocks clay, kilns and watchtowers but not the Grand Market");
+        };
+        const auto checkFourth=[&](const OriginalAppWorld& after){
+            const auto& goals=after.world.city.activeGoals;
+            using K=OriginalScenarioGoal::Kind;
+            need(goals&&goals->size()==3&&goals->at(0).kind==K::Housing&&goals->at(0).selector==8&&
+                 goals->at(0).target==500&&goals->at(1).kind==K::TradingPartners&&goals->at(1).target==1&&
+                 goals->at(2).kind==K::YearlyProduction&&goals->at(2).selector==26&&goals->at(2).target==400&&
+                 std::all_of(goals->begin(),goals->end(),[](const auto& g){return !g.current;}),
+                 "Xia IV rebinds housing, trade and annual production targets without retaining a hero goal");
+            need(surface.missionConstructionRefusal(56)==R::None&&surface.missionConstructionRefusal(58)==R::None&&
+                 surface.missionConstructionRefusal(60)==R::Mission,"Xia IV trade rows unlock before the Grand Market");
+        };
+        // Direct entry from an earned, pre-dispatch contact checkpoint;
+        // an earlier Xia IV opening first runs the shared embargo controls below.
+        if((stage==XiaStage::HemuduIV&&player->status().updates==36720)||stage==XiaStage::JadeIV||stage==XiaStage::WonIV||stage==XiaStage::FreshV){
+            const bool fifth=stage==XiaStage::FreshV;
+            need(view&&view->package==xiaTutorials&&view->mission==(fifth?4u:3u)&&
+                 world->opening&&world->opening->mission==(fifth?4u:0u),"earned Xia campaign origin");
+            const auto city=[&]() -> const OriginalCombinedState& {return *surface.cityPlaybackState();};
+            const auto ctx=[&]() -> const OriginalBuildingUpdateContext& {return *city().buildingContext;};
+            const auto partner=[&]() -> const auto& {return ctx().trade->partners[13];};
+            const auto step=[&]{stepCampaign(*player);};
+            const auto verifyFresh=[&]{
+                need(surface.campaignCityView()->mission==4&&!*ctx().populationTotal&&*ctx().treasury==9000&&
+                     city().buildings.empty()&&!ctx().previousYearProduction[26]&&!ctx().dispatchedProduction[26]&&
+                     !city().figures.goods->warehouse[17]&&!city().figures.goods->warehouse[26]&&
+                     city().activeGoals->size()==2&&city().activeGoals->at(0).target==40&&
+                     city().activeGoals->at(1).target==500,"Xia V opens fresh, without IV lots, jade or annual credit");
+            };
+            if(fifth){
+                verifyFresh();
+                for(unsigned i=0;i<100;++i)step();
+                std::cout<<"Xia V cold advance N="<<player->status().updates<<std::endl;
+                return 0;
+            }
+            if(stage==XiaStage::HemuduIV){
+                checkFourth(*world);
+                Bytes pak;need(detail::readFile(root.resolve(xiaTutorials),128u<<20,pak),"read Xia package");
+                const auto next=originalCampaignMissionData(pak,4,&error,&root);
+                need(next&&!next->savedCitySource&&!next->mapPayload.empty()&&originalCampaignSavedCitySourceMission(pak,5)==4,
+                     "V has its own map; the saved city for VI is V, not IV");
+                const int funds=*ctx().treasury;
+                need(player->status().updates==36720&&partner().relationship==1&&!partner().access.sell[17]&&
+                     !partner().quotaUsed[17]&&!ctx().dispatchedProduction[26]&&!ctx().previousYearProduction[26]&&
+                     surface.tradeRequestPrice(13)==100&&player->requestTrade(13)&&*ctx().treasury==funds-100,
+                     "the uncontacted Hemudu checkpoint pays a normal envoy fee");
+                bool envoy=false;
+                while(player->status().updates<39168){
+                    need(partner().relationship==1&&!partner().access.sell[17]&&!city().activeGoals->at(1).current,
+                         "no instant agreement or premature jade permission");
+                    for(const auto& [id,f]:city().figures.figures)
+                        if(f.alive==1&&f.type==44&&f.emissaryPayload[0]==13)envoy=true;
+                    step();
+                }
+                need(envoy&&!partner().relationship&&partner().access.sell[17]&&partner().access.sell[6]&&
+                     !partner().quotaUsed[17]&&city().activeGoals->at(1).current==1,"Hemudu envoy opens the actual trade route");
+                saveAndReload(*player,std::string(filename)+".hemudu.emworld","--xia-jade-iv");
+                return 0;
+            }
+            const auto victory=[&]{
+                const auto& goals=*city().activeGoals;
+                need(goals.size()==3&&goals[0].target==500&&goals[0].current>=500&&goals[1].target==1&&
+                     goals[1].current==1&&goals[2].target==400&&goals[2].current>=400&&
+                     goals[2].current==ctx().previousYearProduction[26]&&!ctx().dispatchedProduction[26]&&
+                     surface.pendingCampaignChoice()==AppCampaignChoice::Proceed,"natural housing, trade and prior-year jade win");
+                std::cout<<"Xia IV N="<<player->status().updates<<" housing="<<goals[0].current<<" partners="<<goals[1].current
+                         <<" annual jade="<<goals[2].current<<" population="<<*ctx().populationTotal<<" funds="<<*ctx().treasury<<std::endl;
+            };
+            if(stage==XiaStage::WonIV){
+                victory();
+                need(player->proceedCampaignVictory()&&player->startNextCampaignCity(
+                    uint32_t(player->status().updates*player->status().intervalMs)),"advance the actual Xia IV win");
+                verifyFresh();
+                saveAndReload(*player,std::string(filename)+".v.emworld","--xia-fresh-v");
+                return 0;
+            }
+            need(player->status().updates==39168&&!partner().relationship&&partner().access.sell[17]&&
+                 !partner().quotaUsed[17]&&!partner().quotaUsed[6]&&!ctx().accounting->buckets->imports&&
+                 !ctx().dispatchedProduction[26]&&!ctx().previousYearProduction[26],"cold agreement has no purchases or production");
+            for(int x=44;x>=37;--x)need(player->placeRoad(x,61),"western station road");
+            need(player->placeTradingStation(37,62,13)&&
+                 player->configureStationTrade(37,62,17,AppTradeDirection::Import,400)&&
+                 player->configureStationTrade(37,62,6,AppTradeDirection::Import,800)&&
+                 player->placePotteryStall(59,68),"order Hemudu jade and rice, not Dawenkou wheat");
+            for(auto [x,y]:{std::pair{61,77},{59,80},{61,61},{49,72}})
+                need(player->placeBuildingByType(46,x,y),"permitted jade carver");
+            need(player->setBuildingWorking(50,68,true)==true&&player->placeRoad(49,49)&&player->placeRoad(49,48)&&
+                 player->placeMusicSchool(47,47)&&player->placeRoadblock(44,61),"hunter, school and roadblock");
+            for(auto [x,y]:{std::pair{58,47},{59,47},{60,47},{58,48},{60,48},{58,49},{59,49},{60,49},
+                    {44,64},{44,65},{45,64},{50,48},{51,48},{59,52},{60,52},{55,64},{52,64},{54,65},
+                    {55,65},{46,67},{45,66},{45,68},{46,68}})
+                need(player->placeGarden(x,y),"legal neighborhood gardens");
+            need(player->setMarketFoodBounds(8,3,3),"three-food market");
+            bool merchant=false,stationCart=false,stored=false,warehouseCart=false,input=false,produced=false;
+            int paid=0,previousCash=*ctx().treasury,previousQuota=0;
+            while(player->status().updates<48960){
+                const auto n=player->status().updates;
+                if(n==44064)need(player->setBuildingWorking(50,68,false)==false,"stand down south hunter");
+                const int jade=partner().quotaUsed[17],rice=partner().quotaUsed[6],imports=ctx().accounting->buckets->imports;
+                need(jade<=12&&rice<=12&&jade>=previousQuota&&imports==95*jade+29*rice&&
+                     (paid==imports||previousCash-*ctx().treasury==imports-paid),"purchases debit exactly once within the annual quota");
+                int raw=0,finished=0;
+                for(const auto& [id,b]:*city().figures.buildings)if(b.alive==1){
+                    if(b.storage)for(const auto& bay:*b.storage){
+                        if(bay.resource==17){raw+=bay.amount;if(stationCart&&b.type==54&&bay.amount)stored=true;}
+                        if(bay.resource==26)finished+=bay.amount;
+                    }
+                    if(b.type==46){raw+=b.industryInput;if(warehouseCart&&b.industryInput)input=true;}
+                }
+                for(const auto& [id,f]:city().figures.figures)if(f.alive==1){
+                    if(f.type==45&&f.faction==13&&f.delivery==109)merchant=true;
+                    if((f.type!=19&&f.type!=21&&f.type!=22)||f.amount<=0)continue;
+                    if(f.subtype==17){
+                        raw+=f.amount;
+                        if(merchant&&f.type==21&&f.owner==109&&f.delivery==41)stationCart=true;
+                        if(stored&&f.type==22&&f.owner==41&&f.delivery==110)warehouseCart=true;
+                    }
+                    if(f.subtype==26)finished+=f.amount;
+                }
+                need(raw+finished==100*jade&&finished==ctx().dispatchedProduction[26]&&
+                     !city().activeGoals->at(2).current,"conserve actual bills of cargo; no goal before the year closes");
+                if(input&&finished>=400)produced=true;
+                previousQuota=jade;previousCash=*ctx().treasury;paid=imports;
+                if(n%816==0)std::cout<<"Xia IV N="<<n<<" housing="<<city().activeGoals->at(0).current
+                                     <<" rice="<<rice<<" jade="<<jade<<" finished="<<finished<<std::endl;
+                step();
+            }
+            need(produced&&previousQuota==12&&paid==1488,"actual station, warehouse, workshop and both paid quotas");
+            victory();
+            saveAndReload(*player,std::string(filename)+".won.emworld","--xia-won-iv");
+            return 0;
+        }
+        if(stage==XiaStage::FoodIV||stage==XiaStage::PausedFoodIV){
+            need(view&&view->package==xiaTutorials&&view->mission==3&&world->opening&&world->opening->mission==0,
+                 "market test uses the earned Xia IV settlement");
+            checkFourth(*world);
+            constexpr size_t market=8,food=9,hemp=10,pottery=11,second=12,mill=14;
+            const auto city=[&]() -> const OriginalCombinedState& {return *surface.cityPlaybackState();};
+            const auto link=[&](size_t id) -> const OriginalFigureBuildingLink& {return city().figures.buildings->at(id);};
+            const auto stock=[&](unsigned resource){
+                unsigned total=0;
+                for(const auto& b:*link(market).marketStorage)if(b.resource==resource)total+=b.amount;
+                return total;
+            };
+            const auto millFood=[&](){
+                unsigned total=0;for(const auto& b:*link(mill).storage)total+=b.amount;
+                return total;
+            };
+            const auto buyer=[&](size_t owner,size_t target){
+                for(const auto& [id,f]:city().figures.figures)
+                    if(f.alive==1&&f.type==24&&f.owner==int(owner)&&f.delivery==int(target))return true;
+                return false;
+            };
+            need(link(market).type==59&&link(food).type==66&&link(hemp).type==67&&link(mill).type==53&&
+                 stock(28)>400&&stock(19)&&millFood()&&!buyer(food,mill),"stocked Xia market before fresh procurement");
+            if(stage==XiaStage::FoodIV){
+                need(player->placePotteryStall(59,68)&&player->marketFoodBuying(market)==true,"open the neighboring pottery shop");
+                const auto revision=surface.worldRevision();
+                const auto& policies=city().figures.goods->policies;
+                const auto policy=*link(market).storagePolicy;
+                auto modes=policies.at(policy).accept;
+                const auto foodStock=stock(28),hempStock=stock(19);
+                const int funds=*city().buildingContext->treasury;
+                need(!player->marketFoodBuying(food)&&!player->setMarketFoodBuying(mill,false)&&
+                     !player->setMarketFoodBuying(0,false),"reject non-market, child and empty targets");
+                surface.setCityPublicationProbe([](const char*){throw std::runtime_error("abort market toggle");});
+                need(!player->setMarketFoodBuying(market,false)&&player->marketFoodBuying(market)==true&&
+                     surface.worldRevision()==revision,"failed publication leaves food buying intact");
+                surface.setCityPublicationProbe({});
+                modes[28]=1;
+                need(player->setMarketFoodBuying(market,false)&&player->setMarketFoodBuying(market,false)&&
+                     player->marketFoodBuying(market)==false&&surface.worldRevision()==revision+1&&
+                     city().figures.goods->policies.at(policy).accept==modes&&stock(28)==foodStock&&stock(19)==hempStock&&
+                     *city().buildingContext->treasury==funds&&link(food).workers==4&&link(hemp).workers==4,
+                     "pause only future food purchases, with neither a second write nor a debit");
+                need(player->placeFoodStall(61,68)&&player->marketFoodBuying(market)==false,
+                     "a second food shop inherits the same commodity switch");
+                saveAndReload(*player,std::string(filename)+".food-paused.emworld","--xia-food-paused");
+                return 0;
+            }
+            need(player->marketFoodBuying(market)==false&&link(second).type==66&&link(pottery).type==65,
+                 "the market is still paused after a fresh process opens it");
+            bool sold=false,otherBuyer=false;
+            const auto initial=millFood();
+            for(unsigned i=0;i<918;++i){
+                const auto oldFood=stock(28);const auto oldHome=link(27).houseGoods->at(0);
+                stepCampaign(*player);
+                sold|=stock(28)<oldFood&&link(27).houseGoods->at(0)>oldHome;
+                otherBuyer|=buyer(pottery,41);
+                need(!buyer(food,mill)&&!buyer(second,mill)&&millFood()==initial&&stock(28)<=oldFood&&
+                     link(food).laborDisabled==0&&link(second).laborDisabled==0,"both food shops wait while peddlers continue");
+            }
+            need(sold&&otherBuyer&&stock(25)&&stock(28)<400&&link(food).workers&&link(second).workers&&
+                 player->setMarketFoodBuying(market,true)&&player->marketFoodBuying(market)==true,
+                 "food sold to an occupied home and pottery replenished before buying resumes");
+            std::cout<<"Xia IV food buying resumes N="<<player->status().updates<<" food="<<stock(28)
+                     <<" pottery="<<stock(25)<<" mill="<<millFood()<<std::endl;
+            bool firstBuyer=false,secondBuyer=false,pickedUp=false;
+            for(unsigned i=0;i<1600;++i){
+                const auto oldFood=stock(28);
+                stepCampaign(*player);
+                firstBuyer|=buyer(food,mill);secondBuyer|=buyer(second,mill);
+                pickedUp|=firstBuyer&&secondBuyer&&millFood()<initial;
+                if(pickedUp&&stock(28)>oldFood){
+                    std::cout<<"Xia IV food arrival N="<<player->status().updates<<" food="<<oldFood<<"->"<<stock(28)
+                             <<" mill="<<millFood()<<std::endl;
+                    return 0;
+                }
+            }
+            throw std::runtime_error("no actual food receipt after resuming the market");
+        }
+        if(stage==XiaStage::TradeIV){
+            need(view&&view->package==xiaTutorials&&view->mission==3&&world->opening&&world->opening->mission==0,
+                 "cold Xia IV retains the earned city origin");
+            constexpr unsigned partner=3;
+            const auto city=[&]() -> const OriginalCombinedState& {return *surface.cityPlaybackState();};
+            const auto foreign=[&]() -> const OriginalBuildingUpdateContext::Trade::Partner& {
+                return city().buildingContext->trade->partners[partner];
+            };
+            need(!foreign().relationship&&foreign().access.sell[7]&&!foreign().access.sell[17]&&
+                 city().activeGoals->at(1).current==1,"cold Xia IV preserves its first trade agreement");
+            for(int x=44;x>=41;--x)need(player->placeRoad(x,61),"west trade road");
+            need(player->placeTradingStation(41,62,partner)&&
+                 player->configureStationTrade(41,62,7,AppTradeDirection::Import,800)&&
+                 !player->configureStationTrade(41,62,17,AppTradeDirection::Import,400)&&
+                 player->placePotteryStall(59,68),"the short route offers wheat but cannot supply jade");
+            const auto stock=[&](){
+                unsigned total=0;
+                for(const auto& [id,b]:*city().figures.buildings)if(b.type==58&&b.traderFaction==partner&&b.storage)
+                    for(const auto& bay:*b.storage)if(bay.resource==7)total+=bay.amount;
+                return total;
+            };
+            need(!stock()&&!foreign().quotaUsed[7],"no starting wheat or purchases at the new station");
+            bool sawTrader=false;
+            for(unsigned i=0;i<8*816;++i){
+                for(const auto& [id,f]:city().figures.figures)
+                    if(f.alive==1&&f.type==45&&f.faction==partner)sawTrader=true;
+                const auto balance=*city().buildingContext->treasury;
+                const auto imports=city().buildingContext->accounting->buckets->imports;
+                stepCampaign(*player);
+                if(!foreign().quotaUsed[7])continue;
+                const auto cost=city().buildingContext->accounting->buckets->imports-imports;
+                need(sawTrader&&foreign().quotaUsed[7]==1&&stock()==100&&cost>0&&
+                     balance-*city().buildingContext->treasury==cost&&city().activeGoals->at(1).current==1&&
+                     !city().activeGoals->at(2).current,"one caravan load charged and credited without jade production");
+                std::cout<<"Xia IV wheat receipt N="<<player->status().updates<<" amount="<<stock()<<" price="<<cost<<std::endl;
+                return 0;
+            }
+            throw std::runtime_error("no Xia IV trade receipt within eight months");
+        }
+        if(stage==XiaStage::DevelopIV||stage==XiaStage::HemuduIV){
+            need(view&&view->package==xiaTutorials&&view->mission==3&&world->opening&&world->opening->mission==0,
+                 "cold Xia IV retains the earned city origin");
+            checkFourth(*world);
+            constexpr unsigned partner=3;
+            const auto city=[&]() -> const OriginalCombinedState& {return *surface.cityPlaybackState();};
+            const auto foreign=[&]() -> const OriginalBuildingUpdateContext::Trade::Partner& {
+                return city().buildingContext->trade->partners[partner];
+            };
+            const auto events=*city().scenarioMessages;
+            const auto& event=events.records[2];
+            need(events.count==4&&event[2]==22&&event[96]==20&&event[3]==10&&detail::i16(event.data()+20)==0&&
+                 detail::i16(event.data()+28)==partner&&!detail::u32(event.data()+40)&&foreign().enabled==1&&
+                 foreign().blocked==4&&foreign().relationship==1&&!surface.tradeRequestPrice(partner)&&
+                 !player->requestTrade(partner),"Xia IV embargo prevents premature trade");
+            for(unsigned i=0;i<815;++i)stepCampaign(*player);
+            need(foreign().blocked==4&&!surface.tradeRequestPrice(partner),"no early diplomatic contact before rollover");
+            stepCampaign(*player);
+            const auto& after=*city().scenarioMessages;
+            const auto& distant=city().buildingContext->trade->partners[13];
+            const int before=*city().buildingContext->treasury;
+            need(after.records[0]==events.records[0]&&after.records[1]==events.records[1]&&after.records[2]==events.records[2]&&
+                 detail::u32(after.records[3].data()+40)==4&&distant.blocked==0&&distant.enabled==1&&
+                 distant.relationship==1&&!distant.access.sell[17]&&city().process.diplomacyShortRoutes->at(13)==3&&
+                 surface.emissaryFee(13)==100&&surface.tradeRequestPrice(13)==100&&
+                 *city().buildingContext->treasury==before&&foreign().blocked==4&&city().activeGoals->at(1).current==0,
+                 "Hemudu contact permits a paid request but does not spend or establish a treaty by itself");
+            for(unsigned i=0;i<3*816-1;++i)stepCampaign(*player);
+            need(foreign().blocked==4&&!surface.tradeRequestPrice(partner),"the October embargo is still in force in September");
+            stepCampaign(*player);
+            need(detail::u32(city().scenarioMessages->records[2].data()+40)==4&&foreign().blocked==0&&foreign().enabled==1&&
+                 foreign().relationship==1&&!foreign().access.sell[7]&&surface.tradeRequestPrice(partner)==100&&
+                 !surface.tradeRequestPrice(1)&&!surface.tradeRequestPrice(2)&&city().activeGoals->at(1).current==0,
+                 "only the due short route now admits a request");
+            std::cout<<"Xia IV first diplomatic contact N="<<player->status().updates<<std::endl;
+            if(stage==XiaStage::HemuduIV){
+                need(player->status().updates==36720,"natural Xia IV reaches the pre-dispatch checkpoint");
+                saveAndReload(*player,std::string(filename)+".contact.emworld","--xia-hemudu-iv");
+                return 0;
+            }
+            const int funds=*city().buildingContext->treasury;
+            need(surface.payHomage(partner,500)&&surface.payHomage(partner,500)&&player->requestTrade(partner)&&
+                 *city().buildingContext->treasury==funds-1100&&
+                 foreign().relationship==1,"tribute and dispatch fee are paid before any agreement");
+            for(unsigned i=0;i<6*816&&foreign().relationship;++i)stepCampaign(*player);
+            need(!foreign().relationship&&foreign().access.sell[7]&&!foreign().access.sell[17],
+                 "ordinary trade reply unlocks wheat, not jade");
+            std::cout<<"Xia IV trade agreement N="<<player->status().updates<<std::endl;
+            saveAndReload(*player,std::string(filename)+".agreement.emworld","--xia-trade-iv");
+            return 0;
+        }
+        if(stage==XiaStage::CarriedIV){
+            need(view&&view->package==xiaTutorials&&view->mission==3&&world->opening&&world->opening->mission==0,
+                 "cold Xia IV retains the earned city origin");
+            const auto restored=player->appWorld(error);need(bool(restored),error.c_str());
+            checkXiaCarry(*world,*restored,3);checkFourth(*restored);
+            for(unsigned n=0;n<100;++n)stepCampaign(*player);
+            std::cout<<"Xia IV cold restart: 100/100 updates"<<std::endl;
+            return 0;
+        }
+        if(stage==XiaStage::WonIII){
+            const auto& won=*surface.cityPlaybackState();
+            need(view&&view->package==xiaTutorials&&view->mission==2&&won.goalCompletionObserved&&
+                 surface.pendingCampaignChoice()==AppCampaignChoice::Proceed&&won.activeGoals&&won.activeGoals->size()==2&&
+                 surface.missionConstructionRefusal(56)==R::Mission&&surface.missionConstructionRefusal(58)==R::Mission,
+                 "Xia III wins before trade unlocks");
+            const auto& g=*won.activeGoals;
+            need(g[0].kind==OriginalScenarioGoal::Kind::Housing&&g[0].selector==7&&g[0].target==400&&g[0].current>=400&&
+                 g[1].kind==OriginalScenarioGoal::Homage&&g[1].target==2&&g[1].current>=2,"Xia III original victory conditions");
+            const auto n=player->status().updates;
+            std::cout<<"Xia III victory N="<<n<<" housing="<<g[0].current<<"/400 hero="<<g[1].current
+                     <<"/2 population="<<*won.buildingContext->populationTotal<<std::endl;
+            need(player->proceedCampaignVictory()&&surface.pendingCampaignChoice()==AppCampaignChoice::EnterCity&&
+                 player->startNextCampaignCity(uint32_t(n*player->status().intervalMs)),"enter Xia IV");
+            const auto moved=player->appWorld(error);need(bool(moved),error.c_str());
+            checkXiaCarry(*world,*moved,3);checkFourth(*moved);
+            saveAndReload(*player,std::string(filename)+".iv.emworld","--xia-iv-carried");
+            return 0;
+        }
+        if(stage==XiaStage::CarriedIII||stage==XiaStage::DevelopIII){
+            need(view&&view->package==xiaTutorials&&view->mission==2&&world->opening&&world->opening->mission==0,
+                 "cold Xia III keeps the earned Xia I origin");
+            const auto restored=player->appWorld(error);need(bool(restored),error.c_str());
+            checkXiaCarry(*world,*restored,2);checkThird(*restored);
+            if(stage==XiaStage::DevelopIII){
+                developXiaIII(surface,*player);
+                saveAndReload(*player,std::string(filename)+".iii-won.emworld","--xia-iii-won");
+                return 0;
+            }
+            for(unsigned n=0;n<100;++n)stepCampaign(*player);
+            std::cout<<"Xia III cold restart: 100/100 updates"<<std::endl;
+            return 0;
+        }
+        if(stage==XiaStage::WonII){
+            const auto& won=*surface.cityPlaybackState();
+            need(view&&view->package==xiaTutorials&&view->mission==1&&won.goalCompletionObserved&&
+                 surface.pendingCampaignChoice()==AppCampaignChoice::Proceed&&won.activeGoals&&won.activeGoals->size()==1&&
+                 surface.missionConstructionRefusal(43)==R::Mission&&surface.missionConstructionRefusal(127)==R::Mission,
+                 "Xia II victory survives restart before entering the third tutorial");
+            const auto goal=won.activeGoals->front();
+            need(goal.kind==OriginalScenarioGoal::Kind::Housing&&goal.selector==6&&goal.target==250&&goal.current>=goal.target,
+                 "Xia II meets the original 250-resident goal at level six or above");
+            const auto n=player->status().updates;
+            std::cout<<"Xia II victory N="<<n<<" housing="<<goal.current<<'/'<<goal.target
+                     <<" population="<<*won.buildingContext->populationTotal<<std::endl;
+            need(player->proceedCampaignVictory()&&surface.pendingCampaignChoice()==AppCampaignChoice::EnterCity,
+                 "Xia II can proceed to Xia III");
+            need(player->startNextCampaignCity(uint32_t(n*player->status().intervalMs)),"enter Xia III");
+            const auto moved=player->appWorld(error);need(bool(moved),error.c_str());
+            checkXiaCarry(*world,*moved,2);checkThird(*moved);
+            saveAndReload(*player,std::string(filename)+".iii.emworld","--xia-iii-carried");
+            return 0;
+        }
+        if(stage==XiaStage::Carried||stage==XiaStage::Millet){
             const auto restored=player->appWorld(error);need(bool(restored),error.c_str());
             checkXiaCarry(*world,*restored,1);
             need(view&&view->mission==1&&restored->opening->mission==0&&restored->world.city.buildingContext->populationTotal.value_or(0)>=150&&
                 surface.missionConstructionRefusal(115)==R::None&&surface.missionConstructionRefusal(60)==R::Mission,
                 "fresh Xia II process keeps occupied housing and applies the current construction list");
+            if(stage==XiaStage::Millet){
+                xiaMillet(surface,*player);
+                while(surface.pendingCampaignChoice()==AppCampaignChoice::None&&player->status().updates<24480)
+                    stepCampaign(*player);
+                need(surface.pendingCampaignChoice()==AppCampaignChoice::Proceed,"earned Xia II victory after mixed meals");
+                saveAndReload(*player,std::string(filename)+".ii-won.emworld","--xia-ii-won");
+                return 0;
+            }
             for(unsigned n=0;n<100;++n)stepCampaign(*player);
+            checkXiaFarmRoads(root,*world);
             std::cout<<"Xia II earned-city checkpoint reopened; 100/100 updates\n";
             return 0;
         }
@@ -2794,6 +3628,11 @@ int specialBuildingsTest(const char* executable,const game_lab::ResourceRoot& ro
 
 }
 int main(int argc,char** argv){try{
+    if(argc==2&&std::string(argv[1])=="--walker-turn-test"){
+        const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
+        if(!directory||!*directory){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
+        return walkerTurnTest(game_lab::ResourceRoot::fromAbsolute(directory));
+    }
     if((argc==3&&std::string(argv[1])=="--special-buildings-test")||
        (argc==4&&std::string(argv[1])=="--special-buildings-reload")){
         const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -2827,6 +3666,20 @@ int main(int argc,char** argv){try{
     }
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-test")return xiaPlaythrough(argv[0],argv[2],XiaStage::Opening);
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-child")return xiaPlaythrough(argv[0],argv[2],XiaStage::Growing);
+    if(argc==3&&std::string(argv[1])=="--xia-develop-iii")return xiaPlaythrough(argv[0],argv[2],XiaStage::DevelopIII);
+    if(argc==3&&std::string(argv[1])=="--xia-iii-won")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonIII);
+    if(argc==3&&std::string(argv[1])=="--xia-food-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::FoodIV);
+    if(argc==3&&std::string(argv[1])=="--xia-food-paused")return xiaPlaythrough(argv[0],argv[2],XiaStage::PausedFoodIV);
+    if(argc==3&&std::string(argv[1])=="--xia-hemudu-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::HemuduIV);
+    if(argc==3&&std::string(argv[1])=="--xia-jade-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::JadeIV);
+    if(argc==3&&std::string(argv[1])=="--xia-won-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonIV);
+    if(argc==3&&std::string(argv[1])=="--xia-fresh-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::FreshV);
+    if(argc==3&&std::string(argv[1])=="--xia-trade-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::TradeIV);
+    if(argc==3&&std::string(argv[1])=="--xia-develop-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::DevelopIV);
+    if(argc==3&&std::string(argv[1])=="--xia-iv-carried")return xiaPlaythrough(argv[0],argv[2],XiaStage::CarriedIV);
+    if(argc==3&&std::string(argv[1])=="--xia-ii-won")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonII);
+    if(argc==3&&std::string(argv[1])=="--xia-iii-carried")return xiaPlaythrough(argv[0],argv[2],XiaStage::CarriedIII);
+    if(argc==3&&std::string(argv[1])=="--xia-millet-carried")return xiaPlaythrough(argv[0],argv[2],XiaStage::Millet);
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-carried")return xiaPlaythrough(argv[0],argv[2],XiaStage::Carried);
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-won")return xiaPlaythrough(argv[0],argv[2],XiaStage::Won);
     if(argc==3&&(std::string(argv[1])=="--shang-natural-playthrough-test"||std::string(argv[1])=="--shang-natural-playthrough-child"))

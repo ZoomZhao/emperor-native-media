@@ -11,12 +11,18 @@ namespace game_lab {
 // Check both ends of the relevant ranges before trusting offsets. Unknown
 // editions fall back to descriptive labels, never raw selectors or table text.
 struct MissionGoalNames {
-    std::vector<std::string> buildings,goods;
+    std::vector<std::string> buildings,goods,heroes;
     explicit MissionGoalNames(const std::vector<std::string>& lines) {
         if(lines.size()>1091&&lines[1000]=="平民住宅"&&lines[1081]=="大运河"&&lines[1091]=="大宝塔")
             buildings.assign(lines.begin()+998,lines.begin()+1092);
         if(lines.size()>906&&lines[875]=="豆腐"&&lines[889]=="铁"&&lines[906]=="动物")
             goods.assign(lines.begin()+874,lines.begin()+907);
+        if(lines.size()>5201&&lines[5190]=="女娲"&&lines[5191]=="神农"&&lines[5201]=="孟子")
+            heroes.assign(lines.begin()+5190,lines.begin()+5202);
+    }
+    std::string commodity(unsigned resource) const {
+        if(resource&&resource<goods.size()&&!goods[resource].empty())return goods[resource];
+        return "物资 "+std::to_string(resource);
     }
     std::string label(const OriginalScenarioGoal& goal) const {
         using G=OriginalScenarioGoal;

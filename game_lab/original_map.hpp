@@ -111,5 +111,33 @@ std::optional<OriginalMapPoint> projectOriginalMapCell(const OriginalMapTerrain&
 // not assert the original executable's mouse projection or placement rules.
 std::optional<std::pair<uint32_t,uint32_t>> originalMapCellAtPoint(const OriginalMapTerrain&,const OriginalMapCamera&,double imageX,double imageY);
 DecodedImage renderOriginalMapSpatialFlags(const OriginalMapTerrain&,const OriginalMapCamera&,int bit=-1);
+// Diagnostic flat plane only. These are rotations of the displayed world
+// around the camera centre, not original save view codes, placement rotations
+// or permission to rotate the live sprite renderer. Coordinates stay in the
+// authored world. Deliberately not a field of the shared live camera.
+enum class FlatMapTurn : uint8_t { North, Clockwise, Half, Counterclockwise };
+// Associate the four display bases with the documented leftmost draw
+// corners. This is not a conversion from a user action or a saved state.
+inline std::optional<unsigned> flatMapDisplayView(FlatMapTurn turn){
+    constexpr unsigned codes[]={0,6,4,2};
+    if(turn>FlatMapTurn::Counterclockwise)return std::nullopt;
+    return codes[unsigned(turn)];
+}
+// Bring a world cell or fractional camera centre into a temporary square
+// display grid. The storage grid, saved view and terrain are not mutated.
+std::optional<OriginalMapPoint> flatMapDisplayPoint(FlatMapTurn,unsigned side,OriginalMapPoint world);
+// Screen offsets are in image pixels (+right, +down), not grid units.
+// Results are world offsets BEFORE map-edge clamping. Zoom anchors are
+// relative to each image midpoint, which may move on a viewport resize.
+std::optional<OriginalMapPoint> flatMapPanDelta(FlatMapTurn,double scale,OriginalMapPoint screen);
+std::optional<OriginalMapPoint> flatMapZoomDelta(FlatMapTurn,double oldScale,OriginalMapPoint oldOffset,
+                                                 double newScale,OriginalMapPoint newOffset);
+// Unclipped world corners in screen TL, TR, BR, BL order, not an AABB.
+std::optional<std::array<OriginalMapPoint,4>> flatMapViewport(const OriginalMapCamera&,FlatMapTurn);
+std::optional<OriginalMapPoint> projectFlatMapCell(const OriginalMapAnalysis&,const OriginalMapCamera&,
+    FlatMapTurn,uint32_t activeX,uint32_t activeY);
+std::optional<std::pair<uint32_t,uint32_t>> pickFlatMapCell(const OriginalMapAnalysis&,const OriginalMapCamera&,
+    FlatMapTurn,double imageX,double imageY);
+DecodedImage renderFlatMapFlags(const OriginalMapTerrain&,const OriginalMapCamera&,FlatMapTurn,int bit=-1);
 std::string describeOriginalMap(const OriginalMapResult&);
 } // namespace game_lab

@@ -25,6 +25,12 @@ inline bool nativeSceneResourcesReady(const OriginalBuildingSceneView& view,size
 inline bool nativeSceneReady(const OriginalBuildingSceneView& view,size_t expectedObjects){return !view.pixelsDeferred&&nativeSceneResourcesReady(view,expectedObjects);}
 
 enum class AppTradeDirection { Import, Export };
+enum class AppTradeRequestBlocker { None, Unbound, OwnCity, Unavailable, Embargo, MissingRoute, Relation, Credit, Departure };
+struct AppTradeRequestAvailability {
+    AppTradeRequestBlocker blocker=AppTradeRequestBlocker::Unbound;
+    int fee=0;
+    bool allowed() const{return blocker==AppTradeRequestBlocker::None;}
+};
 struct AppStorageIntakeChange {
     unsigned resource;
     uint8_t mode;
@@ -67,9 +73,14 @@ struct AppCampaignCityView {
     const OriginalBuildingProfile& buildings;
 };
 
+enum class AppWorkMaterial { Unknown, IronOre, Timber, Paper };
 struct AppIronworksInspection {
-    int workers, capacity, ore, finishedIron, roadAccess;
+    int workers, capacity, roadAccess;
+    AppWorkMaterial material=AppWorkMaterial::Unknown;
+    std::optional<int> units=std::nullopt;
 };
+AppIronworksInspection appWorkInspection(const OriginalBuildingUpdateState& building,
+    const OriginalFigureBuildingLink& link,int capacity,int roadAccess);
 // Right-click info dialog for a building that hires its own workers. The
 // ordinary menu's Working/Not Working button writes the common +0x6E flag;
 // 0x428EB0 returns the model's worker demand only while that byte is clear.
@@ -80,6 +91,24 @@ struct AppBuildingWorkingInspection {
     bool working=true;
 };
 
+// A transparent, partial walking layer, not a replacement for the city.
+// Commands retain source slots but their anchors are in display coordinates.
+struct AppWalkerPlane {
+    DecodedImage image;
+    std::vector<OriginalSceneOverlay> commands;
+    size_t omittedCommands=0;
+    OriginalSceneHit hit{};
+};
+// Diagnostic cut through the installed city, never a complete player view.
+// Road keys and hits are WORLD storage indices (228 stride); IDs are physical.
+struct AppCityTurnSlice {
+    DecodedImage image;
+    std::map<size_t,unsigned> roads;
+    size_t omittedRoads=0,omittedBaseCells=0,omittedOverlays=0;
+    size_t staticStamps=0,walkers=0;
+    OriginalSceneHit object{};
+    std::optional<size_t> road;
+};
 struct AppCityTimelineStep {
     bool complete=false;
     unsigned updates=0;
@@ -196,8 +225,10 @@ public:
     bool placeTradingQuay(uint16_t x,uint16_t y,unsigned partner,unsigned orientation=0);
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner);
     std::optional<int> tradeRequestPrice(unsigned partner) const;
+    AppTradeRequestAvailability tradeRequestAvailability(unsigned partner) const;
     bool requestTrade(unsigned partner);
     std::optional<int> emissaryFee(unsigned partner) const;
+    std::optional<uint64_t> giftStockAvailable(unsigned resource) const;
     std::vector<unsigned> giftQuantities(unsigned resource) const;
     std::vector<unsigned> cashGiftQuantities() const;
     bool sendCashGift(unsigned partner,unsigned quantity);
@@ -219,6 +250,12 @@ public:
     std::optional<int32_t> adjustCityWages(int direction);
     std::optional<std::array<int32_t,9>> cityLaborPriorities() const;
     std::optional<int32_t> adjustCityLaborPriority(unsigned category,int direction);
+    bool setCityStockpile(unsigned resource,bool hold);
+    std::optional<int> marketFoodMinimum(size_t marketSlot) const;
+    std::optional<int> marketFoodDesired(size_t marketSlot) const;
+    bool setMarketFoodBounds(size_t marketSlot,int minimum,int desired);
+    std::optional<bool> marketFoodBuying(size_t marketSlot) const;
+    bool setMarketFoodBuying(size_t marketSlot,bool buying);
     std::optional<AppBuildingWorkingInspection> inspectCityBuildingWorking(int x,int y) const;
     std::optional<bool> setCityBuildingWorking(int x,int y,bool working);
     bool placeHouse(uint16_t x,uint16_t y);
@@ -266,6 +303,10 @@ public:
     uint64_t installedSceneDigest() const;
     OriginalBuildingSceneView renderSavedBuildings(const OriginalMapCamera&,int bit=-1,SceneDrawCapture* capture=nullptr,bool deferRaster=false,bool walkersOnly=false,
         OriginalScenePointPick* pick=nullptr) const;
+    AppWalkerPlane renderCityWalkerPlane(const OriginalMapCamera&,FlatMapTurn,
+        std::optional<std::pair<unsigned,unsigned>> sample=std::nullopt) const;
+    AppCityTurnSlice renderCityTurnSlice(const OriginalMapCamera&,FlatMapTurn,
+        std::optional<std::pair<unsigned,unsigned>> sample=std::nullopt) const;
     OriginalSceneHit pickSavedCityObject(const OriginalMapCamera&, double imageX,double imageY,bool walkersOnly) const;
     // Read-only construction-preview inputs: the presented terrain state (city
     // scene surface when one is installed) and the General/Terrain/Elevation
@@ -292,6 +333,7 @@ public:
     bool requestMenagerieAnimal(unsigned partner,std::string* detail=nullptr);
     int32_t cityMilitaryStrength() const;
 private:
+    bool collectDisplayWalkers(FlatMapTurn,std::vector<OriginalSceneOverlay>&,size_t&) const;
     bool configureStoragePolicy(uint16_t x,uint16_t y,const std::vector<AppStorageIntakeChange>& changes,bool intake);
     friend class AppCityPlayback;
     std::optional<OriginalAppWorld> savedCityContinuationWorld(const std::string& campaignRelativePath,

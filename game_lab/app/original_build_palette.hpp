@@ -101,8 +101,9 @@ static NSRect drawOriginalControlArt(NSImage* art,NSRect box,CGFloat opacity,
         NSDictionary* style=@{NSFontAttributeName:[NSFont systemFontOfSize:14 weight:NSFontWeightSemibold],
             NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:1 green:lit?.93:.78 blue:lit?.62:.21 alpha:active?1:.45],
             NSParagraphStyleAttributeName:paragraph};
-        const CGFloat h=[self.title sizeWithAttributes:style].height;
-        [self.title drawInRect:NSMakeRect(2,std::floor((NSHeight(self.bounds)-h)*.5),
+        NSString* label=active&&_hovered&&self.hoverHint.length?self.hoverHint:self.title;
+        const CGFloat h=[label sizeWithAttributes:style].height;
+        [label drawInRect:NSMakeRect(2,std::floor((NSHeight(self.bounds)-h)*.5),
             MAX(1.0,NSWidth(self.bounds)-4),h+1) withAttributes:style];
         return;
     }
@@ -209,13 +210,24 @@ constexpr double kOriginalSelectorPitch=54.0;
 constexpr double kOriginalSelectorSlotW=54.0;
 constexpr double kOriginalSelectorSlotH=53.0;
 constexpr size_t kOriginalSelectorColumns=3;
+// Navigation, not construction types. Manual p.43 places this original
+// irrigation parent in the upper-right Agriculture slot.
+constexpr NSInteger kIrrigationGroup=-202;
+constexpr NSInteger kIrrigationBack=-203;
 
 // Only categories with proven associations reorder their tools. The physical
 // six-slot cabinet is common to all ministries, independent of those pins.
 inline bool originalPaletteHasSlotPins(OriginalBuildingUICategory category) {
     return category==OriginalBuildingUICategory::Housing||
            category==OriginalBuildingUICategory::Agriculture||
-           category==OriginalBuildingUICategory::SafetyWater;
+           category==OriginalBuildingUICategory::Industry||
+           category==OriginalBuildingUICategory::Commerce||
+           category==OriginalBuildingUICategory::Entertainment||
+           category==OriginalBuildingUICategory::Religion||
+           category==OriginalBuildingUICategory::Military||
+           category==OriginalBuildingUICategory::Government||
+           category==OriginalBuildingUICategory::SafetyWater||
+           category==OriginalBuildingUICategory::Aesthetics;
 }
 
 // Manual p. 18 visually identifies these original 33×33 utility button
@@ -232,24 +244,47 @@ inline constexpr unsigned kOriginalCityUndoFace=1287;
 
 // Proved associations only. The original manual (printed p. 27) shows
 // ordinary and elite housing side by side, matching records 1491/1494.
-// The well occupies its first slot and hunting is last in the 3x2 selector.
+// Manual p.95 shows well, herbalist and acupuncture above inspector and
+// watchtower with the sixth slot empty. Hunting is last in its 3x2 selector.
 struct OriginalPaletteSlotPin {NSInteger type;size_t slot;unsigned physicalID;};
 inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
-    static const std::vector<OriginalPaletteSlotPin> pins={{2,0,1491},{11,1,1494},{72,0,1551},{33,5,1512}};
+    // Government diagram (manual p.68): bridge and ferry at lower left and center.
+    // Manual p.98: Residential Walls is the lower-middle main Aesthetics tool, not a submenu slot.
+    static const std::vector<OriginalPaletteSlotPin> pins={
+        {2,0,1491},{11,1,1494},{72,0,1551},{207,1,1554},{208,2,1557},{124,3,1560},{127,4,1563},
+        {33,5,1512},{123,3,1575},{210,4,1578},{231,4,1638},{kIrrigationGroup,2,1503},
+        // Match named, single-action entries only. E.g. Smelters, Shops,
+        // Mounted Forts and Fortifications are not individual buildings.
+        {35,0,1515},{37,5,1530},                            // Industry p.50
+        {53,0,1533},{54,3,1542},{58,4,1545},{56,5,1548},   // Commerce p.56
+        {209,0,1566},{125,1,1569},{110,2,1572},             // Government p.68
+        {211,0,1584},{212,1,1587},{213,2,1590},{75,3,1593},// Entertainment p.102
+        {214,0,1596},{219,3,1605},                          // Religion p.79
+        {220,0,1608},{221,1,1611},{223,3,1617},{226,5,1623}}; // Military p.109
     return pins;
 }
 inline unsigned originalPaletteInterfaceID(NSInteger type) {
     for(const auto& pin:originalPaletteSlotPins())if(pin.type==type)return pin.physicalID;
-    // Verified art without a slot pin: the current port splits Safety and
-    // keeps bridge/ferry in Infrastructure. The original manual pp. 71/95
-    // corroborates the faces, not those local menu positions.
+    // Laborers' Camp p.90 belongs to Monuments. In the current flat
+    // Industry list its artwork is known but its slot cannot be pinned.
+    if(type==233)return 1644;
+    return 0;
+}
+
+// Observed with the matching tooltip visible, not inferred from the
+// position within a sprite family. See BUILD_PALETTE_FACE_AUDIT.md.
+inline unsigned originalPaletteHoverID(NSInteger type) {
     switch(type){
-        case 123:return 1575; // Bridge
-        case 210:return 1578; // Ferry
-        case 207:return 1554; // Herbalist
-        case 208:return 1557; // Acupuncturist
-        case 124:return 1560; // Inspector
-        case 127:return 1563; // Watchtower
+        case 2:return 1492;
+        case 11:return 1495;
+        case 35:return 1516;
+        case 72:return 1552;
+        case 207:return 1555;
+        case 208:return 1558;
+        case 211:return 1585;
+        case 212:return 1588;
+        case 213:return 1591;
+        case 219:return 1606;
         default:return 0;
     }
 }
@@ -292,8 +327,7 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
             {"农业与养殖","农林",OriginalBuildingUICategory::Agriculture},
             {"工业","工业",OriginalBuildingUICategory::Industry},
             {"商业","商业",OriginalBuildingUICategory::Commerce},
-            {"安全与供水","水电",OriginalBuildingUICategory::SafetyWater},
-            {"医疗","医疗",OriginalBuildingUICategory::Health},
+            {"安全","安全",OriginalBuildingUICategory::SafetyWater},
             {"政府","政府",OriginalBuildingUICategory::Government},
             {"娱乐","娱乐",OriginalBuildingUICategory::Entertainment},
             {"宗教","宗教",OriginalBuildingUICategory::Religion},
@@ -308,8 +342,10 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
             if(group.category==OriginalBuildingUICategory::Infrastructure)
                 palette.entries.push_back({23,"拆除"});
             for(const auto& row:originalBuildingCatalogRows())
-                if(row.uiCategory==group.category)
+                if(row.uiCategory==group.category&&row.type!=202&&row.type!=203)
                     palette.entries.push_back({NSInteger(row.type),row.nameZh});
+            if(group.category==OriginalBuildingUICategory::Agriculture)
+                palette.entries.push_back({kIrrigationGroup,"灌溉"});
             if(originalPaletteHasSlotPins(group.category))
                 palette.entries=originalPaletteApplySlotPins(palette.entries);
             if(!palette.entries.empty())out.push_back(std::move(palette));
@@ -317,6 +353,11 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
         return out;
     }();
     return categories;
+}
+inline NSInteger originalPaletteCategoryIndex(OriginalBuildingUICategory category){
+    const auto& categories=originalBuildPaletteCategories();
+    for(size_t i=0;i<categories.size();++i)if(categories[i].uiCategory==category)return NSInteger(i);
+    return -1;
 }
 }
 
@@ -331,6 +372,7 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
 // badge on the carved plate. Negative means no price is known.
 @property(nonatomic) NSInteger buildingCost;
 @property(nonatomic,strong) NSImage* buildingArt;
+@property(nonatomic,strong) NSImage* buildingHoverArt;
 @property(nonatomic,readonly) BOOL hovered;
 @end
 @implementation OriginalPaletteButton
@@ -378,6 +420,12 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
     const BOOL selected=self.state==NSControlStateValueOn;
     const BOOL pressed=_pressed&&active;
     const BOOL lit=active&&(_hovered||pressed||selected);
+    // The well also keeps this face with its placement ghost on the
+    // map. A pointer-down event is not the same as a selected tool.
+    if(active&&!pressed&&(_hovered||(selected&&self.tag==72))&&self.buildingHoverArt){
+        drawOriginalControlArt(self.buildingHoverArt,bounds,1.0,NSImageInterpolationNone);
+        return;
+    }
     if(self.buildingArt){
         // Measured selector records already contain their own border. Utility
         // duplicates keep their 33pt size. Unverified building icons remain
@@ -386,6 +434,9 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
             game_lab::originalPaletteInterfaceID(self.tag);
         const NSRect face=drawOriginalControlArt(self.buildingArt,bounds,active?1.0:.40,
             interfaceFace?NSImageInterpolationNone:NSImageInterpolationHigh);
+        // DATA1024 keeps the unselected well's idle face while the
+        // pointer is down, both paused and running. No extra tint or rim.
+        if(pressed&&!selected&&self.tag==72)return;
         // Existing transient native feedback only; the idle cell is unpainted.
         if(lit){
             const CGFloat width=selected?2:1;
@@ -565,6 +616,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     OriginalSelectorRows* _rows;
     std::vector<NSButton*> _buttons;
     NSInteger _selectedCategory;
+    BOOL _irrigationOpen;
     CGFloat _lastWidth,_lastViewportHeight;
     NSImage* (^_categoryIconProvider)(NSInteger categoryIndex, NSInteger state);
     ImperialChromeButton* _headingButton;
@@ -575,6 +627,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 @property(nonatomic,copy) void (^onUserCategoryChange)(void);
 @property(nonatomic,copy) NSInteger (^costProvider)(NSInteger type);
 @property(nonatomic,copy) NSImage* (^buildingArtProvider)(NSInteger type);
+@property(nonatomic,copy) NSImage* (^buildingHoverArtProvider)(NSInteger type);
 // Entries without a wired placement handler stay visible but disabled, so a
 // click can never look like a silent failure.
 @property(nonatomic,copy) BOOL (^supportProvider)(NSInteger type);
@@ -607,6 +660,9 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 @property(nonatomic,strong) NSImage* selectorBacking;
 @property(nonatomic,strong) NSTextField* constructionReadout;
 @property(nonatomic,strong) NSView* populationPanel;
+@property(nonatomic,strong) NSView* agriculturePanel;
+@property(nonatomic,strong) NSView* commercePanel;
+@property(nonatomic,strong) NSView* governmentPanel;
 - (void)layoutConstructionReadout;
 // Plain department title in palette coordinates, aligned under the roof.
 - (NSRect)headingFrame;
@@ -614,6 +670,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 - (NSRect)selectorGridFrame;
 - (void)selectCategoryIndex:(NSInteger)index;
 - (void)activateCategoryIndex:(NSInteger)index;
+- (BOOL)showingIrrigationTools;
 - (NSInteger)selectedCategoryIndex;
 - (void)refreshCategoryIcons;
 - (void)refreshHeading;
@@ -690,6 +747,12 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _headingButton.enabled=_headingButton.title.length>0;
     _headingButton.hoverHint=nil;
     _headingButton.accessibilityLabel=categoryName;
+    if(category.uiCategory==game_lab::OriginalBuildingUICategory::Religion){
+        _headingButton.hoverHint=@"举行祭祀";
+        _headingButton.accessibilityLabel=@"宗教：举行祭祀";
+        _headingButton.toolTip=hotkey?[NSString stringWithFormat:@"宗教（快捷键 %@）：点击选择神明与祭品",hotkey]:@"宗教：点击选择神明与祭品";
+        return;
+    }
     _headingButton.toolTip=hotkey
         ?[NSString stringWithFormat:@"%@（快捷键 %@）：点击打开大臣报告",categoryName,hotkey]
         :[NSString stringWithFormat:@"%@：点击打开大臣报告",categoryName];
@@ -752,8 +815,11 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     if(categories.empty()){_selectedCategory=0;[self updateTabStates];return;}
     const NSInteger clamped=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,index));
     if(clamped==_selectedCategory&&!_buttons.empty()){[self updateTabStates];[self refreshHeading];return;}
-    _selectedCategory=clamped;
+    _selectedCategory=clamped;_irrigationOpen=NO;
     _populationPanel.hidden=_selectedCategory!=1||_activeType!=0;
+    _agriculturePanel.hidden=_selectedCategory!=2||_activeType!=0;
+    _commercePanel.hidden=_selectedCategory!=4||_activeType!=0;
+    _governmentPanel.hidden=_selectedCategory!=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government)||_activeType!=0;
     self.needsLayout=YES;
     [self updateTabStates];
     [self refreshHeading];
@@ -796,6 +862,9 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
 - (void)setActiveType:(NSInteger)activeType {
     _activeType=activeType;
     _populationPanel.hidden=_selectedCategory!=1||activeType!=0;
+    _agriculturePanel.hidden=_selectedCategory!=2||activeType!=0;
+    _commercePanel.hidden=_selectedCategory!=4||activeType!=0;
+    _governmentPanel.hidden=_selectedCategory!=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government)||activeType!=0;
     for(size_t i=0;i<_buttons.size();++i){
         NSButton* button=_buttons[i];
         button.state=(activeType&&button.tag==activeType)?NSControlStateValueOn:NSControlStateValueOff;
@@ -811,8 +880,15 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
 - (void)tabSelected:(NSButton*)button {
     [self activateCategoryIndex:button.tag];
 }
+- (BOOL)showingIrrigationTools {return _irrigationOpen;}
 - (void)buttonSelected:(NSButton*)button {
     if(!button.enabled)return;
+    if(button.tag==game_lab::kIrrigationGroup||button.tag==game_lab::kIrrigationBack){
+        _irrigationOpen=button.tag==game_lab::kIrrigationGroup;
+        if(_onUserCategoryChange)_onUserCategoryChange();
+        else self.activeType=0;
+        [self refresh];return;
+    }
     self.activeType=button.tag;
     if(_onSelect)_onSelect(button.tag);
 }
@@ -832,6 +908,9 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     if(categories.empty()){_rows.frame=NSMakeRect(0,0,std::max(1.0,_scroll.frame.size.width),1);return;}
     const NSInteger selected=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,_selectedCategory));
     const auto& category=categories[size_t(selected)];
+    static const std::vector<game_lab::OriginalPaletteEntry> irrigation{
+        {202,"灌溉渠"},{203,"水泵"},{game_lab::kIrrigationBack,"返回"}};
+    const auto& entries=_irrigationOpen?irrigation:category.entries;
     const NSRect gridFrame=[self selectorGridFrame];
     if(!NSEqualRects(_scroll.frame,gridFrame)){
         _scroll.frame=gridFrame;
@@ -846,12 +925,12 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     constexpr CGFloat rowHeight=game_lab::kOriginalSelectorPitch;
     constexpr CGFloat slotH=game_lab::kOriginalSelectorSlotH;
     constexpr CGFloat cellWidth=game_lab::kOriginalSelectorSlotW;
-    const size_t rowCount=(category.entries.size()+columns-1)/columns;
+    const size_t rowCount=(entries.size()+columns-1)/columns;
     const CGFloat contentHeight=rowCount==0?0.0:double(rowCount-1)*rowHeight+slotH;
     const CGFloat height=std::max(viewportHeight,contentHeight);
     _rows.frame=NSMakeRect(0,0,width,height);
-    for(size_t i=0;i<category.entries.size();++i){
-        const auto& entry=category.entries[i];
+    for(size_t i=0;i<entries.size();++i){
+        const auto& entry=entries[i];
         if(!entry.name)continue;
         const size_t row=i/columns,column=i%columns;
         OriginalPaletteButton* button=[[OriginalPaletteButton alloc] initWithFrame:
@@ -862,15 +941,18 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         button.tag=entry.type;
         button.accessibilityIdentifier=[NSString stringWithFormat:@"original-palette-%ld",(long)entry.type];
         button.accessibilityLabel=[NSString stringWithUTF8String:entry.name];
-        NSInteger cost=_costProvider?_costProvider(entry.type):-1;
-        const BOOL supported=!_supportProvider||_supportProvider(entry.type);
-        NSString* missionRefusal=supported&&_missionRefusalProvider?_missionRefusalProvider(entry.type):nil;
+        const bool navigation=entry.type==game_lab::kIrrigationGroup||entry.type==game_lab::kIrrigationBack;
+        NSInteger cost=!navigation&&_costProvider?_costProvider(entry.type):-1;
+        const BOOL supported=navigation||!_supportProvider||_supportProvider(entry.type);
+        NSString* missionRefusal=!navigation&&supported&&_missionRefusalProvider?_missionRefusalProvider(entry.type):nil;
         button.enabled=supported&&!missionRefusal;
         button.buildingCost=cost;
         button.buildingArt=_buildingArtProvider?_buildingArtProvider(entry.type):nil;
+        if(button.buildingArt&&_buildingHoverArtProvider)
+            button.buildingHoverArt=_buildingHoverArtProvider(entry.type);
         NSString* entryName=[NSString stringWithUTF8String:entry.name];
         const bool monumentCategory=category.name&&std::string(category.name)=="纪念物";
-        button.toolTip=!supported
+        button.toolTip=navigation?entryName:!supported
             ?(monumentCategory
                 ?[NSString stringWithFormat:@"%@ · 玩家可建纪念物暂未接入放置（10 座奇观已禁用）；战役预置纪念物正常显示",entryName]
                 :[NSString stringWithFormat:@"%@ · 暂未接入放置；战役预置建筑正常显示",entryName])
@@ -929,6 +1011,9 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     }
     _headingButton.frame=heading;
     _populationPanel.frame=NSMakeRect(57,height-301,160,264);
+    _agriculturePanel.frame=NSMakeRect(57,height-301,160,224);
+    _commercePanel.frame=NSMakeRect(57,height-301,160,224);
+    _governmentPanel.frame=NSMakeRect(57,height-301,160,224);
     _tabs.frame=NSMakeRect(0,0,tabWidth,body);
     const CGFloat offsetFromTop=std::max<CGFloat>(0.0,
         NSHeight(_rows.frame)-NSMaxY(_scroll.contentView.bounds));

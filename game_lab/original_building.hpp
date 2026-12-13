@@ -313,9 +313,18 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
     return out;
 }
 inline std::optional<OriginalBuildingImageBinding> bindOriginalBuildingBaseImage(const OriginalBuildingFootprint& f,
-    const std::string& archivePath,const SG3Archive& archive){
+    const std::string& archivePath,const SG3Archive& archive,unsigned residentialWallView=0){
+    if(residentialWallView&&f.type!=231)return std::nullopt;
     if(f.type==0x48)return bindOriginalWellBaseImage(f,archivePath,archive);
-    const auto selected=originalBuildingBaseSelection(f);if(!selected)return std::nullopt;
+    auto selected=originalBuildingBaseSelection(f);if(!selected)return std::nullopt;
+    if(residentialWallView){
+        // Keep the original world mask and coordinate-seeded bit. Only
+        // change the table column; the saved-view-zero validation above
+        // is intentional and still rejects an unbound saved orientation.
+        const auto variant=originalResidentialWallVariant(*f.imageInputs->wallMask,residentialWallView,f.x,f.y);
+        if(!variant)return std::nullopt;
+        selected->variant=*variant;
+    }
     // All closed selectors use slot2 from the 41-slot startup list0x475C3B..0x475D5A.
     if(selected->code>>9!=2||archivePath!="DATA/China_General.sg3")return std::nullopt;
     const size_t group=selected->code&0x1ffu;
