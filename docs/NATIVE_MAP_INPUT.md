@@ -1020,3 +1020,52 @@ stamps was checked at four display orientations (528 whole-image comparisons
 and 528 opaque-pixel owner checks at 1×). The two overlapping roofs and 2×
 clipping comparisons use authored fixtures only. No original rotated input
 event, screenshot, or city-wide painter agreement was measured.
+
+### Playback walker plane (U09, partial, read only)
+
+`AppMapSurface::renderCityWalkerPlane` consumes the **current installed
+scene** and its corresponding live playback records. This is a transparent
+CPU layer, not the Walkers ministry overlay: no north-facing road texture
+or unrelated building can leak into it. It accepts an integer camera, an
+explicit display turn and an optional pixel query. It does not advance
+time, replace the world view, invalidate construction undo or alter the
+global renderer. There is no player control to select this layer.
+
+Evidence: [SAV_FIGURES.md](SAV_FIGURES.md) documents the 8-way image
+selectors (0x408170 / 0x5CFDF0), walking progress and height (0x46BA96),
+offsets (0x46BC1C) and score / slot ordering (0x469690). A candidate must
+match the installed north slot, cell, image and independently reconstructed
+8-way group, frame and heading. The display view column is the same as
+for the square base layer above. Re-select in that column **without**
+advancing the animation. Apply the resulting relative heading to ordinary
+subcell movement and depth; use the selected record's offsets even if its
+pixels come from a mirror. Preserve the existing scan baseline. The
+compositor and alpha picker both consume the resulting command list.
+
+Unsupported commands are counted, not left facing north. The count refers
+to **installed sprite commands**, not population: hidden/zero-image records
+have no command and some carts have two. Exclusions include unverified
+classes, non-walking directions, death/attack, linked and cargo carts,
+free movement and effect paths. This does not prove original turn-event
+timing, elevated occlusion, interactions with buildings, fractional
+resampling, or the original's hit priority.
+
+Run `python3 scripts/app_map_surface.py walker-turn-test` with the read-only
+data root. The test starts the six saved cities through normal App playback
+and samples N=0,1,20,100. For nonempty samples the oracle takes the
+installed north image word, independently shifts the heading within that
+eight-record frame, decodes the physical SG3 sprite, projects world axes
+and progress, then composites and resolves owners without using production
+draw commands as its geometry. At N=0 the installed image must also match
+the source SAV. Subsequent frames are native simulation, not original
+screen captures. No actor is fabricated or inserted into the city.
+
+Release observed 109 eligible north commands across the four samples
+(5 at N=0, 37 at N=1, 34 at N=20, 33 at N=100) and 719 excluded commands.
+This is not a count of unique figures. Types 11, 13, 23, 26, 28, 30, 35,
+36 and 39 contributed, with six distinct world headings. Across the
+11 nonempty source/update pairs, four orientations gave 44 complete
+plane comparisons and 44 pixel picks, 436 commands including 211 mirrored
+records. Sixty consecutive eligible observations of the same slot and
+type had both a changed progress byte and a changed image word. This
+tests dynamic updates, not a complete rotated city or a rotated SAV.

@@ -91,6 +91,14 @@ struct AppBuildingWorkingInspection {
     bool working=true;
 };
 
+// A transparent, partial walking layer, not a replacement for the city.
+// Commands retain source slots but their anchors are in display coordinates.
+struct AppWalkerPlane {
+    DecodedImage image;
+    std::vector<OriginalSceneOverlay> commands;
+    size_t omittedCommands=0;
+    OriginalSceneHit hit{};
+};
 struct AppCityTimelineStep {
     bool complete=false;
     unsigned updates=0;
@@ -285,6 +293,8 @@ public:
     uint64_t installedSceneDigest() const;
     OriginalBuildingSceneView renderSavedBuildings(const OriginalMapCamera&,int bit=-1,SceneDrawCapture* capture=nullptr,bool deferRaster=false,bool walkersOnly=false,
         OriginalScenePointPick* pick=nullptr) const;
+    AppWalkerPlane renderCityWalkerPlane(const OriginalMapCamera&,FlatMapTurn,
+        std::optional<std::pair<unsigned,unsigned>> sample=std::nullopt) const;
     OriginalSceneHit pickSavedCityObject(const OriginalMapCamera&, double imageX,double imageY,bool walkersOnly) const;
     // Read-only construction-preview inputs: the presented terrain state (city
     // scene surface when one is installed) and the General/Terrain/Elevation

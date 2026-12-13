@@ -3788,6 +3788,90 @@ std::vector<OriginalSceneTimelineFrame> AppMapSurface::cityPlaybackReplayFrames(
     if(!frames.empty())frames.front().combinedProcess=playback_->process;
     return frames;
 }
+// Transform an already placed, ordinary walking sprite. Keep the original
+// update context (world heading, path and frame) completely independent of
+// the requested display. Unsupported selectors do not inherit a north image.
+static std::optional<OriginalSceneOverlay> turnedWalker(const OriginalSceneOverlay& north,
+    const OriginalFigure& f,const std::map<uint32_t,const SG3Archive*>& archives,
+    std::optional<uint16_t> owner,unsigned side,FlatMapTurn turn,unsigned view){
+    switch(f.type){
+        case 11:case 13:case 23:case 26:case 28:case 30:case 31:case 32:
+        case 33:case 34:case 35:case 36:case 39:break;
+        default:return std::nullopt;
+    }
+    if(f.runtimeClass!=OriginalFigureClass::Figure||f.alive!=1||f.action==4||f.action==5||
+       f.direction>=8||f.freeMovement||f.hidden||f.drawClass||f.secondaryImage||f.state85==101||
+       north.sourceSlot!=f.slot||!f.slot||f.slot>=8192||north.role!=f.type||north.anchorX!=f.x||north.anchorY!=f.y||
+       !north.physicalId||north.tileset!=(f.image>>14)||north.physicalId!=(f.image&0x3fffu)+1)return std::nullopt;
+    const auto input=originalFigureImageInputs(f);
+    const auto current=figureImage(input,archives,0,0,owner);
+    if(current.status!=OriginalFigureImageStatus::Selected||current.directions!=8||current.direction!=f.direction||
+       current.frame>=current.frames||current.image!=f.image)return std::nullopt;
+    const auto next=figureImage(input,archives,0,view,owner);
+    if(next.status!=OriginalFigureImageStatus::Selected||next.base!=current.base||next.frame!=current.frame||
+       next.direction!=(unsigned(f.direction)+8-view)%8)return std::nullopt;
+    auto relative=f;relative.direction=uint8_t(next.direction);
+    const auto before=originalFigureSubcell(f),after=originalFigureSubcell(relative);
+    const auto score=originalFigureDepthScore(relative);
+    const auto anchor=flatMapDisplayPoint(turn,side,{double(f.x),double(f.y)});
+    if(!before||!after||!score||!anchor)return std::nullopt;
+    const auto& sprites=archives.at(north.tileset)->sprites;
+    const auto& old=sprites.at(north.physicalId-1);
+    const auto& selected=sprites.at(next.image&0x3fffu);
+    // The scan baseline (including any supported road adjustment) is
+    // unchanged. Use the newly SELECTED record offsets, not the possibly
+    // mirrored payload's offsets. Visual height is not the depth key.
+    auto out=north;
+    out.physicalId=(next.image&0x3fffu)+1;
+    out.anchorX=uint16_t(anchor->x);out.anchorY=uint16_t(anchor->y);
+    out.offsetX+=after->first-before->first+old.animationOffsetX-selected.animationOffsetX;
+    out.offsetY+=after->second-before->second+old.animationOffsetY-selected.animationOffsetY;
+    out.depth={uint32_t(out.anchorX)+out.anchorY,out.anchorX,3,size_t(*score+128)*8192*2+f.slot*2};
+    return out;
+}
+AppWalkerPlane AppMapSurface::renderCityWalkerPlane(const OriginalMapCamera& camera,FlatMapTurn turn,
+    std::optional<std::pair<unsigned,unsigned>> sample)const{
+    const auto* city=cityPlaybackState();
+    const auto centre=flatMapDisplayPoint(turn,terrain_.activeSide,{camera.centerX,camera.centerY});
+    const auto view=flatMapDisplayView(turn);
+    size_t count=0;
+    if(!view||!centre||!city||city->figures.view||!savedBuildings_||!savedBuildings_->accepted||
+       !terrain_.valid()||!playback_->resourcesCurrent()||camera.zoom!=0||camera.scale<1||camera.scale>4||
+       camera.width>2048||camera.height>2048||!imagePixelCount(camera.width,camera.height,count)||
+       (sample&&(sample->first>=camera.width||sample->second>=camera.height)))return {};
+    AppWalkerPlane result;
+    OriginalBuildingScene plane;
+    // No base words: the city compositor visits only the walking phase.
+    // Neither unrelated sprites nor a north-facing road floor are mixed in.
+    plane.surface.image.assign(terrain_.flags.size(),0);
+    for(const auto& item:savedBuildings_->overlays){
+        if(item.mode!=4)continue;
+        const auto found=city->figures.figures.find(item.sourceSlot);
+        if(found==city->figures.figures.end())return {};
+        const auto& f=found->second;
+        std::optional<uint16_t> type;
+        if(f.owner>0){
+            const auto b=city->buildings.find(size_t(f.owner));
+            if(b!=city->buildings.end())type=b->second.state.building.type;
+        }
+        const auto pose=turnedWalker(item,f,playback_->refs,type,terrain_.activeSide,turn,*view);
+        if(pose)plane.overlays.push_back(*pose);
+        else ++result.omittedCommands;
+    }
+    auto display=camera;display.centerX=centre->x;display.centerY=centre->y;
+    const auto sets=buildingSceneTilesets(false);
+    result.image.width=camera.width;result.image.height=camera.height;result.image.pixelsBGRA.resize(count);
+    OriginalBuildingSceneView stats;
+    if(!renderOriginalSceneOverlays(terrain_,plane,sets,display,stats,result.image)||
+       stats.overlayInvalid||stats.overlayDecodeFailures||stats.figureDecoded!=plane.overlays.size())return {};
+    if(sample){
+        OriginalScenePointPick pick{int(sample->first),int(sample->second)};
+        if(!renderOriginalSceneOverlays(terrain_,plane,sets,display,stats,result.image,nullptr,nullptr,false,&pick))return {};
+        result.hit=pick.hit;
+    }
+    result.commands=std::move(plane.overlays);
+    return result;
+}
 OriginalSceneHit AppMapSurface::pickSavedCityObject(const OriginalMapCamera& camera,double imageX,double imageY,bool walkersOnly)const{
     if(!std::isfinite(imageX)||!std::isfinite(imageY)||imageX<0||imageY<0||imageX>=camera.width||imageY>=camera.height)return {};
     const auto plan=planOriginalMapZoom(camera);

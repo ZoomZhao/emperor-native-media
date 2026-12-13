@@ -268,6 +268,128 @@ void authored(const std::filesystem::path& root){
     std::filesystem::rename(root/"assets-absent",root/"DATA");pakChecks(root);
     std::cout<<"{\"passed\":true,\"checks\":"<<checks<<",\"original_data\":false}\n";
 }
+// Real SAVs and admitted App playback only. The independent oracle starts
+// from the north image in the world, not the turned selector's result.
+int walkerTurnTest(const game_lab::ResourceRoot& root){
+    using namespace game_lab;
+    AppCityPlaybackPreferences preferences;std::string error;
+    need(readAppCityPlaybackPreferences(root,preferences,error),"walker preferences");
+    const auto catalog=enumerateOriginalMapSources(root);need(catalog.complete,"walker source catalog");
+    std::map<unsigned,SG3Archive> archives;std::map<unsigned,std::string> companions;
+    for(unsigned slot:{38u,39u,40u}){
+        const auto path=root.resolve(std::string("DATA/")+originalFigureArchiveName(slot));
+        archives[slot]=loadSG3(path);companions[slot]=std::filesystem::path(path).replace_extension(".555").string();
+    }
+    size_t sources=0,frames=0,commands=0,picks=0,moved=0,mirrored=0,skipped=0;
+    std::set<unsigned> types,headings;
+    std::map<unsigned,size_t> byUpdate;
+    for(const auto& source:catalog.sources){
+        if(source.kind!=OriginalMapSourceKind::SaveFile)continue;
+        const auto path=root.resolve(source.relativePath);
+        const auto save=loadOriginalSave(path);std::vector<uint8_t> raw;
+        need(save.readStable&&save.layers.figures&&save.layers.figures->savedView==0&&
+             detail::readFile(path,4u*1024u*1024u,raw),"stable north snapshot");
+        AppMapSurface surface(root);AppCitySessionState session;session.crtRandom=1;
+        AppCityPlayback play(surface,save,decodeOriginalMapContainer(raw).payload,preferences,1,0,false,&session);
+        need(play.prepared(),"real city preparation");++sources;
+        std::map<size_t,OriginalFigure> previous;
+        for(unsigned n:{0u,1u,20u,100u}){
+            while(play.status().updates<n)need(play.step((play.status().updates+1)*uint64_t(play.status().intervalMs)),"live city step");
+            const auto& city=*surface.cityPlaybackState();
+            const auto digest=surface.installedSceneDigest(),revision=surface.worldRevision();
+            const auto& pool=city.figures.figures;
+            OriginalMapCamera c;c.width=609;c.height=391;c.scale=n==20?2:1;
+            c.centerX=c.centerY=save.terrain.activeSide/2.;
+            const auto north=surface.renderCityWalkerPlane(c,FlatMapTurn::North);
+            need(north.image.valid(),"valid live walker plane");
+            skipped+=north.omittedCommands;byUpdate[n]+=north.commands.size();
+            if(north.commands.empty())continue;
+            const auto& focus=pool.at(north.commands.front().sourceSlot);
+            c.centerX=focus.x+.25;c.centerY=focus.y-.125;
+            for(const auto& o:north.commands){
+                const auto& f=pool.at(o.sourceSlot);
+                if(n==0){
+                    const auto& saved=save.layers.figures->live;
+                    const auto it=std::find_if(saved.begin(),saved.end(),[&](const auto& a){return a.slot==f.slot;});
+                    need(it!=saved.end()&&it->image==f.image,"opening image must match the original SAV");
+                }
+                const auto old=previous.find(f.slot);
+                if(old!=previous.end()&&old->second.type==f.type&&old->second.progress!=f.progress&&old->second.image!=f.image)++moved;
+                previous[f.slot]=f;
+            }
+            const FlatMapTurn turns[]={FlatMapTurn::North,FlatMapTurn::Clockwise,FlatMapTurn::Half,FlatMapTurn::Counterclockwise};
+            for(unsigned k=0;k<4;++k){
+                const auto plane=surface.renderCityWalkerPlane(c,turns[k]);
+                need(plane.image.valid()&&plane.commands.size()==north.commands.size()&&plane.omittedCommands==north.omittedCommands,
+                     "turn changed visible actor set");
+                std::vector<uint32_t> pixels(size_t(c.width)*c.height);
+                std::vector<size_t> owner(pixels.size());
+                struct Draw{int row,col,subY;size_t slot;int x,y;DecodedImage image;};
+                std::vector<Draw> draws;
+                for(size_t i=0;i<plane.commands.size();++i){
+                    const auto& o=plane.commands[i];const auto& f=pool.at(north.commands[i].sourceSlot);
+                    const unsigned d=(f.direction+2*k)%8,id=(f.image&0x3fff)-f.direction+d;
+                    const auto& a=archives.at(f.image>>14);const auto& s=a.sprites.at(id);
+                    need(o.sourceSlot==f.slot&&o.physicalId==id+1&&o.tileset==(f.image>>14),"turn selected wrong SG3 facing/frame");
+                    mirrored+=s.mirrorOffset<0;headings.insert(f.direction);types.insert(f.type);++commands;
+                    auto image=decodeSG3Sprite(a,id,companions.at(f.image>>14)).image;
+                    need(image.valid(),"independent walker SG3 decode");
+                    const int row[]={f.x+f.y,f.x-f.y,-f.x-f.y,f.y-f.x},col[]={f.x-f.y,-f.x-f.y,f.y-f.x,f.x+f.y};
+                    const double x=f.x-c.centerX,y=f.y-c.centerY;
+                    const double px[]={x-y,-x-y,y-x,x+y},py[]={x+y,x-y,-x-y,y-x};
+                    const int sx[]={2,4,2,0,-2,-4,-2,0},sy[]={-1,0,1,2,1,0,-1,-2};
+                    const int step=f.progress<10?f.progress+1:f.progress<20?int(f.progress)-19:0;
+                    int rise=10;
+                    const auto& surfaceData=*surface.previewTerrainState();
+                    if(surfaceData.terrain.at(f.cell)&0x20000){
+                        const auto road=surfaceData.roadDistance.at(f.cell);rise+=road==0?8:road==100?4:0;
+                    }
+                    const int left=int(std::floor(c.width*.5+px[k]*40*c.scale+.5))+(2+sx[d]*step-s.animationOffsetX)*int(c.scale);
+                    const int top=int(std::floor(c.height*.5+py[k]*20*c.scale+.5))+(rise+sy[d]*step-f.height-s.animationOffsetY)*int(c.scale);
+                    draws.push_back({row[k],col[k],sy[d]*step,f.slot,left,top,std::move(image)});
+                }
+                std::sort(draws.begin(),draws.end(),[](const auto& a,const auto& b){
+                    return std::tie(a.row,a.col,a.subY,a.slot)<std::tie(b.row,b.col,b.subY,b.slot);});
+                for(const auto& draw:draws){
+                    const auto& img=draw.image;
+                    for(int y=std::max(0,draw.y);y<std::min(int(c.height),draw.y+int(img.height*c.scale));++y)
+                    for(int x=std::max(0,draw.x);x<std::min(int(c.width),draw.x+int(img.width*c.scale));++x){
+                        const auto p=img.pixelsBGRA[size_t((y-draw.y)/c.scale)*img.width+(x-draw.x)/c.scale];
+                        const unsigned alpha=p>>24;if(!alpha)continue;
+                        const auto index=size_t(y)*c.width+x;owner[index]=draw.slot;
+                        auto& dst=pixels[index];uint32_t mixed=0;
+                        for(unsigned shift:{0u,8u,16u,24u})
+                            mixed|=(((p>>shift)&255)+(((dst>>shift)&255)*(255-alpha)+127)/255)<<shift;
+                        dst=mixed;
+                    }
+                }
+                need(plane.image.pixelsBGRA==pixels,"walker pixels differ from independent frame, substep and depth");
+                const auto hit=std::find_if(owner.begin(),owner.end(),[](size_t slot){return slot!=0;});
+                need(hit!=owner.end(),"walker plane should have visible pixels");
+                const size_t pixel=size_t(hit-owner.begin());
+                const auto picked=surface.renderCityWalkerPlane(c,turns[k],std::make_pair(unsigned(pixel%c.width),unsigned(pixel/c.width)));
+                need(picked.hit.figure&&picked.hit.slot==*hit&&picked.image.pixelsBGRA==pixels,"turned walker pick disagrees with compositor");
+                ++picks;++frames;
+            }
+            need(!surface.renderCityWalkerPlane(c,static_cast<FlatMapTurn>(255)).image.valid()&&
+                 !surface.renderCityWalkerPlane(c,FlatMapTurn::Half,std::make_pair(c.width,0u)).image.valid(),"bad display input accepted");
+            c.zoom=.75;
+            need(!surface.renderCityWalkerPlane(c,FlatMapTurn::Half).image.valid(),"fractional turn must be explicit");
+            need(surface.worldRevision()==revision&&surface.installedSceneDigest()==digest&&city.figures.view==0&&
+                 play.status().updates==n,"diagnostic changed the live city");
+        }
+    }
+    std::cout<<"walker turns: sources="<<sources<<" frames="<<frames<<" commands="<<commands
+        <<" picks="<<picks<<" changed-progress-and-image="<<moved<<" mirrored="<<mirrored
+        <<" north-omissions="<<skipped<<" headings="<<headings.size()<<" types=";
+    for(auto type:types)std::cout<<type<<',';
+    for(const auto& [n,count]:byUpdate)std::cout<<" N"<<n<<":"<<count;
+    std::cout<<'\n';
+    need(sources==6&&frames==44&&commands==436&&picks==frames&&moved==60&&mirrored==211&&
+         skipped==719&&headings.size()==6&&types==std::set<unsigned>{11,13,23,26,28,30,35,36,39}&&
+         byUpdate.at(0)&&byUpdate.at(1)&&byUpdate.at(20)&&byUpdate.at(100),"missing live directional coverage");
+    return 0;
+}
 // Primary metric: the six catalogued original SAV sources, each driven through
 // the normal App Play path (experiment off, load hypotheses on) for up to
 // `updates` admitted updates (100 unless the caller says otherwise). One line
@@ -3372,6 +3494,11 @@ int specialBuildingsTest(const char* executable,const game_lab::ResourceRoot& ro
 
 }
 int main(int argc,char** argv){try{
+    if(argc==2&&std::string(argv[1])=="--walker-turn-test"){
+        const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
+        if(!directory||!*directory){std::cout<<"SKIP EMPEROR_GAMEDATA_ROOT unset\n";return 0;}
+        return walkerTurnTest(game_lab::ResourceRoot::fromAbsolute(directory));
+    }
     if((argc==3&&std::string(argv[1])=="--special-buildings-test")||
        (argc==4&&std::string(argv[1])=="--special-buildings-reload")){
         const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");

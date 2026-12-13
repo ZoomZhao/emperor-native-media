@@ -23,8 +23,8 @@ inline OriginalStaticBaseSlice renderOriginalStaticBaseSlice(
     // SAV.md: (0,s-1), (0,0), (s-1,0), (s-1,s-1) for view 0,2,4,6.
     // In each display basis the draw cell is the leftmost corner. Thus
     // clockwise display selects the world SE corner (6), not view 2.
-    constexpr unsigned views[]={0,6,4,2};
-    const unsigned code=views[unsigned(turn)];
+    const auto displayView=flatMapDisplayView(turn);if(!displayView)return {};
+    const unsigned code=*displayView;
     const auto index=[&](unsigned x,unsigned y){return (crop.cropOrigin+y)*228u+crop.cropOrigin+x;};
     auto grid=terrain;
     for(unsigned y=0;y<crop.cropSide;++y)for(unsigned x=0;x<crop.cropSide;++x){

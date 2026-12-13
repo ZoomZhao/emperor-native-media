@@ -116,6 +116,13 @@ DecodedImage renderOriginalMapSpatialFlags(const OriginalMapTerrain&,const Origi
 // or permission to rotate the live sprite renderer. Coordinates stay in the
 // authored world. Deliberately not a field of the shared live camera.
 enum class FlatMapTurn : uint8_t { North, Clockwise, Half, Counterclockwise };
+// Associate the four display bases with the documented leftmost draw
+// corners. This is not a conversion from a user action or a saved state.
+inline std::optional<unsigned> flatMapDisplayView(FlatMapTurn turn){
+    constexpr unsigned codes[]={0,6,4,2};
+    if(turn>FlatMapTurn::Counterclockwise)return std::nullopt;
+    return codes[unsigned(turn)];
+}
 // Bring a world cell or fractional camera centre into a temporary square
 // display grid. The storage grid, saved view and terrain are not mutated.
 std::optional<OriginalMapPoint> flatMapDisplayPoint(FlatMapTurn,unsigned side,OriginalMapPoint world);
