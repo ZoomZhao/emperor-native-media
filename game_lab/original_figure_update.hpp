@@ -7495,11 +7495,25 @@ inline OriginalFigureOrderedPass originalFigurePostLoadContext(const OriginalFig
     const OriginalFigurePassability* passability=nullptr,const std::map<size_t,OriginalFigureHunterLink>* hunterLinks=nullptr,
     const std::map<size_t,OriginalFigureBuildingLink>* buildings=nullptr,
     const std::map<unsigned,std::array<int32_t,18>>& models={},std::optional<uint32_t> cropBase=std::nullopt,
-    const std::vector<uint16_t>& movementMasks={},const OriginalFigureUpdateContext* additional=nullptr){
+    const std::vector<uint16_t>& movementMasks={},const OriginalFigureUpdateContext* additional=nullptr,
+    bool retainWaitingTradeImage=false){
     OriginalFigureOrderedPass out;auto context=originalFigureUpdateContext(profile);
     auto canonical=profile;canonical.live.clear();
     for(const auto& f:profile.slots)if(originalFigureHasLiveRecord(f))canonical.live.push_back(f);
-    const auto callbacks=originalFigurePostLoadStep(canonical,archives);
+    auto callbacks=originalFigurePostLoadStep(canonical,archives);
+    // HYPOTHESIS(SAV waiting trade emissary): Zhou I's two hidden couriers
+    // retain the exact walking sprite in Figure7. No original K0 callback
+    // is claimed. Admit only that waiting phase when its image resolves and
+    // agrees, and leave all other unknown callbacks (including strict) blocked.
+    if(retainWaitingTradeImage&&callbacks.accepted&&callbacks.blocked)for(const auto& f:canonical.live){
+        if(f.type!=44||f.runtimeClass!=OriginalFigureClass::Emissary||f.alive!=1||f.linkedBuilding!=4||
+           f.action!=6||f.hidden!=1||f.counter<=0||f.frame||f.secondaryImage||!f.image||f.emissaryPayload[1])continue;
+        auto& entry=callbacks.figures.at(f.slot);
+        if(entry.status!=OriginalFigurePostLoadStatus::TypeUnspecified||entry.images||f.cell>=terrainFlags.size())continue;
+        const auto draw=figureImage(originalFigureImageInputs(f),archives,terrainFlags[f.cell],profile.savedView);
+        if(draw.status!=OriginalFigureImageStatus::Selected||draw.image!=f.image)continue;
+        entry.images=std::make_pair(f.image,0u);--callbacks.blocked;++callbacks.computed;
+    }
     if(!context||!callbacks.accepted||callbacks.blocked||terrainFlags.size()!=51984)return out;
     context->modelSpeeds=modelSpeeds;
     if(services)context->services=*services;

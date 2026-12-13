@@ -460,7 +460,7 @@ bool AppMapSurface::preparePostLoadInputs(const OriginalSaveResult& save,const s
     const auto fullPassability=originalSceneMovementPassability(*savedBuildings_,save.buildings,ground,*spawn,definitions);
     const auto* timelinePassability=fullPassability?&*fullPassability:passability?&*passability:nullptr;
     const auto loaded=originalFigurePostLoadContext(figures,refs,terrain,*modelSpeeds,&*services,timelinePassability,
-        &*hunters,&*buildings,*models,spawn->cropBase,fullPassability?fullPassability->cells:masks?*masks:std::vector<uint16_t>{},&context);
+        &*hunters,&*buildings,*models,spawn->cropBase,fullPassability?fullPassability->cells:masks?*masks:std::vector<uint16_t>{},&context,loadGroundHypothesis);
     if(!loaded.context)return false;
     employment=*buildingEmployment;initial=*loaded.context;
     return true;
@@ -1196,6 +1196,26 @@ bool AppMapSurface::prepareCityPlayback(const OriginalSaveResult& save,const std
         if(publicationProbe_)publicationProbe_("load_prepared");swapPrepared(candidate);error_.clear();return true;
     }catch(const std::exception&){return false;}
 }
+// Only the private SAV preparation candidate holds original Figure7 place
+// ordinals. Runtime dispatch, queued replies and restored .emworld figures
+// already use faction IDs. Never convert those or rewrite the source profile.
+static bool bindImportedTradeEnvoys(const OriginalFigureProfile& raw,const OriginalSavedTradePlaces& places,
+                                    OriginalFigureUpdateContext& initial,OriginalCombinedState& city){
+    if(!city.buildingContext||!city.buildingContext->statistics)return false;
+    const int me=city.buildingContext->statistics->currentFaction;
+    for(const auto& f:raw.slots){
+        if(f.alive!=1||f.type!=44||f.linkedBuilding!=4||f.action<6||f.action>8)continue;
+        if(f.faction!=me)return false;
+        const auto target=places.find(f.emissaryPayload[0]);
+        if(target==places.end()||target->second==me)return false;
+        for(auto* context:{&initial,&city.figures}){
+            auto it=context->figures.find(f.slot);
+            if(it==context->figures.end()||it->second.type!=44||it->second.emissaryPayload!=f.emissaryPayload)return false;
+            it->second.emissaryPayload[0]=target->second;
+        }
+    }
+    return true;
+}
 bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,const std::vector<uint8_t>& payload,
     const OriginalCombinedProcessInputs& process,const AppCitySessionState* session,bool recordReplay,bool loadGroundHypothesis){
     clear();
@@ -1221,9 +1241,12 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
     if(!normalizeVacantHouses(*combined,playback->initial,*savedBuildings_,vacantHouses)){error_="vacant house links";return false;}
     std::vector<uint8_t> speechBytes;
     if(!detail::readFile(root_.resolve("EmperorText.eng"),8u*1024u*1024u,speechBytes)){error_="combined speech groups";return false;}
+    OriginalSavedTradePlaces tradePlaces;
     if(!originalCombinedBindBuildingServices(*combined,save.buildings,figures,payload,save.terrainOffset,save.sizeOffset,
-        ground,*savedBuildings_,archives_.at(2).index,archives_.at(3).index,buildingText,originalBuildingSpeechCounts(speechBytes))){
+        ground,*savedBuildings_,archives_.at(2).index,archives_.at(3).index,buildingText,originalBuildingSpeechCounts(speechBytes),&tradePlaces)){
         error_="combined saved city services";return false;}
+    if(!bindImportedTradeEnvoys(figures,tradePlaces,playback->initial,*combined)){
+        error_="SAV 的贸易使节目的地无法核实";return false;}
     playback->initial.buildings=combined->figures.buildings;
     normalizeVacantHouseServices(*combined,vacantHouses);
     bindSentimentTaxTable(root_,*combined);

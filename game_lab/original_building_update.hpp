@@ -2374,8 +2374,11 @@ inline void originalBuildingInitializePlaceAccess(OriginalBuildingUpdateContext:
     }
 }
 //480800 Empire3 framing after Goods1;43E7A3 restores Grid15+5.
+// SAV Figure7 trade requests address an Empire2 place, not a Grid15 faction.
+// Keep this transient reverse lookup off the runtime and checkpoint wire.
+using OriginalSavedTradePlaces=std::map<uint32_t,uint8_t>;
 inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(const std::vector<uint8_t>& data,size_t at,
-    OriginalBuildingUpdateContext* city=nullptr,bool afterLoad=false){
+    OriginalBuildingUpdateContext* city=nullptr,bool afterLoad=false,OriginalSavedTradePlaces* tradePlaces=nullptr){
     using namespace emperor::file_io::research;if(data.size()>8u*1024u*1024u||at>data.size())return std::nullopt;
     const auto take=[&](size_t n){if(n>data.size()-at)return false;at+=n;return true;};
     const auto version=[&](uint16_t v){return take(2)&&detail::u16(data.data()+at-2)==v;};
@@ -2442,6 +2445,16 @@ inline std::optional<std::array<uint8_t,22>> originalBuildingSavedEmpireStates(c
         for(const auto& place:places)if(place.alive==1&&place.visible&&place.faction<22){
             trade->partners[place.faction].access.placeVisible=1;
             ++*trade->partners[place.faction].access.visibleCityCount;
+        }
+        if(tradePlaces){
+            tradePlaces->clear();
+            for(size_t n=0;n<placeIDs.size();++n){
+                const auto& p=trade->partners[n];
+                const auto index=placeIDs[n];
+                if(index<0||size_t(index)>=places.size()||p.alive!=1||p.faction!=n||
+                   p.access.visibleCityCount!=1||!places[size_t(index)].visible||p.access.sourceGrid!=int(n))continue;
+                tradePlaces->emplace(uint32_t(index),uint8_t(n));
+            }
         }
         if(afterLoad)for(const auto& place:places){
             if(place.alive==1&&place.visible&&place.faction<22)

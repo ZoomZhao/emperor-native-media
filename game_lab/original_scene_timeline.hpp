@@ -511,7 +511,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     const OriginalFigureProfile& figures,const std::vector<uint8_t>& payload,size_t terrain,size_t side,
     const OriginalSavedGround& ground,const OriginalBuildingScene& scene,const SG3Archive& general,
     const SG3Archive& terrainArchive,const std::string& buildingModels,
-    std::optional<std::array<uint32_t,359>> speechCounts=std::nullopt){
+    std::optional<std::array<uint32_t,359>> speechCounts=std::nullopt,OriginalSavedTradePlaces* tradePlaces=nullptr){
     if(!city.figures.services)return false;
     OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
     if(!originalBuildingSavedCityContext(payload,side,c)||!originalBuildingSavedNoticeCountdown(payload,terrain,c)||
@@ -533,7 +533,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
     c.houseTaxModel=originalFigureHouseModelColumn(buildingModels,18);c.houseModelCapacity=originalFigureHouseCapacities(buildingModels);
     c.houses=originalBuildingHouseCapacityInputs(payload,profile);c.employmentModel=parseOriginalBuildingEmployment(buildingModels);
     c.religion=originalBuildingSavedReligion(payload,side);
-    const auto empire=originalBuildingSavedEmpireStates(payload,figures.end,&c,true);
+    const auto empire=originalBuildingSavedEmpireStates(payload,figures.end,&c,true,tradePlaces);
     if(!c.formations||!c.goodsRecords||!c.houseTaxModel||!c.houseModelCapacity||!c.houses||!c.employmentModel||!c.religion||!empire)return false;
     c.figureSpeechCounters=originalBuildingSavedSpeechCounters(payload,terrain);
     c.figureSpeechCounts=speechCounts;
