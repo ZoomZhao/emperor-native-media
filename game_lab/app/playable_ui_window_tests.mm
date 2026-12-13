@@ -3159,6 +3159,43 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(delivered.houseGoods&&delivered.houseGoods->at(0)==44&&delivered.foodQuality==31,
         "house did not receive mixed food");
     std::cout<<"PASS: pickup millet 200 + game 200; house 28 food 34 -> 44, quality 31"<<std::endl;
+    if(std::getenv("EMPEROR_TEST_MARKET_MISSING")){
+        std::string error;
+        auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),"capture market: "+error);
+        auto& city=sample->world.city;
+        const auto& building=city.buildings.at(8).state.building;
+        auto bad=building;
+        bad.imageInputs->marketStalls[0]=0;
+        NSString* invalid=cityMarketShops(city,bad,false);
+        requireUI([invalid hasPrefix:@"1 · 铺位信息未知"]&&![invalid containsString:@"1 · 空铺位"],
+            "missing child became a vacant stall");
+        bad=building;bad.imageInputs->marketStalls[1]=bad.imageInputs->marketStalls[0];
+        requireUI([cityMarketShops(city,bad,false) hasPrefix:@"1 · 铺位信息未知\n2 · 铺位信息未知"],
+            "duplicate child shown twice");
+        city.figures.buildings->at(8).marketStorage.reset();
+        city.buildingContext->buildingLinks->at(8).marketStorage.reset();
+        auto encoded=game_lab::encodeOriginalAppWorld(*sample,error);
+        requireUI(bool(encoded),"encode missing inventory: "+error);
+        NSURL* file=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingString:@".emworld"]]];
+        requireUI([[NSData dataWithBytes:encoded->data() length:encoded->size()]
+            writeToURL:file options:NSDataWritingWithoutOverwriting error:nil],"save missing inventory");
+        _checkpointURL=file;[self clickFileMenuItem:@"读取存档…"];
+        [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read missing inventory: "+_cityPlaybackMessage);
+        const auto beforeRevision=_originalMapSurface->worldRevision();
+        const auto& stall=_originalMapSurface->cityPlaybackState()->buildings.at(9).state.building;
+        [self centerCityCameraOnX:stall.x y:stall.y];
+        _marketCapture=@"market-missing-inventory.png";_marketSummary=nil;
+        [self sendMapMouse:NSEventTypeRightMouseDown atCellX:stall.x y:stall.y];
+        [self sendMapMouse:NSEventTypeRightMouseUp atCellX:stall.x y:stall.y];
+        _marketCapture=nil;
+        requireUI([_marketSummary containsString:@"食品铺：库存未知\n目前品质：未知\n采购：未知"]&&
+            [_marketSummary containsString:@"麻布铺：库存未知"]&&![_marketSummary containsString:@"库存 0"]&&
+            !_marketBuyingTitle&&_originalMapSurface->worldRevision()==beforeRevision,
+            std::string("unavailable stock treated as empty: ")+(_marketSummary.UTF8String?:"no panel"));
+        std::cout<<"PASS: missing inventory shown as unknown; no buying control; vacant slots remain separate\n";
+    }
 }
 - (void)exerciseHomage:(NSString*)path empty:(NSString*)empty {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
@@ -5037,6 +5074,19 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "placed rotated Common Market is missing its stall image inputs");
     const auto marketStallSlots=placedMarket->imageInputs->marketStalls;
     const auto placedMarketSlot=placedMarket->slot;
+    [self cancelCityConstruction];
+    const auto* vacant=[self footprintForSlot:size_t(marketStallSlots[0])];
+    requireUI(vacant&&vacant->type==62,"first market stall missing");
+    [self centerCityCameraOnX:vacant->x y:vacant->y];
+    _marketCapture=@"market-four-vacancies.png";_marketSummary=nil;
+    const auto beforeVacant=_originalMapSurface->worldRevision();
+    [self sendMapMouse:NSEventTypeRightMouseDown atCellX:vacant->x y:vacant->y];
+    [self sendMapMouse:NSEventTypeRightMouseUp atCellX:vacant->x y:vacant->y];
+    _marketCapture=nil;
+    requireUI([_marketSummary isEqualToString:@"1 · 空铺位\n2 · 空铺位\n3 · 空铺位\n4 · 空铺位"]&&
+        !_marketBuyingTitle&&_originalMapSurface->worldRevision()==beforeVacant,
+        std::string("unexpected vacant market: ")+(_marketSummary.UTF8String?:"no panel"));
+    std::cout<<"vacant market: 4 linked stalls, no stock or purchase control\n";
     const NSInteger stallTypes[2]={64,70};
     for(size_t n=0;n<2;++n){
         const auto* child=[self footprintForSlot:size_t(marketStallSlots[n])];
@@ -5100,10 +5150,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "blocked second food-shop click altered world or treasury");
     [self cancelCityConstruction];
     [self captureWindowPNG:@"xia_market_food_shop_placed.png"];
-    _marketSummary=nil;
+    _marketCapture=@"market-three-shops.png";_marketSummary=nil;
     [self sendMapMouse:NSEventTypeRightMouseDown atCellX:foodX y:foodY];
     [self sendMapMouse:NSEventTypeRightMouseUp atCellX:foodX y:foodY];
-    requireUI([_marketSummary containsString:@"食品铺：库存 0\n目前品质：0 / 100"]&&_originalMapSurface->worldRevision()==afterFood&&
+    _marketCapture=nil;
+    requireUI([_marketSummary containsString:@"1 · 青铜摊位：库存 0"]&&
+        [_marketSummary containsString:@"2 · 茶叶摊位：库存 0"]&&
+        [_marketSummary containsString:@"3 · 食品铺：库存 0\n目前品质：0 / 100"]&&
+        [_marketSummary containsString:@"4 · 空铺位"]&&![_marketSummary containsString:@"5 · "]&&
+        _originalMapSurface->worldRevision()==afterFood&&
         [self cityTreasuryNow]==afterFoodCash,"market right-click inventory mismatch: "+
         std::string(_marketSummary.UTF8String?:"(no market dialog)"));
     auto missing=marketLink;missing.marketQuality.reset();

@@ -350,6 +350,27 @@ and checks that inspection changes neither simulation revision nor scene.
 The default window suite covers an empty newly placed shop and detached
 missing/invalid values.
 
+#### Shop slots and unavailable inventory
+
+Right-click the market or a linked stall to see the shops in layout order
+(manual pp. 61–62). An ordinary market has four positions, not the six
+entries of its inventory table. A grand market has six. Each position
+is checked against the placement layout for this orientation, the unique
+child ID, the parent link and the actual 2×2 footprint. Only a live
+type-62 child reads 空铺位. Missing or ambiguous positions read 铺位信息未知.
+The numbers identify native layout order, not verified original labels.
+A mounted shop with no usable parent inventory, bay or matching resource
+reads 库存未知 rather than zero.
+
+The default window regression opens real alerts on a rotated common
+market before any conversion and again after placing bronze, tea and
+food shops. It checks three known zero stocks and a remaining vacancy.
+`EMPEROR_TEST_MARKET_MISSING=1` extends `--market-world` with an isolated
+copy of the stocked market after N=21332: only its inventory table is
+omitted. File → Load and a food-stall right-click must show unknown
+inventory for both food and linen, not zeros, with no procurement toggle.
+Detached checks cover a missing child and duplicate IDs.
+
 #### Shop procurement status
 
 The market lists a separate buyer for each shop (manual pp. 61–62;

@@ -5544,6 +5544,57 @@ static NSString* cityStallProcurement(const game_lab::OriginalCombinedState& cit
     if(!stocked)return food?@"采购：磨坊无存粮":@"采购：仓库及贸易站无此商品";
     return food?@"采购：有粮的磨坊均未通过道路检查":@"采购：有货的供货点均未通过道路检查";
 }
+// Manual pp.61–62. Slot order comes from the market layout, not the
+// six inventory bays. Only an actual type-62 child is a vacant stall.
+static NSString* cityMarketShops(const game_lab::OriginalCombinedState& city,
+    const game_lab::OriginalBuildingFootprint& market,bool foodBuyingPaused){
+    if(!market.imageInputs||!market.imageInputs->marketOrientation)return @"铺位信息未知";
+    const auto& children=market.imageInputs->marketStalls;
+    const auto orientation=*market.imageInputs->marketOrientation;
+    const game_lab::OriginalFigureBuildingLink* link=nullptr;
+    if(city.figures.buildings){
+        const auto parent=city.figures.buildings->find(market.slot);
+        if(parent!=city.figures.buildings->end()&&parent->second.type==market.type)
+            link=&parent->second;
+    }
+    const auto* stock=link&&link->marketStorage&&link->marketStorage->size()==6?&*link->marketStorage:nullptr;
+    auto row=[&](size_t n,std::pair<uint8_t,uint8_t> offset)->NSString*{
+        const auto id=children[n];
+        const auto found=city.buildings.find(id);
+        if(!id||found==city.buildings.end()||std::count(children.begin(),children.end(),id)!=1)return nil;
+        const auto& shop=found->second.state;
+        const auto& b=shop.building;
+        if(b.slot!=id||shop.inputs.parentSlot!=market.slot||(shop.inputs.alive!=1&&shop.inputs.alive!=3)||
+           b.size!=2||b.x!=market.x+offset.first||b.y!=market.y+offset.second)return nil;
+        if(b.type==62)return @"空铺位";
+        const auto descriptor=game_lab::originalMarketStallDescriptor(b.type);
+        if(!descriptor)return nil;
+        NSString* name=nil;
+        for(const auto& item:cityConstructionItems)if(item.type==b.type){name=[NSString stringWithUTF8String:item.name];break;}
+        if(!name)return nil;
+        const auto bay=shop.inputs.stallResourceIndex;
+        const bool known=stock&&bay&&*bay>=0&&size_t(*bay)<stock->size()&&
+            stock->at(size_t(*bay)).resource==descriptor->resource&&stock->at(size_t(*bay)).amount<=INT32_MAX;
+        NSString* line=known?[NSString stringWithFormat:@"%@：库存 %u",name,
+            unsigned(stock->at(size_t(*bay)).amount)]:[name stringByAppendingString:@"：库存未知"];
+        if(descriptor->resource==28)line=[line stringByAppendingFormat:@"\n%@",
+            cityMarketFoodQuality(known?link:nullptr,bay)];
+        NSString* status=known?cityStallProcurement(city,shop,descriptor->resource,
+            stock->at(size_t(*bay)).amount,foodBuyingPaused):@"采购：未知";
+        return [line stringByAppendingFormat:@"\n%@",status];
+    };
+    NSMutableArray<NSString*>* shops=[NSMutableArray array];
+    auto list=[&](const auto& layout){
+        if(!layout)return;
+        for(size_t n=0;n<layout->stalls.size();++n){
+            NSString* line=row(n,layout->stalls[n]);
+            [shops addObject:[NSString stringWithFormat:@"%zu · %@",n+1,line?:@"铺位信息未知"]];
+        }
+    };
+    if(market.type==59)list(game_lab::originalPlayerMarketLayout(orientation));
+    if(market.type==60)list(game_lab::originalPlayerGrandMarketLayout(orientation));
+    return shops.count?[shops componentsJoinedByString:@"\n"]:@"铺位信息未知";
+}
 static const game_lab::OriginalBuildingUpdateState* cityMarketParent(
     const game_lab::OriginalCombinedState* city,const game_lab::OriginalBuildingUpdateState* owner) {
     if(!city||!owner)return nullptr;
@@ -6004,43 +6055,13 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     if(market&&market->building.imageInputs){
         // Manual pp.61–62: the market's right-click view lists shops and
         // inventory. The one supported purchase action applies only to this market.
-        const game_lab::OriginalFigureBuildingLink* link=nullptr;
-        if(city->figures.buildings){
-            const auto parent=city->figures.buildings->find(market->building.slot);
-            if(parent!=city->figures.buildings->end()&&parent->second.type==market->building.type)
-                link=&parent->second;
-        }
-        const auto* stock=link&&link->marketStorage?&*link->marketStorage:nullptr;
         const size_t marketSlot=market->building.slot;
         const auto buying=_cityPlayback->marketFoodBuying(marketSlot);
-        NSMutableArray<NSString*>* shops=[NSMutableArray array];
-        for(const auto id:market->building.imageInputs->marketStalls){
-            const auto found=city->buildings.find(id);
-            if(!id||found==city->buildings.end())continue;
-            const auto& shop=found->second.state;
-            const auto descriptor=game_lab::originalMarketStallDescriptor(shop.building.type);
-            if(!descriptor)continue;
-            const char* name=nullptr;
-            for(const auto& item:cityConstructionItems)if(item.type==shop.building.type){name=item.name;break;}
-            if(!name)continue;
-            const auto bay=shop.inputs.stallResourceIndex;
-            const bool known=stock&&bay&&*bay>=0&&size_t(*bay)<stock->size()&&
-                stock->at(size_t(*bay)).resource==descriptor->resource;
-            NSString* shopName=[NSString stringWithUTF8String:name];
-            NSString* line=known?[NSString stringWithFormat:@"%@：库存 %u",shopName,
-                unsigned(stock->at(size_t(*bay)).amount)]:shopName;
-            if(descriptor->resource==28)line=[line stringByAppendingFormat:@"\n%@",
-                cityMarketFoodQuality(shop.inputs.parentSlot==market->building.slot?link:nullptr,bay)];
-            NSString* status=known&&shop.inputs.parentSlot==market->building.slot?
-                cityStallProcurement(*city,shop,descriptor->resource,stock->at(size_t(*bay)).amount,buying==false):@"采购：未知";
-            line=[line stringByAppendingFormat:@"\n%@",status];
-            [shops addObject:line];
-        }
         const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
         [self stopCityPlaybackTimer];
         NSAlert* panel=[[NSAlert alloc] init];
         panel.messageText=market->building.type==60?@"大集市":@"集市";
-        panel.informativeText=shops.count?[shops componentsJoinedByString:@"\n"]:@"还没有商铺。";
+        panel.informativeText=cityMarketShops(*city,market->building,buying==false);
         [panel addButtonWithTitle:@"关闭"];
         const auto revision=_originalMapSurface->worldRevision();
         if(buying){
