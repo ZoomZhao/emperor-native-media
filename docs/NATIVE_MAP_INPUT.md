@@ -892,6 +892,8 @@ not a reproduction of the original widget. Closing cancels a pending
 selection, and stopping or resuming procurement does not apply one.
 A floor can be reset even after supply conditions change.
 
+See the [original desired-grade click sequence](MARKET_DESIRED_REFERENCE.md) for the distinction between selectable grades and confirmed purchases.
+
 **Read-only saved food orders.** The two supplied SAVs with a common market
 both have market 32, food shop 33, mill 31 and Goods1 policy 2. Only indices
 19 and 28 among 0–28 are zero in that policy; the other 27 are four. These
