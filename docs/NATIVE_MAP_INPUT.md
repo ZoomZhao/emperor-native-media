@@ -388,6 +388,21 @@ omitted. File → Load and a food-stall right-click must show unknown
 inventory for both food and linen, not zeros, with no procurement toggle.
 Detached checks cover a missing child and duplicate IDs.
 
+#### Capacity of an occupied stall
+
+The number next to 库存 comes from the matching bay's capacity, using
+the child's saved bay index. It is not a per-resource policy total, a
+warehouse limit, or the market buyer trigger. Two of six local SAV
+samples contained markets: food 707/800 and 479/800, linen 0/400 in
+both. These are two snapshots, not a guarantee for every market. The
+earned Xia II checkpoint at N=20677 instead shows 359 of 800 food and
+70 of 400 linen in the same alert. The default placement regression
+also checks 0 of 800 for food versus 0 of 400 for bronze and tea.
+Vacancies and absent inventory have no capacity label. A capacity
+outside the signed native range reads 未知 without hiding known stock.
+The missing-record run also checks a detached nondefault 925-unit bay
+and an invalid capacity, without modifying the loaded simulation.
+
 #### Shop procurement status
 
 The market lists a separate buyer for each shop (manual pp. 61–62;

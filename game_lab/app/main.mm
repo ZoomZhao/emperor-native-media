@@ -5575,8 +5575,14 @@ static NSString* cityMarketShops(const game_lab::OriginalCombinedState& city,
         const auto bay=shop.inputs.stallResourceIndex;
         const bool known=stock&&bay&&*bay>=0&&size_t(*bay)<stock->size()&&
             stock->at(size_t(*bay)).resource==descriptor->resource&&stock->at(size_t(*bay)).amount<=INT32_MAX;
-        NSString* line=known?[NSString stringWithFormat:@"%@：库存 %u",name,
-            unsigned(stock->at(size_t(*bay)).amount)]:[name stringByAppendingString:@"：库存未知"];
+        NSString* line=[name stringByAppendingString:@"：库存未知"];
+        if(known){
+            // The bound bay's capacity is distinct from the parent policy
+            // limit and the lower threshold that triggers a buyer request.
+            const auto& bin=stock->at(size_t(*bay));
+            NSString* capacity=bin.capacity<=INT32_MAX?@(bin.capacity).stringValue:@"未知";
+            line=[NSString stringWithFormat:@"%@：库存 %u，容量%@",name,unsigned(bin.amount),capacity];
+        }
         if(descriptor->resource==28)line=[line stringByAppendingFormat:@"\n%@",
             cityMarketFoodQuality(known?link:nullptr,bay)];
         NSString* status=known?cityStallProcurement(city,shop,descriptor->resource,

@@ -3091,7 +3091,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(market.type==59&&market.marketQuality==int(quality)&&stall.building.type==66&&
             stall.inputs.parentSlot==8&&stall.inputs.stallResourceIndex,"unexpected market or stall");
         const auto& bay=market.marketStorage->at(*stall.inputs.stallResourceIndex);
-        requireUI(bay.resource==28&&bay.amount,"expected a stocked food stall");
+        requireUI(bay.resource==28&&bay.amount&&bay.capacity==800,"expected a stocked 800-unit food stall");
         const unsigned amount=bay.amount;
         const auto x=stall.building.x,y=stall.building.y;
         [self centerCityCameraOnX:x y:y];
@@ -3102,8 +3102,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
             [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:point]];
         _marketCapture=nil;
-        NSString* expected=[NSString stringWithFormat:@"食品铺：库存 %u\n目前品质：%u / 100",amount,quality];
+        NSString* expected=[NSString stringWithFormat:@"食品铺：库存 %u，容量800\n目前品质：%u / 100",amount,quality];
         expected=[expected stringByAppendingFormat:@"\n%@",status];
+        if(n==20677)requireUI([_marketSummary containsString:@"麻布铺：库存 70，容量400"]&&
+            ![_marketSummary containsString:@"空铺位："],"incorrect neighboring capacity or a fake empty-stall bay");
         if(n==20677||variant>=0)requireUI([_marketSummary containsString:@"麻布铺：库存 "]&&
             [_marketSummary containsString:@"采购：仓库及贸易站无此商品"],
             std::string("unexpected adjacent stall: ")+(_marketSummary.UTF8String?:"no panel"));
@@ -3189,6 +3191,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         bad=building;bad.imageInputs->marketStalls[1]=bad.imageInputs->marketStalls[0];
         requireUI([cityMarketShops(city,bad,false) hasPrefix:@"1 · 铺位信息未知\n2 · 铺位信息未知"],
             "duplicate child shown twice");
+        auto& bay=city.figures.buildings->at(8).marketStorage->at(*city.buildings.at(9).state.inputs.stallResourceIndex);
+        bay.capacity=925; // deliberately unlike the placement default or the parent limit
+        requireUI([cityMarketShops(city,building,false) containsString:@"食品铺：库存 729，容量925"],
+            "capacity came from a constant or a parent policy");
+        bay.capacity=UINT32_MAX;
+        requireUI([cityMarketShops(city,building,false) containsString:@"食品铺：库存 729，容量未知"],
+            "invalid capacity hid a known stock or displayed an unsigned sentinel");
         city.figures.buildings->at(8).marketStorage.reset();
         city.buildingContext->buildingLinks->at(8).marketStorage.reset();
         auto encoded=game_lab::encodeOriginalAppWorld(*sample,error);
@@ -3209,7 +3218,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         _marketCapture=nil;
         requireUI([_marketSummary containsString:@"食品铺：库存未知\n目前品质：未知\n采购：未知"]&&
             [_marketSummary containsString:@"麻布铺：库存未知"]&&![_marketSummary containsString:@"库存 0"]&&
-            !_marketBuyingTitle&&_originalMapSurface->worldRevision()==beforeRevision,
+            ![_marketSummary containsString:@"容量"]&&!_marketBuyingTitle&&_originalMapSurface->worldRevision()==beforeRevision,
             std::string("unavailable stock treated as empty: ")+(_marketSummary.UTF8String?:"no panel"));
         std::cout<<"PASS: missing inventory shown as unknown; no buying control; vacant slots remain separate\n";
     }
@@ -5235,9 +5244,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self sendMapMouse:NSEventTypeRightMouseDown atCellX:foodX y:foodY];
     [self sendMapMouse:NSEventTypeRightMouseUp atCellX:foodX y:foodY];
     _marketCapture=nil;
-    requireUI([_marketSummary containsString:@"1 · 青铜摊位：库存 0"]&&
-        [_marketSummary containsString:@"2 · 茶叶摊位：库存 0"]&&
-        [_marketSummary containsString:@"3 · 食品铺：库存 0\n目前品质：0 / 100"]&&
+    requireUI([_marketSummary containsString:@"1 · 青铜摊位：库存 0，容量400"]&&
+        [_marketSummary containsString:@"2 · 茶叶摊位：库存 0，容量400"]&&
+        [_marketSummary containsString:@"3 · 食品铺：库存 0，容量800\n目前品质：0 / 100"]&&
         [_marketSummary containsString:@"4 · 空铺位"]&&![_marketSummary containsString:@"5 · "]&&
         _originalMapSurface->worldRevision()==afterFood&&
         [self cityTreasuryNow]==afterFoodCash,"market right-click inventory mismatch: "+
@@ -5250,7 +5259,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         [cityMarketFoodQuality(&marketLink,std::nullopt) isEqualToString:@"目前品质：未知"],
         "invalid food quality or missing stall reported a value");
     placedDynasty.push_back({66,foodX,foodY});
-    std::cout<<"market food shop: exact debit "<<foodCost<<", occupied slot blocks, right-click inventory 0\n";
+    std::cout<<"market food shop: exact debit "<<foodCost<<", occupied slot blocks, right-click inventory 0, capacity 800 vs 400\n";
 
     const auto updatesBeforeDynastyAdvance=_cityPlayback->status().updates;
     [self advanceUpdates:5];
