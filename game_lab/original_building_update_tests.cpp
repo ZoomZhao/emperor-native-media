@@ -2170,6 +2170,38 @@ void authored(){
              annual->figureServices->arsonCounters==std::optional<std::array<uint32_t,3>>({0,0,0})&&
              annual->figureServices->population->theftsMonth==0&&annual->figureServices->population->theftsYear==0,
              "year rollover resets both theft and arson counters in the annual branch");}
+    // Campaign Creator guide p.26: yearly production starts in February;
+    // annual rollover, stock imports and victory are different predicates.
+    {
+        using Kind=OriginalScenarioGoal::Kind;
+        auto fiscal=std::make_unique<OriginalBuildingUpdateContext>(yearBoundary);
+        std::vector<OriginalScenarioGoal> goals{{Kind::YearlyProduction,26,400,0},{Kind::Treasury,0,INT32_MAX,0}};
+        bool victory=false;
+        const auto close=[&](unsigned month){
+            fiscal->month=uint8_t(month);fiscal->monthPart=15;
+            need(originalBuildingCycleTailWithAnnualStep(*fiscal,std::nullopt,nullptr,std::nullopt,&goals,&victory)==
+                OriginalBuildingUpdateBlocker::None,"explicit synthetic monthly boundary should run production rollover");
+        };
+        fiscal->dispatchedProduction[26]=300; // three loads of carved jade
+        fiscal->dispatchedProduction[17]=800; // raw jade; not the goal commodity
+        fiscal->dispatchedProduction[7]=500;  // wheat; not the goal commodity
+        fiscal->accounting->buckets->imports=28;
+        close(0); // January -> February
+        need(fiscal->month==1&&fiscal->previousYearProduction[26]==300&&
+            fiscal->dispatchedProduction[26]==0&&goals[0].current==300&&!victory,
+            "January closes 300 carved jade into the prior production year, not raw jade, wheat or imports");
+        fiscal->dispatchedProduction[26]=100;
+        close(1); // February -> March
+        need(fiscal->month==2&&fiscal->previousYearProduction[26]==300&&
+            fiscal->dispatchedProduction[26]==100&&goals[0].current==300&&!victory,
+            "a new February load must not add to January's separate yearly target");
+        fiscal->dispatchedProduction[26]=400;close(0);
+        need(fiscal->previousYearProduction[26]==400&&goals[0].current==400&&!victory,
+            "one qualifying carved-jade year earns the goal without claiming campaign victory");
+        fiscal->dispatchedProduction[26]=100;close(0);
+        need(fiscal->previousYearProduction[26]==100&&goals[0].current==400&&!victory,
+            "a later below-target year does not revoke the earned best-year amount");
+    }
     yearBoundary.figureServices->randomHistory.reset();
     need(originalBuildingCycleTailStep(yearBoundary)==OriginalBuildingUpdateBlocker::MissingContext&&yearBoundary.month==0&&
          yearBoundary.monthPart==15&&yearBoundary.elapsedYears==12&&yearBoundary.treasury==400&&yearBoundary.labor->statisticsPending==0,

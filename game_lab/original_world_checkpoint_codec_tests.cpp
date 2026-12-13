@@ -4,6 +4,23 @@
 using namespace game_lab;using namespace game_lab::world_test;
 namespace {
 void representedCases(){
+ {auto app=std::make_unique<OriginalAppWorld>();
+  app->world=fixture();app->campaign=OriginalCampaignIdentity{"Campaigns/authored.pak",1};
+  app->world.city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+  auto& city=*app->world.city.buildingContext;
+  city.previousYearProduction[26]=100;city.dispatchedProduction[26]=200;
+  app->world.city.activeGoals=std::vector<OriginalScenarioGoal>{
+     {OriginalScenarioGoal::Kind::YearlyProduction,26,400,400}};
+  std::string error;const auto encoded=encodeOriginalAppWorld(*app,error);
+  need(bool(encoded),error.c_str());
+  const auto restored=decodeOriginalAppWorld(*encoded,error);need(bool(restored),error.c_str());
+  const auto& result=restored->world.city;
+  need(result.activeGoals&&result.activeGoals->size()==1&&
+       result.activeGoals->front().kind==OriginalScenarioGoal::Kind::YearlyProduction&&
+       result.activeGoals->front().selector==26&&result.activeGoals->front().target==400&&
+       result.activeGoals->front().current==400&&result.buildingContext&&
+       result.buildingContext->previousYearProduction[26]==100&&result.buildingContext->dispatchedProduction[26]==200,
+       "earned jade goal survives cold App checkpoint independently of present and previous production");}
  {using namespace original_world_codec_detail;
   // Storage identity only: a non-default field surviving the wire is not
   // evidence that dispatch or pickup implements the corresponding policy.
