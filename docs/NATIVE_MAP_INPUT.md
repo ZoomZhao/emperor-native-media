@@ -394,25 +394,29 @@ a physical inventory convention, not a verified original availability rule.
 The original Chinese help (EmperorMM.txt, 商品囤积, line 161) specifies a
 red name, a second click to release, no market pickup or sale, and retention
 for gifts/offerings. **HYPOTHESIS(city-stockpile-scope)**: click the name
-column for ramie (19), porcelain (25), or finished silk (24) to suppress market
-dispatch and pickup at arrival, not already loaded cargo. Raw silk (12)
-remains unaffected, and held finished silk remains available for gifts.
+column for ramie (19), lacquerware (22), bronzeware (23), finished silk (24),
+or porcelain (25) to suppress market dispatch and pickup at arrival, not
+already loaded cargo. Raw bronze (11), raw silk (12) and raw lacquer (14)
+remain unaffected. Withheld finished goods remain available for gifts.
 **HYPOTHESIS(plain-mill-food-hold)**:
 in a city with one live mill, no seasoning there and no grand market, game
 meat (4) and millet (5) also have independent orders. Exclude held ingredients
 before counting full-load varieties and ranking the foods. Never switch off
 the whole food stall (28); release is allowed even after supply changes.
-The export candidate and station sale checks exclude each of these five
+The export candidate and station sale checks exclude each of these seven
 goods. Trade cases are authored, not a natural campaign or original trace.
 Do not reinterpret the goods unavailable flags or any original SAV bit.
 No new rules for other goods, imports, mill receipts, industry or construction.
 
 The App v2 figure-context extra record keeps 29 fields with no orders, 30
 for ramie/porcelain (two booleans, 19 then 25), and 31 when either food
-is held (field 30 plus field 31, 4 then 5). Field 32 is present only when
-finished silk is held. The city and continuation must agree. Release silk
-before saving for a 31-field reader; release the foods as well for a
-30-field reader, and all orders for a 29-field reader. The v1 writer
+is held (field 30 plus field 31, 4 then 5). Field 32 is present when
+finished silk is held or when the following field is needed. Field 33 is
+a nonzero 32-bit mask whose only allowed bits are 22 and 23, one per finished
+good. It is never emitted for the older orders alone. The city and
+continuation must agree. Release lacquerware and bronzeware for a 32-field
+reader; also release silk for a 31-field reader, the foods for a 30-field
+reader, and all orders for a 29-field reader. The v1 writer
 refuses active orders instead of silently dropping them.
 
 For this check, add `EMPEROR_TEST_COMMERCE=1` to each warehouse run below.
@@ -426,11 +430,12 @@ the order changes neither warehouse balances nor local limits. Run the
 building supplier checks and original_figure_tests --stockpile-test for
 dispatch, pickup and trade. The --homage-world case spends held porcelain
 through the same withdrawal path as a goods gift.
-For finished silk choose `EMPEROR_TEST_WAREHOUSE=24` with
-`EMPEROR_TEST_COMMERCE=1`; use 19 and 25 as regression controls. A separate
-native dispatch used a stocked disposable Xia IV save and a real city gift:
-held silk 400 → 0 and the normal 100 cash envoy fee, with no stock left to
-fund a second shipment. The initial stock is a test setup, not production.
+For finished lacquerware, bronzeware and silk choose
+`EMPEROR_TEST_WAREHOUSE=22`, 23 and 24 in separate runs with
+`EMPEROR_TEST_COMMERCE=1`; use 19 and 25 as regression controls. Separate
+native dispatches used stocked disposable Xia IV saves and real city gifts:
+each held commodity 400 → 0 with the normal 100 cash envoy fee and no stock
+left to fund a second shipment. This setup does not demonstrate production.
 
 For a warehouse round trip, run the same `--storage-world PATH` separately
 with `EMPEROR_TEST_WAREHOUSE=19` and `EMPEROR_TEST_WAREHOUSE=25`. As with the
