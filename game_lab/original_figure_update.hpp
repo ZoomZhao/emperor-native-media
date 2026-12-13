@@ -2017,11 +2017,21 @@ inline bool originalFigureSpecialGoods(const OriginalFigure& f){const unsigned r
     return originalFigureBulkGoods(f)||r==11||r==14||r==15||r==16||r==17||r==21||r==23||r==25||r==26||r==27;}
 // 5D4B10 first probes each requested resource, then the cart asks 5D3730
 // for a road flood and falls back to the first registry entry if none is found.
+// Manual p.58, mill replenishment: do not pull a stockpiled food
+// from a warehouse. This is neither the source's own Get setting
+// (checked separately) nor a general ban on storage transfers.
+inline bool originalMillGetWarehouseHeld(const OriginalFigureBuildingLink& home,
+    const OriginalFigureBuildingLink& source,const OriginalFigureGoodsServices& goods,
+    unsigned resource,const CityStockpiles& foodHolds){
+    return home.type==53&&source.type==54&&cityFoodStockpiled(foodHolds,resource)&&
+        home.storagePolicy&&*home.storagePolicy<goods.policies.size()&&
+        goods.policies[*home.storagePolicy].accept[resource]==2;
+}
 // HYPOTHESIS(warehouse-get-registry): each live storage building has one live
 // goods record at storagePolicy; orphan or duplicate records need a registry scan.
 inline std::optional<size_t> originalWarehouseGetForResource(
     const std::map<size_t,OriginalFigureBuildingLink>& buildings,const OriginalFigureGoodsServices& goods,
-    const OriginalFigurePassability& movement,size_t cropBase,size_t home,unsigned resource,bool nearest){
+    const OriginalFigurePassability& movement,size_t cropBase,size_t home,unsigned resource,bool nearest,const CityStockpiles& foodHolds={}){
     const auto h=buildings.find(home);if(h==buildings.end()||(h->second.type!=53&&h->second.type!=54)||!h->second.storage||
        !h->second.storagePolicy||*h->second.storagePolicy>=goods.policies.size()||movement.cells.size()!=51984)return std::nullopt;
     const auto& policy=goods.policies[*h->second.storagePolicy];
@@ -2037,7 +2047,8 @@ inline std::optional<size_t> originalWarehouseGetForResource(
         // trade buildings in mill deliveries. Apply the station's import and
         // stock gates to the quay's shared Goods record.
         if(depot&&(goods.policies[*b.storagePolicy].trade[resource]==7||goods.policies[*b.storagePolicy].trade[resource]==9))continue;
-        if(goods.policies[*b.storagePolicy].accept[resource]==2)continue;
+        if(goods.policies[*b.storagePolicy].accept[resource]==2||
+           originalMillGetWarehouseHeld(h->second,b,goods,resource,foodHolds))continue;
         if(std::none_of(b.storage->begin(),b.storage->end(),[&](const auto& bay){return bay.resource==resource&&bay.amount;}))continue;
         const int64_t cell=int64_t(cropBase)+b.roadX+228LL*b.roadY;if(cell<0||cell>=51984)return std::nullopt;
         choices.emplace_back(*b.storagePolicy,e.first);}
@@ -2052,17 +2063,17 @@ inline std::optional<size_t> originalWarehouseGetForResource(
 }
 inline std::optional<std::pair<unsigned,size_t>> originalWarehouseGetSource(
     const std::map<size_t,OriginalFigureBuildingLink>& buildings,const OriginalFigureGoodsServices& goods,
-    const OriginalFigurePassability& movement,size_t cropBase,size_t home,bool nearest,unsigned ordinal=0){
+    const OriginalFigurePassability& movement,size_t cropBase,size_t home,bool nearest,unsigned ordinal=0,const CityStockpiles& foodHolds={}){
     const auto h=buildings.find(home);if(h==buildings.end()||!h->second.storage||!h->second.storagePolicy||*h->second.storagePolicy>=goods.policies.size())return std::nullopt;
     const auto& policy=goods.policies[*h->second.storagePolicy];std::vector<std::pair<int,unsigned>> requested;
     for(unsigned r=1;r<29;++r)if(policy.accept[r]==2){if(h->second.type==53?(r>9):(r!=19&&r!=25))return std::nullopt;
-        const auto source=originalWarehouseGetForResource(buildings,goods,movement,cropBase,home,r,false);if(!source)return std::nullopt;
+        const auto source=originalWarehouseGetForResource(buildings,goods,movement,cropBase,home,r,false,foodHolds);if(!source)return std::nullopt;
         if(*source){int stock=0;for(const auto& bay:*h->second.storage)if(bay.resource==r)stock+=int(bay.amount);
             requested.emplace_back(stock*100/policy.limit[r],r);}}
     if(requested.empty())return std::pair<unsigned,size_t>{0,0};
     std::stable_sort(requested.begin(),requested.end(),[](const auto& a,const auto& b){return a.first<b.first;});
     const unsigned r=requested[ordinal<requested.size()?ordinal:0].second;
-    const auto source=originalWarehouseGetForResource(buildings,goods,movement,cropBase,home,r,nearest);if(!source)return std::nullopt;
+    const auto source=originalWarehouseGetForResource(buildings,goods,movement,cropBase,home,r,nearest,foodHolds);if(!source)return std::nullopt;
     return std::pair<unsigned,size_t>{r,*source};
 }
 // Both station calls pass flag 1 to 5D3730: 5D39B1 chooses the first
@@ -2740,7 +2751,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
                (owner.type==53||(owner.type==54&&f.resource==f.subtype&&(f.resource==19||f.resource==25)))){
                 f.action=10;f.destinationX=f.homeX;f.destinationY=f.homeY;
             }else{
-                const auto selected=originalWarehouseGetSource(*local.buildings,*local.goods,*local.passability,*local.cropBase,size_t(f.owner),true,owner.secondaryFigures[1]==int(f.slot)?1:0);
+                const auto selected=originalWarehouseGetSource(*local.buildings,*local.goods,*local.passability,*local.cropBase,size_t(f.owner),true,owner.secondaryFigures[1]==int(f.slot)?1:0,local.foodStockpiles);
                 if(!selected)return out;
                 if(!selected->first)f.alive=2;
                 else {const auto& destination=local.buildings->at(selected->second);f.resource=uint8_t(selected->first);f.amount=0;
@@ -2899,7 +2910,10 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             if(context->stationPartialReturnHypothesis==true&&originalStorageGetResource(home.type,f.resource)){
                 if(f.amount||f.delivery==f.owner)return out;
                 const auto room=originalStorageGetRoom(home,*local.goods,f.resource,true);if(!room)return out;
-                requested=std::min(requested,*room);
+                // HYPOTHESIS(mill-hold-at-pickup): a hold placed in transit
+                // uses the normal no-load retry. Do not intercept loaded returns.
+                requested=originalMillGetWarehouseHeld(home,destination->second,*local.goods,f.resource,local.foodStockpiles)?
+                    0:std::min(requested,*room);
             }
             const auto remaining=originalFigureStorageWithdraw(destination->second,f.resource,requested,true,*local.goods);if(!remaining)return out;
             f.amount=originalFigureWord(int(requested-*remaining));

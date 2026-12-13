@@ -331,6 +331,22 @@ player-set Get for all eleven bound combinations against a stocked warehouse
 with a second resource. This does not establish original dispatch timing
 or any other commodity route.
 
+The English manual's mill paragraph (printed p. 58, following the
+Commerce description on p. 57) excludes food held at a warehouse or
+marked Get by that warehouse. Those are different orders. For game meat
+and millet with an active mill Get, exclude a city-held ingredient from
+warehouse sources at dispatch and on the cart's next search. Keep other
+requested foods and mill/depot sources eligible. **HYPOTHESIS(mill-hold-at-pickup)**:
+if the player places the hold en route, re-check before withdrawing from
+the warehouse. Use the existing zero-load retry or cleanup and leave
+already loaded returns alone. Compare a warehouse debit just after an
+original late click to settle timing. No new automatic low-stock order,
+salt rule, general store withdrawal gate or checkpoint field is introduced.
+
+Run `original_figure_tests --mill-stockpile-test` for ordered cart paths
+including both owner slots, alternative suppliers, a warehouse's own Get,
+late holds, already loaded cargo, and the normal Get and Empty regressions.
+
 Original Chinese recording evidence (local `BV1W4411971F_p2`, 05:31–05:41):
 the warehouse and mill each have a separate order table. The warehouse
 shows stored 0 and remaining 32 loads even though no workers are present.

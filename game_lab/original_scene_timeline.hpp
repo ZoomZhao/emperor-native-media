@@ -1042,13 +1042,13 @@ inline void originalCombinedRebuildKilnReservations(OriginalBuildingUpdateContex
     }
 }
 // 556379 and 5D6744 select at most one get cart per hook.
-inline OriginalBuildingUpdateBlocker originalCombinedStorageGet(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c){
+inline OriginalBuildingUpdateBlocker originalCombinedStorageGet(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,const CityStockpiles& foodHolds={}){
     auto& b=c.buildingLinks->at(s.building.slot);
     if(!c.movement||!c.cropBase||!b.storagePolicy||*b.storagePolicy>=c.goods->policies.size())return OriginalBuildingUpdateBlocker::MissingContext;
-    const auto selected=originalWarehouseGetSource(*c.buildingLinks,*c.goods,*c.movement,*c.cropBase,s.building.slot,false);
+    const auto selected=originalWarehouseGetSource(*c.buildingLinks,*c.goods,*c.movement,*c.cropBase,s.building.slot,false,0,foodHolds);
     if(!selected)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     const auto resource=selected->first;if(!resource)return OriginalBuildingUpdateBlocker::None;
-    const auto alternate=originalWarehouseGetSource(*c.buildingLinks,*c.goods,*c.movement,*c.cropBase,s.building.slot,false,1);
+    const auto alternate=originalWarehouseGetSource(*c.buildingLinks,*c.goods,*c.movement,*c.cropBase,s.building.slot,false,1,foodHolds);
     if(!alternate)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     int stock=0;for(const auto& bay:*b.storage)if(bay.resource==resource)stock+=int(bay.amount);
     const int limit=c.goods->policies[*b.storagePolicy].limit[resource];
@@ -1109,7 +1109,7 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
 }
 // 556379..5564B0 uses the same 5D4B10 and 5D3DC0 selection as
 // the warehouse. HYPOTHESIS(warehouse-get-registry) applies to mills too.
-inline OriginalBuildingUpdateBlocker originalCombinedGranaryGet(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c){
+inline OriginalBuildingUpdateBlocker originalCombinedGranaryGet(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,const CityStockpiles& foodHolds={}){
     if(!c.buildingLinks||!c.goods||!c.movement||!c.cropBase||!c.employmentModel||!c.employmentModel->count(53)||!s.inputs.hookIndustry)
         return OriginalBuildingUpdateBlocker::MissingContext;
     auto& b=c.buildingLinks->at(s.building.slot);
@@ -1118,7 +1118,7 @@ inline OriginalBuildingUpdateBlocker originalCombinedGranaryGet(OriginalBuilding
     const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);
     if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
     if(*output!=0)return *output>0?OriginalBuildingUpdateBlocker::BuildingVirtual20:OriginalBuildingUpdateBlocker::None;
-    return originalCombinedStorageGet(s,c);
+    return originalCombinedStorageGet(s,c,foodHolds);
 }
 inline bool originalCombinedCanalWaiting(const OriginalCombinedState& city,
     const std::vector<OriginalBuildingMonumentRecord>& parts,bool allowEligible=false);
@@ -1489,7 +1489,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
                 if(result==OriginalBuildingUpdateBlocker::BuildingVirtual20&&b.state.building.type==54)
                     result=originalCombinedWarehouseHook(b.state,c);
                 else if(result==OriginalBuildingUpdateBlocker::BuildingVirtual20&&b.state.building.type==53)
-                    result=originalCombinedGranaryGet(b.state,c);}}
+                    result=originalCombinedGranaryGet(b.state,c,city.figures.foodStockpiles);}}
         else if(city.phase==35){if(originalBuildingIsHouse(b.state.building.type)&&(b.state.inputs.alive==1||b.state.inputs.alive==3))originalBuildingDecayHouseServices(b.state.inputs);}
         else if(city.phase==39)result=originalBuildingHouseEvolutionStep(b.state,c);
         else if(city.phase==40){

@@ -4919,6 +4919,32 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
     const auto stored=c.goods->warehouse[resource];
     need(originalBuildingStorageHook(b,c)==OriginalBuildingUpdateBlocker::BuildingVirtual20,
         "positive storage order reaches combined dispatch");
+    const bool millHold=type==53&&scenario==GetCase::Limit&&(resource==4||resource==5);
+    CityStockpiles hold{};
+    if(millHold){
+        const unsigned peer=resource==4?5:4;
+        hold[*cityFoodStockpileIndex(resource)]=true;
+        need(originalCombinedGranaryGet(b,c,hold)==OriginalBuildingUpdateBlocker::None&&
+            !b.inputs.primaryFigure&&!home.primaryFigure&&c.allocatedFigures.empty()&&
+            source.storage->front().amount==400&&policy.accept[resource]==2,"hold suppresses warehouse dispatch without refusal");
+        auto links=*c.buildingLinks;
+        auto goods=*c.goods;
+        auto find=[&](bool nearest,unsigned ordinal=0){
+            return originalWarehouseGetSource(links,goods,*c.movement,*c.cropBase,4,nearest,ordinal,hold);
+        };
+        for(unsigned sourceType:{53u,56u,58u}){
+            links.at(5).type=sourceType;
+            need(find(false)==std::make_pair(resource,size_t(5))&&find(true)==find(false),
+                "a warehouse hold must not eliminate a mill or trading source");
+        }
+        links.at(5).type=54;
+        goods.policies[0].accept[peer]=2;goods.policies[0].limit[peer]=400;
+        links.at(5).storage->at(2)={peer,100,400};
+        need(find(false)==std::make_pair(peer,size_t(5))&&find(true)==find(false)&&find(true,1)==find(false),
+            "both dispatch slots can still find the unreserved ingredient");
+        goods.policies[1].accept[peer]=2;
+        need(find(true)==std::make_pair(0u,size_t(0)),"the source warehouse's own Get is a separate exclusion");
+    }
     const auto result=type==54?originalCombinedWarehouseHook(b,c):originalCombinedGranaryGet(b,c);
     if(empty){
         need(result==OriginalBuildingUpdateBlocker::BuildingVirtual20&&c.allocatedFigures.empty()&&
@@ -4955,6 +4981,37 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
     group.bitmaps.emplace_back();group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;
     const std::map<uint32_t,const SG3Archive*> archives{{38,&group},{39,&group}};
     f.stationPartialReturnHypothesis=scenario!=GetCase::Strict;
+    if(millHold){
+        // Fork the same production dispatch before search, on arrival and
+        // after loading. The original context below remains the release run.
+        for(const int phase:{6,12,10}){
+            auto fork=std::make_unique<OriginalFigureUpdateContext>(f);
+            bool changed=false,done=false;
+            for(unsigned n=0;n<180;++n){
+                const auto& prior=fork->figures.at(7);
+                if(!changed&&prior.action==phase){
+                    need((phase==10)==bool(prior.amount),"wrong cargo at stockpile boundary");
+                    fork->foodStockpiles=hold;changed=true;
+                }
+                auto pass=originalFigureOrderedNextPass(*fork,archives);
+                need(pass.complete&&pass.context,"warehouse hold cannot stall an ordered pass");
+                *fork=std::move(*pass.context);
+                const auto& cart=fork->figures.at(7);
+                const auto& mill=fork->buildings->at(4);
+                const auto& warehouse=fork->buildings->at(5);
+                const auto total=mill.storage->front().amount+warehouse.storage->front().amount;
+                need(total+unsigned(cart.amount)==400&&fork->goods->warehouse[resource]==total&&
+                    warehouse.storage->front().amount==(phase==10&&(changed||cart.amount)?300u:400u)&&
+                    fork->goods->warehouse[other]==300,"hold changed stock or removed a loaded cart's cargo");
+                if(!cart.alive){
+                    done=changed&&!mill.primaryFigure&&mill.storage->front().amount==(phase==10?100u:0u);
+                    break;
+                }
+            }
+            need(done,"held cart must release its owner without a debit, loaded cart still unloads");
+        }
+        f.foodStockpiles[1-*cityFoodStockpileIndex(resource)]=true;
+    }else if(empty||type==54)f.foodStockpiles={true,true};
     if(empty){
         bool received=false,changed=false,reopened=false;
         if(type==54){
@@ -10319,6 +10376,9 @@ void corpus(){
 }
 }
 int main(int argc,char** argv){std::cout.setf(std::ios::unitbuf);try{
+    if(argc==2&&std::string(argv[1])=="--mill-stockpile-test"){
+        storageCartTests();std::cout<<"PASS: "<<checks<<" storage cart and mill hold checks\n";return 0;
+    }
     if(argc==2&&std::string(argv[1])=="--stockpile-test"){
         marketPickupOddRoomTest();marketGoodsPickupTest();std::cout<<"PASS: "<<checks<<" stockpile and goods checks\n";return 0;
     }
