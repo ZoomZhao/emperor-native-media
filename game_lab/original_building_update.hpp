@@ -1365,7 +1365,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
         s.inputs.spawnCounter=0;s.inputs.supplierStatus=1;++c.stallSupplierCalls;
         return OriginalBuildingUpdateBlocker::None;
     }
-    std::vector<size_t> candidates;bool selectedFoodGrade=false;
+    std::vector<size_t> candidates;bool selectedFoodGrade=false,belowFoodFloor=false;
     for(size_t n=1;n<c.goodsRecords->size();++n){const auto& g=c.goodsRecords->at(n);if(!g.alive||!g.owner)continue;
         if(g.owner<0||!c.buildingLinks->count(size_t(g.owner))||!c.buildings->count(size_t(g.owner)))return OriginalBuildingUpdateBlocker::InvalidState;
         const auto& b=c.buildingLinks->at(size_t(g.owner));
@@ -1376,10 +1376,23 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
             if(*c.scenarioFoodOverride||b.category!=s.inputs.network)continue;
             const auto& f=c.buildings->at(size_t(g.owner));if(std::max(std::abs(int(s.building.x)-int(f.x)),std::abs(int(s.building.y)-int(f.y)))>=40)continue;
             if(!b.storage||!parent.storagePolicy||*parent.storagePolicy>=c.goods->policies.size())return OriginalBuildingUpdateBlocker::MissingContext;
-            bool anyFood=false,availableGradeOne=false;
+            bool anyFood=false;unsigned varieties=0;
             for(unsigned r=1;r<=7;++r){int32_t stock=0;for(const auto& bay:*b.storage)if(bay.resource==r)stock=originalBuildingAdd32(stock,originalBuildingI32(bay.amount));
-                anyFood|=stock!=0;if(!c.goods->unavailable[r]&&stock>=100)availableGradeOne=true;}
-            if(!anyFood)continue;candidates.push_back(size_t(g.owner));selectedFoodGrade=availableGradeOne;continue;
+                anyFood|=stock!=0;if(!c.goods->unavailable[r]&&stock>=100)++varieties;}
+            if(!anyFood)continue;
+            candidates.push_back(size_t(g.owner));selectedFoodGrade=varieties>0;
+            // HYPOTHESIS(common-market-food-floor): check distinct full
+            // loads before dispatch AND re-evaluate at pickup. Keep the
+            // existing multi-candidate refusal below, even if one is poor.
+            if(parent.type==59&&parent.marketFoodPolicy==3&&
+               (parent.marketFoodGrade==2||parent.marketFoodGrade==3)){
+                belowFoodFloor=std::any_of(c.buildingLinks->begin(),c.buildingLinks->end(),[&](const auto& row){
+                    return row.first!=size_t(g.owner)&&row.second.type==53&&(row.second.alive==1||row.second.alive==3);
+                })||std::any_of(b.storage->begin(),b.storage->end(),[&](const auto& bay){
+                    return bay.amount&&bay.resource>=1&&bay.resource<=9&&(bay.resource>=8||c.goods->unavailable[bay.resource]);
+                })||varieties<unsigned(*parent.marketFoodGrade);
+            }
+            continue;
         }
         if(b.type!=54&&b.type!=56&&b.type!=58)continue;
         const auto& f=c.buildings->at(size_t(g.owner));if(std::max(std::abs(int(s.building.x)-int(f.x)),std::abs(int(s.building.y)-int(f.y)))>=40)continue;
@@ -1393,7 +1406,11 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
     if(resource==28&&!candidates.empty()){
         // HYPOTHESIS(single-mill-food-qualifies): 544480 accepts grade 1
         // when one Mill meets the cited 541220 gates and has >=100 available
-        // food. The saved Market grade bounds are not yet retained here.
+        // food. Higher common-market floors are checked above.
+        if(candidates.size()==1&&belowFoodFloor){
+            s.inputs.spawnCounter=0;s.inputs.supplierStatus=1;++c.stallSupplierCalls;
+            return OriginalBuildingUpdateBlocker::None;
+        }
         if(candidates.size()!=1||!selectedFoodGrade||!parent.storagePolicy||
            c.goods->policies[*parent.storagePolicy].limit[28]<=0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
     }

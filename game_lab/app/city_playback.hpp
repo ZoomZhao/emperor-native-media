@@ -135,6 +135,12 @@ public:
     std::optional<int32_t> adjustLaborPriority(unsigned category,int direction) {
         return prepared_ ? surface_.adjustCityLaborPriority(category,direction) : std::nullopt;
     }
+    std::optional<int> marketFoodMinimum(size_t marketSlot) const {
+        return prepared_ ? surface_.marketFoodMinimum(marketSlot) : std::nullopt;
+    }
+    bool setMarketFoodMinimum(size_t marketSlot,int minimum) {
+        return prepared_ && surface_.setMarketFoodMinimum(marketSlot,minimum);
+    }
     std::optional<bool> marketFoodBuying(size_t marketSlot) const {
         return prepared_ ? surface_.marketFoodBuying(marketSlot) : std::nullopt;
     }

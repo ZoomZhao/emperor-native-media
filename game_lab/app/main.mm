@@ -6274,7 +6274,7 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
     const auto* market=cityMarketParent(city,owner);
     if(market&&market->building.imageInputs){
         // Manual pp.61–62: the market's right-click view lists shops and
-        // inventory. The one supported purchase action applies only to this market.
+        // inventory. Purchase settings apply only to this market.
         const size_t marketSlot=market->building.slot;
         const auto buying=_cityPlayback->marketFoodBuying(marketSlot);
         const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
@@ -6289,7 +6289,30 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
             panel.informativeText=[panel.informativeText stringByAppendingFormat:@"\n\n%@",state];
             [panel addButtonWithTitle:*buying?@"停止采购食品":@"恢复采购食品"].accessibilityIdentifier=@"market-food-buying";
         }
-        if([self presentCityMarketSummary:panel]==NSAlertSecondButtonReturn&&buying){
+        const auto minimum=_cityPlayback->marketFoodMinimum(marketSlot);
+        NSSegmentedControl* grades=nil;
+        if(minimum){
+            // EmperorText 925–927, 3855/3858; manual pp.48,62. This
+            // native editor is not an assertion about original artwork.
+            panel.informativeText=[panel.informativeText stringByAppendingString:
+                @"\n要求品质：鲜美的饭菜\n最低品质（仅支持单座磨坊、无调味料）："];
+            grades=[NSSegmentedControl segmentedControlWithLabels:@[@"乏味的饭菜",@"家常的饭菜",@"鲜美的饭菜"]
+                trackingMode:NSSegmentSwitchTrackingSelectOne target:nil action:NULL];
+            grades.selectedSegment=*minimum-1;
+            grades.accessibilityLabel=@"最低品质";
+            [grades sizeToFit];panel.accessoryView=grades;
+            [panel addButtonWithTitle:@"应用最低品质"].accessibilityIdentifier=@"market-food-minimum";
+        }
+        const auto answer=[self presentCityMarketSummary:panel];
+        if(answer==NSAlertThirdButtonReturn&&minimum&&grades){
+            const int value=int(grades.selectedSegment)+1;
+            if(_originalMapSurface->worldRevision()==revision&&_cityPlayback->setMarketFoodMinimum(marketSlot,value)){
+                _cityPlaybackMessage="已设置本集市的最低进货品质。";
+                [self renderCityPlaybackFrame];
+            }else{
+                _cityPlaybackMessage="当前无法修改最低进货品质。";[self updateCityPlaybackStatusText];
+            }
+        }else if(answer==NSAlertSecondButtonReturn&&buying){
             if(_originalMapSurface->worldRevision()==revision&&_cityPlayback->setMarketFoodBuying(marketSlot,!*buying)){
                 _cityPlaybackMessage=*buying?"本集市已停止采购食品，已有存货仍可出售。":"本集市已恢复采购食品。";
                 [self renderCityPlaybackFrame];

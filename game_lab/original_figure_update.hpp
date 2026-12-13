@@ -4864,8 +4864,16 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
     auto market=c.buildings->find(c.stallParents.at(size_t(f.owner)));auto source=c.buildings->find(size_t(f.delivery));
     if(market==c.buildings->end()||source==c.buildings->end()||source->second.type!=53||
         !((market->second.type==59&&market->second.marketFoodPolicy==3)||(market->second.type==60&&market->second.marketFoodPolicy==5))||
-        market->second.marketFoodGrade!=1||!market->second.marketStorage||
+        !market->second.marketFoodGrade||!market->second.marketStorage||
         !source->second.storage||!market->second.storagePolicy||*market->second.storagePolicy>=c.goods->policies.size())return OriginalMarketPickup::Unsupported;
+    // HYPOTHESIS(common-market-food-floor): manual p.62 and default pairs
+    // (1,3)/(1,5). Only admit raised floors at a single live unseasoned
+    // mill. Do not rank alternative mills or change grand-market orders.
+    const int minimum=*market->second.marketFoodGrade;
+    if(minimum!=1&&(minimum<2||minimum>3||market->second.type!=59||source->second.alive!=1||
+        std::any_of(c.buildings->begin(),c.buildings->end(),[&](const auto& row){
+            return row.first!=source->first&&row.second.type==53&&(row.second.alive==1||row.second.alive==3);
+        })))return OriginalMarketPickup::Unsupported;
     // Without either seasoning, 5558D0 uses the basic-food totals from
     // 555E40. Grade five always requires at least one seasoning.
     std::array<unsigned,8> amounts{};
@@ -4883,7 +4891,7 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
     std::sort(ranked.begin(),ranked.end(),std::greater<unsigned>());
     unsigned selectedGrade=0,selectedAmount=0;
     const unsigned maximum=std::min<unsigned>(4,*market->second.marketFoodPolicy);
-    for(unsigned grade=1;grade<=maximum;++grade){
+    for(unsigned grade=unsigned(minimum);grade<=maximum;++grade){
         // 555E40 offers the smallest of the richest distinct foods times
         // their count. 555330 replaces the first feasible grade only if a
         // higher grade offers strictly more than one third of the request.

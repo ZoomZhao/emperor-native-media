@@ -219,6 +219,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSData* _worldRace;
     NSString* _marketSummary;
     BOOL _marketChangeBuying;
+    NSInteger _marketNewMinimum;
+    NSInteger _marketExpectedMinimum;
     NSString* _marketBuyingTitle;
     NSString* _marketCapture;
     unsigned _giftRecipient;
@@ -274,8 +276,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
                 "market panel must pause in its own modal window");
             [self captureWindowPNG:self->_marketCapture content:panel.window.contentView];
-            if(self->_marketChangeBuying){
-                requireUI(panel.buttons.count==2&&[panel.buttons[1].accessibilityIdentifier isEqualToString:@"market-food-buying"],
+            if(self->_marketNewMinimum){
+                requireUI(panel.buttons.count==3&&[panel.buttons[2].accessibilityIdentifier isEqualToString:@"market-food-minimum"]&&
+                    [panel.accessoryView isKindOfClass:NSSegmentedControl.class],"missing market minimum");
+                auto* grades=(NSSegmentedControl*)panel.accessoryView;
+                requireUI(grades.selectedSegment+1==self->_marketExpectedMinimum,"wrong minimum selection");
+                grades.selectedSegment=std::abs(int(self->_marketNewMinimum))-1;
+                [panel.buttons[self->_marketNewMinimum>0?2:0] performClick:nil];
+            }else if(self->_marketChangeBuying){
+                requireUI(panel.buttons.count>=2&&[panel.buttons[1].accessibilityIdentifier isEqualToString:@"market-food-buying"],
                     "market procurement control is missing");
                 [panel.buttons[1] performClick:nil];
             }else [panel.buttons.firstObject performClick:nil];
@@ -3917,16 +3926,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
     _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
     requireUI(_cityPlayback&&_cityPlayback->marketFoodBuying(8)==std::optional<bool>{true},"supported two-stall market fixture");
-    const auto& surface=*_originalMapSurface;
-    const auto initial=*surface.cityPlaybackState()->figures.buildings->at(8).marketStorage;
+    // Reopening a world replaces both the playback and its surface.
+    const auto initial=*_originalMapSurface->cityPlaybackState()->figures.buildings->at(8).marketStorage;
     const auto checkStock=[&]{
-        const auto& now=*surface.cityPlaybackState()->figures.buildings->at(8).marketStorage;
+        const auto& now=*_originalMapSurface->cityPlaybackState()->figures.buildings->at(8).marketStorage;
         requireUI(now.size()==initial.size(),"market stall count changed");
         for(size_t i=0;i<now.size();++i)requireUI(now[i].resource==initial[i].resource&&now[i].amount==initial[i].amount,
             "purchase toggle changed food or neighboring stall inventory");
     };
-    const auto x=surface.cityPlaybackState()->buildings.at(9).state.building.x;
-    const auto y=surface.cityPlaybackState()->buildings.at(9).state.building.y;
+    const auto x=_originalMapSurface->cityPlaybackState()->buildings.at(9).state.building.x;
+    const auto y=_originalMapSurface->cityPlaybackState()->buildings.at(9).state.building.y;
     [self centerCityCameraOnX:x y:y];
     const auto point=[self viewPointForCellX:x y:y];
     const auto step=_cityPlayback->status().updates;
@@ -3948,6 +3957,51 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "stopped market did not show stock reminder or changed on close");
     rightClick(YES,@"恢复采购食品");
     requireUI(_cityPlayback->marketFoodBuying(8)==std::optional<bool>{true},"real button did not restore procurement");
+    auto minimum=[&](int expected,int value){
+        _marketNewMinimum=value;_marketExpectedMinimum=expected;
+        rightClick(NO,@"停止采购食品");_marketNewMinimum=0;
+        requireUI(_cityPlayback->marketFoodMinimum(8)==(value>0?value:expected)&&
+            _cityPlayback->marketFoodBuying(8)==true,"minimum changed on cancel or lost active purchasing");
+    };
+    const auto revision=_originalMapSurface->worldRevision();
+    requireUI(!_cityPlayback->setMarketFoodMinimum(9,2)&&!_cityPlayback->setMarketFoodMinimum(8,0)&&
+        !_cityPlayback->setMarketFoodMinimum(8,4),"child and invalid grade must not commit");
+    minimum(1,-3);
+    requireUI(_originalMapSurface->worldRevision()==revision,"invalid or cancelled minimum published");
+    if(step==20677){
+        const auto buyer=_originalMapSurface->cityPlaybackState()->figures.buildings->at(9).stallSupplier;
+        auto stock=[&](unsigned resource){
+            unsigned total=0;
+            for(const auto& bay:*_originalMapSurface->cityPlaybackState()->figures.buildings->at(14).storage)
+                if(bay.resource==resource)total+=bay.amount;
+            return total;
+        };
+        for(int floor:{3,2}){
+            if(floor==2){
+                _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+                [self centerCityCameraOnX:x y:y];
+            }
+            minimum(1,floor);
+            _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                [NSUUID.UUID.UUIDString stringByAppendingString:@".emworld"]]];
+            [self clickFileMenuItem:@"保存城市…"];
+            requireUI(_worldReceipt.savedRevision.has_value()&&[NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],
+                "market minimum save: "+_cityPlaybackMessage);
+            [self clickFileMenuItem:@"读取存档…"];
+            requireUI(_cityPlaybackMessage.find("已读取存档")==0&&_cityPlayback->marketFoodMinimum(8)==floor,
+                "market minimum reopen: "+_cityPlaybackMessage);
+            [self centerCityCameraOnX:x y:y];minimum(floor,-1);
+            const auto& m=_originalMapSurface->cityPlaybackState()->figures.buildings->at(8);
+            requireUI(m.marketFoodPolicy==3&&m.marketQuality==20&&stock(4)==800&&stock(5)==500&&
+                _originalMapSurface->cityPlaybackState()->figures.buildings->at(9).stallSupplier==buyer,"wrong pre-arrival market state");
+            [self advanceUpdates:1];
+            const unsigned share=floor==2?200:0;
+            const auto& returned=_originalMapSurface->cityPlaybackState()->figures.figures.at(size_t(buyer));
+            requireUI(returned.action==7&&returned.marketPickupAmounts[0]==2*share&&stock(4)+share==800&&
+                stock(5)+share==500&&_cityPlayback->marketFoodMinimum(8)==floor,"reopened minimum not enforced at arrival");
+            std::cout<<"PASS: market minimum "<<floor<<" buyer "<<buyer<<" purchased "<<2*share<<" after save/reopen"<<std::endl;
+        }
+    }
     [_window orderOut:nil];
     std::cout<<"PASS: native market independently closes, stops and restores food buying without changing food or peer inventory or time\n";
 }

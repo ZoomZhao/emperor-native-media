@@ -75,6 +75,28 @@ void marketPickupOddRoomTest(){
     OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;
     buyer.threatDistance=buyer.herdTarget=buyer.herdDistance=UINT32_MAX;c.figures[10]=buyer;c.cellHeads[1000]=10;
     c.freeSlots={1,2,3,4};for(size_t n:c.freeSlots)c.figures[n]=OriginalFigure{};
+    {auto trial=c;auto testBuyer=buyer;
+     auto& m=trial.buildings->at(32);m.marketFoodGrade=2;m.marketStorage->at(0).amount=0;
+     auto& mill=trial.buildings->at(31);mill.alive=1;
+     mill.storage->at(0).amount=trial.goods->warehouse[4]=100;
+     mill.storage->at(1).amount=trial.goods->warehouse[5]=99;
+     auto refused=[&]{
+        need(originalFigureMarketFoodPickup(testBuyer,trial)==OriginalMarketPickup::Unsupported&&
+             !testBuyer.marketPickupCount&&!trial.allocationCount&&!trial.marketClockCursor&&
+             trial.goods->warehouse[4]==100&&mill.storage->at(0).amount==100,"floor refusal must not consume food or buyer");
+     };
+     refused();mill.storage->at(1).amount=trial.goods->warehouse[5]=100;
+     m.marketFoodGrade=3;refused();m.marketFoodGrade=2;
+     trial.buildings->emplace(34,mill);refused();trial.buildings->erase(34);
+     mill.storage->push_back({8,100,400});refused();mill.storage->pop_back();
+     m.marketFoodPolicy=2;refused();m.marketFoodPolicy=3;
+     need(originalFigureMarketFoodPickup(testBuyer,trial)==OriginalMarketPickup::Completed&&
+          testBuyer.marketPickupAmounts[0]==200&&trial.figures.at(1).subtype==2&&trial.figures.at(2).subtype==2&&
+          !trial.goods->warehouse[4]&&!trial.goods->warehouse[5],"first feasible grade two even below one-third preference");}
+    {auto trial=c;auto testBuyer=buyer;trial.buildings->at(32).marketFoodGrade=3;
+     auto& mill=trial.buildings->at(31);mill.alive=1;mill.storage->push_back({7,100,400});trial.goods->warehouse[7]=100;
+     need(originalFigureMarketFoodPickup(testBuyer,trial)==OriginalMarketPickup::Completed&&
+          testBuyer.marketPickupAmounts[0]==300&&trial.figures.at(3).subtype==3,"three varieties meet grade three");}
     {auto extra=c;auto twoBuyer=buyer;
      extra.buildings->at(31).storage->push_back({7,50,400});extra.goods->warehouse[7]=50;
      need(originalFigureMarketFoodPickup(twoBuyer,extra)==OriginalMarketPickup::Completed&&

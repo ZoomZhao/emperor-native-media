@@ -2577,6 +2577,18 @@ void authored(){
             "new mill with empty grain compartments reports no food before grade selection");}
     foodMill.category=foodStall.inputs.network;foodMill.storage=std::vector<OriginalStorageCompartment>{{4,400,400},{4,400,400},{4,400,400},{4,400,400}};
     foodSupplier.buildingLinks->at(6).storagePolicy=0;foodSupplier.goods->policies[0].limit[28]=800;
+    for(int minimum:{2,3}){
+        auto gated=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier);
+        auto& m=gated->buildingLinks->at(6);m.type=59;m.marketFoodGrade=minimum;m.marketFoodPolicy=3;
+        auto& bays=*gated->buildingLinks->at(8).storage;auto stall=foodStall;
+        if(minimum==3)bays[1].resource=5;
+        bays[2]={7,99,400};
+        need(originalBuildingStallSupplier(stall,*gated,28,true)==OriginalBuildingUpdateBlocker::None&&
+             !stall.inputs.word30&&gated->allocatedFigures.empty(),"no buyer for repeated varieties and a partial load below floor");
+        bays[2].amount=100;
+        need(originalBuildingStallSupplier(stall,*gated,28,true)==OriginalBuildingUpdateBlocker::None&&
+             stall.inputs.word30==19&&gated->figures->at(19).delivery==8,"one more complete variety meets purchase floor");
+    }
     auto heap_strictFood=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier); auto& strictFood=*heap_strictFood;auto strictStall=foodStall;
     need(originalBuildingStallSupplier(strictStall,strictFood,28)==OriginalBuildingUpdateBlocker::BuildingVirtual20,"food supplier remains refused without the explicit grade hypothesis");
     {
@@ -2590,6 +2602,14 @@ void authored(){
     }
     auto heap_twoMills=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier); auto& twoMills=*heap_twoMills;auto secondMill=twoMills.buildings->at(8);secondMill.slot=9;twoMills.buildings->emplace(9,secondMill);
     twoMills.buildingLinks->emplace(9,twoMills.buildingLinks->at(8));twoMills.goodsRecords->push_back({});twoMills.goodsRecords->back().alive=1;twoMills.goodsRecords->back().owner=9;
+    {
+        auto& parent=twoMills.buildingLinks->at(6);
+        const auto initial=parent;parent.type=59;parent.marketFoodPolicy=3;parent.marketFoodGrade=2;
+        auto stall=foodStall;
+        need(originalBuildingStallSupplier(stall,twoMills,28,true)==OriginalBuildingUpdateBlocker::BuildingVirtual20&&
+             !stall.inputs.word30,"raised floor must not rank multiple suppliers");
+        parent=initial;
+    }
     auto competingStall=foodStall;need(originalBuildingStallSupplier(competingStall,twoMills,28,true)==OriginalBuildingUpdateBlocker::BuildingVirtual20,"two food Mills retain the unported ranking refusal");
     need(originalBuildingStallSupplier(foodStall,foodSupplier,28,true)==OriginalBuildingUpdateBlocker::None&&
          foodStall.inputs.word30==19&&foodSupplier.figures->at(19).delivery==8&&

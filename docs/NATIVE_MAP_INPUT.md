@@ -715,7 +715,7 @@ road removal/rebuild. The adjacent linen shop still has no linen at a warehouse
 or trading depot. Detached checks reject a missing storage table,
 mismatched registration, another owner's buyer, and a cart.
 
-#### Why minimum food quality is not editable yet
+#### Minimum food quality: baseline and native scope
 
 Manual pp. 48 and 62 distinguish a purchase floor from the desired upper
 grade. The default floor is bland in both markets, while the common
@@ -740,13 +740,36 @@ update the same buyer returned in every copy:
 | 2 | 800 → 800 | 500 → 500 | 0 |
 | 3 | 800 → 800 | 500 → 500 | 0 |
 
-This is a limitation, **not** an original behavior oracle. The existing
+This was a limitation at `709115d`, **not** an original behavior oracle. The old
 `originalBuildingStallSupplier` food path checks a single eligible mill
 for a basic food of at least 100 units. `originalFigureMarketFoodPickup`
 explicitly rejects non-default grades; the normal buyer fallback then
 returns empty. Even the two-food pickup above stops at grade field 2.
 The pure v2 codec test checks only independent preservation of the
-three fields (including unknown values). Before enabling a control,
-compare original saves before and after changing only the floor, then
-test dispatch and arrival below and at that floor, including stock
-changes en route, with another shop still operating.
+three fields (including unknown values). The new
+`HYPOTHESIS(common-market-food-floor)` uses the manual's minimum and the
+two default pairs, not a non-default original save, to interpret the
+grade field as a lower bound. It does not reinterpret the shop's current
+0–100 score. An ordinary market with a food shop and desired grade 3
+allows the player to select a floor of 1, 2 or 3. The editor is native,
+not a reproduction of the original widget. Closing cancels a pending
+selection, and stopping or resuming procurement does not apply one.
+A floor can be reset even after supply conditions change.
+
+With one live mill and no seasoning, dispatch counts distinct available
+basic foods with at least 100 units each (including split bays); arrival
+re-evaluates the live stock. Selection starts at the floor, without
+changing the original native preference among feasible higher offers.
+The existing all-or-nothing companion path handles withdrawal. Lack
+of a feasible offer returns an already-dispatched buyer empty in normal
+play. Multiple competing mills retain their strict ranking refusal.
+No new support for seasoning, grand-market floors or changes to the
+desired upper bound is implied.
+
+Run `--market-buying-world PATH` on the earned N=20677 fixture above.
+The real market panel test selects a floor, saves to a disposable path,
+reopens, checks that the floor survived independently of the current
+score, desired grade and food buying mode, and observes the very next
+pickup. Compare a changed original save against a default one and
+repeat the dispatch/arrival sequence there to retire this hypothesis;
+source ranking and exact retry timing are still unmeasured.
