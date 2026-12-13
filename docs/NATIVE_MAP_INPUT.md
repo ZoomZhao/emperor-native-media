@@ -31,6 +31,23 @@ semantics, faithful city rules, App interaction, rendering or original save
 compatibility. The separate local city prototype has no demonstrated original
 rule source and is outside this component's publication.
 
+## Residential wall selector
+
+The supplied manual p.98 shows Gardens at the top left and Residential
+Walls in the lower middle of the **main** Aesthetics selector. The latter
+matches the planted wall on China_Interface physical record 1638. At
+1024×768 its 54×53 face belongs at (911,372), not the first slot
+(857,318). The native tool is still the direct type-231 construction
+action. Neither a separate submenu, its first cell, nor the roles of the
+related 1639 and 1640 states have been established. The Military
+Fortifications entry on p.109 is different.
+
+The default AppKit geometry audit temporarily admits inactive tools.
+It compares the rendered type-231 neutral button against record 1638
+at 1× and 2×, checks the Military type-129 button independently and
+excludes the residential family from the type-232 gate binding.
+These fixture checks do not override normal mission permissions.
+
 ## City map inspection
 
 ### Original evidence

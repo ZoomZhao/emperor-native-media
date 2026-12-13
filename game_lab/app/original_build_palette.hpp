@@ -217,7 +217,8 @@ inline bool originalPaletteHasSlotPins(OriginalBuildingUICategory category) {
     return category==OriginalBuildingUICategory::Housing||
            category==OriginalBuildingUICategory::Agriculture||
            category==OriginalBuildingUICategory::Government||
-           category==OriginalBuildingUICategory::SafetyWater;
+           category==OriginalBuildingUICategory::SafetyWater||
+           category==OriginalBuildingUICategory::Aesthetics;
 }
 
 // Manual p. 18 visually identifies these original 33×33 utility button
@@ -239,9 +240,10 @@ inline constexpr unsigned kOriginalCityUndoFace=1287;
 struct OriginalPaletteSlotPin {NSInteger type;size_t slot;unsigned physicalID;};
 inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
     // Government diagram (manual p.68): bridge and ferry at lower left and center.
+    // Manual p.98: Residential Walls is the lower-middle main Aesthetics tool, not a submenu slot.
     static const std::vector<OriginalPaletteSlotPin> pins={
         {2,0,1491},{11,1,1494},{72,0,1551},{207,1,1554},{208,2,1557},{124,3,1560},{127,4,1563},
-        {33,5,1512},{123,3,1575},{210,4,1578}};
+        {33,5,1512},{123,3,1575},{210,4,1578},{231,4,1638}};
     return pins;
 }
 inline unsigned originalPaletteInterfaceID(NSInteger type) {

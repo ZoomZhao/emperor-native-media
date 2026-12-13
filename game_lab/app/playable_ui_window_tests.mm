@@ -1983,7 +1983,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // Compare this actual button's neutral draw, not just its NSImage or frame,
     // with the independently decoded source at both logical and Retina scale.
     const unsigned record=type==2?1491:type==11?1494:type==72?1551:type==33?1512:
-        type==124?1560:type==127?1563:0;
+        type==124?1560:type==127?1563:type==231?1638:0;
     if(!record)return;
     const auto archive=_media->sg3("DATA/China_Interface.sg3");
     const auto sprite=_media->sprite(archive,record-1,"DATA/China_Interface.555");
@@ -2039,6 +2039,27 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         context:"food/hunting last slot"];
     [self requirePaletteSlotForType:123 x:857 top:372 width:54 height:53 context:"government bridge"];
     [self requirePaletteSlotForType:210 x:911 top:372 width:54 height:53 context:"government ferry"];
+    // Manual p.98 shows Gardens first, Residential Walls in row 2
+    // column 2. Do not mistake this for any sub-selector or City Wall.
+    [self requirePaletteSlotForType:115 x:857 top:318 width:54 height:53 context:"garden first slot"];
+    [self requirePaletteSlotForType:231 x:911 top:372 width:54 height:53 context:"residential wall"];
+    const auto& categories=game_lab::originalBuildPaletteCategories();
+    requireUI(categories.at(_cityPalette.selectedCategoryIndex).uiCategory==game_lab::OriginalBuildingUICategory::Aesthetics,
+        "residential wall is outside Aesthetics");
+    [self captureWindowPNG:@"xia_residential_wall_palette.png"];
+    auto* defense=(OriginalPaletteButton*)[self requirePaletteToolVisibleAndHittable:129 context:"city wall"];
+    requireUI(categories.at(_cityPalette.selectedCategoryIndex).uiCategory==game_lab::OriginalBuildingUICategory::Military&&
+        defense.buildingArt&&defense.tag==129,"defensive wall is missing or outside Military");
+    const auto wallArchive=_media->sg3("DATA/China_Interface.sg3");
+    for(unsigned id:{1638,1639,1640}){
+        const auto source=_media->sprite(wallArchive,id-1,"DATA/China_Interface.555").image;
+        requireUI(source.valid()&&source.width==54&&source.height==53&&
+            game_lab::originalPaletteInterfaceID(129)!=id&&game_lab::originalPaletteInterfaceID(232)!=id&&
+            ![defense.buildingArt.TIFFRepresentation isEqualToData:
+                imageFromPixels(source.width,source.height,source.pixelsBGRA).TIFFRepresentation],
+            "residential wall family reused for defensive wall or gate");
+    }
+    [self captureWindowPNG:@"xia_city_wall_palette.png"];
     // 2045 supplies the cabinet through 1223's transparent ministry wells.
     // Draw actual controls over clear pixels, independently of their parents:
     // only the source face should be opaque, never an extra native bezel.
