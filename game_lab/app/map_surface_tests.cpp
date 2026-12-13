@@ -1255,7 +1255,7 @@ void developXiaIII(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& p
          "Xia III earns victory with a visiting hero after an actual offering");
 }
 
-enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV, TradeIV };
+enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV, TradeIV, FoodIV, PausedFoodIV };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -1309,6 +1309,85 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
             need(surface.missionConstructionRefusal(56)==R::None&&surface.missionConstructionRefusal(58)==R::None&&
                  surface.missionConstructionRefusal(60)==R::Mission,"Xia IV trade rows unlock before the Grand Market");
         };
+        if(stage==XiaStage::FoodIV||stage==XiaStage::PausedFoodIV){
+            need(view&&view->package==xiaTutorials&&view->mission==3&&world->opening&&world->opening->mission==0,
+                 "market test uses the earned Xia IV settlement");
+            checkFourth(*world);
+            constexpr size_t market=8,food=9,hemp=10,pottery=11,second=12,mill=14;
+            const auto city=[&]() -> const OriginalCombinedState& {return *surface.cityPlaybackState();};
+            const auto link=[&](size_t id) -> const OriginalFigureBuildingLink& {return city().figures.buildings->at(id);};
+            const auto stock=[&](unsigned resource){
+                unsigned total=0;
+                for(const auto& b:*link(market).marketStorage)if(b.resource==resource)total+=b.amount;
+                return total;
+            };
+            const auto millFood=[&](){
+                unsigned total=0;for(const auto& b:*link(mill).storage)total+=b.amount;
+                return total;
+            };
+            const auto buyer=[&](size_t owner,size_t target){
+                for(const auto& [id,f]:city().figures.figures)
+                    if(f.alive==1&&f.type==24&&f.owner==int(owner)&&f.delivery==int(target))return true;
+                return false;
+            };
+            need(link(market).type==59&&link(food).type==66&&link(hemp).type==67&&link(mill).type==53&&
+                 stock(28)>400&&stock(19)&&millFood()&&!buyer(food,mill),"stocked Xia market before fresh procurement");
+            if(stage==XiaStage::FoodIV){
+                need(player->placePotteryStall(59,68)&&player->marketFoodBuying(market)==true,"open the neighboring pottery shop");
+                const auto revision=surface.worldRevision();
+                const auto& policies=city().figures.goods->policies;
+                const auto policy=*link(market).storagePolicy;
+                auto modes=policies.at(policy).accept;
+                const auto foodStock=stock(28),hempStock=stock(19);
+                const int funds=*city().buildingContext->treasury;
+                need(!player->marketFoodBuying(food)&&!player->setMarketFoodBuying(mill,false)&&
+                     !player->setMarketFoodBuying(0,false),"reject non-market, child and empty targets");
+                surface.setCityPublicationProbe([](const char*){throw std::runtime_error("abort market toggle");});
+                need(!player->setMarketFoodBuying(market,false)&&player->marketFoodBuying(market)==true&&
+                     surface.worldRevision()==revision,"failed publication leaves food buying intact");
+                surface.setCityPublicationProbe({});
+                modes[28]=1;
+                need(player->setMarketFoodBuying(market,false)&&player->setMarketFoodBuying(market,false)&&
+                     player->marketFoodBuying(market)==false&&surface.worldRevision()==revision+1&&
+                     city().figures.goods->policies.at(policy).accept==modes&&stock(28)==foodStock&&stock(19)==hempStock&&
+                     *city().buildingContext->treasury==funds&&link(food).workers==4&&link(hemp).workers==4,
+                     "pause only future food purchases, with neither a second write nor a debit");
+                need(player->placeFoodStall(61,68)&&player->marketFoodBuying(market)==false,
+                     "a second food shop inherits the same commodity switch");
+                saveAndReload(*player,std::string(filename)+".food-paused.emworld","--xia-food-paused");
+                return 0;
+            }
+            need(player->marketFoodBuying(market)==false&&link(second).type==66&&link(pottery).type==65,
+                 "the market is still paused after a fresh process opens it");
+            bool sold=false,otherBuyer=false;
+            const auto initial=millFood();
+            for(unsigned i=0;i<918;++i){
+                const auto oldFood=stock(28);const auto oldHome=link(27).houseGoods->at(0);
+                stepCampaign(*player);
+                sold|=stock(28)<oldFood&&link(27).houseGoods->at(0)>oldHome;
+                otherBuyer|=buyer(pottery,41);
+                need(!buyer(food,mill)&&!buyer(second,mill)&&millFood()==initial&&stock(28)<=oldFood&&
+                     link(food).laborDisabled==0&&link(second).laborDisabled==0,"both food shops wait while peddlers continue");
+            }
+            need(sold&&otherBuyer&&stock(25)&&stock(28)<400&&link(food).workers&&link(second).workers&&
+                 player->setMarketFoodBuying(market,true)&&player->marketFoodBuying(market)==true,
+                 "food sold to an occupied home and pottery replenished before buying resumes");
+            std::cout<<"Xia IV food buying resumes N="<<player->status().updates<<" food="<<stock(28)
+                     <<" pottery="<<stock(25)<<" mill="<<millFood()<<std::endl;
+            bool firstBuyer=false,secondBuyer=false,pickedUp=false;
+            for(unsigned i=0;i<1600;++i){
+                const auto oldFood=stock(28);
+                stepCampaign(*player);
+                firstBuyer|=buyer(food,mill);secondBuyer|=buyer(second,mill);
+                pickedUp|=firstBuyer&&secondBuyer&&millFood()<initial;
+                if(pickedUp&&stock(28)>oldFood){
+                    std::cout<<"Xia IV food arrival N="<<player->status().updates<<" food="<<oldFood<<"->"<<stock(28)
+                             <<" mill="<<millFood()<<std::endl;
+                    return 0;
+                }
+            }
+            throw std::runtime_error("no actual food receipt after resuming the market");
+        }
         if(stage==XiaStage::TradeIV){
             need(view&&view->package==xiaTutorials&&view->mission==3&&world->opening&&world->opening->mission==0,
                  "cold Xia IV retains the earned city origin");
@@ -3203,6 +3282,8 @@ int main(int argc,char** argv){try{
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-child")return xiaPlaythrough(argv[0],argv[2],XiaStage::Growing);
     if(argc==3&&std::string(argv[1])=="--xia-develop-iii")return xiaPlaythrough(argv[0],argv[2],XiaStage::DevelopIII);
     if(argc==3&&std::string(argv[1])=="--xia-iii-won")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonIII);
+    if(argc==3&&std::string(argv[1])=="--xia-food-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::FoodIV);
+    if(argc==3&&std::string(argv[1])=="--xia-food-paused")return xiaPlaythrough(argv[0],argv[2],XiaStage::PausedFoodIV);
     if(argc==3&&std::string(argv[1])=="--xia-trade-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::TradeIV);
     if(argc==3&&std::string(argv[1])=="--xia-develop-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::DevelopIV);
     if(argc==3&&std::string(argv[1])=="--xia-iv-carried")return xiaPlaythrough(argv[0],argv[2],XiaStage::CarriedIV);
