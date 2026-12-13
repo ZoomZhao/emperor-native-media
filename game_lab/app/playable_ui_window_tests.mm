@@ -2412,16 +2412,24 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             const auto highlighted=draw();
             requireUI(matches(normal,idle)&&matches(highlighted,hover)&&normal!=highlighted,
                 "idle or hover pixels differ for "+std::to_string(sample.type));
+            const auto activeBefore=_cityPalette.activeType;
+            const auto toolBefore=_cityConstructionTool.selectedItem.tag;
+            const auto unchanged=[&](){
+                return button.state==NSControlStateValueOff&&_cityPalette.activeType==activeBefore&&
+                    _cityConstructionTool.selectedItem.tag==toolBefore&&_originalMapSurface->worldRevision()==revision;
+            };
             [button mouseDown:event(NSEventTypeLeftMouseDown)];
             const auto pressed=draw();
+            requireUI(unchanged(),"selector mouseDown activated a tool or changed the city");
             [button mouseExited:event(NSEventTypeMouseMoved)];
             [button mouseUp:event(NSEventTypeLeftMouseUp)];
-            requireUI(pressed!=highlighted&&pressed!=normal&&draw()==normal,"native press/cancel feedback");
+            requireUI(draw()==normal&&unchanged(),"selector exit did not cancel");
             if(sample.type==72){
+                requireUI(pressed==normal&&matches(pressed,idle),"well press must keep unmodified #1551");
                 button.state=NSControlStateValueOn;
                 requireUI(draw()==highlighted,"selected well lost its observed face");
                 button.state=NSControlStateValueOff;
-            }
+            }else requireUI(pressed!=highlighted&&pressed!=normal,"native press feedback");
             button.enabled=NO;
             const auto disabled=draw();
             [button mouseEntered:event(NSEventTypeMouseMoved)];
@@ -2434,7 +2442,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     requireUI(_originalMapSurface->worldRevision()==revision,"selector test changed the city");
     std::cout<<"PASS: selector states "<<size.width<<"x"<<size.height
-        <<" 10 normal/hover pairs exact at 1x and 2x; press and disabled native invariants only\n";
+        <<" 10 normal/hover pairs exact at 1x and 2x; well press/cancel #1551 and selected #1552 exact; other presses and disabled native only\n";
 }
 
 // Reclaim-the-viewport audit against DATA1024 proportions at the three real

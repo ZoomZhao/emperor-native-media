@@ -434,6 +434,9 @@ inline NSInteger originalPaletteCategoryIndex(OriginalBuildingUICategory categor
             game_lab::originalPaletteInterfaceID(self.tag);
         const NSRect face=drawOriginalControlArt(self.buildingArt,bounds,active?1.0:.40,
             interfaceFace?NSImageInterpolationNone:NSImageInterpolationHigh);
+        // DATA1024 keeps the unselected well's idle face while the
+        // pointer is down, both paused and running. No extra tint or rim.
+        if(pressed&&!selected&&self.tag==72)return;
         // Existing transient native feedback only; the idle cell is unpainted.
         if(lit){
             const CGFloat width=selected?2:1;
