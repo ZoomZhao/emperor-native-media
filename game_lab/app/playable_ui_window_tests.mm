@@ -220,6 +220,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* _marketSummary;
     BOOL _marketChangeBuying;
     NSInteger _marketNewMinimum;
+    NSInteger _savedDesiredAction;
     NSInteger _marketExpectedMinimum;
     NSInteger _marketExpectedDesired;
     NSInteger _marketNewDesired;
@@ -317,13 +318,30 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             requireUI(panel.visible&&panel==NSApp.modalWindow&&!self->_cityPlaybackTimer,
                 "market panel must pause in its own modal window");
             if([self->_marketCapture hasPrefix:@"saved-market-"]||self->_marketChangeBuying)[self checkInspectionArt:panel];
-            if([self->_marketCapture hasPrefix:@"saved-market-"])
-                requireUI(panel.buttons.count==1&&[panel.buttons[0].accessibilityLabel isEqualToString:@"关闭"]&&
-                    !panel.accessoryView,"read-only market exposed an editor");
+            if([self->_marketCapture hasPrefix:@"saved-market-"]){
+                requireUI([panel.buttons[0].accessibilityLabel isEqualToString:@"关闭"],"saved market missing close");
+                const auto cap=self->_cityPlayback->marketFoodDesired(32);
+                if(!cap)requireUI(panel.buttons.count==1&&!panel.accessoryView,"unbound market exposed an editor");
+                else{
+                    requireUI(panel.buttons.count==2&&panel.accessoryView.subviews.count==2&&
+                        [panel.buttons[1].accessibilityIdentifier isEqualToString:@"market-food-bounds"],
+                        "saved order exposed a purchase switch or minimum editor");
+                    auto* row=(InspectionGrades*)panel.accessoryView.subviews[1];
+                    requireUI(row.selectedSegment+1==*cap&&[row.accessibilityLabel isEqualToString:@"要求品质"]&&
+                        !((NSButton*)row.subviews[1]).enabled&&NSHeight(row.visibleRect)>0,"wrong saved grade controls");
+                    if(self->_savedDesiredAction){
+                        const int target=std::abs(int(self->_savedDesiredAction));
+                        [self clickStorageButton:(NSButton*)row.subviews[target-1]];
+                        requireUI(row.selectedSegment+1==target,"saved grade click missed");
+                    }
+                }
+            }
             [self captureWindowPNG:self->_marketCapture content:panel.contentView];
             if([self->_marketBuyingTitle isEqualToString:@"恢复采购食品"])
                 [self captureWindowPNG:@"market-buying-stopped.png" content:panel.contentView];
-            if(self->_marketNewMinimum){
+            if(self->_savedDesiredAction){
+                [self clickStorageButton:panel.buttons[self->_savedDesiredAction>0?1:0]];
+            }else if(self->_marketNewMinimum){
                 requireUI(panel.buttons.count==3&&[panel.buttons[2].accessibilityIdentifier isEqualToString:@"market-food-bounds"]&&
                     panel.accessoryView.subviews.count==4,"missing market bounds");
                 auto* grades=(InspectionGrades*)panel.accessoryView.subviews[1];
@@ -4297,20 +4315,21 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             return std::move(*bytes);
         };
         // SAV preparation has no building-pass mirror until the first admitted step.
-        auto openPanel=[&](NSString* name){
+        auto openPanel=[&](NSString* name,int choice=0){
             const auto& shop=_originalMapSurface->cityPlaybackState()->buildings.at(33).state.building;
             [self centerCityCameraOnX:shop.x y:shop.y];
             const auto point=[self viewPointForCellX:shop.x y:shop.y];
             const auto revision=_originalMapSurface->worldRevision();
             const auto bytes=snapshot();
-            _marketCapture=name;_marketSummary=nil;
+            _marketCapture=name;_marketSummary=nil;_savedDesiredAction=choice;
             for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
                 [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:point]];
-            _marketCapture=nil;
-            requireUI(_marketSummary&&!_marketBuyingTitle&&!_cityPlaybackTimer&&
+            _marketCapture=nil;_savedDesiredAction=0;
+            requireUI(_marketSummary&&!_cityPlaybackTimer&&_cityPlayback->status().updates<=1&&
                 _cityPlayback->status().state!=game_lab::AppCityPlaybackState::Playing&&
-                revision==_originalMapSurface->worldRevision()&&bytes==snapshot(),
-                "saved city changed while reading bounds");
+                revision+(choice>0)==_originalMapSurface->worldRevision()&&
+                (choice>0?(_cityPlayback->marketFoodDesired(32)==choice&&bytes!=snapshot()):bytes==snapshot()),
+                "incorrect saved order transaction: "+_cityPlaybackMessage);
         };
         const auto stock=city->figures.buildings->at(32).marketStorage->at(0).amount;
         requireUI(!city->buildingContext->buildingLinks,"unexpected mirror before first step");
@@ -4329,13 +4348,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         const auto revision=_originalMapSurface->worldRevision();
         const auto before=snapshot();
         requireUI(!_cityPlayback->marketFoodBuying(32)&&!_cityPlayback->marketFoodMinimum(32)&&
-            !_cityPlayback->marketFoodDesired(32)&&!_cityPlayback->setMarketFoodBounds(32,1,1)&&
+            _cityPlayback->marketFoodDesired(32)==3&&!_cityPlayback->setMarketFoodBounds(32,1,2)&&
+            !_cityPlayback->setMarketFoodBounds(32,2,3)&&!_cityPlayback->setMarketFoodBounds(32,1,4)&&
+            !_cityPlayback->setMarketFoodBounds(32,1,5)&&!_cityPlayback->setMarketFoodBounds(33,1,1)&&
             !_cityPlayback->setMarketFoodBuying(32,true)&&!_cityPlayback->setMarketFoodBuying(32,false),
-            "mode zero must not enable either editor");
+            "saved order must accept only desired 1/3, not stop/resume or a raised minimum");
         openPanel([NSString stringWithFormat:@"saved-market-1024-%u.png",stock]);
         requireUI([_marketSummary containsString:@"目前品质：40 / 100"]&&
-            [_marketSummary containsString:@"最低品质：乏味的饭菜\n要求品质：鲜美的饭菜（只读）"]&&
-            !_marketBuyingTitle,std::string("missing saved food bounds: ")+(_marketSummary.UTF8String?:"no dialog"));
+            [_marketSummary containsString:@"最低品质：乏味的饭菜（锁定）\n要求品质：鲜美的饭菜"]&&
+            [_marketBuyingTitle isEqualToString:@"应用进货品质"],std::string("missing saved food bounds: ")+(_marketSummary.UTF8String?:"no dialog"));
         requireUI(revision==_originalMapSurface->worldRevision()&&_cityPlayback->status().updates==1&&
             before==snapshot(),"saved city changed while reading bounds");
         auto reject=[&](auto breakLink){
@@ -4351,7 +4372,17 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         reject([](auto& c){c.buildingContext->goodsRecords->at(2).owner=31;});
         reject([](auto& c){c.buildingContext->goods->policies.at(2).accept[28]=1;});
         reject([](auto& c){c.figures.buildings->at(31).storagePolicy=2;});
-        std::cout<<"saved market stock "<<stock<<" raw 40 floor 1 desired 3 mode 0 read-only; bytes unchanged; 6 guards\n";
+        auto locked=[&](auto alter){
+            auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),error);
+            auto& c=sample->world.city;alter(c);const auto order=game_lab::savedMarketFoodOrder(c,32);
+            requireUI(!order||!order->editableDesired,"unsupported saved order editable");
+        };
+        locked([](auto& c){c.figures.buildings->at(31).storage->front().resource=8;
+            c.figures.buildings->at(31).storage->front().amount=100;});
+        locked([](auto& c){c.figures.buildings->at(30).type=53;});
+        locked([](auto& c){c.buildingContext->buildingLinks->at(32).marketFoodGrade=2;
+            c.figures.buildings->at(32).marketFoodGrade=2;});
+        openPanel(@"saved-market-cancel.png",-1);
         // A resize can change the camera. Compare bytes within each
         // right-click transaction, not across different window sizes.
         for(const NSSize size:{NSMakeSize(1280,800),NSMakeSize(1440,900)}){
@@ -4360,6 +4391,61 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 size.width==1280?@"esc-1280":@(int(size.width)).stringValue,stock]);
         }
         [self setExactContentSize:NSMakeSize(1024,768)];
+        openPanel([NSString stringWithFormat:@"saved-market-low-%u.png",stock],1);
+        _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+        [self clickFileMenuItem:@"保存城市…"];
+        requireUI([NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],_cityPlaybackMessage);
+        openPanel(@"saved-market-reset.png",3);
+        [self clickFileMenuItem:@"读取存档…"];
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0&&_cityPlayback->marketFoodDesired(32)==1&&
+            !_cityPlayback->marketFoodBuying(32)&&!_cityPlayback->marketFoodMinimum(32),_cityPlaybackMessage);
+        openPanel(@"saved-market-reopened.png");
+        auto verify=[&](int cap,unsigned amount,int quality){
+            const auto* state=_originalMapSurface->cityPlaybackState();
+            const auto& link=state->figures.buildings->at(32);
+            const auto& c=*state->buildingContext;
+            const auto& mirror=c.buildingLinks->at(32);
+            requireUI(link.marketFoodGrade==1&&link.marketFoodPolicy==cap&&mirror.marketFoodGrade==1&&
+                mirror.marketFoodPolicy==cap&&link.marketQuality==quality&&link.marketStorage->front().amount==amount&&
+                link.storagePolicy==2&&c.goodsRecords->at(2).mode[28]==0&&c.goods->policies[2].accept[28]==0&&
+                state->figures.goods->policies[2].accept[28]==0,"mode, quality or order drifted at "+std::to_string(_cityPlayback->status().updates));
+        };
+        verify(1,stock,40);
+        std::cout<<"PASS: mode 0 held, locked floor, desired 3/1 cancel + save/reopen, stock "<<stock<<std::endl;
+        if(stock==479){
+            for(int cap:{1,3}){
+                if(cap==3){
+                    [self clickFileMenuItem:@"读取存档…"];
+                    requireUI(_cityPlaybackMessage.find("已读取存档")==0,_cityPlaybackMessage);
+                    openPanel(@"saved-market-original.png",3);
+                }
+                verify(cap,479,40);
+                auto mill=[&](unsigned r){
+                    unsigned total=0;const auto& source=_originalMapSurface->cityPlaybackState()->figures.buildings->at(31);
+                    for(const auto& bay:*source.storage)if(bay.resource==r)total+=bay.amount;
+                    return total;
+                };
+                [self advanceUpdates:286];verify(cap,334,40);
+                const auto& buyer=_originalMapSurface->cityPlaybackState()->figures.figures.at(1964);
+                requireUI(buyer.type==24&&buyer.action==6&&buyer.owner==33&&buyer.delivery==31,"wrong original buyer");
+                [self advanceUpdates:59];verify(cap,334,40);
+                requireUI(mill(4)==1400&&mill(5)==1600,"wrong pre-pickup stock");
+                [self advanceUpdates:1];verify(cap,334,40);
+                const auto& actors=_originalMapSurface->cityPlaybackState()->figures.figures;
+                const auto& back=actors.at(1964);
+                requireUI(back.action==7&&back.marketPickupSources[0]==31&&back.marketPickupAmounts[0]==400&&
+                    mill(4)==(cap==1?1000u:1200u)&&mill(5)==(cap==1?1600u:1400u),"wrong original mix");
+                for(int id=1947;id<=1950;++id){
+                    const auto& helper=actors.at(id);
+                    requireUI(helper.type==25&&helper.owner==33&&helper.resource==28&&helper.subtype==(cap==1?1:2),
+                        "wrong original quality on the returning cart");
+                }
+                [self advanceUpdates:62];verify(cap,434,cap==1?35:40);
+                [self advanceUpdates:3];verify(cap,734,cap==1?29:40);
+                std::cout<<"PASS: original purchase A/B desired "<<cap<<" N287/346/347/409/412"<<std::endl;
+            }
+        }
         ++checked;
     }
     requireUI(checked==2,"expected both original markets");

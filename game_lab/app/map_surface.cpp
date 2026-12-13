@@ -1586,16 +1586,82 @@ std::optional<int> AppMapSurface::marketFoodMinimum(size_t slot) const {
     if(link.type!=m.type||link.marketFoodGrade!=m.marketFoodGrade||link.marketFoodPolicy!=m.marketFoodPolicy)return std::nullopt;
     return *m.marketFoodGrade;
 }
+// DATA1024 zoom3: Goods1 mode zero still dispatches a buyer. Keep it
+// separate from switching purchases (1/4). See MARKET_DESIRED_REFERENCE.
+std::optional<SavedMarketFoodOrder> savedMarketFoodOrder(const OriginalCombinedState& city,size_t slot){
+    if(!city.figures.buildings||!city.figures.buildings->count(slot)||!city.buildings.count(slot))return std::nullopt;
+    const auto& m=city.figures.buildings->at(slot);
+    if(!slot||m.type!=59||(m.alive!=1&&m.alive!=3)||!m.storagePolicy||!*m.storagePolicy||
+       !m.marketFoodGrade||!m.marketFoodPolicy||*m.marketFoodGrade<1||
+       *m.marketFoodGrade>*m.marketFoodPolicy||*m.marketFoodPolicy>3||
+       !city.buildingContext||!city.figures.goods||!city.figures.buildings)return std::nullopt;
+    const auto& c=*city.buildingContext;
+    const auto policy=*m.storagePolicy;
+    if(!c.goodsRecords||!c.goods||!c.buildingLinks||!c.buildingLinks->count(slot)||
+       policy>=c.goodsRecords->size()||policy>=c.goods->policies.size()||
+       policy>=city.figures.goods->policies.size())return std::nullopt;
+    const auto& copy=c.buildingLinks->at(slot);
+    const auto& order=c.goodsRecords->at(policy);
+    if(copy.type!=m.type||copy.alive!=m.alive||copy.storagePolicy!=m.storagePolicy||
+       copy.marketFoodGrade!=m.marketFoodGrade||copy.marketFoodPolicy!=m.marketFoodPolicy||
+       !order.alive||order.owner!=int(slot)||order.mode[28]!=0||
+       c.goods->policies[policy].accept[28]!=0||city.figures.goods->policies[policy].accept[28]!=0)return std::nullopt;
+    for(const auto& [id,b]:*city.figures.buildings)
+        if(id!=slot&&(b.alive==1||b.alive==3)&&b.storagePolicy==policy)return std::nullopt;
+    const auto& base=city.buildings.at(slot).state.building;
+    if(base.type!=59||base.slot!=slot||!base.imageInputs||!base.imageInputs->marketOrientation||
+       !m.marketStorage||m.marketStorage->size()!=6)return std::nullopt;
+    const auto layout=originalPlayerMarketLayout(*base.imageInputs->marketOrientation);
+    if(!layout)return std::nullopt;
+    const auto& ids=base.imageInputs->marketStalls;
+    unsigned shops=0;
+    for(size_t n=0;n<layout->stalls.size();++n){
+        const auto id=ids[n];
+        if(!id||!city.buildings.count(id))continue;
+        const auto& shop=city.buildings.at(id).state;
+        if(shop.building.type!=66)continue;
+        const auto [dx,dy]=layout->stalls[n];
+        if(std::count(ids.begin(),ids.end(),id)!=1||shop.building.slot!=id||shop.building.size!=2||
+           shop.building.x!=base.x+dx||shop.building.y!=base.y+dy||shop.inputs.parentSlot!=slot||
+           shop.inputs.alive!=1||shop.inputs.stallResourceIndex!=0||m.marketStorage->front().resource!=28)
+            return std::nullopt;
+        ++shops;
+    }
+    if(!shops)return std::nullopt;
+    SavedMarketFoodOrder result{*m.marketFoodGrade,*m.marketFoodPolicy,false};
+    if(shops!=1||result.minimum!=1||(result.desired!=1&&result.desired!=3))return result;
+    // Always offer a way back to the initial order. Do not apply a new
+    // cap to other food mixes, seasoning or a choice of suppliers.
+    if(result.desired==1){result.editableDesired=true;return result;}
+    unsigned mills=0;bool meat=false,millet=false;
+    for(const auto& row:*city.figures.buildings){
+        const auto& mill=row.second;
+        if(mill.type!=53||(mill.alive!=1&&mill.alive!=3))continue;
+        if(++mills>1||mill.alive!=1||!mill.storage)return result;
+        for(const auto& bay:*mill.storage)if(bay.amount){
+            if(bay.resource==4)meat=true;
+            else if(bay.resource==5)millet=true;
+            else return result;
+        }
+    }
+    result.editableDesired=mills==1&&meat&&millet;
+    return result;
+}
 std::optional<int> AppMapSurface::marketFoodDesired(size_t slot) const {
-    if(!marketFoodMinimum(slot))return std::nullopt;
-    return cityPlaybackState()->figures.buildings->at(slot).marketFoodPolicy;
+    if(marketFoodMinimum(slot))return cityPlaybackState()->figures.buildings->at(slot).marketFoodPolicy;
+    if(!playback_||playback_->recordReplay||!playback_->loadHypotheses||!cityPlaybackState())return std::nullopt;
+    const auto saved=savedMarketFoodOrder(*cityPlaybackState(),slot);
+    if(!saved||!saved->editableDesired)return std::nullopt;
+    return saved->desired;
 }
 bool AppMapSurface::setMarketFoodBounds(size_t slot,int minimum,int desired){
     try{
         const auto old=marketFoodMinimum(slot);
-        if(!old||minimum<1||minimum>desired||desired>3||playback_->worldRevision==UINT64_MAX||
+        const auto cap=marketFoodDesired(slot);
+        if(!cap||(!old&&(minimum!=1||(desired!=1&&desired!=3)))||
+           minimum<1||minimum>desired||desired>3||playback_->worldRevision==UINT64_MAX||
            !playback_->resourcesCurrent()||pendingCampaignChoice()!=AppCampaignChoice::None)return false;
-        if(*old==minimum&&marketFoodDesired(slot)==desired)return true;
+        if(old.value_or(1)==minimum&&*cap==desired)return true;
         // Never strand an existing non-default order. Restoration is
         // always legal, but a new non-default range needs one plain mill.
         if(minimum!=1||desired!=3){
@@ -1614,7 +1680,7 @@ bool AppMapSurface::setMarketFoodBounds(size_t slot,int minimum,int desired){
             candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
         auto& city=candidate->chainCombined;
         for(auto* market:{&city.figures.buildings->at(slot),&city.buildingContext->buildingLinks->at(slot)}){
-            market->marketFoodGrade=minimum;
+            if(old)market->marketFoodGrade=minimum;
             market->marketFoodPolicy=desired;
         }
         candidate->chainInitial=city.figures;

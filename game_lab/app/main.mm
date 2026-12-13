@@ -5667,32 +5667,13 @@ static NSString* cityStallProcurement(const game_lab::OriginalCombinedState& cit
 }
 // Manual pp.61–62. Slot order comes from the market layout, not the
 // six inventory bays. Only an actual type-62 child is a vacant stall.
-// The two saved common markets have Goods1 mode 0 on their occupied
-// food bay, not the editable 1/4 pair. Display the independent framed
-// bounds only. Never normalize this order or derive a grade from raw quality.
-// Called only for a uniquely linked food shop with a known food bay.
-static NSString* citySavedFoodBounds(const game_lab::OriginalCombinedState& city,
-    size_t slot,const game_lab::OriginalFigureBuildingLink& m) {
-    if(!slot||m.type!=59||(m.alive!=1&&m.alive!=3)||!m.storagePolicy||!*m.storagePolicy||
-       !m.marketFoodGrade||!m.marketFoodPolicy||*m.marketFoodGrade<1||
-       *m.marketFoodGrade>*m.marketFoodPolicy||*m.marketFoodPolicy>3||
-       !city.buildingContext||!city.figures.goods||!city.figures.buildings)return nil;
-    const auto& c=*city.buildingContext;
-    const auto policy=*m.storagePolicy;
-    if(!c.goodsRecords||!c.goods||!c.buildingLinks||!c.buildingLinks->count(slot)||
-       policy>=c.goodsRecords->size()||policy>=c.goods->policies.size()||
-       policy>=city.figures.goods->policies.size())return nil;
-    const auto& copy=c.buildingLinks->at(slot);
-    const auto& order=c.goodsRecords->at(policy);
-    if(copy.type!=m.type||copy.alive!=m.alive||copy.storagePolicy!=m.storagePolicy||
-       copy.marketFoodGrade!=m.marketFoodGrade||copy.marketFoodPolicy!=m.marketFoodPolicy||
-       !order.alive||order.owner!=int(slot)||order.mode[28]!=0||
-       c.goods->policies[policy].accept[28]!=0||city.figures.goods->policies[policy].accept[28]!=0)return nil;
-    for(const auto& [id,b]:*city.figures.buildings)
-        if(id!=slot&&(b.alive==1||b.alive==3)&&b.storagePolicy==policy)return nil;
+// A saved order uses its own framed fields, not the current 0..100 score.
+static NSString* citySavedFoodBounds(const game_lab::OriginalCombinedState& city,size_t slot) {
+    const auto order=game_lab::savedMarketFoodOrder(city,slot);
+    if(!order)return nil;
     NSArray<NSString*>* names=@[@"乏味的饭菜",@"家常的饭菜",@"鲜美的饭菜"];
-    return [NSString stringWithFormat:@"最低品质：%@\n要求品质：%@（只读）",
-        names[*m.marketFoodGrade-1],names[*m.marketFoodPolicy-1]];
+    return [NSString stringWithFormat:@"最低品质：%@（锁定）\n要求品质：%@%@",
+        names[order->minimum-1],names[order->desired-1],order->editableDesired?@"":@"（只读）"];
 }
 static NSString* cityMarketShops(const game_lab::OriginalCombinedState& city,
     const game_lab::OriginalBuildingFootprint& market,bool foodBuyingPaused){
@@ -5734,7 +5715,7 @@ static NSString* cityMarketShops(const game_lab::OriginalCombinedState& city,
         if(descriptor->resource==28)line=[line stringByAppendingFormat:@"\n%@",
             cityMarketFoodQuality(known?link:nullptr,bay)];
         if(known&&descriptor->resource==28){
-            NSString* saved=citySavedFoodBounds(city,market.slot,*link);
+            NSString* saved=citySavedFoodBounds(city,market.slot);
             if(saved)line=[line stringByAppendingFormat:@"\n%@",saved];
         }
         NSString* status=known?cityStallProcurement(city,shop,descriptor->resource,
@@ -6360,23 +6341,30 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
         const auto minimum=_cityPlayback->marketFoodMinimum(marketSlot);
         const auto desired=_cityPlayback->marketFoodDesired(marketSlot);
         InspectionGrades *grades=nil,*upper=nil;
-        if(minimum&&desired&&*minimum>=1&&*minimum<=3&&*desired>=1&&*desired<=3){
-            panel.informativeText=[panel.informativeText stringByAppendingString:
+        const bool savedOnly=!buying&&!minimum&&desired&&(*desired==1||*desired==3);
+        if(savedOnly||(minimum&&desired&&*minimum>=1&&*minimum<=3&&*desired>=1&&*desired<=3)){
+            panel.informativeText=[panel.informativeText stringByAppendingString:savedOnly?
+                @"\n原生版仅支持单磨坊野味肉和粟子，可选乏味或鲜美。":
                 @"\n限单座无调味料磨坊。最低品质不得高于要求品质。"];
-            grades=[[InspectionGrades alloc] initWithLabel:@"最低品质" value:*minimum art:panel.art];
             upper=[[InspectionGrades alloc] initWithLabel:@"要求品质" value:*desired art:panel.art];
-            NSView* controls=[[NSView alloc] initWithFrame:NSMakeRect(0,0,416,72)];
-            for(InspectionGrades* row in @[grades,upper]){
-                const CGFloat y=row==grades?40:0;
+            NSView* controls=[[NSView alloc] initWithFrame:NSMakeRect(0,0,416,savedOnly?32:72)];
+            auto addRow=[&](InspectionGrades* row,CGFloat y){
                 storageLabel(controls,row.accessibilityLabel,NSMakeRect(0,y+5,72,22),NSTextAlignmentLeft,14,YES);
                 row.frameOrigin=NSMakePoint(72,y);[controls addSubview:row];
+            };
+            if(savedOnly){
+                ((NSButton*)upper.subviews[1]).enabled=NO;
+            }else{
+                grades=[[InspectionGrades alloc] initWithLabel:@"最低品质" value:*minimum art:panel.art];
+                addRow(grades,40);
             }
+            addRow(upper,0);
             panel.accessoryView=controls;
             [panel addButtonWithTitle:@"应用进货品质"].accessibilityIdentifier=@"market-food-bounds";
         }
         const auto answer=[self presentCityMarketSummary:panel];
-        if(answer==NSAlertThirdButtonReturn&&grades&&upper){
-            const int value=int(grades.selectedSegment)+1,cap=int(upper.selectedSegment)+1;
+        if(upper&&((answer==NSAlertThirdButtonReturn&&grades)||(answer==NSAlertSecondButtonReturn&&savedOnly))){
+            const int value=savedOnly?1:int(grades.selectedSegment)+1,cap=int(upper.selectedSegment)+1;
             if(_originalMapSurface->worldRevision()==revision&&_cityPlayback->setMarketFoodBounds(marketSlot,value,cap)){
                 _cityPlaybackMessage="已设置本集市的进货品质。";
                 [self renderCityPlaybackFrame];

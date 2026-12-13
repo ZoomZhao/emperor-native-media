@@ -894,31 +894,28 @@ A floor can be reset even after supply conditions change.
 
 See the [original desired-grade click sequence](MARKET_DESIRED_REFERENCE.md) for the distinction between selectable grades and confirmed purchases.
 
-**Read-only saved food orders.** The two supplied SAVs with a common market
+**Saved food orders.** The two supplied SAVs with a common market
 both have market 32, food shop 33, mill 31 and Goods1 policy 2. Only indices
 19 and 28 among 0–28 are zero in that policy; the other 27 are four. These
 are resource indices, not bay indices: food occupies bay 0 (479 or 707/800),
 ramie bay 2 (0/400). Preserve the zero byte. The right-click panel displays
-the separate framed floor/desired fields (1 and 3) as read-only if the shop,
-bay, parent, ownership and policy mirrors agree. Those mirrors first exist
-after a normal simulation step. At N0 the panel withholds both bounds; it
-does not advance simulation to reveal them. Current quality stays
-40/100, not a grade derived from that score. Neither editor accepts mode 0.
-Run the AppKit harness with `--saved-market-bounds` and the original data
-root; compare the serialized world before and after each modal close.
-The native `--market-buying-world` case separately exercises modes 1 and 4.
+the separate framed floor/desired fields if the shop, bay, parent, ownership
+and policy mirrors agree. Those mirrors first exist after a normal simulation
+step. At N0 the panel withholds both values and never advances time to reveal
+them. A current quality of 40/100 is not the user's chosen grade.
 
-On the 479-unit SAV, a normal **native** replay at seed 1 and clock origin 0
-reached 334 units before buyer 1964 left at N287. At N347, mill stock went
-from 1400/1600 to 1200/1400 (game meat/millet); unrelated millet deliveries
-at N357 and N359 restored 1600. Four companions raised market food from
-334 to 734 at N409–412. This supplies a reproducible original-save target,
-not evidence of how the original program edits or fulfills a non-default
-desired grade. To test that, preserve the original file and reload the same
-isolated pre-dispatch snapshot twice; leave minimum at 1 and compare desired
-3 against 1. Record both fields before dispatch, buyer and source identity,
-individual mill bays at pickup, cargo and final market credit. A net stock
-delta alone cannot distinguish replenishment from a smaller purchase.
+For an unambiguous mode-0 common market with its single food shop, a locked
+minimum of 1 and a single working mill holding game meat and millet only,
+the native row offers desired grades 1 and 3. A saved grade 1 can return to 3
+if supply changes. Neither action enables stop/resume or changes the mode.
+Grades 4 and 5 were observed as options in the original UI, not as verified
+purchase settings. Modes 1 and 4 retain the separate native editor above.
+
+Use the AppKit harness with `--saved-market-bounds` and the original data
+root for both SAVs. On the 479-unit source, compare the N287 dispatch,
+N346/347 debit and N409/412 credits against the paired DATA1024 captures
+linked above. The native `--market-buying-world` case separately exercises
+modes 1 and 4.
 
 With one live mill and no seasoning, dispatch counts distinct available
 basic foods with at least 100 units each (including split bays); arrival
