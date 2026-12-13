@@ -144,6 +144,23 @@ player-set Get for all eleven bound combinations against a stocked warehouse
 with a second resource. This does not establish original dispatch timing
 or any other commodity route.
 
+Commerce (manual pp. 56–57) has a separate, read-only goods list.
+It includes mission-listed goods at zero, configured trade goods and stock
+in live mills, warehouses and trading depots. Sum physical units per item
+before counting whole loads of 100. Cart cargo and unused space do not count;
+missing storage data gives an unknown amount. Counting disconnected stock is
+a physical inventory convention, not a verified original availability rule.
+The original stockpile action reserves a single commodity across the city.
+It remains unavailable here: no original before/after read confirms the
+flag written by that click or its effect on every delivery path.
+
+For this check, add `EMPEROR_TEST_COMMERCE=1` to each warehouse run below.
+This replaces the transfers with a Commerce check using the same fixture:
+one load of game meat, zero ramie and porcelain before setup, then three
+loads of the test good across two warehouses. Confirming X on the first
+changes its acceptance, not the second warehouse's rules, global goods
+flags or the combined stock. This does not test a citywide toggle.
+
 For a warehouse round trip, run the same `--storage-world PATH` separately
 with `EMPEROR_TEST_WAREHOUSE=19` and `EMPEROR_TEST_WAREHOUSE=25`. As with the
 mill fixture, the test bypasses campaign construction restrictions to place

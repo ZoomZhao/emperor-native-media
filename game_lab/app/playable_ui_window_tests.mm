@@ -2825,8 +2825,74 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // Same occupied test world as the mill suite. Only the initial commodity is
 // authored, via the regular storage callback before the checkpoint is opened.
 // Do not edit workers, flags, roads, mission data, carts, routes or transfers.
+- (void)exerciseCommerce:(unsigned)r {
+    const auto revision=_originalMapSurface->worldRevision();
+    const auto updates=_cityPlayback->status().updates;
+    const auto digest=_originalMapSurface->installedSceneDigest();
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-4")];
+    [_window.contentView layoutSubtreeIfNeeded];
+    NSButton* heading=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
+    NSScrollView* shelf=findViewWithIdentifier(_cityPalette,@"original-palette-53").enclosingScrollView;
+    requireUI(!_cityCommerce.hidden&&_cityPopulation.hidden&&shelf&&_cityCommerce.list!=shelf&&
+        NSContainsRect(_cityPalette.bounds,_cityCommerce.frame)&&
+        !NSIntersectsRect(_cityCommerce.frame,heading.frame)&&!NSIntersectsRect(_cityCommerce.frame,shelf.frame),
+        "commerce quick view overlaps heading or shelf");
+    const auto* live=_originalMapSurface->cityPlaybackState();
+    const auto stock=game_lab::cityCommerce(live);
+    requireUI(stock.stockKnown&&_cityCommerce.rows.entries.count>0,"no commerce inventory");
+    if(r){
+        NSArray* target=@[r==19?@"苎麻":@"瓷器",@"3",@"—"];
+        requireUI(stock.rows[r].units==300&&[_cityCommerce.rows.entries containsObject:target]&&
+            [_cityCommerce.rows.entries containsObject:@[r==19?@"瓷器":@"苎麻",@"0",@"—"]],
+            "combined warehouse stock or known zero missing: "+std::string(_cityCommerce.rows.accessibilityLabel.UTF8String?:"nil"));
+        requireUI([_cityCommerce.status.stringValue containsString:@"全城囤积暂不可用"]&&
+            [_cityCommerce.status.toolTip containsString:@"该仓库"],"stockpile vs local refusal ambiguity");
+        requireUI(_cityCommerce.rows.entries.count>8,"fixture must have a long list of goods");
+        [_cityCommerce.rows scrollRectToVisible:NSMakeRect(0,21*[_cityCommerce.rows.entries indexOfObject:target],50,21)];
+        [self captureWindowPNG:_storageRequest==2?@"commerce-refused.png":@"commerce.png" content:_cityPalette];
+    }
+    if(_cityCommerce.rows.entries.count>8){
+        const auto shelfOrigin=shelf.contentView.bounds.origin;
+        [_cityCommerce.rows scrollPoint:NSMakePoint(0,21)];
+        [self updateOriginalCityHUD];
+        requireUI(NSMinY(_cityCommerce.list.documentVisibleRect)>0&&NSEqualPoints(shelfOrigin,shelf.contentView.bounds.origin),
+            "commodity scrolling moved the building shelf or reset on HUD refresh");
+        [_cityCommerce.rows scrollPoint:NSZeroPoint];
+    }
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-1")];
+    requireUI(_cityCommerce.hidden&&!_cityOverlayMode&&_originalMapSurface->worldRevision()==revision&&
+        _cityPlayback->status().updates==updates&&_originalMapSurface->installedSceneDigest()==digest,
+        "commerce view leaked into another ministry or changed the city");
+
+    auto fixture=std::make_unique<game_lab::OriginalCombinedState>();
+    auto& ctx=fixture->buildingContext.emplace(game_lab::OriginalBuildingUpdateScope::AdmittedTicks,true);ctx.warehouseResourceFlags.emplace().at(25)=1;
+    auto& links=fixture->figures.buildings.emplace();
+    auto& goods=fixture->figures.goods.emplace();goods.policies.resize(3);
+    for(int slot:{1,2,3,4}){
+        auto& b=links[slot];b.type=slot==1?53:slot==2?54:slot==3?56:58;
+        b.alive=1;b.storage.emplace().push_back({4,slot<3?55u:0u,400});
+        if(slot>=3)b.storagePolicy=slot-2;
+    }
+    goods.policies[1].trade[4]=5;goods.policies[2].trade[4]=7;
+    goods.policies[1].trade[24]=6;goods.policies[2].trade[19]=8;
+    links[5].type=54;links[5].alive=0;links[5].storage.emplace().push_back({4,400,400});
+    const auto sample=game_lab::cityCommerce(fixture.get());
+    requireUI(sample.rows[4].units==110&&sample.rows[4].loads()==1&&sample.rows[4].imports&&sample.rows[4].exports&&
+        sample.rows[25].known&&!sample.rows[25].units&&sample.rows[24].paused&&!sample.rows[24].imports&&
+        sample.rows[19].paused&&!sample.rows[19].exports,"stock, paused or bidirectional exchange semantics");
+    links[2].storage.reset();
+    requireUI(!game_lab::cityCommerce(fixture.get()).stockKnown,"missing bays must not produce false zeros");
+    std::cout<<"PASS: commerce "<<_cityCommerce.rows.entries.count<<" rows, selected resource "<<r
+        <<" units "<<stock.rows[r].units<<"; separate scroll, unchanged world, detached trade fixture\n";
+}
 - (void)exerciseWarehouseTransfers:(unsigned)r {
     requireUI(r==19||r==25,"unsupported warehouse test commodity");
+    if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_COMMERCE"]){
+        [self exerciseCommerce:0];
+        NSArray* initial=_cityCommerce.rows.entries;
+        requireUI([initial containsObject:@[@"苎麻",@"0",@"—"]]&&[initial containsObject:@[@"瓷器",@"0",@"—"]]&&
+            [initial containsObject:@[@"野味肉",@"1",@"—"]],"initial warehouse zeros or mill stock missing");
+    }
     // These are fixture placements, not a claim about campaign unlocks.
     _originalMapSurface->enforcePlayerMissionConstruction(false);
     const auto a=[self connectedFlatSiteWidth:3 height:3];
@@ -2864,6 +2930,29 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const BOOL opened=[self openWorldCheckpointPath:path error:error];
     requireUI([NSFileManager.defaultManager removeItemAtPath:path error:nullptr],"temporary warehouse cleanup failed");
     requireUI(opened,error);
+    if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_COMMERCE"]){
+        [self exerciseCommerce:r];
+        [self renderCityPlaybackFrame];[self centerCityCameraOnX:a->x y:a->y];
+        auto* map=(OriginalCityMapView*)_originalMapImage;
+        const auto point=[self viewPointForCellX:a->x y:a->y];
+        const auto& before=_originalMapSurface->cityPlaybackState()->figures;
+        const auto flags=before.goods->unavailable;
+        const auto other=before.goods->policies.at(*before.buildings->at(to).storagePolicy);
+        requireUI(before.goods->policies.at(*before.buildings->at(from).storagePolicy).accept[r]==0,
+            "first warehouse was already refusing");
+        _storageResource=r;_storageRequest=2;_storageTitle=nil;
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:point]];
+        [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:point]];
+        const auto& after=_originalMapSurface->cityPlaybackState()->figures;
+        const auto& peer=after.goods->policies.at(*after.buildings->at(to).storagePolicy);
+        requireUI([_storageTitle isEqualToString:@"仓库"]&&
+            after.goods->policies.at(*after.buildings->at(from).storagePolicy).accept[r]==1&&
+            peer.accept==other.accept&&peer.limit==other.limit&&flags==after.goods->unavailable,
+            "all-refuse must not change the second warehouse or global goods flags");
+        [self exerciseCommerce:r];
+        std::cout<<"PASS: local warehouse all-refuse preserved its peer, global flags and combined stock\n";
+        return;
+    }
     [self trackWarehouse:r from:from to:to resumedCart:0];
 }
 - (void)trackWarehouse:(unsigned)r from:(size_t)from to:(size_t)to resumedCart:(unsigned)resumedCart {
@@ -3795,6 +3884,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_window.contentView layoutSubtreeIfNeeded];
     [self captureWindowPNG:@"xia_housing_palette.png"];
     [self exercisePopulationOverlay];
+    [self exerciseCommerce:0];
     // The historical geometry fixture audits inactive slots too; leave
     // their normal disabled policy in place for all player-facing captures.
     _originalMapSurface->enforcePlayerMissionConstruction(false);

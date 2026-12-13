@@ -45,6 +45,7 @@
 #include "original_build_palette.hpp"
 #include "original_population_ministry.hpp"
 #include "original_agriculture_ministry.hpp"
+#include "original_commerce_ministry.hpp"
 #include "original_city_storage_panel.hpp"
 #include "city_mission_construction.hpp"
 #include <bitset>
@@ -1348,6 +1349,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     OriginalBuildPaletteView* _cityPalette;
     OriginalPopulationView* _cityPopulation;
     OriginalAgricultureView* _cityAgriculture;
+    OriginalCommerceView* _cityCommerce;
     std::bitset<273> _cityMissionDisabledTools;
     // Authentic China_Interface.sg3 chrome (top bar, carved panels, buttons).
     NSImage* _cityTopBarArt;
@@ -3610,6 +3612,10 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityAgriculture.hidden=YES;
     _cityPalette.agriculturePanel=_cityAgriculture;
     [_cityPalette addSubview:_cityAgriculture];
+    _cityCommerce=[[OriginalCommerceView alloc] initWithFrame:NSMakeRect(0,0,160,224)];
+    _cityCommerce.hidden=YES;
+    _cityPalette.commercePanel=_cityCommerce;
+    [_cityPalette addSubview:_cityCommerce];
     for(NSButton* button in @[_cityPopulation.supplies,_cityPopulation.walkers]){
         button.target=self;button.action=@selector(onPopulationOverlay:);
     }
@@ -3627,7 +3633,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
             if(!tile)break;
             [tiles addObject:tile];
         }
-        if(tiles.count==49)_cityAgriculture.tiles=_cityPopulation.tiles=tiles;
+        if(tiles.count==49)_cityCommerce.tiles=_cityAgriculture.tiles=_cityPopulation.tiles=tiles;
         _cityPopulation.walkers.faceArt=_cityPopulation.supplies.faceArt=face(1379,154,18);
     }
     _cityPalette.constructionReadout=_cityHoverLabel;
@@ -7113,6 +7119,7 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
         date=[NSString stringWithFormat:@"来源 %@",[NSString stringWithUTF8String:_originalSourceRelative.c_str()]];
     }
     [_cityAgriculture updateFrom:city];
+    if(!_cityCommerce.hidden)[_cityCommerce updateFrom:city names:[self cityGoalNames]];
     [_cityPopulation updateFrom:city&&city->buildingContext?&*city->buildingContext:nullptr mode:_cityOverlayMode];
     _cityHUDTreasury.stringValue=treasury;_cityHUDPopulation.stringValue=population;_cityHUDDate.stringValue=date;
     _cityHUDYearElement.stringValue=year?game_lab::originalCityElementName(year->element):@"";
