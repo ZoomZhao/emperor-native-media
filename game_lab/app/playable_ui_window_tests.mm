@@ -231,6 +231,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* _houseDetails;
     unsigned _housePage;
     NSString* _workTitle;
+    NSString* _workMaterial;
     NSString* _workCapture;
     BOOL _workEnabled, _workChange;
     unsigned _giftPreviewPanels;
@@ -353,6 +354,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 [panel.informativeText containsString:self->_workEnabled?@"工作设置：已启用":@"工作设置：已停工"]&&
                 [panel.buttons[1].title isEqualToString:self->_workEnabled?@"停止工作":@"恢复工作"],
                 "wrong work dialog state");
+            requireUI([[panel.informativeText componentsSeparatedByString:@"\n"][1] isEqualToString:self->_workMaterial]&&
+                ![panel.informativeText containsString:@"成品铁"],"wrong material: "+std::string(panel.informativeText.UTF8String));
             [self captureWindowPNG:self->_workCapture content:panel.window.contentView];
             self->_workTitle=nil;
             [panel.buttons[self->_workChange?1:0] performClick:nil];
@@ -3575,7 +3578,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(imports.hidden&&exports.hidden,"deselection left stale quota details");
     [_cityEmpirePanel orderOut:nil];
 }
-- (void)exerciseSpecialWork:(NSString*)path staffedOffice:(NSString*)office {
+- (void)exerciseSpecialWork:(NSString*)path staffedOffice:(NSString*)office paper:(NSString*)paper {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
     auto load=[&](NSString* file){
@@ -3583,7 +3586,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(_cityPlayback&&_cityPlaybackMessage.find("已读取存档")==0&&_cityPlayback->status().updates==39372,
             "expected the controlled Xia IV work fixture: "+_cityPlaybackMessage);
     };
-    auto action=[&](size_t slot,bool enabled,bool change){
+    auto action=[&](size_t slot,bool enabled,bool change,NSString* material=nil){
         const auto& surface=*_originalMapSurface;
         const auto& city=*surface.cityPlaybackState();
         const auto b=city.buildings.at(slot).state.building;
@@ -3606,7 +3609,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         const auto cash=[self cityTreasuryNow];
         _workEnabled=enabled;_workChange=change;
         _workTitle=b.type==125?@"税务所":b.type==219?@"书院":@"冶铁场";
-        _workCapture=[NSString stringWithFormat:@"work-%zu-%d-%d.png",slot,enabled,change];
+        _workMaterial=material?:b.type==125?@"存储木材：100":b.type==219?@"存储木材：0":@"存储铁矿石：0";
+        _workCapture=[NSString stringWithFormat:@"work-%zu-%u-%d-%d-%u.png",slot,unsigned(b.type),enabled,change,unsigned(_cityPlayback->status().updates)];
         for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
             [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:*point]];
         // Each industrial inspection itself also refreshes road access (+1).
@@ -3619,11 +3623,26 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             live.buildingContext->buildingInputs->at(slot).laborDisabled==expected.at(slot)&&
             live.buildings.at(slot).state.inputs.workers==before->workers,"worker state diverged before labor pass");
         std::cout<<"PASS: work type="<<b.type<<" workers="<<before->workers<<"/"<<before->required
-                 <<" enabled="<<enabled<<" toggle="<<change<<std::endl;
+                 <<" enabled="<<enabled<<" toggle="<<change<<" "<<_workMaterial.UTF8String<<std::endl;
     };
     load(path);
     for(size_t slot:{111,112,113}){
         action(slot,true,true);action(slot,false,false);action(slot,false,true);action(slot,true,false);
+    }
+    {
+        const auto& city=*_originalMapSurface->cityPlaybackState();
+        auto state=city.buildings.at(113).state;
+        auto link=city.figures.buildings->at(113);
+        auto label=[&](){return cityWorkMaterial(game_lab::appWorkInspection(state,link,12,1));};
+        state.inputs.model=link.traderFaction=0;
+        requireUI([label() isEqualToString:@"原料库存：未知"],"unbound model guessed timber");
+        state.inputs.model=27;link.traderFaction=10;
+        requireUI([label() isEqualToString:@"原料库存：未知"],"conflicting paper binding");
+        link.traderFaction=27;state.inputs.stock=link.industryInput=-1;
+        requireUI([label() isEqualToString:@"存储纸张：未知"],"invalid paper quantity");
+        state=city.buildings.at(112).state;link=city.figures.buildings->at(112);
+        state.production.reset();
+        requireUI([label() isEqualToString:@"存储铁矿石：未知"],"missing production became zero");
     }
     // Separate staffed-office fixture: no forced ironworks in this timeline.
     load(office);
@@ -3632,6 +3651,18 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     action(111,true,true);[self advanceUpdates:102];requireUI(workers()==0,"workers not released");
     action(111,false,true);[self advanceUpdates:102];requireUI(workers()==8,"workers not restored");
     std::cout<<"PASS: staffed office 8 -> 0 -> 8 on two labor windows"<<std::endl;
+    if(paper){
+        load(paper);
+        // A new academy selects paper, but the previously built office
+        // must retain timber until its own staffed lifecycle changes it.
+        requireUI(game_lab::originalBuildingPaperInput(*_originalMapSurface->cityPlaybackState()->buildingContext)==27,
+            "fixture should allow local paper");
+        action(112,true,false,@"存储纸张：0");
+        [self advanceUpdates:40];action(111,true,false,@"存储木材：100");
+        [self advanceUpdates:1];action(111,true,false,@"存储纸张：0");
+        const auto& i=_originalMapSurface->cityPlaybackState()->buildings.at(111).state.inputs;
+        requireUI(i.model==27&&i.stock==0&&i.workers==8,"office did not switch paper and clear old timber");
+    }
 }
 - (void)exerciseHouseSupplies:(NSString*)path {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
@@ -6408,9 +6439,9 @@ int main(int argc,char** argv) {
             if(argc==3&&std::string(argv[1])=="--trade-quota-world"){
                 [harness exerciseTradeQuota:[NSString stringWithUTF8String:argv[2]]];return 0;
             }
-            if(argc==4&&std::string(argv[1])=="--work-world"){
+            if((argc==4||argc==5)&&std::string(argv[1])=="--work-world"){
                 [harness exerciseSpecialWork:[NSString stringWithUTF8String:argv[2]]
-                    staffedOffice:[NSString stringWithUTF8String:argv[3]]];return 0;
+                    staffedOffice:[NSString stringWithUTF8String:argv[3]] paper:argc==5?[NSString stringWithUTF8String:argv[4]]:nil];return 0;
             }
             if(argc==3&&std::string(argv[1])=="--house-world"){
                 [harness exerciseHouseSupplies:[NSString stringWithUTF8String:argv[2]]];return 0;

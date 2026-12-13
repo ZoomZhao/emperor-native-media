@@ -97,6 +97,27 @@ UI checks, not campaign eligibility or production tests. In particular,
 stepping the forced ironworks in this mission can hit the existing
 `building_virtual20_416d20_slot_112_type_40` refusal.
 
+### Materials at an individual workplace
+
+The original Chinese text distinguishes wood and paper for both the tax
+office (4007–4010) and academy (7481–7482). Read the current building's
+selected input (model 10 or 27) and stock, not the empire's paper flag.
+A mismatched or unsupported model is unknown, not timber. A conflicting
+or negative quantity is unknown, not zero. For type 40, the iron furnace
+text (7509–7522) describes ore. A returning miner credits the secondary
+stock, and smelting dispatches the finished load directly on a cart.
+The shared input word is not an inventory of finished iron.
+
+Add a third checkpoint PAPER to `--work-world MIXED OFFICE [PAPER]` to
+exercise a live change. In a disposable copy of OFFICE, enable Confucian
+worship, visible own-city paper production (resource 27) and the paper
+scenario flag. Place an academy at (42,58) without advancing. Do not set
+the input field of either building. In this controlled fixture the new
+academy already shows 0 paper, but the existing staffed office still
+shows 100 wood at N=39412. Its own lifecycle selects paper and clears
+the old wood at N=39413; the same right-click now shows 0 paper. This
+checks model selection, not a delivery of paper or a Xia mission unlock.
+
 ### Residential supply detail
 
 The native 供给详情 / 返回概况 buttons follow the housing detail toggle

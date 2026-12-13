@@ -1639,6 +1639,28 @@ std::optional<int32_t> AppMapSurface::adjustCityTaxRate(int direction){
     c.accounting=next;++p.worldRevision;
     return next.taxRate;
 }
+AppIronworksInspection appWorkInspection(const OriginalBuildingUpdateState& b,
+        const OriginalFigureBuildingLink& link,int capacity,int access){
+    const auto& i=b.inputs;
+    AppIronworksInspection out{i.workers,capacity,access};
+    if(link.type!=b.building.type)return out;
+    if(link.type==40){
+        // Miners return ore into secondaryStock. The finished load goes
+        // straight onto a cart; the common stock word is not finished iron.
+        out.material=AppWorkMaterial::IronOre;
+        if(b.production&&b.production->secondaryStock>=0&&b.production->secondaryStock==link.hunterReturnGoods)
+            out.units=b.production->secondaryStock;
+    }else if(link.type==125||link.type==219){
+        // Use the selected model on this building, not the city's current
+        // paper availability. A staffed office can switch at a later update.
+        if(i.model!=link.traderFaction)return out;
+        if(i.model==10)out.material=AppWorkMaterial::Timber;
+        else if(i.model==27)out.material=AppWorkMaterial::Paper;
+        else return out;
+        if(i.stock>=0&&i.stock==link.industryInput)out.units=i.stock;
+    }
+    return out;
+}
 std::optional<AppIronworksInspection> AppMapSurface::inspectIronworks(int x,int y){return inspectIndustrial(x,y,40);}
 std::optional<AppIronworksInspection> AppMapSurface::inspectAcademy(int x,int y){return inspectIndustrial(x,y,219);}
 std::optional<AppIronworksInspection> AppMapSurface::inspectTaxOffice(int x,int y){return inspectIndustrial(x,y,125);}
@@ -1658,7 +1680,7 @@ std::optional<AppIronworksInspection> AppMapSurface::inspectIndustrial(int x,int
     const auto found=city.buildings.find(slot);
     if(!slot || found==city.buildings.end())return std::nullopt;
     auto& b=found->second.state;
-    if(b.building.type!=type || (b.inputs.alive!=1 && b.inputs.alive!=3) || (type==40&&!b.production) ||
+    if(b.building.type!=type || (b.inputs.alive!=1 && b.inputs.alive!=3) ||
        !c.poolRoadSelected->count(slot) || !c.buildingInputs->count(slot) ||
        !city.figures.buildings->count(slot) || !initial.buildings->count(slot) ||
        (c.buildingLinks && !c.buildingLinks->count(slot)))return std::nullopt;
@@ -1676,7 +1698,7 @@ std::optional<AppIronworksInspection> AppMapSurface::inspectIndustrial(int x,int
     city.figures.buildings->at(slot).roadAccess=initial.buildings->at(slot).roadAccess=access;
     if(c.buildingLinks)c.buildingLinks->at(slot).roadAccess=access;
     ++p.worldRevision;
-    return AppIronworksInspection{b.inputs.workers,c.employmentModel->at(type),type==40?b.production->secondaryStock:b.inputs.model,b.inputs.stock,access};
+    return appWorkInspection(b,city.figures.buildings->at(slot),c.employmentModel->at(type),access);
 }
 bool AppMapSurface::placeLaborersCamp(uint16_t x,uint16_t y){return placePlayerBuilding(233,x,y);}
 bool AppMapSurface::placeMasonsGuild(uint16_t x,uint16_t y){return placePlayerBuilding(235,x,y);}

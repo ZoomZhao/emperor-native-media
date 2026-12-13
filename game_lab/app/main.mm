@@ -5956,6 +5956,18 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     [self updateCityHoverLabel];
 }
 - (NSModalResponse)presentCityMarketSummary:(NSAlert*)panel {return [panel runModal];}
+static NSString* cityWorkMaterial(const game_lab::AppIronworksInspection& info){
+    using Material=game_lab::AppWorkMaterial;
+    NSString* name=nil;
+    switch(info.material){
+        case Material::IronOre:name=@"铁矿石";break;
+        case Material::Timber:name=@"木材";break;
+        case Material::Paper:name=@"纸张";break;
+        case Material::Unknown:return @"原料库存：未知";
+    }
+    NSString* quantity=info.units?[NSString stringWithFormat:@"%d",*info.units]:@"未知";
+    return [NSString stringWithFormat:@"存储%@：%@",name,quantity];
+}
 - (NSModalResponse)presentCityWorkSummary:(NSAlert*)panel {return [panel runModal];}
 - (void)toggleCityWorkAtX:(int)x y:(int)y inspection:(const game_lab::AppBuildingWorkingInspection&)working
                 revision:(uint64_t)revision {
@@ -6318,7 +6330,8 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
     NSAlert* panel=[[NSAlert alloc] init];
     panel.messageText=taxOffice?@"税务所":academy?@"书院":@"冶铁场";
     NSString* road=info->roadAccess==1?@"道路已连接":info->roadAccess==2?@"出口未连接道路":@"附近没有道路";
-    panel.informativeText=academy?[NSString stringWithFormat:@"工人 %d / %d　%@\n%@ %d",info->workers,info->capacity,road,info->ore==27?@"纸":@"木材",info->finishedIron]:[NSString stringWithFormat:@"工人 %d / %d　%@\n铁矿石 %d　成品铁 %d",info->workers,info->capacity,road,info->ore,info->finishedIron];
+    panel.informativeText=[NSString stringWithFormat:@"工人 %d / %d　%@\n%@",info->workers,info->capacity,road,
+        cityWorkMaterial(*info)];
     [panel addButtonWithTitle:@"确定"];
     // Manual p.54: the per-building switch is separate from staffing and
     // industry policy. Take the revision after the panel refreshes road access.

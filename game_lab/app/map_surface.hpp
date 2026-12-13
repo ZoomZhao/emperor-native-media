@@ -73,9 +73,14 @@ struct AppCampaignCityView {
     const OriginalBuildingProfile& buildings;
 };
 
+enum class AppWorkMaterial { Unknown, IronOre, Timber, Paper };
 struct AppIronworksInspection {
-    int workers, capacity, ore, finishedIron, roadAccess;
+    int workers, capacity, roadAccess;
+    AppWorkMaterial material=AppWorkMaterial::Unknown;
+    std::optional<int> units=std::nullopt;
 };
+AppIronworksInspection appWorkInspection(const OriginalBuildingUpdateState& building,
+    const OriginalFigureBuildingLink& link,int capacity,int roadAccess);
 // Right-click info dialog for a building that hires its own workers. The
 // ordinary menu's Working/Not Working button writes the common +0x6E flag;
 // 0x428EB0 returns the model's worker demand only while that byte is clear.
