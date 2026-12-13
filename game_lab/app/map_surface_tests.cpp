@@ -1701,7 +1701,7 @@ void checkXiaMilletImport(game_lab::AppMapSurface& surface,game_lab::AppCityPlay
 
 enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV,
                       TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV, DevelopV, SettledV, SilkV, WovenV, AnnualV,
-                      ImportV, ImportedV };
+                      ImportV, ImportedV, MealsV, MealsWheatV, MealsMarketV, MealsEliteV, MealsFinalV };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -1757,7 +1757,7 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
         };
         // Direct entry from an earned, pre-dispatch contact checkpoint;
         // an earlier Xia IV opening first runs the shared embargo controls below.
-        const bool fifth=stage>=XiaStage::FreshV&&stage<=XiaStage::ImportedV;
+        const bool fifth=stage>=XiaStage::FreshV&&stage<=XiaStage::MealsFinalV;
         if((stage==XiaStage::HemuduIV&&player->status().updates==36720)||stage==XiaStage::JadeIV||stage==XiaStage::WonIV||fifth){
             need(view&&view->package==xiaTutorials&&view->mission==(fifth?4u:3u)&&
                  world->opening&&world->opening->mission==(fifth?4u:0u),"earned Xia campaign origin");
@@ -1780,6 +1780,156 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                 need(goals().size()==2&&goals()[0].kind==K::Housing&&goals()[0].selector==14&&goals()[0].target==40&&
                      goals()[1].kind==K::YearlyProduction&&goals()[1].selector==24&&goals()[1].target==500,
                      "Xia V targets high-level housing and annual silk production");
+                if(stage>=XiaStage::MealsV&&stage<=XiaStage::MealsFinalV){
+                    constexpr size_t station=63,mill=64,quay=65,farm=66,market=87,stall=88,elite=93;
+                    const auto stock=[&](size_t slot,unsigned resource){
+                        const auto found=city().figures.buildings->find(slot);
+                        if(found==city().figures.buildings->end()||!found->second.storage)return 0;
+                        int total=0;for(const auto& bay:*found->second.storage)if(bay.resource==resource)total+=bay.amount;
+                        return total;
+                    };
+                    const auto marketFood=[&]{
+                        const auto found=city().figures.buildings->find(market);
+                        if(found==city().figures.buildings->end()||!found->second.marketStorage)return 0;
+                        int total=0;for(const auto& bay:*found->second.marketStorage)if(bay.resource==28)total+=bay.amount;
+                        return total;
+                    };
+                    need(city().figures.buildings&&ctx().buildingInputs&&ctx().buildings&&ctx().trade&&
+                         ctx().accounting&&ctx().accounting->buckets&&goals()[0].current==0&&
+                         goals()[1].current>=500&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
+                         "earned Xia V meals retain the annual silk goal and unfinished housing goal");
+                    if(stage==XiaStage::MealsFinalV){
+                        const auto occupied=[&]{const auto& b=city().figures.buildings->at(elite);
+                            return b.alive==1&&b.type>=11&&b.type<=17&&b.residents>0;};
+                        need(occupied(),"cold reload retains the naturally occupied elite lot");
+                        for(unsigned i=0;i<100;++i)step();
+                        need(occupied()&&!goals()[0].current&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
+                             "reloaded elite city advances 100 updates without a seeded victory");
+                        std::cout<<"Xia V meals and occupied elite reload N="<<player->status().updates<<std::endl;
+                        return 0;
+                    }
+                    if(stage==XiaStage::MealsEliteV){
+                        const auto& m=city().figures.buildings->at(market);
+                        need(m.marketQuality&&*m.marketQuality==60&&marketFood()>=100&&
+                             city().figures.buildings->at(stall).type==66,"cold reload preserves three-food market stock");
+                        for(const auto& [slot,b]:*city().figures.buildings)
+                            need(!((b.alive==1||b.alive==3)&&b.type>=11&&b.type<=17&&b.residents),
+                                 "elite occupants are not present before player builds the lots");
+                        const int funds=*ctx().treasury;
+                        need(player->placeEliteHouse(54,71)&&player->placeEliteHouse(54,76)&&*ctx().treasury==funds-300,
+                             "pay for two road-adjacent elite lots");
+                        const auto& empty=city().figures.buildings->at(elite);
+                        need(!empty.residents&&empty.houseGoods&&!empty.houseGoods->at(0)&&empty.foodQuality==0,
+                             "new elite lot starts vacant and without meals");
+                        bool migrant=false,delivered=false;
+                        for(unsigned n=0;n<4*816;++n){
+                            const auto previousFood=marketFood();
+                            step();const auto& in=ctx().buildingInputs->at(elite);
+                            if(in.migrant>0)migrant=true;
+                            const auto& b=city().figures.buildings->at(elite);
+                            if(!delivered&&b.houseGoods&&b.houseGoods->at(0)>0){
+                                const auto& figures=city().figures.figures;
+                                // A peddler can serve multiple houses on one update.
+                                need(!b.residents&&b.foodQuality==60&&previousFood-marketFood()>=b.houseGoods->at(0)&&
+                                     std::any_of(figures.begin(),figures.end(),[&](const auto& item){
+                                         const auto& f=item.second;return f.alive==1&&f.type==23&&f.owner==int(market);
+                                     }),"a market peddler delivers the three-food mix before move-in");
+                                delivered=true;
+                                std::cout<<"Xia V vacant elite lot received food N="<<player->status().updates
+                                         <<" units="<<b.houseGoods->at(0)<<" quality=60"<<std::endl;
+                            }
+                            if(b.alive==1&&b.type>=11&&b.type<=17&&b.residents>0){
+                                need(migrant&&delivered&&!goals()[0].current&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
+                                     "an observed migrant occupies an elite lot without satisfying level fourteen");
+                                std::cout<<"Xia V elite N="<<player->status().updates<<" type="<<b.type<<" residents="<<b.residents
+                                         <<" move-in food="<<(b.houseGoods?b.houseGoods->at(0):-1)<<std::endl;
+                                saveAndReload(*player,std::string(filename)+".elite.emworld","--xia-meals-final");
+                                return 0;
+                            }
+                        }
+                        throw std::runtime_error("no natural elite move-in within four months");
+                    }
+                    if(stage==XiaStage::MealsMarketV){
+                        need(stock(mill,2)>=100&&stock(mill,5)>=100&&stock(mill,7)>=100,
+                             "cold reload preserves fish, imported millet and wheat in the same mill");
+                        const int funds=*ctx().treasury;
+                        need(player->placeMarket(49,72)&&player->placeFoodStall(49,72)&&*ctx().treasury==funds-56&&
+                             player->setMarketFoodBounds(market,3,3),"pay for a market and three-food stall");
+                        const auto exit=*ctx().cropBase+49+228u*75;
+                        need((ctx().terrain->at(exit)&0x40)&&ctx().roadNetworks.at(exit),"market entrance is on the live road network");
+                        need(player->adjustLaborPriority(2,1)==4&&player->setBuildingWorking(59,66,false)==false&&
+                             player->setBuildingWorking(61,66,false)==false,"prioritize commerce and pause the two weavers");
+                        bool buyer=false;
+                        for(unsigned n=0;n<4*816;++n){
+                            step();
+                            for(const auto& [slot,f]:city().figures.figures)
+                                if(f.alive==1&&f.type==25&&f.owner==int(stall)&&f.resource==28&&f.subtype==3)buyer=true;
+                            const auto& m=city().figures.buildings->at(market);
+                            if(buyer&&marketFood()>=100&&m.marketQuality&&*m.marketQuality==60){
+                                std::cout<<"Xia V three-food buyer and quality-60 market N="<<player->status().updates<<std::endl;
+                                saveAndReload(*player,std::string(filename)+".market.emworld","--xia-meals-elite");
+                                return 0;
+                            }
+                        }
+                        throw std::runtime_error("no three-food buyer and market receipt within four months");
+                    }
+                    if(stage==XiaStage::MealsWheatV){
+                        need(stock(mill,5)>=100&&stock(mill,2)>=100,"cold reload preserves imported millet and caught fish");
+                        const int funds=*ctx().treasury;
+                        need(player->placeFoodFarm(72,56)&&player->placeWheatField(75,56)&&*ctx().treasury==funds-55,
+                             "pay for the permitted wheat farmhouse and first field");
+                        unsigned planted=1;
+                        for(unsigned y=53;y<=62&&planted<20;++y)for(unsigned x=69;x<=78&&planted<20;++x){
+                            if(x==75&&y==56)continue;const auto at=*ctx().cropBase+x+228u*y;
+                            if(ctx().terrain->at(at)==0x80&&!ctx().terrainOwners->at(at)){
+                                need(player->placeWheatField(x,y),"pay for a legal wheat field");++planted;
+                            }
+                        }
+                        need(planted==20,"plant the earned wheat district");
+                        bool growing=false,cargo=false;
+                        for(unsigned n=0;n<12*816;++n){
+                            step();
+                            for(const auto& [slot,in]:*ctx().buildingInputs)
+                                if((in.alive==1||in.alive==3)&&ctx().buildings->at(slot).type==195&&in.industry&&
+                                   detail::i16(in.industry->data())>0)growing=true;
+                            for(const auto& [slot,f]:city().figures.figures)
+                                if(f.alive==1&&f.type==19&&f.owner==int(farm)&&f.delivery==int(mill)&&f.subtype==7&&f.amount>0)cargo=true;
+                            if(stock(mill,2)>=100&&stock(mill,5)>=100&&stock(mill,7)>=100){
+                                need(growing&&cargo&&ctx().buildingInputs->at(farm).workers>0&&
+                                     ctx().buildingInputs->at(quay).workers>0&&ctx().buildingInputs->at(mill).workers>0,
+                                     "staffed farm grows wheat and sends a real cart to the two-food mill");
+                                std::cout<<"Xia V three foods in one mill N="<<player->status().updates<<std::endl;
+                                saveAndReload(*player,std::string(filename)+".three.emworld","--xia-meals-market");
+                                return 0;
+                            }
+                        }
+                        throw std::runtime_error("no wheat delivery to the two-food mill within twelve months");
+                    }
+                    need(stage==XiaStage::MealsV&&player->status().updates==64837&&ctx().trade->partners[0].quotaUsed[5]==1&&
+                         ctx().accounting->buckets->imports==27&&stock(station,5)==100,
+                         "start from the earned first paid millet receipt");
+                    const int funds=*ctx().treasury;
+                    need(player->placeMill(69,60)&&player->configureCityStorageIntake(69,60,5,2,400)&&
+                         player->placeFishingQuay(75,61)&&*ctx().treasury==funds-135,
+                         "pay for a mill and fishing quay, then order millet Get");
+                    bool get=false,raft=false,fish=false;
+                    for(unsigned n=0;n<4*816;++n){
+                        step();for(const auto& [slot,f]:city().figures.figures){
+                            if(f.alive!=1)continue;
+                            if(f.type==21&&f.owner==int(mill)&&f.resource==5&&f.delivery==int(station))get=true;
+                            if(f.type==49&&f.owner==int(quay))raft=true;
+                            if(f.type==19&&f.owner==int(quay)&&f.delivery==int(mill)&&f.subtype==2&&f.amount>0)fish=true;
+                        }
+                        if(stock(mill,5)>=100&&stock(mill,2)>=100){
+                            need(get&&raft&&fish&&ctx().buildingInputs->at(mill).workers>0&&ctx().buildingInputs->at(quay).workers>0,
+                                 "staffed mill receives a depot Get and a real fishing-quay cart");
+                            std::cout<<"Xia V imported millet and caught fish in one mill N="<<player->status().updates<<std::endl;
+                            saveAndReload(*player,std::string(filename)+".fish.emworld","--xia-meals-wheat");
+                            return 0;
+                        }
+                    }
+                    throw std::runtime_error("no imported millet and fish delivery within four months");
+                }
                 if(stage==XiaStage::ImportV||stage==XiaStage::ImportedV){
                     checkXiaMilletImport(surface,*player,stage==XiaStage::ImportedV);
                     if(stage==XiaStage::ImportV)
@@ -4025,6 +4175,11 @@ int main(int argc,char** argv){try{
     if(argc==3&&std::string(argv[1])=="--xia-silk-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::SilkV);
     if(argc==3&&std::string(argv[1])=="--xia-woven-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::WovenV);
     if(argc==3&&std::string(argv[1])=="--xia-annual-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::AnnualV);
+    if(argc==3&&std::string(argv[1])=="--xia-meals-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::MealsV);
+    if(argc==3&&std::string(argv[1])=="--xia-meals-wheat")return xiaPlaythrough(argv[0],argv[2],XiaStage::MealsWheatV);
+    if(argc==3&&std::string(argv[1])=="--xia-meals-market")return xiaPlaythrough(argv[0],argv[2],XiaStage::MealsMarketV);
+    if(argc==3&&std::string(argv[1])=="--xia-meals-elite")return xiaPlaythrough(argv[0],argv[2],XiaStage::MealsEliteV);
+    if(argc==3&&std::string(argv[1])=="--xia-meals-final")return xiaPlaythrough(argv[0],argv[2],XiaStage::MealsFinalV);
     if(argc==3&&std::string(argv[1])=="--xia-import-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::ImportV);
     if(argc==3&&std::string(argv[1])=="--xia-imported-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::ImportedV);
     if(argc==3&&std::string(argv[1])=="--xia-settled-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::SettledV);
