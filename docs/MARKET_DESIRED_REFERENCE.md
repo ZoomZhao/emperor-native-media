@@ -36,8 +36,8 @@ mode=1、N=1。这里没有测 1→2 或不同最低品质下的循环边界。
 仅限隔离的只读资料副本和新输出目录。用 [参考程序](../emu_spike/run.py)
 的固定时钟分支方式，主进程参数为 `--seconds 1100 --frames 0 --until-screen 60
 --fixed-clock --quiet`，原版程序散列和 find-filter 用
-[reference.py](../emu_spike/scripts/reference.py) 的 zoom3 配置。原存档
-SHA-256 为 `cbe3532eb67c334b1d1100da629e3c6eba28d95ee928a641c173d28d15c427a7`。
+[reference.py](../emu_spike/scripts/reference.py) 的 zoom3 配置。复验时在本地
+检查原存档身份，个人档的完整摘要不随文档保存。
 每个子进程独立从同一主菜单进入，用
 [load_save.py](../emu_spike/scripts/load_save.py) 参数 `0 2` 的载入步骤，
 用 reference.py 的 `add_dialog_policy(path, "zoom3")` 替代模板通用确认，
