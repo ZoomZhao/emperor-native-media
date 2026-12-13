@@ -219,6 +219,8 @@ public:
     std::optional<int32_t> adjustCityWages(int direction);
     std::optional<std::array<int32_t,9>> cityLaborPriorities() const;
     std::optional<int32_t> adjustCityLaborPriority(unsigned category,int direction);
+    std::optional<bool> marketFoodBuying(size_t marketSlot) const;
+    bool setMarketFoodBuying(size_t marketSlot,bool buying);
     std::optional<AppBuildingWorkingInspection> inspectCityBuildingWorking(int x,int y) const;
     std::optional<bool> setCityBuildingWorking(int x,int y,bool working);
     bool placeHouse(uint16_t x,uint16_t y);

@@ -1485,6 +1485,63 @@ std::optional<int32_t> AppMapSurface::adjustCityLaborPriority(unsigned category,
 // DATA1024 428EB0 reads common +0x6E and returns the model's worker demand
 // (0x44CC50 field 5) as 0 while set; 4B02A0 clears the same byte when a whole
 // industry is resumed. Only buildings that hire independently expose it.
+// The market owns one policy per commodity. Manual p.62 and the Chinese
+// market help describe "not buying", not shutting down the shop. As the
+// stall supplier hook tests accept[28], only NEW food trips are suppressed.
+std::optional<bool> AppMapSurface::marketFoodBuying(size_t marketSlot) const {
+    const auto* city=cityPlaybackState();
+    if(!marketSlot||!city||!city->buildingContext||!city->figures.buildings||!city->figures.goods)return std::nullopt;
+    const auto& c=*city->buildingContext;
+    const auto found=city->buildings.find(marketSlot);
+    if(found==city->buildings.end()||!city->figures.buildings->count(marketSlot)||!c.goodsRecords||!c.goods)return std::nullopt;
+    const auto& market=found->second.state;
+    const auto& link=city->figures.buildings->at(marketSlot);
+    if((link.type!=59&&link.type!=60)||market.building.type!=link.type||(link.alive!=1&&link.alive!=3)||
+       !market.building.imageInputs||!link.marketStorage||!link.storagePolicy||!*link.storagePolicy)return std::nullopt;
+    const size_t policy=*link.storagePolicy;
+    if(policy>=c.goodsRecords->size()||policy>=city->figures.goods->policies.size()||policy>=c.goods->policies.size())return std::nullopt;
+    const auto& record=c.goodsRecords->at(policy);
+    const auto mode=city->figures.goods->policies[policy].accept[28];
+    if(!record.alive||record.owner!=int(marketSlot)||(mode!=1&&mode!=4)||
+       record.mode[28]!=mode||c.goods->policies[policy].accept[28]!=mode)return std::nullopt;
+    for(const auto& [id,b]:*city->figures.buildings)
+        if(id!=marketSlot&&(b.alive==1||b.alive==3)&&b.storagePolicy==policy)return std::nullopt;
+    unsigned shops=0;
+    for(const auto id:market.building.imageInputs->marketStalls){
+        const auto shop=city->buildings.find(id);if(!id||shop==city->buildings.end())continue;
+        const auto& state=shop->second.state;
+        if(state.building.type!=66)continue;
+        const auto& input=state.inputs;
+        if((input.alive!=1&&input.alive!=3)||input.parentSlot!=marketSlot||!input.stallResourceIndex||
+           *input.stallResourceIndex<0||size_t(*input.stallResourceIndex)>=link.marketStorage->size()||
+           link.marketStorage->at(size_t(*input.stallResourceIndex)).resource!=28)return std::nullopt;
+        ++shops;
+    }
+    // The switch belongs to the market, not to a particular child. Adding
+    // another food shop while paused must still allow buying to resume.
+    if(!shops)return std::nullopt;
+    return mode==4;
+}
+bool AppMapSurface::setMarketFoodBuying(size_t marketSlot,bool buying){
+    try{
+        const auto current=marketFoodBuying(marketSlot);
+        if(!current||!playback_||playback_->recordReplay||playback_->worldRevision==UINT64_MAX||
+           !playback_->resourcesCurrent()||pendingCampaignChoice()!=AppCampaignChoice::None)return false;
+        if(*current==buying)return true;
+        auto candidate=Playback::clone(*playback_);
+        if(!candidate->chained){candidate->chainCombined=candidate->combined;candidate->chainInitial=candidate->initial;
+            candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
+        auto& city=candidate->chainCombined;
+        const auto policy=*city.figures.buildings->at(marketSlot).storagePolicy;
+        const uint8_t mode=buying?4:1;
+        city.figures.goods->policies.at(policy).accept[28]=mode;
+        city.buildingContext->goods->policies.at(policy).accept[28]=mode;
+        city.buildingContext->goodsRecords->at(policy).mode[28]=mode;
+        candidate->chainInitial=city.figures;
+        if(publicationProbe_)publicationProbe_("before_publish");
+        ++candidate->worldRevision;playback_.swap(candidate);return true;
+    }catch(...){return false;}
+}
 std::optional<AppBuildingWorkingInspection> AppMapSurface::inspectCityBuildingWorking(int x,int y) const {
     if(!playback_)return std::nullopt;const auto& p=*playback_;const auto& city=p.chained?p.chainCombined:p.combined;
     if(!city.buildingContext||!city.figures.buildings)return std::nullopt;
