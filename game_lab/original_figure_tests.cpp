@@ -75,6 +75,18 @@ void marketPickupOddRoomTest(){
     OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;
     buyer.threatDistance=buyer.herdTarget=buyer.herdDistance=UINT32_MAX;c.figures[10]=buyer;c.cellHeads[1000]=10;
     c.freeSlots={1,2,3,4};for(size_t n:c.freeSlots)c.figures[n]=OriginalFigure{};
+    for(int floor:{1,2})for(CityStockpiles holds:{CityStockpiles{true,false},CityStockpiles{false,true},CityStockpiles{true,true}}){
+        auto trial=c;auto testBuyer=buyer;trial.foodStockpiles=holds;
+        auto& m=trial.buildings->at(32);m.marketFoodGrade=floor;
+        auto& mill=trial.buildings->at(31);mill.alive=1;
+        const bool canBuy=floor==1&&holds[0]!=holds[1];
+        const auto result=originalFigureMarketFoodPickup(testBuyer,trial);
+        need(result==(canBuy?OriginalMarketPickup::Completed:OriginalMarketPickup::Unsupported)&&
+            testBuyer.marketPickupAmounts[0]==(canBuy?400:0)&&trial.marketClockCursor==(canBuy?4u:0u)&&
+            mill.storage->at(0).amount==(canBuy&&!holds[0]?0u:400u)&&mill.storage->at(1).amount==(canBuy&&!holds[1]?0u:400u)&&
+            trial.goods->warehouse[4]==mill.storage->at(0).amount&&trial.goods->warehouse[5]==mill.storage->at(1).amount&&
+            (!canBuy||trial.figures.at(1).subtype==1),"rank and debit only released food; never combine held stock");
+    }
     {auto trial=c;auto testBuyer=buyer;
      auto& m=trial.buildings->at(32);m.marketFoodGrade=2;m.marketStorage->at(0).amount=0;
      auto& mill=trial.buildings->at(31);mill.alive=1;
@@ -188,7 +200,7 @@ void marketPickupOddRoomTest(){
         "five-load room selects two 200-unit foods and creates four companions");
 }
 void stockpileExportsTest(){
-    for(unsigned r:{19u,25u})for(unsigned type:{56u,58u}){
+    for(unsigned r:{4u,5u,19u,25u})for(unsigned type:{56u,58u}){
         OriginalFigureUpdateContext c;c.buildings.emplace();c.goods.emplace();
         c.services.emplace();c.services->traderLedgers.emplace();c.tradeBridge.emplace();
         auto& t=*c.tradeBridge;t.noGodPriceEffects=true;
@@ -202,14 +214,15 @@ void stockpileExportsTest(){
         OriginalFigure f;f.faction=1;f.delivery=7;f.traderLedgerIndex=3;
         auto& ledger=c.services->traderLedgers->at(3);
         need(originalTraderExportCandidates(f,c)==true,"stocked export is initially eligible");
-        c.stockpiles.at(*cityStockpileIndex(r))=true;
+        auto& orders=r<=5?c.foodStockpiles:c.stockpiles;
+        const auto index=r<=5?*cityFoodStockpileIndex(r):*cityStockpileIndex(r);
+        orders.at(index)=true;
         const auto cursor=policy.tradeCursor;
         need(originalTraderExportCandidates(f,c)==false&&!originalTraderStationSale(f,c)&&
             !p.quotaUsed[r]&&!t.partners[0].quotaUsed[r]&&!t.changed&&!t.exportIncome&&!f.traderSold&&
             !ledger.sold&&!ledger.income&&policy.tradeCursor==cursor&&c.goods->trade7[r]==200&&
             b.storage->front().amount==200,"stockpile prevents both sale and candidate without side effects");
-        c.stockpiles.at(*cityStockpileIndex(r))=false;
-        c.stockpiles.at(*cityStockpileIndex(r==19?25:19))=true;
+        orders.at(index)=false;orders.at(1-index)=true;
         need(originalTraderExportCandidates(f,c)==true&&originalTraderStationSale(f,c)&&
             p.quotaUsed[r]==1&&t.partners[0].quotaUsed[r]==1&&t.exportIncome==30&&ledger.soldGoods[r]==1&&
             f.traderSold==1&&c.goods->trade7[r]==100&&b.storage->front().amount==100,
@@ -10307,7 +10320,7 @@ void corpus(){
 }
 int main(int argc,char** argv){std::cout.setf(std::ios::unitbuf);try{
     if(argc==2&&std::string(argv[1])=="--stockpile-test"){
-        marketGoodsPickupTest();std::cout<<"PASS: "<<checks<<" stockpile and goods checks\n";return 0;
+        marketPickupOddRoomTest();marketGoodsPickupTest();std::cout<<"PASS: "<<checks<<" stockpile and goods checks\n";return 0;
     }
     if(argc==2&&std::string(argv[1])=="--generic-monument-test"){
         genericMonumentConstructionTest();std::cout<<"GENERIC MONUMENTS 6/6\n";return 0;

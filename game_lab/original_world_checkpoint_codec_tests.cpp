@@ -16,6 +16,25 @@ void representedCases(){
         restored->world.continuation.initialFigures->stockpiles==pair,"independent App stockpiles survive reload");
     need(!encodeOriginalWorldCheckpoint(app->world,error),"v1 may not lose active orders");
   }
+  for(unsigned bits=0;bits<16;++bits){
+    CityStockpiles goods{bool(bits&1),bool(bits&2)},food{bool(bits&4),bool(bits&8)};
+    auto& start=*app->world.continuation.initialFigures;
+    start.stockpiles=state.stockpiles=goods;start.foodStockpiles=state.foodStockpiles=food;
+    Writer wire;wire.v2=true;worldExtra(wire,state);
+    need(uint8_t(wire.bytes.front())==(bits>=4?31:bits?30:29),"stockpile field counts preserve both old forms");
+    const auto bytes=encodeOriginalAppWorld(*app,error);need(bool(bytes),error.c_str());
+    const auto restored=decodeOriginalAppWorld(*bytes,error);
+    need(restored&&restored->world.city.figures.stockpiles==goods&&restored->world.city.figures.foodStockpiles==food&&
+         restored->world.continuation.initialFigures->foodStockpiles==food&&encodeOriginalAppWorld(*restored,error)==bytes,
+         "all four commodity flags independently round trip");
+    if(bits>=4)need(!encodeOriginalWorldCheckpoint(app->world,error),"v1 cannot discard food holds");
+  }
+  app->world.continuation.initialFigures->foodStockpiles={};
+  need(!encodeOriginalAppWorld(*app,error)&&error=="world_app_stockpile_alias","contradictory food order refused");
+  Writer foodWire;foodWire.v2=true;worldExtra(foodWire,state);foodWire.bytes.back()=2;
+  Reader foodRead(foodWire.bytes);foodRead.v2=true;bool badFood=false;
+  try{OriginalFigureUpdateContext bad;worldExtra(foodRead,bad);}catch(const Failure&){badFood=true;}
+  need(badFood,"invalid food hold bit refused");state.foodStockpiles={};
   app->world.continuation.initialFigures->stockpiles={};
   need(!encodeOriginalAppWorld(*app,error)&&error=="world_app_stockpile_alias","contradictory stockpile refused");
   Writer w;w.v2=true;worldExtra(w,state);w.bytes.back()=2;Reader r(w.bytes);r.v2=true;

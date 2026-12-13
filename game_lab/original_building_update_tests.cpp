@@ -2577,6 +2577,19 @@ void authored(){
             "new mill with empty grain compartments reports no food before grade selection");}
     foodMill.category=foodStall.inputs.network;foodMill.storage=std::vector<OriginalStorageCompartment>{{4,400,400},{4,400,400},{4,400,400},{4,400,400}};
     foodSupplier.buildingLinks->at(6).storagePolicy=0;foodSupplier.goods->policies[0].limit[28]=800;
+    for(int minimum:{1,2})for(CityStockpiles holds:{CityStockpiles{true,false},CityStockpiles{false,true},CityStockpiles{true,true}}){
+        auto test=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier);
+        auto& m=test->buildingLinks->at(6);m.type=59;m.marketFoodGrade=minimum;m.marketFoodPolicy=3;
+        auto& bays=*test->buildingLinks->at(8).storage;bays[1].resource=5;
+        auto stall=foodStall;
+        const bool dispatch=minimum==1&&holds[0]!=holds[1];
+        need(originalBuildingStallSupplier(stall,*test,28,true,{},holds)==OriginalBuildingUpdateBlocker::None&&
+            (dispatch?stall.inputs.word30==19&&test->figures->at(19).delivery==8:
+                        !stall.inputs.word30&&test->allocatedFigures.empty())&&
+            bays[0].amount==400&&bays[1].amount==400,"food dispatch counts only unreserved varieties");
+        if(!dispatch)need(originalBuildingStallSupplier(stall,*test,28,true)==OriginalBuildingUpdateBlocker::None&&
+            stall.inputs.word30==19&&test->figures->at(19).delivery==8,"food dispatch resumes when both holds clear");
+    }
     for(int minimum:{2,3}){
         auto gated=std::make_unique<OriginalBuildingUpdateContext>(foodSupplier);
         auto& m=gated->buildingLinks->at(6);m.type=59;m.marketFoodGrade=minimum;m.marketFoodPolicy=3;

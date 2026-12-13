@@ -363,19 +363,24 @@ missing storage data gives an unknown amount. Counting disconnected stock is
 a physical inventory convention, not a verified original availability rule.
 The original Chinese help (EmperorMM.txt, 商品囤积, line 161) specifies a
 red name, a second click to release, no market pickup or sale, and retention
-for gifts/offerings. **HYPOTHESIS(city-stockpile-scope)**: click only the
-name column for ramie (19) or porcelain (25) in this implementation. Suppress
-new market dispatch and pickup at arrival, not already loaded cargo. Exclude
-both export selection and sale. Do not reinterpret the goods unavailable
-flags or any original SAV bit. Other goods, food selection, industrial use,
-construction, logistics and import policy are not changed. A same-scene
-original toggle and in-flight delivery trace could refine this boundary.
+for gifts/offerings. **HYPOTHESIS(city-stockpile-scope)**: click the name
+column for ramie (19) or porcelain (25) to suppress market dispatch and
+pickup at arrival, not already loaded cargo. **HYPOTHESIS(plain-mill-food-hold)**:
+in a city with one live mill, no seasoning there and no grand market, game
+meat (4) and millet (5) also have independent orders. Exclude held ingredients
+before counting full-load varieties and ranking the foods. Never switch off
+the whole food stall (28); release is allowed even after supply changes.
+The export candidate and station sale checks exclude each of these four
+goods. Trade cases are authored, not a natural campaign or original trace.
+Do not reinterpret the goods unavailable flags or any original SAV bit.
+No new rules for other goods, imports, mill receipts, industry or construction.
 
-The App v2 figure-context extra record keeps 29 fields with no orders and
-appends field 30 (two booleans, 19 then 25) only with active orders. Both
-the city and continuation travel together. Old v2 readers cannot open a city
-with active orders; release both before saving for those readers. The v1
-writer refuses active orders instead of silently dropping them.
+The App v2 figure-context extra record keeps 29 fields with no orders, 30
+for nonfood orders (field 30 is still two booleans, 19 then 25), and 31
+when either ingredient is held (field 30 plus field 31, 4 then 5).
+The city and continuation must agree. Clear food orders before saving for
+a 30-field reader, and all orders for a 29-field reader. The v1 writer
+refuses active orders instead of silently dropping them.
 
 For this check, add `EMPEROR_TEST_COMMERCE=1` to each warehouse run below.
 This replaces the transfers with a Commerce check using the same fixture:
@@ -822,6 +827,25 @@ withdrawn on N=20678, not the food shop's current inventory.
 | 2 | 3 | 200 | 200 |
 | 1 | 1 | 400 | 0 |
 | 1 | 2 | 200 | 200 |
+
+The same harness checks the Commerce name column and independent food holds.
+At desired 3, toggle while buyer 1232 is outbound, save, clear the flags,
+load from disk, and check the mill's physical debits on the next step.
+The source starts with game meat 800 and millet 500. The food shop stays
+enabled and its mixed-food order is unchanged.
+
+| Held on reload | Minimum | Game meat | Millet |
+| --- | --- | --- | --- |
+| Game meat | 1 | 0 | 400 |
+| Millet | 1 | 400 | 0 |
+| Both | 1 | 0 | 0 |
+| Game meat | 2 | 0 | 0 |
+| Millet | 2 | 0 | 0 |
+| Both released | 2 | 200 | 200 |
+
+These are App observations, not original timing measurements. The extra
+mill and seeded seasoning trials check refusal to place a new hold and the
+ability to clear the existing one, not selection in those situations.
 
 The cap changes composition even when both orders yield 400 units.
 Stock below the desired grade but at the minimum is separately

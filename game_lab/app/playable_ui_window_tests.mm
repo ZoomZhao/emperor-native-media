@@ -4086,11 +4086,70 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 "reopened market bounds not enforced at arrival");
             std::cout<<"PASS: market ["<<floor<<","<<desired<<"] buyer "<<buyer<<" purchased "<<meat<<" + "<<grain<<" after save/reopen"<<std::endl;
         }
+        // Same earned in-flight buyer. Click actual sparse commodity rows,
+        // save, clear the live flags, reload and advance exactly one update.
+        auto showCommerce=[&]{
+            if(_cityCommerce.hidden)[self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-4")];
+            [_window.contentView layoutSubtreeIfNeeded];
+            requireUI([_cityCommerce.status.stringValue containsString:@"野味肉、粟子"],"plain mill food hold unavailable");
+        };
+        auto toggle=[&](unsigned r){
+            showCommerce();
+            auto* rows=_cityCommerce.rows;
+            const auto index=[rows.resources indexOfObject:@(r)];
+            requireUI(index!=NSNotFound&&[rows.entries[index][0] isEqualToString:r==4?@"野味肉":@"粟子"],
+                "food stockpile row absent or mismatched");
+            [rows scrollRectToVisible:NSMakeRect(0,21*index,100,21)];
+            NSPoint pt=NSMakePoint(10,21*index+10);
+            requireUI([_window.contentView hitTest:[rows convertPoint:pt toView:nil]]==rows,"food name not hittable");
+            const bool old=[rows.held containsIndex:r];
+            for(auto kind:{NSEventTypeLeftMouseDown,NSEventTypeLeftMouseUp})
+                [_window sendEvent:[self mouseEventForView:rows type:kind point:pt]];
+            requireUI([rows.held containsIndex:r]!=old,"food toggle did not update row");
+        };
+        for(const auto& [mask,floor]:{std::pair{1,1},std::pair{2,1},std::pair{3,1},
+                                      std::pair{1,2},std::pair{2,2},std::pair{0,2}}){
+            _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+            requireUI(_cityPlaybackMessage.find("已读取存档")==0&&_cityPlayback->setMarketFoodBounds(8,floor,3)&&
+                !_cityPlayback->setCityStockpile(28,true),"invalid mixed food setup");
+            if(mask&1)toggle(4);
+            if(mask&2)toggle(5);
+            if(!mask){toggle(4);toggle(5);toggle(4);toggle(5);}
+            checkStock();
+            _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+            [self clickFileMenuItem:@"保存城市…"];
+            requireUI(_worldReceipt.savedRevision==_originalMapSurface->worldRevision()&&
+                [NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],_cityPlaybackMessage);
+            if(mask&1)toggle(4);
+            if(mask&2)toggle(5);
+            [self clickFileMenuItem:@"读取存档…"];
+            requireUI(_cityPlaybackMessage.find("已读取存档")==0,_cityPlaybackMessage);
+            showCommerce();
+            const game_lab::CityStockpiles expected{bool(mask&1),bool(mask&2)};
+            const auto& before=_originalMapSurface->cityPlaybackState()->figures;
+            requireUI(before.foodStockpiles==expected&&before.stockpiles==game_lab::CityStockpiles{}&&
+                [_cityCommerce.rows.held containsIndex:4]==expected[0]&&[_cityCommerce.rows.held containsIndex:5]==expected[1]&&
+                before.buildings->at(9).stallSupplier==buyer&&_cityPlayback->status().updates==20677&&
+                _cityPlayback->marketFoodBuying(8)==true&&_cityPlayback->marketFoodMinimum(8)==floor&&stock(4)==800&&stock(5)==500,
+                "food orders, supplier, inventory or market policy changed on reload");
+            [self captureWindowPNG:[NSString stringWithFormat:@"commerce-food-%d-%d.png",mask,floor] content:_cityPalette];
+            [self advanceUpdates:1];
+            const unsigned meat=!mask?200:mask==2&&floor==1?400:0;
+            const unsigned grain=!mask?200:mask==1&&floor==1?400:0;
+            const auto& after=_originalMapSurface->cityPlaybackState()->figures;
+            const auto& returned=after.figures.at(size_t(buyer));
+            requireUI(returned.action==7&&returned.marketPickupAmounts[0]==meat+grain&&stock(4)+meat==800&&
+                stock(5)+grain==500&&after.foodStockpiles==expected&&_cityPlayback->status().updates==20678,
+                "held ingredient consumed or available ingredient lost at arrival");
+            requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:nullptr],"temporary food hold cleanup");
+            std::cout<<"PASS: food hold mask "<<mask<<" minimum "<<floor<<" buyer "<<buyer<<" debited "<<meat<<" + "<<grain<<" after reload"<<std::endl;
+        }
         // Isolate the two unsupported changes to supply after setting a
         // raised floor. Only the seasoning trial seeds the supply snapshot.
         for(bool seasoning:{false,true}){
             _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
-            requireUI(_cityPlayback->setMarketFoodBounds(8,2,3),"guard trial needs an active raised floor");
+            requireUI(_cityPlayback->setMarketFoodBounds(8,2,3)&&_cityPlayback->setCityStockpile(4,true),"guard trial needs a raised floor and hold");
             if(seasoning){
                 std::string error;auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),error);
                 auto& city=sample->world.city;
@@ -4112,10 +4171,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 requireUI(site&&_cityPlayback->placeMill(site->x,site->y),"second mill guard placement");
             }
             const auto before=_originalMapSurface->worldRevision();
-            requireUI(!_cityPlayback->setMarketFoodBounds(8,3,3)&&!_cityPlayback->setMarketFoodBounds(8,1,2)&&
+            requireUI(!_cityPlayback->setCityStockpile(5,true)&&!_cityPlayback->setMarketFoodBounds(8,3,3)&&!_cityPlayback->setMarketFoodBounds(8,1,2)&&
                 _originalMapSurface->worldRevision()==before&&_cityPlayback->marketFoodMinimum(8)==2&&
                 _cityPlayback->marketFoodDesired(8)==3&&_cityPlayback->setMarketFoodBounds(8,1,3)&&
-                _cityPlayback->marketFoodMinimum(8)==1,"unsupported order must preserve prior range but allow reset");
+                _cityPlayback->marketFoodMinimum(8)==1&&_cityPlayback->setCityStockpile(4,false),"unsupported order must preserve prior range but allow reset");
             std::cout<<"PASS: market default reset only: "<<(seasoning?"seeded seasoning":"second mill")<<std::endl;
         }
     }
@@ -4447,7 +4506,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(stock.rows[r].units==300&&[_cityCommerce.rows.entries containsObject:target]&&
             [_cityCommerce.rows.entries containsObject:@[r==19?@"瓷器":@"苎麻",@"0",@"—"]],
             "combined warehouse stock or known zero missing: "+std::string(_cityCommerce.rows.accessibilityLabel.UTF8String?:"nil"));
-        requireUI([_cityCommerce.status.stringValue containsString:@"全城囤积仅限苎麻、瓷器"]&&
+        requireUI([_cityCommerce.status.stringValue containsString:@"苎麻、瓷器"]&&
             [_cityCommerce.status.toolTip containsString:@"该仓库"],"stockpile vs local refusal ambiguity");
         requireUI(_cityCommerce.rows.entries.count>8,"fixture must have a long list of goods");
         [_cityCommerce.rows scrollRectToVisible:NSMakeRect(0,21*[_cityCommerce.rows.entries indexOfObject:target],50,21)];
@@ -4793,7 +4852,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         const auto revision=_originalMapSurface->worldRevision();
         requireUI(_cityPlayback->setCityStockpile(r,false),"stockpile unavailable");
         click(69);check(false);
-        requireUI(!_cityPlayback->setCityStockpile(4,true)&&_originalMapSurface->worldRevision()==revision,
+        requireUI(!_cityPlayback->setCityStockpile(28,true)&&!_cityPlayback->setCityStockpile(6,true)&&_originalMapSurface->worldRevision()==revision,
             "amount column or unsupported product changed state");
         click(10);check(true);
         requireUI(_originalMapSurface->worldRevision()==revision+1,"stockpile did not dirty city");

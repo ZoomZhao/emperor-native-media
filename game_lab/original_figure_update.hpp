@@ -373,13 +373,22 @@ inline std::optional<std::vector<uint8_t>> originalFigureReachableCells(
 struct OriginalFigureUpdateContext;
 // EmperorMM, Commerce / 商品囤积, and manual p.57. This is an App
 // order, not a mapping to either Population7 "unavailable" array.
-// HYPOTHESIS(city-stockpile-scope): initially only ramie and ceramics;
+// HYPOTHESIS(city-stockpile-scope): separate paired App orders;
 // restrict market pickup and foreign sales, not general withdrawals.
 using CityStockpiles=std::array<bool,2>;
 inline std::optional<size_t> cityStockpileIndex(unsigned resource){
     if(resource==19)return 0;
     if(resource==25)return 1;
     return std::nullopt;
+}
+inline std::optional<size_t> cityFoodStockpileIndex(unsigned resource){
+    if(resource==4)return 0;
+    if(resource==5)return 1;
+    return std::nullopt;
+}
+inline bool cityFoodStockpiled(const CityStockpiles& holds,unsigned resource){
+    const auto index=cityFoodStockpileIndex(resource);
+    return index&&holds[*index];
 }
 inline bool cityStockpiled(const CityStockpiles& holds,unsigned resource){
     const auto index=cityStockpileIndex(resource);
@@ -489,7 +498,8 @@ struct OriginalFigureUpdateFields {
     size_t marketClockCursor=0;
     std::function<uint32_t()> marketClockSample; // transient per-allocation 766DA0 observation
     std::optional<int32_t> traderScenarioNetworkMode; //408AC0->4FAE50
-    CityStockpiles stockpiles{};
+    CityStockpiles stockpiles{}; // v2 field 30 stays exactly two booleans
+    CityStockpiles foodStockpiles{}; // field 31: game meat, millet
     // Bound for one combined ordered pass; never serialized.
     std::function<bool(OriginalFigureUpdateContext&,size_t)> banditIgnite;
     // 5F057C -> 5F03F0; bound only during a combined ordered pass.
@@ -512,6 +522,26 @@ struct OriginalFigureUpdateContext : OriginalFigureUpdateFields {
         return *this;
     }
 };
+inline bool cityStockpiled(const OriginalFigureUpdateContext& c,unsigned resource){
+    return cityStockpiled(c.stockpiles,resource)||cityFoodStockpiled(c.foodStockpiles,resource);
+}
+// HYPOTHESIS(plain-mill-food-hold): no dispatch ranking between mills,
+// seasoning substitution or grand-market order is inferred. A hold can
+// always be released if supply changes after the order was placed.
+inline bool cityPlainMillHoldAvailable(const OriginalFigureUpdateContext& c){
+    if(!c.buildings)return false;
+    bool found=false;
+    for(const auto& [slot,b]:*c.buildings){
+        if(!slot||(b.alive!=1&&b.alive!=3))continue;
+        if(b.type==60)return false;
+        if(b.type!=53)continue;
+        if(found||b.alive!=1||!b.storage)return false;
+        for(const auto& bay:*b.storage)
+            if(bay.amount&&(bay.resource==8||bay.resource==9))return false;
+        found=true;
+    }
+    return found;
+}
 // Reuse private candidate storage without sharing a candidate across nested
 // calls or threads. Every lease copies the complete source before use; a
 // refused call simply releases its private candidate, as with a local copy.
@@ -4904,6 +4934,9 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
     for(const auto& bay:*source->second.storage){
         if(bay.resource==0||bay.resource>9||!bay.amount)continue;
         if(bay.resource>=8||c.goods->unavailable[bay.resource])return OriginalMarketPickup::Unsupported;
+        // Re-evaluate the order on arrival, before ranking distinct foods.
+        // The market receives mixed cargo (28), not the held ingredient.
+        if(cityFoodStockpiled(c.foodStockpiles,bay.resource))continue;
         if(bay.amount>10000-amounts[bay.resource])return OriginalMarketPickup::Unsupported;
         amounts[bay.resource]+=bay.amount;
     }
@@ -5949,7 +5982,7 @@ inline bool originalTraderStationSale(OriginalFigure& f,OriginalFigureUpdateCont
     const auto employment=c.buildingEmployment.find(b.type);if(employment==c.buildingEmployment.end()||employment->second<=0||
        int(b.workers)*100/employment->second<50)return false;
     auto& policy=c.goods->policies[*b.storagePolicy];auto& ledger=c.services->traderLedgers->at(f.traderLedgerIndex);
-    const auto eligible=[&](unsigned r){if(!r||r>=29||cityStockpiled(c.stockpiles,r)||c.goods->unavailable[r]||
+    const auto eligible=[&](unsigned r){if(!r||r>=29||cityStockpiled(c,r)||c.goods->unavailable[r]||
         std::find(partner.buys.begin(),partner.buys.end(),r)==partner.buys.end())return false;
         const unsigned quota=partner.quotaBonus[r]?(partner.quota[r]?(partner.quota[r]==12?24:36):0):partner.quota[r];
         return partner.quotaUsed[r]<quota&&partner.price[r]<=partner.basePrice[r];};
@@ -5987,7 +6020,7 @@ inline std::optional<bool> originalTraderExportCandidates(const OriginalFigure& 
     // 5DE7AD -> 443A00 -> 441690 -> 440470 rejects trading when
     // the saved previous relation state (+74) is nonzero.
     if(p.relationState!=0)return false;
-    for(unsigned r=1;r<29;++r){if(cityStockpiled(c.stockpiles,r)||c.goods->unavailable[r]||std::find(p.buys.begin(),p.buys.end(),r)==p.buys.end())continue;
+    for(unsigned r=1;r<29;++r){if(cityStockpiled(c,r)||c.goods->unavailable[r]||std::find(p.buys.begin(),p.buys.end(),r)==p.buys.end())continue;
         const unsigned quota=p.quotaBonus[r]?(p.quota[r]?(p.quota[r]==12?24:36):0):p.quota[r];
         if(p.quotaUsed[r]>=quota)continue;
         // HYPOTHESIS(trader-export-limit-no-candidate): use the same
