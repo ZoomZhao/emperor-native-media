@@ -1243,3 +1243,19 @@ The full trace fails the shorter recipe's audit and contributes **no**
 running counterclockwise result. A different attempt that timed out
 before the warmup target also fails audit and contributes no result.
 No source frames, local input logs or asset derivatives are checked in.
+
+#### Short running repeat, isolated before N=24
+
+A fresh 60-screen warmup and the generated **running** entry alone
+gave 22/22 surfaces, city updates 1 through 22. All three distinct
+holds passed dispatch audit. Down after F4/10/16, up after F6/12/18.
+F7/13/19 retained the previous orientation. F8/14/20 showed clockwise,
+North, counterclockwise respectively. The 20×37 red outline and both
+unique A/B patches landed at the same coordinates as on paused
+F10/18/26. The independent crop-field patch was also at (531,557)
+on F14 and (571,257) on F20. Using the running F6 as baseline, the
+same radar check gave 8,632 / 12,066 / 8,492 matches out of 12,321
+respectively; every competing orientation had at most 2,164. Thus this
+particular city can turn while running **and** while paused.
+This does not establish a general two-frame delay, a preserved centre,
+an arbitrary camera formula or full native rotation readiness.
