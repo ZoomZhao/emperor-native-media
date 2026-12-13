@@ -2025,10 +2025,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // fill the first row at the same pitch.
     [self requirePaletteSlotForType:72 x:857 top:318 width:54 height:53
         context:"safety first slot"];
-    [self requirePaletteSlotForType:124 x:911 top:318 width:54 height:53
-        context:"safety second slot"];
-    [self requirePaletteSlotForType:127 x:965 top:318 width:54 height:53
-        context:"safety third slot"];
+    [self requirePaletteSlotForType:207 x:911 top:318 width:54 height:53
+        context:"safety herbalist slot"];
+    [self requirePaletteSlotForType:208 x:965 top:318 width:54 height:53
+        context:"safety acupuncture slot"];
+    [self requirePaletteSlotForType:124 x:857 top:372 width:54 height:53
+        context:"safety inspector slot"];
+    [self requirePaletteSlotForType:127 x:911 top:372 width:54 height:53
+        context:"safety watchtower slot"];
     // Food/hunting: scrolling to its last tool keeps the real slot row; the
     // hunter is not reshuffled into an earlier column.
     [self requirePaletteSlotForType:33 x:965 top:372 width:54 height:53

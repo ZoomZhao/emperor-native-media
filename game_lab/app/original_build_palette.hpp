@@ -233,10 +233,12 @@ inline constexpr unsigned kOriginalCityUndoFace=1287;
 
 // Proved associations only. The original manual (printed p. 27) shows
 // ordinary and elite housing side by side, matching records 1491/1494.
-// The well occupies its first slot and hunting is last in the 3x2 selector.
+// Manual p.95 shows well, herbalist and acupuncture above inspector and
+// watchtower with the sixth slot empty. Hunting is last in its 3x2 selector.
 struct OriginalPaletteSlotPin {NSInteger type;size_t slot;unsigned physicalID;};
 inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
-    static const std::vector<OriginalPaletteSlotPin> pins={{2,0,1491},{11,1,1494},{72,0,1551},{33,5,1512}};
+    static const std::vector<OriginalPaletteSlotPin> pins={
+        {2,0,1491},{11,1,1494},{72,0,1551},{207,1,1554},{208,2,1557},{124,3,1560},{127,4,1563},{33,5,1512}};
     return pins;
 }
 inline unsigned originalPaletteInterfaceID(NSInteger type) {
@@ -246,10 +248,6 @@ inline unsigned originalPaletteInterfaceID(NSInteger type) {
     switch(type){
         case 123:return 1575; // Bridge
         case 210:return 1578; // Ferry
-        case 207:return 1554; // Herbalist
-        case 208:return 1557; // Acupuncturist
-        case 124:return 1560; // Inspector
-        case 127:return 1563; // Watchtower
         default:return 0;
     }
 }
