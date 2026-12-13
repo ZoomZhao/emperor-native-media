@@ -145,6 +145,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 @property(nonatomic,readonly) int limit;
 @property(nonatomic,readonly) NSTextField* stock;
 @property(nonatomic,readonly) NSTextField* admission;
+@property(nonatomic,readonly) NSTextField* limitNotice;
 @property(nonatomic,readonly) NSTextField* loads;
 @property(nonatomic,readonly) ImperialChromeButton* order;
 @property(nonatomic,readonly) ImperialChromeButton* down;
@@ -161,6 +162,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     uint8_t _initialMode;
     int _initialLimit;
     NSString* _name;
+    NSTextField* _commodity;
 }
 - (instancetype)initWithItem:(const game_lab::StoragePanelItem&)item {
     if(!(self=[super initWithFrame:NSMakeRect(0,0,520,32)]))return nil;
@@ -174,7 +176,10 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     _admission.font=OriginalAdvisorDigitFont(14);
     _admission.toolTip=@"按本页设置预览货到时可收的件数，受工人、接收状态、存储限制及同类或空货格约束。";
     _admission.accessibilityIdentifier=[NSString stringWithFormat:@"storage-admission-%u",_resource];
-    storageLabel(self,_name,NSMakeRect(169,5,116,21),NSTextAlignmentLeft,14).toolTip=_name;
+    _commodity=storageLabel(self,_name,NSMakeRect(169,5,116,21),NSTextAlignmentLeft,14);
+    _commodity.toolTip=_name;
+    _limitNotice=storageLabel(self,@"",NSMakeRect(4,0,278,16),NSTextAlignmentCenter,12,YES);
+    _limitNotice.accessibilityIdentifier=[NSString stringWithFormat:@"storage-over-limit-%u",_resource];
     _order=storageButton(self,@"",NSMakeRect(288,2,90,28),self,@selector(changeOrder:),_name);
     _order.enabled=item.editable&&_mode<=3&&_limit>=0&&_limit<=3200&&
         game_lab::originalPlayerStationLimitValid(unsigned(_limit));
@@ -198,6 +203,14 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     else _order.toolTip=@"切换接受／不接受。";
     _admission.stringValue=game_lab::storageAdmissionPreview(_space,_units,_mode,_limit);
     _admission.accessibilityLabel=[NSString stringWithFormat:@"%@：到货可收 %@ 件",_name,_admission.stringValue];
+    // This is a policy preview, not a clearance or a cart movement.
+    const bool over=_order.enabled&&_space&&_units>unsigned(_limit);
+    _limitNotice.hidden=!over;
+    _limitNotice.stringValue=!over?@"":(_mode==3?@"超限：停止收货，已选清空转运":@"超限：保留存货，停止收货");
+    _limitNotice.accessibilityLabel=[NSString stringWithFormat:@"%@：%@",_name,_limitNotice.stringValue];
+    for(NSTextField* cell in @[_stock,_admission,_commodity]){
+        NSRect f=cell.frame;f.origin.y=over?16:5;f.size.height=over?16:21;cell.frame=f;
+    }
     _loads.stringValue=_limit<0?@"—":[NSString stringWithFormat:@"%g",_limit/100.0];
     const bool adjustable=_order.enabled&&(_mode<=1||(_mode==2&&_canGet));
     _down.enabled=adjustable&&_limit>(_mode==2?100:0);

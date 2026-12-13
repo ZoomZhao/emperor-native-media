@@ -200,6 +200,11 @@ warehouse is seeded via normal delivery with seven full porcelain bays
 and 200 ramie in the eighth. The modal must show 200 additional ramie
 and no space for porcelain or another accepted item. Test a limit below
 stock, cycle the orders, cancel, confirm a three-load cap and reopen.
+Lower the cap from three loads to two (full, not over the limit), then
+one. The inline notice distinguishes keeping the stock from choosing
+Empty, which requests a transfer. Cancel the reduction, repeat and
+confirm it, then reopen. The original 200 units and shared balance
+must remain intact, with Accept still selected but zero new intake.
 Check that copies of the live warehouse can take the indicated amount
 but not one unit more. Never use a failed oversize delivery alone as
 evidence of no available space: it can write a prefix before returning 0.

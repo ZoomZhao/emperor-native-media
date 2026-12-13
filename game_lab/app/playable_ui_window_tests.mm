@@ -266,7 +266,25 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     auto check=[&](int mode,int limit,NSString* value){
         requireUI(ramie.mode==mode&&ramie.limit==limit&&[ramie.admission.stringValue isEqualToString:value],
             "wrong admission preview: "+std::string(ramie.admission.stringValue.UTF8String));
+        requireUI(ramie.limitNotice.hidden==(limit>=200),"over-limit warning missing or stale");
+        if(limit<200){
+            NSString* expected=mode==3?@"超限：停止收货，已选清空转运":@"超限：保留存货，停止收货";
+            requireUI([ramie.limitNotice.stringValue isEqualToString:expected]&&
+                ramie.limitNotice.intrinsicContentSize.width<=ramie.limitNotice.frame.size.width&&
+                !NSIntersectsRect(ramie.limitNotice.frame,ramie.stock.frame)&&
+                !NSIntersectsRect(ramie.limitNotice.frame,ramie.admission.frame),"incorrect or obscured policy warning");
+        }
     };
+    if(_storageRequest==-10){
+        check(0,100,@"0");[self captureWindowPNG:@"over-limit-reopened.png" content:panel.contentView];
+        [self clickStorageButton:panel.cancel];return;
+    }
+    if(_storageRequest==-8||_storageRequest==-9){
+        check(0,300,@"100");
+        [self clickStorageButton:ramie.down];check(0,200,@"0");
+        [self clickStorageButton:ramie.down];check(0,100,@"0");
+        [self clickStorageButton:(_storageRequest==-8?panel.cancel:panel.confirm)];return;
+    }
     if(_storageRequest==-7){
         check(0,300,@"100");[self captureWindowPNG:@"limit-reopened.png" content:panel.contentView];
         [self clickStorageButton:panel.cancel];return;
@@ -279,7 +297,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self clickStorageButton:ramie.down];check(0,200,@"0");
     [self clickStorageButton:ramie.down];check(0,100,@"0");
     [self captureWindowPNG:@"over-limit.png" content:panel.contentView];
-    [self clickStorageButton:ramie.up];[self clickStorageButton:ramie.up];
+    [self clickStorageButton:ramie.order];check(1,100,@"0");
+    [self clickStorageButton:ramie.order];check(2,100,@"0");
+    [self clickStorageButton:ramie.order];check(3,100,@"0");
+    [self captureWindowPNG:@"over-limit-empty.png" content:panel.contentView];
+    [self clickStorageButton:ramie.order];check(0,100,@"0");
+    [self clickStorageButton:ramie.up];check(0,200,@"0");[self clickStorageButton:ramie.up];
     [self clickStorageButton:ramie.order];check(1,300,@"0");
     [self clickStorageButton:ramie.order];check(2,300,@"100");
     [self clickStorageButton:ramie.order];check(3,300,@"0");
@@ -3067,7 +3090,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([lines() isEqualToArray:@[@"运货员载货等候接收方　苎麻 50 件"]],"missing route data must not imply a refusal");
 }
 - (void)exerciseAdmissionAt:(size_t)slot {
-    for(int request:{-5,-6,-7}){
+    const auto initialPool=_originalMapSurface->cityPlaybackState()->figures.goods->warehouse[19];
+    for(int request:{-5,-6,-7,-8,-9,-10}){
         const auto& b=_originalMapSurface->cityPlaybackState()->figures.buildings->at(slot);
         [self renderCityPlaybackFrame];[self centerCityCameraOnX:b.x y:b.y];
         auto* map=(OriginalCityMapView*)_originalMapImage;
@@ -3078,9 +3102,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:p]];
         const auto& live=_originalMapSurface->cityPlaybackState()->figures;
         const auto& warehouse=live.buildings->at(slot);
-        const unsigned expected=request==-5?200:100;
+        const unsigned expected=request==-5?200:(request<=-9?0:100);
+        const auto& policy=live.goods->policies.at(*warehouse.storagePolicy);
+        unsigned stock=0;
+        for(const auto& bay:*warehouse.storage)if(bay.resource==19)stock+=bay.amount;
+        requireUI(stock==200&&live.goods->warehouse[19]==initialPool&&policy.accept[19]==0&&
+            policy.limit[19]==(request==-5?3200:request<=-9?100:300),"limit edit changed stock, order or wrong cap");
         requireUI([_storageTitle isEqualToString:@"仓库"]&&
-            _originalMapSurface->worldRevision()==revision+(request==-6?1:0),
+            _originalMapSurface->worldRevision()==revision+((request==-6||request==-9)?1:0),
             "admission request "+std::to_string(request)+" panel "+std::string(_storageTitle.UTF8String?:"nil")+
             " revision "+std::to_string(revision)+" -> "+std::to_string(_originalMapSurface->worldRevision()));
         const auto deliver=[&](unsigned r,unsigned amount){
@@ -3090,6 +3119,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 goods.warehouse[r]-live.goods->warehouse[r]==amount,"display disagrees with actual delivery ceiling");
         };
         deliver(19,expected);deliver(25,0);
+        if(request<=-9){
+            auto copy=warehouse;auto goods=*live.goods;
+            const auto receipt=game_lab::originalFigureWarehouseDeliver(copy,19,100,goods);
+            unsigned after=0;
+            for(const auto& bay:*copy.storage)if(bay.resource==19)after+=bay.amount;
+            requireUI(receipt==0&&after==200&&goods.warehouse[19]==initialPool,
+                "over-limit receipt mutated the warehouse or shared balance");
+        }
         std::cout<<"PASS: 8/8 bays; ramie can accept "<<expected<<", porcelain 0, revision "
                  <<_originalMapSurface->worldRevision()<<std::endl;
     }
