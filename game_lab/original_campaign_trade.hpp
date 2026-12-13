@@ -70,7 +70,7 @@ inline void originalCampaignReplayRelations(OriginalBuildingUpdateContext::Trade
 // HYPOTHESIS(campaign-diplomacy-route-carry): normal campaign transitions keep
 // the authored route geometry; strict callers withhold this projection.
 inline std::optional<std::array<uint8_t,22>> originalCampaignShortDiplomacyRoutes(
-    const OriginalCampaignMission& mission,bool legacyProjection=false){
+    const OriginalCampaignMission& mission,bool legacyProjection=false,const OriginalCampaignIdentity* active=nullptr){
     constexpr size_t routeBytes=0x144,routeCount=232,routeTail=routeCount*routeBytes+0x90+4;
     const auto& data=mission.empirePayload;if(mission.faction>=22||data.size()<routeTail+0x2260+4)return std::nullopt;
     const size_t marker=data.size()-routeTail-0x2260-4;if(detail::u32(data.data()+marker)!=0x818)return std::nullopt;
@@ -82,6 +82,14 @@ inline std::optional<std::array<uint8_t,22>> originalCampaignShortDiplomacyRoute
         const int32_t length=originalBuildingI32(detail::u32(r+0x134));
         const int upperLimit=legacyProjection?2700:3600;
         if(length>=0&&int64_t(r[0])*length*9<upperLimit)result[size_t(target)]=3;
+        // HYPOTHESIS(xia-iv-hemudu-observed-months): original Chinese
+        // footage records the ceramic gift (June -> September) and agreement
+        // request (August -> November) on this exact land route in 1934 BCE.
+        // Apply the three-month window only to the matching authored mission
+        // and route. Neither sub-month phase nor another long route is inferred.
+        if(!legacyProjection&&active&&active->relativePath=="Campaigns/1 Xia Dynasty - Tutorials.pak"&&
+           active->currentMission==3&&mission.faction==0&&a==13&&b==0&&target==13&&
+           r[0]==5&&length==82&&r[0x140]==1)result[size_t(target)]=3;
     }
     return result;
 }

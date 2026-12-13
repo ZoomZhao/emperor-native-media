@@ -998,10 +998,11 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
         bool v1Eligible=false;
         std::optional<unsigned> savedCitySource;
         std::optional<OriginalCampaignReligionFlags> campaignReligion;
-        std::optional<std::array<uint8_t,22>> diplomacyRoutes,legacyDiplomacyRoutes;
+        std::optional<std::array<uint8_t,22>> diplomacyRoutes,previousDiplomacyRoutes,legacyDiplomacyRoutes;
         const auto bindDiplomacyRoutes=[&](const OriginalCampaignMission& mission){
             if(!a.loadHypotheses)return;
-            diplomacyRoutes=originalCampaignShortDiplomacyRoutes(mission);
+            previousDiplomacyRoutes=originalCampaignShortDiplomacyRoutes(mission);
+            diplomacyRoutes=originalCampaignShortDiplomacyRoutes(mission,false,a.campaign?&*a.campaign:nullptr);
             legacyDiplomacyRoutes=originalCampaignShortDiplomacyRoutes(mission,true);
         };
         std::optional<std::array<int32_t,22>> legacyCashGiftDivisors;
@@ -1117,7 +1118,8 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
             for(size_t n=0;n<22;++n){auto& value=p->combined.buildingContext->trade->partners[n].cashGiftDivisor;
                 if(!value)value=legacyCashGiftDivisors->at(n);}
         const auto& savedDiplomacyRoutes=p->combined.process.diplomacyShortRoutes;
-        if(savedDiplomacyRoutes&&diplomacyRoutes&&savedDiplomacyRoutes!=diplomacyRoutes&&savedDiplomacyRoutes!=legacyDiplomacyRoutes){
+        if(savedDiplomacyRoutes&&diplomacyRoutes&&savedDiplomacyRoutes!=diplomacyRoutes&&
+           savedDiplomacyRoutes!=previousDiplomacyRoutes&&savedDiplomacyRoutes!=legacyDiplomacyRoutes){
             error="campaign_diplomacy_routes_changed";return false;
         }
         p->combined.process.diplomacyShortRoutes=diplomacyRoutes;

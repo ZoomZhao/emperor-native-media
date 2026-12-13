@@ -102,7 +102,8 @@ inline bool originalCampaignRebindSavedCity(OriginalCombinedState& city,
     // formation links. The 42EBB8 type-79 mark, 43CA20 cleanup of types
     // 58..62/78, 54E920 formation return, 443EF0 place propagation, and
     // 5A7DC0 worship callbacks still need their represented effects bound.
-    city.process.diplomacyShortRoutes=originalCampaignShortDiplomacyRoutes(mission);
+    const auto active=liveSource?std::make_optional(OriginalCampaignIdentity{liveSource->relativePath,target}):std::nullopt;
+    city.process.diplomacyShortRoutes=originalCampaignShortDiplomacyRoutes(mission,false,active?&*active:nullptr);
     city.figures.tradeBridge.reset();
 
     // 42EAF7..42EB0A stores the authored year in both calendar fields and
