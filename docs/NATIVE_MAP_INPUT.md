@@ -144,6 +144,15 @@ player-set Get for all eleven bound combinations against a stocked warehouse
 with a second resource. This does not establish original dispatch timing
 or any other commodity route.
 
+A changed row shows 恢复本行. This is a native editing aid, not a verified
+original control. It restores **both** the order and the limit recorded
+when the panel opened, including after ×. It does not touch stock, commit
+an order or reset any other row. Confirm applies the remaining drafts;
+Cancel discards them. The admission fixture below stages Empty for ramie
+and refusal for porcelain, restores ramie to Accept at one load, then
+checks cancellation, confirmation and reopening. The mill Get fixture
+checks restoration to a four-load Get after a limit change and ×.
+
 Commerce (manual pp. 56–57) has a separate, read-only goods list.
 It includes mission-listed goods at zero, configured trade goods and stock
 in live mills, warehouses and trading depots. Sum physical units per item

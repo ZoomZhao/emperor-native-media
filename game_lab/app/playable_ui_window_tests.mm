@@ -279,6 +279,32 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 !NSIntersectsRect(ramie.limitNotice.frame,ramie.admission.frame),"incorrect or obscured policy warning");
         }
     };
+    if(_storageRequest<=-11){
+        check(0,100,@"0");
+        requireUI(ramie.restore.hidden&&!ramie.restore.enabled&&porcelain.restore.hidden&&[panel changes].empty(),
+            "restore is available without a pending change");
+        if(_storageRequest==-13){
+            requireUI(porcelain.mode==1&&porcelain.limit==2800,"confirmed peer row was lost");
+            [self clickStorageButton:panel.cancel];return;
+        }
+        requireUI(porcelain.mode==0&&porcelain.limit==3200,"cancel leaked another row");
+        [porcelain scrollRectToVisible:porcelain.bounds];
+        [self clickStorageButton:porcelain.down];[self clickStorageButton:porcelain.order];
+        [ramie scrollRectToVisible:ramie.bounds];
+        [self clickStorageButton:ramie.up];[self clickStorageButton:ramie.up];
+        for(int i=0;i<3;++i)[self clickStorageButton:ramie.order];
+        check(3,300,@"0");
+        requireUI([panel changes].size()==2&&NSContainsRect(ramie.bounds,ramie.restore.frame)&&
+            !NSIntersectsRect(ramie.restore.frame,ramie.up.frame)&&[ramie.restore.accessibilityLabel containsString:@"苎麻"],
+            "row restore obscured or unidentified");
+        [self captureWindowPNG:@"restore-before.png" content:panel.contentView];
+        [self clickStorageButton:ramie.restore];check(0,100,@"0");
+        const auto edits=[panel changes];
+        requireUI(ramie.restore.hidden&&!ramie.changed&&porcelain.restore.enabled&&edits.size()==1&&
+            edits[0].resource==25&&edits[0].limit==2800&&edits[0].mode==1,"restore touched a different draft");
+        [self captureWindowPNG:@"restore-after.png" content:panel.contentView];
+        [self clickStorageButton:(_storageRequest==-11?panel.cancel:panel.confirm)];return;
+    }
     if(_storageRequest==-10){
         check(0,100,@"0");[self captureWindowPNG:@"over-limit-reopened.png" content:panel.contentView];
         [self clickStorageButton:panel.cancel];return;
@@ -360,6 +386,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             requireUI(row.mode==2&&[row.order.title isEqualToString:@"获取"]&&row.limit==400,
                 "reopened Get lost order or limit");
             [self captureWindowPNG:@"磨坊-获取.png" content:panel.contentView];
+            [self clickStorageButton:row.down];[self clickStorageButton:panel.rejectAll];
+            requireUI(row.mode==1&&row.limit==300,"mill draft did not change");
+            [self clickStorageButton:row.restore];
+            requireUI(row.mode==2&&row.limit==400&&!row.changed&&row.restore.hidden&&
+                [row.order.title isEqualToString:@"获取"],"restore did not return to opening Get");
             [self clickStorageButton:panel.cancel];return;
         }
         if(row.mode==2)[self clickStorageButton:row.order];
@@ -3193,7 +3224,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 }
 - (void)exerciseAdmissionAt:(size_t)slot {
     const auto initialPool=_originalMapSurface->cityPlaybackState()->figures.goods->warehouse[19];
-    for(int request:{-5,-6,-7,-8,-9,-10}){
+    for(int request:{-5,-6,-7,-8,-9,-10,-11,-12,-13}){
         const auto& b=_originalMapSurface->cityPlaybackState()->figures.buildings->at(slot);
         [self renderCityPlaybackFrame];[self centerCityCameraOnX:b.x y:b.y];
         auto* map=(OriginalCityMapView*)_originalMapImage;
@@ -3210,8 +3241,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         for(const auto& bay:*warehouse.storage)if(bay.resource==19)stock+=bay.amount;
         requireUI(stock==200&&live.goods->warehouse[19]==initialPool&&policy.accept[19]==0&&
             policy.limit[19]==(request==-5?3200:request<=-9?100:300),"limit edit changed stock, order or wrong cap");
+        const bool changedPeer=request<=-12;
+        requireUI(policy.accept[25]==int(changedPeer)&&policy.limit[25]==(changedPeer?2800:3200)&&
+            live.goods->warehouse[25]==2800,"restoring ramie changed porcelain stock or wrong peer policy");
         requireUI([_storageTitle isEqualToString:@"仓库"]&&
-            _originalMapSurface->worldRevision()==revision+((request==-6||request==-9)?1:0),
+            _originalMapSurface->worldRevision()==revision+((request==-6||request==-9||request==-12)?1:0),
             "admission request "+std::to_string(request)+" panel "+std::string(_storageTitle.UTF8String?:"nil")+
             " revision "+std::to_string(revision)+" -> "+std::to_string(_originalMapSurface->worldRevision()));
         const auto deliver=[&](unsigned r,unsigned amount){

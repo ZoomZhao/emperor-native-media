@@ -150,6 +150,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 @property(nonatomic,readonly) ImperialChromeButton* order;
 @property(nonatomic,readonly) ImperialChromeButton* down;
 @property(nonatomic,readonly) ImperialChromeButton* up;
+@property(nonatomic,readonly) ImperialChromeButton* restore;
 - (instancetype)initWithItem:(const game_lab::StoragePanelItem&)item;
 - (void)refuse;
 - (BOOL)changed;
@@ -165,7 +166,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     NSTextField* _commodity;
 }
 - (instancetype)initWithItem:(const game_lab::StoragePanelItem&)item {
-    if(!(self=[super initWithFrame:NSMakeRect(0,0,520,32)]))return nil;
+    if(!(self=[super initWithFrame:NSMakeRect(0,0,592,32)]))return nil;
     _canEmpty=item.canGet&&item.units>0;_canGet=item.canGet;_resource=item.resource;_initialMode=_mode=item.order;_initialLimit=_limit=item.limit;
     _name=[NSString stringWithUTF8String:item.name.c_str()];
     self.accessibilityIdentifier=[NSString stringWithFormat:@"storage-row-%u",_resource];
@@ -189,6 +190,10 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
         [_name stringByAppendingString:@"：降低存储限制"]);
     _up=storageButton(self,@"▲",NSMakeRect(482,2,33,28),self,@selector(step:),
         [_name stringByAppendingString:@"：提高存储限制"]);
+    _restore=storageButton(self,@"恢复本行",NSMakeRect(523,2,64,28),self,@selector(restoreRow:),
+        [_name stringByAppendingString:@"：恢复打开面板时的定货方式和存储限制"]);
+    _restore.chromeFontSize=12;
+    _restore.accessibilityIdentifier=[NSString stringWithFormat:@"storage-restore-%u",_resource];
     [self refresh];return self;
 }
 - (void)refresh {
@@ -215,6 +220,13 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     const bool adjustable=_order.enabled&&(_mode<=1||(_mode==2&&_canGet));
     _down.enabled=adjustable&&_limit>(_mode==2?100:0);
     _up.enabled=adjustable&&_limit<3200;
+    _restore.enabled=_order.enabled&&[self changed];
+    _restore.hidden=!_restore.enabled;
+}
+- (void)restoreRow:(id)sender {
+    (void)sender;if(!_restore.enabled)return;
+    // A local edit, not a second transaction or a default policy.
+    _mode=_initialMode;_limit=_initialLimit;[self refresh];
 }
 - (void)changeOrder:(id)sender {
     (void)sender;if(!_order.enabled)return;
@@ -258,7 +270,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     dispatch:(NSString*)dispatch
     items:(const std::vector<game_lab::StoragePanelItem>&)items {
     const CGFloat cartHeight=22*carts.count,dispatchHeight=dispatch.length?22:0;
-    const CGFloat visible=32*std::clamp<size_t>(items.size(),1,9),width=576,height=visible+188+cartHeight+dispatchHeight;
+    const CGFloat visible=32*std::clamp<size_t>(items.size(),1,9),width=648,height=visible+188+cartHeight+dispatchHeight;
     const NSRect bounds=NSMakeRect(0,0,width,height);
     if(!(self=[super initWithContentRect:bounds styleMask:NSWindowStyleMaskBorderless
         backing:NSBackingStoreBuffered defer:NO]))return nil;
@@ -296,12 +308,12 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     if(!rows.count)storageLabel(document,@"暂无可列出的物资。",NSMakeRect(4,4,432,22),NSTextAlignmentCenter,14);
     [document scrollPoint:NSMakePoint(0,total-visible)];
     storageLabel(body,@"1 担 = 100 件　可收量按本页设置预览，空格共用不可相加",NSMakeRect(23,52,375,22),NSTextAlignmentLeft,13);
-    _rejectAll=storageButton(body,@"×  全部不接受",NSMakeRect(402,48,133,29),self,
+    _rejectAll=storageButton(body,@"×  全部不接受",NSMakeRect(width-174,48,133,29),self,
         @selector(rejectAllRows:),@"仅本建筑全部不接受，保留现有存量和存储限制");
     // Do not turn a partial/legacy policy into a misleading all-rows command.
     _rejectAll.enabled=any&&all;
-    _confirm=storageButton(body,any?@"确定":@"关闭",NSMakeRect(445,12,90,29),self,@selector(apply:),@"确定");
-    _cancel=storageButton(body,@"取消",NSMakeRect(342,12,90,29),self,@selector(cancelOperation:),@"取消修改");
+    _confirm=storageButton(body,any?@"确定":@"关闭",NSMakeRect(width-131,12,90,29),self,@selector(apply:),@"确定");
+    _cancel=storageButton(body,@"取消",NSMakeRect(width-234,12,90,29),self,@selector(cancelOperation:),@"取消修改");
     _cancel.hidden=!any;_confirm.keyEquivalent=@"\r";_cancel.keyEquivalent=@"\e";
     return self;
 }
