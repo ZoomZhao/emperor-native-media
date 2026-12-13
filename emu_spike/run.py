@@ -408,6 +408,12 @@ class Logger:
         self.f.close()
 
 
+def validate_fork_start(presents, required, reason):
+    if required and presents < required:
+        raise RuntimeError("refusing original experiment fork: reached %d/%d required presents (%s)" %
+                           (presents, required, reason or "no stop reason"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", default=os.environ.get("EMPEROR_EXE"))
@@ -621,6 +627,7 @@ def main():
             for key, av, ret in m.calls[-20:]:
                 f.write("  %-40s %s\n" % (key, " ".join("0x%x" % x for x in av)))
         if args.fork_experiments:
+            validate_fork_start(m.screen_updates, args.until_screen, m.stop_reason)
             import json
             with open(args.fork_experiments, "r", encoding="utf-8") as f:
                 exps = json.load(f)

@@ -5,9 +5,18 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import handlers_ddraw as ddraw
+from run import validate_fork_start
 
 
 class DiagnosticCaptureTimeTests(unittest.TestCase):
+    def test_required_parent_present_count_is_not_optional_after_a_timeout(self):
+        with self.assertRaisesRegex(RuntimeError, "0/60.*wall clock limit"):
+            validate_fork_start(0, 60, "wall clock limit")
+        with self.assertRaisesRegex(RuntimeError, "59/60"):
+            validate_fork_start(59, 60, None)
+        validate_fork_start(60, 60, "screen target 60")
+        validate_fork_start(10, 0, "wall clock limit")
+
     def test_absolute_gate_does_not_consume_budget_and_allows_new_mode(self):
         dumped = []
         m = SimpleNamespace(clock=0, mode=1, screen_updates=0, frame_count=0,
