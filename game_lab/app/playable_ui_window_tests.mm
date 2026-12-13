@@ -3116,7 +3116,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         const auto old=stall.stallSupplier;
         requireUI(!old&&!shopper.inputs.word30,"buyer still registered");
         auto checkUnknown=[&](){
-            requireUI([cityStallProcurement(city,shopper,28,339) isEqualToString:@"采购：未知"],
+            requireUI([cityStallProcurement(city,shopper,28,339,false) isEqualToString:@"采购：未知"],
                 "unverified source or buyer shown as valid");
         };
         millLink.storage.reset();checkUnknown();millLink=good;
