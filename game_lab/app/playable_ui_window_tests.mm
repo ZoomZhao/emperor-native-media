@@ -238,11 +238,18 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseStoragePanelButtons:(OriginalStoragePanel*)panel {
     OriginalStorageRow* row=panel.rows.firstObject;
     requireUI(row&&row.order.enabled,"storage has no editable commodity");
-    if(_storageRequest==3||_storageRequest==-3||_storageRequest==4){
+    if(_storageRequest==3||_storageRequest==-3||_storageRequest>=4){
         row=nil;
         for(OriginalStorageRow* candidate in panel.rows)if(candidate.resource==4){row=candidate;break;}
         requireUI(row&&row.order.enabled,"missing game meat row");
         [row scrollRectToVisible:row.bounds];
+        if(_storageRequest==5||_storageRequest==6){
+            const int mode=_storageRequest==5?3:0;
+            for(int n=0;n<4&&row.mode!=mode;++n)[self clickStorageButton:row.order];
+            requireUI(row.mode==mode&&row.limit>0,"Empty/Accept order unavailable");
+            if(mode==3)[self captureWindowPNG:@"磨坊-清空.png" content:panel.contentView];
+            [self clickStorageButton:panel.confirm];return;
+        }
         if(_storageRequest==4){
             requireUI(row.mode==2&&row.limit==400,"unexpected source Get");
             [self clickStorageButton:row.down];
@@ -2852,7 +2859,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 "one edit changed another row");
         requireUI(!_cityPlayback->configureCityStorageIntake(x,y,{{_storageResource,1,400},{type==53?25u:28u,0,400}})&&
             !_cityPlayback->configureCityStorageIntake(x,y,{{_storageResource,1,400},{_storageResource,0,400}})&&
-            !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,3,400)&&
+            !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,4,400)&&
             !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,2,0)&&
             !_cityPlayback->configureCityStorageIntake(x,y,type==53?25:4,2,400)&&
             !_cityPlayback->configureCityStorageIntake(x,y,_storageResource,0,1300)&&
@@ -2897,17 +2904,71 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self renderCityPlaybackFrame];
     [self centerCityCameraOnX:next->x y:next->y];
     const auto issue=[&](int request){
+        const auto x=request==5?mill->first:next->x,y=request==5?mill->second:next->y;
+        [self centerCityCameraOnX:x y:y];
         auto* map=(OriginalCityMapView*)_originalMapImage;
-        const NSPoint p=[self viewPointForCellX:next->x y:next->y];
+        const NSPoint p=[self viewPointForCellX:x y:y];
         _storageRequest=request;
         [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:p]];
         [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:p]];
     };
-    issue(2);issue(3);issue(-3);
+    issue(2);
     const auto* current=_originalMapSurface->cityPlaybackState();
     const auto from=cityBuildingOwner(current,mill->first,mill->second)->building.slot;
     const auto to=cityBuildingOwner(current,next->x,next->y)->building.slot;
-    [self trackStorageFrom:from to:to loadedCart:0];
+    NSString* empty=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_EMPTY"];
+    if(!empty){issue(3);issue(-3);[self trackStorageFrom:from to:to loadedCart:0];return;}
+    const bool wait=[empty isEqualToString:@"wait"];
+    if(!wait)issue(6);
+    issue(5);
+    const auto total=[](const auto& b){
+        unsigned n=0;for(const auto& bay:*b.storage)if(bay.resource==4)n+=bay.amount;
+        return n;
+    };
+    const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+    unsigned cartId=0,waiting=0,credit=0,returned=0;
+    for(unsigned tick=0;tick<500;++tick){
+        if(tick){
+            _testNow+=cadence;
+            if(!_cityPlayback->step(_testNow))throw std::runtime_error("Empty refused: "+_cityPlayback->status().refusal);
+        }
+        current=_originalMapSurface->cityPlaybackState();
+        const auto& src=current->figures.buildings->at(from);
+        const auto& dest=current->figures.buildings->at(to);
+        requireUI(current->figures.goods->policies.at(*src.storagePolicy).accept[4]==3,
+            "right-click Empty not published");
+        if(!tick)requireUI(total(src)==100&&!total(dest),"Empty edited stock before dispatch");
+        unsigned cargo=0;
+        if(!cartId&&src.primaryFigure>0)cartId=src.primaryFigure;
+        if(cartId){
+            const auto& cart=current->figures.figures.at(cartId);
+            if(!returned&&cart.alive){
+                requireUI(cart.owner==int(from)&&cart.type==21&&src.primaryFigure==int(cartId),"wrong Empty cart owner");
+                cargo=unsigned(cart.amount);
+                if(wait&&waiting<48){
+                    requireUI(!cart.delivery&&cargo==100&&!total(src)&&!total(dest)&&
+                        cart.action==game_lab::storageEmptyWaiting,"Empty failed to wait with its cargo");
+                    ++waiting;
+                }
+                if(!credit&&total(dest)==100){
+                    requireUI(!cargo&&cart.x==dest.roadX&&cart.y==dest.roadY,"Empty credited away from recipient");
+                    credit=tick;
+                }
+            }else if(!returned&&credit&&!src.primaryFigure)returned=tick;
+        }
+        requireUI(total(src)+total(dest)+cargo==100,"Empty stock and cargo must balance on every update");
+        if(wait&&waiting==48){
+            [self renderCityPlaybackFrame];issue(6);++waiting;
+        }
+        if(returned&&tick==returned+32){
+            requireUI(!total(src)&&total(dest)==100&&!src.primaryFigure,"Empty duplicated a delivery");
+            std::cout<<"PASS: Empty cart "<<cartId<<" from mill "<<from<<" to "<<to<<" waited "
+                <<(wait?48:0)<<" updates, credited 100 at "<<credit<<", returned at "<<returned<<", final "<<tick<<"\n";
+            return;
+        }
+    }
+    throw std::runtime_error("Empty did not complete");
+
 }
 - (void)trackStorageFrom:(size_t)from to:(size_t)to loadedCart:(unsigned)cartId {
     const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);

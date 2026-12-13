@@ -80,17 +80,29 @@ and orders in these buildings' own right-click dialogs. The native modal
 shows the building's eight bays, live staffing and a row per listed resource.
 Labels follow EmperorText 4386–4397. Stock is in units (件); the limit is in
 loads (担, 100 units). Each row has an order button and two limit arrows.
-The native order button cycles 接受 → 不接受 → 获取 → 接受 only on
-supported rows with a positive limit. A Get requires at least one load.
-Other rows toggle 接受 and 不接受. A preexisting 清空 can be replaced with
-接受 but cannot be reissued. Confirming Get changes policy, not stock.
+The native button cycles 接受 → 不接受 → 获取 → 清空 → 接受, skipping
+unsupported orders. 获取 needs at least one load of capacity. 清空 is only
+offered for stocked, supported mill rows. Confirming changes policy, not
+physical stock. The original click order is not measured.
 
 Get is limited to listed mill foods 1–9 and warehouse resources 19 and 25
 with the playable partial-return guard and normal scheduler. A valid order
 is not a promise of delivery: the home building still needs workers, an
 available cart, space and a reachable stocked source. Strict play and
-unbound resources cannot issue Get. Empty still has an unhandled positive
-withdrawal path.
+unbound resources cannot issue Get or Empty.
+
+The manual pp. 59–60 specifies a loaded worker, not immediate deletion of
+goods, when there is no accepting mill or warehouse. A waiting cart keeps
+its payload even if the source changes its orders. The following are native
+assumptions, not verified original timings or priorities:
+`HYPOTHESIS(storage-empty)` takes up to 100 units from the first stocked
+Empty commodity before Get when the primary cart is free. It retries every
+12 updates using the nearest road-connected staffed store explicitly set to
+Accept, checks the target's current policy and compatible bays at arrival,
+and retries with any undelivered remainder. Native-only cart actions 240–242
+distinguish this path from an existing Get or a depot's trade cart. Warehouse
+Empty (19/25) is exercised with preloaded orders only; the player panel
+does not offer it. Strict dispatch retains its prior refusal.
 
 The × control sets all listed orders to 不接受 for this building only, keeping
 stock and limits intact; it is disabled if a row cannot safely be edited.
@@ -132,8 +144,12 @@ not evidence for a mill-owned cart. The synthetic figure suite covers
 player-set Get for all eleven bound combinations against a stocked warehouse
 with a second resource. This does not establish a window-tested warehouse
 round trip, original dispatch timing or any other commodity route.
-For Empty, also test that a loaded cart does not discard cargo when there is
-no accepting destination.
+For Empty, run the same `--storage-world` test with `EMPEROR_TEST_EMPTY=direct`
+and `EMPEROR_TEST_EMPTY=wait`. The second run changes the target to Accept
+by right click after observing 48 loaded waiting updates. Both runs check
+the source-owned cart, physical arrival, per-step conservation and lack of
+duplicate credit for 32 updates after return. The figure suite also changes
+the order during transit and excludes a nearer mill for warehouse non-food.
 
 The figure suite checks that an intake edit leaves the other resource,
 the other building and existing goods untouched. With all eight warehouse

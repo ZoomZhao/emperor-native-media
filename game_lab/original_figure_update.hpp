@@ -2115,6 +2115,47 @@ inline std::optional<unsigned> originalFigureWarehouseDeliver(OriginalFigureBuil
     }
     return wanted;
 }
+// HYPOTHESIS(storage-empty): native-only actions, not original action IDs.
+// Keep the loaded cart distinct from Get and station deliveries in checkpoints.
+constexpr uint8_t storageEmptyWaiting=240,storageEmptyOutbound=241,storageEmptyArrival=242;
+inline unsigned originalStorageEmptyRoom(const OriginalFigureBuildingLink& b,
+    const OriginalFigureGoodsServices& goods,unsigned r){
+    if((b.type!=54&&(b.type!=53||r>9))||!r||r>27||b.alive!=1||b.workers<=0||b.suppress||
+       !b.roadAccess||b.roadDistance<=0||!b.storage||b.storage->size()!=8||
+       !b.storagePolicy||*b.storagePolicy>=goods.policies.size())return 0;
+    const auto& p=goods.policies[*b.storagePolicy];
+    if(p.accept[r]!=0)return 0; // explicit Accept only, never another Empty
+    int stock=0,room=0;
+    for(const auto& bay:*b.storage){
+        if(bay.capacity!=400||bay.amount>400||bay.resource>28||(!bay.resource&&bay.amount))return 0;
+        if(bay.resource==r)stock+=int(bay.amount);
+        if(!bay.resource||bay.resource==r)room+=400-int(bay.amount);
+    }
+    return unsigned(std::max(0,std::min(room,int(p.limit[r])-stock)));
+}
+// Match the Get road mask, but never fall back to a disconnected receiver.
+inline size_t originalStorageEmptyTarget(const OriginalFigure& f,const OriginalFigureUpdateContext& c){
+    std::map<size_t,size_t> receivers;
+    const auto& cells=c.passability->cells;
+    for(const auto& [id,b]:*c.buildings){
+        if(!id||id>INT16_MAX||id==size_t(f.owner)||!originalStorageEmptyRoom(b,*c.goods,f.subtype))continue;
+        const int64_t at=int64_t(*c.cropBase)+b.roadX+228LL*b.roadY;
+        if(at>=0&&at<int64_t(cells.size())&&(cells[at]&0xb0c))receivers.emplace(size_t(at),id);
+    }
+    if(receivers.empty()||f.cell>=cells.size())return 0;
+    std::vector<uint8_t> seen(cells.size());
+    std::vector<size_t> queue{f.cell};seen[f.cell]=1;
+    for(size_t i=0;i<queue.size();++i){
+        const auto found=receivers.find(queue[i]);if(found!=receivers.end())return found->second;
+        for(int d:{-228,1,228,-1}){
+            if((d==-1&&queue[i]%228==0)||(d==1&&queue[i]%228==227))continue;
+            const auto at=int64_t(queue[i])+d;
+            if(at<0||at>=int64_t(cells.size())||seen[at]||!(cells[at]&0xb0c))continue;
+            seen[at]=1;queue.push_back(size_t(at));
+        }
+    }
+    return 0;
+}
 //506F2E ->4E7FD0 ->4E25A0 allocates even with zero candidates. Retain
 //stale-owner cleanup;5B04A0 with count0 has no target or route-buffer write.
 inline bool originalFigureEmptyGoodsRoute(OriginalFigure& f,OriginalFigureUpdateContext& context){
@@ -2563,7 +2604,52 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     OriginalFigureImageSelection cargo;
     if(f.type!=21){cargo=figureSecondaryImage(originalFigureImageInputs(f),archives,context->view);
         if(cargo.status!=OriginalFigureImageStatus::Selected){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}}
-    if(initializedSupplier){f.frame=0;}
+    if(f.type==21&&f.action>=storageEmptyWaiting&&f.action<=storageEmptyArrival&&
+       context->stationPartialReturnHypothesis==true){
+        if(!local.goods||!local.buildings||!local.passability||!local.cropBase||!local.services||
+           f.amount<=0||f.amount>100||f.resource||!originalStorageGetResource(local.buildings->at(size_t(f.owner)).type,f.subtype))
+            return out;
+        f.movementMode=3;
+        if(f.action==storageEmptyWaiting){
+            // Keep the load even across prolonged refusals. Only retry selection.
+            f.age=0;f.frame=0;f.stationary=1;
+            if(++f.counter>=12){
+                f.counter=0;
+                if(const auto id=originalStorageEmptyTarget(f,local)){
+                    const auto& target=local.buildings->at(id);
+                    f.delivery=int16_t(id);f.destinationX=target.roadX;f.destinationY=target.roadY;
+                    f.action=storageEmptyOutbound;f.stationary=0;
+                }
+            }
+        }else if(f.action==storageEmptyOutbound){
+            const auto speed=context->modelSpeeds.find(f.type);
+            if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
+            const auto move=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
+            if(!move.state){out.status=move.status;return out;}
+            f=*move.state;
+            if(f.direction>=8){
+                if(f.route<0||f.route>=1000)return out;
+                if(f.route&&local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;
+                f.route=f.routeCursor=f.routeLength=0;
+                f.action=f.direction==8?storageEmptyArrival:storageEmptyWaiting;
+                if(f.direction!=8)f.delivery=0;
+            }
+        }else{
+            out.status=OriginalFigureUpdateStatus::GoodsArrival;
+            const auto it=local.buildings->find(size_t(f.delivery));
+            if(it!=local.buildings->end()&&f.delivery!=f.owner&&it->second.roadX==f.x&&it->second.roadY==f.y){
+                const auto offer=std::min(unsigned(f.amount),originalStorageEmptyRoom(it->second,*local.goods,f.subtype));
+                if(offer){
+                    const auto accepted=originalFigureWarehouseDeliver(it->second,f.subtype,offer,*local.goods);
+                    if(!accepted||*accepted!=offer)return out;
+                    f.amount=int16_t(f.amount-int(offer));
+                }
+            }
+            f.counter=0;f.delivery=0;
+            if(f.amount)f.action=storageEmptyWaiting;
+            else {f.action=9;f.subtype=0;f.destinationX=f.homeX;f.destinationY=f.homeY;}
+        }
+    }else if(initializedSupplier){f.frame=0;}
     else if(f.type==22&&f.action==6){ //4D1467..1571 supplier cart initial wait3 and506CD0 industry query.
         if(!local.buildings)return out;const auto owner=local.buildings->find(size_t(f.owner));
         if(owner==local.buildings->end()||owner->second.alive!=1||owner->second.type!=54||owner->second.secondaryFigures[0]!=int(f.slot))return out;

@@ -1212,7 +1212,7 @@ inline std::optional<int> originalBuildingStorageExport(const OriginalFigureBuil
 }
 //Storage+20=5D5350 ->+29C=556130/5D63C0/5DDD30. Closed
 //negative candidate domain;positive supplier reservations retain refusal.
-inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool stationCargoDeniedHypothesis=false){
+inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool stationCargoDeniedHypothesis=false,bool playableEmpty=false){
     auto& i=s.inputs;const auto type=s.building.type;
     if(!c.figures||!i.hookIndustry||!c.employmentModel||!c.employmentModel->count(type)||!c.buildingLinks||!c.goods||!c.buildingInputs)return OriginalBuildingUpdateBlocker::MissingContext;
     const auto slot=s.building.slot;auto link=c.buildingLinks->find(slot);if(link==c.buildingLinks->end())return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1230,6 +1230,30 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
     else if(type==53&&percent<50)return OriginalBuildingUpdateBlocker::None;
     if(!c.poolRoadSelected||!c.poolRoadSelected->count(slot))return OriginalBuildingUpdateBlocker::MissingContext;
     if(!c.poolRoadSelected->at(slot))return OriginalBuildingUpdateBlocker::None;
+    // Manual pp. 59–60: Empty leaves the store on its own loaded cart,
+    // even without an accepting target. HYPOTHESIS(storage-empty): one
+    // available primary slot, one load, first stocked bay before Get.
+    if(playableEmpty&&(type==53||type==54)&&percent>=50&&b.storage&&b.storagePolicy&&
+       *b.storagePolicy<c.goods->policies.size()){
+        const auto& policy=c.goods->policies[*b.storagePolicy];
+        for(const auto& bay:*b.storage){
+            const auto r=bay.resource;
+            if(!bay.amount||!originalStorageGetResource(type,r)||policy.accept[r]!=3)continue;
+            if(i.primaryFigure||b.primaryFigure||i.operational<=0||b.alive!=1)return OriginalBuildingUpdateBlocker::None;
+            const auto id=originalBuildingAllocateService(c,21,i.faction,i.roadX,i.roadY,4);
+            if(!id)return OriginalBuildingUpdateBlocker::MissingContext;
+            if(!*id)return OriginalBuildingUpdateBlocker::None;
+            const auto amount=std::min(100u,bay.amount);
+            const auto left=originalFigureStorageWithdraw(b,r,amount,true,*c.goods);
+            if(!left||*left)return OriginalBuildingUpdateBlocker::MissingContext;
+            auto& cart=c.figures->at(*id);
+            cart.owner=int16_t(slot);cart.subtype=uint8_t(r);cart.amount=int16_t(amount);
+            cart.action=storageEmptyWaiting;cart.stationary=1;
+            i.primaryFigure=b.primaryFigure=int16_t(*id);
+            if(s.building.imageInputs)s.building.imageInputs->compartments=b.storage;
+            return OriginalBuildingUpdateBlocker::None;
+        }
+    }
     if(type==58)i.available=1; //5DDD30 writes byte+48,427EC3 wire66.
     if(type==54){
         if(!b.storage)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1601,7 +1625,7 @@ inline std::optional<bool> originalBuildingStoneSourceReachable(const OriginalBu
 }
 //Per-type+20 targets are individually cited in SAV.md. Guarded service/Hunter
 //allocation executes;unported positive dispatch retains the named refusal.
-inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,bool stationCargoDeniedHypothesis=false){
+inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,bool stationCargoDeniedHypothesis=false,bool playableEmpty=false){
     auto& i=s.inputs;const auto type=s.building.type;
     if(i.alive!=1&&i.alive!=3)return OriginalBuildingUpdateBlocker::None;
     //4C1A90/4C1A20: every field type with a matching 0x7AE19C row gets the
@@ -2032,7 +2056,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             const int required=i.laborDisabled?0:c.employmentModel->at(type),percent=required>0?int(i.workers)*100/required:0;
             if(percent<50)return OriginalBuildingUpdateBlocker::None;
         }
-        if(type==53||type==54||type==58)return originalBuildingStorageHook(s,c,stationCargoDeniedHypothesis);
+        if(type==53||type==54||type==58)return originalBuildingStorageHook(s,c,stationCargoDeniedHypothesis,playableEmpty);
         if(originalMarketStallDescriptor(type))return originalBuildingStallHook(s,c,singleMillFoodHypothesis);
         //Storage/market/stall dispatches have positive supplier/reservation
         //effects;retain the named refusal until those complete services exist.

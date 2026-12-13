@@ -4751,10 +4751,10 @@ void criminalHomeTest(){
 // Synthetic storage and road fixture; use production dispatch, movement,
 // both ends of the transfer and full ordered cleanup. No cart state is
 // injected or advanced by hand, and no market buyer exists in this scene.
-enum class GetCase { Strict, Limit, LastBay, Shrink, Empty, EmptyRefused };
+enum class GetCase { Strict, Limit, LastBay, Shrink, Empty, EmptyRefused, EmptyChanged };
 void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
     const unsigned other=resource==2?3:2;
-    const bool empty=scenario==GetCase::Empty||scenario==GetCase::EmptyRefused;
+    const bool empty=scenario==GetCase::Empty||scenario==GetCase::EmptyRefused||scenario==GetCase::EmptyChanged;
     const bool last=scenario==GetCase::LastBay||scenario==GetCase::Shrink;
     OriginalBuildingUpdateContext c{OriginalBuildingUpdateScope::AdmittedTicks,true};
     c.employmentModel=OriginalBuildingEmployment{{53,10},{54,10}};
@@ -4814,9 +4814,21 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
              !b.inputs.primaryFigure&&home.storage->front().amount==400&&source.storage->front().amount==0&&
              c.goods->warehouse[resource]==stored,
              "unsupported Empty refuses without a debit, whether or not another store accepts");
-        return;
-    }
-    need(result==OriginalBuildingUpdateBlocker::None&&b.inputs.primaryFigure==7&&home.primaryFigure==7&&
+        if(type==53){
+            source.type=53;
+            std::vector<OriginalBuildingGoodsRecord> records(2);records[0].alive=1;records[0].owner=4;
+            policy.accept[resource]=1;
+            need(!originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,400,false)&&
+                originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,400,true)&&
+                records[0].mode[resource]==3,"stocked mill Empty requires playable order gate");
+        }
+        need(originalBuildingStorageHook(b,c,false,true)==OriginalBuildingUpdateBlocker::None&&
+             b.inputs.primaryFigure==7&&home.primaryFigure==7&&c.figures->at(7).amount==100&&
+             home.storage->at(0).amount==300&&c.goods->warehouse[resource]==300,
+             "Empty takes one load into a home-owned cart");
+        need(originalBuildingStorageHook(b,c,false,true)==OriginalBuildingUpdateBlocker::None&&
+             c.allocatedFigures.size()==1&&home.storage->at(0).amount==300,"Empty must not double dispatch");
+    }else need(result==OriginalBuildingUpdateBlocker::None&&b.inputs.primaryFigure==7&&home.primaryFigure==7&&
          c.figures->at(7).owner==4&&c.figures->at(7).type==21&&!c.figures->at(7).amount,
          "Get dispatches its own empty cart");
     OriginalFigureUpdateContext f;f.activeSide=c.activeSide;f.cropBase=c.cropBase;f.passability=c.movement;
@@ -4830,6 +4842,49 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
     group.bitmaps.emplace_back();group.sprites[0].animationSpriteCount=12;group.sprites[0].animationDirections=8;
     const std::map<uint32_t,const SG3Archive*> archives{{38,&group},{39,&group}};
     f.stationPartialReturnHypothesis=scenario!=GetCase::Strict;
+    if(empty){
+        bool received=false,changed=false,reopened=false;
+        if(type==54){
+            // A nearer mill must never win the non-food dispatch.
+            auto mill=source;mill.type=53;mill.roadX=6;
+            f.buildings->emplace(6,mill);
+        }
+        for(unsigned n=1;n<=180;++n){
+            auto next=originalFigureOrderedNextPass(f,archives);
+            need(next.complete&&next.context,"Empty ordered movement and cleanup");
+            f=std::move(*next.context);
+            const auto& cart=f.figures.at(7);
+            const auto& origin=f.buildings->at(4);const auto& receiver=f.buildings->at(5);
+            const auto stock=receiver.storage->at(0).amount;
+            need(origin.storage->at(0).amount==300&&stock+unsigned(cart.amount)==100&&
+                f.goods->warehouse[resource]==300+stock&&f.goods->warehouse[other]==300&&
+                origin.storage->at(1).amount==200&&receiver.storage->at(1).amount==100,
+                "Empty conserves both stocks, in-transit load and other commodity");
+            if(scenario==GetCase::EmptyRefused&&n<=35){
+                need(cart.alive&&cart.owner==4&&cart.amount==100&&cart.action==storageEmptyWaiting&&
+                    !cart.delivery&&cart.x==5,"Empty waits loaded without an accepting store");
+                if(n==35)f.goods->policies[1].accept[resource]=0;
+            }
+            if(scenario==GetCase::EmptyChanged){
+                if(!changed&&cart.action==storageEmptyOutbound){
+                    f.goods->policies[1].accept[resource]=1;changed=true;
+                }else if(changed&&!reopened&&cart.action==storageEmptyWaiting){
+                    need(cart.x==8&&cart.amount==100&&stock==0,"refusal during transit must retain cargo");
+                    f.goods->policies[1].accept[resource]=0;reopened=true;
+                }
+            }
+            if(!received&&stock==100){
+                need(cart.x==8&&cart.owner==4&&cart.action==9,"Empty credits recipient only on physical arrival");
+                received=true;
+            }
+            if(!cart.alive){
+                need(received&&!origin.primaryFigure&&stock==100&&(scenario!=GetCase::EmptyChanged||reopened),
+                    "Empty returns and releases the home cart");
+                return;
+            }
+        }
+        need(false,"Empty cart never returned");
+    }
     const unsigned expected=scenario==GetCase::Limit?100:scenario==GetCase::LastBay?200:400;
     bool arrived=false,loaded=false,waiting=false;unsigned blockedTicks=0,added=0;
     for(unsigned n=1;n<=180;++n){
@@ -4876,11 +4931,14 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
 void storageCartTests(){
     for(unsigned type:{53u,54u}){
         const unsigned resource=type==53?4:19;
-        for(const auto scenario:{GetCase::Strict,GetCase::Limit,GetCase::LastBay,GetCase::Shrink,GetCase::Empty,GetCase::EmptyRefused})
+        for(const auto scenario:{GetCase::Strict,GetCase::Limit,GetCase::LastBay,GetCase::Shrink,GetCase::Empty,GetCase::EmptyRefused,GetCase::EmptyChanged})
             storageCartRoundTrip(type,resource,scenario);
         storageCartRoundTrip(type,type==53?1:25,GetCase::Strict);
-        if(type==54)storageCartRoundTrip(type,25,GetCase::Limit);
-        else for(unsigned r=1;r<=9;++r)if(r!=4)storageCartRoundTrip(type,r,GetCase::Limit);
+        if(type==54){
+            storageCartRoundTrip(type,25,GetCase::Limit);storageCartRoundTrip(type,25,GetCase::Empty);
+        }else for(unsigned r=1;r<=9;++r)if(r!=4){
+            storageCartRoundTrip(type,r,GetCase::Limit);storageCartRoundTrip(type,r,GetCase::Empty);
+        }
     }
 }
 void authored(){

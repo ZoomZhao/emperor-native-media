@@ -48,14 +48,14 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 @end
 
 @implementation OriginalStorageRow {
-    bool _canGet;
+    bool _canGet,_canEmpty;
     uint8_t _initialMode;
     int _initialLimit;
     NSString* _name;
 }
 - (instancetype)initWithItem:(const game_lab::StoragePanelItem&)item {
     if(!(self=[super initWithFrame:NSMakeRect(0,0,440,32)]))return nil;
-    _canGet=item.canGet;_resource=item.resource;_initialMode=_mode=item.order;_initialLimit=_limit=item.limit;
+    _canEmpty=item.canGet&&item.resource<=9&&item.units>0;_canGet=item.canGet;_resource=item.resource;_initialMode=_mode=item.order;_initialLimit=_limit=item.limit;
     _name=[NSString stringWithUTF8String:item.name.c_str()];
     self.accessibilityIdentifier=[NSString stringWithFormat:@"storage-row-%u",_resource];
     _stock=storageLabel(self,@(item.units).stringValue,NSMakeRect(0,5,69,21),NSTextAlignmentRight,14);
@@ -77,6 +77,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     _order.title=_mode<4?titles[_mode]:@"不可用";
     _order.accessibilityLabel=[NSString stringWithFormat:@"%@：%@",_name,_order.title];
     if(!_order.enabled)_order.toolTip=@"该物资或存储限制不支持修改。";
+    else if(_canEmpty)_order.toolTip=@"清空会派车把存货送往接受该物资的仓储。没有接收方时，车会带货等待。";
     else if(_mode==3)_order.toolTip=@"切换到接受；不能重新下达清空指令。";
     else if(_canGet)_order.toolTip=_limit>0?@"接受／不接受／获取。获取会派本建筑的车到其他仓储取货。":
         @"提高存储限制后可选择获取。";
@@ -90,7 +91,11 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     (void)sender;if(!_order.enabled)return;
     // HYPOTHESIS(storage-get-order-cycle): manual pp. 58–59 documents
     // the commands, but their exact original click order is unverified.
-    _mode=_mode==0?1:_mode==1&&_canGet&&_limit>0?2:0;[self refresh];
+    if(_mode==0)_mode=1;
+    else if(_mode==1&&_canGet&&_limit>0)_mode=2;
+    else if(_mode<=2&&_canEmpty)_mode=3;
+    else _mode=0;
+    [self refresh];
 }
 - (void)refuse {if(_order.enabled){_mode=1;[self refresh];}}
 - (void)step:(NSButton*)sender {

@@ -1484,7 +1484,8 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
             result=originalBuildingProductionStep(b.state,c);}
         else if(city.phase==31){c.typeDisabled=b.context.typeDisabled;c.terrainFlags=b.context.terrainFlags;
             if(b.state.inputs.alive==1||b.state.inputs.alive==3){result=b.state.building.type==33?
-                    originalBuildingHunterDispatchStep(b.state,c):originalBuildingHookStep(b.state,c,city.process.singleMillFoodHypothesis==true,city.process.stationCargoDeniedHypothesis==true);
+                    originalBuildingHunterDispatchStep(b.state,c):originalBuildingHookStep(b.state,c,city.process.singleMillFoodHypothesis==true,city.process.stationCargoDeniedHypothesis==true,
+                        city.process.stationPartialReturnHypothesis==true&&city.process.schedulerGate16==0);
                 if(result==OriginalBuildingUpdateBlocker::BuildingVirtual20&&b.state.building.type==54)
                     result=originalCombinedWarehouseHook(b.state,c);
                 else if(result==OriginalBuildingUpdateBlocker::BuildingVirtual20&&b.state.building.type==53)
