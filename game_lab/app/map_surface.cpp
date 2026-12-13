@@ -1824,6 +1824,11 @@ std::optional<int> AppMapSurface::emissaryFee(unsigned partner) const{
     const int current=c.statistics->currentFaction;if(current<0||current>=22||int(partner)==current)return std::nullopt;
     const auto& p=c.trade->partners[partner];
     if(!p.alive||!p.enabled||(p.blocked&4)||p.kind==6)return std::nullopt;
+    // An explicit zero in a bound campaign route table means unknown
+    // travel time. The departure callback would refuse after the fee and
+    // goods were debited. Do not offer that dispatch in either player menu.
+    const auto& routes=city.process.diplomacyShortRoutes;
+    if(routes&&routes->at(partner)==0)return std::nullopt;
     if(*c.statistics->religionBonusEnabled){if(!c.statistics->religionBonus)return std::nullopt;
         if(*c.statistics->religionBonus==8)return 0;}
     return *c.accounting->diplomaticFeeRaised?300:100;
