@@ -1156,7 +1156,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         std::cout<<scope<<" "<<step.title<<": "<<_cityPlaybackMessage<<'\n';
         return _cityPlaybackMessage;
     };
-    for(const auto& step:steps)(void)pressStep(step,"empire diplomacy row 0");
+    for(const auto& step:steps){
+        const auto result=pressStep(step,"empire diplomacy row 0");
+        requireUI(result.find("目标城市当前不可用")!=std::string::npos&&
+            result.find("partner unavailable")==std::string::npos&&
+            [[self cityDiplomacyDiagnosticText] containsString:@"partner unavailable"],
+            "invalid-partner detail must be Chinese for players and retained in Development diagnostics");
+    }
 
     // Row 0 is the current faction in campaign grids, so it reports the
     // invalid-partner guard. The continuation city also exposes live,
@@ -1181,10 +1187,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([_cityEmpirePanel hasSelection],"live Empire partner row is not selectable");
     [self captureWindowPNG:@"empire-trade.png" content:_cityEmpirePanel.contentView];
     std::cout<<"empire panel live partner "<<livePartner<<" selected on row "<<liveRow<<'\n';
-    for(const auto& step:steps){
-        const auto message=pressStep(step,"empire diplomacy live");
-        requireUI(message.find("partner unavailable")==std::string::npos,
-            std::string("live partner action still hit the invalid-partner guard: ")+message);
+    const char* const expected[]={"对方拒绝缴纳贡金","好感未达到结盟要求","兵力不足","成功","需要已建成的行政城或宫殿"};
+    const char* const raw[]={"partner refused demand","partner favor below 60","insufficient military strength",
+        "homage paid","no live administrative city or palace for menagerie"};
+    for(size_t n=0;n<std::size(steps);++n){
+        const auto message=pressStep(steps[n],"empire diplomacy live");
+        requireUI(message.find(expected[n])!=std::string::npos&&message.find(raw[n])==std::string::npos&&
+            [[self cityDiplomacyDiagnosticText] containsString:[NSString stringWithUTF8String:raw[n]]],
+            std::string("invalid diplomacy localization or diagnostics: ")+message);
     }
 
     const auto before=_cityPlayback->status().updates;

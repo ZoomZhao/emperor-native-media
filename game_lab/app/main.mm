@@ -1419,6 +1419,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     uint64_t _cityCleanRevision;
     BOOL _cityExitPromptActive;
     std::string _cityPlaybackMessage;
+    std::string _cityLastDiplomacyDiagnostic;
     NSView* _candidateView;
     NSTextView* _candidateReport;
     NSButton* _candidateRetry;
@@ -1827,6 +1828,9 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     NSMenuItem* cityDev=[[NSMenuItem alloc]initWithTitle:@"城市开发与诊断面板…" action:@selector(onCityDevTools:) keyEquivalent:@""];cityDev.target=self;[development addItem:cityDev];
     NSMenuItem* goalDev=[[NSMenuItem alloc]initWithTitle:@"城市目标诊断…" action:@selector(onCityGoalDiagnostics:) keyEquivalent:@""];
     goalDev.target=self;[development addItem:goalDev];
+    NSMenuItem* diplomacyDev=[[NSMenuItem alloc]initWithTitle:@"最近外交诊断…"
+        action:@selector(onCityDiplomacyDiagnostics:) keyEquivalent:@""];
+    diplomacyDev.target=self;[development addItem:diplomacyDev];
     [development addItem:NSMenuItem.separatorItem];
     NSMenuItem* playbackItem=[[NSMenuItem alloc] init];
     [development addItem:playbackItem];
@@ -7172,6 +7176,38 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
     _cityPlaybackMessage=sent?"赠礼使者已出发。":"未能派出赠礼使者，请检查金库和库存。";
     [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];[self refreshCityEmpire];
 }
+static const char* cityDiplomaticPlayerText(const std::string& detail,bool ok){
+    if(ok)return "";
+    static const std::pair<const char*,const char*> failures[]={
+        {"partner out of range","目标城市不可用。"},
+        {"partner unavailable","目标城市当前不可用。"},
+        {"already allied","已与该城结盟。"},
+        {"partner is not independent","该城不是独立城邦。"},
+        {"insufficient funds for emissary","可用资金不足以支付使者费用。"},
+        {"partner favor below 60","对方好感未达到结盟要求。"},
+        {"insufficient cash for homage","金库现金不足以进贡。"},
+        {"partner refused demand","对方拒绝缴纳贡金。"},
+        {"partner already conquered/vassal","该城市已被征服或已是属国。"},
+        {"insufficient military strength","城中兵力不足。"},
+        {"insufficient funds for expedition","可用资金不足以支付远征费用。"},
+        {"no live administrative city or palace for menagerie","请求珍兽需要已建成的行政城或宫殿。"},
+        {"palace menagerie is already full (9/9)","宫殿兽苑已满（9/9）。"},
+        {"partner favor below 50","对方好感未达到请求珍兽的要求。"},
+        {"insufficient funds","可用资金不足。"},
+    };
+    for(const auto& [key,message]:failures)if(detail==key)return message;
+    return "当前无法完成此操作。";
+}
+- (NSString*)cityDiplomacyDiagnosticText {
+    return _cityLastDiplomacyDiagnostic.empty()?@"还没有外交诊断。":
+        [NSString stringWithUTF8String:_cityLastDiplomacyDiagnostic.c_str()];
+}
+- (void)onCityDiplomacyDiagnostics:(id)sender {
+    (void)sender;
+    NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"最近外交诊断";
+    alert.informativeText=[self cityDiplomacyDiagnosticText];
+    [alert addButtonWithTitle:@"关闭"];[alert runModal];
+}
 - (void)onEmpireDiplomaticAction:(unsigned)partner action:(NSInteger)action {
     if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None||!_originalMapSurface)return;
     std::string detail;
@@ -7182,8 +7218,11 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
     else if(action==3){title=@"军事远征";ok=_originalMapSurface->dispatchMilitaryExpedition(partner,&detail);}
     else if(action==4){title=game_lab::empireTributeTitle(false);ok=_originalMapSurface->payHomage(partner,game_lab::kEmpireTributeCash,&detail);}
     else if(action==5){title=@"请求珍兽";ok=_originalMapSurface->requestMenagerieAnimal(partner,&detail);}
-    _cityPlaybackMessage=[NSString stringWithFormat:@"%@ · 伙伴 %@：%@ (%@)",
-        title,[self empireName:partner],ok?@"成功":@"未通过",[NSString stringWithUTF8String:detail.c_str()]].UTF8String;
+    _cityLastDiplomacyDiagnostic=std::string(title.UTF8String)+" · partner "+std::to_string(partner)+" · "+
+        (detail.empty()?"no action result":detail);
+    NSString* reason=[NSString stringWithUTF8String:cityDiplomaticPlayerText(detail,ok)];
+    _cityPlaybackMessage=[NSString stringWithFormat:@"%@ · 伙伴 %@：%@%@",title,[self empireName:partner],
+        ok?@"成功":@"未通过 · ",reason].UTF8String;
     [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];[self refreshCityAdvisors];[self refreshCityEmpire];
 }
 static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMinistry(OriginalBuildPaletteView* palette) {
