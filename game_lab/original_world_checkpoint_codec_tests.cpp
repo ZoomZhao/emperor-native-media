@@ -4,6 +4,20 @@
 using namespace game_lab;using namespace game_lab::world_test;
 namespace {
 void representedCases(){
+ {using namespace original_world_codec_detail;
+  // Storage identity only: a non-default field surviving the wire is not
+  // evidence that dispatch or pickup implements the corresponding policy.
+  OriginalFigureBuildingLink market;market.type=59;market.alive=1;
+  const auto roundTrip=[&](){
+      Writer w;w.v2=true;w.value(market);Reader r(w.bytes);r.v2=true;
+      OriginalFigureBuildingLink restored;r.value(restored);
+      need(restored.marketQuality==market.marketQuality&&restored.marketFoodGrade==market.marketFoodGrade&&
+           restored.marketFoodPolicy==market.marketFoodPolicy,"market quality and food controls survive v2 independently");
+  };
+  market.marketQuality=0;roundTrip();
+  market.marketQuality=25;market.marketFoodGrade=2;market.marketFoodPolicy=3;roundTrip();
+  market.marketFoodGrade.reset();market.marketFoodPolicy=2;roundTrip();
+  market.type=60;market.marketQuality.reset();market.marketFoodGrade=1;market.marketFoodPolicy=5;roundTrip();}
  {using namespace original_world_codec_detail;OriginalBuildingUpdateContext::Trade::Partner old;
   Writer w;w.v2=true;w.value(old);Reader r(w.bytes);r.v2=true;decltype(old) restored;r.value(restored);
   need(!restored.cashGiftDivisor,"old partner checkpoint retains unknown cash gift divisor");

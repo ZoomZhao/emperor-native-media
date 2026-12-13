@@ -349,3 +349,39 @@ from 739 to 729. The harness opens the native market alert at five points
 and checks that inspection changes neither simulation revision nor scene.
 The default window suite covers an empty newly placed shop and detached
 missing/invalid values.
+
+#### Why minimum food quality is not editable yet
+
+Manual pp. 48 and 62 distinguish a purchase floor from the desired upper
+grade. The default floor is bland in both markets, while the common
+market aims for appetizing and the grand market for delicious.
+EmperorText lines 925–929 give the five localized meal names; lines
+3853–3858 distinguish current, desired and minimum quality. Those
+defaults are consistent with the native market fields but do not
+identify a changed field in a non-default original save. Of six local
+original SAV samples inspected at load, only samples 2 and 3 contained
+a live market, one common market each, both at grade 1 / policy 3.
+
+At the earned N=20677 checkpoint above, an **offline diagnostic** set
+only market 8's `marketFoodGrade` in both its figure link and building
+context mirror, then encoded, decoded and reopened independent v2
+copies. The policy stayed at 3. The buyer was already at the mill,
+so this checks pickup, not initial supplier selection. On the next
+update the same buyer returned in every copy:
+
+| Grade field after reopen | Game meat at mill | Millet at mill | Purchased units |
+| --- | --- | --- | --- |
+| 1 | 800 → 600 | 500 → 300 | 400 |
+| 2 | 800 → 800 | 500 → 500 | 0 |
+| 3 | 800 → 800 | 500 → 500 | 0 |
+
+This is a limitation, **not** an original behavior oracle. The existing
+`originalBuildingStallSupplier` food path checks a single eligible mill
+for a basic food of at least 100 units. `originalFigureMarketFoodPickup`
+explicitly rejects non-default grades; the normal buyer fallback then
+returns empty. Even the two-food pickup above stops at grade field 2.
+The pure v2 codec test checks only independent preservation of the
+three fields (including unknown values). Before enabling a control,
+compare original saves before and after changing only the floor, then
+test dispatch and arrival below and at that floor, including stock
+changes en route, with another shop still operating.
