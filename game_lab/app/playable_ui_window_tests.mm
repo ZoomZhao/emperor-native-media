@@ -4037,7 +4037,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             [self clickFileMenuItem:@"读取存档…"];
             requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read homage fixture: "+_cityPlaybackMessage);
         }
-        [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-9")];
+        const auto religion=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Religion);
+        [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,
+            [NSString stringWithFormat:@"original-palette-cat-%ld",(long)religion])];
         [_window.contentView layoutSubtreeIfNeeded];
         auto* heading=(ImperialChromeButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
         requireUI([heading.hoverHint isEqualToString:@"举行祭祀"],"missing religion action");
