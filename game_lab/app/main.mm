@@ -4733,10 +4733,20 @@ static NSString* availableWorldName(NSURL* folder,NSString* stem) {
             game_lab::OriginalMapSource item{kind,relative,relative,0};
             if(app->opening){
                 std::vector<uint8_t> pak;if(!game_lab::detail::readFile(_resourceRoot.resolve(relative),128u<<20,pak)){error="campaign_asset_read";return NO;}
-                const auto mission=game_lab::originalCampaignMission(pak,app->campaign->currentMission);if(!mission){error="world_restore_campaign_mission";return NO;}
-                item.mission=app->campaign->currentMission;item.partIndex=mission->mapPart;item.label=campaignLabel;
+                // A saved-city scenario has no MAP of its own. Keep the
+                // current label and live goals, but point the map browser
+                // at the actual MAP slot, without inventing a fresh entry.
+                const auto active=app->campaign->currentMission;
+                const auto origin=game_lab::originalCampaignSavedCitySourceMission(pak,active).value_or(active);
+                const auto mission=game_lab::originalCampaignMission(pak,origin,nullptr,&_resourceRoot);
+                if(!mission){error="world_restore_campaign_mission";return NO;}
+                item.mission=origin;item.partIndex=mission->mapPart;
+                item.label=origin==active?campaignLabel:relative+" · 第 "+std::to_string(origin+1)+" 关";
+                if(origin!=active)for(size_t i=0;i<sources.size();++i)
+                    if(sources[i].kind==kind&&sources[i].relativePath==relative&&sources[i].mission==origin&&
+                       sources[i].partIndex==item.partIndex){selected=i;break;}
             }
-            sources.push_back(std::move(item));
+            if(selected==sources.size())sources.push_back(std::move(item));
         }
         std::vector<size_t> visible;NSMenu* menu=[[NSMenu alloc]initWithTitle:@""];menu.autoenablesItems=NO;
         for(size_t i=0;i<sources.size();++i){NSString* title=[NSString stringWithUTF8String:sources[i].label.c_str()];if(!title){error="world_restore_source_text";return NO;}[menu addItemWithTitle:title action:nil keyEquivalent:@""];visible.push_back(i);}
@@ -5233,22 +5243,24 @@ static NSString* cityTributePanelText(const game_lab::AppCityNotifications* noti
     if([self pendingCityChoice]!=game_lab::AppCampaignChoice::EnterCity)return;
     bool continued=false;
     if(const auto city=_originalMapSurface->campaignCityView()){
-        std::vector<uint8_t> bytes;std::string readError;
+        std::vector<uint8_t> bytes;
         const unsigned next=city->mission+1;
         continued=game_lab::originalXiaCarryRange({city->package,next},city->mission);
-        if(game_lab::detail::readFile(_resourceRoot.resolve(city->package),128u<<20,bytes))
-            if(const auto source=game_lab::originalCampaignSavedCitySourceMission(bytes,next)){
-                NSURL* url=[self chooseWorldCheckpointURL];if(!url)return;
-                NSString* error=nil;
-                if(![self openSavedCityContinuationCampaign:[NSString stringWithUTF8String:city->package.c_str()]
-                    targetMission:next sourceCheckpointPath:url.path error:&error]){
-                    NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"无法进入旧城续玩";
-                    alert.informativeText=error.length?error:[NSString stringWithFormat:
-                        @"下一关需要第 %u 关的旧城存档。",*source+1];
-                    [alert addButtonWithTitle:@"确定"];[alert runModal];
-                }
-                return;
+        const auto source=game_lab::detail::readFile(_resourceRoot.resolve(city->package),128u<<20,bytes)?
+            game_lab::originalCampaignSavedCitySourceMission(bytes,next):std::nullopt;
+        if(source&&*source!=city->mission){
+            NSURL* url=[self chooseWorldCheckpointURL];if(!url)return;
+            NSString* error=nil;
+            if(![self openSavedCityContinuationCampaign:[NSString stringWithUTF8String:city->package.c_str()]
+                targetMission:next sourceCheckpointPath:url.path error:&error]){
+                NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"无法进入旧城续玩";
+                alert.informativeText=error.length?error:[NSString stringWithFormat:
+                    @"下一关需要第 %u 关的旧城存档。",*source+1];
+                [alert addButtonWithTitle:@"确定"];[alert runModal];
             }
+            return;
+        }
+        if(source)continued=true;
     }
     const auto previousCamera=_cityImageCamera;
     if(!_cityPlayback->startNextCampaignCity(uint32_t([self cityPlaybackNowMs]))){

@@ -3289,6 +3289,35 @@ int returnCityTest(const char* executable,const game_lab::ResourceRoot& root,con
             ++failed;
             continue;
         }
+        if(slot.source+1==slot.target){
+            // A separate, explicitly seeded transition. The manual checkpoint
+            // path above must still work when the previous city is not live.
+            need(slot.campaign==std::string(xiaTutorials)&&slot.source==4&&
+                 player->placeHouse(43,69)&&player->placeWell(59,70),"build in Xia V before its live return");
+            auto seed=player->appWorld(error);need(bool(seed),error.c_str());
+            seed->world.city.goalCompletionObserved=true;
+            player=AppCityPlayback::fromAppWorld(surface,*seed,0,&session,error);need(bool(player),error.c_str());
+            need(!player->startNextCampaignCity(2)&&player->proceedCampaignVictory(),"return needs settled victory");
+            const auto before=player->appWorld(error);need(bool(before),error.c_str());
+            const auto revision=surface.worldRevision();
+            surface.setCityPublicationProbe([](const char* point){
+                if(std::string(point)=="campaign_before_publish")throw std::runtime_error("return rollback");
+            });
+            need(!player->startNextCampaignCity(2)&&surface.cityPlaybackError()=="campaign_transition_exception"&&
+                 surface.worldRevision()==revision&&surface.pendingCampaignChoice()==AppCampaignChoice::EnterCity,
+                 "failed live return must leave the settled city retryable");
+            surface.setCityPublicationProbe({});
+            need(player->startNextCampaignCity(2),surface.cityPlaybackError().c_str());
+            const auto after=player->appWorld(error);need(bool(after),error.c_str());
+            const auto mission=originalCampaignMissionData(package,slot.target,&error,&root);need(bool(mission),error.c_str());
+            compareReturnCityEntry(*before,*after,slot,*mission);
+            const auto bytes=encodeOriginalAppWorld(*after,error);need(bool(bytes),error.c_str());
+            const auto loaded=decodeOriginalAppWorld(*bytes,error);need(bool(loaded),error.c_str());
+            player=AppCityPlayback::fromAppWorld(surface,*loaded,0,&session,error);need(bool(player),error.c_str());
+            need(surface.campaignCityView()->mission==slot.target,"Xia VI active after live return and reload");
+            for(unsigned tick=0;tick<returnCityUpdates;++tick)stepCampaign(*player);
+            std::cout<<"  SEEDED Xia V to VI live city, rollback, v2 reload and 12 updates"<<std::endl;
+        }
         ++restored;
         required+=slot.required;
         std::cout<<"  RESTORED + "<<returnCityUpdates<<" updates + reload from "
@@ -3892,6 +3921,7 @@ int main(int argc,char** argv){try{
     if(argc==3&&std::string(argv[1])=="--xia-jade-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::JadeIV);
     if(argc==3&&std::string(argv[1])=="--xia-silk-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::SilkV);
     if(argc==3&&std::string(argv[1])=="--xia-woven-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::WovenV);
+    if(argc==3&&std::string(argv[1])=="--xia-annual-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::AnnualV);
     if(argc==3&&std::string(argv[1])=="--xia-settled-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::SettledV);
     if(argc==3&&std::string(argv[1])=="--xia-develop-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::DevelopV);
     if(argc==3&&std::string(argv[1])=="--xia-won-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonIV);

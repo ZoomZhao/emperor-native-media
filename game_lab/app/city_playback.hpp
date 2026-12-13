@@ -186,7 +186,7 @@ public:
     bool proceedCampaignVictory(){return prepared_&&surface_.proceedCampaignVictory(!status_.strictPremises);}
     bool startNextCampaignCity(uint32_t missionClock){
         if(!prepared_||!surface_.startNextCampaignCity(missionClock,!status_.strictPremises))return false;
-        lastEventLocation_.reset();
+        pendingFireNotices_=0;lastEventLocation_.reset();
         if(session_)if(const auto session=surface_.cityPlaybackSession())*session_=*session;
         status_.calendar=surface_.cityPlaybackCalendar();
         return true;

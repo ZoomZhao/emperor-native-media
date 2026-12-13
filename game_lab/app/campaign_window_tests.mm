@@ -17,6 +17,7 @@ static void requireCampaign(bool ok,const std::string& message) {
 - (void)exerciseBankruptcy:(NSString*)entry;
 - (void)exerciseFinale:(const std::string&)package;
 - (void)exerciseEarnedXiaFour:(NSString*)victory;
+- (void)exerciseSeededXiaReturn:(NSString*)source;
 - (void)exerciseEarnedQin:(NSString*)victory;
 @end
 
@@ -205,6 +206,72 @@ static void requireCampaign(bool ok,const std::string& message) {
     [_window orderOut:nil];
     std::cout<<"PASS: earned Qin "<<chapter+1<<" at N="<<n<<", Proceed, enter "<<chapter+2
              <<", reload both cities and advance 100 updates to N="<<n+100<<"\n";
+}
+- (void)exerciseSeededXiaReturn:(NSString*)source {
+    using namespace game_lab;
+    [self setupWindow];[self setupOriginalMapView];[self showTab:7];[_window makeKeyAndOrderFront:nil];
+    _testNow=300000;_checkpointURL=[NSURL fileURLWithPath:source];[self onWorldOpen:nil];
+    requireCampaign(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
+    std::string error;
+    auto world=_cityPlayback->appWorld(error);requireCampaign(bool(world),error);
+    const auto& old=world->world.city;
+    requireCampaign(world->campaign&&world->campaign->relativePath=="Campaigns/1 Xia Dynasty - Tutorials.pak"&&
+        world->campaign->currentMission==4&&old.buildingContext&&old.buildingContext->populationTotal.value_or(0)>0&&
+        !old.buildings.empty()&&[self pendingCityChoice]==AppCampaignChoice::None&&
+        !_cityPlayback->startNextCampaignCity(2),"expected an unfinished, occupied Xia V city");
+    const auto persist=[&](const OriginalAppWorld& state){
+        NSURL* file=[NSURL fileURLWithPath:[NSTemporaryDirectory()
+            stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+        const auto saved=writeOriginalAppWorldNew(file.path.UTF8String,_resourceRoot.configuredDirectory(),state);
+        requireCampaign(saved.state==OriginalWorldPublication::PublishedDurable,saved.error);
+        return file;
+    };
+    // Test the buttons and saved-city source only. No earned victory is claimed.
+    world->world.city.goalCompletionObserved=true;
+    NSURL* fixture=persist(*world);
+    _checkpointURL=fixture;[self onWorldOpen:nil];
+    requireCampaign([self pendingCityChoice]==AppCampaignChoice::Proceed,"seeded Xia V Proceed");
+    const auto camera=_cityImageCamera;
+    [self clickButton:_cityProceedButton];
+    requireCampaign([self pendingCityChoice]==AppCampaignChoice::EnterCity,"seeded Xia V settled");
+    _checkpointURL=nil; // A file picker would cancel here and leave mission V active.
+    [self clickButton:_cityEnterButton];
+    const auto check=[&]{
+        const auto next=_cityPlayback->appWorld(error);requireCampaign(bool(next),error);
+        const auto& city=next->world.city;
+        requireCampaign(next->campaign&&next->campaign->currentMission==5&&next->opening&&next->opening->mission==5&&
+            city.buildingContext&&city.buildingContext->treasury==6000&&city.buildingContext->elapsedYears==-1876&&
+            city.buildingContext->populationTotal==old.buildingContext->populationTotal&&
+            city.activeGoals&&city.activeGoals->size()==2&&city.scenarioMessages&&city.scenarioMessages->count==3&&
+            !city.goalCompletionObserved&&!next->victoryProceeded&&[self pendingCityChoice]==AppCampaignChoice::None&&
+            next->world.continuation.updates==world->world.continuation.updates,"Xia VI entry: "+_cityPlaybackMessage);
+        original_world_codec_detail::Writer before,after;
+        before.v2=after.v2=true;
+        before.value(old.buildings);before.value(old.figures.figures);before.value(old.figures.goods);
+        after.value(city.buildings);after.value(city.figures.figures);after.value(city.figures.goods);
+        requireCampaign(before.bytes==after.bytes,"Xia VI must retain the occupied city and its carts");
+    };
+    check();
+    requireCampaign(camera&&_cityImageCamera&&camera->centerX==_cityImageCamera->centerX&&
+        camera->centerY==_cityImageCamera->centerY,"Xia VI keeps the current camera");
+    const auto result=_cityPlayback->appWorld(error);requireCampaign(bool(result),error);
+    NSURL* next=persist(*result);
+    _checkpointURL=[NSURL fileURLWithPath:source];[self onWorldOpen:nil];
+    requireCampaign(_originalMapSurface->campaignCityView()->mission==4,"reloaded original Xia V");
+    _checkpointURL=next;[self onWorldOpen:nil];check();
+    const auto* mapSource=[self selectedCampaignMission];
+    requireCampaign(mapSource&&mapSource->mission==4&&_cityCampaignLabel.find("第 6 关")!=std::string::npos,
+                    "Xia VI keeps the active label while using Xia V's map in the browser");
+    for(unsigned tick=1;tick<=100;++tick){
+        @autoreleasepool {
+            _testNow+=_cityPlayback->status().intervalMs;[self onCityStep:nil];
+            requireCampaign(_cityPlayback->status().updates==world->world.continuation.updates+tick,_cityPlayback->status().refusal);
+        }
+    }
+    requireCampaign([NSFileManager.defaultManager removeItemAtURL:fixture error:nil]&&
+        [NSFileManager.defaultManager removeItemAtURL:next error:nil],"remove synthetic return-city test files");
+    [_window orderOut:nil];
+    std::cout<<"PASS: seeded Xia V Proceed, live Xia VI, reload and advance 100 updates\n";
 }
 - (void)exerciseEarnedXiaFour:(NSString*)victory {
     [self setupWindow];[self setupOriginalMapView];[self showTab:7];[_window makeKeyAndOrderFront:nil];
@@ -433,13 +500,15 @@ int main(int argc,char** argv) {
         const bool bankruptcy=argc==3&&std::string(argv[1])=="--bankruptcy-entry";
         const bool finale=argc==3&&std::string(argv[1])=="--campaign-finale";
         const bool xiaFour=argc==3&&std::string(argv[1])=="--xia-four-earned-handoff";
+        const bool xiaReturn=argc==3&&std::string(argv[1])=="--xia-five-seeded-return";
         const bool qin=argc==3&&std::string(argv[1])=="--qin-earned-handoff";
-        if(argc!=2&&!resume&&!bankruptcy&&!finale&&!xiaFour&&!qin){std::cerr<<"Expected campaign PAK or zoom2 SAV path relative to data root\n";return 2;}
+        if(argc!=2&&!resume&&!bankruptcy&&!finale&&!xiaFour&&!xiaReturn&&!qin){std::cerr<<"Expected campaign PAK or zoom2 SAV path relative to data root\n";return 2;}
         try {
             auto root=game_lab::ResourceRoot::fromAbsolute(configured);
             [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
             [NSApp finishLaunching];
             auto harness=[[CampaignWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
+            if(xiaReturn){[harness exerciseSeededXiaReturn:[NSString stringWithUTF8String:argv[2]]];return 0;}
             if(qin){[harness exerciseEarnedQin:[NSString stringWithUTF8String:argv[2]]];return 0;}
             if(xiaFour){[harness exerciseEarnedXiaFour:[NSString stringWithUTF8String:argv[2]]];return 0;}
             if(finale){[harness exerciseFinale:argv[2]];std::cout<<"PASS: seeded final victory, settled checkpoint and return home\n";return 0;}
