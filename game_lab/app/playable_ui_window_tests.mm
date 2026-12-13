@@ -101,7 +101,7 @@ static std::string uiIdentifier(NSView* view) {
 @end
 
 // Capture registration without moving the user's hardware cursor.
-static char registeredShovelRectKey,registeredRoadTileRectKey;
+static char registeredShovelRectKey,registeredRoadTileRectKey,unexpectedCursorKey;
 @interface ShovelCursorAuditMap : OriginalCityMapView
 @end
 @implementation ShovelCursorAuditMap
@@ -110,12 +110,15 @@ static char registeredShovelRectKey,registeredRoadTileRectKey;
         objc_setAssociatedObject(self,&registeredShovelRectKey,[NSValue valueWithRect:rect],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if(cursor==game_lab::cityRoadTileCursor())
         objc_setAssociatedObject(self,&registeredRoadTileRectKey,[NSValue valueWithRect:rect],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if(cursor!=NSCursor.arrowCursor&&cursor!=game_lab::cityRoadTileCursor()&&cursor!=game_lab::cityShovelCursor())
+        objc_setAssociatedObject(self,&unexpectedCursorKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [super addCursorRect:rect cursor:cursor];
 }
 @end
 static void requireCityCursorRegistration(OriginalCityMapView* map,bool shovel,bool road=false) {
     auto cls=object_getClass(map);
     object_setClass(map,[ShovelCursorAuditMap class]);
+    objc_setAssociatedObject(map,&unexpectedCursorKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(map,&registeredShovelRectKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(map,&registeredRoadTileRectKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [map discardCursorRects];
@@ -124,6 +127,7 @@ static void requireCityCursorRegistration(OriginalCityMapView* map,bool shovel,b
     NSValue* registeredRoad=objc_getAssociatedObject(map,&registeredRoadTileRectKey);
     object_setClass(map,cls);
     [map.window invalidateCursorRectsForView:map];
+    requireUI(!objc_getAssociatedObject(map,&unexpectedCursorKey),"map registered an unexpected substitute cursor");
     const bool present=shovel&&game_lab::cityShovelCursor()!=nil;
     requireUI(present?registered&&NSEqualRects(registered.rectValue,map.visibleRect):registered==nil,
         present?"selected Clear did not register a shovel for the visible city map":
@@ -5669,6 +5673,64 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"PASS: rates cancel, tax + wage modal and Game menu, "<<changes
         <<" advisor adjustments, 4 limits x 3 disabled clicks; treasury "<<initial<<" unchanged\n";
 }
+// Validate the cursor installed on the live campaign map, not the toolbar
+// face or a standalone image. AppKit registration is inspected in place;
+// this never warps the user's pointer or writes to the original files.
+- (void)exerciseClearCursor:(BOOL)expected {
+    requireUI((game_lab::cityShovelCursor()!=nil)==expected,"unexpected authenticated cursor availability");
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    [self onChooseOriginalCampaign:nil];
+    const std::string package="Campaigns/1 Xia Dynasty - Tutorials.pak";
+    std::vector<std::string> seen;
+    for(const auto& source:_originalMapSources){
+        if(source.kind!=game_lab::OriginalMapSourceKind::PakCity||!source.mission||*source.mission!=0)continue;
+        if(std::find(seen.begin(),seen.end(),source.relativePath)!=seen.end())continue;
+        seen.push_back(source.relativePath);
+        if(source.relativePath==package)break;
+    }
+    requireUI(!seen.empty()&&seen.back()==package,"missing Xia campaign");
+    [self startCampaignRow:NSInteger(seen.size()-1) difficulty:0];[_campaignBrowserPanel orderOut:nil];
+    [_window makeKeyAndOrderFront:nil];[self showTab:7];[self layoutOriginalCityUI];
+    const auto view=_originalMapSurface->campaignCityView();
+    requireUI(view&&view->package==package&&view->mission==0&&_cityPlayback->prepared(),"wrong opening");
+    auto* map=(OriginalCityMapView*)_originalMapImage;
+    const auto site=[self connectedRoadCandidate];
+    requireUI(site.has_value(),"missing legal road site");
+    const auto x=site->roadX,y=site->roadY;
+    [self centerCityCameraOnX:x y:y];
+    auto check=[&](NSInteger tool){
+        requireUI(_cityConstructionTool.selectedItem.tag==tool&&map.cityToolCursorType==(tool==22||tool==23?tool:0)&&
+            !NSIsEmptyRect(map.visibleRect)&&_window.visible&&map.window==_window,"unexpected live tool or map");
+        requireCityCursorRegistration(map,tool==23,tool==22);
+    };
+    auto clear=[&](){[self clickButton:_cityClearButton];check(23);};
+    auto exit=[&](){
+        [self sendMapMouse:NSEventTypeRightMouseDown atCellX:x y:y];
+        [self sendMapMouse:NSEventTypeRightMouseUp atCellX:x y:y];check(0);
+    };
+    const auto initial=[self cityRoadTileCount];
+    check(0);[self clickButton:_cityRoadButton];check(22);
+    [self clickMapAtX:x y:y];requireUI([self cityRoadTileCount]==initial+1,"road was not built");
+    const auto rev=_originalMapSurface->worldRevision();const auto cash=[self cityTreasuryNow];
+    clear();[self sendKeyCode:53 characters:@"\x1b"];check(0);
+    clear();[self clickButton:_cityRoadButton];check(22);
+    clear();requireUI([self selectPaletteType:33],"missing tent");check(33);
+    clear();exit();
+    requireUI(_originalMapSurface->worldRevision()==rev&&[self cityTreasuryNow]==cash,
+        "switching tools or cancelling mutated the city");
+    [self clickConstructionMenuItem:@"基础设施工具"];
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-23")];check(23);
+    [self onCityMapHover:[self viewPointForCellX:x y:y]];
+    const auto fee=_originalMapSurface->cityPlaybackState()->buildingContext->buildingModels->at(23)[0];
+    requireUI(_cityPreviewDragCount==1&&_cityPreviewDragCost==fee,"missing valid demolition target");
+    [self clickMapAtX:x y:y];check(23);
+    requireUI([self cityRoadTileCount]==initial&&_originalMapSurface->worldRevision()==rev+1&&[self cityTreasuryNow]==cash-fee,
+        "Clear did not remove the exact road segment for its displayed charge");
+    exit();
+    std::cout<<"PASS: Xia I live map "<<(expected?"authenticated shovel":"system fallback")
+        <<" on both Clear controls; Esc, road, tent, right-click; cleared ("<<x<<","<<y<<") for "<<fee<<std::endl;
+}
 - (void)exerciseGovernmentCrossings {
     using namespace game_lab;
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
@@ -6667,6 +6729,11 @@ int main(int argc,char** argv) {
             requireImperialArtUsesNearestSampling();
             exerciseNativeShovelAsset();
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
+            if(argc==3&&std::string(argv[1])=="--clear-cursor-window"){
+                const std::string mode=argv[2];
+                requireUI(mode=="original"||mode=="system","expected original or system");
+                [harness exerciseClearCursor:mode=="original"];return 0;
+            }
             if(argc==2&&std::string(argv[1])=="--government-crossings"){[harness exerciseGovernmentCrossings];return 0;}
             if(argc==3&&(std::string(argv[1])=="--population-world"||std::string(argv[1])=="--storage-world")){
                 [harness exercisePopulatedWorld:[NSString stringWithUTF8String:argv[2]]

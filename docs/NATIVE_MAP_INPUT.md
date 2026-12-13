@@ -90,6 +90,26 @@ revision. Do not commit the checkpoint, screenshots of original resources or
 any game data.
 
 
+### Clear cursor on the live map
+
+The manual (pp. 25–26) distinguishes Clear's shovel pointer from its
+toolbar face. The optional `EMPEROR_ORIGINAL_EXE` must explicitly name
+a local original (see README). No automatic search, installation,
+execution or copy. PE resource group 130, language 1033, points to a
+single monochrome RT_CURSOR 1 (308 bytes including hotspot). The locally
+examined EN and CH resources match the existing pinned SHA-256 and
+hotspot (5,26); the 32×32 image is independent of toolbar art 1283.
+Without a verified resource the map retains the system pointer in Clear.
+
+Run the AppKit harness in separate processes with GameData configured.
+Use `--clear-cursor-window original` with the explicit executable and
+`--clear-cursor-window system` with it unset or invalid. The test compares
+the authenticated NSCursor bitmap and hotspot, then inspects AppKit's
+actual cursor-rectangle registration on the visible Xia I map, not the
+hardware pointer or a composited screenshot. Select both Clear entries,
+cancel via Esc and right-click, switch to Road and a normal building,
+and remove one freshly built road tile at its displayed cost.
+
 ### Individual work settings in specialized dialogs
 
 Manual p.54 separates the individual building switch from the industry
