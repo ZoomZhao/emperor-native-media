@@ -34,6 +34,37 @@ Anyang 原版截图的离线核验现有**78处水面图块位置 /40个基础�
 
 零尺寸、零载荷的逻辑记录单独返回 `EmptyRecord`，包括镜像指向同类记录；保留ID，不生成透明替代图，不计解码成功。真实数据全部427条符合此精确形状。该判断在依赖解析之前进行，避免把空记录误报成缺像素文件。此前418条未分类拒绝及9条先被缺文件遮蔽的记录已归此类；非空记录71,943条中192条缺同一个companion，其余全部通过，当前未发现有效记录的解码拒绝或未支持类型。分母与原版视觉一致性边界保持不变。
 
+## Shadows under moving figures
+
+DATA1024 has both literal-copy and shadow-aware RLE drawing paths. At
+41B0C8 and 41BE3C the latter passes a source word and the current destination
+to 41AEC0. For source word `0x7c00`, 41AEE0 halves the RGB555 destination
+channels. The comparison uses the full word. A high-bit `0xfc00` has the
+same expanded red color but fails this comparison.
+
+`HYPOTHESIS(figure-shadow-marker)` selects that path for alpha-less type 256
+figures in SprAmbient and SprMain, SprMain2 and SprMain3. It represents a
+shadow as premultiplied black with alpha 128 before mirroring, scaling or
+downsampling. This halves expanded 8-bit destination channels and keeps the
+CPU renderer and deferred draw list on the same source pixels. Truncation
+in the original 5-bit channels can produce slightly darker pixels. The
+ordinary decoder and sequence preview, buildings, interface and destruction
+artwork keep their source colors. The cache separates the two interpretations.
+
+To verify the remaining assumptions, compare a matching original walker
+over light and dark surfaces at 1×, including a mirrored frame, a cart and
+an overlap. Check which draw calls select 41AEC0 and whether a shadow alone
+can be clicked. The native picker currently includes the nonzero shadow alpha.
+
+The native `walker-turn-test` independently reads the RLE words for its
+expected images. Six installed saves cover 44 frames, 436 commands including
+211 mirrors, and 28 mixed frames. The authored scene also checks an adjacent
+high-bit red, a near-red body, a transparent gap and a marker over a blue
+roof in both depth orders at 1× and 2×. These tests cover the native rule.
+The separate cache test accepts `--source` for a compatible empty city if
+the older isolated save is unavailable. The local comparison uses
+`Save/zoom/历史战役自动保存_1.sav`.
+
 ## Missing ChinaMapProj resource and empty-record closure
 
 2026-10-14对两个获准目录做只读依赖核对，目录可用性检查基线 **0/2→2/2**：用户GameData检查74,163个常规文件路径，原应用bundle在只跟随目录内符号链接的条件下检查15,471个路径。两者都没有名为 `ChinaMapProj.555` 的文件、大小写变体或同名符号链接；只存在 `ChinaMapProj.sg3`（bundle还含一份旧副本的索引）。没有在这两个目录外搜索。应用中的22个向外链接及55个坏链接未跟随；这明确限定了目录内缺失结论，不扩展为全机缺失。当前缺依赖不是已证实的大小写或相对路径解析故障，故不改查找规则、不跨根fallback、不复制或生成资源。

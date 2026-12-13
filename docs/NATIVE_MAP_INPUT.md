@@ -122,6 +122,15 @@ loop. The test asserts that inspection does not change treasury or world
 revision. Do not commit the checkpoint, screenshots of original resources or
 any game data.
 
+The star beside Undo centers the camera on the latest building that actually
+caught fire in the current city. It remains disabled before the first such
+event, while a campaign decision is pending and after opening a checkpoint.
+The popup count survives a save. The map location is session-only.
+Run the window harness with `--last-event` to test a synthetic fire in
+isolation. It places a hunter's tent, sets the risk and random state of a
+temporary copy just before phase 44, and exercises the timer, alert, star
+and reload. It never saves these settings to the player's city.
+
 
 ### Clear cursor on the live map
 
@@ -560,6 +569,25 @@ commodity cannot receive a ninth bay's cargo. For future cart tests, assert
 stock and cargo independently of the delivery function's return: physical
 exhaustion can return zero after writing part of a delivery.
 
+### Reopen a Qin victory and enter the next city
+
+With the player's data root set for this command, run the campaign window
+harness against an existing, earned Qin I or Qin II victory. Use a separate
+build directory so the checks do not replace an installed application.
+
+```sh
+EMPEROR_GAMEDATA_ROOT="$PWD/GameData" EMPEROR_BUILD_DIR="$(mktemp -d)" \
+  sh game_lab/app/build.sh --campaign-window-test --qin-earned-handoff "$VICTORY"
+```
+
+`VICTORY` is the absolute path to the player's victory checkpoint. The
+harness checks both earned goals, clicks Proceed and Enter City, saves the
+new city to a temporary file, reopens the original victory and then advances
+the reloaded new city by 100 updates. In Qin II, the first two pending city
+events unblock city 1 and disable city 10. The third, event 19, changes the
+relationship between cities 1 and 0. The test checks both directions before
+entry. No test sets a victory flag in this route.
+
 ### Reproduce the real Xia IV to V handoff
 
 Set `EMPEROR_GAMEDATA_ROOT` to the player's own data. The long
@@ -582,6 +610,89 @@ manual opening of the old IV snapshot without changes. Original Xia VI points
 to Xia V, not to IV. See [P03 result](ORIGINAL_GAME_GAP_AUDIT.md) for
 the original comparison and observed amounts. No generated checkpoint,
 log or original material is checked in.
+
+### Develop the earned Xia V city
+
+`python3 -B scripts/app_map_surface.py xia-five-playthrough-test` adds a
+settlement leg to the Xia I–IV route. To reproduce just this leg, append
+`--xia-five-entry PATH` with the earned, empty Xia V checkpoint at N48960.
+The runner uses a temporary copy and keeps the configured data root.
+Fifteen homes, a well and an inspector tower cost 266. The settlement reaches
+30 residents and 8734 cash at N49980. A new process opens the sibling
+`.settled.emworld` file and advances 100 updates. Neither immigration nor
+construction alone earns credit toward the 40 qualifying residents or the
+500 units of annual finished silk. Two copies of the settlement compare
+roads before and after building a shed and a weaver. A corner road alone
+cannot enable either exit. Each order passes a v2 reload and 102 updates
+with the same costs and staffing.
+
+`python3 -B scripts/app_map_surface.py xia-silk-playthrough-test` follows
+the same route and accepts the same `--xia-five-entry PATH` shortcut.
+The city pays for two sheds, two weavers, 39 mulberry trees, a warehouse
+and roads. The test follows tending, raw silk carts and workshop stock.
+The first 100 finished silk leave at N53633. A fresh process resumes
+the shipment, buys an inspector tower at (70,66) and checks the warehouse
+bays. A control without this tower lost the warehouse before the fifth
+shipment. At N58752, 1200 units were stored and two 100-unit carts were
+still traveling. The previous-year ledger and the goal both recorded
+1400. This separate run from the earned Xia V opening supplied no stock,
+workers or victory flags.
+
+### Supply a third food in Xia V
+
+`python3 -B scripts/app_map_surface.py xia-import-playthrough-test`
+continues from the silk settlement. Use `--xia-five-entry PATH` to
+start at the earned Xia V opening or `--xia-annual-entry PATH` to start
+at the N58752 annual checkpoint. The runner copies the supplied file.
+
+The first paid envoy to partner 0 returns without an agreement at favor
+50. A 500 payment raises favor to 55 under the existing homage hypothesis.
+Both envoys cost 100 each. The second request opens trade at N63648.
+A station at (68,55) costs 140. Its 400-unit millet order produces a
+first receipt of 100 at N64837. The city spends 27 and uses one quota
+unit. The test checks the merchant, goods and accounts, then reopens
+the city and advances 100 updates.
+
+On this map the farmhouse at (72,56) can serve wheat at (75,56).
+The player may import millet but cannot grow it locally. A separate
+mission construction test checks the failed planting leaves cash and
+revision unchanged, then reopens a paid wheat farm and runs 102 updates.
+
+### Feed and settle an elite lot in Xia V
+
+`python3 -B scripts/app_map_surface.py xia-meals-playthrough-test`
+adds the mill, market and first elite residents. Use the earlier entry
+options or pass `--xia-import-entry PATH` for a copy of the N64837
+receipt. The route uses the modeled fishing and homage behavior.
+
+| Update | Observed result |
+|---:|---|
+| 65949 | The mill at (69,60) collected millet from the depot and received fish from the quay at (75,61). |
+| 72993 | A staffed farmhouse supplied wheat to the same mill. It held 400 millet, 600 fish and 100 wheat. |
+| 74311 | A grade-3 buyer supplied the market at (49,72) with quality-60 food. The entrance at (49,75) belongs to the active road network. |
+| 74441 | With a peddler active and the market's food stock falling, the vacant elite lot at (54,71) received 10 food at quality 60. |
+| 74969 | A migrant reached the lot. The type-13 home held six residents. |
+| 75069 | A new process advanced the occupied city another 100 updates. The level-14 housing goal remained unmet. |
+
+For the market, use food bounds 3/3, raise commerce priority to 4
+and pause the two weavers at (59,66) and (61,66). The occupied lot's
+desirability was 4 against an upgrade threshold of 50. Hemp, ceramics,
+silk, herbalist, music, acrobat and ancestor service were still missing.
+
+### Return from Xia V to Xia VI
+
+The campaign package points Xia VI to Xia V. After a settled victory
+the App can reuse the active city when its identity matches that link.
+The map browser uses the source MAP while the live goals and campaign
+label follow VI. For other links, choose the requested earlier city's
+checkpoint. The explicit saved-city command remains available.
+
+`--xia-five-seeded-return PATH` in the campaign window harness takes
+an occupied Xia V checkpoint, sets the victory flag in a temporary copy
+and exercises both buttons without providing a checkpoint picker result.
+It checks the carried city, reopens VI and advances 100 updates. This
+is a transition test. The earned city still needs 40 residents in
+level-14 or better housing for a natural victory.
 
 ### Empire city identity and map selection
 
@@ -716,6 +827,15 @@ every band through advisor mouse events. At all four limits it checks the
 menu, alert and stepper states and clicks the disabled stepper three times.
 Every step checks both settings, treasury, simulation time and revision.
 No monthly collection or payout is simulated by this test.
+
+Select Industry with no building armed to see wages, projected annual
+wages, employment and vacancies. Unemployment appears when positive.
+A dash means the input is unavailable. The two buttons use the same wage
+bands and accounting action as the advisors. The rates test also checks
+that the forecast includes wages paid to date, the two clicks restore the
+original band, and neither click advances time or spends cash.
+Use `--industry-world PATH` on a staffed, nonterminal checkpoint with room
+to raise and lower wages to repeat the checks with a positive forecast.
 
 Manual pp. 68–69: select Government for this year's collected vs uncollected
 tax and the share of residents in recently visited homes. Click the title
