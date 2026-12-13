@@ -3126,6 +3126,24 @@ bool AppMapSurface::placeRoad(uint16_t x,uint16_t y){
             if(entry<0||entry>=51984)return false;
             const auto distances=originalBuildingRoadDistances(c.movement->cells,uint32_t(entry));
             if(!distances)return false;
+            // HYPOTHESIS(player-farm-first-road): a farm placed before its
+            // first adjacent road needs both selectors used by placement.
+            // Refreshing distance alone can hire workers but leaves the
+            // farmer/cart dispatch gate closed. Don't move existing exits.
+            if(c.buildings&&c.poolRoadSelected&&c.poolHookRoadAccess)for(const auto& [slot,f]:*c.buildings){
+                if((f.type!=192&&f.type!=193)||!c.poolRoadSelected->count(slot)||c.poolRoadSelected->at(slot))continue;
+                const int dx=int(x)-f.x,dy=int(y)-f.y;
+                if(!(((dx==-1||dx==f.size)&&dy>=0&&dy<f.size)||
+                     ((dy==-1||dy==f.size)&&dx>=0&&dx<f.size)))continue;
+                if(!c.terrainOwners||!c.irrigation||!c.poolRoadAccess->count(slot)||!c.poolHookRoadAccess->count(slot))return false;
+                OriginalBuildingRoadInputs roads;roads.cropBase=*c.cropBase;roads.terrain=*city.rebuiltMovementTerrain;
+                roads.owners=*c.terrainOwners;roads.distance=*distances;roads.networks=*networks;roads.rankedNetworks=*ranks;
+                roads.ownerTypes=c.irrigation->ownerTypes;roads.savedRuinRoadIdentity=city.process.savedRuinRoadIdentity==true;
+                const auto road=originalBuildingRoadAccess(f,roads),adjacent=originalBuildingHouseRoadAccess(f,roads,false);
+                if(!road||!adjacent)return false;
+                c.poolRoadAccess->at(slot)=*road;c.poolHookRoadAccess->at(slot)=*adjacent;
+                c.poolRoadSelected->at(slot)=adjacent->selected;
+            }
             // Phase 21 reads these cached exits. Joining roads can change
             // the network of an existing entrance at the same coordinates.
             const auto refresh=[&](OriginalBuildingRoadAccess& road){

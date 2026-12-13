@@ -1058,6 +1058,46 @@ void stepCampaign(game_lab::AppCityPlayback& player,const char* campaign="Xia"){
     need(player.status().updates==next&&player.status().refusal.empty(),"campaign advances one admitted update");
 }
 
+// Run on independent copies of the same earned Xia II city, not a seeded
+// goal or synthetic labor roster. The corner road must serve neither farm.
+void checkXiaFarmRoads(const game_lab::ResourceRoot& root,const game_lab::OriginalAppWorld& world){
+    using namespace game_lab;
+    const auto run=[&](bool roadFirst,bool connect){
+        AppMapSurface surface(root);surface.enforcePlayerMissionConstruction();
+        AppCitySessionState session;session.crtRandom=1;
+        std::string error;
+        auto player=AppCityPlayback::fromAppWorld(surface,world,0,&session,error);need(bool(player),error.c_str());
+        const auto roads=[&]{need(player->placeRoad(57,71)&&player->placeRoad(57,74),"two Xia farm spurs");};
+        if(roadFirst)roads();
+        need(player->placeHempFarm(55,70)&&player->placeFoodFarm(54,73)&&
+             player->placeHempField(54,70)&&player->placeMilletField(53,74),"two farms with nearby fields");
+        need(player->placeRoad(57,72),"road beside corners only");
+        if(!roadFirst&&connect)roads();
+        const auto exits=[&]{
+            const auto& c=*surface.cityPlaybackState()->buildingContext;
+            std::map<unsigned,std::tuple<int,int,int,int,int,int>> found;
+            for(const auto& [slot,b]:*c.buildings){
+                if(b.type!=192&&b.type!=193)continue;
+                const auto& r=c.poolRoadAccess->at(slot);const auto& hook=c.poolHookRoadAccess->at(slot);
+                need(c.poolRoadSelected->at(slot)==connect&&hook.selected==connect,"only direct roads enable dispatch");
+                if(connect)need(hook.x==57&&hook.y==(b.type==192?71:74)&&hook.distance&&r.selected&&r.distance,
+                                "farm dispatch and labor exits lead to the new road");
+                found.emplace(b.type,std::make_tuple(r.x,r.y,r.distance,hook.x,hook.y,hook.distance));
+            }
+            need(found.size()==2,"both farm types checked");
+            return found;
+        };
+        const auto before=exits();
+        for(unsigned n=0;n<100;++n)stepCampaign(*player);
+        need(before==exits(),"normal city updates keep the farm exits");
+        return before;
+    };
+    run(false,false);
+    const auto reference=run(true,true);
+    need(reference==run(false,true),"farm before road matches road before farm");
+    std::cout<<"Xia II: hemp/millet road order and disconnected corners, 3 x 100 updates passed\n";
+}
+
 enum class XiaStage { Opening, Growing, Won, Carried };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
@@ -1098,6 +1138,7 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                 surface.missionConstructionRefusal(115)==R::None&&surface.missionConstructionRefusal(60)==R::Mission,
                 "fresh Xia II process keeps occupied housing and applies the current construction list");
             for(unsigned n=0;n<100;++n)stepCampaign(*player);
+            checkXiaFarmRoads(root,*world);
             std::cout<<"Xia II earned-city checkpoint reopened; 100/100 updates\n";
             return 0;
         }
