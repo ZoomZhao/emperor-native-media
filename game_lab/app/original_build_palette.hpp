@@ -220,6 +220,11 @@ constexpr NSInteger kIrrigationBack=-203;
 inline bool originalPaletteHasSlotPins(OriginalBuildingUICategory category) {
     return category==OriginalBuildingUICategory::Housing||
            category==OriginalBuildingUICategory::Agriculture||
+           category==OriginalBuildingUICategory::Industry||
+           category==OriginalBuildingUICategory::Commerce||
+           category==OriginalBuildingUICategory::Entertainment||
+           category==OriginalBuildingUICategory::Religion||
+           category==OriginalBuildingUICategory::Military||
            category==OriginalBuildingUICategory::Government||
            category==OriginalBuildingUICategory::SafetyWater||
            category==OriginalBuildingUICategory::Aesthetics;
@@ -247,11 +252,22 @@ inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
     // Manual p.98: Residential Walls is the lower-middle main Aesthetics tool, not a submenu slot.
     static const std::vector<OriginalPaletteSlotPin> pins={
         {2,0,1491},{11,1,1494},{72,0,1551},{207,1,1554},{208,2,1557},{124,3,1560},{127,4,1563},
-        {33,5,1512},{123,3,1575},{210,4,1578},{231,4,1638},{kIrrigationGroup,2,1503}};
+        {33,5,1512},{123,3,1575},{210,4,1578},{231,4,1638},{kIrrigationGroup,2,1503},
+        // Match named, single-action entries only. E.g. Smelters, Shops,
+        // Mounted Forts and Fortifications are not individual buildings.
+        {35,0,1515},{37,5,1530},                            // Industry p.50
+        {53,0,1533},{54,3,1542},{58,4,1545},{56,5,1548},   // Commerce p.56
+        {209,0,1566},{125,1,1569},{110,2,1572},             // Government p.68
+        {211,0,1584},{212,1,1587},{213,2,1590},{75,3,1593},// Entertainment p.102
+        {214,0,1596},{219,3,1605},                          // Religion p.79
+        {220,0,1608},{221,1,1611},{223,3,1617},{226,5,1623}}; // Military p.109
     return pins;
 }
 inline unsigned originalPaletteInterfaceID(NSInteger type) {
     for(const auto& pin:originalPaletteSlotPins())if(pin.type==type)return pin.physicalID;
+    // Laborers' Camp p.90 belongs to Monuments. In the current flat
+    // Industry list its artwork is known but its slot cannot be pinned.
+    if(type==233)return 1644;
     return 0;
 }
 

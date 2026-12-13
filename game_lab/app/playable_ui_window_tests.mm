@@ -2156,6 +2156,45 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
         button.enabled=enabled;button.state=state;
     };
+    // Independent manual order and one-based source numbers. Only the
+    // Laborers' Camp lives in a different ministry in the native catalog.
+    struct ToolFace {NSInteger type;unsigned record;int slot;};
+    const ToolFace singleActions[]={
+        {35,1515,0},{37,1530,5},
+        {53,1533,0},{54,1542,3},{58,1545,4},{56,1548,5},
+        {209,1566,0},{125,1569,1},{110,1572,2},
+        {211,1584,0},{212,1587,1},{213,1590,2},{75,1593,3},
+        {214,1596,0},{219,1605,3},
+        {220,1608,0},{221,1611,1},{223,1617,3},{226,1623,5},{233,1644,-1}};
+    for(const auto& face:singleActions){
+        auto* button=[self requirePaletteToolVisibleAndHittable:face.type context:"single-action selector"];
+        const auto source=_media->sprite(archive,face.record-1,"DATA/China_Interface.555").image;
+        requireUI(source.valid()&&source.width==54&&source.height==53&&
+            NSEqualSizes(button.bounds.size,NSMakeSize(54,53))&&button.tag==face.type,
+            "wrong face or target for "+std::to_string(face.type));
+        check(button,face.record);
+        if(face.slot>=0){
+            const auto box=[button convertRect:button.bounds toView:_window.contentView];
+            requireUI(std::abs(NSMinX(box)-(857+54*(face.slot%3)))<=1&&
+                std::abs(NSHeight(_window.contentView.bounds)-NSMaxY(box)-(318+54*(face.slot/3)))<=1,
+                "wrong selector slot for "+std::to_string(face.type));
+        }
+        if(face.slot==0)[self captureWindowPNG:[NSString stringWithFormat:@"single-action-%u.png",face.record]];
+    }
+    std::cout<<"PASS: 20 individual building faces exact at 1x/2x, 19 documented slots and one art-only camp\n";
+    // Inventory the actual live controls with the selected source data.
+    // Do not infer a menu face from a world sprite that happens to fit.
+    std::set<NSInteger> seen;
+    for(const auto& item:game_lab::originalBuildingCatalogRows()){
+        auto* button=(OriginalPaletteButton*)[self paletteButtonForType:item.type];
+        requireUI(button&&button.tag==item.type&&seen.insert(item.type).second,"missing or repeated selector tool");
+        const auto record=game_lab::originalPaletteInterfaceID(item.type);
+        const auto utility=game_lab::originalCityConstructionToolFace(item.type);
+        requireUI(button.buildingArt||(!record&&!utility&&button.title.length),"missing catalog art and label");
+        std::cout<<"selector audit "<<item.type<<" "<<(record?"interface":utility?"utility":
+            button.buildingArt?"miniature":"text")<<" "<<(record?record:utility)<<"\n";
+    }
+    requireUI(seen.size()==game_lab::originalBuildingCatalogRows().size(),"incomplete selector audit");
     check([self paletteButtonForType:123],1575);check([self paletteButtonForType:210],1578);
     check([self paletteButtonForType:207],1554);check([self paletteButtonForType:208],1557);
     check([self paletteButtonForType:22],1275);check([self paletteButtonForType:126],1279);
