@@ -653,6 +653,14 @@ them. These are tools 123 and 210, not new placement operations. The
 two-step ferry placement and multiple candidate shores in the manual
 (pp. 71–72) remain distinct from the current automatic straight-across
 pairing hypothesis. This change does not alter how either tool builds.
+The [original manual, pp. 71–72](https://sierrachest.com/gfx/games/Emperor/box/02_manual2.pdf#page=71)
+allows an offset second landing and shows all valid opposite-bank sites
+before placement; leaving without a mate removes the first landing.
+A placement-parity trial needs one start with two plausible candidates,
+including a non-straight option, and must choose the non-straight one.
+Compare with cancelling from the same start and choosing no second site.
+Observe actual original range and eligibility; do not extend the existing
+straight-line 30-tile check sideways by assumption.
 
 Run the AppKit harness with `--government-crossings`. Confirm Xia I
 locks both entries under mission permission. On the Warring States
