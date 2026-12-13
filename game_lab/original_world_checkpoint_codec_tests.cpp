@@ -31,6 +31,31 @@ void representedCases(){
          "all five commodity flags independently round trip");
     if(bits>=4)need(!encodeOriginalWorldCheckpoint(app->world,error),"v1 cannot discard food holds");
   }
+  auto& initial=*app->world.continuation.initialFigures;
+  for(unsigned bits=1;bits<4;++bits){
+    initial.finishedHolds=state.finishedHolds=bits<<22;
+    Writer extra;extra.v2=true;worldExtra(extra,state);
+    need(uint8_t(extra.bytes.front())==33,"new finished holds append just one v2 record field");
+    const auto encoded=encodeOriginalAppWorld(*app,error);need(bool(encoded),error.c_str());
+    const auto loaded=decodeOriginalAppWorld(*encoded,error);
+    need(loaded&&loaded->world.city.figures.finishedHolds==state.finishedHolds&&
+         loaded->world.continuation.initialFigures->finishedHolds==state.finishedHolds&&
+         encodeOriginalAppWorld(*loaded,error)==encoded,"both finished holds round trip alongside all older holds");
+    need(!encodeOriginalWorldCheckpoint(app->world,error),"v1 refuses active holds");
+    if(bits==1)for(unsigned n=0;n<32;++n){
+      if(cityFinishedHoldBit(n))continue;
+      auto wire=extra.bytes;
+      wire[wire.size()-4+n/8]|=char(1u<<(n%8));
+      Reader read(wire);read.v2=true;bool refused=false;
+      try{OriginalFigureUpdateContext bad;worldExtra(read,bad);}catch(const Failure&){refused=true;}
+      need(refused,"any unbound bit, including a duplicate legacy resource, invalidates the entire field");
+    }
+  }
+  initial.finishedHolds=0;
+  need(!encodeOriginalAppWorld(*app,error)&&error=="world_app_stockpile_alias","contradictory finished holds refused");
+  initial.finishedHolds=state.finishedHolds=1u<<14;
+  need(!encodeOriginalAppWorld(*app,error),"unbound raw lacquer cannot be serialized as a finished order");
+  initial.finishedHolds=state.finishedHolds=0;
   app->world.continuation.initialFigures->silkStockpiled=false;
   need(!encodeOriginalAppWorld(*app,error)&&error=="world_app_stockpile_alias","contradictory silk order refused");
   Writer silkWire;silkWire.v2=true;worldExtra(silkWire,state);silkWire.bytes.back()=2;
@@ -49,6 +74,9 @@ void representedCases(){
   bool refused=false;try{OriginalFigureUpdateContext bad;worldExtra(r,bad);}catch(const Failure&){refused=true;}
   need(refused,"invalid stockpile bit refused");
   state.stockpiles={};app->world.continuation.initialFigures->stockpiles={};
+  initial.finishedHolds=state.finishedHolds=cityFinishedHoldBit(23);
+  need(!encodeOriginalWorldCheckpoint(app->world,error),"v1 must not silently drop a stand-alone finished hold");
+  initial.finishedHolds=state.finishedHolds=0;
   Writer legacy;legacy.v2=true;worldExtra(legacy,state);
   need(uint8_t(legacy.bytes.front())==29&&old==encodeOriginalAppWorld(*app,error),"clearing final hold restores canonical legacy bytes");}
  {auto app=std::make_unique<OriginalAppWorld>();

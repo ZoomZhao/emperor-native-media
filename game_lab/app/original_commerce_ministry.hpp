@@ -83,7 +83,7 @@ inline NSString* commodityTrade(const CityCommodity& row,bool known){
     NSUInteger i=NSUInteger(p.y/21);
     if(i>=_resources.count)return;
     unsigned r=_resources[i].unsignedIntValue;
-    if(r==24||game_lab::cityStockpileIndex(r)||game_lab::cityFoodStockpileIndex(r))self.onStockpile(r,![_held containsIndex:r]);
+    if(game_lab::cityFinishedHoldBit(r)||r==24||game_lab::cityStockpileIndex(r)||game_lab::cityFoodStockpileIndex(r))self.onStockpile(r,![_held containsIndex:r]);
 }
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
@@ -119,10 +119,10 @@ inline NSString* commodityTrade(const CityCommodity& row,bool known){
 - (instancetype)initWithFrame:(NSRect)frame {
     if(!(self=[super initWithFrame:frame]))return nil;
     self.accessibilityIdentifier=@"original-city-commerce";
-    _status=[NSTextField labelWithString:@"囤积：苎麻、瓷器、丝绸"];
+    _status=[NSTextField labelWithString:@"点品名囤积，点红字解除"];
     _status.frame=NSMakeRect(1,4,158,18);_status.textColor=NSColor.lightGrayColor;
     _status.font=[NSFont systemFontOfSize:10];_status.alignment=NSTextAlignmentCenter;
-    _status.toolTip=@"点击红字解除囤积。囤积丝绸不会冻结织坊用的原丝。囤积暂停该商品的市场采购和出口；野味肉和粟子仅支持单磨坊、无调味料且无大市场的城市。仓库的 × 仅让该仓库不再接受所有商品。";
+    _status.toolTip=@"可囤积苎麻、瓷器、丝绸、漆器、铜器。点击红字解除囤积。成品囤积不影响生丝、树漆、铜。囤积暂停该商品的市场采购和出口；野味肉和粟子仅支持单磨坊、无调味料且无大市场的城市。仓库的 × 仅让该仓库不再接受所有商品。";
     _status.accessibilityHelp=_status.toolTip;[self addSubview:_status];
     const int x[]={8,56,108};
     for(unsigned i=0;i<3;++i){
@@ -150,8 +150,8 @@ inline NSString* commodityTrade(const CityCommodity& row,bool known){
     if(self.hidden)return;
     const auto stock=game_lab::cityCommerce(city);
     const bool food=city&&game_lab::cityPlainMillHoldAvailable(city->figures);
-    _status.stringValue=food?@"可囤：野味肉 粟子 苎麻、瓷器 丝绸":
-        city&&city->figures.foodStockpiles!=game_lab::CityStockpiles{}?@"食物仅解囤；苎麻、瓷器、丝绸":@"囤积：苎麻、瓷器、丝绸";
+    _status.stringValue=food?@"点品名囤积（含野味肉、粟子）":
+        city&&city->figures.foodStockpiles!=game_lab::CityStockpiles{}?@"点品名囤积，食物仅可解除":@"点品名囤积，点红字解除";
     NSMutableArray* entries=[NSMutableArray array],*lines=[NSMutableArray array];
     NSMutableArray* resources=[NSMutableArray array];
     NSMutableIndexSet* held=[NSMutableIndexSet indexSet];

@@ -407,7 +407,7 @@ template<class V> void worldFields(V& v,OriginalFigureProfile::EmpireTraderSlots
     v.field(2,x.active);
 }
 template<class V> void worldFields(V& v,OriginalFigureUpdateContext& x){
-    if(!v.v2&&(x.stockpiles!=CityStockpiles{}||x.foodStockpiles!=CityStockpiles{}||x.silkStockpiled))throw Failure("world_checkpoint_v1_stockpile");
+    if(!v.v2&&(x.stockpiles!=CityStockpiles{}||x.foodStockpiles!=CityStockpiles{}||x.silkStockpiled||x.finishedHolds))throw Failure("world_checkpoint_v1_stockpile");
     v.record(56);
     v.field(1,x.figures);
     v.field(2,x.view);

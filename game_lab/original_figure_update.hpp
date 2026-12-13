@@ -390,8 +390,16 @@ inline bool cityFoodStockpiled(const CityStockpiles& holds,unsigned resource){
     const auto index=cityFoodStockpileIndex(resource);
     return index&&holds[*index];
 }
+// App v2 field 33 uses the resource ID as a bit index (not an original
+// SAV mask). Only finished lacquerware and bronzeware are bound here.
+// Do not include raw lacquer (14), bronze (11) or legacy holds 30–32.
+inline constexpr uint32_t cityFinishedHoldMask=(1u<<22)|(1u<<23);
+inline constexpr uint32_t cityFinishedHoldBit(unsigned r){
+    return r<32?cityFinishedHoldMask&(uint32_t(1)<<r):0;
+}
 // Finished silk (market stall 69) is distinct from its raw input 12.
-inline bool cityStockpiled(const CityStockpiles& holds,unsigned resource,bool silkStockpiled=false){
+inline bool cityStockpiled(const CityStockpiles& holds,unsigned resource,bool silkStockpiled=false,uint32_t finishedHolds=0){
+    if(finishedHolds&cityFinishedHoldBit(resource))return true;
     if(resource==24)return silkStockpiled;
     const auto index=cityStockpileIndex(resource);
     return index&&holds[*index];
@@ -503,6 +511,7 @@ struct OriginalFigureUpdateFields {
     CityStockpiles stockpiles{}; // v2 field 30 stays exactly two booleans
     CityStockpiles foodStockpiles{}; // field 31: game meat, millet
     bool silkStockpiled=false; // optional App v2 field 32, not an original SAV bit
+    uint32_t finishedHolds=0;
     // Bound for one combined ordered pass; never serialized.
     std::function<bool(OriginalFigureUpdateContext&,size_t)> banditIgnite;
     // 5F057C -> 5F03F0; bound only during a combined ordered pass.
@@ -526,7 +535,7 @@ struct OriginalFigureUpdateContext : OriginalFigureUpdateFields {
     }
 };
 inline bool cityStockpiled(const OriginalFigureUpdateContext& c,unsigned resource){
-    return cityStockpiled(c.stockpiles,resource,c.silkStockpiled)||cityFoodStockpiled(c.foodStockpiles,resource);
+    return cityStockpiled(c.stockpiles,resource,c.silkStockpiled,c.finishedHolds)||cityFoodStockpiled(c.foodStockpiles,resource);
 }
 // HYPOTHESIS(plain-mill-food-hold): no dispatch ranking between mills,
 // seasoning substitution or grand-market order is inferred. A hold can

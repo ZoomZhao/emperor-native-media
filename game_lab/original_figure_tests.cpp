@@ -200,7 +200,7 @@ void marketPickupOddRoomTest(){
         "five-load room selects two 200-unit foods and creates four companions");
 }
 void stockpileExportsTest(){
-    for(unsigned r:{4u,5u,19u,24u,25u})for(unsigned type:{56u,58u}){
+    for(unsigned r:{4u,5u,19u,22u,23u,24u,25u})for(unsigned type:{56u,58u}){
         OriginalFigureUpdateContext c;c.buildings.emplace();c.goods.emplace();
         c.services.emplace();c.services->traderLedgers.emplace();c.tradeBridge.emplace();
         auto& t=*c.tradeBridge;t.noGodPriceEffects=true;
@@ -216,14 +216,30 @@ void stockpileExportsTest(){
         need(originalTraderExportCandidates(f,c)==true,"stocked export is initially eligible");
         auto& orders=r<=5?c.foodStockpiles:c.stockpiles;
         const auto index=r<=5?cityFoodStockpileIndex(r):cityStockpileIndex(r);
-        if(r==24)c.silkStockpiled=true;else orders.at(index.value())=true;
+        const auto bit=cityFinishedHoldBit(r);
+        if(bit)c.finishedHolds=bit;
+        else if(r==24)c.silkStockpiled=true;else orders.at(index.value())=true;
+        if(bit){
+            need(!cityStockpiled(c,14)&&!cityStockpiled(c,11)&&!cityStockpiled(c,13)&&!cityStockpiled(c,UINT32_MAX),
+                 "finished holds never freeze raw lacquer, bronze, tea or unknown resources");
+            auto incoming=c;auto purchasing=f;
+            incoming.traderStationGoodsHypothesis=true;
+            incoming.tradeBridge->partners[1].sells[0]=r;
+            incoming.goods->policies[0].trade[r]=5;incoming.goods->trade7[r]=0;
+            incoming.buildings->at(7).storage=std::vector<OriginalStorageCompartment>(15,{0,0,400});
+            need(originalTraderImportCandidates(purchasing,incoming)==true&&originalTraderStationPurchase(purchasing,incoming)&&
+                 incoming.goods->trade5[r]==100&&incoming.tradeBridge->importExpense==30&&
+                 incoming.tradeBridge->partners[1].quotaUsed[r]==1&&cityStockpiled(incoming,r),
+                 "a finished hold permits paid imports and charges one quota at the station or quay");
+        }
         need(cityStockpiled(c,r)&&!cityStockpiled(c,12),"the silk hold does not reserve its raw input");
         const auto cursor=policy.tradeCursor;
         need(originalTraderExportCandidates(f,c)==false&&!originalTraderStationSale(f,c)&&
             !p.quotaUsed[r]&&!t.partners[0].quotaUsed[r]&&!t.changed&&!t.exportIncome&&!f.traderSold&&
             !ledger.sold&&!ledger.income&&policy.tradeCursor==cursor&&c.goods->trade7[r]==200&&
             b.storage->front().amount==200,"stockpile prevents both sale and candidate without side effects");
-        if(r==24){c.silkStockpiled=false;orders={true,true};}
+        if(bit)c.finishedHolds=cityFinishedHoldMask^bit;
+        else if(r==24){c.silkStockpiled=false;orders={true,true};}
         else {orders.at(index.value())=false;orders.at(1-index.value())=true;c.silkStockpiled=true;}
         need(originalTraderExportCandidates(f,c)==true&&originalTraderStationSale(f,c)&&
             p.quotaUsed[r]==1&&t.partners[0].quotaUsed[r]==1&&t.exportIncome==30&&ledger.soldGoods[r]==1&&
@@ -236,13 +252,13 @@ void marketGoodsPickupTest(){
     need(originalFigureCropInSeason(28,3)==true&&originalFigureCropInSeason(28,5)==false&&
          originalFigureCropInSeason(28,6)==true&&originalFigureCropInSeason(28,8)==false,
          "mulberry has two half-open growing intervals");
-  for(const unsigned marketType:{59u,60u}) for(const unsigned resource:{19u,22u,24u,25u}){
-    const unsigned category=resource==22?5:resource==24?3:resource==25?2:1;
+  for(const unsigned marketType:{59u,60u}) for(const unsigned resource:{19u,22u,23u,24u,25u}){
+    const unsigned category=resource==23?4:resource==22?5:resource==24?3:resource==25?2:1;
     OriginalFigureUpdateContext c;c.buildings.emplace();c.goods.emplace();c.goods->policies.resize(3);
     c.goods->policies[2].limit[resource]=800;c.goods->warehouse[resource]=250;
     OriginalFigureBuildingLink market;market.type=marketType;market.storagePolicy=2;
     market.marketStorage=std::vector<OriginalStorageCompartment>{{resource,100,400}};c.buildings->emplace(32,market);
-    OriginalFigureBuildingLink stall;stall.type=resource==22?68:resource==24?69:resource==25?65:67;c.buildings->emplace(33,stall);
+    OriginalFigureBuildingLink stall;stall.type=resource==23?64:resource==22?68:resource==24?69:resource==25?65:67;c.buildings->emplace(33,stall);
     OriginalFigureBuildingLink source;source.type=54;source.storagePolicy=0;
     source.storage=std::vector<OriginalStorageCompartment>{{resource,250,400}};c.buildings->emplace(31,source);
     c.stallParents[33]=32;c.services.emplace();c.services->allocationSerial=1;c.speechCounters.emplace();c.speechCounts.emplace();
@@ -250,8 +266,9 @@ void marketGoodsPickupTest(){
     OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;buyer.threat=category;
     buyer.threatDistance=buyer.herdTarget=buyer.herdDistance=UINT32_MAX;c.figures[10]=buyer;c.cellHeads[1000]=10;
     c.freeSlots={1,2,3};for(size_t n:c.freeSlots)c.figures[n]=OriginalFigure{};
-    if(auto index=cityStockpileIndex(resource);index||resource==24){
-        if(index)c.stockpiles[*index]=true;else c.silkStockpiled=true;
+    const auto bit=cityFinishedHoldBit(resource);
+    if(auto index=cityStockpileIndex(resource);index||resource==24||bit){
+        if(bit)c.finishedHolds=bit;else if(index)c.stockpiles[*index]=true;else c.silkStockpiled=true;
         for(unsigned type:{54u,56u,58u}){
             auto atSource=c;auto travelling=buyer;atSource.buildings->at(31).type=type;
             need(originalFigureMarketGoodsPickup(travelling,atSource)==OriginalMarketPickup::Completed&&
@@ -259,7 +276,8 @@ void marketGoodsPickupTest(){
                 atSource.buildings->at(31).storage->front().amount==250&&atSource.goods->warehouse[resource]==250,
                 "already dispatched buyer returns empty from held commodity without a debit");
         }
-        if(index){c.stockpiles[*index]=false;c.stockpiles[1-*index]=true;c.silkStockpiled=true;}
+        if(bit)c.finishedHolds=cityFinishedHoldMask^bit;
+        else if(index){c.stockpiles[*index]=false;c.stockpiles[1-*index]=true;c.silkStockpiled=true;}
         else {c.silkStockpiled=false;c.stockpiles={true,true};}
     }
     for(unsigned mode:{5u,7u,8u}){
@@ -283,7 +301,7 @@ void marketGoodsPickupTest(){
     SG3Archive archive;archive.version=214;archive.numImages=512;archive.sprites.resize(512);archive.bitmaps.resize(1);archive.imageIndex.fill(1);
     archive.sprites[0].animationSpriteCount=12;archive.sprites[0].animationDirections=8;
     const std::map<uint32_t,const SG3Archive*> refs{{39,&archive}};
-    c.stockpiles={true,true};c.silkStockpiled=true; // A later order never takes back cargo.
+    c.stockpiles={true,true};c.silkStockpiled=true;c.finishedHolds=cityFinishedHoldMask; // A later order never takes back cargo.
     const auto delivered=originalMarketCompanionFirstUpdate(c.figures.at(1),refs,&c,0);
     need(delivered.state&&delivered.state->alive==2&&delivered.buildings&&
          delivered.buildings->at(32).marketStorage->at(0).amount==200&&

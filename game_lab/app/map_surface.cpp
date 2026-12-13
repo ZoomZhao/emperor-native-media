@@ -1488,7 +1488,8 @@ bool AppMapSurface::setCityStockpile(unsigned resource,bool hold){
     try{
         const auto index=cityStockpileIndex(resource);
         const auto food=cityFoodStockpileIndex(resource);
-        if((!index&&!food&&resource!=24)||!playback_||playback_->recordReplay||!playback_->loadHypotheses||
+        const auto bit=cityFinishedHoldBit(resource);
+        if((!index&&!food&&resource!=24&&!bit)||!playback_||playback_->recordReplay||!playback_->loadHypotheses||
            playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent()||
            pendingCampaignChoice()!=AppCampaignChoice::None)return false;
         const auto* city=cityPlaybackState();
@@ -1499,7 +1500,8 @@ bool AppMapSurface::setCityStockpile(unsigned resource,bool hold){
         if(!candidate->chained){candidate->chainCombined=candidate->combined;
             candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
         auto& figures=candidate->chainCombined.figures;
-        if(resource==24)figures.silkStockpiled=hold;
+        if(bit)figures.finishedHolds=hold?figures.finishedHolds|bit:figures.finishedHolds&~bit;
+        else if(resource==24)figures.silkStockpiled=hold;
         else if(food)figures.foodStockpiles[*food]=hold;
         else figures.stockpiles[*index]=hold;
         candidate->chainInitial=candidate->chainCombined.figures;

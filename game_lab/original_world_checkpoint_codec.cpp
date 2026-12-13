@@ -103,7 +103,7 @@ template<class V>void section(V& v,unsigned id,OriginalWorldSnapshot& s,Original
     }
     break;}
  case 4:v.record(2);v.field(1,s.city.figures.figures);v.field(2,s.marketBases);break;
- case 5:{if(!v.v2&&(s.city.figures.stockpiles!=CityStockpiles{}||s.city.figures.foodStockpiles!=CityStockpiles{}||s.city.figures.silkStockpiled))throw Failure("world_checkpoint_v1_stockpile");
+ case 5:{if(!v.v2&&(s.city.figures.stockpiles!=CityStockpiles{}||s.city.figures.foodStockpiles!=CityStockpiles{}||s.city.figures.silkStockpiled||s.city.figures.finishedHolds))throw Failure("world_checkpoint_v1_stockpile");
     Remainder remainder{s.city.figures};worldFields(v,remainder);if(v.v2)worldExtra(v,s.city.figures);break;}
  case 6:v.record(1);v.field(1,s.city.buildings);break;case 7:v.record(1);v.field(1,s.city.buildingContext);break;
  case 8:v.record(2);v.field(1,s.city.annualOffers);v.field(2,s.city.scenarioMessages);break;
@@ -193,7 +193,8 @@ inline std::string originalAppWorldIssue(const OriginalAppWorld& a){
  if(s.continuation.initialFigures){
     if(s.continuation.initialFigures->stockpiles!=s.city.figures.stockpiles||
        s.continuation.initialFigures->foodStockpiles!=s.city.figures.foodStockpiles||
-       s.continuation.initialFigures->silkStockpiled!=s.city.figures.silkStockpiled)return "world_app_stockpile_alias";
+       s.continuation.initialFigures->silkStockpiled!=s.city.figures.silkStockpiled||
+       s.continuation.initialFigures->finishedHolds!=s.city.figures.finishedHolds)return "world_app_stockpile_alias";
     original_world_codec_detail::Writer initial,active;initial.v2=active.v2=true;
     initial.value(s.continuation.initialFigures->figures);active.value(s.city.figures.figures);
     if(initial.bytes!=active.bytes)return "world_snapshot_initial_pool_alias";

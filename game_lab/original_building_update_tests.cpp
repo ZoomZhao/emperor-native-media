@@ -2668,6 +2668,21 @@ void authored(){
              silk.figures->at(19).delivery==8&&silk.figures->at(19).action==6&&
              silk.supplierRequests.at(19)==std::array<int32_t,7>{3,-1,-1,-1,-1,-1,-1}&&
              silk.figureSpeechCounters->at(259)==8,"silk stall dispatches to stocked warehouse with category3 and descriptor speech");}
+    for(unsigned type:{64u,68u}){
+        auto held=std::make_unique<OriginalBuildingUpdateContext>(supplier);
+        auto stall=hempStall;stall.building.type=type;
+        const auto row=originalMarketStallDescriptor(type).value();
+        auto& bay=held->buildingLinks->at(8).storage->at(0);bay.resource=row.resource;
+        const auto amount=bay.amount;
+        held->figureSpeechCounts->at(row.speech)=5;
+        need(originalBuildingStallSupplier(stall,*held,row.resource,false,{},{},false,cityFinishedHoldMask)==
+             OriginalBuildingUpdateBlocker::None&&!stall.inputs.word30&&held->allocatedFigures.empty()&&bay.amount==amount,
+             "finished hold blocks new buyer without touching physical stock");
+        const auto peer=cityFinishedHoldMask^cityFinishedHoldBit(row.resource);
+        need(originalBuildingStallSupplier(stall,*held,row.resource,false,{},{},true,peer)==OriginalBuildingUpdateBlocker::None&&
+             stall.inputs.word30==19&&held->figures->at(19).delivery==8&&held->supplierRequests.at(19)[0]==row.category,
+             "releasing one finished good admits its buyer while silk and its peer remain held");
+    }
     {auto lacquerHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& lacquer=*lacquerHeap;
         auto stall=hempStall;stall.building.type=68;lacquer.buildingLinks->at(8).storage->at(0).resource=22;
         lacquer.figureSpeechCounts->at(259)=5;lacquer.figureSpeechCounters->at(259)=7;

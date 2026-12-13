@@ -4599,11 +4599,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto stock=game_lab::cityCommerce(live);
     requireUI(stock.stockKnown&&_cityCommerce.rows.entries.count>0,"no commerce inventory");
     if(r){
-        NSArray* target=@[r==19?@"苎麻":r==24?@"丝绸":@"瓷器",@"3",@"—"];
+        NSArray* target=@[r==19?@"苎麻":r==22?@"漆器":r==23?@"铜器":r==24?@"丝绸":@"瓷器",@"3",@"—"];
         requireUI(stock.rows[r].units==300&&[_cityCommerce.rows.entries containsObject:target]&&
             [_cityCommerce.rows.entries containsObject:@[r==19?@"瓷器":@"苎麻",@"0",@"—"]],
             "combined warehouse stock or known zero missing: "+std::string(_cityCommerce.rows.accessibilityLabel.UTF8String?:"nil"));
-        requireUI([_cityCommerce.status.stringValue containsString:@"苎麻、瓷器"]&&
+        requireUI([_cityCommerce.status.stringValue containsString:@"点品名囤积"]&&
+            [_cityCommerce.status.toolTip containsString:@"苎麻、瓷器、丝绸、漆器、铜器"]&&
             [_cityCommerce.status.toolTip containsString:@"该仓库"],"stockpile vs local refusal ambiguity");
         requireUI(_cityCommerce.rows.entries.count>8,"fixture must have a long list of goods");
         [_cityCommerce.rows scrollRectToVisible:NSMakeRect(0,21*[_cityCommerce.rows.entries indexOfObject:target],50,21)];
@@ -4835,7 +4836,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 }
 - (void)exerciseWarehouseTransfers:(unsigned)r {
     const bool admission=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_ADMISSION"]!=nil;
-    requireUI(r==19||r==25||(r==24&&NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_COMMERCE"]),"unsupported warehouse test commodity");
+    requireUI(r==19||r==25||((r==24||game_lab::cityFinishedHoldBit(r))&&NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_COMMERCE"]),"unsupported warehouse test commodity");
     if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_COMMERCE"]){
         [self exerciseCommerce:0];
         NSArray* initial=_cityCommerce.rows.entries;
@@ -4865,9 +4866,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         std::cerr<<"warehouse "<<slot<<" at "<<link.x<<","<<link.y<<" road="<<link.roadX<<","<<link.roadY
             <<" workers="<<link.workers<<" stock limit="<<city.figures.goods->policies.at(*link.storagePolicy).limit[r]<<"\n";
         requireUI(link.type==54&&link.workers>0&&link.roadAccess&&!link.primaryFigure,"waiting for staffed warehouses");
-        // This early settlement predates silk. Only in this disposable
-        // commerce fixture, supply two accepting warehouse rows for silk.
-        if(r==24){
+        // Only in this disposable commerce fixture, supply two accepting
+        // warehouse rows for goods not yet available in the early settlement.
+        if(r==24||game_lab::cityFinishedHoldBit(r)){
             city.buildingContext->warehouseResourceFlags->at(r)=1;
             city.figures.goods->policies.at(*link.storagePolicy).accept[r]=0;
             city.buildingContext->goodsRecords->at(*link.storagePolicy).mode[r]=0;
@@ -4944,7 +4945,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 return total;
             };
             requireUI(game_lab::cityStockpiled(f,r)==held&&!game_lab::cityStockpiled(f,r==19?25:19)&&
-                !game_lab::cityStockpiled(f,12)&&
+                !game_lab::cityStockpiled(f,12)&&!game_lab::cityStockpiled(f,11)&&!game_lab::cityStockpiled(f,14)&&
+                f.finishedHolds==(held?game_lab::cityFinishedHoldBit(r):0)&&
                 [_cityCommerce.rows.held containsIndex:r]==held&&_cityCommerce.rows.held.count==unsigned(held),
                 "wrong commodity selected or restored, expected="+std::to_string(held)+" bits="+
                 std::to_string(f.stockpiles[0])+std::to_string(f.stockpiles[1])+" list="+
@@ -4958,7 +4960,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(_cityPlayback->setCityStockpile(r,false),"stockpile unavailable");
         click(69);check(false);
         requireUI(!_cityPlayback->setCityStockpile(28,true)&&!_cityPlayback->setCityStockpile(6,true)&&
-            !_cityPlayback->setCityStockpile(12,true)&&_originalMapSurface->worldRevision()==revision,
+            !_cityPlayback->setCityStockpile(12,true)&&!_cityPlayback->setCityStockpile(11,true)&&
+            !_cityPlayback->setCityStockpile(14,true)&&!_cityPlayback->setCityStockpile(13,true)&&
+            _originalMapSurface->worldRevision()==revision,
             "amount column or unsupported product changed state");
         click(10);check(true);
         requireUI(_originalMapSurface->worldRevision()==revision+1,"stockpile did not dirty city");
