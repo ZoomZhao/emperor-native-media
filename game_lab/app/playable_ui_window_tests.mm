@@ -171,7 +171,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseReturnSavedCity;
 - (void)exerciseEmpireDiplomacy;
 - (void)exerciseCityFireHistory:(NSString*)path;
-- (void)exerciseTradeQuota:(NSString*)path;
+- (void)exerciseTradeQuota:(NSString*)path hemudu:(BOOL)hemudu;
 - (void)exerciseGiftPreview:(NSString*)path;
 - (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available gift:(BOOL)gift recipient:(unsigned)recipient;
 - (void)exerciseCityMusic;
@@ -3732,12 +3732,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     [_cityEmpirePanel orderOut:nil];
 }
-- (void)exerciseTradeQuota:(NSString*)path {
+- (void)exerciseTradeQuota:(NSString*)path hemudu:(BOOL)hemudu {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
     _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
     requireUI(_cityPlayback&&_cityPlayback->status().updates==39168,"expected Xia IV station after agreement");
-    [self advanceUpdates:40386-39168];
+    const unsigned partner=hemudu?13u:3u,resource=hemudu?17u:7u,firstTick=hemudu?40447u:40387u;
+    const int price=hemudu?95:28;
+    [self advanceUpdates:firstTick-1-39168];
     [self clickButton:_cityEmpireButton];
     NSTableView* table=nil;
     for(NSView* view in _cityEmpirePanel.contentView.subviews)
@@ -3749,30 +3751,41 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "quota fields must not describe an unselected partner");
     for(NSInteger row=0;row<table.numberOfRows;++row){
         [table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(row)] byExtendingSelection:NO];
-        if(_cityEmpirePanel.selectedPartner==3)break;
+        if(_cityEmpirePanel.selectedPartner==partner)break;
     }
-    requireUI(_cityEmpirePanel.hasSelection&&_cityEmpirePanel.selectedPartner==3,"partner 3 is not selected");
-    const auto wheat=([self cityGoalNames]).commodity(7);
+    requireUI(_cityEmpirePanel.hasSelection&&_cityEmpirePanel.selectedPartner==partner,"expected partner is not selected");
+    const auto commodity=([self cityGoalNames]).commodity(resource);
     auto read=[&](unsigned used){
         const auto& model=*_originalMapSurface->cityPlaybackState()->buildingContext;
-        const auto& p=model.trade->partners[3];
-        requireUI(p.enabled&&p.quota[7]>1&&!p.quotaBonus[7]&&p.quotaUsed[7]==used&&
-            model.treasury&&model.accounting&&model.accounting->buckets,"wheat ledger controls missing");
-        const std::string label=wheat+" "+std::to_string(p.quota[7]-used)+"/"+std::to_string(p.quota[7])+" 担";
+        const auto& p=model.trade->partners[partner];
+        requireUI(p.enabled&&p.quota[resource]>1&&!p.quotaBonus[resource]&&p.quotaUsed[resource]==used&&
+            model.treasury&&model.accounting&&model.accounting->buckets,"import ledger controls missing");
+        const std::string label=commodity+" "+std::to_string(p.quota[resource]-used)+"/"+std::to_string(p.quota[resource])+" 担";
         requireUI(!imports.hidden&&!exports.hidden&&[imports.stringValue containsString:
             [NSString stringWithUTF8String:label.c_str()]]&&![exports.stringValue containsString:
-            [NSString stringWithUTF8String:wheat.c_str()]],"quota shown for wrong good or direction");
+            [NSString stringWithUTF8String:commodity.c_str()]],"quota shown for wrong good or direction");
         return std::make_pair(*model.treasury,model.accounting->buckets->imports);
     };
     const auto before=read(0);
     const std::string labelBefore=imports.stringValue.UTF8String;
     [self captureWindowPNG:@"xia-quota-before.png" content:_cityEmpirePanel.contentView];
-    [self advanceUpdates:1];
-    const auto after=read(1);
-    requireUI(before.first-after.first==28&&after.second-before.second==28&&
-        _cityEmpirePanel.selectedPartner==3,"a purchase must reduce whole-load quota and record exactly 28 in the ledger");
+    auto previous=before;
+    for(unsigned used=1;used<=(hemudu?4u:1u);++used){
+        [self advanceUpdates:1];
+        const auto after=read(used);
+        requireUI(previous.first-after.first==price&&after.second-previous.second==price&&
+            _cityEmpirePanel.selectedPartner==partner,"receipt must debit the balance and update only that partner's import quota");
+        if(hemudu){
+            const auto& state=*_originalMapSurface->cityPlaybackState();
+            const auto& station=state.figures.buildings->at(109);
+            requireUI(station.type==58&&station.storage.has_value(),"the imported jade belongs in the dedicated land station");
+            unsigned stored=0;for(const auto& bay:*station.storage)if(bay.resource==17)stored+=bay.amount;
+            requireUI(stored==100*used,"real import must credit each paid load once");
+        }
+        previous=after;
+    }
     [self captureWindowPNG:@"xia-quota-after.png" content:_cityEmpirePanel.contentView];
-    std::cout<<"PASS: Xia IV N40386→40387 actual 100 wheat purchase, treasury -28, import ledger +28; "
+    std::cout<<"PASS: Xia IV "<<commodity<<" import at N"<<firstTick<<", price "<<price<<"; "
         <<labelBefore<<" → "<<imports.stringValue.UTF8String<<std::endl;
     [_cityEmpirePanel clearPartnerSelection];
     requireUI(imports.hidden&&exports.hidden,"deselection left stale quota details");
@@ -7154,8 +7167,9 @@ int main(int argc,char** argv) {
                 [harness exerciseTradeReadiness:[NSString stringWithUTF8String:argv[2]]
                     available:[NSString stringWithUTF8String:argv[3]] gift:NO recipient:3];return 0;
             }
-            if(argc==3&&std::string(argv[1])=="--trade-quota-world"){
-                [harness exerciseTradeQuota:[NSString stringWithUTF8String:argv[2]]];return 0;
+            if(argc==3&&(std::string(argv[1])=="--trade-quota-world"||std::string(argv[1])=="--hemudu-import-world")){
+                [harness exerciseTradeQuota:[NSString stringWithUTF8String:argv[2]]
+                    hemudu:std::string(argv[1])=="--hemudu-import-world"];return 0;
             }
             if((argc==4||argc==5)&&std::string(argv[1])=="--work-world"){
                 [harness exerciseSpecialWork:[NSString stringWithUTF8String:argv[2]]
