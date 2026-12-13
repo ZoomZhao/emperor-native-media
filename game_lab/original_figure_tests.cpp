@@ -3784,6 +3784,30 @@ void combinedAuthored(){
         need(originalCombinedWarehouseHook(weaverWarehouse,*raw)==OriginalBuildingUpdateBlocker::None&&
              raw->figures->at(7).type==22&&raw->figures->at(7).subtype==12&&raw->figures->at(7).action==6&&raw->figures->at(7).amount==100&&
              raw->goods->warehouse[12]==0,"warehouse dispatches raw silk with action6 to the weaver without creating stock");}
+    {auto raw=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto source=warehouse;
+        auto& studio=raw->buildingLinks->at(5);studio.type=46;studio.incomingFigures=0;
+        auto& bay=raw->buildingLinks->at(4).storage->front();bay.resource=17;bay.amount=400;
+        raw->goods->warehouse[17]=400;raw->goods->warehouse[18]=0;
+        raw->buildings=std::map<size_t,OriginalBuildingFootprint>{{4,{}},{5,{}}};raw->buildings->at(5).type=46;
+        raw->poolRoadSelected=std::map<size_t,bool>{{4,true}};
+        auto& demand=raw->buildingInputs->at(5);demand.stock=0;
+        const auto admit=[&]{return originalBuildingStorageHook(source,*raw,false,true);};
+        const auto none=OriginalBuildingUpdateBlocker::None;
+        need(originalBuildingStorageHook(source,*raw)==none,"strict hook does not opt into playable jade supply");
+        demand.workers=0;need(admit()==none,"unstaffed studio does not request jade");demand.workers=9;
+        demand.stock=400;need(admit()==none,"full studio does not request jade");demand.stock=0;
+        raw->goods->unavailable[17]=1;need(admit()==none,"reserved raw jade stays in warehouse");raw->goods->unavailable[17]=0;
+        bay.resource=26;need(admit()==none,"finished jade is not raw material");bay.resource=17;
+        studio.category=3;
+        need(admit()==OriginalBuildingUpdateBlocker::BuildingVirtual20&&originalCombinedWarehouseHook(source,*raw)==none&&
+             raw->storageSupplierMismatch.at(4)==1&&bay.amount==400&&raw->goods->warehouse[17]==400,
+             "disconnected studio does not debit jade");
+        studio.category=2;
+        need(admit()==OriginalBuildingUpdateBlocker::BuildingVirtual20&&originalCombinedWarehouseHook(source,*raw)==none&&
+             raw->figures->at(7).type==22&&raw->figures->at(7).owner==4&&raw->figures->at(7).subtype==17&&
+             raw->figures->at(7).action==6&&raw->figures->at(7).amount==400&&
+             raw->goods->warehouse[17]==0&&demand.stock==0&&raw->dispatchedProduction[26]==0,
+             "warehouse loads raw jade into a real supplier, not directly into studio or annual production");}
     {auto raw=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto makerWarehouse=warehouse;
         raw->buildingLinks->at(5).type=44;raw->buildingLinks->at(4).storage->front().resource=14;
         raw->goods->warehouse[14]=100;raw->goods->warehouse[18]=0;

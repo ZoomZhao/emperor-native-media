@@ -1212,7 +1212,7 @@ inline std::optional<int> originalBuildingStorageExport(const OriginalFigureBuil
 }
 //Storage+20=5D5350 ->+29C=556130/5D63C0/5DDD30. Closed
 //negative candidate domain;positive supplier reservations retain refusal.
-inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool stationCargoDeniedHypothesis=false,bool playableEmpty=false){
+inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool stationCargoDeniedHypothesis=false,bool playableStorage=false){
     auto& i=s.inputs;const auto type=s.building.type;
     if(!c.figures||!i.hookIndustry||!c.employmentModel||!c.employmentModel->count(type)||!c.buildingLinks||!c.goods||!c.buildingInputs)return OriginalBuildingUpdateBlocker::MissingContext;
     const auto slot=s.building.slot;auto link=c.buildingLinks->find(slot);if(link==c.buildingLinks->end())return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1233,7 +1233,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
     // Manual pp. 59–60: Empty leaves the store on its own loaded cart,
     // even without an accepting target. HYPOTHESIS(storage-empty): one
     // available primary slot, one load, first stocked bay before Get.
-    if(playableEmpty&&(type==53||type==54)&&percent>=50&&b.storage&&b.storagePolicy&&
+    if(playableStorage&&(type==53||type==54)&&percent>=50&&b.storage&&b.storagePolicy&&
        *b.storagePolicy<c.goods->policies.size()){
         const auto& policy=c.goods->policies[*b.storagePolicy];
         for(const auto& bay:*b.storage){
@@ -1265,6 +1265,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
                 for(const auto& e:*c.buildingInputs){const auto& target=e.second;const auto targetType=c.buildings->at(e.first).type;
                     if((target.alive==1||target.alive==3)&&target.workers&&target.enabled&&
                        ((targetType==43&&bay.resource==18)||(targetType==44&&bay.resource==14)||
+                        // HYPOTHESIS(jade-warehouse-supplier): admit only the
+                        // playable studio's catalog input to the existing type22 route.
+                        (playableStorage&&targetType==46&&bay.resource==originalDynastyWorkshopInput(46))||
                         (targetType==47&&bay.resource==12)||((targetType==125||targetType==219)&&target.model==int(bay.resource)))&&target.stock<400)
                         return OriginalBuildingUpdateBlocker::BuildingVirtual20;}}}
         const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
@@ -1642,7 +1645,7 @@ inline std::optional<bool> originalBuildingStoneSourceReachable(const OriginalBu
 }
 //Per-type+20 targets are individually cited in SAV.md. Guarded service/Hunter
 //allocation executes;unported positive dispatch retains the named refusal.
-inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,bool stationCargoDeniedHypothesis=false,bool playableEmpty=false){
+inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUpdateState& s,OriginalBuildingUpdateContext& c,bool singleMillFoodHypothesis=false,bool stationCargoDeniedHypothesis=false,bool playableStorage=false){
     auto& i=s.inputs;const auto type=s.building.type;
     if(i.alive!=1&&i.alive!=3)return OriginalBuildingUpdateBlocker::None;
     //4C1A90/4C1A20: every field type with a matching 0x7AE19C row gets the
@@ -2073,7 +2076,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
             const int required=i.laborDisabled?0:c.employmentModel->at(type),percent=required>0?int(i.workers)*100/required:0;
             if(percent<50)return OriginalBuildingUpdateBlocker::None;
         }
-        if(type==53||type==54||type==58)return originalBuildingStorageHook(s,c,stationCargoDeniedHypothesis,playableEmpty);
+        if(type==53||type==54||type==58)return originalBuildingStorageHook(s,c,stationCargoDeniedHypothesis,playableStorage);
         if(originalMarketStallDescriptor(type))return originalBuildingStallHook(s,c,singleMillFoodHypothesis);
         //Storage/market/stall dispatches have positive supplier/reservation
         //effects;retain the named refusal until those complete services exist.
