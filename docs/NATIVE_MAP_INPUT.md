@@ -331,6 +331,19 @@ player-set Get for all eleven bound combinations against a stocked warehouse
 with a second resource. This does not establish original dispatch timing
 or any other commodity route.
 
+Original Chinese recording evidence (local `BV1W4411971F_p2`, 05:31–05:41):
+the warehouse and mill each have a separate order table. The warehouse
+shows stored 0 and remaining 32 loads even though no workers are present.
+In the mill, game meat shows 1,000 physical units with 获取, and millet
+shows 0 with 接受. Each row has its own limit and down/up triangles.
+Across 05:37.6–05:40.8 the down arrow changes each of these two mill rows
+through 32 → 28 → 24 → 20 → 16 loads, one row at a time. This verifies
+the high-range mill steps and separation of quantity, order and limit.
+Neither the low range, warehouse step sizes, full order cycle, Get
+dispatch nor the original dialog's anchoring rule follows from this clip.
+The opening crop includes a viewport edge, so it cannot calibrate panel
+placement. Source frames remain local.
+
 A changed row shows 恢复本行. This is a native editing aid, not a verified
 original control. It restores **both** the order and the limit recorded
 when the panel opened, including after ×. It does not touch stock, commit

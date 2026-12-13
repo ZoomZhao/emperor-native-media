@@ -256,8 +256,9 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 }
 - (void)refuse {if(_order.enabled){_mode=1;[self refresh];}}
 - (void)step:(NSButton*)sender {
-    // HYPOTHESIS(storage-panel-steps): reuse the validated native warehouse
-    // limit ladder for both storage types until the original arrows are measured.
+    // Original Chinese video confirms mill 32→28→24→20→16.
+    // HYPOTHESIS(storage-panel-steps): the rest still shares the admitted
+    // native warehouse ladder, without a full original sweep of both types.
     if(!sender.enabled)return;
     if(sender==_up)_limit+=_limit<1200?100:400;
     else if(sender==_down)_limit-=_limit<=1200?100:400;
