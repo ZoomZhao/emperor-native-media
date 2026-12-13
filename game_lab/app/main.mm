@@ -1335,6 +1335,10 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     NSPopUpButton* _cityOverlayPicker;
     OriginalAdvisorsPanel* _cityAdvisorsPanel;
     OriginalEmpirePanel* _cityEmpirePanel;
+    game_lab::EmpireDirectory _empireDirectory;
+    std::pair<std::string,unsigned> _empireKey;
+    NSImage* _empireLand;
+    NSDictionary<NSNumber*,NSImage*>* _empireIcons;
     OriginalCampaignBrowserPanel* _campaignBrowserPanel;
     unsigned _cityDifficulty;
     NSInteger _cityOverlayMode;
@@ -5275,14 +5279,56 @@ static void addCityGoodsGiftChoice(NSPopUpButton* goods,const game_lab::MissionG
     if(playing)[self startCityPlaybackTimer];
     return response;
 }
+// Resolve once per active campaign mission, never by a global faction
+// number or the map from which an earlier checkpoint originated.
+- (void)loadEmpireDirectory {
+    const auto view=_originalMapSurface?_originalMapSurface->campaignCityView():std::nullopt;
+    const auto key=view?std::make_pair(view->package,view->mission):std::pair<std::string,unsigned>{};
+    if(key==_empireKey)return;
+    _empireKey=key;_empireDirectory={};_empireLand=nil;_empireIcons=nil;
+    if(!view)return;
+    std::vector<uint8_t> bytes;
+    if(!game_lab::detail::readFile(_resourceRoot.resolve(key.first),128u<<20,bytes))return;
+    const auto mission=game_lab::originalCampaignMissionData(bytes,key.second,nullptr,&_resourceRoot);
+    if(!mission)return;
+    _empireDirectory=game_lab::empireDirectory(*mission,_media->text("EmperorText.txt"));
+    if(!_empireDirectory.background)return;
+    const auto file=_media->resourcePath("DATA/China_MapOfChina0"+std::to_string(_empireDirectory.background)+".jpg");
+    if(file.empty())return;
+    auto* land=[[NSImage alloc] initWithContentsOfFile:[NSString stringWithUTF8String:file.c_str()]];
+    NSImageRep* pixels=land.representations.firstObject;
+    if(pixels.pixelsWide!=848||pixels.pixelsHigh!=746)return;
+    land.size=NSMakeSize(848,746); // PAK coordinates are pixels, not JPEG print points.
+    const auto archive=_media->sg3("DATA/China_Interface.sg3");
+    NSMutableDictionary* icons=[NSMutableDictionary dictionary];
+    for(const auto& place:_empireDirectory.places){
+        if(!place.sprite||place.sprite>archive.sprites.size()||icons[@(place.sprite)])continue;
+        const auto sprite=_media->sprite(archive,place.sprite-1,"DATA/China_Interface.555");
+        const auto& img=sprite.image;
+        if(img.valid()&&unsigned(img.width)==place.width&&unsigned(img.height)==place.height){
+            NSImage* icon=imageFromPixels(img.width,img.height,img.pixelsBGRA);
+            if(icon)icons[@(place.sprite)]=icon;
+        }
+    }
+    _empireIcons=[icons copy];_empireLand=land;
+}
+- (NSString*)empireName:(unsigned)partner {
+    [self loadEmpireDirectory];
+    const auto* city=(_cityPlayback&&_originalMapSurface)?_originalMapSurface->cityPlaybackState():nullptr;
+    if(city&&city->buildingContext&&city->buildingContext->trade)
+        if(const auto* place=_empireDirectory.visible(*city->buildingContext->trade,partner))
+            return [NSString stringWithUTF8String:place->name.c_str()];
+    return [NSString stringWithFormat:@"待核实城市 %u",partner];
+}
 - (void)onCityGoodsGift:(id)sender {
     (void)sender;
     if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     NSPopUpButton* cities=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,34,310,26) pullsDown:NO];
     for(unsigned n=0;n<22;++n)if(const auto fee=_cityPlayback->emissaryFee(n)){
-        [cities addItemWithTitle:[NSString stringWithFormat:@"伙伴 %u · 使者费用 %d",n,*fee]];
-        cities.lastItem.tag=n;
+        NSString* label=[NSString stringWithFormat:@"%@ · 使者费用 %d",[self empireName:n],*fee];
+        [cities.menu addItemWithTitle:label action:nil keyEquivalent:@""].tag=n;
     }
+    if(cities.numberOfItems)[cities selectItemAtIndex:0];
     NSPopUpButton* goods=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,390,26) pullsDown:NO];
     goods.accessibilityIdentifier=@"original-city-gift-choices";
     [self populateCityGiftChoices:goods];
@@ -5306,8 +5352,11 @@ static void addCityGoodsGiftChoice(NSPopUpButton* goods,const game_lab::MissionG
     alert.informativeText=@"选择城市并支付使者费用；答复需等待使者出城及对方处理。";
     NSPopUpButton* choices=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,320,26) pullsDown:NO];
     for(unsigned n=0;n<22;++n)if(const auto price=_cityPlayback->tradeRequestPrice(n)){
-        [choices addItemWithTitle:[NSString stringWithFormat:@"伙伴 %u · 费用 %d",n,*price]];choices.lastItem.tag=n;}
+        NSString* label=[NSString stringWithFormat:@"%@ · 费用 %d",[self empireName:n],*price];
+        [choices.menu addItemWithTitle:label action:nil keyEquivalent:@""].tag=n;
+    }
     if(!choices.numberOfItems){_cityPlaybackMessage="目前没有可请求贸易的城市。";[self updateCityPlaybackStatusText];return;}
+    [choices selectItemAtIndex:0];
     alert.accessoryView=choices;[alert addButtonWithTitle:@"派遣"];[alert addButtonWithTitle:@"取消"];
     if([alert runModal]!=NSAlertFirstButtonReturn)return;
     _cityPlaybackMessage=_cityPlayback->requestTrade(unsigned(choices.selectedItem.tag))?"使者已出发。":"无法派遣使者；请检查资金、住处和可用人物。";
@@ -7016,6 +7065,7 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
 }
 - (void)refreshCityEmpire {
     if(!_cityEmpirePanel)return;
+    [self loadEmpireDirectory];
     std::vector<game_lab::EmpirePartnerRow> rows;
     NSString* status=nil;
     const auto* city=(_cityPlayback&&_originalMapSurface)?_originalMapSurface->cityPlaybackState():nullptr;
@@ -7026,7 +7076,14 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
         for(size_t i=0;i<trade.partners.size();++i){
             const auto& partner=trade.partners[i];
             if(!partner.alive&&!partner.faction&&!partner.kind)continue;
+            // Mission entry changes even an empty non-player grid to kind 2.
+            // Require the original all-zero identity, no place (even hidden)
+            // and a still inactive slot, not just the live kind or enabled flag.
+            if(_empireDirectory.unused[i]&&!partner.alive&&partner.kind==2&&!partner.faction&&
+               partner.access.visibleCityCount==0&&partner.access.placeVisible==0)continue;
             game_lab::EmpirePartnerRow row;row.index=unsigned(i);row.alive=partner.alive!=0;
+            if(const auto* place=_empireDirectory.visible(trade,unsigned(i)))row.place=*place;
+            row.local=faction==int(i);
             row.seaRoute=partner.sea!=0;row.blocked=partner.blocked!=0;row.relation=partner.relationship;
             if(faction>=0&&faction<22)row.relation=partner.relations[size_t(faction)].value;
             row.status=row.alive?"已接触":"未发现";
@@ -7074,6 +7131,7 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
         status=@"开始城市或载入存档后显示帝国伙伴。";
     }
     [_cityEmpirePanel applyRows:rows status:status];
+    [_cityEmpirePanel setEmpireLand:_empireLand icons:_empireIcons];
 }
 - (void)onCityEmpire:(id)sender {
     (void)sender;
@@ -7093,20 +7151,21 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
 }
 - (void)onEmpireRequestTrade:(unsigned)partner {
     if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
-    _cityPlaybackMessage=_cityPlayback->requestTrade(partner)?"使者已出发前往伙伴 "+std::to_string(partner)+"。":
+    _cityPlaybackMessage=_cityPlayback->requestTrade(partner)?"使者已出发前往"+std::string([self empireName:partner].UTF8String)+"。":
         "无法派遣使者；请检查资金、住处和可用人物。";
     [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];[self refreshCityEmpire];
 }
+- (NSModalResponse)presentEmpireGift:(NSAlert*)alert {return [self runCityGiftPanel:alert];}
 - (void)onEmpireSendGift:(unsigned)partner {
     if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"赠送礼物";
-    alert.informativeText=[NSString stringWithFormat:@"选择送给伙伴 %u 的现金或物资。",partner];
+    alert.informativeText=[NSString stringWithFormat:@"选择送给%@的现金或物资。",[self empireName:partner]];
     NSPopUpButton* goods=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,390,26) pullsDown:NO];
     goods.accessibilityIdentifier=@"original-city-gift-choices";
     [self populateCityGiftChoices:goods];
     if(!goods.numberOfItems){_cityPlaybackMessage="赠礼需要可用的现金或物资。";[self updateCityPlaybackStatusText];return;}
     alert.accessoryView=goods;[alert addButtonWithTitle:@"派遣"];[alert addButtonWithTitle:@"取消"];
-    if([self runCityGiftPanel:alert]!=NSAlertFirstButtonReturn)return;
+    if([self presentEmpireGift:alert]!=NSAlertFirstButtonReturn)return;
     const unsigned choice=unsigned(goods.selectedItem.tag);
     const bool sent=choice/10000==29?_cityPlayback->sendCashGift(partner,choice%10000):
         _cityPlayback->sendGoodsGift(partner,choice/10000,choice%10000);
@@ -7123,8 +7182,8 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
     else if(action==3){title=@"军事远征";ok=_originalMapSurface->dispatchMilitaryExpedition(partner,&detail);}
     else if(action==4){title=game_lab::empireTributeTitle(false);ok=_originalMapSurface->payHomage(partner,game_lab::kEmpireTributeCash,&detail);}
     else if(action==5){title=@"请求珍兽";ok=_originalMapSurface->requestMenagerieAnimal(partner,&detail);}
-    _cityPlaybackMessage=[NSString stringWithFormat:@"%@ · 伙伴 %u：%@ (%@)",
-        title,partner,ok?@"成功":@"未通过",[NSString stringWithUTF8String:detail.c_str()]].UTF8String;
+    _cityPlaybackMessage=[NSString stringWithFormat:@"%@ · 伙伴 %@：%@ (%@)",
+        title,[self empireName:partner],ok?@"成功":@"未通过",[NSString stringWithUTF8String:detail.c_str()]].UTF8String;
     [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];[self refreshCityAdvisors];[self refreshCityEmpire];
 }
 static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMinistry(OriginalBuildPaletteView* palette) {

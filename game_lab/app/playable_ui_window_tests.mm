@@ -215,6 +215,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     BOOL _marketChangeBuying;
     NSString* _marketBuyingTitle;
     NSString* _marketCapture;
+    unsigned _giftRecipient;
+    NSString* _giftCity;
     NSString* _rateSummary;
     NSString* _rateFile;
     NSString* _rateTitles[4];
@@ -226,6 +228,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* _houseDetails;
     unsigned _housePage;
     unsigned _giftPreviewPanels;
+    BOOL _giftPreviewTesting;
     NSString* _cartScreenshot;
     NSString* _walkerCapture;
     NSString* _storageTitle;
@@ -272,6 +275,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [timer invalidate];requireUI(failure.empty(),failure);return result;
 }
 - (NSModalResponse)presentCityGiftPanel:(NSAlert*)panel {
+    if(!_giftPreviewTesting)return [super presentCityGiftPanel:panel];
     __block std::string failure;
     NSTimer* timer=[NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer*){
         try{
@@ -885,6 +889,109 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(profile!=nullptr,"playbackBuildings() is empty");
     for(const auto& footprint:profile->footprints)if(footprint.slot==slot)return &footprint;
     return nullptr;
+}
+- (void)onEmpireSendGift:(unsigned)partner {
+    _giftRecipient=partner;
+    [super onEmpireSendGift:partner];
+}
+- (NSModalResponse)presentEmpireGift:(NSAlert*)alert {
+    if(!_giftCity)return [super presentEmpireGift:alert];
+    __block bool seen=false;
+    NSTimer* timer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer*){
+        seen=alert.window.visible&&NSApp.modalWindow==alert.window&&
+            [alert.informativeText containsString:self->_giftCity];
+        [alert.buttons.lastObject performClick:nil];
+    }];
+    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+    const auto answer=[super presentEmpireGift:alert];[timer invalidate];
+    requireUI(seen&&answer==NSAlertSecondButtonReturn,"recipient missing in gift preparation");
+    _giftCity=nil;return answer;
+}
+- (void)exerciseEmpirePlaces:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    std::string error;requireUI([self openWorldCheckpointPath:path error:error],error);
+    const auto view=_originalMapSurface->campaignCityView();
+    requireUI(view&&view->mission==3&&view->package=="Campaigns/1 Xia Dynasty - Tutorials.pak","expected Xia IV");
+    const auto revision=_originalMapSurface->worldRevision();const auto gold=[self cityTreasuryNow];
+    [self clickButton:_cityEmpireButton];[self pumpRunLoopFor:0.1];
+    auto* content=_cityEmpirePanel.contentView;
+    auto* map=(OriginalEmpireMap*)findViewWithIdentifier(content,@"original-empire-map");
+    auto* toggle=(NSButton*)findViewWithIdentifier(content,@"original-empire-toggle");
+    auto* gift=(NSButton*)findViewWithIdentifier(content,@"original-empire-send-gift");
+    NSTableView* table=nil;
+    for(NSView* v in content.subviews)if([v isKindOfClass:NSScrollView.class])
+        table=(NSTableView*)((NSScrollView*)v).documentView;
+    requireUI(map&&table&&gift&&toggle&&!toggle.hidden&&_empireDirectory.background==4,"missing original campaign map");
+    auto click=[&](NSPoint local){
+        const auto q=[map convertPoint:local toView:nil];
+        requireUI([content hitTest:q]==map,"marker obscured");
+        for(auto type:{NSEventTypeLeftMouseDown,NSEventTypeLeftMouseUp})
+            [_cityEmpirePanel sendEvent:[NSEvent mouseEventWithType:type location:q modifierFlags:0
+                timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:_cityEmpirePanel.windowNumber
+                context:nil eventNumber:1 clickCount:1 pressure:1]];
+    };
+    auto prepare=[&](unsigned id,NSString* name){
+        requireUI(_cityEmpirePanel.hasSelection&&_cityEmpirePanel.selectedPartner==id&&gift.enabled,"wrong action target");
+        _giftRecipient=99;_giftCity=name;[gift performClick:nil];
+        requireUI(!_giftCity&&_giftRecipient==id&&_originalMapSurface->worldRevision()==revision&&
+            [self cityTreasuryNow]==gold,"gift addressed to wrong faction or cancelled preparation mutated city");
+    };
+    for(const auto& target:std::array<std::array<unsigned,3>,2>{{{13,656,510},{3,478,346}}}){
+        const auto id=target[0];NSString* name=id==13?@"河姆渡":@"大汶口";
+        [toggle performClick:nil];[self pumpRunLoopFor:0.05];
+        requireUI(!map.hidden&&table.enclosingScrollView.hidden&&!gift.enabled,"map switch left stale actions");
+        const auto rect=map.mapRect;const auto scale=rect.size.width/848.;
+        auto point=[&](unsigned x,unsigned y){return NSMakePoint(NSMinX(rect)+x*scale,NSMaxY(rect)-y*scale);};
+        if(id==13){
+            [self captureWindowPNG:@"empire-places.png" content:content];
+            click(point(295,480));
+            requireUI(!map.hidden&&!_cityEmpirePanel.hasSelection,"player marker generated an external target");
+        }
+        click(point(target[1]+17,target[2]+14));
+        requireUI(map.hidden&&table.selectedRow>=0,"map click missed bound city");
+        const auto row=table.selectedRow;
+        auto* label=(NSTextField*)[table viewAtColumn:0 row:row makeIfNecessary:YES];
+        requireUI([label.stringValue isEqualToString:name]&&[label.stringValue sizeWithAttributes:@{NSFontAttributeName:label.font}].width<=NSWidth(label.bounds),
+            "wrong or clipped name on the selected row");
+        [self captureWindowPNG:[NSString stringWithFormat:@"empire-row-%u.png",id] content:content];
+        prepare(id,name);
+        [table deselectAll:nil];
+        for(NSInteger n=0;n<table.numberOfRows;++n){
+            auto* text=(NSTextField*)[table viewAtColumn:0 row:n makeIfNecessary:YES];
+            if([text.stringValue isEqualToString:name]){
+                [table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(n)] byExtendingSelection:NO];break;
+            }
+        }
+        prepare(id,name);
+        std::cout<<"PASS: map "<<target[1]<<","<<target[2]<<" -> "<<name.UTF8String<<" row "<<row
+            <<" -> gift recipient "<<id<<" from both paths, cancelled without write"<<std::endl;
+    }
+    requireUI(table.numberOfRows==6&&_empireDirectory.places[0].name=="半坡"&&
+        _empireDirectory.places[1].name=="二里头"&&_empireDirectory.places[2].name=="平阳"&&
+        !_empireDirectory.unused[4]&&_empireDirectory.unused[5]&&
+        std::any_of(map->rows.begin(),map->rows.end(),[](const auto& r){return r.index==4&&r.place.name.empty();})&&
+        std::none_of(map->rows.begin(),map->rows.end(),[](const auto& r){return r.index==5;}),
+        "dormant place hidden or unused grid leaked");
+    auto sample=_originalMapSurface->cityPlaybackState()->buildingContext->trade.value();
+    auto& partner=sample.partners[13];
+    requireUI(!_empireDirectory.visible(sample,22)&&_empireDirectory.visible(sample,13),"bad directory bounds");
+    partner.access.placeVisible=0;requireUI(!_empireDirectory.visible(sample,13),"hidden place revealed");
+    partner.access.placeVisible=1;partner.access.visibleCityCount=2;
+    requireUI(!_empireDirectory.visible(sample,13),"ambiguous place revealed");
+    partner.access.visibleCityCount=1;partner.faction=3;
+    requireUI(!_empireDirectory.visible(sample,13),"misbound place revealed");
+    std::vector<uint8_t> bytes;
+    requireUI(game_lab::detail::readFile(_resourceRoot.resolve(view->package),128u<<20,bytes),"cannot read Xia PAK");
+    const auto mission=game_lab::originalCampaignMissionData(bytes,view->mission);
+    auto lines=_media->text("EmperorText.txt");
+    requireUI(mission&&lines.size()>7152,"missing authored city labels");
+    lines[7152]="??";
+    const auto mismatch=game_lab::empireDirectory(*mission,lines);
+    requireUI(mismatch.places[13].name.empty()&&mismatch.places[3].name=="大汶口","unrelated locale mismatch changed partner identity");
+    [_cityEmpirePanel setEmpireLand:nil icons:nil];
+    requireUI(toggle.hidden&&!table.enclosingScrollView.hidden&&_cityEmpirePanel.selectedPartner==3,
+        "missing map art prevented list use");
 }
 // Exercise the five Empire diplomacy actions through the real panel: select a
 // live partner row, then press each button so the panel's blocks reach
@@ -3109,7 +3216,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback->emissaryFee(3).has_value()&&_cityPlayback->giftStockAvailable(7)==0&&
         !_cityPlayback->sendGoodsGift(3,7,400),
         "400 wheat with zero giftable stock must be refused before dispatch");
-    [self onCityGoodsGift:nil];[self onEmpireSendGift:3];
+    _giftPreviewTesting=YES;[self onCityGoodsGift:nil];[self onEmpireSendGift:3];_giftPreviewTesting=NO;
     requireUI(_giftPreviewPanels==2&&_originalMapSurface->worldRevision()==before&&
         _originalMapSurface->installedSceneDigest()==digest&&_cityPlayback->status().updates==39168&&!_cityPlaybackTimer,
         "preview cancel/insufficient stock modified the session");
@@ -5866,6 +5973,9 @@ int main(int argc,char** argv) {
             }
             if(argc==3&&std::string(argv[1])=="--house-world"){
                 [harness exerciseHouseSupplies:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
+            if(argc==3&&std::string(argv[1])=="--empire-places-world"){
+                [harness exerciseEmpirePlaces:[NSString stringWithUTF8String:argv[2]]];return 0;
             }
             if(argc==3&&std::string(argv[1])=="--market-buying-world"){
                 [harness exerciseMarketBuying:[NSString stringWithUTF8String:argv[2]]];return 0;

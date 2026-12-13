@@ -10,6 +10,7 @@
 // carved lacquer action plates instead of gray Aqua buttons.
 #pragma once
 #import <AppKit/AppKit.h>
+#include "original_empire_places.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <optional>
@@ -24,6 +25,8 @@ inline NSString* empireTributeTitle(bool demand){
 }
 struct EmpirePartnerRow {
     unsigned index=0;
+    EmpirePlace place;
+    bool local=false;
     bool alive=false;
     bool seaRoute=false;
     bool blocked=false;
@@ -250,8 +253,57 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
 }
 @end
 
+// Authored coordinates use a top-left origin. The name plate is native UI;
+// both the land and city markers are decoded original assets, never stand-ins.
+@interface OriginalEmpireMap : NSView {
+@public
+    std::vector<game_lab::EmpirePartnerRow> rows;
+}
+@property(nonatomic,strong) NSImage* land;
+@property(nonatomic,copy) NSDictionary<NSNumber*,NSImage*>* icons;
+@property(nonatomic,copy) void (^choose)(unsigned);
+@property(nonatomic) NSInteger selected;
+- (NSRect)mapRect;
+@end
+@implementation OriginalEmpireMap
+- (BOOL)acceptsFirstMouse:(NSEvent*)event {(void)event;return YES;}
+- (NSRect)mapRect {
+    const CGFloat scale=MIN(NSWidth(self.bounds)/848.,NSHeight(self.bounds)/746.);
+    return NSMakeRect(NSMidX(self.bounds)-424*scale,NSMidY(self.bounds)-373*scale,848*scale,746*scale);
+}
+- (NSRect)iconRect:(const game_lab::EmpirePlace&)p {
+    const auto map=[self mapRect];const CGFloat s=map.size.width/848.;
+    return NSMakeRect(NSMinX(map)+s*p.x,NSMaxY(map)-s*(p.y+p.height),s*p.width,s*p.height);
+}
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;[OriginalEmpireTableColor() setFill];NSRectFill(self.bounds);
+    [_land drawInRect:[self mapRect]];
+    for(const auto& row:rows)if(_icons[@(row.place.sprite)]){
+        const auto rect=[self iconRect:row.place];
+        [_icons[@(row.place.sprite)] drawInRect:rect];
+        NSString* label=[NSString stringWithUTF8String:row.place.name.c_str()];
+        if(row.local)label=[label stringByAppendingString:@"（本城）"];
+        NSDictionary* attr=@{NSFontAttributeName:OriginalEmpireFont(11,YES),
+            NSForegroundColorAttributeName:row.index==_selected?OriginalEmpireBrightGoldColor():NSColor.whiteColor,
+            NSBackgroundColorAttributeName:[NSColor.blackColor colorWithAlphaComponent:0.72]};
+        const NSSize size=[label sizeWithAttributes:attr];
+        [label drawAtPoint:NSMakePoint(NSMidX(rect)-size.width/2,MAX(0.,NSMinY(rect)-size.height)) withAttributes:attr];
+    }
+}
+- (void)mouseDown:(NSEvent*)event {
+    const auto q=[self convertPoint:event.locationInWindow fromView:nil];
+    for(auto it=rows.rbegin();it!=rows.rend();++it)
+        if(_icons[@(it->place.sprite)]&&NSPointInRect(q,[self iconRect:it->place])){
+            if(!it->local&&_choose)_choose(it->index);
+            return;
+        }
+}
+@end
+
 @interface OriginalEmpirePanel : NSPanel <NSTableViewDataSource,NSTableViewDelegate> {
     NSTableView* _table;
+    OriginalEmpireMap* _map;
+    NSButton* _toggle;
     NSTextField* _status;
     NSTextField* _header;
     NSTextField* _buyingQuota;
@@ -275,6 +327,7 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
 @property(nonatomic,copy) void (^onMenagerie)(unsigned partner);
 - (void)applyRows:(const std::vector<game_lab::EmpirePartnerRow>&)rows status:(NSString*)status;
 - (void)showCentered;
+- (void)setEmpireLand:(NSImage*)land icons:(NSDictionary<NSNumber*,NSImage*>*)icons;
 - (NSButton*)actionButton:(NSString*)title action:(SEL)action x:(CGFloat)x identifier:(NSString*)identifier y:(CGFloat)y;
 - (void)updateActionState;
 - (void)clearPartnerSelection;
@@ -364,6 +417,23 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
         field.autoresizingMask=NSViewWidthSizable;field.lineBreakMode=NSLineBreakByTruncatingTail;
         [backdrop addSubview:field];
     }
+    _map=[[OriginalEmpireMap alloc] initWithFrame:scroll.frame];
+    _map.autoresizingMask=scroll.autoresizingMask;_map.hidden=YES;
+    _map.accessibilityIdentifier=@"original-empire-map";[backdrop addSubview:_map];
+    __weak OriginalEmpirePanel* weakSelf=self;
+    _map.choose=^(unsigned faction){
+        OriginalEmpirePanel* panel=weakSelf;if(!panel)return;
+        const auto& ids=panel->_partnerIndices;
+        const auto match=std::find(ids.begin(),ids.end(),faction);
+        if(match==ids.end())return;
+        const auto index=NSUInteger(match-ids.begin());
+        [panel->_table selectRowIndexes:[NSIndexSet indexSetWithIndex:index] byExtendingSelection:NO];
+        [panel toggleMap:nil];
+        [panel->_table scrollRowToVisible:index];
+    };
+    _toggle=[self actionButton:@"查看地图" action:@selector(toggleMap:) x:content.size.width-126
+        identifier:@"original-empire-toggle" y:content.size.height-38];
+    _toggle.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;_toggle.hidden=YES;
     _status=[NSTextField wrappingLabelWithString:@"开始城市或载入存档后显示帝国伙伴。"];
     _status.frame=NSMakeRect(16,42,470,24);_status.font=OriginalEmpireFont(12.0,NO);
     _status.textColor=OriginalEmpireGoldTextColor();_status.maximumNumberOfLines=1;
@@ -403,7 +473,10 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     cell.font=OriginalEmpireFont(12.0,partnerColumn);
     cell.textColor=partnerColumn?OriginalEmpireGoldTextColor():OriginalEmpireIvoryColor();
     cell.alignment=partnerColumn?NSTextAlignmentCenter:NSTextAlignmentLeft;
-    if(partnerColumn)cell.stringValue=[NSString stringWithFormat:@"%u",partner.index];
+    if(partnerColumn){
+        cell.stringValue=partner.place.name.empty()?(partner.alive?@"未核实":@"未发现"):[NSString stringWithUTF8String:partner.place.name.c_str()];
+        cell.toolTip=cell.stringValue;
+    }
     else if([identifier isEqualToString:@"状态"])cell.stringValue=[NSString stringWithUTF8String:partner.status.c_str()];
     else if([identifier isEqualToString:@"关系"])cell.stringValue=[NSString stringWithUTF8String:partner.relationName.c_str()];
     else if([identifier isEqualToString:@"路线"])cell.stringValue=[NSString stringWithUTF8String:partner.routeName.c_str()];
@@ -422,9 +495,22 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
 - (void)tableViewSelectionDidChange:(NSNotification*)notification {
     (void)notification;[self updateActionState];
 }
+- (void)toggleMap:(id)sender {
+    (void)sender;
+    _map.hidden=!_map.hidden;_table.enclosingScrollView.hidden=!_map.hidden;
+    _toggle.title=_map.hidden?@"查看地图":@"返回列表";
+    [self updateActionState];
+}
+- (void)setEmpireLand:(NSImage*)land icons:(NSDictionary<NSNumber*,NSImage*>*)icons {
+    _map.land=land;_map.icons=icons;_map.needsDisplay=YES;
+    _toggle.hidden=!land||!std::any_of(_rows.begin(),_rows.end(),[&](const auto& row){
+        return !row.local&&icons[@(row.place.sprite)]!=nil;
+    });
+    if(_toggle.hidden&&!_map.hidden)[self toggleMap:nil];
+}
 - (void)applyRows:(const std::vector<game_lab::EmpirePartnerRow>&)rows status:(NSString*)status {
     const auto selected=[self hasSelection]?std::optional<unsigned>{[self selectedPartner]}:std::nullopt;
-    _rows=rows;_partnerIndices.clear();
+    _rows=rows;_map->rows=rows;_partnerIndices.clear();
     for(const auto& row:_rows)_partnerIndices.push_back(row.index);
     [_table reloadData];
     const auto same=selected?std::find(_partnerIndices.begin(),_partnerIndices.end(),*selected):_partnerIndices.end();
@@ -433,7 +519,9 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     _status.stringValue=status?status:@"选择一个伙伴后执行外交行动。";
     [self updateActionState];
 }
-- (void)clearPartnerSelection {[_table deselectAll:nil];[self updateActionState];}
+- (void)clearPartnerSelection {
+    [_table deselectAll:nil];if(!_map.hidden)[self toggleMap:nil];[self updateActionState];
+}
 - (void)updateActionState {
     const BOOL has=_table.selectedRow>=0&&size_t(_table.selectedRow)<_rows.size();
     _buyingQuota.hidden=_sellingQuota.hidden=!has;
@@ -445,7 +533,8 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
             field.toolTip=field.stringValue;
         }
     }
-    for(NSButton* button in @[_requestTrade,_sendGift,_demandGoods,_alliance,_military,_payHomage,_menagerie])button.enabled=has;
+    _map.selected=has?NSInteger(_rows[size_t(_table.selectedRow)].index):-1;_map.needsDisplay=YES;
+    for(NSButton* button in @[_requestTrade,_sendGift,_demandGoods,_alliance,_military,_payHomage,_menagerie])button.enabled=has&&_map.hidden;
 }
 - (unsigned)selectedPartner {
     const NSInteger row=_table.selectedRow;

@@ -338,6 +338,38 @@ commodity cannot receive a ninth bay's cargo. For future cart tests, assert
 stock and cargo independently of the delivery function's return: physical
 exhaustion can return zero after writing part of a delivery.
 
+### Empire city identity and map selection
+
+Campaign Creator pp. 6–7 distinguishes the four map backgrounds, city
+name choice, placement and visibility. The player manual (pp. 63–65)
+selects a city before sending a gift or requesting trade. Use the active
+package and mission, not the opening mission or a global faction-name
+lookup. Grid14/15 +7 selects a name from both matching Chinese
+`EmperorText.txt` lists (zero-based 743 and 7119); +42 selects the Empire2
+place. Its +28 must point back to that same live faction. A hidden,
+ambiguous, unbound or mismatched place cannot create a named marker.
+Mission entry assigns even blank grids a non-player kind. Drop one only
+with an empty authored identity, no city place even if hidden, and an
+inactive, non-visible live record. This is not a trade-permission test.
+In particular the pre-existing 通商 label uses enabled; it does not prove
+that an agreement was reached or a shipment delivered.
+
+`empire-map-art` is a presentation hypothesis: the Empire3 trailer
+(1–4), place coordinates and SG3 reference are consistent with the
+installed China_MapOfChina backgrounds and China_Interface city sprites.
+Match bitmap pixel dimensions, not JPEG print size. There is no claim of
+pixel registration against a live original. Missing art leaves the list
+usable. The player marker is informational only; no rules are changed.
+
+Run the AppKit window harness with `--empire-places-world PATH` on an
+earned Xia IV checkpoint. Click original city markers for 河姆渡 (place
+3, faction 13) and 大汶口 (place 2, faction 3); separately select each
+named row through NSTableView. Both paths open the actual gift alert,
+check the intended recipient, and cancel without a revision or treasury
+change. Also check the non-selectable home marker, dormant grid 4,
+blank grid 5, mismatched locale, invalid or ambiguous bindings and the
+list fallback. This does not test a successful long-distance dispatch.
+
 ### Government and city finances
 
 The Options → 税/薪 alert, Game menu and 大臣 → 人口与财政 controls
