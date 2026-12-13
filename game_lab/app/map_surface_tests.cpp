@@ -1201,7 +1201,61 @@ int xiaMillet(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player
     throw std::runtime_error("Xia II did not deliver mixed food and upgrade an occupied house");
 }
 
-enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII };
+// Xia III uses the existing player offering action, not a direct favor,
+// hero or goal write. AppKit availability is a separate interaction test.
+void developXiaIII(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player){
+    using namespace game_lab;
+    for(int x=48;x>=45;--x)need(player.placeRoad(x,61),"western service spur");
+    need(player.placeMusicSchool(45,62)&&player.placeHerbalist(45,59)&&player.placeMusicSchool(59,50),
+         "music schools and western herbalist");
+    for(int x=59;x<=62;++x)need(player.placeRoad(x,60),"eastern service spur");
+    need(player.placeHerbalist(61,58),"eastern herbalist");
+    for(unsigned y:{47,48,49,50,51,52,53,54,55,56,57,58,64,65,66})need(player.placeGarden(46,y),"western gardens");
+    for(unsigned x:{52,55,56,57})need(player.placeGarden(x,63),"market gardens");
+    for(auto [x,y]:{std::pair<int,int>{53,54},{54,54},{54,56},{53,57},{54,58},{53,59}})
+        need(player.placeGarden(x,y),"courtyard gardens");
+    need(player.placeClayPit(59,77)&&player.placeKiln(56,77)&&player.placeKiln(56,79),"Xia pottery district");
+    const auto pottery=[&]{
+        unsigned total=0;
+        for(const auto& [slot,l]:*surface.cityPlaybackState()->figures.buildings)
+            if(l.type==54&&l.storage)for(const auto& b:*l.storage)if(b.resource==25)total+=b.amount;
+        return total;
+    };
+    need(!pottery(),"no inherited pottery");
+    bool offered=false,resident=false;
+    while(surface.pendingCampaignChoice()==AppCampaignChoice::None&&player.status().updates<36000){
+        const auto n=player.status().updates;
+        // The first winter ends with 800 game and 600 millet in the
+        // mill. Rest the three hunting lodges while the kilns finish.
+        if(n==29376){
+            unsigned game=0,millet=0;
+            for(const auto& [slot,b]:*surface.cityPlaybackState()->figures.buildings)
+                if(b.type==53&&b.storage)for(const auto& bay:*b.storage){
+                    if(bay.resource==4)game+=bay.amount;
+                    if(bay.resource==5)millet+=bay.amount;
+                }
+            need(game>=800&&millet>=600,"Xia winter food reserve before pausing hunting");
+            for(auto [x,y]:{std::pair<int,int>{47,53},{47,57},{50,68}})
+                need(player.setBuildingWorking(x,y,false)==false,"pause staffed hunting lodge");
+        }
+        if(n%51==0){
+            const auto& c=*surface.cityPlaybackState()->buildingContext;
+            const auto& deity=c.religion->worship[0].entries.at(0);
+            const auto stock=pottery();
+            if(deity.status==2&&c.statistics->religionBonusEnabled.value_or(false))resident=true;
+            if(deity.status==1&&stock>=400&&c.religion->lastOfferingMonth!=c.scenarioMonths){
+                need(surface.offerHeroGoods(0,25,400)&&pottery()+400==stock,"offer 400 locally fired pottery from storage");
+                std::cout<<"Xia III N="<<n<<" pottery "<<stock<<"->"<<pottery()<<std::endl;
+                offered=true;
+            }
+        }
+        stepCampaign(player);
+    }
+    need(offered&&resident&&surface.pendingCampaignChoice()==AppCampaignChoice::Proceed,
+         "Xia III earns victory with a visiting hero after an actual offering");
+}
+
+enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -1244,11 +1298,55 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                  surface.missionConstructionRefusal(127)==R::None&&surface.missionConstructionRefusal(60)==R::Mission,
                  "Xia III unlocks clay, kilns and watchtowers but not the Grand Market");
         };
-        if(stage==XiaStage::CarriedIII){
+        const auto checkFourth=[&](const OriginalAppWorld& after){
+            const auto& goals=after.world.city.activeGoals;
+            using K=OriginalScenarioGoal::Kind;
+            need(goals&&goals->size()==3&&goals->at(0).kind==K::Housing&&goals->at(0).selector==8&&
+                 goals->at(0).target==500&&goals->at(1).kind==K::TradingPartners&&goals->at(1).target==1&&
+                 goals->at(2).kind==K::YearlyProduction&&goals->at(2).selector==26&&goals->at(2).target==400&&
+                 std::all_of(goals->begin(),goals->end(),[](const auto& g){return !g.current;}),
+                 "Xia IV rebinds housing, trade and annual production targets without retaining a hero goal");
+            need(surface.missionConstructionRefusal(56)==R::None&&surface.missionConstructionRefusal(58)==R::None&&
+                 surface.missionConstructionRefusal(60)==R::Mission,"Xia IV trade rows unlock before the Grand Market");
+        };
+        if(stage==XiaStage::CarriedIV){
+            need(view&&view->package==xiaTutorials&&view->mission==3&&world->opening&&world->opening->mission==0,
+                 "cold Xia IV retains the earned city origin");
+            const auto restored=player->appWorld(error);need(bool(restored),error.c_str());
+            checkXiaCarry(*world,*restored,3);checkFourth(*restored);
+            for(unsigned n=0;n<100;++n)stepCampaign(*player);
+            std::cout<<"Xia IV cold restart: 100/100 updates"<<std::endl;
+            return 0;
+        }
+        if(stage==XiaStage::WonIII){
+            const auto& won=*surface.cityPlaybackState();
+            need(view&&view->package==xiaTutorials&&view->mission==2&&won.goalCompletionObserved&&
+                 surface.pendingCampaignChoice()==AppCampaignChoice::Proceed&&won.activeGoals&&won.activeGoals->size()==2&&
+                 surface.missionConstructionRefusal(56)==R::Mission&&surface.missionConstructionRefusal(58)==R::Mission,
+                 "Xia III wins before trade unlocks");
+            const auto& g=*won.activeGoals;
+            need(g[0].kind==OriginalScenarioGoal::Kind::Housing&&g[0].selector==7&&g[0].target==400&&g[0].current>=400&&
+                 g[1].kind==OriginalScenarioGoal::Homage&&g[1].target==2&&g[1].current>=2,"Xia III original victory conditions");
+            const auto n=player->status().updates;
+            std::cout<<"Xia III victory N="<<n<<" housing="<<g[0].current<<"/400 hero="<<g[1].current
+                     <<"/2 population="<<*won.buildingContext->populationTotal<<std::endl;
+            need(player->proceedCampaignVictory()&&surface.pendingCampaignChoice()==AppCampaignChoice::EnterCity&&
+                 player->startNextCampaignCity(uint32_t(n*player->status().intervalMs)),"enter Xia IV");
+            const auto moved=player->appWorld(error);need(bool(moved),error.c_str());
+            checkXiaCarry(*world,*moved,3);checkFourth(*moved);
+            saveAndReload(*player,std::string(filename)+".iv.emworld","--xia-iv-carried");
+            return 0;
+        }
+        if(stage==XiaStage::CarriedIII||stage==XiaStage::DevelopIII){
             need(view&&view->package==xiaTutorials&&view->mission==2&&world->opening&&world->opening->mission==0,
                  "cold Xia III keeps the earned Xia I origin");
             const auto restored=player->appWorld(error);need(bool(restored),error.c_str());
             checkXiaCarry(*world,*restored,2);checkThird(*restored);
+            if(stage==XiaStage::DevelopIII){
+                developXiaIII(surface,*player);
+                saveAndReload(*player,std::string(filename)+".iii-won.emworld","--xia-iii-won");
+                return 0;
+            }
             for(unsigned n=0;n<100;++n)stepCampaign(*player);
             std::cout<<"Xia III cold restart: 100/100 updates"<<std::endl;
             return 0;
@@ -3018,6 +3116,9 @@ int main(int argc,char** argv){try{
     }
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-test")return xiaPlaythrough(argv[0],argv[2],XiaStage::Opening);
     if(argc==3&&std::string(argv[1])=="--non-qin-playthrough-child")return xiaPlaythrough(argv[0],argv[2],XiaStage::Growing);
+    if(argc==3&&std::string(argv[1])=="--xia-develop-iii")return xiaPlaythrough(argv[0],argv[2],XiaStage::DevelopIII);
+    if(argc==3&&std::string(argv[1])=="--xia-iii-won")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonIII);
+    if(argc==3&&std::string(argv[1])=="--xia-iv-carried")return xiaPlaythrough(argv[0],argv[2],XiaStage::CarriedIV);
     if(argc==3&&std::string(argv[1])=="--xia-ii-won")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonII);
     if(argc==3&&std::string(argv[1])=="--xia-iii-carried")return xiaPlaythrough(argv[0],argv[2],XiaStage::CarriedIII);
     if(argc==3&&std::string(argv[1])=="--xia-millet-carried")return xiaPlaythrough(argv[0],argv[2],XiaStage::Millet);

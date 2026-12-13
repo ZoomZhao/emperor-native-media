@@ -2,7 +2,8 @@
 import os
 import sys
 CAMPAIGN_TESTS=('campaign-opening-test','campaign-all-missions-test')
-PLAYTHROUGH_TESTS={'non-qin-playthrough-test':'xia','xia-millet-playthrough-test':'xia-millet','shang-natural-playthrough-test':'shang',
+PLAYTHROUGH_TESTS={'non-qin-playthrough-test':'xia','xia-millet-playthrough-test':'xia-millet',
+                   'xia-hero-playthrough-test':'xia-hero','shang-natural-playthrough-test':'shang',
                    'zhou-natural-playthrough-test':'zhou','han-natural-playthrough-test':'han'}
 if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','primary-metric','refusal-census',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','mission-construction-test','dynasty-buildings-test','special-buildings-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
     print('{"skipped":true,"reason":"EMPEROR_GAMEDATA_ROOT unset or empty"}')
@@ -99,10 +100,14 @@ def main():
         dynasty=PLAYTHROUGH_TESTS[a.task]
         with tempfile.TemporaryDirectory(prefix=f'emperor-{dynasty}-',dir=build) as directory:
             path=str(Path(directory)/f'{dynasty}.emworld')
-            if a.task=='xia-millet-playthrough-test':
+            if a.task in ('xia-millet-playthrough-test','xia-hero-playthrough-test'):
                 opening=subprocess.run([str(binary),'--non-qin-playthrough-test',path],check=False)
                 if opening.returncode:return opening.returncode
-                return subprocess.run([str(binary),'--xia-millet-carried',path+'.won.emworld.carried.emworld'],check=False).returncode
+                carried=path+'.won.emworld.carried.emworld'
+                millet=subprocess.run([str(binary),'--xia-millet-carried',carried],check=False)
+                if millet.returncode or a.task=='xia-millet-playthrough-test':return millet.returncode
+                third=carried+'.ii-won.emworld.iii.emworld'
+                return subprocess.run([str(binary),'--xia-develop-iii',third],check=False).returncode
             return subprocess.run([str(binary),'--'+a.task,path],check=False).returncode
     if a.task in ('dynasty-buildings-test','special-buildings-test'):
         with tempfile.TemporaryDirectory(prefix='emperor-'+a.task+'-',dir=build) as directory:
