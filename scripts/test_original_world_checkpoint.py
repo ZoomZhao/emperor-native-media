@@ -51,6 +51,7 @@ UNCOVERED = {
     'OriginalBuildingUpdateContext::Trade::Partner': 'quotaUsed basePrice access cashGiftDivisor',
     'OriginalBuildingUpdateContext::CycleTail': 'populationHistory healthHighPopulation healthHerbalistPopulation healthScratch11392 healthScratch12067 monthlyProduction previousMonthArrivals monthlyStatistics annualUiFlag annualManagerFlag annualHouseRegistryFlag annualHousePopulation annualElitePopulation',
     'OriginalBuildingUpdateContext': (
+        'lastFireLocation fireLocationSerial '
         'freshFigureHeapZero farmerClockReads farmerClockCursor serviceCombinedRating warehouseFoodFlags warehouseResourceFlags '
         'monthlyRolloverHypotheses partnerEventHypotheses landTraderDispatch scenarioPartnerConflict '
         'previousYearProduction sentimentHypotheses sentimentTaxTable scenarioMonthCounter '
@@ -70,7 +71,8 @@ UNCOVERED = {
 # process state; the pass scratch pointers are reset when a pass commits,
 # and v2 refuses a world in which they are still set.
 V2_TRANSIENT = {
-    'OriginalBuildingUpdateContext': ['farmerClockSample', 'genericMonumentStages'],
+    # The live locator starts empty on load, even if a popup count was saved.
+    'OriginalBuildingUpdateContext': ['farmerClockSample', 'genericMonumentStages', 'lastFireLocation', 'fireLocationSerial'],
     'OriginalFigureUpdateContext': ['marketClockSample', 'harvestProductionDelta', 'quarryExtractions', 'treeExtractions',
                                     'palaceTimberRequests', 'palaceTimberBalances', 'palaceTimberReady',
                                     'palaceStageTwoDuration', 'palaceLaborerLimit', 'palaceJobsPerWorkerLimit', 'palaceLaborFirstPhase',

@@ -733,6 +733,10 @@ struct OriginalBuildingUpdateContext {
     std::optional<std::vector<uint16_t>> figureCellHeads;
     std::vector<size_t> allocatedFigures;
     std::vector<unsigned> notificationEffects;
+    // Transient host instrumentation, deliberately excluded from checkpoints.
+    // The paired serial changes only when the fire event below is emitted.
+    std::optional<std::pair<int,int>> lastFireLocation;
+    uint64_t fireLocationSerial=0;
     std::optional<int32_t> engineRegion;
     int32_t laborCountdownHouses=0;
     struct Irrigation {
@@ -3145,6 +3149,9 @@ inline OriginalBuildingUpdateBlocker originalBuildingRiskStep(OriginalBuildingUp
         if(i.damageRisk>=1000){if(!c.disasters)return OriginalBuildingUpdateBlocker::RiskAndFire;
             // 42A54F queues message 220 before the 42A584 ignition call.
             originalBuildingQueueFireNotice(c);
+            if(c.activeSide&&int(b.x)>=0&&int(b.y)>=0&&uint32_t(b.x)<*c.activeSide&&uint32_t(b.y)<*c.activeSide){
+                c.lastFireLocation=std::pair<int,int>{int(b.x),int(b.y)};++c.fireLocationSerial;
+            }
             i.suppression=i.burning=1;const auto blocker=originalBuildingIgnite(c,e.first);if(blocker!=OriginalBuildingUpdateBlocker::None)return blocker;}}
     ++c.riskCalls;return OriginalBuildingUpdateBlocker::None;
 }

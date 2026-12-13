@@ -45,6 +45,7 @@
 #include "original_build_palette.hpp"
 #include "original_population_ministry.hpp"
 #include "original_agriculture_ministry.hpp"
+#include "original_industry_ministry.hpp"
 #include "original_commerce_ministry.hpp"
 #include "original_city_storage_panel.hpp"
 #include "original_inspection_panel.hpp"
@@ -1356,6 +1357,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     OriginalBuildPaletteView* _cityPalette;
     OriginalPopulationView* _cityPopulation;
     OriginalAgricultureView* _cityAgriculture;
+    OriginalIndustryView* _cityIndustry;
     OriginalCommerceView* _cityCommerce;
     OriginalGovernmentView* _cityGovernment;
     std::bitset<273> _cityMissionDisabledTools;
@@ -3559,10 +3561,9 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityLastEventButton.title=@"事件";_cityLastEventButton.chromeFontSize=10.0;
     _cityLastEventButton.accessibilityIdentifier=@"original-city-last-event";
     _cityLastEventButton.accessibilityLabel=@"前往最近事件";
-    // The panel has a message feed, not a verified location for its latest event.
-    // Never jump to a guessed cell or repurpose the original star as another tool.
+    _cityLastEventButton.target=self;_cityLastEventButton.action=@selector(onCityLastEvent:);
     _cityLastEventButton.enabled=NO;
-    _cityLastEventButton.toolTip=@"暂不支持定位最近事件";
+    _cityLastEventButton.toolTip=@"尚无可定位的事件";
     _cityLastEventButton.accessibilityHelp=_cityLastEventButton.toolTip;
     if(_media){
         const auto archive=_media->sg3("DATA/China_Interface.sg3");
@@ -3644,6 +3645,14 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityAgriculture.hidden=YES;
     _cityPalette.agriculturePanel=_cityAgriculture;
     [_cityPalette addSubview:_cityAgriculture];
+    _cityIndustry=[[OriginalIndustryView alloc] initWithFrame:NSMakeRect(0,0,160,224)];
+    _cityIndustry.hidden=YES;
+    _cityIndustry.onWageAdjust=^(int direction){
+        EmperorAppDelegate* owner=weakSelf;if(!owner||owner->_cityIndustry.hidden)return;
+        NSMenuItem* item=[[NSMenuItem alloc] init];item.tag=direction;[owner onCityAdjustWages:item];
+    };
+    _cityPalette.industryPanel=_cityIndustry;
+    [_cityPalette addSubview:_cityIndustry];
     _cityCommerce=[[OriginalCommerceView alloc] initWithFrame:NSMakeRect(0,0,160,224)];
     _cityCommerce.hidden=YES;
     _cityCommerce.rows.onStockpile=^(unsigned resource,BOOL hold){
@@ -3674,7 +3683,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
             if(!tile)break;
             [tiles addObject:tile];
         }
-        if(tiles.count==49)_cityGovernment.tiles=_cityCommerce.tiles=_cityAgriculture.tiles=_cityPopulation.tiles=tiles;
+        if(tiles.count==49)_cityGovernment.tiles=_cityCommerce.tiles=_cityIndustry.tiles=_cityAgriculture.tiles=_cityPopulation.tiles=tiles;
         _cityPopulation.walkers.faceArt=_cityPopulation.supplies.faceArt=face(1379,154,18);
     }
     _cityPalette.constructionReadout=_cityHoverLabel;
@@ -4465,6 +4474,8 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     [[NSRunLoop mainRunLoop] addTimer:_cityPlaybackTimer forMode:NSRunLoopCommonModes];
 }
 - (void)resetCityPlayback {
+    // A four-second status message belongs to the city that posted it.
+    [self hideCityToast];
     [_cityPlayerGoals removeFromSuperview];
     [_cityEmpirePanel clearPartnerSelection];
     [self stopCityPlaybackTimer];
@@ -7820,6 +7831,7 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
         date=[NSString stringWithFormat:@"来源 %@",[NSString stringWithUTF8String:_originalSourceRelative.c_str()]];
     }
     [_cityAgriculture updateFrom:city];
+    [_cityIndustry updateFrom:city preview:[self cityRatePreview:NO]];
     if(!_cityGovernment.hidden||_cityGovernment.report.visible)[_cityGovernment updateFrom:city];
     if(!_cityCommerce.hidden)[_cityCommerce updateFrom:city names:[self cityGoalNames]];
     [_cityPopulation updateFrom:city&&city->buildingContext?&*city->buildingContext:nullptr mode:_cityOverlayMode];
@@ -7851,6 +7863,25 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     if(_cityEmpirePanel&&_cityEmpirePanel.visible)[self refreshCityEmpire];
     [self applyRecommendedSoundtrackForCurrentContextIfPlaying];
 }
+// HYPOTHESIS(last-event-fire-location): the original star's exact event set is
+// unverified. The fire event's issuing building is known; retain its location
+// only for the current live city and never infer it from the visible flames.
+- (std::optional<std::pair<int,int>>)cityLastEventLocation {
+    return _cityPlayback?_cityPlayback->lastEventLocation():std::nullopt;
+}
+- (std::optional<std::pair<int,int>>)validCityLastEventLocation {
+    const auto location=[self cityLastEventLocation];
+    const auto side=_originalMapResult.terrain.activeSide;
+    if(!location||!_originalMapResult.terrain.valid()||location->first<0||location->second<0||
+       uint32_t(location->first)>=side||uint32_t(location->second)>=side)return std::nullopt;
+    return location;
+}
+- (void)onCityLastEvent:(id)sender {
+    (void)sender;
+    const auto location=[self validCityLastEventLocation];
+    if(!location||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
+    [self centerCityCameraOnX:location->first y:location->second];
+}
 - (void)updateCityPlaybackStatusText {
     if(!_cityPlaybackStatus)return;
     // Event-only toast: nothing while idle. Controls help lives in 帮助, and
@@ -7867,6 +7898,10 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     }
     const auto choice=[self pendingCityChoice];
     const bool waiting=choice!=game_lab::AppCampaignChoice::None;
+    _cityLastEventButton.enabled=!waiting&&[self validCityLastEventLocation].has_value();
+    _cityLastEventButton.toolTip=waiting?@"请先完成当前选择":
+        _cityLastEventButton.enabled?@"前往最近一次起火地点":@"尚无可定位的事件";
+    _cityLastEventButton.accessibilityHelp=_cityLastEventButton.toolTip;
     _cityConstructionTool.hidden=waiting;
     _cityConstructionTool.enabled=!waiting&&[self cityPlaybackSourceSelected];
     std::bitset<273> denied;

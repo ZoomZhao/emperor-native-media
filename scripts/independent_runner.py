@@ -26,6 +26,7 @@ MEDIA = [
 ]
 APP = [
     'game_lab/original_building_scene.hpp', 'game_lab/original_building_animation.hpp',
+    'game_lab/sg3_sprite_cache.hpp',
     'game_lab/original_figure.hpp', 'game_lab/original_figure_image.hpp', 'file_io/include/city19_figure7_layout.hpp',
     'game_lab/app/building_candidate_config.hpp', 'game_lab/original_building_candidate.hpp', 'game_lab/original_building.hpp', 'game_lab/original_building_view.hpp',
     'game_lab/sg3_sequence.hpp',
@@ -48,6 +49,9 @@ APP = [
     'file_io/include/city19_empire2_layout.hpp', 'file_io/include/city19_empire_grid15_layout.hpp',
     'file_io/include/city19_religion_archive.hpp', 'file_io/include/city19_postgoals_archive.hpp',
     'game_lab/app/original_build_palette.hpp', 'game_lab/app/original_minimap_view.hpp',
+    'game_lab/app/original_population_ministry.hpp', 'game_lab/app/original_agriculture_ministry.hpp',
+    'game_lab/app/original_industry_ministry.hpp', 'game_lab/app/original_commerce_ministry.hpp',
+    'game_lab/app/original_government_ministry.hpp', 'game_lab/app/original_advisors_panel.hpp',
     'game_lab/app/original_mission_goals_view.hpp',
     'game_lab/app/original_inspection_panel.hpp',
     'game_lab/app/original_city_storage_panel.hpp', 'game_lab/app/original_homage_panel.hpp',

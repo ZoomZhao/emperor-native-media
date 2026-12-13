@@ -403,7 +403,7 @@ std::unique_ptr<AppCityPlayback> AppCityPlayback::restored(AppMapSurface& surfac
 }
 bool AppCityPlayback::restoreCheckpoint(const AppMapSurface::CityCheckpoint& checkpoint,uint64_t sourceRevision){
     if(!prepared_||!surface_.restoreCityCheckpoint(checkpoint,sourceRevision))return false;
-    pendingFireNotices_=0;
+    pendingFireNotices_=0;lastEventLocation_.reset();
     const auto session=surface_.cityPlaybackSession();if(session){lastAdmission_=session->admissionClock;if(session_)*session_=*session;}
     status_.updates=surface_.cityPlaybackUpdates();status_.frames=status_.updates;status_.target=0;status_.continuous=false;status_.state=AppCityPlaybackState::Paused;
     status_.refusal.clear();status_.error.clear();status_.refusedUpdate=0;return true;
@@ -505,6 +505,7 @@ bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,
             const uint32_t value=now+uint32_t(elapsed);captured->emplace_back(task,value);return value;};
     }
     const auto* before=surface_.cityPlaybackState();
+    const uint64_t oldFireLocationSerial=before&&before->buildingContext?before->buildingContext->fireLocationSerial:0;
     const unsigned oldFireNotices=before&&before->buildingContext&&before->buildingContext->disasters?
         before->buildingContext->disasters->fireNotices:0;
     const auto step = surface_.advanceCityPlayback(frame);
@@ -518,6 +519,14 @@ bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,
     }
     if (step.updates == status_.updates) return false; // cadence not admitted; keep the clock
     const auto* after=surface_.cityPlaybackState();
+    if(after&&after->buildingContext){
+        const auto& context=*after->buildingContext;
+        if(context.fireLocationSerial!=oldFireLocationSerial&&context.lastFireLocation&&context.activeSide){
+            const auto [x,y]=*context.lastFireLocation;
+            if(x>=0&&y>=0&&uint32_t(x)<*context.activeSide&&uint32_t(y)<*context.activeSide)
+                lastEventLocation_=context.lastFireLocation;
+        }
+    }
     if(after&&after->buildingContext&&after->buildingContext->disasters){
         const auto count=after->buildingContext->disasters->fireNotices;
         if(count>=oldFireNotices)pendingFireNotices_+=count-oldFireNotices;}

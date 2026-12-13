@@ -661,6 +661,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 @property(nonatomic,strong) NSTextField* constructionReadout;
 @property(nonatomic,strong) NSView* populationPanel;
 @property(nonatomic,strong) NSView* agriculturePanel;
+@property(nonatomic,strong) NSView* industryPanel;
 @property(nonatomic,strong) NSView* commercePanel;
 @property(nonatomic,strong) NSView* governmentPanel;
 - (void)layoutConstructionReadout;
@@ -818,6 +819,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _selectedCategory=clamped;_irrigationOpen=NO;
     _populationPanel.hidden=_selectedCategory!=1||_activeType!=0;
     _agriculturePanel.hidden=_selectedCategory!=2||_activeType!=0;
+    _industryPanel.hidden=_selectedCategory!=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Industry)||_activeType!=0;
     _commercePanel.hidden=_selectedCategory!=4||_activeType!=0;
     _governmentPanel.hidden=_selectedCategory!=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government)||_activeType!=0;
     self.needsLayout=YES;
@@ -863,6 +865,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _activeType=activeType;
     _populationPanel.hidden=_selectedCategory!=1||activeType!=0;
     _agriculturePanel.hidden=_selectedCategory!=2||activeType!=0;
+    _industryPanel.hidden=_selectedCategory!=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Industry)||activeType!=0;
     _commercePanel.hidden=_selectedCategory!=4||activeType!=0;
     _governmentPanel.hidden=_selectedCategory!=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government)||activeType!=0;
     for(size_t i=0;i<_buttons.size();++i){
@@ -1012,6 +1015,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _headingButton.frame=heading;
     _populationPanel.frame=NSMakeRect(57,height-301,160,264);
     _agriculturePanel.frame=NSMakeRect(57,height-301,160,224);
+    _industryPanel.frame=NSMakeRect(57,height-301,160,224);
     _commercePanel.frame=NSMakeRect(57,height-301,160,224);
     _governmentPanel.frame=NSMakeRect(57,height-301,160,224);
     _tabs.frame=NSMakeRect(0,0,tabWidth,body);

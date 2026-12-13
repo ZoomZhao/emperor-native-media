@@ -4,6 +4,16 @@
 using namespace game_lab;using namespace game_lab::world_test;
 namespace {
 void representedCases(){
+ {auto app=std::make_unique<OriginalAppWorld>();app->world=fixture();
+  auto& context=app->world.city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);
+  app->pendingFireNotices=1;
+  std::string error;const auto saved=encodeOriginalAppWorld(*app,error);need(bool(saved),error.c_str());
+  context.lastFireLocation=std::pair<int,int>{18,31};context.fireLocationSerial=7;
+  need(encodeOriginalAppWorld(*app,error)==saved,"the live event locator must not change checkpoint bytes");
+  const auto loaded=decodeOriginalAppWorld(*saved,error);
+  need(loaded&&loaded->pendingFireNotices==1&&loaded->world.city.buildingContext&&
+       !loaded->world.city.buildingContext->lastFireLocation&&!loaded->world.city.buildingContext->fireLocationSerial,
+       "the pending popup survives a reload without a stale event coordinate");}
  {using namespace original_world_codec_detail;
   auto app=std::make_unique<OriginalAppWorld>();app->world=fixture();
   auto& state=app->world.city.figures;std::string error;

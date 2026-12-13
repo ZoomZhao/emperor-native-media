@@ -173,6 +173,7 @@ public:
     bool placeRoad(uint16_t x,uint16_t y) { return prepared_ && surface_.placeRoad(x,y); }
     bool placeGarden(uint16_t x,uint16_t y) { return prepared_ && surface_.placeGarden(x,y); }
     bool clearTrees(uint16_t x,uint16_t y) { return prepared_ && surface_.clearTrees(x,y); }
+    std::optional<std::pair<int,int>> lastEventLocation() const {return prepared_?lastEventLocation_:std::nullopt;}
     bool hasFireNotice() const {return pendingFireNotices_!=0;}
     size_t fireNoticeCount() const {return pendingFireNotices_;}
     bool acknowledgeFireNotice(){if(!pendingFireNotices_)return false;--pendingFireNotices_;return true;}
@@ -185,6 +186,7 @@ public:
     bool proceedCampaignVictory(){return prepared_&&surface_.proceedCampaignVictory(!status_.strictPremises);}
     bool startNextCampaignCity(uint32_t missionClock){
         if(!prepared_||!surface_.startNextCampaignCity(missionClock,!status_.strictPremises))return false;
+        lastEventLocation_.reset();
         if(session_)if(const auto session=surface_.cityPlaybackSession())*session_=*session;
         status_.calendar=surface_.cityPlaybackCalendar();
         return true;
@@ -241,6 +243,7 @@ private:
     AppCityPlaybackStatus status_;
     bool prepared_ = false;
     size_t pendingFireNotices_ = 0;
+    std::optional<std::pair<int,int>> lastEventLocation_;
     uint32_t intervalMs_ = 0, lastAdmission_ = 0;
     std::vector<std::pair<uint8_t,uint32_t>> lastFarmerClocks_;
     std::vector<uint32_t> lastMarketClocks_;

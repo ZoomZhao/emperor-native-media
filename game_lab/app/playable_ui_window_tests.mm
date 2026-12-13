@@ -165,6 +165,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 
 @interface PlayableUIWindowHarness : EmperorAppDelegate
 - (void)exercisePlayableWindow;
+- (void)openXiaTestWindow;
+- (void)exerciseLastEventLocator;
+- (void)exerciseIndustry:(NSString*)checkpoint;
 - (void)exercisePopulatedWorld:(NSString*)path storage:(BOOL)storage;
 - (void)exerciseGovernment:(NSString*)path;
 - (void)exerciseAgricultureWorld:(NSString*)positive zero:(NSString*)zero;
@@ -209,6 +212,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 @end
 
 @implementation PlayableUIWindowHarness {
+    BOOL _overrideEventLocation;
+    std::optional<std::pair<int,int>> _testEventLocation;
     NSApplicationTerminateReply _quitReply;
     uint64_t _testNow;
     NSURL* _checkpointURL;
@@ -256,6 +261,98 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     unsigned _storageResource;
     unsigned _homageRequest,_homageOpened;
 
+}
+- (std::optional<std::pair<int,int>>)cityLastEventLocation {
+    return _overrideEventLocation?_testEventLocation:[super cityLastEventLocation];
+}
+- (void)exerciseLastEventLocator {
+    [self openXiaTestWindow];
+    _testNow=1000;[self advanceUpdates:100];
+    const auto originalCamera=[self currentCityCamera];
+    _overrideEventLocation=YES;_testEventLocation.reset();[self updateCityPlaybackStatusText];
+    requireUI(!_cityLastEventButton.enabled,"no location must disable event locator");
+    const int side=int(_originalMapResult.terrain.activeSide);
+    for(const auto& point:{std::pair<int,int>{-1,1},{side,1},{1,side}}){
+        _testEventLocation=point;[self updateCityPlaybackStatusText];
+        requireUI(!_cityLastEventButton.enabled,"invalid event coordinate enabled locator");
+    }
+    _overrideEventLocation=NO;
+    std::string error;auto original=_cityPlayback->appWorld(error);requireUI(bool(original),error);
+    const auto site=[self connectedRoadCandidate];
+    requireUI(bool(site)&&_cityPlayback->placeRoad(uint16_t(site->roadX),uint16_t(site->roadY)),
+        "cannot place a road for the committed ignition fixture");
+    [self renderCityPlaybackFrame];
+    requireUI([self selectPaletteType:33],"cannot select a tent for ignition fixture");
+    [self centerCityCameraOnX:site->siteX y:site->siteY];
+    [self clickMapAtX:site->siteX y:site->siteY];
+    // The next phase of this isolated city must be the actual risk pass.
+    [self advanceUpdates:(44+51-_originalMapSurface->cityPlaybackState()->phase)%51];
+    auto fixtureValue=_cityPlayback->appWorld(error);requireUI(bool(fixtureValue),error);
+    auto& fixture=*fixtureValue;auto& city=fixture.world.city;
+    requireUI(city.phase==44&&city.figures.services&&city.figures.buildings&&city.buildingContext&&
+        city.buildingContext->terrainRandom&&city.buildingContext->buildingModels&&city.buildingContext->buildingInputs,
+        "fire fixture requires the live building context");
+    auto& context=*city.buildingContext;
+    std::optional<std::pair<int,int>> target;
+    for(auto& [slot,entry]:city.buildings){
+        auto& f=entry.state.building;auto& input=entry.state.inputs;
+        if(!target&&(input.alive==1||input.alive==3)&&!input.parent&&!input.burning&&
+           f.type==33&&f.imageInputs&&
+           f.x>=site->siteX&&f.x<site->siteX+2&&f.y>=site->siteY&&f.y<site->siteY+2&&context.buildingModels->count(f.type)&&
+           f.x<side&&f.y<side){
+            context.buildingModels->at(f.type)[6]=1;
+            input.damageRisk=999;input.fireRisk=0;
+            context.buildingInputs->at(slot).damageRisk=999;context.buildingInputs->at(slot).fireRisk=0;
+            auto& link=city.figures.buildings->at(slot);
+            link.damageRisk=input.damageRisk;link.fireRisk=input.fireRisk;
+            // Seed only this synthetic checkpoint. The update consumes one
+            // draw before the risk pass selects its slot group with the next.
+            const auto group=(slot+context.terrainRandom->at(f.imageInputs->gridIndex))%4;
+            for(uint32_t seed=1;seed<=4;++seed){
+                auto probe=*city.figures.services;probe.randomFirst=seed;
+                game_lab::originalFigureRandomNext(probe);
+                if(game_lab::originalFigureRandomNext(probe)%4==group){
+                    city.figures.services->randomFirst=seed;break;
+                }
+            }
+            target=std::pair<int,int>{int(f.x),int(f.y)};
+        }
+    }
+    requireUI(bool(target),"no eligible building for the committed ignition fixture");
+    NSString* directory=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    requireUI([NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nullptr],"cannot create locator fixture directory");
+    NSString* originalPath=[directory stringByAppendingPathComponent:@"original.emworld"];
+    NSString* fixturePath=[directory stringByAppendingPathComponent:@"fire.emworld"];
+    for(const auto& item:{std::pair<NSString*,const game_lab::OriginalAppWorld*>{originalPath,&*original},{fixturePath,&fixture}}){
+        const auto result=game_lab::writeOriginalAppWorldNew(item.first.UTF8String,_resourceRoot.configuredDirectory(),*item.second);
+        requireUI(result.state==game_lab::OriginalWorldPublication::PublishedDurable,result.error);
+    }
+    requireUI([self openWorldCheckpointPath:fixturePath error:error],error);
+    [self updateCityPlaybackStatusText];
+    requireUI(!_cityLastEventButton.enabled&&!_cityPlayback->lastEventLocation(),"cold load retained event location");
+    _cityPlayback->play();
+    const auto beforeFire=_cityPlayback->status().updates;
+    const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+    for(unsigned n=0;n<3&&_cityPlayback->status().updates==beforeFire;++n){
+        _testNow+=cadence;[self onCityPlaybackTimer:nil];
+        requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused,_cityPlayback->status().refusal);
+    }
+    [self stopCityPlaybackTimer];_cityPlayback->pause();
+    requireUI(_cityPlayback->status().updates==beforeFire+1&&_cityPlayback->lastEventLocation()==target&&
+        _cityLastEventButton.enabled&&!_cityPlayback->hasFireNotice(),
+        "committed fire did not publish and enable the event location");
+    const auto tick=_cityPlayback->status().updates;const auto treasury=[self cityTreasuryNow];
+    [self clickButton:_cityLastEventButton];const auto camera=[self currentCityCamera];
+    requireUI(std::fabs(camera.centerX-target->first)<1e-9&&std::fabs(camera.centerY-target->second)<1e-9&&
+        _cityPlayback->status().updates==tick&&[self cityTreasuryNow]==treasury,
+        "event locator failed to center or changed city state");
+    requireUI([self openWorldCheckpointPath:originalPath error:error],error);
+    [self updateCityPlaybackStatusText];
+    requireUI(!_cityLastEventButton.enabled&&!_cityPlayback->lastEventLocation(),"cold load retained prior city event");
+    [self updateOriginalCityCamera:originalCamera];
+    std::cout<<"PASS: committed ignition, event camera, unchanged tick/treasury and cold-load reset\n";
+    requireUI([NSFileManager.defaultManager removeItemAtPath:directory error:nullptr],"locator fixture cleanup failed");
+    [_window orderOut:nil];
 }
 // Construct the harness window with its actual class before AppKit registers
 // window-layer observations; mutating a live window class broke teardown.
@@ -1999,9 +2096,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(uiVisible(button)&&[_window.contentView hitTest:point]==button,
             "neighbour intercepts original utility face at "+at+": "+uiIdentifier(button));
     }
-    requireUI(!_cityLastEventButton.enabled&&!_cityLastEventButton.action&&
+    requireUI(_cityLastEventButton.action==@selector(onCityLastEvent:)&&
         _cityLastEventButton.accessibilityHelp.length,
-        "last-event star must not be repurposed or jump to an unverified cell");
+        "last-event control must expose its location action and availability");
     same(_cityMinimap.frame,NSMakeRect(railLeft,48,220,plateH-51),"minimap");
     same(_citySidebarLowerArtView.frame,NSMakeRect(railLeft,0,220,plateH),"lower wood plate");
     requireUI(_citySidebarLowerArtView.sourceSideInset==3.0&&_citySidebarUpperArtView.fixedTopHeight==18.0,
@@ -2537,7 +2634,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         ImperialChromeButton* button=tools[i];
         NSImage* variants[]={button.faceArt,button.faceArtHover,button.faceArtSelected,button.faceArtDisabled};
         requireUI(button.title.length==0&&[button.accessibilityLabel isEqualToString:utilityNames[i]]&&
-            button.action==(i<3?@selector(onCitySelectToolType:):i==3?@selector(onCityUndoConstruction:):NULL),
+            button.action==(i<3?@selector(onCitySelectToolType:):i==3?@selector(onCityUndoConstruction:):@selector(onCityLastEvent:)),
             "original utility face lost its accessible label or original native action at slot "+std::to_string(i));
         if(i<3)requireUI(button.tag==toolTypes[i],"utility face was placed on the wrong construction tool");
         for(unsigned state=0;state<4;++state){
@@ -2554,7 +2651,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             }
         }
     }
-    std::cout<<"manual p.18 utilities: 4/4 action bindings, one disabled last-event slot, 20/20 original face variants, 3/3 duplicate tool faces\n";
+    std::cout<<"manual p.18 utilities: 5/5 action bindings, 20/20 original face variants, 3/3 duplicate tool faces\n";
     const std::pair<NSInteger,unsigned> catalogFaces[]={{11,1494},{123,1575},{210,1578},
         {207,1554},{208,1557},{124,1560},{127,1563}};
     for(const auto& [type,id]:catalogFaces){
@@ -6439,12 +6536,84 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto result=[super presentCityRates:alert];[timer invalidate];requireUI(failure.empty(),failure);
     return result;
 }
+- (void)exerciseIndustry:(NSString*)checkpoint {
+    if(checkpoint){
+        [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+        [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+        _checkpointURL=[NSURL fileURLWithPath:checkpoint];[self onWorldOpen:nil];
+        requireUI(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
+    }
+    // Industry uses the same live city and wage action as the finance panel.
+    const auto industry=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Industry);
+    [_cityPalette activateCategoryIndex:industry];[self updateOriginalCityHUD];[_cityPalette layoutSubtreeIfNeeded];
+    const auto* city=_originalMapSurface->cityPlaybackState();
+    requireUI(city&&city->buildingContext&&city->buildingContext->cityEmployment&&city->buildingContext->accounting,
+        "industry test requires live workforce and accounting");
+    auto expected=game_lab::cityIndustryReading(city);
+    if(checkpoint){
+        requireUI(expected.employed&&*expected.employed>0&&expected.forecast&&*expected.forecast>0,
+            "choose an employed city with a nonzero wage forecast");
+        std::cout<<"Industry workforce="<<*expected.employed<<" forecast="<<*expected.forecast<<"\n";
+    }
+    requireUI(!_cityIndustry.hidden&&_cityAgriculture.hidden&&_cityIndustry.tiles.count==49&&
+        NSMinY(_cityIndustry.frame)>=NSMaxY([_cityPalette selectorGridFrame])&&
+        [_cityIndustry.lines[1] isEqualToString:game_lab::cityIndustryNumber(expected.wages)]&&
+        [_cityIndustry.lines[3] isEqualToString:game_lab::cityIndustryNumber(expected.forecast)]&&
+        [_cityIndustry.lines[5] isEqualToString:game_lab::cityIndustryNumber(expected.employed)]&&
+        [_cityIndustry.lines[7] isEqualToString:game_lab::cityIndustryNumber(expected.shortage)],
+        "industry quick view is not showing the live wage, forecast and workforce");
+    if(expected.unemployed&&*expected.unemployed>0)
+        requireUI(_cityIndustry.lines.count==10&&[_cityIndustry.lines[9] isEqualToString:game_lab::cityIndustryNumber(expected.unemployed)],
+            "industry omitted the live unemployment count");
+    else if(expected.unemployed)requireUI(_cityIndustry.lines.count==8,"zero unemployment must not show a warning");
+    auto sample=std::make_unique<game_lab::OriginalCombinedState>(*city);
+    auto& sampleContext=*sample->buildingContext;
+    sampleContext.accounting->wages=30;sampleContext.accounting->wagesPaid=37;
+    sampleContext.cityEmployment->employed=200;sampleContext.cityEmployment->shortage=12;sampleContext.cityEmployment->unemployed=7;
+    sampleContext.month=7;
+    [_cityIndustry updateFrom:sample.get() preview:game_lab::CityRatePreview{}];
+    requireUI([_cityIndustry.lines[1] isEqualToString:@"30"]&&[_cityIndustry.lines[3] isEqualToString:@"337"]&&
+        [_cityIndustry.lines[5] isEqualToString:@"200"]&&[_cityIndustry.lines[7] isEqualToString:@"12"]&&
+        [_cityIndustry.lines[9] isEqualToString:@"7"],"industry forecast or workforce fields are mislabelled");
+    sampleContext.cityEmployment.reset();
+    [_cityIndustry updateFrom:sample.get() preview:game_lab::CityRatePreview{}];
+    requireUI([_cityIndustry.lines[3] isEqualToString:@"—"]&&[_cityIndustry.lines[5] isEqualToString:@"—"]&&
+        [_cityIndustry.lines[7] isEqualToString:@"—"]&&[_cityIndustry.lines[9] isEqualToString:@"—"],
+        "missing workforce was displayed as zero");
+    [self updateOriginalCityHUD];
+    const auto revisionBeforeIndustry=_originalMapSurface->worldRevision();
+    const auto cashBeforeIndustry=city->buildingContext->treasury;
+    const auto tickBeforeIndustry=_cityPlayback->status().updates;
+    const int wageBefore=city->buildingContext->accounting->wages;
+    requireUI(_cityIndustry.up.enabled&&_cityIndustry.down.enabled,"industry wage buttons unavailable");
+    [self captureWindowPNG:@"industry_wages.png"];
+    [self clickButton:_cityIndustry.up];
+    city=_originalMapSurface->cityPlaybackState();expected=game_lab::cityIndustryReading(city);
+    requireUI(city->buildingContext->accounting->wages==game_lab::originalCityWages[size_t(game_lab::originalCityWageBand(wageBefore)+1)]&&
+        _originalMapSurface->worldRevision()==revisionBeforeIndustry+1&&
+        [_cityIndustry.lines[1] isEqualToString:game_lab::cityIndustryNumber(expected.wages)]&&
+        [_cityIndustry.lines[3] isEqualToString:game_lab::cityIndustryNumber(expected.forecast)],
+        "industry raise did not update the real ledger and forecast");
+    [self clickButton:_cityIndustry.down];
+    requireUI(_originalMapSurface->cityPlaybackState()->buildingContext->accounting->wages==wageBefore&&
+        _originalMapSurface->cityPlaybackState()->buildingContext->treasury==cashBeforeIndustry&&
+        _cityPlayback->status().updates==tickBeforeIndustry&&_originalMapSurface->worldRevision()==revisionBeforeIndustry+2,
+        "industry controls must restore the wage without advancing time or debiting the treasury");
+    [_cityPalette activateCategoryIndex:2];requireUI(_cityIndustry.hidden&&!_cityAgriculture.hidden,"industry leaked into Agriculture");
+    [_cityPalette activateCategoryIndex:industry];requireUI(!_cityIndustry.hidden&&_cityAgriculture.hidden,"industry tab did not restore its view");
+    auto missing=game_lab::cityIndustryReading(nullptr);
+    requireUI(!missing.wages&&!missing.forecast&&!missing.employed&&!missing.shortage&&!missing.unemployed&&
+        [game_lab::cityIndustryLines(missing)[1] isEqualToString:@"—"],"missing industry data appeared as zero");
+    std::cout<<"PASS: industry wages, employment, shortage, unemployment and missing fields\n";
+    if(checkpoint)[_window orderOut:nil];
+}
 - (void)exerciseCityRates {
     [self setupPlaybackMenu];
     NSMenu* game=[NSApp.mainMenu itemWithTitle:@"游戏"].submenu;
     NSMenuItem* options=[[self cityOptionsMenu] itemWithTitle:@"税/薪"];
     NSMenuItem* advisors=[[self cityOptionsMenu] itemWithTitle:@"大臣"];
     requireUI(options.enabled&&advisors.enabled&&game,"missing rate commands");
+    [self exerciseIndustry:nil];
     [NSApp sendAction:advisors.action to:advisors.target from:advisors];
     [self pumpRunLoopFor:0.1];
     auto ledger=[&]()->const auto&{return *_originalMapSurface->cityPlaybackState()->buildingContext->accounting;};
@@ -6538,11 +6707,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"PASS: rates cancel, tax + wage modal and Game menu, "<<changes
         <<" advisor adjustments, 4 limits x 3 disabled clicks; treasury "<<initial<<" unchanged\n";
 }
-// Validate the cursor installed on the live campaign map, not the toolbar
-// face or a standalone image. AppKit registration is inspected in place;
-// this never warps the user's pointer or writes to the original files.
-- (void)exerciseClearCursor:(BOOL)expected {
-    requireUI((game_lab::cityShovelCursor()!=nil)==expected,"unexpected authenticated cursor availability");
+- (void)openXiaTestWindow {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
     [self onChooseOriginalCampaign:nil];
@@ -6559,6 +6724,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_window makeKeyAndOrderFront:nil];[self showTab:7];[self layoutOriginalCityUI];
     const auto view=_originalMapSurface->campaignCityView();
     requireUI(view&&view->package==package&&view->mission==0&&_cityPlayback->prepared(),"wrong opening");
+}
+// Validate the cursor installed on the live campaign map, not the toolbar
+// face or a standalone image. AppKit registration is inspected in place;
+// this never warps the user's pointer or writes to the original files.
+- (void)exerciseClearCursor:(BOOL)expected {
+    requireUI((game_lab::cityShovelCursor()!=nil)==expected,"unexpected authenticated cursor availability");
+    [self openXiaTestWindow];
     auto* map=(OriginalCityMapView*)_originalMapImage;
     const auto site=[self connectedRoadCandidate];
     requireUI(site.has_value(),"missing legal road site");
@@ -6779,6 +6951,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self exerciseCityExit];
     [self startCampaignRow:row difficulty:0];
     requireUI(_cityPlayback&&_cityPlayback->prepared()&&!_cityPlayback->status().updates,"restart fresh after exit test");
+    requireUI(!_cityToastVisible&&_cityPlaybackStatus.hidden,"the previous city's save alert leaked into a new campaign");
     // Unobstructed opening at the original 1024x768: 798x40 top bar, 798x720
     // map, 798x8 trim and the 226x768 right panel.
     [self setExactContentSize:NSMakeSize(1024,768)];
@@ -7594,6 +7767,10 @@ int main(int argc,char** argv) {
             requireImperialArtUsesNearestSampling();
             exerciseNativeShovelAsset();
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
+            if(argc==2&&std::string(argv[1])=="--last-event"){[harness exerciseLastEventLocator];return 0;}
+            if(argc==3&&std::string(argv[1])=="--industry-world"){
+                [harness exerciseIndustry:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
             if(argc==3&&std::string(argv[1])=="--clear-cursor-window"){
                 const std::string mode=argv[2];
                 requireUI(mode=="original"||mode=="system","expected original or system");

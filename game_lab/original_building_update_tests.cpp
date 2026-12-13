@@ -2509,6 +2509,7 @@ void authored(){
     const auto ignited=originalBuildingStateAfterUpdates(riskBuilding,positiveRisk,1);
     need(ignited.state&&ignited.state->inputs.damageRisk==0&&ignited.state->inputs.fireRisk==0&&ignited.state->inputs.distance==0&&ignited.state->inputs.burning==6&&ignited.state->inputs.workers==0&&ignited.state->inputs.fireproof==1,"ignition counter threshold calls42A700 and initializes burning from saved direction low bits");
     need(ignited.context&&ignited.context->notificationEffects==std::vector<unsigned>{220}&&ignited.context->disasters->fireNotices==1,"risk-triggered ignition queues the fire notice");
+    need(ignited.context->fireLocationSerial==1&&ignited.context->lastFireLocation==std::pair<int,int>{int(riskBuilding.building.x),int(riskBuilding.building.y)},"risk-triggered notice retains the issuing building coordinates");
     auto fireNoticeHeap=std::make_unique<OriginalBuildingUpdateContext>(*ignited.context);auto& fireNoticeState=*fireNoticeHeap;
     originalBuildingQueueFireNotice(fireNoticeState);
     need(fireNoticeState.disasters->fireNotices==1&&fireNoticeState.disasters->fireNoticeCooldown==12&&fireNoticeState.notificationEffects==std::vector<unsigned>({220,220}),"a second fire is recorded without repeating the cooldown-gated popup");
