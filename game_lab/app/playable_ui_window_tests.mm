@@ -210,6 +210,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     BOOL _worldCancelFolder;
     NSData* _worldRace;
     NSString* _marketSummary;
+    BOOL _marketChangeBuying;
+    NSString* _marketBuyingTitle;
     NSString* _marketCapture;
     NSString* _objectTitle;
     NSString* _objectSummary;
@@ -236,21 +238,26 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 }
 // The dedicated market run exercises the real NSAlert and dismisses it.
 // Shorter placement checks only inspect the presentation arguments.
-- (void)presentCityMarketSummary:(NSAlert*)panel {
+- (NSModalResponse)presentCityMarketSummary:(NSAlert*)panel {
     _marketSummary=[panel.informativeText copy];
-    if(!_marketCapture)return;
+    _marketBuyingTitle=panel.buttons.count>=2?panel.buttons[1].title:nil;
+    if(!_marketCapture)return NSAlertFirstButtonReturn;
     __block std::string failure;
     NSTimer* timer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer*){
         try {
             requireUI(panel.window.visible&&panel.window==NSApp.modalWindow&&!self->_cityPlaybackTimer,
                 "market panel must pause in its own modal window");
             [self captureWindowPNG:self->_marketCapture content:panel.window.contentView];
-            [panel.buttons.firstObject performClick:nil];
+            if(self->_marketChangeBuying){
+                requireUI(panel.buttons.count==2&&[panel.buttons[1].accessibilityIdentifier isEqualToString:@"market-food-buying"],
+                    "market procurement control is missing");
+                [panel.buttons[1] performClick:nil];
+            }else [panel.buttons.firstObject performClick:nil];
         }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
     }];
     [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
-    [super presentCityMarketSummary:panel];
-    [timer invalidate];requireUI(failure.empty(),failure);
+    const auto result=[super presentCityMarketSummary:panel];
+    [timer invalidate];requireUI(failure.empty(),failure);return result;
 }
 - (void)presentCityObjectInspection:(NSAlert*)panel {
     _objectTitle=[panel.messageText copy];_objectSummary=[panel.informativeText copy];
@@ -3005,6 +3012,45 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [timer invalidate];requireUI(failure.empty(),failure);++_homageOpened;
     return answer;
 }
+- (void)exerciseMarketBuying:(NSString*)path {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+    requireUI(_cityPlayback&&_cityPlayback->marketFoodBuying(8)==std::optional<bool>{true},"supported two-stall market fixture");
+    const auto& surface=*_originalMapSurface;
+    const auto initial=*surface.cityPlaybackState()->figures.buildings->at(8).marketStorage;
+    const auto checkStock=[&]{
+        const auto& now=*surface.cityPlaybackState()->figures.buildings->at(8).marketStorage;
+        requireUI(now.size()==initial.size(),"market stall count changed");
+        for(size_t i=0;i<now.size();++i)requireUI(now[i].resource==initial[i].resource&&now[i].amount==initial[i].amount,
+            "purchase toggle changed food or neighboring stall inventory");
+    };
+    const auto x=surface.cityPlaybackState()->buildings.at(9).state.building.x;
+    const auto y=surface.cityPlaybackState()->buildings.at(9).state.building.y;
+    [self centerCityCameraOnX:x y:y];
+    const auto point=[self viewPointForCellX:x y:y];
+    const auto step=_cityPlayback->status().updates;
+    auto rightClick=[&](BOOL change,NSString* expected){
+        _marketChangeBuying=change;_marketCapture=@"market-food-buying.png";
+        for(auto type:{NSEventTypeRightMouseDown,NSEventTypeRightMouseUp})
+            [_window sendEvent:[self mouseEventForView:_originalMapImage type:type point:point]];
+        _marketCapture=nil;_marketChangeBuying=NO;
+        requireUI([_marketBuyingTitle isEqualToString:expected]&&_cityPlayback->status().updates==step,
+            "market procurement dialog changed time or displayed incorrect next action");
+        checkStock();
+    };
+    rightClick(NO,@"停止采购食品");
+    requireUI(_cityPlayback->marketFoodBuying(8)==std::optional<bool>{true},"closing changed active purchase order");
+    rightClick(YES,@"停止采购食品");
+    requireUI(_cityPlayback->marketFoodBuying(8)==std::optional<bool>{false},"real button did not stop procurement");
+    rightClick(NO,@"恢复采购食品");
+    requireUI([_marketSummary containsString:@"已有存货仍可出售"]&&_cityPlayback->marketFoodBuying(8)==std::optional<bool>{false},
+        "stopped market did not show stock reminder or changed on close");
+    rightClick(YES,@"恢复采购食品");
+    requireUI(_cityPlayback->marketFoodBuying(8)==std::optional<bool>{true},"real button did not restore procurement");
+    [_window orderOut:nil];
+    std::cout<<"PASS: native market independently closes, stops and restores food buying without changing food or peer inventory or time\n";
+}
 - (void)exerciseMarketQuality:(NSString*)path {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
@@ -5259,6 +5305,9 @@ int main(int argc,char** argv) {
             if(argc==3&&(std::string(argv[1])=="--population-world"||std::string(argv[1])=="--storage-world")){
                 [harness exercisePopulatedWorld:[NSString stringWithUTF8String:argv[2]]
                     storage:std::string(argv[1])=="--storage-world"];return 0;
+            }
+            if(argc==3&&std::string(argv[1])=="--market-buying-world"){
+                [harness exerciseMarketBuying:[NSString stringWithUTF8String:argv[2]]];return 0;
             }
             if(argc==3&&std::string(argv[1])=="--market-world"){
                 [harness exerciseMarketQuality:[NSString stringWithUTF8String:argv[2]]];return 0;

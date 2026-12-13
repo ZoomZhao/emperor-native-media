@@ -1590,7 +1590,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (NSInteger)cityConstructionCostForType:(NSInteger)type;
 - (void)commitCityDemolitionFrom:(std::pair<uint32_t,uint32_t>)start to:(std::pair<uint32_t,uint32_t>)end;
 - (void)onCityMapRightClick;
-- (void)presentCityMarketSummary:(NSAlert*)panel;
+- (NSModalResponse)presentCityMarketSummary:(NSAlert*)panel;
 - (void)onCityZoomIn:(id)sender;
 - (void)onCityZoomOut:(id)sender;
 - (void)onCityRotate:(id)sender;
@@ -5737,7 +5737,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     [self refreshCityConstructionPreview];
     [self updateCityHoverLabel];
 }
-- (void)presentCityMarketSummary:(NSAlert*)panel {[panel runModal];}
+- (NSModalResponse)presentCityMarketSummary:(NSAlert*)panel {return [panel runModal];}
 - (void)presentCityObjectInspection:(NSAlert*)panel {[panel runModal];}
 - (void)presentCityHouseInspection:(const game_lab::OriginalBuildingUpdateState&)house
     context:(const game_lab::OriginalBuildingUpdateContext&)context {
@@ -5945,7 +5945,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const auto* market=cityMarketParent(city,owner);
     if(market&&market->building.imageInputs){
         // Manual pp.61–62: the market's right-click view lists shops and
-        // inventory. This read-only list does not invent policy/status controls.
+        // inventory. The one supported purchase action applies only to this market.
         const game_lab::OriginalFigureBuildingLink* link=nullptr;
         if(city->figures.buildings){
             const auto parent=city->figures.buildings->find(market->building.slot);
@@ -5978,8 +5978,23 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         NSAlert* panel=[[NSAlert alloc] init];
         panel.messageText=market->building.type==60?@"大集市":@"集市";
         panel.informativeText=shops.count?[shops componentsJoinedByString:@"\n"]:@"还没有商铺。";
-        [panel addButtonWithTitle:@"确定"];
-        [self presentCityMarketSummary:panel];
+        [panel addButtonWithTitle:@"关闭"];
+        const size_t marketSlot=market->building.slot;
+        const auto buying=_cityPlayback->marketFoodBuying(marketSlot);
+        const auto revision=_originalMapSurface->worldRevision();
+        if(buying){
+            NSString* state=*buying?@"本集市正在采购食品。":@"本集市暂停采购食品，已有存货仍可出售。";
+            panel.informativeText=[panel.informativeText stringByAppendingFormat:@"\n\n%@",state];
+            [panel addButtonWithTitle:*buying?@"停止采购食品":@"恢复采购食品"].accessibilityIdentifier=@"market-food-buying";
+        }
+        if([self presentCityMarketSummary:panel]==NSAlertSecondButtonReturn&&buying){
+            if(_originalMapSurface->worldRevision()==revision&&_cityPlayback->setMarketFoodBuying(marketSlot,!*buying)){
+                _cityPlaybackMessage=*buying?"本集市已停止采购食品，已有存货仍可出售。":"本集市已恢复采购食品。";
+                [self renderCityPlaybackFrame];
+            }else{
+                _cityPlaybackMessage="当前无法修改本集市采购设置。";[self updateCityPlaybackStatusText];
+            }
+        }
         if(playing)[self startCityPlaybackTimer];
         return;
     }
