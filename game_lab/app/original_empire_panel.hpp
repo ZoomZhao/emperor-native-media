@@ -38,6 +38,8 @@ struct EmpirePartnerRow {
     std::string sells;
     std::string buyingQuota;
     std::string sellingQuota;
+    std::string tradeRequestStatus;
+    bool canRequestTrade=false;
 };
 }
 
@@ -305,6 +307,7 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     OriginalEmpireMap* _map;
     NSButton* _toggle;
     NSTextField* _status;
+    NSString* _generalStatus;
     NSTextField* _header;
     NSTextField* _buyingQuota;
     NSTextField* _sellingQuota;
@@ -437,6 +440,7 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     _status=[NSTextField wrappingLabelWithString:@"开始城市或载入存档后显示帝国伙伴。"];
     _status.frame=NSMakeRect(16,42,470,24);_status.font=OriginalEmpireFont(12.0,NO);
     _status.textColor=OriginalEmpireGoldTextColor();_status.maximumNumberOfLines=1;
+    _status.accessibilityIdentifier=@"original-empire-trade-readiness";
     [backdrop addSubview:_status];
     _requestTrade=[self actionButton:@"派遣贸易使节" action:@selector(requestTrade:) x:494 identifier:@"original-empire-request-trade" y:42];
     _sendGift=[self actionButton:@"赠送礼物" action:@selector(sendGift:) x:612 identifier:@"original-empire-send-gift" y:42];
@@ -516,7 +520,7 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     const auto same=selected?std::find(_partnerIndices.begin(),_partnerIndices.end(),*selected):_partnerIndices.end();
     if(same==_partnerIndices.end())[_table deselectAll:nil];
     else [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(same-_partnerIndices.begin())] byExtendingSelection:NO];
-    _status.stringValue=status?status:@"选择一个伙伴后执行外交行动。";
+    _generalStatus=status?status:@"选择一个伙伴后执行外交行动。";
     [self updateActionState];
 }
 - (void)clearPartnerSelection {
@@ -534,7 +538,11 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
         }
     }
     _map.selected=has?NSInteger(_rows[size_t(_table.selectedRow)].index):-1;_map.needsDisplay=YES;
-    for(NSButton* button in @[_requestTrade,_sendGift,_demandGoods,_alliance,_military,_payHomage,_menagerie])button.enabled=has&&_map.hidden;
+    for(NSButton* button in @[_sendGift,_demandGoods,_alliance,_military,_payHomage,_menagerie])button.enabled=has&&_map.hidden;
+    _requestTrade.enabled=has&&_map.hidden&&_rows[size_t(_table.selectedRow)].canRequestTrade;
+    NSString* tradeStatus=has?[NSString stringWithUTF8String:_rows[size_t(_table.selectedRow)].tradeRequestStatus.c_str()]:nil;
+    _status.stringValue=tradeStatus.length?tradeStatus:(_generalStatus?:@"选择一个伙伴后执行外交行动。");
+    _requestTrade.toolTip=tradeStatus;
 }
 - (unsigned)selectedPartner {
     const NSInteger row=_table.selectedRow;

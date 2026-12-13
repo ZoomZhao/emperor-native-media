@@ -1897,6 +1897,39 @@ std::optional<int> AppMapSurface::tradeRequestPrice(unsigned partner) const{
     const auto& c=*city.buildingContext;const auto current=c.statistics->currentFaction;
     return c.trade->partners[partner].relations[size_t(current)].previousState?fee:std::nullopt;
 }
+static size_t appEmissaryDepartureBuilding(const OriginalCombinedState& city,bool permitHouse){
+    // HYPOTHESIS(trade-emissary-house-order): for a city without type209
+    // or 110, the house registry follows slot order within equal levels.
+    // The original 592F20 prefers elite houses then the highest level.
+    size_t source=0;int rank=-1;
+    for(const auto& [id,b]:city.buildings){const auto type=b.state.building.type;const auto& i=b.state.inputs;
+        if((i.alive != 1 && i.alive != 3)||(type!=209&&!i.roadX))continue;
+        int score=type==209?1000:type==110?900:(type>=11&&type<=17)?500+i.model:(type>=2&&type<=10)?i.model:-1;
+        if(score>rank){rank=score;source=id;}}
+    return source&&(rank>=900||permitHouse)?source:0;
+}
+AppTradeRequestAvailability AppMapSurface::tradeRequestAvailability(unsigned partner) const{
+    using B=AppTradeRequestBlocker;
+    const auto* city=cityPlaybackState();
+    if(partner>=22||!city||!city->buildingContext||!savedBuildings_||playback_->recordReplay||
+       playback_->worldRevision==UINT64_MAX)return {B::Unbound};
+    const auto& c=*city->buildingContext;
+    if(!c.trade||!c.statistics)return {B::Unbound};
+    const int current=c.statistics->currentFaction;
+    if(current<0||current>=22)return {B::Unbound};
+    if(int(partner)==current)return {B::OwnCity};
+    const auto& p=c.trade->partners[partner];
+    if(!p.alive||!p.enabled||p.kind==6)return {B::Unavailable};
+    if(p.blocked&4)return {B::Embargo};
+    if(city->process.diplomacyShortRoutes&&city->process.diplomacyShortRoutes->at(partner)==0)return {B::MissingRoute};
+    if(!p.relations[size_t(current)].previousState)return {B::Relation};
+    const auto price=tradeRequestPrice(partner);
+    if(!price||!c.treasury||!c.accounting||!c.accounting->buckets||!city->figures.services||
+       !city->figures.services->randomHistory||city->figures.services->randomHistory->cursor>=100)return {B::Unbound};
+    if(!originalPlayerEmissaryFunds(*c.treasury,*price))return {B::Credit,*price};
+    if(!appEmissaryDepartureBuilding(*city,playback_->loadHypotheses))return {B::Departure,*price};
+    return {B::None,*price};
+}
 std::optional<uint64_t> AppMapSurface::giftStockAvailable(unsigned resource) const{
     // 482DA0 includes ordinary resources 1..26 and 28. Only gifts fully
     // available in the 4AECB0 storage scan can be dispatched here.
@@ -2031,15 +2064,9 @@ bool AppMapSurface::dispatchEmissary(unsigned partner,unsigned resource,unsigned
         auto& city=candidate->chainCombined;if(!city.buildingContext)return false;auto& c=*city.buildingContext;auto& figures=city.figures;
         if(!c.treasury||!originalPlayerEmissaryFunds(*c.treasury,*price)||!c.accounting||!c.accounting->buckets||!c.statistics||!figures.services||!figures.services->randomHistory||figures.services->randomHistory->cursor>=100)return false;
         if(giftQuantity&&resource!=29&&!withdrawPlayerGiftGoods(*candidate,scene,resource,giftQuantity))return false;
-        // HYPOTHESIS(trade-emissary-house-order): for a city without type209
-        // or 110, the house registry follows slot order within equal levels.
-        // The original 592F20 prefers elite houses then the highest level.
-        size_t source=0;int rank=-1;
-        for(const auto& [id,b]:city.buildings){const auto type=b.state.building.type;const auto& i=b.state.inputs;
-            if((i.alive != 1 && i.alive != 3)||(type!=209&&!i.roadX))continue;
-            int score=type==209?1000:type==110?900:(type>=11&&type<=17)?500+i.model:(type>=2&&type<=10)?i.model:-1;
-            if(score>rank){rank=score;source=id;}}
-        if(!source||(rank<900&&!candidate->loadHypotheses))return false;const auto& in=city.buildings.at(source).state.inputs;
+        const size_t source=appEmissaryDepartureBuilding(city,candidate->loadHypotheses);
+        if(!source)return false;
+        const auto& in=city.buildings.at(source).state.inputs;
         c.figures.emplace();c.figureStationary.emplace();for(const auto& e:figures.figures){if(e.first!=c.figures->size())return false;
             c.figures->push_back(e.second);c.figureStationary->operator[](e.first)=e.second.formationStationary;}
         c.figureServices=figures.services;c.figureCellHeads=figures.cellHeads;c.freeFigureSlots=figures.freeSlots;

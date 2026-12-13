@@ -5350,13 +5350,28 @@ static void addCityGoodsGiftChoice(NSPopUpButton* goods,const game_lab::MissionG
     _cityPlaybackMessage=sent?"赠礼使者已出发。":"未能派出赠礼使者，请检查金库和库存。";
     [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];
 }
+static std::string cityTradeRequestText(game_lab::AppTradeRequestAvailability check){
+    using B=game_lab::AppTradeRequestBlocker;
+    switch(check.blocker){
+        case B::None:return "可派遣贸易使节 · 费用 "+std::to_string(check.fee)+" 金";
+        case B::OwnCity:return "本城不需要申请贸易。";
+        case B::Unavailable:return "该城市目前不接受贸易使者。";
+        case B::Embargo:return "该城市仍在贸易封锁期。";
+        case B::MissingRoute:return "此路线尚未支持，暂不能派遣贸易使者。";
+        case B::Relation:return "以当前外交关系不能再申请贸易。";
+        case B::Credit:return "金库余额和可用信用不足以支付使者费用。";
+        case B::Departure:return "城内没有可派遣贸易使者的出发建筑。";
+        case B::Unbound:return "当前无法确认贸易使者的派遣条件。";
+    }
+    return "当前无法确认贸易使者的派遣条件。";
+}
 - (void)onCityRequestTrade:(id)sender {
     (void)sender;if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
     NSAlert* alert=[[NSAlert alloc] init];alert.messageText=@"派使者开通贸易";
     alert.informativeText=@"选择城市并支付使者费用；答复需等待使者出城及对方处理。";
     NSPopUpButton* choices=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,320,26) pullsDown:NO];
-    for(unsigned n=0;n<22;++n)if(const auto price=_cityPlayback->tradeRequestPrice(n)){
-        NSString* label=[NSString stringWithFormat:@"%@ · 费用 %d",[self empireName:n],*price];
+    for(unsigned n=0;n<22;++n)if(const auto check=_cityPlayback->tradeRequestAvailability(n);check.allowed()){
+        NSString* label=[NSString stringWithFormat:@"%@ · 费用 %d",[self empireName:n],check.fee];
         [choices.menu addItemWithTitle:label action:nil keyEquivalent:@""].tag=n;
     }
     if(!choices.numberOfItems){_cityPlaybackMessage="目前没有可请求贸易的城市。";[self updateCityPlaybackStatusText];return;}
@@ -7128,6 +7143,9 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
             };
             row.buyingQuota=quotas(partner.sells,"进口");
             row.sellingQuota=quotas(partner.buys,"出口");
+            const auto readiness=_cityPlayback->tradeRequestAvailability(unsigned(i));
+            row.canRequestTrade=readiness.allowed();
+            row.tradeRequestStatus=cityTradeRequestText(readiness);
             rows.push_back(std::move(row));
         }
         status=rows.empty()?@"当前城市尚未接触任何帝国伙伴。":@"选择伙伴后执行贸易或外交行动。";
@@ -7155,8 +7173,10 @@ static NSString* cityHouseSupplyDetails(const game_lab::OriginalBuildingUpdateIn
 }
 - (void)onEmpireRequestTrade:(unsigned)partner {
     if(![self prepareCityPlayback]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return;
-    _cityPlaybackMessage=_cityPlayback->requestTrade(partner)?"使者已出发前往"+std::string([self empireName:partner].UTF8String)+"。":
-        "无法派遣使者；请检查资金、住处和可用人物。";
+    const auto readiness=_cityPlayback->tradeRequestAvailability(partner);
+    if(!readiness.allowed())_cityPlaybackMessage=cityTradeRequestText(readiness);
+    else _cityPlaybackMessage=_cityPlayback->requestTrade(partner)?"使者已出发前往"+std::string([self empireName:partner].UTF8String)+"。":
+        "贸易使者未能出发，未扣除费用。";
     [self renderCityPlaybackFrame];[self updateCityPlaybackStatusText];[self refreshCityEmpire];
 }
 - (NSModalResponse)presentEmpireGift:(NSAlert*)alert {return [self runCityGiftPanel:alert];}

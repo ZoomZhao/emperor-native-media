@@ -25,6 +25,12 @@ inline bool nativeSceneResourcesReady(const OriginalBuildingSceneView& view,size
 inline bool nativeSceneReady(const OriginalBuildingSceneView& view,size_t expectedObjects){return !view.pixelsDeferred&&nativeSceneResourcesReady(view,expectedObjects);}
 
 enum class AppTradeDirection { Import, Export };
+enum class AppTradeRequestBlocker { None, Unbound, OwnCity, Unavailable, Embargo, MissingRoute, Relation, Credit, Departure };
+struct AppTradeRequestAvailability {
+    AppTradeRequestBlocker blocker=AppTradeRequestBlocker::Unbound;
+    int fee=0;
+    bool allowed() const{return blocker==AppTradeRequestBlocker::None;}
+};
 struct AppStorageIntakeChange {
     unsigned resource;
     uint8_t mode;
@@ -196,6 +202,7 @@ public:
     bool placeTradingQuay(uint16_t x,uint16_t y,unsigned partner,unsigned orientation=0);
     bool placeTradingStation(uint16_t x,uint16_t y,unsigned partner);
     std::optional<int> tradeRequestPrice(unsigned partner) const;
+    AppTradeRequestAvailability tradeRequestAvailability(unsigned partner) const;
     bool requestTrade(unsigned partner);
     std::optional<int> emissaryFee(unsigned partner) const;
     std::optional<uint64_t> giftStockAvailable(unsigned resource) const;

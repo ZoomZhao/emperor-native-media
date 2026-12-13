@@ -168,6 +168,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseEmpireDiplomacy;
 - (void)exerciseTradeQuota:(NSString*)path;
 - (void)exerciseGiftPreview:(NSString*)path;
+- (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available;
 - (void)exerciseCityMusic;
 - (void)exerciseWindowLayoutAudit;
 - (void)exerciseCityKeyboardControls;
@@ -3232,6 +3233,70 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "preview cancel/insufficient stock modified the session");
     std::cout<<"PASS: two native gift previews display eligible quantities and actual balance/stock; no dispatch, debit or tick on cancel or unavailable wheat"<<std::endl;
 }
+- (void)exerciseTradeReadiness:(NSString*)blocked available:(NSString*)available {
+    using Reason=game_lab::AppTradeRequestBlocker;
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    auto open=[&](NSString* path){
+        if(_cityEmpirePanel)[_cityEmpirePanel orderOut:nil];
+        _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
+        [self clickButton:_cityEmpireButton];
+        requireUI(_cityEmpirePanel.visible&&_cityPlayback,"trade readiness requires a visible live Empire panel");
+    };
+    auto select=[&](unsigned partner){
+        NSTableView* table=nil;
+        for(NSView* view in _cityEmpirePanel.contentView.subviews)
+            if([view isKindOfClass:[NSScrollView class]]&&[((NSScrollView*)view).documentView isKindOfClass:[NSTableView class]])
+                table=(NSTableView*)((NSScrollView*)view).documentView;
+        requireUI(table!=nil,"missing Empire table");
+        for(NSInteger row=0;row<table.numberOfRows;++row){
+            [table selectRowIndexes:[NSIndexSet indexSetWithIndex:NSUInteger(row)] byExtendingSelection:NO];
+            if(_cityEmpirePanel.selectedPartner==partner)return;
+        }
+        requireUI(false,"missing partner row "+std::to_string(partner));
+    };
+    auto control=[&](){return (NSButton*)findViewWithIdentifier(
+        _cityEmpirePanel.contentView,@"original-empire-request-trade");};
+    auto click=[&](NSButton* button){
+        requireUI(button&&!button.hidden&&button.window==_cityEmpirePanel,"missing trade request button");
+        NSPoint p=[button convertPoint:NSMakePoint(NSMidX(button.bounds),NSMidY(button.bounds)) toView:nil];
+        requireUI([_cityEmpirePanel.contentView hitTest:p]==button,"trade request button is not hittable");
+        for(NSEventType type:{NSEventTypeLeftMouseDown,NSEventTypeLeftMouseUp})
+            [_cityEmpirePanel sendEvent:[NSEvent mouseEventWithType:type location:p modifierFlags:0
+                timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:_cityEmpirePanel.windowNumber
+                context:nil eventNumber:1 clickCount:1 pressure:type==NSEventTypeLeftMouseDown?1:0]];
+    };
+    auto checkDenied=[&](unsigned partner,Reason reason,NSString* text){
+        select(partner);
+        auto* label=(NSTextField*)findViewWithIdentifier(_cityEmpirePanel.contentView,@"original-empire-trade-readiness");
+        requireUI(control()&&!control().enabled&&label&&[label.stringValue containsString:text]&&
+            _cityPlayback->tradeRequestAvailability(partner).blocker==reason,"wrong disabled trade reason");
+        const auto old=_originalMapSurface->worldRevision();
+        click(control());
+        requireUI(_originalMapSurface->worldRevision()==old,"disabled trade button submitted a mutation");
+        std::cout<<"PASS: player blocked case "<<partner<<" "<<label.stringValue.UTF8String<<std::endl;
+    };
+    open(blocked);
+    requireUI(_cityPlayback->status().updates==33456,"require Xia IV opening checkpoint");
+    checkDenied(3,Reason::Embargo,@"贸易封锁期");
+    checkDenied(0,Reason::OwnCity,@"本城");
+    open(available);
+    checkDenied(13,Reason::MissingRoute,@"路线尚未支持");
+    select(3);
+    const auto check=_cityPlayback->tradeRequestAvailability(3);
+    requireUI(check.allowed()&&check.fee>0&&control()&&control().enabled,"a legal side city was disabled");
+    auto treasury=[&](){return *_originalMapSurface->cityPlaybackState()->buildingContext->treasury;};
+    const auto balance=treasury();
+    click(control());
+    const auto& figures=_originalMapSurface->cityPlaybackState()->figures.figures;
+    const auto envoy=std::find_if(figures.begin(),figures.end(),[](const auto& entry){
+        const auto& f=entry.second;
+        return f.type==44&&f.alive==1&&f.linkedBuilding==4&&f.emissaryPayload[0]==3;
+    });
+    requireUI(balance-treasury()==check.fee&&envoy!=figures.end(),"legal trade request did not publish the one correct envoy and fee");
+    std::cout<<"PASS: one actual trade request to city 3, treasury debit "<<check.fee<<std::endl;
+    [_cityEmpirePanel orderOut:nil];
+}
 - (void)exerciseTradeQuota:(NSString*)path {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
@@ -5977,6 +6042,10 @@ int main(int argc,char** argv) {
             }
             if(argc==3&&std::string(argv[1])=="--gift-preview-world"){
                 [harness exerciseGiftPreview:[NSString stringWithUTF8String:argv[2]]];return 0;
+            }
+            if(argc==4&&std::string(argv[1])=="--trade-readiness-world"){
+                [harness exerciseTradeReadiness:[NSString stringWithUTF8String:argv[2]]
+                    available:[NSString stringWithUTF8String:argv[3]]];return 0;
             }
             if(argc==3&&std::string(argv[1])=="--trade-quota-world"){
                 [harness exerciseTradeQuota:[NSString stringWithUTF8String:argv[2]]];return 0;
