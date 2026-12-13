@@ -14,6 +14,9 @@ The SAV lands in <out>/exp_save/fs/save/<player>/.  A single run with
 counts assume the fork), and --frames defaults to 12, which stops early.
 The acknowledgement script uses the original OK button for an observed
 in-game message; use load_first_save.json to leave that message open.
+Fork experiments may set diagnostic_capture_at_or_after_ms to wait until
+the given absolute guest clock time before dumping frames. Unlike the
+mode/settle filter, this also captures a popup whose mode is not yet known.
 """
 
 import argparse
@@ -644,6 +647,10 @@ def main():
                         m.max_frames = int(exp.get("frames", 20))
                         m.diagnostic_capture_mode = exp.get("diagnostic_capture_mode")
                         m.diagnostic_capture_after_ms = int(exp.get("diagnostic_capture_after_ms", 0))
+                        m.diagnostic_capture_at_or_after_ms = exp.get("diagnostic_capture_at_or_after_ms", 0)
+                        if (type(m.diagnostic_capture_at_or_after_ms) is not int or
+                                m.diagnostic_capture_at_or_after_ms < 0):
+                            raise ValueError("diagnostic_capture_at_or_after_ms must be a nonnegative integer")
                         m._diagnostic_mode_since = None
                         m.stop_after_screen = int(exp.get("until_screen", 0))
                         m.dump_interval_ms = int(exp.get("dump_every_ms", 0))
