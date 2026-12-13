@@ -158,6 +158,17 @@ arrival, all 300 units conserved, no mill deposits, and no duplicate delivery
 32 updates after each return. No figure or route is seeded. This does not
 test natural resource production or whether the campaign unlocks these tools.
 
+For both warehouse commodities in fresh processes, set `EMPEROR_GAMEDATA_ROOT`
+and run `python3 scripts/storage_checkpoint.py --warehouse APPKIT_TEST_BINARY OCCUPIED_WORLD`.
+The live window saves to a new file via the File menu while the source's
+loaded Empty cart is between the two road entrances. The run continues
+through unloading, return and 32 subsequent updates. A new process opens
+the temporary checkpoint paused and repeats that interval. The script
+compares every update, including cart and policy IDs, action, position,
+cargo and both stocks. Both branches check the orders, three-load limits
+and all 300 units. Only the chooser path is supplied by the harness.
+Omit `--warehouse` to run the separate mill Get and cancellation suite.
+
 For Empty, run the same `--storage-world` test with `EMPEROR_TEST_EMPTY=direct`
 and `EMPEROR_TEST_EMPTY=wait`. The second run changes the target to Accept
 by right click after observing 48 loaded waiting updates. Both runs check

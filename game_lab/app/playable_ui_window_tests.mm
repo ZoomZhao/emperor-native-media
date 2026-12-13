@@ -2864,6 +2864,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const BOOL opened=[self openWorldCheckpointPath:path error:error];
     requireUI([NSFileManager.defaultManager removeItemAtPath:path error:nullptr],"temporary warehouse cleanup failed");
     requireUI(opened,error);
+    [self trackWarehouse:r from:from to:to resumedCart:0];
+}
+- (void)trackWarehouse:(unsigned)r from:(size_t)from to:(size_t)to resumedCart:(unsigned)resumedCart {
+    const auto cadence=std::max(1u,_cityPlayback->status().intervalMs);
+    const auto& links=*_originalMapSurface->cityPlaybackState()->figures.buildings;
+    const UISite a{unsigned(links.at(from).x),unsigned(links.at(from).y)};
+    const UISite b{unsigned(links.at(to).x),unsigned(links.at(to).y)};
+    NSString* action=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE"];
+    const bool save=[action isEqualToString:@"warehouse-save"];
+    bool recorded=false;
     const auto order=[&](const auto& site,size_t slot,unsigned mode){
         [self renderCityPlaybackFrame];[self centerCityCameraOnX:site.x y:site.y];
         auto* map=(OriginalCityMapView*)_originalMapImage;
@@ -2881,17 +2891,22 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         return stock;
     };
     for(const bool empty:{false,true}){
-        if(empty){order(*b,to,0);order(*a,from,3);}
-        else order(*b,to,2);
+        if(resumedCart){
+            if(!empty)continue;
+        }else if(empty){order(b,to,0);order(a,from,3);}
+        else order(b,to,2);
         const auto owner=empty?from:to,other=empty?to:from;
-        unsigned id=0,credit=0,returned=0;
+        unsigned id=resumedCart,credit=0,returned=0;
         bool loaded=false,inTransit=false;
         for(unsigned n=0;n<=650;++n){
-            if(n)step();
+            if(n){
+                _testNow+=cadence;
+                if(!_cityPlayback->step(_testNow))throw std::runtime_error("warehouse step: "+_cityPlayback->status().refusal);
+            }
             const auto& ctx=_originalMapSurface->cityPlaybackState()->figures;
             const auto& home=ctx.buildings->at(owner);
             const auto& source=ctx.buildings->at(from);const auto& dest=ctx.buildings->at(to);
-            if(!n)requireUI(total(source)==(empty?100u:200u)&&total(dest)==(empty?200u:100u),
+            if(!n&&!resumedCart)requireUI(total(source)==(empty?100u:200u)&&total(dest)==(empty?200u:100u),
                 "order itself moved warehouse stock");
             if(home.primaryFigure>0&&!id)id=unsigned(home.primaryFigure);
             unsigned cargo=0;
@@ -2920,6 +2935,27 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             for(const auto& [slot,store]:*ctx.buildings){
                 (void)slot;
                 if(store.type==53&&store.storage)requireUI(!total(store),"non-food entered a mill");
+            }
+            if(!n&&resumedCart)requireUI(loaded&&inTransit,"Empty not restored between road entrances");
+            if(empty&&inTransit&&(save||resumedCart)){
+                const auto& cart=ctx.figures.at(id);
+                const auto& send=ctx.goods->policies.at(*source.storagePolicy);
+                const auto& receive=ctx.goods->policies.at(*dest.storagePolicy);
+                requireUI(send.accept[r]==3&&receive.accept[r]==0&&send.limit[r]==300&&receive.limit[r]==300,
+                    "warehouse Empty lost order or limit");
+                std::cout<<"EMPTY "<<_cityPlayback->status().updates<<" "<<from<<" "<<to<<" "
+                    <<*source.storagePolicy<<" "<<*dest.storagePolicy<<" "<<id<<" "<<total(source)<<" "
+                    <<cargo<<" "<<total(dest)<<" "<<int(cart.action)<<" "<<cart.x<<" "<<cart.y<<" "
+                    <<(returned?n-returned:0)<<"\n";
+                if(save&&!recorded){
+                    NSString* file=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE_FILE"];
+                    requireUI(file.length&&![NSFileManager.defaultManager fileExistsAtPath:file],"new path required");
+                    _checkpointURL=[NSURL fileURLWithPath:file];
+                    [self clickFileMenuItem:@"保存城市…"];
+                    requireUI(_worldReceipt.savedRevision==_originalMapSurface->worldRevision()&&
+                        [NSFileManager.defaultManager fileExistsAtPath:file],_cityPlaybackMessage);
+                    recorded=true;
+                }
             }
             if(returned&&n==returned+32){
                 requireUI(!home.primaryFigure&&total(dest)==(empty?300u:200u),"duplicate warehouse delivery");
@@ -3203,6 +3239,20 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto* live=_originalMapSurface->cityPlaybackState();
     requireUI(live&&live->buildingContext&&live->buildingContext->houses&&
         live->buildingContext->populationTotal.value_or(0)>0,"fixture requires an occupied city");
+    if(storage&&[NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE"] isEqualToString:@"warehouse-resume"]){
+        const unsigned r=unsigned(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_WAREHOUSE"].integerValue);
+        requireUI((r==19||r==25)&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+            "warehouse checkpoint must reopen paused");
+        for(const auto& [slot,cart]:live->figures.figures){
+            if(cart.alive&&cart.type==21&&cart.amount==100&&cart.action==game_lab::storageEmptyOutbound&&
+               cart.subtype==r&&cart.owner>0&&cart.delivery>0&&live->figures.buildings->at(cart.owner).type==54&&
+               live->figures.buildings->at(cart.delivery).type==54){
+                [self trackWarehouse:r from:cart.owner to:cart.delivery resumedCart:slot];
+                [_window orderOut:nil];return;
+            }
+        }
+        throw std::runtime_error("missing loaded warehouse Empty after fresh launch");
+    }
     if(storage&&[NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE"] isEqualToString:@"resume"]){
         requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,"restored Get must pause");
         for(const auto& [slot,cart]:live->figures.figures){
