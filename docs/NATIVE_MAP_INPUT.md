@@ -934,3 +934,50 @@ edge-scroll, diagonal and fractional motion, both directions of adjacent
 zoom steps, a shifted midpoint and unchanged north formulas. The AppKit
 adapters **only request North**. Neither this test nor native window
 regression verifies a rotated original city or an original radar shape.
+
+### Isolated SG3 base layer (U09, not the city camera)
+
+`renderOriginalStaticBaseSlice` in `original_static_base_slice.hpp` takes an
+explicit list of independent world footprints. It accepts **only** residential
+wall (231, one cell), well (72, 2×2), and mill (53, 5×5) static bases. These
+have separate evidence in [SAV.md](SAV.md): 0x4153B0 selects the residential
+wall from a world-neighbour mask and one of four view columns, 0x51BAC0
+selects the well by two condition fields, and 0x5566C0 writes the fixed mill
+base. The random bit on straight wall runs belongs to the **world** coordinate,
+not its projected location. A gate, defensive wall, market, or warehouse
+cannot be substituted for these families.
+
+For square side s the leftmost projected cell is the draw corner. The
+documented 0x4B72B0 corners therefore associate displayed north, clockwise,
+half and counterclockwise with columns 0, 6, 4 and 2 respectively. This
+follows from the projected basis; it does not say which compass click or
+save transition the original application uses. The adapter maps the active
+mask and camera into a temporary square display grid, restamps the selected
+bases there, then calls the same `renderMapImageGridViewport` compositor and
+`renderOriginalSceneOverlays` nontransparent-pixel picker as the city.
+Owner slots stay in world identity. The temporary grid never replaces the
+simulation terrain or any persisted draw bytes.
+
+The tests in `original_building_scene_tests.cpp` use the **footprint centre**
+and independent physical SG3 indices, not the production draw-corner
+calculation, as the pixel oracle. A deliberately overlapping pair of authored
+roofs tests opposite draw orders; this tests **native** picking, not whether
+the original preferred a person or a roof. The optional real-corpus check
+starts from north-facing saves, never from original rotated screenshots.
+`scripts/building_scene.py` runs the authored test alone if the data root is
+unset. The slice requires integer cameras; it neither emits a complete rotated
+city nor handles ground rebuilding, elevation, animation, objects, walkers,
+zoom resampling or camera persistence. The live compass remains disabled.
+
+This is a C++ diagnostic entry only, called by the building-scene test.
+There is no player or command-line camera toggle and no new save field.
+The caller supplies world footprints, not a full scene. Unknown families,
+duplicate/zero owners, conflicts between stamps, out-of-bounds samples,
+missing artwork and unsupported turns fail the entire slice. Unspecified
+buildings and terrain graphics are absent by design and cannot occlude it.
+The real-data Release run checked 126 residential wall occurrences, two
+wells and four mills from the six-save corpus. Each of the 132 isolated
+stamps was checked at four display orientations (528 whole-image comparisons
+and 528 opaque-pixel owner checks at 1×). The two overlapping roofs and 2×
+clipping comparisons use authored fixtures only. No original rotated input
+event, screenshot, or city-wide painter agreement was measured.

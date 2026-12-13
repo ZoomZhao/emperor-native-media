@@ -123,6 +123,13 @@ static bool validFlatOffset(FlatMapTurn turn,double scale,OriginalMapPoint offse
     return validTurn(turn)&&scale>=originalMapMinZoom&&scale<=originalMapMaxZoom&&
            std::isfinite(offset.x)&&std::isfinite(offset.y);
 }
+std::optional<OriginalMapPoint> flatMapDisplayPoint(FlatMapTurn turn,unsigned side,OriginalMapPoint world){
+    if(!side||side>OriginalMapTerrain::storageSide||!validTurn(turn)||
+       !(world.x>=0&&world.y>=0&&world.x<=side-1&&world.y<=side-1))return std::nullopt;
+    const double mid=(side-1)*.5;
+    auto p=turnDelta(turn,world.x-mid,world.y-mid);
+    return OriginalMapPoint{mid+p.x,mid+p.y};
+}
 std::optional<OriginalMapPoint> flatMapPanDelta(FlatMapTurn turn,double scale,OriginalMapPoint screen){
     if(!validFlatOffset(turn,scale,screen))return std::nullopt;
     const double east=screen.x/(80.0*scale),south=screen.y/(40.0*scale);

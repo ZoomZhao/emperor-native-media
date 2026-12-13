@@ -116,6 +116,9 @@ DecodedImage renderOriginalMapSpatialFlags(const OriginalMapTerrain&,const Origi
 // or permission to rotate the live sprite renderer. Coordinates stay in the
 // authored world. Deliberately not a field of the shared live camera.
 enum class FlatMapTurn : uint8_t { North, Clockwise, Half, Counterclockwise };
+// Bring a world cell or fractional camera centre into a temporary square
+// display grid. The storage grid, saved view and terrain are not mutated.
+std::optional<OriginalMapPoint> flatMapDisplayPoint(FlatMapTurn,unsigned side,OriginalMapPoint world);
 // Screen offsets are in image pixels (+right, +down), not grid units.
 // Results are world offsets BEFORE map-edge clamping. Zoom anchors are
 // relative to each image midpoint, which may move on a viewport resize.
