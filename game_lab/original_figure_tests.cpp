@@ -187,7 +187,37 @@ void marketPickupOddRoomTest(){
         c.goods->warehouse[4]==200&&c.goods->warehouse[5]==200&&c.allocationCount==4,
         "five-load room selects two 200-unit foods and creates four companions");
 }
+void stockpileExportsTest(){
+    for(unsigned r:{19u,25u})for(unsigned type:{56u,58u}){
+        OriginalFigureUpdateContext c;c.buildings.emplace();c.goods.emplace();
+        c.services.emplace();c.services->traderLedgers.emplace();c.tradeBridge.emplace();
+        auto& t=*c.tradeBridge;t.noGodPriceEffects=true;
+        auto& p=t.partners[1];p.kind=1;p.enabled=1;p.buys[0]=r;p.quota[r]=12;
+        p.basePrice[r]=40;p.price[r]=p.previousPrice[r]=30;
+        c.goods->policies.resize(1);auto& policy=c.goods->policies[0];
+        policy.trade[r]=7;policy.limit[r]=400;c.goods->trade7[r]=200;
+        c.buildingEmployment[type]=10;auto& b=(*c.buildings)[7];
+        b.type=type;b.alive=1;b.workers=10;b.traderFaction=1;b.storagePolicy=0;
+        b.storage=std::vector<OriginalStorageCompartment>{{r,200,400}};
+        OriginalFigure f;f.faction=1;f.delivery=7;f.traderLedgerIndex=3;
+        auto& ledger=c.services->traderLedgers->at(3);
+        need(originalTraderExportCandidates(f,c)==true,"stocked export is initially eligible");
+        c.stockpiles.at(*cityStockpileIndex(r))=true;
+        const auto cursor=policy.tradeCursor;
+        need(originalTraderExportCandidates(f,c)==false&&!originalTraderStationSale(f,c)&&
+            !p.quotaUsed[r]&&!t.partners[0].quotaUsed[r]&&!t.changed&&!t.exportIncome&&!f.traderSold&&
+            !ledger.sold&&!ledger.income&&policy.tradeCursor==cursor&&c.goods->trade7[r]==200&&
+            b.storage->front().amount==200,"stockpile prevents both sale and candidate without side effects");
+        c.stockpiles.at(*cityStockpileIndex(r))=false;
+        c.stockpiles.at(*cityStockpileIndex(r==19?25:19))=true;
+        need(originalTraderExportCandidates(f,c)==true&&originalTraderStationSale(f,c)&&
+            p.quotaUsed[r]==1&&t.partners[0].quotaUsed[r]==1&&t.exportIncome==30&&ledger.soldGoods[r]==1&&
+            f.traderSold==1&&c.goods->trade7[r]==100&&b.storage->front().amount==100,
+            "lifting one hold restores sale while another commodity remains held");
+    }
+}
 void marketGoodsPickupTest(){
+    stockpileExportsTest();
     need(originalFigureCropInSeason(28,3)==true&&originalFigureCropInSeason(28,5)==false&&
          originalFigureCropInSeason(28,6)==true&&originalFigureCropInSeason(28,8)==false,
          "mulberry has two half-open growing intervals");
@@ -205,6 +235,17 @@ void marketGoodsPickupTest(){
     OriginalFigure buyer;buyer.slot=10;buyer.owner=33;buyer.delivery=31;buyer.cell=1000;buyer.type=24;buyer.alive=1;buyer.threat=category;
     buyer.threatDistance=buyer.herdTarget=buyer.herdDistance=UINT32_MAX;c.figures[10]=buyer;c.cellHeads[1000]=10;
     c.freeSlots={1,2,3};for(size_t n:c.freeSlots)c.figures[n]=OriginalFigure{};
+    if(auto index=cityStockpileIndex(resource)){
+        c.stockpiles[*index]=true;
+        for(unsigned type:{54u,56u,58u}){
+            auto atSource=c;auto travelling=buyer;atSource.buildings->at(31).type=type;
+            need(originalFigureMarketGoodsPickup(travelling,atSource)==OriginalMarketPickup::Completed&&
+                !travelling.marketPickupAmounts[0]&&!atSource.marketClockCursor&&!atSource.allocationCount&&
+                atSource.buildings->at(31).storage->front().amount==250&&atSource.goods->warehouse[resource]==250,
+                "already dispatched buyer returns empty from held commodity without a debit");
+        }
+        c.stockpiles[*index]=false;c.stockpiles[1-*index]=true;
+    }
     for(unsigned mode:{5u,7u,8u}){
         auto station=c;auto stationBuyer=buyer;
         station.buildings->at(31).type=58;
@@ -226,6 +267,7 @@ void marketGoodsPickupTest(){
     SG3Archive archive;archive.version=214;archive.numImages=512;archive.sprites.resize(512);archive.bitmaps.resize(1);archive.imageIndex.fill(1);
     archive.sprites[0].animationSpriteCount=12;archive.sprites[0].animationDirections=8;
     const std::map<uint32_t,const SG3Archive*> refs{{39,&archive}};
+    c.stockpiles={true,true}; // A later order never takes back cargo.
     const auto delivered=originalMarketCompanionFirstUpdate(c.figures.at(1),refs,&c,0);
     need(delivered.state&&delivered.state->alive==2&&delivered.buildings&&
          delivered.buildings->at(32).marketStorage->at(0).amount==200&&
@@ -10264,6 +10306,9 @@ void corpus(){
 }
 }
 int main(int argc,char** argv){std::cout.setf(std::ios::unitbuf);try{
+    if(argc==2&&std::string(argv[1])=="--stockpile-test"){
+        marketGoodsPickupTest();std::cout<<"PASS: "<<checks<<" stockpile and goods checks\n";return 0;
+    }
     if(argc==2&&std::string(argv[1])=="--generic-monument-test"){
         genericMonumentConstructionTest();std::cout<<"GENERIC MONUMENTS 6/6\n";return 0;
     }

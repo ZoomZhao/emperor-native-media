@@ -1482,6 +1482,24 @@ std::optional<int32_t> AppMapSurface::adjustCityLaborPriority(unsigned category,
     }catch(...){return std::nullopt;}
 }
 // Manual p.54: right-click a building and use its Working/Not Working button.
+bool AppMapSurface::setCityStockpile(unsigned resource,bool hold){
+    try{
+        const auto index=cityStockpileIndex(resource);
+        if(!index||!playback_||playback_->recordReplay||!playback_->loadHypotheses||
+           playback_->worldRevision==UINT64_MAX||!playback_->resourcesCurrent()||
+           pendingCampaignChoice()!=AppCampaignChoice::None)return false;
+        const auto* city=cityPlaybackState();
+        if(!city||!city->figures.goods||!city->figures.buildings||!city->buildingContext)return false;
+        if(city->figures.stockpiles[*index]==hold)return true;
+        auto candidate=Playback::clone(*playback_);
+        if(!candidate->chained){candidate->chainCombined=candidate->combined;
+            candidate->chainAdmission=candidate->session.admissionClock;candidate->chainClocks=candidate->session.animationClock;candidate->chained=true;}
+        candidate->chainCombined.figures.stockpiles[*index]=hold;
+        candidate->chainInitial=candidate->chainCombined.figures;
+        if(publicationProbe_)publicationProbe_("before_publish");
+        ++candidate->worldRevision;playback_.swap(candidate);return true;
+    }catch(...){return false;}
+}
 // The market owns one policy per commodity. Manual p.62 and the Chinese
 // market help describe "not buying", not shutting down the shop. As the
 // stall supplier hook tests accept[28], only NEW food trips are suppressed.

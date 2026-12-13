@@ -26,7 +26,8 @@ inline CityCommerce cityCommerce(const OriginalCombinedState* city) {
     if(!city||!city->buildingContext)return out;
     const auto& c=*city->buildingContext;
     for(size_t r=1;r<out.rows.size();++r)
-        out.rows[r].known=(r<=9&&c.warehouseFoodFlags&&c.warehouseFoodFlags->at(r))||
+        out.rows[r].known=cityStockpiled(city->figures.stockpiles,unsigned(r))||
+                          (r<=9&&c.warehouseFoodFlags&&c.warehouseFoodFlags->at(r))||
                           (c.warehouseResourceFlags&&c.warehouseResourceFlags->at(r))||
                           (c.empireProduction&&c.empireProduction->at(r));
     const auto& f=city->figures;
@@ -69,9 +70,21 @@ inline NSString* commodityTrade(const CityCommodity& row,bool known){
 
 @interface OriginalCommerceRows : NSView
 @property(nonatomic,copy) NSArray<NSArray<NSString*>*>* entries;
+@property(nonatomic,copy) NSArray<NSNumber*>* resources;
+@property(nonatomic,copy) NSIndexSet* held;
+@property(nonatomic,copy) void (^onStockpile)(unsigned,BOOL);
 @end
 @implementation OriginalCommerceRows
 - (BOOL)isFlipped {return YES;}
+- (BOOL)acceptsFirstMouse:(NSEvent*)event {(void)event;return YES;}
+- (void)mouseDown:(NSEvent*)event {
+    NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    if(!self.onStockpile||!NSPointInRect(p,self.visibleRect)||p.y<0||p.x<3||p.x>=48)return;
+    NSUInteger i=NSUInteger(p.y/21);
+    if(i>=_resources.count)return;
+    unsigned r=_resources[i].unsignedIntValue;
+    if(game_lab::cityStockpileIndex(r))self.onStockpile(r,![_held containsIndex:r]);
+}
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
     CGFloat y=0;
@@ -80,10 +93,12 @@ inline NSString* commodityTrade(const CityCommodity& row,bool known){
             [[NSColor colorWithWhite:0 alpha:.12] setFill];
             NSRectFillUsingOperation(NSMakeRect(0,y,self.bounds.size.width,21),NSCompositingOperationSourceOver);
         }
+        const NSUInteger i=NSUInteger(y/21);
+        BOOL held=i<_resources.count&&[_held containsIndex:_resources[i].unsignedIntValue];
         for(unsigned column=0;column<3;++column){
             NSString* word=row[column];
             NSDictionary* attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:12],
-                NSForegroundColorAttributeName:column==1?[NSColor colorWithSRGBRed:1 green:.84 blue:.34 alpha:1]:NSColor.whiteColor};
+                NSForegroundColorAttributeName:column==0&&held?NSColor.systemRedColor:column==1?[NSColor colorWithSRGBRed:1 green:.84 blue:.34 alpha:1]:NSColor.whiteColor};
             NSSize size=[word sizeWithAttributes:attrs];
             CGFloat x=column==0?3:column==1?85-size.width:115-size.width/2;
             [word drawAtPoint:NSMakePoint(floor(x),floor(y+(21-size.height)/2)) withAttributes:attrs];
@@ -104,10 +119,10 @@ inline NSString* commodityTrade(const CityCommodity& row,bool known){
 - (instancetype)initWithFrame:(NSRect)frame {
     if(!(self=[super initWithFrame:frame]))return nil;
     self.accessibilityIdentifier=@"original-city-commerce";
-    _status=[NSTextField labelWithString:@"全城囤积暂不可用"];
+    _status=[NSTextField labelWithString:@"全城囤积仅限苎麻、瓷器"];
     _status.frame=NSMakeRect(1,4,158,18);_status.textColor=NSColor.lightGrayColor;
     _status.font=[NSFont systemFontOfSize:11];_status.alignment=NSTextAlignmentCenter;
-    _status.toolTip=@"囤积针对全城的单种商品。仓库的 × 仅让该仓库不再接受所有商品。";
+    _status.toolTip=@"点击苎麻或瓷器名称，红字表示暂停市场采购和出口，再点取消。仓库的 × 仅让该仓库不再接受所有商品。";
     _status.accessibilityHelp=_status.toolTip;[self addSubview:_status];
     const int x[]={8,56,108};
     for(unsigned i=0;i<3;++i){
@@ -120,7 +135,7 @@ inline NSString* commodityTrade(const CityCommodity& row,bool known){
     _list.hasVerticalScroller=YES;_list.autohidesScrollers=YES;_list.scrollerStyle=NSScrollerStyleOverlay;
     _list.scrollerKnobStyle=NSScrollerKnobStyleLight;_list.verticalLineScroll=21;
     _rows=[[OriginalCommerceRows alloc] initWithFrame:NSMakeRect(0,0,148,168)];
-    _rows.toolTip=@"磨坊、仓库及贸易设施实存合计，每 100 件计 1 担，不含运输中的货物。";
+    _rows.toolTip=@"磨坊、仓库及贸易设施实存合计，每 100 件计 1 担，不含运输中的货物。点击苎麻或瓷器名称可切换全城囤积。";
     _rows.accessibilityElement=YES;_rows.accessibilityRole=NSAccessibilityStaticTextRole;
     _rows.accessibilityHelp=_rows.toolTip;
     _list.documentView=_rows;[self addSubview:_list];
@@ -135,14 +150,22 @@ inline NSString* commodityTrade(const CityCommodity& row,bool known){
     if(self.hidden)return;
     const auto stock=game_lab::cityCommerce(city);
     NSMutableArray* entries=[NSMutableArray array],*lines=[NSMutableArray array];
+    NSMutableArray* resources=[NSMutableArray array];
+    NSMutableIndexSet* held=[NSMutableIndexSet indexSet];
     for(size_t r=1;r<stock.rows.size();++r){
         const auto& row=stock.rows[r];if(!row.known)continue;
         NSArray* cells=@[[NSString stringWithUTF8String:names.commodity(unsigned(r)).c_str()],stock.stockKnown?@(row.loads()).stringValue:@"—",
             game_lab::commodityTrade(row,stock.tradeKnown)];
-        [entries addObject:cells];[lines addObject:[cells componentsJoinedByString:@" "]];
+        [resources addObject:@(r)];[entries addObject:cells];
+        NSString* line=[cells componentsJoinedByString:@" "];
+        if(city&&game_lab::cityStockpiled(city->figures.stockpiles,unsigned(r))){
+            [held addIndex:r];line=[line stringByAppendingString:@" 囤积"];
+        }
+        [lines addObject:line];
     }
     if(!entries.count){[entries addObject:@[@"暂无资料",@"—",@"—"]];[lines addObject:@"暂无资料"];}
-    if(![_rows.entries isEqualToArray:entries]){
+    if(![_rows.entries isEqualToArray:entries]||![_rows.resources isEqualToArray:resources]||![_rows.held isEqual:held]){
+        _rows.resources=resources;_rows.held=held;
         _rows.entries=entries;_rows.accessibilityLabel=[lines componentsJoinedByString:@"，"];
         _rows.frame=NSMakeRect(0,0,NSWidth(_list.contentView.bounds),std::max<CGFloat>(168,entries.count*21));
         _rows.needsDisplay=YES;

@@ -4,6 +4,26 @@
 using namespace game_lab;using namespace game_lab::world_test;
 namespace {
 void representedCases(){
+ {using namespace original_world_codec_detail;
+  auto app=std::make_unique<OriginalAppWorld>();app->world=fixture();
+  auto& state=app->world.city.figures;std::string error;
+  const auto old=encodeOriginalAppWorld(*app,error);need(bool(old),error.c_str());
+  for(CityStockpiles pair:{CityStockpiles{true,false},CityStockpiles{false,true},CityStockpiles{true,true}}){
+    state.stockpiles=pair;app->world.continuation.initialFigures->stockpiles=pair;
+    const auto encoded=encodeOriginalAppWorld(*app,error);need(bool(encoded),error.c_str());
+    const auto restored=decodeOriginalAppWorld(*encoded,error);
+    need(restored&&restored->world.city.figures.stockpiles==pair&&
+        restored->world.continuation.initialFigures->stockpiles==pair,"independent App stockpiles survive reload");
+    need(!encodeOriginalWorldCheckpoint(app->world,error),"v1 may not lose active orders");
+  }
+  app->world.continuation.initialFigures->stockpiles={};
+  need(!encodeOriginalAppWorld(*app,error)&&error=="world_app_stockpile_alias","contradictory stockpile refused");
+  Writer w;w.v2=true;worldExtra(w,state);w.bytes.back()=2;Reader r(w.bytes);r.v2=true;
+  bool refused=false;try{OriginalFigureUpdateContext bad;worldExtra(r,bad);}catch(const Failure&){refused=true;}
+  need(refused,"invalid stockpile bit refused");
+  state.stockpiles={};app->world.continuation.initialFigures->stockpiles={};
+  Writer legacy;legacy.v2=true;worldExtra(legacy,state);
+  need(uint8_t(legacy.bytes.front())==29&&old==encodeOriginalAppWorld(*app,error),"clearing final hold restores canonical legacy bytes");}
  {auto app=std::make_unique<OriginalAppWorld>();
   app->world=fixture();app->campaign=OriginalCampaignIdentity{"Campaigns/authored.pak",1};
   app->world.city.buildingContext.emplace(OriginalBuildingUpdateScope::AdmittedTicks,true);

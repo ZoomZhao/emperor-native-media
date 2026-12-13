@@ -355,22 +355,39 @@ and refusal for porcelain, restores ramie to Accept at one load, then
 checks cancellation, confirmation and reopening. The mill Get fixture
 checks restoration to a four-load Get after a limit change and ×.
 
-Commerce (manual pp. 56–57) has a separate, read-only goods list.
+Commerce (manual pp. 56–57) has a separate goods list.
 It includes mission-listed goods at zero, configured trade goods and stock
 in live mills, warehouses and trading depots. Sum physical units per item
 before counting whole loads of 100. Cart cargo and unused space do not count;
 missing storage data gives an unknown amount. Counting disconnected stock is
 a physical inventory convention, not a verified original availability rule.
-The original stockpile action reserves a single commodity across the city.
-It remains unavailable here: no original before/after read confirms the
-flag written by that click or its effect on every delivery path.
+The original Chinese help (EmperorMM.txt, 商品囤积, line 161) specifies a
+red name, a second click to release, no market pickup or sale, and retention
+for gifts/offerings. **HYPOTHESIS(city-stockpile-scope)**: click only the
+name column for ramie (19) or porcelain (25) in this implementation. Suppress
+new market dispatch and pickup at arrival, not already loaded cargo. Exclude
+both export selection and sale. Do not reinterpret the goods unavailable
+flags or any original SAV bit. Other goods, food selection, industrial use,
+construction, logistics and import policy are not changed. A same-scene
+original toggle and in-flight delivery trace could refine this boundary.
+
+The App v2 figure-context extra record keeps 29 fields with no orders and
+appends field 30 (two booleans, 19 then 25) only with active orders. Both
+the city and continuation travel together. Old v2 readers cannot open a city
+with active orders; release both before saving for those readers. The v1
+writer refuses active orders instead of silently dropping them.
 
 For this check, add `EMPEROR_TEST_COMMERCE=1` to each warehouse run below.
 This replaces the transfers with a Commerce check using the same fixture:
 one load of game meat, zero ramie and porcelain before setup, then three
 loads of the test good across two warehouses. Confirming X on the first
 changes its acceptance, not the second warehouse's rules, global goods
-flags or the combined stock. This does not test a citywide toggle.
+flags or the combined stock. Click the name in the scrolled list, save,
+clear, load from disk, and release. The held row must survive at zero units;
+the order changes neither warehouse balances nor local limits. Run the
+building supplier checks and original_figure_tests --stockpile-test for
+dispatch, pickup and trade. The --homage-world case spends held porcelain
+through the same withdrawal path as a goods gift.
 
 For a warehouse round trip, run the same `--storage-world PATH` separately
 with `EMPEROR_TEST_WAREHOUSE=19` and `EMPEROR_TEST_WAREHOUSE=25`. As with the

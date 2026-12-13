@@ -4286,6 +4286,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             [self clickFileMenuItem:@"读取存档…"];
             requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read homage fixture: "+_cityPlaybackMessage);
         }
+        if(_homageRequest==2)requireUI(_cityPlayback->setCityStockpile(25,true),"cannot hold porcelain before offering");
         const auto religionIndex=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Religion);
         [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,
             [NSString stringWithFormat:@"original-palette-cat-%ld",(long)religionIndex])];
@@ -4323,7 +4324,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             bool(_cityPlaybackTimer)==running&&treasury==c.treasury,"homage revision, clock or treasury changed unexpectedly");
         auto expected=goods.warehouse;
         if(commit){
-            requireUI(expected[25]==400&&c.religion->lastOfferingMonth==c.scenarioMonths,"expected this month's porcelain offering");
+            requireUI(game_lab::cityStockpiled(after.figures.stockpiles,25)&&expected[25]==400&&c.religion->lastOfferingMonth==c.scenarioMonths,"expected this month's porcelain offering");
             expected[25]=0;
             for(auto& [slot,b]:*after.figures.buildings)if(b.type==54&&b.storage)
                 for(const auto& bay:*b.storage)requireUI(bay.resource!=25||!bay.amount,"offered porcelain left in warehouse");
@@ -4446,7 +4447,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(stock.rows[r].units==300&&[_cityCommerce.rows.entries containsObject:target]&&
             [_cityCommerce.rows.entries containsObject:@[r==19?@"瓷器":@"苎麻",@"0",@"—"]],
             "combined warehouse stock or known zero missing: "+std::string(_cityCommerce.rows.accessibilityLabel.UTF8String?:"nil"));
-        requireUI([_cityCommerce.status.stringValue containsString:@"全城囤积暂不可用"]&&
+        requireUI([_cityCommerce.status.stringValue containsString:@"全城囤积仅限苎麻、瓷器"]&&
             [_cityCommerce.status.toolTip containsString:@"该仓库"],"stockpile vs local refusal ambiguity");
         requireUI(_cityCommerce.rows.entries.count>8,"fixture must have a long list of goods");
         [_cityCommerce.rows scrollRectToVisible:NSMakeRect(0,21*[_cityCommerce.rows.entries indexOfObject:target],50,21)];
@@ -4748,6 +4749,70 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             peer.accept==other.accept&&peer.limit==other.limit&&flags==after.goods->unavailable,
             "all-refuse must not change the second warehouse or global goods flags");
         [self exerciseCommerce:r];
+        const auto local=after.goods->policies.at(*after.buildings->at(from).storagePolicy);
+        auto tick=_cityPlayback->status().updates;
+        auto selectCommodity=[&](){
+            if(_cityCommerce.hidden)[self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-4")];
+            [_window.contentView layoutSubtreeIfNeeded];
+            auto* rows=_cityCommerce.rows;
+            NSUInteger index=[rows.resources indexOfObject:@(r)];
+            requireUI(index!=NSNotFound,"commodity lost from visible rows");
+            [rows scrollRectToVisible:NSMakeRect(0,21*index,100,21)];
+            return 21*index+10;
+        };
+        auto click=[&](CGFloat x){
+            CGFloat y=selectCommodity();
+            NSPoint origin=_cityCommerce.list.documentVisibleRect.origin;
+            auto* rows=_cityCommerce.rows;
+            auto* hit=[_window.contentView hitTest:[rows convertPoint:NSMakePoint(x,y) toView:nil]];
+            requireUI(hit==rows,"commerce hit "+std::string(hit.description.UTF8String?:"nil"));
+            for(auto kind:{NSEventTypeLeftMouseDown,NSEventTypeLeftMouseUp})
+                [_window sendEvent:[self mouseEventForView:rows type:kind point:NSMakePoint(x,y)]];
+            requireUI(NSEqualPoints(origin,_cityCommerce.list.documentVisibleRect.origin),"stockpile changed scroll");
+        };
+        auto check=[&](bool held){
+            selectCommodity();
+            const auto& f=_originalMapSurface->cityPlaybackState()->figures;
+            const auto& aPolicy=f.goods->policies.at(*f.buildings->at(from).storagePolicy);
+            const auto& bPolicy=f.goods->policies.at(*f.buildings->at(to).storagePolicy);
+            auto units=[&](size_t id){
+                unsigned total=0;
+                for(const auto& bay:*f.buildings->at(id).storage)if(bay.resource==r)total+=bay.amount;
+                return total;
+            };
+            requireUI(game_lab::cityStockpiled(f.stockpiles,r)==held&&!game_lab::cityStockpiled(f.stockpiles,r==19?25:19)&&
+                [_cityCommerce.rows.held containsIndex:r]==held&&_cityCommerce.rows.held.count==unsigned(held),
+                "wrong commodity selected or restored, expected="+std::to_string(held)+" bits="+
+                std::to_string(f.stockpiles[0])+std::to_string(f.stockpiles[1])+" list="+
+                std::string(_cityCommerce.rows.held.description.UTF8String?:"nil"));
+            requireUI(units(from)==200&&units(to)==100&&aPolicy.accept==local.accept&&aPolicy.limit==local.limit&&
+                aPolicy.trade==local.trade&&bPolicy.accept==other.accept&&bPolicy.limit==other.limit&&bPolicy.trade==other.trade&&
+                flags==f.goods->unavailable&&_cityPlayback->giftStockAvailable(r)==300&&_cityPlayback->status().updates==tick,
+                "city hold altered local orders, stock, gift availability or time");
+        };
+        const auto revision=_originalMapSurface->worldRevision();
+        requireUI(_cityPlayback->setCityStockpile(r,false),"stockpile unavailable");
+        click(69);check(false);
+        requireUI(!_cityPlayback->setCityStockpile(4,true)&&_originalMapSurface->worldRevision()==revision,
+            "amount column or unsupported product changed state");
+        click(10);check(true);
+        requireUI(_originalMapSurface->worldRevision()==revision+1,"stockpile did not dirty city");
+        [self captureWindowPNG:@"commerce-held.png" content:_cityPalette];
+        _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+        [self clickFileMenuItem:@"保存城市…"];
+        requireUI(_worldReceipt.savedRevision==_originalMapSurface->worldRevision()&&
+            [NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],_cityPlaybackMessage);
+        click(10);check(false);
+        [self clickFileMenuItem:@"读取存档…"];
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0,_cityPlaybackMessage);
+        check(true);
+        [self captureWindowPNG:@"commerce-reopened.png" content:_cityPalette];
+        [self advanceUpdates:1];++tick;check(true);
+        click(10);check(false);
+        [self captureWindowPNG:@"commerce-released.png" content:_cityPalette];
+        requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:nullptr],"temporary stockpile cleanup");
+        std::cout<<"PASS: stockpile "<<r<<" AppKit toggle, disk reopen, release and gift stock\n";
         std::cout<<"PASS: local warehouse all-refuse preserved its peer, global flags and combined stock\n";
         return;
     }

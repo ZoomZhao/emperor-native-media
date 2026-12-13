@@ -2647,6 +2647,18 @@ void authored(){
         need(originalBuildingStallSupplier(stall,lacquer,22)==OriginalBuildingUpdateBlocker::None&&stall.inputs.word30==19&&
              lacquer.figures->at(19).delivery==8&&lacquer.supplierRequests.at(19)==std::array<int32_t,7>{5,-1,-1,-1,-1,-1,-1}&&
              lacquer.figureSpeechCounters->at(259)==8,"lacquerware stall selects stocked warehouse and descriptor category5");}
+    for(unsigned resource:{19u,25u}){
+        auto held=std::make_unique<OriginalBuildingUpdateContext>(supplier);
+        auto stall=hempStall;if(resource==25)stall.building.type=65;
+        held->buildingLinks->at(8).storage->at(0).resource=resource;
+        held->figureSpeechCounts->at(267)=5;
+        CityStockpiles orders{};const size_t index=*cityStockpileIndex(resource);orders[index]=true;
+        need(originalBuildingStallSupplier(stall,*held,resource,false,orders)==OriginalBuildingUpdateBlocker::None&&
+             !stall.inputs.word30&&held->allocatedFigures.empty(),"held city commodity cannot dispatch a new buyer");
+        orders[index]=false;orders[1-index]=true;
+        need(originalBuildingStallSupplier(stall,*held,resource,false,orders)==OriginalBuildingUpdateBlocker::None&&
+             stall.inputs.word30==19&&held->figures->at(19).delivery==8,"release dispatches independently of the other hold");
+    }
     {auto potteryHeap=std::make_unique<OriginalBuildingUpdateContext>(supplier);auto& pottery=*potteryHeap;
         auto stall=hempStall;stall.building.type=65;pottery.buildingLinks->at(8).storage->at(0).resource=25;
         pottery.figureSpeechCounts->at(267)=5;pottery.figureSpeechCounters->at(267)=7;

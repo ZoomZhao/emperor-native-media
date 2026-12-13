@@ -371,6 +371,20 @@ inline std::optional<std::vector<uint8_t>> originalFigureReachableCells(
 // This models one virtual call against that explicit context, not the global
 // pool pass: preceding unsupported slot updates are not silently invented.
 struct OriginalFigureUpdateContext;
+// EmperorMM, Commerce / 商品囤积, and manual p.57. This is an App
+// order, not a mapping to either Population7 "unavailable" array.
+// HYPOTHESIS(city-stockpile-scope): initially only ramie and ceramics;
+// restrict market pickup and foreign sales, not general withdrawals.
+using CityStockpiles=std::array<bool,2>;
+inline std::optional<size_t> cityStockpileIndex(unsigned resource){
+    if(resource==19)return 0;
+    if(resource==25)return 1;
+    return std::nullopt;
+}
+inline bool cityStockpiled(const CityStockpiles& holds,unsigned resource){
+    const auto index=cityStockpileIndex(resource);
+    return index&&holds[*index];
+}
 struct OriginalFigureUpdateFields {
     unsigned view=0;
     std::map<unsigned,int> modelSpeeds;
@@ -475,6 +489,7 @@ struct OriginalFigureUpdateFields {
     size_t marketClockCursor=0;
     std::function<uint32_t()> marketClockSample; // transient per-allocation 766DA0 observation
     std::optional<int32_t> traderScenarioNetworkMode; //408AC0->4FAE50
+    CityStockpiles stockpiles{};
     // Bound for one combined ordered pass; never serialized.
     std::function<bool(OriginalFigureUpdateContext&,size_t)> banditIgnite;
     // 5F057C -> 5F03F0; bound only during a combined ordered pass.
@@ -4977,7 +4992,9 @@ inline OriginalMarketPickup originalFigureMarketGoodsPickup(OriginalFigure& f,Or
     int stock=0,available=0;for(const auto& bay:*market->second.marketStorage)if(bay.resource==resource)stock+=int(bay.amount);
     for(const auto& bay:*source->second.storage)if(bay.resource==resource)available+=int(bay.amount);
     const int room=int(c.goods->policies[*market->second.storagePolicy].limit[resource])-stock;
-    const int loads=c.goods->unavailable[resource]||room<=0||available<=0?0:
+    // A hold placed while the buyer was travelling returns it empty via
+    // the normal no-load path. Never claw back an already loaded cart.
+    const int loads=cityStockpiled(c.stockpiles,resource)||c.goods->unavailable[resource]||room<=0||available<=0?0:
         std::min(std::max(1,room/100),std::min(4,std::max(1,available/100)));
     if(loads){const auto remaining=originalFigureStorageWithdraw(source->second,resource,unsigned(loads*100),true,*c.goods);
         if(!remaining||*remaining)return OriginalMarketPickup::Unsupported;}
@@ -5932,7 +5949,7 @@ inline bool originalTraderStationSale(OriginalFigure& f,OriginalFigureUpdateCont
     const auto employment=c.buildingEmployment.find(b.type);if(employment==c.buildingEmployment.end()||employment->second<=0||
        int(b.workers)*100/employment->second<50)return false;
     auto& policy=c.goods->policies[*b.storagePolicy];auto& ledger=c.services->traderLedgers->at(f.traderLedgerIndex);
-    const auto eligible=[&](unsigned r){if(!r||r>=29||c.goods->unavailable[r]||
+    const auto eligible=[&](unsigned r){if(!r||r>=29||cityStockpiled(c.stockpiles,r)||c.goods->unavailable[r]||
         std::find(partner.buys.begin(),partner.buys.end(),r)==partner.buys.end())return false;
         const unsigned quota=partner.quotaBonus[r]?(partner.quota[r]?(partner.quota[r]==12?24:36):0):partner.quota[r];
         return partner.quotaUsed[r]<quota&&partner.price[r]<=partner.basePrice[r];};
@@ -5970,7 +5987,7 @@ inline std::optional<bool> originalTraderExportCandidates(const OriginalFigure& 
     // 5DE7AD -> 443A00 -> 441690 -> 440470 rejects trading when
     // the saved previous relation state (+74) is nonzero.
     if(p.relationState!=0)return false;
-    for(unsigned r=1;r<29;++r){if(c.goods->unavailable[r]||std::find(p.buys.begin(),p.buys.end(),r)==p.buys.end())continue;
+    for(unsigned r=1;r<29;++r){if(cityStockpiled(c.stockpiles,r)||c.goods->unavailable[r]||std::find(p.buys.begin(),p.buys.end(),r)==p.buys.end())continue;
         const unsigned quota=p.quotaBonus[r]?(p.quota[r]?(p.quota[r]==12?24:36):0):p.quota[r];
         if(p.quotaUsed[r]>=quota)continue;
         // HYPOTHESIS(trader-export-limit-no-candidate): use the same

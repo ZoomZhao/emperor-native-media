@@ -3643,6 +3643,11 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     [_cityPalette addSubview:_cityAgriculture];
     _cityCommerce=[[OriginalCommerceView alloc] initWithFrame:NSMakeRect(0,0,160,224)];
     _cityCommerce.hidden=YES;
+    _cityCommerce.rows.onStockpile=^(unsigned resource,BOOL hold){
+        EmperorAppDelegate* owner=weakSelf;
+        if(!owner||owner->_cityCommerce.hidden||!owner->_cityPlayback)return;
+        if(owner->_cityPlayback->setCityStockpile(resource,hold))[owner updateOriginalCityHUD];
+    };
     _cityPalette.commercePanel=_cityCommerce;
     [_cityPalette addSubview:_cityCommerce];
     _cityGovernment=[[OriginalGovernmentView alloc] initWithFrame:NSMakeRect(0,0,160,224)];
@@ -5627,6 +5632,7 @@ static NSString* cityStallProcurement(const game_lab::OriginalCombinedState& cit
         return (type==56||type==58)?@"采购员正前往贸易站":unknown;
     }
     const bool food=resource==28;
+    if(game_lab::cityStockpiled(city.figures.stockpiles,resource))return @"采购：全城囤积";
     if(food&&foodBuyingPaused)return @"采购：已暂停新订单";
     if(stock>=(food?400u:200u))return @"库存充足，暂不采购";
     // supplierStatus==1 is NOT proof of an empty source. Check the

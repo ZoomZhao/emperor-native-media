@@ -232,6 +232,7 @@ public:
     std::optional<int32_t> adjustCityWages(int direction);
     std::optional<std::array<int32_t,9>> cityLaborPriorities() const;
     std::optional<int32_t> adjustCityLaborPriority(unsigned category,int direction);
+    bool setCityStockpile(unsigned resource,bool hold);
     std::optional<int> marketFoodMinimum(size_t marketSlot) const;
     std::optional<int> marketFoodDesired(size_t marketSlot) const;
     bool setMarketFoodBounds(size_t marketSlot,int minimum,int desired);
