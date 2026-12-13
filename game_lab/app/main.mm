@@ -5489,7 +5489,7 @@ static NSString* cityMarketFoodQuality(const game_lab::OriginalFigureBuildingLin
 // originalBuildingStallHook / originalStallSupplierFirstUpdate. The
 // buyer's owner is the stall, not the parent market or a delivery helper.
 static NSString* cityStallProcurement(const game_lab::OriginalCombinedState& city,
-    const game_lab::OriginalBuildingUpdateState& shop,unsigned resource,uint32_t stock) {
+    const game_lab::OriginalBuildingUpdateState& shop,unsigned resource,uint32_t stock,bool foodBuyingPaused) {
     NSString* unknown=@"采购：未知";
     if(!city.figures.buildings)return unknown;
     const auto& links=*city.figures.buildings;
@@ -5515,6 +5515,7 @@ static NSString* cityStallProcurement(const game_lab::OriginalCombinedState& cit
         return (type==56||type==58)?@"采购员正前往贸易站":unknown;
     }
     const bool food=resource==28;
+    if(food&&foodBuyingPaused)return @"采购：已暂停新订单";
     if(stock>=(food?400u:200u))return @"库存充足，暂不采购";
     // supplierStatus==1 is NOT proof of an empty source. Check the
     // actual storage of all relevant sites. The source road gate comes
@@ -6010,6 +6011,8 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
                 link=&parent->second;
         }
         const auto* stock=link&&link->marketStorage?&*link->marketStorage:nullptr;
+        const size_t marketSlot=market->building.slot;
+        const auto buying=_cityPlayback->marketFoodBuying(marketSlot);
         NSMutableArray<NSString*>* shops=[NSMutableArray array];
         for(const auto id:market->building.imageInputs->marketStalls){
             const auto found=city->buildings.find(id);
@@ -6029,7 +6032,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
             if(descriptor->resource==28)line=[line stringByAppendingFormat:@"\n%@",
                 cityMarketFoodQuality(shop.inputs.parentSlot==market->building.slot?link:nullptr,bay)];
             NSString* status=known&&shop.inputs.parentSlot==market->building.slot?
-                cityStallProcurement(*city,shop,descriptor->resource,stock->at(size_t(*bay)).amount):@"采购：未知";
+                cityStallProcurement(*city,shop,descriptor->resource,stock->at(size_t(*bay)).amount,buying==false):@"采购：未知";
             line=[line stringByAppendingFormat:@"\n%@",status];
             [shops addObject:line];
         }
@@ -6039,8 +6042,6 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         panel.messageText=market->building.type==60?@"大集市":@"集市";
         panel.informativeText=shops.count?[shops componentsJoinedByString:@"\n"]:@"还没有商铺。";
         [panel addButtonWithTitle:@"关闭"];
-        const size_t marketSlot=market->building.slot;
-        const auto buying=_cityPlayback->marketFoodBuying(marketSlot);
         const auto revision=_originalMapSurface->worldRevision();
         if(buying){
             NSString* state=*buying?@"本集市正在采购食品。":@"本集市暂停采购食品，已有存货仍可出售。";
