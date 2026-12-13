@@ -7562,6 +7562,17 @@ void authored(){
             const auto artisanArrival=originalFigureFirstUpdate(struck,shotRefs,&artisanCell,0);
             need(artisanArrival.state&&artisanArrival.state->alive==1&&!artisanArrival.linkedWrites.count(victim.slot),
                 "category-2 type29 figure stops a Hunter projectile collision search without impact");
+            auto farmCell=cartCell;farmCell.figures.at(1998).type=26;farmCell.models[26].fill(0);farmCell.models[26][0]=1;
+            const auto farmArrival=originalFigureFirstUpdate(struck,shotRefs,&farmCell,0);
+            need(farmArrival.state&&farmArrival.state->alive==1&&farmArrival.state->secondaryImage==0&&
+                !farmArrival.linkedWrites.count(1998)&&!farmArrival.linkedWrites.count(victim.slot),
+                "category-1 farmer first in the cell prevents impact without looking for the later pheasant");
+            farmCell.models[26][0]=6;
+            need(!originalFigureFirstUpdate(struck,shotRefs,&farmCell,0).state,
+                "unexpected farmer model category is not treated as neutral");
+            farmCell.models.erase(26);
+            need(!originalFigureFirstUpdate(struck,shotRefs,&farmCell,0).state,
+                "missing farmer model retains the existing refusal");
             cartCell.models.erase(20);
             need(!originalFigureFirstUpdate(struck,shotRefs,&cartCell,0).state,
                 "type20 projectile relation remains refused when its model is unavailable");

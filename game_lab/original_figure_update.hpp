@@ -4797,6 +4797,10 @@ inline OriginalFigureFirstUpdate originalProjectileFirstUpdate(const OriginalFig
                 const auto otherModel=local.models.find(other.type);
                 if((other.type==11||other.type==20||other.type==29)&&local.models.at(40)[0]==2&&otherModel!=local.models.end()&&
                    otherModel->second[0]>=0&&otherModel->second[0]<=2)break;
+                // The installed farmer/tender (type26, category1) has the
+                // same zero relation and is outside the type69..77 animal set.
+                // Preserve the first-selected target; do not look past the farmer.
+                if(other.type==26&&local.models.at(40)[0]==2&&otherModel!=local.models.end()&&otherModel->second[0]==1)break;
                 if(other.type!=76||other.hidden||!originalFigureHunterImpact(local.figures.at(size_t(f.owner)),local.figures.at(slot),local))return out;
                 auto& prey=local.figures.at(slot);
                 if(!prey.attackerCount){prey.attackerCount=1;prey.attackers[0]=f.owner;}
