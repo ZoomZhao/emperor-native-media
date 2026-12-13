@@ -649,7 +649,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI([view containsString:@"当前消息：300 金 · 待处理"]&&
             [view containsString:@"100 金 · 已接受"]&&[view containsString:@"200 金 · 已拒绝"]&&
             [view containsString:@"历史记录（仅查看）"]&&![view containsString:@"来源编号"]&&
-            ![view containsString:@"当前消息 3"],"player tribute summary lost statuses or exposed metadata");
+            ![view containsString:@"当前消息 3"],std::string("player tribute summary lost statuses or exposed metadata: ")+view.UTF8String);
         const std::string expected=(names.goods.empty()?std::string("物资未识别"):names.commodity(25))+
             " × 30 · 历史记录";
         requireUI([view containsString:[NSString stringWithUTF8String:expected.c_str()]],

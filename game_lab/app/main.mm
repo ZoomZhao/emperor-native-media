@@ -4889,8 +4889,8 @@ static NSString* cityTributeLine(const game_lab::AppCityTributeRecord& row,
         detail=[NSString stringWithFormat:@"%@ × %d",
             [NSString stringWithUTF8String:names.goods[row.resource].c_str()],int(row.amount)];
     else detail=[NSString stringWithFormat:@"物资未识别 × %d",int(row.amount)];
-    return [NSString stringWithFormat:@"%@ · %s",detail,
-        game_lab::AppCityNotifications::stateName(row.state)];
+    return [NSString stringWithFormat:@"%@ · %@",detail,
+        [NSString stringWithUTF8String:game_lab::AppCityNotifications::stateName(row.state)]];
 }
 static NSString* cityTributePanelText(const game_lab::AppCityNotifications* notices,
         const game_lab::AppCityTributeRecord* selected,const game_lab::MissionGoalNames& names,
