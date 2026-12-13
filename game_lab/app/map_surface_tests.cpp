@@ -1511,7 +1511,7 @@ void developXiaIII(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& p
          "Xia III earns victory with a visiting hero after an actual offering");
 }
 
-enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV, TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV };
+enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV, TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV, DevelopV, SettledV };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -1567,8 +1567,8 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
         };
         // Direct entry from an earned, pre-dispatch contact checkpoint;
         // an earlier Xia IV opening first runs the shared embargo controls below.
-        if((stage==XiaStage::HemuduIV&&player->status().updates==36720)||stage==XiaStage::JadeIV||stage==XiaStage::WonIV||stage==XiaStage::FreshV){
-            const bool fifth=stage==XiaStage::FreshV;
+        const bool fifth=stage==XiaStage::FreshV||stage==XiaStage::DevelopV||stage==XiaStage::SettledV;
+        if((stage==XiaStage::HemuduIV&&player->status().updates==36720)||stage==XiaStage::JadeIV||stage==XiaStage::WonIV||fifth){
             need(view&&view->package==xiaTutorials&&view->mission==(fifth?4u:3u)&&
                  world->opening&&world->opening->mission==(fifth?4u:0u),"earned Xia campaign origin");
             const auto city=[&]() -> const OriginalCombinedState& {return *surface.cityPlaybackState();};
@@ -1583,7 +1583,44 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                      city().activeGoals->at(1).target==500,"Xia V opens fresh, without IV lots, jade or annual credit");
             };
             if(fifth){
+                using K=OriginalScenarioGoal::Kind;
+                need(city().activeGoals&&city().buildingContext&&ctx().populationTotal&&ctx().treasury&&city().figures.goods,
+                     "Xia V needs authored goals and a complete city");
+                const auto goals=[&]() -> const auto& {return *city().activeGoals;};
+                need(goals().size()==2&&goals()[0].kind==K::Housing&&goals()[0].selector==14&&goals()[0].target==40&&
+                     goals()[1].kind==K::YearlyProduction&&goals()[1].selector==24&&goals()[1].target==500,
+                     "Xia V targets high-level housing and annual silk production");
+                if(stage==XiaStage::SettledV){
+                    need(player->status().updates==49980&&*ctx().populationTotal>=30&&*ctx().treasury==8734&&
+                         !city().buildings.empty()&&goals()[0].current==0&&goals()[1].current==0&&
+                         surface.pendingCampaignChoice()==AppCampaignChoice::None,
+                         "cold Xia V preserves paid settlement, immigration and unmet goals");
+                    for(unsigned i=0;i<100;++i)step();
+                    need(player->status().updates==50080&&*ctx().populationTotal>=30&&*ctx().treasury==8734&&
+                         goals()[0].current==0&&goals()[1].current==0&&surface.pendingCampaignChoice()==AppCampaignChoice::None,
+                         "100 live updates preserve the reloaded settlement without goal credit");
+                    std::cout<<"Xia V settled reload N="<<player->status().updates<<" population="<<*ctx().populationTotal
+                             <<" funds="<<*ctx().treasury<<std::endl;
+                    return 0;
+                }
                 verifyFresh();
+                if(stage==XiaStage::DevelopV){
+                    need(player->status().updates==48960,"start from the earned Xia IV victory handoff");
+                    for(unsigned x=43;x<=55;x+=2)need(player->placeHouse(x,69),"paid south-side Xia V house");
+                    for(unsigned x=41;x<=55;x+=2)need(player->placeHouse(x,66),"paid north-side Xia V house");
+                    need(player->placeWell(59,70)&&player->placeInspectorTower(42,71)&&*ctx().treasury==8734,
+                         "paid Xia V well and inspector with exact construction debit");
+                    need(!*ctx().populationTotal&&goals()[0].current==0&&goals()[1].current==0,
+                         "construction alone does not seed residents or goal credit");
+                    while(player->status().updates<49980)step();
+                    need(*ctx().populationTotal>=30&&*ctx().treasury==8734&&goals()[0].current==0&&goals()[1].current==0&&
+                         surface.pendingCampaignChoice()==AppCampaignChoice::None,
+                         "live immigration fills the paid Xia V settlement without premature victory");
+                    std::cout<<"Xia V N="<<player->status().updates<<" population="<<*ctx().populationTotal
+                             <<" funds="<<*ctx().treasury<<" housing="<<goals()[0].current<<" silk="<<goals()[1].current<<std::endl;
+                    saveAndReload(*player,std::string(filename)+".settled.emworld","--xia-settled-v");
+                    return 0;
+                }
                 for(unsigned i=0;i<100;++i)step();
                 std::cout<<"Xia V cold advance N="<<player->status().updates<<std::endl;
                 return 0;
@@ -3672,6 +3709,8 @@ int main(int argc,char** argv){try{
     if(argc==3&&std::string(argv[1])=="--xia-food-paused")return xiaPlaythrough(argv[0],argv[2],XiaStage::PausedFoodIV);
     if(argc==3&&std::string(argv[1])=="--xia-hemudu-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::HemuduIV);
     if(argc==3&&std::string(argv[1])=="--xia-jade-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::JadeIV);
+    if(argc==3&&std::string(argv[1])=="--xia-settled-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::SettledV);
+    if(argc==3&&std::string(argv[1])=="--xia-develop-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::DevelopV);
     if(argc==3&&std::string(argv[1])=="--xia-won-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonIV);
     if(argc==3&&std::string(argv[1])=="--xia-fresh-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::FreshV);
     if(argc==3&&std::string(argv[1])=="--xia-trade-iv")return xiaPlaythrough(argv[0],argv[2],XiaStage::TradeIV);

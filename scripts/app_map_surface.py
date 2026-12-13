@@ -4,7 +4,7 @@ import sys
 CAMPAIGN_TESTS=('campaign-opening-test','campaign-all-missions-test')
 PLAYTHROUGH_TESTS={'non-qin-playthrough-test':'xia','xia-millet-playthrough-test':'xia-millet',
                    'xia-hero-playthrough-test':'xia-hero','xia-trade-playthrough-test':'xia-trade',
-                   'xia-hemudu-playthrough-test':'xia-hemudu',
+                   'xia-hemudu-playthrough-test':'xia-hemudu','xia-five-playthrough-test':'xia-five',
                    'xia-food-playthrough-test':'xia-food','shang-natural-playthrough-test':'shang',
                    'zhou-natural-playthrough-test':'zhou','han-natural-playthrough-test':'han'}
 if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','walker-turn-test','primary-metric','refusal-census',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','mission-construction-test','dynasty-buildings-test','special-buildings-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
@@ -18,6 +18,7 @@ import hashlib
 import json
 import fcntl
 import shlex
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -87,7 +88,11 @@ def constraint_summary(metrics):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('task',choices=['test','metrics','constraints','playback','walker-turn-test','primary-metric','refusal-census','stall-test',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','mission-construction-test','dynasty-buildings-test','special-buildings-test']);p.add_argument('--mode',choices=['release','undefined'],default='release');p.add_argument('--build-dir',type=Path);p.add_argument('--updates',type=int,default=100);p.add_argument('--state-hash',action='store_true')
+    p.add_argument('--xia-five-entry',type=Path,metavar='PATH',
+                   help='run only the settlement leg of xia-five-playthrough-test on a copy of an earned Xia V opening')
     a=p.parse_args();cache='emperor-app-surface-'+hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
+    if a.xia_five_entry and (a.task!='xia-five-playthrough-test' or not a.xia_five_entry.is_file()):
+        p.error('--xia-five-entry requires xia-five-playthrough-test and an existing checkpoint')
     build=(a.build_dir or Path(tempfile.gettempdir())/cache).resolve()
     configured=os.environ.get('EMPEROR_GAMEDATA_ROOT')
     if configured and build.is_relative_to(Path(configured).resolve()):p.error('--build-dir must be outside the data root')
@@ -104,7 +109,10 @@ def main():
         dynasty=PLAYTHROUGH_TESTS[a.task]
         with tempfile.TemporaryDirectory(prefix=f'emperor-{dynasty}-',dir=build) as directory:
             path=str(Path(directory)/f'{dynasty}.emworld')
-            if a.task in ('xia-millet-playthrough-test','xia-hero-playthrough-test','xia-trade-playthrough-test','xia-food-playthrough-test','xia-hemudu-playthrough-test'):
+            if a.xia_five_entry:
+                shutil.copyfile(a.xia_five_entry,path)
+                return subprocess.run([str(binary),'--xia-develop-v',path],check=False).returncode
+            if a.task in ('xia-millet-playthrough-test','xia-hero-playthrough-test','xia-trade-playthrough-test','xia-food-playthrough-test','xia-hemudu-playthrough-test','xia-five-playthrough-test'):
                 opening=subprocess.run([str(binary),'--non-qin-playthrough-test',path],check=False)
                 if opening.returncode:return opening.returncode
                 carried=path+'.won.emworld.carried.emworld'
@@ -115,8 +123,11 @@ def main():
                 if hero.returncode or a.task=='xia-hero-playthrough-test':return hero.returncode
                 fourth=third+'.iii-won.emworld.iv.emworld'
                 mode={'xia-food-playthrough-test':'--xia-food-iv',
-                      'xia-hemudu-playthrough-test':'--xia-hemudu-iv'}.get(a.task,'--xia-develop-iv')
-                return subprocess.run([str(binary),mode,fourth],check=False).returncode
+                      'xia-hemudu-playthrough-test':'--xia-hemudu-iv','xia-five-playthrough-test':'--xia-hemudu-iv'}.get(a.task,'--xia-develop-iv')
+                result=subprocess.run([str(binary),mode,fourth],check=False)
+                if result.returncode or a.task!='xia-five-playthrough-test':return result.returncode
+                fifth=fourth+'.contact.emworld.hemudu.emworld.won.emworld.v.emworld'
+                return subprocess.run([str(binary),'--xia-develop-v',fifth],check=False).returncode
             return subprocess.run([str(binary),'--'+a.task,path],check=False).returncode
     if a.task in ('dynasty-buildings-test','special-buildings-test'):
         with tempfile.TemporaryDirectory(prefix='emperor-'+a.task+'-',dir=build) as directory:
