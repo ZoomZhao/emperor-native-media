@@ -199,6 +199,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 @end
 
 @implementation PlayableUIWindowHarness {
+    NSApplicationTerminateReply _quitReply;
     uint64_t _testNow;
     NSURL* _checkpointURL;
     NSString* _marketSummary;
@@ -3137,6 +3138,85 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self hideCityToast];
     std::cout<<"population: live housing, real supply/walker toggles, Space, ministry exit, image and Undo verified; detached vacancy/goods fixture passed\n";
 }
+// The harness has already built a real window. AppKit can deliver a
+// pending launch notification when entering a nested alert loop; do not
+// bootstrap a second title screen on top of that city.
+- (void)applicationDidFinishLaunching:(NSNotification*)notification {(void)notification;}
+// Dispatch real Cmd+Q events, but intercept the final reply so the test can
+// inspect successful exits too. Only the file chooser is substituted.
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
+    _quitReply=[super applicationShouldTerminate:sender];
+    _nativeExitApproved=NO;
+    return NSTerminateCancel;
+}
+- (void)exerciseCityExit {
+    id<NSApplicationDelegate> priorDelegate=NSApp.delegate;
+    NSMenu* priorMenu=NSApp.mainMenu;
+    NSApp.delegate=self;
+    game_lab::installApplicationMainMenu(@"皇帝：龙之崛起");
+    auto attempt=[&](bool quit,NSString* choice,bool leave){
+        __block BOOL clicked=NO;
+        NSTimer* timer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer*){
+            NSView* root=NSApp.modalWindow.contentView;
+            NSButton* action=choice?(NSButton*)findViewWithIdentifier(root,choice):nil;
+            if(!action||!action.enabled||!action.window||action.hidden){
+                [NSApp abortModal];return;
+            }
+            clicked=YES;
+            [action performClick:nil];
+        }];
+        [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+        if(quit){
+            _quitReply=NSTerminateLater;
+            [NSApp sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+                modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:0 context:nil
+                characters:@"q" charactersIgnoringModifiers:@"q" isARepeat:NO keyCode:12]];
+        }else [self clickFileMenuItem:@"返回主菜单"];
+        [timer invalidate];
+        requireUI(bool(clicked)==bool(choice),"unexpected exit prompt or missing choice");
+        if(quit)requireUI(_quitReply==(leave?NSTerminateNow:NSTerminateCancel),"wrong Cmd+Q termination reply");
+        else requireUI(_navBar.selectedSegment==(leave?0:7),std::string("File → return did not respect exit choice ")+(choice.UTF8String?:"clean")+" expected leave="+std::to_string(leave)+" actual tab="+std::to_string(_navBar.selectedSegment)+" "+_cityPlaybackMessage);
+    };
+    attempt(true,nil,true);
+    [self panCityCameraByViewDx:48 dy:24];
+    attempt(true,nil,true);
+    const auto start=_cityPlayback->status().updates;
+    NSMenuItem* step=[[self cityOptionsMenu] itemWithTitle:@"单步"];
+    requireUI(step.enabled&&[NSApp sendAction:step.action to:step.target from:step]&&
+        _cityPlayback->status().updates==start+1,"Options step failed to edit the fresh city");
+    const auto revision=_originalMapSurface->worldRevision();
+    _cityPlayback->play(17);[self startCityPlaybackTimer];
+    const auto target=_cityPlayback->status().target;
+    attempt(true,@"city-exit-cancel",false);
+    requireUI(_cityPlaybackTimer&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing&&
+        _cityPlayback->status().target==target&&!_cityPlayback->status().continuous,"quit cancel lost finite run");
+    [self onCityPause:nil];
+    attempt(false,@"city-exit-cancel",false);
+    _checkpointURL=nil;
+    attempt(true,@"city-exit-save",false);
+    _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathComponent:@"missing.emworld"]]];
+    attempt(false,@"city-exit-save",false);
+    requireUI(_cityPlaybackMessage.find("保存失败：")==0&&!_worldReceipt.savedRevision&&
+        _originalMapSurface->worldRevision()==revision&&_window.firstResponder==_originalMapImage&&
+        !_cityPlaybackTimer,"failed save lost city, focus, or paused state");
+    attempt(true,@"city-exit-discard",true);
+    _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+    attempt(false,@"city-exit-save",true);
+    requireUI(_worldReceipt.savedRevision==revision,"return did not durably save edited city");
+    attempt(true,nil,true);
+    [self onWorldOpen:nil];
+    requireUI(_navBar.selectedSegment==7&&_cityPlayback->status().updates==start+1,"saved edit did not survive reload");
+    attempt(true,nil,true);
+    [self advanceUpdates:1];
+    attempt(false,@"city-exit-discard",true);
+    attempt(true,nil,true);
+    NSError* error=nil;
+    requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:&error],"remove test world");
+    _checkpointURL=nil;NSApp.delegate=priorDelegate;NSApp.mainMenu=priorMenu;
+    std::cout<<"PASS: Cmd+Q and File return: clean / camera / cancel / chooser cancel / failed save / durable save / reload / discard\n";
+}
 - (void)exercisePlayableWindow {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
     [_window makeKeyAndOrderFront:nil];
@@ -3199,6 +3279,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback->status().updates==0,"campaign opening must not advance before play");
     auto view=_originalMapSurface->campaignCityView();
     requireUI(view&&view->package==package&&view->mission==0,"running city matches the selected campaign");
+    [self exerciseCityExit];
+    [self startCampaignRow:row difficulty:0];
+    requireUI(_cityPlayback&&_cityPlayback->prepared()&&!_cityPlayback->status().updates,"restart fresh after exit test");
     // Unobstructed opening at the original 1024x768: 798x40 top bar, 798x720
     // map, 798x8 trim and the 226x768 right panel.
     [self setExactContentSize:NSMakeSize(1024,768)];

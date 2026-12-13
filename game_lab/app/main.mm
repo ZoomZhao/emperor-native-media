@@ -1404,6 +1404,8 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     uint64_t _worldHostAnchor;
     uint32_t _worldLogicalAnchor;
     game_lab::OriginalWorldSaveReceipt _worldReceipt;
+    uint64_t _cityCleanRevision;
+    BOOL _cityExitPromptActive;
     std::string _cityPlaybackMessage;
     NSView* _candidateView;
     NSTextView* _candidateReport;
@@ -1611,6 +1613,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (void)skipMovieAndReturn;
 - (void)layoutOriginalCityUI;
 - (void)onCityReturnHome:(id)sender;
+- (BOOL)confirmCityExit:(NSString*)operation;
 - (void)onCityCancelConstruction:(id)sender;
 - (void)onEmpireRequestTrade:(unsigned)partner;
 - (void)onEmpireSendGift:(unsigned)partner;
@@ -1691,6 +1694,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
     [self flushNativeVisualForUI];
     if(!_movieTerminating&&!_nativeExitApproved){
+        if(![self confirmCityExit:@"退出游戏"])return NSTerminateCancel;
         if(_nativeState&&!_nativeState->paused)[self onNativePause:nil];
         if(![self confirmNativeReplacement:@"退出应用"])return NSTerminateCancel;
         _nativeExitApproved=YES;
@@ -3974,6 +3978,10 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
 }
 - (void)onCityReturnHome:(id)sender {
     (void)sender;
+    if(![self confirmCityExit:@"返回主菜单"])return;
+    // A discarded city remains available to developer tabs. Do not ask
+    // again at title-screen quit unless it is actually edited again.
+    if(_cityPlayback)_cityCleanRevision=_originalMapSurface->worldRevision();
     if(_cityPlayback&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing)[self onCityPause:nil];
     [self showTab:0];
     [_window makeKeyAndOrderFront:nil];
@@ -4404,7 +4412,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         [view setOverlayMode:0];[view clearOverlay];
     }
     _cityImageCamera.reset();[self resetCityPreviewResolver];[self resetCityDrag];
-    _cityPlayback.reset();_cityCampaignLabel.clear();_worldReceipt={};
+    _cityPlayback.reset();_cityCampaignLabel.clear();_worldReceipt={};_cityCleanRevision=0;
     _cityPlaybackMessage.clear();
     [self updateCityPlaybackStatusText];
 }
@@ -4419,6 +4427,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
             preferences,uint32_t([self cityPlaybackNowMs]),_citySession,error);
         if(!_cityPlayback){_cityPlaybackMessage="开局失败："+error;return NO;}
         [self installCampaignCityView];
+        _cityCleanRevision=_originalMapSurface->worldRevision();
         if(_cityPalette)[_cityPalette refresh];
         [self updateOriginalCityHUD];
         _cityPlaybackMessage.clear();return YES;
@@ -4430,6 +4439,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     // The App never supplies Unresolved inputs; the timeline names what it lacks.
     _cityPlayback=std::make_unique<game_lab::AppCityPlayback>(*_originalMapSurface,bound->save,bound->payload,preferences,
         _cityPlaybackCrtSeed,uint32_t([self cityPlaybackNowMs]),false,&_citySession,false,&*bound);
+    _cityCleanRevision=_originalMapSurface->worldRevision();
     _cityPlaybackMessage=_cityPlayback->prepared()?"":_cityPlayback->status().error;
     if(_cityPalette)[_cityPalette refresh];
     [self updateOriginalCityHUD];
@@ -4444,6 +4454,29 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     [self updateCityPlaybackStatusText];[self updateOriginalCityHUD];
     [self restoreCityMapFocusIfActive];
 }
+- (BOOL)confirmCityExit:(NSString*)operation {
+    if(_cityExitPromptActive)return NO;
+    if(!_cityPlayback||!_cityPlayback->prepared()||_cityCleanRevision==_originalMapSurface->worldRevision())return YES;
+    _cityExitPromptActive=YES;
+    const BOOL wasPlaying=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
+    [self onCityPause:nil];
+    NSAlert* alert=[[NSAlert alloc]init];
+    alert.messageText=@"城市有未保存的进度";
+    alert.informativeText=[NSString stringWithFormat:@"%@前要保存吗？选择“不保存”会丢失未保存的进度。",operation];
+    [alert addButtonWithTitle:@"保存后继续"].accessibilityIdentifier=@"city-exit-save";
+    NSButton* cancel=[alert addButtonWithTitle:@"取消"];
+    cancel.accessibilityIdentifier=@"city-exit-cancel";cancel.keyEquivalent=@"\e";
+    [alert addButtonWithTitle:@"不保存"].accessibilityIdentifier=@"city-exit-discard";
+    const auto answer=[alert runModal];
+    if(answer==NSAlertFirstButtonReturn)[self onWorldSave:nil];
+    // Only a current, durable publication can authorize leaving via Save.
+    // Cancelling the chooser or an uncertain write must keep the city.
+    const BOOL proceed=answer==NSAlertThirdButtonReturn||
+        (answer==NSAlertFirstButtonReturn&&_cityCleanRevision==_originalMapSurface->worldRevision());
+    if(!proceed)[self restoreAfterUncommittedWorldDialog:wasPlaying];
+    _cityExitPromptActive=NO;
+    return proceed;
+}
 - (void)onWorldSave:(id)sender {
     (void)sender;if(![self prepareCityPlayback]){[self updateCityPlaybackStatusText];return;}
     const BOOL wasPlaying=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
@@ -4456,7 +4489,8 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     std::string error;const auto world=_cityPlayback->appWorld(error);
     if(!world){_cityPlaybackMessage="保存失败："+error;[self restoreAfterUncommittedWorldDialog:wasPlaying];return;}
     const auto result=game_lab::writeOriginalAppWorldNew(destination.path.UTF8String,_resourceRoot.configuredDirectory(),*world);
-    _worldReceipt.acknowledge(result,world->world.commitRevision,_originalMapSurface->worldRevision());
+    if(_worldReceipt.acknowledge(result,world->world.commitRevision,_originalMapSurface->worldRevision()))
+        _cityCleanRevision=world->world.commitRevision;
     if(result.state==game_lab::OriginalWorldPublication::PublishedDurable)_cityPlaybackMessage="世界已保存；恢复时保持暂停。";
     else if(result.state==game_lab::OriginalWorldPublication::PublishedDurabilityUnknown)_cityPlaybackMessage="文件已经发布，持久性尚未确认："+result.error+"；请核对该文件，勿盲目重试。";
     else {_cityPlaybackMessage="保存失败："+result.error;[self restoreAfterUncommittedWorldDialog:wasPlaying];return;}
@@ -4600,6 +4634,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         _originalBuildingSlot.stringValue=slot;_originalBuildingLocate.enabled=!_originalSaveBuildings->footprints.empty();_originalBuildingSlot.enabled=_originalBuildingLocate.enabled;
         _originalSaveCellX.stringValue=@"0";_originalSaveCellY.stringValue=@"0";
         _worldLogicalClock=true;_worldHostAnchor=appMonotonicMs();_worldLogicalAnchor=snapshot->continuation.session.admissionClock;
+        _cityCleanRevision=_originalMapSurface->worldRevision();
         _worldReceipt={};_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
         if(_cityGoalThreshold)_cityGoalThreshold.stringValue=@"";if(_cityGoalsText)_cityGoalsText.string=@"检查点已恢复；请重新输入核实后的比较阈值。";
         [self applyCityPresentationControls];[self publishCityPresentation:*picture];
@@ -4996,6 +5031,9 @@ static NSString* cityTributePanelText(const game_lab::AppCityNotifications* noti
     _originalBuildingSlot.stringValue=_originalBuildingLocate.enabled?[NSString stringWithFormat:@"%zu",city.buildings.footprints.front().slot]:@"";
     _originalMapCameraX.doubleValue=city.terrain.activeSide/2.0;_originalMapCameraY.doubleValue=city.terrain.activeSide/2.0;
     [_originalMapBitPicker selectItemAtIndex:0];
+    // Mission transitions, unlike a fresh opening, are new progress even
+    // if a replacement scene happens to reuse the previous revision.
+    _cityCleanRevision=0;
     _worldReceipt={};_cityNoticeSelection.reset();_cityNoticeActionMessage.clear();
 }
 - (void)onCityProceed:(id)sender {
@@ -6034,9 +6072,14 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     camera=[self cityCameraForViewport:camera];
     const NSInteger index=_originalMapBitPicker.indexOfSelectedItem;
     const int bit=index>=0&&index<=32?int(index)-1:-1;
+    // Rendering can bump the checkpoint revision solely to remember the
+    // viewport. Carry clean status across that synchronous call, never
+    // across an actual edit or simulation step preceding it.
+    const bool cleanBeforeDraw=_cityCleanRevision==_originalMapSurface->worldRevision();
     auto view=_cityOverlayMode==game_lab::kCityWalkersOverlay
         ?_originalMapSurface->renderSavedBuildings(camera,bit,nullptr,false,true)
         :_cityPlayback->render(camera,bit);
+    if(cleanBeforeDraw)_cityCleanRevision=_originalMapSurface->worldRevision();
     const auto picture=originalCityPresentation(view,_originalMapResult.terrain,_cityCampaignLabel.empty()?_originalSourceRelative:_cityCampaignLabel,_cityPlayback->status(),camera,[self originalWorldCPUImage:view.image]);
     if(picture){[self applyCityPresentationControls];[self publishCityPresentation:*picture];}
     else _cityPlaybackMessage="当前画面未能更新；保留此前已安装的画面。";
